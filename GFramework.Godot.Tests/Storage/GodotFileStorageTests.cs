@@ -140,6 +140,45 @@ public sealed class GodotFileStorageTests
         Assert.That(Directory.Exists(parent), Is.False);
     }
 
+    /// <summary>Existence checks report access denied when an existing file's parent cannot be searched.</summary>
+    [Test]
+    public async Task UserPath_InaccessibleParent_ReportsExistenceFailure()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("This test requires Unix directory search permissions.");
+            return;
+        }
+
+        const string key = "user://locked/slot.json";
+        var parent = Directory.CreateDirectory(Path.Combine(_root, "locked")).FullName;
+        var path = Path.Combine(parent, "slot.json");
+        await File.WriteAllTextAsync(path, "42");
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+        var originalMode = File.GetUnixFileMode(parent);
+        File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        try
+        {
+            try
+            {
+                // Privileged runners may still be able to search this directory despite its mode bits.
+                _ = File.GetAttributes(path);
+                Assert.Ignore("This account can search a directory without execute permission.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // The filesystem denied the independent probe; the storage must surface that same failure.
+            }
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.ExistsAsync(key));
+        }
+        finally
+        {
+            File.SetUnixFileMode(parent, originalMode);
+        }
+    }
+
     /// <summary>A directory key is not a file and its I/O errors are not treated as missing data.</summary>
     [Test]
     public async Task UserPath_TargetIsDirectory_ReportsReadAndDeleteFailures()
