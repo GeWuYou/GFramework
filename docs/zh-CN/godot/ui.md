@@ -11,6 +11,15 @@ description: "在原生 Control 场景中打开页面、传参和确认结果。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
+根节点为 `Control` 的 `PackedScene` 可用 `RegisterGodotScene` 注册。快速入门示例中的 `root.PageScene` 是导出的场景引用，绑定回调把已加载的欢迎数据和确认操作传给页面。
+
+```csharp
+routes.RegisterGodotScene(QuickStartRoot.PageRoute, root.PageScene, (control, _, _) =>
+    ((QuickStartPage)control).Configure(resources.Get("welcome"), root.RequestConfirmation));
+```
+
+绑定回调在节点进入场景树之前执行，适合传递参数和动作回调。需要访问已挂载节点时，用 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`。根节点类型错误或绑定抛出异常时，注册的视图工厂会释放新实例。绑定成功后保持节点未挂载，让 UI 服务接管挂载和销毁。
+
 ## 打开页面与对话框 {#navigation}
 
 使用普通 `Control` 场景制作视图。页面接收参数和动作，通过 `UiViewContext` 关闭自己。对话框用其上下文完成带类型的结果。

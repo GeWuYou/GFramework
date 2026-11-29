@@ -8,7 +8,7 @@
 
 `GFramework.Godot` 依赖 `GFramework.Game`，并通过它取得 `GFramework.Core` 和游戏契约。需要从 `project.godot` 生成项目常量，或需要节点查找、信号绑定等编译期辅助时，在 Godot 工程中另装 `GFramework.Godot.SourceGenerators`。
 
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/godot/)
+[Godot 接入](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [玩家文件与 JSON](https://gewuyou.github.io/GFramework/zh-CN/godot/storage) · [场景 UI 与节点归属](https://gewuyou.github.io/GFramework/zh-CN/godot/ui)
 
 ## English
 
@@ -16,7 +16,7 @@ Connect GFramework services to a Godot .NET scene tree. Choose native adapters f
 
 `GFramework.Godot` depends on `GFramework.Game`, which brings in `GFramework.Core` and the game contracts. For generated constants from `project.godot` or build-time helpers such as node lookups and signal bindings, add `GFramework.Godot.SourceGenerators` to the Godot project.
 
-[Read the guide](https://gewuyou.github.io/GFramework/godot/)
+[Godot integration](https://gewuyou.github.io/GFramework/godot/) · [Player files and JSON](https://gewuyou.github.io/GFramework/godot/storage) · [Scene UI and node ownership](https://gewuyou.github.io/GFramework/godot/ui)
 
 ## 安装 · Install
 

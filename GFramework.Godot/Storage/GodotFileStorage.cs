@@ -7,8 +7,8 @@ using GFramework.Core.Abstractions.Concurrency;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Core.Concurrency;
-using GFramework.Game.Storage;
 using GFramework.Game.Abstractions.Storage;
+using GFramework.Game.Storage;
 using GFramework.Godot.Extensions;
 using Godot;
 using FileAccess = Godot.FileAccess;
@@ -18,7 +18,8 @@ namespace GFramework.Godot.Storage;
 /// <summary>
 ///     Godot 特化的文件存储实现，支持 res://、user:// 和普通文件路径
 ///     支持按 key 细粒度锁保证线程安全，持久化写入先写临时文件再替换目标文件。
-///     res:// 只用于读取打包资源；存档和设置应使用 user://。
+///     res:// 只用于读取打包资源；存档和设置应使用 user://。user:// 文件操作在首次异步等待前解析路径，
+///     因此应从 Godot 线程调用。
 /// </summary>
 public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
 {
@@ -39,7 +40,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     }
 
     /// <summary>
-    ///     Creates storage with an explicit native-path resolver, allowing file write behavior to be tested without Godot.
+    ///     Creates storage with an explicit native-path resolver, allowing file operations to be tested without Godot.
     /// </summary>
     /// <param name="serializer">Content serializer.</param>
     /// <param name="lockManager">Optional caller-owned lock manager.</param>
@@ -85,7 +86,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         // Resolve user:// before awaiting so native path access stays on the caller's Godot thread.
         var logicalPath = ToAbsolutePath(key);
-        var path = ToSnapshotPath(logicalPath);
+        var path = ResolveSnapshotPath(logicalPath, nameof(key));
         var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         return new StorageSnapshot(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
@@ -106,7 +107,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
         ArgumentNullException.ThrowIfNull(snapshot);
         cancellationToken.ThrowIfCancellationRequested();
         var logicalPath = ToAbsolutePath(key);
-        var path = ToSnapshotPath(logicalPath);
+        var path = ResolveSnapshotPath(logicalPath, nameof(key));
         var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -116,22 +117,28 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     }
 
     /// <summary>Snapshots are for writable saves, never exported res:// resource packages.</summary>
-    private string ToSnapshotPath(string key)
+    private string ResolveSnapshotPath(string path, string paramName)
     {
-        var path = ToAbsolutePath(key);
-        if (path.StartsWith("res://", StringComparison.Ordinal))
+        if (path.IsResPath())
         {
-            throw new ArgumentException("Lossless save snapshots cannot use read-only res:// resources.", nameof(key));
+            throw new ArgumentException("Lossless save snapshots cannot use read-only res:// resources.", paramName);
         }
-        return path.StartsWith("user://", StringComparison.Ordinal) ? _globalizePath(path) : path;
+        return ResolveFilePath(path);
+    }
+
+    private string ResolveFilePath(string path)
+    {
+        // Resolve Godot paths on the caller's thread; managed file I/O can then run after the lock is acquired.
+        return path.IsUserPath() ? _globalizePath(path) : path;
     }
 
     #region Delete
 
     /// <summary>
-    ///     删除指定键对应的文件
+    ///     删除指定键对应的文件。文件或父目录不存在时直接返回。
     /// </summary>
     /// <param name="key">存储键</param>
+    /// <exception cref="NotSupportedException">目标位于只读资源路径 res://。</exception>
     /// <remarks>
     ///     此方法通过同步等待异步操作完成，可能在具有同步上下文的环境（例如 UI 线程、经典 ASP.NET）中导致死锁。
     ///     仅在无法使用异步 API 时使用。如果可能，请优先使用 <see cref="DeleteAsync"/>。
@@ -142,33 +149,28 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     }
 
     /// <summary>
-    ///     异步删除指定键对应的文件
+    ///     异步删除指定键对应的文件。文件或父目录不存在时直接返回。
     /// </summary>
     /// <param name="key">存储键</param>
     /// <returns>异步任务</returns>
+    /// <exception cref="NotSupportedException">目标位于只读资源路径 res://。</exception>
     public async Task DeleteAsync(string key)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
+        ThrowIfReadOnly(path);
+        var physicalPath = ResolveFilePath(path);
         var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
-            // 处理Godot文件系统路径的删除操作
-            if (path.IsGodotPath())
+            try
             {
-                if (FileAccess.FileExists(path))
-                {
-                    var err = DirAccess.RemoveAbsolute(path);
-                    if (err != Error.Ok)
-                        throw new IOException($"Failed to delete Godot file: {path}, error: {err}");
-                }
+                File.Delete(physicalPath);
             }
-            // 处理标准文件系统路径的删除操作
-            else
+            catch (DirectoryNotFoundException)
             {
-                if (File.Exists(path))
-                    File.Delete(path);
+                // Like a missing file, a missing parent means there is nothing to delete.
             }
         }
     }
@@ -188,11 +190,18 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     }
 
     /// <summary>
-    ///     将存储键转换为绝对路径，处理 Godot 虚拟路径和普通文件系统路径
+    ///     在获取锁前确定普通文件键的绝对路径，保留 Godot 虚拟键。
     /// </summary>
-    /// <param name="key">存储键</param>
-    /// <returns>绝对路径字符串</returns>
     private static string ToAbsolutePath(string key)
+    {
+        var path = NormalizePath(key);
+        return path.IsGodotPath() ? path : Path.GetFullPath(path);
+    }
+
+    /// <summary>
+    ///     校验并清理路径段。目录 API 保留相对路径，由 Godot 解析。
+    /// </summary>
+    private static string NormalizePath(string key)
     {
         if (string.IsNullOrWhiteSpace(key))
             throw new ArgumentException("Storage key cannot be empty", nameof(key));
@@ -215,13 +224,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
         if (segments.Length == 0)
             throw new ArgumentException("Invalid storage key", nameof(key));
 
-        var dir = Path.Combine(root, Path.Combine(segments[..^1]));
-        var fileName = segments[^1];
-
-        if (!string.IsNullOrEmpty(dir))
-            Directory.CreateDirectory(dir);
-
-        return Path.Combine(dir, fileName);
+        // Resolve the name without touching the file system; the writer creates its parent when needed.
+        return Path.Combine(root, Path.Combine(segments));
     }
 
     #endregion
@@ -243,7 +247,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     }
 
     /// <summary>
-    ///     异步检查指定键对应的文件是否存在
+    ///     异步检查指定键对应的文件是否存在。对物理路径保留访问权限等 I/O 错误。
     /// </summary>
     /// <param name="key">存储键</param>
     /// <returns>表示异步操作的任务，结果为布尔值表示文件是否存在</returns>
@@ -251,14 +255,26 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
+        var physicalPath = ResolveFilePath(path);
         var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
-            if (!path.IsGodotPath())
-                return File.Exists(path);
-            using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
-            return file != null;
+            if (path.IsResPath())
+            {
+                using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read);
+                return file != null;
+            }
+
+            // File.Exists also returns false for access and I/O failures, hiding why a save is unavailable.
+            try
+            {
+                return !File.GetAttributes(physicalPath).HasFlag(FileAttributes.Directory);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return false;
+            }
         }
     }
 
@@ -291,15 +307,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     /// <returns>反序列化后的对象实例或默认值</returns>
     public T Read<T>(string key, T defaultValue)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        try
-        {
-            return Read<T>(key);
-        }
-        catch (FileNotFoundException)
-        {
-            return defaultValue;
-        }
+        return ReadCoreAsync(key, useDefault: true, defaultValue).ConfigureAwait(false).GetAwaiter().GetResult();
     }
 
     /// <summary>
@@ -308,26 +316,44 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     /// <typeparam name="T">要反序列化的类型</typeparam>
     /// <param name="key">存储键</param>
     /// <returns>表示异步操作的任务，结果为反序列化后的对象实例</returns>
-    public async Task<T> ReadAsync<T>(string key)
+    /// <exception cref="FileNotFoundException">存储键对应的文件或父目录不存在。</exception>
+    public Task<T> ReadAsync<T>(string key)
+    {
+        return ReadCoreAsync<T>(key, useDefault: false, default!);
+    }
+
+    private async Task<T> ReadCoreAsync<T>(string key, bool useDefault, T defaultValue)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
+        var physicalPath = ResolveFilePath(path);
         var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
             string content;
-
-            if (path.IsGodotPath())
+            try
             {
-                using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read) ?? throw new FileNotFoundException($"Storage key not found: {key}", path);
-                content = file.GetAsText();
+                if (path.IsResPath())
+                {
+                    // Exported resources can live in a Godot package and cannot be read with System.IO.
+                    using var file = FileAccess.Open(path, FileAccess.ModeFlags.Read)
+                                     ?? throw new FileNotFoundException($"Storage key not found: {key}", path);
+                    content = file.GetAsText();
+                }
+                else
+                {
+                    content = await File.ReadAllTextAsync(physicalPath, Encoding.UTF8).ConfigureAwait(false);
+                }
             }
-            else
+            catch (Exception ex) when (useDefault && (ex is FileNotFoundException or DirectoryNotFoundException))
             {
-                if (!File.Exists(path))
-                    throw new FileNotFoundException($"Storage key not found: {key}", path);
-                content = await File.ReadAllTextAsync(path, Encoding.UTF8).ConfigureAwait(false);
+                return defaultValue;
+            }
+            catch (DirectoryNotFoundException ex)
+            {
+                // Use the same missing-key exception for an absent file and an absent parent directory.
+                throw new FileNotFoundException($"Storage key not found: {key}", physicalPath, ex);
             }
 
             return _serializer.Deserialize<T>(content);
@@ -347,7 +373,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     {
         return await Task.Run(() =>
         {
-            var fullPath = string.IsNullOrEmpty(path) ? "user://" : ToAbsolutePath(path);
+            var fullPath = string.IsNullOrEmpty(path) ? "user://" : NormalizePath(path);
             var dir = DirAccess.Open(fullPath);
 
             if (dir == null)
@@ -379,7 +405,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     {
         return await Task.Run(() =>
         {
-            var fullPath = string.IsNullOrEmpty(path) ? "user://" : ToAbsolutePath(path);
+            var fullPath = string.IsNullOrEmpty(path) ? "user://" : NormalizePath(path);
             var dir = DirAccess.Open(fullPath);
 
             if (dir == null)
@@ -409,7 +435,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     /// <returns>如果目录存在则返回true，否则返回false</returns>
     public Task<bool> DirectoryExistsAsync(string path)
     {
-        var fullPath = ToAbsolutePath(path);
+        var fullPath = NormalizePath(path);
         return Task.FromResult(DirAccess.DirExistsAbsolute(fullPath));
     }
 
@@ -422,7 +448,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     {
         await Task.Run(() =>
         {
-            var fullPath = ToAbsolutePath(path);
+            var fullPath = NormalizePath(path);
             if (!DirAccess.DirExistsAbsolute(fullPath))
                 DirAccess.MakeDirRecursiveAbsolute(fullPath);
         }).ConfigureAwait(false);
@@ -463,11 +489,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
-        if (path.IsResPath())
-            throw new NotSupportedException("res:// is a read-only resource path. Store saves and settings under user://.");
-
-        // Resolve engine paths while still on the caller's thread; all subsequent work uses ordinary file APIs.
-        var physicalPath = path.IsUserPath() ? _globalizePath(path) : path;
+        ThrowIfReadOnly(path);
+        var physicalPath = ResolveFilePath(path);
         var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
@@ -475,6 +498,12 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
             var content = _serializer.Serialize(value);
             await AtomicFileWriter.WriteAllTextAsync(physicalPath, content).ConfigureAwait(false);
         }
+    }
+
+    private static void ThrowIfReadOnly(string path)
+    {
+        if (path.IsResPath())
+            throw new NotSupportedException("res:// is a read-only resource path. Store saves and settings under user://.");
     }
 
     #endregion
