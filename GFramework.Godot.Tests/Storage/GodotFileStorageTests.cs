@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using GFramework.Core.Concurrency;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Godot.Storage;
 using NUnit.Framework;
@@ -12,7 +13,7 @@ using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 namespace GFramework.Godot.Tests.Storage;
 
 /// <summary>
-///     Tests user-data writes through an explicit physical-path resolver without loading the native Godot runtime.
+///     Tests user-data file operations through an explicit physical-path resolver without loading the native Godot runtime.
 /// </summary>
 [TestFixture]
 public sealed class GodotFileStorageTests
@@ -57,6 +58,172 @@ public sealed class GodotFileStorageTests
         });
     }
 
+    /// <summary>Reads, checks, and deletes the exact user path written by this adapter.</summary>
+    [Test]
+    public async Task UserPath_RoundTripsAndDeletes()
+    {
+        const string key = "user://saves/slot.json";
+        var path = Path.Combine(_root, "saves", "slot.json");
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+
+        await storage.WriteAsync(key, 42);
+
+        Assert.That(await storage.ExistsAsync(key), Is.True);
+        Assert.That(await storage.ReadAsync<int>(key), Is.EqualTo(42));
+        await storage.DeleteAsync(key);
+        Assert.That(File.Exists(path), Is.False);
+        Assert.That(await storage.ExistsAsync(key), Is.False);
+        Assert.That(storage.Read(key, defaultValue: -1), Is.EqualTo(-1));
+        await storage.DeleteAsync(key);
+    }
+
+    /// <summary>All file operations resolve user paths before waiting for the same key lock.</summary>
+    [Test]
+    public async Task UserPath_ResolutionPrecedesSharedLock()
+    {
+        const string key = "user://slot.json";
+        var path = Path.Combine(_root, "slot.json");
+        await File.WriteAllTextAsync(path, "42");
+        using var locks = new AsyncKeyLockManager();
+        var resolutionCount = 0;
+        using var storage = new GodotFileStorage(new JsonSerializer(), locks, _ =>
+        {
+            resolutionCount++;
+            return path;
+        });
+
+        Task<int> read;
+        Task<bool> check;
+        Task delete;
+        await using (await locks.AcquireLockAsync(key))
+        {
+            read = storage.ReadAsync<int>(key);
+            check = storage.ExistsAsync(key);
+            delete = storage.DeleteAsync(key);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(resolutionCount, Is.EqualTo(3));
+                Assert.That(read.IsCompleted, Is.False);
+                Assert.That(check.IsCompleted, Is.False);
+                Assert.That(delete.IsCompleted, Is.False);
+                Assert.That(File.Exists(path), Is.True);
+            });
+        }
+
+        // The lock does not promise a particular acquisition order after it is released.
+        await Task.WhenAll(check, delete);
+        try
+        {
+            Assert.That(await read, Is.EqualTo(42));
+        }
+        catch (FileNotFoundException)
+        {
+            Assert.That(File.Exists(path), Is.False);
+        }
+    }
+
+    /// <summary>Missing reads and deletes do not create a save directory.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task MissingParent_IsMissingWithoutCreatingDirectories(bool useUserPath)
+    {
+        var parent = Path.Combine(_root, "absent");
+        var path = Path.Combine(parent, "slot.json");
+        var key = useUserPath ? "user://absent/slot.json" : path;
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+
+        Assert.That(await storage.ExistsAsync(key), Is.False);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => storage.ReadAsync<int>(key));
+        Assert.That(storage.Read(key, defaultValue: 19), Is.EqualTo(19));
+        await storage.DeleteAsync(key);
+        Assert.That(Directory.Exists(parent), Is.False);
+    }
+
+    /// <summary>Existence checks report access denied when an existing file's parent cannot be searched.</summary>
+    [Test]
+    public async Task UserPath_InaccessibleParent_ReportsExistenceFailure()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Ignore("This test requires Unix directory search permissions.");
+            return;
+        }
+
+        const string key = "user://locked/slot.json";
+        var parent = Directory.CreateDirectory(Path.Combine(_root, "locked")).FullName;
+        var path = Path.Combine(parent, "slot.json");
+        await File.WriteAllTextAsync(path, "42");
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => path);
+        var originalMode = File.GetUnixFileMode(parent);
+        File.SetUnixFileMode(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        try
+        {
+            try
+            {
+                // Privileged runners may still be able to search this directory despite its mode bits.
+                _ = File.GetAttributes(path);
+                Assert.Ignore("This account can search a directory without execute permission.");
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // The filesystem denied the independent probe; the storage must surface that same failure.
+            }
+
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.ExistsAsync(key));
+        }
+        finally
+        {
+            File.SetUnixFileMode(parent, originalMode);
+        }
+    }
+
+    /// <summary>A directory key is not a file and its I/O errors are not treated as missing data.</summary>
+    [Test]
+    public async Task UserPath_TargetIsDirectory_ReportsReadAndDeleteFailures()
+    {
+        const string key = "user://directory";
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, _ => _root);
+
+        Assert.That(await storage.ExistsAsync(key), Is.False);
+        Assert.Throws<UnauthorizedAccessException>(() => storage.Read(key, defaultValue: 19));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => storage.DeleteAsync(key));
+        Assert.That(Directory.Exists(_root), Is.True);
+    }
+
+    /// <summary>A custom serializer's I/O failure must propagate even when a read has a missing-file fallback.</summary>
+    [Test]
+    public async Task ReadWithDefault_WhenSerializerThrowsFileNotFound_ReportsDeserializerFailure()
+    {
+        var path = Path.Combine(_root, "slot.json");
+        await File.WriteAllTextAsync(path, "42");
+        using var storage = new GodotFileStorage(new FailingSerializer(), lockManager: null, _ => path);
+
+        Assert.Throws<FileNotFoundException>(() => storage.Read("user://slot.json", defaultValue: 19));
+    }
+
+    /// <summary>A single filename resolves against the working directory without requiring a directory segment.</summary>
+    [Test]
+    public async Task WriteAsync_SingleSegmentKey_RoundTrips()
+    {
+        var key = $"gframework-godot-storage-{Guid.NewGuid():N}.json";
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+            _ => throw new InvalidOperationException("Ordinary paths do not need native resolution"));
+
+        try
+        {
+            await storage.WriteAsync(key, 42);
+            Assert.That(await storage.ReadAsync<int>(key), Is.EqualTo(42));
+            await storage.DeleteAsync(key);
+            Assert.That(await storage.ExistsAsync(key), Is.False);
+        }
+        finally
+        {
+            File.Delete(key);
+        }
+    }
+
     /// <summary>Ordinary absolute paths retain their root and support a managed round trip without the engine.</summary>
     [Test]
     public async Task WriteAsync_AbsolutePath_PreservesRootAndRoundTrips()
@@ -86,6 +253,16 @@ public sealed class GodotFileStorageTests
             Assert.That(File.ReadAllText(path), Is.EqualTo("old valid save"));
             Assert.That(Directory.GetFiles(_root), Has.Length.EqualTo(1));
         });
+    }
+
+    /// <summary>Resource deletion fails explicitly without entering the native API.</summary>
+    [Test]
+    public async Task DeleteAsync_ResourcePath_IsRejectedBeforeNativeResolution()
+    {
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+            _ => throw new InvalidOperationException("Resolver must not be called"));
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => storage.DeleteAsync("res://save.json"));
     }
 
     /// <summary>Resource writes fail explicitly without consulting a native resolver.</summary>
@@ -128,7 +305,7 @@ public sealed class GodotFileStorageTests
         await Assert.ThrowsAsync<ArgumentException>(() => storage.ReadSnapshotAsync("res://save.json"));
     }
 
-    /// <summary>Provides a deterministic serialization failure before any file is opened.</summary>
+    /// <summary>Simulates failures from a custom serializer and its dependencies.</summary>
     private sealed class FailingSerializer : ISerializer
     {
         /// <inheritdoc />
@@ -140,7 +317,7 @@ public sealed class GodotFileStorageTests
         /// <inheritdoc />
         public T Deserialize<T>(string data)
         {
-            throw new NotSupportedException();
+            throw new FileNotFoundException("Cannot load a required deserialization dependency");
         }
     }
 }
