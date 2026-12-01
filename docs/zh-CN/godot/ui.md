@@ -11,14 +11,16 @@ description: "在原生 Control 场景中打开页面、传参和确认结果。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
-根节点为 `Control` 的 `PackedScene` 可用 `RegisterGodotScene` 注册。快速入门示例中的 `root.PageScene` 是导出的场景引用，绑定回调把已加载的欢迎数据和确认操作传给页面。
+用 `RegisterGodotScene<TControl, TArgs>` 指定 `PackedScene` 的根节点类型并绑定数据。快速入门示例中的 `root.PageScene` 是导出的场景引用，回调接收 `QuickStartPage` 并配置页面。
 
 ```csharp
-routes.RegisterGodotScene(QuickStartRoot.PageRoute, root.PageScene, (control, _, _) =>
-    ((QuickStartPage)control).Configure(resources.Get("welcome"), root.RequestConfirmation));
+routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.PageScene, (page, _, _) =>
+    page.Configure(resources.Get("welcome"), root.RequestConfirmation));
 ```
 
-绑定回调在节点进入场景树之前执行，适合传递参数和动作回调。需要访问已挂载节点时，用 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`。根节点类型错误或绑定抛出异常时，注册的视图工厂会释放新实例。绑定成功后保持节点未挂载，让 UI 服务接管挂载和销毁。
+也可在回调中显式标注参数类型，由编译器推断泛型，例如 `(QuickStartPage page, int args, UiViewContext context) => …`。只有一个泛型参数的重载仍支持可选的绑定回调，回调接收 `Control`。
+
+工厂每次实例化场景时都会检查根节点的类型，并在节点进入场景树前执行绑定。类型不匹配或绑定抛出异常时，工厂会释放新实例。需要访问已挂载节点时，用 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`。绑定成功后保持节点未挂载，由 UI 服务挂载和销毁。
 
 ## 打开页面与对话框 {#navigation}
 

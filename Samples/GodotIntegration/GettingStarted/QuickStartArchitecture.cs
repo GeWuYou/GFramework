@@ -37,8 +37,8 @@ internal sealed class QuickStartArchitecture(QuickStartRoot root, IGameDispatche
     private UiRegistry CreateRoutes(QuickStartResources resources)
     {
         var routes = new UiRegistry();
-        routes.RegisterGodotScene(QuickStartRoot.PageRoute, root.PageScene, (control, _, _) =>
-            ((QuickStartPage)control).Configure(resources.Get("welcome"), root.RequestConfirmation));
+        routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.PageScene, (page, _, _) =>
+            page.Configure(resources.Get("welcome"), root.RequestConfirmation));
         routes.RegisterGodotDialog(QuickStartRoot.ConfirmRoute, (question, context) =>
         {
             var node = root.ConfirmScene.Instantiate();
