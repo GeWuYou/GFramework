@@ -97,6 +97,30 @@ internal static class QuickStartSmoke
         Require(QuickStartSceneProbe.Freed == freed + 2, "The factory freed a successfully bound root.");
         await ui.ClearAsync().ConfigureAwait(true);
         await WaitAsync(root, () => QuickStartSceneProbe.Freed == freed + 5).ConfigureAwait(true);
+        await CheckBinderFailureAfterFreeAsync(root, scene, dispatcher).ConfigureAwait(true);
+    }
+
+    private static async Task CheckBinderFailureAfterFreeAsync(QuickStartRoot root, PackedScene scene,
+        SynchronizationContextGameDispatcher dispatcher)
+    {
+        var route = new UiRoute<int>("smoke_failed_bind_after_free");
+        var expected = new InvalidOperationException("Expected binding failure after releasing the root.");
+        var routes = new UiRegistry();
+        routes.RegisterGodotScene<QuickStartSceneProbe, int>(route, scene, (control, _, _) =>
+        {
+            Require(control.GetParent() is null, "The binder received a mounted root.");
+            control.Free();
+            throw expected;
+        });
+
+        var ui = new UiService(routes, root.UiRoot, dispatcher);
+        await using var lifetime = ui.ConfigureAwait(true);
+        var freed = QuickStartSceneProbe.Freed;
+        var failure = await CaptureOpenFailureAsync(ui.PushAsync(route, 0)).ConfigureAwait(true);
+        Require(ReferenceEquals(failure, expected),
+            "The view factory replaced the original exception after the binder freed the root.");
+        Require(QuickStartSceneProbe.Freed == freed + 1, "The root freed by the binder must be destroyed once.");
+        Require(ui.Snapshot.Views.Count == 0, "A binder that freed its root and threw retained a UI entry.");
     }
 
     private static void PackSceneProbe(PackedScene scene)
