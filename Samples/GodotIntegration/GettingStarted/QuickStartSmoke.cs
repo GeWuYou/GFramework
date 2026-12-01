@@ -5,12 +5,15 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
+using GFramework.Game.UI;
+using GFramework.Godot.UI;
 using Godot;
 
 namespace GodotIntegration.GettingStarted;
 
-/// <summary>Bounded native checks for resource validation, typed dialog results and pending-consent shutdown.</summary>
+/// <summary>Bounded native checks for resource validation, typed UI routes and pending-consent shutdown.</summary>
 internal static class QuickStartSmoke
 {
     /// <summary>Exercises the real scene tree before the host performs its shared close operation.</summary>
@@ -21,6 +24,7 @@ internal static class QuickStartSmoke
         ExpectRejected(() => QuickStartResources.CreateIndex([item, item]));
         ExpectRejected(() => QuickStartResources.CreateIndex([null!]));
         await CheckFailedStartupAsync(root).ConfigureAwait(true);
+        await CheckSceneRegistrationAsync(root).ConfigureAwait(true);
         var title = root.FindChild("Title", recursive: true, owned: false) as Label;
         Require(string.Equals(title?.Text, item.Title, StringComparison.Ordinal), "The page did not receive the registered resource.");
 
@@ -39,6 +43,99 @@ internal static class QuickStartSmoke
         Click(root, "OpenConfirm");
         await WaitAsync(root, () => root.FindChild("Cancel", recursive: true, owned: false) is not null).ConfigureAwait(true);
         // The host's outer self-check joins shutdown after this method returns, avoiding a startup/stop cycle.
+    }
+
+    private static async Task CheckSceneRegistrationAsync(QuickStartRoot root)
+    {
+        using var scene = new PackedScene();
+        PackSceneProbe(scene);
+        var freed = QuickStartSceneProbe.Freed;
+        var wrongRoot = new UiRoute<int>("smoke_wrong_root");
+        var failedBind = new UiRoute<int>("smoke_failed_bind");
+        var bindFailure = new InvalidOperationException("Expected binding failure.");
+        var routes = new UiRegistry();
+        routes.RegisterGodotScene<QuickStartPage, int>(wrongRoot, scene, (_, _, _) =>
+            throw new InvalidOperationException("The mismatched root was passed to the binder."));
+        routes.RegisterGodotScene(failedBind, scene, (QuickStartSceneProbe control, int args, UiViewContext context) =>
+        {
+            Require(control.GetParent() is null, "The binder received a mounted root.");
+            Require(args == 42 && context.Handle.InstanceId > 0, "The binder lost the route arguments or context.");
+            throw bindFailure;
+        });
+        CheckRequiredBinder(routes, scene);
+        var legacyBound = new UiRoute<int>("smoke_legacy_bound");
+        var legacyNull = new UiRoute<int>("smoke_legacy_null");
+        var legacyOmitted = new UiRoute<int>("smoke_legacy_omitted");
+        var legacyCalled = false;
+        routes.RegisterGodotScene(legacyBound, scene, (control, args, _) =>
+            legacyCalled = control is QuickStartSceneProbe && args == 7);
+        routes.RegisterGodotScene(legacyNull, scene, bind: null);
+        routes.RegisterGodotScene(legacyOmitted, scene);
+
+        var dispatcher = new SynchronizationContextGameDispatcher(SynchronizationContext.Current
+            ?? throw new InvalidOperationException("Native checks require the owning context."));
+        var ui = new UiService(routes, root.UiRoot, dispatcher);
+        await using var lifetime = ui.ConfigureAwait(true);
+        var mismatch = await CaptureOpenFailureAsync(ui.PushAsync(wrongRoot, 0)).ConfigureAwait(true);
+        Require(mismatch.Message.Contains(wrongRoot.Key, StringComparison.Ordinal) &&
+                mismatch.Message.Contains(nameof(QuickStartPage), StringComparison.Ordinal) &&
+                mismatch.Message.Contains(nameof(QuickStartSceneProbe), StringComparison.Ordinal),
+            "The mismatch diagnostic lost the route, expected type or actual type.");
+        Require(QuickStartSceneProbe.Freed == freed + 1, "A mismatched scene root must be freed once.");
+
+        var failure = await CaptureOpenFailureAsync(ui.PushAsync(failedBind, 42)).ConfigureAwait(true);
+        Require(ReferenceEquals(failure, bindFailure), "The view factory replaced the original binding exception.");
+        Require(QuickStartSceneProbe.Freed == freed + 2, "A root whose binder throws must be freed once.");
+        Require(ui.Snapshot.Views.Count == 0, "A failed route retained a UI entry.");
+
+        Require((await ui.PushAsync(legacyBound, 7).ConfigureAwait(true)).Status == UiOperationStatus.Applied && legacyCalled,
+            "The legacy implicit binder no longer runs.");
+        Require((await ui.PushAsync(legacyNull, 0).ConfigureAwait(true)).Status == UiOperationStatus.Applied,
+            "A legacy null binder no longer opens.");
+        Require((await ui.PushAsync(legacyOmitted, 0).ConfigureAwait(true)).Status == UiOperationStatus.Applied,
+            "A legacy omitted binder no longer opens.");
+        Require(QuickStartSceneProbe.Freed == freed + 2, "The factory freed a successfully bound root.");
+        await ui.ClearAsync().ConfigureAwait(true);
+        await WaitAsync(root, () => QuickStartSceneProbe.Freed == freed + 5).ConfigureAwait(true);
+    }
+
+    private static void PackSceneProbe(PackedScene scene)
+    {
+        var template = new QuickStartSceneProbe();
+        try
+        {
+            Require(scene.Pack(template) == Error.Ok, "Could not pack the native scene probe.");
+        }
+        finally
+        {
+            template.Free();
+        }
+    }
+
+    private static void CheckRequiredBinder(UiRegistry routes, PackedScene scene)
+    {
+        try
+        {
+            routes.RegisterGodotScene<QuickStartSceneProbe, int>(new UiRoute<int>("smoke_missing_bind"), scene, null!);
+        }
+        catch (ArgumentNullException error) when (string.Equals(error.ParamName, "bind", StringComparison.Ordinal))
+        {
+            return;
+        }
+        throw new InvalidOperationException("The typed overload accepted a null binder.");
+    }
+
+    private static async Task<InvalidOperationException> CaptureOpenFailureAsync(Task<UiOperationResult> operation)
+    {
+        try
+        {
+            await operation.ConfigureAwait(true);
+        }
+        catch (InvalidOperationException error)
+        {
+            return error;
+        }
+        throw new InvalidOperationException("The invalid scene route opened successfully.");
     }
 
     private static async Task CheckFailedStartupAsync(QuickStartRoot root)

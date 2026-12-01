@@ -19,7 +19,7 @@ godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn
 
 ## 装配服务与视图 {#composition}
 
-在场景根准备导出的资源与视图，在组合根登记资源组件、原生挂载根和类型化路由。资源先完成初始化，然后由页面工厂取得资源并配置视图。
+在场景根准备导出的资源与视图，在组合根登记资源组件、原生挂载根和类型化路由。资源完成初始化后，`RegisterGodotScene<QuickStartPage, int>` 的回调取得资源，并在页面挂载前完成配置。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
@@ -35,4 +35,4 @@ godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn
 godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --quickstart-smoke
 ```
 
-观察测试是否完成打开、确认、取消和关闭。接下来可[运行完整小游戏](../tutorials/godot-complete-project.md)。
+自检覆盖页面绑定、场景登记失败后的实例清理、确认、取消及关闭。接下来可[运行完整小游戏](../tutorials/godot-complete-project.md)。

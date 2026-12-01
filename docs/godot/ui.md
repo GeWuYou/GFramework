@@ -11,14 +11,16 @@ Add `GodotUiRoot` to the scene tree on the engine thread. Create `UiService` wit
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
-Use `RegisterGodotScene` for a `PackedScene` with a `Control` root. In the quick start, `root.PageScene` is an exported scene reference and the binding callback passes the loaded welcome data and confirmation action to the page.
+Use `RegisterGodotScene<TControl, TArgs>` to bind data to a typed `PackedScene` root. In the quick start, `root.PageScene` is an exported scene reference and the callback receives a `QuickStartPage`.
 
 ```csharp
-routes.RegisterGodotScene(QuickStartRoot.PageRoute, root.PageScene, (control, _, _) =>
-    ((QuickStartPage)control).Configure(resources.Get("welcome"), root.RequestConfirmation));
+routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.PageScene, (page, _, _) =>
+    page.Configure(resources.Get("welcome"), root.RequestConfirmation));
 ```
 
-The callback runs before the node enters the scene tree. Pass arguments or callbacks there, and use `_Ready` or `IGodotUiLifecycle.OpenAsync` for work that requires mounted nodes. If the root type is invalid or binding throws, registration's view factory frees the new instance. After a successful bind, leave the node detached so the UI service can mount it and release it when the view is disposed.
+You can also infer both types from a callback such as `(QuickStartPage page, int args, UiViewContext context) => …`. The one-type-parameter overload still accepts an optional binder that receives a `Control`.
+
+The factory checks the root type each time it instantiates the scene. It runs the callback while the root is detached and frees the new node if the type check or binding fails. Use `_Ready` or `IGodotUiLifecycle.OpenAsync` for work that requires a mounted node. After binding, leave the node detached so the UI service can mount and dispose it.
 
 ## Open a page or dialog {#navigation}
 
