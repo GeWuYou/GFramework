@@ -19,7 +19,7 @@ The window displays a resource title selected by key. Open the dialog and choose
 
 ## Compose services and views {#composition}
 
-Provide exported resources and views in the scene root. Register the resource component, native mount root, and typed routes in the composition root. After resource initialization, the page factory looks up its resource and configures the view.
+Provide exported resources and views in the scene root. Register the resource component, native mount root, and typed routes in the composition root. After resource initialization, the `RegisterGodotScene<QuickStartPage, int>` callback looks up its resource and configures the detached page.
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
@@ -35,4 +35,4 @@ Register the dialog factory with `RegisterGodotDialog` and pass actions and cont
 godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --quickstart-smoke
 ```
 
-Check that opening, confirmation, dismissal, and shutdown finish. Next, [run the full game](../tutorials/godot-complete-project.md).
+The smoke test covers page binding, cleanup after scene registration failures, confirmation, dismissal, and shutdown. Next, [run the full game](../tutorials/godot-complete-project.md).

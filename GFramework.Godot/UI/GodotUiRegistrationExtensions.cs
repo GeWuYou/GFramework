@@ -40,14 +40,38 @@ public static class GodotUiRegistrationExtensions
             return Task.FromResult<IUiView>(new GodotUiView(create(args, context), route.Options));
         });
     }
-    /// <summary>Registers a plain Control scene. Binding errors reclaim the newly instantiated node.</summary>
+    /// <summary>Registers a scene with a <see cref="Control"/> root and optional binding.</summary>
     /// <typeparam name="TArgs">Opening argument type.</typeparam>
     /// <param name="registry">Service route registry.</param>
     /// <param name="route">Route definition.</param>
     /// <param name="scene">Packed Control scene.</param>
-    /// <param name="bind">Optional business binding after instantiation and before mounting.</param>
+    /// <param name="bind">Optional callback to configure the detached root before mounting.</param>
+    /// <remarks>The view factory frees the new root if its type is invalid or binding throws.</remarks>
     public static void RegisterGodotScene<TArgs>(this UiRegistry registry, UiRoute<TArgs> route, PackedScene scene,
-        Action<Control, TArgs, UiViewContext>? bind = null)
+        Action<Control, TArgs, UiViewContext>? bind = null) =>
+        RegisterGodotSceneCore(registry, route, scene, bind);
+
+    /// <summary>Registers a scene with a typed <see cref="Control"/> root and required binding.</summary>
+    /// <typeparam name="TControl">Root node type expected when the route opens.</typeparam>
+    /// <typeparam name="TArgs">Opening argument type.</typeparam>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Route definition.</param>
+    /// <param name="scene">Packed scene with a root assignable to <typeparamref name="TControl"/>.</param>
+    /// <param name="bind">Configures the detached root before the UI service mounts it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="bind"/> or <paramref name="scene"/> is null.</exception>
+    /// <remarks>
+    /// The view factory checks the root type at each instantiation and frees the new root on mismatch or binding failure.
+    /// Leave the new root detached and let the UI service own it after a successful bind.
+    /// </remarks>
+    public static void RegisterGodotScene<TControl, TArgs>(this UiRegistry registry, UiRoute<TArgs> route, PackedScene scene,
+        Action<TControl, TArgs, UiViewContext> bind) where TControl : Control
+    {
+        ArgumentNullException.ThrowIfNull(bind);
+        RegisterGodotSceneCore(registry, route, scene, bind);
+    }
+
+    private static void RegisterGodotSceneCore<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route,
+        PackedScene scene, Action<TControl, TArgs, UiViewContext>? bind) where TControl : Control
     {
         ArgumentNullException.ThrowIfNull(scene);
         registry.RegisterGodot(route, (args, context) =>
@@ -55,12 +79,23 @@ public static class GodotUiRegistrationExtensions
             var node = scene.Instantiate();
             try
             {
-                if (node is not Control control)
-                    throw new InvalidOperationException($"UI route '{route.Key}' requires a Control scene root.");
+                if (node is not TControl control)
+                {
+                    var actualType = node?.GetType().FullName ?? "no root";
+                    throw new InvalidOperationException(
+                        $"UI route '{route.Key}' requires a scene root assignable to '{typeof(TControl).FullName}', " +
+                        $"but instantiated {actualType}.");
+                }
                 bind?.Invoke(control, args, context);
                 return control;
             }
-            catch { node.Free(); throw; }
+            catch
+            {
+                // Ownership only transfers after binding returns. A callback may already have freed the root.
+                if (GodotObject.IsInstanceValid(node))
+                    node.Free();
+                throw;
+            }
         });
     }
 }
