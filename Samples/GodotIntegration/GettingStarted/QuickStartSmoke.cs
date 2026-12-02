@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using GFramework.Core.Events;
 using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
 using GFramework.Game.UI;
@@ -25,6 +27,7 @@ internal static class QuickStartSmoke
         ExpectRejected(() => QuickStartResources.CreateIndex([null!]));
         await CheckFailedStartupAsync(root).ConfigureAwait(true);
         await CheckSceneRegistrationAsync(root).ConfigureAwait(true);
+        await CheckPageSubscriptionsAsync(root).ConfigureAwait(true);
         var title = root.FindChild("Title", recursive: true, owned: false) as Label;
         Require(string.Equals(title?.Text, item.Title, StringComparison.Ordinal), "The page did not receive the registered resource.");
 
@@ -43,6 +46,66 @@ internal static class QuickStartSmoke
         Click(root, "OpenConfirm");
         await WaitAsync(root, () => root.FindChild("Cancel", recursive: true, owned: false) is not null).ConfigureAwait(true);
         // The host's outer self-check joins shutdown after this method returns, avoiding a startup/stop cycle.
+    }
+
+    private static async Task CheckPageSubscriptionsAsync(QuickStartRoot root)
+    {
+        var changes = new Event<int>();
+        var route = new UiRoute<int>("score");
+        var routes = new UiRegistry();
+        var scene = GD.Load<PackedScene>("res://GettingStarted/ScorePage.tscn");
+        ScorePage? opened = null;
+        routes.RegisterGodotScene<ScorePage, int>(route, scene, (page, score, _) =>
+        {
+            page.Configure(changes, score);
+            opened = page;
+        });
+
+        var dispatcher = new SynchronizationContextGameDispatcher(SynchronizationContext.Current
+            ?? throw new InvalidOperationException("Native checks require the owning context."));
+        var ui = new UiService(routes, root.UiRoot, dispatcher);
+        await using var lifetime = ui.ConfigureAwait(true);
+        var first = await OpenAndUpdateAsync(10).ConfigureAwait(true);
+        await ui.CloseAsync(first).ConfigureAwait(true);
+        CheckUnsubscribed(12);
+
+        await OpenAndUpdateAsync(20).ConfigureAwait(true);
+        await ui.BackAsync().ConfigureAwait(true);
+        CheckUnsubscribed(22);
+
+        await OpenAndUpdateAsync(30).ConfigureAwait(true);
+        await ui.StopAsync().ConfigureAwait(true);
+        Require(changes.GetListenerCount() == 0, "UI stop retained a page subscription.");
+
+        // Simulate an external tree exit independently of a service close.
+        var detachedUi = new UiService(routes, root.UiRoot, dispatcher);
+        await using var detachedLifetime = detachedUi.ConfigureAwait(true);
+        await detachedUi.PushAsync(route, 40).ConfigureAwait(true);
+        var detached = opened ?? throw new InvalidOperationException("The exit probe did not bind.");
+        Require(changes.GetListenerCount() == 1, "The exit probe did not subscribe.");
+        detached.GetParent().RemoveChild(detached);
+        CheckUnsubscribed(41);
+        Require(string.Equals(detached.Text, "Score: 40", StringComparison.Ordinal), "The detached page handled an update.");
+
+        async Task<UiInstanceHandle> OpenAndUpdateAsync(int score)
+        {
+            var result = await ui.PushAsync(route, score).ConfigureAwait(true);
+            if (result.Status != UiOperationStatus.Applied || result.Handle is not { } handle || opened is not { } page)
+                throw new InvalidOperationException("The score page did not open.");
+            var expected = string.Create(CultureInfo.InvariantCulture, $"Score: {score}");
+            Require(string.Equals(page.Text, expected, StringComparison.Ordinal) && changes.GetListenerCount() == 1,
+                "A page lost its typed argument or subscribed more than once.");
+            changes.Trigger(score + 1);
+            expected = string.Create(CultureInfo.InvariantCulture, $"Score: {score + 1}");
+            Require(string.Equals(page.Text, expected, StringComparison.Ordinal), "The open page did not receive the score update.");
+            return handle;
+        }
+
+        void CheckUnsubscribed(int score)
+        {
+            Require(changes.GetListenerCount() == 0, "The closed page still owns a subscription.");
+            changes.Trigger(score);
+        }
     }
 
     private static async Task CheckSceneRegistrationAsync(QuickStartRoot root)

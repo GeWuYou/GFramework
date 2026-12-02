@@ -1,7 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-import { existsSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type DefaultTheme } from 'vitepress'
 import { navigation } from './navigation.mts'
@@ -9,6 +10,22 @@ import { navigation } from './navigation.mts'
 const base = '/GFramework/'
 const site = 'https://gewuyou.github.io'
 const zhPrefix = '/zh-CN'
+
+const samplesRoot = new URL('../../Samples/', import.meta.url)
+const commitSha = /^[0-9a-f]{40}$/i
+const sampleLink = /^(?:\.\.\/){2,3}Samples\/(.+)$/
+
+function buildRevision() {
+  const checkout = new URL('../../', import.meta.url)
+  if (existsSync(fileURLToPath(new URL('.git', checkout)))) {
+    const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: fileURLToPath(checkout), encoding: 'utf8' })
+    const revision = git.stdout?.trim()
+    if (revision && commitSha.test(revision)) return revision
+  }
+
+  const archiveRevision = process.env.GFRAMEWORK_DOCS_SOURCE_SHA
+  return archiveRevision && commitSha.test(archiveRevision) ? archiveRevision.toLowerCase() : null
+}
 
 const search: DefaultTheme.Config['search'] = {
   provider: 'local',
@@ -43,6 +60,31 @@ export default defineConfig({
   title: 'GFramework',
   base,
   sitemap: { hostname: site + base },
+  markdown: {
+    config(md) {
+      const renderLink = md.renderer.rules.link_open
+      let revision: string | null | undefined
+      md.renderer.rules.link_open = (tokens, index, options, env, self) => {
+        const token = tokens[index]
+        const match = token.attrGet('href')?.match(sampleLink)
+        // GitHub resolves the relative source link itself. Pages needs a URL at the build revision.
+        if (match) {
+          const path = match[1]
+          const target = new URL(path, samplesRoot)
+          if (!target.href.startsWith(samplesRoot.href)) throw new Error('Invalid sample link: ' + path)
+          const kind = statSync(fileURLToPath(target)).isDirectory() ? 'tree' : 'blob'
+          if (revision === undefined) revision = buildRevision()
+          if (revision) {
+            token.attrSet('href', `https://github.com/GeWuYou/GFramework/${kind}/${revision}/Samples/${path}`)
+          } else {
+            // Source archives can still render the included code without a Git revision.
+            token.attrs?.splice(token.attrIndex('href'), 1)
+          }
+        }
+        return renderLink?.(tokens, index, options, env, self) ?? self.renderToken(tokens, index, options)
+      }
+    }
+  },
   head: [['link', { rel: 'icon', type: 'image/png', href: base + 'favicon.png' }]],
   themeConfig: {
     logo: '/logo-icon.png',

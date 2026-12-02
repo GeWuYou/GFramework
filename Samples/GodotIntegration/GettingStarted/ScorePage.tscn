@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://GettingStarted/ScorePage.cs" id="1"]
+
+[node name="ScorePage" type="Label"]
+script = ExtResource("1")
