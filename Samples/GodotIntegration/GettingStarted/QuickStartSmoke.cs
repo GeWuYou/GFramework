@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -91,10 +92,12 @@ internal static class QuickStartSmoke
             var result = await ui.PushAsync(route, score).ConfigureAwait(true);
             if (result.Status != UiOperationStatus.Applied || result.Handle is not { } handle || opened is not { } page)
                 throw new InvalidOperationException("The score page did not open.");
-            Require(string.Equals(page.Text, $"Score: {score}", StringComparison.Ordinal) && changes.GetListenerCount() == 1,
+            var expected = string.Create(CultureInfo.InvariantCulture, $"Score: {score}");
+            Require(string.Equals(page.Text, expected, StringComparison.Ordinal) && changes.GetListenerCount() == 1,
                 "A page lost its typed argument or subscribed more than once.");
             changes.Trigger(score + 1);
-            Require(string.Equals(page.Text, $"Score: {score + 1}", StringComparison.Ordinal), "The open page did not receive the score update.");
+            expected = string.Create(CultureInfo.InvariantCulture, $"Score: {score + 1}");
+            Require(string.Equals(page.Text, expected, StringComparison.Ordinal), "The open page did not receive the score update.");
             return handle;
         }
 

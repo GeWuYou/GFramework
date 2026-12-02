@@ -12,13 +12,19 @@ const site = 'https://gewuyou.github.io'
 const zhPrefix = '/zh-CN'
 
 const samplesRoot = new URL('../../Samples/', import.meta.url)
+const commitSha = /^[0-9a-f]{40}$/i
 const sampleLink = /^(?:\.\.\/){2,3}Samples\/(.+)$/
 
 function buildRevision() {
-  const checkout = fileURLToPath(new URL('../../', import.meta.url))
-  const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: checkout, encoding: 'utf8' })
-  const revision = git.stdout?.trim()
-  return revision && /^[0-9a-f]{40}$/.test(revision) ? revision : null
+  const checkout = new URL('../../', import.meta.url)
+  if (existsSync(fileURLToPath(new URL('.git', checkout)))) {
+    const git = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: fileURLToPath(checkout), encoding: 'utf8' })
+    const revision = git.stdout?.trim()
+    if (revision && commitSha.test(revision)) return revision
+  }
+
+  const archiveRevision = process.env.GFRAMEWORK_DOCS_SOURCE_SHA
+  return archiveRevision && commitSha.test(archiveRevision) ? archiveRevision.toLowerCase() : null
 }
 
 const search: DefaultTheme.Config['search'] = {

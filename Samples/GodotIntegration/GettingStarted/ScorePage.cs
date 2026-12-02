@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Events;
@@ -55,6 +56,6 @@ public partial class ScorePage : Label, IGodotUiLifecycle
 
     private void ShowScore(int score)
     {
-        Text = $"Score: {score}";
+        Text = string.Create(CultureInfo.InvariantCulture, $"Score: {score}");
     }
 }
