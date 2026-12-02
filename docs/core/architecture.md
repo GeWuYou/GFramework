@@ -5,6 +5,26 @@ description: "Register services with standard DI and coordinate startup and shut
 
 # Application composition and lifecycle {#overview}
 
+<a id="core-only" name="core-only"></a>
+
+## Core-only console application
+
+Create a .NET console project and install only `GeWuYou.GFramework.Core` as a direct dependency. The package supplies its own transitive dependencies. Copy the [Core lifecycle example](../../Samples/MinimalApp/CoreOnlyLifecycle.cs) into the new project, replace `Program.cs` with this line, and run `dotnet run`.
+
+```bash
+dotnet new console -n CoreLifecycle
+cd CoreLifecycle
+dotnet add package GeWuYou.GFramework.Core --version 1.1.0
+```
+
+```csharp
+await MinimalApp.CoreOnlyLifecycle.RunAsync().ConfigureAwait(false);
+```
+
+<<< ../../Samples/MinimalApp/CoreOnlyLifecycle.cs{csharp}
+
+Expect `Started`, `Application work`, `Stopped`, and `Disposed` in that order. The `IDestroyable` callback stops business work, then the DI provider disposes the instance it created. When using a long-lived host, stop accepting work and join active operations before awaiting `DestroyAsync` at the host's shutdown boundary.
+
 ## Register and start {#registration}
 
 Register dependencies in `ConfigureServices`. Use standard DI registration for ordinary classes and `AddComponent` for services that need initialization or shutdown. Pass dependencies through constructors and use one registration key per component.

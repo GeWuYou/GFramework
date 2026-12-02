@@ -34,4 +34,29 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
 
 需要业务订阅时，实现 `IGodotUiLifecycle`，在 `OpenAsync` 准备状态，在 `CloseAsync` 解除订阅。打开时视图处于已挂载、隐藏状态。节点由视图租约释放。
 
+<a id="page-subscriptions" name="page-subscriptions"></a>
+
+## 管理强类型页面打开期间的订阅
+
+在 Godot .NET 工程中安装 `GeWuYou.GFramework.Godot`。沿用上面的宿主，使用一个[以 `ScorePage` 为根节点的 `PackedScene`](../../../Samples/GodotIntegration/GettingStarted/ScorePage.tscn)。让页面的事件生产者在 Godot 线程上工作，或先把更新分发到该线程再操作 `Control`。
+
+参考 [`ScorePage` 脚本](../../../Samples/GodotIntegration/GettingStarted/ScorePage.cs)。
+
+<<< ../../../Samples/GodotIntegration/GettingStarted/ScorePage.cs{csharp}
+
+在装配入口将这个场景作为 `scoreScene` 登记。使用该 registry、已挂载的根节点和 dispatcher 创建宿主的 `UiService`。绑定回调只保存强类型数据。页面挂载后在 `OpenAsync` 中订阅并持有返回的 `IDisposable`。服务调用 `CloseAsync`、节点触发 `_ExitTree` 时都释放订阅，先后执行也安全。
+
+```csharp
+var scoreChanged = new Event<int>();
+var scoreRoute = new UiRoute<int>("score");
+var routes = new UiRegistry();
+routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
+    (page, score, _) => page.Configure(scoreChanged, score));
+```
+
+使用同一个路由和事件实例连续打开、更新、关闭至少两轮。打开后检查初始参数和每次更新后的页面内容，等待 `ui.CloseAsync(handle)` 后检查监听数为零，并再次触发事件确认页面不再收到更新。可在[原生冒烟示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)中运行这些场景。
+
+- 从该页面返回和关闭句柄都会执行同样的清理。推入另一个页面可能仅隐藏旧页面并保留历史，原页面在真正关闭前仍持有打开期间的订阅。
+- 页面打开时，让宿主先等待 `ui.StopAsync()`，再移除挂载根节点或退出，监听者数量恢复为零。另启一次临时运行，直接移除挂载子树，也应通过 `_ExitTree` 释放监听。日常导航和关闭宿主通过服务完成，确保服务状态与场景树一致。
+
 将 Godot 动作交给 `GodotUiInputBridge` 做语义分发。在宿主退出时先等待 UI 停止，再移除挂载根。完整操作见[Godot 接入教程](../tutorials/godot-integration.md)。
