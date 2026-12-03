@@ -69,7 +69,7 @@ internal static class QuickStartSmoke
         host.Attach(view, 20, 1);
         try
         {
-            view.SetVisible(true);
+            view.SetVisible(visible: true);
             host.Focus(view);
             Require(dialogAction.HasFocus(), "Mount focused a control blocked by its parent instead of the dialog.");
             host.RestoreFocus(blocked);
