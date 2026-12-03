@@ -64,13 +64,18 @@ public partial class GodotUiRoot : Node, IUiHost
         if (view is not GodotUiView native || !native.IsAlive)
             return;
         var target = GodotUiView.EnumerateControls(native.Control).FirstOrDefault(control =>
-            control.FocusMode == Control.FocusModeEnum.All && control.IsVisibleInTree() && control is not BaseButton { Disabled: true });
+            CanReceiveFocus(control) && control.GetFocusModeWithOverride() == Control.FocusModeEnum.All);
         target?.GrabFocus();
     }
     /// <inheritdoc />
     public void RestoreFocus(object? bookmark)
     {
-        if (bookmark is Control control && GodotObject.IsInstanceValid(control) && control.IsInsideTree() && control.IsVisibleInTree() && control.FocusMode != Control.FocusModeEnum.None)
+        if (bookmark is Control control && GodotObject.IsInstanceValid(control) && CanReceiveFocus(control) &&
+            control.GetFocusModeWithOverride() != Control.FocusModeEnum.None)
             control.GrabFocus();
     }
+
+    private static bool CanReceiveFocus(Control control) =>
+        control.IsInsideTree() && control.IsVisibleInTree() && !control.IsQueuedForDeletion() &&
+        control is not BaseButton { Disabled: true };
 }

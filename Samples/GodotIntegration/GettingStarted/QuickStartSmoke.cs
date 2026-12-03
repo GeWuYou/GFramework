@@ -28,6 +28,7 @@ internal static class QuickStartSmoke
         await CheckFailedStartupAsync(root).ConfigureAwait(true);
         await CheckSceneRegistrationAsync(root).ConfigureAwait(true);
         await CheckPageSubscriptionsAsync(root).ConfigureAwait(true);
+        await CheckEffectiveFocusAsync(root).ConfigureAwait(true);
         var title = root.FindChild("Title", recursive: true, owned: false) as Label;
         Require(string.Equals(title?.Text, item.Title, StringComparison.Ordinal), "The page did not receive the registered resource.");
 
@@ -46,6 +47,56 @@ internal static class QuickStartSmoke
         Click(root, "OpenConfirm");
         await WaitAsync(root, () => root.FindChild("Cancel", recursive: true, owned: false) is not null).ConfigureAwait(true);
         // The host's outer self-check joins shutdown after this method returns, avoiding a startup/stop cycle.
+    }
+
+    private static async Task CheckEffectiveFocusAsync(QuickStartRoot root)
+    {
+        var page = new Control();
+        var background = new Control { FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled };
+        var blocked = new Button();
+        var disabled = new Button { Disabled = true };
+        var hidden = new Button { Visible = false };
+        var dialogAction = new Button();
+        background.AddChild(blocked);
+        page.AddChild(background);
+        page.AddChild(disabled);
+        page.AddChild(hidden);
+        page.AddChild(dialogAction);
+        var view = new GodotUiView(page, new UiRouteOptions());
+        await using var lifetime = view.ConfigureAwait(true);
+        var host = root.UiRoot;
+        var previous = host.CaptureFocus();
+        host.Attach(view, 20, 1);
+        try
+        {
+            view.SetVisible(true);
+            host.Focus(view);
+            Require(dialogAction.HasFocus(), "Mount focused a control blocked by its parent instead of the dialog.");
+            host.RestoreFocus(blocked);
+            host.RestoreFocus(disabled);
+            host.RestoreFocus(hidden);
+            Require(dialogAction.HasFocus(), "Restoration moved focus to an unavailable target.");
+
+            background.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Inherited;
+            host.RestoreFocus(blocked);
+            Require(blocked.HasFocus(), "Restoration did not return focus to the eligible background button.");
+            background.RemoveChild(blocked);
+            try
+            {
+                host.Focus(view);
+                host.RestoreFocus(blocked);
+                Require(dialogAction.HasFocus(), "Restoration did not ignore a detached bookmark.");
+            }
+            finally
+            {
+                blocked.Free();
+            }
+        }
+        finally
+        {
+            host.Detach(view);
+            host.RestoreFocus(previous);
+        }
     }
 
     private static async Task CheckPageSubscriptionsAsync(QuickStartRoot root)
