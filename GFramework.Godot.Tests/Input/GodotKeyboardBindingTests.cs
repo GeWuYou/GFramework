@@ -1,0 +1,54 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using Godot;
+using GFramework.Godot.Input;
+
+namespace GFramework.Godot.Tests.Input;
+
+/// <summary>Verifies the Godot keyboard identities that appear in persisted binding snapshots.</summary>
+[TestFixture]
+public sealed class GodotKeyboardBindingTests
+{
+    /// <summary>Checks that legacy unmodified codes still match the logical keycode.</summary>
+    [Test]
+    public void ParseKeepsLegacyLogicalKeycodes()
+    {
+        var binding = GodotKeyboardBinding.Parse("key:49");
+
+        Assert.That(binding, Is.EqualTo(new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Logical)));
+        Assert.That(binding.ToCode(), Is.EqualTo("key:49"));
+    }
+
+    /// <summary>Checks that mode, required modifiers, and physical location survive serialization.</summary>
+    [Test]
+    public void CodeRoundTripRetainsKeyboardMatchFields()
+    {
+        var bindings = new[]
+        {
+            new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Logical),
+            new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Logical, KeyModifierMask.MaskShift),
+            new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Logical, KeyModifierMask.MaskMeta),
+            new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Physical),
+            new GodotKeyboardBinding(Key.Shift, GodotKeyboardBinding.MatchMode.Physical, Location: KeyLocation.Left),
+            new GodotKeyboardBinding(Key.Shift, GodotKeyboardBinding.MatchMode.Physical, Location: KeyLocation.Right),
+            new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Label,
+                KeyModifierMask.MaskCmdOrCtrl | KeyModifierMask.MaskAlt),
+        };
+        var codes = bindings.Select(static binding => binding.ToCode()).ToArray();
+
+        Assert.That(codes, Is.Unique);
+        Assert.That(codes.Select(GodotKeyboardBinding.Parse), Is.EqualTo(bindings));
+    }
+
+    /// <summary>Rejects incomplete or unsupported native match identities.</summary>
+    /// <param name="code">The malformed snapshot code to decode.</param>
+    [TestCase("key:49:1:0")]
+    [TestCase("key:49:3:0:0")]
+    [TestCase("key:49:1:1:0")]
+    [TestCase("key:49:0:0:1")]
+    public void ParseRejectsInvalidKeyboardMatchFields(string code)
+    {
+        Assert.That(() => GodotKeyboardBinding.Parse(code), Throws.ArgumentException);
+    }
+}

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using Godot;
 using GFramework.Game.Abstractions.Input;
 using GFramework.Godot.Input;
 
@@ -12,6 +13,30 @@ namespace GFramework.Godot.Tests.Input;
 [TestFixture]
 public sealed class GodotInputBindingStoreTests
 {
+    /// <summary>Checks that swapping a chord only changes the action with that exact binding.</summary>
+    [Test]
+    public void SetPrimaryBindingSwapsOnlyTheMatchingChord()
+    {
+        var chordCode = new GodotKeyboardBinding(Key.Key1, GodotKeyboardBinding.MatchMode.Logical,
+            KeyModifierMask.MaskShift).ToCode();
+        var chord = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, chordCode,
+            "Shift+1");
+        var plain = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:49", "1");
+        var previous = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:80", "P");
+        var store = new GodotInputBindingStore(new FakeInputMapBackend(new InputBindingSnapshot(
+        [
+            new InputActionBinding("plain", [plain]),
+            new InputActionBinding("chord", [chord]),
+            new InputActionBinding("target", [previous]),
+        ])));
+
+        store.SetPrimaryBinding("target", chord);
+
+        Assert.That(store.GetBindings("plain").Bindings, Is.EqualTo((InputBindingDescriptor[])[plain]));
+        Assert.That(store.GetBindings("chord").Bindings, Is.EqualTo((InputBindingDescriptor[])[previous]));
+        Assert.That(store.GetBindings("target").Bindings, Is.EqualTo((InputBindingDescriptor[])[chord, previous]));
+    }
+
     /// <summary>
     ///     验证导出快照会反映后端提供的框架绑定描述。
     /// </summary>

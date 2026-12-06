@@ -23,13 +23,18 @@ internal static class GodotInputBindingCodec
 
         switch (inputEvent)
         {
-            case InputEventKey keyEvent:
-                var keyCode = GetKeyCode(keyEvent);
+            case InputEventKey keyEvent when GodotKeyboardBinding.TryRead(keyEvent, out var keyboardBinding):
+                var keyName = OS.GetKeycodeString(keyboardBinding.Code | (Key)keyEvent.GetModifiersMask());
+                if (keyboardBinding.Location != KeyLocation.Unspecified)
+                {
+                    keyName = $"{keyName} ({keyEvent.AsTextLocation()})";
+                }
+
                 binding = new InputBindingDescriptor(
                     InputDeviceKind.KeyboardMouse,
                     InputBindingKind.Key,
-string.Create(CultureInfo.InvariantCulture, $"key:{(int)keyCode}"),
-                    keyCode.ToString());
+                    keyboardBinding.ToCode(),
+                    keyName);
                 return true;
             case InputEventMouseButton mouseButtonEvent:
                 binding = new InputBindingDescriptor(
@@ -72,7 +77,7 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
 
         return binding.BindingKind switch
         {
-            InputBindingKind.Key => CreateKeyEvent(binding),
+            InputBindingKind.Key => GodotKeyboardBinding.Parse(binding.Code).CreateEvent(),
             InputBindingKind.MouseButton => CreateMouseButtonEvent(binding),
             InputBindingKind.GamepadButton => CreateGamepadButtonEvent(binding),
             InputBindingKind.GamepadAxis => CreateGamepadAxisEvent(binding),
@@ -106,16 +111,6 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
             InputDeviceKind.Gamepad,
             deviceIndex,
             "gamepad");
-    }
-
-    private static InputEventKey CreateKeyEvent(InputBindingDescriptor binding)
-    {
-        var code = ParseSingleSegment(binding.Code, "key");
-        return new InputEventKey
-        {
-            Keycode = (Key)code,
-            PhysicalKeycode = (Key)code,
-        };
     }
 
     private static InputEventMouseButton CreateMouseButtonEvent(InputBindingDescriptor binding)
@@ -175,11 +170,6 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
         }
 
         return value;
-    }
-
-    private static Key GetKeyCode(InputEventKey keyEvent)
-    {
-        return keyEvent.PhysicalKeycode != Key.None ? keyEvent.PhysicalKeycode : keyEvent.Keycode;
     }
 
     private static string GetAxisDisplayName(JoyAxis axis, float direction)
