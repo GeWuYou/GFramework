@@ -252,10 +252,21 @@ All generated or modified code MUST include clear and meaningful comments where 
 
 - Every non-trivial feature, bug fix, or behavior change MUST include tests or an explicit justification for why a test
   is not practical.
-- Public API changes must be covered by unit or integration tests.
+- Public API changes must be covered by unit or integration tests. Exercise the call through the owning module's
+  test project (for example, [Core tests](GFramework.Core.Tests/)) and assert the result, state change or rejection
+  visible to the caller.
 - When a public API defines multiple contract branches, tests MUST cover the meaningful variants, including null,
   empty, default, and filtered inputs when those branches change behavior.
-- Regression fixes should include a test that fails before the fix and passes after it.
+- During diagnosis, use a minimal reproduction. At commit preparation, run the same regression check against the
+  affected revision and the fix. Confirm that the old revision fails for the reported defect and the fix passes.
+  If reproduction depends on unavailable hardware or an intermittent condition, record what was observed and what
+  remains unverified.
+- Choose the lowest level that can expose the failure. Cover a rule's input variants there and add higher-level
+  coverage for distinct risks such as module wiring or consumer compilation. Derive expected results from the
+  documented contract or approved requirement.
+- A new end-to-end test requires a maintainer-approved core workflow and a specific failure that lower levels miss.
+  Start with one success path and add critical failures as needed. An existing sample or smoke test alone does
+  not establish approval. If no approved workflow covers the case, ask a maintainer before adding the test.
 
 ### Test Organization
 
@@ -268,13 +279,26 @@ All generated or modified code MUST include clear and meaningful comments where 
 
 ### Source Generator Tests
 
-- Source generator changes MUST be covered by generator tests.
-- Preserve snapshot-based verification patterns already used in the repository.
-- When generator behavior changes intentionally, update snapshots together with the implementation.
+Source generator changes MUST include generator tests. Select the fixture for the observable contract:
+
+- For a generator diagnostic, supply the triggering input and assert the expected diagnostic ID and severity,
+  plus any specified effect on emitted code. See the [unsupported runtime cases](GFramework.SourceGenerators.Tests/Cqrs/CqrsHandlerRegistryGeneratorTests.RuntimeContract.cs).
+- For generated source text, use the existing [snapshot fixtures](GFramework.SourceGenerators.Tests/Enums/EnumExtensionsGeneratorSnapshotTests.cs).
+  Review the diff against the intended output contract. Agents must obtain explicit human approval before creating
+  or refreshing a baseline from actual output, including a missing snapshot written by the test helper. When a
+  requirement changes, report the affected expectation, its old and new values, and the requirement authorizing it.
+- For consumer compilation, compile a minimal call site together with the generated sources and required references.
+  Assert the expected compiler diagnostics for both the call site and generated code. The
+  [CQRS generator fixture](GFramework.SourceGenerators.Tests/Cqrs/CqrsHandlerRegistryGeneratorTests.cs) captures both.
+  Use a runtime assertion when the contract also specifies what happens after the call.
 
 ### Validation Commands
 
-Use the smallest command set that proves the change, then expand if the change is cross-cutting.
+Run from the repository root with the SDK selected by [global.json](global.json) and the project's NuGet
+dependencies available for restore. Use the owning test project below and narrow it to the affected fixture with
+`--filter` when possible. For instance, run the rejection cases with
+`dotnet test GFramework.SourceGenerators.Tests -c Release --filter "FullyQualifiedName~UnsupportedRuntimeIsRejectedWithoutPartialRegistry"`.
+Confirm the intended cases actually ran. Expand the selection for cross-cutting changes.
 If a sandboxed agent run reports environment-specific .NET failures, rerun the same direct command outside the sandbox
 and treat that unsandboxed result as authoritative for validation and warning baselines.
 
