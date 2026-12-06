@@ -28,3 +28,7 @@ godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn
 godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --quickstart-smoke
 godot --headless --path Samples/GodotIntegration -- --smoke
 ```
+
+GettingStarted 的无头自检同时覆盖场景工厂的类型校验、绑定失败释放、按键创建，以及音效总线的父子路由。
+
+The GettingStarted smoke also checks typed binding and cleanup, registered scene creation, and audio bus routing.

@@ -10,3 +10,28 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 先等待模型加载，再应用到引擎。通过设置 UI 改变数据，在玩家确认时保存。验证项目中实际存在的 Audio Bus、窗口配置及本地化服务。
 
 游戏代码见[暂停和设置示例](../tutorials/godot-complete-project.md#pause-settings)。
+
+## 用一个设置控制多条音效总线
+
+在 Godot 的音频总线布局中，为每类音效保留独立的基础增益，再将它们发送到共同的音效父总线。父总线放在子总线左侧。下面是接入示例的布局。
+
+| 总线 | 发送到 | 布局初始增益 |
+| --- | --- | --- |
+| `Master` | 应用输出 | 0 dB |
+| `BGM` | `Master` | 0 dB |
+| `SFX` | `Master` | 0 dB |
+| `Interface` | `SFX` | -3 dB |
+| `Combat` | `SFX` | -6 dB |
+
+音效播放节点按用途选择 `Interface` 或 `Combat`。在组合根使用同一个宿主调度器给设置模型和设置系统接线。默认的 `AudioBusMap` 会把 `AudioSettings.SfxVolume` 应用到 `SFX`。
+
+```csharp
+model.RegisterApplicator(new GodotAudioSettings(model, new AudioBusMap()));
+var settings = new SettingsSystem(model, dispatcher: dispatcher);
+await model.InitializeAsync(cancellationToken);
+await settings.ApplyAllAsync(cancellationToken);
+```
+
+音效滑条为 50% 时，`SFX` 约为 -6.02 dB，两个子总线与 `SFX` 合计约为 -9.02 dB 与 -12.02 dB。若游戏提供独立静音开关，可在 Godot 线程调用 `AudioServer.SetBusMute` 切换父总线。重置会将滑条恢复为默认值，父总线的静音开关仍由游戏控制。滑条零值是音量下限，独立静音开关用于静音。
+
+[原生冒烟示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)在 `AudioServer` 中检查实际路由、父子增益、父总线静音和设置重置。
