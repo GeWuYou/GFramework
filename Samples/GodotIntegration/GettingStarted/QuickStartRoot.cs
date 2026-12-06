@@ -48,6 +48,7 @@ public partial class QuickStartRoot : Control
     private IUiService? _ui;
     private bool _closing;
     private bool _smoke;
+    private bool _diagnosticsExample;
     private bool _smokeStarted;
     private int _exitCode;
 
@@ -55,7 +56,9 @@ public partial class QuickStartRoot : Control
     public override void _Ready()
     {
         GetTree().AutoAcceptQuit = false;
-        _smoke = OS.GetCmdlineUserArgs().Contains("--quickstart-smoke", StringComparer.Ordinal);
+        var arguments = OS.GetCmdlineUserArgs();
+        _smoke = arguments.Contains("--quickstart-smoke", StringComparer.Ordinal);
+        _diagnosticsExample = arguments.Contains("--diagnostics-example", StringComparer.Ordinal);
         UiRoot = new GodotUiRoot { Name = "Ui" };
         var dispatcher = new SynchronizationContextGameDispatcher(SynchronizationContext.Current
             ?? throw new InvalidOperationException("Create the host on the Godot thread."));
@@ -67,7 +70,7 @@ public partial class QuickStartRoot : Control
     public override void _Process(double delta)
     {
         // Begin self-checks outside the architecture startup callback, which cannot reenter its own shutdown.
-        if (!_smoke || _smokeStarted || !_startup.IsCompleted)
+        if ((!_smoke && !_diagnosticsExample) || _smokeStarted || !_startup.IsCompleted)
             return;
         _smokeStarted = true;
         _ = ObserveSmokeAsync();
@@ -76,7 +79,12 @@ public partial class QuickStartRoot : Control
     private async Task ObserveSmokeAsync()
     {
         if (_exitCode == 0)
-            await ObserveAsync(() => QuickStartSmoke.RunAsync(this)).ConfigureAwait(true);
+        {
+            if (_smoke)
+                await ObserveAsync(() => QuickStartSmoke.RunAsync(this)).ConfigureAwait(true);
+            if (_diagnosticsExample && _exitCode == 0)
+                await ObserveAsync(LocalDiagnosticsExample.RunAsync).ConfigureAwait(true);
+        }
         await RequestQuitAsync().ConfigureAwait(true);
     }
 

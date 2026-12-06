@@ -32,3 +32,16 @@ godot --headless --path Samples/GodotIntegration -- --smoke
 GettingStarted 的无头自检同时覆盖场景工厂的类型校验、绑定失败释放、按键创建，以及音效总线的父子路由。
 
 The GettingStarted smoke also checks typed binding and cleanup, registered scene creation, and audio bus routing.
+
+## 场景工厂与本地诊断 · Scene factory and local diagnostics
+
+完成 Debug 构建和 Godot 导入后，可以由 Godot 测试项目运行场景工厂原生契约。将 `GFRAMEWORK_GODOT_TEST_EXECUTABLE` 指向 Godot .NET 可执行文件。
+
+```bash
+GFRAMEWORK_GODOT_TEST_EXECUTABLE="$(command -v godot)" dotnet test GFramework.Godot.Tests/GFramework.Godot.Tests.csproj -c Release --filter 'FullyQualifiedName=GFramework.Godot.Tests.Scene.GodotSceneFactoryTests.CreateTyped_RejectsInvalidRoots_InGodot'
+godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --diagnostics-example
+```
+
+诊断示例仅使用合成输入，输出默认、附带存档和附件超限三份 ZIP。终端会显示它们在 `user://diagnostics-example/` 下的路径。
+
+See the [local diagnostic export guide](https://gewuyou.github.io/GFramework/zh-CN/godot/storage#本地诊断包示例).

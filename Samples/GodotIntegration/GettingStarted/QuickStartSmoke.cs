@@ -203,6 +203,9 @@ internal static class QuickStartSmoke
         Require(ReferenceEquals(failure, expected) && QuickStartSceneProbe.Freed == freed + 3,
             "A binder that already freed its root must not cause a second release.");
 
+        await CheckInvalidBinderReturnsAsync(root, factory, scene, key).ConfigureAwait(true);
+        GD.Print("GFRAMEWORK_TYPED_NATIVE_SCENE_OWNERSHIP_PASS");
+
         var bound = factory.Create<QuickStartSceneProbe>(scene, key, node =>
         {
             Require(node.GetParent() is null && !node.IsInsideTree(), "Native binding ran after mounting.");
@@ -224,23 +227,57 @@ internal static class QuickStartSmoke
             await registered.OnUnloadAsync(CancellationToken.None).ConfigureAwait(true);
         }
 
-        await WaitAsync(root, () => QuickStartSceneProbe.Freed == freed + 5).ConfigureAwait(true);
+        await WaitAsync(root, () => QuickStartSceneProbe.Freed == freed + 8).ConfigureAwait(true);
         GD.Print("GFRAMEWORK_TYPED_NATIVE_SCENE_PASS");
+    }
+
+    /// <summary>Rejects each callback that returns normally after invalidating the factory's ownership.</summary>
+    private static async Task CheckInvalidBinderReturnsAsync(QuickStartRoot root, GodotSceneFactory factory,
+        PackedScene scene, string key)
+    {
+        var parent = new Node();
+        var freed = QuickStartSceneProbe.Freed;
+        try
+        {
+            CheckReturn(static node => node.Free(), "Free");
+            CheckReturn(static node => node.QueueFree(), "QueueFree");
+            CheckReturn(node => parent.AddChild(node), "reparent");
+            await root.ToSignal(root.GetTree(), SceneTree.SignalName.ProcessFrame);
+            Require(QuickStartSceneProbe.Freed == freed + 3 && parent.GetChildCount() == 0,
+                "Deferred deletion or parenting retained or released a rejected scene again.");
+        }
+        finally
+        {
+            parent.Free();
+        }
+
+        void CheckReturn(Action<QuickStartSceneProbe> bind, string operation)
+        {
+            var before = QuickStartSceneProbe.Freed;
+            var error = CaptureSceneFailure(() => factory.Create(scene, key, bind));
+            Require(error.Message.Contains(key, StringComparison.Ordinal) &&
+                    error.Message.Contains("must leave its root alive and unparented", StringComparison.Ordinal),
+                $"The ownership guard did not reject the {operation} callback.");
+            Require(QuickStartSceneProbe.Freed == before + 1 && parent.GetChildCount() == 0,
+                $"The {operation} callback left a native scene child behind or released it twice.");
+        }
     }
 
     /// <summary>Captures the original error without treating an unexpectedly created scene as a pass.</summary>
     private static InvalidOperationException CaptureSceneFailure(Func<ISceneBehavior> create)
     {
+        ISceneBehavior behavior;
         try
         {
-            var behavior = create();
-            ((Node)behavior.Original).Free();
+            behavior = create();
         }
         catch (InvalidOperationException exception)
         {
             return exception;
         }
 
+        if (behavior.Original is Node node && GodotObject.IsInstanceValid(node))
+            node.Free();
         throw new InvalidOperationException("The invalid native scene was created.");
     }
 
