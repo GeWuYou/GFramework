@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Game.Abstractions.Scene;
+using Godot;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -17,18 +18,71 @@ public sealed class GodotSceneFactory(IGodotSceneRegistry registry, ILogger<Godo
     private readonly ILogger<GodotSceneFactory> _logger = logger ?? NullLogger<GodotSceneFactory>.Instance;
 
     /// <inheritdoc />
-    public ISceneBehavior Create(string sceneKey)
+    public ISceneBehavior Create(string sceneKey) => CreateCore(_registry.Get(sceneKey), sceneKey, bind: null);
+
+    /// <summary>Creates a typed native scene and binds its dependencies before the scene is mounted.</summary>
+    /// <typeparam name="TNode">The expected root node type.</typeparam>
+    /// <param name="scene">The borrowed scene resource to instantiate.</param>
+    /// <param name="sceneKey">The key carried by the scene behavior.</param>
+    /// <param name="bind">Configures the detached root and leaves it alive, unqueued and unparented.</param>
+    /// <returns>The scene behavior that takes ownership of the configured root.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="scene"/> or <paramref name="bind"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sceneKey"/> is null, empty, or whitespace.</exception>
+    /// <exception cref="InvalidOperationException">The root has the wrong type or the callback invalidates its ownership.</exception>
+    /// <remarks>
+    /// Call on the owning Godot thread, for example from an <see cref="ISceneFactory"/> invoked by the scene router.
+    /// The factory reclaims the new root if type validation, binding, or behavior creation fails.
+    /// The callback exception is propagated to the caller.
+    /// </remarks>
+    public ISceneBehavior Create<TNode>(PackedScene scene, string sceneKey, Action<TNode> bind)
+        where TNode : Node
     {
-        var node = _registry.Get(sceneKey).Instantiate();
+        ArgumentNullException.ThrowIfNull(scene);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sceneKey);
+        ArgumentNullException.ThrowIfNull(bind);
+
+        return CreateCore(scene, sceneKey, node =>
+        {
+            if (node is not TNode typed)
+            {
+                var actualType = node?.GetType().FullName ?? "no root";
+                throw new InvalidOperationException(
+                    $"Scene '{sceneKey}' ({scene.ResourcePath}) requires a root assignable to '{typeof(TNode).FullName}', " +
+                    $"but instantiated '{actualType}'.");
+            }
+
+            bind(typed);
+            if (!GodotObject.IsInstanceValid(typed) || typed.IsQueuedForDeletion() || typed.GetParent() is not null)
+            {
+                throw new InvalidOperationException(
+                    $"The binder for scene '{sceneKey}' must leave its root alive and unparented.");
+            }
+        });
+    }
+
+    /// <summary>Owns the detached root until an initialized scene behavior is returned.</summary>
+    private ISceneBehavior CreateCore(PackedScene scene, string sceneKey, Action<Node>? bind)
+    {
+        var node = scene.Instantiate();
         try
         {
-            var behavior = node is ISceneBehaviorProvider provider ? provider.GetScene() : SceneBehaviorFactory.Create(node, sceneKey);
+            bind?.Invoke(node);
+            var behavior = node is ISceneBehaviorProvider provider
+                ? provider.GetScene()
+                : SceneBehaviorFactory.Create(node, sceneKey);
             if (_logger.IsEnabled(LogLevel.Debug))
             {
                 _logger.LogDebug("Created scene {SceneKey}", sceneKey);
             }
+
             return behavior;
         }
-        catch { node.Free(); throw; }
+        catch
+        {
+            // A callback that freed its root must not turn its original failure into a double free.
+            if (GodotObject.IsInstanceValid(node))
+                node.Free();
+            throw;
+        }
     }
 }

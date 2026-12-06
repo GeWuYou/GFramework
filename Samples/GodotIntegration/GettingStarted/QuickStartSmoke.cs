@@ -7,9 +7,19 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Events;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Scene;
+using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Abstractions.UI;
+using GFramework.Game.Data;
 using GFramework.Game.Runtime;
+using GFramework.Game.Serializer;
+using GFramework.Game.Setting;
 using GFramework.Game.UI;
+using GFramework.Godot.Scene;
+using GFramework.Godot.Setting;
+using GFramework.Godot.Setting.Data;
+using GFramework.Godot.Storage;
 using GFramework.Godot.UI;
 using Godot;
 
@@ -27,6 +37,8 @@ internal static class QuickStartSmoke
         ExpectRejected(() => QuickStartResources.CreateIndex([null!]));
         await CheckFailedStartupAsync(root).ConfigureAwait(true);
         await CheckSceneRegistrationAsync(root).ConfigureAwait(true);
+        await CheckNativeSceneFactoryAsync(root).ConfigureAwait(true);
+        await CheckAudioBusHierarchyAsync().ConfigureAwait(true);
         await CheckPageSubscriptionsAsync(root).ConfigureAwait(true);
         await CheckEffectiveFocusAsync(root).ConfigureAwait(true);
         var title = root.FindChild("Title", recursive: true, owned: false) as Label;
@@ -157,6 +169,186 @@ internal static class QuickStartSmoke
             Require(changes.GetListenerCount() == 0, "The closed page still owns a subscription.");
             changes.Trigger(score);
         }
+    }
+
+    /// <summary>Verifies typed binding and ownership on the same native factory used by registry callers.</summary>
+    private static async Task CheckNativeSceneFactoryAsync(QuickStartRoot root)
+    {
+        const string key = "native_scene";
+        using var scene = new PackedScene();
+        PackSceneProbe(scene);
+        var registry = new GodotSceneRegistry();
+        registry.Registry(key, scene);
+        var factory = new GodotSceneFactory(registry);
+
+        var freed = QuickStartSceneProbe.Freed;
+        var mismatch = CaptureSceneFailure(() => factory.Create<Node2D>(scene, key, _ =>
+            throw new InvalidOperationException("Mismatched root reached the binder.")));
+        Require(mismatch.Message.Contains(key, StringComparison.Ordinal) &&
+                mismatch.Message.Contains(nameof(Node2D), StringComparison.Ordinal) &&
+                mismatch.Message.Contains(nameof(QuickStartSceneProbe), StringComparison.Ordinal),
+            "The native scene mismatch lost the key or root types.");
+        Require(QuickStartSceneProbe.Freed == freed + 1, "A wrong-type native scene root must be freed once.");
+
+        var expected = new InvalidOperationException("Expected native scene binding failure.");
+        var failure = CaptureSceneFailure(() => factory.Create<QuickStartSceneProbe>(scene, key, _ => throw expected));
+        Require(ReferenceEquals(failure, expected) && QuickStartSceneProbe.Freed == freed + 2,
+            "A binding failure must preserve the original exception and free its native scene.");
+
+        failure = CaptureSceneFailure(() => factory.Create<QuickStartSceneProbe>(scene, key, node =>
+        {
+            node.Free();
+            throw expected;
+        }));
+        Require(ReferenceEquals(failure, expected) && QuickStartSceneProbe.Freed == freed + 3,
+            "A binder that already freed its root must not cause a second release.");
+
+        await CheckInvalidBinderReturnsAsync(root, factory, scene, key).ConfigureAwait(true);
+        GD.Print("GFRAMEWORK_TYPED_NATIVE_SCENE_OWNERSHIP_PASS");
+
+        var bound = factory.Create<QuickStartSceneProbe>(scene, key, node =>
+        {
+            Require(node.GetParent() is null && !node.IsInsideTree(), "Native binding ran after mounting.");
+            node.MouseFilter = Control.MouseFilterEnum.Ignore;
+        });
+        var registered = factory.Create(key);
+        try
+        {
+            Require(bound is ControlSceneBehavior { Original: QuickStartSceneProbe probe } &&
+                    probe.MouseFilter == Control.MouseFilterEnum.Ignore && string.Equals(bound.Key, key, StringComparison.Ordinal),
+                "The typed native scene lost its configured root or behavior.");
+            Require(registered is ControlSceneBehavior { Original: QuickStartSceneProbe } &&
+                    string.Equals(registered.Key, key, StringComparison.Ordinal),
+                "The registered factory no longer creates the original behavior.");
+        }
+        finally
+        {
+            await bound.OnUnloadAsync(CancellationToken.None).ConfigureAwait(true);
+            await registered.OnUnloadAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+
+        await WaitAsync(root, () => QuickStartSceneProbe.Freed == freed + 8).ConfigureAwait(true);
+        GD.Print("GFRAMEWORK_TYPED_NATIVE_SCENE_PASS");
+    }
+
+    /// <summary>Rejects each callback that returns normally after invalidating the factory's ownership.</summary>
+    private static async Task CheckInvalidBinderReturnsAsync(QuickStartRoot root, GodotSceneFactory factory,
+        PackedScene scene, string key)
+    {
+        var parent = new Node();
+        var freed = QuickStartSceneProbe.Freed;
+        try
+        {
+            CheckReturn(static node => node.Free(), "Free");
+            CheckReturn(static node => node.QueueFree(), "QueueFree");
+            CheckReturn(node => parent.AddChild(node), "reparent");
+            await root.ToSignal(root.GetTree(), SceneTree.SignalName.ProcessFrame);
+            Require(QuickStartSceneProbe.Freed == freed + 3 && parent.GetChildCount() == 0,
+                "Deferred deletion or parenting retained or released a rejected scene again.");
+        }
+        finally
+        {
+            parent.Free();
+        }
+
+        void CheckReturn(Action<QuickStartSceneProbe> bind, string operation)
+        {
+            var before = QuickStartSceneProbe.Freed;
+            var error = CaptureSceneFailure(() => factory.Create(scene, key, bind));
+            Require(error.Message.Contains(key, StringComparison.Ordinal) &&
+                    error.Message.Contains("must leave its root alive and unparented", StringComparison.Ordinal),
+                $"The ownership guard did not reject the {operation} callback.");
+            Require(QuickStartSceneProbe.Freed == before + 1 && parent.GetChildCount() == 0,
+                $"The {operation} callback left a native scene child behind or released it twice.");
+        }
+    }
+
+    /// <summary>Captures the original error without treating an unexpectedly created scene as a pass.</summary>
+    private static InvalidOperationException CaptureSceneFailure(Func<ISceneBehavior> create)
+    {
+        ISceneBehavior behavior;
+        try
+        {
+            behavior = create();
+        }
+        catch (InvalidOperationException exception)
+        {
+            return exception;
+        }
+
+        if (behavior.Original is Node node && GodotObject.IsInstanceValid(node))
+            node.Free();
+        throw new InvalidOperationException("The invalid native scene was created.");
+    }
+
+    /// <summary>Compares parent gain, native mute, and reset with fixed gains on the routed children.</summary>
+    private static async Task CheckAudioBusHierarchyAsync()
+    {
+        using var originalLayout = AudioServer.GenerateBusLayout();
+        try
+        {
+            AudioServer.BusCount = 5;
+            ConfigureBus(1, "BGM", "Master", 0f);
+            ConfigureBus(2, "SFX", "Master", 0f);
+            ConfigureBus(3, "Interface", "SFX", -3f);
+            ConfigureBus(4, "Combat", "SFX", -6f);
+
+            var dispatcher = new SynchronizationContextGameDispatcher(SynchronizationContext.Current
+                ?? throw new InvalidOperationException("Audio settings require the owning context."));
+            var serializer = new JsonSerializer();
+            using var storage = new GodotFileStorage(serializer);
+            var repository = new UnifiedSettingsDataRepository(storage, serializer);
+            var model = new SettingsModel<UnifiedSettingsDataRepository>(new AudioLocationProvider(), repository,
+                dispatcher: dispatcher);
+            var audio = new GodotAudioSettings(model, new AudioBusMap());
+            model.RegisterApplicator(audio);
+            var settings = new SettingsSystem(model, dispatcher: dispatcher);
+
+            var data = model.GetData<AudioSettings>();
+            data.SfxVolume = 0.5f;
+            await settings.ApplyAllAsync(CancellationToken.None).ConfigureAwait(true);
+            CheckSfxGain(Mathf.LinearToDb(0.5f));
+
+            // A game's separate mute toggle acts on the parent and survives changes to slider gain.
+            AudioServer.SetBusMute(2, enable: true);
+            await settings.ResetAllAsync(CancellationToken.None).ConfigureAwait(true);
+            Require(AudioServer.IsBusMute(2) && !AudioServer.IsBusMute(3) && !AudioServer.IsBusMute(4),
+                "Reset changed the separate mute state or muted individual child buses.");
+            Require(Mathf.IsEqualApprox(data.SfxVolume, 0.8f), "Reset did not restore the default SFX volume.");
+            CheckSfxGain(Mathf.LinearToDb(0.8f));
+            AudioServer.SetBusMute(2, enable: false);
+            Require(!AudioServer.IsBusMute(2), "The parent could not be unmuted.");
+            GD.Print("GFRAMEWORK_AUDIO_BUS_HIERARCHY_PASS");
+        }
+        finally
+        {
+            AudioServer.SetBusLayout(originalLayout);
+        }
+
+        static void ConfigureBus(int index, string name, string send, float gainDb)
+        {
+            AudioServer.SetBusName(index, name);
+            AudioServer.SetBusSend(index, send);
+            AudioServer.SetBusVolumeDb(index, gainDb);
+            AudioServer.SetBusMute(index, enable: false);
+        }
+
+        static void CheckSfxGain(float gainDb)
+        {
+            Require(AudioServer.GetBusSend(3) == "SFX" && AudioServer.GetBusSend(4) == "SFX",
+                "The sound effects buses do not route to their common parent.");
+            Require(Mathf.IsEqualApprox(AudioServer.GetBusVolumeDb(2), gainDb) &&
+                    Mathf.IsEqualApprox(AudioServer.GetBusVolumeDb(3), -3f) &&
+                    Mathf.IsEqualApprox(AudioServer.GetBusVolumeDb(4), -6f),
+                "Applying the slider changed a child gain instead of its parent.");
+        }
+    }
+
+    /// <summary>Supplies the sample settings section key without accessing storage in the audio smoke.</summary>
+    private sealed class AudioLocationProvider : IDataLocationProvider
+    {
+        /// <inheritdoc />
+        public IDataLocation GetLocation(Type type) => new DemoSettingsLocation();
     }
 
     private static async Task CheckSceneRegistrationAsync(QuickStartRoot root)

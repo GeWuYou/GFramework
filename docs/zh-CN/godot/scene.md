@@ -9,10 +9,26 @@ description: "把 PackedScene 接到通用场景路由器。"
 
 ```csharp
 var registry = new GodotSceneRegistry();
-registry.Register("play", GD.Load<PackedScene>("res://scenes/play.tscn"));
+registry.Registry("play", GD.Load<PackedScene>("res://scenes/play.tscn"));
 var factory = new GodotSceneFactory(registry);
 await using var scenes = new SceneRouter(factory, sceneRoot, dispatcher);
 await scenes.ReplaceAsync("play", cancellationToken: cancellationToken);
 ```
 
 `sceneRoot` 与 `dispatcher` 由宿主提供。停机时先等待路由器关闭，再释放场景树中的根。操作说明见[场景路由](../game/scene.md)。
+
+## 在挂载前绑定场景根节点
+
+场景需要从宿主接收配置时，在项目的 `ISceneFactory.Create(string sceneKey)` 实现中调用强类型重载。例如，UI 容器需要将未处理的鼠标事件留给底层控件：
+
+```csharp
+// 在 Godot 线程上执行。scene 是宿主提供的 PackedScene。
+return factory.Create<Control>(scene, sceneKey, static root =>
+{
+    root.MouseFilter = Control.MouseFilterEnum.Ignore;
+});
+```
+
+回调收到的是尚未挂载的根节点。可以在回调中赋值或注入依赖，并将完整场景的挂载交给 `SceneRouter`。需要访问场景树的工作放到节点的 `_Ready`。工厂在绑定后选择节点提供的行为或按原生节点类型创建行为。根类型不符时，异常包含场景键、资源路径和类型。校验、绑定或行为创建失败时，工厂会回收新实例。
+
+[原生接入示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)覆盖挂载前绑定、类型错误、绑定抛错时释放实例，以及按键创建场景。
