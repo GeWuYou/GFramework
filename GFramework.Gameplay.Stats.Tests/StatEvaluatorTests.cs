@@ -36,6 +36,16 @@ public sealed class StatEvaluatorTests
         ]), Is.EqualTo(22f));
     }
 
+    /// <summary>Minimum caps values above the operand and preserves lower values.</summary>
+    [TestCase(24f, 18f, 18f)]
+    [TestCase(12f, 18f, 12f)]
+    public void MinimumAppliesAnUpperBound(float baseValue, float upperBound, float expected)
+    {
+        var result = StatEvaluator.Evaluate(baseValue, [new(StatOperationKind.Minimum, upperBound)]);
+
+        Assert.That(result, Is.EqualTo(expected));
+    }
+
     /// <summary>Unsupported operators are rejected at the public boundary.</summary>
     [Test]
     public void RejectsUnknownOperation()

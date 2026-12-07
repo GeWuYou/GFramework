@@ -1,6 +1,9 @@
 # Gameplay Stats
 
-Use this optional .NET package to apply ordered numeric modifiers to a base value.
+Use this standalone .NET package to apply ordered numeric modifiers to a base value.
+Install `GeWuYou.GFramework.Gameplay.Stats` separately from the `GeWuYou.GFramework`
+meta-package. Referencing Stats is the only setup a plain .NET 8+ project needs.
+Core, Game, and source generators are independent choices for other capabilities.
 
 ~~~csharp
 using GFramework.Gameplay.Stats;
