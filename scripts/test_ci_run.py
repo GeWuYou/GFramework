@@ -124,6 +124,19 @@ class RunTests(unittest.TestCase):
             self.assertIn("::error::Test project failed (1): Tests/Tests.csproj", output.getvalue())
             self.assertIn("failed test host", (Path(folder) / "TestResults/Tests.console.log").read_text())
 
+    def test_core_test_filter_builds_core_primary_framework_for_packaging_fixture(self):
+        core = "GFramework.Core/GFramework.Core.csproj"
+        tests = "GFramework.Core.Tests/GFramework.Core.Tests.csproj"
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch("ci_run.ROOT", Path(folder)),
+            patch("ci_run.command") as command,
+        ):
+            ci_run.build({"full": False, "build_projects": [tests], "pack_projects": []})
+            data = json.loads((Path(folder) / ".local/ci/affected.slnf").read_text())
+            self.assertEqual(data["solution"]["projects"], [tests, core])
+            self.assertEqual(command.call_count, 2)
+
     def test_build_uses_single_solution_filter_and_pack_targets(self):
         with tempfile.TemporaryDirectory() as folder, patch("ci_run.ROOT", Path(folder)), \
                 patch("ci_run.command") as command:

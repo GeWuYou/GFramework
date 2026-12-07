@@ -1,0 +1,12 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "x-gframework-config-path": "config/potion",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "attackMultiplier", "rounds"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "attackMultiplier": { "type": "number", "minimum": 1, "maximum": 4 },
+    "rounds": { "type": "integer", "minimum": 1, "maximum": 20 }
+  }
+}

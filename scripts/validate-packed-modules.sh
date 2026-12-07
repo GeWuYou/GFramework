@@ -34,6 +34,7 @@ expected_packages=(
   "GeWuYou.GFramework.Game.Harmony"
   "GeWuYou.GFramework.Game.Abstractions"
   "GeWuYou.GFramework.Game.SourceGenerators"
+  "GeWuYou.GFramework.Gameplay.Stats"
   "GeWuYou.GFramework.Godot"
   "GeWuYou.GFramework.Godot.SourceGenerators"
 )

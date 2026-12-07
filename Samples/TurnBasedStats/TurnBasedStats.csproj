@@ -1,0 +1,22 @@
+<!--
+  Copyright (c) 2025-2026 GeWuYou
+  SPDX-License-Identifier: Apache-2.0
+-->
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="GeWuYou.GFramework.Game" Version="1.2.1"/>
+        <PackageReference Include="GeWuYou.GFramework.Game.SourceGenerators" Version="1.2.1" PrivateAssets="all"/>
+        <ProjectReference Include="../../GFramework.Gameplay.Stats/GFramework.Gameplay.Stats.csproj"
+                          Condition="'$(StatsPackageVersion)' == ''"/>
+        <PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" Version="$(StatsPackageVersion)"
+                          Condition="'$(StatsPackageVersion)' != ''"/>
+        <None Update="config/**/*.yaml;schemas/**/*.json" CopyToOutputDirectory="PreserveNewest"/>
+    </ItemGroup>
+</Project>

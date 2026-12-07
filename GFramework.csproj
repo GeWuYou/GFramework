@@ -179,5 +179,8 @@
         <Compile Remove="GFramework.Game.Harmony*/**" />
         <None Remove="GFramework.Game.Harmony*/**" />
         <EmbeddedResource Remove="GFramework.Game.Harmony*/**" />
+        <Compile Remove="GFramework.Gameplay.Stats*/**" />
+        <None Remove="GFramework.Gameplay.Stats*/**" />
+        <EmbeddedResource Remove="GFramework.Gameplay.Stats*/**" />
     </ItemGroup>
 </Project>
