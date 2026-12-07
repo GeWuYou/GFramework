@@ -13,5 +13,5 @@ public enum StatOperationKind
     /// <summary>Keeps the smaller of the current value and the operand.</summary>
     Minimum,
     /// <summary>Keeps the larger of the current value and the operand.</summary>
-    Maximum
+    Maximum,
 }

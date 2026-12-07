@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Linq;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Config;
@@ -27,21 +28,21 @@ var potions = registry.GetTable<string, PotionConfig>("potion").All()
 
 const float baseAttack = 10f;
 const float equipmentBonus = 4f;
-Console.WriteLine(FormattableString.Invariant($"Equipment only: {Attack(1f):0.##}"));
+Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Equipment only: {Attack(1f):0.##}"));
 var lastRound = potions.Length == 0 ? 1 : potions.Max(static potion => potion.Rounds) + 1;
 var activeModifiers = new StatOperation[potions.Length];
 for (var round = 1; round <= lastRound; round++)
 {
     var active = 0;
-    foreach (var potion in potions)
+    foreach (var (attackMultiplier, rounds) in potions)
     {
-        if (round <= potion.Rounds)
-            activeModifiers[active++] = new StatOperation(StatOperationKind.Maximum, potion.AttackMultiplier);
+        if (round <= rounds)
+            activeModifiers[active++] = new StatOperation(StatOperationKind.Maximum, attackMultiplier);
     }
 
     var strongest = StatEvaluator.Evaluate(1f, activeModifiers.AsSpan(0, active));
     // Potion eligibility belongs to this game's turn counter. The two modifier groups compose in order.
-    Console.WriteLine(FormattableString.Invariant($"Round {round}: {Attack(strongest):0.##}"));
+    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"Round {round}: {Attack(strongest):0.##}"));
 }
 
 return 0;
@@ -49,5 +50,5 @@ return 0;
 static float Attack(float potionMultiplier) => StatEvaluator.Evaluate(baseAttack,
 [
     new(StatOperationKind.Add, equipmentBonus),
-    new(StatOperationKind.Multiply, potionMultiplier)
+    new(StatOperationKind.Multiply, potionMultiplier),
 ]);

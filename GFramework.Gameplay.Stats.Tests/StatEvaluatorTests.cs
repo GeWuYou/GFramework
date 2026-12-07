@@ -26,13 +26,13 @@ public sealed class StatEvaluatorTests
             new(StatOperationKind.Add, 2f),
             new(StatOperationKind.Multiply, 2f),
             new(StatOperationKind.Minimum, 18f),
-            new(StatOperationKind.Maximum, 20f)
+            new(StatOperationKind.Maximum, 20f),
         ]);
         Assert.That(result, Is.EqualTo(20f));
         Assert.That(StatEvaluator.Evaluate(10f,
         [
             new(StatOperationKind.Multiply, 2f),
-            new(StatOperationKind.Add, 2f)
+            new(StatOperationKind.Add, 2f),
         ]), Is.EqualTo(22f));
     }
 

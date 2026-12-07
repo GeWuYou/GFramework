@@ -29,7 +29,7 @@ public static class StatEvaluator
                 StatOperationKind.Minimum => MathF.Min(value, operation.Operand),
                 StatOperationKind.Maximum => MathF.Max(value, operation.Operand),
                 _ => throw new ArgumentOutOfRangeException(nameof(operations), operation.Kind,
-                    "Unknown stat operation.")
+                    "Unknown stat operation."),
             };
         }
 
