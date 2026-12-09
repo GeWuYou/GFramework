@@ -9,6 +9,7 @@ namespace GFramework.Godot.Input;
 /// <summary>
 ///     负责在 Godot 原生输入事件与框架绑定描述之间做双向转换。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 internal static class GodotInputBindingCodec
 {
     /// <summary>

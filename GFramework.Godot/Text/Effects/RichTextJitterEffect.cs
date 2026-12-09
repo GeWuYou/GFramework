@@ -13,6 +13,7 @@ namespace GFramework.Godot.Text.Effects;
 /// </remarks>
 [GlobalClass]
 [Tool]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class RichTextJitterEffect : RichTextEffectBase
 {
     private readonly bool _animatedEffectsEnabled;

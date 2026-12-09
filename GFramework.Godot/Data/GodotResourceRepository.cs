@@ -28,6 +28,7 @@ namespace GFramework.Godot.Data;
 /// 创建资源仓储实例。
 /// </remarks>
 /// <param name="logger">标准日志记录器；依赖注入容器会自动提供，手动创建时可省略。</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepository<TKey, TResource>>? logger = null)
     : IResourceRepository<TKey, TResource>
     where TResource : Resource, IHasKey<TKey>

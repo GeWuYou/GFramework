@@ -7,6 +7,7 @@ namespace GFramework.Godot.UI;
 
 /// <summary>Connects unhandled native Cancel input to the UI service, leaving native control navigation intact.</summary>
 /// <remarks>The host supplies its observed asynchronous action boundary; all action failures remain visible to that host.</remarks>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GodotUiInputBridge : Node
 {
     /// <summary>Gets or sets the service belonging to this scene tree.</summary>

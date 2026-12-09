@@ -8,6 +8,7 @@ namespace GFramework.Godot.UI;
 
 /// <summary>Default native UI host. Visual layers, modal shields and focus are mounted beneath this node.</summary>
 /// <remarks>Attach it before constructing UiService. Stop the service before freeing this root.</remarks>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GodotUiRoot : Node, IUiHost
 {
     private readonly Dictionary<int, CanvasLayer> _layers = [];

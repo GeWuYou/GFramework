@@ -7,6 +7,7 @@ namespace GFramework.Godot.UI;
 
 /// <summary>Owns a Godot Control instance and preserves its authored input settings across activation changes.</summary>
 /// <remarks>The UI service disposes this lease on the Godot thread. Scene scripts never need a page-provider interface.</remarks>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public sealed class GodotUiView : IUiView, IUiActionTarget
 {
     private readonly Dictionary<Control, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> _input = [];

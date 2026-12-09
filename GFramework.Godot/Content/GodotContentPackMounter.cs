@@ -15,6 +15,7 @@ namespace GFramework.Godot.Content;
 /// before mounting, disables file replacement and fails closed after a native mount failure.
 /// Godot has no matching unmount API: a failed mount session requires process restart.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public sealed class GodotContentPackMounter
 {
     private readonly Func<GodotContentPackDescriptor, string, bool>? _trust;

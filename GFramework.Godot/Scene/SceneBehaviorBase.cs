@@ -27,6 +27,7 @@ namespace GFramework.Godot.Scene;
 /// </remarks>
 /// <param name="owner">场景节点的所有者实例。</param>
 /// <param name="key">场景的唯一标识键。</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public abstract class SceneBehaviorBase<T>(T owner, string key) : ISceneBehavior
     where T : Node
 {

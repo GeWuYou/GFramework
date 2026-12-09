@@ -20,6 +20,7 @@ namespace GFramework.Godot.Scene;
 ///     场景行为工厂类，根据节点类型自动创建合适的场景行为实例。
 ///     使用模式匹配选择最适合的行为类型。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public static class SceneBehaviorFactory
 {
     /// <summary>

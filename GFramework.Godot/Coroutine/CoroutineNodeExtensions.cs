@@ -20,6 +20,7 @@ namespace GFramework.Godot.Coroutine;
 /// <summary>
 /// 提供协程相关的扩展方法，用于在Godot环境中管理协程的生命周期。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public static class CoroutineNodeExtensions
 {
     /// <summary>

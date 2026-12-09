@@ -24,4 +24,5 @@ namespace GFramework.Godot.Scene;
 /// </remarks>
 /// <param name="owner">2D 场景节点的所有者实例。</param>
 /// <param name="key">场景的唯一标识键。</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public sealed class Node2DSceneBehavior(Node2D owner, string key) : SceneBehaviorBase<Node2D>(owner, key);

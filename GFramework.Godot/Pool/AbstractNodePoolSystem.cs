@@ -11,6 +11,7 @@ namespace GFramework.Godot.Pool;
 /// </summary>
 /// <typeparam name="TKey">用作键的类型，必须不为null</typeparam>
 /// <typeparam name="TNode">节点类型，必须继承自Node并实现IPoolableNode接口</typeparam>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public abstract class AbstractNodePoolSystem<TKey, TNode>
     : AbstractObjectPoolSystem<TKey, TNode>
     where TKey : notnull

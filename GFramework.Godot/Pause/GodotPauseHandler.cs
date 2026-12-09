@@ -14,6 +14,7 @@ namespace GFramework.Godot.Pause;
 /// 创建 Godot 暂停处理器
 /// </remarks>
 /// <param name="tree">场景树</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public class GodotPauseHandler(SceneTree tree) : IPauseHandler
 {
     private readonly SceneTree _tree = tree ?? throw new ArgumentNullException(nameof(tree));

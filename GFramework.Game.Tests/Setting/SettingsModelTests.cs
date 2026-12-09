@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.IO;
 using System.Reflection;
 using System.Threading;
 using GFramework.Core.Abstractions.Architectures;
@@ -8,6 +9,7 @@ using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Enums;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Setting;
+using GFramework.Game.Setting.Events;
 
 namespace GFramework.Game.Tests.Setting;
 
@@ -196,6 +198,122 @@ public sealed class SettingsModelTests
         await Assert.CatchAsync<InvalidOperationException>(() => model.SaveAllAsync());
 
         Assert.That(notifications, Is.Empty);
+    }
+
+    /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
+    [Test]
+    public void Constructor_ShouldValidateRequiredDependencies()
+    {
+        var locationProvider = new TestDataLocationProvider();
+        var repository = new FakeSettingsDataRepository();
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentNullException>(() => _ = new SettingsModel<FakeSettingsDataRepository>(null!, repository));
+            Assert.Throws<ArgumentNullException>(() => _ = new SettingsModel<FakeSettingsDataRepository>(locationProvider, null!));
+        });
+    }
+
+    /// <summary>验证应用器注册、查询、SaveAllAsync、ApplyAllAsync、Reset 与 ResetAll 的完整生命周期事件。</summary>
+    [Test]
+    public async Task ApplicatorLifecycle_SaveApplyAndReset_ShouldNotifyAndMutateState()
+    {
+        var repository = new FakeSettingsDataRepository();
+        var notifications = new List<object>();
+        var model = new SettingsModel<FakeSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            publishEvent: notifications.Add);
+
+        var applicator = new RecordingApplicator();
+        model.RegisterApplicator(applicator);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetApplicator<RecordingApplicator>(), Is.SameAs(applicator));
+            Assert.That(model.GetApplicator<FailingApplicator>(), Is.Null);
+            Assert.That(model.AllApplicators(), Contains.Item(applicator));
+            Assert.That(model.AllData(), Contains.Item(applicator.SettingsData));
+        });
+
+        applicator.SettingsData.Value = "custom";
+        await model.SaveAllAsync().ConfigureAwait(false);
+        await model.ApplyAllAsync().ConfigureAwait(false);
+        model.Reset<TestSettingsData>();
+        applicator.SettingsData.Value = "dirty";
+        model.ResetAll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(applicator.ApplyCount, Is.EqualTo(1));
+            Assert.That(applicator.ResetCount, Is.EqualTo(1));
+            Assert.That(applicator.SettingsData.Value, Is.EqualTo("default"));
+            Assert.That(notifications.OfType<SettingsSavedAllEvent>().Count(), Is.EqualTo(1));
+            Assert.That(notifications.OfType<SettingsAppliedAllEvent>().Count(), Is.EqualTo(1));
+            Assert.That(notifications.OfType<SettingsResetEvent<TestSettingsData>>().Count(), Is.EqualTo(1));
+            Assert.That(notifications.OfType<SettingsResetAllEvent>().Count(), Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>验证 ApplyAllAsync 在应用器失败时汇总 AggregateException 并不发布成功事件。</summary>
+    [Test]
+    public async Task ApplyAllAsync_WhenApplicatorFails_ThrowsAggregateExceptionWithoutNotification()
+    {
+        var notifications = new List<object>();
+        var model = new SettingsModel<FakeSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            new FakeSettingsDataRepository(),
+            publishEvent: notifications.Add);
+        model.RegisterApplicator(new FailingApplicator());
+
+        var ex = await Assert.CatchAsync<AggregateException>(() => model.ApplyAllAsync()).ConfigureAwait(false);
+
+        Assert.That(ex!.InnerExceptions, Has.Count.EqualTo(1));
+        Assert.That(notifications, Is.Empty);
+    }
+
+    /// <summary>验证 InitializeAsync 在仓储读取失败或反序列化出不兼容类型时保留当前数据并抛出 AggregateException。</summary>
+    [Test]
+    public async Task InitializeAsync_WhenLoadFailsOrTypeMismatches_ThrowsAggregateException()
+    {
+        var failingRepo = new Mock<ISettingsDataRepository>();
+        failingRepo.Setup(r => r.LoadAllAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException<IDictionary<string, IData>>(new IOException("disk error")));
+        var failingModel = new SettingsModel<ISettingsDataRepository>(new TestDataLocationProvider(), failingRepo.Object);
+        _ = failingModel.GetData<TestSettingsData>();
+
+        await Assert.CatchAsync<AggregateException>(() => failingModel.InitializeAsync()).ConfigureAwait(false);
+
+        var mismatchRepo = new FakeSettingsDataRepository();
+        var mismatchModel = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), mismatchRepo);
+        _ = mismatchModel.GetData<TestSettingsData>();
+        mismatchRepo.Stored["TestSettingsData"] = new TestLatestSettingsData();
+
+        await Assert.CatchAsync<AggregateException>(() => mismatchModel.InitializeAsync()).ConfigureAwait(false);
+        Assert.That(mismatchModel.IsInitialized, Is.False);
+    }
+
+    /// <summary>验证设置迁移器返回非 ISettingsData 或不兼容设置类型时被拒绝。</summary>
+    [Test]
+    public async Task InitializeAsync_WhenMigrationReturnsInvalidOrIncompatibleData_ThrowsAggregateException()
+    {
+        var repo1 = new FakeSettingsDataRepository();
+        var model1 = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repo1);
+        var current1 = model1.GetData<TestSettingsData>();
+        current1.Version = 2;
+        repo1.Stored["TestSettingsData"] = new TestSettingsData { Version = 1, Value = "old" };
+        model1.RegisterMigration(new NonSettingsDataMigration());
+
+        await Assert.CatchAsync<AggregateException>(() => model1.InitializeAsync()).ConfigureAwait(false);
+
+        var repo2 = new FakeSettingsDataRepository();
+        var model2 = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repo2);
+        var current2 = model2.GetData<TestSettingsData>();
+        current2.Version = 2;
+        repo2.Stored["TestSettingsData"] = new TestSettingsData { Version = 1, Value = "old" };
+        model2.RegisterMigration(new WrongTypeMigration());
+
+        await Assert.CatchAsync<AggregateException>(() => model2.InitializeAsync()).ConfigureAwait(false);
     }
 
     /// <summary>Starts cache rebuild and registration while the shared migration lock is held.</summary>
@@ -432,5 +550,104 @@ public sealed class SettingsModelTests
         public string? Namespace => "tests";
 
         public IReadOnlyDictionary<string, string>? Metadata => null;
+    }
+
+    /// <summary>记录应用与重置调用次数的测试应用器。</summary>
+    private sealed class RecordingApplicator : IResetApplyAbleSettings
+    {
+        /// <summary>获取关联的测试设置数据实例。</summary>
+        public TestSettingsData SettingsData
+        {
+            get;
+        } = new();
+
+        /// <summary>获取应用调用次数。</summary>
+        public int ApplyCount
+        {
+            get; private set;
+        }
+
+        /// <summary>获取重置调用次数。</summary>
+        public int ResetCount
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
+        public ISettingsData Data => SettingsData;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(TestSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default)
+        {
+            ApplyCount++;
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            ResetCount++;
+            SettingsData.Reset();
+        }
+    }
+
+    /// <summary>总是抛出异常的测试应用器。</summary>
+    private sealed class FailingApplicator : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data
+        {
+            get;
+        } = new TestSettingsData();
+
+        /// <inheritdoc />
+        public Type DataType => typeof(TestSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromException(new InvalidOperationException("apply-error"));
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+    }
+
+    /// <summary>仅实现 ISettingsSection 而不实现 ISettingsData 的测试片段。</summary>
+    private sealed class RawSection : ISettingsSection;
+
+    /// <summary>返回非 ISettingsData 的错误迁移器。</summary>
+    private sealed class NonSettingsDataMigration : ISettingsMigration
+    {
+        /// <inheritdoc />
+        public Type SettingsType => typeof(TestSettingsData);
+
+        /// <inheritdoc />
+        public int FromVersion => 1;
+
+        /// <inheritdoc />
+        public int ToVersion => 2;
+
+        /// <inheritdoc />
+        public ISettingsSection Migrate(ISettingsSection oldData) => new RawSection();
+    }
+
+    /// <summary>返回不兼容设置类型的错误迁移器。</summary>
+    private sealed class WrongTypeMigration : ISettingsMigration
+    {
+        /// <inheritdoc />
+        public Type SettingsType => typeof(TestSettingsData);
+
+        /// <inheritdoc />
+        public int FromVersion => 1;
+
+        /// <inheritdoc />
+        public int ToVersion => 2;
+
+        /// <inheritdoc />
+        public ISettingsSection Migrate(ISettingsSection oldData) => new TestLatestSettingsData { Version = 2 };
     }
 }

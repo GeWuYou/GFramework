@@ -13,6 +13,7 @@ namespace GFramework.Godot.Setting;
 /// </summary>
 /// <param name="model">设置模型对象，提供音频设置数据访问</param>
 /// <param name="audioBusMap">音频总线映射对象，定义了不同音频类型的总线名称</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public class GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
     : IResetApplyAbleSettings
 {

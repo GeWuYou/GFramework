@@ -9,6 +9,7 @@ namespace GFramework.Godot.Text;
 /// </summary>
 [GlobalClass]
 [Tool]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GfRichTextLabel : RichTextLabel, IRichTextEffectHost
 {
     private IRichTextEffectRegistry? _effectRegistry;

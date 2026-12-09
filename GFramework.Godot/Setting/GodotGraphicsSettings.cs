@@ -11,6 +11,7 @@ namespace GFramework.Godot.Setting;
 ///     Godot图形设置应用器
 /// </summary>
 /// <param name="model">设置模型接口</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public class GodotGraphicsSettings(ISettingsModel model) : IResetApplyAbleSettings
 {
     /// <summary>

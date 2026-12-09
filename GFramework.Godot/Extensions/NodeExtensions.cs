@@ -8,6 +8,7 @@ namespace GFramework.Godot.Extensions;
 /// <summary>
 ///     节点扩展方法类，提供对Godot节点的扩展功能
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public static class NodeExtensions
 {
     /// <summary>

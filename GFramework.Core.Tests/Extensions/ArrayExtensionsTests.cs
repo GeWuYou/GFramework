@@ -112,4 +112,69 @@ public class ArrayExtensionsTests
                     (1, 2, 60),
                 }));
     }
+
+    /// <summary>验证 Width、Height 与 IsInBounds 正确反映二维数组尺寸与边界。</summary>
+    [Test]
+    public void Dimensions_And_IsInBounds_Should_Reflect_Array_Bounds()
+    {
+        var array = new int[3, 2];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(array.Width(), Is.EqualTo(3));
+            Assert.That(array.Height(), Is.EqualTo(2));
+            Assert.That(array.IsInBounds(0, 0), Is.True);
+            Assert.That(array.IsInBounds(2, 1), Is.True);
+            Assert.That(array.IsInBounds(-1, 0), Is.False);
+            Assert.That(array.IsInBounds(0, -1), Is.False);
+            Assert.That(array.IsInBounds(3, 0), Is.False);
+            Assert.That(array.IsInBounds(0, 2), Is.False);
+        });
+    }
+
+    /// <summary>验证 GetOrDefault 与 GetOr 在界内返回元素值、越界返回默认值或回退值。</summary>
+    [Test]
+    public void GetOrDefault_And_GetOr_Should_Return_Element_Or_Fallback()
+    {
+        var array = new[,]
+        {
+            { 10, 20 },
+            { 30, 40 },
+        };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(array.GetOrDefault(1, 1), Is.EqualTo(40));
+            Assert.That(array.GetOrDefault(5, 0), Is.EqualTo(0));
+            Assert.That(array.GetOr(0, 1, -1), Is.EqualTo(20));
+            Assert.That(array.GetOr(-1, 0, -1), Is.EqualTo(-1));
+        });
+    }
+
+    /// <summary>验证 GetNeighbors4 在中心与角落坐标均只返回界内四向邻居。</summary>
+    [Test]
+    public void GetNeighbors4_Should_Return_InBounds_Cardinal_Neighbors()
+    {
+        var array = new int[3, 3];
+
+        var center = array.GetNeighbors4(1, 1).ToArray();
+        var corner = array.GetNeighbors4(0, 0).ToArray();
+
+        Assert.That(center, Is.EqualTo([(1, 0), (1, 2), (0, 1), (2, 1)]));
+        Assert.That(corner, Is.EqualTo([(0, 1), (1, 0)]));
+    }
+
+    /// <summary>验证 GetNeighbors8 在中心与角落坐标均返回界内八向邻居且不包含自身。</summary>
+    [Test]
+    public void GetNeighbors8_Should_Return_InBounds_Surrounding_Neighbors()
+    {
+        var array = new int[3, 3];
+
+        var center = array.GetNeighbors8(1, 1).ToArray();
+        var corner = array.GetNeighbors8(0, 0).ToArray();
+
+        Assert.That(center, Has.Length.EqualTo(8));
+        Assert.That(center, Does.Not.Contain((1, 1)));
+        Assert.That(corner, Is.EqualTo([(0, 1), (1, 0), (1, 1)]));
+    }
 }
