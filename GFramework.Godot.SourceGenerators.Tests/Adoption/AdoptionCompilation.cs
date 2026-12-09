@@ -11,8 +11,10 @@ namespace GFramework.Godot.SourceGenerators.Tests.Adoption;
 /// <summary>Compiles adoption inputs against the actual Godot and framework contracts without starting native code.</summary>
 internal static class AdoptionCompilation
 {
+    // PublicationOnly ensures thread-safe concurrent initialization without caching transient load failures;
+    // the published ImmutableArray<MetadataReference> is immutable and safe to share across parallel compilations.
     private static readonly Lazy<ImmutableArray<MetadataReference>> CachedReferences =
-        new(CreateMetadataReferences);
+        new(CreateMetadataReferences, LazyThreadSafetyMode.PublicationOnly);
 
     /// <summary>Creates a consumer compilation using the test host's resolved dependency graph.</summary>
     /// <param name="source">Expanded template or generator consumer source.</param>

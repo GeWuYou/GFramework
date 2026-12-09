@@ -13,8 +13,10 @@ namespace GFramework.Godot.SourceGenerators.Tests.Core;
 /// </summary>
 public static class AdditionalTextGeneratorTestDriver
 {
+    // PublicationOnly ensures thread-safe concurrent initialization without caching transient load failures;
+    // the published ImmutableArray<MetadataReference> is immutable and safe to share across parallel compilations.
     private static readonly Lazy<ImmutableArray<MetadataReference>> CachedRuntimeReferences =
-        new(CreateRuntimeMetadataReferences);
+        new(CreateRuntimeMetadataReferences, LazyThreadSafetyMode.PublicationOnly);
 
     /// <summary>
     ///     运行指定的增量生成器，并返回生成结果。

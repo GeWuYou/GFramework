@@ -8,7 +8,7 @@
         <DataCollectors>
             <DataCollector friendlyName="XPlat Code Coverage">
                 <Configuration>
-                    <Format>cobertura</Format>
+                    <Format>cobertura,opencover</Format>
                     <Exclude>[*.Tests]*,[GFramework.Tests.Common]*,[Fixture*]*</Exclude>
                     <ExcludeByFile>**/obj/**/*.cs,**/bin/**/*.cs</ExcludeByFile>
                     <ExcludeByAttribute>Obsolete,GeneratedCodeAttribute,CompilerGeneratedAttribute,ExcludeFromCodeCoverageAttribute</ExcludeByAttribute>

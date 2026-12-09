@@ -170,5 +170,70 @@ class ValidateTestCategoriesTests(unittest.TestCase):
             self.assertEqual(MODULE.validate_repository(root), [])
 
 
+    def test_accepts_partial_class_category_in_file_without_test_markers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            create_test_repo(
+                root,
+                {
+                    "Sample.Tests/PartA.cs": (
+                        "namespace Sample.Tests;\n"
+                        '[Category("Unit")]\n'
+                        "public sealed partial class SplitTests { }\n"
+                    ),
+                    "Sample.Tests/PartB.cs": (
+                        "namespace Sample.Tests;\n"
+                        "public sealed partial class SplitTests { [Test] public void Run() {} }\n"
+                    ),
+                },
+            )
+            self.assertEqual(MODULE.validate_repository(root), [])
+
+    def test_distinguishes_same_class_name_in_different_namespaces(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            create_test_repo(
+                root,
+                {
+                    "Sample.Tests/A/ExampleTests.cs": (
+                        "namespace Sample.Tests.A;\n"
+                        "[TestFixture]\n"
+                        '[Category("Unit")]\n'
+                        "public sealed class ExampleTests { [Test] public void One() {} }\n"
+                    ),
+                    "Sample.Tests/B/ExampleTests.cs": (
+                        "namespace Sample.Tests.B;\n"
+                        "[TestFixture]\n"
+                        "public sealed class ExampleTests { [Test] public void Two() {} }\n"
+                    ),
+                },
+            )
+            errors = MODULE.validate_repository(root)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("Sample.Tests.B.ExampleTests", errors[0])
+
+    def test_ignores_ordinary_and_verbatim_string_samples_containing_attributes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            create_test_repo(
+                root,
+                {
+                    "Sample.Tests/StringSampleTests.cs": (
+                        "namespace Sample.Tests;\n"
+                        "[TestFixture]\n"
+                        '[Category("Generator")]\n'
+                        "public sealed class StringSampleTests\n"
+                        "{\n"
+                        '    private const string Normal = "[Category(\\"Fast\\")] [TestFixture] class Fake { [Test] void X() {} }";\n'
+                        '    private const string Verbatim = @"[Category(""Slow"")] [TestFixture] class Fake2 { [Test] void Y() {} }";\n'
+                        "    [Test]\n"
+                        "    public void Works() { _ = Normal + Verbatim; }\n"
+                        "}\n"
+                    ),
+                },
+            )
+            self.assertEqual(MODULE.validate_repository(root), [])
+
+
 if __name__ == "__main__":
     unittest.main()

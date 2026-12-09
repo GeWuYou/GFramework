@@ -183,34 +183,52 @@ public class ArrayPoolExtensionsTests
         }
     }
 
+    /// <summary>
+    ///     记录租借与归还次数的测试用数组池。
+    /// </summary>
+    /// <typeparam name="T">数组元素类型。</typeparam>
     private sealed class TrackingArrayPool<T> : ArrayPool<T>
     {
+        /// <summary>
+        ///     获取租借调用次数。
+        /// </summary>
         public int RentCount
         {
             get; private set;
         }
 
+        /// <summary>
+        ///     获取归还调用次数。
+        /// </summary>
         public int ReturnCount
         {
             get; private set;
         }
 
+        /// <summary>
+        ///     获取最近一次归还的数组实例。
+        /// </summary>
         public T[]? LastReturnedArray
         {
             get; private set;
         }
 
+        /// <summary>
+        ///     获取最近一次归还是否请求清空数组。
+        /// </summary>
         public bool LastClearArray
         {
             get; private set;
         }
 
+        /// <inheritdoc />
         public override T[] Rent(int minimumLength)
         {
             RentCount++;
             return new T[minimumLength];
         }
 
+        /// <inheritdoc />
         public override void Return(T[] array, bool clearArray = false)
         {
             ReturnCount++;

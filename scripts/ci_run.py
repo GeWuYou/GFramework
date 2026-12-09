@@ -113,8 +113,9 @@ def tests(plan: dict) -> int:
     results = ROOT / "TestResults"
     results.mkdir(exist_ok=True)
     # Remove stale coverage reports so retries never merge results from a prior run.
-    for stale_coverage in results.rglob("coverage.cobertura.xml"):
-        stale_coverage.unlink(missing_ok=True)
+    for pattern in ("coverage.cobertura.xml", "coverage.opencover.xml"):
+        for stale_coverage in results.rglob(pattern):
+            stale_coverage.unlink(missing_ok=True)
     (results / "coverage-summary.md").unlink(missing_ok=True)
     command(["dotnet", "tool", "restore"])
     failed = []
@@ -122,6 +123,7 @@ def tests(plan: dict) -> int:
         name = Path(project).stem
         trx = results / f"{name}.trx"
         trx.unlink(missing_ok=True)
+        before_coverage = set(coverage_report.discover_raw_report_files(results))
         argv = ["dotnet", "test", project, "-c", "Release", "--no-build", "--no-restore",
                 "--settings", "coverlet.runsettings", "--collect:XPlat Code Coverage",
                 "--logger", f"trx;LogFileName={name}.trx", "--results-directory", str(results)]
@@ -140,6 +142,9 @@ def tests(plan: dict) -> int:
         elif not has_test_results(trx):
             failed.append(project)
             print(f"::error::Selected test project produced no executed tests: {project}")
+        elif not (set(coverage_report.discover_raw_report_files(results)) - before_coverage):
+            failed.append("Missing coverage report: " + project)
+            print(f"::error::Selected test project produced no coverage report: {project}")
         print("::endgroup::", flush=True)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
@@ -156,12 +161,14 @@ def tests(plan: dict) -> int:
             failed.append("CTRF conversion: " + trx.name)
     try:
         summary_file = Path(os.environ["GITHUB_STEP_SUMMARY"]) if os.environ.get("GITHUB_STEP_SUMMARY") else None
-        coverage_report.generate_report(
+        cov_summary, cov_code = coverage_report.generate_report(
             results,
             repo_root=ROOT,
             output_path=results / "coverage-summary.md",
             summary_file=summary_file,
         )
+        if cov_code != 0 or (cov_summary is None and not failed):
+            failed.append("Coverage summary generation produced no report")
     except (OSError, ET.ParseError, ValueError) as error:
         failed.append(f"Coverage summary generation: {error}")
     if failed:

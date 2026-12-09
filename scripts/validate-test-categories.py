@@ -22,12 +22,11 @@ ALLOWED_CATEGORIES = frozenset({
     "NativeHost",
 })
 
-# Preserve normal string literals while stripping comments and C# 11+ raw string literals
-# so embedded code snippets inside """...""" cannot confuse attribute or class scanning.
+# Match comments and every C# string/char literal form so code scanning never inspects string contents.
 CS_TOKEN_RE = re.compile(
-    r'(?P<rawq>"{3,})[\s\S]*?(?P=rawq)'
-    r'|@"(?:""|[^"])*"'
-    r'|"(?:\\.|[^"\\])*"'
+    r'\$*(?P<rawq>"{3,})[\s\S]*?(?P=rawq)'
+    r'|(?:\$@|@\$|@)"(?:""|[^"])*"'
+    r'|\$?"(?:\\.|[^"\\])*"'
     r"|'(?:\\.|[^'\\])*'"
     r"|//[^\n]*"
     r"|/\*[\s\S]*?\*/"
@@ -41,11 +40,15 @@ ANY_CATEGORY_RE = re.compile(
     r"(?:global::)?(?:NUnit\.Framework\.)?Category(?:Attribute)?\s*\(\s*([^)]*?)\s*\)"
 )
 
-STRING_LITERAL_RE = re.compile(r'^"([^"\\]+)"$')
+PLAIN_STRING_LITERAL_RE = re.compile(r'^"([^"\\]+)"$')
 
 TEST_MARKER_RE = re.compile(
     r"\[\s*(?:global::)?(?:NUnit\.Framework\.)?"
     r"(?:TestFixture|Test|TestCase|TestCaseSource|Theory)(?:Attribute)?\b"
+)
+
+NAMESPACE_DECL_RE = re.compile(
+    r"\bnamespace\s+(?P<name>[A-Za-z_][A-Za-z0-9_.]*)\s*(?P<term>[;{])"
 )
 
 # Match attribute blocks directly preceding a class declaration.
@@ -56,23 +59,80 @@ CLASS_DECL_RE = re.compile(
 )
 
 
-def strip_comments(text: str) -> str:
+def mask_comments_and_literals(text: str) -> tuple[str, dict[str, str]]:
+    """Strip comments and replace every string/char literal with an indexed placeholder."""
+    literals: dict[str, str] = {}
+    counter = 0
+
     def replace(match: re.Match[str]) -> str:
-        if match.group("rawq") is not None:
-            return '""' + ("\n" * match.group(0).count("\n"))
+        nonlocal counter
         token = match.group(0)
         if token.startswith("//"):
             return ""
         if token.startswith("/*"):
             return "\n" * token.count("\n")
-        return token
+        placeholder = f"__STR_{counter}__"
+        counter += 1
+        literals[placeholder] = token
+        return placeholder + ("\n" * token.count("\n"))
 
-    return CS_TOKEN_RE.sub(replace, text)
+    masked = CS_TOKEN_RE.sub(replace, text)
+    return masked, literals
 
 
-def parse_category_literal(raw_arg: str) -> str | None:
-    match = STRING_LITERAL_RE.match(raw_arg.strip())
+def parse_category_literal(raw_arg: str, literals: dict[str, str]) -> str | None:
+    token = literals.get(raw_arg.strip())
+    if token is None:
+        return None
+    match = PLAIN_STRING_LITERAL_RE.match(token)
     return match.group(1) if match else None
+
+
+def find_balanced_brace_span(text: str, start: int) -> tuple[int, int] | None:
+    """Return the (open_brace, close_brace) index span starting at or after start on masked text."""
+    i = start
+    length = len(text)
+    while i < length and text[i] not in "{;":
+        i += 1
+    if i >= length or text[i] != "{":
+        return None
+    open_brace = i
+    depth = 0
+    while i < length:
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return open_brace, i
+        i += 1
+    return None
+
+
+def collect_namespace_spans(masked: str) -> list[tuple[int, int, str]]:
+    """Collect (start, end, namespace_name) spans for both file-scoped and block-scoped namespaces."""
+    spans: list[tuple[int, int, str]] = []
+    for match in NAMESPACE_DECL_RE.finditer(masked):
+        name = match.group("name")
+        if match.group("term") == ";":
+            spans.append((match.end(), len(masked), name))
+        else:
+            brace_span = find_balanced_brace_span(masked, match.end() - 1)
+            if brace_span is not None:
+                spans.append((brace_span[0], brace_span[1], name))
+    return spans
+
+
+def resolve_namespace(pos: int, namespace_spans: list[tuple[int, int, str]]) -> str:
+    parts = [name for start, end, name in namespace_spans if start <= pos <= end]
+    return ".".join(parts)
+
+
+def format_type_key(type_key: tuple[str, tuple[str, ...], str]) -> str:
+    namespace_name, enclosing, class_name = type_key
+    parts = [p for p in (namespace_name, *enclosing, class_name) if p]
+    return ".".join(parts)
 
 
 def discover_test_projects(repo_root: Path) -> list[Path]:
@@ -109,48 +169,6 @@ def iter_project_cs_files(project_dir: Path) -> list[Path]:
     return files
 
 
-def find_class_body_span(text: str, start: int) -> tuple[int, int] | None:
-    """Return the (open_brace, close_brace) index span for a class declaration body."""
-    i = start
-    length = len(text)
-    while i < length and text[i] not in "{;":
-        i += 1
-    if i >= length or text[i] != "{":
-        return None
-    open_brace = i
-    depth = 0
-    in_string: str | None = None
-    while i < length:
-        ch = text[i]
-        if in_string == "@\"":
-            if ch == '"':
-                if i + 1 < length and text[i + 1] == '"':
-                    i += 2
-                    continue
-                in_string = None
-        elif in_string in ('"', "'"):
-            if ch == "\\":
-                i += 2
-                continue
-            if ch == in_string:
-                in_string = None
-        else:
-            if ch == "@" and i + 1 < length and text[i + 1] == '"':
-                in_string = "@\""
-                i += 2
-                continue
-            if ch in ('"', "'"):
-                in_string = ch
-            elif ch == "{":
-                depth += 1
-            elif ch == "}":
-                depth -= 1
-                if depth == 0:
-                    return open_brace, i
-        i += 1
-    return None
-
-
 def validate_repository(repo_root: Path = REPO_ROOT) -> list[str]:
     errors: list[str] = []
     test_projects = discover_test_projects(repo_root)
@@ -163,65 +181,71 @@ def validate_repository(repo_root: Path = REPO_ROOT) -> list[str]:
         cs_files = iter_project_cs_files(project_dir)
 
         assembly_categories: set[str] = set()
-        # Track class categories across partial declarations within the same project.
-        class_categories: dict[str, set[str]] = defaultdict(set)
-        test_classes: dict[str, list[str]] = defaultdict(list)
+        # Key by (namespace, enclosing_types, class_name) so unrelated fixtures in different
+        # namespaces never share categories while partial declarations of the same type merge.
+        class_categories: dict[tuple[str, tuple[str, ...], str], set[str]] = defaultdict(set)
+        test_classes: dict[tuple[str, tuple[str, ...], str], list[str]] = defaultdict(list)
 
         for cs_file in cs_files:
             rel_file = cs_file.relative_to(repo_root).as_posix()
-            stripped = strip_comments(cs_file.read_text(encoding="utf-8-sig"))
+            masked, literals = mask_comments_and_literals(cs_file.read_text(encoding="utf-8-sig"))
 
-            for match in ASSEMBLY_CATEGORY_RE.finditer(stripped):
-                cat = parse_category_literal(match.group(1))
+            for match in ASSEMBLY_CATEGORY_RE.finditer(masked):
+                raw_arg = match.group(1).strip()
+                cat = parse_category_literal(raw_arg, literals)
                 if cat is None or cat not in ALLOWED_CATEGORIES:
+                    display_arg = literals.get(raw_arg, raw_arg)
                     errors.append(
-                        f"{rel_file}: invalid assembly-level Category({match.group(1).strip()}); "
+                        f"{rel_file}: invalid assembly-level Category({display_arg}); "
                         f"expected one of {sorted(ALLOWED_CATEGORIES)}"
                     )
                 else:
                     assembly_categories.add(cat)
 
-            for match in ANY_CATEGORY_RE.finditer(stripped):
-                # Validate every attribute-style Category(...) inside square brackets.
+            for match in ANY_CATEGORY_RE.finditer(masked):
                 start = match.start()
-                bracket_open = stripped.rfind("[", 0, start)
-                bracket_close = stripped.rfind("]", 0, start)
+                bracket_open = masked.rfind("[", 0, start)
+                bracket_close = masked.rfind("]", 0, start)
                 if bracket_open == -1 or bracket_close > bracket_open:
                     continue
-                cat = parse_category_literal(match.group(1))
+                raw_arg = match.group(1).strip()
+                cat = parse_category_literal(raw_arg, literals)
                 if cat is None or cat not in ALLOWED_CATEGORIES:
+                    display_arg = literals.get(raw_arg, raw_arg)
                     errors.append(
-                        f"{rel_file}: invalid Category({match.group(1).strip()}); "
+                        f"{rel_file}: invalid Category({display_arg}); "
                         f"expected one of {sorted(ALLOWED_CATEGORIES)}"
                     )
 
-            file_has_tests = bool(TEST_MARKER_RE.search(stripped))
-            if not file_has_tests:
-                continue
-
-            class_matches = list(CLASS_DECL_RE.finditer(stripped))
+            namespace_spans = collect_namespace_spans(masked)
+            class_matches = list(CLASS_DECL_RE.finditer(masked))
             if not class_matches:
-                errors.append(f"{rel_file}: contains NUnit test attributes without a discoverable test class")
+                if TEST_MARKER_RE.search(masked):
+                    errors.append(f"{rel_file}: contains NUnit test attributes without a discoverable test class")
                 continue
 
-            # Resolve each class's balanced brace body so nested helper types before [Test] methods
-            # are never mistaken for test classes.
             class_entries = []
             for match in class_matches:
-                span = find_class_body_span(stripped, match.end())
+                span = find_balanced_brace_span(masked, match.end())
                 body_start, body_end = span if span is not None else (match.end(), match.end())
                 class_entries.append((match, body_start, body_end))
 
             for index, (match, body_start, body_end) in enumerate(class_entries):
                 attrs = match.group("attrs")
                 name = match.group("name")
+                ns = resolve_namespace(match.start(), namespace_spans)
+                enclosing = tuple(
+                    other_match.group("name")
+                    for other_idx, (other_match, other_start, other_end) in enumerate(class_entries)
+                    if other_idx != index and other_start < match.start() < other_end
+                )
+                type_key = (ns, enclosing, name)
 
                 for cat_match in ANY_CATEGORY_RE.finditer(attrs):
-                    cat = parse_category_literal(cat_match.group(1))
+                    cat = parse_category_literal(cat_match.group(1), literals)
                     if cat in ALLOWED_CATEGORIES:
-                        class_categories[name].add(cat)
+                        class_categories[type_key].add(cat)
 
-                # Inspect the class's attributes plus its body excluding nested class spans.
                 own_parts = [attrs]
                 cursor = body_start
                 for other_idx, (other_match, _, other_end) in enumerate(class_entries):
@@ -229,22 +253,22 @@ def validate_repository(repo_root: Path = REPO_ROOT) -> list[str]:
                         continue
                     other_start = other_match.start()
                     if body_start <= other_start and other_end <= body_end and other_start >= cursor:
-                        own_parts.append(stripped[cursor:other_start])
+                        own_parts.append(masked[cursor:other_start])
                         cursor = other_end + 1
                 if cursor <= body_end:
-                    own_parts.append(stripped[cursor:body_end + 1])
+                    own_parts.append(masked[cursor:body_end + 1])
 
                 if TEST_MARKER_RE.search("".join(own_parts)):
-                    test_classes[name].append(rel_file)
+                    test_classes[type_key].append(rel_file)
 
         if assembly_categories:
             continue
 
-        for class_name, files in sorted(test_classes.items()):
-            if not class_categories.get(class_name):
+        for type_key, files in sorted(test_classes.items()):
+            if not class_categories.get(type_key):
                 joined = ", ".join(files)
                 errors.append(
-                    f"{project_rel}: test class '{class_name}' ({joined}) is missing a canonical "
+                    f"{project_rel}: test class '{format_type_key(type_key)}' ({joined}) is missing a canonical "
                     f"[Category(\"...\")] attribute ({', '.join(sorted(ALLOWED_CATEGORIES))})"
                 )
 

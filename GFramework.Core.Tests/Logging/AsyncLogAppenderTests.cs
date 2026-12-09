@@ -343,6 +343,9 @@ public class AsyncLogAppenderTests
         }
     }
 
+    /// <summary>
+    ///     使用同步信号阻塞后台消费线程的测试用 Appender。
+    /// </summary>
     private sealed class BlockingAppender(
         ManualResetEventSlim firstEntryStarted,
         ManualResetEventSlim releaseProcessing) : ILogAppender
@@ -351,8 +354,12 @@ public class AsyncLogAppenderTests
         private readonly ManualResetEventSlim _releaseProcessing = releaseProcessing;
         private int _processedCount;
 
+        /// <summary>
+        ///     获取已完成处理的日志条目数。
+        /// </summary>
         public int ProcessedCount => Volatile.Read(ref _processedCount);
 
+        /// <inheritdoc />
         public void Append(LogEntry entry)
         {
             _firstEntryStarted.Set();
@@ -360,10 +367,12 @@ public class AsyncLogAppenderTests
             Interlocked.Increment(ref _processedCount);
         }
 
+        /// <inheritdoc />
         public void Flush()
         {
         }
 
+        /// <inheritdoc />
         public void Dispose()
         {
         }

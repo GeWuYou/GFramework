@@ -2,7 +2,7 @@
 # Copyright (c) 2025-2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Merge Cobertura XML coverage reports across test projects and render a concise summary."""
+"""Merge OpenCover or Cobertura XML coverage reports across test projects and render a concise summary."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,8 @@ import xml.etree.ElementTree as ET
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CONDITION_RE = re.compile(r"\((\d+)/(\d+)\)")
 EXCLUDED_ASSEMBLY_NAMES = {"GFramework.Tests.Common"}
+OPENCOVER_FILENAME = "coverage.opencover.xml"
+COBERTURA_FILENAME = "coverage.cobertura.xml"
 
 
 def is_excluded_assembly(name: str) -> bool:
@@ -29,12 +31,12 @@ def is_excluded_assembly(name: str) -> bool:
     )
 
 
-def discover_cobertura_files(results_dir: Path) -> list[Path]:
-    """Find unique Cobertura reports while skipping VSTest's duplicated In/<host>/ mirror."""
+def _discover_by_name(results_dir: Path, filename: str) -> list[Path]:
+    """Find unique coverage files while skipping VSTest's duplicated In/<host>/ mirror."""
     if not results_dir.is_dir():
         return []
     discovered = []
-    for path in sorted(results_dir.rglob("coverage.cobertura.xml")):
+    for path in sorted(results_dir.rglob(filename)):
         try:
             rel_parts = path.relative_to(results_dir).parts
         except ValueError:
@@ -43,6 +45,32 @@ def discover_cobertura_files(results_dir: Path) -> list[Path]:
             continue
         discovered.append(path)
     return discovered
+
+
+def discover_cobertura_files(results_dir: Path) -> list[Path]:
+    """Find unique Cobertura XML reports while skipping VSTest In/<host>/ mirrors."""
+    return _discover_by_name(results_dir, COBERTURA_FILENAME)
+
+
+def discover_opencover_files(results_dir: Path) -> list[Path]:
+    """Find unique OpenCover XML reports while skipping VSTest In/<host>/ mirrors."""
+    return _discover_by_name(results_dir, OPENCOVER_FILENAME)
+
+
+def discover_raw_report_files(results_dir: Path) -> list[Path]:
+    """Return all unique OpenCover and Cobertura XML reports under results_dir."""
+    return sorted([*discover_opencover_files(results_dir), *discover_cobertura_files(results_dir)])
+
+
+def discover_coverage_files(results_dir: Path) -> tuple[str, list[Path]]:
+    """Prefer OpenCover for exact per-branch-arm merging, falling back to Cobertura."""
+    opencover = discover_opencover_files(results_dir)
+    if opencover:
+        return "opencover", opencover
+    cobertura = discover_cobertura_files(results_dir)
+    if cobertura:
+        return "cobertura", cobertura
+    return "none", []
 
 
 def normalize_source_path(sources: list[str], filename: str, repo_root: Path) -> str:
@@ -71,8 +99,115 @@ def is_generated_build_file(rel_path: str) -> bool:
     return "obj" in parts or "bin" in parts
 
 
+def _build_summary(
+    files_merged: int,
+    file_lines: dict[str, dict[str, dict[int, int]]],
+    branch_counts_by_assembly: dict[str, tuple[int, int]],
+) -> dict:
+    assemblies = []
+    total_lines_covered = 0
+    total_lines = 0
+    total_branches_covered = 0
+    total_branches = 0
+
+    for assembly in sorted(file_lines):
+        line_covered = sum(1 for f in file_lines[assembly].values() for h in f.values() if h > 0)
+        line_total = sum(len(f) for f in file_lines[assembly].values())
+        branch_covered, branch_total = branch_counts_by_assembly.get(assembly, (0, 0))
+        if line_total == 0:
+            continue
+        total_lines_covered += line_covered
+        total_lines += line_total
+        total_branches_covered += branch_covered
+        total_branches += branch_total
+        assemblies.append({
+            "assembly": assembly,
+            "lines_covered": line_covered,
+            "lines_total": line_total,
+            "line_rate": round(line_covered / line_total * 100.0, 2),
+            "branches_covered": branch_covered,
+            "branches_total": branch_total,
+            "branch_rate": round(branch_covered / branch_total * 100.0, 2) if branch_total else 0.0,
+        })
+
+    return {
+        "schema_version": 1,
+        "files_merged": files_merged,
+        "assemblies": assemblies,
+        "total": {
+            "lines_covered": total_lines_covered,
+            "lines_total": total_lines,
+            "line_rate": round(total_lines_covered / total_lines * 100.0, 2) if total_lines else 0.0,
+            "branches_covered": total_branches_covered,
+            "branches_total": total_branches,
+            "branch_rate": round(total_branches_covered / total_branches * 100.0, 2) if total_branches else 0.0,
+        },
+    }
+
+
+def merge_opencover(files: list[Path], repo_root: Path = REPO_ROOT) -> dict:
+    """Merge OpenCover sequence and branch points by exact per-arm identity across projects."""
+    file_lines: dict[str, dict[str, dict[int, int]]] = defaultdict(lambda: defaultdict(dict))
+    file_branch_points: dict[str, dict[str, dict[tuple[str, str, int, int, int, int], int]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
+
+    for report_file in files:
+        root = ET.parse(report_file).getroot()
+        for module in root.findall(".//Module"):
+            assembly = (module.findtext("ModuleName") or "").strip()
+            if is_excluded_assembly(assembly):
+                continue
+            file_map: dict[str, str] = {}
+            for file_elem in module.findall("./Files/File"):
+                uid = file_elem.get("uid") or ""
+                full_path = file_elem.get("fullPath") or ""
+                if uid and full_path:
+                    file_map[uid] = normalize_source_path([], full_path, repo_root)
+
+            for cls in module.findall("./Classes/Class"):
+                class_name = (cls.findtext("FullName") or "").strip()
+                for method in cls.findall("./Methods/Method"):
+                    method_name = (method.findtext("Name") or "").strip()
+                    for sp in method.findall("./SequencePoints/SequencePoint"):
+                        rel_path = file_map.get(sp.get("fileid") or "", "")
+                        sl_text = sp.get("sl")
+                        if not rel_path or is_generated_build_file(rel_path) or not sl_text:
+                            continue
+                        line_no = int(sl_text)
+                        hits = int(sp.get("vc", "0"))
+                        existing = file_lines[assembly][rel_path].get(line_no, 0)
+                        file_lines[assembly][rel_path][line_no] = max(existing, hits)
+
+                    for bp in method.findall("./BranchPoints/BranchPoint"):
+                        rel_path = file_map.get(bp.get("fileid") or "", "")
+                        sl_text = bp.get("sl")
+                        if not rel_path or is_generated_build_file(rel_path) or not sl_text:
+                            continue
+                        key = (
+                            class_name,
+                            method_name,
+                            int(sl_text),
+                            int(bp.get("offset", "0")),
+                            int(bp.get("offsetend", "0")),
+                            int(bp.get("path", "0")),
+                        )
+                        hits = int(bp.get("vc", "0"))
+                        existing = file_branch_points[assembly][rel_path].get(key, 0)
+                        file_branch_points[assembly][rel_path][key] = max(existing, hits)
+
+    branch_counts = {
+        assembly: (
+            sum(1 for f in file_branch_points[assembly].values() for hits in f.values() if hits > 0),
+            sum(len(f) for f in file_branch_points[assembly].values()),
+        )
+        for assembly in file_lines
+    }
+    return _build_summary(len(files), file_lines, branch_counts)
+
+
 def merge_cobertura(files: list[Path], repo_root: Path = REPO_ROOT) -> dict:
-    """Merge line and branch hits across all Cobertura XML files without double-counting."""
+    """Fallback merger for Cobertura XML when OpenCover reports are unavailable."""
     file_lines: dict[str, dict[str, dict[int, int]]] = defaultdict(lambda: defaultdict(dict))
     file_branches: dict[str, dict[str, dict[int, tuple[int, int]]]] = defaultdict(lambda: defaultdict(dict))
 
@@ -105,46 +240,14 @@ def merge_cobertura(files: list[Path], repo_root: Path = REPO_ROOT) -> dict:
                                 max(prev_tot, total),
                             )
 
-    assemblies = []
-    total_lines_covered = 0
-    total_lines = 0
-    total_branches_covered = 0
-    total_branches = 0
-
-    for assembly in sorted(file_lines):
-        line_covered = sum(1 for f in file_lines[assembly].values() for h in f.values() if h > 0)
-        line_total = sum(len(f) for f in file_lines[assembly].values())
-        branch_covered = sum(v[0] for f in file_branches[assembly].values() for v in f.values())
-        branch_total = sum(v[1] for f in file_branches[assembly].values() for v in f.values())
-        if line_total == 0:
-            continue
-        total_lines_covered += line_covered
-        total_lines += line_total
-        total_branches_covered += branch_covered
-        total_branches += branch_total
-        assemblies.append({
-            "assembly": assembly,
-            "lines_covered": line_covered,
-            "lines_total": line_total,
-            "line_rate": round(line_covered / line_total * 100.0, 2),
-            "branches_covered": branch_covered,
-            "branches_total": branch_total,
-            "branch_rate": round(branch_covered / branch_total * 100.0, 2) if branch_total else 0.0,
-        })
-
-    return {
-        "schema_version": 1,
-        "files_merged": len(files),
-        "assemblies": assemblies,
-        "total": {
-            "lines_covered": total_lines_covered,
-            "lines_total": total_lines,
-            "line_rate": round(total_lines_covered / total_lines * 100.0, 2) if total_lines else 0.0,
-            "branches_covered": total_branches_covered,
-            "branches_total": total_branches,
-            "branch_rate": round(total_branches_covered / total_branches * 100.0, 2) if total_branches else 0.0,
-        },
+    branch_counts = {
+        assembly: (
+            sum(v[0] for f in file_branches[assembly].values() for v in f.values()),
+            sum(v[1] for f in file_branches[assembly].values() for v in f.values()),
+        )
+        for assembly in file_lines
     }
+    return _build_summary(len(files), file_lines, branch_counts)
 
 
 def render_markdown(summary: dict) -> str:
@@ -181,11 +284,11 @@ def generate_report(
     json_output: Path | None = None,
     min_line: float | None = None,
 ) -> tuple[dict | None, int]:
-    files = discover_cobertura_files(results_dir)
+    fmt, files = discover_coverage_files(results_dir)
     if not files:
-        print(f"No Cobertura coverage files found under {results_dir}")
+        print(f"No OpenCover or Cobertura coverage files found under {results_dir}")
         return None, 0
-    summary = merge_cobertura(files, repo_root=repo_root)
+    summary = merge_opencover(files, repo_root=repo_root) if fmt == "opencover" else merge_cobertura(files, repo_root=repo_root)
     markdown = render_markdown(summary)
     print(markdown, flush=True)
     if output_path is not None:

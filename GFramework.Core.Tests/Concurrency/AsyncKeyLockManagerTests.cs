@@ -317,21 +317,29 @@ public sealed class AsyncKeyLockManagerTests
             cleanupInterval: TimeSpan.FromMilliseconds(15),
             lockTimeout: TimeSpan.FromMilliseconds(20));
 
-        const int workerCount = 20;
-        const int iterationsPerWorker = 10;
+        // 预先释放一个临时键，确保定时清理在并发工作期间有可回收目标并真实触发
+        await using ((await manager.AcquireLockAsync("stale-seed").ConfigureAwait(false)).ConfigureAwait(false))
+        {
+        }
+
+        const int workerCount = 12;
+        const int minIterationsPerWorker = 10;
         var activePerKey = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
         var maxConcurrent = 0;
         var completed = 0;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(2);
         var tasks = new List<Task>(workerCount);
 
-        // Act - 在后台定时清理持续运行期间反复获取和释放锁
+        // Act - 并发获取/释放锁直至至少完成规定轮次且后台定时清理已真实执行
         for (var i = 0; i < workerCount; i++)
         {
             tasks.Add(Task.Run(async () =>
             {
-                for (var j = 0; j < iterationsPerWorker; j++)
+                var iteration = 0;
+                while (iteration < minIterationsPerWorker ||
+                       (manager.GetStatistics().TotalCleaned == 0 && DateTime.UtcNow < deadline))
                 {
-                    var key = string.Create(CultureInfo.InvariantCulture, $"key-{j % 5}");
+                    var key = string.Create(CultureInfo.InvariantCulture, $"key-{iteration % 5}");
                     await using ((await manager.AcquireLockAsync(key).ConfigureAwait(false)).ConfigureAwait(false))
                     {
                         var current = activePerKey.AddOrUpdate(key, 1, static (_, value) => value + 1);
@@ -340,6 +348,8 @@ public sealed class AsyncKeyLockManagerTests
                         activePerKey.AddOrUpdate(key, 0, static (_, value) => value - 1);
                         Interlocked.Increment(ref completed);
                     }
+
+                    iteration++;
                 }
             }));
         }
@@ -348,10 +358,11 @@ public sealed class AsyncKeyLockManagerTests
         var stats = manager.GetStatistics();
 
         // Assert
-        Assert.That(completed, Is.EqualTo(workerCount * iterationsPerWorker));
+        Assert.That(stats.TotalCleaned, Is.GreaterThan(0));
+        Assert.That(completed, Is.GreaterThanOrEqualTo(workerCount * minIterationsPerWorker));
         Assert.That(maxConcurrent, Is.EqualTo(1));
-        Assert.That(stats.TotalAcquired, Is.EqualTo(workerCount * iterationsPerWorker));
-        Assert.That(stats.TotalReleased, Is.EqualTo(workerCount * iterationsPerWorker));
+        Assert.That(stats.TotalAcquired, Is.EqualTo(completed + 1));
+        Assert.That(stats.TotalReleased, Is.EqualTo(completed + 1));
         Assert.That(manager.GetActiveLocks().Values.Select(static info => info.ReferenceCount), Has.All.EqualTo(0));
     }
 
