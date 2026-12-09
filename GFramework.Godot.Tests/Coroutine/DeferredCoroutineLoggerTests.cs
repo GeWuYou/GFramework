@@ -12,6 +12,7 @@ namespace GFramework.Godot.Tests.Coroutine;
 
 /// <summary>Verifies lazy provider creation without reading or mutating process-global GodotLog configuration.</summary>
 [TestFixture]
+[Category("Unit")]
 [NonParallelizable]
 public sealed class DeferredCoroutineLoggerTests
 {

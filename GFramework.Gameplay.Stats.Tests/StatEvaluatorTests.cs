@@ -8,6 +8,7 @@ namespace GFramework.Gameplay.Stats.Tests;
 
 /// <summary>Verifies the public ordering and arithmetic contract of the stat evaluator.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class StatEvaluatorTests
 {
     /// <summary>An empty sequence is the identity.</summary>

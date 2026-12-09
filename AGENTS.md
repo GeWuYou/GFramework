@@ -276,6 +276,14 @@ All generated or modified code MUST include clear and meaningful comments where 
   - `SyncTestArchitecture`
   - `AsyncTestArchitecture`
 - Keep tests focused on observable behavior, not implementation trivia.
+- Every NUnit test fixture (or its test assembly via `[assembly: Category("...")]`) MUST declare at least one canonical
+  layer category validated by `scripts/validate-test-categories.py`:
+  - `Unit`: fast, pure in-memory unit tests without filesystem or full DI/host wiring
+  - `Integration`: multi-component DI wiring, real temporary filesystem I/O, Harmony patching, or runtime host composition
+  - `Contract`: public API, packaging, or cross-boundary invariant checks
+  - `Generator`: Roslyn incremental source generator, diagnostic, snapshot, and consumer compilation tests
+  - `PerformanceContract`: deterministic allocation/performance regression guards
+  - `NativeHost`: `[Explicit]` tests requiring a live native host executable such as Godot .NET
 
 ### Source Generator Tests
 
@@ -322,8 +330,16 @@ dotnet test GFramework.Ecs.Arch.Tests -c Release
 # Run a single NUnit test or test group
 dotnet test GFramework.Core.Tests -c Release --filter "FullyQualifiedName~CommandExecutorTests.Execute"
 
-# Validate naming rules used by CI
+# Run tests by canonical layer category
+dotnet test GFramework.sln -c Release --filter "TestCategory=Unit"
+
+# Collect XPlat Cobertura coverage and render merged summary
+dotnet test GFramework.sln -c Release --settings coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults
+python3 scripts/coverage_report.py TestResults
+
+# Validate naming and test-layer category rules used by CI
 bash scripts/validate-csharp-naming.sh
+python3 scripts/validate-test-categories.py
 ```
 
 ### Test Execution Expectations

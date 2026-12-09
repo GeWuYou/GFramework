@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     协程调度器增强行为测试。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineSchedulerAdvancedTests
 {
     /// <summary>

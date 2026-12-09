@@ -8,6 +8,7 @@ namespace GFramework.Godot.Tests.Input;
 
 /// <summary>Verifies the Godot keyboard identities that appear in persisted binding snapshots.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotKeyboardBindingTests
 {
     /// <summary>Checks that legacy unmodified codes still match the logical keycode.</summary>

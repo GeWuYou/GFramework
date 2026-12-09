@@ -13,6 +13,7 @@ namespace GFramework.Core.Tests.Packaging;
 ///     该测试覆盖命名空间自动发现、框架侧过滤和消费者侧排除钩子的最终构建产物。
 /// </summary>
 [TestFixture]
+[Category("Contract")]
 public class TransitiveGlobalUsingsPackagingTests
 {
     /// <summary>

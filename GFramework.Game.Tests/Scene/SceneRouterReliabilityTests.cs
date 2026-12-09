@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Scene;
 
 /// <summary>验证场景导航失败、守卫拒绝与停止时的栈和节点所有权。</summary>
 [TestFixture]
+[Category("Unit")]
 public class SceneRouterReliabilityTests
 {
     /// <summary>拒绝离开时 Clear 和 Replace 都立即结束，且不破坏现有场景。</summary>

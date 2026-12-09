@@ -12,6 +12,7 @@ namespace GFramework.Core.Tests.Functional.Pipe;
 ///     包括管道操作、函数组合等核心功能的测试
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class PipeExtensionsTests
 {
     /// <summary>

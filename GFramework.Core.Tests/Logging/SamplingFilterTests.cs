@@ -10,6 +10,7 @@ using NUnit.Framework;
 namespace GFramework.Core.Tests.Logging;
 
 [TestFixture]
+[Category("Unit")]
 public class SamplingFilterTests
 {
     [Test]

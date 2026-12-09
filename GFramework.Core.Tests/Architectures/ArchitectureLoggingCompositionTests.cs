@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Architectures;
 
 /// <summary>Standard logging composition must remain effective inside the optional architecture.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class ArchitectureLoggingCompositionTests
 {
     /// <summary>Providers and filters configured through AddLogging reach component loggers.</summary>

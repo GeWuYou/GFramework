@@ -16,6 +16,7 @@ namespace GFramework.Godot.Tests.Storage;
 ///     Tests user-data file operations through an explicit physical-path resolver without loading the native Godot runtime.
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GodotFileStorageTests
 {
     private string _root = null!;

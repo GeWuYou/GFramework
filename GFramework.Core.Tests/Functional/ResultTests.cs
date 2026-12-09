@@ -20,6 +20,7 @@ namespace GFramework.Core.Tests.Functional;
 ///     Result 类型测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ResultTests
 {
     /// <summary>

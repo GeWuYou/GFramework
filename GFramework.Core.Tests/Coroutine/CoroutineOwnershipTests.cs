@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Coroutine;
 
 /// <summary>Structured ownership, termination ordering, observer isolation and join behavior.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineOwnershipTests
 {
     /// <summary>Registering before child startup prevents losing a synchronously completed child's notification.</summary>

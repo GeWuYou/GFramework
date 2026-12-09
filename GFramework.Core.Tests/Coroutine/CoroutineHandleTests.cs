@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Coroutine;
 
 /// <summary>Behavioral identity tests: cross-runtime isolation and generation-safe slot reuse.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineHandleTests
 {
     /// <summary>The default value never identifies an allocated task.</summary>

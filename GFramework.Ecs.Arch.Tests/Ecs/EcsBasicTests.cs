@@ -3,22 +3,19 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Arch.Core;
-using GFramework.Ecs.Arch.Abstractions;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using GFramework.Core.Logging;
 using GFramework.Core.Architectures;
+using GFramework.Ecs.Arch.Abstractions;
 using GFramework.Ecs.Arch.Components;
 using GFramework.Ecs.Arch.Systems;
-
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GFramework.Ecs.Arch.Tests.Ecs;
 
 /// <summary>
-/// ECS 基础功能测试类 - 使用 Arch 原生 API
+///     验证 <see cref="ArchEcsModule" /> 在 Architecture 中的组合、系统更新与停止/销毁生命周期。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 [Experimental("GFrameworkECS")]
 public class EcsBasicTests
 {
@@ -58,47 +55,25 @@ public class EcsBasicTests
         }
     }
 
+    /// <summary>验证模块初始化后正确向容器注册 World 与 IArchRuntime。</summary>
     [Test]
-    public void Test_01_InitializeEcs_Should_Create_World()
+    public void InitializeEcs_Should_Register_World_And_Runtime()
     {
         InitializeEcsModule();
 
         Assert.That(_world, Is.Not.Null, "World should be created");
+        Assert.That(_ecsModule, Is.Not.Null, "Runtime should be registered");
         Assert.That(_world!.Size, Is.EqualTo(0), "Initial entity count should be 0");
     }
 
+    /// <summary>验证 MovementSystem 在单帧更新中正确推进实体位置。</summary>
     [Test]
-    public void Test_02_CreateEntity_Should_Work()
-    {
-        InitializeEcsModule();
-
-        var entity = _world!.Create(new Position(0, 0), new Velocity(1, 1));
-
-        Assert.That(_world.Size, Is.EqualTo(1), "Entity count should be 1");
-        Assert.That(_world.IsAlive(entity), Is.True, "Entity should be alive");
-    }
-
-    [Test]
-    public void Test_03_SetComponent_Should_Store_Data()
-    {
-        InitializeEcsModule();
-
-        var entity = _world!.Create(new Position(10, 20));
-
-        Assert.That(_world.Has<Position>(entity), Is.True, "Entity should have Position component");
-        ref var pos = ref _world.Get<Position>(entity);
-        Assert.That(pos.X, Is.EqualTo(10), "Position.X should be 10");
-        Assert.That(pos.Y, Is.EqualTo(20), "Position.Y should be 20");
-    }
-
-    [Test]
-    public void Test_04_MovementSystem_Should_Update_Position()
+    public void MovementSystem_Should_Update_Entity_Position()
     {
         InitializeEcsModule();
 
         var entity = _world!.Create(new Position(0, 0), new Velocity(10, 5));
 
-        // 更新系统
         _ecsModule!.Update(1.0f);
 
         ref var pos = ref _world.Get<Position>(entity);
@@ -106,35 +81,9 @@ public class EcsBasicTests
         Assert.That(pos.Y, Is.EqualTo(5).Within(0.001f), "Y position should be 5");
     }
 
+    /// <summary>验证多实体在连续多帧更新中按速度累积位置变化。</summary>
     [Test]
-    public void Test_05_DestroyEntity_Should_Work()
-    {
-        InitializeEcsModule();
-
-        var entity = _world!.Create(new Position(0, 0));
-        _world.Destroy(entity);
-
-        Assert.That(_world.Size, Is.EqualTo(0), "Entity count should be 0");
-        Assert.That(_world.IsAlive(entity), Is.False, "Entity should not be alive");
-    }
-
-    [Test]
-    public void Test_06_ClearWorld_Should_Remove_All_Entities()
-    {
-        InitializeEcsModule();
-
-        for (int i = 0; i < 10; i++)
-        {
-            _world!.Create(new Position(0, 0));
-        }
-
-        _world!.Clear();
-
-        Assert.That(_world.Size, Is.EqualTo(0), "Entity count should be 0 after clear");
-    }
-
-    [Test]
-    public void Test_07_Multiple_Entities_Should_Update_Correctly()
+    public void MovementSystem_Should_Update_Multiple_Entities_And_Accumulate_Across_Frames()
     {
         InitializeEcsModule();
 
@@ -144,14 +93,61 @@ public class EcsBasicTests
             entities[i] = _world!.Create(new Position(0, 0), new Velocity(i, i * 2));
         }
 
-        // 更新系统
         _ecsModule!.Update(1.0f);
+        _ecsModule.Update(0.5f);
 
-        for (int i = 0; i < 10; i++)
+        for (var i = 0; i < 10; i++)
         {
             ref var pos = ref _world!.Get<Position>(entities[i]);
-            Assert.That(pos.X, Is.EqualTo(i).Within(0.001f), $"Entity {i} X position should be {i}");
-            Assert.That(pos.Y, Is.EqualTo(i * 2).Within(0.001f), $"Entity {i} Y position should be {i * 2}");
+            Assert.That(pos.X, Is.EqualTo(i * 1.5f).Within(0.001f), $"Entity {i} X position mismatch");
+            Assert.That(pos.Y, Is.EqualTo(i * 3.0f).Within(0.001f), $"Entity {i} Y position mismatch");
         }
+    }
+
+    /// <summary>验证未注册任何系统时调用 Update 不会抛出异常也不会修改组件数据。</summary>
+    [Test]
+    public void Update_WithNoSystems_Should_Complete_Without_Throwing()
+    {
+        InitializeEcsModule(withSystem: false);
+        var entity = _world!.Create(new Position(3, 4), new Velocity(10, 10));
+
+        Assert.DoesNotThrow(() => _ecsModule!.Update(1.0f));
+
+        ref var pos = ref _world.Get<Position>(entity);
+        Assert.That(pos.X, Is.EqualTo(3f).Within(0.001f));
+        Assert.That(pos.Y, Is.EqualTo(4f).Within(0.001f));
+    }
+
+    /// <summary>验证在 World 仍存活时调用 Stop 会停止后续系统更新并禁止重新初始化。</summary>
+    [Test]
+    public void Stop_Should_Halt_System_Updates_And_Prevent_Restart()
+    {
+        InitializeEcsModule();
+        var entity = _world!.Create(new Position(0, 0), new Velocity(10, 5));
+
+        _ecsModule!.Stop();
+
+        Assert.Throws<InvalidOperationException>(() => _ecsModule.Initialize());
+        Assert.DoesNotThrow(() => _ecsModule.Update(1.0f));
+        ref var pos = ref _world.Get<Position>(entity);
+        Assert.That(pos.X, Is.EqualTo(0f).Within(0.001f));
+        Assert.That(pos.Y, Is.EqualTo(0f).Within(0.001f));
+    }
+
+    /// <summary>验证架构销毁会停止运行时并释放容器托管的服务作用域。</summary>
+    [Test]
+    public async Task DestroyAsync_Should_Stop_Runtime_And_Dispose_Services()
+    {
+        InitializeEcsModule();
+        _world!.Create(new Position(0, 0), new Velocity(10, 5));
+
+        await _architecture!.DestroyAsync().ConfigureAwait(false);
+
+        Assert.Throws<InvalidOperationException>(() => _ecsModule!.Initialize());
+        Assert.Throws<ObjectDisposedException>(() => _architecture.Services.GetRequiredService<IArchRuntime>());
+
+        _architecture = null;
+        _world = null;
+        _ecsModule = null;
     }
 }

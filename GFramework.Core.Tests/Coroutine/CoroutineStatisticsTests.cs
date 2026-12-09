@@ -10,6 +10,8 @@ namespace GFramework.Core.Tests.Coroutine;
 /// <summary>
 ///     协程统计功能测试
 /// </summary>
+[TestFixture]
+[Category("Unit")]
 public sealed class CoroutineStatisticsTests
 {
     [Test]

@@ -13,6 +13,11 @@ namespace GFramework.Godot.SourceGenerators.Tests.Core;
 /// </summary>
 public static class AdditionalTextGeneratorTestDriver
 {
+    // PublicationOnly ensures thread-safe concurrent initialization without caching transient load failures;
+    // the published ImmutableArray<MetadataReference> is immutable and safe to share across parallel compilations.
+    private static readonly Lazy<ImmutableArray<MetadataReference>> CachedRuntimeReferences =
+        new(CreateRuntimeMetadataReferences, LazyThreadSafetyMode.PublicationOnly);
+
     /// <summary>
     ///     运行指定的增量生成器，并返回生成结果。
     /// </summary>
@@ -29,7 +34,7 @@ public static class AdditionalTextGeneratorTestDriver
         var compilation = CSharpCompilation.Create(
             typeof(TGenerator).Name + "Tests",
             [syntaxTree],
-            GetMetadataReferences(),
+            CachedRuntimeReferences.Value,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var additionalTexts = additionalFiles
@@ -73,14 +78,16 @@ public static class AdditionalTextGeneratorTestDriver
             .Replace('\r', '\n');
     }
 
-    private static IEnumerable<MetadataReference> GetMetadataReferences()
+    private static ImmutableArray<MetadataReference> CreateRuntimeMetadataReferences()
     {
         var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?
                                         .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
                                         ?? [];
 
-        return trustedPlatformAssemblies
-            .Select(static path => MetadataReference.CreateFromFile(path));
+        return
+        [
+            .. trustedPlatformAssemblies.Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path)),
+        ];
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.StateManagement;
 ///     这些测试覆盖集中式状态容器的核心职责：状态归约、订阅通知、选择器桥接和诊断行为。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class StoreTests
 {
     /// <summary>

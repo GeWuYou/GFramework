@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证公开的 YAML 文本校验入口可以在保存前复用运行时同一套 schema 规则。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class YamlConfigTextValidatorTests
 {
     /// <summary>

@@ -9,6 +9,8 @@ namespace GFramework.Core.Tests.Events;
 /// <summary>
 ///     事件过滤器功能测试
 /// </summary>
+[TestFixture]
+[Category("Unit")]
 public sealed class EventFilterTests
 {
     [Test]

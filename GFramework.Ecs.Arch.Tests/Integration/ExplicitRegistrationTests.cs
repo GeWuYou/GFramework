@@ -13,6 +13,7 @@ namespace GFramework.Ecs.Arch.Tests.Integration;
 
 /// <summary>Exercises ECS adoption through standard DI and the real architecture owner.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class ExplicitRegistrationTests
 {
     /// <summary>World factories activate once and are isolated between architecture instances.</summary>

@@ -8,6 +8,7 @@ namespace GFramework.Game.Tests.Input;
 
 /// <summary>Checks action mapping, asynchronous completion and cancellation through the public input bridge.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class UiInputDispatcherTests
 {
     /// <summary>Mapped actions retain the caller's cancellation token and the service's captured outcome.</summary>

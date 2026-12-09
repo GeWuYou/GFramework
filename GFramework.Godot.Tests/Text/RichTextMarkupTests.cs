@@ -10,6 +10,7 @@ namespace GFramework.Godot.Tests.Text;
 ///     <see cref="RichTextMarkup" /> 的测试。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class RichTextMarkupTests
 {
     /// <summary>

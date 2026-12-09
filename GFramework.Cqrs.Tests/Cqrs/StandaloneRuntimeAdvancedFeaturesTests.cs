@@ -12,6 +12,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证 CQRS 请求通过 <see cref="CqrsTestHost" /> 分发时的高级行为与边界场景。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 internal sealed class StandaloneRuntimeAdvancedFeaturesTests
 {
     private ServiceTestHost? _container;

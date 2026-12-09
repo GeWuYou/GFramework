@@ -15,6 +15,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 YAML 配置加载器的目录扫描与注册行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class YamlConfigLoaderTests
 {
     /// <summary>

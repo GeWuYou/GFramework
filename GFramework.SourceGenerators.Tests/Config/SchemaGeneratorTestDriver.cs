@@ -1,9 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections.Immutable;
-using System.IO;
 using GFramework.Game.SourceGenerators.Config;
+using GFramework.SourceGenerators.Tests.Core;
 
 namespace GFramework.SourceGenerators.Tests.Config;
 
@@ -45,7 +44,7 @@ public static class SchemaGeneratorTestDriver
         var compilation = CSharpCompilation.Create(
             "SchemaConfigGeneratorTests",
             [syntaxTree],
-            GetMetadataReferences(),
+            MetadataReferenceTestBuilder.GetRuntimeMetadataReferences(),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create(
@@ -55,20 +54,6 @@ public static class SchemaGeneratorTestDriver
 
         driver = driver.RunGenerators(compilation);
         return driver.GetRunResult();
-    }
-
-    /// <summary>
-    ///     获取测试编译所需的运行时元数据引用。
-    /// </summary>
-    /// <returns>元数据引用集合。</returns>
-    private static IEnumerable<MetadataReference> GetMetadataReferences()
-    {
-        var trustedPlatformAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?
-                                        .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-                                        ?? [];
-
-        return trustedPlatformAssemblies
-            .Select(static path => MetadataReference.CreateFromFile(path));
     }
 
     /// <summary>

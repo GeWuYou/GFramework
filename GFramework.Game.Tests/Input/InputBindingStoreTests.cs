@@ -10,6 +10,7 @@ namespace GFramework.Game.Tests.Input;
 ///     验证默认输入绑定存储的重绑定、冲突交换与默认恢复行为。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class InputBindingStoreTests
 {
     /// <summary>

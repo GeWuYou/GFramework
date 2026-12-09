@@ -15,6 +15,7 @@ namespace GFramework.Game.Tests.Data;
 
 /// <summary>Checks explicit batch admission and observation isolation without hiding durable-write failures.</summary>
 [TestFixture]
+[Category("Contract")]
 public sealed class RepositoryNotificationBoundaryTests
 {
     /// <summary>An unknown later runtime type is rejected before any accepted earlier item can write.</summary>

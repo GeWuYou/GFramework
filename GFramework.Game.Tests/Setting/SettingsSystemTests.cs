@@ -12,6 +12,7 @@ namespace GFramework.Game.Tests.Setting;
 
 /// <summary>Exercises settings coordination through explicit dependencies and observable notifications.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class SettingsSystemTests
 {
     /// <summary>Independent application failures publish their result while later applicators still run.</summary>

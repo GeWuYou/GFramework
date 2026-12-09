@@ -12,6 +12,7 @@ namespace GFramework.Game.Tests.Scene;
 
 /// <summary>Preserves cancellation through middleware and verifies router-owned transition diagnostics.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class SceneRouterReviewTests
 {
     /// <summary>Dispose aliases retain the one pending shutdown task instead of allocating independent async wrappers.</summary>

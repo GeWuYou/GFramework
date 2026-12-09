@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试ObjectExtensions扩展方法的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ObjectExtensionsTests
 {
     /// <summary>

@@ -14,6 +14,7 @@ namespace GFramework.Core.Tests.Coroutine;
 
 /// <summary>Cancellation observed during a tick wins before the affected task's next continuation or successful completion.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineCancellationBoundaryTests
 {
     /// <summary>An earlier FIFO slot can cancel either external or intrinsic lifetimes after the tick-start queue drain.</summary>

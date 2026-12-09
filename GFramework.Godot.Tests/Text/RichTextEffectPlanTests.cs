@@ -7,6 +7,7 @@ namespace GFramework.Godot.Tests.Text;
 ///     <see cref="RichTextEffectPlan" /> 的纯托管测试。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class RichTextEffectPlanTests
 {
     /// <summary>

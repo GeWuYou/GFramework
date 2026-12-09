@@ -24,6 +24,7 @@ namespace GFramework.Game.Harmony.Tests;
 
 /// <summary>Exercises real method replacement and independently owned removal through the optional adapter.</summary>
 [TestFixture]
+[Category("Integration")]
 [NonParallelizable]
 public sealed class HarmonyModExtensionTests
 {

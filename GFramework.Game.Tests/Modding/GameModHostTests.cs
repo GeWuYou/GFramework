@@ -16,6 +16,7 @@ namespace GFramework.Game.Tests.Modding;
 
 /// <summary>Exercises compiled external DLLs, real private dependency identity, approval and lifecycle rollback.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GameModHostTests
 {
     /// <summary>Different mod contexts load different versions of the same private dependency while sharing contracts.</summary>

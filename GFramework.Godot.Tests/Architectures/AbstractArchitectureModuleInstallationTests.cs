@@ -9,6 +9,7 @@ namespace GFramework.Godot.Tests.Architectures;
 
 /// <summary>Checks module declarations without pretending to exercise the native scene tree.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class AbstractArchitectureModuleInstallationTests
 {
     /// <summary>Only configuration describes services; startup attachment remains a separate host operation.</summary>

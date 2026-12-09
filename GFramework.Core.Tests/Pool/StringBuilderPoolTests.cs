@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Pool;
 ///     测试 StringBuilderPool 的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class StringBuilderPoolTests
 {
     [Test]
@@ -71,18 +72,18 @@ public class StringBuilderPoolTests
     [Test]
     public void GetScoped_Should_Auto_Return_On_Dispose()
     {
-        // Arrange
-        var sb = StringBuilderPool.GetScoped().Value;
-        sb.Append("Test");
-
-        // Act
+        // Arrange & Act
+        System.Text.StringBuilder returnedBuilder;
         using (var scoped = StringBuilderPool.GetScoped())
         {
-            scoped.Value.Append("Hello");
+            returnedBuilder = scoped.Value;
+            returnedBuilder.Append("Hello");
         }
 
-        // Assert - 如果没有异常就说明正常归还了
-        Assert.Pass();
+        // Assert - 释放后应已清空并可被后续租借复用
+        Assert.That(returnedBuilder.Length, Is.EqualTo(0));
+        using var reused = StringBuilderPool.GetScoped();
+        Assert.That(reused.Value, Is.SameAs(returnedBuilder));
     }
 
     [Test]

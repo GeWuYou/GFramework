@@ -7,6 +7,7 @@ namespace GFramework.Godot.Tests.Text;
 ///     <see cref="RichTextEffectsController" /> 的纯托管行为测试。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class RichTextEffectsControllerTests
 {
     /// <summary>

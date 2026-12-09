@@ -15,6 +15,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     验证组合、外部等待与事件包装器在取消和故障时实际释放资源。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineResourceLifecycleTests
 {
     /// <summary>

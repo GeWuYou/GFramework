@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Events;
 ///     测试事件系统功能的测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class EventTests
 {
     /// <summary>

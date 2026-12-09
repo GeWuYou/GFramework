@@ -17,6 +17,7 @@ namespace GFramework.Core.Tests.Lifecycle;
 ///     验证只有成功的规范清理过程可以抑制派生终结器，失败和同链重入不能提前抑制。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 [NonParallelizable]
 public sealed class DisposalFinalizationTests
 {

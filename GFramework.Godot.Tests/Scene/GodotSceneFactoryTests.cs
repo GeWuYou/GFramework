@@ -10,6 +10,7 @@ namespace GFramework.Godot.Tests.Scene;
 
 /// <summary>Checks managed argument admission and runs the native ownership contract when Godot is available.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotSceneFactoryTests
 {
     private const string NativeExecutableVariable = "GFRAMEWORK_GODOT_TEST_EXECUTABLE";
@@ -53,6 +54,7 @@ public sealed class GodotSceneFactoryTests
     /// that free, queue for deletion, or reparent a root. A built and imported Debug sample is required.
     /// </summary>
     [Test]
+    [Category("NativeHost")]
     [Explicit("Requires Godot .NET and the built and imported GodotIntegration sample.")]
     public async Task CreateTyped_RejectsInvalidRoots_InGodot()
     {

@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Events;
 ///     注销功能测试类，用于测试不同类型的注销行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class UnRegisterTests
 {
     /// <summary>

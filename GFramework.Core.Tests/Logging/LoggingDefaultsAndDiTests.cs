@@ -18,6 +18,7 @@ namespace GFramework.Core.Tests.Logging;
 
 /// <summary>Empty logging configuration and ordinary DI activation preserve actual configured output.</summary>
 [TestFixture]
+[Category("Integration")]
 [NonParallelizable]
 public sealed class LoggingDefaultsAndDiTests
 {

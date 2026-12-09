@@ -14,6 +14,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 
 /// <summary>Pipeline registration supports native DI lifetimes and validates open generic mappings.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class CqrsPipelineRegistrationTests
 {
     /// <summary>Closed and open request/stream behaviors honor every requested service lifetime.</summary>

@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Coroutine
     ///     Delay类的单元测试，用于验证延迟指令的功能
     /// </summary>
     [TestFixture]
+    [Category("Unit")]
     public class DelayTests
     {
         /// <summary>

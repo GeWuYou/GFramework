@@ -13,6 +13,7 @@ namespace GFramework.Game.Tests.Config;
 ///     可以直接编译并使用生成的聚合注册辅助、强类型访问入口、查询辅助与运行时加载链路。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class GeneratedConfigConsumerIntegrationTests
 {
     /// <summary>

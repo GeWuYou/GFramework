@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Functional.Control;
 ///     ControlExtensions扩展方法测试类，用于验证控制流函数式编程扩展方法的正确性
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ControlExtensionsTests
 {
     /// <summary>

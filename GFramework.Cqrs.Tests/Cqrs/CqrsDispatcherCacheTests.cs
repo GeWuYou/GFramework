@@ -11,6 +11,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证 CQRS dispatcher 会缓存热路径中的 dispatch binding。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 [NonParallelizable]
 internal sealed class CqrsDispatcherCacheTests
 {

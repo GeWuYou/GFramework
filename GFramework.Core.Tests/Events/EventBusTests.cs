@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Events;
 ///     EventBus测试类，用于验证事件总线的各种功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class EventBusTests
 {
     /// <summary>

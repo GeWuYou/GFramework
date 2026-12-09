@@ -8,6 +8,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     以固定 runtime 读取程序集级 fallback 元数据时可依赖的可观察语义。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 internal sealed class CqrsReflectionFallbackAttributeTests
 {
     /// <summary>

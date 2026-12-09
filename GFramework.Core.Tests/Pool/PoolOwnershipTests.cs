@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Pool;
 
 /// <summary>Verifies borrow identity and callback admission without requiring an engine host.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class PoolOwnershipTests
 {
     /// <summary>Rejects an unowned object without invoking its reset or creating a pool bucket.</summary>

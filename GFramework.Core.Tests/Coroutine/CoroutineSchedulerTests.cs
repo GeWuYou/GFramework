@@ -27,6 +27,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - 时间差值属性
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class CoroutineSchedulerTests
 {
     /// <summary>

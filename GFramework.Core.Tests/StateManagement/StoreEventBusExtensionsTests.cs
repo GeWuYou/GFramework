@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.StateManagement;
 ///     这些测试验证旧模块兼容桥接能够正确转发 dispatch 和状态变化事件，并支持运行时拆除。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class StoreEventBusExtensionsTests
 {
     /// <summary>

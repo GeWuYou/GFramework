@@ -8,6 +8,7 @@ namespace GFramework.Game.Tests.Config;
 
 /// <summary>Checks heterogeneous reference keys through a small explicit capability instead of reflection.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class UntypedConfigTableTests
 {
     /// <summary>Untyped lookup shares the typed comparer and rejects null or incompatible key types.</summary>

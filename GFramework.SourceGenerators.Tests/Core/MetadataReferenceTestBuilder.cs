@@ -11,10 +11,10 @@ namespace GFramework.SourceGenerators.Tests.Core;
 /// </summary>
 public static class MetadataReferenceTestBuilder
 {
-    // Reuse the runtime reference set across generator tests to avoid reparsing TRUSTED_PLATFORM_ASSEMBLIES
-    // for every in-memory compilation.
+    // Reuse the immutable runtime reference set across parallel generator compilations;
+    // PublicationOnly provides thread-safe initialization without caching transient load failures.
     private static readonly Lazy<ImmutableArray<MetadataReference>> CachedRuntimeReferences =
-        new(CreateRuntimeMetadataReferences);
+        new(CreateRuntimeMetadataReferences, LazyThreadSafetyMode.PublicationOnly);
 
     /// <summary>
     ///     将给定源码编译为内存程序集，并返回可供测试编译消费的元数据引用。

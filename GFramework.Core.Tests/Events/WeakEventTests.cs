@@ -8,6 +8,8 @@ namespace GFramework.Core.Tests.Events;
 /// <summary>
 ///     弱引用事件功能测试
 /// </summary>
+[TestFixture]
+[Category("Unit")]
 public sealed class WeakEventTests
 {
     [Test]

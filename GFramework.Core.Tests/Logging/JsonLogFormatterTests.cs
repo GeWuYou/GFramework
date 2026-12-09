@@ -13,6 +13,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     测试 JsonLogFormatter 的功能和行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class JsonLogFormatterTests
 {
     [SetUp]

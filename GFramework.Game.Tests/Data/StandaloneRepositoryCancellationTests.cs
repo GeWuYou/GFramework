@@ -13,6 +13,7 @@ namespace GFramework.Game.Tests.Data;
 
 /// <summary>Checks standalone repository cancellation without abandoning accepted persistence work.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class StandaloneRepositoryCancellationTests
 {
     /// <summary>A canceled save cannot create directories or touch existing data.</summary>

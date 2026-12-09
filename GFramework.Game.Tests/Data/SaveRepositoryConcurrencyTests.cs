@@ -14,6 +14,7 @@ namespace GFramework.Game.Tests.Data;
 
 /// <summary>Verifies that slot admission includes existence checks as well as snapshot reads.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class SaveRepositoryConcurrencyTests
 {
     /// <summary>A delete racing an admitted load waits until the existing snapshot has been read.</summary>

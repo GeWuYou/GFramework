@@ -19,6 +19,7 @@ namespace GFramework.Game.Tests.Data;
 ///     覆盖文件存储、槽位存档仓库和统一设置仓库的持久化行为测试。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class PersistenceTests
 {
     private static string CreateTempRoot()

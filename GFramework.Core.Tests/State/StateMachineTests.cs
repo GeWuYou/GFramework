@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.State;
 ///     测试状态机功能的单元测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class StateMachineTests
 {
     /// <summary>

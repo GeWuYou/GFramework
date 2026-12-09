@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     验证外部完成通知复用 Task 的竞争、延续和结果传播契约。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class AsyncOperationTests
 {
     [ThreadStatic]

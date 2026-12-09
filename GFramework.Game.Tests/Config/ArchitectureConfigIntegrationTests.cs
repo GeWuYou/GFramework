@@ -17,6 +17,7 @@ namespace GFramework.Game.Tests.Config;
 ///     这些测试覆盖模块安装、utility 初始化顺序以及生成表访问，确保模块化入口能够替代手写 bootstrap 模板。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class ArchitectureConfigIntegrationTests
 {
     /// <summary>

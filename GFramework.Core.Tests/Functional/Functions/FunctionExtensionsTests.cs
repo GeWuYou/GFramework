@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Functional.Functions;
 ///     包括柯里化、偏函数应用、重复执行、安全执行和缓存等功能的测试
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class FunctionExtensionsTests
 {
     /// <summary>

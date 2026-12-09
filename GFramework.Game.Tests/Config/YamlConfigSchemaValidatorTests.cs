@@ -10,6 +10,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证内部 schema 解析器会输出稳定且可预期的运行时依赖元数据。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class YamlConfigSchemaValidatorTests
 {
     private string? _rootPath;

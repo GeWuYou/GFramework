@@ -12,6 +12,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试 AsyncExtensions 扩展方法的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class AsyncExtensionsTests
 {
     /// <summary>

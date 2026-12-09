@@ -14,6 +14,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证 notification publisher 组合根注册扩展的关键行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 internal sealed class NotificationPublisherRegistrationExtensionsTests
 {
     /// <summary>

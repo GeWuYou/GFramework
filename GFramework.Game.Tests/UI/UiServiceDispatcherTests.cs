@@ -8,6 +8,7 @@ namespace GFramework.Game.Tests.UI;
 
 /// <summary>Checks managed host-context propagation through real UI operations and asynchronous business callbacks.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class UiServiceDispatcherTests
 {
     /// <summary>Factories, opening, presentation and cleanup always return to the explicitly configured host context.</summary>

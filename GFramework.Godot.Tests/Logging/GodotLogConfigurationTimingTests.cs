@@ -7,6 +7,7 @@ namespace GFramework.Godot.Tests.Logging;
 
 /// <summary>Checks early logger composition without materializing native logging settings.</summary>
 [TestFixture]
+[Category("Unit")]
 [NonParallelizable]
 public sealed class GodotLogConfigurationTimingTests
 {

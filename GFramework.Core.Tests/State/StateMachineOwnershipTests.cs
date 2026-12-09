@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.State;
 
 /// <summary>Regressions for serialized transitions, successful history and fault cleanup.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class StateMachineOwnershipTests
 {
     /// <summary>History return uses the same outgoing guard without consuming a rejected entry.</summary>

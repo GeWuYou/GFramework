@@ -11,6 +11,7 @@ namespace GFramework.Godot.Tests.Coroutine;
 ///     GodotTimeSource 的单元测试。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotTimeSourceTests
 {
     /// <summary>

@@ -13,6 +13,7 @@ namespace GFramework.Core.Tests.Resource;
 
 /// <summary>Verifies observable acquisition, cancellation and cache contracts without native resource dependencies.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class ResourceManagerTests
 {
     /// <summary>Each acquisition gets an independent lease while the cache loads one resource ownership.</summary>

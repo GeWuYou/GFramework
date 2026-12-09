@@ -8,6 +8,7 @@ using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 namespace GFramework.Game.Tests.Serializer;
 
 [TestFixture]
+[Category("Unit")]
 public sealed class JsonSerializerTests
 {
     [Test]

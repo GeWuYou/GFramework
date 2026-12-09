@@ -12,6 +12,7 @@ namespace GFramework.Core.Tests.Resource;
 
 /// <summary>Verifies original loader ownership, closing leases and release failure behavior.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class ResourceOwnershipTests
 {
     /// <summary>A base-type load of a derived object returns to the original loader without a second Dispose.</summary>

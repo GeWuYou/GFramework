@@ -8,6 +8,7 @@ namespace GFramework.Godot.Tests.UI;
 
 /// <summary>Checks the effective view policy independently from native Control construction.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotUiViewPausePolicyTests
 {
     /// <summary>Ordinary inherited views must not adopt the UI mount's Always policy.</summary>

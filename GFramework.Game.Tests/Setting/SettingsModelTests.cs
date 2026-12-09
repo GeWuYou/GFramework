@@ -12,6 +12,7 @@ using GFramework.Game.Setting;
 namespace GFramework.Game.Tests.Setting;
 
 [TestFixture]
+[Category("Unit")]
 public sealed class SettingsModelTests
 {
     [Test]

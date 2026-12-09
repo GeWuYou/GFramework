@@ -13,6 +13,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 
 /// <summary>Exercises compiled generated-style delegates and explicit instance registration through real scopes.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class DirectGeneratedRegistryTests
 {
     private static readonly int[] ExpectedStream = [2, 3];

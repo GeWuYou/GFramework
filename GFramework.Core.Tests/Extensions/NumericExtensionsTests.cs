@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试 NumericExtensions 扩展方法的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class NumericExtensionsTests
 {
     /// <summary>

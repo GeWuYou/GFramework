@@ -9,6 +9,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 YAML 配置表注册选项会在构造阶段建立最小不变量，避免非法路径状态继续向后传播。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class YamlConfigTableRegistrationOptionsTests
 {
     /// <summary>

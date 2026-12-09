@@ -13,6 +13,7 @@ namespace GFramework.Core.Tests.Functional;
 
 /// <summary>Regression coverage for default-value handling and consistent synchronous/asynchronous exception policy.</summary>
 [TestFixture]
+[Category("Contract")]
 public sealed class ResultContractTests
 {
     /// <summary>Neither result type has an implicit third state or a null error for default values.</summary>

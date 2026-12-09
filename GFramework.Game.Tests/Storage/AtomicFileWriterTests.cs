@@ -14,6 +14,7 @@ namespace GFramework.Game.Tests.Storage;
 ///     Exercises real file replacement and failures after the temporary file has already received data.
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class AtomicFileWriterTests
 {
     private string _root = null!;

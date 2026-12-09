@@ -14,6 +14,7 @@ namespace GFramework.Godot.Tests.Setting;
 ///     覆盖 Godot 本地化设置应用器的语言同步行为，防止持久化语言仅影响 Godot 而未同步框架管理器。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotLocalizationSettingsTests
 {
     /// <summary>

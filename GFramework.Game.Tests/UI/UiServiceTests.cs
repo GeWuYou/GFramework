@@ -9,6 +9,7 @@ namespace GFramework.Game.Tests.UI;
 
 /// <summary>Exercises typed UI adoption through observable host, lifecycle and result behavior.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class UiServiceTests
 {
     /// <summary>Navigation hides and later activates an existing page without reopening it.</summary>

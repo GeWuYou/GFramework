@@ -21,6 +21,7 @@ namespace GFramework.Core.Tests.Functional;
 ///     Result&lt;A&gt; 泛型类型测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ResultTTests
 {
     /// <summary>

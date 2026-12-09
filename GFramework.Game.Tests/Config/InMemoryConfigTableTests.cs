@@ -9,6 +9,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证内存配置表的基础只读查询行为。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class InMemoryConfigTableTests
 {
     /// <summary>

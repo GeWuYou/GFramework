@@ -18,6 +18,7 @@ namespace GFramework.Core.Tests.Events;
 
 /// <summary>Exercises notification isolation through real token, state, history, binding and flush operations.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CommittedStateNotificationTests
 {
     private static readonly int[] ExpectedHistory = [2, 0, 2];

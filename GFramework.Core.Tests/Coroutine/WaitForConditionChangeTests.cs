@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     WaitForConditionChange的单元测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class WaitForConditionChangeTests
 {
     /// <summary>

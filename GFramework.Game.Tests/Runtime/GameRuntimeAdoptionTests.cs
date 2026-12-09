@@ -12,6 +12,7 @@ namespace GFramework.Game.Tests.Runtime;
 
 /// <summary>Exercises the same game service through standard DI and optional Architecture lifecycle integration.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GameRuntimeAdoptionTests
 {
     /// <summary>Typed arguments reach an ordinary view and provider disposal releases that view once.</summary>

@@ -17,6 +17,7 @@ namespace GFramework.Game.Tests.Data;
 
 /// <summary>Exercises document-first schema evolution, immutable approval and atomic lossless persistence.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class DocumentSaveTests
 {
     private string _root = null!;

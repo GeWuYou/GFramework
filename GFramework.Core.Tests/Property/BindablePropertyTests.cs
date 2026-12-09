@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Property;
 ///     BindableProperty类的单元测试
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class BindablePropertyTests
 {
     /// <summary>

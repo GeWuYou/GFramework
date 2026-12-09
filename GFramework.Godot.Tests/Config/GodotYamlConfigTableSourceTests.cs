@@ -9,6 +9,7 @@ namespace GFramework.Godot.Tests.Config;
 ///     验证 Godot YAML 配置表来源描述会拒绝可能逃逸缓存根目录的不安全相对路径。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotYamlConfigTableSourceTests
 {
     /// <summary>

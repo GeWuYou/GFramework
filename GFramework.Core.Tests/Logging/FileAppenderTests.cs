@@ -15,6 +15,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     测试 FileAppender 的功能和行为
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class FileAppenderTests
 {
     [SetUp]
