@@ -168,8 +168,10 @@ jobs:
             if [[ "$JOB_MODE" == "dry" || "$JOB_MODE" == "short" ]]; then
               bdn_args+=("--job" "$JOB_MODE")
             fi
+            local has_selection="false"
             if [[ -n "$BENCHMARK_FILTER" ]]; then
               bdn_args+=("--filter" "$BENCHMARK_FILTER")
+              has_selection="true"
             fi
             if [[ -n "$CATEGORY_FILTER" ]]; then
               local -a raw_categories=()
@@ -182,7 +184,11 @@ jobs:
               done
               if (( ${#categories[@]} > 0 )); then
                 bdn_args+=("--anyCategories" "${categories[@]}")
+                has_selection="true"
               fi
+            fi
+            if [[ "$has_selection" == "false" ]]; then
+              bdn_args+=("--filter" "*")
             fi
 
             echo "Running $suite_key ($project) with args: ${bdn_args[*]}"

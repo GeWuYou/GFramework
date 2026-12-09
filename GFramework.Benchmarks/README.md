@@ -28,7 +28,7 @@ Benchmark categories:
 
 ```bash
 # 运行全部运行时基准（默认输出 Full JSON 与 GitHub Markdown）
-dotnet run --project GFramework.Benchmarks -c Release
+dotnet run --project GFramework.Benchmarks -c Release -- --filter '*'
 
 # 按类别筛选（例如仅运行 Micro 类别并采用 short 模式）
 dotnet run --project GFramework.Benchmarks -c Release -- --anyCategories Micro --job short

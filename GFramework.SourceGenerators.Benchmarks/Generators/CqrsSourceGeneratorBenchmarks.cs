@@ -1,7 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using BenchmarkDotNet.Attributes;
 using GFramework.Cqrs.SourceGenerators.Cqrs;
@@ -41,20 +43,61 @@ public class CqrsSourceGeneratorBenchmarks
 
         namespace GFramework.Cqrs.Abstractions.Cqrs
         {
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
             public interface IRequest<TResponse> { }
             public interface INotification { }
             public interface IStreamRequest<TResponse> { }
 
-            public interface IRequestHandler<in TRequest, TResponse> where TRequest : IRequest<TResponse> { }
-            public interface INotificationHandler<in TNotification> where TNotification : INotification { }
-            public interface IStreamRequestHandler<in TRequest, out TResponse> where TRequest : IStreamRequest<TResponse> { }
+            public interface IRequestHandler<in TRequest, TResponse> where TRequest : IRequest<TResponse>
+            {
+                ValueTask<TResponse> Handle(TRequest request, CancellationToken cancellationToken);
+            }
+
+            public interface INotificationHandler<in TNotification> where TNotification : INotification
+            {
+                ValueTask Handle(TNotification notification, CancellationToken cancellationToken);
+            }
+
+            public interface IStreamRequestHandler<in TRequest, out TResponse> where TRequest : IStreamRequest<TResponse>
+            {
+                IAsyncEnumerable<TResponse> Handle(TRequest request, CancellationToken cancellationToken);
+            }
         }
 
         namespace GFramework.Cqrs
         {
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
             public interface ICqrsHandlerRegistry
             {
                 void Register(Microsoft.Extensions.DependencyInjection.IServiceCollection services, Microsoft.Extensions.Logging.ILogger logger);
+            }
+
+            public sealed class CqrsRequestInvokerDescriptor
+            {
+                public static CqrsRequestInvokerDescriptor Create<TResponse>(
+                    Type handlerType,
+                    Func<object, object, CancellationToken, ValueTask<TResponse>> invoker) => new();
+            }
+
+            public readonly struct CqrsRequestInvokerDescriptorEntry
+            {
+                public CqrsRequestInvokerDescriptorEntry(Type requestType, Type responseType, CqrsRequestInvokerDescriptor descriptor) { }
+            }
+
+            public interface ICqrsRequestInvokerProvider
+            {
+                bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor descriptor);
+            }
+
+            public interface IEnumeratesCqrsRequestInvokerDescriptors
+            {
+                IReadOnlyList<CqrsRequestInvokerDescriptorEntry> GetDescriptors();
             }
 
             [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
@@ -99,6 +142,18 @@ public class CqrsSourceGeneratorBenchmarks
         _warmDriver = CSharpGeneratorDriver
             .Create(_generators, parseOptions: (CSharpParseOptions)handlersTree.Options)
             .RunGenerators(_baseCompilation);
+
+        var runResult = _warmDriver.GetRunResult();
+        if (runResult.Diagnostics.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        {
+            throw new InvalidOperationException("CQRS generator benchmark setup produced error diagnostics.");
+        }
+
+        if (!runResult.GeneratedTrees.Any(static tree =>
+                tree.ToString().Contains("ICqrsRequestInvokerProvider", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("CQRS generator benchmark setup did not emit request invoker metadata.");
+        }
     }
 
     /// <summary>
@@ -138,6 +193,8 @@ public class CqrsSourceGeneratorBenchmarks
     private static string BuildHandlersSource(int count)
     {
         var builder = new StringBuilder();
+        builder.AppendLine("using System.Threading;");
+        builder.AppendLine("using System.Threading.Tasks;");
         builder.AppendLine("using GFramework.Cqrs.Abstractions.Cqrs;");
         builder.AppendLine("namespace TestApp");
         builder.AppendLine("{");
@@ -145,9 +202,13 @@ public class CqrsSourceGeneratorBenchmarks
         for (var i = 0; i < count; i++)
         {
             builder.AppendLine(string.Create(CultureInfo.InvariantCulture, $"    public sealed record SampleRequest{i}() : IRequest<int>;"));
-            builder.AppendLine(string.Create(CultureInfo.InvariantCulture, $"    public sealed class SampleRequestHandler{i} : IRequestHandler<SampleRequest{i}, int> {{ }}"));
+            builder.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"    public sealed class SampleRequestHandler{i} : IRequestHandler<SampleRequest{i}, int> {{ public ValueTask<int> Handle(SampleRequest{i} request, CancellationToken cancellationToken) => ValueTask.FromResult({i}); }}"));
             builder.AppendLine(string.Create(CultureInfo.InvariantCulture, $"    public sealed record SampleNotification{i}() : INotification;"));
-            builder.AppendLine(string.Create(CultureInfo.InvariantCulture, $"    public sealed class SampleNotificationHandler{i} : INotificationHandler<SampleNotification{i}> {{ }}"));
+            builder.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"    public sealed class SampleNotificationHandler{i} : INotificationHandler<SampleNotification{i}> {{ public ValueTask Handle(SampleNotification{i} notification, CancellationToken cancellationToken) => ValueTask.CompletedTask; }}"));
         }
 
         builder.AppendLine("}");

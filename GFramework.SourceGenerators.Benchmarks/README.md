@@ -18,7 +18,7 @@ Benchmark categories: `Generator`, `Startup`.
 
 ```bash
 # 运行全部源生成器基准
-dotnet run --project GFramework.SourceGenerators.Benchmarks -c Release
+dotnet run --project GFramework.SourceGenerators.Benchmarks -c Release -- --filter '*'
 
 # 运行快速冒烟（dry）
 dotnet run --project GFramework.SourceGenerators.Benchmarks -c Release -- --filter "*CoreSourceGeneratorBenchmarks*" --job dry

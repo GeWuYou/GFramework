@@ -22,7 +22,7 @@ Benchmark categories: `Micro`, `Allocation`, `Macro`, `Startup`.
 
 ```bash
 # 运行全部 CQRS 基准
-dotnet run --project GFramework.Cqrs.Benchmarks -c Release
+dotnet run --project GFramework.Cqrs.Benchmarks -c Release -- --filter '*'
 
 # 按类别筛选（例如 Micro 或 Startup）
 dotnet run --project GFramework.Cqrs.Benchmarks -c Release -- --anyCategories Micro --job short
