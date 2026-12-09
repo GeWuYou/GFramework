@@ -187,10 +187,17 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
         graph: dict[str, dict] = {}
         for snapshot in (old, current, tested):
             for p, value in snapshot.projects.items():
+                needs_codeql = not value["test"] and not value["benchmark"]
                 if p in graph:
                     graph[p]["references"].update(value["references"])
+                    graph[p]["requires_codeql"] |= needs_codeql
+                    graph[p]["benchmark"] |= value["benchmark"]
                 else:
-                    graph[p] = dict(value, references=set(value["references"]))
+                    graph[p] = dict(
+                        value,
+                        references=set(value["references"]),
+                        requires_codeql=needs_codeql,
+                    )
         seeds, packaged = set(), set()
         for name in files:
             if name in GLOBAL_INPUTS:
@@ -220,9 +227,7 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
             if compiled or packages:
                 seeds.update(compiled)
                 packaged.update(packages)
-                report["codeql"] |= any(
-                    not graph[p]["test"] and not graph[p]["benchmark"] for p in compiled
-                )
+                report["codeql"] |= any(graph[p]["requires_codeql"] for p in compiled)
                 continue
             if name.endswith(".md") or name in {"LICENSE", "NOTICE", "CLAUDE.md", ".gitignore", ".gitattributes", ".coderabbit.yaml"}:
                 continue

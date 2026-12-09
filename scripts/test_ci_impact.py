@@ -130,11 +130,34 @@ class ImpactTests(unittest.TestCase):
                 self.git("reset", "--hard", self.base)
 
     def test_benchmark_workflow_selects_all_benchmark_projects_without_codeql(self):
-        plan = self.change(".github/workflows/benchmark.yml")
+        extra = "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj"
+        self.write(extra, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>')
+        self.write(
+            "GFramework.sln",
+            self.project_files["GFramework.sln"]
+            + '\nProject("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GFramework.Core.Benchmarks", '
+              '"GFramework.Core.Benchmarks\\GFramework.Core.Benchmarks.csproj", "{11111111-1111-1111-1111-111111111111}"\nEndProject\n',
+        )
+        bench_base = self.commit()
+        self.write(".github/workflows/benchmark.yml", "name: Benchmark\n")
+        plan = select(self.root, bench_base, self.commit())
         self.assertTrue(plan["dotnet"] and plan["lint"])
         self.assertFalse(plan["codeql"] or plan["full"])
-        self.assertEqual(plan["build_projects"], ["GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj"])
+        self.assertEqual(
+            plan["build_projects"],
+            [
+                "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj",
+                "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj",
+            ],
+        )
         self.assertEqual(plan["test_projects"], [])
+
+    def test_reclassifying_test_project_to_non_test_triggers_codeql(self):
+        project = "GFramework.Ecs.Arch.Tests/GFramework.Ecs.Arch.Tests.csproj"
+        updated = self.project_files[project].replace("<IsTestProject>true</IsTestProject>", "<IsTestProject>false</IsTestProject>")
+        plan = self.change(project, updated)
+        self.assertTrue(plan["dotnet"] and plan["codeql"])
+        self.assertFalse(plan["full"])
 
     def test_generator_private_references_and_linked_source_propagate(self):
         plan = self.change("GFramework.SourceGenerators.Common/Internals/IsExternalInit.cs")
