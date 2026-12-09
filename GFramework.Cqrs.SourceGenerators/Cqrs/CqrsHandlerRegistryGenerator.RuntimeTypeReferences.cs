@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.SourceGenerators.Common.Incremental;
+
 namespace GFramework.Cqrs.SourceGenerators.Cqrs;
 
 /// <summary>
@@ -49,7 +51,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         registration = new PreciseReflectedRegistrationSpec(
             openHandlerTypeDisplayName,
             GetLogDisplayName(handlerInterface),
-            typeArguments.ToImmutable());
+            new EquatableArray<RuntimeTypeReferenceSpec>(typeArguments.ToImmutable()));
         return true;
     }
 
@@ -165,7 +167,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
         runtimeTypeReference = RuntimeTypeReferenceSpec.FromConstructedGeneric(
             genericTypeDefinitionReference!,
-            genericTypeArguments.ToImmutable());
+            new EquatableArray<RuntimeTypeReferenceSpec>(genericTypeArguments.ToImmutable()));
         return true;
     }
 

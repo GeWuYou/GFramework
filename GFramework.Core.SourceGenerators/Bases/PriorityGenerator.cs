@@ -1,154 +1,202 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Immutable;
 using GFramework.Core.SourceGenerators.Diagnostics;
 using GFramework.SourceGenerators.Common.Constants;
-using GFramework.SourceGenerators.Common.Generator;
+using GFramework.SourceGenerators.Common.Diagnostics;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Core.SourceGenerators.Bases;
 
 /// <summary>
-/// Priority 特性生成器，为标记了 [Priority] 的类自动生成 IPrioritized 接口实现
+///     Priority 特性生成器，为标记了 [Priority] 的类自动生成 IPrioritized 接口实现。
 /// </summary>
 [Generator]
-public sealed class PriorityGenerator : MetadataAttributeClassGeneratorBase
+public sealed class PriorityGenerator : IIncrementalGenerator
 {
-    /// <summary>
-    /// 获取特性的元数据名称
-    /// </summary>
-    protected override string AttributeMetadataName =>
+    private const string AttributeMetadataName =
         $"{PathContests.SourceGeneratorsAbstractionsPath}.Bases.PriorityAttribute";
 
-    /// <summary>
-    /// 获取特性的短名称（不包含后缀）
-    /// </summary>
-    protected override string AttributeShortNameWithoutSuffix => "Priority";
+    private const string PrioritizedInterfaceMetadataName =
+        $"{PathContests.CoreAbstractionsNamespace}.Bases.IPrioritized";
 
-    /// <summary>
-    /// 验证符号是否符合生成条件
-    /// </summary>
-    protected override bool ValidateSymbol(
-        SourceProductionContext context,
-        Compilation compilation,
-        ClassDeclarationSyntax syntax,
-        INamedTypeSymbol symbol,
-        AttributeData attr)
+    /// <inheritdoc />
+    public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        // 1. 必须是 class
-        if (symbol.TypeKind != TypeKind.Class)
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                PriorityDiagnostic.OnlyApplyToClass,
-                syntax.Identifier.GetLocation(),
-                symbol.ToDisplayString()));
-            return false;
-        }
+        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+            AttributeMetadataName,
+            predicate: static (node, _) => node is ClassDeclarationSyntax,
+            transform: static (ctx, _) => Transform(ctx));
 
-        // 2. 不支持嵌套类
-        if (symbol.ContainingType != null)
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                PriorityDiagnostic.NestedClassNotSupported,
-                syntax.Identifier.GetLocation(),
-                symbol.Name));
-            return false;
-        }
+        context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
 
-        // 3. 必须是 partial
-        if (syntax.Modifiers.All(m => !m.IsKind(SyntaxKind.PartialKeyword)))
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                PriorityDiagnostic.MustBePartial,
-                syntax.Identifier.GetLocation(),
-                symbol.Name));
-            return false;
-        }
-
-        // 4. 检查是否已手动实现 IPrioritized
-        var iPrioritized = compilation.GetTypeByMetadataName(
-            $"{PathContests.CoreAbstractionsNamespace}.Bases.IPrioritized");
-
-        if (iPrioritized != null && symbol.AllInterfaces.Contains(iPrioritized, SymbolEqualityComparer.Default))
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                PriorityDiagnostic.AlreadyImplemented,
-                syntax.Identifier.GetLocation(),
-                symbol.Name));
-            return false;
-        }
-
-        // 5. 验证特性参数
-        if (attr.ConstructorArguments.Length == 0 ||
-            attr.ConstructorArguments[0].Value is not int)
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                PriorityDiagnostic.InvalidValue,
-                syntax.Identifier.GetLocation()));
-            return false;
-        }
-
-        return true;
+        var diagnostics = models
+            .SelectMany(static (model, _) => model is { Diagnostic: { } diagnostic }
+                ? [diagnostic]
+                : (ImmutableArray<DiagnosticInfo>)[]);
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
-    /// <summary>
-    /// 生成源代码
-    /// </summary>
-    protected override string Generate(
-        SourceProductionContext context,
-        Compilation compilation,
-        INamedTypeSymbol symbol,
-        AttributeData attr)
+    private static PriorityModel? Transform(GeneratorAttributeSyntaxContext context)
     {
+        if (context.TargetNode is not ClassDeclarationSyntax syntax ||
+            context.TargetSymbol is not INamedTypeSymbol symbol ||
+            context.Attributes.Length == 0)
+        {
+            return null;
+        }
+
+        var attr = context.Attributes[0];
+        if (!HasPartialModifier(syntax.Modifiers))
+            return CreateDiagnosticModel(CommonDiagnostics.ClassMustBePartial, syntax.Identifier.GetLocation(), symbol.Name);
+
+        if (symbol.TypeKind != TypeKind.Class)
+            return CreateDiagnosticModel(PriorityDiagnostic.OnlyApplyToClass, syntax.Identifier.GetLocation(), symbol.ToDisplayString());
+
+        if (symbol.ContainingType is not null)
+            return CreateDiagnosticModel(PriorityDiagnostic.NestedClassNotSupported, syntax.Identifier.GetLocation(), symbol.Name);
+
+        var iPrioritized = context.SemanticModel.Compilation.GetTypeByMetadataName(PrioritizedInterfaceMetadataName);
+        if (iPrioritized is not null && symbol.AllInterfaces.Contains(iPrioritized, SymbolEqualityComparer.Default))
+            return CreateDiagnosticModel(PriorityDiagnostic.AlreadyImplemented, syntax.Identifier.GetLocation(), symbol.Name);
+
+        if (attr.ConstructorArguments.Length == 0 ||
+            attr.ConstructorArguments[0].Value is not int priorityValue)
+        {
+            return CreateDiagnosticModel(PriorityDiagnostic.InvalidValue, syntax.Identifier.GetLocation());
+        }
+
         var ns = symbol.ContainingNamespace.IsGlobalNamespace
             ? null
             : symbol.ContainingNamespace.ToDisplayString();
 
-        var priorityValue = (int)attr.ConstructorArguments[0].Value!;
+        var typeParameterNames = ExtractTypeParameterNames(symbol);
+        return new PriorityModel(symbol.Name, ns, typeParameterNames, priorityValue, Diagnostic: null);
+    }
 
+    private static bool HasPartialModifier(SyntaxTokenList modifiers)
+    {
+        foreach (var modifier in modifiers)
+        {
+            if (modifier.IsKind(SyntaxKind.PartialKeyword))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static EquatableArray<string> ExtractTypeParameterNames(INamedTypeSymbol symbol)
+    {
+        if (symbol.TypeParameters.Length == 0)
+            return EquatableArray<string>.Empty;
+
+        var builder = ImmutableArray.CreateBuilder<string>(symbol.TypeParameters.Length);
+        foreach (var typeParameter in symbol.TypeParameters)
+            builder.Add(typeParameter.Name);
+
+        return new EquatableArray<string>(builder.MoveToImmutable());
+    }
+
+    private static PriorityModel CreateDiagnosticModel(
+        DiagnosticDescriptor descriptor,
+        Location location,
+        params string[] args)
+    {
+        return new PriorityModel(
+            string.Empty,
+            NamespaceName: null,
+            EquatableArray<string>.Empty,
+            0,
+            DiagnosticInfo.Create(descriptor, location, args));
+    }
+
+    private static void EmitSource(SourceProductionContext context, PriorityModel? nullableModel)
+    {
+        if (!nullableModel.HasValue)
+            return;
+
+        var model = nullableModel.Value;
+        if (model.Diagnostic.HasValue)
+            return;
+
+        context.AddSource(GetHintName(model), Generate(model));
+    }
+
+    private static string Generate(PriorityModel model)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated/>");
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
 
-        if (ns is not null)
+        if (model.NamespaceName is not null)
         {
-            sb.Append("namespace ").Append(ns).Append(';').AppendLine();
+            sb.Append("namespace ").Append(model.NamespaceName).Append(';').AppendLine();
             sb.AppendLine();
         }
-
-        // 生成泛型参数（如果有）
-        var typeParameters = symbol.TypeParameters.Length > 0
-            ? $"<{string.Join(", ", symbol.TypeParameters.Select(tp => tp.Name))}>"
-            : string.Empty;
 
         sb.AppendLine("/// <summary>");
         sb.AppendLine("/// 为当前分部类型补充自动生成的优先级契约实现。");
         sb.AppendLine("/// </summary>");
-        sb.Append("partial class ").Append(symbol.Name).Append(typeParameters).AppendLine(" : global::GFramework.Core.Abstractions.Bases.IPrioritized");
+        sb.Append("partial class ").Append(model.TypeName);
+        if (model.TypeParameterNames.Length > 0)
+        {
+            sb.Append('<');
+            for (var i = 0; i < model.TypeParameterNames.Length; i++)
+            {
+                if (i > 0)
+                    sb.Append(", ");
+                sb.Append(model.TypeParameterNames[i]);
+            }
+
+            sb.Append('>');
+        }
+
+        sb.AppendLine(" : global::GFramework.Core.Abstractions.Bases.IPrioritized");
         sb.AppendLine("{");
         sb.AppendLine("    /// <summary>");
-        sb.Append("    /// 获取优先级值: ").Append(priorityValue).AppendLine();
+        sb.Append("    /// 获取优先级值: ").Append(model.PriorityValue).AppendLine();
         sb.AppendLine("    /// </summary>");
-        sb.Append("    public int Priority => ").Append(priorityValue).Append(';').AppendLine();
+        sb.Append("    public int Priority => ").Append(model.PriorityValue).Append(';').AppendLine();
         sb.AppendLine("}");
 
         return sb.ToString().TrimEnd();
     }
 
-    /// <summary>
-    /// 获取生成文件的提示名称
-    /// </summary>
-    protected override string GetHintName(INamedTypeSymbol symbol)
+    private static string GetHintName(PriorityModel model)
     {
-        // 使用完整的元数据名称以避免冲突
-        var metadataName = symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
-            .Replace("global::", "")
-            .Replace('<', '_')
-            .Replace('>', '_')
-            .Replace(',', '_')
-            .Replace(" ", "")
-            .Replace('.', '_');
+        var sb = new StringBuilder();
+        if (model.NamespaceName is not null)
+        {
+            sb.Append(model.NamespaceName.Replace('.', '_'));
+            sb.Append('_');
+        }
 
-        return $"{metadataName}.Priority.g.cs";
+        sb.Append(model.TypeName);
+        if (model.TypeParameterNames.Length > 0)
+        {
+            sb.Append('_');
+            for (var i = 0; i < model.TypeParameterNames.Length; i++)
+            {
+                if (i > 0)
+                    sb.Append('_');
+                sb.Append(model.TypeParameterNames[i]);
+            }
+
+            sb.Append('_');
+        }
+
+        sb.Append(".Priority.g.cs");
+        return sb.ToString();
     }
+
+    private readonly record struct PriorityModel(
+        string TypeName,
+        string? NamespaceName,
+        EquatableArray<string> TypeParameterNames,
+        int PriorityValue,
+        DiagnosticInfo? Diagnostic);
 }

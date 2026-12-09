@@ -6,6 +6,7 @@ using System.IO;
 using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Extensions;
+using GFramework.SourceGenerators.Common.Incremental;
 using Microsoft.CodeAnalysis.Text;
 
 namespace GFramework.Godot.SourceGenerators;
@@ -37,68 +38,155 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
+        var hasGodotNode = context.CompilationProvider
+            .Select(static (compilation, _) => compilation.GetTypeByMetadataName("Godot.Node") is not null);
+
         var projectFiles = context.AdditionalTextsProvider
             .Where(static file =>
                 string.Equals(Path.GetFileName(file.Path), ProjectFileName, StringComparison.OrdinalIgnoreCase))
             .Select(static (file, cancellationToken) => ParseProjectFile(file, cancellationToken))
-            .Collect();
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<ProjectMetadataParseResult>(items));
 
         var typeCandidates = context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => node is ClassDeclarationSyntax,
-                static (syntaxContext, _) => TransformTypeCandidate(syntaxContext))
-            .Where(static candidate => candidate is not null)
-            .Collect();
+                static (node, _) => node is ClassDeclarationSyntax
+                {
+                    BaseList.Types.Count: > 0,
+                } or ClassDeclarationSyntax
+                {
+                    AttributeLists.Count: > 0,
+                },
+                static (syntaxContext, cancellationToken) => TransformTypeCandidate(syntaxContext, cancellationToken))
+            .Collect()
+            .Select(static (items, _) => ToEquatableTypeModels(items));
 
-        var generationInput = context.CompilationProvider.Combine(projectFiles).Combine(typeCandidates);
+        var generationInput = hasGodotNode.Combine(projectFiles).Combine(typeCandidates);
         context.RegisterSourceOutput(generationInput, static (productionContext, input) =>
             Execute(productionContext, input.Left.Left, input.Left.Right, input.Right));
+
+        var invalidAutoLoadDiagnostics = generationInput.SelectMany(static (input, _) =>
+            CollectInvalidAutoLoadDiagnostics(input.Left.Left, input.Left.Right, input.Right));
+        context.RegisterSourceOutput(
+            invalidAutoLoadDiagnostics.Combine(context.CompilationProvider),
+            static (productionContext, pair) =>
+                productionContext.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
-    private static GodotTypeCandidate? TransformTypeCandidate(GeneratorSyntaxContext context)
+    private static ImmutableArray<DiagnosticInfo> CollectInvalidAutoLoadDiagnostics(
+        bool hasGodotNode,
+        EquatableArray<ProjectMetadataParseResult> projectFileResults,
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
+    {
+        if (!hasGodotNode || projectFileResults.IsDefaultOrEmpty || typeCandidates.IsDefaultOrEmpty)
+            return [];
+
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var candidate in typeCandidates)
+        {
+            if (!candidate.HasAutoLoadAttribute || candidate.DerivesFromNode)
+                continue;
+
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
+                GodotProjectDiagnostics.AutoLoadTypeMustDeriveFromNode,
+                candidate.IdentifierLocation,
+                candidate.MinimalDisplayName));
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static EquatableArray<GodotAutoLoadTypeModel> ToEquatableTypeModels(
+        ImmutableArray<GodotAutoLoadTypeModel?> items)
+    {
+        if (items.IsDefaultOrEmpty)
+            return EquatableArray<GodotAutoLoadTypeModel>.Empty;
+
+        ImmutableArray<GodotAutoLoadTypeModel>.Builder? builder = null;
+        foreach (var item in items)
+        {
+            if (!item.HasValue)
+                continue;
+
+            builder ??= ImmutableArray.CreateBuilder<GodotAutoLoadTypeModel>();
+            builder.Add(item.Value);
+        }
+
+        return builder is null
+            ? EquatableArray<GodotAutoLoadTypeModel>.Empty
+            : new EquatableArray<GodotAutoLoadTypeModel>(builder.ToImmutable());
+    }
+
+    private static GodotAutoLoadTypeModel? TransformTypeCandidate(
+        GeneratorSyntaxContext context,
+        CancellationToken cancellationToken)
     {
         if (context.Node is not ClassDeclarationSyntax classDeclaration)
             return null;
 
-        if (context.SemanticModel.GetDeclaredSymbol(classDeclaration) is not INamedTypeSymbol typeSymbol)
+        if (context.SemanticModel.GetDeclaredSymbol(classDeclaration, cancellationToken) is not INamedTypeSymbol typeSymbol)
             return null;
 
-        return new GodotTypeCandidate(classDeclaration, typeSymbol);
+        var compilation = context.SemanticModel.Compilation;
+        var godotNodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
+        if (godotNodeSymbol is null)
+            return null;
+
+        var derivesFromNode = typeSymbol.IsAssignableTo(godotNodeSymbol);
+        var autoLoadAttributeSymbol = compilation.GetTypeByMetadataName(AutoLoadAttributeMetadataName);
+        var autoLoadAttribute = autoLoadAttributeSymbol is null
+            ? null
+            : typeSymbol.GetAttributes().FirstOrDefault(attribute =>
+                SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, autoLoadAttributeSymbol));
+
+        if (!derivesFromNode && autoLoadAttribute is null)
+            return null;
+
+        var hasAutoLoadAttribute = autoLoadAttribute is not null;
+        string? explicitAutoLoadName = null;
+        if (autoLoadAttribute is not null && TryGetAutoLoadName(autoLoadAttribute, out var resolvedName))
+        {
+            explicitAutoLoadName = resolvedName;
+        }
+
+        // 仅在需要报告非 Godot.Node 诊断时记录标识符位置，避免有效节点类文件行号变动触发缓存失效。
+        var identifierLocation = !derivesFromNode && hasAutoLoadAttribute
+            ? LocationInfo.From(classDeclaration.Identifier.GetLocation())
+            : null;
+
+        return new GodotAutoLoadTypeModel(
+            typeSymbol.Name,
+            typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            typeSymbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat),
+            typeSymbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+            derivesFromNode,
+            hasAutoLoadAttribute,
+            explicitAutoLoadName,
+            identifierLocation);
     }
 
     private static void Execute(
         SourceProductionContext context,
-        Compilation compilation,
-        ImmutableArray<ProjectMetadataParseResult> projectFileResults,
-        ImmutableArray<GodotTypeCandidate?> typeCandidates)
+        bool hasGodotNode,
+        EquatableArray<ProjectMetadataParseResult> projectFileResults,
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
     {
         if (projectFileResults.IsDefaultOrEmpty)
             return;
 
         var projectResult = projectFileResults
             .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault();
+            .First();
 
         foreach (var diagnostic in projectResult.Diagnostics)
         {
-            context.ReportDiagnostic(diagnostic);
+            context.ReportDiagnostic(diagnostic.ToDiagnostic());
         }
 
-        var godotNodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
-        if (godotNodeSymbol is null)
+        if (!hasGodotNode)
             return;
 
-        var autoLoadAttributeSymbol = compilation.GetTypeByMetadataName(AutoLoadAttributeMetadataName);
-        var concreteCandidates = typeCandidates
-            .Where(static candidate => candidate is not null)
-            .Select(static candidate => candidate!)
-            .ToArray();
-
-        var typedMappings = BuildTypedMappings(
-            context,
-            projectResult,
-            concreteCandidates,
-            autoLoadAttributeSymbol,
-            godotNodeSymbol);
+        var typedMappings = BuildTypedMappings(context, projectResult, typeCandidates);
 
         if (projectResult.AutoLoads.Length > 0)
         {
@@ -117,24 +205,19 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         }
     }
 
-    private static Dictionary<string, INamedTypeSymbol> BuildTypedMappings(
+    private static Dictionary<string, GodotAutoLoadTypeModel> BuildTypedMappings(
         SourceProductionContext context,
         ProjectMetadataParseResult projectResult,
-        IReadOnlyList<GodotTypeCandidate> typeCandidates,
-        INamedTypeSymbol? autoLoadAttributeSymbol,
-        INamedTypeSymbol godotNodeSymbol)
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
     {
         var projectAutoLoadNames = new HashSet<string>(
             projectResult.AutoLoads.Select(static entry => entry.Name),
             StringComparer.Ordinal);
 
-        var explicitMappings = new Dictionary<string, List<INamedTypeSymbol>>(StringComparer.Ordinal);
-        var implicitCandidates = new Dictionary<string, List<INamedTypeSymbol>>(StringComparer.Ordinal);
+        var explicitMappings = new Dictionary<string, List<GodotAutoLoadTypeModel>>(StringComparer.Ordinal);
+        var implicitCandidates = new Dictionary<string, List<GodotAutoLoadTypeModel>>(StringComparer.Ordinal);
         CollectMappingCandidates(
-            context,
             typeCandidates,
-            autoLoadAttributeSymbol,
-            godotNodeSymbol,
             projectAutoLoadNames,
             explicitMappings,
             implicitCandidates);
@@ -143,79 +226,57 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
     }
 
     private static void CollectMappingCandidates(
-        SourceProductionContext context,
-        IReadOnlyList<GodotTypeCandidate> typeCandidates,
-        INamedTypeSymbol? autoLoadAttributeSymbol,
-        INamedTypeSymbol godotNodeSymbol,
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates,
         ISet<string> projectAutoLoadNames,
-        IDictionary<string, List<INamedTypeSymbol>> explicitMappings,
-        IDictionary<string, List<INamedTypeSymbol>> implicitCandidates)
+        IDictionary<string, List<GodotAutoLoadTypeModel>> explicitMappings,
+        IDictionary<string, List<GodotAutoLoadTypeModel>> implicitCandidates)
     {
         foreach (var candidate in typeCandidates)
         {
-            var typeSymbol = candidate.TypeSymbol;
-            var derivesFromNode = typeSymbol.IsAssignableTo(godotNodeSymbol);
-
-            if (derivesFromNode)
+            if (candidate.DerivesFromNode)
             {
-                if (!implicitCandidates.TryGetValue(typeSymbol.Name, out var implicitList))
+                if (!implicitCandidates.TryGetValue(candidate.TypeName, out var implicitList))
                 {
                     implicitList = [];
-                    implicitCandidates.Add(typeSymbol.Name, implicitList);
+                    implicitCandidates.Add(candidate.TypeName, implicitList);
                 }
 
-                implicitList.Add(typeSymbol);
+                implicitList.Add(candidate);
             }
 
-            if (autoLoadAttributeSymbol is null)
+            if (!candidate.HasAutoLoadAttribute || !candidate.DerivesFromNode)
                 continue;
 
-            var autoLoadAttribute = typeSymbol.GetAttributes()
-                .FirstOrDefault(attribute =>
-                    SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, autoLoadAttributeSymbol));
-
-            if (autoLoadAttribute is null)
-                continue;
-
-            if (!derivesFromNode)
+            if (candidate.ExplicitAutoLoadName is null ||
+                !projectAutoLoadNames.Contains(candidate.ExplicitAutoLoadName))
             {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    GodotProjectDiagnostics.AutoLoadTypeMustDeriveFromNode,
-                    candidate.ClassDeclaration.Identifier.GetLocation(),
-                    typeSymbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
                 continue;
             }
 
-            if (!TryGetAutoLoadName(autoLoadAttribute, out var autoLoadName))
-                continue;
-
-            if (!projectAutoLoadNames.Contains(autoLoadName))
-                continue;
-
-            if (!explicitMappings.TryGetValue(autoLoadName, out var explicitList))
+            if (!explicitMappings.TryGetValue(candidate.ExplicitAutoLoadName, out var explicitList))
             {
                 explicitList = [];
-                explicitMappings.Add(autoLoadName, explicitList);
+                explicitMappings.Add(candidate.ExplicitAutoLoadName, explicitList);
             }
 
-            explicitList.Add(typeSymbol);
+            explicitList.Add(candidate);
         }
     }
 
-    private static Dictionary<string, INamedTypeSymbol> ResolveTypedMappings(
+    private static Dictionary<string, GodotAutoLoadTypeModel> ResolveTypedMappings(
         SourceProductionContext context,
         IEnumerable<string> projectAutoLoadNames,
-        IReadOnlyDictionary<string, List<INamedTypeSymbol>> explicitMappings,
-        IReadOnlyDictionary<string, List<INamedTypeSymbol>> implicitCandidates)
+        IReadOnlyDictionary<string, List<GodotAutoLoadTypeModel>> explicitMappings,
+        IReadOnlyDictionary<string, List<GodotAutoLoadTypeModel>> implicitCandidates)
     {
-        var resolvedMappings = new Dictionary<string, INamedTypeSymbol>(StringComparer.Ordinal);
+        var resolvedMappings = new Dictionary<string, GodotAutoLoadTypeModel>(StringComparer.Ordinal);
 
         foreach (var projectAutoLoadName in projectAutoLoadNames.OrderBy(static name => name, StringComparer.Ordinal))
         {
             // 显式 [AutoLoad] 映射优先于按类型名推断，因为它代表了用户给出的稳定契约。
             if (explicitMappings.TryGetValue(projectAutoLoadName, out var explicitList))
             {
-                var distinctExplicitTypes = DistinctTypeSymbols(explicitList);
+                var distinctExplicitTypes = DistinctTypeModels(explicitList);
 
                 if (distinctExplicitTypes.Length == 1)
                 {
@@ -232,7 +293,7 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
             if (!implicitCandidates.TryGetValue(projectAutoLoadName, out var implicitList))
                 continue;
 
-            var distinctImplicitTypes = DistinctTypeSymbols(implicitList);
+            var distinctImplicitTypes = DistinctTypeModels(implicitList);
 
             if (distinctImplicitTypes.Length == 1)
             {
@@ -266,7 +327,7 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
     private static void ReportDuplicateAutoLoadMapping(
         SourceProductionContext context,
         string autoLoadName,
-        IEnumerable<INamedTypeSymbol> duplicateTypes)
+        IEnumerable<GodotAutoLoadTypeModel> duplicateTypes)
     {
         context.ReportDiagnostic(Diagnostic.Create(
             GodotProjectDiagnostics.DuplicateAutoLoadMapping,
@@ -274,14 +335,13 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
             autoLoadName,
             string.Join(
                 ", ",
-                duplicateTypes.Select(static type =>
-                    type.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)))));
+                duplicateTypes.Select(static type => type.ErrorDisplayName))));
     }
 
     private static IReadOnlyList<GeneratedAutoLoadMember> CreateAutoLoadMembers(
         SourceProductionContext context,
         ProjectMetadataParseResult projectResult,
-        IReadOnlyDictionary<string, INamedTypeSymbol> typedMappings)
+        IReadOnlyDictionary<string, GodotAutoLoadTypeModel> typedMappings)
     {
         var identifierCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var members = new List<GeneratedAutoLoadMember>(projectResult.AutoLoads.Length);
@@ -296,8 +356,8 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
                 baseIdentifier,
                 GodotProjectDiagnostics.AutoLoadIdentifierCollision);
 
-            var typeName = typedMappings.TryGetValue(entry.Name, out var typeSymbol)
-                ? typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+            var typeName = typedMappings.TryGetValue(entry.Name, out var typeModel)
+                ? typeModel.FullyQualifiedName
                 : "global::Godot.Node";
 
             members.Add(new GeneratedAutoLoadMember(entry.Name, identifier, typeName, entry.ResourcePath));
@@ -354,14 +414,17 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         return $"{baseIdentifier}_{count.ToString(CultureInfo.InvariantCulture)}";
     }
 
-    private static INamedTypeSymbol[] DistinctTypeSymbols(IEnumerable<INamedTypeSymbol> types)
+    private static GodotAutoLoadTypeModel[] DistinctTypeModels(IEnumerable<GodotAutoLoadTypeModel> types)
     {
-        var results = new List<INamedTypeSymbol>();
+        var results = new List<GodotAutoLoadTypeModel>();
 
         foreach (var type in types)
         {
-            if (results.Exists(existing => SymbolEqualityComparer.Default.Equals(existing, type)))
+            if (results.Exists(existing =>
+                    string.Equals(existing.FullyQualifiedName, type.FullyQualifiedName, StringComparison.Ordinal)))
+            {
                 continue;
+            }
 
             results.Add(type);
         }
@@ -556,15 +619,15 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         {
             return new ProjectMetadataParseResult(
                 file.Path,
-                [],
-                [],
-                []);
+                EquatableArray<ProjectAutoLoadEntry>.Empty,
+                EquatableArray<string>.Empty,
+                EquatableArray<DiagnosticInfo>.Empty);
         }
 
         var currentSection = string.Empty;
-        var autoLoads = new List<ProjectAutoLoadEntry>();
-        var inputActions = new List<string>();
-        var diagnostics = new List<Diagnostic>();
+        var autoLoads = ImmutableArray.CreateBuilder<ProjectAutoLoadEntry>();
+        var inputActions = ImmutableArray.CreateBuilder<string>();
+        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
         var seenAutoLoads = new HashSet<string>(StringComparer.Ordinal);
         var seenInputActions = new HashSet<string>(StringComparer.Ordinal);
 
@@ -580,7 +643,7 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
             if (!TryParseAssignment(content, out var key, out var value))
                 continue;
 
-            if (TryCollectAutoLoadEntry(file, currentSection, key, value, seenAutoLoads, autoLoads, diagnostics))
+            if (TryCollectAutoLoadEntry(file.Path, currentSection, key, value, seenAutoLoads, autoLoads, diagnostics))
                 continue;
 
             TryCollectInputAction(currentSection, key, seenInputActions, inputActions, diagnostics, file.Path);
@@ -588,9 +651,9 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
 
         return new ProjectMetadataParseResult(
             file.Path,
-            [.. autoLoads],
-            [.. inputActions],
-            [.. diagnostics]);
+            new EquatableArray<ProjectAutoLoadEntry>(autoLoads.ToImmutable()),
+            new EquatableArray<string>(inputActions.ToImmutable()),
+            new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
     }
 
     private static bool TryUpdateSection(string content, ref string currentSection)
@@ -606,22 +669,22 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
     }
 
     private static bool TryCollectAutoLoadEntry(
-        AdditionalText file,
+        string filePath,
         string currentSection,
         string key,
         string value,
         ISet<string> seenAutoLoads,
-        ICollection<ProjectAutoLoadEntry> autoLoads,
-        ICollection<Diagnostic> diagnostics)
+        ImmutableArray<ProjectAutoLoadEntry>.Builder autoLoads,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics)
     {
         if (!string.Equals(currentSection, "autoload", StringComparison.OrdinalIgnoreCase))
             return false;
 
         if (!seenAutoLoads.Add(key))
         {
-            diagnostics.Add(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 GodotProjectDiagnostics.DuplicateAutoLoadEntry,
-                CreateFileLocation(file.Path),
+                CreateFileLocationInfo(filePath),
                 key));
             return true;
         }
@@ -636,8 +699,8 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         string currentSection,
         string key,
         ISet<string> seenInputActions,
-        ICollection<string> inputActions,
-        ICollection<Diagnostic> diagnostics,
+        ImmutableArray<string>.Builder inputActions,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         string filePath)
     {
         if (!string.Equals(currentSection, "input", StringComparison.OrdinalIgnoreCase))
@@ -645,9 +708,9 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
 
         if (!seenInputActions.Add(key))
         {
-            diagnostics.Add(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 GodotProjectDiagnostics.DuplicateInputActionEntry,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 key));
             return;
         }
@@ -689,53 +752,33 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static Location CreateFileLocation(string filePath)
+    private static LocationInfo CreateFileLocationInfo(string filePath)
     {
-        return Location.Create(filePath, TextSpan.FromBounds(0, 0),
+        return new LocationInfo(
+            filePath,
+            TextSpan.FromBounds(0, 0),
             new LinePositionSpan(new LinePosition(0, 0), new LinePosition(0, 0)));
     }
 
-    /// <summary>
-    ///     创建一个类型候选。
-    /// </summary>
-    /// <param name="classDeclaration">类型语法节点。</param>
-    /// <param name="typeSymbol">类型符号。</param>
-    private sealed class GodotTypeCandidate(
-        ClassDeclarationSyntax classDeclaration,
-        INamedTypeSymbol typeSymbol)
-    {
+    private readonly record struct GodotAutoLoadTypeModel(
+        string TypeName,
+        string FullyQualifiedName,
+        string ErrorDisplayName,
+        string MinimalDisplayName,
+        bool DerivesFromNode,
+        bool HasAutoLoadAttribute,
+        string? ExplicitAutoLoadName,
+        LocationInfo? IdentifierLocation);
 
-        /// <summary>
-        ///     获取类型声明语法。
-        /// </summary>
-        public ClassDeclarationSyntax ClassDeclaration { get; } = classDeclaration;
+    private readonly record struct ProjectAutoLoadEntry(
+        string Name,
+        string ResourcePath);
 
-        /// <summary>
-        ///     获取类型符号。
-        /// </summary>
-        public INamedTypeSymbol TypeSymbol { get; } = typeSymbol;
-    }
-
-    /// <summary>
-    ///     初始化 AutoLoad 条目。
-    /// </summary>
-    /// <param name="name">AutoLoad 名称。</param>
-    /// <param name="resourcePath">资源路径。</param>
-    private sealed class ProjectAutoLoadEntry(
-        string name,
-        string resourcePath)
-    {
-
-        /// <summary>
-        ///     获取 AutoLoad 名称。
-        /// </summary>
-        public string Name { get; } = name;
-
-        /// <summary>
-        ///     获取资源路径。
-        /// </summary>
-        public string ResourcePath { get; } = resourcePath;
-    }
+    private readonly record struct ProjectMetadataParseResult(
+        string FilePath,
+        EquatableArray<ProjectAutoLoadEntry> AutoLoads,
+        EquatableArray<string> InputActions,
+        EquatableArray<DiagnosticInfo> Diagnostics);
 
     /// <summary>
     ///     初始化一个生成后的 AutoLoad 成员描述。
@@ -750,7 +793,6 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         string typeName,
         string resourcePath)
     {
-
         /// <summary>
         ///     获取原始 AutoLoad 名称。
         /// </summary>
@@ -781,7 +823,6 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         string actionName,
         string identifier)
     {
-
         /// <summary>
         ///     获取原始动作名。
         /// </summary>
@@ -791,40 +832,5 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         ///     获取生成后的标识符。
         /// </summary>
         public string Identifier { get; } = identifier;
-    }
-
-    /// <summary>
-    ///     初始化一个项目元数据解析结果。
-    /// </summary>
-    /// <param name="filePath">项目文件路径。</param>
-    /// <param name="autoLoads">AutoLoad 条目。</param>
-    /// <param name="inputActions">Input Action 条目。</param>
-    /// <param name="diagnostics">解析过程中的诊断。</param>
-    private sealed class ProjectMetadataParseResult(
-        string filePath,
-        ImmutableArray<GodotProjectMetadataGenerator.ProjectAutoLoadEntry> autoLoads,
-        ImmutableArray<string> inputActions,
-        ImmutableArray<Diagnostic> diagnostics)
-    {
-
-        /// <summary>
-        ///     获取项目文件路径。
-        /// </summary>
-        public string FilePath { get; } = filePath;
-
-        /// <summary>
-        ///     获取 AutoLoad 条目。
-        /// </summary>
-        public ImmutableArray<ProjectAutoLoadEntry> AutoLoads { get; } = autoLoads;
-
-        /// <summary>
-        ///     获取 Input Action 条目。
-        /// </summary>
-        public ImmutableArray<string> InputActions { get; } = inputActions;
-
-        /// <summary>
-        ///     获取解析过程中的诊断。
-        /// </summary>
-        public ImmutableArray<Diagnostic> Diagnostics { get; } = diagnostics;
     }
 }

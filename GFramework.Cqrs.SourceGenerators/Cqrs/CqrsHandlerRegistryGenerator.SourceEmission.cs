@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.SourceGenerators.Common.Incremental;
+
 namespace GFramework.Cqrs.SourceGenerators.Cqrs;
 
 /// <summary>
@@ -911,7 +913,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
     private static void AppendPreciseReflectedTypeResolution(
         StringBuilder builder,
-        ImmutableArray<RuntimeTypeReferenceSpec> serviceTypeArguments,
+        EquatableArray<RuntimeTypeReferenceSpec> serviceTypeArguments,
         string registrationVariablePrefix,
         string implementationVariableName,
         string openHandlerTypeDisplayName,
@@ -958,7 +960,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <returns>可传给 <c>MakeGenericType</c> 的实参表达式。</returns>
     private static string[] AppendServiceTypeArgumentResolutions(
         StringBuilder builder,
-        ImmutableArray<RuntimeTypeReferenceSpec> serviceTypeArguments,
+        EquatableArray<RuntimeTypeReferenceSpec> serviceTypeArguments,
         string registrationVariablePrefix,
         ICollection<string> reflectedArgumentNames,
         string indent)

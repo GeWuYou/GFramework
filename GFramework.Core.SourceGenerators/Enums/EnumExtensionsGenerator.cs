@@ -1,115 +1,134 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Immutable;
 using GFramework.Core.SourceGenerators.Abstractions.Enums;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
-using GFramework.SourceGenerators.Common.Generator;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Core.SourceGenerators.Enums;
 
 /// <summary>
-///     枚举扩展方法生成器，用于自动生成枚举相关的扩展方法
+///     枚举扩展方法生成器，用于自动生成枚举相关的扩展方法。
 /// </summary>
 [Generator]
-public sealed class EnumExtensionsGenerator : AttributeEnumGeneratorBase
+public sealed class EnumExtensionsGenerator : IIncrementalGenerator
 {
-    private static string AttributeMetadataName =>
+    private const string AttributeMetadataName =
         $"{PathContests.SourceGeneratorsAbstractionsPath}.Enums.GenerateEnumExtensionsAttribute";
 
-    /// <summary>
-    ///     仅用于 Syntax 粗筛选
-    /// </summary>
-    protected override string AttributeShortNameWithoutSuffix => "GenerateEnumExtensions";
-
-    /// <summary>
-    ///     按元数据名称解析枚举上的 <c>GenerateEnumExtensionsAttribute</c>。
-    /// </summary>
-    /// <param name="compilation">当前编译上下文。</param>
-    /// <param name="symbol">待检查的枚举符号。</param>
-    /// <returns>匹配到的属性数据；若未标注目标属性则返回 <see langword="null" />。</returns>
-    protected override AttributeData? ResolveAttribute(Compilation compilation, INamedTypeSymbol symbol)
+    /// <inheritdoc />
+    public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var attrSymbol = compilation.GetTypeByMetadataName(AttributeMetadataName);
+        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+            AttributeMetadataName,
+            predicate: static (node, _) => node is EnumDeclarationSyntax,
+            transform: static (ctx, _) => Transform(ctx));
 
-        if (attrSymbol is null)
+        context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
+
+        var diagnostics = models
+            .SelectMany(static (model, _) => model is { Diagnostic: { } diagnostic }
+                ? [diagnostic]
+                : (ImmutableArray<DiagnosticInfo>)[]);
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
+    }
+
+    private static EnumExtensionsModel? Transform(GeneratorAttributeSyntaxContext context)
+    {
+        if (context.TargetNode is not EnumDeclarationSyntax syntax ||
+            context.TargetSymbol is not INamedTypeSymbol symbol ||
+            context.Attributes.Length == 0)
+        {
             return null;
+        }
 
-        return symbol.GetAttributes()
-            .FirstOrDefault(a =>
-                SymbolEqualityComparer.Default.Equals(a.AttributeClass, attrSymbol));
-    }
+        var attr = context.Attributes[0];
+        if (symbol.TypeKind != TypeKind.Enum)
+        {
+            return new EnumExtensionsModel(
+                string.Empty,
+                string.Empty,
+                NamespaceName: null,
+                EquatableArray<string>.Empty,
+                GenerateIsMethods: false,
+                GenerateIsInMethod: false,
+                DiagnosticInfo.Create(CommonDiagnostics.ClassMustBePartial, syntax.Identifier.GetLocation(), symbol.Name));
+        }
 
-    /// <summary>
-    ///     验证候选符号仍然是可生成扩展方法的枚举类型。
-    /// </summary>
-    /// <param name="context">源生成诊断上下文。</param>
-    /// <param name="compilation">当前编译上下文。</param>
-    /// <param name="syntax">候选枚举声明语法。</param>
-    /// <param name="symbol">候选命名类型符号。</param>
-    /// <param name="attr">已解析出的生成器属性。</param>
-    /// <returns>当符号满足生成前置条件时返回 <see langword="true" />。</returns>
-    protected override bool ValidateSymbol(SourceProductionContext context, Compilation compilation,
-        EnumDeclarationSyntax syntax,
-        INamedTypeSymbol symbol, AttributeData attr)
-    {
-        if (symbol.TypeKind == TypeKind.Enum)
-            return true;
-        var loc = syntax.Identifier.GetLocation();
-        context.ReportDiagnostic(Diagnostic.Create(
-            CommonDiagnostics.ClassMustBePartial,
-            loc,
-            symbol.Name
-        ));
-        return false;
-    }
-
-    /// <summary>
-    ///     生成枚举扩展方法的源代码
-    /// </summary>
-    /// <param name="symbol">枚举类型符号</param>
-    /// <param name="attr">属性数据</param>
-    /// <returns>生成的源代码字符串</returns>
-    protected override string Generate(INamedTypeSymbol symbol, AttributeData attr)
-    {
+        var (generateIsMethods, generateIsInMethod) = GetGenerationOptions(attr);
         var ns = symbol.ContainingNamespace.IsGlobalNamespace
             ? null
             : symbol.ContainingNamespace.ToDisplayString();
 
-        var (generateIsMethods, generateIsInMethod) = GetGenerationOptions(attr);
-        var enumName = symbol.Name;
-        var fullEnumName = symbol.ToDisplayString();
-        var members = symbol.GetMembers()
-            .OfType<IFieldSymbol>()
-            .Where(f => f.ConstantValue != null)
-            .ToArray();
+        var members = symbol.GetMembers();
+        var memberNames = ImmutableArray.CreateBuilder<string>(members.Length);
+        foreach (var member in members)
+        {
+            if (member is IFieldSymbol { ConstantValue: not null } field)
+                memberNames.Add(field.Name);
+        }
 
+        return new EnumExtensionsModel(
+            symbol.Name,
+            symbol.ToDisplayString(),
+            ns,
+            new EquatableArray<string>(memberNames.ToImmutable()),
+            generateIsMethods,
+            generateIsInMethod,
+            Diagnostic: null);
+    }
+
+    private static void EmitSource(SourceProductionContext context, EnumExtensionsModel? nullableModel)
+    {
+        if (!nullableModel.HasValue)
+            return;
+
+        var model = nullableModel.Value;
+        if (model.Diagnostic.HasValue)
+            return;
+
+        context.AddSource($"{model.EnumName}.EnumExtensions.g.cs", Generate(model));
+    }
+
+    /// <summary>
+    ///     生成枚举扩展方法的源代码。
+    /// </summary>
+    /// <param name="model">纯值相等枚举模型。</param>
+    /// <returns>生成的源代码字符串。</returns>
+    private static string Generate(EnumExtensionsModel model)
+    {
         var sb = new StringBuilder();
         sb.AppendLine("// <auto-generated />");
         sb.AppendLine("using System;");
 
-        sb.AppendLine(!string.IsNullOrEmpty(ns) ? $"namespace {ns}" : "namespace EnumExtensionsGenerated");
+        sb.AppendLine(!string.IsNullOrEmpty(model.NamespaceName)
+            ? $"namespace {model.NamespaceName}"
+            : "namespace EnumExtensionsGenerated");
 
         sb.AppendLine("{");
 
         sb.AppendLine("    /// <summary>");
-        sb.Append("    /// 为 <see cref=\"").Append(fullEnumName).AppendLine("\" /> 提供自动生成的扩展方法。");
+        sb.Append("    /// 为 <see cref=\"").Append(model.FullEnumName).AppendLine("\" /> 提供自动生成的扩展方法。");
         sb.AppendLine("    /// </summary>");
-        sb.Append("    public static partial class ").Append(enumName).AppendLine("Extensions");
+        sb.Append("    public static partial class ").Append(model.EnumName).AppendLine("Extensions");
         sb.AppendLine("    {");
 
         // 两个生成开关是彼此独立的契约，需要分别控制输出，并保持空行布局稳定，便于快照精确回归。
         var hasGeneratedMembers = false;
 
-        if (generateIsMethods)
+        if (model.GenerateIsMethods)
         {
             hasGeneratedMembers = AppendIsMethods(
                 sb,
-                members,
-                fullEnumName);
+                model.MemberNames,
+                model.FullEnumName);
         }
 
-        if (generateIsInMethod)
+        if (model.GenerateIsInMethod)
         {
             if (hasGeneratedMembers)
             {
@@ -118,7 +137,7 @@ public sealed class EnumExtensionsGenerator : AttributeEnumGeneratorBase
 
             AppendIsInMethod(
                 sb,
-                fullEnumName);
+                model.FullEnumName);
         }
 
         sb.AppendLine("    }");
@@ -138,21 +157,11 @@ public sealed class EnumExtensionsGenerator : AttributeEnumGeneratorBase
             GetNamedBooleanArgument(
                 attribute,
                 nameof(GenerateEnumExtensionsAttribute.GenerateIsMethods),
-defaultValue: true),
+                defaultValue: true),
             GetNamedBooleanArgument(
                 attribute,
                 nameof(GenerateEnumExtensionsAttribute.GenerateIsInMethod),
-defaultValue: true));
-    }
-
-    /// <summary>
-    ///     获取生成文件的提示名称
-    /// </summary>
-    /// <param name="symbol">命名类型符号</param>
-    /// <returns>生成文件的提示名称</returns>
-    protected override string GetHintName(INamedTypeSymbol symbol)
-    {
-        return $"{symbol.Name}.EnumExtensions.g.cs";
+                defaultValue: true));
     }
 
     /// <summary>
@@ -180,14 +189,17 @@ defaultValue: true));
     ///     为每个枚举成员追加单值判断扩展方法。
     /// </summary>
     /// <param name="builder">目标源码构建器。</param>
-    /// <param name="members">需要生成扩展方法的枚举成员。</param>
+    /// <param name="memberNames">需要生成扩展方法的枚举成员名称集合。</param>
     /// <param name="fullEnumName">枚举的完整类型名。</param>
     /// <returns>当至少生成了一个方法时返回 <see langword="true" />。</returns>
-    private static bool AppendIsMethods(StringBuilder builder, IEnumerable<IFieldSymbol> members, string fullEnumName)
+    private static bool AppendIsMethods(
+        StringBuilder builder,
+        EquatableArray<string> memberNames,
+        string fullEnumName)
     {
         var hasGeneratedMembers = false;
 
-        foreach (var memberName in members.Select(m => m.Name))
+        foreach (var memberName in memberNames)
         {
             if (hasGeneratedMembers)
             {
@@ -228,4 +240,13 @@ defaultValue: true));
         builder.AppendLine("            return false;");
         builder.AppendLine("        }");
     }
+
+    private readonly record struct EnumExtensionsModel(
+        string EnumName,
+        string FullEnumName,
+        string? NamespaceName,
+        EquatableArray<string> MemberNames,
+        bool GenerateIsMethods,
+        bool GenerateIsInMethod,
+        DiagnosticInfo? Diagnostic);
 }

@@ -1,13 +1,16 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text;
-using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.Godot.SourceGenerators.Analysis;
+using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
 using GFramework.SourceGenerators.Common.Extensions;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Godot.SourceGenerators;
 
@@ -29,220 +32,358 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
     private const string InjectionMethodName = "__InjectGetNodes_Generated";
     private const string ReadyHookMethodName = "OnGetNodeReadyGenerated";
 
+    // 按当前 Compilation 弱引用缓存同类型元数据与生命周期扫描结果，避免同一类包含多个 [GetNode] 字段时重复遍历 _Ready 调用图。
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, TypeAnalysisInfo>>
+        TypeInfoCache = new();
+
+    /// <summary>
+    ///     配置 <c>GetNode</c> 的纯值相等增量生成管线。
+    /// </summary>
+    /// <param name="context">增量生成器初始化上下文。</param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var candidates = context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => IsCandidate(node),
-                static (ctx, _) => Transform(ctx))
-            .Where(static candidate => candidate is not null);
-
-        var compilationAndCandidates = context.CompilationProvider.Combine(candidates.Collect());
-
-        context.RegisterSourceOutput(compilationAndCandidates,
-            static (spc, pair) => Execute(spc, pair.Left, pair.Right));
-    }
-
-    private static bool IsCandidate(SyntaxNode node)
-    {
-        if (node is not VariableDeclaratorSyntax
-            {
-                Parent: VariableDeclarationSyntax
+        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+                GetNodeAttributeMetadataName,
+                static (node, _) => node is VariableDeclaratorSyntax
                 {
-                    Parent: FieldDeclarationSyntax fieldDeclaration,
+                    Parent: VariableDeclarationSyntax
+                    {
+                        Parent: FieldDeclarationSyntax,
+                    },
                 },
-            })
-            return false;
+                static (ctx, cancellationToken) => Transform(ctx, cancellationToken))
+            .Collect()
+            .Select(static (items, _) => ToEquatableModels(items));
 
-        return fieldDeclaration.AttributeLists
-            .SelectMany(static list => list.Attributes)
-            .Any(static attribute => attribute.Name.ToString().Contains("GetNode", StringComparison.Ordinal));
+        context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
+
+        var diagnostics = models.SelectMany(static (items, _) => CollectDiagnostics(items));
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
-    private static FieldCandidate? Transform(GeneratorSyntaxContext context)
+    private static EquatableArray<FieldAnalysisModel> ToEquatableModels(
+        ImmutableArray<FieldAnalysisModel?> items)
     {
-        if (context.Node is not VariableDeclaratorSyntax variable)
-            return null;
+        if (items.IsDefaultOrEmpty)
+            return EquatableArray<FieldAnalysisModel>.Empty;
 
-        if (ModelExtensions.GetDeclaredSymbol(context.SemanticModel, variable) is not IFieldSymbol fieldSymbol)
-            return null;
-
-        return new FieldCandidate(variable, fieldSymbol);
-    }
-
-    private static void Execute(
-        SourceProductionContext context,
-        Compilation compilation,
-        ImmutableArray<FieldCandidate?> candidates)
-    {
-        if (candidates.IsDefaultOrEmpty)
-            return;
-
-        var getNodeAttribute = compilation.GetTypeByMetadataName(GetNodeAttributeMetadataName);
-        var godotNodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
-
-        if (getNodeAttribute is null || godotNodeSymbol is null)
-            return;
-
-        var fieldCandidates = candidates
-            .Where(static candidate => candidate is not null)
-            .Select(static candidate => candidate!)
-            .Where(candidate => ResolveAttribute(candidate.FieldSymbol, getNodeAttribute) is not null)
-            .ToList();
-
-        foreach (var group in GroupByContainingType(fieldCandidates))
+        ImmutableArray<FieldAnalysisModel>.Builder? builder = null;
+        foreach (var item in items)
         {
-            var typeSymbol = group.TypeSymbol;
-
-            if (!CanGenerateForType(context, group, typeSymbol))
+            if (!item.HasValue)
                 continue;
 
-            if (typeSymbol.ReportGeneratedMethodConflicts(
-                    context,
-                    group.Fields[0].Variable.Identifier.GetLocation(),
-                    InjectionMethodName))
-                continue;
+            builder ??= ImmutableArray.CreateBuilder<FieldAnalysisModel>(items.Length);
+            builder.Add(item.Value);
+        }
 
-            var bindings = new List<NodeBindingInfo>();
+        return builder is null
+            ? EquatableArray<FieldAnalysisModel>.Empty
+            : new EquatableArray<FieldAnalysisModel>(builder.ToImmutable());
+    }
 
-            foreach (var candidate in group.Fields)
+    private static FieldAnalysisModel? Transform(
+        GeneratorAttributeSyntaxContext context,
+        CancellationToken cancellationToken)
+    {
+        if (context.TargetNode is not VariableDeclaratorSyntax variable ||
+            context.TargetSymbol is not IFieldSymbol fieldSymbol)
+        {
+            return null;
+        }
+
+        var compilation = context.SemanticModel.Compilation;
+        var godotNodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
+        var typeSymbol = fieldSymbol.ContainingType;
+        var attribute = context.Attributes.Length > 0 ? context.Attributes[0] : null;
+
+        if (godotNodeSymbol is null || typeSymbol is null || attribute is null)
+            return null;
+
+        var typeInfo = GetOrExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        var needsFallbackLocation = typeInfo.IsNested ||
+                                    !typeInfo.IsPartial ||
+                                    typeInfo.HasInjectionMethodConflict ||
+                                    typeInfo.MissingReadyHook;
+        var fieldLocation = needsFallbackLocation
+            ? LocationInfo.From(variable.Identifier.GetLocation())
+            : null;
+        var hasBinding = TryCreateBinding(
+            fieldSymbol,
+            variable,
+            fieldLocation,
+            attribute,
+            godotNodeSymbol,
+            out var binding,
+            out var fieldDiagnostic);
+
+        return new FieldAnalysisModel(
+            typeInfo,
+            fieldLocation,
+            hasBinding ? binding : null,
+            fieldDiagnostic);
+    }
+
+    private static TypeAnalysisInfo GetOrExtractTypeInfo(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        CancellationToken cancellationToken)
+    {
+        var perCompilationCache = TypeInfoCache.GetValue(
+            compilation,
+            static _ => new ConcurrentDictionary<ISymbol, TypeAnalysisInfo>(SymbolEqualityComparer.Default));
+
+        if (perCompilationCache.TryGetValue(typeSymbol, out var cached))
+            return cached;
+
+        var extracted = ExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        return perCompilationCache.GetOrAdd(typeSymbol, extracted);
+    }
+
+    private static TypeAnalysisInfo ExtractTypeInfo(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        CancellationToken cancellationToken)
+    {
+        var genericParameters = string.Empty;
+        var genericConstraints = EquatableArray<string>.Empty;
+        if (typeSymbol.TypeParameters.Length > 0)
+        {
+            var generics = typeSymbol.ResolveGenerics();
+            genericParameters = generics.Parameters;
+            genericConstraints = new EquatableArray<string>([.. generics.Constraints]);
+        }
+
+        var hasConflict = TryFindConflictingMethod(typeSymbol, InjectionMethodName, out var conflictLocation);
+        var readyMethod = FindReadyMethod(typeSymbol);
+        var hasReadyMethod = readyMethod is not null;
+        var missingReadyHook = readyMethod is not null &&
+                               !LifecycleHookCalls.Contains(
+                                   compilation,
+                                   readyMethod,
+                                   InjectionMethodName,
+                                   cancellationToken);
+        var readyMethodLocation = missingReadyHook
+            ? LocationInfo.From(readyMethod!.Locations.FirstOrDefault())
+            : null;
+
+        return new TypeAnalysisInfo(
+            typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            typeSymbol.Name,
+            typeSymbol.GetNamespace(),
+            genericParameters,
+            genericConstraints,
+            typeSymbol.ContainingType is not null,
+            typeSymbol.AreAllDeclarationsPartial(),
+            hasConflict,
+            conflictLocation,
+            hasReadyMethod,
+            missingReadyHook,
+            readyMethodLocation);
+    }
+
+    private static void EmitSources(
+        SourceProductionContext context,
+        EquatableArray<FieldAnalysisModel> items)
+    {
+        if (items.IsDefaultOrEmpty)
+            return;
+
+        foreach (var group in GroupByTypeKey(items))
+        {
+            EmitTypeSource(context, group);
+        }
+    }
+
+    private static void EmitTypeSource(
+        SourceProductionContext context,
+        IReadOnlyList<FieldAnalysisModel> group)
+    {
+        var typeInfo = group[0].Type;
+        if (typeInfo.IsNested || !typeInfo.IsPartial || typeInfo.HasInjectionMethodConflict)
+            return;
+
+        var bindings = new List<NodeBindingModel>(group.Count);
+        foreach (var item in group)
+        {
+            if (item.Binding.HasValue)
+                bindings.Add(item.Binding.Value);
+        }
+
+        if (bindings.Count == 0)
+            return;
+
+        context.AddSource(
+            GetHintNameFromTypeKey(typeInfo.TypeKey),
+            GenerateSource(typeInfo, bindings, !typeInfo.HasReadyMethod));
+    }
+
+    private static ImmutableArray<DiagnosticInfo> CollectDiagnostics(
+        EquatableArray<FieldAnalysisModel> items)
+    {
+        if (items.IsDefaultOrEmpty)
+            return [];
+
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var group in GroupByTypeKey(items))
+        {
+            CollectTypeGroupDiagnostics(group, ref builder);
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static void CollectTypeGroupDiagnostics(
+        IReadOnlyList<FieldAnalysisModel> group,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
+    {
+        var first = group[0];
+        var typeInfo = first.Type;
+        var fallbackLocation = first.FieldLocation;
+
+        if (TryCollectTypeGuardDiagnostic(typeInfo, fallbackLocation, ref builder))
+            return;
+
+        var hasBinding = false;
+        foreach (var item in group)
+        {
+            if (item.FieldDiagnostic.HasValue)
             {
-                var attribute = ResolveAttribute(candidate.FieldSymbol, getNodeAttribute);
-                if (attribute is null)
-                    continue;
-
-                if (!TryCreateBinding(context, candidate, attribute, godotNodeSymbol, out var binding))
-                    continue;
-
-                bindings.Add(binding);
+                builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+                builder.Add(item.FieldDiagnostic.Value);
             }
 
-            if (bindings.Count == 0)
-                continue;
-
-            ReportMissingReadyHookCall(context, compilation, group, typeSymbol);
-
-            var source = GenerateSource(typeSymbol, bindings, FindReadyMethod(typeSymbol) is null);
-            context.AddSource(GetHintName(typeSymbol), source);
+            if (item.Binding.HasValue)
+                hasBinding = true;
         }
+
+        if (!hasBinding || !typeInfo.MissingReadyHook)
+            return;
+
+        builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+        builder.Add(DiagnosticInfo.Create(
+            GetNodeDiagnostics.ManualReadyHookRequired,
+            typeInfo.ReadyMethodLocation ?? fallbackLocation,
+            typeInfo.TypeName));
     }
 
-    private static bool CanGenerateForType(
-        SourceProductionContext context,
-        TypeGroup group,
-        INamedTypeSymbol typeSymbol)
+    private static bool TryCollectTypeGuardDiagnostic(
+        TypeAnalysisInfo typeInfo,
+        LocationInfo? fallbackLocation,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
     {
-        if (typeSymbol.ContainingType is not null)
+        if (typeInfo.IsNested)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 GetNodeDiagnostics.NestedClassNotSupported,
-                group.Fields[0].Variable.Identifier.GetLocation(),
-                typeSymbol.Name));
-            return false;
+                fallbackLocation,
+                typeInfo.TypeName));
+            return true;
         }
 
-        if (IsPartial(typeSymbol))
+        if (!typeInfo.IsPartial)
+        {
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
+                CommonDiagnostics.ClassMustBePartial,
+                fallbackLocation,
+                typeInfo.TypeName));
             return true;
+        }
 
-        context.ReportDiagnostic(Diagnostic.Create(
-            CommonDiagnostics.ClassMustBePartial,
-            group.Fields[0].Variable.Identifier.GetLocation(),
-            typeSymbol.Name));
+        if (typeInfo.HasInjectionMethodConflict)
+        {
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
+                CommonDiagnostics.GeneratedMethodNameConflict,
+                typeInfo.InjectionMethodConflictLocation ?? fallbackLocation,
+                typeInfo.TypeName,
+                InjectionMethodName));
+            return true;
+        }
 
         return false;
     }
 
+    private static bool TryFindConflictingMethod(
+        INamedTypeSymbol typeSymbol,
+        string generatedMethodName,
+        out LocationInfo? conflictLocation)
+    {
+        foreach (var member in typeSymbol.GetMembers(generatedMethodName))
+        {
+            if (member is IMethodSymbol { IsImplicitlyDeclared: false, Parameters.Length: 0, TypeParameters.Length: 0 } method)
+            {
+                conflictLocation = LocationInfo.From(method.Locations.FirstOrDefault());
+                return true;
+            }
+        }
+
+        conflictLocation = null;
+        return false;
+    }
+
     private static bool TryCreateBinding(
-        SourceProductionContext context,
-        FieldCandidate candidate,
+        IFieldSymbol fieldSymbol,
+        VariableDeclaratorSyntax variable,
+        LocationInfo? existingLocation,
         AttributeData attribute,
         INamedTypeSymbol godotNodeSymbol,
-        out NodeBindingInfo binding)
+        out NodeBindingModel binding,
+        out DiagnosticInfo? diagnostic)
     {
-        binding = default!;
+        binding = default;
+        diagnostic = null;
 
-        if (candidate.FieldSymbol.IsStatic)
+        if (fieldSymbol.IsStatic)
         {
-            ReportFieldDiagnostic(context,
+            diagnostic = DiagnosticInfo.Create(
                 GetNodeDiagnostics.StaticFieldNotSupported,
-                candidate);
+                existingLocation ?? LocationInfo.From(variable.Identifier.GetLocation()),
+                fieldSymbol.Name);
             return false;
         }
 
-        if (candidate.FieldSymbol.IsReadOnly)
+        if (fieldSymbol.IsReadOnly)
         {
-            ReportFieldDiagnostic(context,
+            diagnostic = DiagnosticInfo.Create(
                 GetNodeDiagnostics.ReadOnlyFieldNotSupported,
-                candidate);
+                existingLocation ?? LocationInfo.From(variable.Identifier.GetLocation()),
+                fieldSymbol.Name);
             return false;
         }
 
-        if (!IsGodotNodeType(candidate.FieldSymbol.Type, godotNodeSymbol))
+        if (!IsGodotNodeType(fieldSymbol.Type, godotNodeSymbol))
         {
-            ReportFieldDiagnostic(context,
+            diagnostic = DiagnosticInfo.Create(
                 GetNodeDiagnostics.FieldTypeMustDeriveFromNode,
-                candidate);
+                existingLocation ?? LocationInfo.From(variable.Identifier.GetLocation()),
+                fieldSymbol.Name);
             return false;
         }
 
-        if (!TryResolvePath(candidate.FieldSymbol, attribute, out var path))
+        if (!TryResolvePath(fieldSymbol, attribute, out var path))
         {
-            ReportFieldDiagnostic(context,
+            diagnostic = DiagnosticInfo.Create(
                 GetNodeDiagnostics.CannotInferNodePath,
-                candidate);
+                existingLocation ?? LocationInfo.From(variable.Identifier.GetLocation()),
+                fieldSymbol.Name);
             return false;
         }
 
-        binding = new NodeBindingInfo(
-            candidate.FieldSymbol,
+        var fieldTypeDisplayName = fieldSymbol.Type
+            .WithNullableAnnotation(NullableAnnotation.None)
+            .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        binding = new NodeBindingModel(
+            fieldSymbol.Name,
+            fieldTypeDisplayName,
             path,
             ResolveRequired(attribute));
-
         return true;
-    }
-
-    private static void ReportFieldDiagnostic(
-        SourceProductionContext context,
-        DiagnosticDescriptor descriptor,
-        FieldCandidate candidate)
-    {
-        context.ReportDiagnostic(Diagnostic.Create(
-            descriptor,
-            candidate.Variable.Identifier.GetLocation(),
-            candidate.FieldSymbol.Name));
-    }
-
-    private static void ReportMissingReadyHookCall(
-        SourceProductionContext context,
-        Compilation compilation,
-        TypeGroup group,
-        INamedTypeSymbol typeSymbol)
-    {
-        var readyMethod = FindReadyMethod(typeSymbol);
-        if (readyMethod is null || LifecycleHookCalls.Contains(compilation, readyMethod, InjectionMethodName, context.CancellationToken))
-            return;
-
-        context.ReportDiagnostic(Diagnostic.Create(
-            GetNodeDiagnostics.ManualReadyHookRequired,
-            readyMethod.Locations.FirstOrDefault() ?? group.Fields[0].Variable.Identifier.GetLocation(),
-            typeSymbol.Name));
-    }
-
-    private static AttributeData? ResolveAttribute(
-        IFieldSymbol fieldSymbol,
-        INamedTypeSymbol getNodeAttribute)
-    {
-        return fieldSymbol.GetAttributes()
-            .FirstOrDefault(attribute =>
-                SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, getNodeAttribute));
-    }
-
-    private static bool IsPartial(INamedTypeSymbol typeSymbol)
-    {
-        return typeSymbol.DeclaringSyntaxReferences
-            .Select(static reference => reference.GetSyntax())
-            .OfType<ClassDeclarationSyntax>()
-            .All(static declaration =>
-                declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)));
     }
 
     private static bool IsGodotNodeType(ITypeSymbol typeSymbol, INamedTypeSymbol godotNodeSymbol)
@@ -262,22 +403,18 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
 
     private static IMethodSymbol? FindReadyMethod(INamedTypeSymbol typeSymbol)
     {
-        return typeSymbol.GetMembers()
-            .OfType<IMethodSymbol>()
-            .FirstOrDefault(static method => IsParameterlessInstanceMethod(method, "_Ready"));
+        foreach (var member in typeSymbol.GetMembers("_Ready"))
+        {
+            if (member is IMethodSymbol { IsStatic: false, Parameters.Length: 0, MethodKind: MethodKind.Ordinary } method)
+                return method;
+        }
+
+        return null;
     }
 
     private static bool ResolveRequired(AttributeData attribute)
     {
         return attribute.GetNamedArgument("Required", defaultValue: true);
-    }
-
-    private static bool IsParameterlessInstanceMethod(IMethodSymbol method, string methodName)
-    {
-        return string.Equals(method.Name, methodName, StringComparison.Ordinal) &&
-               !method.IsStatic &&
-               method.Parameters.Length == 0 &&
-               method.MethodKind == MethodKind.Ordinary;
     }
 
     private static bool TryResolvePath(
@@ -392,27 +529,24 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
     }
 
     private static string GenerateSource(
-        INamedTypeSymbol typeSymbol,
-        IReadOnlyList<NodeBindingInfo> bindings,
+        TypeAnalysisInfo typeInfo,
+        IReadOnlyList<NodeBindingModel> bindings,
         bool generateReadyOverride)
     {
-        var namespaceName = typeSymbol.GetNamespace();
-        var generics = typeSymbol.ResolveGenerics();
-
         var sb = new StringBuilder()
             .AppendLine("// <auto-generated />")
             .AppendLine("#nullable enable");
 
-        if (namespaceName is not null)
+        if (typeInfo.NamespaceName is not null)
         {
             sb.AppendLine()
-                .Append("namespace ").Append(namespaceName).Append(';').AppendLine();
+                .Append("namespace ").Append(typeInfo.NamespaceName).Append(';').AppendLine();
         }
 
         sb.AppendLine()
-            .Append("partial class ").Append(typeSymbol.Name).Append(generics.Parameters).AppendLine();
+            .Append("partial class ").Append(typeInfo.TypeName).Append(typeInfo.GenericParameters).AppendLine();
 
-        foreach (var constraint in generics.Constraints)
+        foreach (var constraint in typeInfo.GenericConstraints)
             sb.Append("    ").Append(constraint).AppendLine();
 
         sb.AppendLine("{")
@@ -421,13 +555,9 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
 
         foreach (var binding in bindings)
         {
-            var typeName = binding.FieldSymbol.Type
-                .WithNullableAnnotation(NullableAnnotation.None)
-                .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-
             var accessor = binding.Required ? "GetNode" : "GetNodeOrNull";
             var pathLiteral = EscapeStringLiteral(binding.Path);
-            sb.Append("        ").Append(binding.FieldSymbol.Name).Append(" = ").Append(accessor).Append('<').Append(typeName).Append(">(\"").Append(pathLiteral).AppendLine("\");");
+            sb.Append("        ").Append(binding.FieldName).Append(" = ").Append(accessor).Append('<').Append(binding.FieldTypeDisplayName).Append(">(\"").Append(pathLiteral).AppendLine("\");");
         }
 
         sb.AppendLine("    }");
@@ -449,9 +579,9 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         return sb.ToString();
     }
 
-    private static string GetHintName(INamedTypeSymbol typeSymbol)
+    private static string GetHintNameFromTypeKey(string typeKey)
     {
-        return typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+        return typeKey
             .Replace("global::", string.Empty)
             .Replace('<', '_')
             .Replace('>', '_')
@@ -467,47 +597,51 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             .Replace("\"", "\\\"");
     }
 
-    private static IReadOnlyList<TypeGroup> GroupByContainingType(IEnumerable<FieldCandidate> candidates)
+    private static List<List<FieldAnalysisModel>> GroupByTypeKey(EquatableArray<FieldAnalysisModel> items)
     {
-        var groupMap = new Dictionary<INamedTypeSymbol, TypeGroup>(SymbolEqualityComparer.Default);
-        var orderedGroups = new List<TypeGroup>();
+        var groupMap = new Dictionary<string, List<FieldAnalysisModel>>(StringComparer.Ordinal);
+        var orderedGroups = new List<List<FieldAnalysisModel>>();
 
-        foreach (var candidate in candidates)
+        foreach (var item in items)
         {
-            var typeSymbol = candidate.FieldSymbol.ContainingType;
-            if (!groupMap.TryGetValue(typeSymbol, out var group))
+            if (!groupMap.TryGetValue(item.Type.TypeKey, out var group))
             {
-                group = new TypeGroup(typeSymbol);
-                groupMap.Add(typeSymbol, group);
+                group = [];
+                groupMap.Add(item.Type.TypeKey, group);
                 orderedGroups.Add(group);
             }
 
-            group.Fields.Add(candidate);
+            group.Add(item);
         }
 
         return orderedGroups;
     }
 
-    private sealed class FieldCandidate(
-        VariableDeclaratorSyntax variable,
-        IFieldSymbol fieldSymbol)
-    {
-        public VariableDeclaratorSyntax Variable { get; } = variable;
+    private readonly record struct TypeAnalysisInfo(
+        string TypeKey,
+        string TypeName,
+        string? NamespaceName,
+        string GenericParameters,
+        EquatableArray<string> GenericConstraints,
+        bool IsNested,
+        bool IsPartial,
+        bool HasInjectionMethodConflict,
+        LocationInfo? InjectionMethodConflictLocation,
+        bool HasReadyMethod,
+        bool MissingReadyHook,
+        LocationInfo? ReadyMethodLocation);
 
-        public IFieldSymbol FieldSymbol { get; } = fieldSymbol;
-    }
+    private readonly record struct NodeBindingModel(
+        string FieldName,
+        string FieldTypeDisplayName,
+        string Path,
+        bool Required);
 
-    private sealed class NodeBindingInfo(
-        IFieldSymbol fieldSymbol,
-        string path,
-        bool required)
-    {
-        public IFieldSymbol FieldSymbol { get; } = fieldSymbol;
-
-        public string Path { get; } = path;
-
-        public bool Required { get; } = required;
-    }
+    private readonly record struct FieldAnalysisModel(
+        TypeAnalysisInfo Type,
+        LocationInfo? FieldLocation,
+        NodeBindingModel? Binding,
+        DiagnosticInfo? FieldDiagnostic);
 
     private enum NodeLookupModeValue
     {
@@ -515,12 +649,5 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         UniqueName = 1,
         RelativePath = 2,
         AbsolutePath = 3,
-    }
-
-    private sealed class TypeGroup(INamedTypeSymbol typeSymbol)
-    {
-        public INamedTypeSymbol TypeSymbol { get; } = typeSymbol;
-
-        public List<FieldCandidate> Fields { get; } = [];
     }
 }

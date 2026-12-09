@@ -84,11 +84,26 @@ public static class INamedTypeSymbolExtensions
     /// <returns>如果所有声明均为 partial，则返回 <see langword="true" />。</returns>
     public static bool AreAllDeclarationsPartial(this INamedTypeSymbol symbol)
     {
-        return symbol.DeclaringSyntaxReferences
-            .Select(static reference => reference.GetSyntax())
-            .OfType<ClassDeclarationSyntax>()
-            .All(static declaration =>
-                declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)));
+        foreach (var reference in symbol.DeclaringSyntaxReferences)
+        {
+            if (reference.GetSyntax() is not ClassDeclarationSyntax declaration)
+                continue;
+
+            var hasPartial = false;
+            foreach (var modifier in declaration.Modifiers)
+            {
+                if (modifier.IsKind(SyntaxKind.PartialKeyword))
+                {
+                    hasPartial = true;
+                    break;
+                }
+            }
+
+            if (!hasPartial)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>

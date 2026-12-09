@@ -5,6 +5,7 @@ using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
 using GFramework.SourceGenerators.Common.Extensions;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Godot.SourceGenerators.Behavior;
 
@@ -33,132 +34,117 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
     ///     配置 <c>AutoScene</c> 的增量生成管线。
     /// </summary>
     /// <param name="context">用于注册语法筛选、语义转换和源输出阶段的增量生成上下文。</param>
-    /// <remarks>
-    ///     管线首先通过语法节点名称快速筛选潜在候选，再结合语义模型确认类型符号。
-    ///     最终输出阶段仅在 <c>AutoSceneAttribute</c>、<c>Godot.Node</c> 等依赖可解析且目标类型满足生成约束时产出源码；
-    ///     否则会报告对应诊断，或在宿主依赖缺失时直接跳过生成。
-    /// </remarks>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var candidates = context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => IsCandidate(node),
-                static (syntaxContext, _) => Transform(syntaxContext))
-            .Where(static candidate => candidate is not null);
+        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+            AutoSceneAttributeMetadataName,
+            static (node, _) => node is ClassDeclarationSyntax,
+            static (syntaxContext, cancellationToken) => Transform(syntaxContext, cancellationToken));
 
-        var compilationAndCandidates = context.CompilationProvider.Combine(candidates.Collect());
-        context.RegisterSourceOutput(compilationAndCandidates,
-            static (spc, pair) => Execute(spc, pair.Left, pair.Right));
+        context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
+
+        var diagnostics = models
+            .SelectMany(static (model, _) => model.HasValue
+                ? model.Value.Diagnostics.AsImmutableArray()
+                : []);
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
-    private static bool IsCandidate(SyntaxNode node)
+    private static AutoSceneModel? Transform(
+        GeneratorAttributeSyntaxContext context,
+        CancellationToken cancellationToken)
     {
-        return node is ClassDeclarationSyntax classDeclaration &&
-               classDeclaration.AttributeLists
-                   .SelectMany(static list => list.Attributes)
-                   .Any(static attribute => attribute.Name.ToString().Contains("AutoScene", StringComparison.Ordinal));
-    }
-
-    private static TypeCandidate? Transform(GeneratorSyntaxContext context)
-    {
-        if (context.Node is not ClassDeclarationSyntax classDeclaration)
-            return null;
-
-        if (context.SemanticModel.GetDeclaredSymbol(classDeclaration) is not INamedTypeSymbol typeSymbol)
-            return null;
-
-        return new TypeCandidate(classDeclaration, typeSymbol);
-    }
-
-    private static void Execute(
-        SourceProductionContext context,
-        Compilation compilation,
-        ImmutableArray<TypeCandidate?> candidates)
-    {
-        if (candidates.IsDefaultOrEmpty)
-            return;
-
-        var autoSceneAttribute = compilation.GetTypeByMetadataName(AutoSceneAttributeMetadataName);
-        var godotNodeType = compilation.GetTypeByMetadataName("Godot.Node");
-
-        if (autoSceneAttribute is null || godotNodeType is null)
-            return;
-
-        foreach (var candidate in candidates.Where(static candidate => candidate is not null)
-                     .Select(static candidate => candidate!))
+        if (context.TargetNode is not ClassDeclarationSyntax classDeclaration ||
+            context.TargetSymbol is not INamedTypeSymbol typeSymbol)
         {
-            var attribute = candidate.TypeSymbol.GetAttributes()
-                .FirstOrDefault(attr => SymbolEqualityComparer.Default.Equals(attr.AttributeClass, autoSceneAttribute));
-
-            if (attribute is null)
-                continue;
-
-            if (!CanGenerateForType(context, candidate, godotNodeType))
-                continue;
-
-            if (candidate.TypeSymbol.ReportGeneratedMethodConflicts(
-                    context,
-                    candidate.ClassDeclaration.Identifier.GetLocation(),
-                    "GetScene"))
-            {
-                continue;
-            }
-
-            if (ReportGeneratedMemberConflicts(
-                    context,
-                    candidate.TypeSymbol,
-                    candidate.ClassDeclaration.Identifier.GetLocation(),
-                    GeneratedMemberNames))
-            {
-                continue;
-            }
-
-            if (!TryGetSceneKey(context, candidate.TypeSymbol, attribute, out var key))
-                continue;
-
-            context.AddSource(GetHintName(candidate.TypeSymbol), GenerateSource(candidate.TypeSymbol, key));
+            return null;
         }
+
+        var godotNodeType = context.SemanticModel.Compilation.GetTypeByMetadataName("Godot.Node");
+        if (godotNodeType is null || context.Attributes.Length == 0)
+            return null;
+
+        var attribute = context.Attributes[0];
+        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
+
+        if (!CanGenerateForType(diagnostics, typeSymbol, classDeclaration, godotNodeType) ||
+            typeSymbol.CollectGeneratedMethodConflicts(diagnostics, classDeclaration.Identifier.GetLocation(), "GetScene") ||
+            CollectGeneratedMemberConflicts(diagnostics, typeSymbol, classDeclaration.Identifier.GetLocation(), GeneratedMemberNames) ||
+            !TryGetSceneKey(diagnostics, typeSymbol, attribute, cancellationToken, out var key))
+        {
+            return AutoSceneModel.FromDiagnostics(new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
+        }
+
+        var ns = typeSymbol.ContainingNamespace.IsGlobalNamespace
+            ? null
+            : typeSymbol.ContainingNamespace.ToDisplayString();
+
+        return new AutoSceneModel(
+            typeSymbol.Name,
+            ns,
+            GetTypeDeclarationKeyword(typeSymbol),
+            GetTypeDeclarationName(typeSymbol),
+            ExtractTypeConstraints(typeSymbol),
+            key,
+            EquatableArray<DiagnosticInfo>.Empty);
+    }
+
+    private static void EmitSource(SourceProductionContext context, AutoSceneModel? nullableModel)
+    {
+        if (!nullableModel.HasValue)
+            return;
+
+        var model = nullableModel.Value;
+        if (model.SceneKey is null)
+            return;
+
+        context.AddSource(GetHintName(model), GenerateSource(model));
     }
 
     private static bool CanGenerateForType(
-        SourceProductionContext context,
-        TypeCandidate candidate,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
+        INamedTypeSymbol typeSymbol,
+        ClassDeclarationSyntax classDeclaration,
         INamedTypeSymbol requiredBaseType)
     {
-        if (candidate.TypeSymbol.ContainingType is not null)
+        if (typeSymbol.ContainingType is not null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoBehaviorDiagnostics.NestedClassNotSupported,
-                candidate.ClassDeclaration.Identifier.GetLocation(),
+                classDeclaration.Identifier.GetLocation(),
                 "AutoScene",
-                candidate.TypeSymbol.Name));
+                typeSymbol.Name));
             return false;
         }
 
-        if (!IsPartial(candidate.TypeSymbol))
+        if (!typeSymbol.AreAllDeclarationsPartial())
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 CommonDiagnostics.ClassMustBePartial,
-                candidate.ClassDeclaration.Identifier.GetLocation(),
-                candidate.TypeSymbol.Name));
+                classDeclaration.Identifier.GetLocation(),
+                typeSymbol.Name));
             return false;
         }
 
-        if (candidate.TypeSymbol.IsAssignableTo(requiredBaseType))
+        if (typeSymbol.IsAssignableTo(requiredBaseType))
             return true;
 
-        context.ReportDiagnostic(Diagnostic.Create(
+        diagnostics.Add(DiagnosticInfo.Create(
             AutoBehaviorDiagnostics.MissingBaseType,
-            candidate.ClassDeclaration.Identifier.GetLocation(),
-            candidate.TypeSymbol.Name,
+            classDeclaration.Identifier.GetLocation(),
+            typeSymbol.Name,
             requiredBaseType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             "AutoScene"));
         return false;
     }
 
     private static bool TryGetSceneKey(
-        SourceProductionContext context,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         INamedTypeSymbol typeSymbol,
         AttributeData attribute,
+        CancellationToken cancellationToken,
         out string key)
     {
         key = string.Empty;
@@ -170,9 +156,9 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             return true;
         }
 
-        context.ReportDiagnostic(Diagnostic.Create(
+        diagnostics.Add(DiagnosticInfo.Create(
             AutoBehaviorDiagnostics.InvalidAttributeArguments,
-            attribute.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation() ??
+            attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ??
             typeSymbol.Locations.FirstOrDefault() ??
             Location.None,
             "AutoSceneAttribute",
@@ -181,31 +167,29 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static string GenerateSource(INamedTypeSymbol typeSymbol, string key)
+    private static string GenerateSource(AutoSceneModel model)
     {
         var builder = new StringBuilder();
         builder.AppendLine("// <auto-generated />");
         builder.AppendLine("#nullable enable");
         builder.AppendLine();
 
-        var ns = typeSymbol.ContainingNamespace.IsGlobalNamespace
-            ? null
-            : typeSymbol.ContainingNamespace.ToDisplayString();
-
-        if (ns is not null)
+        if (model.NamespaceName is not null)
         {
-            builder.Append("namespace ").Append(ns).Append(';').AppendLine();
+            builder.Append("namespace ").Append(model.NamespaceName).Append(';').AppendLine();
             builder.AppendLine();
         }
 
-        builder.Append(GetTypeDeclarationKeyword(typeSymbol)).Append(' ').Append(GetTypeDeclarationName(typeSymbol)).AppendLine();
-        AppendTypeConstraints(builder, typeSymbol);
+        builder.Append(model.DeclarationKeyword).Append(' ').Append(model.DeclarationName).AppendLine();
+        foreach (var constraintLine in model.GenericConstraints)
+            builder.AppendLine(constraintLine);
+
         builder.AppendLine("{");
         builder.AppendLine(
             "    private global::GFramework.Game.Abstractions.Scene.ISceneBehavior? __autoSceneBehavior_Generated;");
         builder.AppendLine();
         builder.Append("    public static string SceneKeyStr => ");
-        builder.Append(SymbolDisplay.FormatLiteral(key, quote: true));
+        builder.Append(SymbolDisplay.FormatLiteral(model.SceneKey!, quote: true));
         builder.AppendLine(";");
         builder.AppendLine();
         builder.AppendLine("    public global::GFramework.Game.Abstractions.Scene.ISceneBehavior GetScene()");
@@ -217,20 +201,11 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
         return builder.ToString();
     }
 
-    private static bool IsPartial(INamedTypeSymbol typeSymbol)
+    private static string GetHintName(AutoSceneModel model)
     {
-        return typeSymbol.DeclaringSyntaxReferences
-            .Select(static reference => reference.GetSyntax())
-            .OfType<ClassDeclarationSyntax>()
-            .All(static declaration =>
-                declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)));
-    }
-
-    private static string GetHintName(INamedTypeSymbol typeSymbol)
-    {
-        var prefix = typeSymbol.ContainingNamespace.IsGlobalNamespace
-            ? typeSymbol.Name
-            : $"{typeSymbol.ContainingNamespace.ToDisplayString()}.{typeSymbol.Name}";
+        var prefix = model.NamespaceName is null
+            ? model.TypeName
+            : $"{model.NamespaceName}.{model.TypeName}";
         return prefix.Replace('.', '_') + ".AutoScene.g.cs";
     }
 
@@ -252,8 +227,12 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             $"{typeSymbol.Name}<{string.Join(", ", typeSymbol.TypeParameters.Select(static parameter => parameter.Name))}>";
     }
 
-    private static void AppendTypeConstraints(StringBuilder builder, INamedTypeSymbol typeSymbol)
+    private static EquatableArray<string> ExtractTypeConstraints(INamedTypeSymbol typeSymbol)
     {
+        if (typeSymbol.TypeParameters.Length == 0)
+            return EquatableArray<string>.Empty;
+
+        ImmutableArray<string>.Builder? lines = null;
         foreach (var typeParameter in typeSymbol.TypeParameters)
         {
             var constraints = new List<string>();
@@ -275,8 +254,8 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             else if (typeParameter.HasValueTypeConstraint)
                 constraints.Add("struct");
 
-            constraints.AddRange(typeParameter.ConstraintTypes.Select(static constraint =>
-                constraint.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+            foreach (var constraint in typeParameter.ConstraintTypes)
+                constraints.Add(constraint.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
 
             if (typeParameter.HasConstructorConstraint)
                 constraints.Add("new()");
@@ -284,23 +263,17 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             if (constraints.Count == 0)
                 continue;
 
-            builder.Append("    where ");
-            builder.Append(typeParameter.Name);
-            builder.Append(" : ");
-            builder.AppendLine(string.Join(", ", constraints));
+            lines ??= ImmutableArray.CreateBuilder<string>();
+            lines.Add($"    where {typeParameter.Name} : {string.Join(", ", constraints)}");
         }
+
+        return lines is null
+            ? EquatableArray<string>.Empty
+            : new EquatableArray<string>(lines.ToImmutable());
     }
 
-    /// <summary>
-    ///     报告与生成器保留成员名冲突的字段或属性，避免生成代码出现重复成员编译错误。
-    /// </summary>
-    /// <param name="context">用于上报诊断的源代码生成上下文。</param>
-    /// <param name="typeSymbol">当前待生成的类型符号。</param>
-    /// <param name="fallbackLocation">冲突成员无定位信息时的后备位置。</param>
-    /// <param name="memberNames">需要校验的生成器保留成员名集合。</param>
-    /// <returns>存在任意冲突时返回 <see langword="true" />。</returns>
-    private static bool ReportGeneratedMemberConflicts(
-        SourceProductionContext context,
+    private static bool CollectGeneratedMemberConflicts(
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         INamedTypeSymbol typeSymbol,
         Location fallbackLocation,
         string[] memberNames)
@@ -309,15 +282,20 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
 
         foreach (var memberName in memberNames)
         {
-            var conflict = typeSymbol.GetMembers(memberName)
-                .FirstOrDefault(member =>
-                    !member.IsImplicitlyDeclared &&
-                    member is IPropertySymbol or IFieldSymbol);
+            ISymbol? conflict = null;
+            foreach (var member in typeSymbol.GetMembers(memberName))
+            {
+                if (!member.IsImplicitlyDeclared && member is IPropertySymbol or IFieldSymbol)
+                {
+                    conflict = member;
+                    break;
+                }
+            }
 
             if (conflict is null)
                 continue;
 
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 CommonDiagnostics.GeneratedMethodNameConflict,
                 conflict.Locations.FirstOrDefault() ?? fallbackLocation,
                 typeSymbol.Name,
@@ -328,10 +306,25 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
         return hasConflict;
     }
 
-    private sealed class TypeCandidate(ClassDeclarationSyntax classDeclaration, INamedTypeSymbol typeSymbol)
+    private readonly record struct AutoSceneModel(
+        string TypeName,
+        string? NamespaceName,
+        string DeclarationKeyword,
+        string DeclarationName,
+        EquatableArray<string> GenericConstraints,
+        string? SceneKey,
+        EquatableArray<DiagnosticInfo> Diagnostics)
     {
-        public ClassDeclarationSyntax ClassDeclaration { get; } = classDeclaration;
-
-        public INamedTypeSymbol TypeSymbol { get; } = typeSymbol;
+        public static AutoSceneModel FromDiagnostics(EquatableArray<DiagnosticInfo> diagnostics)
+        {
+            return new AutoSceneModel(
+                string.Empty,
+                NamespaceName: null,
+                string.Empty,
+                string.Empty,
+                EquatableArray<string>.Empty,
+                SceneKey: null,
+                diagnostics);
+        }
     }
 }
