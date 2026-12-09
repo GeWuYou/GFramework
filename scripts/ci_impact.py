@@ -25,7 +25,7 @@ GLOBAL_INPUTS = {
     "scripts/ci_impact.py", "scripts/ci_run.py", "scripts/ci_release_tag.py",
     "scripts/test_ci_impact.py", "scripts/test_ci_run.py", "scripts/test_ci_workflows.py",
 }
-LINT_SUFFIXES = {".cs", ".js", ".ts", ".mts", ".json", ".yaml", ".yml", ".csproj", ".props", ".targets"}
+LINT_SUFFIXES = {".cs", ".json", ".yaml", ".yml", ".csproj", ".props", ".targets"}
 
 
 def git(root: Path, *args: str) -> str:
@@ -102,6 +102,7 @@ class Snapshot:
             projects[path] = {
                 "references": references, "inputs": inputs, "pack_inputs": pack_inputs,
                 "test": props.get("IsTestProject", "false").lower() == "true",
+                "benchmark": path.endswith(".Benchmarks.csproj"),
                 "pack": props.get("IsPackable", "true").lower() != "false",
                 "package_id": expand(props.get("PackageId", assembly)),
             }
@@ -125,7 +126,7 @@ def owners(snapshot: Snapshot, name: str) -> tuple[set[str], set[str]]:
         parent = posixpath.dirname(path)
         explicit = any(matches(name, pattern) for pattern in project["inputs"])
         packed = any(matches(name, pattern) for pattern in project["pack_inputs"])
-        if explicit or (parent and name.startswith(parent + "/") and (
+        if name == path or explicit or (parent and name.startswith(parent + "/") and (
                 not name.lower().endswith(".md") or PurePosixPath(name).name.startswith("AnalyzerReleases."))):
             compile_owners.add(path)
         if packed:
@@ -219,7 +220,9 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
             if compiled or packages:
                 seeds.update(compiled)
                 packaged.update(packages)
-                report["codeql"] |= bool(compiled)
+                report["codeql"] |= any(
+                    not graph[p]["test"] and not graph[p]["benchmark"] for p in compiled
+                )
                 continue
             if name.endswith(".md") or name in {"LICENSE", "NOTICE", "CLAUDE.md", ".gitignore", ".gitattributes", ".coderabbit.yaml"}:
                 continue
@@ -233,8 +236,10 @@ def select(root: Path, base: str | None, head: str, *, full: bool = False) -> di
                 elif name == ".github/workflows/publish-docs.yml":
                     report["docs"] = True
                 elif name == ".github/workflows/benchmark.yml":
-                    seeds.add("GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj")
-                    report["codeql"] = True
+                    benchmarks = {p for p, value in graph.items() if value["benchmark"]}
+                    if not benchmarks:
+                        return fallback("Benchmark workflow changed without discovered benchmark projects")
+                    seeds.update(benchmarks)
                 elif not (name.startswith(".github/ISSUE_TEMPLATE/") or name in {
                         ".github/dependabot.yml", ".github/cliff.toml", ".github/actions/validate-pat/action.yml",
                         ".github/workflows/auto-tag.yml", ".github/workflows/license-header-fix.yml"}):

@@ -16,7 +16,6 @@ global using System.Collections.Generic;
 global using System.Linq;
 global using System.Threading;
 global using System.Threading.Tasks;
-global using GFramework.Tests.Common;
 global using NUnit.Framework;
 global using NUnit.Compatibility;
 global using GFramework.Core.Abstractions.StateManagement;

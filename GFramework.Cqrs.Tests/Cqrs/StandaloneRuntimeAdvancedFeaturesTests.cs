@@ -33,8 +33,7 @@ internal sealed class StandaloneRuntimeAdvancedFeaturesTests
 
         CqrsTestRuntime.RegisterHandlers(
             _container,
-            typeof(StandaloneRuntimeAdvancedFeaturesTests).Assembly,
-            typeof(CqrsTestHost).Assembly);
+            typeof(StandaloneRuntimeAdvancedFeaturesTests).Assembly);
 
         _container.Freeze();
         _context = new CqrsTestHost(_container);
