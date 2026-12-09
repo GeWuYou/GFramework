@@ -64,9 +64,8 @@ public class EventDispatchBenchmarks
                 priority: isTopHandler ? 100 : priority));
 
             _subscriptions.Add(_easyEvent.Register(() => _counter++));
+            _subscriptions.Add(_bindableString.Register(_ => _counter++));
         }
-
-        _subscriptions.Add(_bindableString.Register(_ => _counter++));
     }
 
     /// <summary>

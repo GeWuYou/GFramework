@@ -5,10 +5,15 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Exporters.Json;
+using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Running;
+using BenchmarkDotNet.Toolchains;
+using BenchmarkDotNet.Toolchains.CsProj;
+using BenchmarkDotNet.Toolchains.DotNetCli;
 
 namespace GFramework.Cqrs.Benchmarks;
 
@@ -23,6 +28,8 @@ internal static class Program
     private const string IsolatedHostEnvironmentVariable = "GFRAMEWORK_CQRS_BENCHMARK_ISOLATED_HOST";
     private const string DefaultArtifactsDirectoryName = "BenchmarkDotNet.Artifacts";
     private const string IsolatedHostDirectoryName = "host";
+    private const string ProjectPathMetadataKey = "GFrameworkBenchmarkProjectPath";
+    private const string BenchmarkTargetFrameworkMoniker = "net10.0";
 
     /// <summary>
     ///     运行当前程序集中的全部 benchmark。
@@ -43,7 +50,7 @@ internal static class Program
             Environment.Exit(RunFromIsolatedHost(invocation, args));
         }
 
-        var baseConfig = DefaultConfig.Instance.AddExporter(JsonExporter.Full);
+        var baseConfig = CreateBaseConfig(invocation.BenchmarkDotNetArguments);
         if (invocation.ArtifactsPath is null)
         {
             BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(invocation.BenchmarkDotNetArguments, baseConfig);
@@ -301,6 +308,105 @@ internal static class Program
             var destinationFile = Path.Combine(destinationDirectory, relativeFile);
             Directory.CreateDirectory(Path.GetDirectoryName(destinationFile)!);
             File.Copy(file, destinationFile, overwrite: true);
+        }
+    }
+
+    private static ManualConfig CreateBaseConfig(string[] benchmarkDotNetArguments)
+    {
+        var config = DefaultConfig.Instance.AddExporter(JsonExporter.Full);
+        if (!HasExplicitToolchainOverride(benchmarkDotNetArguments) &&
+            TryCreateExplicitProjectToolchain(typeof(Program).Assembly, out var toolchain))
+        {
+            config = config.AddJob(Job.Default.WithToolchain(toolchain).AsMutator());
+        }
+
+        return config;
+    }
+
+    private static bool HasExplicitToolchainOverride(string[]? args)
+    {
+        if (args is null)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (arg.Equals("--inProcess", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--inProcessEmit", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--inProcess=", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--toolchain", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--toolchain=", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--runtimes", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--runtimes=", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("-r", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--cli", StringComparison.OrdinalIgnoreCase) ||
+                arg.StartsWith("--cli=", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if ((arg.Equals("--job", StringComparison.OrdinalIgnoreCase) ||
+                 arg.Equals("-j", StringComparison.OrdinalIgnoreCase)) &&
+                i + 1 < args.Length &&
+                args[i + 1].Contains("inprocess", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (arg.StartsWith("--job=", StringComparison.OrdinalIgnoreCase) &&
+                arg.Contains("inprocess", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryCreateExplicitProjectToolchain(Assembly assembly, out IToolchain toolchain)
+    {
+        foreach (var metadata in assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+        {
+            if (string.Equals(metadata.Key, ProjectPathMetadataKey, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(metadata.Value) &&
+                File.Exists(metadata.Value))
+            {
+                var generator = new ExplicitProjectCsProjGenerator(metadata.Value);
+                toolchain = new Toolchain(
+                    $"{BenchmarkTargetFrameworkMoniker}-explicit",
+                    generator,
+                    new DotNetCliBuilder(BenchmarkTargetFrameworkMoniker, customDotNetCliPath: null!, logOutput: false),
+                    new DotNetCliExecutor(customDotNetCliPath: null!));
+                return true;
+            }
+        }
+
+        toolchain = null!;
+        return false;
+    }
+
+    /// <summary>
+    ///     使用构建期嵌入的显式 <c>.csproj</c> 绝对路径定位 CQRS 基准工程，避免嵌套工作树或本地缓存目录触发重复项目扫描错误。
+    /// </summary>
+    /// <param name="projectFilePath">当前基准程序集对应的 <c>.csproj</c> 绝对路径。</param>
+    private sealed class ExplicitProjectCsProjGenerator(string projectFilePath)
+        : CsProjGenerator(
+            BenchmarkTargetFrameworkMoniker,
+            cliPath: null!,
+            packagesPath: null!,
+            runtimeFrameworkVersion: null!,
+            isNetCore: true)
+    {
+        private readonly string _projectFilePath = projectFilePath;
+
+        /// <inheritdoc />
+        protected override FileInfo GetProjectFilePath(Type benchmarkTarget, ILogger logger)
+        {
+            return File.Exists(_projectFilePath)
+                ? new FileInfo(_projectFilePath)
+                : base.GetProjectFilePath(benchmarkTarget, logger);
         }
     }
 

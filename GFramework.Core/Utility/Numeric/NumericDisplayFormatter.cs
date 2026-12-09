@@ -16,6 +16,11 @@ namespace GFramework.Core.Utility.Numeric;
 /// <param name="defaultRule">默认规则。</param>
 public sealed class NumericDisplayFormatter(INumericFormatRule defaultRule) : INumericDisplayFormatter
 {
+    /// <summary>
+    ///     不可变的默认数值格式化选项实例，避免调用方传入 <see langword="null" /> 时在热路径重复分配。
+    /// </summary>
+    internal static readonly NumericFormatOptions DefaultOptions = new();
+
     private readonly INumericFormatRule _defaultRule = defaultRule ?? throw new ArgumentNullException(nameof(defaultRule));
 
     /// <summary>
@@ -77,7 +82,12 @@ public sealed class NumericDisplayFormatter(INumericFormatRule defaultRule) : IN
 
     internal static NumericFormatOptions NormalizeOptions(NumericFormatOptions? options)
     {
-        var resolved = options ?? new NumericFormatOptions();
+        if (options is null || ReferenceEquals(options, DefaultOptions))
+        {
+            return DefaultOptions;
+        }
+
+        var resolved = options;
 
         if (resolved.MaxDecimalPlaces < 0)
         {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Core.Abstractions.Coroutine;
+using GFramework.Core.Abstractions.Events;
 using GFramework.Core.Coroutine;
 using GFramework.Core.Events;
 using GFramework.Core.Pool;
@@ -120,6 +121,94 @@ public sealed class CoreAllocationContractTests
             Assert.That(notifications, Is.Zero);
             Assert.That(allocated, Is.Zero, "BindableProperty unchanged reference set must allocate 0 bytes.");
         });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="EventBus.Publish{T}" /> 在仅存在直接回调订阅者时走无锁快照与惰性上下文路径且不产生托管堆分配。
+    /// </summary>
+    [Test]
+    public void EventBus_SteadyStatePublishDirectHandlers_ShouldAllocateZeroBytes()
+    {
+        var eventBus = new EventBus(enableStatistics: false);
+        var counter = 0;
+        var subscriptions = new IDisposable[10];
+        try
+        {
+            for (var i = 0; i < subscriptions.Length; i++)
+            {
+                subscriptions[i] = eventBus.Subscribe<int>(value => counter += value, priority: i % 4);
+            }
+
+            eventBus.Publish(1, EventPropagation.All);
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1_000; i++)
+            {
+                eventBus.Publish(1, EventPropagation.All);
+            }
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Multiple(() =>
+            {
+                Assert.That(counter, Is.EqualTo(10_010));
+                Assert.That(allocated, Is.Zero, "EventBus steady-state direct Publish must allocate 0 bytes.");
+            });
+        }
+        finally
+        {
+            for (var i = 0; i < subscriptions.Length; i++)
+            {
+                subscriptions[i]?.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="BindableProperty{T}" /> 值变化通知多订阅者在 .NET 9+ 上通过零分配委托枚举不产生托管堆分配。
+    /// </summary>
+    [Test]
+    public void BindableProperty_ChangedValueNotification_ShouldAllocateZeroBytesOnNet9Plus()
+    {
+        var first = new SteadyToken();
+        var second = new SteadyToken();
+        var property = new BindableProperty<SteadyToken>(first);
+        var notifications = 0;
+        var subscriptions = new IDisposable[10];
+        try
+        {
+            for (var i = 0; i < subscriptions.Length; i++)
+            {
+                subscriptions[i] = property.Register(_ => notifications++);
+            }
+
+            property.Value = second;
+            property.Value = first;
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 500; i++)
+            {
+                property.Value = second;
+                property.Value = first;
+            }
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.Multiple(() =>
+            {
+                Assert.That(notifications, Is.EqualTo(10_020));
+#if NET9_0_OR_GREATER
+                Assert.That(allocated, Is.Zero, "BindableProperty changed notification must allocate 0 bytes on .NET 9+.");
+#else
+                Assert.That(allocated, Is.GreaterThanOrEqualTo(0));
+#endif
+            });
+        }
+        finally
+        {
+            for (var i = 0; i < subscriptions.Length; i++)
+            {
+                subscriptions[i]?.Dispose();
+            }
+        }
     }
 
     private static IEnumerator<IYieldInstruction> Repeat(IYieldInstruction instruction)

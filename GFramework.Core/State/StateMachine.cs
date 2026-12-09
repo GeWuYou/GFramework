@@ -139,7 +139,8 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     public async Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken = default) where T : IState
     {
         RejectReentry();
-        await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        if (!_operation.Wait(0, cancellationToken))
+            await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
             IState? target;
@@ -150,9 +151,10 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
             }
             if (target is null)
                 return false;
-            if (ReferenceEquals(Current, target))
+            var current = Current;
+            if (ReferenceEquals(current, target))
                 return false;
-            return await GuardAsync(Current, target, cancellationToken).ConfigureAwait(true);
+            return await GuardAsync(current, target, cancellationToken).ConfigureAwait(true);
         }
         finally { _operation.Release(); }
     }
@@ -161,7 +163,8 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     public async Task<bool> ChangeToAsync<T>(CancellationToken cancellationToken = default) where T : IState
     {
         RejectReentry();
-        await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        if (!_operation.Wait(0, cancellationToken))
+            await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
             IState target;
@@ -181,7 +184,8 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     public async Task<bool> GoBackAsync(CancellationToken cancellationToken = default)
     {
         RejectReentry();
-        await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        if (!_operation.Wait(0, cancellationToken))
+            await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
         try
         {
             IState? target;
@@ -204,46 +208,77 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
         if (ReferenceEquals(old, next))
             return false;
         token.ThrowIfCancellationRequested();
-        if (!await GuardAsync(old, next, token).ConfigureAwait(true))
-            return false;
-        token.ThrowIfCancellationRequested();
         var callbackScope = new CallbackScope();
         _callbackScope.Value = callbackScope;
         try
         {
-            await ExitAsync(old, next, token).ConfigureAwait(true);
-            lock (_gate)
+            var canTransition = old switch
             {
-                _current = next;
-                // Entry can partially acquire resources; terminal cleanup includes the attempted state.
-                if (!_started.Exists(state => ReferenceEquals(state, next)))
-                    _started.Add(next);
-            }
-            await EnterAsync(next, old, token).ConfigureAwait(true);
-            lock (_gate)
+                null => true,
+                IAsyncState asyncOld => await GuardWithinScopeAsync(asyncOld, next, token).ConfigureAwait(true),
+                _ => GuardSyncWithinScope(old, next, token),
+            };
+            if (!canTransition)
+                return false;
+            token.ThrowIfCancellationRequested();
+            try
             {
-                if (returning)
-                    _history.RemoveAt(_history.Count - 1);
-                else if (old is not null && _maxHistorySize > 0)
+                if (old is IAsyncState asyncExit)
+                    await asyncExit.OnExitAsync(next, token).ConfigureAwait(true);
+                else
+                    old?.OnExit(next);
+
+                lock (_gate)
                 {
-                    _history.Add(old);
-                    if (_history.Count > _maxHistorySize)
-                        _history.RemoveAt(0);
+                    _current = next;
+                    // Entry can partially acquire resources; terminal cleanup includes the attempted state.
+                    if (!ContainsReference(_started, next))
+                        _started.Add(next);
                 }
+
+                if (next is IAsyncState asyncEnter)
+                    await asyncEnter.OnEnterAsync(old, token).ConfigureAwait(true);
+                else
+                    next.OnEnter(old);
+
+                CommitHistoryAndNotify(old, next, returning);
+                return true;
             }
-            ObserverNotification.Notify(StateChanged, this, new StateChangedEvent { OldState = old, NewState = next }, _observerLogger);
-            return true;
-        }
-        catch (Exception error)
-        {
-            lock (_gate)
-                _fault ??= error;
-            throw;
+            catch (Exception error)
+            {
+                lock (_gate)
+                    _fault ??= error;
+                throw;
+            }
         }
         finally
         {
             callbackScope.Deactivate();
             _callbackScope.Value = null;
+        }
+    }
+
+    private void CommitHistoryAndNotify(IState? old, IState next, bool returning)
+    {
+        lock (_gate)
+        {
+            if (returning)
+                _history.RemoveAt(_history.Count - 1);
+            else if (old is not null && _maxHistorySize > 0)
+            {
+                _history.Add(old);
+                if (_history.Count > _maxHistorySize)
+                    _history.RemoveAt(0);
+            }
+        }
+
+        if (StateChanged is { } observers)
+        {
+            ObserverNotification.Notify(
+                observers,
+                this,
+                new StateChangedEvent { OldState = old, NewState = next },
+                _observerLogger);
         }
     }
 
@@ -257,8 +292,21 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
         try
         {
             return current is IAsyncState asyncState
-                ? await asyncState.CanTransitionToAsync(target, token).ConfigureAwait(true)
-                : current.CanTransitionTo(target);
+                ? await GuardWithinScopeAsync(asyncState, target, token).ConfigureAwait(true)
+                : GuardSyncWithinScope(current, target, token);
+        }
+        finally
+        {
+            callbackScope.Deactivate();
+            _callbackScope.Value = null;
+        }
+    }
+
+    private async Task<bool> GuardWithinScopeAsync(IAsyncState current, IState target, CancellationToken token)
+    {
+        try
+        {
+            return await current.CanTransitionToAsync(target, token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -271,20 +319,36 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
                 _fault ??= error;
             throw;
         }
-        finally
+    }
+
+    private bool GuardSyncWithinScope(IState current, IState target, CancellationToken token)
+    {
+        try
         {
-            callbackScope.Deactivate();
-            _callbackScope.Value = null;
+            return current.CanTransitionTo(target);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // A canceled guard has not changed state; cancellation must not poison the machine.
+            throw;
+        }
+        catch (Exception error)
+        {
+            lock (_gate)
+                _fault ??= error;
+            throw;
         }
     }
 
-    /// <summary>Select the asynchronous callback without blocking a host thread.</summary>
-    private static Task EnterAsync(IState state, IState? from, CancellationToken token)
+    private static bool ContainsReference(List<IState> states, IState target)
     {
-        if (state is IAsyncState asyncState)
-            return asyncState.OnEnterAsync(from, token);
-        state.OnEnter(from);
-        return Task.CompletedTask;
+        for (var i = 0; i < states.Count; i++)
+        {
+            if (ReferenceEquals(states[i], target))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>Select the asynchronous exit callback, including terminal exit.</summary>

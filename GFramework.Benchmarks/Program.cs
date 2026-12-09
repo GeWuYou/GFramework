@@ -18,6 +18,6 @@ internal static class Program
     {
         BenchmarkSwitcher
             .FromAssembly(typeof(Program).Assembly)
-            .Run(args, BenchmarkSuiteConfig.Create());
+            .Run(args, BenchmarkSuiteConfig.Create(args));
     }
 }

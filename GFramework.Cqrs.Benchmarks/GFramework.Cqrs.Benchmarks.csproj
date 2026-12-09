@@ -17,6 +17,10 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <AssemblyMetadata Include="GFrameworkBenchmarkProjectPath" Value="$(MSBuildProjectFullPath)" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
         <PackageReference Include="Mediator.Abstractions" Version="3.0.2" />
         <PackageReference Include="Mediator.SourceGenerator" Version="3.0.2">
