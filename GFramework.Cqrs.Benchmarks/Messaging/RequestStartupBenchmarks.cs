@@ -22,6 +22,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     对比 request 宿主在 GFramework.CQRS、NuGet `Mediator` 与 MediatR 之间的初始化与首次分发成本。
 /// </summary>
 [Config(typeof(Config))]
+[BenchmarkCategory("Startup")]
 public class RequestStartupBenchmarks
 {
     private static readonly ILogger RuntimeLogger = CreateLogger(nameof(RequestStartupBenchmarks));

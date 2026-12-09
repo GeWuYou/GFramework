@@ -33,6 +33,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     才会真正覆盖建流后的首次处理链路。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Startup")]
 public class StreamStartupBenchmarks
 {
     private static readonly ILogger ReflectionRuntimeLogger = CreateLogger(nameof(StreamStartupBenchmarks) + ".Reflection");

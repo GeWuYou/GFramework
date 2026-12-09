@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Collections.Generic;
@@ -32,6 +31,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     以便把建流固定成本与完整枚举成本拆开观察。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Macro", "Allocation")]
 public class StreamPipelineBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -82,7 +82,6 @@ public class StreamPipelineBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "StreamPipeline"));
             AddDiagnoser(MemoryDiagnoser.Default);

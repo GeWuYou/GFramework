@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Threading;
@@ -30,6 +29,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     steady-state / startup benchmark 中作为单一 compile-time 形状对照。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Macro", "Allocation")]
 public class RequestLifetimeBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -79,7 +79,6 @@ public class RequestLifetimeBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "RequestLifetime"));
             AddDiagnoser(MemoryDiagnoser.Default);

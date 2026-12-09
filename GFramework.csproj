@@ -74,7 +74,9 @@
         <None Remove="GFramework.Godot.Tests\**"/>
         <None Remove="GFramework.Cqrs\**"/>
         <None Remove="GFramework.Cqrs.Abstractions\**"/>
+        <None Remove="GFramework.Benchmarks\**"/>
         <None Remove="GFramework.Cqrs.Benchmarks\**"/>
+        <None Remove="GFramework.SourceGenerators.Benchmarks\**"/>
         <None Remove="GFramework.Cqrs.Tests\**"/>
         <None Remove="GFramework.Tests.Common\**"/>
         <None Remove="ai-libs\**" />
@@ -127,7 +129,9 @@
         <Compile Remove="GFramework.Godot.Tests\**" />
         <Compile Remove="GFramework.Cqrs\**" />
         <Compile Remove="GFramework.Cqrs.Abstractions\**" />
+        <Compile Remove="GFramework.Benchmarks\**" />
         <Compile Remove="GFramework.Cqrs.Benchmarks\**" />
+        <Compile Remove="GFramework.SourceGenerators.Benchmarks\**" />
         <Compile Remove="GFramework.Cqrs.Tests\**" />
         <Compile Remove="GFramework.Tests.Common\**" />
         <Compile Remove="ai-libs\**" />
@@ -164,7 +168,9 @@
         <EmbeddedResource Remove="GFramework.Godot.Tests\**" />
         <EmbeddedResource Remove="GFramework.Cqrs\**" />
         <EmbeddedResource Remove="GFramework.Cqrs.Abstractions\**" />
+        <EmbeddedResource Remove="GFramework.Benchmarks\**" />
         <EmbeddedResource Remove="GFramework.Cqrs.Benchmarks\**" />
+        <EmbeddedResource Remove="GFramework.SourceGenerators.Benchmarks\**" />
         <EmbeddedResource Remove="GFramework.Cqrs.Tests\**" />
         <EmbeddedResource Remove="GFramework.Tests.Common\**" />
         <EmbeddedResource Remove="ai-libs\**" />

@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Collections.Generic;
@@ -31,6 +30,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     以避免把更多观测策略与 <see cref="StreamLifetimeBenchmarks" /> 的生命周期对照目标混在一起。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Macro", "Allocation")]
 public class StreamLifetimeBenchmarks
 {
     private BenchmarkServiceHost _reflectionContainer = null!;
@@ -112,7 +112,6 @@ public class StreamLifetimeBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "StreamLifetime"));
             AddDiagnoser(MemoryDiagnoser.Default);

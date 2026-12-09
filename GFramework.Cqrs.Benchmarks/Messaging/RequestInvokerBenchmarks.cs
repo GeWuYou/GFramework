@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Collections.Generic;
@@ -24,6 +23,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     对比 request steady-state dispatch 在 direct handler、GFramework 反射路径、GFramework generated invoker 路径与 MediatR 之间的开销差异。
 /// </summary>
 [Config(typeof(Config))]
+[BenchmarkCategory("Micro", "Allocation")]
 public class RequestInvokerBenchmarks
 {
     private BenchmarkServiceHost _reflectionContainer = null!;
@@ -44,7 +44,6 @@ public class RequestInvokerBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "RequestInvoker"));
             AddDiagnoser(MemoryDiagnoser.Default);

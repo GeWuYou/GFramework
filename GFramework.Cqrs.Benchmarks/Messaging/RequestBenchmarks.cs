@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Threading;
@@ -21,6 +20,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     对比单个 request 在直接调用、GFramework.CQRS runtime、NuGet `Mediator` 与 MediatR 之间的 steady-state dispatch 开销。
 /// </summary>
 [Config(typeof(Config))]
+[BenchmarkCategory("Micro", "Allocation")]
 public class RequestBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -39,7 +39,6 @@ public class RequestBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "Request"));
             AddDiagnoser(MemoryDiagnoser.Default);

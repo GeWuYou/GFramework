@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Threading;
@@ -26,6 +25,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     避免把 scoped handler 错误地压到根容器解析而扭曲生命周期对照。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Macro", "Allocation")]
 public class NotificationLifetimeBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -75,7 +75,6 @@ public class NotificationLifetimeBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "NotificationLifetime"));
             AddDiagnoser(MemoryDiagnoser.Default);

@@ -332,6 +332,13 @@ dotnet test GFramework.Core.Tests -c Release --filter "FullyQualifiedName~Comman
 
 # Run tests by canonical layer category
 dotnet test GFramework.sln -c Release --filter "TestCategory=Unit"
+dotnet test GFramework.sln -c Release --filter "TestCategory=PerformanceContract"
+
+# Run BenchmarkDotNet suites and summarize Full JSON artifacts
+dotnet run --project GFramework.Benchmarks -c Release -- --anyCategories Micro --job short
+dotnet run --project GFramework.Cqrs.Benchmarks -c Release -- --anyCategories Micro --job short
+dotnet run --project GFramework.SourceGenerators.Benchmarks -c Release -- --job short
+python3 scripts/benchmark_compare.py BenchmarkDotNet.Artifacts
 
 # Collect XPlat Cobertura coverage and render merged summary
 dotnet test GFramework.sln -c Release --settings coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults

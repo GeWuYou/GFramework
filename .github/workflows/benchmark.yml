@@ -6,11 +6,38 @@ name: Benchmark
 on:
   workflow_dispatch:
     inputs:
+      suite:
+        description: '选择要构建或运行的基准测试套件'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - runtime
+          - cqrs
+          - generators
+      job_mode:
+        description: 'BenchmarkDotNet 执行模式；build-only 仅验证 Release 构建，dry/short/default 执行基准'
+        required: false
+        default: 'build-only'
+        type: choice
+        options:
+          - build-only
+          - dry
+          - short
+          - default
       benchmark_filter:
-        description: '可选的 BenchmarkDotNet 过滤器；留空时仅执行 benchmark 项目 Release build'
+        description: '可选的 BenchmarkDotNet --filter 表达式（例如 *StatEvaluator*）'
         required: false
         default: ''
         type: string
+      category_filter:
+        description: '可选的 BenchmarkDotNet --anyCategories 过滤（例如 Micro、Allocation、Macro、Startup、Generator）'
+        required: false
+        default: ''
+        type: string
+  schedule:
+    - cron: '0 4 * * 1'
 
 permissions:
   contents: read
@@ -37,35 +64,176 @@ jobs:
           path: |
             ~/.nuget/packages
             ~/.local/share/NuGet
-          key: ${{ runner.os }}-nuget-benchmarks-${{ hashFiles('GFramework.Cqrs.Benchmarks/*.csproj', 'GFramework.Cqrs/*.csproj', 'GFramework.Cqrs.Abstractions/*.csproj', 'GFramework.Core/*.csproj', 'GFramework.Core.Abstractions/*.csproj', '**/nuget.config') }}
+          key: ${{ runner.os }}-nuget-benchmarks-${{ hashFiles('**/*.Benchmarks.csproj', 'GFramework.Core/*.csproj', 'GFramework.Cqrs/*.csproj', 'GFramework.Game/*.csproj', 'GFramework.Ecs.Arch/*.csproj', 'GFramework.Gameplay.Stats/*.csproj', '**/nuget.config') }}
 
-      - name: Restore benchmark project
-        run: dotnet restore GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj
-
-      - name: Build benchmark project
-        run: dotnet build GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj -c Release --no-restore
-
-      - name: Report build-only mode
-        if: ${{ inputs.benchmark_filter == '' }}
-        run: |
-          echo "No benchmark filter provided."
-          echo "Workflow completed after validating the benchmark project build."
-
-      - name: Run filtered benchmarks
-        if: ${{ inputs.benchmark_filter != '' }}
+      - name: Resolve benchmark invocation
+        id: plan
         env:
-          BENCHMARK_FILTER: ${{ inputs.benchmark_filter }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SUITE: ${{ inputs.suite }}
+          INPUT_JOB_MODE: ${{ inputs.job_mode }}
+          INPUT_BENCHMARK_FILTER: ${{ inputs.benchmark_filter }}
+          INPUT_CATEGORY_FILTER: ${{ inputs.category_filter }}
         run: |
           set -euo pipefail
-          dotnet run --project GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj -c Release --no-build -- \
-            --filter "$BENCHMARK_FILTER"
+          if [[ "$EVENT_NAME" == "schedule" ]]; then
+            suite="all"
+            job_mode="short"
+            benchmark_filter=""
+            category_filter="Micro,Generator"
+          else
+            suite="${INPUT_SUITE:-all}"
+            job_mode="${INPUT_JOB_MODE:-build-only}"
+            benchmark_filter="${INPUT_BENCHMARK_FILTER:-}"
+            category_filter="${INPUT_CATEGORY_FILTER:-}"
+          fi
+
+          if [[ "$job_mode" == "build-only" ]]; then
+            should_run="false"
+          else
+            should_run="true"
+          fi
+
+          {
+            echo "suite=$suite"
+            echo "job_mode=$job_mode"
+            echo "benchmark_filter=$benchmark_filter"
+            echo "category_filter=$category_filter"
+            echo "should_run=$should_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore and build selected benchmark suites
+        env:
+          SUITE: ${{ steps.plan.outputs.suite }}
+        run: |
+          set -euo pipefail
+          declare -a projects=()
+          case "$SUITE" in
+            runtime)
+              projects=("GFramework.Benchmarks/GFramework.Benchmarks.csproj")
+              ;;
+            cqrs)
+              projects=("GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj")
+              ;;
+            generators)
+              projects=("GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj")
+              ;;
+            all)
+              projects=(
+                "GFramework.Benchmarks/GFramework.Benchmarks.csproj"
+                "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj"
+                "GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj"
+              )
+              ;;
+            *)
+              echo "Unsupported benchmark suite: $SUITE" >&2
+              exit 2
+              ;;
+          esac
+
+          for project in "${projects[@]}"; do
+            dotnet restore "$project"
+            dotnet build "$project" -c Release --no-restore
+          done
+
+      - name: Report build-only mode
+        if: ${{ steps.plan.outputs.should_run != 'true' }}
+        run: |
+          echo "Benchmark workflow completed in build-only mode after validating Release builds."
+
+      - name: Run selected benchmark suites
+        if: ${{ steps.plan.outputs.should_run == 'true' }}
+        env:
+          SUITE: ${{ steps.plan.outputs.suite }}
+          JOB_MODE: ${{ steps.plan.outputs.job_mode }}
+          BENCHMARK_FILTER: ${{ steps.plan.outputs.benchmark_filter }}
+          CATEGORY_FILTER: ${{ steps.plan.outputs.category_filter }}
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-artifacts
+
+          run_suite() {
+            local suite_key="$1"
+            local project="$2"
+            local project_dir
+            local project_file
+            project_dir="$(dirname "$project")"
+            project_file="$(basename "$project")"
+            local artifacts_dir="$PWD/benchmark-artifacts/$suite_key"
+            local -a bdn_args=("--artifacts" "$artifacts_dir")
+
+            if [[ "$JOB_MODE" == "dry" || "$JOB_MODE" == "short" ]]; then
+              bdn_args+=("--job" "$JOB_MODE")
+            fi
+            local has_selection="false"
+            if [[ -n "$BENCHMARK_FILTER" ]]; then
+              bdn_args+=("--filter" "$BENCHMARK_FILTER")
+              has_selection="true"
+            fi
+            if [[ -n "$CATEGORY_FILTER" ]]; then
+              local -a raw_categories=()
+              local -a categories=()
+              IFS=', ' read -r -a raw_categories <<< "$CATEGORY_FILTER"
+              for category in "${raw_categories[@]}"; do
+                if [[ -n "$category" ]]; then
+                  categories+=("$category")
+                fi
+              done
+              if (( ${#categories[@]} > 0 )); then
+                bdn_args+=("--anyCategories" "${categories[@]}")
+                has_selection="true"
+              fi
+            fi
+            if [[ "$has_selection" == "false" ]]; then
+              bdn_args+=("--filter" "*")
+            fi
+
+            echo "Running $suite_key ($project) with args: ${bdn_args[*]}"
+            (
+              cd "$project_dir"
+              dotnet run --project "$project_file" -c Release --no-build -- "${bdn_args[@]}"
+            )
+          }
+
+          case "$SUITE" in
+            runtime)
+              run_suite "runtime" "GFramework.Benchmarks/GFramework.Benchmarks.csproj"
+              ;;
+            cqrs)
+              run_suite "cqrs" "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj"
+              ;;
+            generators)
+              run_suite "generators" "GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj"
+              ;;
+            all)
+              run_suite "runtime" "GFramework.Benchmarks/GFramework.Benchmarks.csproj"
+              run_suite "cqrs" "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj"
+              run_suite "generators" "GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj"
+              ;;
+            *)
+              echo "Unsupported benchmark suite: $SUITE" >&2
+              exit 2
+              ;;
+          esac
+
+      - name: Render benchmark summary
+        if: ${{ steps.plan.outputs.should_run == 'true' }}
+        run: |
+          set -euo pipefail
+          status=0
+          python3 scripts/benchmark_compare.py benchmark-artifacts \
+            --title "BenchmarkDotNet Summary" \
+            --output benchmark-artifacts/benchmark-summary.md || status=$?
+          if [[ -f benchmark-artifacts/benchmark-summary.md ]]; then
+            cat benchmark-artifacts/benchmark-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
 
       - name: Upload BenchmarkDotNet artifacts
-        if: ${{ always() && inputs.benchmark_filter != '' }}
+        if: ${{ always() && steps.plan.outputs.should_run == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: benchmark-artifacts
           path: |
-            BenchmarkDotNet.Artifacts/**
-            GFramework.Cqrs.Benchmarks/bin/Release/net10.0/BenchmarkDotNet.Artifacts/**
+            benchmark-artifacts/**
           if-no-files-found: ignore

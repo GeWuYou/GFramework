@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Exporters.Json;
 using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Running;
 
@@ -42,9 +43,10 @@ internal static class Program
             Environment.Exit(RunFromIsolatedHost(invocation, args));
         }
 
+        var baseConfig = DefaultConfig.Instance.AddExporter(JsonExporter.Full);
         if (invocation.ArtifactsPath is null)
         {
-            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(invocation.BenchmarkDotNetArguments);
+            BenchmarkSwitcher.FromAssembly(typeof(Program).Assembly).Run(invocation.BenchmarkDotNetArguments, baseConfig);
             return;
         }
 
@@ -53,7 +55,7 @@ internal static class Program
 
         BenchmarkSwitcher
             .FromAssembly(typeof(Program).Assembly)
-            .Run(invocation.BenchmarkDotNetArguments, DefaultConfig.Instance.WithArtifactsPath(invocation.ArtifactsPath));
+            .Run(invocation.BenchmarkDotNetArguments, baseConfig.WithArtifactsPath(invocation.ArtifactsPath));
     }
 
     /// <summary>

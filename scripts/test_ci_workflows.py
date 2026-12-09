@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 from ci_impact import ROOT, Snapshot
@@ -140,6 +141,121 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("hashFiles", upload)
         self.assertIn("sarif_file: megalinter-reports/megalinter-report.sarif", upload)
         self.assertIn("category: megalinter", upload)
+
+    def test_benchmark_workflow_covers_all_suites_and_renders_summary(self):
+        bench = (ROOT / ".github/workflows/benchmark.yml").read_text()
+        self.assertIn("  workflow_dispatch:\n", bench)
+        self.assertIn("  schedule:\n", bench)
+        self.assertIn("GFramework.Benchmarks/GFramework.Benchmarks.csproj", bench)
+        self.assertIn("GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj", bench)
+        self.assertIn("GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj", bench)
+        self.assertIn("python3 scripts/benchmark_compare.py benchmark-artifacts", bench)
+        self.assertIn('>> "$GITHUB_STEP_SUMMARY"', bench)
+        self.assertIn("BENCHMARK_FILTER: ${{ steps.plan.outputs.benchmark_filter }}", bench)
+        self.assertIn("CATEGORY_FILTER: ${{ steps.plan.outputs.category_filter }}", bench)
+        self.assertIn('bdn_args+=("--filter" "*")', bench)
+        self.assertIn('exit "$status"', bench)
+
+        match = re.search(
+            r"(?ms)^      - name: Resolve benchmark invocation\n.*?^        run: \|\n((?:          [^\n]*\n|\n)+)",
+            bench,
+        )
+        self.assertIsNotNone(match, "Resolve benchmark invocation run block not found")
+        resolve_script = textwrap.dedent(match.group(1))
+
+        cases = (
+            (
+                "dispatch_default_no_filters",
+                {"EVENT_NAME": "workflow_dispatch"},
+                {
+                    "suite": "all",
+                    "job_mode": "build-only",
+                    "benchmark_filter": "",
+                    "category_filter": "",
+                    "should_run": "false",
+                },
+            ),
+            (
+                "dispatch_benchmark_filter_keeps_build_only",
+                {"EVENT_NAME": "workflow_dispatch", "INPUT_BENCHMARK_FILTER": "*StatEvaluator*"},
+                {
+                    "suite": "all",
+                    "job_mode": "build-only",
+                    "benchmark_filter": "*StatEvaluator*",
+                    "category_filter": "",
+                    "should_run": "false",
+                },
+            ),
+            (
+                "dispatch_category_filter_keeps_build_only",
+                {"EVENT_NAME": "workflow_dispatch", "INPUT_CATEGORY_FILTER": "Micro"},
+                {
+                    "suite": "all",
+                    "job_mode": "build-only",
+                    "benchmark_filter": "",
+                    "category_filter": "Micro",
+                    "should_run": "false",
+                },
+            ),
+            (
+                "dispatch_explicit_short_with_filter_runs",
+                {
+                    "EVENT_NAME": "workflow_dispatch",
+                    "INPUT_SUITE": "runtime",
+                    "INPUT_JOB_MODE": "short",
+                    "INPUT_BENCHMARK_FILTER": "*StatEvaluator*",
+                },
+                {
+                    "suite": "runtime",
+                    "job_mode": "short",
+                    "benchmark_filter": "*StatEvaluator*",
+                    "category_filter": "",
+                    "should_run": "true",
+                },
+            ),
+            (
+                "schedule_runs_short_micro_and_generator",
+                {"EVENT_NAME": "schedule"},
+                {
+                    "suite": "all",
+                    "job_mode": "short",
+                    "benchmark_filter": "",
+                    "category_filter": "Micro,Generator",
+                    "should_run": "true",
+                },
+            ),
+        )
+        for case_name, overrides, expected in cases:
+            with self.subTest(case=case_name), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder) / "github_output"
+                env = {
+                    key: value
+                    for key, value in os.environ.items()
+                    if key
+                    not in {
+                        "EVENT_NAME",
+                        "INPUT_SUITE",
+                        "INPUT_JOB_MODE",
+                        "INPUT_BENCHMARK_FILTER",
+                        "INPUT_CATEGORY_FILTER",
+                    }
+                }
+                env["GITHUB_OUTPUT"] = str(output)
+                env.update(overrides)
+                subprocess.run(
+                    ["bash", "-c", resolve_script],
+                    cwd=ROOT,
+                    env=env,
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                actual = dict(
+                    line.split("=", 1)
+                    for line in output.read_text(encoding="utf-8").splitlines()
+                    if "=" in line
+                )
+                self.assertEqual(actual, expected)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,9 @@ CI、CodeQL、Benchmark 和发布打包从 `global.json` 安装 SDK。MegaLinter
 | 定向 Core 行为验证 | `dotnet test GFramework.Core.Tests/GFramework.Core.Tests.csproj -c Release --filter "FullyQualifiedName~ArchitectureLifecycleBehaviorTests"` |
 | 全量测试 | `dotnet test GFramework.sln -c Release` |
 | 按分层运行测试 | `dotnet test GFramework.sln -c Release --filter "TestCategory=Unit"` |
+| 零分配性能契约测试 | `dotnet test GFramework.sln -c Release --filter "TestCategory=PerformanceContract"` |
+| 运行时/CQRS/生成器基准 | `dotnet run --project GFramework.Benchmarks -c Release -- --anyCategories Micro --job short` |
+| 基准结果汇总与回归对比 | `python3 scripts/benchmark_compare.py BenchmarkDotNet.Artifacts` |
 | 全量覆盖率采集与汇总 | `dotnet test GFramework.sln -c Release --settings coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults && python3 scripts/coverage_report.py TestResults` |
 | 命名检查 | `bash scripts/validate-csharp-naming.sh` |
 | 测试分层检查 | `python3 scripts/validate-test-categories.py` |
@@ -62,6 +65,16 @@ MegaLinter 的共享工作流由 PR 按需调用，并在 `main` 更新时独立
 GitHub 自动管理的 NuGet 依赖提交独立于主 CI。默认分支规则集要求来自 GitHub Actions 的 `CI Result` 与 `submit-nuget`，以及来自 Greptile App 的 `Greptile Review` 全部通过，并要求分支基于最新主分支验证；管理员及自动合并均没有绕过名单。按影响范围明确不适用的任务允许跳过，已选中的任务必须成功。Greptile 的置信度检查由其既有评分阈值决定；失败或尚未完成时均须等待。CodeRabbit 可能因外部服务策略跳过，不能将其跳过状态视作已完成人工或 AI 审查。新增独立 PR 检查时，应将其接入汇总或显式加入必需状态检查，避免出现失败但不阻断合并的检查。标签发布、每日扫描等合并后任务保留各自触发和审批边界。
 
 文档与配置工具任务固定使用官方 npm 发布的 Bun 1.4.4，避开重复失败的 GitHub Release 下载链路。下载服务的 HTTP 5xx 或工具下载损坏应保留失败证据，核对源码和工具版本后只重试失败任务；重试不免除必需检查。
+
+## 基准测试与性能契约
+
+基准测试与主单元测试解耦，由 3 个独立的 `BenchmarkDotNet` 可执行项目承载，并在每次运行中统一开启 `MemoryDiagnoser` 与 Full JSON 导出：
+
+- `GFramework.Benchmarks`：覆盖 `Core`（`EventBus`、`EasyEvent`、`BindableProperty`、`CoroutineScheduler`、`StringBuilderPool`、`NumericDisplayFormatter`、`StateMachine`、`Architecture`）、`Gameplay.Stats`（`StatEvaluator`）、`Ecs.Arch`（`ArchRuntime`）与 `Game`（`YamlConfigLoader`、`SaveRepository`）。
+- `GFramework.Cqrs.Benchmarks`：保留与 `MediatR` 及 NuGet `Mediator` 的同条件对照与隔离宿主运行模式。
+- `GFramework.SourceGenerators.Benchmarks`：基于 Roslyn `CSharpGeneratorDriver` 测量全部 4 个增量源生成器的冷运行、热缓存命中与无关文件增量编辑开销。
+
+基准统一标注 `Micro`、`Allocation`、`Macro`、`Startup`、`Generator` 类别，可通过 `--anyCategories` 按需筛选。面向 PR 门禁的确定性零分配回归守卫以 `[Category("PerformanceContract")]` 与 `[NonParallelizable]` 放在各模块测试项目中，基于 `GC.GetAllocatedBytesForCurrentThread()` 校验稳态 0 字节分配，避免共享 CI 机器上的 wall-clock 抖动误报。`scripts/benchmark_compare.py` 解析 `*-report-full.json` 生成汇总表或与 `--baseline` 对比回归（支持 `--mean-threshold`、`--alloc-threshold` 与 `--fail-on-regression`）。`.github/workflows/benchmark.yml` 支持手动选择套件/过滤/模式（默认 `build-only`）以及每周定时执行轻量 `Micro` 采样并上传制品与步骤摘要。
 
 ## PR AI review
 
