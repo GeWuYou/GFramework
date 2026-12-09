@@ -154,6 +154,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("CATEGORY_FILTER: ${{ steps.plan.outputs.category_filter }}", bench)
         self.assertIn('bdn_args+=("--filter" "*")', bench)
         self.assertIn('exit "$status"', bench)
+        self.assertNotIn('job_mode="default"', bench)
 
 
 if __name__ == "__main__":

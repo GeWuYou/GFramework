@@ -86,9 +86,6 @@ jobs:
             job_mode="${INPUT_JOB_MODE:-build-only}"
             benchmark_filter="${INPUT_BENCHMARK_FILTER:-}"
             category_filter="${INPUT_CATEGORY_FILTER:-}"
-            if [[ "$job_mode" == "build-only" && ( -n "$benchmark_filter" || -n "$category_filter" ) ]]; then
-              job_mode="default"
-            fi
           fi
 
           if [[ "$job_mode" == "build-only" ]]; then
