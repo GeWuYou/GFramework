@@ -12,6 +12,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     验证额外宿主生命周期由统一启动入口绑定，不依赖某个引擎的包装入口。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineCancellationSourceTests
 {
     /// <summary>

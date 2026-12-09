@@ -15,6 +15,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - Then(IEnumerator) 方法：两个协程顺序组合
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class CoroutineComposeExtensionsTests
 {
     /// <summary>

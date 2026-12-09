@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Pool;
 
 /// <summary>Checks that scoped builder aliases return one borrow exactly once.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class StringBuilderOwnershipTests
 {
     /// <summary>Repeated disposal cannot hand the same mutable instance to two borrowers.</summary>

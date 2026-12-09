@@ -18,6 +18,7 @@ namespace GFramework.Core.Tests.Events;
 ///     - 多次触发事件
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class EventListenerScopeTests
 {
     /// <summary>

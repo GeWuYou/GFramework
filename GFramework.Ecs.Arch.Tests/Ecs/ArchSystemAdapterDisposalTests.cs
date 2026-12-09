@@ -10,6 +10,7 @@ namespace GFramework.Ecs.Arch.Tests.Ecs;
 
 /// <summary>Verifies the explicit IDisposable contract for adapters with derived finalizers.</summary>
 [TestFixture]
+[Category("Unit")]
 [NonParallelizable]
 public sealed class ArchSystemAdapterDisposalTests
 {

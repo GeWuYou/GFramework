@@ -21,6 +21,7 @@ namespace GFramework.Core.Tests.Functional;
 ///     Option&lt;T&gt; 类型测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class OptionTests
 {
     /// <summary>

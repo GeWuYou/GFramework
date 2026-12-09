@@ -20,6 +20,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - 与CoroutineScheduler集成
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class WaitForAllCoroutinesTests
 {
     /// <summary>

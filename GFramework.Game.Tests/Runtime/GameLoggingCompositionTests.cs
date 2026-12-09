@@ -15,6 +15,7 @@ namespace GFramework.Game.Tests.Runtime;
 
 /// <summary>Exercises the official Game composition path with a host-owned standard logging factory.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GameLoggingCompositionTests
 {
     /// <summary>Default Game pause registration forwards the host's typed logger without changing its public constructor.</summary>

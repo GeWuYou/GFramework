@@ -10,6 +10,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证配置注册表的注册、覆盖和类型检查行为。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ConfigRegistryTests
 {
     /// <summary>

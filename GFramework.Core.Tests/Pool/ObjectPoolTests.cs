@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Pool;
 ///     对象池功能测试类，用于验证对象池的基本操作和行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ObjectPoolTests
 {
     /// <summary>

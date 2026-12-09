@@ -14,6 +14,7 @@ namespace GFramework.Ecs.Arch.Tests.Ecs;
 
 /// <summary>Native phase, partial failure, ownership and statistics contracts through the public runtime.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class ArchRuntimeTests
 {
     /// <summary>All roots finish each phase before the next phase begins, preserving stable priority order.</summary>

@@ -13,6 +13,7 @@ namespace GFramework.Godot.Tests.Logging;
 ///     Verifies the Godot appender edge that adapts Core log entries to Godot output rendering.
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotLogAppenderTests
 {
     /// <summary>

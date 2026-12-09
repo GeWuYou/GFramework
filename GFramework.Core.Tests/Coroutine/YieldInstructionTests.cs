@@ -18,6 +18,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - WaitForCoroutine指令
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class YieldInstructionTests
 {
     /// <summary>

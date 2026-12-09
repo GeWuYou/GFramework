@@ -11,6 +11,8 @@ namespace GFramework.Core.Tests.Coroutine;
 /// <summary>
 ///     协程优先级测试
 /// </summary>
+[TestFixture]
+[Category("Unit")]
 public sealed class CoroutinePriorityTests
 {
     [Test]

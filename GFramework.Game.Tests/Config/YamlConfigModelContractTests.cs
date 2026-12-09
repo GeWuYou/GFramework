@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Config;
 ///     避免调用方把不一致的约束对象继续传入加载器和校验器。
 /// </summary>
 [TestFixture]
+[Category("Contract")]
 public sealed partial class YamlConfigModelContractTests
 {
     /// <summary>Provides the non-null regex used to reject an unmatched pattern/regex pair.</summary>

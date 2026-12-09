@@ -16,6 +16,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - StartTaskAsCoroutine方法
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class TaskCoroutineExtensionsTests
 {
     /// <summary>

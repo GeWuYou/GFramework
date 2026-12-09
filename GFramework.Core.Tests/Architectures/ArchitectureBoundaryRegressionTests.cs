@@ -18,6 +18,7 @@ namespace GFramework.Core.Tests.Architectures;
 
 /// <summary>Protects component identity, host capabilities and the deliberately bounded service access window.</summary>
 [TestFixture]
+[Category("Contract")]
 public sealed class ArchitectureBoundaryRegressionTests
 {
     private static readonly ArchitecturePhase[] ExpectedPhases =

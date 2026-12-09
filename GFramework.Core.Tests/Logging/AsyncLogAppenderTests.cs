@@ -12,6 +12,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     测试 AsyncLogAppender 的功能和行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class AsyncLogAppenderTests
 {
     [Test]
@@ -31,20 +32,31 @@ public class AsyncLogAppenderTests
     [Test]
     public void Append_ShouldNotBlock()
     {
-        var innerAppender = new SlowAppender(delayMs: 100);
+        using var firstEntryStarted = new ManualResetEventSlim();
+        using var releaseProcessing = new ManualResetEventSlim();
+        var innerAppender = new BlockingAppender(firstEntryStarted, releaseProcessing);
         using var asyncAppender = new AsyncLogAppender(innerAppender, bufferSize: 1000);
 
-        var startTime = DateTime.UtcNow;
-        for (int i = 0; i < 10; i++)
+        try
         {
-            var entry = new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger", string.Create(CultureInfo.InvariantCulture, $"Message {i}"), Exception: null, Properties: null);
-            asyncAppender.Append(entry);
+            for (int i = 0; i < 10; i++)
+            {
+                var entry = new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger",
+                    string.Create(CultureInfo.InvariantCulture, $"Message {i}"), Exception: null, Properties: null);
+                asyncAppender.Append(entry);
+            }
+
+            // 后台消费线程仍被阻塞在首条日志上，但所有 Append 调用均已非阻塞返回
+            Assert.That(firstEntryStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
+            Assert.That(innerAppender.ProcessedCount, Is.LessThan(10));
+        }
+        finally
+        {
+            releaseProcessing.Set();
         }
 
-        var elapsed = (DateTime.UtcNow - startTime).TotalMilliseconds;
-
-        // 异步写入应该非常快（< 100ms），不应该等待内部 Appender
-        Assert.That(elapsed, Is.LessThan(100));
+        Assert.That(asyncAppender.Flush(TimeSpan.FromSeconds(2)), Is.True);
+        Assert.That(innerAppender.ProcessedCount, Is.EqualTo(10));
     }
 
     [Test]
@@ -180,17 +192,34 @@ public class AsyncLogAppenderTests
     [Test]
     public void PendingCount_ShouldReflectQueuedEntries()
     {
-        var innerAppender = new SlowAppender(delayMs: 50);
+        using var firstEntryStarted = new ManualResetEventSlim();
+        using var releaseProcessing = new ManualResetEventSlim();
+        var innerAppender = new BlockingAppender(firstEntryStarted, releaseProcessing);
         using var asyncAppender = new AsyncLogAppender(innerAppender, bufferSize: 1000);
 
-        for (int i = 0; i < 10; i++)
+        try
         {
-            var entry = new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger", string.Create(CultureInfo.InvariantCulture, $"Message {i}"), Exception: null, Properties: null);
-            asyncAppender.Append(entry);
+            asyncAppender.Append(new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger", "Message 0", Exception: null, Properties: null));
+            Assert.That(firstEntryStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
+
+            for (int i = 1; i < 10; i++)
+            {
+                var entry = new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger",
+                    string.Create(CultureInfo.InvariantCulture, $"Message {i}"), Exception: null, Properties: null);
+                asyncAppender.Append(entry);
+            }
+
+            // 首条仍在处理中，其余 9 条应排队滞留在队列中
+            Assert.That(asyncAppender.PendingCount, Is.GreaterThan(0));
+        }
+        finally
+        {
+            releaseProcessing.Set();
         }
 
-        // 应该有一些待处理的条目
-        Assert.That(asyncAppender.PendingCount, Is.GreaterThanOrEqualTo(0));
+        Assert.That(asyncAppender.Flush(TimeSpan.FromSeconds(2)), Is.True);
+        Assert.That(asyncAppender.PendingCount, Is.EqualTo(0));
+        Assert.That(innerAppender.ProcessedCount, Is.EqualTo(10));
     }
 
     [Test]
@@ -314,13 +343,21 @@ public class AsyncLogAppenderTests
         }
     }
 
-    private sealed class SlowAppender(int delayMs) : ILogAppender
+    private sealed class BlockingAppender(
+        ManualResetEventSlim firstEntryStarted,
+        ManualResetEventSlim releaseProcessing) : ILogAppender
     {
-        private readonly int _delayMs = delayMs;
+        private readonly ManualResetEventSlim _firstEntryStarted = firstEntryStarted;
+        private readonly ManualResetEventSlim _releaseProcessing = releaseProcessing;
+        private int _processedCount;
+
+        public int ProcessedCount => Volatile.Read(ref _processedCount);
 
         public void Append(LogEntry entry)
         {
-            Thread.Sleep(_delayMs);
+            _firstEntryStarted.Set();
+            _releaseProcessing.Wait(TimeSpan.FromSeconds(5));
+            Interlocked.Increment(ref _processedCount);
         }
 
         public void Flush()

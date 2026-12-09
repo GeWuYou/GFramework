@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Events;
 ///     测试 PriorityEvent 的线程安全性和边界情况
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class PriorityEventTests
 {
     [Test]

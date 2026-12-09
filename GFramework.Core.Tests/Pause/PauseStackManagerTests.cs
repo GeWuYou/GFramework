@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Pause;
 /// 暂停栈管理器单元测试
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class PauseStackManagerTests
 {
     /// <summary>

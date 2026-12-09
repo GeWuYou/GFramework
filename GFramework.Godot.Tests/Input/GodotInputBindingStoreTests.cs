@@ -11,6 +11,7 @@ namespace GFramework.Godot.Tests.Input;
 ///     验证 Godot 输入绑定存储在纯托管后端上的动作快照、导入与冲突交换语义。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotInputBindingStoreTests
 {
     /// <summary>Checks that swapping a chord only changes the action with that exact binding.</summary>

@@ -8,6 +8,7 @@ using GFramework.Godot.Logging;
 namespace GFramework.Godot.Tests.Logging;
 
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotLogTemplateTests
 {
     [Test]

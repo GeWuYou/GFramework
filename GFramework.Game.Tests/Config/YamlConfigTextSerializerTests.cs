@@ -9,6 +9,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证公开 YAML 文本序列化入口的换行与参数契约。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class YamlConfigTextSerializerTests
 {
     /// <summary>

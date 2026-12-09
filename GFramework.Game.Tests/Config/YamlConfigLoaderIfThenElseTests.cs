@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 YAML 配置加载器对 object-focused <c language="json">if</c> / <c>then</c> / <c language="json">else</c> 约束的运行时行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class YamlConfigLoaderIfThenElseTests
 {
     private const string DefaultRewardPropertiesJson = """

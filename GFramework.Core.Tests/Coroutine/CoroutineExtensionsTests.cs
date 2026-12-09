@@ -19,6 +19,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - WaitForSecondsWithProgress方法
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class CoroutineExtensionsTests
 {
     /// <summary>

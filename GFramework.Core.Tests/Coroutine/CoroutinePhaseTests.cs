@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Coroutine;
 
 /// <summary>Host phase advancement, pause separation and persistent stage switching.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutinePhaseTests
 {
     /// <summary>A task remains in the target phase until another explicit switch.</summary>

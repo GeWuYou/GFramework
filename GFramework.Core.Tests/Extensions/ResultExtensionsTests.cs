@@ -20,6 +20,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     ResultExtensions 扩展方法测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ResultExtensionsTests
 {
     /// <summary>

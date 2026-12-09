@@ -13,6 +13,7 @@ namespace GFramework.Godot.Tests.Config;
 ///     验证 Godot YAML 配置加载器能够在编辑器态直读项目目录，并在导出态同步运行时缓存。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GodotYamlConfigLoaderTests
 {
     /// <summary>

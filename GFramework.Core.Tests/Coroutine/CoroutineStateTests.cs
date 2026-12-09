@@ -13,6 +13,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - 枚举值正确性
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class CoroutineStateTests
 {
     /// <summary>

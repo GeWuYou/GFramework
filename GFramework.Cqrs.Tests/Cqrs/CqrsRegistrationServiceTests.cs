@@ -11,6 +11,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证 CQRS 程序集注册协调器在程序集键去重层面的可观察行为。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 internal sealed class CqrsRegistrationServiceTests
 {
     /// <summary>

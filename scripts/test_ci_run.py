@@ -97,19 +97,38 @@ class RunTests(unittest.TestCase):
                 if argv[0] != "dotnet":
                     return real_popen(argv, **kwargs)
                 self.assertEqual(argv[2], "Tests/Tests.csproj")
+                self.assertIn("--settings", argv)
+                self.assertIn("coverlet.runsettings", argv)
+                self.assertIn("--collect:XPlat Code Coverage", argv)
                 trx = root / "TestResults/Tests.trx"
                 trx.write_text('<TestRun><ResultSummary><Counters executed="1"/></ResultSummary></TestRun>')
+                cov = root / "TestResults/run-1/coverage.cobertura.xml"
+                cov.parent.mkdir(parents=True, exist_ok=True)
+                cov.write_text(
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    '<coverage><sources><source>/</source></sources><packages>'
+                    '<package name="Library"><classes><class name="Library.A" filename="Library/A.cs">'
+                    '<lines><line number="1" hits="1" branch="False"/></lines>'
+                    '</class></classes></package></packages></coverage>',
+                    encoding="utf-8",
+                )
                 instance = MagicMock()
                 instance.__enter__.return_value = instance
                 instance.stdout = ["one real selected fixture\n"]
                 instance.wait.return_value = 0
                 return instance
 
+            summary_path = root / "step-summary.md"
             with patch("ci_run.ROOT", root), patch("ci_run.command"), \
+                    patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": str(summary_path)}, clear=False), \
                     patch("ci_run.subprocess.Popen", side_effect=successful_test) as process:
-                self.assertEqual(ci_run.tests(plan), 0)
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(ci_run.tests(plan), 0)
                 self.assertEqual([call.args[0][2] for call in process.call_args_list
                                   if call.args[0][0] == "dotnet"], ["Tests/Tests.csproj"])
+                self.assertTrue((root / "TestResults/coverage-summary.md").is_file())
+                self.assertIn("`Library`", summary_path.read_text(encoding="utf-8"))
 
     def test_failed_test_exit_is_not_hidden_by_report_generation(self):
         with tempfile.TemporaryDirectory() as folder, patch("ci_run.ROOT", Path(folder)), \

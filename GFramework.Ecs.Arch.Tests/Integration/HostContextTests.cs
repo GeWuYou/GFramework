@@ -16,6 +16,7 @@ namespace GFramework.Ecs.Arch.Tests.Integration;
 
 /// <summary>Async composition must not activate native systems on an arbitrary pipeline continuation thread.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class HostContextTests
 {
     /// <summary>Activation, start, update and failed-start cleanup all use the supplied host context.</summary>

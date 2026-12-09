@@ -13,6 +13,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     标准日志调用到 <see cref="LogEntry" /> 的转换、结构化状态提取、appender 扇出与故障隔离。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class AppenderLoggerProviderTests
 {
     [Test]

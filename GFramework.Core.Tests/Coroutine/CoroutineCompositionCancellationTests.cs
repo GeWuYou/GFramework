@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Coroutine;
 
 /// <summary>Official sequence wrappers preserve component lifetimes without continuing a cancelled operation.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineCompositionCancellationTests
 {
     /// <summary>Cancellation crosses official wrappers while the operation is blocked and the host is paused.</summary>

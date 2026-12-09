@@ -9,6 +9,7 @@ namespace GFramework.Game.Tests.Routing;
 
 /// <summary>验证 Scene 过渡管线的超时、取消及宿主上下文传播。</summary>
 [TestFixture]
+[Category("Unit")]
 public class TransitionPipelineReliabilityTests
 {
     /// <summary>即使调用方没有提供可取消令牌，阶段处理器也会收到配置的超时令牌。</summary>

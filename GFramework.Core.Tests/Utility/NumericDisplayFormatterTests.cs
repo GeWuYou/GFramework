@@ -9,6 +9,7 @@ using GFramework.Core.Utility.Numeric;
 namespace GFramework.Core.Tests.Utility;
 
 [TestFixture]
+[Category("Unit")]
 public class NumericDisplayFormatterTests
 {
     [Test]

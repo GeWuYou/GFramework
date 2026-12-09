@@ -21,6 +21,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - RepeatCallForever方法
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class CoroutineHelperTests
 {
     /// <summary>

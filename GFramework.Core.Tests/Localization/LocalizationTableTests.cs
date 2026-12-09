@@ -6,6 +6,7 @@ using GFramework.Core.Localization;
 namespace GFramework.Core.Tests.Localization;
 
 [TestFixture]
+[Category("Unit")]
 public class LocalizationTableTests
 {
     [Test]

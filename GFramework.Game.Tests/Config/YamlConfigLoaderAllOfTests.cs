@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 YAML 配置加载器对对象级 <c>allOf</c> 组合约束的运行时行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class YamlConfigLoaderAllOfTests
 {
     private const string DefaultRewardPropertiesJson = """

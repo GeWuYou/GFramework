@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     WaitUntilOrTimeout的单元测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class WaitUntilOrTimeoutTests
 {
     /// <summary>

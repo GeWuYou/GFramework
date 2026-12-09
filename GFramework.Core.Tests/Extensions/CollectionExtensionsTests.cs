@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试 CollectionExtensions 扩展方法的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class CollectionExtensionsTests
 {
     /// <summary>

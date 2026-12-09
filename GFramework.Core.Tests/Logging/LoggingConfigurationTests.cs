@@ -14,6 +14,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     包括 JSON 反序列化与 <see cref="LoggingConfigurationLoader.CreateFactory" /> 生成的标准工厂行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class LoggingConfigurationTests
 {
     [Test]

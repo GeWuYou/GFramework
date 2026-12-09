@@ -14,6 +14,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 
 /// <summary>Explicit scoped runtime registration preserves caller scope across request, notification and stream dispatch.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class CqrsScopedRuntimeTests
 {
     /// <summary>Two scopes isolate handlers and dependencies, while each scope owns and disposes its own dependency exactly once.</summary>

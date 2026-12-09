@@ -15,6 +15,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 from ci_impact import ROOT, FLAGS, Snapshot, normalize, revision
+import coverage_report
 
 JOBS = {"dotnet": "build-and-test", "tool": "config-tool", "docs": "docs", "lint": "megalinter", "codeql": "codeql"}
 
@@ -111,6 +112,10 @@ def tests(plan: dict) -> int:
         return 0
     results = ROOT / "TestResults"
     results.mkdir(exist_ok=True)
+    # Remove stale coverage reports so retries never merge results from a prior run.
+    for stale_coverage in results.rglob("coverage.cobertura.xml"):
+        stale_coverage.unlink(missing_ok=True)
+    (results / "coverage-summary.md").unlink(missing_ok=True)
     command(["dotnet", "tool", "restore"])
     failed = []
     for project in selected:
@@ -118,6 +123,7 @@ def tests(plan: dict) -> int:
         trx = results / f"{name}.trx"
         trx.unlink(missing_ok=True)
         argv = ["dotnet", "test", project, "-c", "Release", "--no-build", "--no-restore",
+                "--settings", "coverlet.runsettings", "--collect:XPlat Code Coverage",
                 "--logger", f"trx;LogFileName={name}.trx", "--results-directory", str(results)]
         print("::group::" + " ".join(argv), flush=True)
         log = results / f"{name}.console.log"
@@ -148,6 +154,16 @@ def tests(plan: dict) -> int:
                      "-t", "nunit", "-d", str(ctrf), "-f", trx.stem + ".json"])
         except subprocess.CalledProcessError:
             failed.append("CTRF conversion: " + trx.name)
+    try:
+        summary_file = Path(os.environ["GITHUB_STEP_SUMMARY"]) if os.environ.get("GITHUB_STEP_SUMMARY") else None
+        coverage_report.generate_report(
+            results,
+            repo_root=ROOT,
+            output_path=results / "coverage-summary.md",
+            summary_file=summary_file,
+        )
+    except (OSError, ET.ParseError, ValueError) as error:
+        failed.append(f"Coverage summary generation: {error}")
     if failed:
         print("Failed test projects/reports:\n" + "\n".join(failed), file=sys.stderr)
     return int(bool(failed))

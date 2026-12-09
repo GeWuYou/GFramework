@@ -7,6 +7,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试 ArrayExtensions 扩展方法的关键行为与边界语义。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ArrayExtensionsTests
 {
     /// <summary>

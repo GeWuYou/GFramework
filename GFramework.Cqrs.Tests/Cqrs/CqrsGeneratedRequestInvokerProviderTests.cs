@@ -16,6 +16,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证 generated request invoker provider 的 registrar 接线与 dispatcher 消费语义。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 [NonParallelizable]
 internal sealed class CqrsGeneratedRequestInvokerProviderTests
 {

@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Events;
 ///     测试OrEvent类的功能，验证其在多个事件中的逻辑或操作行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class OrEventTests
 {
     /// <summary>

@@ -16,6 +16,7 @@ namespace GFramework.Core.Tests.Architectures;
 
 /// <summary>Exercises standard DI identity and ownership through real architecture operations and failure paths.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class ArchitectureCompositionTests
 {
     /// <summary>Configuration cannot accidentally resolve partially described services.</summary>

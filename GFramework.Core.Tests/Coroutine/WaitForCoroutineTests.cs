@@ -8,6 +8,7 @@ using NUnit.Framework;
 namespace GFramework.Core.Tests.Coroutine
 {
     [TestFixture]
+    [Category("Unit")]
     public class WaitForCoroutineTests
     {
         [Test]

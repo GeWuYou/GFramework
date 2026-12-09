@@ -9,6 +9,7 @@ namespace GFramework.Godot.Tests.Architectures;
 ///     使用纯托管队列验证宿主派发器的完成屏障，不宣称已执行真实 Godot 节点操作。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class GodotMainThreadDispatcherTests
 {
     /// <summary>

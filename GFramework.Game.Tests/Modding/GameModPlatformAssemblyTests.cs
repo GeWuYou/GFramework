@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Modding;
 
 /// <summary>Guards self-contained applications where BCL and application dependencies occupy the same directory.</summary>
 [TestFixture]
+[Category("Integration")]
 [NonParallelizable]
 public sealed class GameModPlatformAssemblyTests
 {

@@ -8,6 +8,7 @@ using GFramework.Core.Localization;
 namespace GFramework.Core.Tests.Localization;
 
 [TestFixture]
+[Category("Integration")]
 public class LocalizationIntegrationTests
 {
     [SetUp]

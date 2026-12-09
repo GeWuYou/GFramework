@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Coroutine;
 
 /// <summary>Parallel child results remain owned by their operation even after the scheduler's diagnostic history evicts them.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineJoinRetentionTests
 {
     private const int FastChildCount = 1100;

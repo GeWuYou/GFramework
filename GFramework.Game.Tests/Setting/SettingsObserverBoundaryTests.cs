@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Setting;
 
 /// <summary>Separates required settings application failures from optional observation failures.</summary>
 [TestFixture]
+[Category("Contract")]
 public sealed class SettingsObserverBoundaryTests
 {
     /// <summary>Throwing observers never manufacture failed application results or stop independent applicators.</summary>

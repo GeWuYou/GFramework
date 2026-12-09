@@ -14,6 +14,7 @@ namespace GFramework.Godot.Tests.Coroutine;
 
 /// <summary>Exercises the real Godot wrapper's intrinsic lifetime without requiring native node construction.</summary>
 [TestFixture]
+[Category("Unit")]
 [NonParallelizable]
 public sealed class NodeBoundCoroutineTests
 {

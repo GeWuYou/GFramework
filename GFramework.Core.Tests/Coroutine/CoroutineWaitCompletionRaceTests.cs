@@ -14,6 +14,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     在明确的调度边界触发终结，验证同一步取消和异步完成之间不会遗失资源或结果。
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class CoroutineWaitCompletionRaceTests
 {
     /// <summary>

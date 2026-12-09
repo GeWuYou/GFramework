@@ -16,6 +16,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     测试 ConsoleAppender 的功能和行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ConsoleAppenderTests
 {
     [SetUp]

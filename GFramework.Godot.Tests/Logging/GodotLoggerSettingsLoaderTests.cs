@@ -14,6 +14,7 @@ namespace GFramework.Godot.Tests.Logging;
 ///     Verifies Godot logging configuration discovery, parsing, normalization, and live settings propagation.
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GodotLoggerSettingsLoaderTests
 {
     /// <summary>

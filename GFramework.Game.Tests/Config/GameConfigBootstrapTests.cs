@@ -16,6 +16,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证官方配置启动帮助器能够收敛注册、加载与热重载生命周期。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class GameConfigBootstrapTests
 {
     /// <summary>

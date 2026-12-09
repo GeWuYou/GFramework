@@ -24,13 +24,16 @@ CI、CodeQL、Benchmark 和发布打包从 `global.json` 安装 SDK。MegaLinter
 | 全解决方案构建 | `dotnet build GFramework.sln -c Release` |
 | 定向 Core 行为验证 | `dotnet test GFramework.Core.Tests/GFramework.Core.Tests.csproj -c Release --filter "FullyQualifiedName~ArchitectureLifecycleBehaviorTests"` |
 | 全量测试 | `dotnet test GFramework.sln -c Release` |
+| 按分层运行测试 | `dotnet test GFramework.sln -c Release --filter "TestCategory=Unit"` |
+| 全量覆盖率采集与汇总 | `dotnet test GFramework.sln -c Release --settings coverlet.runsettings --collect:"XPlat Code Coverage" --results-directory TestResults && python3 scripts/coverage_report.py TestResults` |
 | 命名检查 | `bash scripts/validate-csharp-naming.sh` |
+| 测试分层检查 | `python3 scripts/validate-test-categories.py` |
 | 许可证检查 | `python3 scripts/license-header.py --check` |
 | 运行时/生成器边界 | `python3 scripts/validate-runtime-generator-boundaries.py` |
 | 公开文档定向检查 | `bash .agents/skills/gframework-doc-refresh/scripts/validate-all.sh docs/zh-CN/core/index.md` |
 | 文档站构建 | `cd docs && bun install --frozen-lockfile && bun run build` |
 | 查看累计提交的 CI 影响范围 | `python3 scripts/ci_impact.py --base origin/main --head HEAD --json` |
-| 验证 CI 路由与执行边界 | `python3 -m unittest discover -s scripts -p 'test_ci_*.py'` |
+| 验证 CI 与治理脚本回归 | `python3 -m unittest discover -s scripts -p 'test_*.py'` |
 
 选择能证明本次改动的最小命令，不把全量门禁变成每次文案迭代的前提。提交前 review 完整 diff、受影响使用方及有意义的现有覆盖；改变运行时行为需补对应回归，纯文档不新增机械复述正文的测试。
 
@@ -48,7 +51,7 @@ PR 先分析从共同祖先到源分支 head 的累计差异，再验证 GitHub 
 
 模块关系来自项目引用，包括 private/analyzer 引用、共享源码和导入的 targets；比较前、源分支和实际合并修订的关系共同决定范围，删除或移除引用不会隐藏原使用方。包内 README 属于打包输入，AnalyzerReleases 属于编译输入；普通模块说明不触发 .NET。未知输入、不能可靠解析的引用或缺失基线回退完整验证。
 
-.NET 使用一个构建任务和临时 solution filter 复用 MSBuild 依赖图；只执行选中的测试项目并保留各自退出码。没有测试的选择不生成测试报告。包清单校验的 `--expected-packages` 参数仅用于显式子集，正式发布继续使用默认完整清单。
+.NET 使用一个构建任务和临时 solution filter 复用 MSBuild 依赖图；只执行选中的测试项目并保留各自退出码，同时通过根目录 `coverlet.runsettings` 采集 XPlat Cobertura 覆盖率，并由 `scripts/coverage_report.py` 汇总生成 `TestResults/coverage-summary.md`（CI 中同步追加到 `$GITHUB_STEP_SUMMARY`）。没有测试的选择不生成测试或覆盖率报告。`governance` 任务同时执行 `scripts/validate-test-categories.py`，约束所有测试夹具或测试程序集声明规范分层类别（`Unit`、`Integration`、`Contract`、`Generator`、`PerformanceContract`、`NativeHost`）。包清单校验的 `--expected-packages` 参数仅用于显式子集，正式发布继续使用默认完整清单。
 
 CodeQL 在任一比较快照中未声明 `IsTestProject=true` 且非 `*.Benchmarks.csproj` 的受编译项目（含运行时、抽象层、生成器、示例及 `GFramework.Tests.Common` 等测试支持项目）、`.github/workflows/codeql.yml`/`publish.yml`/`license-compliance.yml` 变化或 `scripts/ci_impact.py` 触发全量回退时响应 PR，触发后仍分析全部 C#，保留跨模块安全数据流；仅涉及始终声明 `IsTestProject=true` 的测试项目或 `*.Benchmarks.csproj`（及 `.github/workflows/benchmark.yml`）的正常增量改动跳过 PR CodeQL，每日及手动扫描继续全量运行。秘密扫描覆盖文档：PR 轻量治理执行 TruffleHog，MegaLinter 在正常增量选择中仅于已启用检查器覆盖的后缀（`.cs`、`.json`、`.yaml`、`.yml`、`.csproj`、`.props`、`.targets`）变化时按需启动；当 `scripts/ci_impact.py` 触发全量回退（例如修改 `GLOBAL_INPUTS` 中的 `.py` 共享脚本）时同样会启动 MegaLinter，并保留 Betterleaks 而不重复运行 TruffleHog。`CI Result` 要求分析、轻量治理和全部选中任务成功，失败、取消、缺失或意外跳过均不能通过汇总。
 

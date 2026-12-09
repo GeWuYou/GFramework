@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Logging;
 ///     测试 LogEntry 的功能和行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class LogEntryTests
 {
     [Test]

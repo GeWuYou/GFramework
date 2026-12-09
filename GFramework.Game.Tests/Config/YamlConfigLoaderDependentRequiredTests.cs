@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 YAML 配置加载器对对象级 <c>dependentRequired</c> 约束的运行时行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class YamlConfigLoaderDependentRequiredTests
 {
     private string _rootPath = null!;

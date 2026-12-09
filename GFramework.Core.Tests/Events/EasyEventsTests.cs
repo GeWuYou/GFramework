@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Events;
 ///     EasyEvents功能测试类，用于验证事件系统的注册、触发和参数传递功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class EasyEventsTests
 {
     /// <summary>

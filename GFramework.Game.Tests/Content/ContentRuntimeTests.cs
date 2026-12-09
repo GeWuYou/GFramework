@@ -10,6 +10,7 @@ namespace GFramework.Game.Tests.Content;
 
 /// <summary>Checks complete package discovery, dependency resolution, composition and diagnostic contracts.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class ContentRuntimeTests
 {
     private static readonly ContentHostCompatibility Host = new() { GameId = "test", BasePackId = "base" };

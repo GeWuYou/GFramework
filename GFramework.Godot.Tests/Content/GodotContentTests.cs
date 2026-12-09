@@ -13,6 +13,7 @@ namespace GFramework.Godot.Tests.Content;
 
 /// <summary>Exercises native-content admission without requiring a native Godot process.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class GodotContentTests
 {
     private string _root = null!;

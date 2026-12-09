@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.State;
 ///     测试状态模式实现的功能和行为
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class StateTests
 {
     /// <summary>

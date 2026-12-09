@@ -15,6 +15,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证默认 CQRS runtime 的通知发布策略接缝。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 internal sealed class CqrsNotificationPublisherTests
 {
     /// <summary>

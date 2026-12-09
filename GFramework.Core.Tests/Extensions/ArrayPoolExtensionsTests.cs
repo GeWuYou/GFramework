@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试 ArrayPoolExtensions 的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class ArrayPoolExtensionsTests
 {
     private ArrayPool<int> _pool = null!;
@@ -76,16 +77,23 @@ public class ArrayPoolExtensionsTests
     [Test]
     public void GetScoped_Should_Auto_Return_On_Dispose()
     {
-        // Arrange & Act
-        int[] array;
-        using (var scoped = _pool.GetScoped(100))
+        // Arrange
+        var trackingPool = new TrackingArrayPool<int>();
+        int[] rentedArray;
+
+        // Act
+        using (var scoped = trackingPool.GetScoped(100))
         {
-            array = scoped.Array;
-            array[0] = 42;
+            rentedArray = scoped.Array;
+            rentedArray[0] = 42;
+            Assert.That(trackingPool.ReturnCount, Is.EqualTo(0));
         }
 
-        // Assert - 如果没有异常就说明正常归还了
-        Assert.Pass();
+        // Assert
+        Assert.That(trackingPool.RentCount, Is.EqualTo(1));
+        Assert.That(trackingPool.ReturnCount, Is.EqualTo(1));
+        Assert.That(trackingPool.LastReturnedArray, Is.SameAs(rentedArray));
+        Assert.That(trackingPool.LastClearArray, Is.False);
     }
 
     [Test]
@@ -148,26 +156,6 @@ public class ArrayPoolExtensionsTests
     }
 
     [Test]
-    public void RentArray_Should_Be_Reusable()
-    {
-        // Arrange
-        var array1 = _pool.RentArray(100);
-        array1[0] = 42;
-        _pool.ReturnArray(array1, clearArray: true);
-
-        // Act
-        var array2 = _pool.RentArray(100);
-
-        // Assert
-        // 可能是同一个数组（已清空），也可能是不同的数组
-        Assert.That(array2, Is.Not.Null);
-        Assert.That(array2.Length, Is.GreaterThanOrEqualTo(100));
-
-        // Cleanup
-        _pool.ReturnArray(array2);
-    }
-
-    [Test]
     public void ScopedArray_Should_Work_With_Using_Declaration()
     {
         // Act
@@ -192,6 +180,46 @@ public class ArrayPoolExtensionsTests
         for (var i = 0; i < span.Length; i++)
         {
             Assert.That(span[i], Is.EqualTo(42));
+        }
+    }
+
+    private sealed class TrackingArrayPool<T> : ArrayPool<T>
+    {
+        public int RentCount
+        {
+            get; private set;
+        }
+
+        public int ReturnCount
+        {
+            get; private set;
+        }
+
+        public T[]? LastReturnedArray
+        {
+            get; private set;
+        }
+
+        public bool LastClearArray
+        {
+            get; private set;
+        }
+
+        public override T[] Rent(int minimumLength)
+        {
+            RentCount++;
+            return new T[minimumLength];
+        }
+
+        public override void Return(T[] array, bool clearArray = false)
+        {
+            ReturnCount++;
+            LastReturnedArray = array;
+            LastClearArray = clearArray;
+            if (clearArray)
+            {
+                Array.Clear(array);
+            }
         }
     }
 }

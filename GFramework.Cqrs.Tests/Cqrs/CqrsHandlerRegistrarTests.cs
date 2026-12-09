@@ -13,6 +13,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     验证 CQRS 处理器自动注册在顺序与容错层面的可观察行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 internal sealed class CqrsHandlerRegistrarTests
 {
     private ServiceTestHost? _container;

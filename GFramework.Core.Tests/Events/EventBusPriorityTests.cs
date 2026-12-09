@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Events;
 ///     测试事件系统优先级和传播控制功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class EventBusPriorityTests
 {
     private sealed class TestEvent

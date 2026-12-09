@@ -9,6 +9,7 @@ namespace GFramework.Core.Tests.Events;
 
 /// <summary>Regressions for notification channel and subscription ownership boundaries.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class EventOwnershipTests
 {
     /// <summary>Default publication sees all registrations and preserves equal-priority insertion order.</summary>

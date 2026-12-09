@@ -15,6 +15,7 @@ namespace DodgeTheCreeps.Advanced.Tests;
 
 /// <summary>Verifies application behavior without a Godot runtime, framework container or filesystem.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class RunUseCasesTests
 {
     /// <summary>Document confirmation must finish before a live board is replaced.</summary>

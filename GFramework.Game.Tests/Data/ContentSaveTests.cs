@@ -16,6 +16,7 @@ namespace GFramework.Game.Tests.Data;
 
 /// <summary>Checks document-level content recovery before DTO construction and exact session-bound commit.</summary>
 [TestFixture]
+[Category("Integration")]
 public sealed class ContentSaveTests
 {
     private string _root = null!;

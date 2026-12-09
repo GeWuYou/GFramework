@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Events;
 
 /// <summary>Ensures notifications isolate every direct subscriber and even their diagnostic channel.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class ObserverNotificationTests
 {
     /// <summary>A failing reporter cannot prevent a later direct callback from receiving the same payload.</summary>

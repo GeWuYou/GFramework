@@ -20,6 +20,7 @@ namespace GFramework.Ecs.Arch.Tests.Ecs;
 /// ECS 集成测试类 - 使用 Arch 原生 API
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 [Experimental("GFrameworkECS")]
 public class EcsIntegrationTests
 {

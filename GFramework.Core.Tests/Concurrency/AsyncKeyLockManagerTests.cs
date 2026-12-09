@@ -1,22 +1,17 @@
-// Copyright (c) 2025 GeWuYou
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-//
-//     http://www.apache.org/licenses/LICENSE-2.0
-//
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using GFramework.Core.Concurrency;
 
 namespace GFramework.Core.Tests.Concurrency;
 
+/// <summary>
+///     验证 <see cref="AsyncKeyLockManager" /> 的按 Key 互斥、并发隔离、自动清理与释放语义。
+/// </summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class AsyncKeyLockManagerTests
 {
     [Test]
@@ -40,18 +35,23 @@ public sealed class AsyncKeyLockManagerTests
         // Arrange
         using var manager = new AsyncKeyLockManager();
         var executionOrder = new List<int>();
+        var activeHolders = 0;
+        var maxConcurrentHolders = 0;
         var tasks = new List<Task>();
 
         // Act
-        for (var i = 0; i < 5; i++)
+        for (var i = 0; i < 8; i++)
         {
             var index = i;
             tasks.Add(Task.Run(async () =>
             {
                 await using ((await manager.AcquireLockAsync("same-key").ConfigureAwait(false)).ConfigureAwait(false))
                 {
+                    var current = Interlocked.Increment(ref activeHolders);
+                    UpdateMax(ref maxConcurrentHolders, current);
                     executionOrder.Add(index);
-                    await Task.Delay(10).ConfigureAwait(false);
+                    await Task.Yield();
+                    Interlocked.Decrement(ref activeHolders);
                 }
             }));
         }
@@ -59,8 +59,9 @@ public sealed class AsyncKeyLockManagerTests
         await Task.WhenAll(tasks).ConfigureAwait(false);
 
         // Assert
-        Assert.That(executionOrder.Count, Is.EqualTo(5));
-        Assert.That(executionOrder.Distinct().Count(), Is.EqualTo(5));
+        Assert.That(maxConcurrentHolders, Is.EqualTo(1));
+        Assert.That(executionOrder, Has.Count.EqualTo(8));
+        Assert.That(executionOrder.Distinct().Count(), Is.EqualTo(8));
     }
 
     [Test]
@@ -68,30 +69,25 @@ public sealed class AsyncKeyLockManagerTests
     {
         // Arrange
         using var manager = new AsyncKeyLockManager();
-        var concurrentCount = 0;
-        var maxConcurrent = 0;
-        var tasks = new List<Task>();
+        var bothAcquired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var arrivedCount = 0;
 
-        // Act
-        for (var i = 0; i < 10; i++)
+        async Task RunKeyAsync(string key)
         {
-            var key = string.Create(CultureInfo.InvariantCulture, $"key-{i}");
-            tasks.Add(Task.Run(async () =>
+            await using ((await manager.AcquireLockAsync(key).ConfigureAwait(false)).ConfigureAwait(false))
             {
-                await using ((await manager.AcquireLockAsync(key).ConfigureAwait(false)).ConfigureAwait(false))
+                if (Interlocked.Increment(ref arrivedCount) == 2)
                 {
-                    var current = Interlocked.Increment(ref concurrentCount);
-                    maxConcurrent = Math.Max(maxConcurrent, current);
-                    await Task.Delay(50).ConfigureAwait(false);
-                    Interlocked.Decrement(ref concurrentCount);
+                    bothAcquired.TrySetResult();
                 }
-            }));
+
+                await bothAcquired.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+            }
         }
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
-
-        // Assert
-        Assert.That(maxConcurrent, Is.GreaterThan(1));
+        // Act & Assert - 两个不同 key 必须能同时进入临界区，否则 barrier 等待会超时失败
+        await Task.WhenAll(RunKeyAsync("key-a"), RunKeyAsync("key-b")).ConfigureAwait(false);
+        Assert.That(arrivedCount, Is.EqualTo(2));
     }
 
     [Test]
@@ -111,27 +107,44 @@ public sealed class AsyncKeyLockManagerTests
     }
 
     [Test]
-    public async Task ConcurrentAcquire_Should_NotThrowException()
+    public async Task ConcurrentAcquire_Should_EnforcePerKeyMutualExclusion()
     {
         // Arrange
         using var manager = new AsyncKeyLockManager();
-        var tasks = new List<Task>();
+        const int keyCount = 10;
+        const int totalOperations = 100;
+        var activePerKey = new int[keyCount];
+        var maxPerKey = new int[keyCount];
+        var completed = 0;
+        var tasks = new List<Task>(totalOperations);
 
         // Act
-        for (var i = 0; i < 100; i++)
+        for (var i = 0; i < totalOperations; i++)
         {
-            var key = string.Create(CultureInfo.InvariantCulture, $"key-{i % 10}");
+            var bucket = i % keyCount;
+            var key = string.Create(CultureInfo.InvariantCulture, $"key-{bucket}");
             tasks.Add(Task.Run(async () =>
             {
                 await using ((await manager.AcquireLockAsync(key).ConfigureAwait(false)).ConfigureAwait(false))
                 {
-                    await Task.Delay(1).ConfigureAwait(false);
+                    var current = Interlocked.Increment(ref activePerKey[bucket]);
+                    UpdateMax(ref maxPerKey[bucket], current);
+                    await Task.Yield();
+                    Interlocked.Decrement(ref activePerKey[bucket]);
+                    Interlocked.Increment(ref completed);
                 }
             }));
         }
 
-        // Assert
         await Task.WhenAll(tasks).ConfigureAwait(false);
+        var stats = manager.GetStatistics();
+
+        // Assert
+        Assert.That(completed, Is.EqualTo(totalOperations));
+        Assert.That(maxPerKey, Has.All.EqualTo(1));
+        Assert.That(stats.TotalAcquired, Is.EqualTo(totalOperations));
+        Assert.That(stats.TotalReleased, Is.EqualTo(totalOperations));
+        Assert.That(manager.GetActiveLocks().Values.Select(static info => info.ReferenceCount), Has.All.EqualTo(0));
     }
 
     [Test]
@@ -140,7 +153,7 @@ public sealed class AsyncKeyLockManagerTests
         // Arrange
         using var manager = new AsyncKeyLockManager();
         var counter = 0;
-        var tasks = new List<Task>();
+        var tasks = new List<Task>(100);
 
         // Act
         for (var i = 0; i < 100; i++)
@@ -150,7 +163,7 @@ public sealed class AsyncKeyLockManagerTests
                 await using ((await manager.AcquireLockAsync("same-key").ConfigureAwait(false)).ConfigureAwait(false))
                 {
                     var temp = counter;
-                    await Task.Delay(1).ConfigureAwait(false);
+                    await Task.Yield();
                     counter = temp + 1;
                 }
             }));
@@ -167,22 +180,22 @@ public sealed class AsyncKeyLockManagerTests
     {
         // Arrange
         using var manager = new AsyncKeyLockManager(
-            cleanupInterval: TimeSpan.FromMilliseconds(100),
-            lockTimeout: TimeSpan.FromMilliseconds(200));
+            cleanupInterval: TimeSpan.FromMilliseconds(20),
+            lockTimeout: TimeSpan.FromMilliseconds(30));
 
         // Act
-        await using (var handle = await manager.AcquireLockAsync("temp-key").ConfigureAwait(false))
+        await using (await manager.AcquireLockAsync("temp-key").ConfigureAwait(false))
         {
-            // 持有锁
+            // 持有并立即释放锁，等待后台清理回收
         }
 
-        // 等待清理
-        await Task.Delay(400).ConfigureAwait(false);
-
-        var stats = manager.GetStatistics();
+        var cleaned = await WaitUntilAsync(
+            () => manager.GetStatistics().TotalCleaned > 0,
+            TimeSpan.FromSeconds(2)).ConfigureAwait(false);
 
         // Assert
-        Assert.That(stats.TotalCleaned, Is.GreaterThan(0));
+        Assert.That(cleaned, Is.True);
+        Assert.That(manager.GetStatistics().TotalCleaned, Is.GreaterThan(0));
     }
 
     [Test]
@@ -190,19 +203,25 @@ public sealed class AsyncKeyLockManagerTests
     {
         // Arrange
         using var manager = new AsyncKeyLockManager(
-            cleanupInterval: TimeSpan.FromMilliseconds(100),
-            lockTimeout: TimeSpan.FromMilliseconds(200));
+            cleanupInterval: TimeSpan.FromMilliseconds(20),
+            lockTimeout: TimeSpan.FromMilliseconds(30));
 
-        // Act
-        await using var handle = await manager.AcquireLockAsync("active-key").ConfigureAwait(false);
+        // Act - 同时持有活跃锁并制造一个已释放锁，确保清理周期真实执行后再断言活跃锁仍被保留
+        await using var activeHandle = await manager.AcquireLockAsync("active-key").ConfigureAwait(false);
+        await using ((await manager.AcquireLockAsync("temp-key").ConfigureAwait(false)).ConfigureAwait(false))
+        {
+        }
 
-        // 等待清理尝试
-        await Task.Delay(400).ConfigureAwait(false);
+        var cleaned = await WaitUntilAsync(
+            () => manager.GetStatistics().TotalCleaned > 0,
+            TimeSpan.FromSeconds(2)).ConfigureAwait(false);
 
         var activeLocks = manager.GetActiveLocks();
 
         // Assert
+        Assert.That(cleaned, Is.True);
         Assert.That(activeLocks.ContainsKey("active-key"), Is.True);
+        Assert.That(activeLocks.ContainsKey("temp-key"), Is.False);
     }
 
     [Test]
@@ -295,28 +314,45 @@ public sealed class AsyncKeyLockManagerTests
     {
         // Arrange
         using var manager = new AsyncKeyLockManager(
-            cleanupInterval: TimeSpan.FromMilliseconds(50),
-            lockTimeout: TimeSpan.FromMilliseconds(100));
+            cleanupInterval: TimeSpan.FromMilliseconds(15),
+            lockTimeout: TimeSpan.FromMilliseconds(20));
 
-        var tasks = new List<Task>();
+        const int workerCount = 20;
+        const int iterationsPerWorker = 10;
+        var activePerKey = new ConcurrentDictionary<string, int>(StringComparer.Ordinal);
+        var maxConcurrent = 0;
+        var completed = 0;
+        var tasks = new List<Task>(workerCount);
 
-        // Act - 在清理过程中不断获取和释放锁
-        for (var i = 0; i < 50; i++)
+        // Act - 在后台定时清理持续运行期间反复获取和释放锁
+        for (var i = 0; i < workerCount; i++)
         {
             tasks.Add(Task.Run(async () =>
             {
-                for (var j = 0; j < 10; j++)
+                for (var j = 0; j < iterationsPerWorker; j++)
                 {
-                    await using ((await manager.AcquireLockAsync(string.Create(CultureInfo.InvariantCulture, $"key-{j % 5}")).ConfigureAwait(false)).ConfigureAwait(false))
+                    var key = string.Create(CultureInfo.InvariantCulture, $"key-{j % 5}");
+                    await using ((await manager.AcquireLockAsync(key).ConfigureAwait(false)).ConfigureAwait(false))
                     {
-                        await Task.Delay(10).ConfigureAwait(false);
+                        var current = activePerKey.AddOrUpdate(key, 1, static (_, value) => value + 1);
+                        UpdateMax(ref maxConcurrent, current);
+                        await Task.Yield();
+                        activePerKey.AddOrUpdate(key, 0, static (_, value) => value - 1);
+                        Interlocked.Increment(ref completed);
                     }
                 }
             }));
         }
 
-        // Assert
         await Task.WhenAll(tasks).ConfigureAwait(false);
+        var stats = manager.GetStatistics();
+
+        // Assert
+        Assert.That(completed, Is.EqualTo(workerCount * iterationsPerWorker));
+        Assert.That(maxConcurrent, Is.EqualTo(1));
+        Assert.That(stats.TotalAcquired, Is.EqualTo(workerCount * iterationsPerWorker));
+        Assert.That(stats.TotalReleased, Is.EqualTo(workerCount * iterationsPerWorker));
+        Assert.That(manager.GetActiveLocks().Values.Select(static info => info.ReferenceCount), Has.All.EqualTo(0));
     }
 
     [Test]
@@ -325,16 +361,17 @@ public sealed class AsyncKeyLockManagerTests
         // Arrange
         var manager = new AsyncKeyLockManager();
 
-        // Act
-        manager.Dispose();
-        manager.Dispose();
-
-        // Assert - 不应该抛出异常
-        Assert.Pass();
+        // Act & Assert
+        Assert.DoesNotThrow(() =>
+        {
+            manager.Dispose();
+            manager.Dispose();
+        });
+        Assert.Throws<ObjectDisposedException>(() => manager.AcquireLock("test-key"));
     }
 
     [Test]
-    public async Task HandleDispose_MultipleTimes_Should_BeSafe()
+    public async Task HandleDispose_MultipleTimes_Should_ReleaseOnce()
     {
         // Arrange
         using var manager = new AsyncKeyLockManager();
@@ -345,7 +382,42 @@ public sealed class AsyncKeyLockManagerTests
         await handle.DisposeAsync().ConfigureAwait(false);
         handle.Dispose();
 
-        // Assert - 不应该抛出异常
-        Assert.Pass();
+        // Assert - 多次释放同一句柄只应释放一次，且不影响后续重新获取
+        var stats = manager.GetStatistics();
+        Assert.That(stats.TotalAcquired, Is.EqualTo(1));
+        Assert.That(stats.TotalReleased, Is.EqualTo(1));
+        Assert.That(manager.GetActiveLocks()["test-key"].ReferenceCount, Is.EqualTo(0));
+
+        var reacquired = await manager.AcquireLockAsync("test-key").ConfigureAwait(false);
+        await using var reacquiredScope = reacquired.ConfigureAwait(false);
+        Assert.That(reacquired.Key, Is.EqualTo("test-key"));
+    }
+
+    private static void UpdateMax(ref int target, int candidate)
+    {
+        int current;
+        while (candidate > (current = Volatile.Read(ref target)))
+        {
+            if (Interlocked.CompareExchange(ref target, candidate, current) == current)
+            {
+                break;
+            }
+        }
+    }
+
+    private static async Task<bool> WaitUntilAsync(Func<bool> predicate, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!predicate())
+        {
+            if (DateTime.UtcNow >= deadline)
+            {
+                return false;
+            }
+
+            await Task.Delay(10).ConfigureAwait(false);
+        }
+
+        return true;
     }
 }

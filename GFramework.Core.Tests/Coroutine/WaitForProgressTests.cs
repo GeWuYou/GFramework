@@ -16,6 +16,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     - 异常处理
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class WaitForProgressTests
 {
     /// <summary>

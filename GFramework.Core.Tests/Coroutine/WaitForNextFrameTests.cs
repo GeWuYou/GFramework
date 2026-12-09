@@ -11,6 +11,7 @@ namespace GFramework.Core.Tests.Coroutine;
 ///     WaitForNextFrame的单元测试类
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class WaitForNextFrameTests
 {
     /// <summary>

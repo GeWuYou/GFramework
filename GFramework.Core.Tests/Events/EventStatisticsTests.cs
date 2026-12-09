@@ -9,6 +9,8 @@ namespace GFramework.Core.Tests.Events;
 /// <summary>
 ///     事件统计功能测试
 /// </summary>
+[TestFixture]
+[Category("Unit")]
 public sealed class EventStatisticsTests
 {
     [Test]

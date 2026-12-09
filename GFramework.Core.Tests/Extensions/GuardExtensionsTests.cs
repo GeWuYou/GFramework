@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Extensions;
 ///     测试 GuardExtensions 扩展方法的功能
 /// </summary>
 [TestFixture]
+[Category("Unit")]
 public class GuardExtensionsTests
 {
     const string TestParamName = "testParam";

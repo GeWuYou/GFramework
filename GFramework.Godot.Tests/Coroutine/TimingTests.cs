@@ -11,6 +11,7 @@ namespace GFramework.Godot.Tests.Coroutine;
 
 /// <summary>Observes the production adapter's managed scheduling and registry without native Node construction.</summary>
 [TestFixture]
+[Category("Unit")]
 [NonParallelizable]
 public sealed class TimingTests
 {

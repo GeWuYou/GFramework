@@ -11,6 +11,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 YAML 配置加载器对对象 / 数组 <c language="json">enum</c> 约束的运行时行为。
 /// </summary>
 [TestFixture]
+[Category("Integration")]
 public class YamlConfigLoaderEnumTests
 {
     /// <summary>

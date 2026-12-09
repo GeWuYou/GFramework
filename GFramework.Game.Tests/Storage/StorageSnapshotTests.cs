@@ -8,6 +8,7 @@ namespace GFramework.Game.Tests.Storage;
 
 /// <summary>Protects the lossless bytes and fingerprint used in recovery approvals.</summary>
 [TestFixture]
+[Category("Unit")]
 public sealed class StorageSnapshotTests
 {
     /// <summary>Changing the original input or a returned buffer cannot change an approved backup.</summary>
