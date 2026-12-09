@@ -21,20 +21,33 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
     /// <inheritdoc />
     public void Publish<T>(T value, EventPropagation propagation = EventPropagation.All)
     {
-        if (!Enum.IsDefined(propagation))
+        if (propagation is not (EventPropagation.All or EventPropagation.UntilHandled or EventPropagation.Highest))
             throw new ArgumentOutOfRangeException(nameof(propagation));
         _statistics?.RecordPublish(typeof(T).FullName ?? typeof(T).Name);
         if (!_channels.TryGetValue(typeof(T), out var channel))
             return;
         var snapshot = ((Channel<T>)channel).Snapshot();
-        var context = new EventContext<T>(value);
-        foreach (var registration in snapshot)
+        if (snapshot.Length == 0)
+            return;
+        var highestPriority = snapshot[0].Priority;
+        EventContext<T>? context = null;
+        for (var i = 0; i < snapshot.Length; i++)
         {
-            if (propagation == EventPropagation.Highest && registration.Priority != snapshot[0].Priority)
+            var registration = snapshot[i];
+            if (propagation == EventPropagation.Highest && registration.Priority != highestPriority)
                 break;
             try
             {
-                registration.Handler(context);
+                if (registration.DirectHandler is not null)
+                {
+                    registration.DirectHandler(value);
+                }
+                else
+                {
+                    context ??= new EventContext<T>(value);
+                    registration.ContextHandler!(context);
+                }
+
                 _statistics?.RecordHandle();
             }
             catch
@@ -42,7 +55,7 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
                 _statistics?.RecordFailure();
                 throw;
             }
-            if (propagation == EventPropagation.UntilHandled && context.IsHandled)
+            if (propagation == EventPropagation.UntilHandled && context is { IsHandled: true })
                 break;
         }
     }
@@ -51,15 +64,22 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
     public IDisposable Subscribe<T>(Action<T> handler, int priority = 0)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        return SubscribeWithContext<T>(context => handler(context.Data), priority);
+        return SubscribeRegistration(new Registration<T>(handler, contextHandler: null, priority));
     }
 
     /// <inheritdoc />
     public IDisposable SubscribeWithContext<T>(Action<EventContext<T>> handler, int priority = 0)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        var channel = (Channel<T>)_channels.GetOrAdd(typeof(T), static (_, owner) => new Channel<T>(count => owner._statistics?.UpdateListenerCount(typeof(T).FullName ?? typeof(T).Name, count)), this);
-        var registration = new Registration<T>(handler, priority);
+        return SubscribeRegistration(new Registration<T>(directHandler: null, handler, priority));
+    }
+
+    private Subscription SubscribeRegistration<T>(Registration<T> registration)
+    {
+        var channel = (Channel<T>)_channels.GetOrAdd(
+            typeof(T),
+            static (_, owner) => new Channel<T>(count => owner._statistics?.UpdateListenerCount(typeof(T).FullName ?? typeof(T).Name, count)),
+            this);
         channel.Add(registration);
         return new Subscription(() =>
         {
@@ -67,10 +87,20 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
         });
     }
 
-    /// <summary>Identity allows independently detaching duplicate delegates.</summary>
-    private sealed record Registration<T>(Action<EventContext<T>> Handler, int Priority);
+    /// <summary>Reference identity allows independently detaching duplicate delegates.</summary>
+    private sealed class Registration<T>(Action<T>? directHandler, Action<EventContext<T>>? contextHandler, int priority)
+    {
+        /// <summary>Direct value callback registered via <see cref="Subscribe{T}(Action{T}, int)" />.</summary>
+        public Action<T>? DirectHandler { get; } = directHandler;
 
-    /// <summary>Locks protect snapshots only; callbacks execute outside the lock.</summary>
+        /// <summary>Context-aware callback registered via <see cref="SubscribeWithContext{T}(Action{EventContext{T}}, int)" />.</summary>
+        public Action<EventContext<T>>? ContextHandler { get; } = contextHandler;
+
+        /// <summary>Higher values run earlier; equal priorities preserve registration order.</summary>
+        public int Priority { get; } = priority;
+    }
+
+    /// <summary>Locks protect mutations only; publish reads an immutable sorted snapshot lock-free.</summary>
     private sealed class Channel<T>(Action<int> countChanged)
     {
 #if NET9_0_OR_GREATER
@@ -79,44 +109,42 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
         private readonly object _gate = new();
 #endif
         private readonly List<Registration<T>> _registrations = [];
+        private volatile Registration<T>[] _snapshot = [];
 
         /// <summary>Number of active registrations.</summary>
-        public int Count
-        {
-            get
-            {
-                lock (_gate)
-                    return _registrations.Count;
-            }
-        }
+        public int Count => _snapshot.Length;
 
-        /// <summary>Append a registration.</summary>
+        /// <summary>Insert a registration in stable descending priority order and publish a new snapshot.</summary>
         public void Add(Registration<T> registration)
         {
             lock (_gate)
             {
-                _registrations.Add(registration);
+                var insertIndex = _registrations.Count;
+                while (insertIndex > 0 && _registrations[insertIndex - 1].Priority < registration.Priority)
+                    insertIndex--;
+                _registrations.Insert(insertIndex, registration);
+                _snapshot = [.. _registrations];
                 countChanged(_registrations.Count);
             }
         }
 
-        /// <summary>Detach this exact registration.</summary>
+        /// <summary>Detach this exact registration and publish a new snapshot.</summary>
         public void Remove(Registration<T> registration)
         {
             lock (_gate)
             {
                 var index = _registrations.FindIndex(item => ReferenceEquals(item, registration));
                 if (index >= 0)
+                {
                     _registrations.RemoveAt(index);
+                    _snapshot = _registrations.Count == 0 ? [] : [.. _registrations];
+                }
+
                 countChanged(_registrations.Count);
             }
         }
 
-        /// <summary>Capture immutable membership in stable priority order.</summary>
-        public Registration<T>[] Snapshot()
-        {
-            lock (_gate)
-                return [.. _registrations.OrderByDescending(item => item.Priority)];
-        }
+        /// <summary>Return the current immutable priority-ordered snapshot without locking or allocating.</summary>
+        public Registration<T>[] Snapshot() => _snapshot;
     }
 }

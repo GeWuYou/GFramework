@@ -39,11 +39,16 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     protected T MValue = defaultValue;
 
     /// <summary>
-    ///     获取或设置属性值比较器，默认使用Equals方法进行比较
+    ///     默认比较委托实例，统一基于 <see cref="EqualityComparer{T}.Default" />，使直接调用公开比较器与属性写入快路径保持完全一致的相等语义。
+    /// </summary>
+    private static readonly Func<T, T, bool> DefaultComparer = static (a, b) => EqualityComparer<T>.Default.Equals(a, b);
+
+    /// <summary>
+    ///     获取或设置属性值比较器，默认使用 <see cref="EqualityComparer{T}.Default" /> 进行相等性比较
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0018",
         Justification = "The public comparison policy is intentionally stored per closed property value type; moving it changes both API and state isolation.")]
-    public static Func<T, T, bool> Comparer { get; set; } = (a, b) => a!.Equals(b);
+    public static Func<T, T, bool> Comparer { get; set; } = DefaultComparer;
 
     /// <summary>
     ///     获取或设置属性值，当值发生变化时会触发注册的回调事件
@@ -57,14 +62,23 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
 
             lock (_lock)
             {
-                // 使用 default(T) 替代 null 比较，避免 SonarQube 警告
-                if (EqualityComparer<T>.Default.Equals(value, default!) &&
-                    EqualityComparer<T>.Default.Equals(MValue, default!))
-                    return;
+                var comparer = Comparer;
+                if (ReferenceEquals(comparer, DefaultComparer))
+                {
+                    if (EqualityComparer<T>.Default.Equals(value, MValue))
+                        return;
+                }
+                else
+                {
+                    // 使用 default(T) 替代 null 比较，避免 SonarQube 警告
+                    if (EqualityComparer<T>.Default.Equals(value, default!) &&
+                        EqualityComparer<T>.Default.Equals(MValue, default!))
+                        return;
 
-                // 若新值与旧值相等则不执行后续操作
-                if (!EqualityComparer<T>.Default.Equals(value, default!) && Comparer(value, MValue))
-                    return;
+                    // 若新值与旧值相等则不执行后续操作
+                    if (!EqualityComparer<T>.Default.Equals(value, default!) && comparer(value, MValue))
+                        return;
+                }
 
                 SetValue(value);
                 callback = _mOnValueChanged;

@@ -361,4 +361,51 @@ public class EventBusPriorityTests
         Assert.DoesNotThrow(() => Task.WaitAll(tasks));
         Assert.That(counter, Is.GreaterThan(0));
     }
+
+    /// <summary>
+    ///     验证重复注册同一直接回调委托时，每次返回的订阅句柄可独立注销且互不影响。
+    /// </summary>
+    [Test]
+    public void Duplicate_Direct_Delegate_Registrations_Should_Detach_Independently()
+    {
+        var eventBus = new EventBus();
+        var count = 0;
+        void Handler(TestEvent _) => count++;
+
+        var first = eventBus.Subscribe((Action<TestEvent>)Handler, priority: 5);
+        var second = eventBus.Subscribe((Action<TestEvent>)Handler, priority: 5);
+
+        eventBus.Publish(new TestEvent());
+        Assert.That(count, Is.EqualTo(2));
+
+        first.Dispose();
+        eventBus.Publish(new TestEvent());
+        Assert.That(count, Is.EqualTo(3));
+
+        second.Dispose();
+        eventBus.Publish(new TestEvent());
+        Assert.That(count, Is.EqualTo(3));
+    }
+
+    /// <summary>
+    ///     验证直接回调与上下文回调混排时按优先级执行，且在 <see cref="EventPropagation.UntilHandled" /> 下标记已处理后停止后续回调。
+    /// </summary>
+    [Test]
+    public void Mixed_Direct_And_Context_Handlers_Should_Honor_Priority_And_UntilHandled()
+    {
+        var eventBus = new EventBus();
+        var order = new List<string>();
+
+        eventBus.Subscribe<TestEvent>(_ => order.Add("direct-high"), priority: 20);
+        eventBus.SubscribeWithContext<TestEvent>(ctx =>
+        {
+            order.Add("context-stop");
+            ctx.MarkAsHandled();
+        }, priority: 10);
+        eventBus.Subscribe<TestEvent>(_ => order.Add("direct-low"), priority: 1);
+
+        eventBus.Publish(new TestEvent(), EventPropagation.UntilHandled);
+
+        Assert.That(order, Is.EqualTo(["direct-high", "context-stop"]));
+    }
 }

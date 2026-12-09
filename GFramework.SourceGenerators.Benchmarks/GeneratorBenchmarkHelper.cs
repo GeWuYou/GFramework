@@ -7,12 +7,19 @@ using System.Collections.Immutable;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.ConsoleArguments;
 using BenchmarkDotNet.Diagnosers;
 using BenchmarkDotNet.Exporters.Json;
+using BenchmarkDotNet.Jobs;
+using BenchmarkDotNet.Loggers;
 using BenchmarkDotNet.Order;
+using BenchmarkDotNet.Toolchains;
+using BenchmarkDotNet.Toolchains.CsProj;
+using BenchmarkDotNet.Toolchains.DotNetCli;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -24,19 +31,95 @@ namespace GFramework.SourceGenerators.Benchmarks;
 /// </summary>
 internal static class GeneratorBenchmarkHelper
 {
+    private const string ProjectPathMetadataKey = "GFrameworkBenchmarkProjectPath";
+    private const string BenchmarkTargetFrameworkMoniker = "net10.0";
+
     private static readonly Lazy<ImmutableArray<MetadataReference>> CachedRuntimeReferences =
         new(BuildRuntimeReferences, LazyThreadSafetyMode.PublicationOnly);
 
     /// <summary>
     ///     创建源生成器基准测试使用的统一 BenchmarkDotNet 配置。
     /// </summary>
-    /// <returns>包含内存诊断器与 Full JSON 导出器的 <see cref="IConfig" /> 实例。</returns>
-    public static IConfig CreateConfig()
+    /// <param name="args">透传给 BenchmarkDotNet 的命令行参数，用于检测是否显式覆盖工具链。</param>
+    /// <returns>包含内存诊断器、Full JSON 导出器与显式项目工具链的 <see cref="IConfig" /> 实例。</returns>
+    public static IConfig CreateConfig(string[]? args = null)
     {
-        return DefaultConfig.Instance
+        var config = DefaultConfig.Instance
             .AddDiagnoser(MemoryDiagnoser.Default)
             .AddExporter(JsonExporter.Full)
             .WithOrderer(new DefaultOrderer(SummaryOrderPolicy.FastestToSlowest, MethodOrderPolicy.Declared));
+
+        if (!HasExplicitToolchainOverride(args) &&
+            TryCreateExplicitProjectToolchain(typeof(GeneratorBenchmarkHelper).Assembly, out var toolchain))
+        {
+            config = config.AddJob(Job.Default.WithToolchain(toolchain).AsMutator());
+        }
+
+        return config;
+    }
+
+    private static bool HasExplicitToolchainOverride(string[]? args)
+    {
+        if (args is null || args.Length == 0)
+        {
+            return false;
+        }
+
+        // 复用 BenchmarkDotNet 自身的命令行与 @response.rsp 展开解析结果，确保 -i / --inProcess / --coreRun / --runtimes / --cli 全部与官方语义一致。
+        var (isSuccess, parsedConfig, _) = ConfigParser.Parse(args, NullLogger.Instance, DefaultConfig.Instance);
+        if (!isSuccess || parsedConfig is null)
+        {
+            return true;
+        }
+
+        return parsedConfig.GetJobs().Any(static job =>
+            job.HasValue(InfrastructureMode.ToolchainCharacteristic) ||
+            job.HasValue(EnvironmentMode.RuntimeCharacteristic));
+    }
+
+    private static bool TryCreateExplicitProjectToolchain(Assembly assembly, out IToolchain toolchain)
+    {
+        foreach (var metadata in assembly.GetCustomAttributes<AssemblyMetadataAttribute>())
+        {
+            if (string.Equals(metadata.Key, ProjectPathMetadataKey, StringComparison.Ordinal) &&
+                !string.IsNullOrWhiteSpace(metadata.Value) &&
+                File.Exists(metadata.Value))
+            {
+                var generator = new ExplicitProjectCsProjGenerator(metadata.Value);
+                toolchain = new Toolchain(
+                    $"{BenchmarkTargetFrameworkMoniker}-explicit",
+                    generator,
+                    new DotNetCliBuilder(BenchmarkTargetFrameworkMoniker, customDotNetCliPath: null!, logOutput: false),
+                    new DotNetCliExecutor(customDotNetCliPath: null!));
+                return true;
+            }
+        }
+
+        toolchain = null!;
+        return false;
+    }
+
+    /// <summary>
+    ///     使用构建期嵌入的显式 <c>.csproj</c> 绝对路径定位源生成器基准工程，避免嵌套工作树触发重复项目扫描错误。
+    /// </summary>
+    /// <param name="projectFilePath">当前基准程序集对应的 <c>.csproj</c> 绝对路径。</param>
+    private sealed class ExplicitProjectCsProjGenerator(string projectFilePath)
+        : CsProjGenerator(
+            BenchmarkTargetFrameworkMoniker,
+            cliPath: null!,
+            packagesPath: null!,
+            runtimeFrameworkVersion: null!,
+            isNetCore: true)
+    {
+        private readonly string _projectFilePath = projectFilePath;
+
+        /// <inheritdoc />
+        protected override FileInfo GetProjectFilePath(Type benchmarkTarget, ILogger logger)
+        {
+            return File.Exists(_projectFilePath)
+                ? new FileInfo(_projectFilePath)
+                : base.GetProjectFilePath(benchmarkTarget, logger);
+        }
     }
 
     /// <summary>

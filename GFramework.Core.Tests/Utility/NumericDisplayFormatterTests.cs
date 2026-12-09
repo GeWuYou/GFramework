@@ -105,6 +105,52 @@ public class NumericDisplayFormatterTests
         Assert.That(result, Is.EqualTo("1.2Y"));
     }
 
+    /// <summary>验证自定义阈值除数比例超出 decimal 表示范围时仍可正常构造并格式化。</summary>
+    [Test]
+    public void SuffixRule_ShouldAllowExtremeDivisorRatios_WithoutConstructorOverflow()
+    {
+        var rule = new NumericSuffixFormatRule("extreme",
+        [
+            new NumericSuffixThreshold(0.1m, "A"),
+            new NumericSuffixThreshold(decimal.MaxValue, "B"),
+        ]);
+
+        var options = new NumericFormatOptions
+        {
+            Rule = rule,
+            CompactThreshold = 1m,
+            FormatProvider = CultureInfo.InvariantCulture,
+        };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(NumericDisplay.Format(0m, options), Is.EqualTo("0"));
+            Assert.That(NumericDisplay.Format(0.5m, options), Is.EqualTo("0.5"));
+            Assert.That(NumericDisplay.Format(decimal.MaxValue, options), Is.EqualTo("1B"));
+        });
+    }
+
+    /// <summary>验证可精确表示的 decimal 阈值比例在 double 舍入进位判断中不因二进制浮点除法误差失效。</summary>
+    [Test]
+    public void SuffixRule_ShouldPreserveExactDecimalPromotionRatio_ForDoubleValues()
+    {
+        var rule = new NumericSuffixFormatRule("exact-ratio",
+        [
+            new NumericSuffixThreshold(0.7m, "A"),
+            new NumericSuffixThreshold(2.1m, "B"),
+        ]);
+
+        var options = new NumericFormatOptions
+        {
+            Rule = rule,
+            CompactThreshold = 0.7m,
+            MaxDecimalPlaces = 0,
+            FormatProvider = CultureInfo.InvariantCulture,
+        };
+
+        Assert.That(NumericDisplay.Format(2.09d, options), Is.EqualTo("1B"));
+    }
+
     [Test]
     public void Format_ShouldHandlePositiveInfinity()
     {

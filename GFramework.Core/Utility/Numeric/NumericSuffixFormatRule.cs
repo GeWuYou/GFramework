@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using GFramework.Core.Abstractions.Utility.Numeric;
 
 namespace GFramework.Core.Utility.Numeric;
@@ -12,7 +13,13 @@ namespace GFramework.Core.Utility.Numeric;
 /// </summary>
 public sealed class NumericSuffixFormatRule : INumericFormatRule
 {
+    private const int MaxStackFormatLength = 32;
+    private const int MaxStackOutputLength = 128;
+
     private readonly NumericSuffixThreshold[] _thresholds;
+    private readonly double[] _doubleDivisors;
+    private readonly decimal?[] _decimalPromoteThresholds;
+    private readonly double[] _doublePromoteThresholds;
 
     /// <summary>
     /// 初始化后缀缩写规则。
@@ -33,6 +40,22 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         }
 
         ValidateThresholds(_thresholds);
+
+        _doubleDivisors = new double[_thresholds.Length];
+        _decimalPromoteThresholds = new decimal?[Math.Max(0, _thresholds.Length - 1)];
+        _doublePromoteThresholds = new double[Math.Max(0, _thresholds.Length - 1)];
+        for (var i = 0; i < _thresholds.Length; i++)
+        {
+            _doubleDivisors[i] = (double)_thresholds[i].Divisor;
+        }
+
+        for (var i = 0; i < _thresholds.Length - 1; i++)
+        {
+            _decimalPromoteThresholds[i] = TryDivideDecimal(_thresholds[i + 1].Divisor, _thresholds[i].Divisor);
+            _doublePromoteThresholds[i] = _decimalPromoteThresholds[i] is { } promoteThreshold
+                ? (double)promoteThreshold
+                : _doubleDivisors[i + 1] / _doubleDivisors[i];
+        }
     }
 
     /// <summary>
@@ -69,13 +92,45 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
     public bool TryFormat<T>(T value, NumericFormatOptions options, out string result)
     {
         ArgumentNullException.ThrowIfNull(options);
-        NumericDisplayFormatter.NormalizeOptions(options);
-
-        if (TryFormatSpecialFloatingPoint(value, options.FormatProvider, out result))
+        if (!ReferenceEquals(options, NumericDisplayFormatter.DefaultOptions))
         {
-            return true;
+            NumericDisplayFormatter.NormalizeOptions(options);
         }
 
+        if (typeof(T) == typeof(int))
+            return TryFormatDecimal(Unsafe.As<T, int>(ref value), options, out result);
+        if (typeof(T) == typeof(long))
+            return TryFormatDecimal(Unsafe.As<T, long>(ref value), options, out result);
+        if (typeof(T) == typeof(double))
+            return TryFormatDoubleValue(Unsafe.As<T, double>(ref value), options, out result);
+        if (typeof(T) == typeof(float))
+            return TryFormatFloatValue(Unsafe.As<T, float>(ref value), options, out result);
+        if (typeof(T) == typeof(decimal))
+            return TryFormatDecimal(Unsafe.As<T, decimal>(ref value), options, out result);
+        if (typeof(T) == typeof(uint))
+            return TryFormatDecimal(Unsafe.As<T, uint>(ref value), options, out result);
+        if (typeof(T) == typeof(ulong))
+            return TryFormatDecimal(Unsafe.As<T, ulong>(ref value), options, out result);
+        if (typeof(T) == typeof(short))
+            return TryFormatDecimal(Unsafe.As<T, short>(ref value), options, out result);
+        if (typeof(T) == typeof(ushort))
+            return TryFormatDecimal(Unsafe.As<T, ushort>(ref value), options, out result);
+        if (typeof(T) == typeof(byte))
+            return TryFormatDecimal(Unsafe.As<T, byte>(ref value), options, out result);
+        if (typeof(T) == typeof(sbyte))
+            return TryFormatDecimal(Unsafe.As<T, sbyte>(ref value), options, out result);
+        if (typeof(T) == typeof(nint))
+            return TryFormatDecimal(Unsafe.As<T, nint>(ref value), options, out result);
+        if (typeof(T) == typeof(nuint))
+            return TryFormatDecimal(Unsafe.As<T, nuint>(ref value), options, out result);
+        if (typeof(T) == typeof(BigInteger))
+            return TryFormatBigInteger(Unsafe.As<T, BigInteger>(ref value), options, out result);
+
+        return TryFormatBoxed(value, options, out result);
+    }
+
+    private bool TryFormatBoxed<T>(T value, NumericFormatOptions options, out string result)
+    {
         object? boxedValue = value;
         if (boxedValue is null)
         {
@@ -96,11 +151,33 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
             nint nativeIntValue => TryFormatDecimal(nativeIntValue, options, out result),
             nuint nativeUIntValue => TryFormatDecimal(nativeUIntValue, options, out result),
             decimal decimalValue => TryFormatDecimal(decimalValue, options, out result),
-            float floatValue => TryFormatDouble(floatValue, options, out result),
-            double doubleValue => TryFormatDouble(doubleValue, options, out result),
+            float floatValue => TryFormatFloatValue(floatValue, options, out result),
+            double doubleValue => TryFormatDoubleValue(doubleValue, options, out result),
             BigInteger bigIntegerValue => TryFormatBigInteger(bigIntegerValue, options, out result),
             _ => TryFormatConvertible(boxedValue, options, out result),
         };
+    }
+
+    private bool TryFormatFloatValue(float value, NumericFormatOptions options, out string result)
+    {
+        if (float.IsNaN(value) || float.IsInfinity(value))
+        {
+            result = value.ToString(format: null, options.FormatProvider);
+            return true;
+        }
+
+        return TryFormatDouble(value, options, out result);
+    }
+
+    private bool TryFormatDoubleValue(double value, NumericFormatOptions options, out string result)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+        {
+            result = value.ToString(format: null, options.FormatProvider);
+            return true;
+        }
+
+        return TryFormatDouble(value, options, out result);
     }
 
     private static void ValidateThresholds(IReadOnlyList<NumericSuffixThreshold> thresholds)
@@ -125,32 +202,6 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
             }
 
             previousDivisor = threshold.Divisor;
-        }
-    }
-
-    private static bool TryFormatSpecialFloatingPoint<T>(
-        T value,
-        IFormatProvider? provider,
-        out string result)
-    {
-        object? boxedValue = value;
-        if (boxedValue is null)
-        {
-            result = string.Empty;
-            return false;
-        }
-
-        switch (boxedValue)
-        {
-            case float floatValue when float.IsNaN(floatValue) || float.IsInfinity(floatValue):
-                result = floatValue.ToString(format: null, provider);
-                return true;
-            case double doubleValue when double.IsNaN(doubleValue) || double.IsInfinity(doubleValue):
-                result = doubleValue.ToString(format: null, provider);
-                return true;
-            default:
-                result = string.Empty;
-                return false;
         }
     }
 
@@ -182,13 +233,7 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         }
         catch (OverflowException)
         {
-            var doubleValue = (double)value;
-            if (TryFormatSpecialFloatingPoint(doubleValue, options.FormatProvider, out result))
-            {
-                return true;
-            }
-
-            return TryFormatDouble(doubleValue, options, out result);
+            return TryFormatDoubleValue((double)value, options, out result);
         }
     }
 
@@ -210,7 +255,7 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         }
 
         var scaledValue = RoundScaledDecimal(absoluteValue, suffixIndex, options, out suffixIndex);
-        result = ComposeResult(value < 0m, FormatDecimalCore(scaledValue, options, useGrouping: false), suffixIndex);
+        result = FormatScaledDecimal(value < 0m, scaledValue, options, suffixIndex);
         return true;
     }
 
@@ -232,7 +277,7 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         }
 
         var scaledValue = RoundScaledDouble(absoluteValue, suffixIndex, options, out suffixIndex);
-        result = ComposeResult(value < 0d, FormatDoubleCore(scaledValue, options, useGrouping: false), suffixIndex);
+        result = FormatScaledDouble(value < 0d, scaledValue, options, suffixIndex);
         return true;
     }
 
@@ -256,9 +301,9 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
 
     private int FindThresholdIndex(double absoluteValue)
     {
-        for (var i = _thresholds.Length - 1; i >= 0; i--)
+        for (var i = _doubleDivisors.Length - 1; i >= 0; i--)
         {
-            if (absoluteValue >= (double)_thresholds[i].Divisor)
+            if (absoluteValue >= _doubleDivisors[i])
             {
                 return i;
             }
@@ -275,8 +320,8 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
 
         while (resolvedIndex < _thresholds.Length - 1)
         {
-            var promoteThreshold = _thresholds[resolvedIndex + 1].Divisor / _thresholds[resolvedIndex].Divisor;
-            if (roundedValue < promoteThreshold)
+            var promoteThreshold = _decimalPromoteThresholds[resolvedIndex];
+            if (!promoteThreshold.HasValue || roundedValue < promoteThreshold.Value)
             {
                 break;
             }
@@ -288,23 +333,33 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         return roundedValue;
     }
 
+    private static decimal? TryDivideDecimal(decimal dividend, decimal divisor)
+    {
+        try
+        {
+            return dividend / divisor;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
+    }
+
     private double RoundScaledDouble(double absoluteValue, int suffixIndex, NumericFormatOptions options,
         out int resolvedIndex)
     {
         resolvedIndex = suffixIndex;
-        var roundedValue = RoundDouble(absoluteValue / (double)_thresholds[resolvedIndex].Divisor, options);
+        var roundedValue = RoundDouble(absoluteValue / _doubleDivisors[resolvedIndex], options);
 
-        while (resolvedIndex < _thresholds.Length - 1)
+        while (resolvedIndex < _doubleDivisors.Length - 1)
         {
-            var promoteThreshold =
-                (double)(_thresholds[resolvedIndex + 1].Divisor / _thresholds[resolvedIndex].Divisor);
-            if (roundedValue < promoteThreshold)
+            if (roundedValue < _doublePromoteThresholds[resolvedIndex])
             {
                 break;
             }
 
             resolvedIndex++;
-            roundedValue = RoundDouble(absoluteValue / (double)_thresholds[resolvedIndex].Divisor, options);
+            roundedValue = RoundDouble(absoluteValue / _doubleDivisors[resolvedIndex], options);
         }
 
         return roundedValue;
@@ -330,14 +385,144 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         return FormatDoubleCore(RoundDouble(value, options), options, options.UseGroupingBelowThreshold);
     }
 
+    private string FormatScaledDecimal(bool negative, decimal scaledValue, NumericFormatOptions options, int suffixIndex)
+    {
+        var suffix = _thresholds[suffixIndex].Suffix;
+        Span<char> formatBuffer = stackalloc char[MaxStackFormatLength];
+        if (TryBuildFormatSpan(options, useGrouping: false, formatBuffer, out var formatLength))
+        {
+            Span<char> outputBuffer = stackalloc char[MaxStackOutputLength];
+            var position = 0;
+            if (negative)
+            {
+                outputBuffer[position++] = '-';
+            }
+
+            if (scaledValue.TryFormat(outputBuffer[position..], out var written, formatBuffer[..formatLength], options.FormatProvider) &&
+                position + written + suffix.Length <= outputBuffer.Length)
+            {
+                suffix.AsSpan().CopyTo(outputBuffer[(position + written)..]);
+                return new string(outputBuffer[..(position + written + suffix.Length)]);
+            }
+        }
+
+        return ComposeResult(negative, FormatDecimalCore(scaledValue, options, useGrouping: false), suffixIndex);
+    }
+
+    private string FormatScaledDouble(bool negative, double scaledValue, NumericFormatOptions options, int suffixIndex)
+    {
+        var suffix = _thresholds[suffixIndex].Suffix;
+        Span<char> formatBuffer = stackalloc char[MaxStackFormatLength];
+        if (TryBuildFormatSpan(options, useGrouping: false, formatBuffer, out var formatLength))
+        {
+            Span<char> outputBuffer = stackalloc char[MaxStackOutputLength];
+            var position = 0;
+            if (negative)
+            {
+                outputBuffer[position++] = '-';
+            }
+
+            if (scaledValue.TryFormat(outputBuffer[position..], out var written, formatBuffer[..formatLength], options.FormatProvider) &&
+                position + written + suffix.Length <= outputBuffer.Length)
+            {
+                suffix.AsSpan().CopyTo(outputBuffer[(position + written)..]);
+                return new string(outputBuffer[..(position + written + suffix.Length)]);
+            }
+        }
+
+        return ComposeResult(negative, FormatDoubleCore(scaledValue, options, useGrouping: false), suffixIndex);
+    }
+
     private static string FormatDecimalCore(decimal value, NumericFormatOptions options, bool useGrouping)
     {
+        Span<char> formatBuffer = stackalloc char[MaxStackFormatLength];
+        if (TryBuildFormatSpan(options, useGrouping, formatBuffer, out var formatLength))
+        {
+            Span<char> outputBuffer = stackalloc char[MaxStackOutputLength];
+            if (value.TryFormat(outputBuffer, out var written, formatBuffer[..formatLength], options.FormatProvider))
+            {
+                return new string(outputBuffer[..written]);
+            }
+        }
+
         return value.ToString(BuildFormatString(options, useGrouping), options.FormatProvider);
     }
 
     private static string FormatDoubleCore(double value, NumericFormatOptions options, bool useGrouping)
     {
+        Span<char> formatBuffer = stackalloc char[MaxStackFormatLength];
+        if (TryBuildFormatSpan(options, useGrouping, formatBuffer, out var formatLength))
+        {
+            Span<char> outputBuffer = stackalloc char[MaxStackOutputLength];
+            if (value.TryFormat(outputBuffer, out var written, formatBuffer[..formatLength], options.FormatProvider))
+            {
+                return new string(outputBuffer[..written]);
+            }
+        }
+
         return value.ToString(BuildFormatString(options, useGrouping), options.FormatProvider);
+    }
+
+    private static bool TryBuildFormatSpan(
+        NumericFormatOptions options,
+        bool useGrouping,
+        Span<char> destination,
+        out int length)
+    {
+        var prefixLength = useGrouping ? 3 : 1;
+        if (options.MaxDecimalPlaces == 0)
+        {
+            if (prefixLength > destination.Length)
+            {
+                length = 0;
+                return false;
+            }
+
+            WriteIntegerFormatPrefix(destination, useGrouping);
+            length = prefixLength;
+            return true;
+        }
+
+        var decimalDigits = !options.TrimTrailingZeros
+            ? Math.Max(options.MaxDecimalPlaces, options.MinDecimalPlaces)
+            : options.MaxDecimalPlaces;
+        var totalLength = prefixLength + 1 + decimalDigits;
+        if (totalLength > destination.Length)
+        {
+            length = 0;
+            return false;
+        }
+
+        var index = WriteIntegerFormatPrefix(destination, useGrouping);
+        destination[index++] = '.';
+        if (!options.TrimTrailingZeros)
+        {
+            destination.Slice(index, decimalDigits).Fill('0');
+        }
+        else
+        {
+            var requiredDigits = options.MinDecimalPlaces;
+            var optionalDigits = options.MaxDecimalPlaces - requiredDigits;
+            destination.Slice(index, requiredDigits).Fill('0');
+            destination.Slice(index + requiredDigits, optionalDigits).Fill('#');
+        }
+
+        length = totalLength;
+        return true;
+    }
+
+    private static int WriteIntegerFormatPrefix(Span<char> destination, bool useGrouping)
+    {
+        if (!useGrouping)
+        {
+            destination[0] = '0';
+            return 1;
+        }
+
+        destination[0] = '#';
+        destination[1] = ',';
+        destination[2] = '0';
+        return 3;
     }
 
     private static string BuildFormatString(NumericFormatOptions options, bool useGrouping)
