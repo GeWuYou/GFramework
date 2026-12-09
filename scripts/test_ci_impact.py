@@ -71,7 +71,7 @@ class ImpactTests(unittest.TestCase):
             with self.subTest(name=name):
                 plan = self.change(name)
                 self.assertTrue(plan[flag])
-                self.assertFalse(plan["dotnet"] or plan["codeql"])
+                self.assertFalse(plan["dotnet"] or plan["codeql"] or plan["lint"])
                 self.git("reset", "--hard", self.base)
 
     def test_ecs_runs_its_own_tests_without_game_or_godot(self):
@@ -97,8 +97,67 @@ class ImpactTests(unittest.TestCase):
     def test_shared_test_helpers_propagate_to_consumers(self):
         plan = self.change("GFramework.Tests.Common/Example.cs")
         self.assertEqual(set(plan["test_projects"]), {
-            "GFramework.Core.Tests/GFramework.Core.Tests.csproj", "GFramework.Cqrs.Tests/GFramework.Cqrs.Tests.csproj"})
+            "GFramework.Cqrs.Tests/GFramework.Cqrs.Tests.csproj"})
         self.assertEqual(plan["pack_projects"], [])
+
+    def test_cqrs_change_does_not_trigger_core_tests(self):
+        plan = self.change("GFramework.Cqrs/Example.cs")
+        self.assertEqual(plan["test_projects"], ["GFramework.Cqrs.Tests/GFramework.Cqrs.Tests.csproj"])
+        self.assertNotIn("GFramework.Core.Tests/GFramework.Core.Tests.csproj", plan["test_projects"])
+        self.assertTrue(plan["codeql"])
+
+    def test_core_source_generators_change_does_not_trigger_core_or_game_tests(self):
+        plan = self.change("GFramework.Core.SourceGenerators/Example.cs")
+        self.assertEqual(plan["test_projects"], ["GFramework.SourceGenerators.Tests/GFramework.SourceGenerators.Tests.csproj"])
+        self.assertNotIn("GFramework.Core.Tests/GFramework.Core.Tests.csproj", plan["test_projects"])
+        self.assertNotIn("GFramework.Game.Tests/GFramework.Game.Tests.csproj", plan["test_projects"])
+        self.assertTrue(plan["codeql"])
+
+    def test_root_metapackage_csproj_change_is_scoped_not_full(self):
+        plan = self.change("GFramework.csproj", self.project_files["GFramework.csproj"] + "\n")
+        self.assertTrue(plan["dotnet"] and plan["lint"] and plan["codeql"])
+        self.assertEqual(plan["pack_projects"], ["GFramework.csproj"])
+        self.assertEqual(plan["build_projects"], ["GFramework.csproj"])
+        self.assertEqual(plan["test_projects"], [])
+        self.assertFalse(plan["full"] or plan["docs"] or plan["tool"])
+
+    def test_test_only_and_benchmark_only_changes_skip_pr_codeql(self):
+        for name in ("GFramework.Core.Tests/Example.cs", "GFramework.Cqrs.Benchmarks/Example.cs"):
+            with self.subTest(name=name):
+                plan = self.change(name)
+                self.assertTrue(plan["dotnet"] and plan["lint"])
+                self.assertFalse(plan["codeql"] or plan["full"])
+                self.git("reset", "--hard", self.base)
+
+    def test_benchmark_workflow_selects_all_benchmark_projects_without_codeql(self):
+        extra = "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj"
+        self.write(extra, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>')
+        self.write(
+            "GFramework.sln",
+            self.project_files["GFramework.sln"]
+            + '\nProject("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GFramework.Core.Benchmarks", '
+              '"GFramework.Core.Benchmarks\\GFramework.Core.Benchmarks.csproj", "{11111111-1111-1111-1111-111111111111}"\nEndProject\n',
+        )
+        bench_base = self.commit()
+        self.write(".github/workflows/benchmark.yml", "name: Benchmark\n")
+        plan = select(self.root, bench_base, self.commit())
+        self.assertTrue(plan["dotnet"] and plan["lint"])
+        self.assertFalse(plan["codeql"] or plan["full"])
+        self.assertEqual(
+            plan["build_projects"],
+            [
+                "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj",
+                "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj",
+            ],
+        )
+        self.assertEqual(plan["test_projects"], [])
+
+    def test_reclassifying_test_project_to_non_test_triggers_codeql(self):
+        project = "GFramework.Ecs.Arch.Tests/GFramework.Ecs.Arch.Tests.csproj"
+        updated = self.project_files[project].replace("<IsTestProject>true</IsTestProject>", "<IsTestProject>false</IsTestProject>")
+        plan = self.change(project, updated)
+        self.assertTrue(plan["dotnet"] and plan["codeql"])
+        self.assertFalse(plan["full"])
 
     def test_generator_private_references_and_linked_source_propagate(self):
         plan = self.change("GFramework.SourceGenerators.Common/Internals/IsExternalInit.cs")

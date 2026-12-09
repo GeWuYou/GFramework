@@ -56,7 +56,6 @@ ENABLE_LINTERS:
   - JSON
   - GITHUB_ACTIONS
   - REPOSITORY_BETTERLEAKS
-  - REPOSITORY_TRUFFLEHOG
 
 # ========================
 # C# 代码格式化检查配置

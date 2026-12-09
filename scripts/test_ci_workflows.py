@@ -122,6 +122,15 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("VALIDATE_ALL_CODEBASE: ${{ github.event_name != 'pull_request' }}", scan)
         self.assertIn("  - REPOSITORY_BETTERLEAKS\n", config)
         self.assertNotIn("REPOSITORY_GITLEAKS", config)
+        # PR secret scanning already runs TruffleHog OSS in the governance job.
+        self.assertNotIn("REPOSITORY_TRUFFLEHOG", config)
+        governance = ci.split("\n  governance:\n", 1)[1].split("\n  megalinter:\n", 1)[0]
+        self.assertIn(
+            "      - name: TruffleHog OSS\n"
+            "        if: github.event_name == 'pull_request'\n"
+            "        uses: trufflesecurity/trufflehog@",
+            governance,
+        )
 
         # The v10 aggregate file must be uploaded even after lint findings; a missing report is an error.
         upload = scan.split("      - name: Upload SARIF\n", 1)[1]

@@ -1,12 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System;
-using System.Linq;
-using System.Reflection;
 using GFramework.Cqrs;
 
-namespace GFramework.Tests.Common;
+namespace GFramework.Cqrs.Tests.TestSupport;
 
 /// <summary>
 ///     为测试项目提供与生产一致的 CQRS 接线入口。

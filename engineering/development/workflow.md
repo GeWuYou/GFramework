@@ -50,7 +50,7 @@ PR 先分析从共同祖先到源分支 head 的累计差异，再验证 GitHub 
 
 .NET 使用一个构建任务和临时 solution filter 复用 MSBuild 依赖图；只执行选中的测试项目并保留各自退出码。没有测试的选择不生成测试报告。包清单校验的 `--expected-packages` 参数仅用于显式子集，正式发布继续使用默认完整清单。
 
-CodeQL 仅在 C# 或相关构建配置变化时响应 PR，触发后仍分析全部 C#，保留跨模块安全数据流。每日及手动扫描继续全量运行。秘密扫描覆盖文档；MegaLinter 的扫描、格式与报告上传错误均阻断合并。`CI Result` 要求分析、轻量治理和全部选中任务成功，失败、取消、缺失或意外跳过均不能通过汇总。
+CodeQL 在任一比较快照中未声明 `IsTestProject=true` 且非 `*.Benchmarks.csproj` 的受编译项目（含运行时、抽象层、生成器、示例及 `GFramework.Tests.Common` 等测试支持项目）、`.github/workflows/codeql.yml`/`publish.yml`/`license-compliance.yml` 变化或 `scripts/ci_impact.py` 触发全量回退时响应 PR，触发后仍分析全部 C#，保留跨模块安全数据流；仅涉及始终声明 `IsTestProject=true` 的测试项目或 `*.Benchmarks.csproj`（及 `.github/workflows/benchmark.yml`）的正常增量改动跳过 PR CodeQL，每日及手动扫描继续全量运行。秘密扫描覆盖文档：PR 轻量治理执行 TruffleHog，MegaLinter 在正常增量选择中仅于已启用检查器覆盖的后缀（`.cs`、`.json`、`.yaml`、`.yml`、`.csproj`、`.props`、`.targets`）变化时按需启动；当 `scripts/ci_impact.py` 触发全量回退（例如修改 `GLOBAL_INPUTS` 中的 `.py` 共享脚本）时同样会启动 MegaLinter，并保留 Betterleaks 而不重复运行 TruffleHog。`CI Result` 要求分析、轻量治理和全部选中任务成功，失败、取消、缺失或意外跳过均不能通过汇总。
 
 MegaLinter 的共享工作流由 PR 按需调用，并在 `main` 更新时独立全量扫描，不重复启动 .NET 构建、测试或发布。C# 格式检查以 `dotnet format GFramework.sln --severity info --verify-no-changes` 遍历完整 solution；配置移除上游额外拼接的单层 shell include，深层目录与测试源码也参与验证。MegaLinter 默认将 formatter 错误降为非阻断警告；配置显式设置 `CSHARP_DOTNET_FORMAT_DISABLE_ERRORS: false`，与 `FAIL_ON_ERROR: true` 一起保证格式错误会失败。MegaLinter v10 使用 Betterleaks 代替已移除的 Gitleaks；聚合 SARIF 报告上传到代码扫描，缺失报告或上传失败会明确报错。手动运行 MegaLinter 也执行全量扫描。
 
