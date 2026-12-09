@@ -223,10 +223,14 @@ jobs:
         if: ${{ steps.plan.outputs.should_run == 'true' }}
         run: |
           set -euo pipefail
+          status=0
           python3 scripts/benchmark_compare.py benchmark-artifacts \
             --title "BenchmarkDotNet Summary" \
-            --output benchmark-artifacts/benchmark-summary.md
-          cat benchmark-artifacts/benchmark-summary.md >> "$GITHUB_STEP_SUMMARY"
+            --output benchmark-artifacts/benchmark-summary.md || status=$?
+          if [[ -f benchmark-artifacts/benchmark-summary.md ]]; then
+            cat benchmark-artifacts/benchmark-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
 
       - name: Upload BenchmarkDotNet artifacts
         if: ${{ always() && steps.plan.outputs.should_run == 'true' }}

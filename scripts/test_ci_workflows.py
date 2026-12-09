@@ -153,6 +153,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("BENCHMARK_FILTER: ${{ steps.plan.outputs.benchmark_filter }}", bench)
         self.assertIn("CATEGORY_FILTER: ${{ steps.plan.outputs.category_filter }}", bench)
         self.assertIn('bdn_args+=("--filter" "*")', bench)
+        self.assertIn('exit "$status"', bench)
 
 
 if __name__ == "__main__":

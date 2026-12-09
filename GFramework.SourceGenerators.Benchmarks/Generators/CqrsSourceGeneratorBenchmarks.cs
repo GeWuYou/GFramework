@@ -87,7 +87,16 @@ public class CqrsSourceGeneratorBenchmarks
 
             public readonly struct CqrsRequestInvokerDescriptorEntry
             {
-                public CqrsRequestInvokerDescriptorEntry(Type requestType, Type responseType, CqrsRequestInvokerDescriptor descriptor) { }
+                public CqrsRequestInvokerDescriptorEntry(Type requestType, Type responseType, CqrsRequestInvokerDescriptor descriptor)
+                {
+                    RequestType = requestType;
+                    ResponseType = responseType;
+                    Descriptor = descriptor;
+                }
+
+                public Type RequestType { get; }
+                public Type ResponseType { get; }
+                public CqrsRequestInvokerDescriptor Descriptor { get; }
             }
 
             public interface ICqrsRequestInvokerProvider
@@ -141,7 +150,7 @@ public class CqrsSourceGeneratorBenchmarks
 
         _warmDriver = CSharpGeneratorDriver
             .Create(_generators, parseOptions: (CSharpParseOptions)handlersTree.Options)
-            .RunGenerators(_baseCompilation);
+            .RunGeneratorsAndUpdateCompilation(_baseCompilation, out var outputCompilation, out _);
 
         var runResult = _warmDriver.GetRunResult();
         if (runResult.Diagnostics.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
@@ -153,6 +162,16 @@ public class CqrsSourceGeneratorBenchmarks
                 tree.ToString().Contains("ICqrsRequestInvokerProvider", StringComparison.Ordinal)))
         {
             throw new InvalidOperationException("CQRS generator benchmark setup did not emit request invoker metadata.");
+        }
+
+        var compileErrors = outputCompilation
+            .GetDiagnostics()
+            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        if (compileErrors.Length > 0)
+        {
+            throw new InvalidOperationException(
+                "CQRS generator benchmark output failed to compile: " + compileErrors[0].GetMessage(CultureInfo.InvariantCulture));
         }
     }
 
