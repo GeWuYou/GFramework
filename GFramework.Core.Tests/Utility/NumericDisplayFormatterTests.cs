@@ -105,6 +105,31 @@ public class NumericDisplayFormatterTests
         Assert.That(result, Is.EqualTo("1.2Y"));
     }
 
+    /// <summary>验证自定义阈值除数比例超出 decimal 表示范围时仍可正常构造并格式化。</summary>
+    [Test]
+    public void SuffixRule_ShouldAllowExtremeDivisorRatios_WithoutConstructorOverflow()
+    {
+        var rule = new NumericSuffixFormatRule("extreme",
+        [
+            new NumericSuffixThreshold(0.1m, "A"),
+            new NumericSuffixThreshold(decimal.MaxValue, "B"),
+        ]);
+
+        var options = new NumericFormatOptions
+        {
+            Rule = rule,
+            CompactThreshold = 1m,
+            FormatProvider = CultureInfo.InvariantCulture,
+        };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(NumericDisplay.Format(0m, options), Is.EqualTo("0"));
+            Assert.That(NumericDisplay.Format(0.5m, options), Is.EqualTo("0.5"));
+            Assert.That(NumericDisplay.Format(decimal.MaxValue, options), Is.EqualTo("1B"));
+        });
+    }
+
     [Test]
     public void Format_ShouldHandlePositiveInfinity()
     {

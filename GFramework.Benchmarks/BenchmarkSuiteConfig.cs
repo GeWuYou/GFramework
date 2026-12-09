@@ -3,8 +3,10 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.ConsoleArguments;
 using BenchmarkDotNet.Diagnosers;
 using BenchmarkDotNet.Exporters.Json;
 using BenchmarkDotNet.Jobs;
@@ -47,44 +49,21 @@ internal static class BenchmarkSuiteConfig
 
     private static bool HasExplicitToolchainOverride(string[]? args)
     {
-        if (args is null)
+        if (args is null || args.Length == 0)
         {
             return false;
         }
 
-        for (var i = 0; i < args.Length; i++)
+        // 复用 BenchmarkDotNet 自身的命令行与 @response.rsp 展开解析结果，确保 -i / --inProcess / --coreRun / --runtimes / --cli 全部与官方语义一致。
+        var (isSuccess, parsedConfig, _) = ConfigParser.Parse(args, NullLogger.Instance, DefaultConfig.Instance);
+        if (!isSuccess || parsedConfig is null)
         {
-            var arg = args[i];
-            if (arg.Equals("--inProcess", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--inProcessEmit", StringComparison.OrdinalIgnoreCase) ||
-                arg.StartsWith("--inProcess=", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--toolchain", StringComparison.OrdinalIgnoreCase) ||
-                arg.StartsWith("--toolchain=", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--runtimes", StringComparison.OrdinalIgnoreCase) ||
-                arg.StartsWith("--runtimes=", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("-r", StringComparison.OrdinalIgnoreCase) ||
-                arg.Equals("--cli", StringComparison.OrdinalIgnoreCase) ||
-                arg.StartsWith("--cli=", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if ((arg.Equals("--job", StringComparison.OrdinalIgnoreCase) ||
-                 arg.Equals("-j", StringComparison.OrdinalIgnoreCase)) &&
-                i + 1 < args.Length &&
-                args[i + 1].Contains("inprocess", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-
-            if (arg.StartsWith("--job=", StringComparison.OrdinalIgnoreCase) &&
-                arg.Contains("inprocess", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
+            return true;
         }
 
-        return false;
+        return parsedConfig.GetJobs().Any(static job =>
+            job.HasValue(InfrastructureMode.ToolchainCharacteristic) ||
+            job.HasValue(EnvironmentMode.RuntimeCharacteristic));
     }
 
     private static bool TryCreateExplicitProjectToolchain(Assembly assembly, out IToolchain toolchain)

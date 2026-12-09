@@ -39,12 +39,12 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     protected T MValue = defaultValue;
 
     /// <summary>
-    ///     默认比较委托实例，用于识别调用方是否未覆写自定义比较器，从而走无装箱且可内联的默认相等性快路径。
+    ///     默认比较委托实例，统一基于 <see cref="EqualityComparer{T}.Default" />，使直接调用公开比较器与属性写入快路径保持完全一致的相等语义。
     /// </summary>
-    private static readonly Func<T, T, bool> DefaultComparer = static (a, b) => a!.Equals(b);
+    private static readonly Func<T, T, bool> DefaultComparer = static (a, b) => EqualityComparer<T>.Default.Equals(a, b);
 
     /// <summary>
-    ///     获取或设置属性值比较器，默认使用Equals方法进行比较
+    ///     获取或设置属性值比较器，默认使用 <see cref="EqualityComparer{T}.Default" /> 进行相等性比较
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0018",
         Justification = "The public comparison policy is intentionally stored per closed property value type; moving it changes both API and state isolation.")]

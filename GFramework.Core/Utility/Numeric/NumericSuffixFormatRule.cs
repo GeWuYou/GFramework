@@ -18,7 +18,7 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
 
     private readonly NumericSuffixThreshold[] _thresholds;
     private readonly double[] _doubleDivisors;
-    private readonly decimal[] _decimalPromoteThresholds;
+    private readonly decimal?[] _decimalPromoteThresholds;
     private readonly double[] _doublePromoteThresholds;
 
     /// <summary>
@@ -42,17 +42,17 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         ValidateThresholds(_thresholds);
 
         _doubleDivisors = new double[_thresholds.Length];
-        _decimalPromoteThresholds = new decimal[Math.Max(0, _thresholds.Length - 1)];
+        _decimalPromoteThresholds = new decimal?[Math.Max(0, _thresholds.Length - 1)];
         _doublePromoteThresholds = new double[Math.Max(0, _thresholds.Length - 1)];
         for (var i = 0; i < _thresholds.Length; i++)
         {
             _doubleDivisors[i] = (double)_thresholds[i].Divisor;
-            if (i < _thresholds.Length - 1)
-            {
-                var promoteThreshold = _thresholds[i + 1].Divisor / _thresholds[i].Divisor;
-                _decimalPromoteThresholds[i] = promoteThreshold;
-                _doublePromoteThresholds[i] = (double)promoteThreshold;
-            }
+        }
+
+        for (var i = 0; i < _thresholds.Length - 1; i++)
+        {
+            _decimalPromoteThresholds[i] = TryDivideDecimal(_thresholds[i + 1].Divisor, _thresholds[i].Divisor);
+            _doublePromoteThresholds[i] = _doubleDivisors[i + 1] / _doubleDivisors[i];
         }
     }
 
@@ -318,7 +318,8 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
 
         while (resolvedIndex < _thresholds.Length - 1)
         {
-            if (roundedValue < _decimalPromoteThresholds[resolvedIndex])
+            var promoteThreshold = _decimalPromoteThresholds[resolvedIndex];
+            if (!promoteThreshold.HasValue || roundedValue < promoteThreshold.Value)
             {
                 break;
             }
@@ -328,6 +329,18 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         }
 
         return roundedValue;
+    }
+
+    private static decimal? TryDivideDecimal(decimal dividend, decimal divisor)
+    {
+        try
+        {
+            return dividend / divisor;
+        }
+        catch (OverflowException)
+        {
+            return null;
+        }
     }
 
     private double RoundScaledDouble(double absoluteValue, int suffixIndex, NumericFormatOptions options,
