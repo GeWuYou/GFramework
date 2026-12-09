@@ -52,7 +52,9 @@ public sealed class NumericSuffixFormatRule : INumericFormatRule
         for (var i = 0; i < _thresholds.Length - 1; i++)
         {
             _decimalPromoteThresholds[i] = TryDivideDecimal(_thresholds[i + 1].Divisor, _thresholds[i].Divisor);
-            _doublePromoteThresholds[i] = _doubleDivisors[i + 1] / _doubleDivisors[i];
+            _doublePromoteThresholds[i] = _decimalPromoteThresholds[i] is { } promoteThreshold
+                ? (double)promoteThreshold
+                : _doubleDivisors[i + 1] / _doubleDivisors[i];
         }
     }
 
