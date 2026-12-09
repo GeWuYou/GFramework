@@ -15,7 +15,6 @@ namespace GFramework.Godot.Content;
 /// before mounting, disables file replacement and fails closed after a native mount failure.
 /// Godot has no matching unmount API: a failed mount session requires process restart.
 /// </summary>
-[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public sealed class GodotContentPackMounter
 {
     private readonly Func<GodotContentPackDescriptor, string, bool>? _trust;
@@ -26,6 +25,7 @@ public sealed class GodotContentPackMounter
 
     /// <summary>Creates a startup mounter; a missing trust policy rejects every native pack.</summary>
     /// <param name="trustPolicy">Host-owned verification of package ID and actual lowercase SHA256 digest.</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes ProjectSettings.LoadResourcePack in live Godot runtime.")]
     public GodotContentPackMounter(Func<GodotContentPackDescriptor, string, bool>? trustPolicy = null)
         : this(trustPolicy, static path => ProjectSettings.LoadResourcePack(path, replaceFiles: false))
     {

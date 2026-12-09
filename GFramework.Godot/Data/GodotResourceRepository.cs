@@ -28,7 +28,6 @@ namespace GFramework.Godot.Data;
 /// 创建资源仓储实例。
 /// </remarks>
 /// <param name="logger">标准日志记录器；依赖注入容器会自动提供，手动创建时可省略。</param>
-[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepository<TKey, TResource>>? logger = null)
     : IResourceRepository<TKey, TResource>
     where TResource : Resource, IHasKey<TKey>
@@ -115,6 +114,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// 从指定路径集合加载资源（非递归）
     /// </summary>
     /// <param name="paths">资源文件路径集合</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     public void LoadFromPath(IEnumerable<string> paths)
     {
         LoadFromPathInternal(paths, recursive: false);
@@ -124,6 +124,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// 从指定路径数组加载资源（非递归）
     /// </summary>
     /// <param name="paths">资源文件路径数组</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     public void LoadFromPath(params string[] paths)
     {
         LoadFromPathInternal(paths, recursive: false);
@@ -133,6 +134,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// 递归从指定路径集合加载资源
     /// </summary>
     /// <param name="paths">资源文件路径集合</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     public void LoadFromPathRecursive(IEnumerable<string> paths)
     {
         LoadFromPathInternal(paths, recursive: true);
@@ -142,6 +144,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// 递归从指定路径数组加载资源
     /// </summary>
     /// <param name="paths">资源文件路径数组</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     public void LoadFromPathRecursive(params string[] paths)
     {
         LoadFromPathInternal(paths, recursive: true);
@@ -152,6 +155,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// </summary>
     /// <param name="paths">资源文件路径集合</param>
     /// <param name="recursive">是否递归加载子目录中的资源</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     private void LoadFromPathInternal(IEnumerable<string> paths, bool recursive)
     {
         foreach (var path in paths)
@@ -166,6 +170,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// </summary>
     /// <param name="path">要加载资源的目录路径</param>
     /// <param name="recursive">是否递归加载子目录中的资源</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     private void LoadSinglePath(string path, bool recursive)
     {
         // 尝试打开指定路径的目录
@@ -201,6 +206,7 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// <param name="entry">当前处理的条目名称</param>
     /// <param name="isDir">当前条目是否为目录</param>
     /// <param name="recursive">是否递归处理子目录</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     private void ProcessEntry(string basePath, string entry, bool isDir, bool recursive)
     {
         // 构建完整的文件路径

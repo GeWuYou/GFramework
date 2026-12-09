@@ -9,7 +9,6 @@ namespace GFramework.Godot.Input;
 /// <summary>
 ///     负责在 Godot 原生输入事件与框架绑定描述之间做双向转换。
 /// </summary>
-[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 internal static class GodotInputBindingCodec
 {
     /// <summary>
@@ -18,6 +17,7 @@ internal static class GodotInputBindingCodec
     /// <param name="inputEvent">原生输入事件。</param>
     /// <param name="binding">转换后的绑定描述。</param>
     /// <returns>如果转换成功则返回 <see langword="true" />。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Inspects native Godot InputEvent instances and OS keycode helpers.")]
     public static bool TryCreateBinding(InputEvent inputEvent, out InputBindingDescriptor binding)
     {
         ArgumentNullException.ThrowIfNull(inputEvent);
@@ -72,6 +72,7 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
     /// <param name="binding">绑定描述。</param>
     /// <returns>可写回 `InputMap` 的输入事件。</returns>
     /// <exception cref="ArgumentException">当绑定描述无法转换时抛出。</exception>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Constructs native Godot InputEvent instances.")]
     public static InputEvent CreateInputEvent(InputBindingDescriptor binding)
     {
         ArgumentNullException.ThrowIfNull(binding);
@@ -91,6 +92,7 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
     /// </summary>
     /// <param name="inputEvent">原生输入事件。</param>
     /// <returns>推断出的设备上下文。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Inspects native Godot InputEvent instances.")]
     public static InputDeviceContext GetDeviceContext(InputEvent inputEvent)
     {
         ArgumentNullException.ThrowIfNull(inputEvent);
@@ -106,7 +108,12 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
         };
     }
 
-    private static InputDeviceContext CreateGamepadContext(int deviceIndex)
+    /// <summary>
+    ///     为手柄设备索引创建统一的输入设备上下文。
+    /// </summary>
+    /// <param name="deviceIndex">手柄设备索引。</param>
+    /// <returns>手柄输入设备上下文。</returns>
+    internal static InputDeviceContext CreateGamepadContext(int deviceIndex)
     {
         return new InputDeviceContext(
             InputDeviceKind.Gamepad,
@@ -114,6 +121,7 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
             "gamepad");
     }
 
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Constructs native Godot InputEventMouseButton instances.")]
     private static InputEventMouseButton CreateMouseButtonEvent(InputBindingDescriptor binding)
     {
         var buttonIndex = ParseSingleSegment(binding.Code, "mouse");
@@ -123,6 +131,7 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
         };
     }
 
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Constructs native Godot InputEventJoypadButton instances.")]
     private static InputEventJoypadButton CreateGamepadButtonEvent(InputBindingDescriptor binding)
     {
         var buttonIndex = ParseSingleSegment(binding.Code, "joy-button");
@@ -132,32 +141,52 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
         };
     }
 
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Constructs native Godot InputEventJoypadMotion instances.")]
     private static InputEventJoypadMotion CreateGamepadAxisEvent(InputBindingDescriptor binding)
     {
-        var parts = binding.Code.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != 3 || !string.Equals(parts[0], "joy-axis", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"Binding code '{binding.Code}' is not a valid joy-axis code.", nameof(binding));
-        }
-
-        if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var axis))
-        {
-            throw new ArgumentException($"Binding code '{binding.Code}' does not contain a valid axis index.", nameof(binding));
-        }
-
-        if (!float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var direction))
-        {
-            throw new ArgumentException($"Binding code '{binding.Code}' does not contain a valid axis direction.", nameof(binding));
-        }
-
+        var (axis, direction) = ParseJoyAxisCode(binding.Code);
         return new InputEventJoypadMotion
         {
-            Axis = (JoyAxis)axis,
+            Axis = axis,
             AxisValue = direction,
         };
     }
 
-    private static int ParseSingleSegment(string code, string prefix)
+    /// <summary>
+    ///     解析形如 <c>joy-axis:&lt;axis&gt;:&lt;direction&gt;</c> 的手柄轴绑定编码。
+    /// </summary>
+    /// <param name="code">绑定编码字符串。</param>
+    /// <returns>解析后的手柄轴与方向值。</returns>
+    /// <exception cref="ArgumentException">当编码格式、轴索引或方向值无效时抛出。</exception>
+    internal static (JoyAxis Axis, float Direction) ParseJoyAxisCode(string code)
+    {
+        var parts = code.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 3 || !string.Equals(parts[0], "joy-axis", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"Binding code '{code}' is not a valid joy-axis code.", nameof(code));
+        }
+
+        if (!int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var axis))
+        {
+            throw new ArgumentException($"Binding code '{code}' does not contain a valid axis index.", nameof(code));
+        }
+
+        if (!float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var direction))
+        {
+            throw new ArgumentException($"Binding code '{code}' does not contain a valid axis direction.", nameof(code));
+        }
+
+        return ((JoyAxis)axis, direction);
+    }
+
+    /// <summary>
+    ///     解析单段数值绑定编码（例如 <c>mouse:1</c> 或 <c>joy-button:0</c>）。
+    /// </summary>
+    /// <param name="code">绑定编码字符串。</param>
+    /// <param name="prefix">期望的编码前缀。</param>
+    /// <returns>解析得到的整型键值。</returns>
+    /// <exception cref="ArgumentException">当编码格式或数值无效时抛出。</exception>
+    internal static int ParseSingleSegment(string code, string prefix)
     {
         var parts = code.Split(':', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length != 2 || !string.Equals(parts[0], prefix, StringComparison.Ordinal))
@@ -173,7 +202,13 @@ string.Create(CultureInfo.InvariantCulture, $"joy-axis:{(int)joypadMotionEvent.A
         return value;
     }
 
-    private static string GetAxisDisplayName(JoyAxis axis, float direction)
+    /// <summary>
+    ///     获取手柄轴与方向对应的可读显示名称。
+    /// </summary>
+    /// <param name="axis">手柄轴。</param>
+    /// <param name="direction">轴方向值。</param>
+    /// <returns>可读显示名称。</returns>
+    internal static string GetAxisDisplayName(JoyAxis axis, float direction)
     {
         return direction >= 0f
             ? $"{axis} Positive" : $"{axis} Negative";

@@ -11,7 +11,6 @@ namespace GFramework.Godot.Setting;
 ///     Godot图形设置应用器
 /// </summary>
 /// <param name="model">设置模型接口</param>
-[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public class GodotGraphicsSettings(ISettingsModel model) : IResetApplyAbleSettings
 {
     /// <summary>
@@ -19,6 +18,7 @@ public class GodotGraphicsSettings(ISettingsModel model) : IResetApplyAbleSettin
     /// </summary>
     /// <param name="cancellationToken">Cancels before applying native changes.</param>
     /// <returns>已完成的任务；该实现只执行同步引擎调用，不会启动后台异步工作。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DisplayServer in live Godot runtime.")]
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
