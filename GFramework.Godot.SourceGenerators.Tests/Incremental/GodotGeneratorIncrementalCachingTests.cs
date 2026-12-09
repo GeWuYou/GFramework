@@ -324,12 +324,28 @@ public sealed class GodotGeneratorIncrementalCachingTests
     }
 
     /// <summary>
-    ///     验证重新绑定到当前 <see cref="SyntaxTree" /> 的源码诊断能够响应文件内 <c>#pragma warning disable</c> 抑制指令。
+    ///     验证重新绑定到当前 <see cref="SyntaxTree" /> 的源码诊断在未抑制时正常上报，且能够响应文件内 <c>#pragma warning disable</c> 抑制指令。
     /// </summary>
     [Test]
     public void GetNodeGenerator_Should_Honor_PragmaWarningDisable_On_Reconnected_Source_Diagnostics()
     {
         var stubsTree = CSharpSyntaxTree.ParseText(GodotStubsSource, path: "GodotStubs.cs");
+        var unsuppressedTree = CSharpSyntaxTree.ParseText(
+            """
+            using Godot;
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            namespace TestApp
+            {
+                public partial class UnsuppressedPanel : Control
+                {
+                    [GetNode]
+                    private Button _confirmButton = null!;
+
+                    public override void _Ready() { }
+                }
+            }
+            """,
+            path: "UnsuppressedPanel.cs");
         var suppressedTree = CSharpSyntaxTree.ParseText(
             """
             using Godot;
@@ -341,20 +357,30 @@ public sealed class GodotGeneratorIncrementalCachingTests
                     [GetNode]
                     private Button _confirmButton = null!;
 
-            #pragma warning disable GF_GetNode_006
+            #pragma warning disable GF_Godot_GetNode_006
                     public override void _Ready() { }
-            #pragma warning restore GF_GetNode_006
+            #pragma warning restore GF_Godot_GetNode_006
                 }
             }
             """,
             path: "SuppressedPanel.cs");
 
-        var compilation = CreateCompilation("PragmaTest", stubsTree, suppressedTree);
-        GeneratorDriver driver = CreateTrackedDriver(new GetNodeGenerator());
-        driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+        var controlCompilation = CreateCompilation("PragmaControlTest", stubsTree, unsuppressedTree);
+        GeneratorDriver controlDriver = CreateTrackedDriver(new GetNodeGenerator());
+        controlDriver.RunGeneratorsAndUpdateCompilation(controlCompilation, out _, out var controlDiagnostics);
 
-        var unsuppressed = diagnostics
-            .Where(static d => string.Equals(d.Id, "GF_GetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
+        var controlWarnings = controlDiagnostics
+            .Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
+            .ToArray();
+        Assert.That(controlWarnings, Has.Length.EqualTo(1));
+        Assert.That(controlWarnings[0].Location.SourceTree, Is.SameAs(unsuppressedTree));
+
+        var suppressedCompilation = CreateCompilation("PragmaSuppressedTest", stubsTree, suppressedTree);
+        GeneratorDriver suppressedDriver = CreateTrackedDriver(new GetNodeGenerator());
+        suppressedDriver.RunGeneratorsAndUpdateCompilation(suppressedCompilation, out _, out var suppressedDiagnostics);
+
+        var unsuppressed = suppressedDiagnostics
+            .Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
             .ToArray();
         Assert.That(unsuppressed, Is.Empty);
     }
