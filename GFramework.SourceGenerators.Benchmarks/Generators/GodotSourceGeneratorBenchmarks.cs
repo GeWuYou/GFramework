@@ -105,9 +105,11 @@ public class GodotSourceGeneratorBenchmarks
             helperTree);
         _editedCompilation = _baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree);
 
-        _warmDriver = CSharpGeneratorDriver
-            .Create(_generators, parseOptions: (CSharpParseOptions)viewsTree.Options)
-            .RunGenerators(_baseCompilation);
+        _warmDriver = GeneratorBenchmarkHelper.RunAndVerifyWarmSetup(
+            CSharpGeneratorDriver.Create(_generators, parseOptions: (CSharpParseOptions)viewsTree.Options),
+            _baseCompilation,
+            nameof(GodotSourceGeneratorBenchmarks),
+            "_confirmButton");
     }
 
     /// <summary>

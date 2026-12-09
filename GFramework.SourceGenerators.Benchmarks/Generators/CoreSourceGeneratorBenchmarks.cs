@@ -80,9 +80,11 @@ public class CoreSourceGeneratorBenchmarks
             helperTree);
         _editedCompilation = _baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree);
 
-        _warmDriver = CSharpGeneratorDriver
-            .Create(_generators, parseOptions: (CSharpParseOptions)appTree.Options)
-            .RunGenerators(_baseCompilation);
+        _warmDriver = GeneratorBenchmarkHelper.RunAndVerifyWarmSetup(
+            CSharpGeneratorDriver.Create(_generators, parseOptions: (CSharpParseOptions)appTree.Options),
+            _baseCompilation,
+            nameof(CoreSourceGeneratorBenchmarks),
+            "IsActive");
     }
 
     /// <summary>

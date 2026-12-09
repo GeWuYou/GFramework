@@ -26,9 +26,14 @@ public sealed class ArchRuntimeAllocationContractTests
         ArchRuntime? runtime = null;
         try
         {
+            Entity trackedEntity = default;
             for (var i = 0; i < 256; i++)
             {
-                world.Create(new Position(i, i * 0.5f), new Velocity(2f, -1f));
+                var created = world.Create(new Position(i, i * 0.5f), new Velocity(2f, -1f));
+                if (i == 0)
+                {
+                    trackedEntity = created;
+                }
             }
 
             runtime = new ArchRuntime(
@@ -49,7 +54,12 @@ public sealed class ArchRuntimeAllocationContractTests
             }
 
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.That(allocated, Is.Zero, "ArchRuntime.Update with statistics disabled must allocate 0 bytes.");
+            var finalPositionX = world.Get<Position>(trackedEntity).X;
+            Assert.Multiple(() =>
+            {
+                Assert.That(finalPositionX, Is.GreaterThan(0f), "Tracked entity position must advance during Update.");
+                Assert.That(allocated, Is.Zero, "ArchRuntime.Update with statistics disabled must allocate 0 bytes.");
+            });
         }
         finally
         {

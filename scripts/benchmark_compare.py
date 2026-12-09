@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -49,23 +50,35 @@ def build_display_name(raw_benchmark: dict) -> str:
     return f"{base} [{parameters}]" if parameters else base
 
 
-def load_entries(report_paths: list[Path]) -> dict[str, BenchmarkEntry]:
-    """Load BenchmarkDotNet Full JSON reports keyed by stable benchmark name without silent overwrites."""
+def _load_raw_entries(report_paths: list[Path]) -> list[tuple[str, dict]]:
     raw_items: list[tuple[str, dict]] = []
-    name_counts: dict[str, int] = {}
     for path in report_paths:
         payload = json.loads(path.read_text(encoding="utf-8-sig"))
         for raw in payload.get("Benchmarks") or []:
             if not isinstance(raw, dict):
                 continue
-            base_name = build_display_name(raw)
-            raw_items.append((base_name, raw))
-            name_counts[base_name] = name_counts.get(base_name, 0) + 1
+            raw_items.append((build_display_name(raw), raw))
+    return raw_items
 
+
+def _duplicate_base_names(*raw_groups: list[tuple[str, dict]]) -> set[str]:
+    duplicates: set[str] = set()
+    for group in raw_groups:
+        counts: dict[str, int] = {}
+        for base_name, _ in group:
+            counts[base_name] = counts.get(base_name, 0) + 1
+        duplicates.update(name for name, count in counts.items() if count > 1)
+    return duplicates
+
+
+def _build_entries(
+    raw_items: list[tuple[str, dict]],
+    qualified_names: set[str],
+) -> dict[str, BenchmarkEntry]:
     entries: dict[str, BenchmarkEntry] = {}
     for base_name, raw in raw_items:
         key = base_name
-        if name_counts[base_name] > 1:
+        if base_name in qualified_names:
             display_info = str(raw.get("DisplayInfo") or "").strip()
             job_label = str(raw.get("Job") or "").strip()
             qualifier = display_info or job_label
@@ -92,9 +105,16 @@ def load_entries(report_paths: list[Path]) -> dict[str, BenchmarkEntry]:
     return entries
 
 
+def load_entries(report_paths: list[Path]) -> dict[str, BenchmarkEntry]:
+    """Load BenchmarkDotNet Full JSON reports keyed by stable benchmark name without silent overwrites."""
+    raw_items = _load_raw_entries(report_paths)
+    return _build_entries(raw_items, _duplicate_base_names(raw_items))
+
+
 def _to_float(value: object) -> float | None:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
+        number = float(value)
+        return number if math.isfinite(number) else None
     return None
 
 
@@ -103,7 +123,7 @@ def _to_int(value: object) -> int | None:
         return None
     if isinstance(value, int):
         return value
-    if isinstance(value, float):
+    if isinstance(value, float) and math.isfinite(value):
         return int(round(value))
     return None
 
@@ -174,8 +194,8 @@ def render_comparison(
     title: str,
     mean_threshold_pct: float,
     alloc_threshold_bytes: int,
-) -> tuple[str, int, int]:
-    """Compare current benchmarks against a baseline and return (markdown, regression_count, incomplete_count)."""
+) -> tuple[str, int, int, int]:
+    """Compare current benchmarks against a baseline and return (markdown, regressions, incomplete, failed)."""
     lines = [
         f"## {title}",
         "",
@@ -184,59 +204,77 @@ def render_comparison(
     ]
     regressions = 0
     incomplete = 0
+    failed = 0
     all_names = sorted(set(current) | set(baseline))
 
     for name in all_names:
         curr = current.get(name)
         base = baseline.get(name)
         if curr is None and base is not None:
+            if base.mean_ns is None:
+                status = "FAILED"
+                failed += 1
+            else:
+                status = "REMOVED"
             lines.append(
                 f"| `{name}` | {format_duration_ns(base.mean_ns)} | N/A | N/A | "
-                f"{format_bytes(base.allocated_bytes)} | N/A | N/A | REMOVED |"
+                f"{format_bytes(base.allocated_bytes)} | N/A | N/A | {status} |"
             )
             continue
         if curr is not None and base is None:
+            if curr.mean_ns is None:
+                status = "FAILED"
+                failed += 1
+            else:
+                status = "NEW"
             lines.append(
                 f"| `{name}` | N/A | {format_duration_ns(curr.mean_ns)} | N/A | "
-                f"N/A | {format_bytes(curr.allocated_bytes)} | N/A | NEW |"
+                f"N/A | {format_bytes(curr.allocated_bytes)} | N/A | {status} |"
             )
             continue
 
         assert curr is not None and base is not None
-        mean_delta_pct: float | None = None
-        if base.mean_ns is not None and base.mean_ns > 0 and curr.mean_ns is not None:
-            mean_delta_pct = ((curr.mean_ns - base.mean_ns) / base.mean_ns) * 100.0
-
         alloc_delta: int | None = None
         if base.allocated_bytes is not None and curr.allocated_bytes is not None:
             alloc_delta = curr.allocated_bytes - base.allocated_bytes
 
-        mean_regressed = mean_delta_pct is not None and mean_delta_pct > mean_threshold_pct
-        alloc_regressed = alloc_delta is not None and alloc_delta > alloc_threshold_bytes
-        mean_improved = mean_delta_pct is not None and mean_delta_pct < -mean_threshold_pct
-        alloc_improved = alloc_delta is not None and alloc_delta < -alloc_threshold_bytes
-        one_sided_alloc = (base.allocated_bytes is None) != (curr.allocated_bytes is None)
-        missing_measurement = mean_delta_pct is None or one_sided_alloc
-
-        if mean_regressed or alloc_regressed:
-            status = "REGRESSION"
-            regressions += 1
-        elif missing_measurement:
-            status = "INCOMPLETE"
-            incomplete += 1
-        elif mean_improved or alloc_improved:
-            status = "IMPROVED"
+        if base.mean_ns is None or curr.mean_ns is None:
+            status = "FAILED"
+            failed += 1
+            mean_delta_text = "N/A"
         else:
-            status = "OK"
+            mean_delta_pct: float | None = None
+            if base.mean_ns > 0:
+                mean_delta_pct = ((curr.mean_ns - base.mean_ns) / base.mean_ns) * 100.0
+            elif base.mean_ns == 0 and curr.mean_ns == 0:
+                mean_delta_pct = 0.0
 
-        mean_delta_text = f"{mean_delta_pct:+.2f}%" if mean_delta_pct is not None else "N/A"
+            mean_regressed = mean_delta_pct is not None and mean_delta_pct > mean_threshold_pct
+            alloc_regressed = alloc_delta is not None and alloc_delta > alloc_threshold_bytes
+            mean_improved = mean_delta_pct is not None and mean_delta_pct < -mean_threshold_pct
+            alloc_improved = alloc_delta is not None and alloc_delta < -alloc_threshold_bytes
+            one_sided_alloc = (base.allocated_bytes is None) != (curr.allocated_bytes is None)
+
+            if mean_regressed or alloc_regressed:
+                status = "REGRESSION"
+                regressions += 1
+            elif mean_delta_pct is None or one_sided_alloc:
+                status = "INCOMPLETE"
+                incomplete += 1
+            elif mean_improved or alloc_improved:
+                status = "IMPROVED"
+            else:
+                status = "OK"
+
+            mean_delta_text = f"{mean_delta_pct:+.2f}%" if mean_delta_pct is not None else "N/A"
+
         lines.append(
             f"| `{name}` | {format_duration_ns(base.mean_ns)} | {format_duration_ns(curr.mean_ns)} | "
             f"{mean_delta_text} | {format_bytes(base.allocated_bytes)} | "
             f"{format_bytes(curr.allocated_bytes)} | {format_signed_bytes(alloc_delta)} | {status} |"
         )
 
-    return "\n".join(lines) + "\n", regressions, incomplete
+    return "\n".join(lines) + "\n", regressions, incomplete, failed
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -293,12 +331,8 @@ def main(argv: list[str] | None = None) -> int:
         print("No BenchmarkDotNet Full JSON reports (*-report-full.json) found.", file=sys.stderr)
         return 2
 
-    try:
-        current_entries = load_entries(current_reports)
-    except ValueError as error:
-        print(str(error), file=sys.stderr)
-        return 2
-    if not current_entries:
+    current_raw = _load_raw_entries(current_reports)
+    if not current_raw:
         print("BenchmarkDotNet Full JSON reports contained no benchmark entries.", file=sys.stderr)
         return 2
 
@@ -310,12 +344,18 @@ def main(argv: list[str] | None = None) -> int:
         if not baseline_reports:
             print(f"No baseline Full JSON reports found under: {args.baseline}", file=sys.stderr)
             return 2
+        baseline_raw = _load_raw_entries(baseline_reports)
+        if not baseline_raw:
+            print(f"Baseline Full JSON reports contained no benchmark entries: {args.baseline}", file=sys.stderr)
+            return 2
+        qualified_names = _duplicate_base_names(current_raw, baseline_raw)
         try:
-            baseline_entries = load_entries(baseline_reports)
+            current_entries = _build_entries(current_raw, qualified_names)
+            baseline_entries = _build_entries(baseline_raw, qualified_names)
         except ValueError as error:
             print(str(error), file=sys.stderr)
             return 2
-        markdown, regressions, incomplete = render_comparison(
+        markdown, regressions, incomplete, failed_measurements = render_comparison(
             current_entries,
             baseline_entries,
             title=args.title,
@@ -323,6 +363,11 @@ def main(argv: list[str] | None = None) -> int:
             alloc_threshold_bytes=args.alloc_threshold,
         )
     else:
+        try:
+            current_entries = _build_entries(current_raw, _duplicate_base_names(current_raw))
+        except ValueError as error:
+            print(str(error), file=sys.stderr)
+            return 2
         markdown, failed_measurements = render_summary(current_entries, title=args.title)
 
     if args.output is not None:
@@ -336,9 +381,6 @@ def main(argv: list[str] | None = None) -> int:
     if incomplete > 0:
         print(f"Detected {incomplete} benchmark comparison(s) with incomplete measurements.", file=sys.stderr)
         if args.fail_on_regression:
-            return 1
-        # Missing timing measurements invalidate even non-gating comparisons.
-        if any(entry.mean_ns is None for entry in current_entries.values()):
             return 1
     if args.fail_on_regression and regressions > 0:
         print(f"Detected {regressions} benchmark regression(s).", file=sys.stderr)

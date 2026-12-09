@@ -101,8 +101,8 @@ public sealed class CoreAllocationContractTests
     [Test]
     public void BindableProperty_UnchangedReferenceValueSet_ShouldAllocateZeroBytes()
     {
-        const string steadyValue = "steady";
-        var property = new BindableProperty<string>(steadyValue);
+        var steadyValue = new SteadyToken();
+        var property = new BindableProperty<SteadyToken>(steadyValue);
         var notifications = 0;
         using var subscription = property.Register(_ => notifications++);
 
@@ -165,4 +165,9 @@ public sealed class CoreAllocationContractTests
         {
         }
     }
+
+    /// <summary>
+    ///     仅用于本测试夹具的私有引用令牌，避免与其他测试修改 <see cref="BindableProperty{T}.Comparer" /> 的静态状态耦合。
+    /// </summary>
+    private sealed class SteadyToken;
 }

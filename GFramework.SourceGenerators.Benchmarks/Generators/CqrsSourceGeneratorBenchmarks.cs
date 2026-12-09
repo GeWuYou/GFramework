@@ -1,9 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System;
 using System.Globalization;
-using System.Linq;
 using System.Text;
 using BenchmarkDotNet.Attributes;
 using GFramework.Cqrs.SourceGenerators.Cqrs;
@@ -148,31 +146,11 @@ public class CqrsSourceGeneratorBenchmarks
             helperTree);
         _editedCompilation = _baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree);
 
-        _warmDriver = CSharpGeneratorDriver
-            .Create(_generators, parseOptions: (CSharpParseOptions)handlersTree.Options)
-            .RunGeneratorsAndUpdateCompilation(_baseCompilation, out var outputCompilation, out _);
-
-        var runResult = _warmDriver.GetRunResult();
-        if (runResult.Diagnostics.Any(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
-        {
-            throw new InvalidOperationException("CQRS generator benchmark setup produced error diagnostics.");
-        }
-
-        if (!runResult.GeneratedTrees.Any(static tree =>
-                tree.ToString().Contains("ICqrsRequestInvokerProvider", StringComparison.Ordinal)))
-        {
-            throw new InvalidOperationException("CQRS generator benchmark setup did not emit request invoker metadata.");
-        }
-
-        var compileErrors = outputCompilation
-            .GetDiagnostics()
-            .Where(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .ToArray();
-        if (compileErrors.Length > 0)
-        {
-            throw new InvalidOperationException(
-                "CQRS generator benchmark output failed to compile: " + compileErrors[0].GetMessage(CultureInfo.InvariantCulture));
-        }
+        _warmDriver = GeneratorBenchmarkHelper.RunAndVerifyWarmSetup(
+            CSharpGeneratorDriver.Create(_generators, parseOptions: (CSharpParseOptions)handlersTree.Options),
+            _baseCompilation,
+            nameof(CqrsSourceGeneratorBenchmarks),
+            "ICqrsRequestInvokerProvider");
     }
 
     /// <summary>

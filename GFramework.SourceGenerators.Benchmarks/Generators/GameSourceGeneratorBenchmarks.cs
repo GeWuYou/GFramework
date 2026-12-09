@@ -50,6 +50,9 @@ public class GameSourceGeneratorBenchmarks
 
         namespace GFramework.Game.Config
         {
+            using System.Threading;
+            using System.Threading.Tasks;
+
             public sealed class YamlConfigLoader
             {
                 public YamlConfigLoader RegisterTable<TKey, TValue>(
@@ -62,6 +65,23 @@ public class GameSourceGeneratorBenchmarks
                 {
                     return this;
                 }
+            }
+
+            public static class YamlConfigTextSerializer
+            {
+                public static string Serialize<T>(T value) => string.Empty;
+            }
+
+            public static class YamlConfigTextValidator
+            {
+                public static void Validate(string tableName, string schemaPath, string yamlPath, string yamlText) { }
+
+                public static Task ValidateAsync(
+                    string tableName,
+                    string schemaPath,
+                    string yamlPath,
+                    string yamlText,
+                    CancellationToken cancellationToken = default) => Task.CompletedTask;
             }
         }
         """;
@@ -140,12 +160,14 @@ public class GameSourceGeneratorBenchmarks
             helperTree);
         _editedCompilation = _baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree);
 
-        _warmDriver = CSharpGeneratorDriver
-            .Create(
+        _warmDriver = GeneratorBenchmarkHelper.RunAndVerifyWarmSetup(
+            CSharpGeneratorDriver.Create(
                 generators: _generators,
                 additionalTexts: _additionalTexts,
-                parseOptions: (CSharpParseOptions)contractsTree.Options)
-            .RunGenerators(_baseCompilation);
+                parseOptions: (CSharpParseOptions)contractsTree.Options),
+            _baseCompilation,
+            nameof(GameSourceGeneratorBenchmarks),
+            "Monster");
     }
 
     /// <summary>

@@ -188,9 +188,116 @@ class BenchmarkCompareTests(unittest.TestCase):
 
             self.assertEqual(code, 1)
             report = out_buf.getvalue()
-            self.assertIn("`Bench.IncompleteStats` | 100.00 ns | N/A | N/A | 0 B | 0 B | 0 B | INCOMPLETE", report)
+            self.assertIn("`Bench.IncompleteStats` | 100.00 ns | N/A | N/A | 0 B | 0 B | 0 B | FAILED", report)
             self.assertIn("`Bench.IncompleteMemory` | 100.00 ns | 100.00 ns | +0.00% | N/A | 0 B | N/A | INCOMPLETE", report)
-            self.assertIn("Detected 2 benchmark comparison(s) with incomplete measurements.", err_buf.getvalue())
+            self.assertIn("Detected 1 benchmark(s) without valid timing measurements.", err_buf.getvalue())
+
+    def test_new_entry_without_timing_statistics_fails_even_with_fail_on_regression(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            base_dir = root / "base"
+            curr_dir = root / "curr"
+            _write_report(
+                base_dir,
+                "Suite-report-full.json",
+                [{"FullName": "Bench.Existing", "Statistics": {"Mean": 100.0}, "Memory": {"BytesAllocatedPerOperation": 0}}],
+            )
+            _write_report(
+                curr_dir,
+                "Suite-report-full.json",
+                [
+                    {"FullName": "Bench.Existing", "Statistics": {"Mean": 100.0}, "Memory": {"BytesAllocatedPerOperation": 0}},
+                    {"FullName": "Bench.BrokenNew", "Statistics": None, "Memory": None},
+                ],
+            )
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with mock.patch("sys.stdout", out_buf), mock.patch("sys.stderr", err_buf):
+                code = benchmark_compare.main(
+                    [str(curr_dir), "--baseline", str(base_dir), "--fail-on-regression"]
+                )
+
+            self.assertEqual(code, 1)
+            self.assertIn("`Bench.BrokenNew` | N/A | N/A | N/A | N/A | N/A | N/A | FAILED", out_buf.getvalue())
+            self.assertIn("Detected 1 benchmark(s) without valid timing measurements.", err_buf.getvalue())
+
+    def test_baseline_only_missing_timing_fails_even_without_fail_on_regression(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            base_dir = root / "base"
+            curr_dir = root / "curr"
+            _write_report(
+                base_dir,
+                "Suite-report-full.json",
+                [{"FullName": "Bench.BrokenBase", "Statistics": None, "Memory": {"BytesAllocatedPerOperation": 0}}],
+            )
+            _write_report(
+                curr_dir,
+                "Suite-report-full.json",
+                [{"FullName": "Bench.BrokenBase", "Statistics": {"Mean": 100.0}, "Memory": {"BytesAllocatedPerOperation": 0}}],
+            )
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with mock.patch("sys.stdout", out_buf), mock.patch("sys.stderr", err_buf):
+                code = benchmark_compare.main([str(curr_dir), "--baseline", str(base_dir)])
+
+            self.assertEqual(code, 1)
+            self.assertIn("`Bench.BrokenBase` | N/A | 100.00 ns | N/A | 0 B | 0 B | 0 B | FAILED", out_buf.getvalue())
+            self.assertIn("Detected 1 benchmark(s) without valid timing measurements.", err_buf.getvalue())
+
+    def test_shared_job_matches_across_multi_job_baseline_and_single_job_current(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            base_dir = root / "base"
+            curr_dir = root / "curr"
+            _write_report(
+                base_dir,
+                "Startup-report-full.json",
+                [
+                    {
+                        "FullName": "Bench.Startup",
+                        "DisplayInfo": "Bench.Startup: ColdStart",
+                        "Statistics": {"Mean": 1_000.0},
+                        "Memory": {"BytesAllocatedPerOperation": 64},
+                    },
+                    {
+                        "FullName": "Bench.Startup",
+                        "DisplayInfo": "Bench.Startup: Dry",
+                        "Statistics": {"Mean": 2_000.0},
+                        "Memory": {"BytesAllocatedPerOperation": 128},
+                    },
+                ],
+            )
+            _write_report(
+                curr_dir,
+                "Startup-report-full.json",
+                [
+                    {
+                        "FullName": "Bench.Startup",
+                        "DisplayInfo": "Bench.Startup: ColdStart",
+                        "Statistics": {"Mean": 1_500.0},
+                        "Memory": {"BytesAllocatedPerOperation": 64},
+                    },
+                ],
+            )
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with mock.patch("sys.stdout", out_buf), mock.patch("sys.stderr", err_buf):
+                code = benchmark_compare.main(
+                    [str(curr_dir), "--baseline", str(base_dir), "--fail-on-regression"]
+                )
+
+            self.assertEqual(code, 1)
+            report = out_buf.getvalue()
+            self.assertIn(
+                "`Bench.Startup [Bench.Startup: ColdStart]` | 1.00 us | 1.50 us | +50.00% | 64 B | 64 B | 0 B | REGRESSION",
+                report,
+            )
+            self.assertIn(
+                "`Bench.Startup [Bench.Startup: Dry]` | 2.00 us | N/A | N/A | 128 B | N/A | N/A | REMOVED",
+                report,
+            )
+            self.assertIn("Detected 1 benchmark regression(s).", err_buf.getvalue())
 
     def test_summary_fails_when_timing_statistics_missing(self):
         with tempfile.TemporaryDirectory() as folder:

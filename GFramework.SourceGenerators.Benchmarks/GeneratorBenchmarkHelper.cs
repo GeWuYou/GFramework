@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -71,6 +72,50 @@ internal static class GeneratorBenchmarkHelper
     public static AdditionalText CreateAdditionalText(string path, string content)
     {
         return new InMemoryAdditionalText(path, content);
+    }
+
+    /// <summary>
+    ///     执行首次源生成器预热运行，并校验零生成器错误、包含预期生成片段且生成后的编译零错误诊断。
+    /// </summary>
+    /// <param name="driver">待预热的 Roslyn 生成器驱动。</param>
+    /// <param name="compilation">输入编译上下文。</param>
+    /// <param name="benchmarkName">用于错误消息的基准名称。</param>
+    /// <param name="expectedGeneratedSnippet">生成源码中必须出现的特征片段。</param>
+    /// <returns>预热完成、可用于后续热缓存与增量基准的 <see cref="GeneratorDriver" />。</returns>
+    /// <exception cref="InvalidOperationException">当生成器报错、未产出预期源码或生成结果无法编译时抛出。</exception>
+    public static GeneratorDriver RunAndVerifyWarmSetup(
+        GeneratorDriver driver,
+        CSharpCompilation compilation,
+        string benchmarkName,
+        string expectedGeneratedSnippet)
+    {
+        var updatedDriver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out _);
+        var runResult = updatedDriver.GetRunResult();
+
+        var generatorError = runResult.Diagnostics.FirstOrDefault(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        if (generatorError is not null)
+        {
+            throw new InvalidOperationException(
+                $"{benchmarkName} setup produced generator error {generatorError.Id}: {generatorError.GetMessage(CultureInfo.InvariantCulture)}");
+        }
+
+        if (!runResult.GeneratedTrees.Any(tree =>
+                tree.ToString().Contains(expectedGeneratedSnippet, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"{benchmarkName} setup did not emit expected generated snippet '{expectedGeneratedSnippet}'.");
+        }
+
+        var compileError = outputCompilation
+            .GetDiagnostics()
+            .FirstOrDefault(static diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+        if (compileError is not null)
+        {
+            throw new InvalidOperationException(
+                $"{benchmarkName} generated output failed to compile ({compileError.Id}): {compileError.GetMessage(CultureInfo.InvariantCulture)}");
+        }
+
+        return updatedDriver;
     }
 
     private static ImmutableArray<MetadataReference> BuildRuntimeReferences()
