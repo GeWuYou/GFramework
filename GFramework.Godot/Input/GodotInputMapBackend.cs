@@ -8,6 +8,7 @@ namespace GFramework.Godot.Input;
 /// <summary>
 ///     基于 Godot `InputMap` 的默认后端实现。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 internal sealed class GodotInputMapBackend : IGodotInputMapBackend
 {
     private readonly Dictionary<string, List<InputBindingDescriptor>> _defaults;

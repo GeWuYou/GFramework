@@ -8,6 +8,7 @@ namespace GFramework.Godot.Text.Effects;
 /// </summary>
 [GlobalClass]
 [Tool]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class RichTextRedEffect : RichTextEffectBase
 {
     private static readonly Color RedColor = new(0.96f, 0.35f, 0.35f, 1.0f);

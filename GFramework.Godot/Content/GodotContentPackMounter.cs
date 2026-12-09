@@ -25,6 +25,7 @@ public sealed class GodotContentPackMounter
 
     /// <summary>Creates a startup mounter; a missing trust policy rejects every native pack.</summary>
     /// <param name="trustPolicy">Host-owned verification of package ID and actual lowercase SHA256 digest.</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes ProjectSettings.LoadResourcePack in live Godot runtime.")]
     public GodotContentPackMounter(Func<GodotContentPackDescriptor, string, bool>? trustPolicy = null)
         : this(trustPolicy, static path => ProjectSettings.LoadResourcePack(path, replaceFiles: false))
     {

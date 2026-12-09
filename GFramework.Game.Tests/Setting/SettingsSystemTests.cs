@@ -121,6 +121,85 @@ public sealed class SettingsSystemTests
         second.Verify(value => value.ApplyAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>验证 SettingsSystem 构造函数拒绝空模型，并验证 ApplyAsync 与 ResetAsync 的成功/失败契约。</summary>
+    [Test]
+    public async Task ApplyAsync_And_ResetAsync_ShouldCoordinateModelAndPropagateFailures()
+    {
+        Assert.Throws<ArgumentNullException>(() => _ = new SettingsSystem(null!));
+
+        var calls = new List<string>();
+        var target = new ResettableTestSettings(calls);
+        var model = new Mock<ISettingsModel>();
+        model.Setup(m => m.GetApplicator<ResettableTestSettings>()).Returns(target);
+        model.Setup(m => m.Reset<ResettableTestSettings>()).Callback(() => calls.Add("reset"));
+        var system = new SettingsSystem(model.Object);
+
+        await system.ResetAsync<ResettableTestSettings>().ConfigureAwait(false);
+        Assert.That(calls, Is.EqualTo(["reset", "apply"]));
+
+        var failingTarget = new FailingResettableSettings();
+        model.Setup(m => m.GetApplicator<FailingResettableSettings>()).Returns(failingTarget);
+        await Assert.CatchAsync<AggregateException>(() => system.ApplyAsync<FailingResettableSettings>()).ConfigureAwait(false);
+    }
+
+    /// <summary>同时实现设置数据与应用器的测试辅助类型。</summary>
+    private sealed class ResettableTestSettings(List<string> calls) : ISettingsData, IResetApplyAbleSettings
+    {
+        /// <summary>初始化无参测试实例以满足泛型约束。</summary>
+        public ResettableTestSettings()
+            : this([])
+        {
+        }
+
+        /// <inheritdoc />
+        public int Version => 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified => DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public ISettingsData Data => this;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(ResettableTestSettings);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default)
+        {
+            calls.Add("apply");
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+        }
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+    }
+
+    /// <summary>在单项应用时抛出异常的测试应用器。</summary>
+    private sealed class FailingResettableSettings : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => throw new NotSupportedException();
+
+        /// <inheritdoc />
+        public Type DataType => typeof(FailingResettableSettings);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) =>
+            Task.FromException(new InvalidOperationException("single-apply-failed"));
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+    }
+
     /// <summary>Emulates an engine-owned callback thread while keeping the test independent of an engine package.</summary>
     private sealed class DedicatedHostContext : SynchronizationContext, IDisposable
     {

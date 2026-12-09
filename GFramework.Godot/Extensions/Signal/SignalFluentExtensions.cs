@@ -8,6 +8,7 @@ namespace GFramework.Godot.Extensions.Signal;
 /// <summary>
 ///     为Godot Node节点提供信号相关的流畅API扩展方法
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public static class SignalFluentExtensions
 {
     /// <summary>

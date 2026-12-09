@@ -10,6 +10,7 @@ namespace GFramework.Godot.Extensions.Signal;
 /// </summary>
 /// <param name="target">要连接信号的目标节点</param>
 /// <param name="signal">要连接的信号名称</param>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public sealed class SignalBuilder(GodotObject target, StringName signal)
 {
     private GodotObject.ConnectFlags? _flags;

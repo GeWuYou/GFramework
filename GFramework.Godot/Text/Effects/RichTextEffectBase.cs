@@ -8,6 +8,7 @@ namespace GFramework.Godot.Text.Effects;
 ///     该基类只负责 Godot 适配细节，不承载业务语义分层。
 /// </summary>
 [Tool]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public abstract partial class RichTextEffectBase : RichTextEffect
 {
     /// <summary>

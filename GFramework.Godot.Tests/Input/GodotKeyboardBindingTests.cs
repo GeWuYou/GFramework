@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using Godot;
 using GFramework.Godot.Input;
 
@@ -48,8 +49,37 @@ public sealed class GodotKeyboardBindingTests
     [TestCase("key:49:3:0:0")]
     [TestCase("key:49:1:1:0")]
     [TestCase("key:49:0:0:1")]
+    [TestCase("mouse:49")]
+    [TestCase("key:not-a-number")]
+    [TestCase("key:49:abc:0:0")]
+    [TestCase("key:49:0:abc:0")]
+    [TestCase("key:49:0:0:abc")]
+    [TestCase("key:49:1:0:0:extra")]
+    [TestCase("key:49:2:0:1")]
     public void ParseRejectsInvalidKeyboardMatchFields(string code)
     {
         Assert.That(() => GodotKeyboardBinding.Parse(code), Throws.ArgumentException);
+    }
+
+    /// <summary>拒绝 CmdOrCtrl 与显式 Ctrl/Meta 冲突组合以及未知修饰位。</summary>
+    [Test]
+    public void ParseRejectsConflictingOrUnsupportedModifierMasks()
+    {
+        var cmdAndCtrl = (int)(KeyModifierMask.MaskCmdOrCtrl | KeyModifierMask.MaskCtrl);
+        var cmdAndMeta = (int)(KeyModifierMask.MaskCmdOrCtrl | KeyModifierMask.MaskMeta);
+        const int unsupported = 1;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                () => GodotKeyboardBinding.Parse(string.Create(CultureInfo.InvariantCulture, $"key:49:0:{cmdAndCtrl}:0")),
+                Throws.ArgumentException);
+            Assert.That(
+                () => GodotKeyboardBinding.Parse(string.Create(CultureInfo.InvariantCulture, $"key:49:0:{cmdAndMeta}:0")),
+                Throws.ArgumentException);
+            Assert.That(
+                () => GodotKeyboardBinding.Parse(string.Create(CultureInfo.InvariantCulture, $"key:49:0:{unsupported}:0")),
+                Throws.ArgumentException);
+        });
     }
 }

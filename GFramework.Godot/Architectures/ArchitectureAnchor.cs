@@ -9,6 +9,7 @@ namespace GFramework.Godot.Architectures;
 ///     架构锚点节点类，用于在Godot场景树中作为架构组件的根节点
 ///     该类提供了退出时的回调绑定功能，可以在节点从场景树中移除时执行清理操作
 /// </summary>
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class ArchitectureAnchor : Node
 {
     private Action? _onExit;

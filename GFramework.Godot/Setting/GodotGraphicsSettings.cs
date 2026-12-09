@@ -18,6 +18,7 @@ public class GodotGraphicsSettings(ISettingsModel model) : IResetApplyAbleSettin
     /// </summary>
     /// <param name="cancellationToken">Cancels before applying native changes.</param>
     /// <returns>已完成的任务；该实现只执行同步引擎调用，不会启动后台异步工作。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DisplayServer in live Godot runtime.")]
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

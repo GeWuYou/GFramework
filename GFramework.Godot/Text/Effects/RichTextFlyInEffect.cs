@@ -12,6 +12,7 @@ namespace GFramework.Godot.Text.Effects;
 /// <param name="animatedEffectsEnabled">是否允许动态效果实际生效。</param>
 [GlobalClass]
 [Tool]
+[System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class RichTextFlyInEffect(bool animatedEffectsEnabled = true) : RichTextEffectBase
 {
     private readonly bool _animatedEffectsEnabled = animatedEffectsEnabled;

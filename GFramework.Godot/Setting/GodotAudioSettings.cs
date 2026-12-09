@@ -21,6 +21,7 @@ public class GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
     /// </summary>
     /// <param name="cancellationToken">Cancels before applying native changes.</param>
     /// <returns>已完成的任务；该实现只执行同步音频总线更新。</returns>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot AudioServer in live Godot runtime.")]
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -56,6 +57,7 @@ public class GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
     /// </summary>
     /// <param name="busName">音频总线名称</param>
     /// <param name="linear">线性音量值（0-1之间）</param>
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot AudioServer in live Godot runtime.")]
     private static void SetBus(string busName, float linear)
     {
         // 获取音频总线索引
