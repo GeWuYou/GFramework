@@ -122,7 +122,12 @@ class ImpactTests(unittest.TestCase):
         self.assertFalse(plan["full"] or plan["docs"] or plan["tool"])
 
     def test_test_only_and_benchmark_only_changes_skip_pr_codeql(self):
-        for name in ("GFramework.Core.Tests/Example.cs", "GFramework.Cqrs.Benchmarks/Example.cs"):
+        for name in (
+            "GFramework.Core.Tests/Example.cs",
+            "GFramework.Benchmarks/Example.cs",
+            "GFramework.Cqrs.Benchmarks/Example.cs",
+            "GFramework.SourceGenerators.Benchmarks/Example.cs",
+        ):
             with self.subTest(name=name):
                 plan = self.change(name)
                 self.assertTrue(plan["dotnet"] and plan["lint"])
@@ -146,8 +151,10 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(
             plan["build_projects"],
             [
+                "GFramework.Benchmarks/GFramework.Benchmarks.csproj",
                 "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj",
                 "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj",
+                "GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj",
             ],
         )
         self.assertEqual(plan["test_projects"], [])

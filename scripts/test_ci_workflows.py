@@ -141,6 +141,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("sarif_file: megalinter-reports/megalinter-report.sarif", upload)
         self.assertIn("category: megalinter", upload)
 
+    def test_benchmark_workflow_covers_all_suites_and_renders_summary(self):
+        bench = (ROOT / ".github/workflows/benchmark.yml").read_text()
+        self.assertIn("  workflow_dispatch:\n", bench)
+        self.assertIn("  schedule:\n", bench)
+        self.assertIn("GFramework.Benchmarks/GFramework.Benchmarks.csproj", bench)
+        self.assertIn("GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj", bench)
+        self.assertIn("GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj", bench)
+        self.assertIn("python3 scripts/benchmark_compare.py benchmark-artifacts", bench)
+        self.assertIn('>> "$GITHUB_STEP_SUMMARY"', bench)
+        self.assertIn("BENCHMARK_FILTER: ${{ steps.plan.outputs.benchmark_filter }}", bench)
+        self.assertIn("CATEGORY_FILTER: ${{ steps.plan.outputs.category_filter }}", bench)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     只观察宿主构建与首个 publish 命中的额外开销，不把 fan-out 或自定义发布策略混入 startup 结论。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Startup")]
 public class NotificationStartupBenchmarks
 {
     private static readonly ILogger RuntimeLogger = CreateLogger(nameof(NotificationStartupBenchmarks));

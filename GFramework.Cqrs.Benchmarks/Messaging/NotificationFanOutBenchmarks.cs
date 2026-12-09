@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Threading;
@@ -23,6 +22,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     GFramework.CQRS 内置 <c>TaskWhenAllNotificationPublisher</c>、NuGet `Mediator` 与 MediatR 之间的开销。
 /// </summary>
 [Config(typeof(Config))]
+[BenchmarkCategory("Macro", "Allocation")]
 public class NotificationFanOutBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -45,7 +45,6 @@ public class NotificationFanOutBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "NotificationFanOut"));
             AddDiagnoser(MemoryDiagnoser.Default);

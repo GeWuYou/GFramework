@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Threading;
@@ -21,6 +20,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     对比单处理器 notification 在 GFramework.CQRS、NuGet `Mediator` 与 MediatR 之间的 publish 开销。
 /// </summary>
 [Config(typeof(Config))]
+[BenchmarkCategory("Micro", "Allocation")]
 public class NotificationBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -38,7 +38,6 @@ public class NotificationBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "Notification"));
             AddDiagnoser(MemoryDiagnoser.Default);

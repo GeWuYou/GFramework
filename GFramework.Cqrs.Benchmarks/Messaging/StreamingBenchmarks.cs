@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Collections.Generic;
@@ -30,6 +29,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     以便把“建流到首个元素”的固定成本与“完整枚举整个 stream”的总成本拆开观察。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Micro", "Allocation")]
 public class StreamingBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
@@ -73,7 +73,6 @@ public class StreamingBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "StreamRequest"));
             AddDiagnoser(MemoryDiagnoser.Default);

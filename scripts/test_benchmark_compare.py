@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+"""Unit tests for scripts/benchmark_compare.py."""
+from __future__ import annotations
+
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+import benchmark_compare
+
+
+def _write_report(directory: Path, filename: str, benchmarks: list[dict]) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / filename
+    path.write_text(json.dumps({"Title": filename, "Benchmarks": benchmarks}), encoding="utf-8")
+    return path
+
+
+class BenchmarkCompareTests(unittest.TestCase):
+    def test_summary_renders_scaled_units_and_writes_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            _write_report(
+                root / "results",
+                "Runtime-report-full.json",
+                [
+                    {
+                        "FullName": "GFramework.Benchmarks.Gameplay.StatEvaluatorBenchmarks.Evaluate_ReadOnlySpan [OperationCount=16]",
+                        "Statistics": {"Mean": 42.5, "StandardError": 0.4, "StandardDeviation": 1.2},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                    {
+                        "FullName": "GFramework.Benchmarks.Ecs.ArchRuntimeBenchmarks.Update_DirectNativePath [EntityCount=10000]",
+                        "Statistics": {"Mean": 1_250_000.0, "StandardError": 2_500.0, "StandardDeviation": 9_000.0},
+                        "Memory": {"BytesAllocatedPerOperation": 2048},
+                    },
+                ],
+            )
+            output = root / "summary.md"
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                code = benchmark_compare.main([str(root), "--title", "Custom Title", "--output", str(output)])
+
+            self.assertEqual(code, 0)
+            text = output.read_text(encoding="utf-8")
+            self.assertEqual(text, buf.getvalue())
+            self.assertIn("## Custom Title", text)
+            self.assertIn("42.50 ns", text)
+            self.assertIn("0 B", text)
+            self.assertIn("1.25 ms", text)
+            self.assertIn("2.00 KB", text)
+
+    def test_comparison_classifies_ok_improved_regression_new_and_removed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            base_dir = root / "base"
+            curr_dir = root / "curr"
+            _write_report(
+                base_dir,
+                "Suite-report-full.json",
+                [
+                    {
+                        "FullName": "Bench.Stable",
+                        "Statistics": {"Mean": 100.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                    {
+                        "FullName": "Bench.Faster",
+                        "Statistics": {"Mean": 200.0},
+                        "Memory": {"BytesAllocatedPerOperation": 64},
+                    },
+                    {
+                        "FullName": "Bench.Slower",
+                        "Statistics": {"Mean": 100.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                    {
+                        "FullName": "Bench.AllocRegression",
+                        "Statistics": {"Mean": 100.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                    {
+                        "FullName": "Bench.OldRemoved",
+                        "Statistics": {"Mean": 50.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                ],
+            )
+            _write_report(
+                curr_dir,
+                "Suite-report-full.json",
+                [
+                    {
+                        "FullName": "Bench.Stable",
+                        "Statistics": {"Mean": 105.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                    {
+                        "FullName": "Bench.Faster",
+                        "Statistics": {"Mean": 120.0},
+                        "Memory": {"BytesAllocatedPerOperation": 64},
+                    },
+                    {
+                        "FullName": "Bench.Slower",
+                        "Statistics": {"Mean": 135.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                    {
+                        "FullName": "Bench.AllocRegression",
+                        "Statistics": {"Mean": 100.0},
+                        "Memory": {"BytesAllocatedPerOperation": 32},
+                    },
+                    {
+                        "FullName": "Bench.BrandNew",
+                        "Statistics": {"Mean": 25.0},
+                        "Memory": {"BytesAllocatedPerOperation": 0},
+                    },
+                ],
+            )
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with mock.patch("sys.stdout", out_buf), mock.patch("sys.stderr", err_buf):
+                code = benchmark_compare.main(
+                    [str(curr_dir), "--baseline", str(base_dir), "--mean-threshold", "15", "--fail-on-regression"]
+                )
+
+            self.assertEqual(code, 1)
+            report = out_buf.getvalue()
+            self.assertIn("`Bench.Stable` | 100.00 ns | 105.00 ns | +5.00% | 0 B | 0 B | 0 B | OK", report)
+            self.assertIn("`Bench.Faster` | 200.00 ns | 120.00 ns | -40.00% | 64 B | 64 B | 0 B | IMPROVED", report)
+            self.assertIn("`Bench.Slower` | 100.00 ns | 135.00 ns | +35.00% | 0 B | 0 B | 0 B | REGRESSION", report)
+            self.assertIn("`Bench.AllocRegression` | 100.00 ns | 100.00 ns | +0.00% | 0 B | 32 B | +32 B | REGRESSION", report)
+            self.assertIn("`Bench.BrandNew` | N/A | 25.00 ns | N/A | N/A | 0 B | N/A | NEW", report)
+            self.assertIn("`Bench.OldRemoved` | 50.00 ns | N/A | N/A | 0 B | N/A | N/A | REMOVED", report)
+            self.assertIn("Detected 2 benchmark regression(s).", err_buf.getvalue())
+
+    def test_missing_reports_exits_with_code_2(self):
+        with tempfile.TemporaryDirectory() as folder:
+            err_buf = io.StringIO()
+            with mock.patch("sys.stderr", err_buf):
+                code = benchmark_compare.main([folder])
+            self.assertEqual(code, 2)
+            self.assertIn("No BenchmarkDotNet Full JSON reports", err_buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

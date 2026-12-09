@@ -5,7 +5,6 @@ using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Columns;
 using BenchmarkDotNet.Configs;
 using BenchmarkDotNet.Diagnosers;
-using BenchmarkDotNet.Jobs;
 using BenchmarkDotNet.Order;
 using System;
 using System.Collections.Generic;
@@ -29,6 +28,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 ///     <see cref="StreamObservation.DrainAll" /> 则保留原有完整枚举口径。
 /// </remarks>
 [Config(typeof(Config))]
+[BenchmarkCategory("Micro", "Allocation")]
 public class StreamInvokerBenchmarks
 {
     private BenchmarkServiceHost _reflectionContainer = null!;
@@ -74,7 +74,6 @@ public class StreamInvokerBenchmarks
     {
         public Config()
         {
-            AddJob(Job.Default);
             AddColumnProvider(DefaultColumnProviders.Instance);
             AddColumn(new CustomColumn("Scenario", static (_, _) => "StreamInvoker"));
             AddDiagnoser(MemoryDiagnoser.Default);
