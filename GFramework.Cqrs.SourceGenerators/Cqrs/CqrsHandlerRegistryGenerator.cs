@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.SourceGenerators.Common.Constants;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Cqrs.SourceGenerators.Cqrs;
 
@@ -63,12 +64,33 @@ isEnabledByDefault: true);
         var handlerCandidates = context.SyntaxProvider.CreateSyntaxProvider(
                 static (node, _) => IsHandlerCandidate(node),
                 static (syntaxContext, _) => TransformHandlerCandidate(syntaxContext))
-            .Where(static candidate => candidate is not null)
-            .Collect();
+            .Collect()
+            .Select(static (candidates, _) => ToEquatableCandidates(candidates));
 
         context.RegisterSourceOutput(
             generationEnvironment.Combine(handlerCandidates),
             static (productionContext, pair) => Execute(productionContext, pair.Left, pair.Right));
+    }
+
+    private static EquatableArray<HandlerCandidateAnalysis> ToEquatableCandidates(
+        ImmutableArray<HandlerCandidateAnalysis?> candidates)
+    {
+        if (candidates.IsDefaultOrEmpty)
+            return EquatableArray<HandlerCandidateAnalysis>.Empty;
+
+        ImmutableArray<HandlerCandidateAnalysis>.Builder? builder = null;
+        foreach (var candidate in candidates)
+        {
+            if (!candidate.HasValue)
+                continue;
+
+            builder ??= ImmutableArray.CreateBuilder<HandlerCandidateAnalysis>();
+            builder.Add(candidate.Value);
+        }
+
+        return builder is null
+            ? EquatableArray<HandlerCandidateAnalysis>.Empty
+            : new EquatableArray<HandlerCandidateAnalysis>(builder.ToImmutable());
     }
 
     private static GenerationEnvironment CreateGenerationEnvironment(Compilation compilation)
@@ -123,10 +145,23 @@ isEnabledByDefault: true);
 
     private static bool IsHandlerCandidate(SyntaxNode node)
     {
-        return node is TypeDeclarationSyntax
+        if (node is not (ClassDeclarationSyntax or StructDeclarationSyntax or RecordDeclarationSyntax))
+            return false;
+
+        var typeDeclaration = (TypeDeclarationSyntax)node;
+        if (typeDeclaration.BaseList is not { Types.Count: > 0 })
+            return false;
+
+        if (typeDeclaration.TypeParameterList is { Parameters.Count: > 0 })
+            return false;
+
+        foreach (var modifier in typeDeclaration.Modifiers)
         {
-            BaseList.Types.Count: > 0,
-        };
+            if (modifier.IsKind(SyntaxKind.AbstractKeyword))
+                return false;
+        }
+
+        return true;
     }
 
     private static HandlerCandidateAnalysis? TransformHandlerCandidate(GeneratorSyntaxContext context)
@@ -155,9 +190,26 @@ isEnabledByDefault: true);
     /// <returns>可由 CQRS 注册器生成器处理的 handler 接口集合。</returns>
     private static ImmutableArray<INamedTypeSymbol> GetSupportedHandlerInterfaces(INamedTypeSymbol type)
     {
-        return [.. type.AllInterfaces
-            .Where(IsSupportedHandlerInterface)
-            .OrderBy(GetTypeSortKey, StringComparer.Ordinal)];
+        List<INamedTypeSymbol>? matches = null;
+        foreach (var interfaceType in type.AllInterfaces)
+        {
+            if (!IsSupportedHandlerInterface(interfaceType))
+                continue;
+
+            matches ??= [];
+            matches.Add(interfaceType);
+        }
+
+        if (matches is null)
+            return [];
+
+        if (matches.Count > 1)
+        {
+            matches.Sort(static (left, right) =>
+                StringComparer.Ordinal.Compare(GetTypeSortKey(left), GetTypeSortKey(right)));
+        }
+
+        return [.. matches];
     }
 
     /// <summary>
@@ -288,16 +340,11 @@ isEnabledByDefault: true);
         INamedTypeSymbol handlerInterface,
         out RequestInvokerRegistrationSpec requestInvokerRegistration)
     {
-        if (!string.Equals(
-                handlerInterface.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                $"global::{CqrsContractsNamespace}.IRequestHandler<TRequest, TResponse>",
-                StringComparison.Ordinal))
-        {
-            requestInvokerRegistration = default;
-            return false;
-        }
-
-        if (handlerInterface.TypeArguments.Length != 2)
+        var original = handlerInterface.OriginalDefinition;
+        if (handlerInterface.TypeArguments.Length != 2 ||
+            !string.Equals(original.Name, "IRequestHandler", StringComparison.Ordinal) ||
+            original.ContainingType is not null ||
+            !IsCqrsContractsNamespace(original.ContainingNamespace))
         {
             requestInvokerRegistration = default;
             return false;
@@ -316,16 +363,11 @@ isEnabledByDefault: true);
         INamedTypeSymbol handlerInterface,
         out StreamInvokerRegistrationSpec streamInvokerRegistration)
     {
-        if (!string.Equals(
-                handlerInterface.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                $"global::{CqrsContractsNamespace}.IStreamRequestHandler<TRequest, TResponse>",
-                StringComparison.Ordinal))
-        {
-            streamInvokerRegistration = default;
-            return false;
-        }
-
-        if (handlerInterface.TypeArguments.Length != 2)
+        var original = handlerInterface.OriginalDefinition;
+        if (handlerInterface.TypeArguments.Length != 2 ||
+            !string.Equals(original.Name, "IStreamRequestHandler", StringComparison.Ordinal) ||
+            original.ContainingType is not null ||
+            !IsCqrsContractsNamespace(original.ContainingNamespace))
         {
             streamInvokerRegistration = default;
             return false;
@@ -372,7 +414,7 @@ isEnabledByDefault: true);
     private static void Execute(
         SourceProductionContext context,
         GenerationEnvironment generationEnvironment,
-        ImmutableArray<HandlerCandidateAnalysis?> candidates)
+        EquatableArray<HandlerCandidateAnalysis> candidates)
     {
         if (!generationEnvironment.GenerationEnabled)
             return;
@@ -466,7 +508,7 @@ isEnabledByDefault: true);
     }
 
     private static List<ImplementationRegistrationSpec> CollectRegistrations(
-        ImmutableArray<HandlerCandidateAnalysis?> candidates)
+        EquatableArray<HandlerCandidateAnalysis> candidates)
     {
         var registrations = new List<ImplementationRegistrationSpec>();
 
@@ -476,10 +518,7 @@ isEnabledByDefault: true);
 
         foreach (var candidate in candidates)
         {
-            if (candidate is null)
-                continue;
-
-            uniqueCandidates[candidate.Value.ImplementationTypeDisplayName] = candidate.Value;
+            uniqueCandidates[candidate.ImplementationTypeDisplayName] = candidate;
         }
 
         foreach (var candidate in uniqueCandidates.Values)
@@ -738,35 +777,42 @@ isEnabledByDefault: true);
         if (!interfaceType.IsGenericType)
             return false;
 
-        var definitionMetadataName = GetFullyQualifiedMetadataName(interfaceType.OriginalDefinition);
-        return string.Equals(definitionMetadataName, IRequestHandlerMetadataName, StringComparison.Ordinal) ||
-               string.Equals(definitionMetadataName, INotificationHandlerMetadataName, StringComparison.Ordinal) ||
-               string.Equals(definitionMetadataName, IStreamRequestHandlerMetadataName, StringComparison.Ordinal);
+        var original = interfaceType.OriginalDefinition;
+        if (original.ContainingType is not null)
+            return false;
+
+        var arity = original.Arity;
+        if (!((arity == 2 &&
+               (string.Equals(original.Name, "IRequestHandler", StringComparison.Ordinal) ||
+                string.Equals(original.Name, "IStreamRequestHandler", StringComparison.Ordinal))) ||
+              (arity == 1 &&
+               string.Equals(original.Name, "INotificationHandler", StringComparison.Ordinal))))
+        {
+            return false;
+        }
+
+        return IsCqrsContractsNamespace(original.ContainingNamespace);
     }
 
-    private static string GetFullyQualifiedMetadataName(INamedTypeSymbol type)
+    private static bool IsCqrsContractsNamespace(INamespaceSymbol? ns)
     {
-        var nestedTypes = new Stack<string>();
-        for (var current = type; current is not null; current = current.ContainingType)
+        return ns is
         {
-            nestedTypes.Push(current.MetadataName);
-        }
-
-        var builder = new StringBuilder();
-        if (!type.ContainingNamespace.IsGlobalNamespace)
-        {
-            builder.Append(type.ContainingNamespace.ToDisplayString());
-            builder.Append('.');
-        }
-
-        while (nestedTypes.Count > 0)
-        {
-            builder.Append(nestedTypes.Pop());
-            if (nestedTypes.Count > 0)
-                builder.Append('.');
-        }
-
-        return builder.ToString();
+            Name: "Cqrs",
+            ContainingNamespace:
+            {
+                Name: "Abstractions",
+                ContainingNamespace:
+                {
+                    Name: "Cqrs",
+                    ContainingNamespace:
+                    {
+                        Name: "GFramework",
+                        ContainingNamespace.IsGlobalNamespace: true,
+                    },
+                },
+            },
+        };
     }
 
     private static string GetReflectionTypeMetadataName(INamedTypeSymbol type)

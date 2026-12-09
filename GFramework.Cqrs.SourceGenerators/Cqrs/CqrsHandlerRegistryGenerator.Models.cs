@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.SourceGenerators.Common.Incremental;
+
 namespace GFramework.Cqrs.SourceGenerators.Cqrs;
 
 /// <summary>
@@ -96,7 +98,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         RuntimeTypeReferenceSpec? ArrayElementTypeReference,
         int ArrayRank,
         RuntimeTypeReferenceSpec? GenericTypeDefinitionReference,
-        ImmutableArray<RuntimeTypeReferenceSpec> GenericTypeArguments)
+        EquatableArray<RuntimeTypeReferenceSpec> GenericTypeArguments)
     {
         /// <summary>
         ///     创建一个可直接通过 <c>typeof(...)</c> 表达的类型引用。
@@ -110,7 +112,7 @@ ReflectionAssemblyName: null,
 ArrayElementTypeReference: null,
                 0,
 GenericTypeDefinitionReference: null,
-                []);
+                EquatableArray<RuntimeTypeReferenceSpec>.Empty);
         }
 
         /// <summary>
@@ -125,7 +127,7 @@ ReflectionAssemblyName: null,
 ArrayElementTypeReference: null,
                 0,
 GenericTypeDefinitionReference: null,
-                []);
+                EquatableArray<RuntimeTypeReferenceSpec>.Empty);
         }
 
         /// <summary>
@@ -142,7 +144,7 @@ TypeDisplayName: null,
 ArrayElementTypeReference: null,
                 0,
 GenericTypeDefinitionReference: null,
-                []);
+                EquatableArray<RuntimeTypeReferenceSpec>.Empty);
         }
 
         /// <summary>
@@ -157,7 +159,7 @@ ReflectionAssemblyName: null,
                 elementTypeReference,
                 arrayRank,
 GenericTypeDefinitionReference: null,
-                []);
+                EquatableArray<RuntimeTypeReferenceSpec>.Empty);
         }
 
         /// <summary>
@@ -165,7 +167,7 @@ GenericTypeDefinitionReference: null,
         /// </summary>
         public static RuntimeTypeReferenceSpec FromConstructedGeneric(
             RuntimeTypeReferenceSpec genericTypeDefinitionReference,
-            ImmutableArray<RuntimeTypeReferenceSpec> genericTypeArguments)
+            EquatableArray<RuntimeTypeReferenceSpec> genericTypeArguments)
         {
             return new RuntimeTypeReferenceSpec(
 TypeDisplayName: null,
@@ -181,7 +183,7 @@ ArrayElementTypeReference: null,
     private readonly record struct PreciseReflectedRegistrationSpec(
         string OpenHandlerTypeDisplayName,
         string HandlerInterfaceLogName,
-        ImmutableArray<RuntimeTypeReferenceSpec> ServiceTypeArguments);
+        EquatableArray<RuntimeTypeReferenceSpec> ServiceTypeArguments);
 
     /// <summary>
     ///     描述单个程序集级 reflection fallback 特性实例的发射内容。

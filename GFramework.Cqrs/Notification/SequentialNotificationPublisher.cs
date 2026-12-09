@@ -22,16 +22,72 @@ public sealed class SequentialNotificationPublisher : INotificationPublisher
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>表示通知发布完成的值任务。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="context" /> 为 <see langword="null" />。</exception>
-    public async ValueTask PublishAsync<TNotification>(
+    public ValueTask PublishAsync<TNotification>(
         NotificationPublishContext<TNotification> context,
         CancellationToken cancellationToken = default)
         where TNotification : INotification
     {
-        ArgumentNullException.ThrowIfNull(context);
-
-        foreach (var handler in context.Handlers)
+        try
         {
-            await context.InvokeHandlerAsync(handler, cancellationToken).ConfigureAwait(false);
+            ArgumentNullException.ThrowIfNull(context);
+
+            var handlers = context.Handlers;
+            if (handlers is object[] handlerArray)
+            {
+                for (var i = 0; i < handlerArray.Length; i++)
+                {
+                    var task = context.InvokeHandlerAsync(handlerArray[i], cancellationToken);
+                    if (!task.IsCompletedSuccessfully)
+                    {
+                        return task.IsCompleted
+                            ? task
+                            : ContinuePublishAsync(task, context, handlerArray, i + 1, cancellationToken);
+                    }
+
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+                    task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                }
+
+                return ValueTask.CompletedTask;
+            }
+
+            for (var i = 0; i < handlers.Count; i++)
+            {
+                var task = context.InvokeHandlerAsync(handlers[i], cancellationToken);
+                if (!task.IsCompletedSuccessfully)
+                {
+                    return task.IsCompleted
+                        ? task
+                        : ContinuePublishAsync(task, context, handlers, i + 1, cancellationToken);
+                }
+
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+            }
+
+            return ValueTask.CompletedTask;
+        }
+        catch (Exception exception)
+        {
+            return ValueTask.FromException(exception);
+        }
+    }
+
+    private static async ValueTask ContinuePublishAsync<TNotification>(
+        ValueTask pendingTask,
+        NotificationPublishContext<TNotification> context,
+        IReadOnlyList<object> handlers,
+        int nextIndex,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        await pendingTask.ConfigureAwait(false);
+
+        for (var i = nextIndex; i < handlers.Count; i++)
+        {
+            await context.InvokeHandlerAsync(handlers[i], cancellationToken).ConfigureAwait(false);
         }
     }
 }

@@ -59,6 +59,9 @@ internal sealed class CqrsDispatcher(
     private static readonly WeakTypePairCache<RequestDispatchBindingBox>
         RequestDispatchBindings = new();
 
+    // 静态类型缓存：避免解析通知发布器时每次反射构造 IEnumerable<INotificationPublisher>。
+    private static readonly Type EnumerableNotificationPublisherType = typeof(IEnumerable<INotificationPublisher>);
+
     // 静态方法定义缓存：这些反射查找与消息类型无关，只需解析一次即可复用。
     private static readonly MethodInfo RequestHandlerInvokerMethodDefinition = typeof(CqrsDispatcher)
         .GetMethod(nameof(InvokeRequestHandlerAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -89,30 +92,113 @@ internal sealed class CqrsDispatcher(
     /// <typeparam name="TNotification">通知类型。</typeparam>
     /// <param name="notification">通知对象。</param>
     /// <param name="cancellationToken">取消令牌。</param>
-    public async ValueTask PublishAsync<TNotification>(
+    public ValueTask PublishAsync<TNotification>(
         TNotification notification,
         CancellationToken cancellationToken = default)
         where TNotification : INotification
     {
-        ArgumentNullException.ThrowIfNull(notification);
-
-        var notificationType = notification.GetType();
-        var dispatchBinding = NotificationDispatchBindings.GetOrAdd(
-            notificationType,
-            static notificationType => CreateNotificationDispatchBinding(notificationType));
-        var handlers = ResolveHandlers(dispatchBinding.HandlerType);
-
-        if (handlers.Count == 0)
+        try
         {
-            if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+            ArgumentNullException.ThrowIfNull(notification);
+
+            var notificationType = notification.GetType();
+            var dispatchBinding = NotificationDispatchBindings.GetOrAdd(
+                notificationType,
+                static cachedNotificationType => CreateNotificationDispatchBinding(cachedNotificationType));
+            var handlers = ResolveServices(dispatchBinding.EnumerableHandlerType);
+
+            if (handlers.Count == 0)
             {
-                logger.LogDebug("No CQRS notification handler registered for {NotificationType}.", notificationType.FullName);
+                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+                {
+                    logger.LogDebug("No CQRS notification handler registered for {NotificationType}.", notificationType.FullName);
+                }
+
+                return ValueTask.CompletedTask;
             }
-            return;
+
+            var publisher = ResolveNotificationPublisher();
+            if (publisher is SequentialNotificationPublisher)
+            {
+                return PublishSequentialAsync(notification, handlers, dispatchBinding.Invoker, cancellationToken);
+            }
+
+            var publishContext = CreateNotificationPublishContext(notification, handlers, dispatchBinding.Invoker);
+            return publisher.PublishAsync(publishContext, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            // 保留旧 async 实现的 faulted-ValueTask 失败语义，同时为同步完成热路径省去状态机分配。
+            return ValueTask.FromException(exception);
+        }
+    }
+
+    /// <summary>
+    ///     按顺序执行已解析通知处理器，在全部同步完成时保持零额外状态机与发布上下文分配。
+    /// </summary>
+    private static ValueTask PublishSequentialAsync<TNotification>(
+        TNotification notification,
+        IReadOnlyList<object> handlers,
+        NotificationInvoker invoker,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        object notificationObject = notification;
+        if (handlers is object[] handlerArray)
+        {
+            for (var i = 0; i < handlerArray.Length; i++)
+            {
+                var task = invoker(handlerArray[i], notificationObject, cancellationToken);
+                if (!task.IsCompletedSuccessfully)
+                {
+                    return task.IsCompleted
+                        ? task
+                        : ContinuePublishSequentialAsync(task, notificationObject, handlerArray, invoker, i + 1, cancellationToken);
+                }
+
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+            }
+
+            return ValueTask.CompletedTask;
         }
 
-        var publishContext = CreateNotificationPublishContext(notification, handlers, dispatchBinding.Invoker);
-        await ResolveNotificationPublisher().PublishAsync(publishContext, cancellationToken).ConfigureAwait(false);
+        for (var i = 0; i < handlers.Count; i++)
+        {
+            var task = invoker(handlers[i], notificationObject, cancellationToken);
+            if (!task.IsCompletedSuccessfully)
+            {
+                return task.IsCompleted
+                    ? task
+                    : ContinuePublishSequentialAsync(task, notificationObject, handlers, invoker, i + 1, cancellationToken);
+            }
+
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+            task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    ///     当某个顺序通知处理器异步挂起时，继续依次执行剩余处理器并在首个失败处停止。
+    /// </summary>
+    private static async ValueTask ContinuePublishSequentialAsync(
+        ValueTask pendingTask,
+        object notification,
+        IReadOnlyList<object> handlers,
+        NotificationInvoker invoker,
+        int nextIndex,
+        CancellationToken cancellationToken)
+    {
+        await pendingTask.ConfigureAwait(false);
+
+        for (var i = nextIndex; i < handlers.Count; i++)
+        {
+            await invoker(handlers[i], notification, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -140,7 +226,11 @@ internal sealed class CqrsDispatcher(
                 return dispatchBinding.RequestInvoker(handler, request, cancellationToken);
             }
 
-            var behaviors = ResolveHandlers(dispatchBinding.BehaviorType);
+            var behaviors = ResolveServices(dispatchBinding.EnumerableBehaviorType);
+            if (behaviors.Count == 0)
+            {
+                return dispatchBinding.RequestInvoker(handler, request, cancellationToken);
+            }
 
             return dispatchBinding.GetPipelineExecutor(behaviors.Count)
                 .Invoke(handler, behaviors, dispatchBinding.RequestInvoker, request, cancellationToken);
@@ -190,7 +280,11 @@ internal sealed class CqrsDispatcher(
             return dispatchBinding.StreamInvoker(handler, request, cancellationToken);
         }
 
-        var behaviors = ResolveHandlers(dispatchBinding.BehaviorType);
+        var behaviors = ResolveServices(dispatchBinding.EnumerableBehaviorType);
+        if (behaviors.Count == 0)
+        {
+            return dispatchBinding.StreamInvoker(handler, request, cancellationToken);
+        }
 
         return dispatchBinding.GetPipelineExecutor(behaviors.Count)
             .Invoke(handler, behaviors, dispatchBinding.StreamInvoker, request, cancellationToken);
@@ -212,13 +306,90 @@ internal sealed class CqrsDispatcher(
     }
 
     /// <summary>
-    ///     从标准 provider 解析指定服务类型的全部实例。
+    ///     通过预缓存的 <c>IEnumerable&lt;T&gt;</c> 服务类型零拷贝解析全部非空实例。
     /// </summary>
-    /// <param name="serviceType">目标服务类型。</param>
-    /// <returns>已解析实例的只读列表；无注册时为空列表。</returns>
-    private IReadOnlyList<object> ResolveHandlers(Type serviceType)
+    /// <param name="enumerableServiceType">已闭合的 <see cref="IEnumerable{T}" /> 服务类型。</param>
+    /// <returns>已解析的非空实例只读列表；无注册时返回空数组。</returns>
+    private IReadOnlyList<object> ResolveServices(Type enumerableServiceType)
     {
-        return [.. provider.GetServices(serviceType).OfType<object>()];
+        var resolved = provider.GetService(enumerableServiceType);
+        if (resolved is null)
+            return [];
+
+        if (resolved is object[] array)
+            return FilterNonNullArrayIfNeeded(array);
+
+        if (resolved is IReadOnlyList<object> readOnlyList)
+            return FilterNonNullListIfNeeded(readOnlyList);
+
+        if (resolved is System.Collections.IEnumerable enumerable)
+            return MaterializeNonNullItems(enumerable);
+
+        return [];
+    }
+
+    private static IReadOnlyList<object> FilterNonNullArrayIfNeeded(object[] array)
+    {
+        if (array.Length == 0)
+            return [];
+
+        for (var i = 0; i < array.Length; i++)
+        {
+            if (array[i] is not null)
+                continue;
+
+            var filtered = new List<object>(array.Length - 1);
+            for (var j = 0; j < i; j++)
+                filtered.Add(array[j]);
+            for (var j = i + 1; j < array.Length; j++)
+            {
+                if (array[j] is not null)
+                    filtered.Add(array[j]);
+            }
+
+            return filtered.Count == 0 ? Array.Empty<object>() : filtered;
+        }
+
+        return array;
+    }
+
+    private static IReadOnlyList<object> FilterNonNullListIfNeeded(IReadOnlyList<object> list)
+    {
+        if (list.Count == 0)
+            return [];
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] is not null)
+                continue;
+
+            var filtered = new List<object>(list.Count - 1);
+            for (var j = 0; j < i; j++)
+                filtered.Add(list[j]);
+            for (var j = i + 1; j < list.Count; j++)
+            {
+                if (list[j] is not null)
+                    filtered.Add(list[j]);
+            }
+
+            return filtered.Count == 0 ? Array.Empty<object>() : filtered;
+        }
+
+        return list;
+    }
+
+    private static IReadOnlyList<object> MaterializeNonNullItems(System.Collections.IEnumerable enumerable)
+    {
+        List<object>? list = null;
+        foreach (var item in enumerable)
+        {
+            if (item is not null)
+            {
+                (list ??= []).Add(item);
+            }
+        }
+
+        return list is null ? Array.Empty<object>() : list;
     }
 
     /// <summary>
@@ -262,7 +433,7 @@ internal sealed class CqrsDispatcher(
             return resolvedNotificationPublisher;
         }
 
-        var registeredPublishers = ResolveHandlers(typeof(INotificationPublisher));
+        var registeredPublishers = ResolveServices(EnumerableNotificationPublisherType);
         resolvedNotificationPublisher = registeredPublishers.Count switch
         {
             0 => new SequentialNotificationPublisher(),
@@ -615,11 +786,22 @@ internal sealed class CqrsDispatcher(
         CancellationToken cancellationToken)
         where TRequest : IRequest<TResponse>
     {
-        var invocation = new RequestPipelineInvocation<TRequest, TResponse>(
-            handler,
-            requestInvoker,
-            behaviors);
-        return invocation.InvokeAsync((TRequest)request, cancellationToken);
+        if (behaviors.Count == 0)
+        {
+            return requestInvoker(handler, request, cancellationToken);
+        }
+
+        var terminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
+        MessageHandlerDelegate<TRequest, TResponse> next = terminal.InvokeAsync;
+        for (var i = behaviors.Count - 1; i >= 1; i--)
+        {
+            next = new RequestPipelineStep<TRequest, TResponse>(
+                (IPipelineBehavior<TRequest, TResponse>)behaviors[i],
+                next).InvokeAsync;
+        }
+
+        return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+            .Handle((TRequest)request, next, cancellationToken);
     }
 
     /// <summary>
@@ -662,11 +844,22 @@ internal sealed class CqrsDispatcher(
         CancellationToken cancellationToken)
         where TRequest : IStreamRequest<TResponse>
     {
-        var invocation = new StreamPipelineInvocation<TRequest, TResponse>(
-            (IStreamRequestHandler<TRequest, TResponse>)handler,
-            streamInvoker,
-            behaviors);
-        return invocation.Invoke((TRequest)request, cancellationToken);
+        if (behaviors.Count == 0)
+        {
+            return streamInvoker(handler, request, cancellationToken);
+        }
+
+        var terminal = new TerminalStreamStep<TRequest, TResponse>(handler, streamInvoker);
+        StreamMessageHandlerDelegate<TRequest, TResponse> next = terminal.Invoke;
+        for (var i = behaviors.Count - 1; i >= 1; i--)
+        {
+            next = new StreamPipelineStep<TRequest, TResponse>(
+                (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[i],
+                next).Invoke;
+        }
+
+        return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
+            .Handle((TRequest)request, next, cancellationToken);
     }
 
     private delegate ValueTask<TResponse> RequestInvoker<TResponse>(
@@ -821,6 +1014,11 @@ internal sealed class CqrsDispatcher(
         public Type HandlerType { get; } = handlerType;
 
         /// <summary>
+        ///     获取用于批量解析通知处理器的 <see cref="IEnumerable{T}" /> 服务类型。
+        /// </summary>
+        public Type EnumerableHandlerType { get; } = typeof(IEnumerable<>).MakeGenericType(handlerType);
+
+        /// <summary>
         ///     获取执行通知处理器的强类型调用委托。
         /// </summary>
         public NotificationInvoker Invoker { get; } = invoker;
@@ -857,6 +1055,11 @@ internal sealed class CqrsDispatcher(
         ///     获取 stream pipeline 行为在容器中的服务类型。
         /// </summary>
         public Type BehaviorType { get; } = behaviorType;
+
+        /// <summary>
+        ///     获取用于批量解析 stream pipeline 行为的 <see cref="IEnumerable{T}" /> 服务类型。
+        /// </summary>
+        public Type EnumerableBehaviorType { get; } = typeof(IEnumerable<>).MakeGenericType(behaviorType);
 
         /// <summary>
         ///     获取执行流式请求处理器的调用委托。
@@ -912,6 +1115,11 @@ internal sealed class CqrsDispatcher(
         ///     获取 pipeline 行为在容器中的服务类型。
         /// </summary>
         public Type BehaviorType { get; } = behaviorType;
+
+        /// <summary>
+        ///     获取用于批量解析 pipeline 行为的 <see cref="IEnumerable{T}" /> 服务类型。
+        /// </summary>
+        public Type EnumerableBehaviorType { get; } = typeof(IEnumerable<>).MakeGenericType(behaviorType);
 
         /// <summary>
         ///     获取直接调用请求处理器的强类型委托。
@@ -1157,179 +1365,70 @@ internal sealed class CqrsDispatcher(
     }
 
     /// <summary>
-    ///     保存单次 request pipeline 分发所需的当前 handler、behavior 列表和 continuation 缓存。
-    ///     该对象只存在于本次分发，不会跨请求保留容器解析出的实例。
+    ///     承载 request pipeline 末端调用的不可变节点，继续复用当前 binding 缓存的 <see cref="RequestInvoker{TResponse}" />。
     /// </summary>
-    private sealed class RequestPipelineInvocation<TRequest, TResponse>(
+    private sealed class TerminalRequestStep<TRequest, TResponse>(
         object handler,
-        RequestInvoker<TResponse> requestInvoker,
-        IReadOnlyList<object> behaviors)
+        RequestInvoker<TResponse> requestInvoker)
         where TRequest : IRequest<TResponse>
     {
-        private readonly object _handler = handler;
-        private readonly RequestInvoker<TResponse> _requestInvoker = requestInvoker;
-        private readonly IReadOnlyList<object> _behaviors = behaviors;
-        private readonly MessageHandlerDelegate<TRequest, TResponse>?[] _continuations =
-            new MessageHandlerDelegate<TRequest, TResponse>?[behaviors.Count + 1];
-
         /// <summary>
-        ///     从 pipeline 起点执行当前请求。
+        ///     调用最终请求处理器。
         /// </summary>
         public ValueTask<TResponse> InvokeAsync(TRequest request, CancellationToken cancellationToken)
         {
-            return GetContinuation(0)(request, cancellationToken);
-        }
-
-        /// <summary>
-        ///     获取指定阶段的 continuation，并在首次请求时为该阶段绑定一次不可变调用入口。
-        ///     同一行为多次调用 <c>next</c> 时会命中相同 continuation，保持与传统链式委托一致的语义。
-        ///     线程模型上，该缓存仅假定单次分发链按顺序推进；若某个 behavior 并发调用多个 <c>next</c>，
-        ///     这里可能重复创建等价 continuation，但不会跨分发共享，也不会缓存容器解析出的实例。
-        /// </summary>
-        private MessageHandlerDelegate<TRequest, TResponse> GetContinuation(int index)
-        {
-            var continuation = _continuations[index];
-            if (continuation is not null)
-            {
-                return continuation;
-            }
-
-            continuation = index == _behaviors.Count
-                ? InvokeHandlerAsync
-                : new RequestPipelineContinuation<TRequest, TResponse>(this, index).InvokeAsync;
-            _continuations[index] = continuation;
-            return continuation;
-        }
-
-        /// <summary>
-        ///     执行指定索引的 pipeline behavior。
-        /// </summary>
-        private ValueTask<TResponse> InvokeBehaviorAsync(
-            int index,
-            TRequest request,
-            CancellationToken cancellationToken)
-        {
-            var behavior = (IPipelineBehavior<TRequest, TResponse>)_behaviors[index];
-            return behavior.Handle(request, GetContinuation(index + 1), cancellationToken);
-        }
-
-        /// <summary>
-        ///     调用最终请求处理入口。
-        /// </summary>
-        /// <remarks>
-        ///     request pipeline 末端必须继续复用当前 binding 上缓存的 <see cref="RequestInvoker{TResponse}" />，
-        ///     这样 generated request invoker provider 才能在接入 pipeline 后保持与无 pipeline 路径一致的调用语义，
-        ///     而不是退回到接口虚调用路径。
-        /// </remarks>
-        private ValueTask<TResponse> InvokeHandlerAsync(TRequest request, CancellationToken cancellationToken)
-        {
-            return _requestInvoker(_handler, request, cancellationToken);
-        }
-
-        /// <summary>
-        ///     将固定阶段索引绑定为标准 <see cref="MessageHandlerDelegate{TRequest,TResponse}" />。
-        ///     该包装只在单次分发生命周期内存在，用于把缓存 shape 套入当前实例。
-        /// </summary>
-        private sealed class RequestPipelineContinuation<TCurrentRequest, TCurrentResponse>(
-            RequestPipelineInvocation<TCurrentRequest, TCurrentResponse> invocation,
-            int index)
-            where TCurrentRequest : IRequest<TCurrentResponse>
-        {
-            /// <summary>
-            ///     执行当前阶段并跳转到下一个 continuation。
-            /// </summary>
-            public ValueTask<TCurrentResponse> InvokeAsync(
-                TCurrentRequest request,
-                CancellationToken cancellationToken)
-            {
-                return invocation.InvokeBehaviorAsync(index, request, cancellationToken);
-            }
+            return requestInvoker(handler, request, cancellationToken);
         }
     }
 
     /// <summary>
-    ///     保存单次 stream pipeline 分发所需的当前 handler、behavior 列表和 continuation 缓存。
-    ///     该对象只存在于本次建流，不会跨请求保留容器解析出的实例。
+    ///     承载单个 request pipeline 行为与下游委托的不可变链表节点，避免数组与索引 0 continuation 分配。
     /// </summary>
-    private sealed class StreamPipelineInvocation<TRequest, TResponse>(
-        IStreamRequestHandler<TRequest, TResponse> handler,
-        StreamInvoker<TResponse> streamInvoker,
-        IReadOnlyList<object> behaviors)
+    private sealed class RequestPipelineStep<TRequest, TResponse>(
+        IPipelineBehavior<TRequest, TResponse> behavior,
+        MessageHandlerDelegate<TRequest, TResponse> next)
+        where TRequest : IRequest<TResponse>
+    {
+        /// <summary>
+        ///     执行当前行为并向下游推进。
+        /// </summary>
+        public ValueTask<TResponse> InvokeAsync(TRequest request, CancellationToken cancellationToken)
+        {
+            return behavior.Handle(request, next, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    ///     承载 stream pipeline 末端调用的不可变节点，继续复用当前 binding 缓存的 <see cref="StreamInvoker{TResponse}" />。
+    /// </summary>
+    private sealed class TerminalStreamStep<TRequest, TResponse>(
+        object handler,
+        StreamInvoker<TResponse> streamInvoker)
         where TRequest : IStreamRequest<TResponse>
     {
-        private readonly IStreamRequestHandler<TRequest, TResponse> _handler = handler;
-        private readonly StreamInvoker<TResponse> _streamInvoker = streamInvoker;
-        private readonly IReadOnlyList<object> _behaviors = behaviors;
-        private readonly StreamMessageHandlerDelegate<TRequest, TResponse>?[] _continuations =
-            new StreamMessageHandlerDelegate<TRequest, TResponse>?[behaviors.Count + 1];
-
-        /// <summary>
-        ///     从 stream pipeline 起点开始创建异步响应序列。
-        /// </summary>
-        public IAsyncEnumerable<TResponse> Invoke(TRequest request, CancellationToken cancellationToken)
-        {
-            return GetContinuation(0)(request, cancellationToken);
-        }
-
-        /// <summary>
-        ///     获取指定阶段的 continuation，并在首次请求时为该阶段绑定一次不可变调用入口。
-        ///     同一行为多次调用 <c>next</c> 时会命中相同 continuation，保持与 request pipeline 一致的链式语义。
-        ///     线程模型上，该缓存仅假定单次建流链按顺序推进；若某个 behavior 并发调用多个 <c>next</c>，
-        ///     这里可能重复创建等价 continuation，但不会跨建流共享，也不会缓存容器解析出的实例。
-        /// </summary>
-        private StreamMessageHandlerDelegate<TRequest, TResponse> GetContinuation(int index)
-        {
-            var continuation = _continuations[index];
-            if (continuation is not null)
-            {
-                return continuation;
-            }
-
-            continuation = index == _behaviors.Count
-                ? InvokeHandler
-                : new StreamPipelineContinuation<TRequest, TResponse>(this, index).Invoke;
-            _continuations[index] = continuation;
-            return continuation;
-        }
-
-        /// <summary>
-        ///     执行指定索引的 stream pipeline behavior。
-        /// </summary>
-        private IAsyncEnumerable<TResponse> InvokeBehavior(
-            int index,
-            TRequest request,
-            CancellationToken cancellationToken)
-        {
-            var behavior = (IStreamPipelineBehavior<TRequest, TResponse>)_behaviors[index];
-            return behavior.Handle(request, GetContinuation(index + 1), cancellationToken);
-        }
-
         /// <summary>
         ///     调用最终流式请求处理器。
         /// </summary>
-        private IAsyncEnumerable<TResponse> InvokeHandler(TRequest request, CancellationToken cancellationToken)
+        public IAsyncEnumerable<TResponse> Invoke(TRequest request, CancellationToken cancellationToken)
         {
-            return _streamInvoker(_handler, request, cancellationToken);
+            return streamInvoker(handler, request, cancellationToken);
         }
+    }
 
+    /// <summary>
+    ///     承载单个 stream pipeline 行为与下游委托的不可变链表节点，避免数组与索引 0 continuation 分配。
+    /// </summary>
+    private sealed class StreamPipelineStep<TRequest, TResponse>(
+        IStreamPipelineBehavior<TRequest, TResponse> behavior,
+        StreamMessageHandlerDelegate<TRequest, TResponse> next)
+        where TRequest : IStreamRequest<TResponse>
+    {
         /// <summary>
-        ///     将固定阶段索引绑定为标准 <see cref="StreamMessageHandlerDelegate{TRequest,TResponse}" />。
-        ///     该包装只在单次建流生命周期内存在，用于把缓存 shape 套入当前实例。
+        ///     执行当前流式行为并向下游推进。
         /// </summary>
-        private sealed class StreamPipelineContinuation<TCurrentRequest, TCurrentResponse>(
-            StreamPipelineInvocation<TCurrentRequest, TCurrentResponse> invocation,
-            int index)
-            where TCurrentRequest : IStreamRequest<TCurrentResponse>
+        public IAsyncEnumerable<TResponse> Invoke(TRequest request, CancellationToken cancellationToken)
         {
-            /// <summary>
-            ///     执行当前阶段并跳转到下一个 continuation。
-            /// </summary>
-            public IAsyncEnumerable<TCurrentResponse> Invoke(
-                TCurrentRequest request,
-                CancellationToken cancellationToken)
-            {
-                return invocation.InvokeBehavior(index, request, cancellationToken);
-            }
+            return behavior.Handle(request, next, cancellationToken);
         }
     }
 }

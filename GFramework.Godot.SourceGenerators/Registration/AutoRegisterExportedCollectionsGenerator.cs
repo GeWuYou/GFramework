@@ -5,6 +5,7 @@ using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
 using GFramework.SourceGenerators.Common.Extensions;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Godot.SourceGenerators.Registration;
 
@@ -32,125 +33,151 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
     ///     配置导出集合自动注册的增量生成管线。
     /// </summary>
     /// <param name="context">用于注册候选筛选、语义转换和最终源输出的增量生成上下文。</param>
-    /// <remarks>
-    ///     管线先通过语法名称筛选减少分析范围，再在输出阶段验证特性、集合形状、注册目标与方法签名。
-    ///     当依赖类型无法解析时，生成器不会报告噪声诊断而是直接跳过；当用户代码违反生成约束时，会报告明确诊断并停止该类型的生成。
-    /// </remarks>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var candidates = context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => IsCandidate(node),
-                static (syntaxContext, _) => Transform(syntaxContext))
-            .Where(static candidate => candidate is not null);
+        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+                AutoRegisterExportedCollectionsAttributeMetadataName,
+                static (node, _) => node is ClassDeclarationSyntax,
+                static (syntaxContext, cancellationToken) => Transform(syntaxContext, cancellationToken))
+            .Collect()
+            .Select(static (entries, _) => DeduplicateModels(entries));
 
-        var compilationAndCandidates = context.CompilationProvider.Combine(candidates.Collect());
-        context.RegisterSourceOutput(compilationAndCandidates,
-            static (spc, pair) => Execute(spc, pair.Left, pair.Right));
+        context.RegisterSourceOutput(models, static (spc, items) => Execute(spc, items));
     }
 
-    private static bool IsCandidate(SyntaxNode node)
+    private static AutoRegisterModel? Transform(
+        GeneratorAttributeSyntaxContext context,
+        CancellationToken cancellationToken)
     {
-        return node is ClassDeclarationSyntax classDeclaration &&
-               classDeclaration.AttributeLists
-                   .SelectMany(static list => list.Attributes)
-                   .Any(static attribute =>
-                       attribute.Name.ToString().Contains("AutoRegisterExportedCollections", StringComparison.Ordinal));
-    }
-
-    private static TypeCandidate? Transform(GeneratorSyntaxContext context)
-    {
-        if (context.Node is not ClassDeclarationSyntax classDeclaration)
+        if (context.TargetNode is not ClassDeclarationSyntax classDeclaration ||
+            context.TargetSymbol is not INamedTypeSymbol typeSymbol)
+        {
             return null;
+        }
 
-        if (context.SemanticModel.GetDeclaredSymbol(classDeclaration) is not INamedTypeSymbol typeSymbol)
-            return null;
-
-        return new TypeCandidate(classDeclaration, typeSymbol);
-    }
-
-    private static void Execute(
-        SourceProductionContext context,
-        Compilation compilation,
-        ImmutableArray<TypeCandidate?> candidates)
-    {
-        if (candidates.IsDefaultOrEmpty)
-            return;
-
-        var autoRegisterAttribute =
-            compilation.GetTypeByMetadataName(AutoRegisterExportedCollectionsAttributeMetadataName);
+        var compilation = context.SemanticModel.Compilation;
         var registerCollectionAttribute =
             compilation.GetTypeByMetadataName(RegisterExportedCollectionAttributeMetadataName);
         var enumerableType = compilation.GetTypeByMetadataName("System.Collections.IEnumerable");
 
-        if (autoRegisterAttribute is null || registerCollectionAttribute is null || enumerableType is null)
-            return;
+        if (registerCollectionAttribute is null || enumerableType is null)
+            return null;
 
-        foreach (var candidate in candidates
-                     .Where(static candidate => candidate is not null)
-                     .Select(static candidate => candidate!)
-                     .GroupBy(static candidate => candidate.TypeSymbol, SymbolEqualityComparer.Default)
-                     .Select(static group => group.First()))
+        var typeKey = typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var fallbackLocation = classDeclaration.Identifier.GetLocation();
+        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
+
+        if (!CanGenerateForType(diagnostics, typeSymbol, fallbackLocation) ||
+            typeSymbol.CollectGeneratedMethodConflicts(diagnostics, fallbackLocation, GeneratedMethodName))
         {
-            if (!candidate.TypeSymbol.GetAttributes().Any(attribute =>
-                    SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, autoRegisterAttribute)))
-            {
+            return AutoRegisterModel.FromDiagnostics(
+                typeKey,
+                new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
+        }
+
+        var registrations = CollectRegistrations(
+            diagnostics,
+            compilation,
+            typeSymbol,
+            registerCollectionAttribute,
+            enumerableType,
+            cancellationToken);
+
+        var collectedDiagnostics = new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable());
+        if (registrations.IsDefaultOrEmpty)
+        {
+            return collectedDiagnostics.IsDefaultOrEmpty
+                ? null
+                : AutoRegisterModel.FromDiagnostics(typeKey, collectedDiagnostics);
+        }
+
+        var ns = typeSymbol.ContainingNamespace.IsGlobalNamespace
+            ? null
+            : typeSymbol.ContainingNamespace.ToDisplayString();
+
+        return new AutoRegisterModel(
+            typeKey,
+            typeSymbol.Name,
+            ns,
+            GetTypeDeclarationKeyword(typeSymbol),
+            GetTypeDeclarationName(typeSymbol),
+            ExtractTypeConstraints(typeSymbol),
+            registrations,
+            collectedDiagnostics);
+    }
+
+    private static EquatableArray<AutoRegisterModel> DeduplicateModels(
+        ImmutableArray<AutoRegisterModel?> entries)
+    {
+        if (entries.IsDefaultOrEmpty)
+            return EquatableArray<AutoRegisterModel>.Empty;
+
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
+        ImmutableArray<AutoRegisterModel>.Builder? builder = null;
+
+        foreach (var entry in entries)
+        {
+            if (!entry.HasValue || !seenKeys.Add(entry.Value.TypeKey))
                 continue;
-            }
 
-            if (!CanGenerateForType(context, candidate))
+            builder ??= ImmutableArray.CreateBuilder<AutoRegisterModel>(entries.Length);
+            builder.Add(entry.Value);
+        }
+
+        return builder is null
+            ? EquatableArray<AutoRegisterModel>.Empty
+            : new EquatableArray<AutoRegisterModel>(builder.ToImmutable());
+    }
+
+    private static void Execute(
+        SourceProductionContext context,
+        EquatableArray<AutoRegisterModel> items)
+    {
+        foreach (var model in items)
+        {
+            foreach (var diagnostic in model.Diagnostics)
+                context.ReportDiagnostic(diagnostic.ToDiagnostic());
+
+            if (model.Registrations.IsDefaultOrEmpty)
                 continue;
 
-            if (candidate.TypeSymbol.ReportGeneratedMethodConflicts(
-                    context,
-                    candidate.ClassDeclaration.Identifier.GetLocation(),
-                    GeneratedMethodName))
-            {
-                continue;
-            }
-
-            var registrations = CollectRegistrations(
-                context,
-                compilation,
-                candidate.TypeSymbol,
-                registerCollectionAttribute,
-                enumerableType);
-
-            if (registrations.Count == 0)
-                continue;
-
-            context.AddSource(GetHintName(candidate.TypeSymbol), GenerateSource(candidate.TypeSymbol, registrations));
+            context.AddSource(GetHintName(model), GenerateSource(model));
         }
     }
 
-    private static bool CanGenerateForType(SourceProductionContext context, TypeCandidate candidate)
+    private static bool CanGenerateForType(
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
+        INamedTypeSymbol typeSymbol,
+        Location fallbackLocation)
     {
-        if (candidate.TypeSymbol.ContainingType is not null)
+        if (typeSymbol.ContainingType is not null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.NestedClassNotSupported,
-                candidate.ClassDeclaration.Identifier.GetLocation(),
-                candidate.TypeSymbol.Name));
+                fallbackLocation,
+                typeSymbol.Name));
             return false;
         }
 
-        if (IsPartial(candidate.TypeSymbol))
+        if (typeSymbol.AreAllDeclarationsPartial())
             return true;
 
-        context.ReportDiagnostic(Diagnostic.Create(
+        diagnostics.Add(DiagnosticInfo.Create(
             CommonDiagnostics.ClassMustBePartial,
-            candidate.ClassDeclaration.Identifier.GetLocation(),
-            candidate.TypeSymbol.Name));
+            fallbackLocation,
+            typeSymbol.Name));
         return false;
     }
 
-    private static List<RegistrationSpec> CollectRegistrations(
-        SourceProductionContext context,
+    private static EquatableArray<RegistrationSpec> CollectRegistrations(
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         Compilation compilation,
         INamedTypeSymbol typeSymbol,
         INamedTypeSymbol registerCollectionAttribute,
-        INamedTypeSymbol enumerableType)
+        INamedTypeSymbol enumerableType,
+        CancellationToken cancellationToken)
     {
-        var registrations = new List<RegistrationSpec>();
+        ImmutableArray<RegistrationSpec>.Builder? registrations = null;
 
         foreach (var member in typeSymbol.GetMembers())
         {
@@ -165,43 +192,49 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
                 continue;
 
             if (!TryCreateRegistration(
-                    context,
+                    diagnostics,
                     compilation,
                     typeSymbol,
                     member,
                     attribute,
                     enumerableType,
+                    cancellationToken,
                     out var registration))
             {
                 continue;
             }
 
+            registrations ??= ImmutableArray.CreateBuilder<RegistrationSpec>();
             registrations.Add(registration);
         }
 
-        return registrations;
+        return registrations is null
+            ? EquatableArray<RegistrationSpec>.Empty
+            : new EquatableArray<RegistrationSpec>(registrations.ToImmutable());
     }
 
     private static bool TryCreateRegistration(
-        SourceProductionContext context,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         Compilation compilation,
         INamedTypeSymbol ownerType,
         ISymbol collectionMember,
         AttributeData attribute,
         INamedTypeSymbol enumerableType,
+        CancellationToken cancellationToken,
         out RegistrationSpec registration)
     {
-        registration = null!;
+        registration = default;
 
-        if (!TryResolveCollectionType(context, collectionMember, enumerableType, out var collectionType))
+        if (!TryResolveCollectionType(diagnostics, collectionMember, enumerableType, out var collectionType))
             return false;
 
         if (!TryResolveRegistryTarget(
-                context,
+                diagnostics,
                 compilation,
                 ownerType,
                 collectionMember,
                 attribute,
+                cancellationToken,
                 out var registryMemberName,
                 out var registerMethodName,
                 out var registryType))
@@ -209,12 +242,12 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             return false;
         }
 
-        if (!TryResolveElementType(context, collectionMember, collectionType, out var elementType))
+        if (!TryResolveElementType(diagnostics, collectionMember, collectionType, out var elementType))
             return false;
 
         if (!HasCompatibleRegisterMethod(compilation, ownerType, registryType, registerMethodName, elementType))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.RegisterMethodNotFound,
                 collectionMember.Locations.FirstOrDefault() ?? Location.None,
                 registerMethodName,
@@ -228,7 +261,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
     }
 
     private static bool TryResolveCollectionType(
-        SourceProductionContext context,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         ISymbol collectionMember,
         INamedTypeSymbol enumerableType,
         out ITypeSymbol collectionType)
@@ -237,7 +270,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
 
         if (!IsInstanceReadableMember(collectionMember))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.CollectionMemberMustBeInstanceReadable,
                 collectionMember.Locations.FirstOrDefault() ?? Location.None,
                 collectionMember.Name));
@@ -250,7 +283,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
 
         if (!resolvedType.IsAssignableTo(enumerableType))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.CollectionTypeMustBeEnumerable,
                 collectionMember.Locations.FirstOrDefault() ?? Location.None,
                 collectionMember.Name));
@@ -262,11 +295,12 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
     }
 
     private static bool TryResolveRegistryTarget(
-        SourceProductionContext context,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         Compilation compilation,
         INamedTypeSymbol ownerType,
         ISymbol collectionMember,
         AttributeData attribute,
+        CancellationToken cancellationToken,
         out string registryMemberName,
         out string registerMethodName,
         out INamedTypeSymbol registryType)
@@ -276,9 +310,10 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         registryType = null!;
 
         if (!TryGetRegistrationAttributeArguments(
-                context,
+                diagnostics,
                 collectionMember,
                 attribute,
+                cancellationToken,
                 out registryMemberName,
                 out registerMethodName))
         {
@@ -288,7 +323,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         var registryMember = FindRegistryMember(ownerType, registryMemberName);
         if (registryMember is null)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.RegistryMemberNotFound,
                 collectionMember.Locations.FirstOrDefault() ?? Location.None,
                 registryMemberName,
@@ -300,7 +335,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         if (!IsInstanceReadableMember(registryMember) ||
             !compilation.IsSymbolAccessibleWithin(registryMember, ownerType))
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.RegistryMemberMustBeInstanceReadable,
                 registryMember.Locations.FirstOrDefault() ?? Location.None,
                 registryMemberName,
@@ -316,7 +351,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
     }
 
     private static bool TryResolveElementType(
-        SourceProductionContext context,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         ISymbol collectionMember,
         ITypeSymbol collectionType,
         out ITypeSymbol elementType)
@@ -328,7 +363,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         {
             // Non-generic IEnumerable exposes elements as object at compile time, which is not safe
             // for validating or generating a strongly typed registry call.
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.CollectionElementTypeCouldNotBeInferred,
                 collectionMember.Locations.FirstOrDefault() ?? Location.None,
                 collectionMember.Name));
@@ -400,68 +435,53 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         {
             // Search the owner hierarchy one level at a time so the generator follows the same
             // name-hiding order as `this.<member>` in generated code.
-            var candidateMember = currentType.GetMembers(registryMemberName)
-                .FirstOrDefault(static member => member is IFieldSymbol or IPropertySymbol);
-
-            if (candidateMember is not null)
-                return candidateMember;
+            foreach (var member in currentType.GetMembers(registryMemberName))
+            {
+                if (member is IFieldSymbol or IPropertySymbol)
+                    return member;
+            }
         }
 
         return null;
     }
 
-    /// <summary>
-    ///     枚举给定注册表类型上可能承载批量注册入口的候选实例方法。
-    /// </summary>
-    /// <param name="registryType">声明注册表成员的静态类型。</param>
-    /// <param name="registerMethodName">特性参数中声明的注册方法名称。</param>
-    /// <returns>
-    ///     按“当前类型 -> 基类链 -> 接口继承链（仅当静态类型本身是接口）”顺序返回所有同名方法，
-    ///     供后续签名和可访问性筛选使用。
-    /// </returns>
-    /// <remarks>
-    ///     生成器需要沿当前类型和基类链查找方法，因为用户代码可能通过派生类字段引用基类实现；
-    ///     当注册表成员本身声明为接口类型时，还要继续沿接口继承链查找由父接口声明的契约方法。
-    ///     对类或结构体不遍历 <see cref="INamedTypeSymbol.AllInterfaces"/>，避免把仅能通过接口调用的显式实现
-    ///     误判为可由 <c>this.&lt;registry&gt;.&lt;method&gt;(...)</c> 直接访问的方法。
-    ///     这里故意不做去重：同一个语义方法可能同时经由覆盖链、接口继承或显式声明被枚举多次，但当前调用方只使用
-    ///     <c>Any</c> 判断“是否存在至少一个可用候选”，因此重复项只会带来额外的符号检查成本，不会改变生成结果或诊断边界。
-    /// </remarks>
     private static IEnumerable<IMethodSymbol> EnumerateCandidateMethods(
         INamedTypeSymbol registryType,
         string registerMethodName)
     {
-        // Start from the declared registry type so directly declared overloads win the cheap checks
-        // before we expand into inherited declarations.
-        foreach (var method in registryType.GetMembers(registerMethodName).OfType<IMethodSymbol>())
-            yield return method;
-
-        // Concrete registry types can inherit callable implementations from base classes. When the
-        // registry itself is an interface, BaseType is null and this phase intentionally yields nothing.
-        for (var baseType = registryType.BaseType; baseType is not null; baseType = baseType.BaseType)
+        foreach (var member in registryType.GetMembers(registerMethodName))
         {
-            foreach (var method in baseType.GetMembers(registerMethodName).OfType<IMethodSymbol>())
+            if (member is IMethodSymbol method)
                 yield return method;
         }
 
-        // Only interface-typed registry members should search interface inheritance. For classes or
-        // structs this avoids accepting explicit interface implementations that generated code cannot
-        // call through `this.<registry>.<method>(...)`. AllInterfaces is already transitive, so the
-        // same semantic contract may appear multiple times; that is safe because the caller only uses Any().
+        for (var baseType = registryType.BaseType; baseType is not null; baseType = baseType.BaseType)
+        {
+            foreach (var member in baseType.GetMembers(registerMethodName))
+            {
+                if (member is IMethodSymbol method)
+                    yield return method;
+            }
+        }
+
         if (registryType.TypeKind != TypeKind.Interface)
             yield break;
 
         foreach (var interfaceType in registryType.AllInterfaces)
         {
-            foreach (var method in interfaceType.GetMembers(registerMethodName).OfType<IMethodSymbol>())
-                yield return method;
+            foreach (var member in interfaceType.GetMembers(registerMethodName))
+            {
+                if (member is IMethodSymbol method)
+                    yield return method;
+            }
         }
     }
 
     private static bool TryGetRegistrationAttributeArguments(
-        SourceProductionContext context,
+        ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         ISymbol collectionMember,
         AttributeData attribute,
+        CancellationToken cancellationToken,
         out string registryMemberName,
         out string registerMethodName)
     {
@@ -472,9 +492,9 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             attribute.ConstructorArguments[0].Value is not string registryName ||
             attribute.ConstructorArguments[1].Value is not string methodName)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            diagnostics.Add(DiagnosticInfo.Create(
                 AutoRegisterExportedCollectionsDiagnostics.InvalidAttributeArguments,
-                attribute.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation()
+                attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation()
                 ?? collectionMember.Locations.FirstOrDefault()
                 ?? Location.None,
                 collectionMember.Name));
@@ -498,37 +518,37 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             return namedType.TypeArguments[0];
         }
 
-        var enumerableInterface = typeSymbol.AllInterfaces
-            .FirstOrDefault(interfaceType =>
-                interfaceType.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+        foreach (var interfaceType in typeSymbol.AllInterfaces)
+        {
+            if (interfaceType.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T)
+                return interfaceType.TypeArguments[0];
+        }
 
-        return enumerableInterface?.TypeArguments[0];
+        return null;
     }
 
-    private static string GenerateSource(INamedTypeSymbol typeSymbol, IReadOnlyList<RegistrationSpec> registrations)
+    private static string GenerateSource(AutoRegisterModel model)
     {
         var builder = new StringBuilder();
         builder.AppendLine("// <auto-generated />");
         builder.AppendLine("#nullable enable");
         builder.AppendLine();
 
-        var ns = typeSymbol.ContainingNamespace.IsGlobalNamespace
-            ? null
-            : typeSymbol.ContainingNamespace.ToDisplayString();
-
-        if (ns is not null)
+        if (model.NamespaceName is not null)
         {
-            builder.Append("namespace ").Append(ns).Append(';').AppendLine();
+            builder.Append("namespace ").Append(model.NamespaceName).Append(';').AppendLine();
             builder.AppendLine();
         }
 
-        builder.Append(GetTypeDeclarationKeyword(typeSymbol)).Append(' ').Append(GetTypeDeclarationName(typeSymbol)).AppendLine();
-        AppendTypeConstraints(builder, typeSymbol);
+        builder.Append(model.DeclarationKeyword).Append(' ').Append(model.DeclarationName).AppendLine();
+        foreach (var constraintLine in model.GenericConstraints)
+            builder.AppendLine(constraintLine);
+
         builder.AppendLine("{");
         builder.AppendLine($"    private void {GeneratedMethodName}()");
         builder.AppendLine("    {");
 
-        foreach (var registration in registrations)
+        foreach (var registration in model.Registrations)
         {
             builder.Append("        if (this.");
             builder.Append(registration.CollectionMemberName);
@@ -554,20 +574,11 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         return builder.ToString();
     }
 
-    private static bool IsPartial(INamedTypeSymbol typeSymbol)
+    private static string GetHintName(AutoRegisterModel model)
     {
-        return typeSymbol.DeclaringSyntaxReferences
-            .Select(static reference => reference.GetSyntax())
-            .OfType<ClassDeclarationSyntax>()
-            .All(static declaration =>
-                declaration.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)));
-    }
-
-    private static string GetHintName(INamedTypeSymbol typeSymbol)
-    {
-        var prefix = typeSymbol.ContainingNamespace.IsGlobalNamespace
-            ? typeSymbol.Name
-            : $"{typeSymbol.ContainingNamespace.ToDisplayString()}.{typeSymbol.Name}";
+        var prefix = model.NamespaceName is null
+            ? model.TypeName
+            : $"{model.NamespaceName}.{model.TypeName}";
         return prefix.Replace('.', '_') + ".AutoRegisterExportedCollections.g.cs";
     }
 
@@ -593,8 +604,12 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             $"{typeSymbol.Name}<{string.Join(", ", typeSymbol.TypeParameters.Select(static parameter => parameter.Name))}>";
     }
 
-    private static void AppendTypeConstraints(StringBuilder builder, INamedTypeSymbol typeSymbol)
+    private static EquatableArray<string> ExtractTypeConstraints(INamedTypeSymbol typeSymbol)
     {
+        if (typeSymbol.TypeParameters.Length == 0)
+            return EquatableArray<string>.Empty;
+
+        ImmutableArray<string>.Builder? lines = null;
         foreach (var typeParameter in typeSymbol.TypeParameters)
         {
             var constraints = new List<string>();
@@ -616,8 +631,8 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             else if (typeParameter.HasValueTypeConstraint)
                 constraints.Add("struct");
 
-            constraints.AddRange(typeParameter.ConstraintTypes.Select(static constraint =>
-                constraint.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+            foreach (var constraint in typeParameter.ConstraintTypes)
+                constraints.Add(constraint.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
 
             if (typeParameter.HasConstructorConstraint)
                 constraints.Add("new()");
@@ -625,26 +640,43 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             if (constraints.Count == 0)
                 continue;
 
-            builder.Append("    where ");
-            builder.Append(typeParameter.Name);
-            builder.Append(" : ");
-            builder.AppendLine(string.Join(", ", constraints));
+            lines ??= ImmutableArray.CreateBuilder<string>();
+            lines.Add($"    where {typeParameter.Name} : {string.Join(", ", constraints)}");
         }
+
+        return lines is null
+            ? EquatableArray<string>.Empty
+            : new EquatableArray<string>(lines.ToImmutable());
     }
 
-    private sealed class TypeCandidate(ClassDeclarationSyntax classDeclaration, INamedTypeSymbol typeSymbol)
+    private readonly record struct RegistrationSpec(
+        string CollectionMemberName,
+        string RegistryMemberName,
+        string RegisterMethodName);
+
+    private readonly record struct AutoRegisterModel(
+        string TypeKey,
+        string TypeName,
+        string? NamespaceName,
+        string DeclarationKeyword,
+        string DeclarationName,
+        EquatableArray<string> GenericConstraints,
+        EquatableArray<RegistrationSpec> Registrations,
+        EquatableArray<DiagnosticInfo> Diagnostics)
     {
-        public ClassDeclarationSyntax ClassDeclaration { get; } = classDeclaration;
-
-        public INamedTypeSymbol TypeSymbol { get; } = typeSymbol;
-    }
-
-    private sealed class RegistrationSpec(string collectionMemberName, string registryMemberName, string registerMethodName)
-    {
-        public string CollectionMemberName { get; } = collectionMemberName;
-
-        public string RegistryMemberName { get; } = registryMemberName;
-
-        public string RegisterMethodName { get; } = registerMethodName;
+        public static AutoRegisterModel FromDiagnostics(
+            string typeKey,
+            EquatableArray<DiagnosticInfo> diagnostics)
+        {
+            return new AutoRegisterModel(
+                typeKey,
+                string.Empty,
+                NamespaceName: null,
+                string.Empty,
+                string.Empty,
+                EquatableArray<string>.Empty,
+                EquatableArray<RegistrationSpec>.Empty,
+                diagnostics);
+        }
     }
 }

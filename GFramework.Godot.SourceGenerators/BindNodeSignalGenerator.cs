@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Immutable;
-using System.Runtime.CompilerServices;
 using System.Text;
-using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.Godot.SourceGenerators.Analysis;
+using GFramework.Godot.SourceGenerators.Diagnostics;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
 using GFramework.SourceGenerators.Common.Extensions;
+using GFramework.SourceGenerators.Common.Incremental;
 
 namespace GFramework.Godot.SourceGenerators;
 
@@ -30,213 +30,331 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
     /// <param name="context">生成器初始化上下文。</param>
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var candidates = context.SyntaxProvider.CreateSyntaxProvider(
-                static (node, _) => IsCandidate(node),
-                static (ctx, _) => Transform(ctx))
-            .Where(static candidate => candidate is not null);
+        var models = context.SyntaxProvider.ForAttributeWithMetadataName(
+                BindNodeSignalAttributeMetadataName,
+                static (node, _) => node is MethodDeclarationSyntax,
+                static (ctx, cancellationToken) => Transform(ctx, cancellationToken))
+            .Collect()
+            .Select(static (items, _) => ToEquatableModels(items));
 
-        var compilationAndCandidates = context.CompilationProvider.Combine(candidates.Collect());
-
-        context.RegisterSourceOutput(compilationAndCandidates,
-            static (spc, pair) => Execute(spc, pair.Left, pair.Right));
+        context.RegisterSourceOutput(models, static (spc, items) => Execute(spc, items));
     }
 
-    private static bool IsCandidate(SyntaxNode node)
+    private static EquatableArray<MethodAnalysisModel> ToEquatableModels(
+        ImmutableArray<MethodAnalysisModel?> items)
     {
-        if (node is not MethodDeclarationSyntax methodDeclaration)
-            return false;
+        if (items.IsDefaultOrEmpty)
+            return EquatableArray<MethodAnalysisModel>.Empty;
 
-        return methodDeclaration.AttributeLists
-            .SelectMany(static list => list.Attributes)
-            .Any(static attribute => IsBindNodeSignalAttributeName(attribute.Name));
+        ImmutableArray<MethodAnalysisModel>.Builder? builder = null;
+        foreach (var item in items)
+        {
+            if (!item.HasValue)
+                continue;
+
+            builder ??= ImmutableArray.CreateBuilder<MethodAnalysisModel>(items.Length);
+            builder.Add(item.Value);
+        }
+
+        return builder is null
+            ? EquatableArray<MethodAnalysisModel>.Empty
+            : new EquatableArray<MethodAnalysisModel>(builder.ToImmutable());
     }
 
-    private static MethodCandidate? Transform(GeneratorSyntaxContext context)
+    private static MethodAnalysisModel? Transform(
+        GeneratorAttributeSyntaxContext context,
+        CancellationToken cancellationToken)
     {
-        if (context.Node is not MethodDeclarationSyntax methodDeclaration)
+        if (context.TargetNode is not MethodDeclarationSyntax methodDeclaration ||
+            context.TargetSymbol is not IMethodSymbol methodSymbol)
+        {
             return null;
+        }
 
-        if (context.SemanticModel.GetDeclaredSymbol(methodDeclaration) is not IMethodSymbol methodSymbol)
-            return null;
-
-        return new MethodCandidate(methodDeclaration, methodSymbol);
-    }
-
-    private static void Execute(
-        SourceProductionContext context,
-        Compilation compilation,
-        ImmutableArray<MethodCandidate?> candidates)
-    {
-        if (candidates.IsDefaultOrEmpty)
-            return;
-
-        var bindNodeSignalAttribute = compilation.GetTypeByMetadataName(BindNodeSignalAttributeMetadataName);
+        var compilation = context.SemanticModel.Compilation;
         var godotNodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
+        var typeSymbol = methodSymbol.ContainingType;
 
-        if (bindNodeSignalAttribute is null || godotNodeSymbol is null)
-            return;
+        if (godotNodeSymbol is null || typeSymbol is null || context.Attributes.IsDefaultOrEmpty)
+            return null;
 
-        var methodAttributes = BuildMethodAttributeMap(candidates, bindNodeSignalAttribute);
-        var methodCandidates = CollectMethodCandidates(methodAttributes);
+        var typeInfo = ExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        var needsFallbackLocation = typeInfo.IsNested ||
+                                    !typeInfo.IsPartial ||
+                                    !typeInfo.MethodConflicts.IsDefaultOrEmpty ||
+                                    typeInfo.MissingReadyHook ||
+                                    typeInfo.MissingExitTreeHook;
+        var methodLocation = needsFallbackLocation
+            ? LocationInfo.From(methodDeclaration.Identifier.GetLocation())
+            : null;
+        var bindings = ImmutableArray.CreateBuilder<SignalBindingModel>(context.Attributes.Length);
+        ImmutableArray<DiagnosticInfo>.Builder? diagnostics = null;
 
-        foreach (var group in GroupByContainingType(methodCandidates))
+        foreach (var attribute in context.Attributes)
         {
-            var typeSymbol = group.TypeSymbol;
-            if (!CanGenerateForType(context, group, typeSymbol))
-                continue;
-
-            if (typeSymbol.ReportGeneratedMethodConflicts(
-                    context,
-                    group.Methods[0].Method.Identifier.GetLocation(),
-                    BindMethodName,
-                    UnbindMethodName))
-                continue;
-
-            var bindings = CollectBindings(context, group, methodAttributes, godotNodeSymbol);
-            if (bindings.Count == 0)
-                continue;
-
-            ReportMissingLifecycleHookCall(
-                context,
-                compilation,
-                group,
-                typeSymbol,
-                "_Ready",
-                BindMethodName,
-                BindNodeSignalDiagnostics.ManualReadyHookRequired);
-
-            ReportMissingLifecycleHookCall(
-                context,
-                compilation,
-                group,
-                typeSymbol,
-                "_ExitTree",
-                UnbindMethodName,
-                BindNodeSignalDiagnostics.ManualExitTreeHookRequired);
-
-            context.AddSource(GetHintName(typeSymbol), GenerateSource(typeSymbol, bindings));
-        }
-    }
-
-    private static bool CanGenerateForType(
-        SourceProductionContext context,
-        TypeGroup group,
-        INamedTypeSymbol typeSymbol)
-    {
-        if (typeSymbol.ContainingType is not null)
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                BindNodeSignalDiagnostics.NestedClassNotSupported,
-                group.Methods[0].Method.Identifier.GetLocation(),
-                typeSymbol.Name));
-            return false;
-        }
-
-        if (typeSymbol.AreAllDeclarationsPartial())
-            return true;
-
-        context.ReportDiagnostic(Diagnostic.Create(
-            CommonDiagnostics.ClassMustBePartial,
-            group.Methods[0].Method.Identifier.GetLocation(),
-            typeSymbol.Name));
-
-        return false;
-    }
-
-    private static bool TryCreateBinding(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        INamedTypeSymbol godotNodeSymbol,
-        out SignalBindingInfo binding)
-    {
-        binding = default!;
-
-        if (candidate.MethodSymbol.IsStatic)
-        {
-            ReportStaticMethodDiagnostic(context, candidate, attribute);
-            return false;
-        }
-
-        if (!TryResolveBindingTargetNames(context, candidate, attribute, out var nodeFieldName, out var signalName))
-            return false;
-
-        if (!TryFindCompatibleField(context, candidate, attribute, godotNodeSymbol, nodeFieldName, out var fieldSymbol))
-            return false;
-
-        if (!TryFindCompatibleEvent(context, candidate, attribute, fieldSymbol, signalName, out var eventSymbol))
-            return false;
-
-        if (!IsMethodCompatibleWithEvent(candidate.MethodSymbol, eventSymbol))
-        {
-            ReportIncompatibleSignatureDiagnostic(context, candidate, attribute, eventSymbol, fieldSymbol);
-            return false;
-        }
-
-        binding = new SignalBindingInfo(fieldSymbol, eventSymbol, candidate.MethodSymbol);
-        return true;
-    }
-
-    private static Dictionary<MethodCandidate, IReadOnlyList<AttributeData>> BuildMethodAttributeMap(
-        ImmutableArray<MethodCandidate?> candidates,
-        INamedTypeSymbol bindNodeSignalAttribute)
-    {
-        return candidates
-            .Where(static candidate => candidate is not null)
-            .Select(static candidate => candidate!)
-            .ToDictionary(
-                static candidate => candidate,
-                candidate => ResolveAttributes(candidate.MethodSymbol, bindNodeSignalAttribute),
-                ReferenceEqualityComparer.Instance);
-    }
-
-    private static List<MethodCandidate> CollectMethodCandidates(
-        IReadOnlyDictionary<MethodCandidate, IReadOnlyList<AttributeData>> methodAttributes)
-    {
-        return [.. methodAttributes
-            .Where(static pair => pair.Value.Count > 0)
-            .Select(static pair => pair.Key)];
-    }
-
-    private static List<SignalBindingInfo> CollectBindings(
-        SourceProductionContext context,
-        TypeGroup group,
-        IReadOnlyDictionary<MethodCandidate, IReadOnlyList<AttributeData>> methodAttributes,
-        INamedTypeSymbol godotNodeSymbol)
-    {
-        var bindings = new List<SignalBindingInfo>();
-
-        foreach (var candidate in group.Methods)
-        {
-            foreach (var attribute in methodAttributes[candidate])
+            if (TryCreateBinding(
+                    ref diagnostics,
+                    methodDeclaration,
+                    methodSymbol,
+                    attribute,
+                    godotNodeSymbol,
+                    cancellationToken,
+                    out var binding))
             {
-                if (!TryCreateBinding(context, candidate, attribute, godotNodeSymbol, out var binding))
-                    continue;
-
                 bindings.Add(binding);
             }
         }
 
-        return bindings;
+        return new MethodAnalysisModel(
+            typeInfo,
+            methodLocation,
+            bindings.Count == 0
+                ? EquatableArray<SignalBindingModel>.Empty
+                : new EquatableArray<SignalBindingModel>(bindings.ToImmutable()),
+            diagnostics is null
+                ? EquatableArray<DiagnosticInfo>.Empty
+                : new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
     }
 
-    private static void ReportStaticMethodDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute)
+    private static TypeAnalysisInfo ExtractTypeInfo(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        CancellationToken cancellationToken)
     {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.StaticMethodNotSupported,
-            candidate,
-            attribute,
-            candidate.MethodSymbol.Name);
+        var genericParameters = string.Empty;
+        var genericConstraints = EquatableArray<string>.Empty;
+        if (typeSymbol.TypeParameters.Length > 0)
+        {
+            var generics = typeSymbol.ResolveGenerics();
+            genericParameters = generics.Parameters;
+            genericConstraints = new EquatableArray<string>([.. generics.Constraints]);
+        }
+
+        var conflicts = CollectConflictingMethods(typeSymbol);
+        var (missingReadyHook, readyMethodLocation) = AnalyzeLifecycleHook(
+            compilation,
+            typeSymbol,
+            "_Ready",
+            BindMethodName,
+            cancellationToken);
+        var (missingExitTreeHook, exitTreeMethodLocation) = AnalyzeLifecycleHook(
+            compilation,
+            typeSymbol,
+            "_ExitTree",
+            UnbindMethodName,
+            cancellationToken);
+
+        return new TypeAnalysisInfo(
+            typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            typeSymbol.Name,
+            typeSymbol.GetNamespace(),
+            genericParameters,
+            genericConstraints,
+            typeSymbol.ContainingType is not null,
+            typeSymbol.AreAllDeclarationsPartial(),
+            conflicts,
+            missingReadyHook,
+            readyMethodLocation,
+            missingExitTreeHook,
+            exitTreeMethodLocation);
+    }
+
+    private static (bool MissingHook, LocationInfo? LifecycleMethodLocation) AnalyzeLifecycleHook(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        string lifecycleMethodName,
+        string generatedMethodName,
+        CancellationToken cancellationToken)
+    {
+        var lifecycleMethod = FindLifecycleMethod(typeSymbol, lifecycleMethodName);
+        if (lifecycleMethod is null)
+            return (false, null);
+
+        var missingHook = !LifecycleHookCalls.Contains(
+            compilation,
+            lifecycleMethod,
+            generatedMethodName,
+            cancellationToken);
+        var location = missingHook
+            ? LocationInfo.From(lifecycleMethod.Locations.FirstOrDefault())
+            : null;
+        return (missingHook, location);
+    }
+
+    private static EquatableArray<MethodConflictInfo> CollectConflictingMethods(INamedTypeSymbol typeSymbol)
+    {
+        ImmutableArray<MethodConflictInfo>.Builder? builder = null;
+        CheckConflictingMethod(typeSymbol, BindMethodName, ref builder);
+        CheckConflictingMethod(typeSymbol, UnbindMethodName, ref builder);
+
+        return builder is null
+            ? EquatableArray<MethodConflictInfo>.Empty
+            : new EquatableArray<MethodConflictInfo>(builder.ToImmutable());
+    }
+
+    private static void CheckConflictingMethod(
+        INamedTypeSymbol typeSymbol,
+        string generatedMethodName,
+        ref ImmutableArray<MethodConflictInfo>.Builder? builder)
+    {
+        foreach (var member in typeSymbol.GetMembers(generatedMethodName))
+        {
+            if (member is IMethodSymbol { IsImplicitlyDeclared: false, Parameters.Length: 0, TypeParameters.Length: 0 } method)
+            {
+                builder ??= ImmutableArray.CreateBuilder<MethodConflictInfo>();
+                builder.Add(new MethodConflictInfo(
+                    generatedMethodName,
+                    LocationInfo.From(method.Locations.FirstOrDefault())));
+                return;
+            }
+        }
+    }
+
+    private static void Execute(
+        SourceProductionContext context,
+        EquatableArray<MethodAnalysisModel> items)
+    {
+        if (items.IsDefaultOrEmpty)
+            return;
+
+        foreach (var group in GroupByTypeKey(items))
+        {
+            ExecuteTypeGroup(context, group);
+        }
+    }
+
+    private static void ExecuteTypeGroup(
+        SourceProductionContext context,
+        IReadOnlyList<MethodAnalysisModel> group)
+    {
+        var first = group[0];
+        var typeInfo = first.Type;
+        var fallbackLocation = first.MethodLocation;
+
+        if (ReportTypeGuardDiagnostic(context, typeInfo, fallbackLocation))
+            return;
+
+        var bindings = new List<SignalBindingModel>(group.Count);
+        foreach (var item in group)
+        {
+            foreach (var diagnostic in item.MethodDiagnostics)
+                context.ReportDiagnostic(diagnostic.ToDiagnostic());
+
+            foreach (var binding in item.Bindings)
+                bindings.Add(binding);
+        }
+
+        if (bindings.Count == 0)
+            return;
+
+        ReportMissingLifecycleHookDiagnostics(context, typeInfo, fallbackLocation);
+        context.AddSource(GetHintNameFromTypeKey(typeInfo.TypeKey), GenerateSource(typeInfo, bindings));
+    }
+
+    private static bool ReportTypeGuardDiagnostic(
+        SourceProductionContext context,
+        TypeAnalysisInfo typeInfo,
+        LocationInfo? fallbackLocation)
+    {
+        if (typeInfo.IsNested)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                BindNodeSignalDiagnostics.NestedClassNotSupported,
+                fallbackLocation?.ToLocation() ?? Location.None,
+                typeInfo.TypeName));
+            return true;
+        }
+
+        if (!typeInfo.IsPartial)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                CommonDiagnostics.ClassMustBePartial,
+                fallbackLocation?.ToLocation() ?? Location.None,
+                typeInfo.TypeName));
+            return true;
+        }
+
+        if (!typeInfo.MethodConflicts.IsDefaultOrEmpty)
+        {
+            foreach (var conflict in typeInfo.MethodConflicts)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    CommonDiagnostics.GeneratedMethodNameConflict,
+                    (conflict.ConflictLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                    typeInfo.TypeName,
+                    conflict.MethodName));
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void ReportMissingLifecycleHookDiagnostics(
+        SourceProductionContext context,
+        TypeAnalysisInfo typeInfo,
+        LocationInfo? fallbackLocation)
+    {
+        if (typeInfo.MissingReadyHook)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                BindNodeSignalDiagnostics.ManualReadyHookRequired,
+                (typeInfo.ReadyMethodLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                typeInfo.TypeName));
+        }
+
+        if (typeInfo.MissingExitTreeHook)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(
+                BindNodeSignalDiagnostics.ManualExitTreeHookRequired,
+                (typeInfo.ExitTreeMethodLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                typeInfo.TypeName));
+        }
+    }
+
+    private static bool TryCreateBinding(
+        ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
+        MethodDeclarationSyntax methodDeclaration,
+        IMethodSymbol methodSymbol,
+        AttributeData attribute,
+        INamedTypeSymbol godotNodeSymbol,
+        CancellationToken cancellationToken,
+        out SignalBindingModel binding)
+    {
+        binding = default;
+
+        if (methodSymbol.IsStatic)
+        {
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.StaticMethodNotSupported, methodDeclaration, attribute, cancellationToken, methodSymbol.Name);
+            return false;
+        }
+
+        if (!TryResolveBindingTargetNames(ref diagnostics, methodDeclaration, methodSymbol, attribute, cancellationToken, out var nodeFieldName, out var signalName))
+            return false;
+
+        if (!TryFindCompatibleField(ref diagnostics, methodDeclaration, methodSymbol, attribute, godotNodeSymbol, nodeFieldName, cancellationToken, out var fieldSymbol))
+            return false;
+
+        if (!TryFindCompatibleEvent(ref diagnostics, methodDeclaration, attribute, fieldSymbol, signalName, cancellationToken, out var eventSymbol))
+            return false;
+
+        if (!IsMethodCompatibleWithEvent(methodSymbol, eventSymbol))
+        {
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.MethodSignatureNotCompatible, methodDeclaration, attribute, cancellationToken, methodSymbol.Name, eventSymbol.Name, fieldSymbol.Name);
+            return false;
+        }
+
+        binding = new SignalBindingModel(fieldSymbol.Name, eventSymbol.Name, methodSymbol.Name);
+        return true;
     }
 
     private static bool TryResolveBindingTargetNames(
-        SourceProductionContext context,
-        MethodCandidate candidate,
+        ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
+        MethodDeclarationSyntax methodDeclaration,
+        IMethodSymbol methodSymbol,
         AttributeData attribute,
+        CancellationToken cancellationToken,
         out string nodeFieldName,
         out string signalName)
     {
@@ -245,60 +363,47 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
 
         if (!TryResolveCtorString(attribute, 0, out nodeFieldName))
         {
-            ReportInvalidConstructorArgumentDiagnostic(context, candidate, attribute, "nodeFieldName");
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.InvalidConstructorArgument, methodDeclaration, attribute, cancellationToken, methodSymbol.Name, "nodeFieldName");
             return false;
         }
 
         if (!TryResolveCtorString(attribute, 1, out signalName))
         {
-            ReportInvalidConstructorArgumentDiagnostic(context, candidate, attribute, "signalName");
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.InvalidConstructorArgument, methodDeclaration, attribute, cancellationToken, methodSymbol.Name, "signalName");
             return false;
         }
 
         return true;
     }
 
-    private static void ReportInvalidConstructorArgumentDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        string argumentName)
-    {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.InvalidConstructorArgument,
-            candidate,
-            attribute,
-            candidate.MethodSymbol.Name,
-            argumentName);
-    }
-
     private static bool TryFindCompatibleField(
-        SourceProductionContext context,
-        MethodCandidate candidate,
+        ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
+        MethodDeclarationSyntax methodDeclaration,
+        IMethodSymbol methodSymbol,
         AttributeData attribute,
         INamedTypeSymbol godotNodeSymbol,
         string nodeFieldName,
+        CancellationToken cancellationToken,
         out IFieldSymbol fieldSymbol)
     {
         fieldSymbol = null!;
 
-        var resolvedField = FindField(candidate.MethodSymbol.ContainingType, nodeFieldName);
+        var resolvedField = FindField(methodSymbol.ContainingType, nodeFieldName);
         if (resolvedField is null)
         {
-            ReportNodeFieldNotFoundDiagnostic(context, candidate, attribute, nodeFieldName);
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.NodeFieldNotFound, methodDeclaration, attribute, cancellationToken, methodSymbol.Name, nodeFieldName, methodSymbol.ContainingType.Name);
             return false;
         }
 
         if (resolvedField.IsStatic)
         {
-            ReportNodeFieldMustBeInstanceDiagnostic(context, candidate, attribute, resolvedField);
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.NodeFieldMustBeInstanceField, methodDeclaration, attribute, cancellationToken, methodSymbol.Name, resolvedField.Name);
             return false;
         }
 
         if (!resolvedField.Type.IsAssignableTo(godotNodeSymbol))
         {
-            ReportFieldTypeMustDeriveFromNodeDiagnostic(context, candidate, attribute, resolvedField);
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.FieldTypeMustDeriveFromNode, methodDeclaration, attribute, cancellationToken, resolvedField.Name);
             return false;
         }
 
@@ -306,57 +411,13 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static void ReportNodeFieldNotFoundDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        string nodeFieldName)
-    {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.NodeFieldNotFound,
-            candidate,
-            attribute,
-            candidate.MethodSymbol.Name,
-            nodeFieldName,
-            candidate.MethodSymbol.ContainingType.Name);
-    }
-
-    private static void ReportNodeFieldMustBeInstanceDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        IFieldSymbol fieldSymbol)
-    {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.NodeFieldMustBeInstanceField,
-            candidate,
-            attribute,
-            candidate.MethodSymbol.Name,
-            fieldSymbol.Name);
-    }
-
-    private static void ReportFieldTypeMustDeriveFromNodeDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        IFieldSymbol fieldSymbol)
-    {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.FieldTypeMustDeriveFromNode,
-            candidate,
-            attribute,
-            fieldSymbol.Name);
-    }
-
     private static bool TryFindCompatibleEvent(
-        SourceProductionContext context,
-        MethodCandidate candidate,
+        ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
+        MethodDeclarationSyntax methodDeclaration,
         AttributeData attribute,
         IFieldSymbol fieldSymbol,
         string signalName,
+        CancellationToken cancellationToken,
         out IEventSymbol eventSymbol)
     {
         eventSymbol = null!;
@@ -364,7 +425,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         var resolvedEvent = FindEvent(fieldSymbol.Type, signalName);
         if (resolvedEvent is null)
         {
-            ReportSignalNotFoundDiagnostic(context, candidate, attribute, fieldSymbol, signalName);
+            AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.SignalNotFound, methodDeclaration, attribute, cancellationToken, fieldSymbol.Name, signalName);
             return false;
         }
 
@@ -372,50 +433,19 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static void ReportSignalNotFoundDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        IFieldSymbol fieldSymbol,
-        string signalName)
-    {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.SignalNotFound,
-            candidate,
-            attribute,
-            fieldSymbol.Name,
-            signalName);
-    }
-
-    private static void ReportIncompatibleSignatureDiagnostic(
-        SourceProductionContext context,
-        MethodCandidate candidate,
-        AttributeData attribute,
-        IEventSymbol eventSymbol,
-        IFieldSymbol fieldSymbol)
-    {
-        ReportMethodDiagnostic(
-            context,
-            BindNodeSignalDiagnostics.MethodSignatureNotCompatible,
-            candidate,
-            attribute,
-            candidate.MethodSymbol.Name,
-            eventSymbol.Name,
-            fieldSymbol.Name);
-    }
-
-    private static void ReportMethodDiagnostic(
-        SourceProductionContext context,
+    private static void AddMethodDiagnostic(
+        ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
         DiagnosticDescriptor descriptor,
-        MethodCandidate candidate,
+        MethodDeclarationSyntax methodDeclaration,
         AttributeData attribute,
-        params object[] messageArgs)
+        CancellationToken cancellationToken,
+        params string[] messageArgs)
     {
-        var location = attribute.ApplicationSyntaxReference?.GetSyntax(context.CancellationToken).GetLocation() ??
-                       candidate.Method.Identifier.GetLocation();
+        var location = attribute.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ??
+                       methodDeclaration.Identifier.GetLocation();
 
-        context.ReportDiagnostic(Diagnostic.Create(descriptor, location, messageArgs));
+        diagnostics ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+        diagnostics.Add(DiagnosticInfo.Create(descriptor, location, messageArgs));
     }
 
     private static bool TryResolveCtorString(
@@ -439,22 +469,17 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static IReadOnlyList<AttributeData> ResolveAttributes(
-        IMethodSymbol methodSymbol,
-        INamedTypeSymbol bindNodeSignalAttribute)
-    {
-        return [.. methodSymbol.GetAttributes()
-            .Where(attribute =>
-                SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, bindNodeSignalAttribute))];
-    }
-
     private static IFieldSymbol? FindField(
         INamedTypeSymbol typeSymbol,
         string nodeFieldName)
     {
-        return typeSymbol.GetMembers()
-            .OfType<IFieldSymbol>()
-            .FirstOrDefault(field => string.Equals(field.Name, nodeFieldName, StringComparison.Ordinal));
+        foreach (var member in typeSymbol.GetMembers(nodeFieldName))
+        {
+            if (member is IFieldSymbol field)
+                return field;
+        }
+
+        return null;
     }
 
     private static IEventSymbol? FindEvent(
@@ -463,12 +488,11 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
     {
         for (var current = typeSymbol as INamedTypeSymbol; current is not null; current = current.BaseType)
         {
-            var eventSymbol = current.GetMembers()
-                .OfType<IEventSymbol>()
-                .FirstOrDefault(evt => string.Equals(evt.Name, signalName, StringComparison.Ordinal));
-
-            if (eventSymbol is not null)
-                return eventSymbol;
+            foreach (var member in current.GetMembers(signalName))
+            {
+                if (member is IEventSymbol evt)
+                    return evt;
+            }
         }
 
         return null;
@@ -513,80 +537,37 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         return true;
     }
 
-    private static void ReportMissingLifecycleHookCall(
-        SourceProductionContext context,
-        Compilation compilation,
-        TypeGroup group,
-        INamedTypeSymbol typeSymbol,
-        string lifecycleMethodName,
-        string generatedMethodName,
-        DiagnosticDescriptor descriptor)
-    {
-        var lifecycleMethod = FindLifecycleMethod(typeSymbol, lifecycleMethodName);
-        if (lifecycleMethod is null || LifecycleHookCalls.Contains(compilation, lifecycleMethod, generatedMethodName, context.CancellationToken))
-            return;
-
-        context.ReportDiagnostic(Diagnostic.Create(
-            descriptor,
-            lifecycleMethod.Locations.FirstOrDefault() ?? group.Methods[0].Method.Identifier.GetLocation(),
-            typeSymbol.Name));
-    }
-
     private static IMethodSymbol? FindLifecycleMethod(
         INamedTypeSymbol typeSymbol,
         string methodName)
     {
-        return typeSymbol.GetMembers()
-            .OfType<IMethodSymbol>()
-            .FirstOrDefault(method => IsParameterlessInstanceMethod(method, methodName));
-    }
-
-    private static bool IsParameterlessInstanceMethod(IMethodSymbol method, string methodName)
-    {
-        return string.Equals(method.Name, methodName, StringComparison.Ordinal) &&
-               !method.IsStatic &&
-               method.Parameters.Length == 0 &&
-               method.MethodKind == MethodKind.Ordinary;
-    }
-
-    private static bool IsBindNodeSignalAttributeName(NameSyntax attributeName)
-    {
-        var simpleName = GetAttributeSimpleName(attributeName);
-        return simpleName is "BindNodeSignal" or "BindNodeSignalAttribute";
-    }
-
-    private static string? GetAttributeSimpleName(NameSyntax attributeName)
-    {
-        return attributeName switch
+        foreach (var member in typeSymbol.GetMembers(methodName))
         {
-            IdentifierNameSyntax identifierName => identifierName.Identifier.ValueText,
-            QualifiedNameSyntax qualifiedName => GetAttributeSimpleName(qualifiedName.Right),
-            AliasQualifiedNameSyntax aliasQualifiedName => aliasQualifiedName.Name.Identifier.ValueText,
-            _ => null,
-        };
+            if (member is IMethodSymbol { IsStatic: false, Parameters.Length: 0, MethodKind: MethodKind.Ordinary } method)
+                return method;
+        }
+
+        return null;
     }
 
     private static string GenerateSource(
-        INamedTypeSymbol typeSymbol,
-        IReadOnlyList<SignalBindingInfo> bindings)
+        TypeAnalysisInfo typeInfo,
+        IReadOnlyList<SignalBindingModel> bindings)
     {
-        var namespaceName = typeSymbol.GetNamespace();
-        var generics = typeSymbol.ResolveGenerics();
-
         var sb = new StringBuilder()
             .AppendLine("// <auto-generated />")
             .AppendLine("#nullable enable");
 
-        if (namespaceName is not null)
+        if (typeInfo.NamespaceName is not null)
         {
             sb.AppendLine()
-                .Append("namespace ").Append(namespaceName).Append(';').AppendLine();
+                .Append("namespace ").Append(typeInfo.NamespaceName).Append(';').AppendLine();
         }
 
         sb.AppendLine()
-            .Append("partial class ").Append(typeSymbol.Name).Append(generics.Parameters).AppendLine();
+            .Append("partial class ").Append(typeInfo.TypeName).Append(typeInfo.GenericParameters).AppendLine();
 
-        foreach (var constraint in generics.Constraints)
+        foreach (var constraint in typeInfo.GenericConstraints)
             sb.Append("    ").Append(constraint).AppendLine();
 
         sb.AppendLine("{")
@@ -594,7 +575,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .AppendLine("    {");
 
         foreach (var binding in bindings)
-            sb.Append("        ").Append(binding.FieldSymbol.Name).Append('.').Append(binding.EventSymbol.Name).Append(" += ").Append(binding.MethodSymbol.Name).Append(';').AppendLine();
+            sb.Append("        ").Append(binding.FieldName).Append('.').Append(binding.EventName).Append(" += ").Append(binding.MethodName).Append(';').AppendLine();
 
         sb.AppendLine("    }")
             .AppendLine()
@@ -602,7 +583,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .AppendLine("    {");
 
         foreach (var binding in bindings)
-            sb.Append("        ").Append(binding.FieldSymbol.Name).Append('.').Append(binding.EventSymbol.Name).Append(" -= ").Append(binding.MethodSymbol.Name).Append(';').AppendLine();
+            sb.Append("        ").Append(binding.FieldName).Append('.').Append(binding.EventName).Append(" -= ").Append(binding.MethodName).Append(';').AppendLine();
 
         sb.AppendLine("    }")
             .AppendLine("}");
@@ -610,9 +591,9 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         return sb.ToString();
     }
 
-    private static string GetHintName(INamedTypeSymbol typeSymbol)
+    private static string GetHintNameFromTypeKey(string typeKey)
     {
-        return typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
+        return typeKey
             .Replace("global::", string.Empty)
             .Replace('<', '_')
             .Replace('>', '_')
@@ -621,72 +602,52 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .Replace('.', '_') + ".BindNodeSignal.g.cs";
     }
 
-    private static IReadOnlyList<TypeGroup> GroupByContainingType(IEnumerable<MethodCandidate> candidates)
+    private static List<List<MethodAnalysisModel>> GroupByTypeKey(EquatableArray<MethodAnalysisModel> items)
     {
-        var groupMap = new Dictionary<INamedTypeSymbol, TypeGroup>(SymbolEqualityComparer.Default);
-        var orderedGroups = new List<TypeGroup>();
+        var groupMap = new Dictionary<string, List<MethodAnalysisModel>>(StringComparer.Ordinal);
+        var orderedGroups = new List<List<MethodAnalysisModel>>();
 
-        foreach (var candidate in candidates)
+        foreach (var item in items)
         {
-            var typeSymbol = candidate.MethodSymbol.ContainingType;
-            if (!groupMap.TryGetValue(typeSymbol, out var group))
+            if (!groupMap.TryGetValue(item.Type.TypeKey, out var group))
             {
-                group = new TypeGroup(typeSymbol);
-                groupMap.Add(typeSymbol, group);
+                group = [];
+                groupMap.Add(item.Type.TypeKey, group);
                 orderedGroups.Add(group);
             }
 
-            group.Methods.Add(candidate);
+            group.Add(item);
         }
 
         return orderedGroups;
     }
 
-    private sealed class MethodCandidate(
-        MethodDeclarationSyntax method,
-        IMethodSymbol methodSymbol)
-    {
-        public MethodDeclarationSyntax Method { get; } = method;
+    private readonly record struct MethodConflictInfo(
+        string MethodName,
+        LocationInfo? ConflictLocation);
 
-        public IMethodSymbol MethodSymbol { get; } = methodSymbol;
-    }
+    private readonly record struct TypeAnalysisInfo(
+        string TypeKey,
+        string TypeName,
+        string? NamespaceName,
+        string GenericParameters,
+        EquatableArray<string> GenericConstraints,
+        bool IsNested,
+        bool IsPartial,
+        EquatableArray<MethodConflictInfo> MethodConflicts,
+        bool MissingReadyHook,
+        LocationInfo? ReadyMethodLocation,
+        bool MissingExitTreeHook,
+        LocationInfo? ExitTreeMethodLocation);
 
-    private sealed class SignalBindingInfo(
-        IFieldSymbol fieldSymbol,
-        IEventSymbol eventSymbol,
-        IMethodSymbol methodSymbol)
-    {
-        public IFieldSymbol FieldSymbol { get; } = fieldSymbol;
+    private readonly record struct SignalBindingModel(
+        string FieldName,
+        string EventName,
+        string MethodName);
 
-        public IEventSymbol EventSymbol { get; } = eventSymbol;
-
-        public IMethodSymbol MethodSymbol { get; } = methodSymbol;
-    }
-
-    private sealed class TypeGroup(INamedTypeSymbol typeSymbol)
-    {
-        public INamedTypeSymbol TypeSymbol { get; } = typeSymbol;
-
-        public List<MethodCandidate> Methods { get; } = [];
-    }
-
-    /// <summary>
-    ///     使用引用相等比较 MethodCandidate，确保缓存字典复用同一语法候选对象。
-    /// </summary>
-    private sealed class ReferenceEqualityComparer : IEqualityComparer<MethodCandidate>
-    {
-        public static ReferenceEqualityComparer Instance { get; } = new();
-
-        public bool Equals(
-            MethodCandidate? x,
-            MethodCandidate? y)
-        {
-            return ReferenceEquals(x, y);
-        }
-
-        public int GetHashCode(MethodCandidate obj)
-        {
-            return RuntimeHelpers.GetHashCode(obj);
-        }
-    }
+    private readonly record struct MethodAnalysisModel(
+        TypeAnalysisInfo Type,
+        LocationInfo? MethodLocation,
+        EquatableArray<SignalBindingModel> Bindings,
+        EquatableArray<DiagnosticInfo> MethodDiagnostics);
 }
