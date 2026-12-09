@@ -1,7 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text;
 using GFramework.Godot.SourceGenerators.Analysis;
 using GFramework.Godot.SourceGenerators.Diagnostics;
@@ -30,6 +32,10 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
     private const string InjectionMethodName = "__InjectGetNodes_Generated";
     private const string ReadyHookMethodName = "OnGetNodeReadyGenerated";
 
+    // 按当前 Compilation 弱引用缓存同类型元数据与生命周期扫描结果，避免同一类包含多个 [GetNode] 字段时重复遍历 _Ready 调用图。
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, TypeAnalysisInfo>>
+        TypeInfoCache = new();
+
     /// <summary>
     ///     配置 <c>GetNode</c> 的纯值相等增量生成管线。
     /// </summary>
@@ -49,7 +55,12 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (items, _) => ToEquatableModels(items));
 
-        context.RegisterSourceOutput(models, static (spc, items) => Execute(spc, items));
+        context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
+
+        var diagnostics = models.SelectMany(static (items, _) => CollectDiagnostics(items));
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
     private static EquatableArray<FieldAnalysisModel> ToEquatableModels(
@@ -91,7 +102,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         if (godotNodeSymbol is null || typeSymbol is null || attribute is null)
             return null;
 
-        var typeInfo = ExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        var typeInfo = GetOrExtractTypeInfo(compilation, typeSymbol, cancellationToken);
         var needsFallbackLocation = typeInfo.IsNested ||
                                     !typeInfo.IsPartial ||
                                     typeInfo.HasInjectionMethodConflict ||
@@ -113,6 +124,22 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             fieldLocation,
             hasBinding ? binding : null,
             fieldDiagnostic);
+    }
+
+    private static TypeAnalysisInfo GetOrExtractTypeInfo(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        CancellationToken cancellationToken)
+    {
+        var perCompilationCache = TypeInfoCache.GetValue(
+            compilation,
+            static _ => new ConcurrentDictionary<ISymbol, TypeAnalysisInfo>(SymbolEqualityComparer.Default));
+
+        if (perCompilationCache.TryGetValue(typeSymbol, out var cached))
+            return cached;
+
+        var extracted = ExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        return perCompilationCache.GetOrAdd(typeSymbol, extracted);
     }
 
     private static TypeAnalysisInfo ExtractTypeInfo(
@@ -157,7 +184,7 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             readyMethodLocation);
     }
 
-    private static void Execute(
+    private static void EmitSources(
         SourceProductionContext context,
         EquatableArray<FieldAnalysisModel> items)
     {
@@ -166,27 +193,21 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
 
         foreach (var group in GroupByTypeKey(items))
         {
-            ExecuteTypeGroup(context, group);
+            EmitTypeSource(context, group);
         }
     }
 
-    private static void ExecuteTypeGroup(
+    private static void EmitTypeSource(
         SourceProductionContext context,
         IReadOnlyList<FieldAnalysisModel> group)
     {
-        var first = group[0];
-        var typeInfo = first.Type;
-        var fallbackLocation = first.FieldLocation;
-
-        if (ReportTypeGuardDiagnostic(context, typeInfo, fallbackLocation))
+        var typeInfo = group[0].Type;
+        if (typeInfo.IsNested || !typeInfo.IsPartial || typeInfo.HasInjectionMethodConflict)
             return;
 
         var bindings = new List<NodeBindingModel>(group.Count);
         foreach (var item in group)
         {
-            if (item.FieldDiagnostic.HasValue)
-                context.ReportDiagnostic(item.FieldDiagnostic.Value.ToDiagnostic());
-
             if (item.Binding.HasValue)
                 bindings.Add(item.Binding.Value);
         }
@@ -194,47 +215,91 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         if (bindings.Count == 0)
             return;
 
-        if (typeInfo.MissingReadyHook)
-        {
-            context.ReportDiagnostic(Diagnostic.Create(
-                GetNodeDiagnostics.ManualReadyHookRequired,
-                (typeInfo.ReadyMethodLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
-                typeInfo.TypeName));
-        }
-
         context.AddSource(
             GetHintNameFromTypeKey(typeInfo.TypeKey),
             GenerateSource(typeInfo, bindings, !typeInfo.HasReadyMethod));
     }
 
-    private static bool ReportTypeGuardDiagnostic(
-        SourceProductionContext context,
+    private static ImmutableArray<DiagnosticInfo> CollectDiagnostics(
+        EquatableArray<FieldAnalysisModel> items)
+    {
+        if (items.IsDefaultOrEmpty)
+            return [];
+
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var group in GroupByTypeKey(items))
+        {
+            CollectTypeGroupDiagnostics(group, ref builder);
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static void CollectTypeGroupDiagnostics(
+        IReadOnlyList<FieldAnalysisModel> group,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
+    {
+        var first = group[0];
+        var typeInfo = first.Type;
+        var fallbackLocation = first.FieldLocation;
+
+        if (TryCollectTypeGuardDiagnostic(typeInfo, fallbackLocation, ref builder))
+            return;
+
+        var hasBinding = false;
+        foreach (var item in group)
+        {
+            if (item.FieldDiagnostic.HasValue)
+            {
+                builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+                builder.Add(item.FieldDiagnostic.Value);
+            }
+
+            if (item.Binding.HasValue)
+                hasBinding = true;
+        }
+
+        if (!hasBinding || !typeInfo.MissingReadyHook)
+            return;
+
+        builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+        builder.Add(DiagnosticInfo.Create(
+            GetNodeDiagnostics.ManualReadyHookRequired,
+            typeInfo.ReadyMethodLocation ?? fallbackLocation,
+            typeInfo.TypeName));
+    }
+
+    private static bool TryCollectTypeGuardDiagnostic(
         TypeAnalysisInfo typeInfo,
-        LocationInfo? fallbackLocation)
+        LocationInfo? fallbackLocation,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
     {
         if (typeInfo.IsNested)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 GetNodeDiagnostics.NestedClassNotSupported,
-                fallbackLocation?.ToLocation() ?? Location.None,
+                fallbackLocation,
                 typeInfo.TypeName));
             return true;
         }
 
         if (!typeInfo.IsPartial)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 CommonDiagnostics.ClassMustBePartial,
-                fallbackLocation?.ToLocation() ?? Location.None,
+                fallbackLocation,
                 typeInfo.TypeName));
             return true;
         }
 
         if (typeInfo.HasInjectionMethodConflict)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 CommonDiagnostics.GeneratedMethodNameConflict,
-                (typeInfo.InjectionMethodConflictLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                typeInfo.InjectionMethodConflictLocation ?? fallbackLocation,
                 typeInfo.TypeName,
                 InjectionMethodName));
             return true;

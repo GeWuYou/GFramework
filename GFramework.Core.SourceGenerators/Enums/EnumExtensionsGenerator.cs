@@ -26,7 +26,15 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             predicate: static (node, _) => node is EnumDeclarationSyntax,
             transform: static (ctx, _) => Transform(ctx));
 
-        context.RegisterSourceOutput(models, static (spc, model) => Execute(spc, model));
+        context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
+
+        var diagnostics = models
+            .SelectMany(static (model, _) => model is { Diagnostic: { } diagnostic }
+                ? [diagnostic]
+                : (ImmutableArray<DiagnosticInfo>)[]);
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
     private static EnumExtensionsModel? Transform(GeneratorAttributeSyntaxContext context)
@@ -74,17 +82,14 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             Diagnostic: null);
     }
 
-    private static void Execute(SourceProductionContext context, EnumExtensionsModel? nullableModel)
+    private static void EmitSource(SourceProductionContext context, EnumExtensionsModel? nullableModel)
     {
         if (!nullableModel.HasValue)
             return;
 
         var model = nullableModel.Value;
         if (model.Diagnostic.HasValue)
-        {
-            context.ReportDiagnostic(model.Diagnostic.Value.ToDiagnostic());
             return;
-        }
 
         context.AddSource($"{model.EnumName}.EnumExtensions.g.cs", Generate(model));
     }

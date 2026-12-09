@@ -29,7 +29,15 @@ public sealed class PriorityGenerator : IIncrementalGenerator
             predicate: static (node, _) => node is ClassDeclarationSyntax,
             transform: static (ctx, _) => Transform(ctx));
 
-        context.RegisterSourceOutput(models, static (spc, model) => Execute(spc, model));
+        context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
+
+        var diagnostics = models
+            .SelectMany(static (model, _) => model is { Diagnostic: { } diagnostic }
+                ? [diagnostic]
+                : (ImmutableArray<DiagnosticInfo>)[]);
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
     private static PriorityModel? Transform(GeneratorAttributeSyntaxContext context)
@@ -105,17 +113,14 @@ public sealed class PriorityGenerator : IIncrementalGenerator
             DiagnosticInfo.Create(descriptor, location, args));
     }
 
-    private static void Execute(SourceProductionContext context, PriorityModel? nullableModel)
+    private static void EmitSource(SourceProductionContext context, PriorityModel? nullableModel)
     {
         if (!nullableModel.HasValue)
             return;
 
         var model = nullableModel.Value;
         if (model.Diagnostic.HasValue)
-        {
-            context.ReportDiagnostic(model.Diagnostic.Value.ToDiagnostic());
             return;
-        }
 
         context.AddSource(GetHintName(model), Generate(model));
     }

@@ -41,7 +41,15 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             static (node, _) => node is ClassDeclarationSyntax,
             static (syntaxContext, cancellationToken) => Transform(syntaxContext, cancellationToken));
 
-        context.RegisterSourceOutput(models, static (spc, model) => Execute(spc, model));
+        context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
+
+        var diagnostics = models
+            .SelectMany(static (model, _) => model.HasValue
+                ? model.Value.Diagnostics.AsImmutableArray()
+                : []);
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
     private static AutoSceneModel? Transform(
@@ -83,15 +91,12 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             EquatableArray<DiagnosticInfo>.Empty);
     }
 
-    private static void Execute(SourceProductionContext context, AutoSceneModel? nullableModel)
+    private static void EmitSource(SourceProductionContext context, AutoSceneModel? nullableModel)
     {
         if (!nullableModel.HasValue)
             return;
 
         var model = nullableModel.Value;
-        foreach (var diagnostic in model.Diagnostics)
-            context.ReportDiagnostic(diagnostic.ToDiagnostic());
-
         if (model.SceneKey is null)
             return;
 

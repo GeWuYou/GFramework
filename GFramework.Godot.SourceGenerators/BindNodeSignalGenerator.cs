@@ -1,7 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text;
 using GFramework.Godot.SourceGenerators.Analysis;
 using GFramework.Godot.SourceGenerators.Diagnostics;
@@ -24,6 +26,10 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
     private const string BindMethodName = "__BindNodeSignals_Generated";
     private const string UnbindMethodName = "__UnbindNodeSignals_Generated";
 
+    // 按当前 Compilation 弱引用缓存同类型元数据与生命周期扫描结果，避免同一类包含多个 [BindNodeSignal] 方法时重复遍历 _Ready/_ExitTree 调用图。
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<ISymbol, TypeAnalysisInfo>>
+        TypeInfoCache = new();
+
     /// <summary>
     ///     初始化增量生成器。
     /// </summary>
@@ -37,7 +43,12 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (items, _) => ToEquatableModels(items));
 
-        context.RegisterSourceOutput(models, static (spc, items) => Execute(spc, items));
+        context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
+
+        var diagnostics = models.SelectMany(static (items, _) => CollectDiagnostics(items));
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
     private static EquatableArray<MethodAnalysisModel> ToEquatableModels(
@@ -78,7 +89,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         if (godotNodeSymbol is null || typeSymbol is null || context.Attributes.IsDefaultOrEmpty)
             return null;
 
-        var typeInfo = ExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        var typeInfo = GetOrExtractTypeInfo(compilation, typeSymbol, cancellationToken);
         var needsFallbackLocation = typeInfo.IsNested ||
                                     !typeInfo.IsPartial ||
                                     !typeInfo.MethodConflicts.IsDefaultOrEmpty ||
@@ -114,6 +125,22 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             diagnostics is null
                 ? EquatableArray<DiagnosticInfo>.Empty
                 : new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
+    }
+
+    private static TypeAnalysisInfo GetOrExtractTypeInfo(
+        Compilation compilation,
+        INamedTypeSymbol typeSymbol,
+        CancellationToken cancellationToken)
+    {
+        var perCompilationCache = TypeInfoCache.GetValue(
+            compilation,
+            static _ => new ConcurrentDictionary<ISymbol, TypeAnalysisInfo>(SymbolEqualityComparer.Default));
+
+        if (perCompilationCache.TryGetValue(typeSymbol, out var cached))
+            return cached;
+
+        var extracted = ExtractTypeInfo(compilation, typeSymbol, cancellationToken);
+        return perCompilationCache.GetOrAdd(typeSymbol, extracted);
     }
 
     private static TypeAnalysisInfo ExtractTypeInfo(
@@ -210,7 +237,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         }
     }
 
-    private static void Execute(
+    private static void EmitSources(
         SourceProductionContext context,
         EquatableArray<MethodAnalysisModel> items)
     {
@@ -219,27 +246,21 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
 
         foreach (var group in GroupByTypeKey(items))
         {
-            ExecuteTypeGroup(context, group);
+            EmitTypeSource(context, group);
         }
     }
 
-    private static void ExecuteTypeGroup(
+    private static void EmitTypeSource(
         SourceProductionContext context,
         IReadOnlyList<MethodAnalysisModel> group)
     {
-        var first = group[0];
-        var typeInfo = first.Type;
-        var fallbackLocation = first.MethodLocation;
-
-        if (ReportTypeGuardDiagnostic(context, typeInfo, fallbackLocation))
+        var typeInfo = group[0].Type;
+        if (typeInfo.IsNested || !typeInfo.IsPartial || !typeInfo.MethodConflicts.IsDefaultOrEmpty)
             return;
 
         var bindings = new List<SignalBindingModel>(group.Count);
         foreach (var item in group)
         {
-            foreach (var diagnostic in item.MethodDiagnostics)
-                context.ReportDiagnostic(diagnostic.ToDiagnostic());
-
             foreach (var binding in item.Bindings)
                 bindings.Add(binding);
         }
@@ -247,40 +268,87 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         if (bindings.Count == 0)
             return;
 
-        ReportMissingLifecycleHookDiagnostics(context, typeInfo, fallbackLocation);
         context.AddSource(GetHintNameFromTypeKey(typeInfo.TypeKey), GenerateSource(typeInfo, bindings));
     }
 
-    private static bool ReportTypeGuardDiagnostic(
-        SourceProductionContext context,
+    private static ImmutableArray<DiagnosticInfo> CollectDiagnostics(
+        EquatableArray<MethodAnalysisModel> items)
+    {
+        if (items.IsDefaultOrEmpty)
+            return [];
+
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var group in GroupByTypeKey(items))
+        {
+            CollectTypeGroupDiagnostics(group, ref builder);
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static void CollectTypeGroupDiagnostics(
+        IReadOnlyList<MethodAnalysisModel> group,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
+    {
+        var first = group[0];
+        var typeInfo = first.Type;
+        var fallbackLocation = first.MethodLocation;
+
+        if (TryCollectTypeGuardDiagnostic(typeInfo, fallbackLocation, ref builder))
+            return;
+
+        var hasBinding = false;
+        foreach (var item in group)
+        {
+            foreach (var diagnostic in item.MethodDiagnostics)
+            {
+                builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+                builder.Add(diagnostic);
+            }
+
+            if (!item.Bindings.IsDefaultOrEmpty)
+                hasBinding = true;
+        }
+
+        if (!hasBinding)
+            return;
+
+        CollectMissingLifecycleHookDiagnostics(typeInfo, fallbackLocation, ref builder);
+    }
+
+    private static bool TryCollectTypeGuardDiagnostic(
         TypeAnalysisInfo typeInfo,
-        LocationInfo? fallbackLocation)
+        LocationInfo? fallbackLocation,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
     {
         if (typeInfo.IsNested)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 BindNodeSignalDiagnostics.NestedClassNotSupported,
-                fallbackLocation?.ToLocation() ?? Location.None,
+                fallbackLocation,
                 typeInfo.TypeName));
             return true;
         }
 
         if (!typeInfo.IsPartial)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 CommonDiagnostics.ClassMustBePartial,
-                fallbackLocation?.ToLocation() ?? Location.None,
+                fallbackLocation,
                 typeInfo.TypeName));
             return true;
         }
 
         if (!typeInfo.MethodConflicts.IsDefaultOrEmpty)
         {
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
             foreach (var conflict in typeInfo.MethodConflicts)
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                builder.Add(DiagnosticInfo.Create(
                     CommonDiagnostics.GeneratedMethodNameConflict,
-                    (conflict.ConflictLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                    conflict.ConflictLocation ?? fallbackLocation,
                     typeInfo.TypeName,
                     conflict.MethodName));
             }
@@ -291,24 +359,26 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static void ReportMissingLifecycleHookDiagnostics(
-        SourceProductionContext context,
+    private static void CollectMissingLifecycleHookDiagnostics(
         TypeAnalysisInfo typeInfo,
-        LocationInfo? fallbackLocation)
+        LocationInfo? fallbackLocation,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
     {
         if (typeInfo.MissingReadyHook)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 BindNodeSignalDiagnostics.ManualReadyHookRequired,
-                (typeInfo.ReadyMethodLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                typeInfo.ReadyMethodLocation ?? fallbackLocation,
                 typeInfo.TypeName));
         }
 
         if (typeInfo.MissingExitTreeHook)
         {
-            context.ReportDiagnostic(Diagnostic.Create(
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
                 BindNodeSignalDiagnostics.ManualExitTreeHookRequired,
-                (typeInfo.ExitTreeMethodLocation ?? fallbackLocation)?.ToLocation() ?? Location.None,
+                typeInfo.ExitTreeMethodLocation ?? fallbackLocation,
                 typeInfo.TypeName));
         }
     }

@@ -63,6 +63,37 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         var generationInput = hasGodotNode.Combine(projectFiles).Combine(typeCandidates);
         context.RegisterSourceOutput(generationInput, static (productionContext, input) =>
             Execute(productionContext, input.Left.Left, input.Left.Right, input.Right));
+
+        var invalidAutoLoadDiagnostics = generationInput.SelectMany(static (input, _) =>
+            CollectInvalidAutoLoadDiagnostics(input.Left.Left, input.Left.Right, input.Right));
+        context.RegisterSourceOutput(
+            invalidAutoLoadDiagnostics.Combine(context.CompilationProvider),
+            static (productionContext, pair) =>
+                productionContext.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
+    }
+
+    private static ImmutableArray<DiagnosticInfo> CollectInvalidAutoLoadDiagnostics(
+        bool hasGodotNode,
+        EquatableArray<ProjectMetadataParseResult> projectFileResults,
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
+    {
+        if (!hasGodotNode || projectFileResults.IsDefaultOrEmpty || typeCandidates.IsDefaultOrEmpty)
+            return [];
+
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var candidate in typeCandidates)
+        {
+            if (!candidate.HasAutoLoadAttribute || candidate.DerivesFromNode)
+                continue;
+
+            builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+            builder.Add(DiagnosticInfo.Create(
+                GodotProjectDiagnostics.AutoLoadTypeMustDeriveFromNode,
+                candidate.IdentifierLocation,
+                candidate.MinimalDisplayName));
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
     }
 
     private static EquatableArray<GodotAutoLoadTypeModel> ToEquatableTypeModels(
@@ -186,7 +217,6 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         var explicitMappings = new Dictionary<string, List<GodotAutoLoadTypeModel>>(StringComparer.Ordinal);
         var implicitCandidates = new Dictionary<string, List<GodotAutoLoadTypeModel>>(StringComparer.Ordinal);
         CollectMappingCandidates(
-            context,
             typeCandidates,
             projectAutoLoadNames,
             explicitMappings,
@@ -196,7 +226,6 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
     }
 
     private static void CollectMappingCandidates(
-        SourceProductionContext context,
         EquatableArray<GodotAutoLoadTypeModel> typeCandidates,
         ISet<string> projectAutoLoadNames,
         IDictionary<string, List<GodotAutoLoadTypeModel>> explicitMappings,
@@ -215,17 +244,8 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
                 implicitList.Add(candidate);
             }
 
-            if (!candidate.HasAutoLoadAttribute)
+            if (!candidate.HasAutoLoadAttribute || !candidate.DerivesFromNode)
                 continue;
-
-            if (!candidate.DerivesFromNode)
-            {
-                context.ReportDiagnostic(Diagnostic.Create(
-                    GodotProjectDiagnostics.AutoLoadTypeMustDeriveFromNode,
-                    candidate.IdentifierLocation?.ToLocation() ?? Location.None,
-                    candidate.MinimalDisplayName));
-                continue;
-            }
 
             if (candidate.ExplicitAutoLoadName is null ||
                 !projectAutoLoadNames.Contains(candidate.ExplicitAutoLoadName))
@@ -760,27 +780,57 @@ public sealed class GodotProjectMetadataGenerator : IIncrementalGenerator
         EquatableArray<string> InputActions,
         EquatableArray<DiagnosticInfo> Diagnostics);
 
+    /// <summary>
+    ///     初始化一个生成后的 AutoLoad 成员描述。
+    /// </summary>
+    /// <param name="autoLoadName">原始 AutoLoad 名称。</param>
+    /// <param name="identifier">生成后的标识符。</param>
+    /// <param name="typeName">类型名。</param>
+    /// <param name="resourcePath">资源路径。</param>
     private sealed class GeneratedAutoLoadMember(
         string autoLoadName,
         string identifier,
         string typeName,
         string resourcePath)
     {
+        /// <summary>
+        ///     获取原始 AutoLoad 名称。
+        /// </summary>
         public string AutoLoadName { get; } = autoLoadName;
 
+        /// <summary>
+        ///     获取生成后的标识符。
+        /// </summary>
         public string Identifier { get; } = identifier;
 
+        /// <summary>
+        ///     获取类型名。
+        /// </summary>
         public string TypeName { get; } = typeName;
 
+        /// <summary>
+        ///     获取资源路径。
+        /// </summary>
         public string ResourcePath { get; } = resourcePath;
     }
 
+    /// <summary>
+    ///     初始化一个生成后的 Input Action 成员描述。
+    /// </summary>
+    /// <param name="actionName">原始动作名。</param>
+    /// <param name="identifier">生成后的标识符。</param>
     private sealed class GeneratedInputActionMember(
         string actionName,
         string identifier)
     {
+        /// <summary>
+        ///     获取原始动作名。
+        /// </summary>
         public string ActionName { get; } = actionName;
 
+        /// <summary>
+        ///     获取生成后的标识符。
+        /// </summary>
         public string Identifier { get; } = identifier;
     }
 }

@@ -34,9 +34,19 @@ public readonly record struct GeneratedSourceOutput(
     /// <param name="context">Roslyn 源输出上下文。</param>
     public void Emit(SourceProductionContext context)
     {
+        Emit(context, compilation: null);
+    }
+
+    /// <summary>
+    ///     将当前输出中的诊断与源码写入 <see cref="SourceProductionContext" />，并在提供 <paramref name="compilation" /> 时将 C# 诊断重连到对应 <see cref="SyntaxTree" />。
+    /// </summary>
+    /// <param name="context">Roslyn 源输出上下文。</param>
+    /// <param name="compilation">可选的当前编译上下文。</param>
+    public void Emit(SourceProductionContext context, Compilation? compilation)
+    {
         foreach (var diagnostic in Diagnostics)
         {
-            context.ReportDiagnostic(diagnostic.ToDiagnostic());
+            context.ReportDiagnostic(diagnostic.ToDiagnostic(compilation));
         }
 
         if (!string.IsNullOrEmpty(HintName) && SourceText is not null)

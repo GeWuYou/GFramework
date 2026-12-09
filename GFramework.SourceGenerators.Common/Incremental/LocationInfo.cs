@@ -53,9 +53,48 @@ public readonly record struct LocationInfo(
     /// <summary>
     ///     将当前值相等位置重建为可供 <see cref="Diagnostic.Create(DiagnosticDescriptor, Location, object[])" /> 使用的 <see cref="Location" />。
     /// </summary>
-    /// <returns>重建后的 Roslyn 位置实例。</returns>
+    /// <returns>重建后的 Roslyn 外部文件位置实例。</returns>
     public Location ToLocation()
     {
         return Location.Create(FilePath, TextSpan, LineSpan);
+    }
+
+    /// <summary>
+    ///     在存在匹配 C# 语法树时重建绑定到 <see cref="SyntaxTree" /> 的源码位置，以保留 <c>#pragma warning disable</c> 与 <c>#line</c> 语义；
+    ///     若为附加文件或未命中语法树，则回退到外部文件位置。
+    /// </summary>
+    /// <param name="compilation">当前编译上下文；可为 <see langword="null" />。</param>
+    /// <returns>重建后的 Roslyn 位置实例。</returns>
+    public Location ToLocation(Compilation? compilation)
+    {
+        if (compilation is not null)
+        {
+            SyntaxTree? singlePathlessMatch = null;
+            var pathlessMatchCount = 0;
+
+            foreach (var tree in compilation.SyntaxTrees)
+            {
+                if (TextSpan.End > tree.Length)
+                    continue;
+
+                if (!string.IsNullOrEmpty(FilePath))
+                {
+                    if (string.Equals(tree.FilePath, FilePath, StringComparison.Ordinal))
+                        return Location.Create(tree, TextSpan);
+                }
+                else if (string.IsNullOrEmpty(tree.FilePath))
+                {
+                    singlePathlessMatch = tree;
+                    pathlessMatchCount++;
+                }
+            }
+
+            if (pathlessMatchCount == 1 && singlePathlessMatch is not null)
+            {
+                return Location.Create(singlePathlessMatch, TextSpan);
+            }
+        }
+
+        return ToLocation();
     }
 }

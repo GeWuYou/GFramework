@@ -59,7 +59,17 @@ public readonly record struct DiagnosticInfo(
     /// <returns>重建后的诊断对象。</returns>
     public Diagnostic ToDiagnostic()
     {
-        var location = Location?.ToLocation() ?? Microsoft.CodeAnalysis.Location.None;
+        return ToDiagnostic(compilation: null);
+    }
+
+    /// <summary>
+    ///     在给定 <see cref="Compilation" /> 下重建 Roslyn <see cref="Diagnostic" />，尽可能将 C# 源码位置重新绑定到当前 <see cref="SyntaxTree" />。
+    /// </summary>
+    /// <param name="compilation">当前编译上下文；可为 <see langword="null" />。</param>
+    /// <returns>重建后的诊断对象。</returns>
+    public Diagnostic ToDiagnostic(Compilation? compilation)
+    {
+        var location = Location?.ToLocation(compilation) ?? Microsoft.CodeAnalysis.Location.None;
         if (MessageArgs.IsDefaultOrEmpty)
         {
             return Diagnostic.Create(Descriptor, location);

@@ -127,6 +127,42 @@ internal sealed class CqrsHotPathOptimizationTests
     }
 
     /// <summary>
+    ///     验证同步抛出 <see cref="OperationCanceledException" /> 时保持 canceled 而非 faulted 状态，且不执行后续处理器。
+    /// </summary>
+    [Test]
+    public async Task SequentialNotification_Should_Return_Canceled_ValueTask_When_Handler_Throws_OperationCanceledException()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        var order = new List<string>();
+        var provider = new FlexibleServiceProvider();
+        provider.SetEnumerable(
+            typeof(INotificationHandler<HotPathNotification>),
+            new INotificationHandler<HotPathNotification>[]
+            {
+                new SyncCancelingHandler(order),
+                new SyncHandler("tail", order),
+            });
+
+        var runtime = CqrsRuntimeFactory.CreateRuntime(provider, new TestLogger());
+        var dispatcherTask = runtime.PublishAsync(new HotPathNotification("sync-cancel"), cts.Token);
+        Assert.That(dispatcherTask.IsCanceled, Is.True);
+        Assert.That(dispatcherTask.IsFaulted, Is.False);
+        Assert.That(order, Is.EqualTo(["sync-canceled"]));
+
+        order.Clear();
+        var publisher = new SequentialNotificationPublisher();
+        var context = new DirectPublishContext(
+            new HotPathNotification("direct-sync-cancel"),
+            [new SyncCancelingHandler(order), new SyncHandler("tail", order)]);
+        var publisherTask = publisher.PublishAsync(context, cts.Token);
+        Assert.That(publisherTask.IsCanceled, Is.True);
+        Assert.That(publisherTask.IsFaulted, Is.False);
+        Assert.That(order, Is.EqualTo(["sync-canceled"]));
+    }
+
+    /// <summary>
     ///     验证空参数调用仍返回带 <see cref="ArgumentNullException" /> 的 faulted ValueTask，保持原 async 契约。
     /// </summary>
     [Test]
@@ -306,6 +342,16 @@ internal sealed class CqrsHotPathOptimizationTests
         {
             order.Add("canceled");
             return ValueTask.FromCanceled(canceledToken);
+        }
+    }
+
+    private sealed class SyncCancelingHandler(List<string> order) : INotificationHandler<HotPathNotification>
+    {
+        public ValueTask Handle(HotPathNotification notification, CancellationToken cancellationToken)
+        {
+            order.Add("sync-canceled");
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.CompletedTask;
         }
     }
 

@@ -323,6 +323,91 @@ public sealed class GodotGeneratorIncrementalCachingTests
         AssertAllOutputStepsCached(shiftedRun.GetRunResult());
     }
 
+    /// <summary>
+    ///     验证重新绑定到当前 <see cref="SyntaxTree" /> 的源码诊断能够响应文件内 <c>#pragma warning disable</c> 抑制指令。
+    /// </summary>
+    [Test]
+    public void GetNodeGenerator_Should_Honor_PragmaWarningDisable_On_Reconnected_Source_Diagnostics()
+    {
+        var stubsTree = CSharpSyntaxTree.ParseText(GodotStubsSource, path: "GodotStubs.cs");
+        var suppressedTree = CSharpSyntaxTree.ParseText(
+            """
+            using Godot;
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            namespace TestApp
+            {
+                public partial class SuppressedPanel : Control
+                {
+                    [GetNode]
+                    private Button _confirmButton = null!;
+
+            #pragma warning disable GF_GetNode_006
+                    public override void _Ready() { }
+            #pragma warning restore GF_GetNode_006
+                }
+            }
+            """,
+            path: "SuppressedPanel.cs");
+
+        var compilation = CreateCompilation("PragmaTest", stubsTree, suppressedTree);
+        GeneratorDriver driver = CreateTrackedDriver(new GetNodeGenerator());
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var diagnostics);
+
+        var unsuppressed = diagnostics
+            .Where(static d => string.Equals(d.Id, "GF_GetNode_006", StringComparison.Ordinal) && !d.IsSuppressed)
+            .ToArray();
+        Assert.That(unsuppressed, Is.Empty);
+    }
+
+    /// <summary>
+    ///     验证包含多个 <c>[GetNode]</c> 字段与 <c>[BindNodeSignal]</c> 方法的节点类在共享类型分析后输出完整且命中缓存。
+    /// </summary>
+    [Test]
+    public void GodotGenerators_Should_Handle_MultiMember_Class_And_Cache_On_Unrelated_Edit()
+    {
+        var stubsTree = CSharpSyntaxTree.ParseText(GodotStubsSource, path: "GodotStubs.cs");
+        var multiTree = CSharpSyntaxTree.ParseText(
+            """
+            using Godot;
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            namespace TestApp
+            {
+                public partial class MultiMemberPanel : Control
+                {
+                    [GetNode] private Button _okButton = null!;
+                    [GetNode] private Button _cancelButton = null!;
+                    [GetNode] private Button _applyButton = null!;
+
+                    [BindNodeSignal(nameof(_okButton), nameof(Button.Pressed))]
+                    private void OnOk() { }
+
+                    [BindNodeSignal(nameof(_cancelButton), nameof(Button.Pressed))]
+                    private void OnCancel() { }
+
+                    [BindNodeSignal(nameof(_applyButton), nameof(Button.Pressed))]
+                    private void OnApply() { }
+                }
+            }
+            """,
+            path: "MultiMemberPanel.cs");
+        var helperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { public int V => 1; } }", path: "Helper.cs");
+        var editedHelperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { public int V => 2; } }", path: "Helper.cs");
+
+        var baseCompilation = CreateCompilation("MultiMemberCachingTest", stubsTree, multiTree, helperTree);
+
+        GeneratorDriver getNodeDriver = CreateTrackedDriver(new GetNodeGenerator());
+        getNodeDriver = getNodeDriver.RunGenerators(baseCompilation);
+        var getNodeSource = getNodeDriver.GetRunResult().GeneratedTrees.Single().ToString();
+        Assert.That(getNodeSource, Does.Contain("_okButton").And.Contain("_cancelButton").And.Contain("_applyButton"));
+        AssertAllOutputStepsCached(getNodeDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
+
+        GeneratorDriver bindDriver = CreateTrackedDriver(new BindNodeSignalGenerator());
+        bindDriver = bindDriver.RunGenerators(baseCompilation);
+        var bindSource = bindDriver.GetRunResult().GeneratedTrees.Single().ToString();
+        Assert.That(bindSource, Does.Contain("OnOk").And.Contain("OnCancel").And.Contain("OnApply"));
+        AssertAllOutputStepsCached(bindDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
+    }
+
     private static CSharpGeneratorDriver CreateTrackedDriver(
         IIncrementalGenerator generator,
         params AdditionalText[] additionalTexts)

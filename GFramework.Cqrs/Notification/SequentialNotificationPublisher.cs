@@ -39,9 +39,7 @@ public sealed class SequentialNotificationPublisher : INotificationPublisher
                     var task = context.InvokeHandlerAsync(handlerArray[i], cancellationToken);
                     if (!task.IsCompletedSuccessfully)
                     {
-                        return task.IsCompleted
-                            ? task
-                            : ContinuePublishAsync(task, context, handlerArray, i + 1, cancellationToken);
+                        return ContinuePublishAsync(task, context, handlerArray, i + 1, cancellationToken);
                     }
 
 #pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
@@ -57,9 +55,7 @@ public sealed class SequentialNotificationPublisher : INotificationPublisher
                 var task = context.InvokeHandlerAsync(handlers[i], cancellationToken);
                 if (!task.IsCompletedSuccessfully)
                 {
-                    return task.IsCompleted
-                        ? task
-                        : ContinuePublishAsync(task, context, handlers, i + 1, cancellationToken);
+                    return ContinuePublishAsync(task, context, handlers, i + 1, cancellationToken);
                 }
 
 #pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
@@ -68,6 +64,15 @@ public sealed class SequentialNotificationPublisher : INotificationPublisher
             }
 
             return ValueTask.CompletedTask;
+        }
+        catch (OperationCanceledException exception)
+        {
+            var token = exception.CancellationToken.IsCancellationRequested
+                ? exception.CancellationToken
+                : cancellationToken.IsCancellationRequested
+                    ? cancellationToken
+                    : new CancellationToken(canceled: true);
+            return ValueTask.FromCanceled(token);
         }
         catch (Exception exception)
         {

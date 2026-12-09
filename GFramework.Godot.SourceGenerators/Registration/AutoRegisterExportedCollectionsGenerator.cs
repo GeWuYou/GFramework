@@ -42,7 +42,12 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             .Collect()
             .Select(static (entries, _) => DeduplicateModels(entries));
 
-        context.RegisterSourceOutput(models, static (spc, items) => Execute(spc, items));
+        context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
+
+        var diagnostics = models.SelectMany(static (items, _) => CollectDiagnostics(items));
+        context.RegisterSourceOutput(
+            diagnostics.Combine(context.CompilationProvider),
+            static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
     }
 
     private static AutoRegisterModel? Transform(
@@ -129,15 +134,28 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             : new EquatableArray<AutoRegisterModel>(builder.ToImmutable());
     }
 
-    private static void Execute(
+    private static ImmutableArray<DiagnosticInfo> CollectDiagnostics(
+        EquatableArray<AutoRegisterModel> items)
+    {
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var model in items)
+        {
+            foreach (var diagnostic in model.Diagnostics)
+            {
+                builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+                builder.Add(diagnostic);
+            }
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static void EmitSources(
         SourceProductionContext context,
         EquatableArray<AutoRegisterModel> items)
     {
         foreach (var model in items)
         {
-            foreach (var diagnostic in model.Diagnostics)
-                context.ReportDiagnostic(diagnostic.ToDiagnostic());
-
             if (model.Registrations.IsDefaultOrEmpty)
                 continue;
 

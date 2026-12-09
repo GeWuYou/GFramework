@@ -126,6 +126,16 @@ internal sealed class CqrsDispatcher(
             var publishContext = CreateNotificationPublishContext(notification, handlers, dispatchBinding.Invoker);
             return publisher.PublishAsync(publishContext, cancellationToken);
         }
+        catch (OperationCanceledException exception)
+        {
+            // 保留旧 async 实现对同步抛出取消异常的 canceled-ValueTask 语义，而不是退化为 faulted。
+            var token = exception.CancellationToken.IsCancellationRequested
+                ? exception.CancellationToken
+                : cancellationToken.IsCancellationRequested
+                    ? cancellationToken
+                    : new CancellationToken(canceled: true);
+            return ValueTask.FromCanceled(token);
+        }
         catch (Exception exception)
         {
             // 保留旧 async 实现的 faulted-ValueTask 失败语义，同时为同步完成热路径省去状态机分配。
@@ -151,9 +161,13 @@ internal sealed class CqrsDispatcher(
                 var task = invoker(handlerArray[i], notificationObject, cancellationToken);
                 if (!task.IsCompletedSuccessfully)
                 {
-                    return task.IsCompleted
-                        ? task
-                        : ContinuePublishSequentialAsync(task, notificationObject, handlerArray, invoker, i + 1, cancellationToken);
+                    return ContinuePublishSequentialAsync(
+                        task,
+                        notificationObject,
+                        handlerArray,
+                        invoker,
+                        i + 1,
+                        cancellationToken);
                 }
 
 #pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
@@ -169,9 +183,13 @@ internal sealed class CqrsDispatcher(
             var task = invoker(handlers[i], notificationObject, cancellationToken);
             if (!task.IsCompletedSuccessfully)
             {
-                return task.IsCompleted
-                    ? task
-                    : ContinuePublishSequentialAsync(task, notificationObject, handlers, invoker, i + 1, cancellationToken);
+                return ContinuePublishSequentialAsync(
+                    task,
+                    notificationObject,
+                    handlers,
+                    invoker,
+                    i + 1,
+                    cancellationToken);
             }
 
 #pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
