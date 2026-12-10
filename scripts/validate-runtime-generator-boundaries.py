@@ -267,8 +267,11 @@ def validate_packed_dependencies(package_dir: Path) -> list[Violation]:
 
 
 def is_in_repo_package_id(package_id: str) -> bool:
-    """Return True for the root GeWuYou.GFramework meta-package or any GeWuYou.GFramework.* module package."""
-    return package_id == IN_REPO_META_PACKAGE_ID or package_id.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX)
+    """Return True for the root GeWuYou.GFramework meta-package or any GeWuYou.GFramework.* module package (case-insensitive per NuGet rules)."""
+    normalized = package_id.casefold()
+    return normalized == IN_REPO_META_PACKAGE_ID.casefold() or normalized.startswith(
+        FORBIDDEN_PACKAGE_REFERENCE_PREFIX.casefold()
+    )
 
 
 def has_condition(element: ET.Element, parent_map: dict[ET.Element, ET.Element]) -> bool:
@@ -329,7 +332,7 @@ def validate_solution_self_package_references(repo_root: Path = REPO_ROOT) -> li
             if not is_in_repo_package_id(include):
                 continue
 
-            if "SourceGenerators" in include:
+            if "sourcegenerators" in include.casefold():
                 violations.append(
                     Violation(
                         location=normalized_path,

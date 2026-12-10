@@ -31,9 +31,11 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      # 新触发预览时分页收集 main 上更早的 waiting 运行，收集完成后再刷新远端 refs/heads/main，
-      # 仅自动取消 head_sha 已落后于最新远端 main 的过时运行：避免分页偏移漏检与检出后 main 前移误跳过，
-      # 同时永不取消当前远端 main 上的有效等待运行。
+      # 线性化顺序：先刷新远端 refs/heads/main（t1），再分页列出 status=waiting 的更早运行（t2 > t1），
+      # 仅取消 head_sha 非空且不等于 t1 远端 main 的过时运行。
+      # 因 main 启用 non_fast_forward 保护，在 t2 > t1 仍处于 waiting 且 head_sha != origin_main_sha 的运行
+      # 必然是在 main 离开其 head_sha 之后仍未获批，即便随后获批也必定在 approve/release 门禁中止而无法进入
+      # semantic-release，从而彻底消除“List→Approve→StartPublish→Advance→Refresh→Cancel”误取消有效发布的竞态。
       - name: Cancel superseded waiting runs
         env:
           GITHUB_API_URL: ${{ github.api_url }}
@@ -49,6 +51,29 @@ jobs:
           ref_file="$(mktemp)"
           cancel_file="$(mktemp)"
           trap 'rm -f "${response_file}" "${headers_file}" "${candidates_file}" "${ref_file}" "${cancel_file}"' EXIT
+
+          ref_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/main"
+          ref_rc=0
+          ref_status="$(
+            curl -sS --connect-timeout 10 --max-time 30 -o "${ref_file}" -w "%{http_code}" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${ref_url}"
+          )" || ref_rc=$?
+
+          if [ "${ref_rc}" -ne 0 ] || [ "${ref_status}" != "200" ]; then
+            echo "::warning::Failed to refresh refs/heads/main for ${WORKFLOW_FILE} (curl_exit=${ref_rc}, HTTP ${ref_status:-none}); skipping superseded waiting-run cleanup."
+            exit 0
+          fi
+
+          if ! origin_main_sha="$(
+            jq -er 'select(type == "object" and (.object | type == "object") and (.object.sha | type == "string") and (.object.sha | length > 0)) | .object.sha' \
+              "${ref_file}"
+          )"; then
+            echo "::warning::Failed to parse refs/heads/main response for ${WORKFLOW_FILE}; skipping superseded waiting-run cleanup."
+            exit 0
+          fi
 
           next_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&status=waiting&per_page=100"
           page_count=0
@@ -118,29 +143,6 @@ jobs:
           done
 
           if [ ! -s "${candidates_file}" ]; then
-            exit 0
-          fi
-
-          ref_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/main"
-          ref_rc=0
-          ref_status="$(
-            curl -sS --connect-timeout 10 --max-time 30 -o "${ref_file}" -w "%{http_code}" \
-              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              "${ref_url}"
-          )" || ref_rc=$?
-
-          if [ "${ref_rc}" -ne 0 ] || [ "${ref_status}" != "200" ]; then
-            echo "::warning::Failed to refresh refs/heads/main for ${WORKFLOW_FILE} (curl_exit=${ref_rc}, HTTP ${ref_status:-none}); skipping superseded waiting-run cleanup."
-            exit 0
-          fi
-
-          if ! origin_main_sha="$(
-            jq -er 'select(type == "object" and (.object | type == "object") and (.object.sha | type == "string") and (.object.sha | length > 0)) | .object.sha' \
-              "${ref_file}"
-          )"; then
-            echo "::warning::Failed to parse refs/heads/main response for ${WORKFLOW_FILE}; skipping superseded waiting-run cleanup."
             exit 0
           fi
 

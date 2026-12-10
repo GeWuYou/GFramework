@@ -474,7 +474,7 @@ class ReleaseTests(unittest.TestCase):
                 )
                 self.assertEqual(
                     mock_state["requests"][:3],
-                    [("GET", page1_path), ("GET", page2_path), ("GET", ref_path)],
+                    [("GET", ref_path), ("GET", page1_path), ("GET", page2_path)],
                 )
                 self.assertTrue(all(method == "POST" for method, _ in mock_state["requests"][3:]))
                 self.assertIn(f"Cancelled superseded waiting run 400 (stale head_sha={sha_a}).", res.stdout)
@@ -487,9 +487,11 @@ class ReleaseTests(unittest.TestCase):
                 self.assertIn(f"Skipping waiting run 460 (head_sha={sha_b})", res.stdout)
                 self.assertIn("Skipping waiting run 470 (head_sha=<missing>)", res.stdout)
 
-                # Remote main advances from sha_a -> sha_b during list request (stale checkout at sha_a must still cancel sha_a)
+                # Linearizability safety: if main was sha_a at ref-check time and advances to sha_b during list,
+                # run 400 (sha_a) must NOT be cancelled because it could already have passed approval at sha_a.
                 mock_state["cancelled_paths"].clear()
                 mock_state["requests"].clear()
+                mock_state["ref_status"] = 200
                 mock_state["ref_body"] = json.dumps({"object": {"sha": sha_a}}).encode("utf-8")
 
                 def advance_main_during_list(_path: str) -> None:
@@ -499,28 +501,31 @@ class ReleaseTests(unittest.TestCase):
                 mock_state["list_pages"] = {
                     page1_path: (200, json.dumps({"workflow_runs": [{"id": 400, "head_sha": sha_a}]}).encode("utf-8"), {}),
                 }
-                res_advanced = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
-                self.assertEqual(res_advanced.returncode, 0, res_advanced.stdout + res_advanced.stderr)
-                self.assertEqual(mock_state["cancelled_paths"], ["/repos/GeWuYou/GFramework/actions/runs/400/cancel"])
+                res_during_advance = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
+                self.assertEqual(res_during_advance.returncode, 0, res_during_advance.stdout + res_during_advance.stderr)
+                self.assertEqual(mock_state["cancelled_paths"], [])
+                self.assertIn(f"Skipping waiting run 400 (head_sha={sha_a})", res_during_advance.stdout)
 
-                # Remote main still at sha_a -> keep waiting run 400
+                # Once main is already at sha_b before list (even if local checkout is at sha_a),
+                # run 400 observed as waiting at sha_a is provably stale and safely cancelled.
                 mock_state["on_list"] = None
                 mock_state["cancelled_paths"].clear()
                 mock_state["requests"].clear()
-                mock_state["ref_body"] = json.dumps({"object": {"sha": sha_a}}).encode("utf-8")
-                res_keep = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
-                self.assertEqual(res_keep.returncode, 0, res_keep.stdout + res_keep.stderr)
-                self.assertEqual(mock_state["cancelled_paths"], [])
-                self.assertIn(f"Skipping waiting run 400 (head_sha={sha_a})", res_keep.stdout)
+                mock_state["ref_body"] = json.dumps({"object": {"sha": sha_b}}).encode("utf-8")
+                res_already_advanced = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
+                self.assertEqual(res_already_advanced.returncode, 0, res_already_advanced.stdout + res_already_advanced.stderr)
+                self.assertEqual(mock_state["cancelled_paths"], ["/repos/GeWuYou/GFramework/actions/runs/400/cancel"])
 
-                # Valid empty workflow_runs array exits cleanly without warning or ref lookup
+                # Valid empty workflow_runs array exits cleanly without warning or cancellations
                 mock_state["cancelled_paths"].clear()
                 mock_state["requests"].clear()
+                mock_state["ref_status"] = 200
+                mock_state["ref_body"] = json.dumps({"object": {"sha": sha_b}}).encode("utf-8")
                 mock_state["list_pages"] = {page1_path: (200, b'{"workflow_runs":[]}', {})}
                 res_empty_runs = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
                 self.assertEqual(res_empty_runs.returncode, 0, res_empty_runs.stdout + res_empty_runs.stderr)
                 self.assertNotIn("::warning::", res_empty_runs.stdout)
-                self.assertEqual(mock_state["requests"], [("GET", page1_path)])
+                self.assertEqual(mock_state["requests"], [("GET", ref_path), ("GET", page1_path)])
 
                 # Empty body, missing workflow_runs key, and malformed JSON all emit warnings on HTTP 200
                 for bad_label, bad_body in (
@@ -567,10 +572,12 @@ class ReleaseTests(unittest.TestCase):
                 ):
                     with self.subTest(ref_case=ref_case):
                         mock_state["cancelled_paths"].clear()
+                        mock_state["requests"].clear()
                         mock_state["ref_status"] = ref_status
                         mock_state["ref_body"] = ref_body
                         res_ref_fail = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
                         self.assertEqual(res_ref_fail.returncode, 0, res_ref_fail.stdout + res_ref_fail.stderr)
+                        self.assertEqual(mock_state["requests"], [("GET", ref_path)])
                         self.assertEqual(mock_state["cancelled_paths"], [])
                         self.assertIn(expected_warn, res_ref_fail.stdout)
 
