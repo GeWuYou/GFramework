@@ -13,6 +13,7 @@
     <ItemGroup>
         <PackageReference Include="GeWuYou.GFramework.Game" Version="1.2.1"/>
         <PackageReference Include="GeWuYou.GFramework.Game.SourceGenerators" Version="1.2.1" PrivateAssets="all"/>
+        <PackageReference Include="System.Text.Json" Version="10.0.16" />
         <ProjectReference Include="../../GFramework.Gameplay.Stats/GFramework.Gameplay.Stats.csproj"
                           Condition="'$(StatsPackageVersion)' == ''"/>
         <PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" Version="$(StatsPackageVersion)"
