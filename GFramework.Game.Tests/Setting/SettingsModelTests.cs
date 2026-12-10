@@ -218,6 +218,8 @@ public sealed class SettingsModelTests
             dispatcher: dispatcher);
         var live = model.GetData<TestSettingsData>();
         live.Value = "v1-before-save";
+        var capturedInsideDispatcher = false;
+        live.OnSnapshotCopied = () => capturedInsideDispatcher = dispatcher.IsExecutingCallback;
 
         var saveTask = model.SaveAllAsync();
         await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
@@ -230,6 +232,8 @@ public sealed class SettingsModelTests
         Assert.Multiple(() =>
         {
             Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            Assert.That(dispatcher.IsExecutingCallback, Is.False);
+            Assert.That(capturedInsideDispatcher, Is.True);
             Assert.That(repository.Captured, Contains.Key("TestSettingsData"));
             var saved = (TestSettingsData)repository.Captured["TestSettingsData"];
             Assert.That(saved, Is.Not.SameAs(live));
@@ -291,6 +295,8 @@ public sealed class SettingsModelTests
         var applicator = new RecordingApplicator();
         applicator.SettingsData.Value = "v1-before-save";
         var originalTimestamp = applicator.SettingsData.LastModified;
+        var capturedInsideDispatcher = false;
+        applicator.SettingsData.OnSnapshotCopied = () => capturedInsideDispatcher = dispatcher.IsExecutingCallback;
         model.RegisterApplicator(applicator);
 
         var saveTask = model.SaveAllAsync();
@@ -303,6 +309,8 @@ public sealed class SettingsModelTests
         Assert.Multiple(() =>
         {
             Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            Assert.That(dispatcher.IsExecutingCallback, Is.False);
+            Assert.That(capturedInsideDispatcher, Is.True);
             var saved = (TestSettingsData)repository.Captured[nameof(TestSettingsData)];
             Assert.That(saved, Is.Not.SameAs(applicator.SettingsData));
             Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
@@ -327,6 +335,8 @@ public sealed class SettingsModelTests
             dispatcher: dispatcher);
         var live = new CloneableOnlySettingsData("custom-tag", ["v1-tag"]);
         var originalTimestamp = live.LastModified;
+        var capturedInsideDispatcher = false;
+        live.OnClone = () => capturedInsideDispatcher = dispatcher.IsExecutingCallback;
         model.RegisterApplicator(new CloneableOnlyApplicator(live));
 
         var saveTask = model.SaveAllAsync();
@@ -339,6 +349,8 @@ public sealed class SettingsModelTests
         Assert.Multiple(() =>
         {
             Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            Assert.That(dispatcher.IsExecutingCallback, Is.False);
+            Assert.That(capturedInsideDispatcher, Is.True);
             var saved = (CloneableOnlySettingsData)repository.Captured[nameof(CloneableOnlySettingsData)];
             Assert.That(saved, Is.Not.SameAs(live));
             Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
@@ -502,6 +514,33 @@ public sealed class SettingsModelTests
         {
             Assert.Throws<ArgumentNullException>(() => _ = new SettingsModel<FakeSettingsDataRepository>(null!, repository));
             Assert.Throws<ArgumentNullException>(() => _ = new SettingsModel<FakeSettingsDataRepository>(locationProvider, null!));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SettingsModel{TRepository}.RegisterApplicator{T}" /> 拒绝空应用器与空数据应用器，
+    ///     且在抛出异常后不残留任何已注册的应用器、数据或仓储类型映射。
+    /// </summary>
+    [Test]
+    public void RegisterApplicator_WhenApplicatorOrDataIsNull_ShouldThrowWithoutMutatingRegistrations()
+    {
+        var repository = new FakeSettingsDataRepository();
+        var model = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repository);
+
+        Assert.Throws<ArgumentNullException>(() => model.RegisterApplicator<RecordingApplicator>(null!));
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.AllApplicators(), Is.Empty);
+            Assert.That(model.AllData(), Is.Empty);
+            Assert.That(repository.RegisteredTypes, Is.Empty);
+        });
+
+        Assert.Throws<ArgumentException>(() => model.RegisterApplicator(new NullDataApplicator()));
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.AllApplicators(), Is.Empty);
+            Assert.That(model.AllData(), Is.Empty);
+            Assert.That(repository.RegisteredTypes, Is.Empty);
         });
     }
 
@@ -685,6 +724,12 @@ public sealed class SettingsModelTests
 
         public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
+        /// <summary>当作为 <see cref="LoadFrom" /> 源对象被复制时触发的观测回调。</summary>
+        public Action? OnSnapshotCopied
+        {
+            get; set;
+        }
+
         public void Reset()
         {
             Value = "default";
@@ -698,6 +743,7 @@ public sealed class SettingsModelTests
                 return;
             }
 
+            data.OnSnapshotCopied?.Invoke();
             Value = data.Value;
             Version = data.Version;
             LastModified = data.LastModified;
@@ -788,7 +834,7 @@ public sealed class SettingsModelTests
         }
     }
 
-    /// <summary>记录调度调用次数的内联调度器。</summary>
+    /// <summary>记录调度调用次数与回调执行范围的内联调度器。</summary>
     private sealed class RecordingDispatcher : IGameDispatcher
     {
         /// <summary>获取调度执行次数。</summary>
@@ -797,12 +843,26 @@ public sealed class SettingsModelTests
             get; private set;
         }
 
+        /// <summary>指示当前是否正处于调度回调执行范围内。</summary>
+        public bool IsExecutingCallback
+        {
+            get; private set;
+        }
+
         /// <inheritdoc />
-        public Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
+        public async Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             InvokeCount++;
-            return callback();
+            IsExecutingCallback = true;
+            try
+            {
+                await callback().ConfigureAwait(false);
+            }
+            finally
+            {
+                IsExecutingCallback = false;
+            }
         }
     }
 
@@ -821,6 +881,12 @@ public sealed class SettingsModelTests
         /// <summary>获取可变标签列表。</summary>
         public List<string> Tags { get; } = [.. tags];
 
+        /// <summary>当调用 <see cref="Clone" /> 时触发的观测回调。</summary>
+        public Action? OnClone
+        {
+            get; set;
+        }
+
         /// <inheritdoc />
         public int Version { get; private set; } = 1;
 
@@ -828,10 +894,14 @@ public sealed class SettingsModelTests
         public DateTime LastModified { get; } = lastModified ?? DateTime.UtcNow;
 
         /// <inheritdoc />
-        public object Clone() => new CloneableOnlySettingsData(Tag, [.. Tags], LastModified)
+        public object Clone()
         {
-            Version = Version,
-        };
+            OnClone?.Invoke();
+            return new CloneableOnlySettingsData(Tag, [.. Tags], LastModified)
+            {
+                Version = Version,
+            };
+        }
 
         /// <inheritdoc />
         public void Reset() => Tags.Clear();
@@ -1345,6 +1415,24 @@ public sealed class SettingsModelTests
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) =>
             Task.FromException(new InvalidOperationException("apply-error"));
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+    }
+
+    /// <summary>暴露 <see langword="null" /> 数据的测试应用器，用于验证注册参数校验。</summary>
+    private sealed class NullDataApplicator : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => null!;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(TestSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         /// <inheritdoc />
         public void Reset()

@@ -259,12 +259,12 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     /// <remarks>
     ///     在进入异步仓储写入前，通过宿主调度器捕获脱离实时对象的独立快照，
     ///     避免后台序列化期间与主线程上的设置修改产生数据竞争。
-    ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数与
+    ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数（或值类型默认值实例化）与
     ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 生成。
     /// </remarks>
     /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
     /// <exception cref="NotSupportedException">
-    ///     某个已注册的设置数据类型既未实现 <see cref="ICloneable" /> 也无公开无参构造函数时抛出。
+    ///     某个已注册的非值类型设置数据既未实现 <see cref="ICloneable" /> 也无公开无参构造函数时抛出。
     /// </exception>
     /// <exception cref="InvalidOperationException">
     ///     某个实现 <see cref="ICloneable" /> 的设置数据类型返回了 <see langword="null" />、实时实例本身或不兼容类型时抛出。
