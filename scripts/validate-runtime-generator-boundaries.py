@@ -267,10 +267,12 @@ def validate_packed_dependencies(package_dir: Path) -> list[Violation]:
 
 
 def is_in_repo_package_id(package_id: str) -> bool:
+    """Return True for the root GeWuYou.GFramework meta-package or any GeWuYou.GFramework.* module package."""
     return package_id == IN_REPO_META_PACKAGE_ID or package_id.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX)
 
 
 def has_condition(element: ET.Element, parent_map: dict[ET.Element, ET.Element]) -> bool:
+    """Walk element and its XML ancestors (such as an enclosing ItemGroup) to detect a non-empty MSBuild Condition."""
     current: ET.Element | None = element
     while current is not None:
         if (current.attrib.get("Condition") or "").strip():
@@ -280,6 +282,19 @@ def has_condition(element: ET.Element, parent_map: dict[ET.Element, ET.Element])
 
 
 def validate_solution_self_package_references(repo_root: Path = REPO_ROOT) -> list[Violation]:
+    """Scan every project in GFramework.sln to block stale NuGet self-references during solution builds.
+
+    Key decisions and edge cases:
+    - Any PackageReference to GeWuYou.GFramework.*.SourceGenerators is unconditionally rejected (even when guarded
+      by an MSBuild Condition): loading a published generator package in a solution project can load an older
+      GFramework.SourceGenerators.Common.dll into the shared VBCSCompiler daemon and poison subsequent in-tree
+      generator compilations with CS8784 / TypeLoadException.
+    - Non-generator GeWuYou.GFramework* PackageReferences are permitted only when guarded by a non-empty Condition
+      on the PackageReference or an enclosing element (e.g. Samples/TurnBasedStats opting into StatsPackageVersion
+      to smoke-test a locally packed runtime .nupkg while default builds still use in-tree ProjectReferences).
+    - Missing GFramework.sln, empty project lists, or missing .csproj entries fail closed with violations so a
+      drifted solution layout cannot silently bypass this check.
+    """
     violations: list[Violation] = []
     solution_file = repo_root / "GFramework.sln"
     if not solution_file.is_file():

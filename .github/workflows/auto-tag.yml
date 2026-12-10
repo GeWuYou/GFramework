@@ -31,8 +31,9 @@ jobs:
           persist-credentials: false
           ref: ${{ github.sha }}
 
-      # 新触发预览时仅自动取消 main 上 head_sha 已落后于当前 origin/main 的更早 waiting 运行：
-      # 过时提交即使在清理窗口内获批也必定被 release 前置门禁中止，从而彻底避免误取消当前提交上的合法发布。
+      # 新触发预览时分页收集 main 上更早的 waiting 运行，收集完成后再刷新远端 refs/heads/main，
+      # 仅自动取消 head_sha 已落后于最新远端 main 的过时运行：避免分页偏移漏检与检出后 main 前移误跳过，
+      # 同时永不取消当前远端 main 上的有效等待运行。
       - name: Cancel superseded waiting runs
         env:
           GITHUB_API_URL: ${{ github.api_url }}
@@ -43,35 +44,103 @@ jobs:
         run: |
           set -euo pipefail
           response_file="$(mktemp)"
+          headers_file="$(mktemp)"
+          candidates_file="$(mktemp)"
+          ref_file="$(mktemp)"
           cancel_file="$(mktemp)"
-          trap 'rm -f "${response_file}" "${cancel_file}"' EXIT
+          trap 'rm -f "${response_file}" "${headers_file}" "${candidates_file}" "${ref_file}" "${cancel_file}"' EXIT
 
-          if ! origin_main_sha="$(git rev-parse --verify refs/remotes/origin/main)"; then
-            echo "::warning::Failed to resolve refs/remotes/origin/main; skipping superseded waiting-run cleanup."
+          next_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&status=waiting&per_page=100"
+          page_count=0
+          max_pages=20
+
+          while [ -n "${next_url}" ]; do
+            page_count=$((page_count + 1))
+            if [ "${page_count}" -gt "${max_pages}" ]; then
+              echo "::warning::Reached maximum pagination depth (${max_pages}) while listing waiting runs for ${WORKFLOW_FILE}; proceeding with collected candidates."
+              break
+            fi
+
+            list_rc=0
+            list_status="$(
+              curl -sS --connect-timeout 10 --max-time 30 -D "${headers_file}" -o "${response_file}" -w "%{http_code}" \
+                -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "${next_url}"
+            )" || list_rc=$?
+
+            if [ "${list_rc}" -ne 0 ] || [ "${list_status}" != "200" ]; then
+              echo "::warning::Failed to list waiting runs for ${WORKFLOW_FILE} (curl_exit=${list_rc}, HTTP ${list_status:-none}); continuing preview."
+              exit 0
+            fi
+
+            if ! jq -e 'type == "object" and (.workflow_runs | type == "array")' "${response_file}" >/dev/null 2>&1; then
+              echo "::warning::Failed to parse waiting runs response for ${WORKFLOW_FILE} (expected JSON object with workflow_runs array); continuing preview."
+              exit 0
+            fi
+
+            if ! jq -r --argjson current_id "${CURRENT_RUN_ID}" \
+              '.workflow_runs[] | select((.id | type == "number") and .id < $current_id) | "\(.id)\t\(.head_sha // "")"' \
+              "${response_file}" >> "${candidates_file}"; then
+              echo "::warning::Failed to extract waiting runs for ${WORKFLOW_FILE}; continuing preview."
+              exit 0
+            fi
+
+            link_header="$(grep -i '^link:' "${headers_file}" | tr -d '\r' || true)"
+            parsed_next=""
+            if [ -n "${link_header}" ]; then
+              IFS= read -r parsed_next < <(
+                printf '%s\n' "${link_header}" \
+                  | tr ',' '\n' \
+                  | sed -nE 's/.*<([^>]+)>[[:space:]]*;[[:space:]]*rel="next".*/\1/p'
+              ) || true
+            fi
+
+            if [ -n "${parsed_next}" ]; then
+              case "${parsed_next}" in
+                "${GITHUB_API_URL}/"*)
+                  if [ "${parsed_next}" = "${next_url}" ]; then
+                    echo "::warning::Pagination link repeated (${parsed_next}) while listing waiting runs for ${WORKFLOW_FILE}; stopping pagination."
+                    next_url=""
+                  else
+                    next_url="${parsed_next}"
+                  fi
+                  ;;
+                *)
+                  echo "::warning::Ignoring unexpected pagination URL while listing waiting runs for ${WORKFLOW_FILE}; stopping pagination."
+                  next_url=""
+                  ;;
+              esac
+            else
+              next_url=""
+            fi
+          done
+
+          if [ ! -s "${candidates_file}" ]; then
             exit 0
           fi
 
-          list_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&status=waiting&per_page=100"
-          list_rc=0
-          list_status="$(
-            curl -sS --connect-timeout 10 --max-time 30 -o "${response_file}" -w "%{http_code}" \
+          ref_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/main"
+          ref_rc=0
+          ref_status="$(
+            curl -sS --connect-timeout 10 --max-time 30 -o "${ref_file}" -w "%{http_code}" \
               -H "Authorization: Bearer ${GITHUB_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
-              "${list_url}"
-          )" || list_rc=$?
+              "${ref_url}"
+          )" || ref_rc=$?
 
-          if [ "${list_rc}" -ne 0 ] || [ "${list_status}" != "200" ]; then
-            echo "::warning::Failed to list waiting runs for ${WORKFLOW_FILE} (curl_exit=${list_rc}, HTTP ${list_status:-none}); continuing preview."
+          if [ "${ref_rc}" -ne 0 ] || [ "${ref_status}" != "200" ]; then
+            echo "::warning::Failed to refresh refs/heads/main for ${WORKFLOW_FILE} (curl_exit=${ref_rc}, HTTP ${ref_status:-none}); skipping superseded waiting-run cleanup."
             exit 0
           fi
 
-          if ! parsed_runs="$(
-            jq -r --argjson current_id "${CURRENT_RUN_ID}" \
-              '.workflow_runs[]? | select(.id < $current_id) | "\(.id)\t\(.head_sha // "")"' \
-              "${response_file}"
+          if ! origin_main_sha="$(
+            jq -er 'select(type == "object" and (.object | type == "object") and (.object.sha | type == "string") and (.object.sha | length > 0)) | .object.sha' \
+              "${ref_file}"
           )"; then
-            echo "::warning::Failed to parse waiting runs response for ${WORKFLOW_FILE}; continuing preview."
+            echo "::warning::Failed to parse refs/heads/main response for ${WORKFLOW_FILE}; skipping superseded waiting-run cleanup."
             exit 0
           fi
 
@@ -108,7 +177,7 @@ jobs:
                 echo "::warning::Failed to cancel superseded waiting run ${run_id} (HTTP ${cancel_status})."
                 ;;
             esac
-          done <<< "${parsed_runs}"
+          done < <(awk -F'\t' '!seen[$1]++' "${candidates_file}")
 
       # semantic-release 在 dry-run 中仍会执行一次 git push --dry-run 权限探测。
       # 这里提前要求与正式 release 相同的 PAT，避免 github-actions[bot] 因只读上下文触发误导性的 403。
@@ -187,7 +256,8 @@ jobs:
             echo "If the version looks correct, approve the \`release-approval\` environment to continue."
           } >> "${GITHUB_STEP_SUMMARY}"
 
-  # 审批门禁与真实发布并发锁解耦：不挂 concurrency，避免未审批的 waiting 运行阻塞后续触发。
+  # 审批门禁与真实发布并发锁解耦：不挂 concurrency，避免未审批的 waiting 运行阻塞后续触发；
+  # 获批后先校验当前远端 main 是否仍等于派发 SHA，过时提交直接在此中止，不进入 release 并发组以免挤掉已排队的有效发布。
   approve:
     if: >
       github.ref == 'refs/heads/main' &&
@@ -196,15 +266,54 @@ jobs:
     needs:
       - preview
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read
     environment:
       name: release-approval
     steps:
       - name: Confirm release approval
         env:
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
           DISPATCH_SHA: ${{ github.sha }}
           PREVIEW_NEXT_TAG: ${{ needs.preview.outputs.next_tag }}
         run: |
+          set -euo pipefail
+          ref_file="$(mktemp)"
+          trap 'rm -f "${ref_file}"' EXIT
+
+          ref_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/git/ref/heads/main"
+          ref_rc=0
+          ref_status="$(
+            curl -sS --connect-timeout 10 --max-time 30 -o "${ref_file}" -w "%{http_code}" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${ref_url}"
+          )" || ref_rc=$?
+
+          if [ "${ref_rc}" -ne 0 ] || [ "${ref_status}" != "200" ]; then
+            echo "::warning::Failed to pre-check refs/heads/main during approval (curl_exit=${ref_rc}, HTTP ${ref_status:-none}); deferring check to release job."
+          elif ! origin_main_sha="$(
+            jq -er 'select(type == "object" and (.object | type == "object") and (.object.sha | type == "string") and (.object.sha | length > 0)) | .object.sha' \
+              "${ref_file}"
+          )"; then
+            echo "::warning::Failed to parse refs/heads/main response during approval; deferring check to release job."
+          elif [ "${DISPATCH_SHA}" != "${origin_main_sha}" ]; then
+            echo "::error::Dispatch SHA ${DISPATCH_SHA} is behind origin/main (${origin_main_sha}). Aborting in approve job before entering release concurrency group."
+            {
+              echo "## Release Aborted (Stale Dispatch SHA)"
+              echo
+              echo "- Dispatch SHA: \`${DISPATCH_SHA}\`"
+              echo "- Current \`origin/main\`: \`${origin_main_sha}\`"
+              echo "- Preview target tag: \`${PREVIEW_NEXT_TAG}\`"
+              echo "- Reason: \`main\` advanced before this approval completed; aborted before queuing in \`semantic-release-main-publish\`."
+              echo "- Next action: Dispatch \`Semantic Release Version and Tag\` again on the latest \`main\` and approve the new run."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
           echo "Approved release candidate ${PREVIEW_NEXT_TAG} for commit ${DISPATCH_SHA}."
 
   release:
@@ -352,7 +461,7 @@ jobs:
             echo "- Last tag: \`${ACTUAL_LAST_TAG}\`"
             echo "- Next version: \`${ACTUAL_NEXT_VERSION}\`"
             echo "- Next tag: \`${ACTUAL_NEXT_TAG}\`"
-            echo "- Head-pinned semantics: release only succeeds when \`origin/main\` is still at dispatch SHA \`${DISPATCH_SHA}\` and produces the approved tag."
+            echo "- Head-pinned semantics: verified that \`origin/main\` matched dispatch SHA \`${DISPATCH_SHA}\` before publishing and that \`semantic-release\` published the approved tag \`${PREVIEW_NEXT_TAG}\`."
             if [ "${RELEASE_PUBLISHED}" = "true" ] && [ -n "${CLIFF_RELEASE_NOTES}" ]; then
               echo
               echo "### 已发布说明"
