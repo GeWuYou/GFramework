@@ -197,6 +197,7 @@ internal static class SettingsSnapshotCloner
         var sourceType = source.GetType();
         var baseType = typeof(Dictionary<TKey, TValue>);
         Dictionary<TKey, TValue> cloned;
+        object? customComparer = null;
 
         if (sourceType == baseType)
         {
@@ -211,6 +212,7 @@ internal static class SettingsSnapshotCloner
                 cloned = [];
                 context.Visited[source] = cloned;
                 var clonedComparer = CloneComparer(source.Comparer, context);
+                customComparer = clonedComparer;
                 var freshBase = new Dictionary<TKey, TValue>(source.Count, clonedComparer);
                 CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             }
@@ -220,18 +222,24 @@ internal static class SettingsSnapshotCloner
             cloned = (Dictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
             context.Visited[source] = cloned;
             var clonedComparer = CloneComparer(source.Comparer, context);
+            if (!IsNonClonedComparer(source.Comparer))
+            {
+                customComparer = clonedComparer;
+            }
+
             var freshBase = new Dictionary<TKey, TValue>(source.Count, clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), context);
         }
 
-        EnqueueDeferredDictionaryEntries(source, cloned, context);
+        EnqueueDeferredDictionaryEntries(source, cloned, customComparer, context);
         return cloned;
     }
 
     private static void EnqueueDeferredDictionaryEntries<TKey, TValue>(
         Dictionary<TKey, TValue> source,
         Dictionary<TKey, TValue> cloned,
+        object? customComparer,
         CloneContext context)
         where TKey : notnull
     {
@@ -241,21 +249,75 @@ internal static class SettingsSnapshotCloner
         }
 
         var clonedEntries = new List<KeyValuePair<TKey, TValue>>(source.Count);
+        var dependencyRoots = new List<object>(source.Count + (customComparer is null ? 0 : 1));
+        var transitiveValueRoots = new List<object>(source.Count);
+        if (customComparer is not null)
+        {
+            dependencyRoots.Add(customComparer);
+        }
+
         foreach (var pair in source)
         {
             var clonedKey = (TKey)CloneValue(pair.Key, context)!;
             var clonedValue = (TValue)CloneValue(pair.Value, context)!;
             clonedEntries.Add(new KeyValuePair<TKey, TValue>(clonedKey, clonedValue));
+            if (clonedKey is not null)
+            {
+                dependencyRoots.Add(clonedKey);
+            }
+
+            if (clonedValue is not null)
+            {
+                transitiveValueRoots.Add(clonedValue);
+            }
         }
 
-        context.EnqueueDeferredInitializer(() =>
+        context.RegisterDeferredCollection(
+            new DeferredCollectionNode(
+                cloned,
+                dependencyRoots,
+                transitiveValueRoots,
+                () => PopulateDictionary(cloned, clonedEntries),
+                () => VerifyDictionary(cloned, clonedEntries)));
+    }
+
+    private static void PopulateDictionary<TKey, TValue>(
+        Dictionary<TKey, TValue> cloned,
+        List<KeyValuePair<TKey, TValue>> clonedEntries)
+        where TKey : notnull
+    {
+        for (var i = 0; i < clonedEntries.Count; i++)
         {
-            for (var i = 0; i < clonedEntries.Count; i++)
+            var entry = clonedEntries[i];
+            if (!cloned.TryAdd(entry.Key, entry.Value))
             {
-                var entry = clonedEntries[i];
-                cloned[entry.Key] = entry.Value;
+                throw new InvalidOperationException(
+                    $"Failed to reconstruct snapshot dictionary '{typeof(Dictionary<TKey, TValue>).Name}' without key collisions.");
             }
-        });
+        }
+    }
+
+    private static void VerifyDictionary<TKey, TValue>(
+        Dictionary<TKey, TValue> cloned,
+        List<KeyValuePair<TKey, TValue>> clonedEntries)
+        where TKey : notnull
+    {
+        if (cloned.Count != clonedEntries.Count)
+        {
+            throw new InvalidOperationException(
+                $"Snapshot dictionary '{typeof(Dictionary<TKey, TValue>).Name}' entry count mismatch after reconstruction.");
+        }
+
+        for (var i = 0; i < clonedEntries.Count; i++)
+        {
+            var entry = clonedEntries[i];
+            if (!cloned.TryGetValue(entry.Key, out var storedValue) ||
+                !AreClonedValuesSame(storedValue, entry.Value))
+            {
+                throw new InvalidOperationException(
+                    $"Snapshot dictionary '{typeof(Dictionary<TKey, TValue>).Name}' failed key lookup verification after reconstruction.");
+            }
+        }
     }
 
     private static HashSet<T> CloneHashSet<T>(
@@ -266,6 +328,7 @@ internal static class SettingsSnapshotCloner
         var sourceType = source.GetType();
         var baseType = typeof(HashSet<T>);
         HashSet<T> cloned;
+        object? customComparer = null;
 
         if (sourceType == baseType)
         {
@@ -279,6 +342,7 @@ internal static class SettingsSnapshotCloner
                 cloned = [];
                 context.Visited[source] = cloned;
                 var clonedComparer = CloneComparer(source.Comparer, context);
+                customComparer = clonedComparer;
                 var freshBase = new HashSet<T>(source.Count, clonedComparer);
                 CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             }
@@ -288,18 +352,24 @@ internal static class SettingsSnapshotCloner
             cloned = (HashSet<T>)_memberwiseCloneInvoker(source);
             context.Visited[source] = cloned;
             var clonedComparer = CloneComparer(source.Comparer, context);
+            if (!IsNonClonedComparer(source.Comparer))
+            {
+                customComparer = clonedComparer;
+            }
+
             var freshBase = new HashSet<T>(source.Count, clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), context);
         }
 
-        EnqueueDeferredHashSetItems(source, cloned, context);
+        EnqueueDeferredHashSetItems(source, cloned, customComparer, context);
         return cloned;
     }
 
     private static void EnqueueDeferredHashSetItems<T>(
         HashSet<T> source,
         HashSet<T> cloned,
+        object? customComparer,
         CloneContext context)
     {
         if (source.Count == 0)
@@ -308,18 +378,59 @@ internal static class SettingsSnapshotCloner
         }
 
         var clonedItems = new List<T>(source.Count);
-        foreach (var item in source)
+        var dependencyRoots = new List<object>(source.Count + (customComparer is null ? 0 : 1));
+        if (customComparer is not null)
         {
-            clonedItems.Add((T)CloneValue(item, context)!);
+            dependencyRoots.Add(customComparer);
         }
 
-        context.EnqueueDeferredInitializer(() =>
+        foreach (var item in source)
         {
-            for (var i = 0; i < clonedItems.Count; i++)
+            var clonedItem = (T)CloneValue(item, context)!;
+            clonedItems.Add(clonedItem);
+            if (clonedItem is not null)
             {
-                cloned.Add(clonedItems[i]);
+                dependencyRoots.Add(clonedItem);
             }
-        });
+        }
+
+        context.RegisterDeferredCollection(
+            new DeferredCollectionNode(
+                cloned,
+                dependencyRoots,
+                [],
+                () => PopulateHashSet(cloned, clonedItems),
+                () => VerifyHashSet(cloned, clonedItems)));
+    }
+
+    private static void PopulateHashSet<T>(HashSet<T> cloned, List<T> clonedItems)
+    {
+        for (var i = 0; i < clonedItems.Count; i++)
+        {
+            if (!cloned.Add(clonedItems[i]))
+            {
+                throw new InvalidOperationException(
+                    $"Failed to reconstruct snapshot hash set '{typeof(HashSet<T>).Name}' without item collisions.");
+            }
+        }
+    }
+
+    private static void VerifyHashSet<T>(HashSet<T> cloned, List<T> clonedItems)
+    {
+        if (cloned.Count != clonedItems.Count)
+        {
+            throw new InvalidOperationException(
+                $"Snapshot hash set '{typeof(HashSet<T>).Name}' item count mismatch after reconstruction.");
+        }
+
+        for (var i = 0; i < clonedItems.Count; i++)
+        {
+            if (!cloned.Contains(clonedItems[i]))
+            {
+                throw new InvalidOperationException(
+                    $"Snapshot hash set '{typeof(HashSet<T>).Name}' failed item lookup verification after reconstruction.");
+            }
+        }
     }
 
     private static ConcurrentDictionary<TKey, TValue> CloneConcurrentDictionary<TKey, TValue>(
@@ -331,6 +442,7 @@ internal static class SettingsSnapshotCloner
         var sourceType = source.GetType();
         var baseType = typeof(ConcurrentDictionary<TKey, TValue>);
         ConcurrentDictionary<TKey, TValue> cloned;
+        object? customComparer = null;
 
         // ConcurrentDictionary<TKey, TValue>.Comparer 在 .NET 8.0+ 均可用（与项目最低目标框架 net8.0 一致）。
         if (sourceType == baseType)
@@ -345,6 +457,7 @@ internal static class SettingsSnapshotCloner
                 cloned = new ConcurrentDictionary<TKey, TValue>();
                 context.Visited[source] = cloned;
                 var clonedComparer = CloneComparer(source.Comparer, context);
+                customComparer = clonedComparer;
                 var freshBase = new ConcurrentDictionary<TKey, TValue>(clonedComparer);
                 CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             }
@@ -354,27 +467,49 @@ internal static class SettingsSnapshotCloner
             cloned = (ConcurrentDictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
             context.Visited[source] = cloned;
             var clonedComparer = CloneComparer(source.Comparer, context);
+            if (!IsNonClonedComparer(source.Comparer))
+            {
+                customComparer = clonedComparer;
+            }
+
             var freshBase = new ConcurrentDictionary<TKey, TValue>(clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), context);
         }
 
-        EnqueueDeferredConcurrentDictionaryEntries(source, cloned, context);
+        EnqueueDeferredConcurrentDictionaryEntries(source, cloned, customComparer, context);
         return cloned;
     }
 
     private static void EnqueueDeferredConcurrentDictionaryEntries<TKey, TValue>(
         ConcurrentDictionary<TKey, TValue> source,
         ConcurrentDictionary<TKey, TValue> cloned,
+        object? customComparer,
         CloneContext context)
         where TKey : notnull
     {
         var clonedEntries = new List<KeyValuePair<TKey, TValue>>();
+        var dependencyRoots = new List<object>();
+        var transitiveValueRoots = new List<object>();
+        if (customComparer is not null)
+        {
+            dependencyRoots.Add(customComparer);
+        }
+
         foreach (var pair in source)
         {
             var clonedKey = (TKey)CloneValue(pair.Key, context)!;
             var clonedValue = (TValue)CloneValue(pair.Value, context)!;
             clonedEntries.Add(new KeyValuePair<TKey, TValue>(clonedKey, clonedValue));
+            if (clonedKey is not null)
+            {
+                dependencyRoots.Add(clonedKey);
+            }
+
+            if (clonedValue is not null)
+            {
+                transitiveValueRoots.Add(clonedValue);
+            }
         }
 
         if (clonedEntries.Count == 0)
@@ -382,15 +517,58 @@ internal static class SettingsSnapshotCloner
             return;
         }
 
-        context.EnqueueDeferredInitializer(() =>
-        {
-            for (var i = 0; i < clonedEntries.Count; i++)
-            {
-                var entry = clonedEntries[i];
-                cloned[entry.Key] = entry.Value;
-            }
-        });
+        context.RegisterDeferredCollection(
+            new DeferredCollectionNode(
+                cloned,
+                dependencyRoots,
+                transitiveValueRoots,
+                () => PopulateConcurrentDictionary(cloned, clonedEntries),
+                () => VerifyConcurrentDictionary(cloned, clonedEntries)));
     }
+
+    private static void PopulateConcurrentDictionary<TKey, TValue>(
+        ConcurrentDictionary<TKey, TValue> cloned,
+        List<KeyValuePair<TKey, TValue>> clonedEntries)
+        where TKey : notnull
+    {
+        for (var i = 0; i < clonedEntries.Count; i++)
+        {
+            var entry = clonedEntries[i];
+            if (!cloned.TryAdd(entry.Key, entry.Value))
+            {
+                throw new InvalidOperationException(
+                    $"Failed to reconstruct snapshot concurrent dictionary '{typeof(ConcurrentDictionary<TKey, TValue>).Name}' without key collisions.");
+            }
+        }
+    }
+
+    private static void VerifyConcurrentDictionary<TKey, TValue>(
+        ConcurrentDictionary<TKey, TValue> cloned,
+        List<KeyValuePair<TKey, TValue>> clonedEntries)
+        where TKey : notnull
+    {
+        if (cloned.Count != clonedEntries.Count)
+        {
+            throw new InvalidOperationException(
+                $"Snapshot concurrent dictionary '{typeof(ConcurrentDictionary<TKey, TValue>).Name}' entry count mismatch after reconstruction.");
+        }
+
+        for (var i = 0; i < clonedEntries.Count; i++)
+        {
+            var entry = clonedEntries[i];
+            if (!cloned.TryGetValue(entry.Key, out var storedValue) ||
+                !AreClonedValuesSame(storedValue, entry.Value))
+            {
+                throw new InvalidOperationException(
+                    $"Snapshot concurrent dictionary '{typeof(ConcurrentDictionary<TKey, TValue>).Name}' failed key lookup verification after reconstruction.");
+            }
+        }
+    }
+
+    private static bool AreClonedValuesSame<TValue>(TValue left, TValue right) =>
+        typeof(TValue).IsValueType
+            ? EqualityComparer<TValue>.Default.Equals(left, right)
+            : ReferenceEquals(left, right);
 
     private static IEqualityComparer<T>? CloneComparer<T>(
         IEqualityComparer<T>? comparer,
@@ -447,14 +625,21 @@ internal static class SettingsSnapshotCloner
 
         if (sourceArray.Rank == 1)
         {
-            var lower = sourceArray.GetLowerBound(0);
-            var upper = sourceArray.GetUpperBound(0);
-            for (var i = lower; i <= upper; i++)
+            var length = sourceArray.GetLength(0);
+            if (length == 0)
             {
-                var element = sourceArray.GetValue(i);
+                return clonedArray;
+            }
+
+            var lower = sourceArray.GetLowerBound(0);
+            // 按长度偏移遍历而非在最后一项后自增索引，避免非零下界数组在上界为 int.MaxValue 时发生整型溢出。
+            for (var offset = 0; offset < length; offset++)
+            {
+                var index = lower + offset;
+                var element = sourceArray.GetValue(index);
                 if (element is not null)
                 {
-                    clonedArray.SetValue(CloneValue(element, context), i);
+                    clonedArray.SetValue(CloneValue(element, context), index);
                 }
             }
 
@@ -470,17 +655,17 @@ internal static class SettingsSnapshotCloner
         Array clonedArray,
         CloneContext context)
     {
-        if (sourceArray.Length == 0)
-        {
-            return;
-        }
-
         var rank = sourceArray.Rank;
         var indices = new int[rank];
         var lowerBounds = new int[rank];
         var upperBounds = new int[rank];
         for (var d = 0; d < rank; d++)
         {
+            if (sourceArray.GetLength(d) == 0)
+            {
+                return;
+            }
+
             lowerBounds[d] = sourceArray.GetLowerBound(d);
             upperBounds[d] = sourceArray.GetUpperBound(d);
             indices[d] = lowerBounds[d];
@@ -497,9 +682,87 @@ internal static class SettingsSnapshotCloner
             var dimension = rank - 1;
             while (dimension >= 0)
             {
-                indices[dimension]++;
-                if (indices[dimension] <= upperBounds[dimension])
+                if (indices[dimension] < upperBounds[dimension])
                 {
+                    indices[dimension]++;
+                    break;
+                }
+
+                indices[dimension] = lowerBounds[dimension];
+                dimension--;
+            }
+
+            if (dimension < 0)
+            {
+                break;
+            }
+        }
+    }
+
+    private static void EnqueueArrayElements(Array array, Queue<object> queue)
+    {
+        var elementType = array.GetType().GetElementType();
+        if (elementType is null || IsNonClonedLeafType(elementType))
+        {
+            return;
+        }
+
+        if (elementType.IsValueType && GetCloneableInstanceFields(elementType).Length == 0)
+        {
+            return;
+        }
+
+        if (array.Rank == 1)
+        {
+            var length = array.GetLength(0);
+            var lower = array.GetLowerBound(0);
+            for (var offset = 0; offset < length; offset++)
+            {
+                var element = array.GetValue(lower + offset);
+                if (element is not null)
+                {
+                    queue.Enqueue(element);
+                }
+            }
+
+            return;
+        }
+
+        EnqueueMultiDimensionalArrayElements(array, queue);
+    }
+
+    private static void EnqueueMultiDimensionalArrayElements(Array array, Queue<object> queue)
+    {
+        var rank = array.Rank;
+        var indices = new int[rank];
+        var lowerBounds = new int[rank];
+        var upperBounds = new int[rank];
+        for (var d = 0; d < rank; d++)
+        {
+            if (array.GetLength(d) == 0)
+            {
+                return;
+            }
+
+            lowerBounds[d] = array.GetLowerBound(d);
+            upperBounds[d] = array.GetUpperBound(d);
+            indices[d] = lowerBounds[d];
+        }
+
+        while (true)
+        {
+            var element = array.GetValue(indices);
+            if (element is not null)
+            {
+                queue.Enqueue(element);
+            }
+
+            var dimension = rank - 1;
+            while (dimension >= 0)
+            {
+                if (indices[dimension] < upperBounds[dimension])
+                {
+                    indices[dimension]++;
                     break;
                 }
 
@@ -603,6 +866,7 @@ internal static class SettingsSnapshotCloner
         }
 
         return type == typeof(ReferenceEqualityComparer) ||
+               IsBuiltInImmutableStringComparer(type) ||
                typeof(Delegate).IsAssignableFrom(type) ||
                typeof(Type).IsAssignableFrom(type) ||
                typeof(MemberInfo).IsAssignableFrom(type) ||
@@ -610,18 +874,54 @@ internal static class SettingsSnapshotCloner
                typeof(CultureInfo).IsAssignableFrom(type) ||
                typeof(CompareInfo).IsAssignableFrom(type) ||
                typeof(Encoding).IsAssignableFrom(type) ||
-               typeof(StringComparer).IsAssignableFrom(type) ||
                typeof(WaitHandle).IsAssignableFrom(type) ||
                typeof(SafeHandle).IsAssignableFrom(type) ||
                typeof(CancellationTokenSource).IsAssignableFrom(type);
     }
 
+    private static bool IsBuiltInImmutableStringComparer(Type type) =>
+        type.IsSealed &&
+        type.Assembly == typeof(StringComparer).Assembly &&
+        typeof(StringComparer).IsAssignableFrom(type);
+
     /// <summary>
-    ///     维护单次深拷贝过程中的引用身份映射与延迟哈希集合条目重建队列。
+    ///     表示单个待延迟重建条目的哈希集合节点及其依赖根与一致性校验回调。
+    /// </summary>
+    /// <param name="collection">已创建空白副本的哈希集合实例。</param>
+    /// <param name="dependencyRoots">比较器与键（或元素）构成的依赖遍历根集合。</param>
+    /// <param name="transitiveValueRoots">仅在被其他节点依赖遍历经过时展开的值集合。</param>
+    /// <param name="populate">填充克隆条目的回调。</param>
+    /// <param name="verify">所有节点填充完成后执行的条目数量与查找一致性校验回调。</param>
+    private sealed class DeferredCollectionNode(
+        object collection,
+        List<object> dependencyRoots,
+        List<object> transitiveValueRoots,
+        Action populate,
+        Action verify)
+    {
+        /// <summary>获取关联的快照哈希集合实例。</summary>
+        public object Collection { get; } = collection;
+
+        /// <summary>获取比较器与键（或元素）依赖根列表。</summary>
+        public List<object> DependencyRoots { get; } = dependencyRoots;
+
+        /// <summary>获取供其他节点传递依赖遍历使用的字典值列表。</summary>
+        public List<object> TransitiveValueRoots { get; } = transitiveValueRoots;
+
+        /// <summary>获取填充克隆条目的回调。</summary>
+        public Action Populate { get; } = populate;
+
+        /// <summary>获取全图填充完成后的查找一致性校验回调。</summary>
+        public Action Verify { get; } = verify;
+    }
+
+    /// <summary>
+    ///     维护单次深拷贝过程中的引用身份映射与基于依赖拓扑序的延迟哈希集合重建队列。
     /// </summary>
     private sealed class CloneContext
     {
-        private readonly List<Action> _deferredInitializers = [];
+        private readonly List<DeferredCollectionNode> _deferredNodes = [];
+        private readonly Dictionary<object, int> _deferredNodeIndexByCollection = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>
         ///     获取源对象到快照副本的引用身份映射表。
@@ -629,20 +929,205 @@ internal static class SettingsSnapshotCloner
         public Dictionary<object, object> Visited { get; } = new(ReferenceEqualityComparer.Instance);
 
         /// <summary>
-        ///     登记一个在全图对象与比较器字段均完成克隆后执行的延迟初始化动作。
+        ///     登记一个待在全图字段克隆完成后按依赖顺序重建条目的哈希集合节点。
         /// </summary>
-        /// <param name="initializer">延迟执行的哈希集合填充回调。</param>
-        public void EnqueueDeferredInitializer(Action initializer) => _deferredInitializers.Add(initializer);
+        /// <param name="node">待延迟重建的哈希集合节点。</param>
+        public void RegisterDeferredCollection(DeferredCollectionNode node)
+        {
+            _deferredNodeIndexByCollection[node.Collection] = _deferredNodes.Count;
+            _deferredNodes.Add(node);
+        }
 
         /// <summary>
-        ///     按后序依赖顺序执行所有已登记的延迟哈希集合条目填充回调。
+        ///     按比较器与键的集合内容依赖拓扑顺序填充所有延迟哈希集合，并在全部填充完成后校验键等价与查找一致性。
         /// </summary>
         public void CompleteDeferredInitializers()
         {
-            for (var i = 0; i < _deferredInitializers.Count; i++)
+            if (_deferredNodes.Count == 0)
             {
-                _deferredInitializers[i]();
+                return;
             }
+
+            BuildDependencyGraph(out var dependents, out var inDegrees);
+            ExecuteInDependencyOrder(dependents, inDegrees);
+
+            for (var i = 0; i < _deferredNodes.Count; i++)
+            {
+                _deferredNodes[i].Verify();
+            }
+        }
+
+        private void BuildDependencyGraph(out List<int>[] dependents, out int[] inDegrees)
+        {
+            var count = _deferredNodes.Count;
+            dependents = new List<int>[count];
+            inDegrees = new int[count];
+            for (var i = 0; i < count; i++)
+            {
+                dependents[i] = [];
+            }
+
+            for (var nodeIndex = 0; nodeIndex < count; nodeIndex++)
+            {
+                var dependencies = CollectDependencies(nodeIndex);
+                foreach (var dependencyIndex in dependencies)
+                {
+                    dependents[dependencyIndex].Add(nodeIndex);
+                    inDegrees[nodeIndex]++;
+                }
+            }
+        }
+
+        private HashSet<int> CollectDependencies(int nodeIndex)
+        {
+            var node = _deferredNodes[nodeIndex];
+            var dependencies = new HashSet<int>();
+            if (node.DependencyRoots.Count == 0)
+            {
+                return dependencies;
+            }
+
+            var visited = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var queue = new Queue<object>(node.DependencyRoots.Count);
+            for (var i = 0; i < node.DependencyRoots.Count; i++)
+            {
+                queue.Enqueue(node.DependencyRoots[i]);
+            }
+
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                if (!visited.Add(current))
+                {
+                    continue;
+                }
+
+                EnqueueDependencyChildren(current, nodeIndex, dependencies, queue);
+            }
+
+            return dependencies;
+        }
+
+        private void EnqueueDependencyChildren(
+            object current,
+            int targetNodeIndex,
+            HashSet<int> dependencies,
+            Queue<object> queue)
+        {
+            if (_deferredNodeIndexByCollection.TryGetValue(current, out var dependencyIndex))
+            {
+                if (dependencyIndex != targetNodeIndex)
+                {
+                    dependencies.Add(dependencyIndex);
+                    var dependencyNode = _deferredNodes[dependencyIndex];
+                    EnqueueObjectList(dependencyNode.DependencyRoots, queue);
+                    EnqueueObjectList(dependencyNode.TransitiveValueRoots, queue);
+                }
+            }
+
+            var currentType = current.GetType();
+            if (IsNonClonedLeafType(currentType))
+            {
+                return;
+            }
+
+            if (current is Array array)
+            {
+                EnqueueArrayElements(array, queue);
+                return;
+            }
+
+            var fields = GetCloneableInstanceFields(currentType);
+            for (var i = 0; i < fields.Length; i++)
+            {
+                var fieldValue = fields[i].GetValue(current);
+                if (fieldValue is not null)
+                {
+                    queue.Enqueue(fieldValue);
+                }
+            }
+        }
+
+        private static void EnqueueObjectList(List<object> items, Queue<object> queue)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                queue.Enqueue(items[i]);
+            }
+        }
+
+        private void ExecuteInDependencyOrder(List<int>[] dependents, int[] inDegrees)
+        {
+            var count = _deferredNodes.Count;
+            var executed = new bool[count];
+            var ready = new PriorityQueue<int, int>();
+            for (var i = 0; i < count; i++)
+            {
+                if (inDegrees[i] == 0)
+                {
+                    ready.Enqueue(i, i);
+                }
+            }
+
+            var executedCount = 0;
+            while (executedCount < count)
+            {
+                if (ready.Count == 0)
+                {
+                    var nextCycleNode = SelectNextCycleBreaker(executed, inDegrees);
+                    ready.Enqueue(nextCycleNode, nextCycleNode);
+                }
+
+                while (ready.Count > 0)
+                {
+                    var currentIndex = ready.Dequeue();
+                    if (executed[currentIndex])
+                    {
+                        continue;
+                    }
+
+                    executed[currentIndex] = true;
+                    executedCount++;
+                    _deferredNodes[currentIndex].Populate();
+
+                    var currentDependents = dependents[currentIndex];
+                    for (var i = 0; i < currentDependents.Count; i++)
+                    {
+                        var dependentIndex = currentDependents[i];
+                        if (executed[dependentIndex])
+                        {
+                            continue;
+                        }
+
+                        inDegrees[dependentIndex]--;
+                        if (inDegrees[dependentIndex] == 0)
+                        {
+                            ready.Enqueue(dependentIndex, dependentIndex);
+                        }
+                    }
+                }
+            }
+        }
+
+        private static int SelectNextCycleBreaker(bool[] executed, int[] inDegrees)
+        {
+            var bestIndex = -1;
+            var bestDegree = int.MaxValue;
+            for (var i = 0; i < executed.Length; i++)
+            {
+                if (executed[i])
+                {
+                    continue;
+                }
+
+                if (inDegrees[i] < bestDegree)
+                {
+                    bestDegree = inDegrees[i];
+                    bestIndex = i;
+                }
+            }
+
+            return bestIndex;
         }
     }
 }

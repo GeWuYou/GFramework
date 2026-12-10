@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
@@ -712,7 +713,7 @@ public sealed class SettingsModelTests
         model.RegisterApplicator(new CyclicComparerApplicator(live));
 
         var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
 
         anchorKey.Label = "p-v2";
         otherKey.Label = "q-v2";
@@ -728,6 +729,176 @@ public sealed class SettingsModelTests
             var saved = (CyclicComparerSettingsData)repository.Captured[nameof(CyclicComparerSettingsData)];
             AssertCyclicComparerSnapshot(saved, live, liveComparer, anchorKey, otherKey);
         });
+    }
+
+    /// <summary>
+    ///     验证当字典 <c>A</c> 存放在字典 <c>B</c> 的值中且 <c>A</c> 的自定义比较器依赖 <c>B</c> 已填充时，
+    ///     快照克隆会先填充被比较器依赖的字典 <c>B</c>，再重建 <c>A</c> 的哈希条目，避免同哈希键发生覆盖丢数据。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenComparerDependsOnAnotherDictionaryContent_ShouldPopulateDependencyFirst()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var key1 = new AnchoredKey(1, "k1-v1");
+        var key2 = new AnchoredKey(2, "k2-v1");
+        var live = new DependentDictionarySettingsData(key1, key2);
+        model.RegisterApplicator(new DependentDictionaryApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
+
+        live.Container.Clear();
+        live.Dependent.Clear();
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (DependentDictionarySettingsData)repository.Captured[nameof(DependentDictionarySettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.Container.Count, Is.EqualTo(2));
+            Assert.That(saved.Dependent.Count, Is.EqualTo(2));
+            Assert.That(saved.Container["nested"], Is.SameAs(saved.Dependent));
+            Assert.That(saved.Dependent.TryGetValue(saved.Key1, out var val1), Is.True);
+            Assert.That(val1, Is.EqualTo("a1"));
+            Assert.That(saved.Dependent.TryGetValue(saved.Key2, out var val2), Is.True);
+            Assert.That(val2, Is.EqualTo("a2"));
+        });
+    }
+
+    /// <summary>
+    ///     验证当两个哈希集合的比较器彼此强依赖对方先填充且形成不可满足的内容循环时，
+    ///     快照克隆会在调用仓储前抛出异常，而不是静默提交丢失条目的快照。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenMutualComparerContentDependencyCannotBeSatisfied_ShouldThrowBeforeRepository()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var live = new MutualDependentDictionariesSettingsData();
+        model.RegisterApplicator(new MutualDependentDictionariesApplicator(live));
+
+        var ex = await Assert.CatchAsync<InvalidOperationException>(() => model.SaveAllAsync()).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex, Is.Not.Null);
+            Assert.That(repository.Started.Task.IsCompleted, Is.False);
+            Assert.That(repository.Captured, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    ///     验证上界为 <see cref="int.MaxValue" /> 的非零下界一维与二维数组在克隆时不会发生索引自增溢出，
+    ///     且保留原有下界与元素深拷贝隔离。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataHasNonZeroUpperBoundMaxValueArrays_ShouldCloneWithoutOverflow()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var liveOneDKey = new ReferenceKey("1d-v1");
+        var liveTwoDKey = new ReferenceKey("2d-v1");
+        var live = new MaxBoundArraySettingsData(liveOneDKey, liveTwoDKey);
+        model.RegisterApplicator(new MaxBoundArrayApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
+
+        liveOneDKey.Label = "1d-v2";
+        liveTwoDKey.Label = "2d-v2";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (MaxBoundArraySettingsData)repository.Captured[nameof(MaxBoundArraySettingsData)];
+            Assert.That(saved.OneDimensional.GetLowerBound(0), Is.EqualTo(int.MaxValue));
+            var savedOneDKey = (ReferenceKey)saved.OneDimensional.GetValue(int.MaxValue)!;
+            Assert.That(savedOneDKey, Is.Not.SameAs(liveOneDKey));
+            Assert.That(savedOneDKey.Label, Is.EqualTo("1d-v1"));
+
+            Assert.That(saved.TwoDimensional.GetLowerBound(0), Is.EqualTo(int.MaxValue));
+            Assert.That(saved.TwoDimensional.GetLowerBound(1), Is.EqualTo(int.MaxValue));
+            var savedTwoDKey = (ReferenceKey)saved.TwoDimensional.GetValue(int.MaxValue, int.MaxValue)!;
+            Assert.That(savedTwoDKey, Is.Not.SameAs(liveTwoDKey));
+            Assert.That(savedTwoDKey.Label, Is.EqualTo("2d-v1"));
+        });
+    }
+
+    /// <summary>
+    ///     验证自定义可变 <see cref="StringComparer" /> 子类会通过克隆上下文创建独立副本以隔离后续状态修改，
+    ///     同时内置 <see cref="StringComparer.OrdinalIgnoreCase" /> 仍保持原实例复用。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataUsesCustomMutableStringComparer_ShouldCloneComparerAndIsolateMutations()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var liveComparer = new MutableCaseStringComparer(ignoreCase: true);
+        var live = new CustomStringComparerSettingsData(liveComparer);
+        model.RegisterApplicator(new CustomStringComparerApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
+
+        liveComparer.IgnoreCase = false;
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (CustomStringComparerSettingsData)repository.Captured[nameof(CustomStringComparerSettingsData)];
+            Assert.That(saved.CustomMap.Comparer, Is.Not.SameAs(liveComparer));
+            Assert.That(saved.CustomMap.TryGetValue("MODE", out var savedValue), Is.True);
+            Assert.That(savedValue, Is.EqualTo("initial"));
+            Assert.That(live.CustomMap.ContainsKey("MODE"), Is.False);
+            Assert.That(saved.BuiltInMap.Comparer, Is.SameAs(StringComparer.OrdinalIgnoreCase));
+            Assert.That(saved.BuiltInMap.TryGetValue("MODE", out var builtInValue), Is.True);
+            Assert.That(builtInValue, Is.EqualTo("initial"));
+        });
+    }
+
+    /// <summary>等待受控测试仓储收到保存请求，并在保存任务提前失败或提前结束时直接暴露真实异常。</summary>
+    /// <param name="saveTask">正在执行的保存任务。</param>
+    /// <param name="repository">受控测试仓储。</param>
+    /// <returns>表示仓储已进入保存等待状态的任务。</returns>
+    private static async Task WaitForRepositoryStartAsync(
+        Task saveTask,
+        GatedSettingsDataRepository repository)
+    {
+        var completed = await Task.WhenAny(repository.Started.Task, saveTask)
+            .WaitAsync(TimeSpan.FromSeconds(5))
+            .ConfigureAwait(false);
+        if (ReferenceEquals(completed, saveTask))
+        {
+            await saveTask.ConfigureAwait(false);
+            Assert.Fail("SaveAllAsync completed before the repository received the snapshot.");
+        }
     }
 
     /// <summary>校验循环派生比较器及其内部三类哈希集合快照的引用隔离与键查找完整性。</summary>
@@ -1834,6 +2005,357 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public Type DataType => typeof(CyclicComparerSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>当依赖字典为空时将所有同哈希键判为相等的自定义比较器。</summary>
+    /// <param name="dependency">必须先填充的依赖字典。</param>
+    private sealed class EmptyDictionaryCollidingComparer(IDictionary dependency) : IEqualityComparer<AnchoredKey>
+    {
+        private IDictionary _dependency = dependency;
+
+        /// <summary>获取或设置被比较器依赖的字典实例。</summary>
+        public IDictionary Dependency
+        {
+            get => _dependency;
+            set => _dependency = value;
+        }
+
+        /// <inheritdoc />
+        public bool Equals(AnchoredKey? x, AnchoredKey? y)
+        {
+            if (ReferenceEquals(x, y))
+            {
+                return true;
+            }
+
+            if (x is null || y is null)
+            {
+                return false;
+            }
+
+            return _dependency.Count == 0 || x.Id == y.Id;
+        }
+
+        /// <inheritdoc />
+        public int GetHashCode(AnchoredKey obj) => 1;
+    }
+
+    /// <summary>模拟外层字典 <c>Container</c> 在值中持有内层字典 <c>Dependent</c>，而 <c>Dependent</c> 的比较器依赖 <c>Container</c> 非空的测试数据。</summary>
+    private sealed class DependentDictionarySettingsData : ISettingsData
+    {
+        /// <summary>初始化跨字典比较器依赖测试设置数据。</summary>
+        /// <param name="key1">第一个键。</param>
+        /// <param name="key2">第二个键。</param>
+        public DependentDictionarySettingsData(AnchoredKey key1, AnchoredKey key2)
+        {
+            Key1 = key1;
+            Key2 = key2;
+            Container = new Dictionary<string, object>(StringComparer.Ordinal)
+            {
+                ["seed"] = "v1",
+            };
+            Dependent = new Dictionary<AnchoredKey, string>(new EmptyDictionaryCollidingComparer(Container))
+            {
+                [key1] = "a1",
+                [key2] = "a2",
+            };
+            Container["nested"] = Dependent;
+        }
+
+        /// <summary>获取第一个键。</summary>
+        public AnchoredKey Key1
+        {
+            get;
+        }
+
+        /// <summary>获取第二个键。</summary>
+        public AnchoredKey Key2
+        {
+            get;
+        }
+
+        /// <summary>获取被比较器依赖的外层字典。</summary>
+        public Dictionary<string, object> Container
+        {
+            get;
+        }
+
+        /// <summary>获取存放在外层字典值中且比较器依赖外层字典的内层字典。</summary>
+        public Dictionary<AnchoredKey, string> Dependent
+        {
+            get;
+        }
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            Container.Clear();
+            Dependent.Clear();
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not DependentDictionarySettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有跨字典比较器依赖测试数据的应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class DependentDictionaryApplicator(DependentDictionarySettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(DependentDictionarySettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>包含两个彼此强依赖对方非空才能区分同哈希键的字典的测试数据。</summary>
+    private sealed class MutualDependentDictionariesSettingsData : ISettingsData
+    {
+        /// <summary>初始化不可满足互相内容依赖的两个非空字典。</summary>
+        public MutualDependentDictionariesSettingsData()
+        {
+            var bootstrap = new Dictionary<int, int>
+            {
+                [0] = 0,
+            };
+            var comparerA = new EmptyDictionaryCollidingComparer(bootstrap);
+            var comparerB = new EmptyDictionaryCollidingComparer(bootstrap);
+            First = new Dictionary<AnchoredKey, string>(comparerA)
+            {
+                [new AnchoredKey(1, "a1")] = "v1",
+                [new AnchoredKey(2, "a2")] = "v2",
+            };
+            Second = new Dictionary<AnchoredKey, string>(comparerB)
+            {
+                [new AnchoredKey(1, "b1")] = "v1",
+                [new AnchoredKey(2, "b2")] = "v2",
+            };
+            comparerA.Dependency = Second;
+            comparerB.Dependency = First;
+        }
+
+        /// <summary>获取第一个互相依赖字典。</summary>
+        public Dictionary<AnchoredKey, string> First
+        {
+            get;
+        }
+
+        /// <summary>获取第二个互相依赖字典。</summary>
+        public Dictionary<AnchoredKey, string> Second
+        {
+            get;
+        }
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            First.Clear();
+            Second.Clear();
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not MutualDependentDictionariesSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有不可满足互相内容依赖字典设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class MutualDependentDictionariesApplicator(MutualDependentDictionariesSettingsData data)
+        : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(MutualDependentDictionariesSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>持有下界与上界均为 <see cref="int.MaxValue" /> 的一维与二维非零下界数组的测试设置数据。</summary>
+    private sealed class MaxBoundArraySettingsData : ISettingsData
+    {
+        /// <summary>初始化包含 <see cref="int.MaxValue" /> 上界数组的测试数据。</summary>
+        /// <param name="oneDKey">一维数组元素。</param>
+        /// <param name="twoDKey">二维数组元素。</param>
+        public MaxBoundArraySettingsData(ReferenceKey oneDKey, ReferenceKey twoDKey)
+        {
+            OneDimensional = Array.CreateInstance(typeof(object), [1], [int.MaxValue]);
+            OneDimensional.SetValue(oneDKey, int.MaxValue);
+            TwoDimensional = Array.CreateInstance(typeof(object), [1, 1], [int.MaxValue, int.MaxValue]);
+            TwoDimensional.SetValue(twoDKey, int.MaxValue, int.MaxValue);
+        }
+
+        /// <summary>获取一维非零下界数组。</summary>
+        public Array OneDimensional
+        {
+            get;
+        }
+
+        /// <summary>获取二维非零下界数组。</summary>
+        public Array TwoDimensional
+        {
+            get;
+        }
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not MaxBoundArraySettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有极限上界非零下界数组设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class MaxBoundArrayApplicator(MaxBoundArraySettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(MaxBoundArraySettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>带有可变大小写开关的自定义 <see cref="StringComparer" /> 子类。</summary>
+    /// <param name="ignoreCase">初始是否忽略大小写。</param>
+    private sealed class MutableCaseStringComparer(bool ignoreCase) : StringComparer
+    {
+        /// <summary>获取或设置是否忽略大小写。</summary>
+        public bool IgnoreCase { get; set; } = ignoreCase;
+
+        private StringComparer ActiveComparer => IgnoreCase ? OrdinalIgnoreCase : Ordinal;
+
+        /// <inheritdoc />
+        public override int Compare(string? x, string? y) => ActiveComparer.Compare(x, y);
+
+        /// <inheritdoc />
+        public override bool Equals(string? x, string? y) => ActiveComparer.Equals(x, y);
+
+        /// <inheritdoc />
+        public override int GetHashCode(string obj) => ActiveComparer.GetHashCode(obj);
+    }
+
+    /// <summary>同时持有自定义可变字符串比较器字典与内置字符串比较器字典的测试设置数据。</summary>
+    /// <param name="customComparer">自定义可变字符串比较器。</param>
+    private sealed class CustomStringComparerSettingsData(MutableCaseStringComparer customComparer) : ISettingsData
+    {
+        /// <summary>获取使用自定义可变比较器的字符串字典。</summary>
+        public Dictionary<string, string> CustomMap
+        {
+            get;
+        } = new(customComparer)
+        {
+            ["mode"] = "initial",
+        };
+
+        /// <summary>获取使用内置 <see cref="StringComparer.OrdinalIgnoreCase" /> 的字符串字典。</summary>
+        public Dictionary<string, string> BuiltInMap
+        {
+            get;
+        } = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["mode"] = "initial",
+        };
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            CustomMap.Clear();
+            BuiltInMap.Clear();
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not CustomStringComparerSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有自定义可变字符串比较器设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class CustomStringComparerApplicator(CustomStringComparerSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(CustomStringComparerSettingsData);
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
