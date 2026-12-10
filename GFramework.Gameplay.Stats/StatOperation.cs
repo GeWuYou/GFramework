@@ -9,4 +9,25 @@ namespace GFramework.Gameplay.Stats;
 /// <param name="Kind">The operation applied to the current value.</param>
 /// <param name="Operand">The operand combined with the current value.</param>
 [StructLayout(LayoutKind.Sequential)]
-public readonly record struct StatOperation(StatOperationKind Kind, float Operand);
+public readonly record struct StatOperation(StatOperationKind Kind, float Operand)
+{
+    /// <summary>Creates an additive operation that adds <paramref name="operand" /> to the running value.</summary>
+    /// <param name="operand">The value to add.</param>
+    /// <returns>An additive <see cref="StatOperation" />.</returns>
+    public static StatOperation Add(float operand) => new(StatOperationKind.Add, operand);
+
+    /// <summary>Creates a multiplicative operation that scales the running value by <paramref name="operand" />.</summary>
+    /// <param name="operand">The scale factor.</param>
+    /// <returns>A multiplicative <see cref="StatOperation" />.</returns>
+    public static StatOperation Multiply(float operand) => new(StatOperationKind.Multiply, operand);
+
+    /// <summary>Creates an upper-bound operation that keeps the smaller of the running value and <paramref name="operand" />.</summary>
+    /// <param name="operand">The upper bound.</param>
+    /// <returns>A minimum-clamping <see cref="StatOperation" />.</returns>
+    public static StatOperation Min(float operand) => new(StatOperationKind.Minimum, operand);
+
+    /// <summary>Creates a lower-bound operation that keeps the larger of the running value and <paramref name="operand" />.</summary>
+    /// <param name="operand">The lower bound.</param>
+    /// <returns>A maximum-clamping <see cref="StatOperation" />.</returns>
+    public static StatOperation Max(float operand) => new(StatOperationKind.Maximum, operand);
+}

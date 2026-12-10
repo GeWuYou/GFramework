@@ -7,7 +7,7 @@ description: "Open pages, windows, and dialogs with typed arguments."
 
 ## Define routes and register views {#routes}
 
-Use `UiRoute<TArgs>` for pages and windows and `UiDialogRoute<TArgs, TResult>` for dialogs that return a result. Set layering, modality, world input blocking, and pause behavior in `UiRouteOptions`. Register routes and view factories in `UiRegistry`.
+Use `UiRoute` for parameterless pages/windows, `UiRoute<TArgs>` for pages/windows with arguments, `UiDialogRoute<TResult>` for parameterless dialogs, and `UiDialogRoute<TArgs, TResult>` for parameterized dialogs. Set layering, modality, world input blocking, and pause behavior in `UiRouteOptions`. Register routes and view factories in `UiRegistry`, or use the deferred `AddGameUi((routes, provider) => ...)` DI overload when route factories need to resolve container services lazily.
 
 <<< ../../Samples/DodgeTheCreeps/DodgeRoutes.cs{csharp}
 

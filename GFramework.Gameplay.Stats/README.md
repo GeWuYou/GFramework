@@ -10,16 +10,23 @@ using GFramework.Gameplay.Stats;
 
 var attack = StatEvaluator.Evaluate(10f,
 [
-    new(StatOperationKind.Add, 4f),
-    new(StatOperationKind.Multiply, 1.5f),
-    new(StatOperationKind.Maximum, 1f)
+    StatOperation.Add(4f),
+    StatOperation.Multiply(1.5f),
+    StatOperation.Max(1f)
 ]);
+
+// Optional diagnostic trace for tooltips and inspector panels:
+var trace = StatEvaluator.EvaluateWithTrace(
+    10f,
+    [StatOperation.Add(4f), StatOperation.Multiply(1.5f)],
+    ["Weapon", "Aura"]);
 ~~~
 
-The result is 21. Each operation consumes the previous result. For strongest-only
-effects, evaluate that group first using Minimum or Maximum and pass the result
-to the rest of the calculation. The game owns eligibility, duration, timing and
-rule order. Values use ordinary single-precision floating-point behavior.
+The result is 21. Each operation consumes the previous result. `StatOperation.Add`, `Multiply`, `Min`, and `Max`
+construct operations concisely, while `StatEvaluator.EvaluateWithTrace` records per-step inputs, outputs, deltas, and
+optional labels without affecting the zero-allocation `Evaluate` hot path. For strongest-only effects, evaluate that
+group first using Minimum or Maximum and pass the result to the rest of the calculation. The game owns eligibility,
+duration, timing and rule order. Values use ordinary single-precision floating-point behavior.
 
 See the [turn-based equipment and potion sample](../Samples/TurnBasedStats/README.md)
 and the [adoption guide](../docs/zh-CN/game/gameplay-stats.md).

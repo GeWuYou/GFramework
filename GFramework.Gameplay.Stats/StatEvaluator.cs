@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Runtime.CompilerServices;
 
 namespace GFramework.Gameplay.Stats;
 
@@ -12,6 +13,8 @@ namespace GFramework.Gameplay.Stats;
 /// </remarks>
 public static class StatEvaluator
 {
+    private static readonly StatTraceEntry[] _emptySteps = [];
+
     /// <summary>Applies each operation to the running value and returns the final value.</summary>
     /// <param name="baseValue">The initial value before any operations.</param>
     /// <param name="operations">Operations in application order. An empty span returns the initial value.</param>
@@ -22,17 +25,66 @@ public static class StatEvaluator
         var value = baseValue;
         foreach (var operation in operations)
         {
-            value = operation.Kind switch
-            {
-                StatOperationKind.Add => value + operation.Operand,
-                StatOperationKind.Multiply => value * operation.Operand,
-                StatOperationKind.Minimum => MathF.Min(value, operation.Operand),
-                StatOperationKind.Maximum => MathF.Max(value, operation.Operand),
-                _ => throw new ArgumentOutOfRangeException(nameof(operations), operation.Kind,
-                    "Unknown stat operation."),
-            };
+            value = ApplyOperation(value, operation, nameof(operations));
         }
 
         return value;
+    }
+
+    /// <summary>
+    ///     Applies each operation to the running value and records every intermediate step for breakdown or inspector UI.
+    /// </summary>
+    /// <param name="baseValue">The initial value before any operations.</param>
+    /// <param name="operations">Operations in application order.</param>
+    /// <param name="labels">
+    ///     Optional per-operation labels matching <paramref name="operations" /> in length. Leave empty when labels are not needed.
+    /// </param>
+    /// <returns>An immutable trace containing the base value, final value, and ordered step details.</returns>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="labels" /> is non-empty and its length does not match <paramref name="operations" />.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException">An operation kind is unrecognized.</exception>
+    public static StatEvaluationTrace EvaluateWithTrace(
+        float baseValue,
+        ReadOnlySpan<StatOperation> operations,
+        ReadOnlySpan<string?> labels = default)
+    {
+        if (!labels.IsEmpty && labels.Length != operations.Length)
+        {
+            throw new ArgumentException("Labels length must match operations length when provided.", nameof(labels));
+        }
+
+        if (operations.IsEmpty)
+        {
+            return new StatEvaluationTrace(baseValue, baseValue, Array.AsReadOnly(_emptySteps));
+        }
+
+        var steps = new StatTraceEntry[operations.Length];
+        var value = baseValue;
+        var hasLabels = !labels.IsEmpty;
+
+        for (var i = 0; i < operations.Length; i++)
+        {
+            var operation = operations[i];
+            var nextValue = ApplyOperation(value, operation, nameof(operations));
+            steps[i] = new StatTraceEntry(i, operation, value, nextValue, hasLabels ? labels[i] : null);
+            value = nextValue;
+        }
+
+        return new StatEvaluationTrace(baseValue, value, Array.AsReadOnly(steps));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float ApplyOperation(float value, StatOperation operation, string paramName)
+    {
+        return operation.Kind switch
+        {
+            StatOperationKind.Add => value + operation.Operand,
+            StatOperationKind.Multiply => value * operation.Operand,
+            StatOperationKind.Minimum => MathF.Min(value, operation.Operand),
+            StatOperationKind.Maximum => MathF.Max(value, operation.Operand),
+            _ => throw new ArgumentOutOfRangeException(paramName, operation.Kind,
+                "Unknown stat operation."),
+        };
     }
 }

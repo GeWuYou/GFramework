@@ -8,8 +8,15 @@ description: "选择合适的数据仓库，保存、准备与恢复游戏进度
 | 任务 | 仓库 |
 | --- | --- |
 | 读写一份独立对象 | `DataRepository` |
+| 读写带指纹确认的单文件版本化文档 | `VersionedDocumentStore<T>` |
 | 将多个设置分区写入同一文件 | `UnifiedSettingsDataRepository` |
 | 使用槽位、版本及内容包快照 | `SaveRepository<TSaveData>` |
+
+## 单文件版本化文档 {#versioned-document-store}
+
+当子系统以单文件持久化版本化档案（如战役进度、指挥官档案或局内断点存档）并希望通过显式序列化/解析委托（含 `System.Text.Json` 源生成）零反射读写时，使用 `VersionedDocumentStore<T>`。底层传入任意同时实现 `IStorageBackup` 的存储（如 `FileStorage`、`GodotFileStorage` 或 `InMemoryStorage`）。
+
+`LoadAsync` 将结果明确区分为 `Missing`、`Valid`、`IncompatibleVersion`、`Corrupt` 与 `ReadFailed`，并在保留受损或旧版文件时返回 SHA-256 `Fingerprint`。向 `SaveAsync` 传入 `expectedFingerprint` 可在确认重建期间检测外部并发修改（返回 `DocumentSaveStatus.Conflict`），避免静默覆盖新写入的字节。
 
 ## 存档仓库 {#repository}
 

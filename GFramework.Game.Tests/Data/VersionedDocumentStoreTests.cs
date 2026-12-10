@@ -1,0 +1,227 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using GFramework.Core.Abstractions.Storage;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Storage;
+using GFramework.Game.Data;
+using GFramework.Game.Storage;
+
+namespace GFramework.Game.Tests.Data;
+
+/// <summary>
+///     验证 <see cref="VersionedDocumentStore{T}" /> 的完整加载状态矩阵、指纹乐观锁覆写与 I/O 故障语义。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class VersionedDocumentStoreTests
+{
+    private const string DocumentKey = "user://profile.json";
+
+    /// <summary>
+    ///     验证文件缺失、正常保存、有效读取、旧版不兼容、空内容损坏及 JSON 异常损坏的完整状态矩阵。
+    /// </summary>
+    [Test]
+    public async Task LoadAsync_Should_DistinguishMissingValidIncompatibleAndCorrupt()
+    {
+        var storage = new InMemoryStorage();
+        using var store = CreateStore(storage);
+
+        var missing = await store.LoadAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(missing.Status, Is.EqualTo(DocumentLoadStatus.Missing));
+            Assert.That(missing.CanWriteWithoutConfirmation, Is.True);
+            Assert.That(missing.RequiresRecoveryConfirmation, Is.False);
+            Assert.That(missing.Fingerprint, Is.Null);
+        });
+
+        var saveResult = await store.SaveAsync(new ProfileDoc(2, "Commander")).ConfigureAwait(false);
+        var valid = await store.LoadAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(saveResult.Succeeded, Is.True);
+            Assert.That(valid.IsValid, Is.True);
+            Assert.That(valid.Value, Is.EqualTo(new ProfileDoc(2, "Commander")));
+            Assert.That(valid.Fingerprint, Is.EqualTo(saveResult.Fingerprint));
+        });
+
+        await storage.WriteSnapshotAsync(
+            DocumentKey,
+            new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":1,"Name":"Legacy"}"""))).ConfigureAwait(false);
+        var outdated = await store.LoadAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(outdated.Status, Is.EqualTo(DocumentLoadStatus.IncompatibleVersion));
+            Assert.That(outdated.RequiresRecoveryConfirmation, Is.True);
+            Assert.That(outdated.CanWriteWithoutConfirmation, Is.False);
+            Assert.That(outdated.Fingerprint, Is.Not.Null.And.Not.Empty);
+        });
+
+        await storage.WriteSnapshotAsync(
+            DocumentKey,
+            new StorageSnapshot(Encoding.UTF8.GetBytes("   "))).ConfigureAwait(false);
+        var emptyCorrupt = await store.LoadAsync().ConfigureAwait(false);
+        Assert.That(emptyCorrupt.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
+
+        await storage.WriteSnapshotAsync(
+            DocumentKey,
+            new StorageSnapshot(Encoding.UTF8.GetBytes("{not-json"))).ConfigureAwait(false);
+        var malformedCorrupt = await store.LoadAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(malformedCorrupt.Status, Is.EqualTo(DocumentLoadStatus.Corrupt));
+            Assert.That(malformedCorrupt.Error, Is.InstanceOf<JsonException>());
+            Assert.That(malformedCorrupt.Fingerprint, Is.Not.Null);
+        });
+    }
+
+    /// <summary>
+    ///     验证提供 <c>expectedFingerprint</c> 时的乐观锁校验：指纹一致允许覆盖，文件被修改或删除时返回冲突且不覆写。
+    /// </summary>
+    [Test]
+    public async Task SaveAsync_WithExpectedFingerprint_Should_PreventLostUpdates()
+    {
+        var storage = new InMemoryStorage();
+        using var store = CreateStore(storage);
+
+        await storage.WriteSnapshotAsync(
+            DocumentKey,
+            new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":1,"Name":"Old"}"""))).ConfigureAwait(false);
+        var firstLoad = await store.LoadAsync().ConfigureAwait(false);
+
+        // Simulate an external change while the user's confirmation dialog is open.
+        await storage.WriteSnapshotAsync(
+            DocumentKey,
+            new StorageSnapshot(Encoding.UTF8.GetBytes("""{"Version":1,"Name":"ExternalEdit"}"""))).ConfigureAwait(false);
+
+        var conflict = await store.SaveAsync(
+            new ProfileDoc(2, "Rebuilt"),
+            expectedFingerprint: firstLoad.Fingerprint).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(conflict.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
+            Assert.That(conflict.Succeeded, Is.False);
+            Assert.That(conflict.Fingerprint, Is.Not.EqualTo(firstLoad.Fingerprint));
+        });
+
+        // Saving with the fresh fingerprint succeeds.
+        var freshLoad = await store.LoadAsync().ConfigureAwait(false);
+        var confirmed = await store.SaveAsync(
+            new ProfileDoc(2, "Rebuilt"),
+            expectedFingerprint: freshLoad.Fingerprint).ConfigureAwait(false);
+        Assert.That(confirmed.Succeeded, Is.True);
+
+        // Deleting then saving with an old expected fingerprint reports Conflict rather than recreating.
+        var deleted = await store.DeleteAsync().ConfigureAwait(false);
+        var missingConflict = await store.SaveAsync(
+            new ProfileDoc(2, "Ghost"),
+            expectedFingerprint: confirmed.Fingerprint).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(deleted.Succeeded, Is.True);
+            Assert.That(missingConflict.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
+            Assert.That(storage.Exists(DocumentKey), Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证底层 I/O 异常映射为 <see cref="DocumentLoadStatus.ReadFailed" />、<see cref="DocumentSaveStatus.WriteFailed" /> 与删除失败结果，
+    ///     以及非 <see cref="IStorageBackup" /> 存储被构造期拒绝。
+    /// </summary>
+    [Test]
+    public async Task IoErrors_And_NonBackupStorage_Should_BeHandledExplicitly()
+    {
+        var plainStorage = new Mock<IStorage>();
+        Assert.Throws<ArgumentException>(() =>
+            _ = new VersionedDocumentStore<ProfileDoc>(
+                plainStorage.Object,
+                DocumentKey,
+                static doc => JsonSerializer.Serialize(doc),
+                static _ => DocumentParseResult.Corrupt<ProfileDoc>()));
+
+        var failingStorage = new FaultingBackupStorage();
+        using var store = CreateStore(failingStorage);
+
+        var loadResult = await store.LoadAsync().ConfigureAwait(false);
+        var saveResult = await store.SaveAsync(new ProfileDoc(2, "Fail")).ConfigureAwait(false);
+        var deleteResult = await store.DeleteAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(loadResult.Status, Is.EqualTo(DocumentLoadStatus.ReadFailed));
+            Assert.That(loadResult.Error, Is.InstanceOf<IOException>());
+            Assert.That(saveResult.Status, Is.EqualTo(DocumentSaveStatus.WriteFailed));
+            Assert.That(saveResult.Error, Is.InstanceOf<UnauthorizedAccessException>());
+            Assert.That(deleteResult.Succeeded, Is.False);
+            Assert.That(deleteResult.Error, Is.InstanceOf<IOException>());
+        });
+    }
+
+    private static VersionedDocumentStore<ProfileDoc> CreateStore(IStorage storage)
+    {
+        return new VersionedDocumentStore<ProfileDoc>(
+            storage,
+            DocumentKey,
+            static doc => JsonSerializer.Serialize(doc),
+            static raw =>
+            {
+                var doc = JsonSerializer.Deserialize<ProfileDoc>(raw);
+                if (doc is null)
+                {
+                    return DocumentParseResult.Corrupt<ProfileDoc>("Null payload.");
+                }
+
+                return doc.Version == 2
+                    ? DocumentParseResult.Valid(doc)
+                    : DocumentParseResult.IncompatibleVersion<ProfileDoc>(
+                        string.Create(CultureInfo.InvariantCulture, $"Unsupported version {doc.Version}."));
+            });
+    }
+
+    private sealed record ProfileDoc(int Version, string Name);
+
+    private sealed class FaultingBackupStorage : IStorage, IStorageBackup
+    {
+        public bool Exists(string key) => false;
+
+        public Task<bool> ExistsAsync(string key) => Task.FromResult(false);
+
+        public T Read<T>(string key) => throw new IOException("Read failure.");
+
+        public T Read<T>(string key, T defaultValue) => defaultValue;
+
+        public Task<T> ReadAsync<T>(string key) => Task.FromException<T>(new IOException("Read failure."));
+
+        public void Write<T>(string key, T value) => throw new UnauthorizedAccessException("Write failure.");
+
+        public Task WriteAsync<T>(string key, T value) => Task.FromException(new UnauthorizedAccessException("Write failure."));
+
+        public void Delete(string key) => throw new IOException("Delete failure.");
+
+        public Task DeleteAsync(string key) => Task.FromException(new IOException("Delete failure."));
+
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "") =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "") =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<bool> DirectoryExistsAsync(string path) => Task.FromResult(false);
+
+        public Task CreateDirectoryAsync(string path) => Task.CompletedTask;
+
+        public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
+            Task.FromException<StorageSnapshot>(new IOException("Snapshot read failure."));
+
+        public T DeserializeSnapshot<T>(StorageSnapshot snapshot) => throw new NotSupportedException();
+
+        public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
+            Task.FromException(new UnauthorizedAccessException("Snapshot write failure."));
+    }
+}

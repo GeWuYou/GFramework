@@ -18,6 +18,8 @@ int score = await profile.ReadAsync<int>("score");
 
 `FileStorage` 在根目录下用相对键组织文件。将键定义为业务标识，用 `ScopedStorage` 给同一存储中的各子系统分配前缀。由创建者释放底层存储。
 
+在单元测试或无头冒烟场景下需要完全隔离磁盘 I/O 时，可使用 `InMemoryStorage`。它同时实现 `IStorage` 与 `IStorageBackup`，提供线程安全的 UTF-8 快照存取、虚拟目录查询，并兼容 `user://settings.json` 等前缀键；仅使用快照接口时可省略序列化器参数。
+
 <a id="snapshots" name="snapshots"></a>
 
 ## 保留原始快照并安全替换存档

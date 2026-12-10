@@ -76,6 +76,98 @@ public sealed class InputBindingStoreTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="InputRebindOptions" /> 限制可重绑作用域与保留键，且冲突互换不误触非作用域动作（如内置 <c>ui_accept</c>）。
+    /// </summary>
+    [Test]
+    public void TrySetPrimaryBinding_WithScopeAndReservedOptions_Should_EnforceRulesAndReturnStructuredResult()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyD = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D");
+        var keySpace = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:32", "Space");
+        var keyEsc = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194305", "Escape");
+
+        var store = new InputBindingStore(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("move_left", [keyA]),
+                new InputActionBinding("move_right", [keyD]),
+                new InputActionBinding("ui_accept", [keySpace]),
+            ]),
+            new InputRebindOptions
+            {
+                AllowedActions = ["move_left", "move_right"],
+                IsReserved = static binding => string.Equals(binding.Code, "key:4194305", StringComparison.Ordinal),
+            });
+
+        var changeEvents = 0;
+        store.BindingsChanged += (_, _) => changeEvents++;
+
+        var disallowedAction = store.TrySetPrimaryBinding("ui_accept", keyA);
+        var reservedKey = store.TrySetPrimaryBinding("move_left", keyEsc);
+        var noOp = store.TrySetPrimaryBinding("move_left", keyA);
+        var blockedNoSwap = store.TrySetPrimaryBinding("move_left", keyD, swapIfTaken: false);
+
+        // Binding move_left to Space must NOT steal ui_accept because ui_accept is outside AllowedActions.
+        var nonConflictingWithUi = store.TrySetPrimaryBinding("move_left", keySpace);
+        var swapped = store.TrySetPrimaryBinding("move_left", keyD, swapIfTaken: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(disallowedAction.Changed, Is.False);
+            Assert.That(reservedKey.Changed, Is.False);
+            Assert.That(noOp.Changed, Is.False);
+            Assert.That(blockedNoSwap.Changed, Is.False);
+            Assert.That(blockedNoSwap.SwappedActionName, Is.EqualTo("move_right"));
+            Assert.That(nonConflictingWithUi.Changed, Is.True);
+            Assert.That(nonConflictingWithUi.SwappedActionName, Is.Null);
+            Assert.That(store.GetBindings("ui_accept").Bindings[0].Code, Is.EqualTo("key:32"));
+            Assert.That(swapped.Changed, Is.True);
+            Assert.That(swapped.SwappedActionName, Is.EqualTo("move_right"));
+            Assert.That(swapped.PreviousBinding?.Code, Is.EqualTo("key:32"));
+            Assert.That(swapped.NewBinding.Code, Is.EqualTo("key:68"));
+            Assert.That(store.GetBindings("move_right").Bindings[0].Code, Is.EqualTo("key:32"));
+            Assert.That(changeEvents, Is.EqualTo(2));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="InputBindingStore.MergeSnapshot" />、<see cref="InputBindingStore.ExportOverrides" />
+    ///     与 <see cref="InputBindingStore.ApplyOverrides" /> 的非破坏性增量语义。
+    /// </summary>
+    [Test]
+    public void MergeSnapshot_And_OverridesRoundTrip_Should_PreserveUnlistedActions()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyD = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var keySpace = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:32", "Space");
+
+        var store = new InputBindingStore(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("move_left", [keyA]),
+                new InputActionBinding("move_right", [keyD]),
+                new InputActionBinding("ui_accept", [keySpace]),
+            ]),
+            new InputRebindOptions { AllowedActions = ["move_left", "move_right"] });
+
+        store.MergeSnapshot(new InputBindingSnapshot([new InputActionBinding("move_left", [keyQ])]));
+        var overrides = store.ExportOverrides();
+
+        store.ResetAll();
+        store.ApplyOverrides(overrides);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(overrides.Count, Is.EqualTo(1));
+            Assert.That(overrides["move_left"].Code, Is.EqualTo("key:81"));
+            Assert.That(store.GetBindings("move_left").Bindings[0].Code, Is.EqualTo("key:81"));
+            Assert.That(store.GetBindings("move_right").Bindings[0].Code, Is.EqualTo("key:68"));
+            Assert.That(store.GetBindings("ui_accept").Bindings[0].Code, Is.EqualTo("key:32"));
+        });
+    }
+
     private static InputBindingStore CreateStore()
     {
         return new InputBindingStore(

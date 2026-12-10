@@ -8,8 +8,15 @@ description: "Choose a repository, then save, prepare, and restore game progress
 | Task | Repository |
 | --- | --- |
 | Read or write one independent object | `DataRepository` |
+| Read or write one versioned file with fingerprint confirmation | `VersionedDocumentStore<T>` |
 | Store several settings sections in one file | `UnifiedSettingsDataRepository` |
 | Use slots, versions, and content pack snapshots | `SaveRepository<TSaveData>` |
+
+## Single-file versioned documents {#versioned-document-store}
+
+Use `VersionedDocumentStore<T>` when a subsystem stores one versioned file (such as campaign progress, a commander profile, or a mid-run checkpoint) with explicit serialization and parsing delegates (including `System.Text.Json` source generation). Pass any `IStorage` that implements `IStorageBackup` (such as `FileStorage`, `GodotFileStorage`, or `InMemoryStorage`).
+
+`LoadAsync` classifies outcomes into `Missing`, `Valid`, `IncompatibleVersion`, `Corrupt`, and `ReadFailed`, returning the retained SHA-256 `Fingerprint` so the caller can confirm recovery before overwriting. Pass `expectedFingerprint` to `SaveAsync` to detect concurrent external edits (`DocumentSaveStatus.Conflict`) without replacing modified bytes.
 
 ## Configure a save repository {#repository}
 

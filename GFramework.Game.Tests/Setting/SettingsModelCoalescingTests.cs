@@ -1,0 +1,246 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Threading;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Data;
+using GFramework.Game.Serializer;
+using GFramework.Game.Setting;
+using GFramework.Game.Storage;
+
+namespace GFramework.Game.Tests.Setting;
+
+/// <summary>
+///     验证 <see cref="SettingsModel{TRepository}" /> 的合并写盘（<see cref="SettingsModel{TRepository}.RequestSaveAsync" />）、
+///     冲刷（<see cref="SettingsModel{TRepository}.FlushAsync" />）以及 <see cref="InputBindingsSettings" /> 完整持久化往返行为。
+/// </summary>
+[TestFixture]
+[Category("Integration")]
+public sealed class SettingsModelCoalescingTests
+{
+    /// <summary>
+    ///     验证首轮写入阻塞期间的多次高频 <see cref="SettingsModel{TRepository}.RequestSaveAsync" /> 会合并为至多一次后续写入，且保留最新值。
+    /// </summary>
+    [Test]
+    public async Task RequestSaveAsync_WhenBurstMutationsOccurDuringActiveWrite_Should_CoalesceToFinalWrite()
+    {
+        var repository = new GatedSettingsRepository();
+        var model = new SettingsModel<GatedSettingsRepository>(new DefaultSettingsLocationProvider(), repository);
+        var audio = model.GetData<AudioSettings>();
+        audio.MasterVolume = 0.1f;
+
+        var firstSaveTask = model.RequestSaveAsync();
+        await repository.WaitForFirstWriteStartedAsync().ConfigureAwait(false);
+
+        var burstTasks = new List<Task>();
+        for (var i = 1; i <= 10; i++)
+        {
+            audio.MasterVolume = i / 10f;
+            burstTasks.Add(model.RequestSaveAsync());
+        }
+
+        repository.ReleaseFirstWrite();
+        await Task.WhenAll(burstTasks.Append(firstSaveTask)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.WriteCount, Is.EqualTo(2));
+            Assert.That(repository.SavedMasterVolumes, Is.EqualTo((float[])[0.1f, 1.0f]));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SettingsModel{TRepository}.FlushAsync" /> 在干净状态下立即完成，并在上次写入失败后重试未落盘的修订。
+    /// </summary>
+    [Test]
+    public async Task FlushAsync_WhenClean_IsNoOp_And_AfterFailure_RetriesPendingRevision()
+    {
+        var repository = new FlakySettingsRepository { FailNextWrite = true };
+        var model = new SettingsModel<FlakySettingsRepository>(new DefaultSettingsLocationProvider(), repository);
+        var system = new SettingsSystem(model);
+        var audio = model.GetData<AudioSettings>();
+
+        // Clean flush must not invoke repository writes.
+        await system.FlushAsync().ConfigureAwait(false);
+        Assert.That(repository.WriteCount, Is.Zero);
+
+        audio.MasterVolume = 0.42f;
+        var writeFailure = await Assert.ThrowsAsync<InvalidOperationException>(() => system.RequestSaveAsync())
+            .ConfigureAwait(false);
+        Assert.That(writeFailure, Is.Not.Null);
+        Assert.That(repository.WriteCount, Is.EqualTo(1));
+
+        // Subsequent flush retries the dirty revision and persists it cleanly.
+        repository.FailNextWrite = false;
+        await system.FlushAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.WriteCount, Is.EqualTo(2));
+            Assert.That(repository.LastSavedMasterVolume, Is.EqualTo(0.42f));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="InputBindingsSettings" /> 经由 <see cref="UnifiedSettingsDataRepository" />、
+    ///     <see cref="InMemoryStorage" /> 与 <see cref="DefaultSettingsLocationProvider" /> 完整往返且克隆隔离。
+    /// </summary>
+    [Test]
+    public async Task InputBindingsSettings_Should_RoundTripThroughUnifiedRepositoryAndCloneDetached()
+    {
+        var serializer = new JsonSerializer();
+        var storage = new InMemoryStorage(serializer);
+        var locationProvider = new DefaultSettingsLocationProvider();
+        var repository = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
+            "user://settings.json");
+
+        var model = new SettingsModel<UnifiedSettingsDataRepository>(locationProvider, repository);
+        var bindings = model.GetData<InputBindingsSettings>();
+        bindings.Overrides["pause"] = new InputBindingDescriptor(
+            InputDeviceKind.KeyboardMouse,
+            InputBindingKind.Key,
+            "key:80",
+            "P");
+
+        var clone = (InputBindingsSettings)bindings.Clone();
+        bindings.Overrides["pause"] = new InputBindingDescriptor(
+            InputDeviceKind.KeyboardMouse,
+            InputBindingKind.Key,
+            "key:32",
+            "Space");
+        Assert.That(clone.Overrides["pause"].Code, Is.EqualTo("key:80"));
+
+        await model.RequestSaveAsync().ConfigureAwait(false);
+        await model.FlushAsync().ConfigureAwait(false);
+
+        var reloadedRepository = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
+            "user://settings.json");
+        var reloadedModel = new SettingsModel<UnifiedSettingsDataRepository>(locationProvider, reloadedRepository);
+        var reloadedBindings = reloadedModel.GetData<InputBindingsSettings>();
+        await reloadedModel.InitializeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reloadedBindings.Overrides.ContainsKey("pause"), Is.True);
+            Assert.That(reloadedBindings.Overrides["pause"].Code, Is.EqualTo("key:32"));
+            Assert.That(reloadedBindings.Overrides["pause"].DisplayName, Is.EqualTo("Space"));
+        });
+    }
+
+    private sealed class GatedSettingsRepository : ISettingsDataRepository
+    {
+        private readonly TaskCompletionSource _firstWriteStarted =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseFirstWrite =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<float> _savedMasterVolumes = [];
+        private int _writeCount;
+
+        public int WriteCount => Volatile.Read(ref _writeCount);
+
+        public IReadOnlyList<float> SavedMasterVolumes => _savedMasterVolumes;
+
+        public Task WaitForFirstWriteStartedAsync() => _firstWriteStarted.Task;
+
+        public void ReleaseFirstWrite() => _releaseFirstWrite.TrySetResult();
+
+        public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+            where T : class, IData, new() => Task.FromResult(new T());
+
+        public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+            where T : class, IData => Task.CompletedTask;
+
+        public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public async Task SaveAllAsync(
+            IEnumerable<(IDataLocation location, IData data)> dataList,
+            CancellationToken cancellationToken = default)
+        {
+            var count = Interlocked.Increment(ref _writeCount);
+            var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().Single();
+            lock (_savedMasterVolumes)
+            {
+                _savedMasterVolumes.Add(audio.MasterVolume);
+            }
+
+            if (count == 1)
+            {
+                _firstWriteStarted.TrySetResult();
+                await _releaseFirstWrite.Task.ConfigureAwait(false);
+            }
+        }
+
+        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
+
+        public void RegisterDataType(IDataLocation location, Type type)
+        {
+        }
+    }
+
+    private sealed class FlakySettingsRepository : ISettingsDataRepository
+    {
+        public bool FailNextWrite
+        {
+            get;
+            set;
+        }
+
+        public int WriteCount
+        {
+            get;
+            private set;
+        }
+
+        public float LastSavedMasterVolume
+        {
+            get;
+            private set;
+        }
+
+        public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+            where T : class, IData, new() => Task.FromResult(new T());
+
+        public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+            where T : class, IData => Task.CompletedTask;
+
+        public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task SaveAllAsync(
+            IEnumerable<(IDataLocation location, IData data)> dataList,
+            CancellationToken cancellationToken = default)
+        {
+            WriteCount++;
+            if (FailNextWrite)
+            {
+                throw new InvalidOperationException("Simulated disk write failure.");
+            }
+
+            var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().Single();
+            LastSavedMasterVolume = audio.MasterVolume;
+            return Task.CompletedTask;
+        }
+
+        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
+
+        public void RegisterDataType(IDataLocation location, Type type)
+        {
+        }
+    }
+}

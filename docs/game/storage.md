@@ -18,6 +18,8 @@ int score = await profile.ReadAsync<int>("score");
 
 `FileStorage` uses relative keys under a root directory. Define keys as application identifiers and use `ScopedStorage` to assign a prefix to each subsystem sharing the store. The creator disposes the underlying storage.
 
+For unit tests and headless smoke sessions that must not touch disk, use `InMemoryStorage`. It implements both `IStorage` and `IStorageBackup` with thread-safe UTF-8 snapshots, virtual directory queries, and URI-style keys (such as `user://settings.json`). The serializer parameter is optional when only snapshot methods are used.
+
 <a id="snapshots" name="snapshots"></a>
 
 ## Preserve raw snapshots and replace a save safely

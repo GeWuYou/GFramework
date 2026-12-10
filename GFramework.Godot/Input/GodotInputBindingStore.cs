@@ -11,7 +11,7 @@ namespace GFramework.Godot.Input;
 /// </summary>
 /// <remarks>
 ///     该类型把 Godot 原生 `InputEvent` / `InputMap` 适配到 `GFramework.Game.Abstractions.Input` 契约。
-///     项目可以直接用它做重绑定、动作快照导出导入，以及“当前活跃设备”识别。
+///     项目可以直接用它做受作用域保护的重绑定、差量覆盖导入导出、变更通知，以及“当前活跃设备”识别。
 /// </remarks>
 public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTracker
 {
@@ -23,7 +23,16 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     ///     初始化一个基于全局 `InputMap` 的输入绑定存储。
     /// </summary>
     public GodotInputBindingStore()
-        : this(new GodotInputMapBackend())
+        : this(new GodotInputMapBackend(), options: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用可选的重绑作用域与保留键选项初始化基于全局 `InputMap` 的输入绑定存储。
+    /// </summary>
+    /// <param name="options">可选的重绑作用域与保留键配置。</param>
+    public GodotInputBindingStore(InputRebindOptions? options)
+        : this(new GodotInputMapBackend(), options)
     {
     }
 
@@ -32,11 +41,24 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     /// </summary>
     /// <param name="backend">要使用的 `InputMap` 后端。</param>
     internal GodotInputBindingStore(IGodotInputMapBackend backend)
+        : this(backend, options: null)
+    {
+    }
+
+    /// <summary>
+    ///     初始化一个带重绑选项的可测试输入绑定存储。
+    /// </summary>
+    /// <param name="backend">要使用的 `InputMap` 后端。</param>
+    /// <param name="options">可选的重绑作用域与保留键配置。</param>
+    internal GodotInputBindingStore(IGodotInputMapBackend backend, InputRebindOptions? options)
     {
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
-        _state = new InputBindingStore(CaptureSnapshotFromBackend());
+        _state = new InputBindingStore(CaptureSnapshotFromBackend(), options);
         _deviceTracker = new InputDeviceTracker();
     }
+
+    /// <inheritdoc />
+    public event EventHandler? BindingsChanged;
 
     /// <inheritdoc />
     public InputDeviceContext CurrentDevice => _deviceTracker.CurrentDevice;
@@ -61,10 +83,11 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         ArgumentNullException.ThrowIfNull(snapshot);
 
         ReloadFromBackend();
+        var before = _state.ExportSnapshot();
         var snapshotActionNames = snapshot.Actions
             .Select(static action => action.ActionName)
             .ToHashSet(StringComparer.Ordinal);
-        var removedActionNames = _state.ExportSnapshot().Actions
+        var removedActionNames = before.Actions
             .Select(static action => action.ActionName)
             .Where(actionName => !snapshotActionNames.Contains(actionName))
             .ToArray();
@@ -80,29 +103,96 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         }
 
         ReloadFromBackend();
+        NotifyIfChanged(before);
+    }
+
+    /// <inheritdoc />
+    public void MergeSnapshot(InputBindingSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
+        _state.MergeSnapshot(snapshot);
+        var after = _state.ExportSnapshot();
+
+        if (!InputBindingStore.AreSnapshotsEqual(before, after))
+        {
+            ApplyChangedActions(before, after);
+            ReloadFromBackend();
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <inheritdoc />
     public void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true)
     {
+        _ = TrySetPrimaryBinding(actionName, binding, swapIfTaken);
+    }
+
+    /// <inheritdoc />
+    public InputRebindResult TrySetPrimaryBinding(
+        string actionName,
+        InputBindingDescriptor binding,
+        bool swapIfTaken = true)
+    {
         ReloadFromBackend();
         var before = _state.ExportSnapshot();
-        _state.SetPrimaryBinding(actionName, binding, swapIfTaken);
+        var result = _state.TrySetPrimaryBinding(actionName, binding, swapIfTaken);
+        if (!result.Changed)
+        {
+            return result;
+        }
+
         ApplyChangedActions(before, _state.ExportSnapshot());
+        ReloadFromBackend();
+        BindingsChanged?.Invoke(this, EventArgs.Empty);
+        return result;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()
+    {
+        ReloadFromBackend();
+        return _state.ExportOverrides();
+    }
+
+    /// <inheritdoc />
+    public void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)
+    {
+        ArgumentNullException.ThrowIfNull(overrides);
+
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
+        _state.ApplyOverrides(overrides);
+        var after = _state.ExportSnapshot();
+
+        if (!InputBindingStore.AreSnapshotsEqual(before, after))
+        {
+            ApplyChangedActions(before, after);
+            ReloadFromBackend();
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <inheritdoc />
     public void ResetAction(string actionName)
     {
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
         _backend.ResetAction(actionName);
         ReloadFromBackend();
+        NotifyIfChanged(before);
     }
 
     /// <inheritdoc />
     public void ResetAll()
     {
+        ReloadFromBackend();
+        var before = _state.ExportSnapshot();
         _backend.ResetAll();
         ReloadFromBackend();
+        NotifyIfChanged(before);
     }
 
     /// <summary>
@@ -135,7 +225,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         foreach (var actionBinding in after.Actions)
         {
             if (previousByAction.TryGetValue(actionBinding.ActionName, out var previousBindings) &&
-                AreBindingListsEqual(previousBindings, actionBinding.Bindings))
+                InputBindingStore.AreBindingListsEqual(previousBindings, actionBinding.Bindings))
             {
                 continue;
             }
@@ -144,30 +234,12 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         }
     }
 
-    private static bool AreBindingListsEqual(
-        IReadOnlyList<InputBindingDescriptor> left,
-        IReadOnlyList<InputBindingDescriptor> right)
+    private void NotifyIfChanged(InputBindingSnapshot before)
     {
-        if (left.Count != right.Count)
+        if (!InputBindingStore.AreSnapshotsEqual(before, _state.ExportSnapshot()))
         {
-            return false;
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
         }
-
-        for (var i = 0; i < left.Count; i++)
-        {
-            var a = left[i];
-            var b = right[i];
-            if (a.DeviceKind != b.DeviceKind ||
-                a.BindingKind != b.BindingKind ||
-                !string.Equals(a.Code, b.Code, StringComparison.Ordinal) ||
-                !Nullable.Equals(a.AxisDirection, b.AxisDirection) ||
-                !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private InputBindingSnapshot CaptureSnapshotFromBackend()
@@ -186,6 +258,6 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
 
     private void ReloadFromBackend()
     {
-        _state.ImportSnapshot(CaptureSnapshotFromBackend());
+        _state.SyncFromExternalSnapshot(CaptureSnapshotFromBackend());
     }
 }

@@ -41,11 +41,16 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
 #if NET9_0_OR_GREATER
     // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _migrationMapLock = new();
+    private readonly System.Threading.Lock _saveCoalesceLock = new();
 #else
     // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
     private readonly object _migrationMapLock = new();
+    private readonly object _saveCoalesceLock = new();
 #endif
     private readonly ConcurrentDictionary<(Type type, int from), ISettingsMigration> _migrations = new();
+    private long _requestedSaveRevision;
+    private long _completedSaveRevision;
+    private TaskCompletionSource? _activeSaveCycle;
     private volatile bool _initialized;
 
     private readonly IDataLocationProvider _locationProvider = locationProvider ?? throw new ArgumentNullException(nameof(locationProvider));
@@ -281,6 +286,108 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
 
         await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
         ObserverNotification.Notify(publishEvent, (object)new SettingsSavedAllEvent(), _logger);
+    }
+
+    /// <inheritdoc />
+    public Task RequestSaveAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Task cycleTask;
+        lock (_saveCoalesceLock)
+        {
+            _requestedSaveRevision++;
+            cycleTask = EnsureCoalescedSaveCycleLocked();
+        }
+
+        return cancellationToken.CanBeCanceled ? cycleTask.WaitAsync(cancellationToken) : cycleTask;
+    }
+
+    /// <inheritdoc />
+    public Task FlushAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Task? cycleTask;
+        lock (_saveCoalesceLock)
+        {
+            if (_activeSaveCycle is not null)
+            {
+                cycleTask = _activeSaveCycle.Task;
+            }
+            else if (_requestedSaveRevision != _completedSaveRevision)
+            {
+                cycleTask = EnsureCoalescedSaveCycleLocked();
+            }
+            else
+            {
+                cycleTask = null;
+            }
+        }
+
+        if (cycleTask is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return cancellationToken.CanBeCanceled ? cycleTask.WaitAsync(cancellationToken) : cycleTask;
+    }
+
+    private Task EnsureCoalescedSaveCycleLocked()
+    {
+        if (_activeSaveCycle is not null)
+        {
+            return _activeSaveCycle.Task;
+        }
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _activeSaveCycle = completion;
+        _ = RunCoalescedSaveLoopAsync(completion);
+        return completion.Task;
+    }
+
+    private async Task RunCoalescedSaveLoopAsync(TaskCompletionSource completion)
+    {
+        try
+        {
+            while (true)
+            {
+                long targetRevision;
+                lock (_saveCoalesceLock)
+                {
+                    if (_requestedSaveRevision == _completedSaveRevision)
+                    {
+                        _activeSaveCycle = null;
+                        break;
+                    }
+
+                    targetRevision = _requestedSaveRevision;
+                }
+
+                await SaveAllAsync(CancellationToken.None).ConfigureAwait(false);
+
+                lock (_saveCoalesceLock)
+                {
+                    _completedSaveRevision = targetRevision;
+                    if (_requestedSaveRevision == _completedSaveRevision)
+                    {
+                        _activeSaveCycle = null;
+                        break;
+                    }
+                }
+            }
+
+            completion.TrySetResult();
+        }
+        catch (Exception exception)
+        {
+            lock (_saveCoalesceLock)
+            {
+                _activeSaveCycle = null;
+            }
+
+            completion.TrySetException(exception);
+        }
     }
 
     /// <summary>

@@ -7,7 +7,7 @@ description: "用强类型参数打开页面、窗口与对话框。"
 
 ## 定义路由与注册视图 {#routes}
 
-用 `UiRoute<TArgs>` 定义页面和窗口，用 `UiDialogRoute<TArgs, TResult>` 定义带返回结果的对话框。用 `UiRouteOptions` 定义层级、模态、世界输入拦截和暂停。将路由与视图工厂登记到 `UiRegistry`。
+无参页面与窗口使用 `UiRoute`，带参数页面与窗口使用 `UiRoute<TArgs>`；无参对话框使用 `UiDialogRoute<TResult>`，带参数对话框使用 `UiDialogRoute<TArgs, TResult>`。用 `UiRouteOptions` 定义层级、模态、世界输入拦截和暂停。将路由与视图工厂登记到 `UiRegistry`，或在需要按需解析容器服务时使用延迟配置重载 `AddGameUi((routes, provider) => ...)`。
 
 <<< ../../../Samples/DodgeTheCreeps/DodgeRoutes.cs{csharp}
 

@@ -67,6 +67,12 @@ public sealed class SettingsSystem : ISettingsSystem
     public Task SaveAllAsync(CancellationToken cancellationToken = default) => _model.SaveAllAsync(cancellationToken);
 
     /// <inheritdoc />
+    public Task RequestSaveAsync(CancellationToken cancellationToken = default) => _model.RequestSaveAsync(cancellationToken);
+
+    /// <inheritdoc />
+    public Task FlushAsync(CancellationToken cancellationToken = default) => _model.FlushAsync(cancellationToken);
+
+    /// <inheritdoc />
     public async Task ResetAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
