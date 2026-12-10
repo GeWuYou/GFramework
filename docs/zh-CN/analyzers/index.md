@@ -1,0 +1,106 @@
+---
+title: "静态分析器"
+description: "通过 .editorconfig 配置单文件/partial 规模、分层依赖边界、组合根与生命周期静态分析。"
+---
+
+# 静态分析器 {#overview}
+
+`GeWuYou.GFramework.Analyzers` 是纯编译期 Roslyn 分析器包（`PrivateAssets="all"`），不携带运行时程序集，也不会向消费工程引入运行时传递依赖。分析器通过编译上下文动态解析 GFramework 与 Godot 符号，因此可独立安装到不同版本的 GFramework 或纯 C# 项目中。
+
+## 安装 {#install}
+
+在消费项目或解决方案根 `Directory.Build.props` 中添加包引用：
+
+```bash
+dotnet add package GeWuYou.GFramework.Analyzers
+```
+
+```xml
+<ItemGroup>
+  <PackageReference Include="GeWuYou.GFramework.Analyzers" Version="1.4.0">
+    <PrivateAssets>all</PrivateAssets>
+    <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
+  </PackageReference>
+</ItemGroup>
+```
+
+## 诊断规则 {#rules}
+
+| 诊断 ID | 分类 | 默认级别 | 激活条件 | 说明 |
+| --- | --- | --- | --- | --- |
+| `GF_Size_001` | `GFramework.Size` | `Warning` | 配置 `gframework_size.max_file_lines > 0` | 检查非生成 C# 单文件行数上限（默认物理行数，与 `wc -l` 对齐） |
+| `GF_Size_002` | `GFramework.Size` | `Warning` | 配置 `max_partial_type_lines > 0` 或 `max_partial_files > 0` | 按 Roslyn 类型符号汇总跨文件 `partial` 类型的总行数与文件数 |
+| `GF_Size_003` | `GFramework.Size` | `Warning` | 默认启用 | 禁止无语义机械编号拆分文件名（如 `Foo.Part1.cs`、`Foo_part2.cs`） |
+| `GF_Arch_001` | `GFramework.Architecture` | `Error` | 配置非空 `gframework_arch.forbidden_namespaces` | 语义级检查 `using`、类型签名、泛型实参与成员调用中的禁用命名空间 |
+| `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 编译引用 `GFramework.Core.Abstractions` 时默认启用 | 禁止在组合根外访问 `IArchitecture.Services` 或注入/解析 `IServiceProvider` 等容器接口 |
+| `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 编译存在 `IResourceManager` / `IResourceHandle<T>` 时启用 | 禁止丢弃 `Acquire`/`AcquireAsync`/`Retain` 租约句柄或未捕获直接读取 `.Resource` |
+| `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 编译存在 `IEventBus` / `IPauseStackManager` 时启用 | 禁止裸语句丢弃 `Subscribe`/`SubscribeWithContext`/`PauseScope`/`Push` 句柄（显式 `_ =` 放行） |
+| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
+| `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` 值 |
+
+## `.editorconfig` 配置键 {#options}
+
+| 选项键 | 取值 | 默认值 | 用途 |
+| --- | --- | --- | --- |
+| `gframework_size.max_file_lines` | 非负整数或 `none` | 未启用 | 单文件行数上限；`0` 或 `none` 关闭 |
+| `gframework_size.count_mode` | `physical` \| `non_blank` | `physical` | 文件与 `partial` 类型行数统计口径 |
+| `gframework_size.max_partial_type_lines` | 非负整数或 `none` | 未启用 | 跨文件 `partial` 类型聚合行数上限 |
+| `gframework_size.max_partial_files` | 非负整数或 `none` | 未启用 | 单个 `partial` 类型允许跨越的非生成文件数上限 |
+| `gframework_size.forbid_numbered_split_names` | `true` \| `false` | `true` | 是否禁止机械编号拆分文件名 |
+| `gframework_arch.forbidden_namespaces` | 逗号或分号分隔的模式列表 | 空 | 当前文件禁止引用的命名空间模式（支持 `Godot`、`Godot.*`、`*.Net.*`） |
+| `gframework_arch.allowed_namespaces` | 逗号或分号分隔的模式列表 | 空 | 从禁止列表中豁免的命名空间模式 |
+| `gframework_arch.composition_root` | `true` \| `false` | `false` | 将匹配文件标记为组合根或测试夹具，豁免 `GF_Arch_002` |
+| `gframework_arch.enforce_composition_root` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Arch_002` |
+| `gframework_arch.require_synchronization_context` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Life_003` |
+
+### 分层配置示例 {#example}
+
+```ini
+root = true
+
+[*.cs]
+dotnet_diagnostic.GF_Size_001.severity = error
+dotnet_diagnostic.GF_Size_003.severity = error
+dotnet_diagnostic.GF_Arch_001.severity = error
+dotnet_diagnostic.GF_Arch_002.severity = error
+dotnet_diagnostic.GF_Life_001.severity = error
+dotnet_diagnostic.GF_Life_002.severity = error
+dotnet_diagnostic.GF_Life_003.severity = error
+dotnet_diagnostic.GF_Config_001.severity = error
+
+# 纯领域核心层：限制单文件规模并隔离引擎与 DI 容器
+[src/**.cs]
+gframework_size.max_file_lines = 500
+gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
+
+# 客户端宿主层：限制单文件规模并隔离表现层直接访问网络实现
+[game/**.cs]
+gframework_size.max_file_lines = 500
+
+[game/presentation/**.cs]
+gframework_arch.forbidden_namespaces = System.IO.*, *.Net.*
+gframework_arch.allowed_namespaces = *.Net.Contracts
+
+# 测试与验收层：放宽行数上限并允许测试夹具直接解析容器
+[tests/**.cs]
+gframework_size.max_file_lines = 800
+gframework_arch.composition_root = true
+
+[game/acceptance/**.cs]
+gframework_size.max_file_lines = 800
+gframework_arch.composition_root = true
+```
+
+## 命名空间模式语义 {#patterns}
+
+- **精确匹配**（如 `Godot`）：仅匹配命名空间 `Godot`。
+- **子树通配**（如 `Godot.*`）：匹配 `Godot` 本身及其全部子命名空间（如 `Godot.Collections`）。
+- **段通配**（如 `*.Net.*`、`*.Storage`）：独立的 `*` 段匹配零个或多个命名空间段；段内 `*`（如 `*Storage`）匹配该段内的任意字符。
+- **按命名空间匹配**：`gframework_arch.forbidden_namespaces` 与 `gframework_arch.allowed_namespaces` 均按命名空间名称匹配（不匹配单个类型名），命中例外模式会放行整个对应命名空间。
+- **例外优先**：命中 `gframework_arch.allowed_namespaces` 的命名空间不会被 `forbidden_namespaces` 拦截。
+
+## 组合根豁免与生成代码 {#exemptions}
+
+- `GF_Arch_002` 自动放行继承自 `GFramework.Core.Architectures.Architecture` 的类型、实现 `IArchitectureModule` 或 `IAsyncArchitectureHost` 的类型、以 `this IServiceCollection` 为首个参数的静态扩展注册方法，以及持有 `IArchitecture` 仅调用 `InitializeAsync`/`DisposeAsync` 生命周期方法的宿主节点。
+- 分析器自动跳过 Roslyn 识别的生成代码（`*.g.cs`、`*.designer.cs`、`*.generated.cs`、`<auto-generated>` 文件头以及 `.editorconfig` 中设置 `generated_code = true` 的目录）。
+- 局部特殊场景可使用标准 `#pragma warning disable <ID>` 或按路径配置 `dotnet_diagnostic.<ID>.severity = none`。

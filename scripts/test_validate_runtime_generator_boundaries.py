@@ -10,6 +10,7 @@ import importlib.util
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 
@@ -69,6 +70,26 @@ class ValidateRuntimeGeneratorBoundariesTests(unittest.TestCase):
 
         self.assertIsNotNone(match)
         self.assertTrue(validate_runtime_generator_boundaries.is_comment_attribute_match(text, match.start()))
+
+    def test_rejects_packed_runtime_dependency_on_analyzers_package(self) -> None:
+        nuspec = """<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>GeWuYou.GFramework.Core</id>
+    <dependencies>
+      <dependency id="GeWuYou.GFramework.Analyzers" version="1.4.0" />
+    </dependencies>
+  </metadata>
+</package>
+"""
+        with tempfile.TemporaryDirectory() as folder:
+            package_dir = Path(folder)
+            with zipfile.ZipFile(package_dir / "GeWuYou.GFramework.Core.1.4.0.nupkg", "w") as archive:
+                archive.writestr("GeWuYou.GFramework.Core.nuspec", nuspec)
+
+            violations = validate_runtime_generator_boundaries.validate_packed_dependencies(package_dir)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("GeWuYou.GFramework.Analyzers", violations[0].message)
 
     @staticmethod
     def _create_solution_fixture(root: Path, project_rel: str, csproj_xml: str) -> None:
@@ -140,6 +161,29 @@ class ValidateRuntimeGeneratorBoundariesTests(unittest.TestCase):
                 violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
                 self.assertEqual(len(violations), 1)
                 self.assertIn("GeWuYou.GFramework.Game.SourceGenerators", violations[0].message)
+
+    def test_analyzers_package_reference_in_solution_always_fails(self) -> None:
+        cases = (
+            "conditional-exact",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+            '<PackageReference Include="GeWuYou.GFramework.Analyzers" Version="1.4.0" '
+            'Condition="\'$(PkgVersion)\' != \'\'"/>'
+            "</ItemGroup></Project>",
+            "GeWuYou.GFramework.Analyzers",
+        ), (
+            "conditional-lowercase",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup Condition="\'$(PkgVersion)\' != \'\'">'
+            '<PackageReference Include="gewuyou.gframework.analyzers" Version="1.4.0"/>'
+            "</ItemGroup></Project>",
+            "gewuyou.gframework.analyzers",
+        )
+        for label, csproj_xml, expected_id in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                self._create_solution_fixture(root, "Samples/Demo/Demo.csproj", csproj_xml)
+                violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+                self.assertEqual(len(violations), 1)
+                self.assertIn(expected_id, violations[0].message)
 
     def test_conditional_non_generator_package_reference_in_solution_passes(self) -> None:
         cases = (

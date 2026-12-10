@@ -1,0 +1,16 @@
+; Unshipped analyzer release
+; https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/Microsoft.CodeAnalysis.Analyzers/ReleaseTrackingAnalyzers.Help.md
+
+### New Rules
+
+ Rule ID       | Category                 | Severity | Notes
+---------------|--------------------------|----------|------------------------------
+ GF_Size_001   | GFramework.Size          | Warning  | FileSizeAnalyzer
+ GF_Size_002   | GFramework.Size          | Warning  | PartialTypeSizeAnalyzer
+ GF_Size_003   | GFramework.Size          | Warning  | FileSizeAnalyzer
+ GF_Arch_001   | GFramework.Architecture  | Error    | LayerDependencyAnalyzer
+ GF_Arch_002   | GFramework.Architecture  | Warning  | CompositionRootAnalyzer
+ GF_Life_001   | GFramework.Lifecycle     | Error    | ResourceLeaseAnalyzer
+ GF_Life_002   | GFramework.Lifecycle     | Warning  | SubscriptionAndPauseAnalyzer
+ GF_Life_003   | GFramework.Lifecycle     | Warning  | SynchronizationContextAnalyzer
+ GF_Config_001 | GFramework.Configuration | Warning  | AnalyzerOptionsReader
