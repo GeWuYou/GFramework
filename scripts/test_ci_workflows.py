@@ -4,12 +4,15 @@
 
 """Check release routing and package-set contracts without publishing anything."""
 import fnmatch
+import http.server
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 import textwrap
+import threading
 import unittest
 
 from ci_impact import ROOT, Snapshot
@@ -256,6 +259,202 @@ class ReleaseTests(unittest.TestCase):
                     if "=" in line
                 )
                 self.assertEqual(actual, expected)
+
+    def test_auto_tag_workflow_isolates_approval_concurrency_and_guards_stale_release(self):
+        workflow = (ROOT / ".github/workflows/auto-tag.yml").read_text(encoding="utf-8")
+
+        header, jobs_body = workflow.split("\njobs:\n", 1)
+        self.assertNotIn("concurrency:", header)
+
+        preview_block = jobs_body.split("\n  approve:\n", 1)[0]
+        approve_block, release_block = jobs_body.split("\n  approve:\n", 1)[1].split("\n  release:\n", 1)
+
+        self.assertIn("group: semantic-release-main-preview", preview_block)
+        self.assertIn("cancel-in-progress: true", preview_block)
+        self.assertIn("actions: write", preview_block)
+
+        self.assertIn("environment:\n      name: release-approval", approve_block)
+        self.assertIn("permissions: {}", approve_block)
+        self.assertIn("needs:\n      - preview", approve_block)
+        self.assertNotIn("concurrency:", approve_block)
+
+        self.assertIn("needs:\n      - preview\n      - approve", release_block)
+        self.assertIn("needs.approve.result == 'success'", release_block)
+        self.assertIn("group: semantic-release-main-publish", release_block)
+        self.assertIn("cancel-in-progress: false", release_block)
+        self.assertNotIn("environment:", release_block)
+        self.assertNotIn("commits added to \\`main\\` after the preview started are excluded", workflow)
+
+        def extract_step_script(step_name: str) -> str:
+            match = re.search(
+                rf"(?ms)^      - name: {re.escape(step_name)}\n.*?^        run: \|\n((?:          [^\n]*\n|\n)+)",
+                workflow,
+            )
+            self.assertIsNotNone(match, f"{step_name} run block not found")
+            return textwrap.dedent(match.group(1))
+
+        cancel_script = extract_step_script("Cancel superseded waiting runs")
+        verify_target_script = extract_step_script("Verify release target is current")
+        verify_published_script = extract_step_script("Verify release published")
+
+        # 1. Behavioral test for Cancel superseded waiting runs
+        list_status_box = [200]
+        cancelled_paths: list[str] = []
+
+        class MockGitHubHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/repos/GeWuYou/GFramework/actions/workflows/auto-tag.yml/runs?branch=main&status=waiting&per_page=100":
+                    status = list_status_box[0]
+                    payload = (
+                        json.dumps({"workflow_runs": [{"id": 400}, {"id": 450}, {"id": 500}, {"id": 510}]}).encode("utf-8")
+                        if status == 200
+                        else b'{"message":"service unavailable"}'
+                    )
+                    self.send_response(status)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                else:
+                    self.send_response(404)
+                    self.end_headers()
+
+            def do_POST(self):
+                cancelled_paths.append(self.path)
+                if self.path == "/repos/GeWuYou/GFramework/actions/runs/400/cancel":
+                    self.send_response(202)
+                    self.end_headers()
+                elif self.path == "/repos/GeWuYou/GFramework/actions/runs/450/cancel":
+                    self.send_response(409)
+                    self.end_headers()
+                else:
+                    self.send_response(500)
+                    self.end_headers()
+
+            def log_message(self, format, *args):
+                return
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockGitHubHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base_url = f"http://127.0.0.1:{server.server_address[1]}"
+            cancel_env = {
+                **os.environ,
+                "GITHUB_API_URL": base_url,
+                "GITHUB_REPOSITORY": "GeWuYou/GFramework",
+                "GITHUB_TOKEN": "test-token",
+                "CURRENT_RUN_ID": "500",
+                "WORKFLOW_FILE": "auto-tag.yml",
+            }
+            res = subprocess.run(["bash", "-c", cancel_script], env=cancel_env, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(
+                cancelled_paths,
+                [
+                    "/repos/GeWuYou/GFramework/actions/runs/400/cancel",
+                    "/repos/GeWuYou/GFramework/actions/runs/450/cancel",
+                ],
+            )
+            self.assertIn("Cancelled superseded waiting run 400.", res.stdout)
+            self.assertIn("HTTP 409", res.stdout)
+
+            cancelled_paths.clear()
+            list_status_box[0] = 503
+            res_err = subprocess.run(["bash", "-c", cancel_script], env=cancel_env, capture_output=True, text=True)
+            self.assertEqual(res_err.returncode, 0, res_err.stderr)
+            self.assertEqual(cancelled_paths, [])
+            self.assertIn("::warning::Failed to list waiting runs for auto-tag.yml (HTTP 503)", res_err.stdout)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+        # 2. Behavioral test for Verify release target is current
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            remote = root / "remote.git"
+            work = root / "work"
+            git_env = {
+                **os.environ,
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            }
+            subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-b", "main", str(work)], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(work), "remote", "add", "origin", str(remote)], check=True, capture_output=True)
+
+            (work / "file.txt").write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(work), "add", "file.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(work), "commit", "-m", "feat: initial"], env=git_env, check=True, capture_output=True)
+            sha_a = subprocess.check_output(["git", "-C", str(work), "rev-parse", "HEAD"], text=True).strip()
+            subprocess.run(["git", "-C", str(work), "tag", "v1.3.0"], check=True, capture_output=True)
+
+            (work / "file.txt").write_text("v2\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(work), "add", "file.txt"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(work), "commit", "-m", "fix: second"], env=git_env, check=True, capture_output=True)
+            sha_b = subprocess.check_output(["git", "-C", str(work), "rev-parse", "HEAD"], text=True).strip()
+            subprocess.run(["git", "-C", str(work), "push", "origin", "main", "--tags"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(work), "fetch", "origin", "--tags"], check=True, capture_output=True)
+
+            def run_verify_target(dispatch_sha: str, next_tag: str) -> tuple[subprocess.CompletedProcess[str], str]:
+                summary = root / f"summary-{dispatch_sha[:7]}-{next_tag or 'empty'}.md"
+                summary.write_text("", encoding="utf-8")
+                env = {
+                    **os.environ,
+                    "DISPATCH_SHA": dispatch_sha,
+                    "PREVIEW_NEXT_TAG": next_tag,
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                }
+                proc = subprocess.run(["bash", "-c", verify_target_script], cwd=work, env=env, capture_output=True, text=True)
+                return proc, summary.read_text(encoding="utf-8")
+
+            # Valid current HEAD
+            proc_ok, _ = run_verify_target(sha_b, "v1.3.1")
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stdout + proc_ok.stderr)
+
+            # Empty target tag rejected
+            proc_empty, _ = run_verify_target(sha_b, "")
+            self.assertNotEqual(proc_empty.returncode, 0)
+
+            # Mismatched DISPATCH_SHA rejected
+            proc_mismatch, _ = run_verify_target(sha_a, "v1.3.1")
+            self.assertNotEqual(proc_mismatch.returncode, 0)
+
+            # Detached stale commit behind origin/main (reproduces #48361548219)
+            subprocess.run(["git", "-C", str(work), "checkout", "--detach", sha_a], check=True, capture_output=True)
+            proc_stale, stale_summary = run_verify_target(sha_a, "v1.3.1")
+            self.assertNotEqual(proc_stale.returncode, 0)
+            self.assertIn("Release Aborted (Stale Dispatch SHA)", stale_summary)
+
+            # Tag already exists on origin
+            subprocess.run(["git", "-C", str(work), "checkout", "--detach", sha_b], check=True, capture_output=True)
+            subprocess.run(["git", "-C", str(work), "tag", "v1.3.1", sha_b], check=True, capture_output=True)
+            proc_dup, dup_summary = run_verify_target(sha_b, "v1.3.1")
+            self.assertNotEqual(proc_dup.returncode, 0)
+            self.assertIn("Release Aborted (Tag Already Exists)", dup_summary)
+
+        # 3. Behavioral test for Verify release published
+        for case_name, published, actual_tag, preview_tag, expect_ok in (
+            ("published_matches_preview", "true", "v1.3.1", "v1.3.1", True),
+            ("silent_noop_rejected", "false", "", "v1.3.1", False),
+            ("tag_drift_rejected", "true", "v1.4.0", "v1.3.1", False),
+        ):
+            with self.subTest(case=case_name):
+                env = {
+                    **os.environ,
+                    "DISPATCH_SHA": "67af2d0e8f9e2f9e13195b529b49f7a82b785e39",
+                    "PREVIEW_NEXT_TAG": preview_tag,
+                    "ACTUAL_PUBLISHED": published,
+                    "ACTUAL_NEXT_TAG": actual_tag,
+                }
+                proc = subprocess.run(["bash", "-c", verify_published_script], env=env, capture_output=True, text=True)
+                if expect_ok:
+                    self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                else:
+                    self.assertNotEqual(proc.returncode, 0)
 
 
 if __name__ == "__main__":

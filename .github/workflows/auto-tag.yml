@@ -6,16 +6,16 @@ name: Semantic Release Version and Tag
 on:
   workflow_dispatch:
 
-concurrency:
-  group: semantic-release-main
-  cancel-in-progress: false
-
 jobs:
   preview:
     if: >
       github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency:
+      group: semantic-release-main-preview
+      cancel-in-progress: true
     permissions:
+      actions: write
       contents: read
       pull-requests: read
     outputs:
@@ -24,6 +24,63 @@ jobs:
       next_version: ${{ steps.semantic_release.outputs.new_release_version }}
       next_tag: ${{ steps.semantic_release.outputs.new_release_git_tag }}
     steps:
+      # 新触发预览时自动取消同分支更早的 waiting 审批运行，避免旧运行堆积在 Actions 列表中。
+      - name: Cancel superseded waiting runs
+        env:
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_FILE: auto-tag.yml
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          cancel_file="$(mktemp)"
+          trap 'rm -f "${response_file}" "${cancel_file}"' EXIT
+
+          list_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&status=waiting&per_page=100"
+          list_status="$(
+            curl -sS -o "${response_file}" -w "%{http_code}" \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${list_url}"
+          )"
+
+          if [ "${list_status}" != "200" ]; then
+            echo "::warning::Failed to list waiting runs for ${WORKFLOW_FILE} (HTTP ${list_status}); continuing preview."
+            exit 0
+          fi
+
+          mapfile -t stale_run_ids < <(
+            jq -r --argjson current_id "${CURRENT_RUN_ID}" \
+              '.workflow_runs[]? | select(.id < $current_id) | .id' \
+              "${response_file}"
+          )
+
+          for run_id in "${stale_run_ids[@]}"; do
+            [ -n "${run_id}" ] || continue
+            cancel_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel"
+            cancel_status="$(
+              curl -sS -X POST -o "${cancel_file}" -w "%{http_code}" \
+                -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "${cancel_url}"
+            )"
+            case "${cancel_status}" in
+              202)
+                echo "Cancelled superseded waiting run ${run_id}."
+                ;;
+              409)
+                echo "::warning::Superseded run ${run_id} could not be cancelled (HTTP 409; likely already completed or cancelled)."
+                ;;
+              *)
+                echo "::warning::Failed to cancel superseded waiting run ${run_id} (HTTP ${cancel_status})."
+                ;;
+            esac
+          done
+
       - name: Checkout code
         uses: actions/checkout@v7
         with:
@@ -54,11 +111,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
 
       - name: Show preview result
+        env:
+          RELEASE_PUBLISHED: ${{ steps.semantic_release.outputs.new_release_published }}
+          LAST_TAG: ${{ steps.semantic_release.outputs.last_release_git_tag }}
+          NEXT_VERSION: ${{ steps.semantic_release.outputs.new_release_version }}
+          NEXT_TAG: ${{ steps.semantic_release.outputs.new_release_git_tag }}
         run: |
-          echo "published=${{ steps.semantic_release.outputs.new_release_published }}"
-          echo "last_tag=${{ steps.semantic_release.outputs.last_release_git_tag }}"
-          echo "next_version=${{ steps.semantic_release.outputs.new_release_version }}"
-          echo "next_tag=${{ steps.semantic_release.outputs.new_release_git_tag }}"
+          echo "published=${RELEASE_PUBLISHED}"
+          echo "last_tag=${LAST_TAG}"
+          echo "next_version=${NEXT_VERSION}"
+          echo "next_tag=${NEXT_TAG}"
 
       - name: Generate preview release notes
         if: ${{ steps.semantic_release.outputs.new_release_published == 'true' }}
@@ -76,19 +138,23 @@ jobs:
 
       - name: Write preview summary
         env:
+          DISPATCH_SHA: ${{ github.sha }}
           RELEASE_PUBLISHED: ${{ steps.semantic_release.outputs.new_release_published }}
+          LAST_TAG: ${{ steps.semantic_release.outputs.last_release_git_tag }}
+          NEXT_VERSION: ${{ steps.semantic_release.outputs.new_release_version }}
+          NEXT_TAG: ${{ steps.semantic_release.outputs.new_release_git_tag }}
           CLIFF_RELEASE_NOTES: ${{ steps.cliff_preview.outputs.content }}
         run: |
           {
             echo "## Release Preview"
             echo
-            echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Release needed: \`${{ steps.semantic_release.outputs.new_release_published }}\`"
-            echo "- Last tag: \`${{ steps.semantic_release.outputs.last_release_git_tag }}\`"
-            echo "- Next version: \`${{ steps.semantic_release.outputs.new_release_version }}\`"
-            echo "- Next tag: \`${{ steps.semantic_release.outputs.new_release_git_tag }}\`"
+            echo "- Commit: \`${DISPATCH_SHA}\`"
+            echo "- Release needed: \`${RELEASE_PUBLISHED}\`"
+            echo "- Last tag: \`${LAST_TAG}\`"
+            echo "- Next version: \`${NEXT_VERSION}\`"
+            echo "- Next tag: \`${NEXT_TAG}\`"
             echo "- Preview auth: uses \`PAT_TOKEN\` because semantic-release dry-run still performs a remote push permission probe."
-            echo "- Snapshot semantics: this preview is pinned to dispatch SHA \`${{ github.sha }}\`; commits added to \`main\` after the run starts are not included."
+            echo "- Head-pinned semantics: this preview is pinned to dispatch SHA \`${DISPATCH_SHA}\`. Approve only while \`origin/main\` is still at this commit; if newer commits land on \`main\`, the release job will fail fast instead of silently skipping publication."
             if [ "${RELEASE_PUBLISHED}" = "true" ] && [ -n "${CLIFF_RELEASE_NOTES}" ]; then
               echo
               echo "### 候选发布说明"
@@ -99,7 +165,8 @@ jobs:
             echo "If the version looks correct, approve the \`release-approval\` environment to continue."
           } >> "${GITHUB_STEP_SUMMARY}"
 
-  release:
+  # 审批门禁与真实发布并发锁解耦：不挂 concurrency，避免未审批的 waiting 运行阻塞后续触发。
+  approve:
     if: >
       github.ref == 'refs/heads/main' &&
       needs.preview.result == 'success' &&
@@ -107,11 +174,33 @@ jobs:
     needs:
       - preview
     runs-on: ubuntu-latest
+    permissions: {}
+    environment:
+      name: release-approval
+    steps:
+      - name: Confirm release approval
+        env:
+          DISPATCH_SHA: ${{ github.sha }}
+          PREVIEW_NEXT_TAG: ${{ needs.preview.outputs.next_tag }}
+        run: |
+          echo "Approved release candidate ${PREVIEW_NEXT_TAG} for commit ${DISPATCH_SHA}."
+
+  release:
+    if: >
+      github.ref == 'refs/heads/main' &&
+      needs.preview.result == 'success' &&
+      needs.preview.outputs.published == 'true' &&
+      needs.approve.result == 'success'
+    needs:
+      - preview
+      - approve
+    runs-on: ubuntu-latest
+    concurrency:
+      group: semantic-release-main-publish
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: read
-    environment:
-      name: release-approval
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -119,6 +208,55 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: ${{ github.sha }}
+
+      # semantic-release 在 HEAD 落后于 origin/main 时会以 0 退出并静默跳过发布；
+      # 在执行发版前先校验 HEAD 与目标标签，过期或重复审批立即红灯中止。
+      - name: Verify release target is current
+        id: verify_target
+        env:
+          DISPATCH_SHA: ${{ github.sha }}
+          PREVIEW_NEXT_TAG: ${{ needs.preview.outputs.next_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PREVIEW_NEXT_TAG}" ]; then
+            echo "::error::Preview reported published=true without a target tag."
+            exit 1
+          fi
+
+          head_sha="$(git rev-parse --verify HEAD)"
+          origin_main_sha="$(git rev-parse --verify refs/remotes/origin/main)"
+
+          if [ "${head_sha}" != "${DISPATCH_SHA}" ]; then
+            echo "::error::Checked-out HEAD (${head_sha}) does not match dispatch SHA (${DISPATCH_SHA})."
+            exit 1
+          fi
+
+          if [ "${head_sha}" != "${origin_main_sha}" ]; then
+            echo "::error::Dispatch SHA ${DISPATCH_SHA} is behind origin/main (${origin_main_sha}). semantic-release will not publish from an outdated commit; dispatch a new run on the latest main."
+            {
+              echo "## Release Aborted (Stale Dispatch SHA)"
+              echo
+              echo "- Dispatch SHA: \`${DISPATCH_SHA}\`"
+              echo "- Current \`origin/main\`: \`${origin_main_sha}\`"
+              echo "- Preview target tag: \`${PREVIEW_NEXT_TAG}\`"
+              echo "- Reason: \`main\` advanced after preview completed, so \`semantic-release\` will not publish this commit."
+              echo "- Next action: Dispatch \`Semantic Release Version and Tag\` again on the latest \`main\` and approve the new run."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+
+          if git rev-parse --verify --quiet "refs/tags/${PREVIEW_NEXT_TAG}" >/dev/null; then
+            echo "::error::Preview target tag ${PREVIEW_NEXT_TAG} already exists on origin. Release aborted to avoid duplicate or no-op publication."
+            {
+              echo "## Release Aborted (Tag Already Exists)"
+              echo
+              echo "- Dispatch SHA: \`${DISPATCH_SHA}\`"
+              echo "- Existing tag: \`${PREVIEW_NEXT_TAG}\`"
+              echo "- Reason: target tag already exists on origin (for example from an earlier approved run)."
+              echo "- Next action: Inspect existing tags/releases before dispatching a new release."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
 
       - name: Validate PAT token
         uses: ./.github/actions/validate-pat
@@ -139,14 +277,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.PAT_TOKEN }}
 
       - name: Show release result
+        env:
+          ACTUAL_PUBLISHED: ${{ steps.semantic_release.outputs.new_release_published }}
+          PREVIEW_LAST_TAG: ${{ needs.preview.outputs.last_tag }}
+          PREVIEW_NEXT_VERSION: ${{ needs.preview.outputs.next_version }}
+          PREVIEW_NEXT_TAG: ${{ needs.preview.outputs.next_tag }}
+          ACTUAL_LAST_TAG: ${{ steps.semantic_release.outputs.last_release_git_tag }}
+          ACTUAL_NEXT_VERSION: ${{ steps.semantic_release.outputs.new_release_version }}
+          ACTUAL_NEXT_TAG: ${{ steps.semantic_release.outputs.new_release_git_tag }}
         run: |
-          echo "published=${{ steps.semantic_release.outputs.new_release_published }}"
-          echo "preview_last_tag=${{ needs.preview.outputs.last_tag }}"
-          echo "preview_next_version=${{ needs.preview.outputs.next_version }}"
-          echo "preview_next_tag=${{ needs.preview.outputs.next_tag }}"
-          echo "last_tag=${{ steps.semantic_release.outputs.last_release_git_tag }}"
-          echo "next_version=${{ steps.semantic_release.outputs.new_release_version }}"
-          echo "next_tag=${{ steps.semantic_release.outputs.new_release_git_tag }}"
+          echo "published=${ACTUAL_PUBLISHED}"
+          echo "preview_last_tag=${PREVIEW_LAST_TAG}"
+          echo "preview_next_version=${PREVIEW_NEXT_VERSION}"
+          echo "preview_next_tag=${PREVIEW_NEXT_TAG}"
+          echo "last_tag=${ACTUAL_LAST_TAG}"
+          echo "next_version=${ACTUAL_NEXT_VERSION}"
+          echo "next_tag=${ACTUAL_NEXT_TAG}"
 
       - name: Generate published release notes
         if: ${{ steps.semantic_release.outputs.new_release_published == 'true' }}
@@ -163,21 +309,28 @@ jobs:
 
       - name: Write release summary
         env:
+          DISPATCH_SHA: ${{ github.sha }}
+          PREVIEW_LAST_TAG: ${{ needs.preview.outputs.last_tag }}
+          PREVIEW_NEXT_VERSION: ${{ needs.preview.outputs.next_version }}
+          PREVIEW_NEXT_TAG: ${{ needs.preview.outputs.next_tag }}
           RELEASE_PUBLISHED: ${{ steps.semantic_release.outputs.new_release_published }}
+          ACTUAL_LAST_TAG: ${{ steps.semantic_release.outputs.last_release_git_tag }}
+          ACTUAL_NEXT_VERSION: ${{ steps.semantic_release.outputs.new_release_version }}
+          ACTUAL_NEXT_TAG: ${{ steps.semantic_release.outputs.new_release_git_tag }}
           CLIFF_RELEASE_NOTES: ${{ steps.cliff_release.outputs.content }}
         run: |
           {
             echo "## Release Publish"
             echo
-            echo "- Commit: \`${{ github.sha }}\`"
-            echo "- Preview last tag: \`${{ needs.preview.outputs.last_tag }}\`"
-            echo "- Preview next version: \`${{ needs.preview.outputs.next_version }}\`"
-            echo "- Preview next tag: \`${{ needs.preview.outputs.next_tag }}\`"
-            echo "- Published: \`${{ steps.semantic_release.outputs.new_release_published }}\`"
-            echo "- Last tag: \`${{ steps.semantic_release.outputs.last_release_git_tag }}\`"
-            echo "- Next version: \`${{ steps.semantic_release.outputs.new_release_version }}\`"
-            echo "- Next tag: \`${{ steps.semantic_release.outputs.new_release_git_tag }}\`"
-            echo "- Snapshot semantics: this publish run still uses dispatch SHA \`${{ github.sha }}\`; commits added to \`main\` after the preview started are excluded."
+            echo "- Commit: \`${DISPATCH_SHA}\`"
+            echo "- Preview last tag: \`${PREVIEW_LAST_TAG}\`"
+            echo "- Preview next version: \`${PREVIEW_NEXT_VERSION}\`"
+            echo "- Preview next tag: \`${PREVIEW_NEXT_TAG}\`"
+            echo "- Published: \`${RELEASE_PUBLISHED}\`"
+            echo "- Last tag: \`${ACTUAL_LAST_TAG}\`"
+            echo "- Next version: \`${ACTUAL_NEXT_VERSION}\`"
+            echo "- Next tag: \`${ACTUAL_NEXT_TAG}\`"
+            echo "- Head-pinned semantics: release only succeeds when \`origin/main\` is still at dispatch SHA \`${DISPATCH_SHA}\` and produces the approved tag."
             if [ "${RELEASE_PUBLISHED}" = "true" ] && [ -n "${CLIFF_RELEASE_NOTES}" ]; then
               echo
               echo "### 已发布说明"
@@ -185,3 +338,21 @@ jobs:
               printf '%s\n' "${CLIFF_RELEASE_NOTES}"
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Verify release published
+        env:
+          DISPATCH_SHA: ${{ github.sha }}
+          PREVIEW_NEXT_TAG: ${{ needs.preview.outputs.next_tag }}
+          ACTUAL_PUBLISHED: ${{ steps.semantic_release.outputs.new_release_published }}
+          ACTUAL_NEXT_TAG: ${{ steps.semantic_release.outputs.new_release_git_tag }}
+        run: |
+          set -euo pipefail
+          if [ "${ACTUAL_PUBLISHED}" != "true" ] || [ -z "${ACTUAL_NEXT_TAG}" ]; then
+            echo "::error::Release was approved for ${PREVIEW_NEXT_TAG} (${DISPATCH_SHA}), but semantic-release did not publish a tag (published=${ACTUAL_PUBLISHED:-<empty>}, next_tag=${ACTUAL_NEXT_TAG:-<empty>})."
+            exit 1
+          fi
+
+          if [ "${ACTUAL_NEXT_TAG}" != "${PREVIEW_NEXT_TAG}" ]; then
+            echo "::error::Published tag ${ACTUAL_NEXT_TAG} does not match approved preview tag ${PREVIEW_NEXT_TAG}."
+            exit 1
+          fi
