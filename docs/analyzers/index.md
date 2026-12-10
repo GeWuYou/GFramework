@@ -77,7 +77,7 @@ gframework_size.max_file_lines = 500
 
 [game/presentation/**.cs]
 gframework_arch.forbidden_namespaces = System.IO.*, *.Net.*
-gframework_arch.allowed_namespaces = System.IO.Path, *.Net.Contracts
+gframework_arch.allowed_namespaces = *.Net.Contracts
 
 [tests/**.cs]
 gframework_size.max_file_lines = 800
@@ -93,6 +93,7 @@ gframework_arch.composition_root = true
 - **Exact match** (`Godot`): matches only namespace `Godot`.
 - **Subtree wildcard** (`Godot.*`): matches `Godot` and any descendant namespace such as `Godot.Collections`.
 - **Segment wildcards** (`*.Net.*`, `*.Storage`): a standalone `*` segment matches zero or more namespace segments; intra-segment `*` (`*Storage`) matches any characters within that segment.
+- **Namespace-level matching**: both `gframework_arch.forbidden_namespaces` and `gframework_arch.allowed_namespaces` match namespace names rather than individual type names, so an allowlist pattern exempts the entire matching namespace.
 - **Allowlist precedence**: any namespace matching `gframework_arch.allowed_namespaces` overrides `forbidden_namespaces`.
 
 ## Composition roots and generated code {#exemptions}

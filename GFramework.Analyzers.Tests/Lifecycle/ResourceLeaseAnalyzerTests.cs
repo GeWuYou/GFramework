@@ -53,6 +53,51 @@ public sealed class ResourceLeaseAnalyzerTests
     }
 
     /// <summary>
+    ///     Verifies that explicit discards (<c>_ = ...</c>) and null-conditional calls (<c>?.</c>) on resource lease
+    ///     acquisitions and inline <c>?.Resource</c> dereferences report <c>GF_Life_001</c>.
+    /// </summary>
+    [Test]
+    public async Task ExplicitDiscardsAndNullConditionalLeases_ReportGFLife001()
+    {
+        const string source = """
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Resource;
+
+            namespace Sample.Client;
+
+            public sealed class AssetConsumer
+            {
+                public async Task LoadBadOptionalAndDiscardAsync(
+                    IResourceManager resources,
+                    IResourceManager? optionalResources,
+                    IResourceHandle<string> existing,
+                    IResourceHandle<string>? optionalExisting)
+                {
+                    _ = resources.Acquire<string>("a");
+                    _ = await resources.AcquireAsync<string>("b");
+                    _ = await resources.AcquireAsync<string>("c").ConfigureAwait(true);
+                    _ = existing.Retain();
+                    optionalResources?.Acquire<string>("d");
+                    _ = optionalResources?.Acquire<string>("e");
+                    optionalExisting?.Retain();
+                    var leakedOpt = optionalResources?.Acquire<string>("f")?.Resource;
+                    var leakedCond = resources.Acquire<string>("g")?.Resource;
+                    _ = leakedOpt + leakedCond;
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<ResourceLeaseAnalyzer>(
+            [
+                ("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs),
+                ("game/AssetConsumer.cs", source),
+            ]).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(9));
+        Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.UncapturedResourceLease, StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>
     ///     Verifies that captured, returned, and <see langword="using"/>-scoped resource handles produce zero diagnostics.
     /// </summary>
     [Test]
@@ -68,13 +113,17 @@ public sealed class ResourceLeaseAnalyzerTests
             {
                 private IResourceHandle<string>? _retained;
 
-                public async Task<IResourceHandle<string>> LoadGoodAsync(IResourceManager resources)
+                public async Task<IResourceHandle<string>> LoadGoodAsync(
+                    IResourceManager resources,
+                    IResourceManager? optionalResources)
                 {
                     using var syncHandle = resources.Acquire<string>("a");
                     var value = syncHandle.Resource;
+                    using var optionalHandle = optionalResources?.Acquire<string>("opt");
+                    var optionalValue = optionalHandle?.Resource;
                     using var asyncHandle = await resources.AcquireAsync<string>("b").ConfigureAwait(true);
                     _retained = asyncHandle.Retain();
-                    _ = value;
+                    _ = value + optionalValue;
                     return resources.Acquire<string>("c");
                 }
             }

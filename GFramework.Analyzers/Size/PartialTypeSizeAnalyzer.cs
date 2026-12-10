@@ -39,7 +39,30 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
 
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
+        context.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
         context.RegisterSymbolAction(AnalyzeNamedType, SymbolKind.NamedType);
+    }
+
+    private static void ValidateSyntaxTreeOptions(SyntaxTreeAnalysisContext context)
+    {
+        var tree = context.Tree;
+        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        {
+            return;
+        }
+
+        // gframework_size.count_mode validation is owned by FileSizeAnalyzer to avoid duplicate GF_Config_001 reports.
+        _ = AnalyzerOptionsReader.ReadOptionalLimit(
+            options,
+            AnalyzerOptionKeys.MaxPartialTypeLines,
+            tree,
+            context.ReportDiagnostic);
+        _ = AnalyzerOptionsReader.ReadOptionalLimit(
+            options,
+            AnalyzerOptionKeys.MaxPartialFiles,
+            tree,
+            context.ReportDiagnostic);
     }
 
     private static void AnalyzeNamedType(SymbolAnalysisContext context)
@@ -64,10 +87,10 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         var primaryTree = declarations[0].SyntaxTree;
         var primaryOptions = context.Options.AnalyzerConfigOptionsProvider.GetOptions(primaryTree);
         var maxLines = AnalyzerOptionsReader.ReadOptionalLimit(
-            primaryOptions, AnalyzerOptionKeys.MaxPartialTypeLines, primaryTree, context.ReportDiagnostic);
+            primaryOptions, AnalyzerOptionKeys.MaxPartialTypeLines, primaryTree, reportDiagnostic: null);
         var maxFiles = AnalyzerOptionsReader.ReadOptionalLimit(
-            primaryOptions, AnalyzerOptionKeys.MaxPartialFiles, primaryTree, context.ReportDiagnostic);
-        var mode = AnalyzerOptionsReader.ReadLineCountMode(primaryOptions, primaryTree, context.ReportDiagnostic);
+            primaryOptions, AnalyzerOptionKeys.MaxPartialFiles, primaryTree, reportDiagnostic: null);
+        var mode = AnalyzerOptionsReader.ReadLineCountMode(primaryOptions, primaryTree, reportDiagnostic: null);
 
         if (!maxLines.HasValue && !maxFiles.HasValue)
         {

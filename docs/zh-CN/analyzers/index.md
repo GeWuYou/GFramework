@@ -79,7 +79,7 @@ gframework_size.max_file_lines = 500
 
 [game/presentation/**.cs]
 gframework_arch.forbidden_namespaces = System.IO.*, *.Net.*
-gframework_arch.allowed_namespaces = System.IO.Path, *.Net.Contracts
+gframework_arch.allowed_namespaces = *.Net.Contracts
 
 # 测试与验收层：放宽行数上限并允许测试夹具直接解析容器
 [tests/**.cs]
@@ -96,6 +96,7 @@ gframework_arch.composition_root = true
 - **精确匹配**（如 `Godot`）：仅匹配命名空间 `Godot`。
 - **子树通配**（如 `Godot.*`）：匹配 `Godot` 本身及其全部子命名空间（如 `Godot.Collections`）。
 - **段通配**（如 `*.Net.*`、`*.Storage`）：独立的 `*` 段匹配零个或多个命名空间段；段内 `*`（如 `*Storage`）匹配该段内的任意字符。
+- **按命名空间匹配**：`gframework_arch.forbidden_namespaces` 与 `gframework_arch.allowed_namespaces` 均按命名空间名称匹配（不匹配单个类型名），命中例外模式会放行整个对应命名空间。
 - **例外优先**：命中 `gframework_arch.allowed_namespaces` 的命名空间不会被 `forbidden_namespaces` 拦截。
 
 ## 组合根豁免与生成代码 {#exemptions}

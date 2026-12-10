@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
@@ -46,18 +45,33 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         var godotNodeType = startContext.Compilation.GetTypeByMetadataName("Godot.Node");
         var asyncHostType = startContext.Compilation.GetTypeByMetadataName(
             "GFramework.Core.Abstractions.Architectures.IAsyncArchitectureHost");
-        var reportedConfigTrees = new ConcurrentDictionary<SyntaxTree, byte>();
 
+        startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, godotNodeType, asyncHostType, reportedConfigTrees),
+            ctx => AnalyzeInvocation(ctx, godotNodeType, asyncHostType),
             OperationKind.Invocation);
+    }
+
+    private static void ValidateSyntaxTreeOptions(SyntaxTreeAnalysisContext context)
+    {
+        var tree = context.Tree;
+        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        {
+            return;
+        }
+
+        _ = AnalyzerOptionsReader.ReadNullableBoolean(
+            options,
+            AnalyzerOptionKeys.RequireSynchronizationContext,
+            tree,
+            context.ReportDiagnostic);
     }
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         INamedTypeSymbol? godotNodeType,
-        INamedTypeSymbol? asyncHostType,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees)
+        INamedTypeSymbol? asyncHostType)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -76,12 +90,11 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        Action<Diagnostic>? configReporter = reportedConfigTrees.TryAdd(tree, 0) ? context.ReportDiagnostic : null;
         var explicitSetting = AnalyzerOptionsReader.ReadNullableBoolean(
             options,
             AnalyzerOptionKeys.RequireSynchronizationContext,
             tree,
-            configReporter);
+            reportDiagnostic: null);
 
         if (explicitSetting.HasValue)
         {

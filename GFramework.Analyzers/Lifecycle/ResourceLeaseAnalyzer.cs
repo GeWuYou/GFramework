@@ -69,7 +69,13 @@ public sealed class ResourceLeaseAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var invocation = SymbolAnalysisHelper.UnwrapToInvocation(expressionStatement.Operation);
+        var targetOperation = expressionStatement.Operation;
+        if (targetOperation is ISimpleAssignmentOperation { Target: IDiscardOperation } discardAssignment)
+        {
+            targetOperation = discardAssignment.Value;
+        }
+
+        var invocation = SymbolAnalysisHelper.UnwrapToInvocation(targetOperation);
         if (invocation is null || !IsLeaseAcquisitionMethod(invocation.TargetMethod, resourceManagerType, resourceHandleType))
         {
             return;

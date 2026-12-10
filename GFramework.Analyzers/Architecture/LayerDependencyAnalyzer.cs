@@ -60,15 +60,17 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
         var ruleCache = new ConcurrentDictionary<string, NamespaceRuleSet>(StringComparer.Ordinal);
-        var reportedConfigTrees = new ConcurrentDictionary<SyntaxTree, byte>();
         var reportedViolations = new ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte>();
 
+        startContext.RegisterSyntaxTreeAction(
+            ctx => ValidateSyntaxTreeOptions(ctx, ruleCache));
+
         startContext.RegisterSyntaxNodeAction(
-            ctx => AnalyzeUsingDirective(ctx, ruleCache, reportedConfigTrees, reportedViolations),
+            ctx => AnalyzeUsingDirective(ctx, ruleCache, reportedViolations),
             SyntaxKind.UsingDirective);
 
         startContext.RegisterSymbolAction(
-            ctx => AnalyzeSymbol(ctx, ruleCache, reportedConfigTrees, reportedViolations),
+            ctx => AnalyzeSymbol(ctx, ruleCache, reportedViolations),
             SymbolKind.NamedType,
             SymbolKind.Field,
             SymbolKind.Property,
@@ -76,16 +78,41 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
             SymbolKind.Event);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeOperation(ctx, ruleCache, reportedConfigTrees, reportedViolations),
+            ctx => AnalyzeOperation(ctx, ruleCache, reportedViolations),
             CheckedOperations);
+    }
+
+    private static void ValidateSyntaxTreeOptions(
+        SyntaxTreeAnalysisContext context,
+        ConcurrentDictionary<string, NamespaceRuleSet> ruleCache)
+    {
+        var tree = context.Tree;
+        var ruleSet = GetRuleSet(
+            tree,
+            context.Options.AnalyzerConfigOptionsProvider,
+            ruleCache,
+            context.CancellationToken);
+
+        if (ruleSet.InvalidEntries.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        foreach (var (OptionKey, InvalidValue) in ruleSet.InvalidEntries)
+        {
+            AnalyzerOptionsReader.ReportInvalidOption(
+                context.ReportDiagnostic,
+                tree,
+                OptionKey,
+                InvalidValue,
+                "a valid dot-separated namespace pattern such as 'Godot.*' or '*.Net.*'");
+        }
     }
 
     private static NamespaceRuleSet GetRuleSet(
         SyntaxTree tree,
         AnalyzerConfigOptionsProvider optionsProvider,
-        Action<Diagnostic> reportDiagnostic,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees,
         CancellationToken cancellationToken)
     {
         var options = optionsProvider.GetOptions(tree);
@@ -102,28 +129,12 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         }
 
         var cacheKey = string.Concat(rawForbidden ?? string.Empty, "\n", rawAllowed ?? string.Empty);
-        var ruleSet = ruleCache.GetOrAdd(cacheKey, _ => NamespaceRuleSet.Parse(rawForbidden, rawAllowed));
-
-        if (!ruleSet.InvalidEntries.IsDefaultOrEmpty && reportedConfigTrees.TryAdd(tree, 0))
-        {
-            foreach (var (OptionKey, InvalidValue) in ruleSet.InvalidEntries)
-            {
-                AnalyzerOptionsReader.ReportInvalidOption(
-                    reportDiagnostic,
-                    tree,
-                    OptionKey,
-                    InvalidValue,
-                    "a valid dot-separated namespace pattern such as 'Godot.*' or '*.Net.*'");
-            }
-        }
-
-        return ruleSet;
+        return ruleCache.GetOrAdd(cacheKey, _ => NamespaceRuleSet.Parse(rawForbidden, rawAllowed));
     }
 
     private static void AnalyzeUsingDirective(
         SyntaxNodeAnalysisContext context,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees,
         ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte> reportedViolations)
     {
         if (context.Node is not UsingDirectiveSyntax usingDirective || usingDirective.Name is null)
@@ -135,9 +146,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         var ruleSet = GetRuleSet(
             tree,
             context.Options.AnalyzerConfigOptionsProvider,
-            context.ReportDiagnostic,
             ruleCache,
-            reportedConfigTrees,
             context.CancellationToken);
 
         if (!ruleSet.HasForbiddenPatterns)
@@ -171,7 +180,6 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeSymbol(
         SymbolAnalysisContext context,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees,
         ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte> reportedViolations)
     {
         var symbol = context.Symbol;
@@ -203,9 +211,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
             var ruleSet = GetRuleSet(
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
-                context.ReportDiagnostic,
                 ruleCache,
-                reportedConfigTrees,
                 context.CancellationToken);
 
             if (!ruleSet.HasForbiddenPatterns)
@@ -220,7 +226,6 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeOperation(
         OperationAnalysisContext context,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees,
         ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte> reportedViolations)
     {
         var operation = context.Operation;
@@ -234,9 +239,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         var ruleSet = GetRuleSet(
             tree,
             context.Options.AnalyzerConfigOptionsProvider,
-            context.ReportDiagnostic,
             ruleCache,
-            reportedConfigTrees,
             context.CancellationToken);
 
         if (!ruleSet.HasForbiddenPatterns)
@@ -264,12 +267,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         switch (symbol)
         {
             case INamedTypeSymbol namedType:
-                SymbolAnalysisHelper.CollectTypeNamespaces(namedType.BaseType, namespaces);
-                foreach (var iface in namedType.Interfaces)
-                {
-                    SymbolAnalysisHelper.CollectTypeNamespaces(iface, namespaces);
-                }
-
+                CollectNamedTypeNamespaces(namedType, namespaces);
                 break;
 
             case IFieldSymbol field:
@@ -285,21 +283,47 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
                 break;
 
             case IMethodSymbol method:
-                SymbolAnalysisHelper.CollectTypeNamespaces(method.ReturnType, namespaces);
-                foreach (var parameter in method.Parameters)
-                {
-                    SymbolAnalysisHelper.CollectTypeNamespaces(parameter.Type, namespaces);
-                }
-
-                foreach (var typeParameter in method.TypeParameters)
-                {
-                    foreach (var constraint in typeParameter.ConstraintTypes)
-                    {
-                        SymbolAnalysisHelper.CollectTypeNamespaces(constraint, namespaces);
-                    }
-                }
-
+                CollectMethodSignatureNamespaces(method, namespaces);
                 break;
+        }
+    }
+
+    private static void CollectNamedTypeNamespaces(INamedTypeSymbol namedType, HashSet<string> namespaces)
+    {
+        SymbolAnalysisHelper.CollectTypeNamespaces(namedType.BaseType, namespaces);
+        foreach (var iface in namedType.Interfaces)
+        {
+            SymbolAnalysisHelper.CollectTypeNamespaces(iface, namespaces);
+        }
+
+        CollectTypeParameterConstraintNamespaces(namedType.TypeParameters, namespaces);
+        if (namedType.DelegateInvokeMethod is { } delegateInvoke)
+        {
+            CollectMethodSignatureNamespaces(delegateInvoke, namespaces);
+        }
+    }
+
+    private static void CollectMethodSignatureNamespaces(IMethodSymbol method, HashSet<string> namespaces)
+    {
+        SymbolAnalysisHelper.CollectTypeNamespaces(method.ReturnType, namespaces);
+        foreach (var parameter in method.Parameters)
+        {
+            SymbolAnalysisHelper.CollectTypeNamespaces(parameter.Type, namespaces);
+        }
+
+        CollectTypeParameterConstraintNamespaces(method.TypeParameters, namespaces);
+    }
+
+    private static void CollectTypeParameterConstraintNamespaces(
+        ImmutableArray<ITypeParameterSymbol> typeParameters,
+        HashSet<string> namespaces)
+    {
+        foreach (var typeParameter in typeParameters)
+        {
+            foreach (var constraint in typeParameter.ConstraintTypes)
+            {
+                SymbolAnalysisHelper.CollectTypeNamespaces(constraint, namespaces);
+            }
         }
     }
 

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Threading;
 using GFramework.Analyzers.Configuration;
@@ -56,6 +55,8 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
+        startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
+
         var compilation = startContext.Compilation;
         var symbols = new KnownSymbols(compilation);
         if (symbols.ServiceProvider is null && symbols.IArchitecture is null)
@@ -63,27 +64,45 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var reportedConfigTrees = new ConcurrentDictionary<SyntaxTree, byte>();
-
         startContext.RegisterOperationAction(
-            ctx => AnalyzePropertyReference(ctx, symbols, reportedConfigTrees),
+            ctx => AnalyzePropertyReference(ctx, symbols),
             OperationKind.PropertyReference);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, symbols, reportedConfigTrees),
+            ctx => AnalyzeInvocation(ctx, symbols),
             OperationKind.Invocation);
 
         startContext.RegisterSymbolAction(
-            ctx => AnalyzeMemberSymbol(ctx, symbols, reportedConfigTrees),
+            ctx => AnalyzeMemberSymbol(ctx, symbols),
             SymbolKind.Field,
             SymbolKind.Property,
             SymbolKind.Method);
     }
 
+    private static void ValidateSyntaxTreeOptions(SyntaxTreeAnalysisContext context)
+    {
+        var tree = context.Tree;
+        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        {
+            return;
+        }
+
+        _ = AnalyzerOptionsReader.ReadNullableBoolean(
+            options,
+            AnalyzerOptionKeys.CompositionRoot,
+            tree,
+            context.ReportDiagnostic);
+        _ = AnalyzerOptionsReader.ReadNullableBoolean(
+            options,
+            AnalyzerOptionKeys.EnforceCompositionRoot,
+            tree,
+            context.ReportDiagnostic);
+    }
+
     private static void AnalyzePropertyReference(
         OperationAnalysisContext context,
-        KnownSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees)
+        KnownSymbols symbols)
     {
         if (context.Operation is not IPropertyReferenceOperation propertyRef || propertyRef.IsImplicit)
         {
@@ -101,8 +120,6 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
                 symbols,
-                context.ReportDiagnostic,
-                reportedConfigTrees,
                 context.CancellationToken))
         {
             return;
@@ -116,8 +133,7 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
-        KnownSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees)
+        KnownSymbols symbols)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -141,8 +157,6 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
                 symbols,
-                context.ReportDiagnostic,
-                reportedConfigTrees,
                 context.CancellationToken))
         {
             return;
@@ -156,8 +170,7 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeMemberSymbol(
         SymbolAnalysisContext context,
-        KnownSymbols symbols,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees)
+        KnownSymbols symbols)
     {
         var symbol = context.Symbol;
         if (symbol.IsImplicitlyDeclared || symbol.Locations.IsDefaultOrEmpty)
@@ -186,8 +199,6 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
                 symbols,
-                context.ReportDiagnostic,
-                reportedConfigTrees,
                 context.CancellationToken))
         {
             return;
@@ -221,8 +232,6 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
         SyntaxTree tree,
         AnalyzerConfigOptionsProvider optionsProvider,
         KnownSymbols symbols,
-        Action<Diagnostic> reportDiagnostic,
-        ConcurrentDictionary<SyntaxTree, byte> reportedConfigTrees,
         CancellationToken cancellationToken)
     {
         var options = optionsProvider.GetOptions(tree);
@@ -231,19 +240,18 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
             return true;
         }
 
-        Action<Diagnostic>? configReporter = reportedConfigTrees.TryAdd(tree, 0) ? reportDiagnostic : null;
         var isCompositionRootFile = AnalyzerOptionsReader.ReadBoolean(
             options,
             AnalyzerOptionKeys.CompositionRoot,
             defaultValue: false,
             tree,
-            configReporter);
+            reportDiagnostic: null);
 
         var enforceOverride = AnalyzerOptionsReader.ReadNullableBoolean(
             options,
             AnalyzerOptionKeys.EnforceCompositionRoot,
             tree,
-            configReporter);
+            reportDiagnostic: null);
 
         if (isCompositionRootFile)
         {

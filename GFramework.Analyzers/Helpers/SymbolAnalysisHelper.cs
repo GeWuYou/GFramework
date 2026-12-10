@@ -178,8 +178,8 @@ internal static class SymbolAnalysisHelper
     }
 
     /// <summary>
-    ///     Unwraps conversions, <see langword="await"/> expressions, and <c>ConfigureAwait(...)</c> calls to locate the
-    ///     underlying invocation operation, if any.
+    ///     Unwraps conversions, <see langword="await" /> expressions, conditional accesses, and <c>ConfigureAwait(...)</c>
+    ///     calls to locate the underlying invocation operation, if any.
     /// </summary>
     /// <param name="operation">The operation to unwrap.</param>
     /// <returns>The underlying <see cref="IInvocationOperation" />, or <see langword="null" />.</returns>
@@ -200,6 +200,18 @@ internal static class SymbolAnalysisHelper
                 continue;
             }
 
+            if (current is IConditionalAccessOperation conditionalAccess)
+            {
+                current = conditionalAccess.WhenNotNull;
+                continue;
+            }
+
+            if (current is IConditionalAccessInstanceOperation conditionalInstance)
+            {
+                current = TryGetConditionalAccessReceiver(conditionalInstance);
+                continue;
+            }
+
             if (current is IInvocationOperation invocation)
             {
                 if (string.Equals(invocation.TargetMethod.Name, "ConfigureAwait", StringComparison.Ordinal)
@@ -213,6 +225,21 @@ internal static class SymbolAnalysisHelper
             }
 
             return null;
+        }
+
+        return null;
+    }
+
+    private static IOperation? TryGetConditionalAccessReceiver(IConditionalAccessInstanceOperation instance)
+    {
+        IOperation child = instance;
+        for (var parent = instance.Parent; parent is not null; child = parent, parent = parent.Parent)
+        {
+            if (parent is IConditionalAccessOperation conditionalAccess
+                && !ReferenceEquals(child, conditionalAccess.Operation))
+            {
+                return conditionalAccess.Operation;
+            }
         }
 
         return null;

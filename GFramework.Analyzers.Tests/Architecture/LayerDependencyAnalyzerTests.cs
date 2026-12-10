@@ -113,6 +113,43 @@ public sealed class LayerDependencyAnalyzerTests
     }
 
     /// <summary>
+    ///     Verifies that fully-qualified forbidden types inside generic type constraints and delegate signatures are
+    ///     caught even when the file has no <see langword="using" /> directive for the forbidden namespace.
+    /// </summary>
+    [Test]
+    public async Task ForbiddenTypeConstraintsAndDelegates_WithoutUsingDirective_ReportGFArch001()
+    {
+        const string source = """
+            namespace Sample.Core;
+
+            public sealed class Repository<T> where T : global::Godot.Node
+            {
+            }
+
+            public interface IAdapter<T> where T : System.Collections.Generic.List<global::Godot.Node>
+            {
+            }
+
+            public delegate void NodeCallback(global::Godot.Node node);
+            """;
+        const string config = """
+            root = true
+            [src/**.cs]
+            gframework_arch.forbidden_namespaces = Godot.*
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<LayerDependencyAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs),
+                ("src/Repository.cs", source),
+            ],
+            config).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(3));
+        Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ForbiddenNamespaceDependency, StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>
     ///     Verifies that files without configured <c>forbidden_namespaces</c> produce zero diagnostics.
     /// </summary>
     [Test]

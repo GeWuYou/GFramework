@@ -66,11 +66,24 @@ public sealed class SubscriptionAndPauseAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        // Explicit discard assignments (`_ = bus.Subscribe(...)`) are ISimpleAssignmentOperation and intentionally allowed.
+        // Explicit discard assignments (`_ = bus.Subscribe(...)` or `_ = bus?.Subscribe(...)`) are
+        // ISimpleAssignmentOperation and intentionally allowed.
         var inner = expressionStatement.Operation;
-        while (inner is IConversionOperation conversion)
+        while (true)
         {
-            inner = conversion.Operand;
+            if (inner is IConversionOperation conversion)
+            {
+                inner = conversion.Operand;
+                continue;
+            }
+
+            if (inner is IConditionalAccessOperation conditionalAccess)
+            {
+                inner = conditionalAccess.WhenNotNull;
+                continue;
+            }
+
+            break;
         }
 
         if (inner is not IInvocationOperation invocation)
