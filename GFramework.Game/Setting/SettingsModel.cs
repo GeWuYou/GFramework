@@ -36,6 +36,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     // =========================
 
     private readonly ConcurrentDictionary<Type, ISettingsData> _data = new();
+    private readonly ConcurrentDictionary<Type, Func<ISettingsData, ISettingsData>> _cloners = new();
     private readonly ConcurrentDictionary<Type, Dictionary<int, ISettingsMigration>> _migrationCache = new();
 #if NET9_0_OR_GREATER
     // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
@@ -74,6 +75,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     {
         // 使用_data字典获取或添加指定类型的实例，确保唯一性
         var data = (T)_data.GetOrAdd(typeof(T), _ => new T());
+        // 记录快照克隆委托（优先 ICloneable，否则无反射 new T() + LoadFrom），供后台保存时在宿主线程安全捕获脱离快照。
+        _cloners[typeof(T)] = SettingsSnapshotCloner.Create<T>();
         TryRegisterDataType(typeof(T));
         return data;
     }
@@ -93,13 +96,33 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     // =========================
 
     /// <summary>
-    ///     注册设置应用器
+    ///     注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。
     /// </summary>
+    /// <remarks>
+    ///     在 <see cref="SaveAllAsync" /> 捕获快照时，优先使用 <see cref="ICloneable.Clone" />；
+    ///     否则要求设置数据类型具备公开无参构造函数（或为值类型）并通过
+    ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 复制状态。
+    ///     若类型两者均不具备，注册与应用仍可成功，但调用 <see cref="SaveAllAsync" /> 将抛出 <see cref="NotSupportedException" />。
+    /// </remarks>
+    /// <typeparam name="T">实现 <see cref="IResetApplyAbleSettings" /> 的设置应用器类型。</typeparam>
+    /// <param name="applicator">要注册的设置应用器实例。</param>
+    /// <returns>返回当前 <see cref="ISettingsModel" /> 实例，支持链式调用。</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="applicator" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="applicator" /> 暴露的 <see cref="IResetApplyAbleSettings.Data" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
     public ISettingsModel RegisterApplicator<T>(T applicator)
         where T : class, IResetApplyAbleSettings
     {
+        ArgumentNullException.ThrowIfNull(applicator);
+        var data = applicator.Data
+                   ?? throw new ArgumentException("Settings applicator data cannot be null.", nameof(applicator));
         _applicators[typeof(T)] = applicator;
-        _data[applicator.DataType] = applicator.Data;
+        _data[applicator.DataType] = data;
+        var dataType = data.GetType();
+        _cloners.TryAdd(dataType, SettingsSnapshotCloner.Create(dataType));
         TryRegisterDataType(applicator.DataType);
         return this;
     }
@@ -231,15 +254,53 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     }
 
     /// <summary>
-    ///     将所有 Settings Data 持久化
+    ///     将所有 Settings Data 持久化。
     /// </summary>
+    /// <remarks>
+    ///     在进入异步仓储写入前，通过宿主调度器捕获脱离实时对象的独立快照，
+    ///     避免后台序列化期间与主线程上的设置修改产生数据竞争。
+    ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数（或值类型默认值实例化）与
+    ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 生成。
+    /// </remarks>
     /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
+    /// <exception cref="NotSupportedException">
+    ///     某个已注册的非值类型设置数据既未实现 <see cref="ICloneable" /> 也无公开无参构造函数时抛出。
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     某个实现 <see cref="ICloneable" /> 的设置数据类型返回了 <see langword="null" />、实时实例本身或不兼容类型时抛出。
+    /// </exception>
     public async Task SaveAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = _data.Values.Select(data => (LocationProvider.GetLocation(data.GetType()), (IData)data)).ToArray();
+        (IDataLocation location, IData data)[] items = [];
+        await _dispatcher.InvokeAsync(() =>
+        {
+            items = CaptureSaveItems();
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+
         await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
         ObserverNotification.Notify(publishEvent, (object)new SettingsSavedAllEvent(), _logger);
+    }
+
+    /// <summary>
+    ///     在宿主线程上为当前全部设置项生成脱离实时对象的快照元组数组。
+    /// </summary>
+    /// <returns>包含位置与独立快照副本的数据项数组。</returns>
+    private (IDataLocation location, IData data)[] CaptureSaveItems()
+    {
+        var values = _data.Values.ToArray();
+        var items = new (IDataLocation location, IData data)[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            var current = values[i];
+            var type = current.GetType();
+            var cloner = _cloners.GetOrAdd(type, SettingsSnapshotCloner.Create);
+            var detached = cloner(current);
+            items[i] = (LocationProvider.GetLocation(type), detached);
+        }
+
+        return items;
     }
 
     /// <summary>
