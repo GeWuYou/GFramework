@@ -19,6 +19,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     private readonly ISettingsModel _model;
     private readonly IGodotDisplayBackend _backend;
     private bool _hasSavedWindowedGeometry;
+    private Vector2I _savedFullscreenTargetSize;
     private DisplayServer.WindowMode _savedWindowedMode = DisplayServer.WindowMode.Windowed;
     private Vector2I _savedWindowedPosition;
     private Vector2I _savedWindowedSize;
@@ -27,6 +28,9 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     ///     使用默认的 Godot 显示后端初始化图形设置应用器。
     /// </summary>
     /// <param name="model">设置模型接口。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
     public GodotGraphicsSettings(ISettingsModel model)
         : this(model, new GodotDisplayServerBackend())
     {
@@ -37,6 +41,9 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// </summary>
     /// <param name="model">设置模型接口。</param>
     /// <param name="backend">显示后端实现。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 或 <paramref name="backend" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
     internal GodotGraphicsSettings(ISettingsModel model, IGodotDisplayBackend backend)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
@@ -60,13 +67,14 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         }
 
         var settings = _model.GetData<GraphicsSettings>();
+        var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
         if (settings.Fullscreen)
         {
-            ApplyFullscreen();
+            ApplyFullscreen(requestedSize);
         }
         else
         {
-            ApplyWindowed(new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight));
+            ApplyWindowed(requestedSize);
         }
 
         return Task.CompletedTask;
@@ -84,7 +92,10 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     ///     获取图形设置的数据对象。
     ///     该属性提供对图形设置数据的只读访问。
     /// </summary>
-    public ISettingsData Data { get; }
+    public ISettingsData Data
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取图形设置数据的类型。
@@ -92,7 +103,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// </summary>
     public Type DataType { get; } = typeof(GraphicsSettings);
 
-    private void ApplyFullscreen()
+    private void ApplyFullscreen(Vector2I requestedSize)
     {
         var currentMode = _backend.GetWindowMode();
         if (!IsFullscreenMode(currentMode))
@@ -100,10 +111,11 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             _savedWindowedMode = currentMode;
             _savedWindowedSize = _backend.GetWindowSize();
             _savedWindowedPosition = _backend.GetWindowPosition();
+            _savedFullscreenTargetSize = requestedSize;
             _hasSavedWindowedGeometry = _savedWindowedSize.X > 0 && _savedWindowedSize.Y > 0;
         }
 
-        _backend.SetWindowBorderless(false);
+        _backend.SetWindowBorderless(borderless: false);
         if (currentMode != DisplayServer.WindowMode.Fullscreen)
         {
             _backend.SetWindowMode(DisplayServer.WindowMode.Fullscreen);
@@ -115,10 +127,10 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         var currentMode = _backend.GetWindowMode();
         var leavingFullscreen = IsFullscreenMode(currentMode);
 
-        _backend.SetWindowBorderless(false);
+        _backend.SetWindowBorderless(borderless: false);
         _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
 
-        if (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedWindowedSize)
+        if (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
         {
             _backend.SetWindowSize(_savedWindowedSize);
             _backend.SetWindowPosition(_savedWindowedPosition);

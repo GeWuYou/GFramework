@@ -76,12 +76,12 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
         // 使用_data字典获取或添加指定类型的实例，确保唯一性
         var data = (T)_data.GetOrAdd(typeof(T), _ => new T());
         // 记录无反射克隆委托，供后台保存时在宿主线程安全捕获脱离快照。
-        _cloners.TryAdd(typeof(T), static source =>
+        _cloners[typeof(T)] = static source =>
         {
             var copy = new T();
             copy.LoadFrom(source);
             return copy;
-        });
+        };
         TryRegisterDataType(typeof(T));
         return data;
     }
@@ -101,13 +101,27 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     // =========================
 
     /// <summary>
-    ///     注册设置应用器
+    ///     注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。
     /// </summary>
+    /// <typeparam name="T">实现 <see cref="IResetApplyAbleSettings" /> 的设置应用器类型。</typeparam>
+    /// <param name="applicator">要注册的设置应用器实例。</param>
+    /// <returns>返回当前 <see cref="ISettingsModel" /> 实例，支持链式调用。</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="applicator" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    /// <exception cref="ArgumentException">
+    ///     <paramref name="applicator" /> 暴露的 <see cref="IResetApplyAbleSettings.Data" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
     public ISettingsModel RegisterApplicator<T>(T applicator)
         where T : class, IResetApplyAbleSettings
     {
+        ArgumentNullException.ThrowIfNull(applicator);
+        var data = applicator.Data
+                   ?? throw new ArgumentException("Settings applicator data cannot be null.", nameof(applicator));
         _applicators[typeof(T)] = applicator;
-        _data[applicator.DataType] = applicator.Data;
+        _data[applicator.DataType] = data;
+        var dataType = data.GetType();
+        _cloners.TryAdd(dataType, SettingsSnapshotCloner.Create(dataType));
         TryRegisterDataType(applicator.DataType);
         return this;
     }
@@ -261,9 +275,9 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     }
 
     /// <summary>
-    ///     在宿主线程上为当前全部设置项生成待保存的不可变快照元组数组。
+    ///     在宿主线程上为当前全部设置项生成脱离实时对象的快照元组数组。
     /// </summary>
-    /// <returns>包含位置和脱离快照（已注册克隆委托时）的数据项数组。</returns>
+    /// <returns>包含位置与独立快照副本的数据项数组。</returns>
     private (IDataLocation location, IData data)[] CaptureSaveItems()
     {
         var values = _data.Values.ToArray();
@@ -272,7 +286,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
         {
             var current = values[i];
             var type = current.GetType();
-            var detached = _cloners.TryGetValue(type, out var cloner) ? cloner(current) : current;
+            var cloner = _cloners.GetOrAdd(type, SettingsSnapshotCloner.Create);
+            var detached = cloner(current);
             items[i] = (LocationProvider.GetLocation(type), detached);
         }
 

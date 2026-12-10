@@ -9,33 +9,29 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace GFramework.Godot.Pause;
 
 /// <summary>
-/// Godot 引擎的暂停处理器
-/// 响应暂停栈状态变化，控制 SceneTree.Paused
+///     Godot 引擎的暂停处理器，响应暂停栈状态变化并控制 <see cref="SceneTree.Paused" />。
 /// </summary>
+/// <param name="tree">场景树。</param>
+/// <param name="logger">可选日志记录器；未提供时使用空日志记录器。</param>
+/// <exception cref="ArgumentNullException">
+///     <paramref name="tree" /> 为 <see langword="null" /> 时抛出。
+/// </exception>
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
-public class GodotPauseHandler : IPauseHandler
+public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger) : IPauseHandler
 {
-    private readonly SceneTree _tree;
-    private readonly ILogger<GodotPauseHandler> _logger;
+    private readonly SceneTree _tree = tree ?? throw new ArgumentNullException(nameof(tree));
+    private readonly ILogger<GodotPauseHandler> _logger = logger ?? NullLogger<GodotPauseHandler>.Instance;
 
     /// <summary>
-    /// 创建 Godot 暂停处理器。
+    ///     创建 Godot 暂停处理器。
     /// </summary>
     /// <param name="tree">场景树。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="tree" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
     public GodotPauseHandler(SceneTree tree)
         : this(tree, logger: null)
     {
-    }
-
-    /// <summary>
-    /// 创建带可选日志记录器的 Godot 暂停处理器。
-    /// </summary>
-    /// <param name="tree">场景树。</param>
-    /// <param name="logger">可选日志记录器；未提供时使用空日志记录器。</param>
-    public GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger)
-    {
-        _tree = tree ?? throw new ArgumentNullException(nameof(tree));
-        _logger = logger ?? NullLogger<GodotPauseHandler>.Instance;
     }
 
     /// <summary>

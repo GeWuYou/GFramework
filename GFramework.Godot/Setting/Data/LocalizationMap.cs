@@ -87,8 +87,8 @@ public class LocalizationMap
             return mapped;
         }
 
-        if (TryNormalizeCanonicalGodotLocale(trimmed, out var canonical) &&
-            ContainsValue(_languageMap, canonical))
+        if (TryResolveCanonicalKey(trimmed, out var matchedKey) &&
+            _languageMap.TryGetValue(matchedKey, out var canonical))
         {
             return canonical;
         }
@@ -101,7 +101,7 @@ public class LocalizationMap
     /// </summary>
     /// <remarks>
     ///     优先匹配映射表中的精确键和忽略大小写键；若未命中，则尝试识别常见标准 locale 码与框架语言码，
-    ///     且仅在目标值存在于当前映射表中时返回。
+    ///     并通过对应的统一映射键读取配置值，避免 Godot locale 与框架语言码解析不一致。
     /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的框架语言码；未知值时回退为英文。</returns>
@@ -118,8 +118,8 @@ public class LocalizationMap
             return mapped;
         }
 
-        if (TryNormalizeCanonicalFrameworkLanguage(trimmed, out var canonical) &&
-            ContainsValue(_frameworkLanguageMap, canonical))
+        if (TryResolveCanonicalKey(trimmed, out var matchedKey) &&
+            _frameworkLanguageMap.TryGetValue(matchedKey, out var canonical))
         {
             return canonical;
         }
@@ -150,52 +150,69 @@ public class LocalizationMap
         return false;
     }
 
-    private static bool ContainsValue(Dictionary<string, string> map, string targetValue)
+    private bool TryResolveCanonicalKey(string input, out string matchedKey)
     {
-        foreach (var value in map.Values)
+        if (TryFindKeyByValue(_languageMap, input, out matchedKey) ||
+            TryFindKeyByValue(_frameworkLanguageMap, input, out matchedKey))
         {
-            if (string.Equals(value, targetValue, StringComparison.Ordinal))
+            return true;
+        }
+
+        Func<string, bool>? groupMatcher = IsEnglishLocale(input)
+            ? IsEnglishLocale
+            : IsSimplifiedChineseLocale(input)
+                ? IsSimplifiedChineseLocale
+                : null;
+
+        if (groupMatcher is null)
+        {
+            matchedKey = string.Empty;
+            return false;
+        }
+
+        if (TryFindKeyByPredicate(_languageMap, groupMatcher, out matchedKey) ||
+            TryFindKeyByPredicate(_frameworkLanguageMap, groupMatcher, out matchedKey))
+        {
+            return true;
+        }
+
+        matchedKey = string.Empty;
+        return false;
+    }
+
+    private static bool TryFindKeyByValue(
+        Dictionary<string, string> map,
+        string input,
+        out string matchedKey)
+    {
+        foreach (var pair in map)
+        {
+            if (string.Equals(pair.Value, input, StringComparison.OrdinalIgnoreCase))
             {
+                matchedKey = pair.Key;
                 return true;
             }
         }
 
+        matchedKey = string.Empty;
         return false;
     }
 
-    private static bool TryNormalizeCanonicalGodotLocale(string input, out string locale)
+    private static bool TryFindKeyByPredicate(
+        Dictionary<string, string> map,
+        Func<string, bool> predicate,
+        out string matchedKey)
     {
-        if (IsEnglishLocale(input))
+        foreach (var pair in map)
         {
-            locale = "en";
-            return true;
+            if (predicate(pair.Key) || predicate(pair.Value))
+            {
+                matchedKey = pair.Key;
+                return true;
+            }
         }
 
-        if (IsSimplifiedChineseLocale(input))
-        {
-            locale = "zh_CN";
-            return true;
-        }
-
-        locale = string.Empty;
-        return false;
-    }
-
-    private static bool TryNormalizeCanonicalFrameworkLanguage(string input, out string language)
-    {
-        if (IsEnglishLocale(input))
-        {
-            language = "eng";
-            return true;
-        }
-
-        if (IsSimplifiedChineseLocale(input))
-        {
-            language = "zhs";
-            return true;
-        }
-
-        language = string.Empty;
+        matchedKey = string.Empty;
         return false;
     }
 

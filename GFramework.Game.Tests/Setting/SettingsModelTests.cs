@@ -9,6 +9,7 @@ using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Enums;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Setting;
+using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Setting;
 using GFramework.Game.Setting.Events;
 
@@ -205,6 +206,7 @@ public sealed class SettingsModelTests
     ///     验证 SaveAllAsync 在通过调度器进入异步写入前捕获脱离快照，
     ///     避免写入进行期间主线程修改实时设置对象污染正在序列化的数据。
     /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
     [Test]
     public async Task SaveAllAsync_ShouldCaptureDetachedSnapshotOnDispatcherBeforeAsyncPersistence()
     {
@@ -232,6 +234,119 @@ public sealed class SettingsModelTests
             var saved = (TestSettingsData)repository.Captured["TestSettingsData"];
             Assert.That(saved, Is.Not.SameAs(live));
             Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
+            Assert.That(saved.LastModified, Is.EqualTo(live.LastModified));
+            Assert.That(live.Value, Is.EqualTo("v2-mutated-during-save"));
+        });
+    }
+
+    /// <summary>
+    ///     验证内置设置类型在生成保存快照时保留源对象的 <see cref="IVersionedData.LastModified" /> 时间戳。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_ShouldPreserveLastModifiedForBuiltInSettingsData()
+    {
+        var repository = new FakeSettingsDataRepository();
+        var model = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repository);
+        var audio = model.GetData<AudioSettings>();
+        var graphics = model.GetData<GraphicsSettings>();
+        var localization = model.GetData<LocalizationSettings>();
+
+        var originalAudioTimestamp = audio.LastModified;
+        var originalGraphicsTimestamp = graphics.LastModified;
+        var originalLocalizationTimestamp = localization.LastModified;
+
+        await Task.Delay(25).ConfigureAwait(false);
+        await model.SaveAllAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            var savedAudio = (AudioSettings)repository.Stored[nameof(AudioSettings)];
+            var savedGraphics = (GraphicsSettings)repository.Stored[nameof(GraphicsSettings)];
+            var savedLocalization = (LocalizationSettings)repository.Stored[nameof(LocalizationSettings)];
+
+            Assert.That(savedAudio, Is.Not.SameAs(audio));
+            Assert.That(savedGraphics, Is.Not.SameAs(graphics));
+            Assert.That(savedLocalization, Is.Not.SameAs(localization));
+            Assert.That(savedAudio.LastModified, Is.EqualTo(originalAudioTimestamp));
+            Assert.That(savedGraphics.LastModified, Is.EqualTo(originalGraphicsTimestamp));
+            Assert.That(savedLocalization.LastModified, Is.EqualTo(originalLocalizationTimestamp));
+        });
+    }
+
+    /// <summary>
+    ///     验证仅通过 <see cref="SettingsModel{TRepository}.RegisterApplicator{T}" /> 注册的设置数据
+    ///     在异步保存等待期间被修改时，最终保存结果仍为宿主线程捕获时的快照。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenRegisteredOnlyViaApplicator_ShouldCaptureDetachedSnapshot()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var applicator = new RecordingApplicator();
+        applicator.SettingsData.Value = "v1-before-save";
+        var originalTimestamp = applicator.SettingsData.LastModified;
+        model.RegisterApplicator(applicator);
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        applicator.SettingsData.Value = "v2-mutated-during-save";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (TestSettingsData)repository.Captured[nameof(TestSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(applicator.SettingsData));
+            Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
+            Assert.That(saved.LastModified, Is.EqualTo(originalTimestamp));
+            Assert.That(applicator.SettingsData.Value, Is.EqualTo("v2-mutated-during-save"));
+        });
+    }
+
+    /// <summary>
+    ///     验证仅通过 <see cref="SettingsModel{TRepository}.RegisterApplicator{T}" /> 注册且没有无参构造函数的设置数据
+    ///     也能在宿主线程上脱离实时对象捕获快照。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenRegisteredOnlyViaApplicatorWithoutParameterlessConstructor_ShouldCaptureDetachedSnapshot()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var live = new NonDefaultCtorSettingsData("custom-tag")
+        {
+            Value = "v1-before-save",
+        };
+        var originalTimestamp = live.LastModified;
+        model.RegisterApplicator(new NonDefaultCtorApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        live.Value = "v2-mutated-during-save";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (NonDefaultCtorSettingsData)repository.Captured[nameof(NonDefaultCtorSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
+            Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
+            Assert.That(saved.LastModified, Is.EqualTo(originalTimestamp));
             Assert.That(live.Value, Is.EqualTo("v2-mutated-during-save"));
         });
     }
@@ -416,7 +531,7 @@ public sealed class SettingsModelTests
 
         public int Version { get; set; } = 1;
 
-        public DateTime LastModified { get; } = DateTime.UtcNow;
+        public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
         public void Reset()
         {
@@ -433,6 +548,7 @@ public sealed class SettingsModelTests
 
             Value = data.Value;
             Version = data.Version;
+            LastModified = data.LastModified;
         }
     }
 
@@ -461,7 +577,7 @@ public sealed class SettingsModelTests
 
         public int Version { get; set; } = 3;
 
-        public DateTime LastModified { get; } = DateTime.UtcNow;
+        public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
         public void Reset()
         {
@@ -478,6 +594,7 @@ public sealed class SettingsModelTests
 
             Value = data.Value;
             Version = data.Version;
+            LastModified = data.LastModified;
         }
     }
 
@@ -523,7 +640,10 @@ public sealed class SettingsModelTests
     private sealed class RecordingDispatcher : IGameDispatcher
     {
         /// <summary>获取调度执行次数。</summary>
-        public int InvokeCount { get; private set; }
+        public int InvokeCount
+        {
+            get; private set;
+        }
 
         /// <inheritdoc />
         public Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
@@ -532,6 +652,60 @@ public sealed class SettingsModelTests
             InvokeCount++;
             return callback();
         }
+    }
+
+    /// <summary>仅提供带参构造函数的设置数据，用于验证无默认构造时仍可脱离捕获快照。</summary>
+    /// <param name="tag">构造期注入的不可变标签。</param>
+    private sealed class NonDefaultCtorSettingsData(string tag) : ISettingsData
+    {
+        /// <summary>获取构造期注入的标签。</summary>
+        public string Tag { get; } = tag;
+
+        /// <summary>获取或设置可变测试值。</summary>
+        public string Value { get; set; } = "default";
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; private set; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            Value = "default";
+            Version = 1;
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not NonDefaultCtorSettingsData other)
+            {
+                return;
+            }
+
+            Value = other.Value;
+            Version = other.Version;
+            LastModified = other.LastModified;
+        }
+    }
+
+    /// <summary>持有无默认构造函数设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class NonDefaultCtorApplicator(NonDefaultCtorSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(NonDefaultCtorSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
     }
 
     /// <summary>可暂停提交的测试设置仓储，用于验证 SaveAllAsync 是否捕获了脱离快照。</summary>

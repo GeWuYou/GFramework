@@ -46,6 +46,16 @@ public sealed class GodotSourceGeneratorsTargetsTests
                 StringComparison.Ordinal));
         var existingFilter = document.Descendants(ns + "_GFrameworkExistingGodotProjectFile").SingleOrDefault();
         var additionalFile = document.Descendants(ns + "AdditionalFiles").SingleOrDefault();
+        var validateTarget = document.Descendants(ns + "Target")
+            .SingleOrDefault(element => string.Equals(
+                element.Attribute("Name")?.Value,
+                "ValidateGFrameworkGodotProjectFileName",
+                StringComparison.Ordinal));
+        var topLevelProperties = document.Root!
+            .Elements(ns + "PropertyGroup")
+            .Elements()
+            .Select(element => element.Name.LocalName)
+            .ToArray();
 
         Assert.Multiple(() =>
         {
@@ -53,9 +63,15 @@ public sealed class GodotSourceGeneratorsTargetsTests
             Assert.That(toggleElement!.Value, Is.EqualTo("true"));
             Assert.That(ensureTarget, Is.Not.Null);
             Assert.That(ensureTarget!.Attribute("Condition")?.Value, Does.Contain("GFrameworkAutoIncludeGodotProjectFile"));
+            Assert.That(ensureTarget.Descendants(ns + "_GFrameworkGodotProjectFilePath").SingleOrDefault(), Is.Not.Null);
             Assert.That(existingFilter, Is.Not.Null);
             Assert.That(additionalFile, Is.Not.Null);
             Assert.That(additionalFile!.Attribute("Condition")?.Value, Does.Contain("_GFrameworkExistingGodotProjectFile"));
+            Assert.That(validateTarget, Is.Not.Null);
+            Assert.That(validateTarget!.Descendants(ns + "_GFrameworkGodotProjectFilePath").SingleOrDefault(), Is.Not.Null);
+            Assert.That(validateTarget.Descendants(ns + "_GFrameworkGodotProjectFileName").SingleOrDefault(), Is.Not.Null);
+            Assert.That(topLevelProperties, Does.Not.Contain("_GFrameworkGodotProjectFilePath"));
+            Assert.That(topLevelProperties, Does.Not.Contain("_GFrameworkGodotProjectFileName"));
         });
     }
 

@@ -107,6 +107,7 @@ public sealed class GodotLocalizationSettingsTests
     /// <param name="storedLanguage">持久化设置中的语言字符串。</param>
     /// <param name="expectedGodotLocale">期望解析的 Godot locale。</param>
     /// <param name="expectedFrameworkLanguage">期望解析的框架语言码。</param>
+    /// <returns>表示异步断言完成的任务。</returns>
     [TestCase("zh_CN", "zh_CN", "zhs")]
     [TestCase("zh-CN", "zh_CN", "zhs")]
     [TestCase("zh", "zh_CN", "zhs")]
@@ -148,6 +149,33 @@ public sealed class GodotLocalizationSettingsTests
         {
             Assert.That(customMap.ResolveGodotLocale("zh_CN"), Is.EqualTo("en"));
             Assert.That(customMap.ResolveFrameworkLanguage("zh_CN"), Is.EqualTo("eng"));
+        });
+    }
+
+    /// <summary>
+    ///     验证自定义映射采用非默认框架语言码（例如 <c>zh-CN</c>）时，标准 locale 别名在两侧通过同一键一致解析。
+    /// </summary>
+    [Test]
+    public void LocalizationMap_CustomMapWithBcp47FrameworkCode_ShouldResolveBothSidesConsistently()
+    {
+        var customMap = new LocalizationMap(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["zh-CN"] = "zh_CN",
+                ["en"] = "en",
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["zh-CN"] = "zh-CN",
+                ["en"] = "en",
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(customMap.ResolveGodotLocale("zh_CN"), Is.EqualTo("zh_CN"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh_CN"), Is.EqualTo("zh-CN"));
+            Assert.That(customMap.ResolveGodotLocale("zh-Hans"), Is.EqualTo("zh_CN"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh-Hans"), Is.EqualTo("zh-CN"));
         });
     }
 

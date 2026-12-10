@@ -98,6 +98,7 @@ public sealed class GodotSettingsAdapterTests
     /// </summary>
     /// <param name="isHeadless">是否模拟 headless 环境。</param>
     /// <param name="isEmbedded">是否模拟嵌入式窗口环境。</param>
+    /// <returns>表示异步断言完成的任务。</returns>
     [TestCase(true, false)]
     [TestCase(false, true)]
     public async Task GodotGraphicsSettings_ApplyAsync_ShouldNoOpInHeadlessOrEmbeddedHost(
@@ -125,16 +126,17 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
-    ///     验证进入全屏时记录窗口几何，退出全屏且分辨率未变更时恢复原窗口位置与尺寸。
+    ///     验证进入全屏时记录窗口几何，退出全屏且目标分辨率未变更时恢复原窗口位置与尺寸（即使玩家手动拖拽缩放过窗口）。
     /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
     [Test]
     public async Task GodotGraphicsSettings_ApplyAsync_ShouldSaveAndRestoreWindowedGeometryAcrossFullscreenToggle()
     {
         var graphicsData = new GraphicsSettings
         {
             Fullscreen = true,
-            ResolutionWidth = 1280,
-            ResolutionHeight = 720,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
         };
         var model = new Mock<ISettingsModel>();
         model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
@@ -166,8 +168,48 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
+    ///     验证退出全屏时若显式修改了目标分辨率设置，则应用新的目标尺寸并在主屏居中定位。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_ApplyAsync_WhenLeavingFullscreenWithChangedResolution_CentersNewSize()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = true,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            Position = new Vector2I(120, 80),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend);
+
+        await adapter.ApplyAsync();
+
+        graphicsData.Fullscreen = false;
+        graphicsData.ResolutionWidth = 1600;
+        graphicsData.ResolutionHeight = 900;
+        await adapter.ApplyAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1600, 900)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(160, 90)));
+        });
+    }
+
+    /// <summary>
     ///     验证窗口模式下显式修改分辨率时，应用新尺寸并在主屏居中定位。
     /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
     [Test]
     public async Task GodotGraphicsSettings_ApplyAsync_WhenResolutionChangedInWindowedMode_CentersNewSize()
     {
@@ -203,45 +245,89 @@ public sealed class GodotSettingsAdapterTests
     /// </summary>
     private sealed class FakeDisplayBackend : IGodotDisplayBackend
     {
-        public bool Headless { get; set; }
-        public bool Embedded { get; set; }
-        public bool Borderless { get; set; }
-        public DisplayServer.WindowMode Mode { get; set; } = DisplayServer.WindowMode.Windowed;
-        public Vector2I Size { get; set; } = new(1920, 1080);
-        public Vector2I Position { get; set; }
-        public Vector2I PrimaryScreenSize { get; set; } = new(1920, 1080);
-        public int MutationCount { get; private set; }
+        /// <summary>获取或设置是否模拟无头（headless）显示服务器。</summary>
+        public bool Headless
+        {
+            get; set;
+        }
 
+        /// <summary>获取或设置是否模拟嵌入式编辑器或宿主窗口。</summary>
+        public bool Embedded
+        {
+            get; set;
+        }
+
+        /// <summary>获取或设置当前无边框窗口标志。</summary>
+        public bool Borderless
+        {
+            get; set;
+        }
+
+        /// <summary>获取或设置当前模拟窗口模式。</summary>
+        public DisplayServer.WindowMode Mode { get; set; } = DisplayServer.WindowMode.Windowed;
+
+        /// <summary>获取或设置当前模拟窗口像素尺寸。</summary>
+        public Vector2I Size { get; set; } = new(1920, 1080);
+
+        /// <summary>获取或设置当前模拟窗口屏幕坐标。</summary>
+        public Vector2I Position
+        {
+            get; set;
+        }
+
+        /// <summary>获取或设置主显示器的模拟像素尺寸。</summary>
+        public Vector2I PrimaryScreenSize { get; set; } = new(1920, 1080);
+
+        /// <summary>获取窗口变更操作被调用的总次数。</summary>
+        public int MutationCount
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
         public bool IsHeadless() => Headless;
+
+        /// <inheritdoc />
         public bool IsEmbeddedWindow() => Embedded;
+
+        /// <inheritdoc />
         public DisplayServer.WindowMode GetWindowMode() => Mode;
+
+        /// <inheritdoc />
         public Vector2I GetWindowSize() => Size;
+
+        /// <inheritdoc />
         public Vector2I GetWindowPosition() => Position;
 
+        /// <inheritdoc />
         public void SetWindowBorderless(bool borderless)
         {
             MutationCount++;
             Borderless = borderless;
         }
 
+        /// <inheritdoc />
         public void SetWindowMode(DisplayServer.WindowMode mode)
         {
             MutationCount++;
             Mode = mode;
         }
 
+        /// <inheritdoc />
         public void SetWindowSize(Vector2I size)
         {
             MutationCount++;
             Size = size;
         }
 
+        /// <inheritdoc />
         public void SetWindowPosition(Vector2I position)
         {
             MutationCount++;
             Position = position;
         }
 
+        /// <inheritdoc />
         public Vector2I GetPrimaryScreenSize() => PrimaryScreenSize;
     }
 }

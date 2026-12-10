@@ -449,7 +449,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
         return string.IsNullOrEmpty(path) ? "user://" : ToAbsolutePath(path);
     }
 
-    private static IReadOnlyList<string> ListPhysicalDirectoryEntries(string physicalPath, bool directoriesOnly)
+    private static List<string> ListPhysicalDirectoryEntries(string physicalPath, bool directoriesOnly)
     {
         if (!Directory.Exists(physicalPath))
         {
@@ -469,7 +469,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
                 continue;
             }
 
-            if (directoriesOnly && name.StartsWith('.'))
+            if (name.StartsWith('.'))
             {
                 continue;
             }
@@ -481,7 +481,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     }
 
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Reads res:// directories through live Godot DirAccess.")]
-    private static IReadOnlyList<string> ListGodotDirectoryEntries(string fullPath, bool directoriesOnly)
+    private static List<string> ListGodotDirectoryEntries(string fullPath, bool directoriesOnly)
     {
         using var dir = DirAccess.Open(fullPath);
         if (dir == null)
@@ -509,7 +509,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
                         result.Add(name);
                     }
                 }
-                else if (!isDir)
+                else if (!isDir && !name.StartsWith('.'))
                 {
                     result.Add(name);
                 }

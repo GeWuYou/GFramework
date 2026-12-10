@@ -21,7 +21,8 @@ internal sealed class GodotDisplayServerBackend : IGodotDisplayBackend
     /// <inheritdoc />
     public bool IsEmbeddedWindow()
     {
-        return Engine.GetMainLoop() is SceneTree { Root: { } root } && root.IsEmbedded();
+        return Engine.IsEmbeddedInEditor()
+               || (Engine.GetMainLoop() is SceneTree { Root: { } root } && root.IsEmbedded());
     }
 
     /// <inheritdoc />

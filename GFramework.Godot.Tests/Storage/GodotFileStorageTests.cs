@@ -307,8 +307,9 @@ public sealed class GodotFileStorageTests
     }
 
     /// <summary>
-    ///     验证目录创建、存在性检查与文件/子目录列举均在调用线程解析 <c>user://</c> 后走托管文件系统。
+    ///     验证目录创建、存在性检查与文件/子目录列举均在调用线程解析 <c>user://</c> 后走托管文件系统，并排除以点开头的隐藏条目。
     /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
     [Test]
     public async Task DirectoryOperations_UserPath_ResolveAndRoundTrip()
     {
@@ -334,6 +335,7 @@ public sealed class GodotFileStorageTests
         await storage.CreateDirectoryAsync("user://saves/slot_1");
         await storage.CreateDirectoryAsync("user://saves/.hidden");
         await storage.WriteAsync("user://saves/meta.json", 7);
+        await storage.WriteAsync("user://saves/.hidden.cfg", 1);
 
         var exists = await storage.DirectoryExistsAsync("user://saves");
         var dirs = await storage.ListDirectoriesAsync("user://saves");
@@ -346,13 +348,14 @@ public sealed class GodotFileStorageTests
             Assert.That(dirs, Is.EqualTo((string[])["slot_1"]));
             Assert.That(files, Is.EqualTo((string[])["meta.json"]));
             Assert.That(rootDirs, Does.Contain("saves"));
-            Assert.That(resolveCalls, Is.GreaterThanOrEqualTo(7));
+            Assert.That(resolveCalls, Is.GreaterThanOrEqualTo(8));
         });
     }
 
     /// <summary>
     ///     验证对只读 <c>res://</c> 路径创建目录会被立即拒绝且不触发原生路径解析。
     /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
     [Test]
     public async Task CreateDirectoryAsync_ResourcePath_IsRejectedBeforeNativeResolution()
     {
