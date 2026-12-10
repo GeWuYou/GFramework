@@ -24,7 +24,15 @@ jobs:
       next_version: ${{ steps.semantic_release.outputs.new_release_version }}
       next_tag: ${{ steps.semantic_release.outputs.new_release_git_tag }}
     steps:
-      # 新触发预览时自动取消同分支更早的 waiting 审批运行，避免旧运行堆积在 Actions 列表中。
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      # 新触发预览时仅自动取消 main 上 head_sha 已落后于当前 origin/main 的更早 waiting 运行：
+      # 过时提交即使在清理窗口内获批也必定被 release 前置门禁中止，从而彻底避免误取消当前提交上的合法发布。
       - name: Cancel superseded waiting runs
         env:
           GITHUB_API_URL: ${{ github.api_url }}
@@ -38,39 +46,60 @@ jobs:
           cancel_file="$(mktemp)"
           trap 'rm -f "${response_file}" "${cancel_file}"' EXIT
 
+          if ! origin_main_sha="$(git rev-parse --verify refs/remotes/origin/main)"; then
+            echo "::warning::Failed to resolve refs/remotes/origin/main; skipping superseded waiting-run cleanup."
+            exit 0
+          fi
+
           list_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&status=waiting&per_page=100"
+          list_rc=0
           list_status="$(
-            curl -sS -o "${response_file}" -w "%{http_code}" \
+            curl -sS --connect-timeout 10 --max-time 30 -o "${response_file}" -w "%{http_code}" \
               -H "Authorization: Bearer ${GITHUB_TOKEN}" \
               -H "Accept: application/vnd.github+json" \
               -H "X-GitHub-Api-Version: 2022-11-28" \
               "${list_url}"
-          )"
+          )" || list_rc=$?
 
-          if [ "${list_status}" != "200" ]; then
-            echo "::warning::Failed to list waiting runs for ${WORKFLOW_FILE} (HTTP ${list_status}); continuing preview."
+          if [ "${list_rc}" -ne 0 ] || [ "${list_status}" != "200" ]; then
+            echo "::warning::Failed to list waiting runs for ${WORKFLOW_FILE} (curl_exit=${list_rc}, HTTP ${list_status:-none}); continuing preview."
             exit 0
           fi
 
-          mapfile -t stale_run_ids < <(
+          if ! parsed_runs="$(
             jq -r --argjson current_id "${CURRENT_RUN_ID}" \
-              '.workflow_runs[]? | select(.id < $current_id) | .id' \
+              '.workflow_runs[]? | select(.id < $current_id) | "\(.id)\t\(.head_sha // "")"' \
               "${response_file}"
-          )
+          )"; then
+            echo "::warning::Failed to parse waiting runs response for ${WORKFLOW_FILE}; continuing preview."
+            exit 0
+          fi
 
-          for run_id in "${stale_run_ids[@]}"; do
+          while IFS=$'\t' read -r run_id run_sha; do
             [ -n "${run_id}" ] || continue
+            if [ -z "${run_sha}" ] || [ "${run_sha}" = "${origin_main_sha}" ]; then
+              echo "Skipping waiting run ${run_id} (head_sha=${run_sha:-<missing>}) to avoid racing with an active release on current origin/main (${origin_main_sha})."
+              continue
+            fi
+
             cancel_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel"
+            cancel_rc=0
             cancel_status="$(
-              curl -sS -X POST -o "${cancel_file}" -w "%{http_code}" \
+              curl -sS --connect-timeout 10 --max-time 30 -X POST -o "${cancel_file}" -w "%{http_code}" \
                 -H "Authorization: Bearer ${GITHUB_TOKEN}" \
                 -H "Accept: application/vnd.github+json" \
                 -H "X-GitHub-Api-Version: 2022-11-28" \
                 "${cancel_url}"
-            )"
+            )" || cancel_rc=$?
+
+            if [ "${cancel_rc}" -ne 0 ]; then
+              echo "::warning::Failed to cancel superseded waiting run ${run_id} (curl_exit=${cancel_rc}); continuing preview."
+              continue
+            fi
+
             case "${cancel_status}" in
               202)
-                echo "Cancelled superseded waiting run ${run_id}."
+                echo "Cancelled superseded waiting run ${run_id} (stale head_sha=${run_sha})."
                 ;;
               409)
                 echo "::warning::Superseded run ${run_id} could not be cancelled (HTTP 409; likely already completed or cancelled)."
@@ -79,14 +108,7 @@ jobs:
                 echo "::warning::Failed to cancel superseded waiting run ${run_id} (HTTP ${cancel_status})."
                 ;;
             esac
-          done
-
-      - name: Checkout code
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          ref: ${{ github.sha }}
+          done <<< "${parsed_runs}"
 
       # semantic-release 在 dry-run 中仍会执行一次 git push --dry-run 权限探测。
       # 这里提前要求与正式 release 相同的 PAT，避免 github-actions[bot] 因只读上下文触发误导性的 403。

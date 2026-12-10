@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import textwrap
@@ -17,6 +18,41 @@ import unittest
 
 from ci_impact import ROOT, Snapshot
 from ci_release_tag import version
+
+
+def _start_mock_actions_server(state: dict):
+    """Serve deterministic GitHub Actions API fixtures on a loopback port for workflow script tests."""
+
+    class _Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/repos/GeWuYou/GFramework/actions/workflows/auto-tag.yml/runs?branch=main&status=waiting&per_page=100":
+                status = state["list_status"]
+                payload = state["list_body"]
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def do_POST(self):
+            state["cancelled_paths"].append(self.path)
+            action = state["post_actions"].get(self.path, 500)
+            if action == "drop":
+                self.close_connection = True
+                return
+            self.send_response(action)
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread, f"http://127.0.0.1:{server.server_address[1]}"
 
 
 class ReleaseTests(unittest.TestCase):
@@ -272,6 +308,10 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("group: semantic-release-main-preview", preview_block)
         self.assertIn("cancel-in-progress: true", preview_block)
         self.assertIn("actions: write", preview_block)
+        self.assertLess(
+            preview_block.index("- name: Checkout code"),
+            preview_block.index("- name: Cancel superseded waiting runs"),
+        )
 
         self.assertIn("environment:\n      name: release-approval", approve_block)
         self.assertIn("permissions: {}", approve_block)
@@ -297,84 +337,11 @@ class ReleaseTests(unittest.TestCase):
         verify_target_script = extract_step_script("Verify release target is current")
         verify_published_script = extract_step_script("Verify release published")
 
-        # 1. Behavioral test for Cancel superseded waiting runs
-        list_status_box = [200]
-        cancelled_paths: list[str] = []
-
-        class MockGitHubHandler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                if self.path == "/repos/GeWuYou/GFramework/actions/workflows/auto-tag.yml/runs?branch=main&status=waiting&per_page=100":
-                    status = list_status_box[0]
-                    payload = (
-                        json.dumps({"workflow_runs": [{"id": 400}, {"id": 450}, {"id": 500}, {"id": 510}]}).encode("utf-8")
-                        if status == 200
-                        else b'{"message":"service unavailable"}'
-                    )
-                    self.send_response(status)
-                    self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(payload)))
-                    self.end_headers()
-                    self.wfile.write(payload)
-                else:
-                    self.send_response(404)
-                    self.end_headers()
-
-            def do_POST(self):
-                cancelled_paths.append(self.path)
-                if self.path == "/repos/GeWuYou/GFramework/actions/runs/400/cancel":
-                    self.send_response(202)
-                    self.end_headers()
-                elif self.path == "/repos/GeWuYou/GFramework/actions/runs/450/cancel":
-                    self.send_response(409)
-                    self.end_headers()
-                else:
-                    self.send_response(500)
-                    self.end_headers()
-
-            def log_message(self, format, *args):
-                return
-
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), MockGitHubHandler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            base_url = f"http://127.0.0.1:{server.server_address[1]}"
-            cancel_env = {
-                **os.environ,
-                "GITHUB_API_URL": base_url,
-                "GITHUB_REPOSITORY": "GeWuYou/GFramework",
-                "GITHUB_TOKEN": "test-token",
-                "CURRENT_RUN_ID": "500",
-                "WORKFLOW_FILE": "auto-tag.yml",
-            }
-            res = subprocess.run(["bash", "-c", cancel_script], env=cancel_env, capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(
-                cancelled_paths,
-                [
-                    "/repos/GeWuYou/GFramework/actions/runs/400/cancel",
-                    "/repos/GeWuYou/GFramework/actions/runs/450/cancel",
-                ],
-            )
-            self.assertIn("Cancelled superseded waiting run 400.", res.stdout)
-            self.assertIn("HTTP 409", res.stdout)
-
-            cancelled_paths.clear()
-            list_status_box[0] = 503
-            res_err = subprocess.run(["bash", "-c", cancel_script], env=cancel_env, capture_output=True, text=True)
-            self.assertEqual(res_err.returncode, 0, res_err.stderr)
-            self.assertEqual(cancelled_paths, [])
-            self.assertIn("::warning::Failed to list waiting runs for auto-tag.yml (HTTP 503)", res_err.stdout)
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=5)
-
-        # 2. Behavioral test for Verify release target is current
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             remote = root / "remote.git"
             work = root / "work"
+            no_origin = root / "no-origin"
             git_env = {
                 **os.environ,
                 "GIT_AUTHOR_NAME": "Test",
@@ -384,6 +351,7 @@ class ReleaseTests(unittest.TestCase):
             }
             subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
             subprocess.run(["git", "init", "-b", "main", str(work)], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-b", "main", str(no_origin)], check=True, capture_output=True)
             subprocess.run(["git", "-C", str(work), "remote", "add", "origin", str(remote)], check=True, capture_output=True)
 
             (work / "file.txt").write_text("v1\n", encoding="utf-8")
@@ -399,6 +367,98 @@ class ReleaseTests(unittest.TestCase):
             subprocess.run(["git", "-C", str(work), "push", "origin", "main", "--tags"], check=True, capture_output=True)
             subprocess.run(["git", "-C", str(work), "fetch", "origin", "--tags"], check=True, capture_output=True)
 
+            # 1. Behavioral test for Cancel superseded waiting runs
+            mock_state = {
+                "list_status": 200,
+                "list_body": json.dumps(
+                    {
+                        "workflow_runs": [
+                            {"id": 400, "head_sha": sha_a},
+                            {"id": 420, "head_sha": sha_a},
+                            {"id": 450, "head_sha": sha_a},
+                            {"id": 460, "head_sha": sha_b},
+                            {"id": 470},
+                            {"id": 500, "head_sha": sha_a},
+                            {"id": 510, "head_sha": sha_a},
+                        ]
+                    }
+                ).encode("utf-8"),
+                "post_actions": {
+                    "/repos/GeWuYou/GFramework/actions/runs/400/cancel": 202,
+                    "/repos/GeWuYou/GFramework/actions/runs/420/cancel": "drop",
+                    "/repos/GeWuYou/GFramework/actions/runs/450/cancel": 409,
+                },
+                "cancelled_paths": [],
+            }
+            server, thread, base_url = _start_mock_actions_server(mock_state)
+            try:
+                cancel_env = {
+                    **os.environ,
+                    "GITHUB_API_URL": base_url,
+                    "GITHUB_REPOSITORY": "GeWuYou/GFramework",
+                    "GITHUB_TOKEN": "test-token",
+                    "CURRENT_RUN_ID": "500",
+                    "WORKFLOW_FILE": "auto-tag.yml",
+                }
+                res = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertEqual(
+                    mock_state["cancelled_paths"],
+                    [
+                        "/repos/GeWuYou/GFramework/actions/runs/400/cancel",
+                        "/repos/GeWuYou/GFramework/actions/runs/420/cancel",
+                        "/repos/GeWuYou/GFramework/actions/runs/450/cancel",
+                    ],
+                )
+                self.assertIn(f"Cancelled superseded waiting run 400 (stale head_sha={sha_a}).", res.stdout)
+                self.assertIn("::warning::Failed to cancel superseded waiting run 420 (curl_exit=", res.stdout)
+                self.assertIn("HTTP 409", res.stdout)
+                self.assertIn(f"Skipping waiting run 460 (head_sha={sha_b})", res.stdout)
+                self.assertIn("Skipping waiting run 470 (head_sha=<missing>)", res.stdout)
+
+                # HTTP 503 on list request is best-effort
+                mock_state["cancelled_paths"].clear()
+                mock_state["list_status"] = 503
+                mock_state["list_body"] = b'{"message":"service unavailable"}'
+                res_err = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
+                self.assertEqual(res_err.returncode, 0, res_err.stderr)
+                self.assertEqual(mock_state["cancelled_paths"], [])
+                self.assertIn("::warning::Failed to list waiting runs for auto-tag.yml (curl_exit=0, HTTP 503)", res_err.stdout)
+
+                # Malformed JSON body on HTTP 200 list response is best-effort
+                mock_state["list_status"] = 200
+                mock_state["list_body"] = b"not-json"
+                res_bad_json = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=cancel_env, capture_output=True, text=True)
+                self.assertEqual(res_bad_json.returncode, 0, res_bad_json.stderr)
+                self.assertEqual(mock_state["cancelled_paths"], [])
+                self.assertIn("::warning::Failed to parse waiting runs response for auto-tag.yml", res_bad_json.stdout)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+            # Connection failure on list request (closed loopback port) is best-effort
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.bind(("127.0.0.1", 0))
+                closed_port = probe.getsockname()[1]
+            conn_err_env = {
+                **os.environ,
+                "GITHUB_API_URL": f"http://127.0.0.1:{closed_port}",
+                "GITHUB_REPOSITORY": "GeWuYou/GFramework",
+                "GITHUB_TOKEN": "test-token",
+                "CURRENT_RUN_ID": "500",
+                "WORKFLOW_FILE": "auto-tag.yml",
+            }
+            res_conn = subprocess.run(["bash", "-c", cancel_script], cwd=work, env=conn_err_env, capture_output=True, text=True)
+            self.assertEqual(res_conn.returncode, 0, res_conn.stdout + res_conn.stderr)
+            self.assertIn("::warning::Failed to list waiting runs for auto-tag.yml (curl_exit=", res_conn.stdout)
+
+            # Missing refs/remotes/origin/main is best-effort
+            res_no_origin = subprocess.run(["bash", "-c", cancel_script], cwd=no_origin, env=conn_err_env, capture_output=True, text=True)
+            self.assertEqual(res_no_origin.returncode, 0, res_no_origin.stdout + res_no_origin.stderr)
+            self.assertIn("::warning::Failed to resolve refs/remotes/origin/main", res_no_origin.stdout)
+
+            # 2. Behavioral test for Verify release target is current
             def run_verify_target(dispatch_sha: str, next_tag: str) -> tuple[subprocess.CompletedProcess[str], str]:
                 summary = root / f"summary-{dispatch_sha[:7]}-{next_tag or 'empty'}.md"
                 summary.write_text("", encoding="utf-8")
