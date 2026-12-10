@@ -5,6 +5,7 @@ using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
+using Godot;
 using Moq;
 
 namespace GFramework.Godot.Tests.Setting;
@@ -90,5 +91,157 @@ public sealed class GodotSettingsAdapterTests
             Assert.That(graphicsData.ResolutionWidth, Is.EqualTo(1920));
             Assert.That(graphicsData.ResolutionHeight, Is.EqualTo(1080));
         });
+    }
+
+    /// <summary>
+    ///     验证在 headless 或嵌入式编辑器窗口环境下，应用图形设置不会改动原生窗口状态。
+    /// </summary>
+    /// <param name="isHeadless">是否模拟 headless 环境。</param>
+    /// <param name="isEmbedded">是否模拟嵌入式窗口环境。</param>
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public async Task GodotGraphicsSettings_ApplyAsync_ShouldNoOpInHeadlessOrEmbeddedHost(
+        bool isHeadless,
+        bool isEmbedded)
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = true,
+            ResolutionWidth = 1280,
+            ResolutionHeight = 720,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Headless = isHeadless,
+            Embedded = isEmbedded,
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend);
+
+        await adapter.ApplyAsync();
+
+        Assert.That(backend.MutationCount, Is.EqualTo(0));
+    }
+
+    /// <summary>
+    ///     验证进入全屏时记录窗口几何，退出全屏且分辨率未变更时恢复原窗口位置与尺寸。
+    /// </summary>
+    [Test]
+    public async Task GodotGraphicsSettings_ApplyAsync_ShouldSaveAndRestoreWindowedGeometryAcrossFullscreenToggle()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = true,
+            ResolutionWidth = 1280,
+            ResolutionHeight = 720,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            Position = new Vector2I(120, 80),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend);
+
+        await adapter.ApplyAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Fullscreen));
+            Assert.That(backend.Borderless, Is.False);
+        });
+
+        graphicsData.Fullscreen = false;
+        await adapter.ApplyAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(120, 80)));
+        });
+    }
+
+    /// <summary>
+    ///     验证窗口模式下显式修改分辨率时，应用新尺寸并在主屏居中定位。
+    /// </summary>
+    [Test]
+    public async Task GodotGraphicsSettings_ApplyAsync_WhenResolutionChangedInWindowedMode_CentersNewSize()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = false,
+            ResolutionWidth = 1600,
+            ResolutionHeight = 900,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            Position = new Vector2I(50, 50),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend);
+
+        await adapter.ApplyAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1600, 900)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(160, 90)));
+        });
+    }
+
+    /// <summary>
+    ///     用于验证 <see cref="GodotGraphicsSettings" /> 的纯托管假显示后端。
+    /// </summary>
+    private sealed class FakeDisplayBackend : IGodotDisplayBackend
+    {
+        public bool Headless { get; set; }
+        public bool Embedded { get; set; }
+        public bool Borderless { get; set; }
+        public DisplayServer.WindowMode Mode { get; set; } = DisplayServer.WindowMode.Windowed;
+        public Vector2I Size { get; set; } = new(1920, 1080);
+        public Vector2I Position { get; set; }
+        public Vector2I PrimaryScreenSize { get; set; } = new(1920, 1080);
+        public int MutationCount { get; private set; }
+
+        public bool IsHeadless() => Headless;
+        public bool IsEmbeddedWindow() => Embedded;
+        public DisplayServer.WindowMode GetWindowMode() => Mode;
+        public Vector2I GetWindowSize() => Size;
+        public Vector2I GetWindowPosition() => Position;
+
+        public void SetWindowBorderless(bool borderless)
+        {
+            MutationCount++;
+            Borderless = borderless;
+        }
+
+        public void SetWindowMode(DisplayServer.WindowMode mode)
+        {
+            MutationCount++;
+            Mode = mode;
+        }
+
+        public void SetWindowSize(Vector2I size)
+        {
+            MutationCount++;
+            Size = size;
+        }
+
+        public void SetWindowPosition(Vector2I position)
+        {
+            MutationCount++;
+            Position = position;
+        }
+
+        public Vector2I GetPrimaryScreenSize() => PrimaryScreenSize;
     }
 }

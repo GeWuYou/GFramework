@@ -365,93 +365,162 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     #region Directory Operations
 
     /// <summary>
-    ///     列举指定路径下的所有子目录名称
+    ///     列举指定路径下的所有子目录名称。
     /// </summary>
-    /// <param name="path">要列举的路径，空字符串表示根目录</param>
-    /// <returns>子目录名称列表</returns>
+    /// <remarks>
+    ///     对 <c>user://</c> 与普通物理路径在调用线程完成路径解析后再执行托管目录枚举，
+    ///     避免在工作线程直接调用 Godot <see cref="DirAccess" />；对只读 <c>res://</c> 在调用线程使用 <see cref="DirAccess" />。
+    /// </remarks>
+    /// <param name="path">要列举的路径，空字符串表示 <c>user://</c> 根目录。</param>
+    /// <returns>子目录名称列表。</returns>
     public async Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "")
     {
-        return await Task.Run(() =>
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = NormalizeDirectoryPath(path);
+        if (fullPath.IsResPath())
         {
-            var fullPath = string.IsNullOrEmpty(path) ? "user://" : NormalizePath(path);
-            var dir = DirAccess.Open(fullPath);
+            return ListGodotDirectoryEntries(fullPath, directoriesOnly: true);
+        }
 
-            if (dir == null)
-                return [];
-
-            dir.ListDirBegin();
-            var result = new List<string>();
-
-            while (true)
-            {
-                var name = dir.GetNext();
-                if (string.IsNullOrEmpty(name))
-                    break;
-                if (dir.CurrentIsDir() && !name.StartsWith('.'))
-                    result.Add(name);
-            }
-
-            dir.ListDirEnd();
-            return (IReadOnlyList<string>)result;
-        }).ConfigureAwait(false);
+        // 先在调用线程解析 user:// 为物理路径，再交由托管文件系统执行。
+        var physicalPath = ResolveFilePath(fullPath);
+        return await Task.Run(() => ListPhysicalDirectoryEntries(physicalPath, directoriesOnly: true))
+            .ConfigureAwait(false);
     }
 
     /// <summary>
-    ///     列举指定路径下的所有文件名称
+    ///     列举指定路径下的所有文件名称。
     /// </summary>
-    /// <param name="path">要列举的路径，空字符串表示根目录</param>
-    /// <returns>文件名称列表</returns>
+    /// <remarks>
+    ///     对 <c>user://</c> 与普通物理路径在调用线程完成路径解析后再执行托管文件枚举；
+    ///     对只读 <c>res://</c> 在调用线程使用 <see cref="DirAccess" />。
+    /// </remarks>
+    /// <param name="path">要列举的路径，空字符串表示 <c>user://</c> 根目录。</param>
+    /// <returns>文件名称列表。</returns>
     public async Task<IReadOnlyList<string>> ListFilesAsync(string path = "")
     {
-        return await Task.Run(() =>
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = NormalizeDirectoryPath(path);
+        if (fullPath.IsResPath())
         {
-            var fullPath = string.IsNullOrEmpty(path) ? "user://" : NormalizePath(path);
-            var dir = DirAccess.Open(fullPath);
+            return ListGodotDirectoryEntries(fullPath, directoriesOnly: false);
+        }
 
-            if (dir == null)
-                return [];
+        var physicalPath = ResolveFilePath(fullPath);
+        return await Task.Run(() => ListPhysicalDirectoryEntries(physicalPath, directoriesOnly: false))
+            .ConfigureAwait(false);
+    }
 
-            dir.ListDirBegin();
+    /// <summary>
+    ///     检查指定路径的目录是否存在。
+    /// </summary>
+    /// <param name="path">要检查的目录路径。</param>
+    /// <returns>如果目录存在则返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    public Task<bool> DirectoryExistsAsync(string path)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = NormalizeDirectoryPath(path);
+        if (fullPath.IsResPath())
+        {
+            return Task.FromResult(DirAccess.DirExistsAbsolute(fullPath));
+        }
+
+        var physicalPath = ResolveFilePath(fullPath);
+        return Task.FromResult(Directory.Exists(physicalPath));
+    }
+
+    /// <summary>
+    ///     创建目录（递归创建父目录）。
+    /// </summary>
+    /// <param name="path">要创建的目录路径。</param>
+    /// <returns>表示异步操作的任务。</returns>
+    /// <exception cref="NotSupportedException">目标位于只读资源路径 <c>res://</c>。</exception>
+    public async Task CreateDirectoryAsync(string path)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = NormalizeDirectoryPath(path);
+        ThrowIfReadOnly(fullPath);
+        var physicalPath = ResolveFilePath(fullPath);
+        await Task.Run(() => Directory.CreateDirectory(physicalPath)).ConfigureAwait(false);
+    }
+
+    private static string NormalizeDirectoryPath(string path)
+    {
+        return string.IsNullOrEmpty(path) ? "user://" : ToAbsolutePath(path);
+    }
+
+    private static IReadOnlyList<string> ListPhysicalDirectoryEntries(string physicalPath, bool directoriesOnly)
+    {
+        if (!Directory.Exists(physicalPath))
+        {
+            return [];
+        }
+
+        var entries = directoriesOnly
+            ? Directory.EnumerateDirectories(physicalPath)
+            : Directory.EnumerateFiles(physicalPath);
+
+        var result = new List<string>();
+        foreach (var entry in entries)
+        {
+            var name = Path.GetFileName(entry);
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
+
+            if (directoriesOnly && name.StartsWith('.'))
+            {
+                continue;
+            }
+
+            result.Add(name);
+        }
+
+        return result;
+    }
+
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Reads res:// directories through live Godot DirAccess.")]
+    private static IReadOnlyList<string> ListGodotDirectoryEntries(string fullPath, bool directoriesOnly)
+    {
+        using var dir = DirAccess.Open(fullPath);
+        if (dir == null)
+        {
+            return [];
+        }
+
+        dir.ListDirBegin();
+        try
+        {
             var result = new List<string>();
-
             while (true)
             {
                 var name = dir.GetNext();
                 if (string.IsNullOrEmpty(name))
+                {
                     break;
-                if (!dir.CurrentIsDir())
+                }
+
+                var isDir = dir.CurrentIsDir();
+                if (directoriesOnly)
+                {
+                    if (isDir && !name.StartsWith('.'))
+                    {
+                        result.Add(name);
+                    }
+                }
+                else if (!isDir)
+                {
                     result.Add(name);
+                }
             }
 
-            dir.ListDirEnd();
-            return (IReadOnlyList<string>)result;
-        }).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    ///     检查指定路径的目录是否存在
-    /// </summary>
-    /// <param name="path">要检查的目录路径</param>
-    /// <returns>如果目录存在则返回true，否则返回false</returns>
-    public Task<bool> DirectoryExistsAsync(string path)
-    {
-        var fullPath = NormalizePath(path);
-        return Task.FromResult(DirAccess.DirExistsAbsolute(fullPath));
-    }
-
-    /// <summary>
-    ///     创建目录（递归创建父目录）
-    /// </summary>
-    /// <param name="path">要创建的目录路径</param>
-    /// <returns>表示异步操作的Task</returns>
-    public async Task CreateDirectoryAsync(string path)
-    {
-        await Task.Run(() =>
+            return result;
+        }
+        finally
         {
-            var fullPath = NormalizePath(path);
-            if (!DirAccess.DirExistsAbsolute(fullPath))
-                DirAccess.MakeDirRecursiveAbsolute(fullPath);
-        }).ConfigureAwait(false);
+            dir.ListDirEnd();
+        }
     }
 
     #endregion

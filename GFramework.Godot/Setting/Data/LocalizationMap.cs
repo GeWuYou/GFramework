@@ -68,6 +68,10 @@ public class LocalizationMap
     /// <summary>
     ///     解析用户保存的语言值对应的 Godot locale。
     /// </summary>
+    /// <remarks>
+    ///     优先匹配映射表中的精确键和忽略大小写键；若未命中，则尝试识别常见标准 locale 码
+    ///     （如 <c>zh_CN</c>、<c>zh-CN</c>、<c>zh</c>、<c>en</c>、<c>en_US</c>），但仅在目标值存在于当前映射表中时采用。
+    /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的 Godot locale；未知值时回退为英文。</returns>
     public string ResolveGodotLocale(string? storedLanguage)
@@ -77,12 +81,28 @@ public class LocalizationMap
             return DefaultGodotLocale;
         }
 
-        return LanguageMap.GetValueOrDefault(storedLanguage, DefaultGodotLocale);
+        var trimmed = storedLanguage.Trim();
+        if (TryResolveFromMap(_languageMap, trimmed, out var mapped))
+        {
+            return mapped;
+        }
+
+        if (TryNormalizeCanonicalGodotLocale(trimmed, out var canonical) &&
+            ContainsValue(_languageMap, canonical))
+        {
+            return canonical;
+        }
+
+        return DefaultGodotLocale;
     }
 
     /// <summary>
     ///     解析用户保存的语言值对应的框架语言码。
     /// </summary>
+    /// <remarks>
+    ///     优先匹配映射表中的精确键和忽略大小写键；若未命中，则尝试识别常见标准 locale 码与框架语言码，
+    ///     且仅在目标值存在于当前映射表中时返回。
+    /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的框架语言码；未知值时回退为英文。</returns>
     public string ResolveFrameworkLanguage(string? storedLanguage)
@@ -92,7 +112,109 @@ public class LocalizationMap
             return DefaultFrameworkLanguage;
         }
 
-        return FrameworkLanguageMap.GetValueOrDefault(storedLanguage, DefaultFrameworkLanguage);
+        var trimmed = storedLanguage.Trim();
+        if (TryResolveFromMap(_frameworkLanguageMap, trimmed, out var mapped))
+        {
+            return mapped;
+        }
+
+        if (TryNormalizeCanonicalFrameworkLanguage(trimmed, out var canonical) &&
+            ContainsValue(_frameworkLanguageMap, canonical))
+        {
+            return canonical;
+        }
+
+        return DefaultFrameworkLanguage;
+    }
+
+    private static bool TryResolveFromMap(
+        Dictionary<string, string> map,
+        string key,
+        out string value)
+    {
+        if (map.TryGetValue(key, out value!))
+        {
+            return true;
+        }
+
+        foreach (var pair in map)
+        {
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool ContainsValue(Dictionary<string, string> map, string targetValue)
+    {
+        foreach (var value in map.Values)
+        {
+            if (string.Equals(value, targetValue, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryNormalizeCanonicalGodotLocale(string input, out string locale)
+    {
+        if (IsEnglishLocale(input))
+        {
+            locale = "en";
+            return true;
+        }
+
+        if (IsSimplifiedChineseLocale(input))
+        {
+            locale = "zh_CN";
+            return true;
+        }
+
+        locale = string.Empty;
+        return false;
+    }
+
+    private static bool TryNormalizeCanonicalFrameworkLanguage(string input, out string language)
+    {
+        if (IsEnglishLocale(input))
+        {
+            language = "eng";
+            return true;
+        }
+
+        if (IsSimplifiedChineseLocale(input))
+        {
+            language = "zhs";
+            return true;
+        }
+
+        language = string.Empty;
+        return false;
+    }
+
+    private static bool IsEnglishLocale(string input)
+    {
+        return string.Equals(input, "en", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "eng", StringComparison.OrdinalIgnoreCase) ||
+               input.StartsWith("en_", StringComparison.OrdinalIgnoreCase) ||
+               input.StartsWith("en-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSimplifiedChineseLocale(string input)
+    {
+        return string.Equals(input, "zh", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zhs", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh_CN", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh-CN", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh_Hans", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh-Hans", StringComparison.OrdinalIgnoreCase);
     }
 
     private static Dictionary<string, string> CreateDefaultLanguageMap()

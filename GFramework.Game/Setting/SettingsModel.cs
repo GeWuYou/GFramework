@@ -36,6 +36,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     // =========================
 
     private readonly ConcurrentDictionary<Type, ISettingsData> _data = new();
+    private readonly ConcurrentDictionary<Type, Func<ISettingsData, ISettingsData>> _cloners = new();
     private readonly ConcurrentDictionary<Type, Dictionary<int, ISettingsMigration>> _migrationCache = new();
 #if NET9_0_OR_GREATER
     // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
@@ -74,6 +75,13 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     {
         // 使用_data字典获取或添加指定类型的实例，确保唯一性
         var data = (T)_data.GetOrAdd(typeof(T), _ => new T());
+        // 记录无反射克隆委托，供后台保存时在宿主线程安全捕获脱离快照。
+        _cloners.TryAdd(typeof(T), static source =>
+        {
+            var copy = new T();
+            copy.LoadFrom(source);
+            return copy;
+        });
         TryRegisterDataType(typeof(T));
         return data;
     }
@@ -231,15 +239,44 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     }
 
     /// <summary>
-    ///     将所有 Settings Data 持久化
+    ///     将所有 Settings Data 持久化。
     /// </summary>
+    /// <remarks>
+    ///     在进入异步仓储写入前，通过宿主调度器捕获脱离实时对象的独立快照，
+    ///     避免后台序列化期间与主线程上的设置修改产生数据竞争。
+    /// </remarks>
     /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
     public async Task SaveAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var items = _data.Values.Select(data => (LocationProvider.GetLocation(data.GetType()), (IData)data)).ToArray();
+        (IDataLocation location, IData data)[] items = [];
+        await _dispatcher.InvokeAsync(() =>
+        {
+            items = CaptureSaveItems();
+            return Task.CompletedTask;
+        }, cancellationToken).ConfigureAwait(false);
+
         await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
         ObserverNotification.Notify(publishEvent, (object)new SettingsSavedAllEvent(), _logger);
+    }
+
+    /// <summary>
+    ///     在宿主线程上为当前全部设置项生成待保存的不可变快照元组数组。
+    /// </summary>
+    /// <returns>包含位置和脱离快照（已注册克隆委托时）的数据项数组。</returns>
+    private (IDataLocation location, IData data)[] CaptureSaveItems()
+    {
+        var values = _data.Values.ToArray();
+        var items = new (IDataLocation location, IData data)[values.Length];
+        for (var i = 0; i < values.Length; i++)
+        {
+            var current = values[i];
+            var type = current.GetType();
+            var detached = _cloners.TryGetValue(type, out var cloner) ? cloner(current) : current;
+            items[i] = (LocationProvider.GetLocation(type), detached);
+        }
+
+        return items;
     }
 
     /// <summary>

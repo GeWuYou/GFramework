@@ -10,40 +10,63 @@ namespace GFramework.Godot.Setting;
 /// <summary>
 ///     Godot图形设置应用器
 /// </summary>
-/// <param name="model">设置模型接口</param>
-public class GodotGraphicsSettings(ISettingsModel model) : IResetApplyAbleSettings
+/// <remarks>
+///     在 headless 或编辑器嵌入式窗口环境下跳过原生窗口几何修改；
+///     从窗口模式切换至全屏时保存当前窗口尺寸、位置与模式，切回窗口模式且未修改目标分辨率时予以恢复。
+/// </remarks>
+public class GodotGraphicsSettings : IResetApplyAbleSettings
 {
+    private readonly ISettingsModel _model;
+    private readonly IGodotDisplayBackend _backend;
+    private bool _hasSavedWindowedGeometry;
+    private DisplayServer.WindowMode _savedWindowedMode = DisplayServer.WindowMode.Windowed;
+    private Vector2I _savedWindowedPosition;
+    private Vector2I _savedWindowedSize;
+
+    /// <summary>
+    ///     使用默认的 Godot 显示后端初始化图形设置应用器。
+    /// </summary>
+    /// <param name="model">设置模型接口。</param>
+    public GodotGraphicsSettings(ISettingsModel model)
+        : this(model, new GodotDisplayServerBackend())
+    {
+    }
+
+    /// <summary>
+    ///     使用可替换的显示后端初始化图形设置应用器（用于单元测试）。
+    /// </summary>
+    /// <param name="model">设置模型接口。</param>
+    /// <param name="backend">显示后端实现。</param>
+    internal GodotGraphicsSettings(ISettingsModel model, IGodotDisplayBackend backend)
+    {
+        _model = model ?? throw new ArgumentNullException(nameof(model));
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        Data = _model.GetData<GraphicsSettings>();
+    }
+
     /// <summary>
     ///     将当前图形设置同步应用到 Godot 引擎。
     /// </summary>
     /// <param name="cancellationToken">Cancels before applying native changes.</param>
     /// <returns>已完成的任务；该实现只执行同步引擎调用，不会启动后台异步工作。</returns>
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DisplayServer in live Godot runtime.")]
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var settings = model.GetData<GraphicsSettings>();
-        // 创建分辨率向量
-        var size = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
 
-        // 设置窗口边框状态
-        DisplayServer.WindowSetFlag(DisplayServer.WindowFlags.Borderless, settings.Fullscreen);
-
-        // 设置窗口模式（全屏或窗口化）
-        DisplayServer.WindowSetMode(
-            settings.Fullscreen
-                ? DisplayServer.WindowMode.ExclusiveFullscreen
-                : DisplayServer.WindowMode.Windowed
-        );
-
-        // 非全屏模式下设置窗口大小和居中位置
-        if (!settings.Fullscreen)
+        // 无头运行环境与嵌入式编辑器窗口由宿主全权管理窗口几何，应用器不应改动窗口状态。
+        if (_backend.IsHeadless() || _backend.IsEmbeddedWindow())
         {
-            DisplayServer.WindowSetSize(size);
-            var screen = DisplayServer.GetPrimaryScreen();
-            var screenSize = DisplayServer.ScreenGetSize(screen);
-            var pos = (screenSize - size) / 2;
-            DisplayServer.WindowSetPosition(pos);
+            return Task.CompletedTask;
+        }
+
+        var settings = _model.GetData<GraphicsSettings>();
+        if (settings.Fullscreen)
+        {
+            ApplyFullscreen();
+        }
+        else
+        {
+            ApplyWindowed(new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight));
         }
 
         return Task.CompletedTask;
@@ -54,18 +77,67 @@ public class GodotGraphicsSettings(ISettingsModel model) : IResetApplyAbleSettin
     /// </summary>
     public void Reset()
     {
-        model.GetData<GraphicsSettings>().Reset();
+        _model.GetData<GraphicsSettings>().Reset();
     }
 
     /// <summary>
     ///     获取图形设置的数据对象。
     ///     该属性提供对图形设置数据的只读访问。
     /// </summary>
-    public ISettingsData Data { get; } = model.GetData<GraphicsSettings>();
+    public ISettingsData Data { get; }
 
     /// <summary>
     ///     获取图形设置数据的类型。
     ///     该属性返回图形设置数据的具体类型信息。
     /// </summary>
     public Type DataType { get; } = typeof(GraphicsSettings);
+
+    private void ApplyFullscreen()
+    {
+        var currentMode = _backend.GetWindowMode();
+        if (!IsFullscreenMode(currentMode))
+        {
+            _savedWindowedMode = currentMode;
+            _savedWindowedSize = _backend.GetWindowSize();
+            _savedWindowedPosition = _backend.GetWindowPosition();
+            _hasSavedWindowedGeometry = _savedWindowedSize.X > 0 && _savedWindowedSize.Y > 0;
+        }
+
+        _backend.SetWindowBorderless(false);
+        if (currentMode != DisplayServer.WindowMode.Fullscreen)
+        {
+            _backend.SetWindowMode(DisplayServer.WindowMode.Fullscreen);
+        }
+    }
+
+    private void ApplyWindowed(Vector2I requestedSize)
+    {
+        var currentMode = _backend.GetWindowMode();
+        var leavingFullscreen = IsFullscreenMode(currentMode);
+
+        _backend.SetWindowBorderless(false);
+        _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
+
+        if (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedWindowedSize)
+        {
+            _backend.SetWindowSize(_savedWindowedSize);
+            _backend.SetWindowPosition(_savedWindowedPosition);
+            if (_savedWindowedMode != DisplayServer.WindowMode.Windowed)
+            {
+                _backend.SetWindowMode(_savedWindowedMode);
+            }
+
+            return;
+        }
+
+        _backend.SetWindowSize(requestedSize);
+        var screenSize = _backend.GetPrimaryScreenSize();
+        var position = (screenSize - requestedSize) / 2;
+        _backend.SetWindowPosition(position);
+    }
+
+    private static bool IsFullscreenMode(DisplayServer.WindowMode mode)
+    {
+        return mode is DisplayServer.WindowMode.Fullscreen or DisplayServer.WindowMode.ExclusiveFullscreen;
+    }
 }

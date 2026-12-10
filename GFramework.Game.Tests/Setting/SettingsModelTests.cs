@@ -7,6 +7,7 @@ using System.Threading;
 using GFramework.Core.Abstractions.Architectures;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Enums;
+using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Setting;
 using GFramework.Game.Setting.Events;
@@ -198,6 +199,41 @@ public sealed class SettingsModelTests
         await Assert.CatchAsync<InvalidOperationException>(() => model.SaveAllAsync());
 
         Assert.That(notifications, Is.Empty);
+    }
+
+    /// <summary>
+    ///     验证 SaveAllAsync 在通过调度器进入异步写入前捕获脱离快照，
+    ///     避免写入进行期间主线程修改实时设置对象污染正在序列化的数据。
+    /// </summary>
+    [Test]
+    public async Task SaveAllAsync_ShouldCaptureDetachedSnapshotOnDispatcherBeforeAsyncPersistence()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var live = model.GetData<TestSettingsData>();
+        live.Value = "v1-before-save";
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        // 在异步仓储真正落盘前继续修改实时设置实例，已进入保存队列的快照必须保持旧值。
+        live.Value = "v2-mutated-during-save";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            Assert.That(repository.Captured, Contains.Key("TestSettingsData"));
+            var saved = (TestSettingsData)repository.Captured["TestSettingsData"];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
+            Assert.That(live.Value, Is.EqualTo("v2-mutated-during-save"));
+        });
     }
 
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
@@ -480,6 +516,73 @@ public sealed class SettingsModelTests
                 Version = 3,
                 Value = $"{data.Value}-v3",
             };
+        }
+    }
+
+    /// <summary>记录调度调用次数的内联调度器。</summary>
+    private sealed class RecordingDispatcher : IGameDispatcher
+    {
+        /// <summary>获取调度执行次数。</summary>
+        public int InvokeCount { get; private set; }
+
+        /// <inheritdoc />
+        public Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            InvokeCount++;
+            return callback();
+        }
+    }
+
+    /// <summary>可暂停提交的测试设置仓储，用于验证 SaveAllAsync 是否捕获了脱离快照。</summary>
+    private sealed class GatedSettingsDataRepository : ISettingsDataRepository
+    {
+        /// <summary>当 SaveAllAsync 进入仓储时完成的信号。</summary>
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>控制仓储放行写入完成的信号。</summary>
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>获取仓储在放行后读取到的数据对象快照。</summary>
+        public Dictionary<string, IData> Captured { get; } = new(StringComparer.Ordinal);
+
+        /// <inheritdoc />
+        public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+            where T : class, IData, new() => Task.FromResult(new T());
+
+        /// <inheritdoc />
+        public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+            where T : class, IData => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        /// <inheritdoc />
+        public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        /// <inheritdoc />
+        public async Task SaveAllAsync(
+            IEnumerable<(IDataLocation location, IData data)> dataList,
+            CancellationToken cancellationToken = default)
+        {
+            var materialized = dataList.ToArray();
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var (location, data) in materialized)
+            {
+                Captured[location.Key] = data;
+            }
+        }
+
+        /// <inheritdoc />
+        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
+
+        /// <inheritdoc />
+        public void RegisterDataType(IDataLocation location, Type type)
+        {
         }
     }
 

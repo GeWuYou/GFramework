@@ -306,6 +306,62 @@ public sealed class GodotFileStorageTests
         await Assert.ThrowsAsync<ArgumentException>(() => storage.ReadSnapshotAsync("res://save.json"));
     }
 
+    /// <summary>
+    ///     验证目录创建、存在性检查与文件/子目录列举均在调用线程解析 <c>user://</c> 后走托管文件系统。
+    /// </summary>
+    [Test]
+    public async Task DirectoryOperations_UserPath_ResolveAndRoundTrip()
+    {
+        var resolveCalls = 0;
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null, key =>
+        {
+            resolveCalls++;
+            var relative = key["user://".Length..].TrimStart('/');
+            return string.IsNullOrEmpty(relative) ? _root : Path.Combine(_root, relative);
+        });
+
+        var initialExists = await storage.DirectoryExistsAsync("user://saves");
+        var initialDirs = await storage.ListDirectoriesAsync("user://saves");
+        var initialFiles = await storage.ListFilesAsync("user://saves");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(initialExists, Is.False);
+            Assert.That(initialDirs, Is.Empty);
+            Assert.That(initialFiles, Is.Empty);
+        });
+
+        await storage.CreateDirectoryAsync("user://saves/slot_1");
+        await storage.CreateDirectoryAsync("user://saves/.hidden");
+        await storage.WriteAsync("user://saves/meta.json", 7);
+
+        var exists = await storage.DirectoryExistsAsync("user://saves");
+        var dirs = await storage.ListDirectoriesAsync("user://saves");
+        var files = await storage.ListFilesAsync("user://saves");
+        var rootDirs = await storage.ListDirectoriesAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exists, Is.True);
+            Assert.That(dirs, Is.EqualTo((string[])["slot_1"]));
+            Assert.That(files, Is.EqualTo((string[])["meta.json"]));
+            Assert.That(rootDirs, Does.Contain("saves"));
+            Assert.That(resolveCalls, Is.GreaterThanOrEqualTo(7));
+        });
+    }
+
+    /// <summary>
+    ///     验证对只读 <c>res://</c> 路径创建目录会被立即拒绝且不触发原生路径解析。
+    /// </summary>
+    [Test]
+    public async Task CreateDirectoryAsync_ResourcePath_IsRejectedBeforeNativeResolution()
+    {
+        using var storage = new GodotFileStorage(new JsonSerializer(), lockManager: null,
+            _ => throw new InvalidOperationException("Resolver must not be called"));
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => storage.CreateDirectoryAsync("res://generated"));
+    }
+
     /// <summary>Simulates failures from a custom serializer and its dependencies.</summary>
     private sealed class FailingSerializer : ISerializer
     {

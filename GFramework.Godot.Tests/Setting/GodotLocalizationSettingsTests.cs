@@ -101,6 +101,56 @@ public sealed class GodotLocalizationSettingsTests
         secondManager.Verify(manager => manager.SetLanguage("zhs"), Times.Once);
     }
 
+    /// <summary>
+    ///     验证默认映射可识别标准 locale 码与大小写/空白变体，避免将 <c>zh_CN</c> 误回退为英文。
+    /// </summary>
+    /// <param name="storedLanguage">持久化设置中的语言字符串。</param>
+    /// <param name="expectedGodotLocale">期望解析的 Godot locale。</param>
+    /// <param name="expectedFrameworkLanguage">期望解析的框架语言码。</param>
+    [TestCase("zh_CN", "zh_CN", "zhs")]
+    [TestCase("zh-CN", "zh_CN", "zhs")]
+    [TestCase("zh", "zh_CN", "zhs")]
+    [TestCase(" zh_CN ", "zh_CN", "zhs")]
+    [TestCase("zhs", "zh_CN", "zhs")]
+    [TestCase("en", "en", "eng")]
+    [TestCase("en_US", "en", "eng")]
+    [TestCase("EN-US", "en", "eng")]
+    [TestCase(" en ", "en", "eng")]
+    [TestCase("english", "en", "eng")]
+    public async Task ApplyAsync_ShouldRecognizeCanonicalLocaleCodes(
+        string storedLanguage,
+        string expectedGodotLocale,
+        string expectedFrameworkLanguage)
+    {
+        var manager = new Mock<ILocalizationManager>(MockBehavior.Strict);
+        manager.Setup(it => it.SetLanguage(expectedFrameworkLanguage));
+        string? appliedLocale = null;
+
+        var applicator = CreateApplicator(storedLanguage, manager.Object, locale => appliedLocale = locale);
+
+        await applicator.ApplyAsync();
+
+        Assert.That(appliedLocale, Is.EqualTo(expectedGodotLocale));
+        manager.Verify(it => it.SetLanguage(expectedFrameworkLanguage), Times.Once);
+    }
+
+    /// <summary>
+    ///     验证自定义映射表未包含中文目标时，标准 locale 规范化不会越权返回未配置的语言。
+    /// </summary>
+    [Test]
+    public void LocalizationMap_CustomMapWithoutChinese_ShouldFallbackToDefault()
+    {
+        var customMap = new LocalizationMap(
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["English"] = "en" },
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["English"] = "eng" });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(customMap.ResolveGodotLocale("zh_CN"), Is.EqualTo("en"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh_CN"), Is.EqualTo("eng"));
+        });
+    }
+
     private static GodotLocalizationSettings CreateApplicator(
         string language,
         ILocalizationManager manager,
