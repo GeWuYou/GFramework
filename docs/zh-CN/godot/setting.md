@@ -9,6 +9,9 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 
 先等待模型加载，再应用到引擎。通过设置 UI 改变数据，在玩家确认时保存。验证项目中实际存在的 Audio Bus、窗口配置及本地化服务。
 
+- `GodotGraphicsSettings` 在无头（headless）环境与编辑器嵌入式窗口下不修改窗口几何；切入全屏前记录窗口化尺寸和位置，并在切回窗口模式且分辨率未变更时恢复。
+- 默认 `LocalizationMap` 同时接受显示名（`简体中文`、`English`）与标准 locale 码（如 `zh_CN`、`zh-CN`、`en`、`en_US`）。
+
 游戏代码见[暂停和设置示例](../tutorials/godot-complete-project.md#pause-settings)。
 
 ## 用一个设置控制多条音效总线
