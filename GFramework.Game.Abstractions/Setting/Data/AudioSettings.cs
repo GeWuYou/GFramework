@@ -42,7 +42,7 @@ public class AudioSettings : ISettingsData
     /// <summary>
     ///     获取设置数据最后修改的时间
     /// </summary>
-    public DateTime LastModified { get; } = DateTime.UtcNow;
+    public DateTime LastModified { get; private set; } = DateTime.UtcNow;
 
     /// <summary>
     ///     从指定的数据源加载音频设置
@@ -59,5 +59,6 @@ public class AudioSettings : ISettingsData
         BgmVolume = audioSettings.BgmVolume;
         SfxVolume = audioSettings.SfxVolume;
         Version = audioSettings.Version;
+        LastModified = audioSettings.LastModified;
     }
 }

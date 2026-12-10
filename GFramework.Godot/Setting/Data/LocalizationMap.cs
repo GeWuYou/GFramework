@@ -68,31 +68,231 @@ public class LocalizationMap
     /// <summary>
     ///     解析用户保存的语言值对应的 Godot locale。
     /// </summary>
+    /// <remarks>
+    ///     优先匹配当前映射表的键与值；未命中时先检查对侧映射共享键，再在当前映射表内按常见标准 locale 别名解析，
+    ///     最后回退为对侧映射的共享键别名，既支持双表不同键配置，也保持自定义框架语言码与 Godot locale 一致。
+    /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的 Godot locale；未知值时回退为英文。</returns>
     public string ResolveGodotLocale(string? storedLanguage)
     {
-        if (string.IsNullOrWhiteSpace(storedLanguage))
-        {
-            return DefaultGodotLocale;
-        }
-
-        return LanguageMap.GetValueOrDefault(storedLanguage, DefaultGodotLocale);
+        return ResolveFromMaps(_languageMap, _frameworkLanguageMap, storedLanguage, DefaultGodotLocale);
     }
 
     /// <summary>
     ///     解析用户保存的语言值对应的框架语言码。
     /// </summary>
+    /// <remarks>
+    ///     优先匹配当前映射表的键与值；未命中时先检查对侧映射共享键，再在当前映射表内按常见标准 locale 别名解析，
+    ///     最后回退为对侧映射的共享键别名，既支持双表不同键配置，也保持自定义框架语言码与 Godot locale 一致。
+    /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的框架语言码；未知值时回退为英文。</returns>
     public string ResolveFrameworkLanguage(string? storedLanguage)
     {
+        return ResolveFromMaps(_frameworkLanguageMap, _languageMap, storedLanguage, DefaultFrameworkLanguage);
+    }
+
+    private static string ResolveFromMaps(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
+        string? storedLanguage,
+        string defaultValue)
+    {
         if (string.IsNullOrWhiteSpace(storedLanguage))
         {
-            return DefaultFrameworkLanguage;
+            return defaultValue;
         }
 
-        return FrameworkLanguageMap.GetValueOrDefault(storedLanguage, DefaultFrameworkLanguage);
+        var trimmed = storedLanguage.Trim();
+        if (TryResolveFromMap(targetMap, trimmed, out var mapped))
+        {
+            return mapped;
+        }
+
+        if (TryFindValueByValue(targetMap, trimmed, out var exactValue))
+        {
+            return exactValue;
+        }
+
+        if (TryResolveSharedPeerKey(targetMap, peerMap, trimmed, out var peerMapped))
+        {
+            return peerMapped;
+        }
+
+        Func<string, bool>? groupMatcher = IsEnglishLocale(trimmed)
+            ? IsEnglishLocale
+            : IsSimplifiedChineseLocale(trimmed)
+                ? IsSimplifiedChineseLocale
+                : null;
+
+        if (groupMatcher is not null)
+        {
+            // 当两张映射表存在共享候选键时，按 Ordinal 字典序确定性选出同一个共享键，
+            // 避免因两表枚举顺序相反导致 Godot 侧与框架侧解析到不同语言条目。
+            if (TryResolveDeterministicSharedKey(targetMap, peerMap, groupMatcher, out var sharedCanonicalValue))
+            {
+                return sharedCanonicalValue;
+            }
+
+            // 若两表使用不同键（无共享候选键），则保留当前映射表自身的标准 locale 匹配。
+            if (TryFindValueByPredicate(targetMap, groupMatcher, out var canonicalValue))
+            {
+                return canonicalValue;
+            }
+        }
+
+        return defaultValue;
+    }
+
+    private static bool TryResolveFromMap(
+        Dictionary<string, string> map,
+        string key,
+        out string value)
+    {
+        if (map.TryGetValue(key, out value!))
+        {
+            return true;
+        }
+
+        foreach (var pair in map)
+        {
+            if (string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryFindValueByValue(
+        Dictionary<string, string> map,
+        string input,
+        out string value)
+    {
+        foreach (var pair in map)
+        {
+            if (string.Equals(pair.Value, input, StringComparison.OrdinalIgnoreCase))
+            {
+                value = pair.Value;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryResolveSharedPeerKey(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
+        string input,
+        out string value)
+    {
+        foreach (var pair in peerMap)
+        {
+            if ((string.Equals(pair.Key, input, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(pair.Value, input, StringComparison.OrdinalIgnoreCase)) &&
+                targetMap.TryGetValue(pair.Key, out var targetValue))
+            {
+                value = targetValue;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryResolveDeterministicSharedKey(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
+        Func<string, bool> predicate,
+        out string value)
+    {
+        string? selectedKey = null;
+        string? selectedValue = null;
+
+        foreach (var pair in targetMap)
+        {
+            if (!peerMap.TryGetValue(pair.Key, out var peerValue))
+            {
+                continue;
+            }
+
+            if (!predicate(pair.Key) && !predicate(pair.Value) && !predicate(peerValue))
+            {
+                continue;
+            }
+
+            if (selectedKey is null || StringComparer.Ordinal.Compare(pair.Key, selectedKey) < 0)
+            {
+                selectedKey = pair.Key;
+                selectedValue = pair.Value;
+            }
+        }
+
+        if (selectedValue is not null)
+        {
+            value = selectedValue;
+            return true;
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryFindValueByPredicate(
+        Dictionary<string, string> map,
+        Func<string, bool> predicate,
+        out string value)
+    {
+        string? selectedKey = null;
+        string? selectedValue = null;
+
+        foreach (var pair in map)
+        {
+            if (!predicate(pair.Key) && !predicate(pair.Value))
+            {
+                continue;
+            }
+
+            if (selectedKey is null || StringComparer.Ordinal.Compare(pair.Key, selectedKey) < 0)
+            {
+                selectedKey = pair.Key;
+                selectedValue = pair.Value;
+            }
+        }
+
+        if (selectedValue is not null)
+        {
+            value = selectedValue;
+            return true;
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool IsEnglishLocale(string input)
+    {
+        return string.Equals(input, "en", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "eng", StringComparison.OrdinalIgnoreCase) ||
+               input.StartsWith("en_", StringComparison.OrdinalIgnoreCase) ||
+               input.StartsWith("en-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSimplifiedChineseLocale(string input)
+    {
+        return string.Equals(input, "zh", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zhs", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh_CN", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh-CN", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh_Hans", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(input, "zh-Hans", StringComparison.OrdinalIgnoreCase);
     }
 
     private static Dictionary<string, string> CreateDefaultLanguageMap()
