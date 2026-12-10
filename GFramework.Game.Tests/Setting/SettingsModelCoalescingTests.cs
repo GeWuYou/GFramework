@@ -178,6 +178,41 @@ public sealed class SettingsModelCoalescingTests
         });
     }
 
+    /// <summary>
+    ///     验证直接调用 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 与并发
+    ///     <see cref="SettingsModel{TRepository}.RequestSaveAsync" /> 在“快照捕获 -> 仓储落盘”全区间严格串行，
+    ///     不会出现并发重叠写入或旧快照覆盖新状态。
+    /// </summary>
+    [Test]
+    public async Task SaveAllAsync_And_RequestSaveAsync_Should_SerializeCaptureAndPersistenceWithoutOverlap()
+    {
+        var repository = new GatedSettingsRepository();
+        var model = new SettingsModel<GatedSettingsRepository>(new DefaultSettingsLocationProvider(), repository);
+        var audio = model.GetData<AudioSettings>();
+        audio.MasterVolume = 0.25f;
+
+        var directSaveTask = model.SaveAllAsync();
+        await repository.WaitForFirstWriteStartedAsync().ConfigureAwait(false);
+
+        audio.MasterVolume = 0.9f;
+        var coalescedSaveTask = model.RequestSaveAsync();
+
+        // Give the coalesced loop a chance to contend on the execution gate while the direct save is still blocked.
+        await Task.Delay(25).ConfigureAwait(false);
+        Assert.That(repository.MaxConcurrentWrites, Is.EqualTo(1));
+        Assert.That(repository.WriteCount, Is.EqualTo(1));
+
+        repository.ReleaseFirstWrite();
+        await Task.WhenAll(directSaveTask, coalescedSaveTask).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(repository.MaxConcurrentWrites, Is.EqualTo(1));
+            Assert.That(repository.WriteCount, Is.EqualTo(2));
+            Assert.That(repository.SavedMasterVolumes, Is.EqualTo((float[])[0.25f, 0.9f]));
+        });
+    }
+
     private sealed class GatedSettingsRepository : ISettingsDataRepository
     {
         private readonly TaskCompletionSource _firstWriteStarted =
@@ -186,8 +221,12 @@ public sealed class SettingsModelCoalescingTests
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<float> _savedMasterVolumes = [];
         private int _writeCount;
+        private int _activeWrites;
+        private int _maxConcurrentWrites;
 
         public int WriteCount => Volatile.Read(ref _writeCount);
+
+        public int MaxConcurrentWrites => Volatile.Read(ref _maxConcurrentWrites);
 
         public IReadOnlyList<float> SavedMasterVolumes => _savedMasterVolumes;
 
@@ -211,17 +250,43 @@ public sealed class SettingsModelCoalescingTests
             IEnumerable<(IDataLocation location, IData data)> dataList,
             CancellationToken cancellationToken = default)
         {
-            var count = Interlocked.Increment(ref _writeCount);
-            var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().Single();
-            lock (_savedMasterVolumes)
+            var active = Interlocked.Increment(ref _activeWrites);
+            UpdateMaxConcurrentWrites(active);
+            try
             {
-                _savedMasterVolumes.Add(audio.MasterVolume);
-            }
+                var count = Interlocked.Increment(ref _writeCount);
+                var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().Single();
+                lock (_savedMasterVolumes)
+                {
+                    _savedMasterVolumes.Add(audio.MasterVolume);
+                }
 
-            if (count == 1)
+                if (count == 1)
+                {
+                    _firstWriteStarted.TrySetResult();
+                    await _releaseFirstWrite.Task.ConfigureAwait(false);
+                }
+            }
+            finally
             {
-                _firstWriteStarted.TrySetResult();
-                await _releaseFirstWrite.Task.ConfigureAwait(false);
+                Interlocked.Decrement(ref _activeWrites);
+            }
+        }
+
+        private void UpdateMaxConcurrentWrites(int observed)
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _maxConcurrentWrites);
+                if (observed <= current)
+                {
+                    return;
+                }
+
+                if (Interlocked.CompareExchange(ref _maxConcurrentWrites, observed, current) == current)
+                {
+                    return;
+                }
             }
         }
 

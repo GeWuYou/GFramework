@@ -16,7 +16,7 @@ description: "Choose a repository, then save, prepare, and restore game progress
 
 Use `VersionedDocumentStore<T>` when a subsystem stores one versioned file (such as campaign progress, a commander profile, or a mid-run checkpoint) with explicit serialization and parsing delegates (including `System.Text.Json` source generation). Pass any `IStorage` that implements `IStorageBackup` (such as `FileStorage`, `GodotFileStorage`, or `InMemoryStorage`).
 
-`LoadAsync` classifies outcomes into `Missing`, `Valid`, `IncompatibleVersion`, `Corrupt`, and `ReadFailed`, returning the retained SHA-256 `Fingerprint` so the caller can confirm recovery before overwriting. Pass `expectedFingerprint` to `SaveAsync` to detect concurrent external edits (`DocumentSaveStatus.Conflict`) without replacing modified bytes.
+`LoadAsync` classifies outcomes into `Missing`, `Valid`, `IncompatibleVersion`, `Corrupt`, and `ReadFailed`, returning the retained SHA-256 `Fingerprint` so the caller can confirm recovery before overwriting. Pass `expectedFingerprint` to `SaveAsync` to detect concurrent edits (`DocumentSaveStatus.Conflict`) without replacing modified bytes: in-process `VersionedDocumentStore<T>` instances sharing the same `IStorage` serialize per document key atomically, whereas concurrent out-of-band or cross-process writers are not protected by atomic file compare-and-swap and require external coordination.
 
 ## Configure a save repository {#repository}
 

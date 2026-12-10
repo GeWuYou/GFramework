@@ -13,12 +13,13 @@ namespace GFramework.Game.Scene;
 ///     <see cref="ISceneTransitionCoordinator" /> 的默认实现，串行化跨 UI 与场景路由的原子切换过程。
 /// </summary>
 /// <remarks>
-///     所有转场调用通过内部 <see cref="SemaphoreSlim" /> 严格串行化，防止并发切场交错；
+///     所有转场调用通过内部锁保护的异步任务链严格串行化，防止并发切场交错；
 ///     同时通过 <see cref="AsyncLocal{T}" /> 检测同链路重入调用并立即抛出 <see cref="InvalidOperationException" />，避免自锁死锁。
 ///     所有等待均保留调用方同步上下文（<c>ConfigureAwait(true)</c>）；若显式注入 <see cref="IGameDispatcher" />，
 ///     则闭幕、核心切换动作与开幕均经由该宿主调度器派发到拥有线程，确保 Godot 节点与转场动画不会脱离引擎主线程。
 ///     一旦帷幕闭幕成功，无论切换动作是否抛出异常，协调器均保证调用 <see cref="ISceneTransitionCurtain.OpenAsync" />，避免画面永久黑屏锁死。
-///     调用方保留外部 <see cref="ISceneTransitionCurtain" /> 的所有权；<see cref="Dispose" /> 仅释放内部信号量。
+///     <see cref="StopAsync" /> 与 <see cref="DisposeAsync" /> 立即关闭新转场准入并等待在途转场收尾，
+///     且调用方保留外部 <see cref="ISceneTransitionCurtain" /> 的所有权。
 /// </remarks>
 /// <param name="curtain">可选的表现层转场帷幕；为 <see langword="null" /> 时所有转场直接执行核心动作。</param>
 /// <param name="defaultSkipAnimation">是否默认跳过转场动画（适用于无头测试或冒烟会话）。</param>
@@ -28,83 +29,148 @@ public sealed class SceneTransitionCoordinator(
     ISceneTransitionCurtain? curtain = null,
     bool defaultSkipAnimation = false,
     ILogger? logger = null,
-    IGameDispatcher? dispatcher = null) : ISceneTransitionCoordinator, IDisposable
+    IGameDispatcher? dispatcher = null) : ISceneTransitionCoordinator
 {
     private readonly ISceneTransitionCurtain? _curtain = curtain;
     private readonly bool _defaultSkipAnimation = defaultSkipAnimation;
     private readonly ILogger _logger = logger ?? NullLogger<SceneTransitionCoordinator>.Instance;
     private readonly IGameDispatcher? _dispatcher = dispatcher;
-    private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly AsyncLocal<bool> _inTransition = new();
+#if NET9_0_OR_GREATER
+    private readonly System.Threading.Lock _queueLock = new();
+#else
+    private readonly object _queueLock = new();
+#endif
+    private Task _tail = Task.CompletedTask;
+    private Task? _stopTask;
+    private volatile bool _stopping;
     private volatile bool _isTransitioning;
-    private bool _disposed;
 
     /// <inheritdoc />
     public bool IsTransitioning => _isTransitioning;
 
     /// <inheritdoc />
-    public async Task RunAsync(
+    public Task RunAsync(
         Func<CancellationToken, Task> transitionAction,
         bool skipAnimation = false,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(transitionAction);
-        _ = await RunAsync<object?>(
+        return RunAsync<object?>(
             async ct =>
             {
                 await transitionAction(ct).ConfigureAwait(true);
                 return null;
             },
             skipAnimation,
-            cancellationToken).ConfigureAwait(true);
+            cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<TResult> RunAsync<TResult>(
+    public Task<TResult> RunAsync<TResult>(
         Func<CancellationToken, Task<TResult>> transitionAction,
         bool skipAnimation = false,
         CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(transitionAction);
-        cancellationToken.ThrowIfCancellationRequested();
-
         if (_inTransition.Value)
         {
             throw new InvalidOperationException("Reentrant scene transition calls are not allowed inside an active transition callback.");
         }
 
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(true);
-        _isTransitioning = true;
-        _inTransition.Value = true;
-        try
+        Task predecessor;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_queueLock)
         {
-            if (skipAnimation || _defaultSkipAnimation || _curtain is null)
-            {
-                return await InvokeOnHostAsync(() => transitionAction(cancellationToken), cancellationToken)
-                    .ConfigureAwait(true);
-            }
-
-            return await RunWithCurtainAsync(transitionAction, cancellationToken).ConfigureAwait(true);
+            ObjectDisposedException.ThrowIf(_stopping, this);
+            cancellationToken.ThrowIfCancellationRequested();
+            predecessor = _tail;
+            _tail = gate.Task;
         }
-        finally
+
+        return RunQueuedAsync(predecessor, gate, transitionAction, skipAnimation, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task StopAsync()
+    {
+        if (_inTransition.Value)
         {
-            _inTransition.Value = false;
-            _isTransitioning = false;
-            _gate.Release();
+            throw new InvalidOperationException("StopAsync cannot be called from inside an active scene transition callback.");
+        }
+
+        lock (_queueLock)
+        {
+            _stopping = true;
+            _stopTask ??= _tail;
+            return _stopTask;
         }
     }
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        if (_disposed)
-        {
-            return;
-        }
+    public ValueTask DisposeAsync() => new(StopAsync());
 
-        _disposed = true;
-        _gate.Dispose();
+    private async Task<TResult> RunQueuedAsync<TResult>(
+        Task predecessor,
+        TaskCompletionSource gate,
+        Func<CancellationToken, Task<TResult>> transitionAction,
+        bool skipAnimation,
+        CancellationToken cancellationToken)
+    {
+        var waitedForPredecessor = false;
+        try
+        {
+            if (!predecessor.IsCompleted)
+            {
+                if (cancellationToken.CanBeCanceled)
+                {
+                    await predecessor.WaitAsync(cancellationToken).ConfigureAwait(true);
+                }
+                else
+                {
+                    await predecessor.ConfigureAwait(true);
+                }
+            }
+
+            waitedForPredecessor = true;
+            ObjectDisposedException.ThrowIf(_stopping, this);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            _isTransitioning = true;
+            _inTransition.Value = true;
+            try
+            {
+                if (skipAnimation || _defaultSkipAnimation || _curtain is null)
+                {
+                    return await InvokeOnHostAsync(() => transitionAction(cancellationToken), cancellationToken)
+                        .ConfigureAwait(true);
+                }
+
+                return await RunWithCurtainAsync(transitionAction, cancellationToken).ConfigureAwait(true);
+            }
+            finally
+            {
+                _inTransition.Value = false;
+                _isTransitioning = false;
+            }
+        }
+        finally
+        {
+            if (waitedForPredecessor)
+            {
+                gate.TrySetResult();
+            }
+            else
+            {
+                // 等待期间被取消时，将前驱完成信号转发到当前栅栏，保证后续排队转场仍严格串行且不会卡死。
+                _ = predecessor.ContinueWith(
+                    static (_, state) => ((TaskCompletionSource)state!).TrySetResult(),
+                    gate,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
     }
 
     private async Task<TResult> RunWithCurtainAsync<TResult>(

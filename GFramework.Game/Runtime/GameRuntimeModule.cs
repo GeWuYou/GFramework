@@ -24,18 +24,28 @@ public sealed class GameRuntimeModule(IGameDispatcher dispatcher, Action<IServic
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(configure);
         configure(services);
-        services.AddComponent(provider => new GameRuntimeLifetime(dispatcher,
-            provider.GetService<IUiService>(), provider.GetService<ISceneRouter>(), provider.GetService<IPauseStackManager>()), order: 30);
+        services.AddComponent(provider => new GameRuntimeLifetime(
+            dispatcher,
+            provider.GetService<ISceneTransitionCoordinator>(),
+            provider.GetService<IUiService>(),
+            provider.GetService<ISceneRouter>(),
+            provider.GetService<IPauseStackManager>()), order: 30);
     }
 
-    /// <summary>Joins UI and scene shutdown before the host is detached; resources remain owned by DI.</summary>
-    private sealed class GameRuntimeLifetime(IGameDispatcher dispatcher, IUiService? ui, ISceneRouter? scenes,
+    /// <summary>Joins scene transitions, UI and scene shutdown before the host is detached; resources remain owned by DI.</summary>
+    private sealed class GameRuntimeLifetime(
+        IGameDispatcher dispatcher,
+        ISceneTransitionCoordinator? transitions,
+        IUiService? ui,
+        ISceneRouter? scenes,
         IPauseStackManager? pause) : IAsyncDestroyable
     {
         /// <inheritdoc />
         public async ValueTask DestroyAsync()
         {
             var errors = new List<Exception>();
+            if (transitions is not null)
+                await AttemptAsync(transitions.StopAsync, errors).ConfigureAwait(false);
             if (ui is not null)
                 await AttemptAsync(ui.StopAsync, errors).ConfigureAwait(false);
             if (scenes is not null)

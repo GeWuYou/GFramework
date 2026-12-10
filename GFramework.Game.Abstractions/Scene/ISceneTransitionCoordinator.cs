@@ -7,7 +7,7 @@ namespace GFramework.Game.Abstractions.Scene;
 ///     协调跨层切换操作（如同时清理或替换 UI、切换 BGM 与替换游戏场景），
 ///     在单一串行转场帷幕内原子执行，并支持在冒烟或无头模式下零延时直通。
 /// </summary>
-public interface ISceneTransitionCoordinator
+public interface ISceneTransitionCoordinator : IAsyncDisposable
 {
     /// <summary>
     ///     获取一个值，指示当前是否有协调转场正在执行。
@@ -41,4 +41,10 @@ public interface ISceneTransitionCoordinator
         Func<CancellationToken, Task<TResult>> transitionAction,
         bool skipAnimation = false,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     关闭新转场准入并等待当前进行中的转场完整收尾（包含帷幕开幕恢复）。
+    /// </summary>
+    /// <returns>所有停止调用共享的同一完成任务。</returns>
+    Task StopAsync();
 }

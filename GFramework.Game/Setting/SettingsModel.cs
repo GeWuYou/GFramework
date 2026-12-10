@@ -48,6 +48,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     private readonly object _saveCoalesceLock = new();
 #endif
     private readonly ConcurrentDictionary<(Type type, int from), ISettingsMigration> _migrations = new();
+    private readonly SemaphoreSlim _saveExecutionGate = new(1, 1);
     private long _requestedSaveRevision;
     private long _completedSaveRevision;
     private TaskCompletionSource? _activeSaveCycle;
@@ -262,8 +263,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     ///     将所有 Settings Data 持久化。
     /// </summary>
     /// <remarks>
-    ///     在进入异步仓储写入前，通过宿主调度器捕获脱离实时对象的独立快照，
-    ///     避免后台序列化期间与主线程上的设置修改产生数据竞争。
+    ///     所有显式 <see cref="SaveAllAsync" /> 与合并保存循环共享同一执行门控 <see cref="_saveExecutionGate" />，
+    ///     确保“宿主线程捕获快照 -> 异步仓储持久化”完整区间严格串行，避免并发写盘以旧快照覆盖新状态。
     ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数（或值类型默认值实例化）与
     ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 生成。
     /// </remarks>
@@ -277,14 +278,23 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     public async Task SaveAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        (IDataLocation location, IData data)[] items = [];
-        await _dispatcher.InvokeAsync(() =>
+        await _saveExecutionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            items = CaptureSaveItems();
-            return Task.CompletedTask;
-        }, cancellationToken).ConfigureAwait(false);
+            (IDataLocation location, IData data)[] items = [];
+            await _dispatcher.InvokeAsync(() =>
+            {
+                items = CaptureSaveItems();
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
 
-        await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
+            await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _saveExecutionGate.Release();
+        }
+
         ObserverNotification.Notify(publishEvent, (object)new SettingsSavedAllEvent(), _logger);
     }
 

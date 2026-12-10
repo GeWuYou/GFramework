@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Threading;
+using GFramework.Core.Architectures;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
+using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
 using GFramework.Game.Scene;
+using GFramework.Game.UI;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GFramework.Game.Tests.Scene;
@@ -25,7 +28,8 @@ public sealed class SceneTransitionCoordinatorTests
     {
         var steps = new List<string>();
         var curtain = new RecordingCurtain(steps);
-        using var coordinator = new SceneTransitionCoordinator(curtain);
+        var coordinator = new SceneTransitionCoordinator(curtain);
+        await using var coordinatorScope = coordinator.ConfigureAwait(false);
         var activeDuringAction = false;
 
         var result = await coordinator.RunAsync(ct =>
@@ -52,7 +56,8 @@ public sealed class SceneTransitionCoordinatorTests
     {
         var steps = new List<string>();
         var curtain = new RecordingCurtain(steps);
-        using var perCallCoordinator = new SceneTransitionCoordinator(curtain);
+        var perCallCoordinator = new SceneTransitionCoordinator(curtain);
+        await using var perCallCoordinatorScope = perCallCoordinator.ConfigureAwait(false);
         await perCallCoordinator.RunAsync(_ =>
         {
             steps.Add("per_call_skip");
@@ -81,7 +86,8 @@ public sealed class SceneTransitionCoordinatorTests
     {
         var steps = new List<string>();
         var curtain = new RecordingCurtain(steps);
-        using var coordinator = new SceneTransitionCoordinator(curtain);
+        var coordinator = new SceneTransitionCoordinator(curtain);
+        await using var coordinatorScope = coordinator.ConfigureAwait(false);
 
         var actionException = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             coordinator.RunAsync(_ => throw new InvalidOperationException("Action boom"))).ConfigureAwait(false);
@@ -94,7 +100,8 @@ public sealed class SceneTransitionCoordinatorTests
         });
 
         var failingCurtain = new RecordingCurtain(steps) { FailOpen = true };
-        using var failingCoordinator = new SceneTransitionCoordinator(failingCurtain);
+        var failingCoordinator = new SceneTransitionCoordinator(failingCurtain);
+        await using var failingCoordinatorScope = failingCoordinator.ConfigureAwait(false);
         var aggregate = await Assert.ThrowsAsync<AggregateException>(() =>
             failingCoordinator.RunAsync(_ => throw new InvalidOperationException("Action boom"))).ConfigureAwait(false);
 
@@ -110,7 +117,8 @@ public sealed class SceneTransitionCoordinatorTests
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var order = new List<string>();
-        using var coordinator = new SceneTransitionCoordinator();
+        var coordinator = new SceneTransitionCoordinator();
+        await using var coordinatorScope = coordinator.ConfigureAwait(false);
 
         var first = coordinator.RunAsync(async ct =>
         {
@@ -145,7 +153,8 @@ public sealed class SceneTransitionCoordinatorTests
         var events = new List<string>();
         var dispatcher = new RecordingDispatcher(events);
         var curtain = new AsyncWorkerCurtain(events);
-        using var coordinator = new SceneTransitionCoordinator(curtain, dispatcher: dispatcher);
+        var coordinator = new SceneTransitionCoordinator(curtain, dispatcher: dispatcher);
+        await using var coordinatorScope = coordinator.ConfigureAwait(false);
 
         await coordinator.RunAsync(async _ =>
         {
@@ -175,7 +184,8 @@ public sealed class SceneTransitionCoordinatorTests
         {
             var observedContexts = new List<SynchronizationContext?>();
             var curtain = new ContextObservingCurtain(observedContexts);
-            using var coordinator = new SceneTransitionCoordinator(curtain);
+            var coordinator = new SceneTransitionCoordinator(curtain);
+            await using var coordinatorScope = coordinator.ConfigureAwait(false);
 
             await coordinator.RunAsync(_ =>
             {
@@ -189,6 +199,215 @@ public sealed class SceneTransitionCoordinatorTests
         finally
         {
             SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="SceneTransitionCoordinator.StopAsync" /> 立即关闭新转场准入、等待在途转场含揭幕完整收尾、
+    ///     拒绝回调内重入调用，并向并发停止方返回同一共享任务。
+    /// </summary>
+    [Test]
+    public async Task StopAsync_Should_DrainInFlightTransition_RejectNewCalls_AndShareStopTask()
+    {
+        var steps = new List<string>();
+        var curtain = new RecordingCurtain(steps);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new SceneTransitionCoordinator(curtain);
+
+        var activeTransition = coordinator.RunAsync(async ct =>
+        {
+            steps.Add("action_start");
+            entered.TrySetResult();
+            var reentrantStop = await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.StopAsync())
+                .ConfigureAwait(false);
+            Assert.That(reentrantStop, Is.Not.Null);
+            await release.Task.ConfigureAwait(false);
+            steps.Add("action_end");
+            _ = ct;
+        });
+
+        await entered.Task.ConfigureAwait(false);
+        var stopFirst = coordinator.StopAsync();
+        var stopSecond = coordinator.StopAsync();
+
+        var disposedException = await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            coordinator.RunAsync(_ => Task.CompletedTask)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(stopSecond, Is.SameAs(stopFirst));
+            Assert.That(stopFirst.IsCompleted, Is.False);
+            Assert.That(disposedException, Is.Not.Null);
+        });
+
+        release.TrySetResult();
+        await Task.WhenAll(activeTransition, stopFirst).ConfigureAwait(false);
+        await coordinator.DisposeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(steps, Is.EqualTo((string[])["close", "action_start", "action_end", "open"]));
+            Assert.That(coordinator.IsTransitioning, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证排队等待中的转场被取消时立即向调用方抛出取消异常，同时既不会与仍在执行的转场重叠，也不会阻塞后续排队转场。
+    /// </summary>
+    [Test]
+    public async Task RunAsync_WhenQueuedWaiterCancels_Should_PreserveSerializationAndNotStallLaterTransition()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        var coordinator = new SceneTransitionCoordinator();
+        await using var coordinatorScope = coordinator.ConfigureAwait(false);
+
+        var first = coordinator.RunAsync(async _ =>
+        {
+            order.Add("first_start");
+            firstEntered.TrySetResult();
+            await releaseFirst.Task.ConfigureAwait(false);
+            order.Add("first_end");
+        });
+
+        await firstEntered.Task.ConfigureAwait(false);
+
+        using var canceledWaiterCts = new CancellationTokenSource();
+        var canceledWaiter = coordinator.RunAsync(_ =>
+        {
+            order.Add("canceled_should_not_run");
+            return Task.CompletedTask;
+        }, cancellationToken: canceledWaiterCts.Token);
+
+        var third = coordinator.RunAsync(_ =>
+        {
+            order.Add("third");
+            return Task.CompletedTask;
+        }, cancellationToken: CancellationToken.None);
+
+        await canceledWaiterCts.CancelAsync().ConfigureAwait(false);
+        var canceledException = await Assert.ThrowsAsync<TaskCanceledException>(() => canceledWaiter)
+            .ConfigureAwait(false);
+        Assert.That(canceledException, Is.Not.Null);
+        Assert.That(third.IsCompleted, Is.False);
+
+        releaseFirst.TrySetResult();
+        await Task.WhenAll(first, third).ConfigureAwait(false);
+
+        Assert.That(order, Is.EqualTo((string[])["first_start", "first_end", "third"]));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GameRuntimeModule" /> 在架构销毁期间先等待 <see cref="ISceneTransitionCoordinator.StopAsync" /> 收尾，
+    ///     再停止 <see cref="IUiService" />，避免在途转场回调访问已拆卸的 UI 与宿主。
+    /// </summary>
+    [Test]
+    public async Task GameRuntimeModule_DestroyAsync_Should_StopTransitionCoordinatorBeforeUiService()
+    {
+        var events = new List<string>();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var route = new UiRoute<string>("hud");
+        var view = new ShutdownOrderView(events);
+        var curtain = new RecordingCurtain(events);
+        var architecture = new TransitionShutdownArchitecture(route, view, curtain);
+
+        await architecture.InitializeAsync().ConfigureAwait(false);
+        var ui = architecture.Services.GetRequiredService<IUiService>();
+        var coordinator = architecture.Services.GetRequiredService<ISceneTransitionCoordinator>();
+        await ui.PushAsync(route, "hud").ConfigureAwait(false);
+
+        var activeTransition = coordinator.RunAsync(async _ =>
+        {
+            events.Add("transition_start");
+            entered.TrySetResult();
+            await release.Task.ConfigureAwait(false);
+            events.Add("transition_end");
+        });
+
+        await entered.Task.ConfigureAwait(false);
+        var destroyTask = architecture.DestroyAsync().AsTask();
+
+        await Task.Delay(25).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(destroyTask.IsCompleted, Is.False);
+            Assert.That(events, Does.Not.Contain("ui_close"));
+        });
+
+        release.TrySetResult();
+        await Task.WhenAll(activeTransition, destroyTask).ConfigureAwait(false);
+
+        Assert.That(
+            events,
+            Is.EqualTo((string[])["close", "transition_start", "transition_end", "open", "ui_close"]));
+    }
+
+    private sealed class ShutdownOrderView(List<string> events) : IUiView
+    {
+        private bool _disposed;
+
+        public bool IsAlive => !_disposed;
+
+        public Task OpenAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task CloseAsync(CancellationToken cancellationToken = default)
+        {
+            events.Add("ui_close");
+            return Task.CompletedTask;
+        }
+
+        public void SetVisible(bool visible)
+        {
+        }
+
+        public void SetActive(bool active)
+        {
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            _disposed = true;
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class NoOpUiHost : IUiHost
+    {
+        public void Attach(IUiView view, int layer, long order)
+        {
+        }
+
+        public void Detach(IUiView view)
+        {
+        }
+
+        public object? CaptureFocus() => null;
+
+        public void Focus(IUiView view)
+        {
+        }
+
+        public void RestoreFocus(object? bookmark)
+        {
+        }
+    }
+
+    private sealed class TransitionShutdownArchitecture(
+        UiRoute<string> route,
+        IUiView view,
+        ISceneTransitionCurtain curtain) : Architecture
+    {
+        protected override void ConfigureServices(IServiceCollection services)
+        {
+            var routes = new UiRegistry().Register(route, (_, _, _) => Task.FromResult(view));
+            var dispatcher = new InlineGameDispatcher();
+            services.AddModule(new GameRuntimeModule(dispatcher, collection =>
+                collection
+                    .AddSceneTransitionCoordinator(curtain, dispatcher: dispatcher)
+                    .AddGameUi(routes, new NoOpUiHost(), dispatcher)));
         }
     }
 

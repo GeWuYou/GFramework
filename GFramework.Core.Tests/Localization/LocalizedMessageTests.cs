@@ -156,4 +156,33 @@ public sealed class LocalizedMessageTests
             Assert.That(json, Does.Not.Contain("\"Boolean\":null"));
         });
     }
+
+    /// <summary>
+    ///     验证不同键、参数数量、参数值、数值类型（整数 vs 浮点）以及 <see langword="null" /> 均被判定为不相等。
+    /// </summary>
+    [Test]
+    public void Equality_Should_DistinguishDifferentKeyCountValueKindAndNull()
+    {
+        var baseline = LocalizedMessage.Of("battle.reward", 1, "gold");
+        var differentKey = LocalizedMessage.Of("battle.penalty", 1, "gold");
+        var differentCount = LocalizedMessage.Of("battle.reward", 1);
+        var differentValue = LocalizedMessage.Of("battle.reward", 2, "gold");
+        var integerArg = LocalizedMessageArg.FromInteger(1);
+        var numberArg = LocalizedMessageArg.FromNumber(1d);
+        var withNumberArg = LocalizedMessage.Of("battle.reward", numberArg, "gold");
+
+        object baselineObject = baseline;
+        object? nullObject = null;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(baseline, Is.Not.EqualTo(differentKey));
+            Assert.That(baseline, Is.Not.EqualTo(differentCount));
+            Assert.That(baseline, Is.Not.EqualTo(differentValue));
+            Assert.That(integerArg, Is.Not.EqualTo(numberArg));
+            Assert.That(baseline, Is.Not.EqualTo(withNumberArg));
+            Assert.That(baseline.Equals((LocalizedMessage?)null), Is.False);
+            Assert.That(baselineObject.Equals(nullObject), Is.False);
+        });
+    }
 }
