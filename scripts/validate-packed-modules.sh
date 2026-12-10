@@ -22,6 +22,7 @@ fi
 
 expected_packages=(
   "GeWuYou.GFramework"
+  "GeWuYou.GFramework.Analyzers"
   "GeWuYou.GFramework.Core"
   "GeWuYou.GFramework.Core.Abstractions"
   "GeWuYou.GFramework.Core.SourceGenerators"

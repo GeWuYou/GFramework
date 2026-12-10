@@ -46,6 +46,8 @@ FORBIDDEN_ATTRIBUTE_NAMES = (
 
 FORBIDDEN_PROJECT_REFERENCE_PREFIX = "GFramework."
 FORBIDDEN_PACKAGE_REFERENCE_PREFIX = "GeWuYou.GFramework."
+FORBIDDEN_BUILD_TIME_MARKERS = ("SourceGenerators", "GFramework.Analyzers")
+FORBIDDEN_BUILD_TIME_MARKERS_FOLDED = tuple(marker.casefold() for marker in FORBIDDEN_BUILD_TIME_MARKERS)
 IN_REPO_META_PACKAGE_ID = "GeWuYou.GFramework"
 SOLUTION_PROJECT_PATTERN = re.compile(r'^Project\([^\n]+?= "[^"]+", "([^"]+\.csproj)"', re.MULTILINE)
 PACKAGE_NAMESPACE = "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"
@@ -108,7 +110,12 @@ def get_runtime_package_ids() -> set[str]:
             elif local_name == "AssemblyName" and not assembly_name:
                 assembly_name = get_xml_text(element)
 
-        resolved_package_id = package_id or f"GeWuYou.{assembly_name or project_name}"
+        resolved_assembly_name = assembly_name or project_name
+        resolved_package_id = (
+            package_id.replace("$(AssemblyName)", resolved_assembly_name).replace("$(MSBuildProjectName)", project_name)
+            if package_id
+            else f"GeWuYou.{resolved_assembly_name}"
+        )
         package_ids.add(resolved_package_id)
 
     return package_ids
@@ -127,11 +134,16 @@ def validate_project_references() -> list[Violation]:
                 continue
 
             include = element.attrib.get("Include", "").strip()
+            include_folded = include.casefold()
             if local_name == "ProjectReference":
-                if FORBIDDEN_PROJECT_REFERENCE_PREFIX not in include or "SourceGenerators" not in include:
+                if FORBIDDEN_PROJECT_REFERENCE_PREFIX.casefold() not in include_folded or not any(
+                    marker in include_folded for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED
+                ):
                     continue
             else:
-                if not include.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX) or "SourceGenerators" not in include:
+                if not include_folded.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX.casefold()) or not any(
+                    marker in include_folded for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED
+                ):
                     continue
 
             violations.append(
@@ -248,12 +260,13 @@ def validate_packed_dependencies(package_dir: Path) -> list[Violation]:
 
         dependency_ids = iter_dependency_ids(nuspec_root)
         for dependency_id in dependency_ids:
-            if not dependency_id.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX) and not dependency_id.startswith(
-                FORBIDDEN_PROJECT_REFERENCE_PREFIX
+            dependency_folded = dependency_id.casefold()
+            if not dependency_folded.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX.casefold()) and not dependency_folded.startswith(
+                FORBIDDEN_PROJECT_REFERENCE_PREFIX.casefold()
             ):
                 continue
 
-            if "SourceGenerators" not in dependency_id:
+            if not any(marker in dependency_folded for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED):
                 continue
 
             violations.append(
@@ -332,14 +345,14 @@ def validate_solution_self_package_references(repo_root: Path = REPO_ROOT) -> li
             if not is_in_repo_package_id(include):
                 continue
 
-            if "sourcegenerators" in include.casefold():
+            if any(marker in include.casefold() for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED):
                 violations.append(
                     Violation(
                         location=normalized_path,
                         message=(
                             f"forbidden solution PackageReference -> {include}; "
-                            'reference in-tree source generator projects via ProjectReference (OutputItemType="Analyzer") '
-                            "to avoid VBCSCompiler GFramework.SourceGenerators.Common assembly collisions"
+                            'reference in-tree source generator/analyzer projects via ProjectReference (OutputItemType="Analyzer") '
+                            "to avoid VBCSCompiler assembly collisions"
                         ),
                     )
                 )

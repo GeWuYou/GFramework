@@ -1,0 +1,131 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using Microsoft.CodeAnalysis;
+
+namespace GFramework.Analyzers.Diagnostics;
+
+/// <summary>
+///     Central registry of all <see cref="DiagnosticDescriptor" /> instances produced by <c>GFramework.Analyzers</c>.
+/// </summary>
+public static class AnalyzerDiagnostics
+{
+    private const string HelpLinkBase = "https://gewuyou.github.io/GFramework/analyzers/";
+
+    /// <summary>
+    ///     Diagnostic reported when a non-generated C# source file exceeds <c>gframework_size.max_file_lines</c>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor FileExceedsMaxLines = new(
+        id: AnalyzerDiagnosticIds.FileExceedsMaxLines,
+        title: "Source file exceeds configured maximum line count",
+        messageFormat: "File '{0}' has {1} {2} lines, exceeding the configured limit of {3}",
+        category: AnalyzerDiagnosticIds.SizeCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Keep individual C# source files focused and below the configured layer line ceiling.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when a multi-file partial type exceeds configured aggregate line or file limits.
+    /// </summary>
+    public static readonly DiagnosticDescriptor PartialTypeExceedsLimit = new(
+        id: AnalyzerDiagnosticIds.PartialTypeExceedsLimit,
+        title: "Partial type exceeds configured aggregate size limit",
+        messageFormat: "Partial type '{0}' spans {1} files with {2} {3} lines, exceeding the configured limit ({4})",
+        category: AnalyzerDiagnosticIds.SizeCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Split overly large multi-file partial types into collaborating domain types rather than hiding growth across partial files.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when a C# file uses a mechanical numbered split filename.
+    /// </summary>
+    public static readonly DiagnosticDescriptor MechanicalSplitFileName = new(
+        id: AnalyzerDiagnosticIds.MechanicalSplitFileName,
+        title: "Avoid mechanical numbered split filenames",
+        messageFormat: "File '{0}' uses a mechanical numbered split suffix; name files by semantic domain or responsibility instead",
+        category: AnalyzerDiagnosticIds.SizeCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Split large files along semantic domain or responsibility boundaries instead of numbered parts.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when code references a namespace forbidden by <c>gframework_arch.forbidden_namespaces</c>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ForbiddenNamespaceDependency = new(
+        id: AnalyzerDiagnosticIds.ForbiddenNamespaceDependency,
+        title: "Type references a forbidden namespace for this architectural layer",
+        messageFormat: "Reference to namespace '{0}' is forbidden by layer rule '{1}'",
+        category: AnalyzerDiagnosticIds.ArchitectureCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Preserve architectural layer boundaries configured via gframework_arch.forbidden_namespaces in .editorconfig.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when code outside a composition root resolves from or injects a DI container.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ServiceLocatorOutsideCompositionRoot = new(
+        id: AnalyzerDiagnosticIds.ServiceLocatorOutsideCompositionRoot,
+        title: "Do not resolve or inject service container outside composition root",
+        messageFormat: "Avoid {0} outside a composition root; inject concrete dependencies via constructors instead",
+        category: AnalyzerDiagnosticIds.ArchitectureCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Business and presentation types should receive dependencies explicitly rather than resolving services through IArchitecture.Services or IServiceProvider.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when a resource lease handle is discarded or dereferenced without capture.
+    /// </summary>
+    public static readonly DiagnosticDescriptor UncapturedResourceLease = new(
+        id: AnalyzerDiagnosticIds.UncapturedResourceLease,
+        title: "Resource lease must be captured and disposed",
+        messageFormat: "Capture and dispose the resource lease returned by '{0}' instead of discarding or dereferencing it inline",
+        category: AnalyzerDiagnosticIds.LifecycleCategory,
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true,
+        description: "Resource handles hold manager reference counts until disposed; failing to capture the handle permanently leaks the lease.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when an event subscription or pause scope handle is silently discarded.
+    /// </summary>
+    public static readonly DiagnosticDescriptor DiscardedLifecycleHandle = new(
+        id: AnalyzerDiagnosticIds.DiscardedLifecycleHandle,
+        title: "Event subscription or pause handle must be captured",
+        messageFormat: "Capture the handle returned by '{0}' so it can be disposed or popped, or assign to '_' to discard explicitly",
+        category: AnalyzerDiagnosticIds.LifecycleCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Ignoring event subscription or pause handles leaks subscriptions or permanently holds pause stack frames.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when <c>ConfigureAwait(false)</c> is called inside a synchronization-context-bound type.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ConfigureAwaitFalseInHostContext = new(
+        id: AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext,
+        title: "Do not use ConfigureAwait(false) in synchronization-context-bound types",
+        messageFormat: "Avoid ConfigureAwait(false) in '{0}' because continuations must preserve the host SynchronizationContext",
+        category: AnalyzerDiagnosticIds.LifecycleCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Godot.Node subclasses, IAsyncArchitectureHost implementations, and files marked require_synchronization_context must not drop the host synchronization context.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when an <c>.editorconfig</c> option for <c>GFramework.Analyzers</c> cannot be parsed.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InvalidConfigurationOption = new(
+        id: AnalyzerDiagnosticIds.InvalidConfigurationOption,
+        title: "Invalid GFramework analyzer option value",
+        messageFormat: "Option '{0}' has invalid value '{1}'; expected {2}",
+        category: AnalyzerDiagnosticIds.ConfigurationCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Fix invalid gframework_size.* or gframework_arch.* .editorconfig option values so rules do not silently fail to apply.",
+        helpLinkUri: HelpLinkBase);
+}

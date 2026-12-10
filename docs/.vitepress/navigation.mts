@@ -111,6 +111,9 @@ const groups = [
     ["生成场景包装","Generate a scene wrapper","source-generators/auto-scene-generator"],
     ["生成集合注册","Generate collection registration","source-generators/auto-register-exported-collections-generator"]
   ]],
+  ["静态分析器", "Analyzers", [
+    ["静态分析器","Analyzers","analyzers/index"]
+  ]],
   ["抽象接口", "Abstractions", [
     ["抽象接口","Abstractions","abstractions/index"],
     ["Core 接口","Core contracts","abstractions/core-abstractions"],
@@ -138,7 +141,7 @@ const main = [
   ["入门", "Get started", "getting-started/index", "getting-started/"],
   ["指南", "Guides", "guides/index", "(guides|core|game|godot|ecs|best-practices)/"],
   ["示例", "Examples", "tutorials/index", "tutorials/"],
-  ["参考", "Reference", "api-reference/index", "(api-reference|abstractions|source-generators|contributor)/|faq|troubleshooting|contributing"]
+  ["参考", "Reference", "api-reference/index", "(api-reference|abstractions|source-generators|analyzers|contributor)/|faq|troubleshooting|contributing"]
 ] as const
 
 export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Config {
