@@ -410,6 +410,46 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotInputBindingStore.ApplyOverrides" /> 遇到保留键时保持现有自定义绑定不变，
+    ///     不回写后端也不触发 <see cref="GodotInputBindingStore.BindingsChanged" />。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_WhenReservedKeyPresent_Should_PreserveCustomBindingWithoutBackendWrite()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var keyEsc = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194305", "Escape");
+
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot([new InputActionBinding("move_left", [keyA])]));
+        var store = new GodotInputBindingStore(
+            backend,
+            new InputRebindOptions
+            {
+                AllowedActions = ["move_left"],
+                IsReserved = static b => string.Equals(b.Code, "key:4194305", StringComparison.Ordinal),
+            });
+
+        _ = store.TrySetPrimaryBinding("move_left", keyQ);
+        var writesBefore = backend.UpdatedActions.Count;
+        var eventsAfterRebind = 0;
+        store.BindingsChanged += (_, _) => eventsAfterRebind++;
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["move_left"] = keyEsc,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("move_left").Bindings[0].Code, Is.EqualTo("key:81"));
+            Assert.That(backend.GetBindings("move_left")[0].Code, Is.EqualTo("key:81"));
+            Assert.That(backend.UpdatedActions.Count, Is.EqualTo(writesBefore));
+            Assert.That(eventsAfterRebind, Is.Zero);
+        });
+    }
+
+    /// <summary>
     ///     测试用的纯托管 InputMap 后端。
     /// </summary>
     /// <remarks>
@@ -444,7 +484,7 @@ public sealed class GodotInputBindingStoreTests
         /// <summary>
         ///     获取调用过 <see cref="SetBindings" /> 的动作名称记录。
         /// </summary>
-        public IReadOnlyList<string> UpdatedActions => _updatedActions;
+        public List<string> UpdatedActions => _updatedActions;
 
         /// <inheritdoc />
         public void SetBindings(string actionName, IReadOnlyList<InputBindingDescriptor> bindings)

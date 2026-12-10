@@ -143,17 +143,28 @@ public sealed class InputBindingStore : IInputBindingStore
     {
         ArgumentNullException.ThrowIfNull(overrides);
 
-        var before = ExportSnapshot();
-        ResetScopedActionsToDefaults();
-
+        var validOverrides = new List<KeyValuePair<string, InputBindingDescriptor>>();
         foreach (var pair in overrides.OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
-            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null)
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
             {
                 continue;
             }
 
-            _ = ApplyPrimaryBindingCore(pair.Key, pair.Value, swapIfTaken: true);
+            if (IsReservedBinding(pair.Value))
+            {
+                return;
+            }
+
+            validOverrides.Add(pair);
+        }
+
+        var before = ExportSnapshot();
+        ResetScopedActionsToDefaults();
+
+        foreach (var pair in validOverrides)
+        {
+            ApplyPrimaryBindingDirect(pair.Key, pair.Value);
         }
 
         NotifyIfChanged(before);
@@ -301,6 +312,33 @@ public sealed class InputBindingStore : IInputBindingStore
             existingOwner,
             previousPrimary,
             binding);
+    }
+
+    private void ApplyPrimaryBindingDirect(string actionName, InputBindingDescriptor binding)
+    {
+        var targetBindings = GetOrCreateBindings(actionName);
+        var previousPrimary = targetBindings.Count > 0 ? targetBindings[0] : null;
+        if (previousPrimary is not null && AreEquivalent(previousPrimary, binding))
+        {
+            return;
+        }
+
+        var existingIndex = targetBindings.FindIndex(existing => AreEquivalent(existing, binding));
+        if (existingIndex > 0)
+        {
+            targetBindings.RemoveAt(existingIndex);
+            targetBindings.Insert(0, binding);
+            return;
+        }
+
+        if (targetBindings.Count > 0)
+        {
+            targetBindings[0] = binding;
+        }
+        else
+        {
+            targetBindings.Add(binding);
+        }
     }
 
     private void ReplaceFromSnapshot(InputBindingSnapshot snapshot)
