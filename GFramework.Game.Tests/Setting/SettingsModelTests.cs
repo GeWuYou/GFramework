@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -556,6 +557,137 @@ public sealed class SettingsModelTests
             Assert.That(liveValue, Is.EqualTo("v2-mutated-value"));
             Assert.That(live.Map.Notes, Is.EqualTo((string[])["v1-note", "v2-mutated-note"]));
         });
+    }
+
+    /// <summary>
+    ///     验证仅含字符串/值字段的可变装箱结构体通过接口保存时，深拷贝快照会创建新的装箱副本并登记 <c>visited</c>，
+    ///     防止仓储等待期间的实时修改泄漏到快照，同时保留快照内部引用别名与普通结构体字段的值复制行为。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataContainsMutableBoxedStringStruct_ShouldCloneBoxAndIsolateMutations()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        IMutableLabelBox liveBox = new MutableLabelStruct("v1-box");
+        var live = new MutableBoxedLabelSettingsData(liveBox, new MutableLabelStruct("v1-inline"));
+        model.RegisterApplicator(new MutableBoxedLabelApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        liveBox.Label = "v2-mutated-box";
+        live.InlineBox = new MutableLabelStruct("v2-mutated-inline");
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (MutableBoxedLabelSettingsData)repository.Captured[nameof(MutableBoxedLabelSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.PrimaryBox, Is.Not.SameAs(liveBox));
+            Assert.That(saved.AliasBox, Is.SameAs(saved.PrimaryBox));
+            Assert.That(saved.PrimaryBox.Label, Is.EqualTo("v1-box"));
+            Assert.That(saved.InlineBox.Label, Is.EqualTo("v1-inline"));
+            Assert.That(liveBox.Label, Is.EqualTo("v2-mutated-box"));
+        });
+    }
+
+    /// <summary>
+    ///     验证自定义比较器引用设置图内对象时，精准字典、派生字典、哈希集合与并发字典克隆均会以同一 <c>visited</c>
+    ///     映射克隆比较器并保持源集合的键等价关系，同时保留内置字符串比较器的原有语义。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataUsesGraphReferencingComparers_ShouldPreserveKeyEquivalenceAcrossCollections()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var anchorKey = new AnchoredKey(1, "p-v1");
+        var otherKey = new AnchoredKey(1, "q-v1");
+        var comparer = new AnchorAwareKeyComparer(anchorKey);
+        var live = new GraphComparerSettingsData(anchorKey, otherKey, comparer);
+        model.RegisterApplicator(new GraphComparerApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        anchorKey.Label = "p-v2";
+        otherKey.Label = "q-v2";
+        live.ExactMap.Clear();
+        live.DerivedMap.Clear();
+        live.ActiveSet.Clear();
+        live.ConcurrentMap.Clear();
+        live.CaseInsensitiveMap["mode"] = "mutated";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (GraphComparerSettingsData)repository.Captured[nameof(GraphComparerSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.AnchorKey, Is.Not.SameAs(anchorKey));
+            Assert.That(saved.OtherKey, Is.Not.SameAs(otherKey));
+            Assert.That(saved.AnchorKey.Label, Is.EqualTo("p-v1"));
+            Assert.That(saved.OtherKey.Label, Is.EqualTo("q-v1"));
+            AssertGraphComparerCollections(saved, comparer);
+        });
+    }
+
+    /// <summary>校验带图内引用比较器的四类集合与内置字符串比较器在快照中的等价关系与实例复用。</summary>
+    /// <param name="saved">捕获到的设置数据快照。</param>
+    /// <param name="liveComparer">实时集合使用的原始自定义比较器。</param>
+    private static void AssertGraphComparerCollections(
+        GraphComparerSettingsData saved,
+        AnchorAwareKeyComparer liveComparer)
+    {
+        Assert.That(saved.ExactMap.Comparer, Is.Not.SameAs(liveComparer));
+        var clonedComparer = saved.ExactMap.Comparer as AnchorAwareKeyComparer;
+        Assert.That(clonedComparer, Is.Not.Null);
+        Assert.That(clonedComparer!.Anchor, Is.SameAs(saved.AnchorKey));
+
+        AssertAnchoredDictionary(saved.ExactMap, saved.AnchorKey, saved.OtherKey);
+        Assert.That(saved.DerivedMap, Is.InstanceOf<DerivedAnchoredKeyMap>());
+        Assert.That(saved.DerivedMap.Comparer, Is.SameAs(clonedComparer));
+        AssertAnchoredDictionary(saved.DerivedMap, saved.AnchorKey, saved.OtherKey);
+
+        Assert.That(saved.ActiveSet.Count, Is.EqualTo(2));
+        Assert.That(saved.ActiveSet.Comparer, Is.SameAs(clonedComparer));
+        Assert.That(saved.ActiveSet.Contains(saved.AnchorKey), Is.True);
+        Assert.That(saved.ActiveSet.Contains(saved.OtherKey), Is.True);
+
+        Assert.That(saved.ConcurrentMap.Comparer, Is.SameAs(clonedComparer));
+        AssertAnchoredDictionary(saved.ConcurrentMap, saved.AnchorKey, saved.OtherKey);
+
+        Assert.That(saved.CaseInsensitiveMap.Comparer, Is.SameAs(StringComparer.OrdinalIgnoreCase));
+        Assert.That(saved.CaseInsensitiveMap.TryGetValue("MODE", out var modeVal), Is.True);
+        Assert.That(modeVal, Is.EqualTo("initial"));
+    }
+
+    /// <summary>校验字典快照完整保留了锚点键与非锚点键两条记录。</summary>
+    /// <param name="map">待校验的字典快照。</param>
+    /// <param name="anchorKey">克隆后的锚点键。</param>
+    /// <param name="otherKey">克隆后的非锚点键。</param>
+    private static void AssertAnchoredDictionary(
+        IReadOnlyDictionary<AnchoredKey, string> map,
+        AnchoredKey anchorKey,
+        AnchoredKey otherKey)
+    {
+        Assert.That(map.Count, Is.EqualTo(2));
+        Assert.That(map.TryGetValue(anchorKey, out var anchorVal), Is.True);
+        Assert.That(anchorVal, Is.EqualTo("anchor-value"));
+        Assert.That(map.TryGetValue(otherKey, out var otherVal), Is.True);
+        Assert.That(otherVal, Is.EqualTo("other-value"));
     }
 
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
@@ -1257,6 +1389,247 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public Type DataType => typeof(DerivedDictionarySettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>用于验证仅含字符串字段的可变装箱结构体克隆契约的测试接口。</summary>
+    private interface IMutableLabelBox
+    {
+        /// <summary>获取或设置可变标签。</summary>
+        string Label
+        {
+            get; set;
+        }
+    }
+
+    /// <summary>仅含单个字符串属性的可变结构体，用于验证通过接口装箱时的独立快照隔离。</summary>
+    /// <param name="label">初始标签。</param>
+    private struct MutableLabelStruct(string label) : IMutableLabelBox
+    {
+        /// <inheritdoc />
+        public string Label { get; set; } = label;
+    }
+
+    /// <summary>同时持有接口装箱结构体别名与普通内联结构体字段的测试设置数据。</summary>
+    /// <param name="boxed">已装箱的可变标签结构体。</param>
+    /// <param name="inlineBox">内联值类型结构体副本。</param>
+    private sealed class MutableBoxedLabelSettingsData(
+        IMutableLabelBox boxed,
+        MutableLabelStruct inlineBox) : ISettingsData
+    {
+        /// <summary>获取主装箱结构体引用。</summary>
+        public IMutableLabelBox PrimaryBox { get; } = boxed;
+
+        /// <summary>获取与主装箱结构体共享同一引用的别名。</summary>
+        public IMutableLabelBox AliasBox { get; } = boxed;
+
+        /// <summary>获取或设置内联结构体字段。</summary>
+        public MutableLabelStruct InlineBox { get; set; } = inlineBox;
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset() => PrimaryBox.Label = "default";
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not MutableBoxedLabelSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有可变装箱结构体设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class MutableBoxedLabelApplicator(MutableBoxedLabelSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(MutableBoxedLabelSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>具有相同业务标识但可由锚点引用区分等价关系的键对象。</summary>
+    /// <param name="id">业务标识。</param>
+    /// <param name="label">可变标签。</param>
+    private sealed class AnchoredKey(int id, string label)
+    {
+        /// <summary>获取业务标识。</summary>
+        public int Id { get; } = id;
+
+        /// <summary>获取或设置可变标签。</summary>
+        public string Label { get; set; } = label;
+    }
+
+    /// <summary>依赖设置图内锚点对象引用的自定义比较器。</summary>
+    /// <param name="anchor">用于区分键等价关系的锚点对象引用。</param>
+    private sealed class AnchorAwareKeyComparer(AnchoredKey anchor) : IEqualityComparer<AnchoredKey>
+    {
+        /// <summary>获取比较器持有的锚点对象引用。</summary>
+        public AnchoredKey Anchor { get; } = anchor;
+
+        /// <inheritdoc />
+        public bool Equals(AnchoredKey? x, AnchoredKey? y)
+        {
+            if (ReferenceEquals(x, y))
+            {
+                return true;
+            }
+
+            if (x is null || y is null)
+            {
+                return false;
+            }
+
+            return x.Id == y.Id && ReferenceEquals(x, Anchor) == ReferenceEquals(y, Anchor);
+        }
+
+        /// <inheritdoc />
+        public int GetHashCode(AnchoredKey obj) => HashCode.Combine(obj.Id, ReferenceEquals(obj, Anchor));
+    }
+
+    /// <summary>使用自定义锚点比较器的派生字典类型。</summary>
+    /// <param name="comparer">键比较器。</param>
+    private sealed class DerivedAnchoredKeyMap(IEqualityComparer<AnchoredKey> comparer)
+        : Dictionary<AnchoredKey, string>(comparer);
+
+    /// <summary>同时包含多种哈希集合与图内引用比较器的测试设置数据。</summary>
+    private sealed class GraphComparerSettingsData : ISettingsData
+    {
+        /// <summary>使用指定锚点键、普通键和比较器初始化测试设置数据。</summary>
+        /// <param name="anchorKey">锚点键实例。</param>
+        /// <param name="otherKey">同 <c>Id</c> 的非锚点键实例。</param>
+        /// <param name="comparer">引用锚点键的自定义比较器。</param>
+        public GraphComparerSettingsData(
+            AnchoredKey anchorKey,
+            AnchoredKey otherKey,
+            AnchorAwareKeyComparer comparer)
+        {
+            AnchorKey = anchorKey;
+            OtherKey = otherKey;
+            ExactMap = new Dictionary<AnchoredKey, string>(comparer)
+            {
+                [anchorKey] = "anchor-value",
+                [otherKey] = "other-value",
+            };
+            DerivedMap = new DerivedAnchoredKeyMap(comparer)
+            {
+                [anchorKey] = "anchor-value",
+                [otherKey] = "other-value",
+            };
+            ActiveSet = new HashSet<AnchoredKey>(comparer)
+            {
+                anchorKey,
+                otherKey,
+            };
+            ConcurrentMap = new ConcurrentDictionary<AnchoredKey, string>(comparer);
+            ConcurrentMap[anchorKey] = "anchor-value";
+            ConcurrentMap[otherKey] = "other-value";
+            CaseInsensitiveMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["mode"] = "initial",
+            };
+        }
+
+        /// <summary>获取锚点键实例。</summary>
+        public AnchoredKey AnchorKey
+        {
+            get;
+        }
+
+        /// <summary>获取同 <c>Id</c> 的非锚点键实例。</summary>
+        public AnchoredKey OtherKey
+        {
+            get;
+        }
+
+        /// <summary>获取精确类型字典。</summary>
+        public Dictionary<AnchoredKey, string> ExactMap
+        {
+            get;
+        }
+
+        /// <summary>获取派生类型字典。</summary>
+        public DerivedAnchoredKeyMap DerivedMap
+        {
+            get;
+        }
+
+        /// <summary>获取哈希集合。</summary>
+        public HashSet<AnchoredKey> ActiveSet
+        {
+            get;
+        }
+
+        /// <summary>获取并发字典。</summary>
+        public ConcurrentDictionary<AnchoredKey, string> ConcurrentMap
+        {
+            get;
+        }
+
+        /// <summary>获取使用内置字符串比较器的字典。</summary>
+        public Dictionary<string, string> CaseInsensitiveMap
+        {
+            get;
+        }
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            ExactMap.Clear();
+            DerivedMap.Clear();
+            ActiveSet.Clear();
+            ConcurrentMap.Clear();
+            CaseInsensitiveMap.Clear();
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not GraphComparerSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有图内引用比较器集合设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class GraphComparerApplicator(GraphComparerSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(GraphComparerSettingsData);
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

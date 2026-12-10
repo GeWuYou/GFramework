@@ -82,12 +82,8 @@ internal static class SettingsSnapshotCloner
             return value;
         }
 
-        if (type.IsValueType && GetCloneableInstanceFields(type).Length == 0)
-        {
-            return value;
-        }
-
-        // 包含装箱结构体在内的所有可变堆对象均按引用身份参与循环引用检测，避免装箱自引用导致无限递归。
+        // 除不可变叶子类型外，包含自定义装箱结构体在内的所有对象都创建独立副本并登记 visited，
+        // 避免通过接口/object 持有的可变装箱结构体（即便仅含值类型或 string 字段）在快照后被实时修改污染。
         if (visited.TryGetValue(value, out var existing))
         {
             return existing;
@@ -202,15 +198,28 @@ internal static class SettingsSnapshotCloner
         if (sourceType == baseType)
         {
             // 重建哈希桶并重新插入深拷贝后的键，避免引用标识键复用旧哈希码导致查找失效。
-            cloned = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
-            visited[source] = cloned;
+            if (IsNonClonedComparer(source.Comparer))
+            {
+                cloned = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
+                visited[source] = cloned;
+            }
+            else
+            {
+                // 先登记 visited 再克隆自定义比较器，避免比较器回指当前字典造成循环递归。
+                cloned = [];
+                visited[source] = cloned;
+                var clonedComparer = CloneComparer(source.Comparer, visited);
+                var freshBase = new Dictionary<TKey, TValue>(source.Count, clonedComparer);
+                CopyDeclaredInstanceFields(freshBase, cloned, baseType);
+            }
         }
         else
         {
-            // 派生字典先浅拷贝保留派生类型与只读字段，再移植空白基类字段并深拷贝派生字段，最后重插条目。
+            // 派生字典先浅拷贝保留派生类型与只读字段，再以克隆后的比较器移植空白基类字段并深拷贝派生字段，最后重插条目。
             cloned = (Dictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
             visited[source] = cloned;
-            var freshBase = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
+            var clonedComparer = CloneComparer(source.Comparer, visited);
+            var freshBase = new Dictionary<TKey, TValue>(source.Count, clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
         }
@@ -236,14 +245,26 @@ internal static class SettingsSnapshotCloner
 
         if (sourceType == baseType)
         {
-            cloned = new HashSet<T>(source.Count, source.Comparer);
-            visited[source] = cloned;
+            if (IsNonClonedComparer(source.Comparer))
+            {
+                cloned = new HashSet<T>(source.Count, source.Comparer);
+                visited[source] = cloned;
+            }
+            else
+            {
+                cloned = [];
+                visited[source] = cloned;
+                var clonedComparer = CloneComparer(source.Comparer, visited);
+                var freshBase = new HashSet<T>(source.Count, clonedComparer);
+                CopyDeclaredInstanceFields(freshBase, cloned, baseType);
+            }
         }
         else
         {
             cloned = (HashSet<T>)_memberwiseCloneInvoker(source);
             visited[source] = cloned;
-            var freshBase = new HashSet<T>(source.Count, source.Comparer);
+            var clonedComparer = CloneComparer(source.Comparer, visited);
+            var freshBase = new HashSet<T>(source.Count, clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
         }
@@ -269,14 +290,26 @@ internal static class SettingsSnapshotCloner
         // ConcurrentDictionary<TKey, TValue>.Comparer 在 .NET 8.0+ 均可用（与项目最低目标框架 net8.0 一致）。
         if (sourceType == baseType)
         {
-            cloned = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
-            visited[source] = cloned;
+            if (IsNonClonedComparer(source.Comparer))
+            {
+                cloned = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
+                visited[source] = cloned;
+            }
+            else
+            {
+                cloned = new ConcurrentDictionary<TKey, TValue>();
+                visited[source] = cloned;
+                var clonedComparer = CloneComparer(source.Comparer, visited);
+                var freshBase = new ConcurrentDictionary<TKey, TValue>(clonedComparer);
+                CopyDeclaredInstanceFields(freshBase, cloned, baseType);
+            }
         }
         else
         {
             cloned = (ConcurrentDictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
             visited[source] = cloned;
-            var freshBase = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
+            var clonedComparer = CloneComparer(source.Comparer, visited);
+            var freshBase = new ConcurrentDictionary<TKey, TValue>(clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
         }
@@ -289,6 +322,29 @@ internal static class SettingsSnapshotCloner
         }
 
         return cloned;
+    }
+
+    private static IEqualityComparer<T>? CloneComparer<T>(
+        IEqualityComparer<T>? comparer,
+        Dictionary<object, object> visited)
+    {
+        if (comparer is null || IsNonClonedComparer(comparer))
+        {
+            return comparer;
+        }
+
+        return (IEqualityComparer<T>)CloneValue(comparer, visited)!;
+    }
+
+    private static bool IsNonClonedComparer<T>(IEqualityComparer<T> comparer)
+    {
+        if (ReferenceEquals(comparer, EqualityComparer<T>.Default) ||
+            ReferenceEquals(comparer, ReferenceEqualityComparer.Instance))
+        {
+            return true;
+        }
+
+        return IsNonClonedLeafType(comparer.GetType());
     }
 
     private static void CopyDeclaredInstanceFields(object source, object target, Type declaringType)
@@ -478,7 +534,8 @@ internal static class SettingsSnapshotCloner
             return true;
         }
 
-        return typeof(Delegate).IsAssignableFrom(type) ||
+        return type == typeof(ReferenceEqualityComparer) ||
+               typeof(Delegate).IsAssignableFrom(type) ||
                typeof(Type).IsAssignableFrom(type) ||
                typeof(MemberInfo).IsAssignableFrom(type) ||
                typeof(Assembly).IsAssignableFrom(type) ||
