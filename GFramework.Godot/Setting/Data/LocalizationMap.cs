@@ -69,62 +69,77 @@ public class LocalizationMap
     ///     解析用户保存的语言值对应的 Godot locale。
     /// </summary>
     /// <remarks>
-    ///     优先匹配映射表中的精确键和忽略大小写键；若未命中，则尝试识别常见标准 locale 码
-    ///     （如 <c>zh_CN</c>、<c>zh-CN</c>、<c>zh</c>、<c>en</c>、<c>en_US</c>），但仅在目标值存在于当前映射表中时采用。
+    ///     优先匹配当前映射表的键与值；未命中时先检查对侧映射共享键，再在当前映射表内按常见标准 locale 别名解析，
+    ///     最后回退为对侧映射的共享键别名，既支持双表不同键配置，也保持自定义框架语言码与 Godot locale 一致。
     /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的 Godot locale；未知值时回退为英文。</returns>
     public string ResolveGodotLocale(string? storedLanguage)
     {
-        if (string.IsNullOrWhiteSpace(storedLanguage))
-        {
-            return DefaultGodotLocale;
-        }
-
-        var trimmed = storedLanguage.Trim();
-        if (TryResolveFromMap(_languageMap, trimmed, out var mapped))
-        {
-            return mapped;
-        }
-
-        if (TryResolveCanonicalKey(trimmed, out var matchedKey) &&
-            _languageMap.TryGetValue(matchedKey, out var canonical))
-        {
-            return canonical;
-        }
-
-        return DefaultGodotLocale;
+        return ResolveFromMaps(_languageMap, _frameworkLanguageMap, storedLanguage, DefaultGodotLocale);
     }
 
     /// <summary>
     ///     解析用户保存的语言值对应的框架语言码。
     /// </summary>
     /// <remarks>
-    ///     优先匹配映射表中的精确键和忽略大小写键；若未命中，则尝试识别常见标准 locale 码与框架语言码，
-    ///     并通过对应的统一映射键读取配置值，避免 Godot locale 与框架语言码解析不一致。
+    ///     优先匹配当前映射表的键与值；未命中时先检查对侧映射共享键，再在当前映射表内按常见标准 locale 别名解析，
+    ///     最后回退为对侧映射的共享键别名，既支持双表不同键配置，也保持自定义框架语言码与 Godot locale 一致。
     /// </remarks>
     /// <param name="storedLanguage">设置系统中保存的语言值。</param>
     /// <returns>对应的框架语言码；未知值时回退为英文。</returns>
     public string ResolveFrameworkLanguage(string? storedLanguage)
     {
+        return ResolveFromMaps(_frameworkLanguageMap, _languageMap, storedLanguage, DefaultFrameworkLanguage);
+    }
+
+    private static string ResolveFromMaps(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
+        string? storedLanguage,
+        string defaultValue)
+    {
         if (string.IsNullOrWhiteSpace(storedLanguage))
         {
-            return DefaultFrameworkLanguage;
+            return defaultValue;
         }
 
         var trimmed = storedLanguage.Trim();
-        if (TryResolveFromMap(_frameworkLanguageMap, trimmed, out var mapped))
+        if (TryResolveFromMap(targetMap, trimmed, out var mapped))
         {
             return mapped;
         }
 
-        if (TryResolveCanonicalKey(trimmed, out var matchedKey) &&
-            _frameworkLanguageMap.TryGetValue(matchedKey, out var canonical))
+        if (TryFindValueByValue(targetMap, trimmed, out var exactValue))
         {
-            return canonical;
+            return exactValue;
         }
 
-        return DefaultFrameworkLanguage;
+        if (TryResolveSharedPeerKey(targetMap, peerMap, trimmed, out var peerMapped))
+        {
+            return peerMapped;
+        }
+
+        Func<string, bool>? groupMatcher = IsEnglishLocale(trimmed)
+            ? IsEnglishLocale
+            : IsSimplifiedChineseLocale(trimmed)
+                ? IsSimplifiedChineseLocale
+                : null;
+
+        if (groupMatcher is not null)
+        {
+            if (TryFindValueByPredicate(targetMap, groupMatcher, out var canonicalValue))
+            {
+                return canonicalValue;
+            }
+
+            if (TryResolveSharedPeerKeyByPredicate(targetMap, peerMap, groupMatcher, out var sharedPeerValue))
+            {
+                return sharedPeerValue;
+            }
+        }
+
+        return defaultValue;
     }
 
     private static bool TryResolveFromMap(
@@ -150,69 +165,80 @@ public class LocalizationMap
         return false;
     }
 
-    private bool TryResolveCanonicalKey(string input, out string matchedKey)
-    {
-        if (TryFindKeyByValue(_languageMap, input, out matchedKey) ||
-            TryFindKeyByValue(_frameworkLanguageMap, input, out matchedKey))
-        {
-            return true;
-        }
-
-        Func<string, bool>? groupMatcher = IsEnglishLocale(input)
-            ? IsEnglishLocale
-            : IsSimplifiedChineseLocale(input)
-                ? IsSimplifiedChineseLocale
-                : null;
-
-        if (groupMatcher is null)
-        {
-            matchedKey = string.Empty;
-            return false;
-        }
-
-        if (TryFindKeyByPredicate(_languageMap, groupMatcher, out matchedKey) ||
-            TryFindKeyByPredicate(_frameworkLanguageMap, groupMatcher, out matchedKey))
-        {
-            return true;
-        }
-
-        matchedKey = string.Empty;
-        return false;
-    }
-
-    private static bool TryFindKeyByValue(
+    private static bool TryFindValueByValue(
         Dictionary<string, string> map,
         string input,
-        out string matchedKey)
+        out string value)
     {
         foreach (var pair in map)
         {
             if (string.Equals(pair.Value, input, StringComparison.OrdinalIgnoreCase))
             {
-                matchedKey = pair.Key;
+                value = pair.Value;
                 return true;
             }
         }
 
-        matchedKey = string.Empty;
+        value = string.Empty;
         return false;
     }
 
-    private static bool TryFindKeyByPredicate(
+    private static bool TryResolveSharedPeerKey(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
+        string input,
+        out string value)
+    {
+        foreach (var pair in peerMap)
+        {
+            if ((string.Equals(pair.Key, input, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(pair.Value, input, StringComparison.OrdinalIgnoreCase)) &&
+                targetMap.TryGetValue(pair.Key, out var targetValue))
+            {
+                value = targetValue;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryFindValueByPredicate(
         Dictionary<string, string> map,
         Func<string, bool> predicate,
-        out string matchedKey)
+        out string value)
     {
         foreach (var pair in map)
         {
             if (predicate(pair.Key) || predicate(pair.Value))
             {
-                matchedKey = pair.Key;
+                value = pair.Value;
                 return true;
             }
         }
 
-        matchedKey = string.Empty;
+        value = string.Empty;
+        return false;
+    }
+
+    private static bool TryResolveSharedPeerKeyByPredicate(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
+        Func<string, bool> predicate,
+        out string value)
+    {
+        foreach (var pair in peerMap)
+        {
+            if ((predicate(pair.Key) || predicate(pair.Value)) &&
+                targetMap.TryGetValue(pair.Key, out var targetValue))
+            {
+                value = targetValue;
+                return true;
+            }
+        }
+
+        value = string.Empty;
         return false;
     }
 

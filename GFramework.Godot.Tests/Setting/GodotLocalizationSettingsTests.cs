@@ -179,6 +179,60 @@ public sealed class GodotLocalizationSettingsTests
         });
     }
 
+    /// <summary>
+    ///     验证两个映射表使用不同键（如 <c>Chinese</c> 与 <c>简体中文</c>）时，两侧仍各自保留标准 locale 解析。
+    /// </summary>
+    [Test]
+    public void LocalizationMap_CustomMapsWithDisjointKeys_ShouldResolveEachDictionaryCanonically()
+    {
+        var customMap = new LocalizationMap(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["Chinese"] = "zh_CN",
+                ["English"] = "en",
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["简体中文"] = "zhs",
+                ["English"] = "eng",
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(customMap.ResolveGodotLocale("zh_CN"), Is.EqualTo("zh_CN"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh_CN"), Is.EqualTo("zhs"));
+            Assert.That(customMap.ResolveGodotLocale("zh-Hans"), Is.EqualTo("zh_CN"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh-Hans"), Is.EqualTo("zhs"));
+        });
+    }
+
+    /// <summary>
+    ///     验证自定义框架语言码为非标准标识但与 Godot 映射共享同一键时，标准 locale 别名可通过共享键解析到一致目标。
+    /// </summary>
+    [Test]
+    public void LocalizationMap_CustomMapsWithOpaqueFrameworkCode_ShouldResolveViaSharedKey()
+    {
+        var customMap = new LocalizationMap(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["CN"] = "zh_CN",
+                ["EN"] = "en",
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["CN"] = "custom_cn",
+                ["EN"] = "custom_en",
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(customMap.ResolveGodotLocale("zh_CN"), Is.EqualTo("zh_CN"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh_CN"), Is.EqualTo("custom_cn"));
+            Assert.That(customMap.ResolveGodotLocale("zh-Hans"), Is.EqualTo("zh_CN"));
+            Assert.That(customMap.ResolveFrameworkLanguage("zh-Hans"), Is.EqualTo("custom_cn"));
+        });
+    }
+
     private static GodotLocalizationSettings CreateApplicator(
         string language,
         ILocalizationManager manager,
