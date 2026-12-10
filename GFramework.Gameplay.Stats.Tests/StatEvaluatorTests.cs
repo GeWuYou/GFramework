@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using NUnit.Framework;
 
 namespace GFramework.Gameplay.Stats.Tests;
@@ -126,6 +127,25 @@ public sealed class StatEvaluatorTests
                 StatEvaluator.EvaluateWithTrace(5f, [StatOperation.Add(1f), StatOperation.Multiply(2f)], ["only-one"]));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 StatEvaluator.EvaluateWithTrace(5f, [new((StatOperationKind)99, 1f)]));
+        });
+    }
+
+    /// <summary>StatEvaluationTrace defensively copies caller-supplied step lists so later mutations cannot alter Steps.</summary>
+    [Test]
+    public void StatEvaluationTraceConstructorDefensivelyCopiesSteps()
+    {
+        var mutableSteps = new List<StatTraceEntry>
+        {
+            new(0, StatOperation.Add(5f), 10f, 15f, "bonus"),
+        };
+
+        var trace = new StatEvaluationTrace(10f, 15f, mutableSteps);
+        mutableSteps.Clear();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(trace.Steps, Has.Count.EqualTo(1));
+            Assert.That(trace.Steps[0].OutputValue, Is.EqualTo(15f));
         });
     }
 }

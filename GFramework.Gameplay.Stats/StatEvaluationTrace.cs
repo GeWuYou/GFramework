@@ -13,7 +13,10 @@ namespace GFramework.Gameplay.Stats;
 /// </remarks>
 public sealed class StatEvaluationTrace
 {
-    /// <summary>Initializes an immutable stat evaluation trace.</summary>
+    private static readonly IReadOnlyList<StatTraceEntry> _emptySteps =
+        Array.AsReadOnly(Array.Empty<StatTraceEntry>());
+
+    /// <summary>Initializes an immutable stat evaluation trace by defensively copying <paramref name="steps" />.</summary>
     /// <param name="baseValue">The initial value before any operations.</param>
     /// <param name="finalValue">The evaluated value after all operations.</param>
     /// <param name="steps">The ordered per-step trace entries.</param>
@@ -23,7 +26,33 @@ public sealed class StatEvaluationTrace
         ArgumentNullException.ThrowIfNull(steps);
         BaseValue = baseValue;
         FinalValue = finalValue;
-        Steps = steps;
+        if (steps.Count == 0)
+        {
+            Steps = _emptySteps;
+        }
+        else
+        {
+            var copy = new StatTraceEntry[steps.Count];
+            for (var i = 0; i < steps.Count; i++)
+            {
+                copy[i] = steps[i];
+            }
+
+            Steps = Array.AsReadOnly(copy);
+        }
+    }
+
+    /// <summary>
+    ///     Initializes a trace directly over a freshly allocated array owned exclusively by this instance.
+    /// </summary>
+    /// <param name="baseValue">The initial value before any operations.</param>
+    /// <param name="finalValue">The evaluated value after all operations.</param>
+    /// <param name="ownedSteps">Freshly allocated step array not exposed to callers.</param>
+    internal StatEvaluationTrace(float baseValue, float finalValue, StatTraceEntry[] ownedSteps)
+    {
+        BaseValue = baseValue;
+        FinalValue = finalValue;
+        Steps = ownedSteps.Length == 0 ? _emptySteps : Array.AsReadOnly(ownedSteps);
     }
 
     /// <summary>Gets the initial value before any operations.</summary>

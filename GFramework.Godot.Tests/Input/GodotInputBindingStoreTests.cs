@@ -384,6 +384,32 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证通过 <see cref="GodotInputBindingStore.MergeSnapshot" /> 临时新增的运行时动作，
+    ///     在 <see cref="GodotInputBindingStore.ApplyOverrides" /> 恢复默认时也会从底层后端一并清理，不再回流复活。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_WhenRuntimeMergedActionRemoved_Should_ResetRemovedActionInBackend()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyF9 = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194340", "F9");
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot([new InputActionBinding("move_left", [keyA])]));
+        var store = new GodotInputBindingStore(backend);
+
+        store.MergeSnapshot(new InputBindingSnapshot([new InputActionBinding("runtime_temp", [keyF9])]));
+        Assert.That(store.GetBindings("runtime_temp").Bindings, Has.Count.EqualTo(1));
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal));
+
+        var snapshot = store.ExportSnapshot();
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshot.Actions.Any(a => string.Equals(a.ActionName, "runtime_temp", StringComparison.Ordinal)), Is.False);
+            Assert.That(backend.GetBindings("runtime_temp"), Is.Empty);
+        });
+    }
+
+    /// <summary>
     ///     测试用的纯托管 InputMap 后端。
     /// </summary>
     /// <remarks>

@@ -211,7 +211,8 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     }
 
     /// <summary>
-    ///     仅将前后快照之间发生实际变更的动作写回底层后端，避免全表覆盖无关动作或清除未映射的原生事件。
+    ///     仅将前后快照之间发生实际变更（含新增、修改与移除）的动作同步回底层后端，
+    ///     避免全表覆盖无关动作或清除未映射的原生事件。
     /// </summary>
     /// <param name="before">修改前快照。</param>
     /// <param name="after">修改后快照。</param>
@@ -221,6 +222,18 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
             static action => action.ActionName,
             static action => action.Bindings,
             StringComparer.Ordinal);
+        var remainingActions = after.Actions
+            .Select(static action => action.ActionName)
+            .ToHashSet(StringComparer.Ordinal);
+
+        // 先复位或移除已在内存状态中消失的运行时动作，避免 ReloadFromBackend 将旧绑定重新读回。
+        foreach (var previousAction in before.Actions)
+        {
+            if (!remainingActions.Contains(previousAction.ActionName))
+            {
+                _backend.ResetAction(previousAction.ActionName);
+            }
+        }
 
         foreach (var actionBinding in after.Actions)
         {

@@ -56,7 +56,7 @@ public static class StatEvaluator
 
         if (operations.IsEmpty)
         {
-            return new StatEvaluationTrace(baseValue, baseValue, Array.AsReadOnly(_emptySteps));
+            return new StatEvaluationTrace(baseValue, baseValue, _emptySteps);
         }
 
         var steps = new StatTraceEntry[operations.Length];
@@ -71,7 +71,7 @@ public static class StatEvaluator
             value = nextValue;
         }
 
-        return new StatEvaluationTrace(baseValue, value, Array.AsReadOnly(steps));
+        return new StatEvaluationTrace(baseValue, value, steps);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -131,6 +131,35 @@ public sealed class VersionedDocumentStoreTests
     }
 
     /// <summary>
+    ///     验证指向同一底层 <see cref="IStorage" /> 与键的两个独立 <see cref="VersionedDocumentStore{T}" /> 实例
+    ///     并发使用相同预期指纹保存时，严格只允许一个成功，另一个返回 <see cref="DocumentSaveStatus.Conflict" />。
+    /// </summary>
+    [Test]
+    public async Task SaveAsync_WhenTwoStoreInstancesRaceWithSameFingerprint_Should_AllowOnlyOneSave()
+    {
+        var storage = new InMemoryStorage();
+        using var firstStore = CreateStore(storage);
+        using var secondStore = CreateStore(storage);
+
+        var initial = await firstStore.SaveAsync(new ProfileDoc(2, "Initial")).ConfigureAwait(false);
+        var saveTasks = new[]
+        {
+            Task.Run(() => firstStore.SaveAsync(new ProfileDoc(2, "WriterA"), expectedFingerprint: initial.Fingerprint)),
+            Task.Run(() => secondStore.SaveAsync(new ProfileDoc(2, "WriterB"), expectedFingerprint: initial.Fingerprint)),
+        };
+
+        var results = await Task.WhenAll(saveTasks).ConfigureAwait(false);
+        var finalLoad = await firstStore.LoadAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(results.Count(static r => r.Status == DocumentSaveStatus.Saved), Is.EqualTo(1));
+            Assert.That(results.Count(static r => r.Status == DocumentSaveStatus.Conflict), Is.EqualTo(1));
+            Assert.That(finalLoad.IsValid, Is.True);
+        });
+    }
+
+    /// <summary>
     ///     验证底层 I/O 异常映射为 <see cref="DocumentLoadStatus.ReadFailed" />、<see cref="DocumentSaveStatus.WriteFailed" /> 与删除失败结果，
     ///     以及非 <see cref="IStorageBackup" /> 存储被构造期拒绝。
     /// </summary>

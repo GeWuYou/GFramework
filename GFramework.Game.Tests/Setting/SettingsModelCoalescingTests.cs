@@ -83,6 +83,50 @@ public sealed class SettingsModelCoalescingTests
     }
 
     /// <summary>
+    ///     验证预取消的 <see cref="CancellationToken" /> 会立即拒绝 <see cref="SettingsModel{TRepository}.RequestSaveAsync" /> 与
+    ///     <see cref="SettingsModel{TRepository}.FlushAsync" /> 且不发起写入；取消进行中等待仅取消调用方等待，不中止已受理的写盘。
+    /// </summary>
+    [Test]
+    public async Task RequestSaveAsync_And_FlushAsync_Cancellation_Should_CancelOnlyWaiterWithoutAbortingAcceptedWrite()
+    {
+        var repository = new GatedSettingsRepository();
+        var model = new SettingsModel<GatedSettingsRepository>(new DefaultSettingsLocationProvider(), repository);
+        var audio = model.GetData<AudioSettings>();
+        audio.MasterVolume = 0.75f;
+
+        using var preCanceled = new CancellationTokenSource();
+        await preCanceled.CancelAsync().ConfigureAwait(false);
+        Assert.Throws<OperationCanceledException>(() => model.RequestSaveAsync(preCanceled.Token).GetAwaiter().GetResult());
+        Assert.Throws<OperationCanceledException>(() => model.FlushAsync(preCanceled.Token).GetAwaiter().GetResult());
+        Assert.That(repository.WriteCount, Is.Zero);
+
+        using var waiterCts = new CancellationTokenSource();
+        var waitTask = model.RequestSaveAsync(waiterCts.Token);
+        await repository.WaitForFirstWriteStartedAsync().ConfigureAwait(false);
+
+        using var flushCts = new CancellationTokenSource();
+        var flushWaitTask = model.FlushAsync(flushCts.Token);
+
+        await waiterCts.CancelAsync().ConfigureAwait(false);
+        await flushCts.CancelAsync().ConfigureAwait(false);
+
+        var requestCanceled = await Assert.ThrowsAsync<TaskCanceledException>(() => waitTask).ConfigureAwait(false);
+        var flushCanceled = await Assert.ThrowsAsync<TaskCanceledException>(() => flushWaitTask).ConfigureAwait(false);
+
+        // Release the gated write and verify the accepted write still completes and persists cleanly.
+        repository.ReleaseFirstWrite();
+        await model.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requestCanceled, Is.Not.Null);
+            Assert.That(flushCanceled, Is.Not.Null);
+            Assert.That(repository.WriteCount, Is.EqualTo(1));
+            Assert.That(repository.SavedMasterVolumes, Is.EqualTo((float[])[0.75f]));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="InputBindingsSettings" /> 经由 <see cref="UnifiedSettingsDataRepository" />、
     ///     <see cref="InMemoryStorage" /> 与 <see cref="DefaultSettingsLocationProvider" /> 完整往返且克隆隔离。
     /// </summary>

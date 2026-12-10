@@ -109,18 +109,24 @@ public static class GameServiceCollectionExtensions
     /// <param name="defaultSkipAnimation">
     ///     When <see langword="true" />, transitions bypass curtain animations by default (for headless or smoke runs).
     /// </param>
+    /// <param name="dispatcher">
+    ///     Optional host dispatcher ensuring curtain and transition callbacks execute on the owning thread.
+    ///     When omitted, the coordinator resolves an optional <see cref="IGameDispatcher" /> from DI or preserves caller context.
+    /// </param>
     /// <returns>The same collection.</returns>
     public static IServiceCollection AddSceneTransitionCoordinator(
         this IServiceCollection services,
         ISceneTransitionCurtain? curtain = null,
-        bool defaultSkipAnimation = false)
+        bool defaultSkipAnimation = false,
+        IGameDispatcher? dispatcher = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<ISceneTransitionCoordinator>(provider =>
             new SceneTransitionCoordinator(
                 curtain,
                 defaultSkipAnimation,
-                provider.GetService<ILogger<SceneTransitionCoordinator>>()));
+                provider.GetService<ILogger<SceneTransitionCoordinator>>(),
+                dispatcher ?? provider.GetService<IGameDispatcher>()));
         return services;
     }
 }

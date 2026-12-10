@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Threading;
+using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Runtime;
 using GFramework.Game.Scene;
@@ -135,6 +136,62 @@ public sealed class SceneTransitionCoordinatorTests
         Assert.That(order, Is.EqualTo((string[])["first_start", "first_end", "second"]));
     }
 
+    /// <summary>
+    ///     验证提供 <see cref="IGameDispatcher" /> 时，闭幕、核心动作与开幕全部通过宿主调度器执行，不会落到工作线程。
+    /// </summary>
+    [Test]
+    public async Task RunAsync_WithDispatcher_Should_DispatchCurtainAndActionOnHost()
+    {
+        var events = new List<string>();
+        var dispatcher = new RecordingDispatcher(events);
+        var curtain = new AsyncWorkerCurtain(events);
+        using var coordinator = new SceneTransitionCoordinator(curtain, dispatcher: dispatcher);
+
+        await coordinator.RunAsync(async _ =>
+        {
+            await Task.Yield();
+            events.Add("action");
+        }).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.DispatchCount, Is.EqualTo(3));
+            Assert.That(
+                events,
+                Is.EqualTo((string[])["dispatch", "close", "dispatch", "action", "dispatch", "open"]));
+        });
+    }
+
+    /// <summary>
+    ///     验证未注入调度器时，跨异步 <see cref="ISceneTransitionCurtain.CloseAsync" /> 等待后仍保留调用方的 <see cref="SynchronizationContext" />。
+    /// </summary>
+    [Test]
+    public async Task RunAsync_WithoutDispatcher_Should_PreserveCallerSynchronizationContext()
+    {
+        var hostContext = new TrackingSynchronizationContext();
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(hostContext);
+        try
+        {
+            var observedContexts = new List<SynchronizationContext?>();
+            var curtain = new ContextObservingCurtain(observedContexts);
+            using var coordinator = new SceneTransitionCoordinator(curtain);
+
+            await coordinator.RunAsync(_ =>
+            {
+                observedContexts.Add(SynchronizationContext.Current);
+                return Task.CompletedTask;
+            }).ConfigureAwait(false);
+
+            Assert.That(observedContexts, Has.Count.EqualTo(3));
+            Assert.That(observedContexts, Has.All.SameAs(hostContext));
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
     private sealed class RecordingCurtain(List<string> steps) : ISceneTransitionCurtain
     {
         public bool FailOpen
@@ -158,6 +215,69 @@ public sealed class SceneTransitionCoordinatorTests
             }
 
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingDispatcher(List<string> events) : IGameDispatcher
+    {
+        public int DispatchCount
+        {
+            get;
+            private set;
+        }
+
+        public Task InvokeAsync(Func<Task> action, CancellationToken cancellationToken = default)
+        {
+            DispatchCount++;
+            events.Add("dispatch");
+            return action();
+        }
+    }
+
+    private sealed class AsyncWorkerCurtain(List<string> events) : ISceneTransitionCurtain
+    {
+        public async Task CloseAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
+            events.Add("close");
+        }
+
+        public async Task OpenAsync(CancellationToken cancellationToken = default)
+        {
+            await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
+            events.Add("open");
+        }
+    }
+
+    private sealed class ContextObservingCurtain(List<SynchronizationContext?> observedContexts) : ISceneTransitionCurtain
+    {
+        public async Task CloseAsync(CancellationToken cancellationToken = default)
+        {
+            observedContexts.Add(SynchronizationContext.Current);
+            await Task.Run(static () => { }, cancellationToken).ConfigureAwait(false);
+        }
+
+        public Task OpenAsync(CancellationToken cancellationToken = default)
+        {
+            observedContexts.Add(SynchronizationContext.Current);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TrackingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
         }
     }
 }

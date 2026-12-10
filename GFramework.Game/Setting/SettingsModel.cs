@@ -333,6 +333,14 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
         return cancellationToken.CanBeCanceled ? cycleTask.WaitAsync(cancellationToken) : cycleTask;
     }
 
+    /// <summary>
+    ///     在已持有 <see cref="_saveCoalesceLock" /> 的前提下确保存在唯一的活动合并保存循环。
+    /// </summary>
+    /// <remarks>
+    ///     必须在锁内完成空判断、赋值与启动，保证任何时刻至多只有一个后台写盘循环在运行，
+    ///     防止并发调用方在旧循环刚退出与新循环创建之间产生双重写盘或漏写修订的竞态。
+    /// </remarks>
+    /// <returns>当前活动保存周期的共享完成任务。</returns>
     private Task EnsureCoalescedSaveCycleLocked()
     {
         if (_activeSaveCycle is not null)
@@ -346,6 +354,19 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
         return completion.Task;
     }
 
+    /// <summary>
+    ///     串行消费合并保存修订队列，直至所有新提交的修改均成功持久化，或在写入失败时保留脏修订供后续重试。
+    /// </summary>
+    /// <remarks>
+    ///     核心不变量：
+    ///     1. 每轮写入前在锁内快照目标修订号 <c>targetRevision</c>；只有当 <see cref="SaveAllAsync" /> 成功返回后，
+    ///        才在锁内推进 <see cref="_completedSaveRevision" />，确保写入中发生的后续修改不会被误记为已落盘。
+    ///     2. 仅当锁内观察到 <c>_requestedSaveRevision == _completedSaveRevision</c> 时才清空 <see cref="_activeSaveCycle" /> 并退出，
+    ///        因此等待中的调用方拿到的任务必然覆盖其提交的修订。
+    ///     3. 若某轮写入抛出异常，锁内清空 <see cref="_activeSaveCycle" /> 但刻意不推进 <see cref="_completedSaveRevision" />，
+    ///        使失败状态通过 <paramref name="completion" /> 暴露给当前等待者，同时保留未落盘修订以便后续 <see cref="FlushAsync" /> 或 <see cref="RequestSaveAsync" /> 重试。
+    /// </remarks>
+    /// <param name="completion">本轮合并保存周期共享的完成源。</param>
     private async Task RunCoalescedSaveLoopAsync(TaskCompletionSource completion)
     {
         try
@@ -364,6 +385,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
                     targetRevision = _requestedSaveRevision;
                 }
 
+                // 已受理的写盘循环使用 CancellationToken.None 跑完，避免单个等待者取消导致落盘中断。
                 await SaveAllAsync(CancellationToken.None).ConfigureAwait(false);
 
                 lock (_saveCoalesceLock)
@@ -381,6 +403,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
         }
         catch (Exception exception)
         {
+            // 仅释放当前周期引用而不推进 _completedSaveRevision，保留脏状态以支持后续 FlushAsync 重试。
             lock (_saveCoalesceLock)
             {
                 _activeSaveCycle = null;

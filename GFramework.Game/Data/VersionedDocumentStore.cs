@@ -17,8 +17,10 @@ namespace GFramework.Game.Data;
 /// <remarks>
 ///     该类型在调用方提供的 <see cref="IStorage" />（必须同时实现 <see cref="IStorageBackup" />）之上，
 ///     使用显式序列化/解析委托（天然支持 <c>System.Text.Json</c> 源生成且零反射），统一封装状态区分、
-///     进程内串行化以及基于 SHA-256 指纹的乐观锁确认覆写。
-///     调用方保留底层 <see cref="IStorage" /> 的所有权；<see cref="Dispose" /> 仅释放内部并发闸门。
+///     进程内按键串行化以及基于 SHA-256 指纹的乐观锁确认覆写。
+///     所有共享同一 <see cref="IStorage" /> 实例与相同键的 <see cref="VersionedDocumentStore{T}" /> 会自动共享同一把按键串行闸门，
+///     且序列化在加锁与指纹校验前完成，避免序列化期间或同进程多实例并发写导致的覆盖丢失；跨进程协调仍由外层或操作系统文件锁负责。
+///     调用方保留底层 <see cref="IStorage" /> 的所有权；<see cref="Dispose" /> 仅关闭当前协调器实例的访问权限。
 /// </remarks>
 public sealed class VersionedDocumentStore<T> : IDisposable
 {
@@ -29,7 +31,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     private readonly Func<string, DocumentParseResult<T>> _parse;
     private readonly ILogger _logger;
     private readonly Func<string, CancellationToken, Task>? _deleteOverride;
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _gate;
     private bool _disposed;
 
     /// <summary>
@@ -70,6 +72,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         _parse = parse;
         _logger = logger ?? NullLogger<VersionedDocumentStore<T>>.Instance;
         _deleteOverride = deleteOverride;
+        _gate = VersionedDocumentStoreLocks.GetGate(storage, key);
     }
 
     /// <summary>
@@ -116,10 +119,14 @@ public sealed class VersionedDocumentStore<T> : IDisposable
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        // 在进入共享键锁与指纹校验前完成序列化，避免序列化期间阻塞并发访问或在校验后、写入前出现替换窗口。
+        var serialized = _serialize(value);
+        var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes(serialized));
+
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await SaveCoreAsync(value, expectedFingerprint, cancellationToken).ConfigureAwait(false);
+            return await SaveCoreAsync(snapshot, expectedFingerprint, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -160,13 +167,8 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
+        // 共享按键信号量由所有指向同一 (IStorage, key) 的协调器复用且不分配内核句柄，此处仅关闭当前实例访问。
         _disposed = true;
-        _gate.Dispose();
     }
 
     private async Task<DocumentLoadResult<T>> LoadCoreAsync(CancellationToken cancellationToken)
@@ -246,7 +248,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     }
 
     private async Task<DocumentSaveResult> SaveCoreAsync(
-        T value,
+        StorageSnapshot snapshot,
         string? expectedFingerprint,
         CancellationToken cancellationToken)
     {
@@ -262,8 +264,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
                 }
             }
 
-            var serialized = _serialize(value);
-            var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes(serialized));
             await _backup.WriteSnapshotAsync(_key, snapshot, cancellationToken).ConfigureAwait(false);
             return new DocumentSaveResult(DocumentSaveStatus.Saved, Fingerprint: snapshot.Fingerprint);
         }
