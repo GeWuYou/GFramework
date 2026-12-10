@@ -241,6 +241,49 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
+    ///     验证退出全屏恢复一次窗口几何后，已消费的快照立即失效，不会在外部绕过应用器切全屏后再次覆盖窗口位置。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_ApplyAsync_ShouldInvalidateSavedWindowGeometryAfterRestore()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = true,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            Position = new Vector2I(120, 80),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend);
+
+        await adapter.ApplyAsync();
+        graphicsData.Fullscreen = false;
+        await adapter.ApplyAsync();
+
+        // 模拟玩家调整窗口后，宿主外部代码直接将窗口切回全屏（绕过本应用器）。
+        backend.Size = new Vector2I(1000, 600);
+        backend.Position = new Vector2I(300, 200);
+        backend.Mode = DisplayServer.WindowMode.Fullscreen;
+
+        await adapter.ApplyAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1920, 1080)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(0, 0)));
+        });
+    }
+
+    /// <summary>
     ///     用于验证 <see cref="GodotGraphicsSettings" /> 的纯托管假显示后端。
     /// </summary>
     private sealed class FakeDisplayBackend : IGodotDisplayBackend

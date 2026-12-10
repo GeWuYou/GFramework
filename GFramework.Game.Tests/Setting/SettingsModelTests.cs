@@ -351,6 +351,86 @@ public sealed class SettingsModelTests
         });
     }
 
+    /// <summary>
+    ///     验证仅通过应用器注册且带私有无参构造函数的设置数据，在保存快照时不会退化为 <c>new + LoadFrom</c>
+    ///     而丢失构造期只读字段与原始时间戳。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataHasPrivateParameterlessCtor_ShouldPreserveReadOnlyCtorFieldsAndLastModified()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var live = new PrivateCtorSettingsData("custom-tag")
+        {
+            Value = "v1-before-save",
+        };
+        var originalTimestamp = live.LastModified;
+        model.RegisterApplicator(new PrivateCtorApplicator(live));
+
+        await Task.Delay(25).ConfigureAwait(false);
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        live.Value = "v2-mutated-during-save";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (PrivateCtorSettingsData)repository.Captured[nameof(PrivateCtorSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
+            Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
+            Assert.That(saved.LastModified, Is.EqualTo(originalTimestamp));
+            Assert.That(live.Value, Is.EqualTo("v2-mutated-during-save"));
+        });
+    }
+
+    /// <summary>
+    ///     验证仅通过应用器注册且持有可变集合成员的设置数据，在仓储等待期间修改实时集合不会污染待保存快照。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataHasMutableReferenceCollection_ShouldDeepIsolateSnapshot()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var live = new MutableCollectionSettingsData("custom-tag", ["v1-initial"]);
+        model.RegisterApplicator(new MutableCollectionApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        live.Tags.Add("v2-mutated-during-save");
+        live.Metadata["mode"] = "mutated";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (MutableCollectionSettingsData)repository.Captured[nameof(MutableCollectionSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
+            Assert.That(saved.Tags, Is.Not.SameAs(live.Tags));
+            Assert.That(saved.Tags, Is.EqualTo((string[])["v1-initial"]));
+            Assert.That(saved.Metadata, Is.Not.SameAs(live.Metadata));
+            Assert.That(saved.Metadata["mode"], Is.EqualTo("initial"));
+            Assert.That(live.Tags, Is.EqualTo((string[])["v1-initial", "v2-mutated-during-save"]));
+            Assert.That(live.Metadata["mode"], Is.EqualTo("mutated"));
+        });
+    }
+
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
     [Test]
     public void Constructor_ShouldValidateRequiredDependencies()
@@ -700,6 +780,136 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public Type DataType => typeof(NonDefaultCtorSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>同时包含私有无参构造函数与构造期只读字段的设置数据，其 <see cref="LoadFrom" /> 不复制 <see cref="Tag" />。</summary>
+    /// <param name="tag">构造期注入的不可变标签。</param>
+    private sealed class PrivateCtorSettingsData(string tag) : ISettingsData
+    {
+        /// <summary>模拟仅供序列化器使用的私有无参构造函数。</summary>
+        private PrivateCtorSettingsData()
+            : this("default")
+        {
+        }
+
+        /// <summary>获取构造期注入的不可变标签。</summary>
+        public string Tag { get; } = tag;
+
+        /// <summary>获取或设置可变测试值。</summary>
+        public string Value { get; set; } = "default";
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            Value = "default";
+            Version = 1;
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not PrivateCtorSettingsData other)
+            {
+                return;
+            }
+
+            Value = other.Value;
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有私有无参构造函数设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class PrivateCtorApplicator(PrivateCtorSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(PrivateCtorSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>包含可变列表与字典成员且无默认构造函数的测试设置数据。</summary>
+    /// <param name="tag">构造期注入的标签。</param>
+    /// <param name="initialTags">初始可变标签列表。</param>
+    private sealed class MutableCollectionSettingsData(string tag, IEnumerable<string> initialTags) : ISettingsData
+    {
+        /// <summary>获取构造期注入的标签。</summary>
+        public string Tag { get; } = tag;
+
+        /// <summary>获取可变标签列表。</summary>
+        public List<string> Tags { get; } = [.. initialTags];
+
+        /// <summary>获取可变元数据字典。</summary>
+        public Dictionary<string, string> Metadata
+        {
+            get;
+        } = new(StringComparer.Ordinal)
+        {
+            ["mode"] = "initial",
+        };
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            Tags.Clear();
+            Metadata.Clear();
+            Metadata["mode"] = "initial";
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not MutableCollectionSettingsData other)
+            {
+                return;
+            }
+
+            Tags.Clear();
+            Tags.AddRange(other.Tags);
+            Metadata.Clear();
+            foreach (var pair in other.Metadata)
+            {
+                Metadata[pair.Key] = pair.Value;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有可变集合设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class MutableCollectionApplicator(MutableCollectionSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(MutableCollectionSettingsData);
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

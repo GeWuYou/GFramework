@@ -233,6 +233,31 @@ public sealed class GodotLocalizationSettingsTests
         });
     }
 
+    /// <summary>
+    ///     验证两张映射表以相反顺序包含多个共享英语键时，别名输入（如 <c>en-AU</c>）在两侧确定性选中同一个共享键。
+    /// </summary>
+    [Test]
+    public void LocalizationMap_ReverseOrderedMultiEntryMaps_ShouldSelectSameSharedKeyOnBothSides()
+    {
+        var customMap = new LocalizationMap(
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["en-US"] = "en_US",
+                ["en-GB"] = "en_GB",
+            },
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["en-GB"] = "custom_gb",
+                ["en-US"] = "custom_us",
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(customMap.ResolveGodotLocale("en-AU"), Is.EqualTo("en_GB"));
+            Assert.That(customMap.ResolveFrameworkLanguage("en-AU"), Is.EqualTo("custom_gb"));
+        });
+    }
+
     private static GodotLocalizationSettings CreateApplicator(
         string language,
         ILocalizationManager manager,

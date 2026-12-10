@@ -128,14 +128,17 @@ public class LocalizationMap
 
         if (groupMatcher is not null)
         {
+            // 当两张映射表存在共享候选键时，按 Ordinal 字典序确定性选出同一个共享键，
+            // 避免因两表枚举顺序相反导致 Godot 侧与框架侧解析到不同语言条目。
+            if (TryResolveDeterministicSharedKey(targetMap, peerMap, groupMatcher, out var sharedCanonicalValue))
+            {
+                return sharedCanonicalValue;
+            }
+
+            // 若两表使用不同键（无共享候选键），则保留当前映射表自身的标准 locale 匹配。
             if (TryFindValueByPredicate(targetMap, groupMatcher, out var canonicalValue))
             {
                 return canonicalValue;
-            }
-
-            if (TryResolveSharedPeerKeyByPredicate(targetMap, peerMap, groupMatcher, out var sharedPeerValue))
-            {
-                return sharedPeerValue;
             }
         }
 
@@ -204,38 +207,70 @@ public class LocalizationMap
         return false;
     }
 
-    private static bool TryFindValueByPredicate(
-        Dictionary<string, string> map,
+    private static bool TryResolveDeterministicSharedKey(
+        Dictionary<string, string> targetMap,
+        Dictionary<string, string> peerMap,
         Func<string, bool> predicate,
         out string value)
     {
-        foreach (var pair in map)
+        string? selectedKey = null;
+        string? selectedValue = null;
+
+        foreach (var pair in targetMap)
         {
-            if (predicate(pair.Key) || predicate(pair.Value))
+            if (!peerMap.TryGetValue(pair.Key, out var peerValue))
             {
-                value = pair.Value;
-                return true;
+                continue;
             }
+
+            if (!predicate(pair.Key) && !predicate(pair.Value) && !predicate(peerValue))
+            {
+                continue;
+            }
+
+            if (selectedKey is null || StringComparer.Ordinal.Compare(pair.Key, selectedKey) < 0)
+            {
+                selectedKey = pair.Key;
+                selectedValue = pair.Value;
+            }
+        }
+
+        if (selectedValue is not null)
+        {
+            value = selectedValue;
+            return true;
         }
 
         value = string.Empty;
         return false;
     }
 
-    private static bool TryResolveSharedPeerKeyByPredicate(
-        Dictionary<string, string> targetMap,
-        Dictionary<string, string> peerMap,
+    private static bool TryFindValueByPredicate(
+        Dictionary<string, string> map,
         Func<string, bool> predicate,
         out string value)
     {
-        foreach (var pair in peerMap)
+        string? selectedKey = null;
+        string? selectedValue = null;
+
+        foreach (var pair in map)
         {
-            if ((predicate(pair.Key) || predicate(pair.Value)) &&
-                targetMap.TryGetValue(pair.Key, out var targetValue))
+            if (!predicate(pair.Key) && !predicate(pair.Value))
             {
-                value = targetValue;
-                return true;
+                continue;
             }
+
+            if (selectedKey is null || StringComparer.Ordinal.Compare(pair.Key, selectedKey) < 0)
+            {
+                selectedKey = pair.Key;
+                selectedValue = pair.Value;
+            }
+        }
+
+        if (selectedValue is not null)
+        {
+            value = selectedValue;
+            return true;
         }
 
         value = string.Empty;

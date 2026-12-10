@@ -139,9 +139,12 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
                 _backend.SetWindowMode(_savedWindowedMode);
             }
 
+            // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸。
+            _hasSavedWindowedGeometry = false;
             return;
         }
 
+        _hasSavedWindowedGeometry = false;
         _backend.SetWindowSize(requestedSize);
         var screenSize = _backend.GetPrimaryScreenSize();
         var position = (screenSize - requestedSize) / 2;
