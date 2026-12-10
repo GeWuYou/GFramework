@@ -33,9 +33,21 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         OperationKind.EventReference,
         OperationKind.MethodReference,
         OperationKind.TypeOf,
+        OperationKind.SizeOf,
         OperationKind.DefaultValue,
         OperationKind.Conversion,
-        OperationKind.VariableDeclarator);
+        OperationKind.VariableDeclarator,
+        OperationKind.IsType,
+        OperationKind.TypePattern,
+        OperationKind.DeclarationPattern,
+        OperationKind.RecursivePattern,
+        OperationKind.ArrayCreation,
+        OperationKind.DelegateCreation,
+        OperationKind.CatchClause,
+        OperationKind.NameOf,
+        OperationKind.LocalFunction,
+        OperationKind.AnonymousFunction,
+        OperationKind.Attribute);
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
@@ -276,6 +288,11 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
 
             case IPropertySymbol property:
                 SymbolAnalysisHelper.CollectTypeNamespaces(property.Type, namespaces);
+                foreach (var parameter in property.Parameters)
+                {
+                    SymbolAnalysisHelper.CollectTypeNamespaces(parameter.Type, namespaces);
+                }
+
                 break;
 
             case IEventSymbol eventSymbol:
@@ -329,6 +346,16 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
 
     private static void CollectOperationNamespaces(IOperation operation, HashSet<string> namespaces)
     {
+        if (CollectExpressionOperationNamespaces(operation, namespaces))
+        {
+            return;
+        }
+
+        CollectPatternAndDeclarationOperationNamespaces(operation, namespaces);
+    }
+
+    private static bool CollectExpressionOperationNamespaces(IOperation operation, HashSet<string> namespaces)
+    {
         switch (operation)
         {
             case IInvocationOperation invocation:
@@ -339,31 +366,98 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
                 }
 
                 SymbolAnalysisHelper.CollectTypeNamespaces(invocation.Type, namespaces);
-                break;
+                return true;
 
             case IObjectCreationOperation creation:
                 SymbolAnalysisHelper.CollectTypeNamespaces(creation.Type, namespaces);
-                break;
+                return true;
 
             case IMemberReferenceOperation memberReference:
                 SymbolAnalysisHelper.CollectTypeNamespaces(memberReference.Member.ContainingType, namespaces);
                 SymbolAnalysisHelper.CollectTypeNamespaces(memberReference.Type, namespaces);
-                break;
+                return true;
 
             case ITypeOfOperation typeOfOperation:
                 SymbolAnalysisHelper.CollectTypeNamespaces(typeOfOperation.TypeOperand, namespaces);
-                break;
+                return true;
+
+            case ISizeOfOperation sizeOfOperation:
+                SymbolAnalysisHelper.CollectTypeNamespaces(sizeOfOperation.TypeOperand, namespaces);
+                return true;
 
             case IDefaultValueOperation defaultValue:
                 SymbolAnalysisHelper.CollectTypeNamespaces(defaultValue.Type, namespaces);
-                break;
+                return true;
 
             case IConversionOperation conversion:
                 SymbolAnalysisHelper.CollectTypeNamespaces(conversion.Type, namespaces);
-                break;
+                return true;
 
+            case IArrayCreationOperation arrayCreation:
+                SymbolAnalysisHelper.CollectTypeNamespaces(arrayCreation.Type, namespaces);
+                return true;
+
+            case IDelegateCreationOperation delegateCreation:
+                SymbolAnalysisHelper.CollectTypeNamespaces(delegateCreation.Type, namespaces);
+                return true;
+
+            case INameOfOperation nameOfOperation:
+                SymbolAnalysisHelper.CollectTypeNamespaces(nameOfOperation.Argument.Type, namespaces);
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    private static void CollectPatternAndDeclarationOperationNamespaces(IOperation operation, HashSet<string> namespaces)
+    {
+        switch (operation)
+        {
             case IVariableDeclaratorOperation declarator:
                 SymbolAnalysisHelper.CollectTypeNamespaces(declarator.Symbol.Type, namespaces);
+                break;
+
+            case IIsTypeOperation isType:
+                SymbolAnalysisHelper.CollectTypeNamespaces(isType.TypeOperand, namespaces);
+                break;
+
+            case ITypePatternOperation typePattern:
+                SymbolAnalysisHelper.CollectTypeNamespaces(typePattern.MatchedType, namespaces);
+                break;
+
+            case IDeclarationPatternOperation declarationPattern:
+                SymbolAnalysisHelper.CollectTypeNamespaces(declarationPattern.MatchedType, namespaces);
+                if (declarationPattern.DeclaredSymbol is ILocalSymbol declaredLocal)
+                {
+                    SymbolAnalysisHelper.CollectTypeNamespaces(declaredLocal.Type, namespaces);
+                }
+
+                break;
+
+            case IRecursivePatternOperation recursivePattern:
+                SymbolAnalysisHelper.CollectTypeNamespaces(recursivePattern.MatchedType, namespaces);
+                break;
+
+            case ICatchClauseOperation catchClause:
+                if (catchClause.ExceptionDeclarationOrExpression is not null
+                    || catchClause.Syntax is CatchClauseSyntax { Declaration: not null })
+                {
+                    SymbolAnalysisHelper.CollectTypeNamespaces(catchClause.ExceptionType, namespaces);
+                }
+
+                break;
+
+            case ILocalFunctionOperation localFunction:
+                CollectMethodSignatureNamespaces(localFunction.Symbol, namespaces);
+                break;
+
+            case IAnonymousFunctionOperation anonymousFunction:
+                CollectMethodSignatureNamespaces(anonymousFunction.Symbol, namespaces);
+                break;
+
+            case IAttributeOperation attribute:
+                SymbolAnalysisHelper.CollectTypeNamespaces(attribute.Operation?.Type, namespaces);
                 break;
         }
     }
