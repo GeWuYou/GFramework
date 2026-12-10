@@ -690,6 +690,79 @@ public sealed class SettingsModelTests
         Assert.That(otherVal, Is.EqualTo("other-value"));
     }
 
+    /// <summary>
+    ///     验证派生自定义比较器的字段持有使用自身作为比较器的字典、哈希集合与并发字典（循环引用），
+    ///     且基类声明的锚点字段晚于派生集合字段被遍历时，快照仍会在全图字段克隆完成后再重建哈希条目，
+    ///     使锚点键与非锚点键均可被准确查找到且与实时对象隔离。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenCyclicDerivedComparerReferencesOwnCollections_ShouldDeferRehashUntilFieldsCloned()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var anchorKey = new AnchoredKey(1, "p-v1");
+        var otherKey = new AnchoredKey(1, "q-v1");
+        var liveComparer = new DerivedCyclicAnchorComparer(anchorKey, otherKey);
+        var live = new CyclicComparerSettingsData(liveComparer, anchorKey, otherKey);
+        model.RegisterApplicator(new CyclicComparerApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        anchorKey.Label = "p-v2";
+        otherKey.Label = "q-v2";
+        liveComparer.Cache.Clear();
+        liveComparer.Seen.Clear();
+        liveComparer.ConcurrentCache.Clear();
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (CyclicComparerSettingsData)repository.Captured[nameof(CyclicComparerSettingsData)];
+            AssertCyclicComparerSnapshot(saved, live, liveComparer, anchorKey, otherKey);
+        });
+    }
+
+    /// <summary>校验循环派生比较器及其内部三类哈希集合快照的引用隔离与键查找完整性。</summary>
+    /// <param name="saved">捕获到的设置数据快照。</param>
+    /// <param name="live">实时设置数据实例。</param>
+    /// <param name="liveComparer">实时派生比较器实例。</param>
+    /// <param name="liveAnchor">实时锚点键实例。</param>
+    /// <param name="liveOther">实时非锚点键实例。</param>
+    private static void AssertCyclicComparerSnapshot(
+        CyclicComparerSettingsData saved,
+        CyclicComparerSettingsData live,
+        DerivedCyclicAnchorComparer liveComparer,
+        AnchoredKey liveAnchor,
+        AnchoredKey liveOther)
+    {
+        Assert.That(saved, Is.Not.SameAs(live));
+        Assert.That(saved.Comparer, Is.Not.SameAs(liveComparer));
+        Assert.That(saved.AnchorKey, Is.Not.SameAs(liveAnchor));
+        Assert.That(saved.OtherKey, Is.Not.SameAs(liveOther));
+        Assert.That(saved.AnchorKey.Label, Is.EqualTo("p-v1"));
+        Assert.That(saved.OtherKey.Label, Is.EqualTo("q-v1"));
+        Assert.That(saved.Comparer.Anchor, Is.SameAs(saved.AnchorKey));
+
+        Assert.That(saved.Comparer.Cache.Comparer, Is.SameAs(saved.Comparer));
+        AssertAnchoredDictionary(saved.Comparer.Cache, saved.AnchorKey, saved.OtherKey);
+
+        Assert.That(saved.Comparer.Seen.Comparer, Is.SameAs(saved.Comparer));
+        Assert.That(saved.Comparer.Seen.Count, Is.EqualTo(2));
+        Assert.That(saved.Comparer.Seen.Contains(saved.AnchorKey), Is.True);
+        Assert.That(saved.Comparer.Seen.Contains(saved.OtherKey), Is.True);
+
+        Assert.That(saved.Comparer.ConcurrentCache.Comparer, Is.SameAs(saved.Comparer));
+        AssertAnchoredDictionary(saved.Comparer.ConcurrentCache, saved.AnchorKey, saved.OtherKey);
+    }
+
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
     [Test]
     public void Constructor_ShouldValidateRequiredDependencies()
@@ -1630,6 +1703,137 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public Type DataType => typeof(GraphComparerSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>在基类声明锚点引用字段的比较器，用于验证派生集合字段先于基类锚点字段遍历时的延迟重建行为。</summary>
+    /// <param name="anchor">用于区分等价关系与哈希值的锚点对象。</param>
+    private class BaseCyclicAnchorComparer(AnchoredKey anchor) : IEqualityComparer<AnchoredKey>
+    {
+        /// <summary>获取基类声明的锚点对象引用。</summary>
+        public AnchoredKey Anchor { get; } = anchor;
+
+        /// <inheritdoc />
+        public bool Equals(AnchoredKey? x, AnchoredKey? y)
+        {
+            if (ReferenceEquals(x, y))
+            {
+                return true;
+            }
+
+            if (x is null || y is null)
+            {
+                return false;
+            }
+
+            return x.Id == y.Id && ReferenceEquals(x, Anchor) == ReferenceEquals(y, Anchor);
+        }
+
+        /// <inheritdoc />
+        public int GetHashCode(AnchoredKey obj) => ReferenceEquals(obj, Anchor) ? 1 : 2;
+    }
+
+    /// <summary>在派生类字段中持有使用自身作为比较器的字典、哈希集合与并发字典的循环比较器。</summary>
+    private sealed class DerivedCyclicAnchorComparer : BaseCyclicAnchorComparer
+    {
+        /// <summary>使用指定锚点键与非锚点键初始化循环比较器及其三类内部集合。</summary>
+        /// <param name="anchorKey">锚点键实例。</param>
+        /// <param name="otherKey">同 <c>Id</c> 的非锚点键实例。</param>
+        public DerivedCyclicAnchorComparer(AnchoredKey anchorKey, AnchoredKey otherKey)
+            : base(anchorKey)
+        {
+            Cache = new Dictionary<AnchoredKey, string>(this)
+            {
+                [anchorKey] = "anchor-value",
+                [otherKey] = "other-value",
+            };
+            Seen = new HashSet<AnchoredKey>(this)
+            {
+                anchorKey,
+                otherKey,
+            };
+            ConcurrentCache = new ConcurrentDictionary<AnchoredKey, string>(this);
+            ConcurrentCache[anchorKey] = "anchor-value";
+            ConcurrentCache[otherKey] = "other-value";
+        }
+
+        /// <summary>获取派生类声明的使用自身比较器的字典缓存。</summary>
+        public Dictionary<AnchoredKey, string> Cache
+        {
+            get;
+        }
+
+        /// <summary>获取派生类声明的使用自身比较器的哈希集合。</summary>
+        public HashSet<AnchoredKey> Seen
+        {
+            get;
+        }
+
+        /// <summary>获取派生类声明的使用自身比较器的并发字典缓存。</summary>
+        public ConcurrentDictionary<AnchoredKey, string> ConcurrentCache
+        {
+            get;
+        }
+    }
+
+    /// <summary>首先暴露循环派生比较器以触发派生集合先于基类锚点克隆的测试设置数据。</summary>
+    /// <param name="comparer">循环派生比较器。</param>
+    /// <param name="anchorKey">锚点键实例。</param>
+    /// <param name="otherKey">同 <c>Id</c> 的非锚点键实例。</param>
+    private sealed class CyclicComparerSettingsData(
+        DerivedCyclicAnchorComparer comparer,
+        AnchoredKey anchorKey,
+        AnchoredKey otherKey) : ISettingsData
+    {
+        /// <summary>获取循环派生比较器。</summary>
+        public DerivedCyclicAnchorComparer Comparer { get; } = comparer;
+
+        /// <summary>获取锚点键实例。</summary>
+        public AnchoredKey AnchorKey { get; } = anchorKey;
+
+        /// <summary>获取非锚点键实例。</summary>
+        public AnchoredKey OtherKey { get; } = otherKey;
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            Comparer.Cache.Clear();
+            Comparer.Seen.Clear();
+            Comparer.ConcurrentCache.Clear();
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not CyclicComparerSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有循环派生比较器设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class CyclicComparerApplicator(CyclicComparerSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(CyclicComparerSettingsData);
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

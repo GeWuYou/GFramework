@@ -29,7 +29,7 @@ internal static class SettingsSnapshotCloner
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> _cloneableFieldsCache = new();
     private static readonly ConcurrentDictionary<(Type Type, Type StopType), FieldInfo[]> _derivedCloneableFieldsCache = new();
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> _declaredInstanceFieldsCache = new();
-    private static readonly ConcurrentDictionary<Type, Func<object, Dictionary<object, object>, object>?> _hashedCollectionClonersCache = new();
+    private static readonly ConcurrentDictionary<Type, Func<object, CloneContext, object>?> _hashedCollectionClonersCache = new();
 
     private static readonly MethodInfo _cloneDictionaryMethod =
         typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneDictionary), BindingFlags.Static | BindingFlags.NonPublic)
@@ -65,11 +65,14 @@ internal static class SettingsSnapshotCloner
     /// <returns>完全脱离实时对象的深拷贝快照。</returns>
     private static ISettingsData CloneDeep(ISettingsData source)
     {
-        var visited = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
-        return (ISettingsData)CloneValue(source, visited)!;
+        var context = new CloneContext();
+        var root = (ISettingsData)CloneValue(source, context)!;
+        // 待全图对象与比较器字段均完成替换后再统一重插哈希集合条目，避免循环比较器按未完成字段计算哈希值。
+        context.CompleteDeferredInitializers();
+        return root;
     }
 
-    private static object? CloneValue(object? value, Dictionary<object, object> visited)
+    private static object? CloneValue(object? value, CloneContext context)
     {
         if (value is null)
         {
@@ -84,17 +87,17 @@ internal static class SettingsSnapshotCloner
 
         // 除不可变叶子类型外，包含自定义装箱结构体在内的所有对象都创建独立副本并登记 visited，
         // 避免通过接口/object 持有的可变装箱结构体（即便仅含值类型或 string 字段）在快照后被实时修改污染。
-        if (visited.TryGetValue(value, out var existing))
+        if (context.Visited.TryGetValue(value, out var existing))
         {
             return existing;
         }
 
         if (value is Array sourceArray)
         {
-            return CloneArray(sourceArray, visited);
+            return CloneArray(sourceArray, context);
         }
 
-        if (TryCloneHashedCollection(value, type, visited, out var clonedCollection))
+        if (TryCloneHashedCollection(value, type, context, out var clonedCollection))
         {
             return clonedCollection;
         }
@@ -102,8 +105,8 @@ internal static class SettingsSnapshotCloner
         var fields = GetCloneableInstanceFields(type);
         // 先创建浅拷贝并登记到 visited，既保留所有只读字段和时间戳，又能安全断开循环引用。
         var clone = _memberwiseCloneInvoker(value);
-        visited[value] = clone;
-        CloneFields(value, clone, fields, visited);
+        context.Visited[value] = clone;
+        CloneFields(value, clone, fields, context);
         return clone;
     }
 
@@ -111,7 +114,7 @@ internal static class SettingsSnapshotCloner
         object source,
         object clone,
         FieldInfo[] fields,
-        Dictionary<object, object> visited)
+        CloneContext context)
     {
         for (var i = 0; i < fields.Length; i++)
         {
@@ -122,7 +125,7 @@ internal static class SettingsSnapshotCloner
                 continue;
             }
 
-            var clonedFieldValue = CloneValue(fieldValue, visited);
+            var clonedFieldValue = CloneValue(fieldValue, context);
             if (!ReferenceEquals(clonedFieldValue, fieldValue))
             {
                 field.SetValue(clone, clonedFieldValue);
@@ -133,7 +136,7 @@ internal static class SettingsSnapshotCloner
     private static bool TryCloneHashedCollection(
         object value,
         Type type,
-        Dictionary<object, object> visited,
+        CloneContext context,
         out object? cloned)
     {
         var cloner = _hashedCollectionClonersCache.GetOrAdd(type, CreateHashedCollectionCloner);
@@ -143,11 +146,11 @@ internal static class SettingsSnapshotCloner
             return false;
         }
 
-        cloned = cloner(value, visited);
+        cloned = cloner(value, context);
         return true;
     }
 
-    private static Func<object, Dictionary<object, object>, object>? CreateHashedCollectionCloner(Type type)
+    private static Func<object, CloneContext, object>? CreateHashedCollectionCloner(Type type)
     {
         // 沿继承链查找基类哈希集合，使派生字典/集合同样走重建条目路径而非直接复制内部哈希桶。
         for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
@@ -177,8 +180,8 @@ internal static class SettingsSnapshotCloner
             }
 
             var closedMethod = genericMethod.MakeGenericMethod(current.GetGenericArguments());
-            return (Func<object, Dictionary<object, object>, object>)Delegate.CreateDelegate(
-                typeof(Func<object, Dictionary<object, object>, object>),
+            return (Func<object, CloneContext, object>)Delegate.CreateDelegate(
+                typeof(Func<object, CloneContext, object>),
                 closedMethod);
         }
 
@@ -187,7 +190,7 @@ internal static class SettingsSnapshotCloner
 
     private static Dictionary<TKey, TValue> CloneDictionary<TKey, TValue>(
         object sourceObject,
-        Dictionary<object, object> visited)
+        CloneContext context)
         where TKey : notnull
     {
         var source = (Dictionary<TKey, TValue>)sourceObject;
@@ -197,46 +200,67 @@ internal static class SettingsSnapshotCloner
 
         if (sourceType == baseType)
         {
-            // 重建哈希桶并重新插入深拷贝后的键，避免引用标识键复用旧哈希码导致查找失效。
             if (IsNonClonedComparer(source.Comparer))
             {
                 cloned = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
-                visited[source] = cloned;
+                context.Visited[source] = cloned;
             }
             else
             {
                 // 先登记 visited 再克隆自定义比较器，避免比较器回指当前字典造成循环递归。
                 cloned = [];
-                visited[source] = cloned;
-                var clonedComparer = CloneComparer(source.Comparer, visited);
+                context.Visited[source] = cloned;
+                var clonedComparer = CloneComparer(source.Comparer, context);
                 var freshBase = new Dictionary<TKey, TValue>(source.Count, clonedComparer);
                 CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             }
         }
         else
         {
-            // 派生字典先浅拷贝保留派生类型与只读字段，再以克隆后的比较器移植空白基类字段并深拷贝派生字段，最后重插条目。
             cloned = (Dictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
-            visited[source] = cloned;
-            var clonedComparer = CloneComparer(source.Comparer, visited);
+            context.Visited[source] = cloned;
+            var clonedComparer = CloneComparer(source.Comparer, context);
             var freshBase = new Dictionary<TKey, TValue>(source.Count, clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
-            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
+            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), context);
         }
 
+        EnqueueDeferredDictionaryEntries(source, cloned, context);
+        return cloned;
+    }
+
+    private static void EnqueueDeferredDictionaryEntries<TKey, TValue>(
+        Dictionary<TKey, TValue> source,
+        Dictionary<TKey, TValue> cloned,
+        CloneContext context)
+        where TKey : notnull
+    {
+        if (source.Count == 0)
+        {
+            return;
+        }
+
+        var clonedEntries = new List<KeyValuePair<TKey, TValue>>(source.Count);
         foreach (var pair in source)
         {
-            var clonedKey = (TKey)CloneValue(pair.Key, visited)!;
-            var clonedValue = (TValue)CloneValue(pair.Value, visited)!;
-            cloned[clonedKey] = clonedValue;
+            var clonedKey = (TKey)CloneValue(pair.Key, context)!;
+            var clonedValue = (TValue)CloneValue(pair.Value, context)!;
+            clonedEntries.Add(new KeyValuePair<TKey, TValue>(clonedKey, clonedValue));
         }
 
-        return cloned;
+        context.EnqueueDeferredInitializer(() =>
+        {
+            for (var i = 0; i < clonedEntries.Count; i++)
+            {
+                var entry = clonedEntries[i];
+                cloned[entry.Key] = entry.Value;
+            }
+        });
     }
 
     private static HashSet<T> CloneHashSet<T>(
         object sourceObject,
-        Dictionary<object, object> visited)
+        CloneContext context)
     {
         var source = (HashSet<T>)sourceObject;
         var sourceType = source.GetType();
@@ -248,13 +272,13 @@ internal static class SettingsSnapshotCloner
             if (IsNonClonedComparer(source.Comparer))
             {
                 cloned = new HashSet<T>(source.Count, source.Comparer);
-                visited[source] = cloned;
+                context.Visited[source] = cloned;
             }
             else
             {
                 cloned = [];
-                visited[source] = cloned;
-                var clonedComparer = CloneComparer(source.Comparer, visited);
+                context.Visited[source] = cloned;
+                var clonedComparer = CloneComparer(source.Comparer, context);
                 var freshBase = new HashSet<T>(source.Count, clonedComparer);
                 CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             }
@@ -262,24 +286,45 @@ internal static class SettingsSnapshotCloner
         else
         {
             cloned = (HashSet<T>)_memberwiseCloneInvoker(source);
-            visited[source] = cloned;
-            var clonedComparer = CloneComparer(source.Comparer, visited);
+            context.Visited[source] = cloned;
+            var clonedComparer = CloneComparer(source.Comparer, context);
             var freshBase = new HashSet<T>(source.Count, clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
-            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
+            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), context);
         }
 
+        EnqueueDeferredHashSetItems(source, cloned, context);
+        return cloned;
+    }
+
+    private static void EnqueueDeferredHashSetItems<T>(
+        HashSet<T> source,
+        HashSet<T> cloned,
+        CloneContext context)
+    {
+        if (source.Count == 0)
+        {
+            return;
+        }
+
+        var clonedItems = new List<T>(source.Count);
         foreach (var item in source)
         {
-            cloned.Add((T)CloneValue(item, visited)!);
+            clonedItems.Add((T)CloneValue(item, context)!);
         }
 
-        return cloned;
+        context.EnqueueDeferredInitializer(() =>
+        {
+            for (var i = 0; i < clonedItems.Count; i++)
+            {
+                cloned.Add(clonedItems[i]);
+            }
+        });
     }
 
     private static ConcurrentDictionary<TKey, TValue> CloneConcurrentDictionary<TKey, TValue>(
         object sourceObject,
-        Dictionary<object, object> visited)
+        CloneContext context)
         where TKey : notnull
     {
         var source = (ConcurrentDictionary<TKey, TValue>)sourceObject;
@@ -293,13 +338,13 @@ internal static class SettingsSnapshotCloner
             if (IsNonClonedComparer(source.Comparer))
             {
                 cloned = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
-                visited[source] = cloned;
+                context.Visited[source] = cloned;
             }
             else
             {
                 cloned = new ConcurrentDictionary<TKey, TValue>();
-                visited[source] = cloned;
-                var clonedComparer = CloneComparer(source.Comparer, visited);
+                context.Visited[source] = cloned;
+                var clonedComparer = CloneComparer(source.Comparer, context);
                 var freshBase = new ConcurrentDictionary<TKey, TValue>(clonedComparer);
                 CopyDeclaredInstanceFields(freshBase, cloned, baseType);
             }
@@ -307,33 +352,56 @@ internal static class SettingsSnapshotCloner
         else
         {
             cloned = (ConcurrentDictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
-            visited[source] = cloned;
-            var clonedComparer = CloneComparer(source.Comparer, visited);
+            context.Visited[source] = cloned;
+            var clonedComparer = CloneComparer(source.Comparer, context);
             var freshBase = new ConcurrentDictionary<TKey, TValue>(clonedComparer);
             CopyDeclaredInstanceFields(freshBase, cloned, baseType);
-            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
+            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), context);
         }
 
+        EnqueueDeferredConcurrentDictionaryEntries(source, cloned, context);
+        return cloned;
+    }
+
+    private static void EnqueueDeferredConcurrentDictionaryEntries<TKey, TValue>(
+        ConcurrentDictionary<TKey, TValue> source,
+        ConcurrentDictionary<TKey, TValue> cloned,
+        CloneContext context)
+        where TKey : notnull
+    {
+        var clonedEntries = new List<KeyValuePair<TKey, TValue>>();
         foreach (var pair in source)
         {
-            var clonedKey = (TKey)CloneValue(pair.Key, visited)!;
-            var clonedValue = (TValue)CloneValue(pair.Value, visited)!;
-            cloned[clonedKey] = clonedValue;
+            var clonedKey = (TKey)CloneValue(pair.Key, context)!;
+            var clonedValue = (TValue)CloneValue(pair.Value, context)!;
+            clonedEntries.Add(new KeyValuePair<TKey, TValue>(clonedKey, clonedValue));
         }
 
-        return cloned;
+        if (clonedEntries.Count == 0)
+        {
+            return;
+        }
+
+        context.EnqueueDeferredInitializer(() =>
+        {
+            for (var i = 0; i < clonedEntries.Count; i++)
+            {
+                var entry = clonedEntries[i];
+                cloned[entry.Key] = entry.Value;
+            }
+        });
     }
 
     private static IEqualityComparer<T>? CloneComparer<T>(
         IEqualityComparer<T>? comparer,
-        Dictionary<object, object> visited)
+        CloneContext context)
     {
         if (comparer is null || IsNonClonedComparer(comparer))
         {
             return comparer;
         }
 
-        return (IEqualityComparer<T>)CloneValue(comparer, visited)!;
+        return (IEqualityComparer<T>)CloneValue(comparer, context)!;
     }
 
     private static bool IsNonClonedComparer<T>(IEqualityComparer<T> comparer)
@@ -361,10 +429,10 @@ internal static class SettingsSnapshotCloner
         }
     }
 
-    private static Array CloneArray(Array sourceArray, Dictionary<object, object> visited)
+    private static Array CloneArray(Array sourceArray, CloneContext context)
     {
         var clonedArray = (Array)sourceArray.Clone();
-        visited[sourceArray] = clonedArray;
+        context.Visited[sourceArray] = clonedArray;
 
         var elementType = sourceArray.GetType().GetElementType();
         if (elementType is null || IsNonClonedLeafType(elementType))
@@ -386,21 +454,21 @@ internal static class SettingsSnapshotCloner
                 var element = sourceArray.GetValue(i);
                 if (element is not null)
                 {
-                    clonedArray.SetValue(CloneValue(element, visited), i);
+                    clonedArray.SetValue(CloneValue(element, context), i);
                 }
             }
 
             return clonedArray;
         }
 
-        CloneMultiDimensionalArray(sourceArray, clonedArray, visited);
+        CloneMultiDimensionalArray(sourceArray, clonedArray, context);
         return clonedArray;
     }
 
     private static void CloneMultiDimensionalArray(
         Array sourceArray,
         Array clonedArray,
-        Dictionary<object, object> visited)
+        CloneContext context)
     {
         if (sourceArray.Length == 0)
         {
@@ -423,7 +491,7 @@ internal static class SettingsSnapshotCloner
             var element = sourceArray.GetValue(indices);
             if (element is not null)
             {
-                clonedArray.SetValue(CloneValue(element, visited), indices);
+                clonedArray.SetValue(CloneValue(element, context), indices);
             }
 
             var dimension = rank - 1;
@@ -546,5 +614,35 @@ internal static class SettingsSnapshotCloner
                typeof(WaitHandle).IsAssignableFrom(type) ||
                typeof(SafeHandle).IsAssignableFrom(type) ||
                typeof(CancellationTokenSource).IsAssignableFrom(type);
+    }
+
+    /// <summary>
+    ///     维护单次深拷贝过程中的引用身份映射与延迟哈希集合条目重建队列。
+    /// </summary>
+    private sealed class CloneContext
+    {
+        private readonly List<Action> _deferredInitializers = [];
+
+        /// <summary>
+        ///     获取源对象到快照副本的引用身份映射表。
+        /// </summary>
+        public Dictionary<object, object> Visited { get; } = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>
+        ///     登记一个在全图对象与比较器字段均完成克隆后执行的延迟初始化动作。
+        /// </summary>
+        /// <param name="initializer">延迟执行的哈希集合填充回调。</param>
+        public void EnqueueDeferredInitializer(Action initializer) => _deferredInitializers.Add(initializer);
+
+        /// <summary>
+        ///     按后序依赖顺序执行所有已登记的延迟哈希集合条目填充回调。
+        /// </summary>
+        public void CompleteDeferredInitializers()
+        {
+            for (var i = 0; i < _deferredInitializers.Count; i++)
+            {
+                _deferredInitializers[i]();
+            }
+        }
     }
 }
