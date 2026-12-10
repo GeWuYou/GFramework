@@ -10,6 +10,10 @@
 
     <PropertyGroup>
         <!--
+        允许消费者在需要手动管理 project.godot AdditionalFiles 时关闭默认自动注入。
+        -->
+        <GFrameworkAutoIncludeGodotProjectFile Condition="'$(GFrameworkAutoIncludeGodotProjectFile)' == ''">true</GFrameworkAutoIncludeGodotProjectFile>
+        <!--
         默认收集消费者项目根目录下的 project.godot，
         让 Godot 项目元数据生成能力在常规 Godot C# 工程里开箱即用。
         -->
@@ -17,37 +21,48 @@
         <!--
         当前生成器按文件名识别 project.godot，因此允许调整相对路径，
         但不支持把目标文件重命名为其他文件名。
+        派生路径在目标执行阶段计算，确保 Directory.Build.targets 对 GFrameworkGodotProjectFile 的覆盖生效。
         -->
-        <_GFrameworkGodotProjectFileName>$([System.IO.Path]::GetFileName('$(GFrameworkGodotProjectFile)'))</_GFrameworkGodotProjectFileName>
-        <_GFrameworkGodotProjectFileNameLower>$([System.String]::Copy('$(_GFrameworkGodotProjectFileName)').ToLowerInvariant())</_GFrameworkGodotProjectFileNameLower>
     </PropertyGroup>
 
-    <ItemGroup>
-        <!--
-        仅在 NuGet 打包布局存在时自动注入 analyzer。
-        仓库内项目引用场景会通过 ProjectReference(OutputItemType=Analyzer) 提供生成器，
-        因此这里需要避免对不存在的打包路径做无效引用。
-        -->
-        <Analyzer Include="$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.Godot.SourceGenerators.dll"
-                  Condition="Exists('$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.Godot.SourceGenerators.dll')"/>
-        <Analyzer Include="$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.Godot.SourceGenerators.Abstractions.dll"
-                  Condition="Exists('$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.Godot.SourceGenerators.Abstractions.dll')"/>
-        <Analyzer Include="$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.SourceGenerators.Common.dll"
-                  Condition="Exists('$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.SourceGenerators.Common.dll')"/>
-    </ItemGroup>
+    <!--
+    NuGet 打包布局中的 analyzers/dotnet/cs/*.dll 会由 SDK 自动作为 Analyzer 加载，
+    这里不再重复注入 Analyzer 项，避免消费者出现重复分析器挂载。
+    -->
 
-    <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/$(GFrameworkGodotProjectFile)')">
-        <AdditionalFiles Include="$(MSBuildProjectDirectory)/$(GFrameworkGodotProjectFile)"/>
-    </ItemGroup>
+    <!--
+    在所有项目级 ItemGroup 与 Directory.Build.targets 求值完毕之后、编译之前自动追加 project.godot，
+    并按规范化完整路径对消费者已显式声明的 AdditionalFiles 去重，避免重复输入。
+    -->
+    <Target Name="GFrameworkEnsureGodotProjectAdditionalFile"
+            BeforeTargets="AssignTargetPaths;CoreCompile"
+            Condition="'$(GFrameworkAutoIncludeGodotProjectFile)' == 'true'">
+        <PropertyGroup>
+            <_GFrameworkGodotProjectFilePath>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(GFrameworkGodotProjectFile)'))))</_GFrameworkGodotProjectFilePath>
+            <_GFrameworkGodotProjectFilePathLower>$([System.String]::Copy('$(_GFrameworkGodotProjectFilePath)').ToLowerInvariant())</_GFrameworkGodotProjectFilePathLower>
+        </PropertyGroup>
+        <ItemGroup Condition="Exists('$(_GFrameworkGodotProjectFilePath)')">
+            <_GFrameworkExistingGodotProjectFile Include="@(AdditionalFiles)"
+                                                 Condition="$([System.String]::Copy('%(FullPath)').ToLowerInvariant()) == '$(_GFrameworkGodotProjectFilePathLower)'"/>
+            <AdditionalFiles Include="$(_GFrameworkGodotProjectFilePath)"
+                             Condition="'@(_GFrameworkExistingGodotProjectFile)' == ''"/>
+        </ItemGroup>
+    </Target>
 
     <Target Name="ValidateGFrameworkGodotProjectFileName"
             BeforeTargets="CoreCompile"
-            Condition="Exists('$(MSBuildProjectDirectory)/$(GFrameworkGodotProjectFile)') and '$(_GFrameworkGodotProjectFileNameLower)' != 'project.godot'">
-        <Warning Text="GFrameworkGodotProjectFile can change the relative path, but the file name must remain 'project.godot'; otherwise GodotProjectMetadataGenerator will ignore the file."/>
+            Condition="'$(GFrameworkAutoIncludeGodotProjectFile)' == 'true'">
+        <PropertyGroup>
+            <_GFrameworkGodotProjectFileName>$([System.IO.Path]::GetFileName('$(GFrameworkGodotProjectFile)'))</_GFrameworkGodotProjectFileName>
+            <_GFrameworkGodotProjectFileNameLower>$([System.String]::Copy('$(_GFrameworkGodotProjectFileName)').ToLowerInvariant())</_GFrameworkGodotProjectFileNameLower>
+            <_GFrameworkGodotProjectFilePath>$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(GFrameworkGodotProjectFile)'))))</_GFrameworkGodotProjectFilePath>
+        </PropertyGroup>
+        <Warning Condition="Exists('$(_GFrameworkGodotProjectFilePath)') and '$(_GFrameworkGodotProjectFileNameLower)' != 'project.godot'"
+                 Text="GFrameworkGodotProjectFile can change the relative path, but the file name must remain 'project.godot'; otherwise GodotProjectMetadataGenerator will ignore the file."/>
     </Target>
 
     <!-- Ensure the analyzers are loaded -->
     <Target Name="EnsureGFrameworkGodotAnalyzers" BeforeTargets="CoreCompile">
-        <Message Text="Loading GFramework.Godot source generators" Importance="high"/>
+        <Message Text="Loading GFramework.Godot source generators" Importance="low"/>
     </Target>
 </Project>

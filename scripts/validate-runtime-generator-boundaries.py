@@ -47,6 +47,9 @@ FORBIDDEN_ATTRIBUTE_NAMES = (
 FORBIDDEN_PROJECT_REFERENCE_PREFIX = "GFramework."
 FORBIDDEN_PACKAGE_REFERENCE_PREFIX = "GeWuYou.GFramework."
 FORBIDDEN_BUILD_TIME_MARKERS = ("SourceGenerators", "GFramework.Analyzers")
+FORBIDDEN_BUILD_TIME_MARKERS_FOLDED = tuple(marker.casefold() for marker in FORBIDDEN_BUILD_TIME_MARKERS)
+IN_REPO_META_PACKAGE_ID = "GeWuYou.GFramework"
+SOLUTION_PROJECT_PATTERN = re.compile(r'^Project\([^\n]+?= "[^"]+", "([^"]+\.csproj)"', re.MULTILINE)
 PACKAGE_NAMESPACE = "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"
 PACKAGE_NAMESPACE_2012 = "http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd"
 
@@ -131,14 +134,15 @@ def validate_project_references() -> list[Violation]:
                 continue
 
             include = element.attrib.get("Include", "").strip()
+            include_folded = include.casefold()
             if local_name == "ProjectReference":
-                if FORBIDDEN_PROJECT_REFERENCE_PREFIX not in include or not any(
-                    marker in include for marker in FORBIDDEN_BUILD_TIME_MARKERS
+                if FORBIDDEN_PROJECT_REFERENCE_PREFIX.casefold() not in include_folded or not any(
+                    marker in include_folded for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED
                 ):
                     continue
             else:
-                if not include.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX) or not any(
-                    marker in include for marker in FORBIDDEN_BUILD_TIME_MARKERS
+                if not include_folded.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX.casefold()) or not any(
+                    marker in include_folded for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED
                 ):
                     continue
 
@@ -256,12 +260,13 @@ def validate_packed_dependencies(package_dir: Path) -> list[Violation]:
 
         dependency_ids = iter_dependency_ids(nuspec_root)
         for dependency_id in dependency_ids:
-            if not dependency_id.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX) and not dependency_id.startswith(
-                FORBIDDEN_PROJECT_REFERENCE_PREFIX
+            dependency_folded = dependency_id.casefold()
+            if not dependency_folded.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX.casefold()) and not dependency_folded.startswith(
+                FORBIDDEN_PROJECT_REFERENCE_PREFIX.casefold()
             ):
                 continue
 
-            if not any(marker in dependency_id for marker in FORBIDDEN_BUILD_TIME_MARKERS):
+            if not any(marker in dependency_folded for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED):
                 continue
 
             violations.append(
@@ -270,6 +275,99 @@ def validate_packed_dependencies(package_dir: Path) -> list[Violation]:
                     message=f"runtime package {package_id} depends on forbidden package {dependency_id}",
                 )
             )
+
+    return violations
+
+
+def is_in_repo_package_id(package_id: str) -> bool:
+    """Return True for the root GeWuYou.GFramework meta-package or any GeWuYou.GFramework.* module package (case-insensitive per NuGet rules)."""
+    normalized = package_id.casefold()
+    return normalized == IN_REPO_META_PACKAGE_ID.casefold() or normalized.startswith(
+        FORBIDDEN_PACKAGE_REFERENCE_PREFIX.casefold()
+    )
+
+
+def has_condition(element: ET.Element, parent_map: dict[ET.Element, ET.Element]) -> bool:
+    """Walk element and its XML ancestors (such as an enclosing ItemGroup) to detect a non-empty MSBuild Condition."""
+    current: ET.Element | None = element
+    while current is not None:
+        if (current.attrib.get("Condition") or "").strip():
+            return True
+        current = parent_map.get(current)
+    return False
+
+
+def validate_solution_self_package_references(repo_root: Path = REPO_ROOT) -> list[Violation]:
+    """Scan every project in GFramework.sln to block stale NuGet self-references during solution builds.
+
+    Key decisions and edge cases:
+    - Any PackageReference to GeWuYou.GFramework.*.SourceGenerators is unconditionally rejected (even when guarded
+      by an MSBuild Condition): loading a published generator package in a solution project can load an older
+      GFramework.SourceGenerators.Common.dll into the shared VBCSCompiler daemon and poison subsequent in-tree
+      generator compilations with CS8784 / TypeLoadException.
+    - Non-generator GeWuYou.GFramework* PackageReferences are permitted only when guarded by a non-empty Condition
+      on the PackageReference or an enclosing element (e.g. Samples/TurnBasedStats opting into StatsPackageVersion
+      to smoke-test a locally packed runtime .nupkg while default builds still use in-tree ProjectReferences).
+    - Missing GFramework.sln, empty project lists, or missing .csproj entries fail closed with violations so a
+      drifted solution layout cannot silently bypass this check.
+    """
+    violations: list[Violation] = []
+    solution_file = repo_root / "GFramework.sln"
+    if not solution_file.is_file():
+        return [Violation(location="GFramework.sln", message="solution file not found")]
+
+    solution_text = solution_file.read_text(encoding="utf-8-sig")
+    project_paths = SOLUTION_PROJECT_PATTERN.findall(solution_text)
+    if not project_paths:
+        return [Violation(location="GFramework.sln", message="solution declares no .csproj projects")]
+
+    for raw_project_path in project_paths:
+        normalized_path = raw_project_path.replace("\\", "/")
+        project_file = repo_root / normalized_path
+        if not project_file.is_file():
+            violations.append(
+                Violation(
+                    location=normalized_path,
+                    message="solution project file not found",
+                )
+            )
+            continue
+
+        tree = ET.parse(project_file)
+        root = tree.getroot()
+        parent_map = {child: parent for parent in root.iter() for child in parent}
+
+        for element in root.iter():
+            if get_local_name(element.tag) != "PackageReference":
+                continue
+
+            include = element.attrib.get("Include", "").strip()
+            if not is_in_repo_package_id(include):
+                continue
+
+            if any(marker in include.casefold() for marker in FORBIDDEN_BUILD_TIME_MARKERS_FOLDED):
+                violations.append(
+                    Violation(
+                        location=normalized_path,
+                        message=(
+                            f"forbidden solution PackageReference -> {include}; "
+                            'reference in-tree source generator/analyzer projects via ProjectReference (OutputItemType="Analyzer") '
+                            "to avoid VBCSCompiler assembly collisions"
+                        ),
+                    )
+                )
+                continue
+
+            if not has_condition(element, parent_map):
+                violations.append(
+                    Violation(
+                        location=normalized_path,
+                        message=(
+                            f"forbidden unconditional solution PackageReference -> {include}; "
+                            "use in-tree ProjectReference by default and guard opt-in local package verification with a Condition"
+                        ),
+                    )
+                )
 
     return violations
 
@@ -285,6 +383,7 @@ def main() -> int:
     violations: list[Violation] = []
     violations.extend(validate_project_references())
     violations.extend(validate_source_attributes())
+    violations.extend(validate_solution_self_package_references())
 
     if args.package_dir is not None:
         package_dir = args.package_dir if args.package_dir.is_absolute() else REPO_ROOT / args.package_dir

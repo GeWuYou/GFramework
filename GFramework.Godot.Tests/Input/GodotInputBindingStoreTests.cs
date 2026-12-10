@@ -217,6 +217,59 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证冲突交换主绑定时仅向后端写回发生变化的动作，不触碰无关动作。
+    /// </summary>
+    [Test]
+    public void SetPrimaryBinding_WhenSwapping_ShouldOnlyWriteModifiedActionsToBackend()
+    {
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding(
+                    "move_left",
+                    [new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A")]),
+                new InputActionBinding(
+                    "move_right",
+                    [new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D")]),
+                new InputActionBinding(
+                    "unrelated_action",
+                    [new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:32", "Space")]),
+            ]));
+
+        var store = new GodotInputBindingStore(backend);
+        store.SetPrimaryBinding(
+            "move_left",
+            new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D"));
+
+        Assert.That(backend.UpdatedActions, Is.EquivalentTo((string[])["move_left", "move_right"]));
+    }
+
+    /// <summary>
+    ///     验证无冲突重绑主绑定时仅向后端写回目标动作本身。
+    /// </summary>
+    [Test]
+    public void SetPrimaryBinding_WithoutConflict_ShouldOnlyWriteTargetActionToBackend()
+    {
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding(
+                    "move_left",
+                    [new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A")]),
+                new InputActionBinding(
+                    "unrelated_action",
+                    [new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:32", "Space")]),
+            ]));
+
+        var store = new GodotInputBindingStore(backend);
+        store.SetPrimaryBinding(
+            "move_left",
+            new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q"));
+
+        Assert.That(backend.UpdatedActions, Is.EqualTo((string[])["move_left"]));
+    }
+
+    /// <summary>
     ///     验证重置全部绑定时，会移除运行时新增且默认快照中不存在的动作。
     /// </summary>
     [Test]
@@ -305,9 +358,17 @@ public sealed class GodotInputBindingStoreTests
             return _current.TryGetValue(actionName, out var bindings) ? [.. bindings] : Array.Empty<InputBindingDescriptor>();
         }
 
+        private readonly List<string> _updatedActions = [];
+
+        /// <summary>
+        ///     获取调用过 <see cref="SetBindings" /> 的动作名称记录。
+        /// </summary>
+        public IReadOnlyList<string> UpdatedActions => _updatedActions;
+
         /// <inheritdoc />
         public void SetBindings(string actionName, IReadOnlyList<InputBindingDescriptor> bindings)
         {
+            _updatedActions.Add(actionName);
             _current[actionName] = [.. bindings];
         }
 

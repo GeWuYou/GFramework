@@ -86,8 +86,9 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     public void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true)
     {
         ReloadFromBackend();
+        var before = _state.ExportSnapshot();
         _state.SetPrimaryBinding(actionName, binding, swapIfTaken);
-        ApplySnapshot(_state.ExportSnapshot());
+        ApplyChangedActions(before, _state.ExportSnapshot());
     }
 
     /// <inheritdoc />
@@ -119,12 +120,54 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         _backend.SetBindings(actionBinding.ActionName, actionBinding.Bindings);
     }
 
-    private void ApplySnapshot(InputBindingSnapshot snapshot)
+    /// <summary>
+    ///     仅将前后快照之间发生实际变更的动作写回底层后端，避免全表覆盖无关动作或清除未映射的原生事件。
+    /// </summary>
+    /// <param name="before">修改前快照。</param>
+    /// <param name="after">修改后快照。</param>
+    private void ApplyChangedActions(InputBindingSnapshot before, InputBindingSnapshot after)
     {
-        foreach (var actionBinding in snapshot.Actions)
+        var previousByAction = before.Actions.ToDictionary(
+            static action => action.ActionName,
+            static action => action.Bindings,
+            StringComparer.Ordinal);
+
+        foreach (var actionBinding in after.Actions)
         {
+            if (previousByAction.TryGetValue(actionBinding.ActionName, out var previousBindings) &&
+                AreBindingListsEqual(previousBindings, actionBinding.Bindings))
+            {
+                continue;
+            }
+
             ApplyActionBindings(actionBinding);
         }
+    }
+
+    private static bool AreBindingListsEqual(
+        IReadOnlyList<InputBindingDescriptor> left,
+        IReadOnlyList<InputBindingDescriptor> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (a.DeviceKind != b.DeviceKind ||
+                a.BindingKind != b.BindingKind ||
+                !string.Equals(a.Code, b.Code, StringComparison.Ordinal) ||
+                !Nullable.Equals(a.AxisDirection, b.AxisDirection) ||
+                !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private InputBindingSnapshot CaptureSnapshotFromBackend()

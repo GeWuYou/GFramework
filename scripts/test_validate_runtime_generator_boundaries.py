@@ -91,6 +91,187 @@ class ValidateRuntimeGeneratorBoundariesTests(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertIn("GeWuYou.GFramework.Analyzers", violations[0].message)
 
+    @staticmethod
+    def _create_solution_fixture(root: Path, project_rel: str, csproj_xml: str) -> None:
+        project_file = root / project_rel
+        project_file.parent.mkdir(parents=True, exist_ok=True)
+        project_file.write_text(csproj_xml, encoding="utf-8")
+        sln_rel = project_rel.replace("/", "\\")
+        (root / "GFramework.sln").write_text(
+            f'Project("{{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}}") = "Sample", "{sln_rel}", "{{11111111-1111-1111-1111-111111111111}}"\n'
+            "EndProject\n",
+            encoding="utf-8",
+        )
+
+    def test_real_solution_has_no_forbidden_self_package_references(self) -> None:
+        violations = validate_runtime_generator_boundaries.validate_solution_self_package_references()
+        self.assertEqual(violations, [])
+
+    def test_unconditional_in_repo_package_reference_in_solution_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._create_solution_fixture(
+                root,
+                "Samples/Demo/Demo.csproj",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="GeWuYou.GFramework.Game" Version="1.2.1"/>'
+                "</ItemGroup></Project>",
+            )
+            violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].location, "Samples/Demo/Demo.csproj")
+            self.assertIn("GeWuYou.GFramework.Game", violations[0].message)
+
+    def test_unconditional_in_repo_meta_package_reference_in_solution_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._create_solution_fixture(
+                root,
+                "Samples/Demo/Demo.csproj",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="GeWuYou.GFramework" Version="1.2.1"/>'
+                "</ItemGroup></Project>",
+            )
+            violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+            self.assertEqual(len(violations), 1)
+            self.assertIn("GeWuYou.GFramework", violations[0].message)
+
+    def test_source_generator_package_reference_in_solution_always_fails(self) -> None:
+        cases = (
+            "unconditional",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+            '<PackageReference Include="GeWuYou.GFramework.Game.SourceGenerators" Version="1.2.1" PrivateAssets="all"/>'
+            "</ItemGroup></Project>",
+        ), (
+            "element-condition",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+            '<PackageReference Include="GeWuYou.GFramework.Game.SourceGenerators" Version="1.2.1" '
+            'Condition="\'$(PkgVersion)\' != \'\'"/>'
+            "</ItemGroup></Project>",
+        ), (
+            "itemgroup-condition",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup Condition="\'$(PkgVersion)\' != \'\'">'
+            '<PackageReference Include="GeWuYou.GFramework.Game.SourceGenerators" Version="1.2.1"/>'
+            "</ItemGroup></Project>",
+        )
+        for label, csproj_xml in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                self._create_solution_fixture(root, "Samples/Demo/Demo.csproj", csproj_xml)
+                violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+                self.assertEqual(len(violations), 1)
+                self.assertIn("GeWuYou.GFramework.Game.SourceGenerators", violations[0].message)
+
+    def test_analyzers_package_reference_in_solution_always_fails(self) -> None:
+        cases = (
+            "conditional-exact",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+            '<PackageReference Include="GeWuYou.GFramework.Analyzers" Version="1.4.0" '
+            'Condition="\'$(PkgVersion)\' != \'\'"/>'
+            "</ItemGroup></Project>",
+            "GeWuYou.GFramework.Analyzers",
+        ), (
+            "conditional-lowercase",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup Condition="\'$(PkgVersion)\' != \'\'">'
+            '<PackageReference Include="gewuyou.gframework.analyzers" Version="1.4.0"/>'
+            "</ItemGroup></Project>",
+            "gewuyou.gframework.analyzers",
+        )
+        for label, csproj_xml, expected_id in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                self._create_solution_fixture(root, "Samples/Demo/Demo.csproj", csproj_xml)
+                violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+                self.assertEqual(len(violations), 1)
+                self.assertIn(expected_id, violations[0].message)
+
+    def test_conditional_non_generator_package_reference_in_solution_passes(self) -> None:
+        cases = (
+            "element-condition",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+            '<PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" Version="$(StatsPackageVersion)" '
+            'Condition="\'$(StatsPackageVersion)\' != \'\'"/>'
+            "</ItemGroup></Project>",
+        ), (
+            "itemgroup-condition",
+            '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup Condition="\'$(StatsPackageVersion)\' != \'\'">'
+            '<PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" Version="$(StatsPackageVersion)"/>'
+            "</ItemGroup></Project>",
+        )
+        for label, csproj_xml in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                self._create_solution_fixture(root, "Samples/Demo/Demo.csproj", csproj_xml)
+                violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+                self.assertEqual(violations, [])
+
+    def test_solution_self_package_reference_matching_is_case_insensitive(self) -> None:
+        failing_cases = (
+            (
+                "lowercase-module-unconditional",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="gewuyou.gframework.game" Version="1.2.1"/>'
+                "</ItemGroup></Project>",
+                "gewuyou.gframework.game",
+            ),
+            (
+                "lowercase-meta-unconditional",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="gewuyou.gframework" Version="1.2.1"/>'
+                "</ItemGroup></Project>",
+                "gewuyou.gframework",
+            ),
+            (
+                "mixed-case-generator-element-condition",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="GeWuYou.GFramework.Game.sourcegenerators" Version="1.2.1" '
+                'Condition="\'$(PkgVersion)\' != \'\'"/>'
+                "</ItemGroup></Project>",
+                "GeWuYou.GFramework.Game.sourcegenerators",
+            ),
+            (
+                "lowercase-generator-itemgroup-condition",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup Condition="\'$(PkgVersion)\' != \'\'">'
+                '<PackageReference Include="gewuyou.gframework.game.sourcegenerators" Version="1.2.1"/>'
+                "</ItemGroup></Project>",
+                "gewuyou.gframework.game.sourcegenerators",
+            ),
+        )
+        for label, csproj_xml, expected_id in failing_cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                self._create_solution_fixture(root, "Samples/Demo/Demo.csproj", csproj_xml)
+                violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+                self.assertEqual(len(violations), 1)
+                self.assertIn(expected_id, violations[0].message)
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self._create_solution_fixture(
+                root,
+                "Samples/Demo/Demo.csproj",
+                '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup>'
+                '<PackageReference Include="gewuyou.gframework.gameplay.stats" Version="$(StatsPackageVersion)" '
+                'Condition="\'$(StatsPackageVersion)\' != \'\'"/>'
+                "</ItemGroup></Project>",
+            )
+            self.assertEqual(
+                validate_runtime_generator_boundaries.validate_solution_self_package_references(root),
+                [],
+            )
+
+    def test_missing_or_empty_solution_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].location, "GFramework.sln")
+
+            (root / "GFramework.sln").write_text("Microsoft Visual Studio Solution File\n", encoding="utf-8")
+            violations = validate_runtime_generator_boundaries.validate_solution_self_package_references(root)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].location, "GFramework.sln")
+
 
 if __name__ == "__main__":
     unittest.main()

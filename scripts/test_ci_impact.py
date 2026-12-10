@@ -176,6 +176,19 @@ class ImpactTests(unittest.TestCase):
         plan = self.change("GFramework.Game.SourceGenerators/GeWuYou.GFramework.Game.SourceGenerators.targets", "<Project/>")
         self.assertIn("GFramework.Game.Tests/GFramework.Game.Tests.csproj", plan["test_projects"])
 
+    def test_game_runtime_and_generator_changes_select_turn_based_stats_sample(self):
+        for name in (
+            "GFramework.Game/Example.cs",
+            "GFramework.Game.SourceGenerators/GeWuYou.GFramework.Game.SourceGenerators.targets",
+            "GFramework.SourceGenerators.Common/Internals/IsExternalInit.cs",
+        ):
+            with self.subTest(name=name):
+                content = "<Project/>" if name.endswith(".targets") else "changed"
+                plan = self.change(name, content)
+                self.assertIn("Samples/TurnBasedStats/TurnBasedStats.csproj", plan["build_projects"])
+                self.assertFalse(plan["full"])
+                self.git("reset", "--hard", self.base)
+
     def test_package_readme_is_not_treated_as_plain_documentation(self):
         plan = self.change("README.md")
         self.assertTrue(plan["dotnet"])

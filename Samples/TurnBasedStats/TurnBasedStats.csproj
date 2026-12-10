@@ -11,12 +11,16 @@
         <IsPackable>false</IsPackable>
     </PropertyGroup>
     <ItemGroup>
-        <PackageReference Include="GeWuYou.GFramework.Game" Version="1.2.1"/>
-        <PackageReference Include="GeWuYou.GFramework.Game.SourceGenerators" Version="1.2.1" PrivateAssets="all"/>
+        <ProjectReference Include="../../GFramework.Game/GFramework.Game.csproj"/>
+        <ProjectReference Include="../../GFramework.SourceGenerators.Common/GFramework.SourceGenerators.Common.csproj"
+                          OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
+        <ProjectReference Include="../../GFramework.Game.SourceGenerators/GFramework.Game.SourceGenerators.csproj"
+                          OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
         <ProjectReference Include="../../GFramework.Gameplay.Stats/GFramework.Gameplay.Stats.csproj"
                           Condition="'$(StatsPackageVersion)' == ''"/>
         <PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" Version="$(StatsPackageVersion)"
                           Condition="'$(StatsPackageVersion)' != ''"/>
         <None Update="config/**/*.yaml;schemas/**/*.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
+    <Import Project="../../GFramework.Game.SourceGenerators/GeWuYou.GFramework.Game.SourceGenerators.targets"/>
 </Project>
