@@ -364,6 +364,7 @@ class ReleaseTests(unittest.TestCase):
         cancel_script = extract_step_script("Cancel superseded waiting runs")
         approve_script = extract_step_script("Confirm release approval")
         verify_target_script = extract_step_script("Verify release target is current")
+        write_summary_script = extract_step_script("Write release summary")
         verify_published_script = extract_step_script("Verify release published")
 
         with tempfile.TemporaryDirectory() as folder:
@@ -653,7 +654,41 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotEqual(proc_dup.returncode, 0)
             self.assertIn("Release Aborted (Tag Already Exists)", dup_summary)
 
-        # 4. Behavioral test for Verify release published
+        # 4. Behavioral test for Write release summary (never claim success on skip or tag drift)
+        for case_name, published, actual_tag, preview_tag, notes, expect_published_claim in (
+            ("summary_matches_approved_tag", "true", "v1.3.1", "v1.3.1", "- fix: sample", True),
+            ("summary_skipped_publication", "false", "", "v1.3.1", "", False),
+            ("summary_tag_drift", "true", "v1.4.0", "v1.3.1", "- feat: drifted", False),
+        ):
+            with self.subTest(summary_case=case_name), tempfile.TemporaryDirectory() as summary_dir:
+                summary_path = Path(summary_dir) / "release-summary.md"
+                summary_path.write_text("", encoding="utf-8")
+                env = {
+                    **os.environ,
+                    "DISPATCH_SHA": "67af2d0e8f9e2f9e13195b529b49f7a82b785e39",
+                    "PREVIEW_LAST_TAG": "v1.3.0",
+                    "PREVIEW_NEXT_VERSION": "1.3.1",
+                    "PREVIEW_NEXT_TAG": preview_tag,
+                    "RELEASE_PUBLISHED": published,
+                    "ACTUAL_LAST_TAG": "v1.3.0",
+                    "ACTUAL_NEXT_VERSION": actual_tag.lstrip("v"),
+                    "ACTUAL_NEXT_TAG": actual_tag,
+                    "CLIFF_RELEASE_NOTES": notes,
+                    "GITHUB_STEP_SUMMARY": str(summary_path),
+                }
+                proc = subprocess.run(["bash", "-c", write_summary_script], env=env, capture_output=True, text=True)
+                self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+                rendered = summary_path.read_text(encoding="utf-8")
+                if expect_published_claim:
+                    self.assertIn(f"published the approved tag `{preview_tag}`", rendered)
+                    self.assertIn("### 已发布说明", rendered)
+                    self.assertNotIn("did not produce approved tag", rendered)
+                else:
+                    self.assertIn(f"did not produce approved tag `{preview_tag}`", rendered)
+                    self.assertNotIn("published the approved tag", rendered)
+                    self.assertNotIn("### 已发布说明", rendered)
+
+        # 5. Behavioral test for Verify release published
         for case_name, published, actual_tag, preview_tag, expect_ok in (
             ("published_matches_preview", "true", "v1.3.1", "v1.3.1", True),
             ("silent_noop_rejected", "false", "", "v1.3.1", False),

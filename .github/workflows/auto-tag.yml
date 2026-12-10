@@ -461,12 +461,16 @@ jobs:
             echo "- Last tag: \`${ACTUAL_LAST_TAG}\`"
             echo "- Next version: \`${ACTUAL_NEXT_VERSION}\`"
             echo "- Next tag: \`${ACTUAL_NEXT_TAG}\`"
-            echo "- Head-pinned semantics: verified that \`origin/main\` matched dispatch SHA \`${DISPATCH_SHA}\` before publishing and that \`semantic-release\` published the approved tag \`${PREVIEW_NEXT_TAG}\`."
-            if [ "${RELEASE_PUBLISHED}" = "true" ] && [ -n "${CLIFF_RELEASE_NOTES}" ]; then
-              echo
-              echo "### 已发布说明"
-              echo
-              printf '%s\n' "${CLIFF_RELEASE_NOTES}"
+            if [ "${RELEASE_PUBLISHED}" = "true" ] && [ "${ACTUAL_NEXT_TAG}" = "${PREVIEW_NEXT_TAG}" ] && [ -n "${PREVIEW_NEXT_TAG}" ]; then
+              echo "- Head-pinned semantics: verified that \`origin/main\` matched dispatch SHA \`${DISPATCH_SHA}\` before publishing and that \`semantic-release\` published the approved tag \`${PREVIEW_NEXT_TAG}\`."
+              if [ -n "${CLIFF_RELEASE_NOTES}" ]; then
+                echo
+                echo "### 已发布说明"
+                echo
+                printf '%s\n' "${CLIFF_RELEASE_NOTES}"
+              fi
+            else
+              echo "- Head-pinned semantics: verified that \`origin/main\` matched dispatch SHA \`${DISPATCH_SHA}\` before publishing, but publication did not produce approved tag \`${PREVIEW_NEXT_TAG:-<empty>}\` (published=\`${RELEASE_PUBLISHED:-<empty>}\`, actual_tag=\`${ACTUAL_NEXT_TAG:-<empty>}\`)."
             fi
           } >> "${GITHUB_STEP_SUMMARY}"
 
