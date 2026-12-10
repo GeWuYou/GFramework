@@ -75,13 +75,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     {
         // 使用_data字典获取或添加指定类型的实例，确保唯一性
         var data = (T)_data.GetOrAdd(typeof(T), _ => new T());
-        // 记录无反射克隆委托，供后台保存时在宿主线程安全捕获脱离快照。
-        _cloners[typeof(T)] = static source =>
-        {
-            var copy = new T();
-            copy.LoadFrom(source);
-            return copy;
-        };
+        // 记录快照克隆委托（优先 ICloneable，否则无反射 new T() + LoadFrom），供后台保存时在宿主线程安全捕获脱离快照。
+        _cloners[typeof(T)] = SettingsSnapshotCloner.Create<T>();
         TryRegisterDataType(typeof(T));
         return data;
     }
@@ -103,6 +98,12 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     /// <summary>
     ///     注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。
     /// </summary>
+    /// <remarks>
+    ///     在 <see cref="SaveAllAsync" /> 捕获快照时，优先使用 <see cref="ICloneable.Clone" />；
+    ///     否则要求设置数据类型具备公开无参构造函数（或为值类型）并通过
+    ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 复制状态。
+    ///     若类型两者均不具备，注册与应用仍可成功，但调用 <see cref="SaveAllAsync" /> 将抛出 <see cref="NotSupportedException" />。
+    /// </remarks>
     /// <typeparam name="T">实现 <see cref="IResetApplyAbleSettings" /> 的设置应用器类型。</typeparam>
     /// <param name="applicator">要注册的设置应用器实例。</param>
     /// <returns>返回当前 <see cref="ISettingsModel" /> 实例，支持链式调用。</returns>
@@ -258,8 +259,16 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     /// <remarks>
     ///     在进入异步仓储写入前，通过宿主调度器捕获脱离实时对象的独立快照，
     ///     避免后台序列化期间与主线程上的设置修改产生数据竞争。
+    ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数与
+    ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 生成。
     /// </remarks>
     /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
+    /// <exception cref="NotSupportedException">
+    ///     某个已注册的设置数据类型既未实现 <see cref="ICloneable" /> 也无公开无参构造函数时抛出。
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     某个实现 <see cref="ICloneable" /> 的设置数据类型返回了 <see langword="null" />、实时实例本身或不兼容类型时抛出。
+    /// </exception>
     public async Task SaveAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();

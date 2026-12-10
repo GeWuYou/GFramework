@@ -1,8 +1,6 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Threading;
@@ -222,7 +220,7 @@ public sealed class SettingsModelTests
         live.Value = "v1-before-save";
 
         var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
 
         // 在异步仓储真正落盘前继续修改实时设置实例，已进入保存队列的快照必须保持旧值。
         live.Value = "v2-mutated-during-save";
@@ -296,7 +294,7 @@ public sealed class SettingsModelTests
         model.RegisterApplicator(applicator);
 
         var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
 
         applicator.SettingsData.Value = "v2-mutated-during-save";
         repository.Release.TrySetResult();
@@ -314,12 +312,12 @@ public sealed class SettingsModelTests
     }
 
     /// <summary>
-    ///     验证仅通过 <see cref="SettingsModel{TRepository}.RegisterApplicator{T}" /> 注册且没有无参构造函数的设置数据
-    ///     也能在宿主线程上脱离实时对象捕获快照。
+    ///     验证无公开无参构造函数的设置数据在实现 <see cref="ICloneable" /> 后，
+    ///     通过应用器注册并执行 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 时会使用 <see cref="ICloneable.Clone" /> 捕获独立快照。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
-    public async Task SaveAllAsync_WhenRegisteredOnlyViaApplicatorWithoutParameterlessConstructor_ShouldCaptureDetachedSnapshot()
+    public async Task SaveAllAsync_WhenApplicatorDataImplementsICloneable_ShouldPreferCloneAndIsolateMutations()
     {
         var repository = new GatedSettingsDataRepository();
         var dispatcher = new RecordingDispatcher();
@@ -327,486 +325,128 @@ public sealed class SettingsModelTests
             new TestDataLocationProvider(),
             repository,
             dispatcher: dispatcher);
-        var live = new NonDefaultCtorSettingsData("custom-tag")
-        {
-            Value = "v1-before-save",
-        };
+        var live = new CloneableOnlySettingsData("custom-tag", ["v1-tag"]);
         var originalTimestamp = live.LastModified;
-        model.RegisterApplicator(new NonDefaultCtorApplicator(live));
+        model.RegisterApplicator(new CloneableOnlyApplicator(live));
 
         var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
 
-        live.Value = "v2-mutated-during-save";
+        live.Tags.Add("v2-mutated-tag");
         repository.Release.TrySetResult();
         await saveTask.ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (NonDefaultCtorSettingsData)repository.Captured[nameof(NonDefaultCtorSettingsData)];
+            var saved = (CloneableOnlySettingsData)repository.Captured[nameof(CloneableOnlySettingsData)];
             Assert.That(saved, Is.Not.SameAs(live));
             Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
-            Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
             Assert.That(saved.LastModified, Is.EqualTo(originalTimestamp));
-            Assert.That(live.Value, Is.EqualTo("v2-mutated-during-save"));
-        });
-    }
-
-    /// <summary>
-    ///     验证仅通过应用器注册且带私有无参构造函数的设置数据，在保存快照时不会退化为 <c>new + LoadFrom</c>
-    ///     而丢失构造期只读字段与原始时间戳。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataHasPrivateParameterlessCtor_ShouldPreserveReadOnlyCtorFieldsAndLastModified()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var live = new PrivateCtorSettingsData("custom-tag")
-        {
-            Value = "v1-before-save",
-        };
-        var originalTimestamp = live.LastModified;
-        model.RegisterApplicator(new PrivateCtorApplicator(live));
-
-        await Task.Delay(25).ConfigureAwait(false);
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        live.Value = "v2-mutated-during-save";
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (PrivateCtorSettingsData)repository.Captured[nameof(PrivateCtorSettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
-            Assert.That(saved.Value, Is.EqualTo("v1-before-save"));
-            Assert.That(saved.LastModified, Is.EqualTo(originalTimestamp));
-            Assert.That(live.Value, Is.EqualTo("v2-mutated-during-save"));
-        });
-    }
-
-    /// <summary>
-    ///     验证仅通过应用器注册且持有可变集合成员的设置数据，在仓储等待期间修改实时集合不会污染待保存快照。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataHasMutableReferenceCollection_ShouldDeepIsolateSnapshot()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var live = new MutableCollectionSettingsData("custom-tag", ["v1-initial"]);
-        model.RegisterApplicator(new MutableCollectionApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        live.Tags.Add("v2-mutated-during-save");
-        live.Metadata["mode"] = "mutated";
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (MutableCollectionSettingsData)repository.Captured[nameof(MutableCollectionSettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.Tag, Is.EqualTo("custom-tag"));
             Assert.That(saved.Tags, Is.Not.SameAs(live.Tags));
-            Assert.That(saved.Tags, Is.EqualTo((string[])["v1-initial"]));
-            Assert.That(saved.Metadata, Is.Not.SameAs(live.Metadata));
-            Assert.That(saved.Metadata["mode"], Is.EqualTo("initial"));
-            Assert.That(live.Tags, Is.EqualTo((string[])["v1-initial", "v2-mutated-during-save"]));
-            Assert.That(live.Metadata["mode"], Is.EqualTo("mutated"));
+            Assert.That(saved.Tags, Is.EqualTo((string[])["v1-tag"]));
+            Assert.That(live.Tags, Is.EqualTo((string[])["v1-tag", "v2-mutated-tag"]));
         });
     }
 
     /// <summary>
-    ///     验证仅通过应用器注册且包含引用标识键 <see cref="Dictionary{TKey, TValue}" /> 与 <see cref="HashSet{T}" /> 的设置数据，
-    ///     在深拷贝快照后可通过克隆后的引用键正常命中查找，且与实时集合彻底隔离。
+    ///     验证通过 <see cref="SettingsModel{TRepository}.GetData{T}" /> 注册且同时实现 <see cref="ICloneable" /> 的设置类型，
+    ///     在保存快照时同样优先走 <see cref="ICloneable.Clone" /> 而非退回 <c>new T() + LoadFrom</c>。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataHasReferenceKeyHashedCollections_ShouldPreserveLookupInSnapshot()
+    public async Task SaveAllAsync_WhenGetDataTypeImplementsICloneable_ShouldPreferICloneableOverLoadFrom()
     {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var liveKey = new ReferenceKey("v1-label");
-        var live = new ReferenceKeyCollectionSettingsData(liveKey);
-        model.RegisterApplicator(new ReferenceKeyCollectionApplicator(live));
+        var repository = new FakeSettingsDataRepository();
+        var model = new SettingsModel<FakeSettingsDataRepository>(new TestDataLocationProvider(), repository);
+        var live = model.GetData<CloneableDefaultCtorSettingsData>();
+        live.Items.Add("v1-item");
 
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        liveKey.Label = "v2-mutated-label";
-        live.KeyedValues[liveKey] = "v2-mutated-value";
-        live.ActiveKeys.Clear();
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
+        await model.SaveAllAsync().ConfigureAwait(false);
+        live.Items.Add("v2-mutated-item");
 
         Assert.Multiple(() =>
         {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (ReferenceKeyCollectionSettingsData)repository.Captured[nameof(ReferenceKeyCollectionSettingsData)];
+            var saved = (CloneableDefaultCtorSettingsData)repository.Stored[nameof(CloneableDefaultCtorSettingsData)];
+            Assert.That(live.CloneCount, Is.EqualTo(1));
             Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.PrimaryKey, Is.Not.SameAs(liveKey));
-            Assert.That(saved.PrimaryKey.Label, Is.EqualTo("v1-label"));
-            Assert.That(saved.KeyedValues.TryGetValue(saved.PrimaryKey, out var value), Is.True);
-            Assert.That(value, Is.EqualTo("v1-value"));
-            Assert.That(saved.KeyedValues.ContainsKey(liveKey), Is.False);
-            Assert.That(saved.ActiveKeys.Contains(saved.PrimaryKey), Is.True);
-            Assert.That(saved.ActiveKeys.Contains(liveKey), Is.False);
+            Assert.That(saved.LoadedViaLoadFrom, Is.False);
+            Assert.That(saved.Items, Is.EqualTo((string[])["v1-item"]));
         });
     }
 
     /// <summary>
-    ///     验证仅通过应用器注册且包含自引用装箱结构体的设置数据，在深拷贝快照时能够安全断开循环引用并保留独立副本。
+    ///     验证当 <see cref="ICloneable.Clone" /> 返回 <see langword="null" />、实时实例本身或不兼容类型时，
+    ///     <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 会在调用仓储前抛出 <see cref="InvalidOperationException" />。
     /// </summary>
+    /// <param name="mode">异常克隆返回模式。</param>
     /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataContainsSelfReferentialBoxedStruct_ShouldBreakCycleAndCloneSnapshot()
+    [TestCase(InvalidCloneMode.ReturnsNull)]
+    [TestCase(InvalidCloneMode.ReturnsLiveInstance)]
+    [TestCase(InvalidCloneMode.ReturnsIncompatibleType)]
+    public async Task SaveAllAsync_WhenICloneableReturnsInvalidSnapshot_ShouldThrowInvalidOperationExceptionBeforeRepository(
+        InvalidCloneMode mode)
     {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
+        var repository = new FailOnSaveRepository();
+        var notifications = new List<object>();
+        var model = new SettingsModel<FailOnSaveRepository>(
             new TestDataLocationProvider(),
             repository,
-            dispatcher: dispatcher);
-        ISelfReferentialBoxedNode liveBox = new SelfReferentialBoxedStruct("v1-box");
-        liveBox.Self = liveBox;
-        var live = new SelfReferentialBoxedSettingsData(liveBox);
-        model.RegisterApplicator(new SelfReferentialBoxedApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        liveBox.Label = "v2-mutated-box";
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (SelfReferentialBoxedSettingsData)repository.Captured[nameof(SelfReferentialBoxedSettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.BoxedNode, Is.Not.SameAs(liveBox));
-            Assert.That(saved.BoxedNode.Self, Is.SameAs(saved.BoxedNode));
-            Assert.That(saved.BoxedNode.Label, Is.EqualTo("v1-box"));
-            Assert.That(liveBox.Label, Is.EqualTo("v2-mutated-box"));
-        });
-    }
-
-    /// <summary>
-    ///     验证仅通过应用器注册且包含派生自 <see cref="Dictionary{TKey, TValue}" /> 的引用键映射时，
-    ///     快照同时保留派生类型、构造期只读字段、深拷贝派生可变字段以及重建后的引用键查找能力，且不破坏实时字典。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataHasDerivedReferenceKeyDictionary_ShouldPreserveTypeFieldsAndLookup()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var liveKey = new ReferenceKey("v1-label");
-        var live = new DerivedDictionarySettingsData("derived-tag", liveKey);
-        model.RegisterApplicator(new DerivedDictionaryApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        liveKey.Label = "v2-mutated-label";
-        live.Map.Notes.Add("v2-mutated-note");
-        live.Map[liveKey] = "v2-mutated-value";
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (DerivedDictionarySettingsData)repository.Captured[nameof(DerivedDictionarySettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.Map, Is.InstanceOf<DerivedReferenceKeyMap>());
-            Assert.That(saved.Map, Is.Not.SameAs(live.Map));
-            Assert.That(saved.Map.Tag, Is.EqualTo("derived-tag"));
-            Assert.That(saved.Map.Notes, Is.Not.SameAs(live.Map.Notes));
-            Assert.That(saved.Map.Notes, Is.EqualTo((string[])["v1-note"]));
-            Assert.That(saved.PrimaryKey, Is.Not.SameAs(liveKey));
-            Assert.That(saved.PrimaryKey.Label, Is.EqualTo("v1-label"));
-            Assert.That(saved.Map.TryGetValue(saved.PrimaryKey, out var value), Is.True);
-            Assert.That(value, Is.EqualTo("v1-value"));
-            Assert.That(saved.Map.ContainsKey(liveKey), Is.False);
-            Assert.That(live.Map.TryGetValue(liveKey, out var liveValue), Is.True);
-            Assert.That(liveValue, Is.EqualTo("v2-mutated-value"));
-            Assert.That(live.Map.Notes, Is.EqualTo((string[])["v1-note", "v2-mutated-note"]));
-        });
-    }
-
-    /// <summary>
-    ///     验证仅含字符串/值字段的可变装箱结构体通过接口保存时，深拷贝快照会创建新的装箱副本并登记 <c>visited</c>，
-    ///     防止仓储等待期间的实时修改泄漏到快照，同时保留快照内部引用别名与普通结构体字段的值复制行为。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataContainsMutableBoxedStringStruct_ShouldCloneBoxAndIsolateMutations()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        IMutableLabelBox liveBox = new MutableLabelStruct("v1-box");
-        var live = new MutableBoxedLabelSettingsData(liveBox, new MutableLabelStruct("v1-inline"));
-        model.RegisterApplicator(new MutableBoxedLabelApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        liveBox.Label = "v2-mutated-box";
-        live.InlineBox = new MutableLabelStruct("v2-mutated-inline");
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (MutableBoxedLabelSettingsData)repository.Captured[nameof(MutableBoxedLabelSettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.PrimaryBox, Is.Not.SameAs(liveBox));
-            Assert.That(saved.AliasBox, Is.SameAs(saved.PrimaryBox));
-            Assert.That(saved.PrimaryBox.Label, Is.EqualTo("v1-box"));
-            Assert.That(saved.InlineBox.Label, Is.EqualTo("v1-inline"));
-            Assert.That(liveBox.Label, Is.EqualTo("v2-mutated-box"));
-        });
-    }
-
-    /// <summary>
-    ///     验证自定义比较器引用设置图内对象时，精准字典、派生字典、哈希集合与并发字典克隆均会以同一 <c>visited</c>
-    ///     映射克隆比较器并保持源集合的键等价关系，同时保留内置字符串比较器的原有语义。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataUsesGraphReferencingComparers_ShouldPreserveKeyEquivalenceAcrossCollections()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var anchorKey = new AnchoredKey(1, "p-v1");
-        var otherKey = new AnchoredKey(1, "q-v1");
-        var comparer = new AnchorAwareKeyComparer(anchorKey);
-        var live = new GraphComparerSettingsData(anchorKey, otherKey, comparer);
-        model.RegisterApplicator(new GraphComparerApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
-
-        anchorKey.Label = "p-v2";
-        otherKey.Label = "q-v2";
-        live.ExactMap.Clear();
-        live.DerivedMap.Clear();
-        live.ActiveSet.Clear();
-        live.ConcurrentMap.Clear();
-        live.CaseInsensitiveMap["mode"] = "mutated";
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (GraphComparerSettingsData)repository.Captured[nameof(GraphComparerSettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.AnchorKey, Is.Not.SameAs(anchorKey));
-            Assert.That(saved.OtherKey, Is.Not.SameAs(otherKey));
-            Assert.That(saved.AnchorKey.Label, Is.EqualTo("p-v1"));
-            Assert.That(saved.OtherKey.Label, Is.EqualTo("q-v1"));
-            AssertGraphComparerCollections(saved, comparer);
-        });
-    }
-
-    /// <summary>校验带图内引用比较器的四类集合与内置字符串比较器在快照中的等价关系与实例复用。</summary>
-    /// <param name="saved">捕获到的设置数据快照。</param>
-    /// <param name="liveComparer">实时集合使用的原始自定义比较器。</param>
-    private static void AssertGraphComparerCollections(
-        GraphComparerSettingsData saved,
-        AnchorAwareKeyComparer liveComparer)
-    {
-        Assert.That(saved.ExactMap.Comparer, Is.Not.SameAs(liveComparer));
-        var clonedComparer = saved.ExactMap.Comparer as AnchorAwareKeyComparer;
-        Assert.That(clonedComparer, Is.Not.Null);
-        Assert.That(clonedComparer!.Anchor, Is.SameAs(saved.AnchorKey));
-
-        AssertAnchoredDictionary(saved.ExactMap, saved.AnchorKey, saved.OtherKey);
-        Assert.That(saved.DerivedMap, Is.InstanceOf<DerivedAnchoredKeyMap>());
-        Assert.That(saved.DerivedMap.Comparer, Is.SameAs(clonedComparer));
-        AssertAnchoredDictionary(saved.DerivedMap, saved.AnchorKey, saved.OtherKey);
-
-        Assert.That(saved.ActiveSet.Count, Is.EqualTo(2));
-        Assert.That(saved.ActiveSet.Comparer, Is.SameAs(clonedComparer));
-        Assert.That(saved.ActiveSet.Contains(saved.AnchorKey), Is.True);
-        Assert.That(saved.ActiveSet.Contains(saved.OtherKey), Is.True);
-
-        Assert.That(saved.ConcurrentMap.Comparer, Is.SameAs(clonedComparer));
-        AssertAnchoredDictionary(saved.ConcurrentMap, saved.AnchorKey, saved.OtherKey);
-
-        Assert.That(saved.CaseInsensitiveMap.Comparer, Is.SameAs(StringComparer.OrdinalIgnoreCase));
-        Assert.That(saved.CaseInsensitiveMap.TryGetValue("MODE", out var modeVal), Is.True);
-        Assert.That(modeVal, Is.EqualTo("initial"));
-    }
-
-    /// <summary>校验字典快照完整保留了锚点键与非锚点键两条记录。</summary>
-    /// <param name="map">待校验的字典快照。</param>
-    /// <param name="anchorKey">克隆后的锚点键。</param>
-    /// <param name="otherKey">克隆后的非锚点键。</param>
-    private static void AssertAnchoredDictionary(
-        IReadOnlyDictionary<AnchoredKey, string> map,
-        AnchoredKey anchorKey,
-        AnchoredKey otherKey)
-    {
-        Assert.That(map.Count, Is.EqualTo(2));
-        Assert.That(map.TryGetValue(anchorKey, out var anchorVal), Is.True);
-        Assert.That(anchorVal, Is.EqualTo("anchor-value"));
-        Assert.That(map.TryGetValue(otherKey, out var otherVal), Is.True);
-        Assert.That(otherVal, Is.EqualTo("other-value"));
-    }
-
-    /// <summary>
-    ///     验证派生自定义比较器的字段持有使用自身作为比较器的字典、哈希集合与并发字典（循环引用），
-    ///     且基类声明的锚点字段晚于派生集合字段被遍历时，快照仍会在全图字段克隆完成后再重建哈希条目，
-    ///     使锚点键与非锚点键均可被准确查找到且与实时对象隔离。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenCyclicDerivedComparerReferencesOwnCollections_ShouldDeferRehashUntilFieldsCloned()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var anchorKey = new AnchoredKey(1, "p-v1");
-        var otherKey = new AnchoredKey(1, "q-v1");
-        var liveComparer = new DerivedCyclicAnchorComparer(anchorKey, otherKey);
-        var live = new CyclicComparerSettingsData(liveComparer, anchorKey, otherKey);
-        model.RegisterApplicator(new CyclicComparerApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
-
-        anchorKey.Label = "p-v2";
-        otherKey.Label = "q-v2";
-        liveComparer.Cache.Clear();
-        liveComparer.Seen.Clear();
-        liveComparer.ConcurrentCache.Clear();
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (CyclicComparerSettingsData)repository.Captured[nameof(CyclicComparerSettingsData)];
-            AssertCyclicComparerSnapshot(saved, live, liveComparer, anchorKey, otherKey);
-        });
-    }
-
-    /// <summary>
-    ///     验证当字典 <c>A</c> 存放在字典 <c>B</c> 的值中且 <c>A</c> 的自定义比较器依赖 <c>B</c> 已填充时，
-    ///     快照克隆会先填充被比较器依赖的字典 <c>B</c>，再重建 <c>A</c> 的哈希条目，避免同哈希键发生覆盖丢数据。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenComparerDependsOnAnotherDictionaryContent_ShouldPopulateDependencyFirst()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var key1 = new AnchoredKey(1, "k1-v1");
-        var key2 = new AnchoredKey(2, "k2-v1");
-        var live = new DependentDictionarySettingsData(key1, key2);
-        model.RegisterApplicator(new DependentDictionaryApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
-
-        live.Container.Clear();
-        live.Dependent.Clear();
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (DependentDictionarySettingsData)repository.Captured[nameof(DependentDictionarySettingsData)];
-            Assert.That(saved, Is.Not.SameAs(live));
-            Assert.That(saved.Container.Count, Is.EqualTo(2));
-            Assert.That(saved.Dependent.Count, Is.EqualTo(2));
-            Assert.That(saved.Container["nested"], Is.SameAs(saved.Dependent));
-            Assert.That(saved.Dependent.TryGetValue(saved.Key1, out var val1), Is.True);
-            Assert.That(val1, Is.EqualTo("a1"));
-            Assert.That(saved.Dependent.TryGetValue(saved.Key2, out var val2), Is.True);
-            Assert.That(val2, Is.EqualTo("a2"));
-        });
-    }
-
-    /// <summary>
-    ///     验证当两个哈希集合的比较器彼此强依赖对方先填充且形成不可满足的内容循环时，
-    ///     快照克隆会在调用仓储前抛出异常，而不是静默提交丢失条目的快照。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenMutualComparerContentDependencyCannotBeSatisfied_ShouldThrowBeforeRepository()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var live = new MutualDependentDictionariesSettingsData();
-        model.RegisterApplicator(new MutualDependentDictionariesApplicator(live));
+            publishEvent: notifications.Add);
+        model.RegisterApplicator(new InvalidCloneableApplicator(new InvalidCloneableSettingsData(mode)));
 
         var ex = await Assert.CatchAsync<InvalidOperationException>(() => model.SaveAllAsync()).ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(ex, Is.Not.Null);
-            Assert.That(repository.Started.Task.IsCompleted, Is.False);
-            Assert.That(repository.Captured, Is.Empty);
+            Assert.That(notifications, Is.Empty);
         });
     }
 
     /// <summary>
-    ///     验证上界为 <see cref="int.MaxValue" /> 的非零下界一维与二维数组在克隆时不会发生索引自增溢出，
-    ///     且保留原有下界与元素深拷贝隔离。
+    ///     验证既未实现 <see cref="ICloneable" /> 也无公开无参构造函数的应用器设置数据，
+    ///     注册与 <see cref="SettingsModel{TRepository}.ApplyAllAsync" /> 仍可正常执行，
+    ///     但 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 会在调用仓储前抛出 <see cref="NotSupportedException" />。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataHasNonZeroUpperBoundMaxValueArrays_ShouldCloneWithoutOverflow()
+    public async Task SaveAllAsync_WhenApplicatorDataLacksICloneableAndPublicParameterlessCtor_ShouldThrowNotSupportedExceptionBeforeRepository()
+    {
+        var paramOnlyRepo = new FailOnSaveRepository();
+        var paramNotifications = new List<object>();
+        var paramOnlyModel = new SettingsModel<FailOnSaveRepository>(
+            new TestDataLocationProvider(),
+            paramOnlyRepo,
+            publishEvent: paramNotifications.Add);
+        paramOnlyModel.RegisterApplicator(new ParameterizedOnlyApplicator(new ParameterizedOnlySettingsData("tag")));
+
+        await paramOnlyModel.ApplyAllAsync().ConfigureAwait(false);
+        var paramEx = await Assert.CatchAsync<NotSupportedException>(() => paramOnlyModel.SaveAllAsync()).ConfigureAwait(false);
+
+        var privateCtorRepo = new FailOnSaveRepository();
+        var privateCtorModel = new SettingsModel<FailOnSaveRepository>(
+            new TestDataLocationProvider(),
+            privateCtorRepo);
+        privateCtorModel.RegisterApplicator(new PrivateCtorOnlyApplicator(new PrivateCtorOnlySettingsData("tag")));
+
+        var privateEx = await Assert.CatchAsync<NotSupportedException>(() => privateCtorModel.SaveAllAsync()).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(paramEx, Is.Not.Null);
+            Assert.That(paramNotifications.OfType<SettingsSavedAllEvent>(), Is.Empty);
+            Assert.That(privateEx, Is.Not.Null);
+        });
+    }
+
+    /// <summary>
+    ///     验证通过应用器注册的值类型 <see cref="ISettingsData" />（未实现 <see cref="ICloneable" />）
+    ///     可通过默认值实例化与 <c>LoadFrom</c> 捕获脱离快照并隔离后续修改。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataIsValueType_ShouldCaptureDetachedCopyViaLoadFrom()
     {
         var repository = new GatedSettingsDataRepository();
         var dispatcher = new RecordingDispatcher();
@@ -814,72 +454,22 @@ public sealed class SettingsModelTests
             new TestDataLocationProvider(),
             repository,
             dispatcher: dispatcher);
-        var liveOneDKey = new ReferenceKey("1d-v1");
-        var liveTwoDKey = new ReferenceKey("2d-v1");
-        var live = new MaxBoundArraySettingsData(liveOneDKey, liveTwoDKey);
-        model.RegisterApplicator(new MaxBoundArrayApplicator(live));
+        var applicator = new ValueTypeSettingsApplicator("v1-struct");
+        model.RegisterApplicator(applicator);
 
         var saveTask = model.SaveAllAsync();
         await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
 
-        liveOneDKey.Label = "1d-v2";
-        liveTwoDKey.Label = "2d-v2";
+        applicator.UpdateValue("v2-struct-mutated");
         repository.Release.TrySetResult();
         await saveTask.ConfigureAwait(false);
 
         Assert.Multiple(() =>
         {
             Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (MaxBoundArraySettingsData)repository.Captured[nameof(MaxBoundArraySettingsData)];
-            Assert.That(saved.OneDimensional.GetLowerBound(0), Is.EqualTo(int.MaxValue));
-            var savedOneDKey = (ReferenceKey)saved.OneDimensional.GetValue(int.MaxValue)!;
-            Assert.That(savedOneDKey, Is.Not.SameAs(liveOneDKey));
-            Assert.That(savedOneDKey.Label, Is.EqualTo("1d-v1"));
-
-            Assert.That(saved.TwoDimensional.GetLowerBound(0), Is.EqualTo(int.MaxValue));
-            Assert.That(saved.TwoDimensional.GetLowerBound(1), Is.EqualTo(int.MaxValue));
-            var savedTwoDKey = (ReferenceKey)saved.TwoDimensional.GetValue(int.MaxValue, int.MaxValue)!;
-            Assert.That(savedTwoDKey, Is.Not.SameAs(liveTwoDKey));
-            Assert.That(savedTwoDKey.Label, Is.EqualTo("2d-v1"));
-        });
-    }
-
-    /// <summary>
-    ///     验证自定义可变 <see cref="StringComparer" /> 子类会通过克隆上下文创建独立副本以隔离后续状态修改，
-    ///     同时内置 <see cref="StringComparer.OrdinalIgnoreCase" /> 仍保持原实例复用。
-    /// </summary>
-    /// <returns>表示异步断言完成的任务。</returns>
-    [Test]
-    public async Task SaveAllAsync_WhenApplicatorDataUsesCustomMutableStringComparer_ShouldCloneComparerAndIsolateMutations()
-    {
-        var repository = new GatedSettingsDataRepository();
-        var dispatcher = new RecordingDispatcher();
-        var model = new SettingsModel<GatedSettingsDataRepository>(
-            new TestDataLocationProvider(),
-            repository,
-            dispatcher: dispatcher);
-        var liveComparer = new MutableCaseStringComparer(ignoreCase: true);
-        var live = new CustomStringComparerSettingsData(liveComparer);
-        model.RegisterApplicator(new CustomStringComparerApplicator(live));
-
-        var saveTask = model.SaveAllAsync();
-        await WaitForRepositoryStartAsync(saveTask, repository).ConfigureAwait(false);
-
-        liveComparer.IgnoreCase = false;
-        repository.Release.TrySetResult();
-        await saveTask.ConfigureAwait(false);
-
-        Assert.Multiple(() =>
-        {
-            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
-            var saved = (CustomStringComparerSettingsData)repository.Captured[nameof(CustomStringComparerSettingsData)];
-            Assert.That(saved.CustomMap.Comparer, Is.Not.SameAs(liveComparer));
-            Assert.That(saved.CustomMap.TryGetValue("MODE", out var savedValue), Is.True);
-            Assert.That(savedValue, Is.EqualTo("initial"));
-            Assert.That(live.CustomMap.ContainsKey("MODE"), Is.False);
-            Assert.That(saved.BuiltInMap.Comparer, Is.SameAs(StringComparer.OrdinalIgnoreCase));
-            Assert.That(saved.BuiltInMap.TryGetValue("MODE", out var builtInValue), Is.True);
-            Assert.That(builtInValue, Is.EqualTo("initial"));
+            var saved = (ValueTypeSettingsData)repository.Captured[nameof(ValueTypeSettingsData)];
+            Assert.That(saved.Value, Is.EqualTo("v1-struct"));
+            Assert.That(((ValueTypeSettingsData)applicator.Data).Value, Is.EqualTo("v2-struct-mutated"));
         });
     }
 
@@ -899,39 +489,6 @@ public sealed class SettingsModelTests
             await saveTask.ConfigureAwait(false);
             Assert.Fail("SaveAllAsync completed before the repository received the snapshot.");
         }
-    }
-
-    /// <summary>校验循环派生比较器及其内部三类哈希集合快照的引用隔离与键查找完整性。</summary>
-    /// <param name="saved">捕获到的设置数据快照。</param>
-    /// <param name="live">实时设置数据实例。</param>
-    /// <param name="liveComparer">实时派生比较器实例。</param>
-    /// <param name="liveAnchor">实时锚点键实例。</param>
-    /// <param name="liveOther">实时非锚点键实例。</param>
-    private static void AssertCyclicComparerSnapshot(
-        CyclicComparerSettingsData saved,
-        CyclicComparerSettingsData live,
-        DerivedCyclicAnchorComparer liveComparer,
-        AnchoredKey liveAnchor,
-        AnchoredKey liveOther)
-    {
-        Assert.That(saved, Is.Not.SameAs(live));
-        Assert.That(saved.Comparer, Is.Not.SameAs(liveComparer));
-        Assert.That(saved.AnchorKey, Is.Not.SameAs(liveAnchor));
-        Assert.That(saved.OtherKey, Is.Not.SameAs(liveOther));
-        Assert.That(saved.AnchorKey.Label, Is.EqualTo("p-v1"));
-        Assert.That(saved.OtherKey.Label, Is.EqualTo("q-v1"));
-        Assert.That(saved.Comparer.Anchor, Is.SameAs(saved.AnchorKey));
-
-        Assert.That(saved.Comparer.Cache.Comparer, Is.SameAs(saved.Comparer));
-        AssertAnchoredDictionary(saved.Comparer.Cache, saved.AnchorKey, saved.OtherKey);
-
-        Assert.That(saved.Comparer.Seen.Comparer, Is.SameAs(saved.Comparer));
-        Assert.That(saved.Comparer.Seen.Count, Is.EqualTo(2));
-        Assert.That(saved.Comparer.Seen.Contains(saved.AnchorKey), Is.True);
-        Assert.That(saved.Comparer.Seen.Contains(saved.OtherKey), Is.True);
-
-        Assert.That(saved.Comparer.ConcurrentCache.Comparer, Is.SameAs(saved.Comparer));
-        AssertAnchoredDictionary(saved.Comparer.ConcurrentCache, saved.AnchorKey, saved.OtherKey);
     }
 
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
@@ -1076,7 +633,6 @@ public sealed class SettingsModelTests
 
             return (initializeTask, registerTask);
         });
-
     }
 
     /// <summary>
@@ -1106,6 +662,19 @@ public sealed class SettingsModelTests
         {
             return action();
         }
+    }
+
+    /// <summary>描述 <see cref="InvalidCloneableSettingsData" /> 的异常克隆返回模式。</summary>
+    public enum InvalidCloneMode
+    {
+        /// <summary>返回 <see langword="null" />。</summary>
+        ReturnsNull,
+
+        /// <summary>返回实时对象本身。</summary>
+        ReturnsLiveInstance,
+
+        /// <summary>返回不兼容的设置类型实例。</summary>
+        ReturnsIncompatibleType,
     }
 
     private sealed class TestSettingsData : ISettingsData
@@ -1237,15 +806,276 @@ public sealed class SettingsModelTests
         }
     }
 
-    /// <summary>仅提供带参构造函数的设置数据，用于验证无默认构造时仍可脱离捕获快照。</summary>
-    /// <param name="tag">构造期注入的不可变标签。</param>
-    private sealed class NonDefaultCtorSettingsData(string tag) : ISettingsData
+    /// <summary>无公开无参构造函数但显式实现 <see cref="ICloneable" /> 的测试设置数据。</summary>
+    /// <param name="tag">构造期注入的只读标签。</param>
+    /// <param name="tags">初始可变标签集合。</param>
+    /// <param name="lastModified">可选时间戳，未指定时使用当前 UTC 时间。</param>
+    private sealed class CloneableOnlySettingsData(
+        string tag,
+        IEnumerable<string> tags,
+        DateTime? lastModified = null) : ISettingsData, ICloneable
     {
-        /// <summary>获取构造期注入的标签。</summary>
+        /// <summary>获取构造期注入的只读标签。</summary>
         public string Tag { get; } = tag;
 
+        /// <summary>获取可变标签列表。</summary>
+        public List<string> Tags { get; } = [.. tags];
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = lastModified ?? DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public object Clone() => new CloneableOnlySettingsData(Tag, [.. Tags], LastModified)
+        {
+            Version = Version,
+        };
+
+        /// <inheritdoc />
+        public void Reset() => Tags.Clear();
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not CloneableOnlySettingsData other)
+            {
+                return;
+            }
+
+            Tags.Clear();
+            Tags.AddRange(other.Tags);
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有 <see cref="CloneableOnlySettingsData" /> 的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class CloneableOnlyApplicator(CloneableOnlySettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(CloneableOnlySettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>同时具备公开无参构造函数与 <see cref="ICloneable" /> 的测试设置数据。</summary>
+    private sealed class CloneableDefaultCtorSettingsData : ISettingsData, ICloneable
+    {
+        /// <summary>获取可变条目列表。</summary>
+        public List<string> Items { get; } = [];
+
+        /// <summary>获取当前实例调用 <see cref="Clone" /> 的次数。</summary>
+        public int CloneCount
+        {
+            get; private set;
+        }
+
+        /// <summary>指示当前实例是否通过 <see cref="LoadFrom" /> 填充。</summary>
+        public bool LoadedViaLoadFrom
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; private set; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public object Clone()
+        {
+            CloneCount++;
+            var copy = new CloneableDefaultCtorSettingsData
+            {
+                Version = Version,
+                LastModified = LastModified,
+            };
+            copy.Items.AddRange(Items);
+            return copy;
+        }
+
+        /// <inheritdoc />
+        public void Reset() => Items.Clear();
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not CloneableDefaultCtorSettingsData other)
+            {
+                return;
+            }
+
+            LoadedViaLoadFrom = true;
+            Items.Clear();
+            Items.AddRange(other.Items);
+            Version = other.Version;
+            LastModified = other.LastModified;
+        }
+    }
+
+    /// <summary>按指定违规模式返回无效克隆结果的测试设置数据。</summary>
+    /// <param name="mode">违规克隆模式。</param>
+    private sealed class InvalidCloneableSettingsData(InvalidCloneMode mode) : ISettingsData, ICloneable
+    {
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public object Clone() => mode switch
+        {
+            InvalidCloneMode.ReturnsNull => null!,
+            InvalidCloneMode.ReturnsLiveInstance => this,
+            InvalidCloneMode.ReturnsIncompatibleType => new TestSettingsData(),
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unexpected invalid clone mode."),
+        };
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is InvalidCloneableSettingsData other)
+            {
+                Version = other.Version;
+            }
+        }
+    }
+
+    /// <summary>持有 <see cref="InvalidCloneableSettingsData" /> 的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class InvalidCloneableApplicator(InvalidCloneableSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(InvalidCloneableSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>仅提供带参构造函数且未实现 <see cref="ICloneable" /> 的测试设置数据。</summary>
+    /// <param name="tag">构造期标签。</param>
+    private sealed class ParameterizedOnlySettingsData(string tag) : ISettingsData
+    {
+        /// <summary>获取构造期标签。</summary>
+        public string Tag { get; } = tag;
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is ParameterizedOnlySettingsData other)
+            {
+                Version = other.Version;
+            }
+        }
+    }
+
+    /// <summary>持有 <see cref="ParameterizedOnlySettingsData" /> 的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class ParameterizedOnlyApplicator(ParameterizedOnlySettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(ParameterizedOnlySettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>仅有私有无参构造函数且未实现 <see cref="ICloneable" /> 的测试设置数据。</summary>
+    /// <param name="tag">构造期标签。</param>
+    private sealed class PrivateCtorOnlySettingsData(string tag) : ISettingsData
+    {
+        /// <summary>私有无参构造函数不应被公开快照契约静默调用。</summary>
+        private PrivateCtorOnlySettingsData()
+            : this("private-default")
+        {
+        }
+
+        /// <summary>获取构造期标签。</summary>
+        public string Tag { get; } = tag;
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is PrivateCtorOnlySettingsData other)
+            {
+                Version = other.Version;
+            }
+        }
+    }
+
+    /// <summary>持有 <see cref="PrivateCtorOnlySettingsData" /> 的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class PrivateCtorOnlyApplicator(PrivateCtorOnlySettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(PrivateCtorOnlySettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>未实现 <see cref="ICloneable" /> 的值类型测试设置数据。</summary>
+    /// <param name="value">初始值。</param>
+    private struct ValueTypeSettingsData(string value) : ISettingsData
+    {
         /// <summary>获取或设置可变测试值。</summary>
-        public string Value { get; set; } = "default";
+        public string Value { get; set; } = value;
 
         /// <inheritdoc />
         public int Version { get; private set; } = 1;
@@ -1263,7 +1093,7 @@ public sealed class SettingsModelTests
         /// <inheritdoc />
         public void LoadFrom(ISettingsData source)
         {
-            if (source is not NonDefaultCtorSettingsData other)
+            if (source is not ValueTypeSettingsData other)
             {
                 return;
             }
@@ -1274,1094 +1104,67 @@ public sealed class SettingsModelTests
         }
     }
 
-    /// <summary>持有无默认构造函数设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class NonDefaultCtorApplicator(NonDefaultCtorSettingsData data) : IResetApplyAbleSettings
+    /// <summary>持有已装箱值类型设置数据的测试应用器。</summary>
+    /// <param name="initialValue">初始值。</param>
+    private sealed class ValueTypeSettingsApplicator(string initialValue) : IResetApplyAbleSettings
     {
         /// <inheritdoc />
-        public ISettingsData Data => data;
+        public ISettingsData Data { get; } = new ValueTypeSettingsData(initialValue);
 
         /// <inheritdoc />
-        public Type DataType => typeof(NonDefaultCtorSettingsData);
+        public Type DataType => typeof(ValueTypeSettingsData);
+
+        /// <summary>在仓储等待期间直接修改已装箱的实时结构体状态。</summary>
+        /// <param name="newValue">新值。</param>
+        public void UpdateValue(string newValue) => Data.LoadFrom(new ValueTypeSettingsData(newValue));
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         /// <inheritdoc />
-        public void Reset() => data.Reset();
+        public void Reset() => Data.Reset();
     }
 
-    /// <summary>同时包含私有无参构造函数与构造期只读字段的设置数据，其 <see cref="LoadFrom" /> 不复制 <see cref="Tag" />。</summary>
-    /// <param name="tag">构造期注入的不可变标签。</param>
-    private sealed class PrivateCtorSettingsData(string tag) : ISettingsData
-    {
-        /// <summary>模拟仅供序列化器使用的私有无参构造函数。</summary>
-        private PrivateCtorSettingsData()
-            : this("default")
-        {
-        }
-
-        /// <summary>获取构造期注入的不可变标签。</summary>
-        public string Tag { get; } = tag;
-
-        /// <summary>获取或设置可变测试值。</summary>
-        public string Value { get; set; } = "default";
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            Value = "default";
-            Version = 1;
-        }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not PrivateCtorSettingsData other)
-            {
-                return;
-            }
-
-            Value = other.Value;
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有私有无参构造函数设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class PrivateCtorApplicator(PrivateCtorSettingsData data) : IResetApplyAbleSettings
+    /// <summary>当负向测试中仓储被误调用时立即断言失败的测试仓储。</summary>
+    private sealed class FailOnSaveRepository : ISettingsDataRepository
     {
         /// <inheritdoc />
-        public ISettingsData Data => data;
+        public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+            where T : class, IData, new() => Task.FromResult(new T());
 
         /// <inheritdoc />
-        public Type DataType => typeof(PrivateCtorSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>包含可变列表与字典成员且无默认构造函数的测试设置数据。</summary>
-    /// <param name="tag">构造期注入的标签。</param>
-    /// <param name="initialTags">初始可变标签列表。</param>
-    private sealed class MutableCollectionSettingsData(string tag, IEnumerable<string> initialTags) : ISettingsData
-    {
-        /// <summary>获取构造期注入的标签。</summary>
-        public string Tag { get; } = tag;
-
-        /// <summary>获取可变标签列表。</summary>
-        public List<string> Tags { get; } = [.. initialTags];
-
-        /// <summary>获取可变元数据字典。</summary>
-        public Dictionary<string, string> Metadata
+        public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+            where T : class, IData
         {
-            get;
-        } = new(StringComparer.Ordinal)
-        {
-            ["mode"] = "initial",
-        };
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            Tags.Clear();
-            Metadata.Clear();
-            Metadata["mode"] = "initial";
+            Assert.Fail("SaveAsync should not have been invoked when snapshot capture fails.");
+            return Task.CompletedTask;
         }
 
         /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
+        public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        /// <inheritdoc />
+        public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        /// <inheritdoc />
+        public Task SaveAllAsync(
+            IEnumerable<(IDataLocation location, IData data)> dataList,
+            CancellationToken cancellationToken = default)
         {
-            if (source is not MutableCollectionSettingsData other)
-            {
-                return;
-            }
-
-            Tags.Clear();
-            Tags.AddRange(other.Tags);
-            Metadata.Clear();
-            foreach (var pair in other.Metadata)
-            {
-                Metadata[pair.Key] = pair.Value;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有可变集合设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class MutableCollectionApplicator(MutableCollectionSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(MutableCollectionSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>使用默认引用相等与引用哈希码的键类型，用于验证哈希集合深拷贝后的键查找。</summary>
-    /// <param name="label">键标签。</param>
-    private sealed class ReferenceKey(string label)
-    {
-        /// <summary>获取或设置可变标签。</summary>
-        public string Label { get; set; } = label;
-    }
-
-    /// <summary>持有以引用标识对象为键的字典与集合的测试设置数据。</summary>
-    /// <param name="primaryKey">主键引用对象。</param>
-    private sealed class ReferenceKeyCollectionSettingsData(ReferenceKey primaryKey) : ISettingsData
-    {
-        /// <summary>获取主键引用对象。</summary>
-        public ReferenceKey PrimaryKey { get; } = primaryKey;
-
-        /// <summary>获取以引用对象为键的字典。</summary>
-        public Dictionary<ReferenceKey, string> KeyedValues
-        {
-            get;
-        } = new()
-        {
-            [primaryKey] = "v1-value",
-        };
-
-        /// <summary>获取包含引用键的哈希集合。</summary>
-        public HashSet<ReferenceKey> ActiveKeys { get; } = [primaryKey];
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            KeyedValues.Clear();
-            ActiveKeys.Clear();
+            Assert.Fail("SaveAllAsync should not have been invoked when snapshot capture fails.");
+            return Task.CompletedTask;
         }
 
         /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not ReferenceKeyCollectionSettingsData other)
-            {
-                return;
-            }
+        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
 
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有引用键集合设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class ReferenceKeyCollectionApplicator(ReferenceKeyCollectionSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(ReferenceKeyCollectionSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>用于验证装箱结构体自引用克隆的接口契约。</summary>
-    private interface ISelfReferentialBoxedNode
-    {
-        /// <summary>获取或设置节点标签。</summary>
-        string Label
-        {
-            get; set;
-        }
-
-        /// <summary>获取或设置指向自身装箱实例的自引用。</summary>
-        object? Self
-        {
-            get; set;
-        }
-    }
-
-    /// <summary>通过接口装箱形成堆上自引用的结构体。</summary>
-    /// <param name="label">初始标签。</param>
-    private struct SelfReferentialBoxedStruct(string label) : ISelfReferentialBoxedNode
-    {
-        /// <inheritdoc />
-        public string Label { get; set; } = label;
-
-        /// <inheritdoc />
-        public object? Self
-        {
-            get; set;
-        }
-    }
-
-    /// <summary>持有自引用装箱结构体的测试设置数据。</summary>
-    /// <param name="boxedNode">已装箱的自引用节点。</param>
-    private sealed class SelfReferentialBoxedSettingsData(ISelfReferentialBoxedNode boxedNode) : ISettingsData
-    {
-        /// <summary>获取已装箱的自引用节点。</summary>
-        public ISelfReferentialBoxedNode BoxedNode { get; } = boxedNode;
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset() => BoxedNode.Label = "default";
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not SelfReferentialBoxedSettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有自引用装箱结构体设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class SelfReferentialBoxedApplicator(SelfReferentialBoxedSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(SelfReferentialBoxedSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>派生自 <see cref="Dictionary{TKey, TValue}" /> 且携带构造期只读字段与可变集合的测试映射类型。</summary>
-    /// <param name="tag">构造期注入的只读标签。</param>
-    private sealed class DerivedReferenceKeyMap(string tag) : Dictionary<ReferenceKey, string>
-    {
-        /// <summary>获取构造期只读标签。</summary>
-        public string Tag { get; } = tag;
-
-        /// <summary>获取派生类型的可变备注列表。</summary>
-        public List<string> Notes { get; } = ["v1-note"];
-    }
-
-    /// <summary>持有派生引用键字典的测试设置数据。</summary>
-    private sealed class DerivedDictionarySettingsData : ISettingsData
-    {
-        /// <summary>使用指定标签与主键初始化派生字典设置数据。</summary>
-        /// <param name="tag">派生字典只读标签。</param>
-        /// <param name="primaryKey">引用主键。</param>
-        public DerivedDictionarySettingsData(string tag, ReferenceKey primaryKey)
-        {
-            PrimaryKey = primaryKey;
-            Map = new DerivedReferenceKeyMap(tag)
-            {
-                [primaryKey] = "v1-value",
-            };
-        }
-
-        /// <summary>获取主键引用对象。</summary>
-        public ReferenceKey PrimaryKey
-        {
-            get;
-        }
-
-        /// <summary>获取派生引用键字典。</summary>
-        public DerivedReferenceKeyMap Map
-        {
-            get;
-        }
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset() => Map.Clear();
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not DerivedDictionarySettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有派生引用键字典设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class DerivedDictionaryApplicator(DerivedDictionarySettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(DerivedDictionarySettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>用于验证仅含字符串字段的可变装箱结构体克隆契约的测试接口。</summary>
-    private interface IMutableLabelBox
-    {
-        /// <summary>获取或设置可变标签。</summary>
-        string Label
-        {
-            get; set;
-        }
-    }
-
-    /// <summary>仅含单个字符串属性的可变结构体，用于验证通过接口装箱时的独立快照隔离。</summary>
-    /// <param name="label">初始标签。</param>
-    private struct MutableLabelStruct(string label) : IMutableLabelBox
-    {
-        /// <inheritdoc />
-        public string Label { get; set; } = label;
-    }
-
-    /// <summary>同时持有接口装箱结构体别名与普通内联结构体字段的测试设置数据。</summary>
-    /// <param name="boxed">已装箱的可变标签结构体。</param>
-    /// <param name="inlineBox">内联值类型结构体副本。</param>
-    private sealed class MutableBoxedLabelSettingsData(
-        IMutableLabelBox boxed,
-        MutableLabelStruct inlineBox) : ISettingsData
-    {
-        /// <summary>获取主装箱结构体引用。</summary>
-        public IMutableLabelBox PrimaryBox { get; } = boxed;
-
-        /// <summary>获取与主装箱结构体共享同一引用的别名。</summary>
-        public IMutableLabelBox AliasBox { get; } = boxed;
-
-        /// <summary>获取或设置内联结构体字段。</summary>
-        public MutableLabelStruct InlineBox { get; set; } = inlineBox;
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset() => PrimaryBox.Label = "default";
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not MutableBoxedLabelSettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有可变装箱结构体设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class MutableBoxedLabelApplicator(MutableBoxedLabelSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(MutableBoxedLabelSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>具有相同业务标识但可由锚点引用区分等价关系的键对象。</summary>
-    /// <param name="id">业务标识。</param>
-    /// <param name="label">可变标签。</param>
-    private sealed class AnchoredKey(int id, string label)
-    {
-        /// <summary>获取业务标识。</summary>
-        public int Id { get; } = id;
-
-        /// <summary>获取或设置可变标签。</summary>
-        public string Label { get; set; } = label;
-    }
-
-    /// <summary>依赖设置图内锚点对象引用的自定义比较器。</summary>
-    /// <param name="anchor">用于区分键等价关系的锚点对象引用。</param>
-    private sealed class AnchorAwareKeyComparer(AnchoredKey anchor) : IEqualityComparer<AnchoredKey>
-    {
-        /// <summary>获取比较器持有的锚点对象引用。</summary>
-        public AnchoredKey Anchor { get; } = anchor;
-
-        /// <inheritdoc />
-        public bool Equals(AnchoredKey? x, AnchoredKey? y)
-        {
-            if (ReferenceEquals(x, y))
-            {
-                return true;
-            }
-
-            if (x is null || y is null)
-            {
-                return false;
-            }
-
-            return x.Id == y.Id && ReferenceEquals(x, Anchor) == ReferenceEquals(y, Anchor);
-        }
-
-        /// <inheritdoc />
-        public int GetHashCode(AnchoredKey obj) => HashCode.Combine(obj.Id, ReferenceEquals(obj, Anchor));
-    }
-
-    /// <summary>使用自定义锚点比较器的派生字典类型。</summary>
-    /// <param name="comparer">键比较器。</param>
-    private sealed class DerivedAnchoredKeyMap(IEqualityComparer<AnchoredKey> comparer)
-        : Dictionary<AnchoredKey, string>(comparer);
-
-    /// <summary>同时包含多种哈希集合与图内引用比较器的测试设置数据。</summary>
-    private sealed class GraphComparerSettingsData : ISettingsData
-    {
-        /// <summary>使用指定锚点键、普通键和比较器初始化测试设置数据。</summary>
-        /// <param name="anchorKey">锚点键实例。</param>
-        /// <param name="otherKey">同 <c>Id</c> 的非锚点键实例。</param>
-        /// <param name="comparer">引用锚点键的自定义比较器。</param>
-        public GraphComparerSettingsData(
-            AnchoredKey anchorKey,
-            AnchoredKey otherKey,
-            AnchorAwareKeyComparer comparer)
-        {
-            AnchorKey = anchorKey;
-            OtherKey = otherKey;
-            ExactMap = new Dictionary<AnchoredKey, string>(comparer)
-            {
-                [anchorKey] = "anchor-value",
-                [otherKey] = "other-value",
-            };
-            DerivedMap = new DerivedAnchoredKeyMap(comparer)
-            {
-                [anchorKey] = "anchor-value",
-                [otherKey] = "other-value",
-            };
-            ActiveSet = new HashSet<AnchoredKey>(comparer)
-            {
-                anchorKey,
-                otherKey,
-            };
-            ConcurrentMap = new ConcurrentDictionary<AnchoredKey, string>(comparer);
-            ConcurrentMap[anchorKey] = "anchor-value";
-            ConcurrentMap[otherKey] = "other-value";
-            CaseInsensitiveMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["mode"] = "initial",
-            };
-        }
-
-        /// <summary>获取锚点键实例。</summary>
-        public AnchoredKey AnchorKey
-        {
-            get;
-        }
-
-        /// <summary>获取同 <c>Id</c> 的非锚点键实例。</summary>
-        public AnchoredKey OtherKey
-        {
-            get;
-        }
-
-        /// <summary>获取精确类型字典。</summary>
-        public Dictionary<AnchoredKey, string> ExactMap
-        {
-            get;
-        }
-
-        /// <summary>获取派生类型字典。</summary>
-        public DerivedAnchoredKeyMap DerivedMap
-        {
-            get;
-        }
-
-        /// <summary>获取哈希集合。</summary>
-        public HashSet<AnchoredKey> ActiveSet
-        {
-            get;
-        }
-
-        /// <summary>获取并发字典。</summary>
-        public ConcurrentDictionary<AnchoredKey, string> ConcurrentMap
-        {
-            get;
-        }
-
-        /// <summary>获取使用内置字符串比较器的字典。</summary>
-        public Dictionary<string, string> CaseInsensitiveMap
-        {
-            get;
-        }
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            ExactMap.Clear();
-            DerivedMap.Clear();
-            ActiveSet.Clear();
-            ConcurrentMap.Clear();
-            CaseInsensitiveMap.Clear();
-        }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not GraphComparerSettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有图内引用比较器集合设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class GraphComparerApplicator(GraphComparerSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(GraphComparerSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>在基类声明锚点引用字段的比较器，用于验证派生集合字段先于基类锚点字段遍历时的延迟重建行为。</summary>
-    /// <param name="anchor">用于区分等价关系与哈希值的锚点对象。</param>
-    private class BaseCyclicAnchorComparer(AnchoredKey anchor) : IEqualityComparer<AnchoredKey>
-    {
-        /// <summary>获取基类声明的锚点对象引用。</summary>
-        public AnchoredKey Anchor { get; } = anchor;
-
-        /// <inheritdoc />
-        public bool Equals(AnchoredKey? x, AnchoredKey? y)
-        {
-            if (ReferenceEquals(x, y))
-            {
-                return true;
-            }
-
-            if (x is null || y is null)
-            {
-                return false;
-            }
-
-            return x.Id == y.Id && ReferenceEquals(x, Anchor) == ReferenceEquals(y, Anchor);
-        }
-
-        /// <inheritdoc />
-        public int GetHashCode(AnchoredKey obj) => ReferenceEquals(obj, Anchor) ? 1 : 2;
-    }
-
-    /// <summary>在派生类字段中持有使用自身作为比较器的字典、哈希集合与并发字典的循环比较器。</summary>
-    private sealed class DerivedCyclicAnchorComparer : BaseCyclicAnchorComparer
-    {
-        /// <summary>使用指定锚点键与非锚点键初始化循环比较器及其三类内部集合。</summary>
-        /// <param name="anchorKey">锚点键实例。</param>
-        /// <param name="otherKey">同 <c>Id</c> 的非锚点键实例。</param>
-        public DerivedCyclicAnchorComparer(AnchoredKey anchorKey, AnchoredKey otherKey)
-            : base(anchorKey)
-        {
-            Cache = new Dictionary<AnchoredKey, string>(this)
-            {
-                [anchorKey] = "anchor-value",
-                [otherKey] = "other-value",
-            };
-            Seen = new HashSet<AnchoredKey>(this)
-            {
-                anchorKey,
-                otherKey,
-            };
-            ConcurrentCache = new ConcurrentDictionary<AnchoredKey, string>(this);
-            ConcurrentCache[anchorKey] = "anchor-value";
-            ConcurrentCache[otherKey] = "other-value";
-        }
-
-        /// <summary>获取派生类声明的使用自身比较器的字典缓存。</summary>
-        public Dictionary<AnchoredKey, string> Cache
-        {
-            get;
-        }
-
-        /// <summary>获取派生类声明的使用自身比较器的哈希集合。</summary>
-        public HashSet<AnchoredKey> Seen
-        {
-            get;
-        }
-
-        /// <summary>获取派生类声明的使用自身比较器的并发字典缓存。</summary>
-        public ConcurrentDictionary<AnchoredKey, string> ConcurrentCache
-        {
-            get;
-        }
-    }
-
-    /// <summary>首先暴露循环派生比较器以触发派生集合先于基类锚点克隆的测试设置数据。</summary>
-    /// <param name="comparer">循环派生比较器。</param>
-    /// <param name="anchorKey">锚点键实例。</param>
-    /// <param name="otherKey">同 <c>Id</c> 的非锚点键实例。</param>
-    private sealed class CyclicComparerSettingsData(
-        DerivedCyclicAnchorComparer comparer,
-        AnchoredKey anchorKey,
-        AnchoredKey otherKey) : ISettingsData
-    {
-        /// <summary>获取循环派生比较器。</summary>
-        public DerivedCyclicAnchorComparer Comparer { get; } = comparer;
-
-        /// <summary>获取锚点键实例。</summary>
-        public AnchoredKey AnchorKey { get; } = anchorKey;
-
-        /// <summary>获取非锚点键实例。</summary>
-        public AnchoredKey OtherKey { get; } = otherKey;
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            Comparer.Cache.Clear();
-            Comparer.Seen.Clear();
-            Comparer.ConcurrentCache.Clear();
-        }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not CyclicComparerSettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有循环派生比较器设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class CyclicComparerApplicator(CyclicComparerSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(CyclicComparerSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>当依赖字典为空时将所有同哈希键判为相等的自定义比较器。</summary>
-    /// <param name="dependency">必须先填充的依赖字典。</param>
-    private sealed class EmptyDictionaryCollidingComparer(IDictionary dependency) : IEqualityComparer<AnchoredKey>
-    {
-        private IDictionary _dependency = dependency;
-
-        /// <summary>获取或设置被比较器依赖的字典实例。</summary>
-        public IDictionary Dependency
-        {
-            get => _dependency;
-            set => _dependency = value;
-        }
-
-        /// <inheritdoc />
-        public bool Equals(AnchoredKey? x, AnchoredKey? y)
-        {
-            if (ReferenceEquals(x, y))
-            {
-                return true;
-            }
-
-            if (x is null || y is null)
-            {
-                return false;
-            }
-
-            return _dependency.Count == 0 || x.Id == y.Id;
-        }
-
-        /// <inheritdoc />
-        public int GetHashCode(AnchoredKey obj) => 1;
-    }
-
-    /// <summary>模拟外层字典 <c>Container</c> 在值中持有内层字典 <c>Dependent</c>，而 <c>Dependent</c> 的比较器依赖 <c>Container</c> 非空的测试数据。</summary>
-    private sealed class DependentDictionarySettingsData : ISettingsData
-    {
-        /// <summary>初始化跨字典比较器依赖测试设置数据。</summary>
-        /// <param name="key1">第一个键。</param>
-        /// <param name="key2">第二个键。</param>
-        public DependentDictionarySettingsData(AnchoredKey key1, AnchoredKey key2)
-        {
-            Key1 = key1;
-            Key2 = key2;
-            Container = new Dictionary<string, object>(StringComparer.Ordinal)
-            {
-                ["seed"] = "v1",
-            };
-            Dependent = new Dictionary<AnchoredKey, string>(new EmptyDictionaryCollidingComparer(Container))
-            {
-                [key1] = "a1",
-                [key2] = "a2",
-            };
-            Container["nested"] = Dependent;
-        }
-
-        /// <summary>获取第一个键。</summary>
-        public AnchoredKey Key1
-        {
-            get;
-        }
-
-        /// <summary>获取第二个键。</summary>
-        public AnchoredKey Key2
-        {
-            get;
-        }
-
-        /// <summary>获取被比较器依赖的外层字典。</summary>
-        public Dictionary<string, object> Container
-        {
-            get;
-        }
-
-        /// <summary>获取存放在外层字典值中且比较器依赖外层字典的内层字典。</summary>
-        public Dictionary<AnchoredKey, string> Dependent
-        {
-            get;
-        }
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            Container.Clear();
-            Dependent.Clear();
-        }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not DependentDictionarySettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有跨字典比较器依赖测试数据的应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class DependentDictionaryApplicator(DependentDictionarySettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(DependentDictionarySettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>包含两个彼此强依赖对方非空才能区分同哈希键的字典的测试数据。</summary>
-    private sealed class MutualDependentDictionariesSettingsData : ISettingsData
-    {
-        /// <summary>初始化不可满足互相内容依赖的两个非空字典。</summary>
-        public MutualDependentDictionariesSettingsData()
-        {
-            var bootstrap = new Dictionary<int, int>
-            {
-                [0] = 0,
-            };
-            var comparerA = new EmptyDictionaryCollidingComparer(bootstrap);
-            var comparerB = new EmptyDictionaryCollidingComparer(bootstrap);
-            First = new Dictionary<AnchoredKey, string>(comparerA)
-            {
-                [new AnchoredKey(1, "a1")] = "v1",
-                [new AnchoredKey(2, "a2")] = "v2",
-            };
-            Second = new Dictionary<AnchoredKey, string>(comparerB)
-            {
-                [new AnchoredKey(1, "b1")] = "v1",
-                [new AnchoredKey(2, "b2")] = "v2",
-            };
-            comparerA.Dependency = Second;
-            comparerB.Dependency = First;
-        }
-
-        /// <summary>获取第一个互相依赖字典。</summary>
-        public Dictionary<AnchoredKey, string> First
-        {
-            get;
-        }
-
-        /// <summary>获取第二个互相依赖字典。</summary>
-        public Dictionary<AnchoredKey, string> Second
-        {
-            get;
-        }
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            First.Clear();
-            Second.Clear();
-        }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not MutualDependentDictionariesSettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有不可满足互相内容依赖字典设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class MutualDependentDictionariesApplicator(MutualDependentDictionariesSettingsData data)
-        : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(MutualDependentDictionariesSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>持有下界与上界均为 <see cref="int.MaxValue" /> 的一维与二维非零下界数组的测试设置数据。</summary>
-    private sealed class MaxBoundArraySettingsData : ISettingsData
-    {
-        /// <summary>初始化包含 <see cref="int.MaxValue" /> 上界数组的测试数据。</summary>
-        /// <param name="oneDKey">一维数组元素。</param>
-        /// <param name="twoDKey">二维数组元素。</param>
-        public MaxBoundArraySettingsData(ReferenceKey oneDKey, ReferenceKey twoDKey)
-        {
-            OneDimensional = Array.CreateInstance(typeof(object), [1], [int.MaxValue]);
-            OneDimensional.SetValue(oneDKey, int.MaxValue);
-            TwoDimensional = Array.CreateInstance(typeof(object), [1, 1], [int.MaxValue, int.MaxValue]);
-            TwoDimensional.SetValue(twoDKey, int.MaxValue, int.MaxValue);
-        }
-
-        /// <summary>获取一维非零下界数组。</summary>
-        public Array OneDimensional
-        {
-            get;
-        }
-
-        /// <summary>获取二维非零下界数组。</summary>
-        public Array TwoDimensional
-        {
-            get;
-        }
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
         /// <inheritdoc />
-        public void Reset()
+        public void RegisterDataType(IDataLocation location, Type type)
         {
         }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not MaxBoundArraySettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有极限上界非零下界数组设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class MaxBoundArrayApplicator(MaxBoundArraySettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(MaxBoundArraySettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
-    }
-
-    /// <summary>带有可变大小写开关的自定义 <see cref="StringComparer" /> 子类。</summary>
-    /// <param name="ignoreCase">初始是否忽略大小写。</param>
-    private sealed class MutableCaseStringComparer(bool ignoreCase) : StringComparer
-    {
-        /// <summary>获取或设置是否忽略大小写。</summary>
-        public bool IgnoreCase { get; set; } = ignoreCase;
-
-        private StringComparer ActiveComparer => IgnoreCase ? OrdinalIgnoreCase : Ordinal;
-
-        /// <inheritdoc />
-        public override int Compare(string? x, string? y) => ActiveComparer.Compare(x, y);
-
-        /// <inheritdoc />
-        public override bool Equals(string? x, string? y) => ActiveComparer.Equals(x, y);
-
-        /// <inheritdoc />
-        public override int GetHashCode(string obj) => ActiveComparer.GetHashCode(obj);
-    }
-
-    /// <summary>同时持有自定义可变字符串比较器字典与内置字符串比较器字典的测试设置数据。</summary>
-    /// <param name="customComparer">自定义可变字符串比较器。</param>
-    private sealed class CustomStringComparerSettingsData(MutableCaseStringComparer customComparer) : ISettingsData
-    {
-        /// <summary>获取使用自定义可变比较器的字符串字典。</summary>
-        public Dictionary<string, string> CustomMap
-        {
-            get;
-        } = new(customComparer)
-        {
-            ["mode"] = "initial",
-        };
-
-        /// <summary>获取使用内置 <see cref="StringComparer.OrdinalIgnoreCase" /> 的字符串字典。</summary>
-        public Dictionary<string, string> BuiltInMap
-        {
-            get;
-        } = new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["mode"] = "initial",
-        };
-
-        /// <inheritdoc />
-        public int Version { get; private set; } = 1;
-
-        /// <inheritdoc />
-        public DateTime LastModified { get; } = DateTime.UtcNow;
-
-        /// <inheritdoc />
-        public void Reset()
-        {
-            CustomMap.Clear();
-            BuiltInMap.Clear();
-        }
-
-        /// <inheritdoc />
-        public void LoadFrom(ISettingsData source)
-        {
-            if (source is not CustomStringComparerSettingsData other)
-            {
-                return;
-            }
-
-            Version = other.Version;
-        }
-    }
-
-    /// <summary>持有自定义可变字符串比较器设置数据的测试应用器。</summary>
-    /// <param name="data">应用器拥有的设置数据实例。</param>
-    private sealed class CustomStringComparerApplicator(CustomStringComparerSettingsData data) : IResetApplyAbleSettings
-    {
-        /// <inheritdoc />
-        public ISettingsData Data => data;
-
-        /// <inheritdoc />
-        public Type DataType => typeof(CustomStringComparerSettingsData);
-
-        /// <inheritdoc />
-        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-
-        /// <inheritdoc />
-        public void Reset() => data.Reset();
     }
 
     /// <summary>可暂停提交的测试设置仓储，用于验证 SaveAllAsync 是否捕获了脱离快照。</summary>
