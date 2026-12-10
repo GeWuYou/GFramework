@@ -27,6 +27,19 @@ internal static class SettingsSnapshotCloner
             ?? throw new InvalidOperationException("Object.MemberwiseClone could not be resolved."));
 
     private static readonly ConcurrentDictionary<Type, FieldInfo[]> CloneableFieldsCache = new();
+    private static readonly ConcurrentDictionary<Type, Func<object, Dictionary<object, object>, object>?> HashedCollectionClonersCache = new();
+
+    private static readonly MethodInfo CloneDictionaryMethod =
+        typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneDictionary), BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CloneDictionary method could not be resolved.");
+
+    private static readonly MethodInfo CloneHashSetMethod =
+        typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneHashSet), BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CloneHashSet method could not be resolved.");
+
+    private static readonly MethodInfo CloneConcurrentDictionaryMethod =
+        typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneConcurrentDictionary), BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new InvalidOperationException("CloneConcurrentDictionary method could not be resolved.");
 
     /// <summary>
     ///     为指定的设置数据类型创建深拷贝脱离快照克隆委托。
@@ -77,6 +90,11 @@ internal static class SettingsSnapshotCloner
             return CloneArray(sourceArray, visited);
         }
 
+        if (TryCloneHashedCollection(value, type, visited, out var clonedCollection))
+        {
+            return clonedCollection;
+        }
+
         var fields = GetCloneableInstanceFields(type);
         if (type.IsValueType && fields.Length == 0)
         {
@@ -107,6 +125,107 @@ internal static class SettingsSnapshotCloner
         }
 
         return clone;
+    }
+
+    private static bool TryCloneHashedCollection(
+        object value,
+        Type type,
+        Dictionary<object, object> visited,
+        out object? cloned)
+    {
+        var cloner = HashedCollectionClonersCache.GetOrAdd(type, CreateHashedCollectionCloner);
+        if (cloner is null)
+        {
+            cloned = null;
+            return false;
+        }
+
+        cloned = cloner(value, visited);
+        return true;
+    }
+
+    private static Func<object, Dictionary<object, object>, object>? CreateHashedCollectionCloner(Type type)
+    {
+        if (!type.IsGenericType)
+        {
+            return null;
+        }
+
+        var definition = type.GetGenericTypeDefinition();
+        MethodInfo? genericMethod;
+        if (definition == typeof(Dictionary<,>))
+        {
+            genericMethod = CloneDictionaryMethod;
+        }
+        else if (definition == typeof(HashSet<>))
+        {
+            genericMethod = CloneHashSetMethod;
+        }
+        else if (definition == typeof(ConcurrentDictionary<,>))
+        {
+            genericMethod = CloneConcurrentDictionaryMethod;
+        }
+        else
+        {
+            return null;
+        }
+
+        var closedMethod = genericMethod.MakeGenericMethod(type.GetGenericArguments());
+        return (Func<object, Dictionary<object, object>, object>)Delegate.CreateDelegate(
+            typeof(Func<object, Dictionary<object, object>, object>),
+            closedMethod);
+    }
+
+    private static Dictionary<TKey, TValue> CloneDictionary<TKey, TValue>(
+        object sourceObject,
+        Dictionary<object, object> visited)
+        where TKey : notnull
+    {
+        var source = (Dictionary<TKey, TValue>)sourceObject;
+        // 重建哈希桶并重新插入深拷贝后的键，避免引用标识键复用旧哈希码导致查找失效。
+        var cloned = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
+        visited[source] = cloned;
+        foreach (var pair in source)
+        {
+            var clonedKey = (TKey)CloneValue(pair.Key, visited)!;
+            var clonedValue = (TValue)CloneValue(pair.Value, visited)!;
+            cloned[clonedKey] = clonedValue;
+        }
+
+        return cloned;
+    }
+
+    private static HashSet<T> CloneHashSet<T>(
+        object sourceObject,
+        Dictionary<object, object> visited)
+    {
+        var source = (HashSet<T>)sourceObject;
+        var cloned = new HashSet<T>(source.Count, source.Comparer);
+        visited[source] = cloned;
+        foreach (var item in source)
+        {
+            cloned.Add((T)CloneValue(item, visited)!);
+        }
+
+        return cloned;
+    }
+
+    private static ConcurrentDictionary<TKey, TValue> CloneConcurrentDictionary<TKey, TValue>(
+        object sourceObject,
+        Dictionary<object, object> visited)
+        where TKey : notnull
+    {
+        var source = (ConcurrentDictionary<TKey, TValue>)sourceObject;
+        var cloned = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
+        visited[source] = cloned;
+        foreach (var pair in source)
+        {
+            var clonedKey = (TKey)CloneValue(pair.Key, visited)!;
+            var clonedValue = (TValue)CloneValue(pair.Value, visited)!;
+            cloned[clonedKey] = clonedValue;
+        }
+
+        return cloned;
     }
 
     private static Array CloneArray(Array sourceArray, Dictionary<object, object> visited)

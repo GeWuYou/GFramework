@@ -431,6 +431,48 @@ public sealed class SettingsModelTests
         });
     }
 
+    /// <summary>
+    ///     验证仅通过应用器注册且包含引用标识键 <see cref="Dictionary{TKey, TValue}" /> 与 <see cref="HashSet{T}" /> 的设置数据，
+    ///     在深拷贝快照后可通过克隆后的引用键正常命中查找，且与实时集合彻底隔离。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataHasReferenceKeyHashedCollections_ShouldPreserveLookupInSnapshot()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var liveKey = new ReferenceKey("v1-label");
+        var live = new ReferenceKeyCollectionSettingsData(liveKey);
+        model.RegisterApplicator(new ReferenceKeyCollectionApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        liveKey.Label = "v2-mutated-label";
+        live.KeyedValues[liveKey] = "v2-mutated-value";
+        live.ActiveKeys.Clear();
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (ReferenceKeyCollectionSettingsData)repository.Captured[nameof(ReferenceKeyCollectionSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.PrimaryKey, Is.Not.SameAs(liveKey));
+            Assert.That(saved.PrimaryKey.Label, Is.EqualTo("v1-label"));
+            Assert.That(saved.KeyedValues.TryGetValue(saved.PrimaryKey, out var value), Is.True);
+            Assert.That(value, Is.EqualTo("v1-value"));
+            Assert.That(saved.KeyedValues.ContainsKey(liveKey), Is.False);
+            Assert.That(saved.ActiveKeys.Contains(saved.PrimaryKey), Is.True);
+            Assert.That(saved.ActiveKeys.Contains(liveKey), Is.False);
+        });
+    }
+
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
     [Test]
     public void Constructor_ShouldValidateRequiredDependencies()
@@ -910,6 +952,75 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public Type DataType => typeof(MutableCollectionSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>使用默认引用相等与引用哈希码的键类型，用于验证哈希集合深拷贝后的键查找。</summary>
+    /// <param name="label">键标签。</param>
+    private sealed class ReferenceKey(string label)
+    {
+        /// <summary>获取或设置可变标签。</summary>
+        public string Label { get; set; } = label;
+    }
+
+    /// <summary>持有以引用标识对象为键的字典与集合的测试设置数据。</summary>
+    /// <param name="primaryKey">主键引用对象。</param>
+    private sealed class ReferenceKeyCollectionSettingsData(ReferenceKey primaryKey) : ISettingsData
+    {
+        /// <summary>获取主键引用对象。</summary>
+        public ReferenceKey PrimaryKey { get; } = primaryKey;
+
+        /// <summary>获取以引用对象为键的字典。</summary>
+        public Dictionary<ReferenceKey, string> KeyedValues
+        {
+            get;
+        } = new()
+        {
+            [primaryKey] = "v1-value",
+        };
+
+        /// <summary>获取包含引用键的哈希集合。</summary>
+        public HashSet<ReferenceKey> ActiveKeys { get; } = [primaryKey];
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset()
+        {
+            KeyedValues.Clear();
+            ActiveKeys.Clear();
+        }
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not ReferenceKeyCollectionSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有引用键集合设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class ReferenceKeyCollectionApplicator(ReferenceKeyCollectionSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(ReferenceKeyCollectionSettingsData);
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
