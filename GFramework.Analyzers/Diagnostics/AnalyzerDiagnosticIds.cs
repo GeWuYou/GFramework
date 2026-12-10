@@ -1,0 +1,75 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Analyzers.Diagnostics;
+
+/// <summary>
+///     Defines stable diagnostic identifiers and category names emitted by <c>GFramework.Analyzers</c>.
+/// </summary>
+public static class AnalyzerDiagnosticIds
+{
+    /// <summary>
+    ///     Diagnostic category for file and partial-type size rules.
+    /// </summary>
+    public const string SizeCategory = "GFramework.Size";
+
+    /// <summary>
+    ///     Diagnostic category for namespace layer and composition-root rules.
+    /// </summary>
+    public const string ArchitectureCategory = "GFramework.Architecture";
+
+    /// <summary>
+    ///     Diagnostic category for resource lease, subscription, pause, and synchronization-context rules.
+    /// </summary>
+    public const string LifecycleCategory = "GFramework.Lifecycle";
+
+    /// <summary>
+    ///     Diagnostic category for invalid <c>.editorconfig</c> analyzer options.
+    /// </summary>
+    public const string ConfigurationCategory = "GFramework.Configuration";
+
+    /// <summary>
+    ///     Single source file exceeds the configured maximum line count.
+    /// </summary>
+    public const string FileExceedsMaxLines = "GF_Size_001";
+
+    /// <summary>
+    ///     Multi-file partial type exceeds the configured aggregate line or file count.
+    /// </summary>
+    public const string PartialTypeExceedsLimit = "GF_Size_002";
+
+    /// <summary>
+    ///     Source file uses a mechanical numbered split suffix such as <c>.Part1.cs</c> or <c>_part2.cs</c>.
+    /// </summary>
+    public const string MechanicalSplitFileName = "GF_Size_003";
+
+    /// <summary>
+    ///     Source file references a namespace forbidden for its configured architectural layer.
+    /// </summary>
+    public const string ForbiddenNamespaceDependency = "GF_Arch_001";
+
+    /// <summary>
+    ///     Non-composition-root code accesses <c>IArchitecture.Services</c> or injects/resolves a service container.
+    /// </summary>
+    public const string ServiceLocatorOutsideCompositionRoot = "GF_Arch_002";
+
+    /// <summary>
+    ///     Resource lease returned by <c>IResourceManager</c> or <c>IResourceHandle&lt;T&gt;.Retain</c> is not captured.
+    /// </summary>
+    public const string UncapturedResourceLease = "GF_Life_001";
+
+    /// <summary>
+    ///     Disposable handle or token returned by <c>IEventBus</c> or <c>IPauseStackManager</c> is discarded.
+    /// </summary>
+    public const string DiscardedLifecycleHandle = "GF_Life_002";
+
+    /// <summary>
+    ///     <c>ConfigureAwait(false)</c> is called inside a synchronization-context-bound type or file.
+    /// </summary>
+    public const string ConfigureAwaitFalseInHostContext = "GF_Life_003";
+
+    /// <summary>
+    ///     An <c>.editorconfig</c> option for <c>GFramework.Analyzers</c> has an invalid value.
+    /// </summary>
+    public const string InvalidConfigurationOption = "GF_Config_001";
+}

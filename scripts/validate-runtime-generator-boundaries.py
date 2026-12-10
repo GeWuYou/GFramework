@@ -46,6 +46,7 @@ FORBIDDEN_ATTRIBUTE_NAMES = (
 
 FORBIDDEN_PROJECT_REFERENCE_PREFIX = "GFramework."
 FORBIDDEN_PACKAGE_REFERENCE_PREFIX = "GeWuYou.GFramework."
+FORBIDDEN_BUILD_TIME_MARKERS = ("SourceGenerators", "GFramework.Analyzers")
 PACKAGE_NAMESPACE = "http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd"
 PACKAGE_NAMESPACE_2012 = "http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd"
 
@@ -106,7 +107,12 @@ def get_runtime_package_ids() -> set[str]:
             elif local_name == "AssemblyName" and not assembly_name:
                 assembly_name = get_xml_text(element)
 
-        resolved_package_id = package_id or f"GeWuYou.{assembly_name or project_name}"
+        resolved_assembly_name = assembly_name or project_name
+        resolved_package_id = (
+            package_id.replace("$(AssemblyName)", resolved_assembly_name).replace("$(MSBuildProjectName)", project_name)
+            if package_id
+            else f"GeWuYou.{resolved_assembly_name}"
+        )
         package_ids.add(resolved_package_id)
 
     return package_ids
@@ -126,10 +132,14 @@ def validate_project_references() -> list[Violation]:
 
             include = element.attrib.get("Include", "").strip()
             if local_name == "ProjectReference":
-                if FORBIDDEN_PROJECT_REFERENCE_PREFIX not in include or "SourceGenerators" not in include:
+                if FORBIDDEN_PROJECT_REFERENCE_PREFIX not in include or not any(
+                    marker in include for marker in FORBIDDEN_BUILD_TIME_MARKERS
+                ):
                     continue
             else:
-                if not include.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX) or "SourceGenerators" not in include:
+                if not include.startswith(FORBIDDEN_PACKAGE_REFERENCE_PREFIX) or not any(
+                    marker in include for marker in FORBIDDEN_BUILD_TIME_MARKERS
+                ):
                     continue
 
             violations.append(
@@ -251,7 +261,7 @@ def validate_packed_dependencies(package_dir: Path) -> list[Violation]:
             ):
                 continue
 
-            if "SourceGenerators" not in dependency_id:
+            if not any(marker in dependency_id for marker in FORBIDDEN_BUILD_TIME_MARKERS):
                 continue
 
             violations.append(

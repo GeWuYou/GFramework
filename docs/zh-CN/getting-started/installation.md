@@ -30,6 +30,8 @@ dotnet add package GeWuYou.GFramework.Core
 
 按功能在消费项目加入对应 `.SourceGenerators` 包。[生成器指南](../source-generators/index.md)列出了枚举、配置、CQRS 和 Godot 的生成入口。
 
+如需在编译期检查单文件与 `partial` 类型规模、分层命名空间依赖、组合根边界以及资源租约/订阅安全，可单独安装零运行时依赖的分析器包 `GeWuYou.GFramework.Analyzers`，按目录通过 `.editorconfig` 配置规则，详见[静态分析器指南](../analyzers/index.md)。
+
 使用 NuGet 时可在项目属性中设置 `<EnableGFrameworkGlobalUsings>true</EnableGFrameworkGlobalUsings>`，开启包提供的全局导入。用 `GFrameworkExcludedUsing` 项排除单个命名空间。
 
 下一步：[运行最小示例](../getting-started/quick-start.md)。

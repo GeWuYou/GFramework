@@ -30,6 +30,8 @@ Runtime packages target `net8.0`, `net9.0`, and `net10.0`. Check the target fram
 
 Add the `.SourceGenerators` package for the feature you use. The [generator guide](../source-generators/index.md) lists the entry points for enums, configuration, CQRS, and Godot.
 
+To enforce file and partial-type size budgets, namespace layer boundaries, composition-root discipline, and resource/subscription lifecycle safety at compile time, install the zero-runtime-dependency analyzer package `GeWuYou.GFramework.Analyzers` and configure rules in `.editorconfig`. See the [analyzer guide](../analyzers/index.md).
+
 NuGet consumers can set `<EnableGFrameworkGlobalUsings>true</EnableGFrameworkGlobalUsings>` in the project properties to enable package-provided global imports. Exclude a namespace with a `GFrameworkExcludedUsing` item.
 
 Next, [run the minimal example](../getting-started/quick-start.md).

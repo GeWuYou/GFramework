@@ -1,0 +1,140 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Linq;
+using GFramework.Analyzers.Diagnostics;
+using GFramework.Analyzers.Lifecycle;
+using GFramework.Analyzers.Tests.Helpers;
+
+namespace GFramework.Analyzers.Tests.Lifecycle;
+
+/// <summary>
+///     Verifies synchronization-context preservation checks (<c>GF_Life_003</c>).
+/// </summary>
+[TestFixture]
+public sealed class SynchronizationContextAnalyzerTests
+{
+    /// <summary>
+    ///     Verifies that <c>ConfigureAwait(false)</c> inside <c>Godot.Node</c>, <c>IAsyncArchitectureHost</c>,
+    ///     and files configured with <c>gframework_arch.require_synchronization_context = true</c> reports
+    ///     <c>GF_Life_003</c>.
+    /// </summary>
+    [Test]
+    public async Task ConfigureAwaitFalseInHostBoundTypes_ReportsGFLife003()
+    {
+        const string nodeSource = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using GFramework.Core.Abstractions.Architectures;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class HudNode : Node
+            {
+                public async Task RefreshAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+
+            public sealed class HostBridge : IAsyncArchitectureHost
+            {
+                public async ValueTask StartHostAsync(CancellationToken cancellationToken)
+                {
+                    await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string configuredSource = """
+            using System.Threading.Tasks;
+
+            namespace Sample.Client;
+
+            public sealed class UiCoordinator
+            {
+                public async Task ShowAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string config = """
+            root = true
+            [game/ui/**.cs]
+            gframework_arch.require_synchronization_context = true
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs),
+                ("stubs/Framework.g.cs", GFrameworkTestStubs.ArchitectureAndDiStubs),
+                ("game/HudNode.cs", nodeSource),
+                ("game/ui/UiCoordinator.cs", configuredSource),
+            ],
+            config).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(3));
+        Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext, StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>
+    ///     Verifies that <c>ConfigureAwait(true)</c>, plain non-Godot services, and files explicitly opted out
+    ///     with <c>require_synchronization_context = false</c> pass cleanly.
+    /// </summary>
+    [Test]
+    public async Task ConfigureAwaitTrueAndPlainCoreServices_ProduceZeroDiagnostics()
+    {
+        const string validSources = """
+            using System.Threading.Tasks;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class SafeNode : Node
+            {
+                public async Task RefreshAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(true);
+                }
+            }
+
+            public sealed class PureDomainService
+            {
+                public async Task ComputeAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string optOutNode = """
+            using System.Threading.Tasks;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class BackgroundNode : Node
+            {
+                public async Task RunOffThreadAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string config = """
+            root = true
+            [game/BackgroundNode.cs]
+            gframework_arch.require_synchronization_context = false
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs),
+                ("game/Safe.cs", validSources),
+                ("game/BackgroundNode.cs", optOutNode),
+            ],
+            config).ConfigureAwait(false);
+
+        Assert.That(diagnostics, Is.Empty);
+    }
+}

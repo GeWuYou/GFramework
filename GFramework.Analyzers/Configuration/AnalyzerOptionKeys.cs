@@ -1,0 +1,60 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Analyzers.Configuration;
+
+/// <summary>
+///     Defines the <c>.editorconfig</c> option keys recognized by <c>GFramework.Analyzers</c>.
+/// </summary>
+public static class AnalyzerOptionKeys
+{
+    /// <summary>
+    ///     Maximum line count allowed for a single non-generated C# source file (<c>GF_Size_001</c>).
+    /// </summary>
+    public const string MaxFileLines = "gframework_size.max_file_lines";
+
+    /// <summary>
+    ///     Line-counting mode (<c>physical</c> or <c>non_blank</c>) used by size rules.
+    /// </summary>
+    public const string CountMode = "gframework_size.count_mode";
+
+    /// <summary>
+    ///     Maximum aggregated line count across a multi-file partial type (<c>GF_Size_002</c>).
+    /// </summary>
+    public const string MaxPartialTypeLines = "gframework_size.max_partial_type_lines";
+
+    /// <summary>
+    ///     Maximum number of non-generated source files a single partial type may span (<c>GF_Size_002</c>).
+    /// </summary>
+    public const string MaxPartialFiles = "gframework_size.max_partial_files";
+
+    /// <summary>
+    ///     Enables or disables rejection of mechanical numbered split filenames (<c>GF_Size_003</c>).
+    /// </summary>
+    public const string ForbidNumberedSplitNames = "gframework_size.forbid_numbered_split_names";
+
+    /// <summary>
+    ///     Comma- or semicolon-separated list of forbidden namespace patterns for a file (<c>GF_Arch_001</c>).
+    /// </summary>
+    public const string ForbiddenNamespaces = "gframework_arch.forbidden_namespaces";
+
+    /// <summary>
+    ///     Comma- or semicolon-separated list of namespace patterns exempted from <see cref="ForbiddenNamespaces" />.
+    /// </summary>
+    public const string AllowedNamespaces = "gframework_arch.allowed_namespaces";
+
+    /// <summary>
+    ///     Marks files that belong to a composition root or test harness exempted from <c>GF_Arch_002</c>.
+    /// </summary>
+    public const string CompositionRoot = "gframework_arch.composition_root";
+
+    /// <summary>
+    ///     Explicitly enables or disables <c>GF_Arch_002</c> composition-root enforcement for a file.
+    /// </summary>
+    public const string EnforceCompositionRoot = "gframework_arch.enforce_composition_root";
+
+    /// <summary>
+    ///     Explicitly enables or disables <c>GF_Life_003</c> synchronization-context enforcement for a file.
+    /// </summary>
+    public const string RequireSynchronizationContext = "gframework_arch.require_synchronization_context";
+}

@@ -188,5 +188,8 @@
         <Compile Remove="GFramework.Gameplay.Stats*/**" />
         <None Remove="GFramework.Gameplay.Stats*/**" />
         <EmbeddedResource Remove="GFramework.Gameplay.Stats*/**" />
+        <Compile Remove="GFramework.Analyzers*/**" />
+        <None Remove="GFramework.Analyzers*/**" />
+        <EmbeddedResource Remove="GFramework.Analyzers*/**" />
     </ItemGroup>
 </Project>
