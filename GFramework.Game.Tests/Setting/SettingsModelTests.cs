@@ -473,6 +473,91 @@ public sealed class SettingsModelTests
         });
     }
 
+    /// <summary>
+    ///     验证仅通过应用器注册且包含自引用装箱结构体的设置数据，在深拷贝快照时能够安全断开循环引用并保留独立副本。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataContainsSelfReferentialBoxedStruct_ShouldBreakCycleAndCloneSnapshot()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        ISelfReferentialBoxedNode liveBox = new SelfReferentialBoxedStruct("v1-box");
+        liveBox.Self = liveBox;
+        var live = new SelfReferentialBoxedSettingsData(liveBox);
+        model.RegisterApplicator(new SelfReferentialBoxedApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        liveBox.Label = "v2-mutated-box";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (SelfReferentialBoxedSettingsData)repository.Captured[nameof(SelfReferentialBoxedSettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.BoxedNode, Is.Not.SameAs(liveBox));
+            Assert.That(saved.BoxedNode.Self, Is.SameAs(saved.BoxedNode));
+            Assert.That(saved.BoxedNode.Label, Is.EqualTo("v1-box"));
+            Assert.That(liveBox.Label, Is.EqualTo("v2-mutated-box"));
+        });
+    }
+
+    /// <summary>
+    ///     验证仅通过应用器注册且包含派生自 <see cref="Dictionary{TKey, TValue}" /> 的引用键映射时，
+    ///     快照同时保留派生类型、构造期只读字段、深拷贝派生可变字段以及重建后的引用键查找能力，且不破坏实时字典。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SaveAllAsync_WhenApplicatorDataHasDerivedReferenceKeyDictionary_ShouldPreserveTypeFieldsAndLookup()
+    {
+        var repository = new GatedSettingsDataRepository();
+        var dispatcher = new RecordingDispatcher();
+        var model = new SettingsModel<GatedSettingsDataRepository>(
+            new TestDataLocationProvider(),
+            repository,
+            dispatcher: dispatcher);
+        var liveKey = new ReferenceKey("v1-label");
+        var live = new DerivedDictionarySettingsData("derived-tag", liveKey);
+        model.RegisterApplicator(new DerivedDictionaryApplicator(live));
+
+        var saveTask = model.SaveAllAsync();
+        await repository.Started.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+
+        liveKey.Label = "v2-mutated-label";
+        live.Map.Notes.Add("v2-mutated-note");
+        live.Map[liveKey] = "v2-mutated-value";
+        repository.Release.TrySetResult();
+        await saveTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(dispatcher.InvokeCount, Is.EqualTo(1));
+            var saved = (DerivedDictionarySettingsData)repository.Captured[nameof(DerivedDictionarySettingsData)];
+            Assert.That(saved, Is.Not.SameAs(live));
+            Assert.That(saved.Map, Is.InstanceOf<DerivedReferenceKeyMap>());
+            Assert.That(saved.Map, Is.Not.SameAs(live.Map));
+            Assert.That(saved.Map.Tag, Is.EqualTo("derived-tag"));
+            Assert.That(saved.Map.Notes, Is.Not.SameAs(live.Map.Notes));
+            Assert.That(saved.Map.Notes, Is.EqualTo((string[])["v1-note"]));
+            Assert.That(saved.PrimaryKey, Is.Not.SameAs(liveKey));
+            Assert.That(saved.PrimaryKey.Label, Is.EqualTo("v1-label"));
+            Assert.That(saved.Map.TryGetValue(saved.PrimaryKey, out var value), Is.True);
+            Assert.That(value, Is.EqualTo("v1-value"));
+            Assert.That(saved.Map.ContainsKey(liveKey), Is.False);
+            Assert.That(live.Map.TryGetValue(liveKey, out var liveValue), Is.True);
+            Assert.That(liveValue, Is.EqualTo("v2-mutated-value"));
+            Assert.That(live.Map.Notes, Is.EqualTo((string[])["v1-note", "v2-mutated-note"]));
+        });
+    }
+
     /// <summary>验证构造函数校验必填依赖且空参数抛出 ArgumentNullException。</summary>
     [Test]
     public void Constructor_ShouldValidateRequiredDependencies()
@@ -1021,6 +1106,157 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public Type DataType => typeof(ReferenceKeyCollectionSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>用于验证装箱结构体自引用克隆的接口契约。</summary>
+    private interface ISelfReferentialBoxedNode
+    {
+        /// <summary>获取或设置节点标签。</summary>
+        string Label
+        {
+            get; set;
+        }
+
+        /// <summary>获取或设置指向自身装箱实例的自引用。</summary>
+        object? Self
+        {
+            get; set;
+        }
+    }
+
+    /// <summary>通过接口装箱形成堆上自引用的结构体。</summary>
+    /// <param name="label">初始标签。</param>
+    private struct SelfReferentialBoxedStruct(string label) : ISelfReferentialBoxedNode
+    {
+        /// <inheritdoc />
+        public string Label { get; set; } = label;
+
+        /// <inheritdoc />
+        public object? Self
+        {
+            get; set;
+        }
+    }
+
+    /// <summary>持有自引用装箱结构体的测试设置数据。</summary>
+    /// <param name="boxedNode">已装箱的自引用节点。</param>
+    private sealed class SelfReferentialBoxedSettingsData(ISelfReferentialBoxedNode boxedNode) : ISettingsData
+    {
+        /// <summary>获取已装箱的自引用节点。</summary>
+        public ISelfReferentialBoxedNode BoxedNode { get; } = boxedNode;
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset() => BoxedNode.Label = "default";
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not SelfReferentialBoxedSettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有自引用装箱结构体设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class SelfReferentialBoxedApplicator(SelfReferentialBoxedSettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(SelfReferentialBoxedSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        /// <inheritdoc />
+        public void Reset() => data.Reset();
+    }
+
+    /// <summary>派生自 <see cref="Dictionary{TKey, TValue}" /> 且携带构造期只读字段与可变集合的测试映射类型。</summary>
+    /// <param name="tag">构造期注入的只读标签。</param>
+    private sealed class DerivedReferenceKeyMap(string tag) : Dictionary<ReferenceKey, string>
+    {
+        /// <summary>获取构造期只读标签。</summary>
+        public string Tag { get; } = tag;
+
+        /// <summary>获取派生类型的可变备注列表。</summary>
+        public List<string> Notes { get; } = ["v1-note"];
+    }
+
+    /// <summary>持有派生引用键字典的测试设置数据。</summary>
+    private sealed class DerivedDictionarySettingsData : ISettingsData
+    {
+        /// <summary>使用指定标签与主键初始化派生字典设置数据。</summary>
+        /// <param name="tag">派生字典只读标签。</param>
+        /// <param name="primaryKey">引用主键。</param>
+        public DerivedDictionarySettingsData(string tag, ReferenceKey primaryKey)
+        {
+            PrimaryKey = primaryKey;
+            Map = new DerivedReferenceKeyMap(tag)
+            {
+                [primaryKey] = "v1-value",
+            };
+        }
+
+        /// <summary>获取主键引用对象。</summary>
+        public ReferenceKey PrimaryKey
+        {
+            get;
+        }
+
+        /// <summary>获取派生引用键字典。</summary>
+        public DerivedReferenceKeyMap Map
+        {
+            get;
+        }
+
+        /// <inheritdoc />
+        public int Version { get; private set; } = 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified { get; } = DateTime.UtcNow;
+
+        /// <inheritdoc />
+        public void Reset() => Map.Clear();
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is not DerivedDictionarySettingsData other)
+            {
+                return;
+            }
+
+            Version = other.Version;
+        }
+    }
+
+    /// <summary>持有派生引用键字典设置数据的测试应用器。</summary>
+    /// <param name="data">应用器拥有的设置数据实例。</param>
+    private sealed class DerivedDictionaryApplicator(DerivedDictionarySettingsData data) : IResetApplyAbleSettings
+    {
+        /// <inheritdoc />
+        public ISettingsData Data => data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(DerivedDictionarySettingsData);
 
         /// <inheritdoc />
         public Task ApplyAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;

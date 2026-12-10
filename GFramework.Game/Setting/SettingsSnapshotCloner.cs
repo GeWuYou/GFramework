@@ -14,30 +14,32 @@ namespace GFramework.Game.Setting;
 /// <remarks>
 ///     该辅助类型保持非泛型，避免静态成员在泛型 <see cref="SettingsModel{TRepository}" /> 上按类型参数重复实例化。
 ///     快照不依赖 <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 或私有无参构造函数，
-///     而是基于 <see cref="object.MemberwiseClone" /> 递归克隆可变引用字段与集合，从而同时保留构造期只读字段、
-///     原始 <see cref="GFramework.Game.Abstractions.Data.IVersionedData.LastModified" /> 时间戳并彻底隔离实时可变对象。
-///     字段元数据按类型缓存在并发字典中，线程安全且支持自引用/循环引用图。
+///     而是基于 <see cref="object.MemberwiseClone" /> 递归克隆可变引用字段与集合，并对哈希集合（及其派生类型）重建哈希桶，
+///     从而同时保留构造期只读字段、原始 <see cref="GFramework.Game.Abstractions.Data.IVersionedData.LastModified" /> 时间戳、
+///     引用键查找能力与循环引用安全。
 /// </remarks>
 internal static class SettingsSnapshotCloner
 {
-    private static readonly Func<object, object> MemberwiseCloneInvoker =
+    private static readonly Func<object, object> _memberwiseCloneInvoker =
         (Func<object, object>)Delegate.CreateDelegate(
             typeof(Func<object, object>),
             typeof(object).GetMethod("MemberwiseClone", BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Object.MemberwiseClone could not be resolved."));
 
-    private static readonly ConcurrentDictionary<Type, FieldInfo[]> CloneableFieldsCache = new();
-    private static readonly ConcurrentDictionary<Type, Func<object, Dictionary<object, object>, object>?> HashedCollectionClonersCache = new();
+    private static readonly ConcurrentDictionary<Type, FieldInfo[]> _cloneableFieldsCache = new();
+    private static readonly ConcurrentDictionary<(Type Type, Type StopType), FieldInfo[]> _derivedCloneableFieldsCache = new();
+    private static readonly ConcurrentDictionary<Type, FieldInfo[]> _declaredInstanceFieldsCache = new();
+    private static readonly ConcurrentDictionary<Type, Func<object, Dictionary<object, object>, object>?> _hashedCollectionClonersCache = new();
 
-    private static readonly MethodInfo CloneDictionaryMethod =
+    private static readonly MethodInfo _cloneDictionaryMethod =
         typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneDictionary), BindingFlags.Static | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("CloneDictionary method could not be resolved.");
 
-    private static readonly MethodInfo CloneHashSetMethod =
+    private static readonly MethodInfo _cloneHashSetMethod =
         typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneHashSet), BindingFlags.Static | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("CloneHashSet method could not be resolved.");
 
-    private static readonly MethodInfo CloneConcurrentDictionaryMethod =
+    private static readonly MethodInfo _cloneConcurrentDictionaryMethod =
         typeof(SettingsSnapshotCloner).GetMethod(nameof(CloneConcurrentDictionary), BindingFlags.Static | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("CloneConcurrentDictionary method could not be resolved.");
 
@@ -80,7 +82,13 @@ internal static class SettingsSnapshotCloner
             return value;
         }
 
-        if (!type.IsValueType && visited.TryGetValue(value, out var existing))
+        if (type.IsValueType && GetCloneableInstanceFields(type).Length == 0)
+        {
+            return value;
+        }
+
+        // 包含装箱结构体在内的所有可变堆对象均按引用身份参与循环引用检测，避免装箱自引用导致无限递归。
+        if (visited.TryGetValue(value, out var existing))
         {
             return existing;
         }
@@ -96,22 +104,23 @@ internal static class SettingsSnapshotCloner
         }
 
         var fields = GetCloneableInstanceFields(type);
-        if (type.IsValueType && fields.Length == 0)
-        {
-            return value;
-        }
-
         // 先创建浅拷贝并登记到 visited，既保留所有只读字段和时间戳，又能安全断开循环引用。
-        var clone = MemberwiseCloneInvoker(value);
-        if (!type.IsValueType)
-        {
-            visited[value] = clone;
-        }
+        var clone = _memberwiseCloneInvoker(value);
+        visited[value] = clone;
+        CloneFields(value, clone, fields, visited);
+        return clone;
+    }
 
+    private static void CloneFields(
+        object source,
+        object clone,
+        FieldInfo[] fields,
+        Dictionary<object, object> visited)
+    {
         for (var i = 0; i < fields.Length; i++)
         {
             var field = fields[i];
-            var fieldValue = field.GetValue(value);
+            var fieldValue = field.GetValue(source);
             if (fieldValue is null)
             {
                 continue;
@@ -123,8 +132,6 @@ internal static class SettingsSnapshotCloner
                 field.SetValue(clone, clonedFieldValue);
             }
         }
-
-        return clone;
     }
 
     private static bool TryCloneHashedCollection(
@@ -133,7 +140,7 @@ internal static class SettingsSnapshotCloner
         Dictionary<object, object> visited,
         out object? cloned)
     {
-        var cloner = HashedCollectionClonersCache.GetOrAdd(type, CreateHashedCollectionCloner);
+        var cloner = _hashedCollectionClonersCache.GetOrAdd(type, CreateHashedCollectionCloner);
         if (cloner is null)
         {
             cloned = null;
@@ -146,34 +153,40 @@ internal static class SettingsSnapshotCloner
 
     private static Func<object, Dictionary<object, object>, object>? CreateHashedCollectionCloner(Type type)
     {
-        if (!type.IsGenericType)
+        // 沿继承链查找基类哈希集合，使派生字典/集合同样走重建条目路径而非直接复制内部哈希桶。
+        for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
         {
-            return null;
+            if (!current.IsGenericType)
+            {
+                continue;
+            }
+
+            var definition = current.GetGenericTypeDefinition();
+            MethodInfo? genericMethod;
+            if (definition == typeof(Dictionary<,>))
+            {
+                genericMethod = _cloneDictionaryMethod;
+            }
+            else if (definition == typeof(HashSet<>))
+            {
+                genericMethod = _cloneHashSetMethod;
+            }
+            else if (definition == typeof(ConcurrentDictionary<,>))
+            {
+                genericMethod = _cloneConcurrentDictionaryMethod;
+            }
+            else
+            {
+                continue;
+            }
+
+            var closedMethod = genericMethod.MakeGenericMethod(current.GetGenericArguments());
+            return (Func<object, Dictionary<object, object>, object>)Delegate.CreateDelegate(
+                typeof(Func<object, Dictionary<object, object>, object>),
+                closedMethod);
         }
 
-        var definition = type.GetGenericTypeDefinition();
-        MethodInfo? genericMethod;
-        if (definition == typeof(Dictionary<,>))
-        {
-            genericMethod = CloneDictionaryMethod;
-        }
-        else if (definition == typeof(HashSet<>))
-        {
-            genericMethod = CloneHashSetMethod;
-        }
-        else if (definition == typeof(ConcurrentDictionary<,>))
-        {
-            genericMethod = CloneConcurrentDictionaryMethod;
-        }
-        else
-        {
-            return null;
-        }
-
-        var closedMethod = genericMethod.MakeGenericMethod(type.GetGenericArguments());
-        return (Func<object, Dictionary<object, object>, object>)Delegate.CreateDelegate(
-            typeof(Func<object, Dictionary<object, object>, object>),
-            closedMethod);
+        return null;
     }
 
     private static Dictionary<TKey, TValue> CloneDictionary<TKey, TValue>(
@@ -182,9 +195,26 @@ internal static class SettingsSnapshotCloner
         where TKey : notnull
     {
         var source = (Dictionary<TKey, TValue>)sourceObject;
-        // 重建哈希桶并重新插入深拷贝后的键，避免引用标识键复用旧哈希码导致查找失效。
-        var cloned = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
-        visited[source] = cloned;
+        var sourceType = source.GetType();
+        var baseType = typeof(Dictionary<TKey, TValue>);
+        Dictionary<TKey, TValue> cloned;
+
+        if (sourceType == baseType)
+        {
+            // 重建哈希桶并重新插入深拷贝后的键，避免引用标识键复用旧哈希码导致查找失效。
+            cloned = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
+            visited[source] = cloned;
+        }
+        else
+        {
+            // 派生字典先浅拷贝保留派生类型与只读字段，再移植空白基类字段并深拷贝派生字段，最后重插条目。
+            cloned = (Dictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
+            visited[source] = cloned;
+            var freshBase = new Dictionary<TKey, TValue>(source.Count, source.Comparer);
+            CopyDeclaredInstanceFields(freshBase, cloned, baseType);
+            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
+        }
+
         foreach (var pair in source)
         {
             var clonedKey = (TKey)CloneValue(pair.Key, visited)!;
@@ -200,8 +230,24 @@ internal static class SettingsSnapshotCloner
         Dictionary<object, object> visited)
     {
         var source = (HashSet<T>)sourceObject;
-        var cloned = new HashSet<T>(source.Count, source.Comparer);
-        visited[source] = cloned;
+        var sourceType = source.GetType();
+        var baseType = typeof(HashSet<T>);
+        HashSet<T> cloned;
+
+        if (sourceType == baseType)
+        {
+            cloned = new HashSet<T>(source.Count, source.Comparer);
+            visited[source] = cloned;
+        }
+        else
+        {
+            cloned = (HashSet<T>)_memberwiseCloneInvoker(source);
+            visited[source] = cloned;
+            var freshBase = new HashSet<T>(source.Count, source.Comparer);
+            CopyDeclaredInstanceFields(freshBase, cloned, baseType);
+            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
+        }
+
         foreach (var item in source)
         {
             cloned.Add((T)CloneValue(item, visited)!);
@@ -216,8 +262,25 @@ internal static class SettingsSnapshotCloner
         where TKey : notnull
     {
         var source = (ConcurrentDictionary<TKey, TValue>)sourceObject;
-        var cloned = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
-        visited[source] = cloned;
+        var sourceType = source.GetType();
+        var baseType = typeof(ConcurrentDictionary<TKey, TValue>);
+        ConcurrentDictionary<TKey, TValue> cloned;
+
+        // ConcurrentDictionary<TKey, TValue>.Comparer 在 .NET 8.0+ 均可用（与项目最低目标框架 net8.0 一致）。
+        if (sourceType == baseType)
+        {
+            cloned = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
+            visited[source] = cloned;
+        }
+        else
+        {
+            cloned = (ConcurrentDictionary<TKey, TValue>)_memberwiseCloneInvoker(source);
+            visited[source] = cloned;
+            var freshBase = new ConcurrentDictionary<TKey, TValue>(source.Comparer);
+            CopyDeclaredInstanceFields(freshBase, cloned, baseType);
+            CloneFields(source, cloned, GetDerivedCloneableInstanceFields(sourceType, baseType), visited);
+        }
+
         foreach (var pair in source)
         {
             var clonedKey = (TKey)CloneValue(pair.Key, visited)!;
@@ -226,6 +289,20 @@ internal static class SettingsSnapshotCloner
         }
 
         return cloned;
+    }
+
+    private static void CopyDeclaredInstanceFields(object source, object target, Type declaringType)
+    {
+        var declaredFields = _declaredInstanceFieldsCache.GetOrAdd(
+            declaringType,
+            static t => t.GetFields(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+
+        for (var i = 0; i < declaredFields.Length; i++)
+        {
+            var field = declaredFields[i];
+            field.SetValue(target, field.GetValue(source));
+        }
     }
 
     private static Array CloneArray(Array sourceArray, Dictionary<object, object> visited)
@@ -315,10 +392,19 @@ internal static class SettingsSnapshotCloner
 
     private static FieldInfo[] GetCloneableInstanceFields(Type type)
     {
-        return CloneableFieldsCache.GetOrAdd(type, static t => ComputeCloneableInstanceFields(t, []));
+        return _cloneableFieldsCache.GetOrAdd(
+            type,
+            static t => ComputeCloneableInstanceFields(t, typeof(object), []));
     }
 
-    private static FieldInfo[] ComputeCloneableInstanceFields(Type type, HashSet<Type> visiting)
+    private static FieldInfo[] GetDerivedCloneableInstanceFields(Type type, Type stopType)
+    {
+        return _derivedCloneableFieldsCache.GetOrAdd(
+            (type, stopType),
+            static key => ComputeCloneableInstanceFields(key.Type, key.StopType, []));
+    }
+
+    private static FieldInfo[] ComputeCloneableInstanceFields(Type type, Type stopType, HashSet<Type> visiting)
     {
         if (IsNonClonedLeafType(type))
         {
@@ -326,7 +412,7 @@ internal static class SettingsSnapshotCloner
         }
 
         var fields = new List<FieldInfo>();
-        for (var current = type; current is not null && current != typeof(object); current = current.BaseType)
+        for (var current = type; current is not null && current != stopType; current = current.BaseType)
         {
             var declaredFields = current.GetFields(
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
@@ -363,7 +449,7 @@ internal static class SettingsSnapshotCloner
 
         try
         {
-            return ComputeCloneableInstanceFields(fieldType, visiting).Length > 0;
+            return ComputeCloneableInstanceFields(fieldType, typeof(object), visiting).Length > 0;
         }
         finally
         {
