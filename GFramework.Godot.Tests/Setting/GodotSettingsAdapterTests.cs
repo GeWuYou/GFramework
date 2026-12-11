@@ -135,6 +135,38 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
+    ///     验证未注入 <see cref="ILogger" /> 时，<see cref="GodotAudioSettings" /> 仍通过回退告警通道报告缺失总线。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_WithoutLogger_ShouldInvokeFallbackWarningForMissingBus()
+    {
+        var audioData = new AudioSettings { MasterVolume = 1f, BgmVolume = 1f, SfxVolume = 1f };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            Master = "Master",
+            Bgm = "Music",
+            SfxTargets = [new AudioBusTarget("MissingBus", -6f)],
+        };
+        var backend = new FakeAudioBackend(["Master", "Music"]);
+        var fallbackWarnings = new List<string>();
+        var adapter = new GodotAudioSettings(
+            model.Object,
+            busMap,
+            backend,
+            logger: null,
+            fallbackWarning: fallbackWarnings.Add);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.That(fallbackWarnings, Has.Count.EqualTo(1));
+        Assert.That(fallbackWarnings[0], Does.Contain("MissingBus"));
+    }
+
+    /// <summary>
     ///     验证图形设置适配器正确暴露数据、类型，并能重置底层图形设置。
     /// </summary>
     [Test]
@@ -443,6 +475,29 @@ public sealed class GodotSettingsAdapterTests
         graphicsData.ResolutionHeight = -100;
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioSettings" /> 与 <see cref="GodotGraphicsSettings" /> 保留了既有二进制构造函数签名，
+    ///     确保已编译的下游模块升级后不会触发 <see cref="MissingMethodException" />。
+    /// </summary>
+    [Test]
+    public void SettingsAdapters_ShouldPreserveLegacyBinaryConstructorSignatures()
+    {
+        var legacyAudioCtor = typeof(GodotAudioSettings).GetConstructor([typeof(ISettingsModel), typeof(AudioBusMap)]);
+        var loggerAudioCtor = typeof(GodotAudioSettings).GetConstructor(
+            [typeof(ISettingsModel), typeof(AudioBusMap), typeof(ILogger<GodotAudioSettings>)]);
+        var legacyGraphicsCtor = typeof(GodotGraphicsSettings).GetConstructor([typeof(ISettingsModel)]);
+        var optionsGraphicsCtor = typeof(GodotGraphicsSettings).GetConstructor(
+            [typeof(ISettingsModel), typeof(GodotGraphicsSettingsOptions)]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(legacyAudioCtor, Is.Not.Null);
+            Assert.That(loggerAudioCtor, Is.Not.Null);
+            Assert.That(legacyGraphicsCtor, Is.Not.Null);
+            Assert.That(optionsGraphicsCtor, Is.Not.Null);
+        });
     }
 
     /// <summary>

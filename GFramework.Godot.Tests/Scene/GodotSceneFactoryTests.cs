@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using GFramework.Core.Abstractions.Registries;
 using GFramework.Godot.Scene;
 using Godot;
 
@@ -94,6 +95,13 @@ public sealed class GodotSceneFactoryTests
         });
 
         Assert.That(registry.Unregister("play"), Is.True);
+        Assert.That(registry.TryGetTypedBinder("play", typedScene, out _), Is.False);
+
+        // 通过 IRegistry 接口调用 Unregister 也必须同步清理强类型绑定器。
+        _ = registry.RegisterGodotScene<Node>("play", typedScene, static _ => { });
+        Assert.That(((IRegistry<string, PackedScene>)registry).Unregister("play"), Is.True);
+        Assert.That(registry.TryGetTypedBinder("play", typedScene, out _), Is.False);
+
         _ = registry.Registry("play", plainScene);
 
         Assert.Multiple(() =>

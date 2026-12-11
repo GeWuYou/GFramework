@@ -16,6 +16,30 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 
 游戏代码见[暂停和设置示例](../tutorials/godot-complete-project.md#pause-settings)。
 
+## 持久化与同步输入重绑设置
+
+在组合根共享同一个 `GodotInputBindingStore` 实例，向设置模型注册 `GodotInputBindingsSettings` 后先加载并应用设置；当玩家在设置页修改按键绑定后调用 `SyncFromStore()` 回写并持久化：
+
+```csharp
+var inputStore = new GodotInputBindingStore(new InputRebindOptions
+{
+    RebindableActions = ["move_up", "move_down", "pause_toggle"],
+});
+inputStore.CaptureDefaults();
+
+var inputApplicator = new GodotInputBindingsSettings(model, inputStore);
+model.RegisterApplicator(inputApplicator);
+
+var settings = new SettingsSystem(model, dispatcher: dispatcher);
+await model.InitializeAsync(cancellationToken);
+await settings.ApplyAllAsync(cancellationToken);
+
+// 玩家重绑按键后，从输入存储同步覆盖差量并保存
+inputStore.TrySetPrimaryBinding("move_up", InputBindingDescriptor.Key("W"), out _);
+inputApplicator.SyncFromStore();
+await model.SaveAllAsync(cancellationToken);
+```
+
 ## 用一个设置控制多条音效总线
 
 在 Godot 的音频总线布局中，为每类音效保留独立的基础增益，再将它们发送到共同的音效父总线。父总线放在子总线左侧。下面是接入示例的布局。

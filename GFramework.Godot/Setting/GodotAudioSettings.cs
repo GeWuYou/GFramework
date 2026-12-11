@@ -4,8 +4,8 @@
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Godot.Setting.Data;
+using Godot;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GFramework.Godot.Setting;
 
@@ -21,22 +21,36 @@ public class GodotAudioSettings : IResetApplyAbleSettings
     private readonly ISettingsModel _model;
     private readonly AudioBusMap _audioBusMap;
     private readonly IGodotAudioBackend _backend;
-    private readonly ILogger _logger;
+    private readonly ILogger? _logger;
+    private readonly Action<string>? _fallbackWarning;
 
     /// <summary>
     ///     使用默认的 Godot 音频后端初始化音频设置应用器。
     /// </summary>
     /// <param name="model">设置模型对象，提供音频设置数据访问。</param>
     /// <param name="audioBusMap">音频总线映射对象，定义总线名称、基准分贝偏移与静音阈值。</param>
-    /// <param name="logger">可选标准日志记录器；用于记录缺失音频总线等诊断信息。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 或 <paramref name="audioBusMap" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
+        : this(model, audioBusMap, new GodotAudioServerBackend(), logger: null, fallbackWarning: GD.PushWarning)
+    {
+    }
+
+    /// <summary>
+    ///     使用默认的 Godot 音频后端与可选标准日志记录器初始化音频设置应用器。
+    /// </summary>
+    /// <param name="model">设置模型对象，提供音频设置数据访问。</param>
+    /// <param name="audioBusMap">音频总线映射对象，定义总线名称、基准分贝偏移与静音阈值。</param>
+    /// <param name="logger">可选标准日志记录器；为 <see langword="null" /> 时回退使用 <see cref="GD.PushWarning(string)" />。</param>
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="model" /> 或 <paramref name="audioBusMap" /> 为 <see langword="null" /> 时抛出。
     /// </exception>
     public GodotAudioSettings(
         ISettingsModel model,
         AudioBusMap audioBusMap,
-        ILogger<GodotAudioSettings>? logger = null)
-        : this(model, audioBusMap, new GodotAudioServerBackend(), logger)
+        ILogger<GodotAudioSettings>? logger)
+        : this(model, audioBusMap, new GodotAudioServerBackend(), logger, fallbackWarning: logger is null ? GD.PushWarning : null)
     {
     }
 
@@ -47,16 +61,19 @@ public class GodotAudioSettings : IResetApplyAbleSettings
     /// <param name="audioBusMap">音频总线映射配置。</param>
     /// <param name="backend">音频总线后端实现。</param>
     /// <param name="logger">可选日志记录器。</param>
+    /// <param name="fallbackWarning">未注入日志器时使用的缺失总线警告回退回调。</param>
     internal GodotAudioSettings(
         ISettingsModel model,
         AudioBusMap audioBusMap,
         IGodotAudioBackend backend,
-        ILogger? logger = null)
+        ILogger? logger = null,
+        Action<string>? fallbackWarning = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _audioBusMap = audioBusMap ?? throw new ArgumentNullException(nameof(audioBusMap));
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
-        _logger = logger ?? NullLogger<GodotAudioSettings>.Instance;
+        _logger = logger;
+        _fallbackWarning = logger is null ? fallbackWarning : null;
         Data = _model.GetData<AudioSettings>();
     }
 
@@ -139,9 +156,16 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         var idx = _backend.GetBusIndex(target.Name);
         if (idx < 0)
         {
-            if (_logger.IsEnabled(LogLevel.Warning))
+            if (_logger is not null)
             {
-                _logger.LogWarning("Audio bus not found: {BusName}", target.Name);
+                if (_logger.IsEnabled(LogLevel.Warning))
+                {
+                    _logger.LogWarning("Audio bus not found: {BusName}", target.Name);
+                }
+            }
+            else
+            {
+                _fallbackWarning?.Invoke($"Audio bus not found: {target.Name}");
             }
 
             return;

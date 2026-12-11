@@ -26,6 +26,18 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     private Vector2I _savedWindowedSize;
 
     /// <summary>
+    ///     使用默认的 Godot 显示后端初始化图形设置应用器。
+    /// </summary>
+    /// <param name="model">设置模型接口。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotGraphicsSettings(ISettingsModel model)
+        : this(model, new GodotDisplayServerBackend(), options: null)
+    {
+    }
+
+    /// <summary>
     ///     使用默认的 Godot 显示后端与可选缩放钩子配置初始化图形设置应用器。
     /// </summary>
     /// <param name="model">设置模型接口。</param>
@@ -33,7 +45,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="model" /> 为 <see langword="null" /> 时抛出。
     /// </exception>
-    public GodotGraphicsSettings(ISettingsModel model, GodotGraphicsSettingsOptions? options = null)
+    public GodotGraphicsSettings(ISettingsModel model, GodotGraphicsSettingsOptions? options)
         : this(model, new GodotDisplayServerBackend(), options)
     {
     }

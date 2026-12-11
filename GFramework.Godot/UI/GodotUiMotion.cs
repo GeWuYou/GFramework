@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace GFramework.Godot.UI;
 
@@ -15,6 +16,8 @@ namespace GFramework.Godot.UI;
 /// </remarks>
 public static class GodotUiMotion
 {
+    private static readonly ConditionalWeakTable<Control, GodotUiMotionTrackState> ActiveMotionStates = [];
+
     /// <summary>
     ///     解析考虑减少动态偏好后的有效动画持续时长；启用减少动态或输入非法/非正时返回 <c>0</c>。
     /// </summary>
@@ -45,7 +48,8 @@ public static class GodotUiMotion
             return 0d;
         }
 
-        return index * stepSeconds;
+        var delay = index * stepSeconds;
+        return double.IsFinite(delay) ? delay : 0d;
     }
 
     /// <summary>
@@ -85,6 +89,7 @@ public static class GodotUiMotion
     /// <param name="control">目标控件。</param>
     /// <param name="options">动效参数与减少动态配置。</param>
     /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="control" /> 或 <paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
     public static Tween? AnimateEntrance(Control control, GodotUiMotionOptions options)
     {
         ArgumentNullException.ThrowIfNull(control);
@@ -109,6 +114,7 @@ public static class GodotUiMotion
     /// <param name="durationSeconds">动画持续时长（秒）。</param>
     /// <param name="initialAlpha">起始透明度（<c>0..1</c>）。</param>
     /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="control" /> 为 <see langword="null" /> 时抛出。</exception>
     public static Tween? AnimateEntrance(
         Control control,
         bool reducedMotion = false,
@@ -134,6 +140,7 @@ public static class GodotUiMotion
     /// <param name="panel">目标面板控件。</param>
     /// <param name="options">动效参数与减少动态配置。</param>
     /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="panel" /> 或 <paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
     public static Tween? AnimatePopup(Control panel, GodotUiMotionOptions options)
     {
         ArgumentNullException.ThrowIfNull(panel);
@@ -158,6 +165,7 @@ public static class GodotUiMotion
     /// <param name="initialScale">初始缩放比例。</param>
     /// <param name="initialAlpha">初始透明度（<c>0..1</c>）。</param>
     /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="panel" /> 为 <see langword="null" /> 时抛出。</exception>
     public static Tween? AnimatePopup(
         Control panel,
         bool reducedMotion = false,
@@ -178,6 +186,34 @@ public static class GodotUiMotion
     }
 
     /// <summary>
+    ///     按指定动效选项交错揭示一组卡片或列表控件，并在减少动态模式下立即落位并同步触发可选回调。
+    /// </summary>
+    /// <param name="items">待揭示的控件序列。</param>
+    /// <param name="options">动效参数与减少动态配置（读取 <see cref="GodotUiMotionOptions.StaggerStepSeconds" />、<see cref="GodotUiMotionOptions.DurationSeconds" />、<see cref="GodotUiMotionOptions.InitialScale" />、<see cref="GodotUiMotionOptions.InitialAlpha" />、<see cref="GodotUiMotionOptions.Transition" /> 与 <see cref="GodotUiMotionOptions.Ease" />）。</param>
+    /// <param name="onItemRevealed">条目揭示时触发的可选回调（如附加表面扫光等表现层特效）。</param>
+    /// <returns>已创建的补间列表；减少动态模式或无有效入树控件时为空集合。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items" /> 或 <paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
+    public static IReadOnlyList<Tween> StaggerReveal(
+        IEnumerable<Control> items,
+        GodotUiMotionOptions options,
+        Action<Control>? onItemRevealed = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(options);
+
+        return StaggerRevealCore(
+            items,
+            options.ReducedMotion,
+            options.StaggerStepSeconds,
+            options.DurationSeconds,
+            options.InitialScale,
+            options.InitialAlpha,
+            options.Transition,
+            options.Ease,
+            onItemRevealed);
+    }
+
+    /// <summary>
     ///     按序交错揭示一组卡片或列表控件，并在减少动态模式下立即落位并同步触发可选回调。
     /// </summary>
     /// <param name="items">待揭示的控件序列。</param>
@@ -188,6 +224,7 @@ public static class GodotUiMotion
     /// <param name="initialAlpha">单个条目的初始透明度。</param>
     /// <param name="onItemRevealed">条目揭示时触发的可选回调（如附加表面扫光等表现层特效）。</param>
     /// <returns>已创建的补间列表；减少动态模式或无有效入树控件时为空集合。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="items" /> 为 <see langword="null" /> 时抛出。</exception>
     public static IReadOnlyList<Tween> StaggerReveal(
         IEnumerable<Control> items,
         bool reducedMotion = false,
@@ -206,6 +243,8 @@ public static class GodotUiMotion
             durationSeconds,
             initialScale,
             initialAlpha,
+            Tween.TransitionType.Cubic,
+            Tween.EaseType.Out,
             onItemRevealed);
     }
 
@@ -218,6 +257,7 @@ public static class GodotUiMotion
     /// <param name="reducedMotion">是否启用减少动态模式。</param>
     /// <param name="durationSeconds">回落时长（秒）。</param>
     /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="control" /> 为 <see langword="null" /> 时抛出。</exception>
     public static Tween? PulseHighlight(
         Control control,
         Color flashColor,
@@ -245,13 +285,20 @@ public static class GodotUiMotion
             return null;
         }
 
-        var targetColor = ComputeRestingModulate(control.Modulate);
-        var targetPosition = control.Position;
+        var state = GetOrCreateTrackState(control);
+        var (targetColor, targetPosition, restoreScale) =
+            state.BeginEntrance(control.Modulate, control.Position, KillTrackedTween);
+        if (restoreScale is { } restingScale)
+        {
+            control.Scale = restingScale;
+        }
+
         var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
         if (effectiveDuration <= 0d)
         {
             control.Modulate = targetColor;
             control.Position = targetPosition;
+            state.Reset();
             return null;
         }
 
@@ -262,6 +309,7 @@ public static class GodotUiMotion
         var tween = control.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
         tween.TweenProperty(control, "modulate", targetColor, effectiveDuration);
         tween.TweenProperty(control, "position", targetPosition, effectiveDuration);
+        TrackTween(state, tween);
         return tween;
     }
 
@@ -280,12 +328,20 @@ public static class GodotUiMotion
             return null;
         }
 
-        var targetColor = ComputeRestingModulate(panel.Modulate);
+        var state = GetOrCreateTrackState(panel);
+        var (targetColor, targetScale, restorePosition) =
+            state.BeginPopupOrStagger(panel.Modulate, KillTrackedTween);
+        if (restorePosition is { } restingPosition)
+        {
+            panel.Position = restingPosition;
+        }
+
         var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
         if (effectiveDuration <= 0d)
         {
             panel.Modulate = targetColor;
-            panel.Scale = Vector2.One;
+            panel.Scale = targetScale;
+            state.Reset();
             return null;
         }
 
@@ -295,8 +351,9 @@ public static class GodotUiMotion
         panel.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
 
         var tween = panel.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
-        tween.TweenProperty(panel, "scale", Vector2.One, effectiveDuration);
+        tween.TweenProperty(panel, "scale", targetScale, effectiveDuration);
         tween.TweenProperty(panel, "modulate", targetColor, effectiveDuration * 0.85d);
+        TrackTween(state, tween);
         return tween;
     }
 
@@ -308,6 +365,8 @@ public static class GodotUiMotion
         double durationSeconds,
         float initialScale,
         float initialAlpha,
+        Tween.TransitionType transition,
+        Tween.EaseType ease,
         Action<Control>? onItemRevealed)
     {
         var liveItems = new List<Control>();
@@ -329,8 +388,17 @@ public static class GodotUiMotion
         {
             foreach (var item in liveItems)
             {
-                item.Modulate = ComputeRestingModulate(item.Modulate);
-                item.Scale = Vector2.One;
+                var state = GetOrCreateTrackState(item);
+                var (targetColor, targetScale, restorePosition) =
+                    state.BeginPopupOrStagger(item.Modulate, KillTrackedTween);
+                if (restorePosition is { } restingPosition)
+                {
+                    item.Position = restingPosition;
+                }
+
+                item.Modulate = targetColor;
+                item.Scale = targetScale;
+                state.Reset();
                 onItemRevealed?.Invoke(item);
             }
 
@@ -349,6 +417,8 @@ public static class GodotUiMotion
                 clampedAlpha,
                 effectiveDuration,
                 delay,
+                transition,
+                ease,
                 onItemRevealed));
         }
 
@@ -362,19 +432,28 @@ public static class GodotUiMotion
         float clampedAlpha,
         double effectiveDuration,
         double delay,
+        Tween.TransitionType transition,
+        Tween.EaseType ease,
         Action<Control>? onItemRevealed)
     {
-        var targetColor = ComputeRestingModulate(card.Modulate);
+        var state = GetOrCreateTrackState(card);
+        var (targetColor, targetScale, restorePosition) =
+            state.BeginPopupOrStagger(card.Modulate, KillTrackedTween);
+        if (restorePosition is { } restingPosition)
+        {
+            card.Position = restingPosition;
+        }
+
         card.PivotOffset = card.Size * 0.5f;
         card.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, clampedAlpha);
         card.Scale = new Vector2(normalizedScale, normalizedScale);
 
         var tween = card.CreateTween()
             .SetParallel(parallel: true)
-            .SetTrans(Tween.TransitionType.Cubic)
-            .SetEase(Tween.EaseType.Out);
+            .SetTrans(transition)
+            .SetEase(ease);
         tween.TweenProperty(card, "modulate", targetColor, effectiveDuration).SetDelay(delay);
-        tween.TweenProperty(card, "scale", Vector2.One, effectiveDuration).SetDelay(delay);
+        tween.TweenProperty(card, "scale", targetScale, effectiveDuration).SetDelay(delay);
         if (onItemRevealed is not null)
         {
             var captured = card;
@@ -387,6 +466,7 @@ public static class GodotUiMotion
             })).SetDelay(delay);
         }
 
+        TrackTween(state, tween);
         return tween;
     }
 
@@ -403,10 +483,23 @@ public static class GodotUiMotion
             return null;
         }
 
+        var state = GetOrCreateTrackState(control);
+        var (restorePosition, restoreScale) = state.BeginPulse(baseColor, KillTrackedTween);
+        if (restorePosition is { } restingPosition)
+        {
+            control.Position = restingPosition;
+        }
+
+        if (restoreScale is { } restingScale)
+        {
+            control.Scale = restingScale;
+        }
+
         var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
         if (effectiveDuration <= 0d)
         {
             control.Modulate = baseColor;
+            state.Reset();
             return null;
         }
 
@@ -415,7 +508,30 @@ public static class GodotUiMotion
             .SetTrans(Tween.TransitionType.Cubic)
             .SetEase(Tween.EaseType.Out);
         tween.TweenProperty(control, "modulate", baseColor, effectiveDuration);
+        TrackTween(state, tween);
         return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Tracks live Godot Control instances and Tween lifecycles.")]
+    private static GodotUiMotionTrackState GetOrCreateTrackState(Control control)
+    {
+        return ActiveMotionStates.GetOrCreateValue(control);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    private static void TrackTween(GodotUiMotionTrackState state, Tween tween)
+    {
+        state.AttachActive(tween);
+        tween.Finished += () => state.CompleteIfCurrent(tween);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    private static void KillTrackedTween(object token)
+    {
+        if (token is Tween active && GodotObject.IsInstanceValid(active))
+        {
+            active.Kill();
+        }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot object validity and scene tree APIs.")]

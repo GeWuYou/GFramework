@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using GFramework.Core.Abstractions.Registries;
 using Godot;
 
@@ -25,6 +26,22 @@ public class GodotSceneRegistry()
         var result = base.Registry(key, value);
         _typedBinders.Remove(key);
         return result;
+    }
+
+    /// <summary>
+    ///     从注册表中注销指定场景键，并同步清理关联的强类型根节点绑定回调以释放场景与闭包引用。
+    /// </summary>
+    /// <param name="key">要注销的场景键名。</param>
+    /// <returns>成功移除注册项时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    public new bool Unregister(string key)
+    {
+        var removed = base.Unregister(key);
+        if (key is not null)
+        {
+            _typedBinders.Remove(key);
+        }
+
+        return removed;
     }
 
     /// <summary>
@@ -61,7 +78,7 @@ public class GodotSceneRegistry()
     internal bool TryGetTypedBinder(
         string sceneKey,
         PackedScene scene,
-        out Action<Node, string> binder)
+        [NotNullWhen(true)] out Action<Node, string>? binder)
     {
         if (_typedBinders.TryGetValue(sceneKey, out var entry) && ReferenceEquals(entry.Scene, scene))
         {
@@ -69,7 +86,7 @@ public class GodotSceneRegistry()
             return true;
         }
 
-        binder = null!;
+        binder = null;
         return false;
     }
 }

@@ -73,6 +73,9 @@ public sealed class GodotSceneFactory(IGodotSceneRegistry registry, ILogger<Godo
     /// <param name="sceneKey">场景键名。</param>
     /// <param name="scene">来源场景资源。</param>
     /// <param name="bind">可选的挂载前依赖绑定回调。</param>
+    /// <exception cref="InvalidOperationException">
+    ///     当根节点类型不兼容 <typeparamref name="TNode" />，或绑定回调释放、入队删除或提前挂载了根节点时抛出。
+    /// </exception>
     internal static void ValidateAndBindTypedRoot<TNode>(
         Node node,
         string sceneKey,

@@ -34,6 +34,7 @@ public sealed class GodotUiMotionTests
             Assert.That(GodotUiMotion.ComputeStaggerDelay(3, 0.035, reducedMotion: true), Is.Zero);
             Assert.That(GodotUiMotion.ComputeStaggerDelay(-1, 0.035, reducedMotion: false), Is.Zero);
             Assert.That(GodotUiMotion.ComputeStaggerDelay(2, double.NaN, reducedMotion: false), Is.Zero);
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(2, double.MaxValue, reducedMotion: false), Is.Zero);
         });
     }
 
@@ -85,7 +86,61 @@ public sealed class GodotUiMotionTests
             Assert.Throws<ArgumentNullException>(() => GodotUiMotion.AnimatePopup(null!));
             Assert.Throws<ArgumentNullException>(() => GodotUiMotion.AnimatePopup(null!, options));
             Assert.Throws<ArgumentNullException>(() => GodotUiMotion.StaggerReveal(null!));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.StaggerReveal(null!, options));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.StaggerReveal([], (GodotUiMotionOptions)null!));
             Assert.Throws<ArgumentNullException>(() => GodotUiMotion.PulseHighlight(null!, Colors.White, Colors.White));
+        });
+    }
+
+    /// <summary>
+    ///     验证重复入场或跨类型重叠动效会取消前一次活动动效，并保留原始静止终态而不会捕获半透明/偏移中间态。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_OverlappingCalls_Should_CancelPreviousAndPreserveRestingState()
+    {
+        var state = new GodotUiMotionTrackState();
+        var canceled = new List<object>();
+        var restingColor = new Color(0.9f, 0.8f, 0.7f, 1f);
+        var restingPosition = new Vector2(120f, 80f);
+        var token1 = new object();
+        var token2 = new object();
+
+        var (firstColor, firstPosition, _) = state.BeginEntrance(restingColor, restingPosition, canceled.Add);
+        state.AttachActive(token1);
+
+        // 模拟前一次入场动效执行到一半时再次触发入场（此时控件处于半透明且有垂直偏移）。
+        var midFadeColor = new Color(0.9f, 0.8f, 0.7f, 0.35f);
+        var midOffsetPosition = new Vector2(120f, 87f);
+        var (secondColor, secondPosition, _) = state.BeginEntrance(midFadeColor, midOffsetPosition, canceled.Add);
+        state.AttachActive(token2);
+
+        // 过期回调不应清空当前活动动效的终态记录。
+        state.CompleteIfCurrent(token1);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstColor, Is.EqualTo(restingColor));
+            Assert.That(firstPosition, Is.EqualTo(restingPosition));
+            Assert.That(secondColor, Is.EqualTo(restingColor));
+            Assert.That(secondPosition, Is.EqualTo(restingPosition));
+            Assert.That(canceled, Is.EqualTo((object[])[token1]));
+            Assert.That(state.ActiveToken, Is.SameAs(token2));
+        });
+
+        // 随后切到脉冲高亮时应返回残留位移供归位，且当前活动动效完成时彻底清空状态。
+        var pulseToken = new object();
+        var (restorePosition, _) = state.BeginPulse(Colors.White, canceled.Add);
+        state.AttachActive(pulseToken);
+        state.CompleteIfCurrent(pulseToken);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(restorePosition, Is.EqualTo(restingPosition));
+            Assert.That(canceled, Is.EqualTo((object[])[token1, token2]));
+            Assert.That(state.ActiveToken, Is.Null);
+            Assert.That(state.RestingModulate, Is.Null);
+            Assert.That(state.RestingPosition, Is.Null);
+            Assert.That(state.RestingScale, Is.Null);
         });
     }
 }

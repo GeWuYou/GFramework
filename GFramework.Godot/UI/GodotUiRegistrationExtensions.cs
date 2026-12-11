@@ -31,6 +31,7 @@ public static class GodotUiRegistrationExtensions
     /// <param name="registry">Service route registry.</param>
     /// <param name="route">Parameterless route definition.</param>
     /// <param name="create">Creates an unparented Control for the route.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, or <paramref name="create"/> is null.</exception>
     public static void RegisterGodot(this UiRegistry registry, UiRoute route,
         Func<UiViewContext, Control> create)
     {
@@ -64,6 +65,7 @@ public static class GodotUiRegistrationExtensions
     /// <param name="registry">Service route registry.</param>
     /// <param name="route">Parameterless dialog definition.</param>
     /// <param name="create">Creates a detached Control connected to its typed completion context.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, or <paramref name="create"/> is null.</exception>
     public static void RegisterGodotDialog<TResult>(this UiRegistry registry, UiDialogRoute<TResult> route,
         Func<UiDialogContext<TResult>, Control> create)
     {
@@ -89,6 +91,8 @@ public static class GodotUiRegistrationExtensions
     /// <param name="route">Parameterless route definition.</param>
     /// <param name="scene">Packed Control scene.</param>
     /// <param name="bind">Optional callback to configure the detached root before mounting.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, or <paramref name="scene"/> is null.</exception>
+    /// <remarks>When the route opens, the factory throws <see cref="InvalidOperationException"/> and frees the new node if the instantiated root is not a <see cref="Control"/>.</remarks>
     public static void RegisterGodotScene(this UiRegistry registry, UiRoute route, PackedScene scene,
         Action<Control, UiViewContext>? bind = null)
     {
@@ -127,6 +131,8 @@ public static class GodotUiRegistrationExtensions
     /// <param name="route">Parameterless route definition.</param>
     /// <param name="scene">Packed scene with a root assignable to <typeparamref name="TControl"/>.</param>
     /// <param name="bind">Configures the detached root before the UI service mounts it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, <paramref name="scene"/>, or <paramref name="bind"/> is null.</exception>
+    /// <remarks>When the route opens, the factory throws <see cref="InvalidOperationException"/> and frees the new node if the instantiated root is not assignable to <typeparamref name="TControl"/>.</remarks>
     public static void RegisterGodotScene<TControl>(this UiRegistry registry, UiRoute route, PackedScene scene,
         Action<TControl, UiViewContext> bind) where TControl : Control
     {
@@ -144,6 +150,8 @@ public static class GodotUiRegistrationExtensions
     /// <param name="route">Dialog route definition.</param>
     /// <param name="scene">Packed Control scene.</param>
     /// <param name="bind">Optional callback to configure the detached dialog root before mounting.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, or <paramref name="scene"/> is null.</exception>
+    /// <remarks>When the dialog opens, the factory throws <see cref="InvalidOperationException"/> and frees the new node if the instantiated root is not a <see cref="Control"/>.</remarks>
     public static void RegisterGodotDialogScene<TArgs, TResult>(
         this UiRegistry registry,
         UiDialogRoute<TArgs, TResult> route,
@@ -159,6 +167,8 @@ public static class GodotUiRegistrationExtensions
     /// <param name="route">Dialog route definition.</param>
     /// <param name="scene">Packed scene with a root assignable to <typeparamref name="TControl"/>.</param>
     /// <param name="bind">Configures the detached dialog root and connects its completion context.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, <paramref name="scene"/>, or <paramref name="bind"/> is null.</exception>
+    /// <remarks>When the dialog opens, the factory throws <see cref="InvalidOperationException"/> and frees the new node if the instantiated root is not assignable to <typeparamref name="TControl"/>.</remarks>
     public static void RegisterGodotDialogScene<TControl, TArgs, TResult>(
         this UiRegistry registry,
         UiDialogRoute<TArgs, TResult> route,
@@ -175,6 +185,8 @@ public static class GodotUiRegistrationExtensions
     /// <param name="route">Parameterless dialog route definition.</param>
     /// <param name="scene">Packed Control scene.</param>
     /// <param name="bind">Optional callback to configure the detached dialog root before mounting.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, or <paramref name="scene"/> is null.</exception>
+    /// <remarks>When the dialog opens, the factory throws <see cref="InvalidOperationException"/> and frees the new node if the instantiated root is not a <see cref="Control"/>.</remarks>
     public static void RegisterGodotDialogScene<TResult>(
         this UiRegistry registry,
         UiDialogRoute<TResult> route,
@@ -198,6 +210,8 @@ public static class GodotUiRegistrationExtensions
     /// <param name="route">Parameterless dialog route definition.</param>
     /// <param name="scene">Packed scene with a root assignable to <typeparamref name="TControl"/>.</param>
     /// <param name="bind">Configures the detached dialog root and connects its completion context.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/>, <paramref name="route"/>, <paramref name="scene"/>, or <paramref name="bind"/> is null.</exception>
+    /// <remarks>When the dialog opens, the factory throws <see cref="InvalidOperationException"/> and frees the new node if the instantiated root is not assignable to <typeparamref name="TControl"/>.</remarks>
     public static void RegisterGodotDialogScene<TControl, TResult>(
         this UiRegistry registry,
         UiDialogRoute<TResult> route,

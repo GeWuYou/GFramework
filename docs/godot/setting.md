@@ -15,3 +15,27 @@ Wait for the model to load before applying values to the engine. Update the data
 - The default `LocalizationMap` accepts both display names (`简体中文`, `English`) and canonical locale codes (such as `zh_CN`, `zh-CN`, `en`, and `en_US`).
 
 See the [pause and settings example](../tutorials/godot-complete-project.md#pause-settings).
+
+## Persist and synchronize input rebindings
+
+Share a single `GodotInputBindingStore` instance in your composition root, register `GodotInputBindingsSettings` with the settings model, initialize and apply settings on startup, and call `SyncFromStore()` before saving after a player rebinds a key:
+
+```csharp
+var inputStore = new GodotInputBindingStore(new InputRebindOptions
+{
+    RebindableActions = ["move_up", "move_down", "pause_toggle"],
+});
+inputStore.CaptureDefaults();
+
+var inputApplicator = new GodotInputBindingsSettings(model, inputStore);
+model.RegisterApplicator(inputApplicator);
+
+var settings = new SettingsSystem(model, dispatcher: dispatcher);
+await model.InitializeAsync(cancellationToken);
+await settings.ApplyAllAsync(cancellationToken);
+
+// After the player rebinds an action, sync overrides back to the model and save
+inputStore.TrySetPrimaryBinding("move_up", InputBindingDescriptor.Key("W"), out _);
+inputApplicator.SyncFromStore();
+await model.SaveAllAsync(cancellationToken);
+```

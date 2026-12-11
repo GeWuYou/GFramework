@@ -20,7 +20,7 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
 
 You can also infer both types from a callback such as `(QuickStartPage page, int args, UiViewContext context) => …`. For routes without opening arguments (`UiRoute`), use `RegisterGodot`, `RegisterGodotScene(route, scene, bind)`, or `RegisterGodotScene<TControl>(route, scene, bind)` without placeholder arguments. For `PackedScene`-backed dialogs (`UiDialogRoute<TResult>` or `UiDialogRoute<TArgs, TResult>`), use `RegisterGodotDialogScene`.
 
-Use `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `PulseHighlight`, and `GodotUiMotionOptions`) for lightweight UI tweens that automatically skip animations and settle cleanly into the final readable state when `ReducedMotion` is enabled.
+Use `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `PulseHighlight`) after controls enter the scene tree (for example in `_Ready` or `IGodotUiLifecycle.OpenAsync`, rather than in pre-mount scene binding callbacks). Pass either the `reducedMotion` flag or a shared `GodotUiMotionOptions` (`new GodotUiMotionOptions { ReducedMotion = reducedMotion }`); when `ReducedMotion` is enabled, tweens are skipped and controls settle immediately into their resting state.
 
 The factory checks the root type each time it instantiates the scene. It runs the callback while the root is detached and frees the new node if the type check or binding fails. Use `_Ready` or `IGodotUiLifecycle.OpenAsync` for work that requires a mounted node. After binding, leave the node detached so the UI service can mount and dispose it.
 
