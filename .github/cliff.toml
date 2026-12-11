@@ -41,7 +41,7 @@ https://github.com/{{ remote.github.owner }}/{{ remote.github.repo }}
 
 {% set highlights = commits | filter(attribute="breaking", value=true) %}
 {% for commit in commits -%}
-  {% if self::has_release_highlight(commit=commit) == "true" -%}
+  {% if not commit.breaking and self::has_release_highlight(commit=commit) == "true" -%}
     {% set_global highlights = highlights | concat(with=commit) -%}
   {% endif -%}
 {% endfor -%}
@@ -50,6 +50,15 @@ https://github.com/{{ remote.github.owner }}/{{ remote.github.repo }}
 ## 重点条目
 {% for commit in highlights -%}
 {{ self::print_commit(commit=commit) }}
+{%- if commit.footers -%}
+{%- for footer in commit.footers -%}
+{%- if footer.token == "BREAKING CHANGE" or footer.token == "BREAKING-CHANGE" %}
+  - 破坏性变更：{{ footer.value | trim | replace(from="\n", to="\n    ") }}
+{%- elif footer.token == "Migration-Guide" %}
+  - 迁移指南：{{ footer.value | trim }}
+{%- endif -%}
+{%- endfor -%}
+{%- endif %}
 {% endfor %}
 
 {% endif -%}
