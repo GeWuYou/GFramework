@@ -43,8 +43,13 @@ public interface ISceneTransitionCoordinator : IAsyncDisposable
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     关闭新转场准入并等待当前进行中的转场完整收尾（包含帷幕开幕恢复）。
+    ///     立即关闭新转场准入，向当前进行中的转场发送停机取消信号并等待其完整收尾（包含已闭幕帷幕的开幕恢复）。
     /// </summary>
+    /// <remarks>
+    ///     在 <see cref="StopAsync" /> 调用之后提交的新转场，以及在调用前已排队但尚未开始执行的转场，
+    ///     均会抛出 <see cref="ObjectDisposedException" /> 而不会启动其核心切换逻辑；
+    ///     仅当前已进入执行阶段的在途转场会收到取消通知并被等待至收尾完成。
+    /// </remarks>
     /// <returns>所有停止调用共享的同一完成任务。</returns>
     Task StopAsync();
 }

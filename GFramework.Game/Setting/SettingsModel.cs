@@ -49,6 +49,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
 #endif
     private readonly ConcurrentDictionary<(Type type, int from), ISettingsMigration> _migrations = new();
     private readonly SemaphoreSlim _saveExecutionGate = new(1, 1);
+    private readonly AsyncLocal<bool> _inSaveExecution = new();
     private long _requestedSaveRevision;
     private long _completedSaveRevision;
     private TaskCompletionSource? _activeSaveCycle;
@@ -265,6 +266,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     /// <remarks>
     ///     所有显式 <see cref="SaveAllAsync" /> 与合并保存循环共享同一执行门控 <see cref="_saveExecutionGate" />，
     ///     确保“宿主线程捕获快照 -> 异步仓储持久化”完整区间严格串行，避免并发写盘以旧快照覆盖新状态。
+    ///     同链路仓储回调内禁止同步重入 <see cref="SaveAllAsync" />（将立即抛出 <see cref="InvalidOperationException" /> 防止门控自锁；
+    ///     如需追加写盘请调用 <see cref="RequestSaveAsync" />）；<see cref="SettingsSavedAllEvent" /> 在释放门控后触发。
     ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数（或值类型默认值实例化）与
     ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 生成。
     /// </remarks>
@@ -273,12 +276,20 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     ///     某个已注册的非值类型设置数据既未实现 <see cref="ICloneable" /> 也无公开无参构造函数时抛出。
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    ///     某个实现 <see cref="ICloneable" /> 的设置数据类型返回了 <see langword="null" />、实时实例本身或不兼容类型时抛出。
+    ///     在活动保存回调链路中同步重入 <see cref="SaveAllAsync" />，或某个实现 <see cref="ICloneable" /> 的设置数据类型返回了
+    ///     <see langword="null" />、实时实例本身或不兼容类型时抛出。
     /// </exception>
     public async Task SaveAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_inSaveExecution.Value)
+        {
+            throw new InvalidOperationException(
+                "Reentrant SaveAllAsync calls are not allowed from inside an active settings save callback; use RequestSaveAsync instead.");
+        }
+
         await _saveExecutionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _inSaveExecution.Value = true;
         try
         {
             (IDataLocation location, IData data)[] items = [];
@@ -292,6 +303,7 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
         }
         finally
         {
+            _inSaveExecution.Value = false;
             _saveExecutionGate.Release();
         }
 
@@ -379,6 +391,8 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     /// <param name="completion">本轮合并保存周期共享的完成源。</param>
     private async Task RunCoalescedSaveLoopAsync(TaskCompletionSource completion)
     {
+        // 在独立的异步执行上下文中清除重入标记，允许仓储回调内通过 RequestSaveAsync 安全预约后续落盘。
+        _inSaveExecution.Value = false;
         try
         {
             while (true)

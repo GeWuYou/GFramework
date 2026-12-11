@@ -345,6 +345,41 @@ public sealed class SceneTransitionCoordinatorTests
             Is.EqualTo((string[])["close", "transition_start", "transition_end", "open", "ui_close"]));
     }
 
+    /// <summary>
+    ///     验证 <see cref="SceneTransitionCoordinator.StopAsync" /> 向在途转场回调传递停机取消信号，
+    ///     使可取消等待立即解除阻塞，同时仍保证已闭幕的帷幕执行 <see cref="ISceneTransitionCurtain.OpenAsync" /> 收尾。
+    /// </summary>
+    [Test]
+    public async Task StopAsync_Should_CancelActiveTransitionTokenAndStillOpenCurtain()
+    {
+        var steps = new List<string>();
+        var curtain = new RecordingCurtain(steps);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var coordinator = new SceneTransitionCoordinator(curtain);
+
+        var activeTransition = coordinator.RunAsync(async ct =>
+        {
+            steps.Add("action_wait");
+            entered.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+        });
+
+        await entered.Task.ConfigureAwait(false);
+        var stopTask = coordinator.StopAsync();
+
+        var canceled = await Assert.ThrowsAsync<TaskCanceledException>(() => activeTransition)
+            .ConfigureAwait(false);
+        await stopTask.ConfigureAwait(false);
+        await coordinator.DisposeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(canceled, Is.Not.Null);
+            Assert.That(steps, Is.EqualTo((string[])["close", "action_wait", "open"]));
+            Assert.That(coordinator.IsTransitioning, Is.False);
+        });
+    }
+
     private sealed class ShutdownOrderView(List<string> events) : IUiView
     {
         private bool _disposed;

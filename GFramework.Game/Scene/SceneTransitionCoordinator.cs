@@ -36,6 +36,7 @@ public sealed class SceneTransitionCoordinator(
     private readonly ILogger _logger = logger ?? NullLogger<SceneTransitionCoordinator>.Instance;
     private readonly IGameDispatcher? _dispatcher = dispatcher;
     private readonly AsyncLocal<bool> _inTransition = new();
+    private readonly CancellationTokenSource _stopCts = new();
 #if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _queueLock = new();
 #else
@@ -102,13 +103,34 @@ public sealed class SceneTransitionCoordinator(
         lock (_queueLock)
         {
             _stopping = true;
-            _stopTask ??= _tail;
+            _stopTask ??= CompleteStopAfterDrainAsync(_tail);
             return _stopTask;
         }
     }
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => new(StopAsync());
+
+    private async Task CompleteStopAfterDrainAsync(Task pending)
+    {
+        // 脱离 _queueLock 后再发出停机取消信号，避免同步取消回调重入锁。
+        await Task.Yield();
+        try
+        {
+            await _stopCts.CancelAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                await pending.ConfigureAwait(false);
+            }
+            finally
+            {
+                _stopCts.Dispose();
+            }
+        }
+    }
 
     private async Task<TResult> RunQueuedAsync<TResult>(
         Task predecessor,
@@ -136,17 +158,20 @@ public sealed class SceneTransitionCoordinator(
             ObjectDisposedException.ThrowIf(_stopping, this);
             cancellationToken.ThrowIfCancellationRequested();
 
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopCts.Token);
+            var executionToken = linkedCts.Token;
+
             _isTransitioning = true;
             _inTransition.Value = true;
             try
             {
                 if (skipAnimation || _defaultSkipAnimation || _curtain is null)
                 {
-                    return await InvokeOnHostAsync(() => transitionAction(cancellationToken), cancellationToken)
+                    return await InvokeOnHostAsync(() => transitionAction(executionToken), executionToken)
                         .ConfigureAwait(true);
                 }
 
-                return await RunWithCurtainAsync(transitionAction, cancellationToken).ConfigureAwait(true);
+                return await RunWithCurtainAsync(transitionAction, executionToken).ConfigureAwait(true);
             }
             finally
             {

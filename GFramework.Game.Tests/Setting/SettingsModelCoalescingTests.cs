@@ -213,6 +213,83 @@ public sealed class SettingsModelCoalescingTests
         });
     }
 
+    /// <summary>
+    ///     验证在仓储保存回调内同步重入 <see cref="SettingsModel{TRepository}.SaveAllAsync" /> 会立即抛出
+    ///     <see cref="InvalidOperationException" /> 而不会死锁保存门控，同时允许通过
+    ///     <see cref="SettingsModel{TRepository}.RequestSaveAsync" /> 预约一次安全的后续合并写盘。
+    /// </summary>
+    [Test]
+    public async Task SaveAllAsync_WhenReenteredFromRepositoryCallback_Should_RejectSyncReentrancyAndAllowCoalescedFollowUp()
+    {
+        var callbackCount = 0;
+        Task? followUpTask = null;
+        InvalidOperationException? reentrantError = null;
+        SettingsModel<CallbackSettingsRepository>? model = null;
+        var repository = new CallbackSettingsRepository(volume =>
+        {
+            callbackCount++;
+            if (callbackCount != 1)
+            {
+                return;
+            }
+
+            reentrantError = Assert.Throws<InvalidOperationException>(() =>
+                model!.SaveAllAsync().GetAwaiter().GetResult());
+
+            model!.GetData<AudioSettings>().MasterVolume = 0.88f;
+            followUpTask = model.RequestSaveAsync();
+        });
+
+        model = new SettingsModel<CallbackSettingsRepository>(new DefaultSettingsLocationProvider(), repository);
+        model.GetData<AudioSettings>().MasterVolume = 0.33f;
+
+        await model.SaveAllAsync().ConfigureAwait(false);
+        Assert.That(followUpTask, Is.Not.Null);
+        await followUpTask!.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(reentrantError, Is.Not.Null);
+            Assert.That(repository.SavedMasterVolumes, Is.EqualTo((float[])[0.33f, 0.88f]));
+        });
+    }
+
+    private sealed class CallbackSettingsRepository(Action<float> onSaved) : ISettingsDataRepository
+    {
+        private readonly List<float> _savedMasterVolumes = [];
+
+        public List<float> SavedMasterVolumes => _savedMasterVolumes;
+
+        public Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken = default)
+            where T : class, IData, new() => Task.FromResult(new T());
+
+        public Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken = default)
+            where T : class, IData => Task.CompletedTask;
+
+        public Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task SaveAllAsync(
+            IEnumerable<(IDataLocation location, IData data)> dataList,
+            CancellationToken cancellationToken = default)
+        {
+            var audio = dataList.Select(static item => item.data).OfType<AudioSettings>().Single();
+            _savedMasterVolumes.Add(audio.MasterVolume);
+            onSaved(audio.MasterVolume);
+            return Task.CompletedTask;
+        }
+
+        public Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IDictionary<string, IData>>(new Dictionary<string, IData>(StringComparer.Ordinal));
+
+        public void RegisterDataType(IDataLocation location, Type type)
+        {
+        }
+    }
+
     private sealed class GatedSettingsRepository : ISettingsDataRepository
     {
         private readonly TaskCompletionSource _firstWriteStarted =

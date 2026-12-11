@@ -120,7 +120,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         {
             ApplyChangedActions(before, after);
             ReloadFromBackend();
-            BindingsChanged?.Invoke(this, EventArgs.Empty);
+            NotifyIfChanged(before);
         }
     }
 
@@ -146,7 +146,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
 
         ApplyChangedActions(before, _state.ExportSnapshot());
         ReloadFromBackend();
-        BindingsChanged?.Invoke(this, EventArgs.Empty);
+        NotifyIfChanged(before);
         return result;
     }
 
@@ -171,7 +171,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         {
             ApplyChangedActions(before, after);
             ReloadFromBackend();
-            BindingsChanged?.Invoke(this, EventArgs.Empty);
+            NotifyIfChanged(before);
         }
     }
 
