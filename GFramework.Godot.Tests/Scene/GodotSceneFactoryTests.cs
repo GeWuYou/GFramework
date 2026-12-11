@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using GFramework.Core.Abstractions.Registries;
 using GFramework.Godot.Scene;
 using Godot;
 
@@ -47,6 +48,67 @@ public sealed class GodotSceneFactoryTests
         var error = Assert.Throws<ArgumentNullException>(() => factory.Create<Node>(CreateManagedSceneShell(), "play", null!));
 
         Assert.That(error!.ParamName, Is.EqualTo("bind"));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotSceneFactory" /> 无参构造函数可直接用于强类型场景创建与参数守卫，无需外部构造空注册表。
+    /// </summary>
+    [Test]
+    public void ParameterlessConstructor_Should_SupportTypedCreateGuardsAndRejectMissingKeys()
+    {
+        var factory = new GodotSceneFactory();
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentNullException>(() =>
+                factory.Create<Node>(null!, "play", _ => Assert.Fail("The binder was invoked.")));
+            Assert.Throws<ArgumentException>(() => factory.Create(" "));
+            Assert.Throws<KeyNotFoundException>(() => factory.Create("missing_scene"));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotSceneRegistry.RegisterGodotScene{TNode}" /> 的参数校验、重复键拒绝、
+    ///     绑定器查找，以及注销后重新以无类型方式注册时自动清理旧绑定器。
+    /// </summary>
+    [Test]
+    public void GodotSceneRegistry_RegisterGodotScene_Should_TrackAndClearTypedBindersSafely()
+    {
+        var registry = new GodotSceneRegistry();
+        var typedScene = CreateManagedSceneShell();
+        var plainScene = CreateManagedSceneShell();
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentException>(() => registry.RegisterGodotScene<Node>(" ", typedScene));
+            Assert.Throws<ArgumentNullException>(() => registry.RegisterGodotScene<Node>("play", null!));
+        });
+
+        var chained = registry.RegisterGodotScene<Node>("play", typedScene, static _ => { });
+        Assert.Multiple(() =>
+        {
+            Assert.That(chained, Is.SameAs(registry));
+            Assert.That(registry.Get("play"), Is.SameAs(typedScene));
+            Assert.That(registry.TryGetTypedBinder("play", typedScene, out var binder), Is.True);
+            Assert.That(binder, Is.Not.Null);
+            Assert.That(registry.TryGetTypedBinder("play", plainScene, out _), Is.False);
+            Assert.Throws<ArgumentException>(() => registry.RegisterGodotScene<Node>("play", plainScene));
+        });
+
+        Assert.That(registry.Unregister("play"), Is.True);
+        Assert.That(registry.TryGetTypedBinder("play", typedScene, out _), Is.False);
+
+        // 通过 IRegistry 接口调用 Unregister 也必须同步清理强类型绑定器。
+        _ = registry.RegisterGodotScene<Node>("play", typedScene, static _ => { });
+        Assert.That(((IRegistry<string, PackedScene>)registry).Unregister("play"), Is.True);
+        Assert.That(registry.TryGetTypedBinder("play", typedScene, out _), Is.False);
+
+        _ = registry.Registry("play", plainScene);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(registry.Get("play"), Is.SameAs(plainScene));
+            Assert.That(registry.TryGetTypedBinder("play", plainScene, out _), Is.False);
+        });
     }
 
     /// <summary>

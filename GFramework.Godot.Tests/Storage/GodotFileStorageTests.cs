@@ -3,9 +3,13 @@
 
 using System;
 using System.IO;
+using System.Text;
 using System.Threading.Tasks;
 using GFramework.Core.Concurrency;
 using GFramework.Core.Abstractions.Serializer;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Storage;
+using GFramework.Game.Data;
 using GFramework.Godot.Storage;
 using NUnit.Framework;
 using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
@@ -363,6 +367,77 @@ public sealed class GodotFileStorageTests
             _ => throw new InvalidOperationException("Resolver must not be called"));
 
         await Assert.ThrowsAsync<NotSupportedException>(() => storage.CreateDirectoryAsync("res://generated"));
+    }
+
+    /// <summary>
+    ///     验证省略 <see cref="ISerializer" /> 时，<see cref="GodotFileStorage" /> 仍可完整支持原始字节快照、
+    ///     <see cref="VersionedDocumentStore{T}" />、存在性检查、删除与目录操作。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SerializerlessStorage_Should_SupportSnapshotsVersionedDocumentsAndDirectoryOperations()
+    {
+        using var storage = new GodotFileStorage(
+            serializer: null,
+            lockManager: null,
+            key =>
+            {
+                var relative = key["user://".Length..].TrimStart('/');
+                return string.IsNullOrEmpty(relative) ? _root : Path.Combine(_root, relative);
+            });
+
+        var store = new VersionedDocumentStore<string>(
+            storage,
+            "user://profiles/campaign.json",
+            static value => value,
+            static raw => DocumentParseResult.Valid(raw));
+
+        var saveResult = await store.SaveAsync("{\"version\":1}").ConfigureAwait(false);
+        var loadResult = await store.LoadAsync().ConfigureAwait(false);
+        var files = await storage.ListFilesAsync("user://profiles").ConfigureAwait(false);
+        var existsBeforeDelete = await storage.ExistsAsync("user://profiles/campaign.json").ConfigureAwait(false);
+        await storage.DeleteAsync("user://profiles/campaign.json").ConfigureAwait(false);
+        var existsAfterDelete = await storage.ExistsAsync("user://profiles/campaign.json").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(saveResult.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+            Assert.That(loadResult.Status, Is.EqualTo(DocumentLoadStatus.Valid));
+            Assert.That(loadResult.Value, Is.EqualTo("{\"version\":1}"));
+            Assert.That(files, Is.EqualTo((string[])["campaign.json"]));
+            Assert.That(existsBeforeDelete, Is.True);
+            Assert.That(existsAfterDelete, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证省略 <see cref="ISerializer" /> 时调用类型化序列化接口会抛出明确的 <see cref="InvalidOperationException" />，
+    ///     而缺失文件带默认值的读取仍返回默认值。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SerializerlessStorage_TypedMethods_Should_ThrowInvalidOperationException()
+    {
+        var path = Path.Combine(_root, "typed.json");
+        using var storage = new GodotFileStorage(serializer: null, lockManager: null, _ => path);
+
+        Assert.That(storage.Read("user://typed.json", defaultValue: 77), Is.EqualTo(77));
+
+        await storage.WriteSnapshotAsync("user://typed.json", new StorageSnapshot("42"u8.ToArray())).ConfigureAwait(false);
+        var snapshot = await storage.ReadSnapshotAsync("user://typed.json").ConfigureAwait(false);
+
+        var writeError = await Assert.ThrowsAsync<InvalidOperationException>(() => storage.WriteAsync("user://typed.json", 42))
+            .ConfigureAwait(false);
+        var readError = await Assert.ThrowsAsync<InvalidOperationException>(() => storage.ReadAsync<int>("user://typed.json"))
+            .ConfigureAwait(false);
+        var deserializeError = Assert.Throws<InvalidOperationException>(() => storage.DeserializeSnapshot<int>(snapshot));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(writeError, Is.Not.Null);
+            Assert.That(readError, Is.Not.Null);
+            Assert.That(deserializeError, Is.Not.Null);
+        });
     }
 
     /// <summary>Simulates failures from a custom serializer and its dependencies.</summary>

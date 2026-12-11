@@ -70,4 +70,16 @@ internal interface IGodotDisplayBackend
     /// </summary>
     /// <returns>主屏幕尺寸。</returns>
     Vector2I GetPrimaryScreenSize();
+
+    /// <summary>
+    ///     获取主视口当前的内容缩放因子（<c>Window.ContentScaleFactor</c>）。
+    /// </summary>
+    /// <returns>当前内容缩放因子。</returns>
+    float GetContentScaleFactor();
+
+    /// <summary>
+    ///     设置主视口的内容缩放因子（<c>Window.ContentScaleFactor</c>）。
+    /// </summary>
+    /// <param name="factor">大于 0 的有限缩放因子。</param>
+    void SetContentScaleFactor(float factor);
 }

@@ -9,7 +9,7 @@ Use `res://` for bundled files and `user://` for settings, progress, and backups
 
 ## Save existing JSON {#save-json}
 
-Pass the same `ISerializer` your game already uses, with the same naming rules, converters, and other JSON settings. Create and retain the storage in the composition root.
+Pass the same `ISerializer` your game already uses, with the same naming rules, converters, and other JSON settings. Create and retain the storage in the composition root. If you only use raw byte snapshots (`ReadSnapshotAsync` / `WriteSnapshotAsync`, e.g., with `VersionedDocumentStore<T>` and source-generated JSON), `ExistsAsync`, `DeleteAsync`, or directory operations, you can omit the serializer (`new GodotFileStorage()`).
 
 ```csharp
 using GFramework.Godot.Storage;

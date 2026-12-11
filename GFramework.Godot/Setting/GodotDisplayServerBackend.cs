@@ -73,4 +73,21 @@ internal sealed class GodotDisplayServerBackend : IGodotDisplayBackend
         var screen = DisplayServer.GetPrimaryScreen();
         return DisplayServer.ScreenGetSize(screen);
     }
+
+    /// <inheritdoc />
+    public float GetContentScaleFactor()
+    {
+        return Engine.GetMainLoop() is SceneTree { Root: { } root }
+            ? root.ContentScaleFactor
+            : 1f;
+    }
+
+    /// <inheritdoc />
+    public void SetContentScaleFactor(float factor)
+    {
+        if (Engine.GetMainLoop() is SceneTree { Root: { } root })
+        {
+            root.ContentScaleFactor = factor;
+        }
+    }
 }

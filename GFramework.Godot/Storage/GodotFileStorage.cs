@@ -25,16 +25,20 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
 {
     private readonly IAsyncKeyLockManager _lockManager;
     private readonly bool _ownsLockManager;
-    private readonly ISerializer _serializer;
+    private readonly ISerializer? _serializer;
     private readonly Func<string, string> _globalizePath;
     private bool _disposed;
 
     /// <summary>
-    ///     初始化 Godot 文件存储
+    ///     初始化 Godot 文件存储。
     /// </summary>
-    /// <param name="serializer">序列化器实例</param>
-    /// <param name="lockManager">可选的锁管理器，用于依赖注入</param>
-    public GodotFileStorage(ISerializer serializer, IAsyncKeyLockManager? lockManager = null)
+    /// <remarks>
+    ///     当仅使用 <see cref="IStorageBackup" /> 原始字节快照、存在性检查、删除或目录列举接口（例如配合源生成 JSON 或
+    ///     <c>VersionedDocumentStore&lt;T&gt;</c>）时，可省略 <paramref name="serializer" />。
+    /// </remarks>
+    /// <param name="serializer">可选的对象序列化器实例；仅调用类型化对象读写或 <see cref="DeserializeSnapshot{T}" /> 时必需。</param>
+    /// <param name="lockManager">可选的锁管理器，用于依赖注入。</param>
+    public GodotFileStorage(ISerializer? serializer = null, IAsyncKeyLockManager? lockManager = null)
         : this(serializer, lockManager, ProjectSettings.GlobalizePath)
     {
     }
@@ -42,13 +46,13 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     /// <summary>
     ///     Creates storage with an explicit native-path resolver, allowing file operations to be tested without Godot.
     /// </summary>
-    /// <param name="serializer">Content serializer.</param>
+    /// <param name="serializer">Optional content serializer for typed object operations.</param>
     /// <param name="lockManager">Optional caller-owned lock manager.</param>
     /// <param name="globalizePath">Resolves a user:// path to a physical desktop path before asynchronous I/O begins.</param>
-    internal GodotFileStorage(ISerializer serializer, IAsyncKeyLockManager? lockManager,
+    internal GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager,
         Func<string, string> globalizePath)
     {
-        _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
+        _serializer = serializer;
         _globalizePath = globalizePath ?? throw new ArgumentNullException(nameof(globalizePath));
 
         if (lockManager == null)
@@ -96,7 +100,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
     public T DeserializeSnapshot<T>(StorageSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        return _serializer.Deserialize<T>(snapshot.ReadText());
+        return RequireSerializer().Deserialize<T>(snapshot.ReadText());
     }
 
     /// <inheritdoc />
@@ -356,7 +360,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
                 throw new FileNotFoundException($"Storage key not found: {key}", physicalPath, ex);
             }
 
-            return _serializer.Deserialize<T>(content);
+            return RequireSerializer().Deserialize<T>(content);
         }
     }
 
@@ -559,14 +563,21 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
         ThrowIfReadOnly(path);
+        var activeSerializer = RequireSerializer();
         var physicalPath = ResolveFilePath(path);
         var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
-            var content = _serializer.Serialize(value);
+            var content = activeSerializer.Serialize(value);
             await AtomicFileWriter.WriteAllTextAsync(physicalPath, content).ConfigureAwait(false);
         }
+    }
+
+    private ISerializer RequireSerializer()
+    {
+        return _serializer ?? throw new InvalidOperationException(
+            "An ISerializer must be provided to use typed object serialization methods on GodotFileStorage.");
     }
 
     private static void ThrowIfReadOnly(string path)

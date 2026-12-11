@@ -1,0 +1,146 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using GFramework.Godot.UI;
+using Godot;
+
+namespace GFramework.Godot.Tests.UI;
+
+/// <summary>
+///     验证 <see cref="GodotUiMotion" /> 与 <see cref="GodotUiMotionOptions" /> 的减少动态时间解析、
+///     交错延迟计算、参数规范化与空引用守卫。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class GodotUiMotionTests
+{
+    /// <summary>
+    ///     验证 <see cref="GodotUiMotion.ResolveEffectiveDuration" /> 与 <see cref="GodotUiMotion.ComputeStaggerDelay" />
+    ///     在减少动态模式或非法输入下归零，正常输入下按比例计算。
+    /// </summary>
+    [Test]
+    public void DurationAndStaggerHelpers_Should_RespectReducedMotionAndGuardInvalidInputs()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotUiMotion.ResolveEffectiveDuration(0.22, reducedMotion: false), Is.EqualTo(0.22));
+            Assert.That(GodotUiMotion.ResolveEffectiveDuration(0.22, reducedMotion: true), Is.Zero);
+            Assert.That(GodotUiMotion.ResolveEffectiveDuration(-0.1, reducedMotion: false), Is.Zero);
+            Assert.That(GodotUiMotion.ResolveEffectiveDuration(double.NaN, reducedMotion: false), Is.Zero);
+            Assert.That(GodotUiMotion.ResolveEffectiveDuration(double.PositiveInfinity, reducedMotion: false), Is.Zero);
+
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(0, 0.035, reducedMotion: false), Is.Zero);
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(3, 0.035, reducedMotion: false), Is.EqualTo(0.105).Within(0.0001));
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(3, 0.035, reducedMotion: true), Is.Zero);
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(-1, 0.035, reducedMotion: false), Is.Zero);
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(2, double.NaN, reducedMotion: false), Is.Zero);
+            Assert.That(GodotUiMotion.ComputeStaggerDelay(2, double.MaxValue, reducedMotion: false), Is.Zero);
+        });
+    }
+
+    /// <summary>
+    ///     验证透明度钳制、缩放规范化、终态调制色保色与 <see cref="GodotUiMotionOptions" /> 默认配置。
+    /// </summary>
+    [Test]
+    public void NormalizationHelpersAndOptionsDefaults_Should_ProduceSafeValues()
+    {
+        var options = new GodotUiMotionOptions();
+        var transparentTint = new Color(0.2f, 0.6f, 0.9f, 0f);
+        var translucentTint = new Color(0.2f, 0.6f, 0.9f, 0.75f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotUiMotion.ClampAlpha(-0.5f), Is.Zero);
+            Assert.That(GodotUiMotion.ClampAlpha(1.5f), Is.EqualTo(1f));
+            Assert.That(GodotUiMotion.ClampAlpha(float.NaN), Is.Zero);
+            Assert.That(GodotUiMotion.NormalizeScale(0f), Is.EqualTo(1f));
+            Assert.That(GodotUiMotion.NormalizeScale(-0.5f), Is.EqualTo(1f));
+            Assert.That(GodotUiMotion.NormalizeScale(float.NaN), Is.EqualTo(1f));
+            Assert.That(GodotUiMotion.NormalizeScale(0.95f), Is.EqualTo(0.95f));
+
+            Assert.That(GodotUiMotion.ComputeRestingModulate(transparentTint), Is.EqualTo(new Color(0.2f, 0.6f, 0.9f, 1f)));
+            Assert.That(GodotUiMotion.ComputeRestingModulate(translucentTint), Is.EqualTo(translucentTint));
+
+            Assert.That(options.ReducedMotion, Is.False);
+            Assert.That(options.DurationSeconds, Is.EqualTo(0.20));
+            Assert.That(options.OffsetY, Is.EqualTo(14f));
+            Assert.That(options.InitialAlpha, Is.Zero);
+            Assert.That(options.InitialScale, Is.EqualTo(0.94f));
+            Assert.That(options.StaggerStepSeconds, Is.EqualTo(0.035));
+            Assert.That(options.Transition, Is.EqualTo(Tween.TransitionType.Cubic));
+            Assert.That(options.Ease, Is.EqualTo(Tween.EaseType.Out));
+        });
+    }
+
+    /// <summary>
+    ///     验证传入 <see langword="null" /> 控件、选项或序列时立即抛出 <see cref="ArgumentNullException" />。
+    /// </summary>
+    [Test]
+    public void MotionEntryPoints_WhenArgumentsNull_Should_ThrowArgumentNullException()
+    {
+        var options = new GodotUiMotionOptions();
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.AnimateEntrance(null!));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.AnimateEntrance(null!, options));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.AnimatePopup(null!));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.AnimatePopup(null!, options));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.StaggerReveal(null!));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.StaggerReveal(null!, options));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.StaggerReveal([], (GodotUiMotionOptions)null!));
+            Assert.Throws<ArgumentNullException>(() => GodotUiMotion.PulseHighlight(null!, Colors.White, Colors.White));
+        });
+    }
+
+    /// <summary>
+    ///     验证重复入场或跨类型重叠动效会取消前一次活动动效，并保留原始静止终态而不会捕获半透明/偏移中间态。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_OverlappingCalls_Should_CancelPreviousAndPreserveRestingState()
+    {
+        var state = new GodotUiMotionTrackState();
+        var canceled = new List<object>();
+        var restingColor = new Color(0.9f, 0.8f, 0.7f, 1f);
+        var restingPosition = new Vector2(120f, 80f);
+        var token1 = new object();
+        var token2 = new object();
+
+        var (firstColor, firstPosition, _) = state.BeginEntrance(restingColor, restingPosition, canceled.Add);
+        state.AttachActive(token1);
+
+        // 模拟前一次入场动效执行到一半时再次触发入场（此时控件处于半透明且有垂直偏移）。
+        var midFadeColor = new Color(0.9f, 0.8f, 0.7f, 0.35f);
+        var midOffsetPosition = new Vector2(120f, 87f);
+        var (secondColor, secondPosition, _) = state.BeginEntrance(midFadeColor, midOffsetPosition, canceled.Add);
+        state.AttachActive(token2);
+
+        // 过期回调不应清空当前活动动效的终态记录。
+        state.CompleteIfCurrent(token1);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstColor, Is.EqualTo(restingColor));
+            Assert.That(firstPosition, Is.EqualTo(restingPosition));
+            Assert.That(secondColor, Is.EqualTo(restingColor));
+            Assert.That(secondPosition, Is.EqualTo(restingPosition));
+            Assert.That(canceled, Is.EqualTo((object[])[token1]));
+            Assert.That(state.ActiveToken, Is.SameAs(token2));
+        });
+
+        // 随后切到脉冲高亮时应返回残留位移供归位，且当前活动动效完成时彻底清空状态。
+        var pulseToken = new object();
+        var (restorePosition, _) = state.BeginPulse(Colors.White, canceled.Add);
+        state.AttachActive(pulseToken);
+        state.CompleteIfCurrent(pulseToken);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(restorePosition, Is.EqualTo(restingPosition));
+            Assert.That(canceled, Is.EqualTo((object[])[token1, token2]));
+            Assert.That(state.ActiveToken, Is.Null);
+            Assert.That(state.RestingModulate, Is.Null);
+            Assert.That(state.RestingPosition, Is.Null);
+            Assert.That(state.RestingScale, Is.Null);
+        });
+    }
+}

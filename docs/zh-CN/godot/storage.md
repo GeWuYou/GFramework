@@ -9,7 +9,7 @@ description: "为导出资源和玩家文件选择正确的存储路径。"
 
 ## 保存已有 JSON 格式 {#save-json}
 
-将游戏已有的 `ISerializer` 传给存储，沿用 JSON 字段命名、转换器和其他配置。在组合根创建并持有存储实例。
+将游戏已有的 `ISerializer` 传给存储，沿用 JSON 字段命名、转换器和其他配置。在组合根创建并持有存储实例。如果仅使用原始字节快照（`ReadSnapshotAsync` / `WriteSnapshotAsync`，例如搭配 `VersionedDocumentStore<T>` 与源生成 JSON）、存在性检查、删除或目录接口，可直接省略序列化器（`new GodotFileStorage()`）。
 
 ```csharp
 using GFramework.Godot.Storage;

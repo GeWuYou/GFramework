@@ -18,6 +18,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
 {
     private readonly ISettingsModel _model;
     private readonly IGodotDisplayBackend _backend;
+    private readonly GodotGraphicsSettingsOptions? _options;
     private bool _hasSavedWindowedGeometry;
     private Vector2I _savedFullscreenTargetSize;
     private DisplayServer.WindowMode _savedWindowedMode = DisplayServer.WindowMode.Windowed;
@@ -32,7 +33,20 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     ///     <paramref name="model" /> 为 <see langword="null" /> 时抛出。
     /// </exception>
     public GodotGraphicsSettings(ISettingsModel model)
-        : this(model, new GodotDisplayServerBackend())
+        : this(model, new GodotDisplayServerBackend(), options: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用默认的 Godot 显示后端与可选缩放钩子配置初始化图形设置应用器。
+    /// </summary>
+    /// <param name="model">设置模型接口。</param>
+    /// <param name="options">可选的 UI 内容缩放钩子与应用后通知配置。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotGraphicsSettings(ISettingsModel model, GodotGraphicsSettingsOptions? options)
+        : this(model, new GodotDisplayServerBackend(), options)
     {
     }
 
@@ -41,13 +55,18 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// </summary>
     /// <param name="model">设置模型接口。</param>
     /// <param name="backend">显示后端实现。</param>
+    /// <param name="options">可选的 UI 内容缩放钩子与应用后通知配置。</param>
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="model" /> 或 <paramref name="backend" /> 为 <see langword="null" /> 时抛出。
     /// </exception>
-    internal GodotGraphicsSettings(ISettingsModel model, IGodotDisplayBackend backend)
+    internal GodotGraphicsSettings(
+        ISettingsModel model,
+        IGodotDisplayBackend backend,
+        GodotGraphicsSettingsOptions? options = null)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        _options = options;
         Data = _model.GetData<GraphicsSettings>();
     }
 
@@ -60,14 +79,20 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        var settings = _model.GetData<GraphicsSettings>();
+        var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
+
         // 无头运行环境与嵌入式编辑器窗口由宿主全权管理窗口几何，应用器不应改动窗口状态。
         if (_backend.IsHeadless() || _backend.IsEmbeddedWindow())
         {
+            if (_options?.ApplyScaleInEmbeddedWindow == true && _backend.IsEmbeddedWindow())
+            {
+                ApplyUiScaleAndNotify(settings, requestedSize);
+            }
+
             return Task.CompletedTask;
         }
 
-        var settings = _model.GetData<GraphicsSettings>();
-        var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
         if (settings.Fullscreen)
         {
             ApplyFullscreen(requestedSize);
@@ -77,6 +102,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             ApplyWindowed(requestedSize);
         }
 
+        ApplyUiScaleAndNotify(settings, requestedSize);
         return Task.CompletedTask;
     }
 
@@ -106,20 +132,19 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     private void ApplyFullscreen(Vector2I requestedSize)
     {
         var currentMode = _backend.GetWindowMode();
-        if (!IsFullscreenMode(currentMode))
+        if (IsFullscreenMode(currentMode))
         {
-            _savedWindowedMode = currentMode;
-            _savedWindowedSize = _backend.GetWindowSize();
-            _savedWindowedPosition = _backend.GetWindowPosition();
-            _savedFullscreenTargetSize = requestedSize;
-            _hasSavedWindowedGeometry = _savedWindowedSize.X > 0 && _savedWindowedSize.Y > 0;
+            return;
         }
 
+        _savedWindowedMode = currentMode;
+        _savedWindowedSize = _backend.GetWindowSize();
+        _savedWindowedPosition = _backend.GetWindowPosition();
+        _savedFullscreenTargetSize = requestedSize;
+        _hasSavedWindowedGeometry = _savedWindowedSize.X > 0 && _savedWindowedSize.Y > 0;
+
         _backend.SetWindowBorderless(borderless: false);
-        if (currentMode != DisplayServer.WindowMode.Fullscreen)
-        {
-            _backend.SetWindowMode(DisplayServer.WindowMode.Fullscreen);
-        }
+        _backend.SetWindowMode(DisplayServer.WindowMode.Fullscreen);
     }
 
     private void ApplyWindowed(Vector2I requestedSize)
@@ -145,10 +170,39 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         }
 
         _hasSavedWindowedGeometry = false;
+        if (requestedSize.X <= 0 || requestedSize.Y <= 0)
+        {
+            return;
+        }
+
         _backend.SetWindowSize(requestedSize);
         var screenSize = _backend.GetPrimaryScreenSize();
-        var position = (screenSize - requestedSize) / 2;
-        _backend.SetWindowPosition(position);
+        var centeredX = Math.Max(0, (screenSize.X - requestedSize.X) / 2);
+        var centeredY = Math.Max(0, (screenSize.Y - requestedSize.Y) / 2);
+        _backend.SetWindowPosition(new Vector2I(centeredX, centeredY));
+    }
+
+    private void ApplyUiScaleAndNotify(GraphicsSettings settings, Vector2I requestedSize)
+    {
+        if (_options is null)
+        {
+            return;
+        }
+
+        var currentSize = _backend.GetWindowSize();
+        var effectiveSize = currentSize.X > 0 && currentSize.Y > 0 ? currentSize : requestedSize;
+
+        if (_options.ResolveContentScaleFactor is { } resolver)
+        {
+            var resolved = resolver(effectiveSize, settings);
+            if (resolved is { } factor && float.IsFinite(factor) && factor > 0f &&
+                !Mathf.IsEqualApprox(_backend.GetContentScaleFactor(), factor))
+            {
+                _backend.SetContentScaleFactor(factor);
+            }
+        }
+
+        _options.OnApplied?.Invoke(effectiveSize, settings);
     }
 
     private static bool IsFullscreenMode(DisplayServer.WindowMode mode)

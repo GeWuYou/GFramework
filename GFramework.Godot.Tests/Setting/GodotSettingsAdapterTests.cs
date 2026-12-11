@@ -6,6 +6,7 @@ using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
 using Godot;
+using Microsoft.Extensions.Logging;
 using Moq;
 
 namespace GFramework.Godot.Tests.Setting;
@@ -35,8 +36,14 @@ public sealed class GodotSettingsAdapterTests
         var busMap = new AudioBusMap
         {
             Master = "CustomMaster",
+            MasterBaseDb = -1f,
             Bgm = "CustomBgm",
+            BgmBaseDb = -7f,
             Sfx = "CustomSfx",
+            SfxBaseDb = -3f,
+            SfxTargets = [new AudioBusTarget("UI", -3f), new AudioBusTarget("Weapons", -5f)],
+            SilentDb = -72f,
+            SilenceLinearThreshold = 0.001f,
         };
         var adapter = new GodotAudioSettings(model.Object, busMap);
 
@@ -55,9 +62,108 @@ public sealed class GodotSettingsAdapterTests
             Assert.That(audioData.BgmVolume, Is.EqualTo(0.8f));
             Assert.That(audioData.SfxVolume, Is.EqualTo(0.8f));
             Assert.That(busMap.Master, Is.EqualTo("Master"));
+            Assert.That(busMap.MasterBaseDb, Is.EqualTo(0f));
             Assert.That(busMap.Bgm, Is.EqualTo("BGM"));
+            Assert.That(busMap.BgmBaseDb, Is.EqualTo(0f));
             Assert.That(busMap.Sfx, Is.EqualTo("SFX"));
+            Assert.That(busMap.SfxBaseDb, Is.EqualTo(0f));
+            Assert.That(busMap.SfxTargets, Is.Empty);
+            Assert.That(busMap.SilentDb, Is.EqualTo(-80f));
+            Assert.That(busMap.SilenceLinearThreshold, Is.EqualTo(0.0001f));
         });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioSettings" /> 支持多音效总线目标、基准分贝偏移、静音下限钳制，并对缺失总线输出警告日志。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_ApplyAsync_ShouldApplyMultiBusTargetsBaseDbSilentDbAndLogMissingBus()
+    {
+        var audioData = new AudioSettings
+        {
+            MasterVolume = 1.0f,
+            BgmVolume = 0.5f,
+            SfxVolume = 1.0f,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            Master = "Master",
+            MasterBaseDb = 0f,
+            Bgm = "Music",
+            BgmBaseDb = -7f,
+            SfxTargets =
+            [
+                new AudioBusTarget("UI", -3f),
+                new AudioBusTarget("Weapons", -5f),
+                new AudioBusTarget("MissingBus", -6f),
+            ],
+            SilentDb = -72f,
+            SilenceLinearThreshold = 0.001f,
+        };
+
+        var backend = new FakeAudioBackend(["Master", "Music", "UI", "Weapons"]);
+        var logger = new RecordingLogger();
+        var adapter = new GodotAudioSettings(model.Object, busMap, backend, logger);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        var expectedMusicDb = -7f + (20f * MathF.Log10(0.5f));
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("Master"), Is.EqualTo(0f).Within(0.001f));
+            Assert.That(backend.GetVolumeDb("Music"), Is.EqualTo(expectedMusicDb).Within(0.001f));
+            Assert.That(backend.GetVolumeDb("UI"), Is.EqualTo(-3f).Within(0.001f));
+            Assert.That(backend.GetVolumeDb("Weapons"), Is.EqualTo(-5f).Within(0.001f));
+            Assert.That(logger.Warnings, Has.Count.EqualTo(1));
+            Assert.That(logger.Warnings[0], Does.Contain("MissingBus"));
+        });
+
+        audioData.SfxVolume = 0.0005f;
+        audioData.BgmVolume = float.NaN;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("UI"), Is.EqualTo(-72f).Within(0.001f));
+            Assert.That(backend.GetVolumeDb("Weapons"), Is.EqualTo(-72f).Within(0.001f));
+            Assert.That(backend.GetVolumeDb("Music"), Is.EqualTo(-72f).Within(0.001f));
+        });
+    }
+
+    /// <summary>
+    ///     验证未注入 <see cref="ILogger" /> 时，<see cref="GodotAudioSettings" /> 仍通过回退告警通道报告缺失总线。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_WithoutLogger_ShouldInvokeFallbackWarningForMissingBus()
+    {
+        var audioData = new AudioSettings { MasterVolume = 1f, BgmVolume = 1f, SfxVolume = 1f };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            Master = "Master",
+            Bgm = "Music",
+            SfxTargets = [new AudioBusTarget("MissingBus", -6f)],
+        };
+        var backend = new FakeAudioBackend(["Master", "Music"]);
+        var fallbackWarnings = new List<string>();
+        var adapter = new GodotAudioSettings(
+            model.Object,
+            busMap,
+            backend,
+            logger: null,
+            fallbackWarning: fallbackWarnings.Add);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.That(fallbackWarnings, Has.Count.EqualTo(1));
+        Assert.That(fallbackWarnings[0], Does.Contain("MissingBus"));
     }
 
     /// <summary>
@@ -284,10 +390,176 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotGraphicsSettingsOptions" /> 提供的 UI 内容缩放钩子、应用后通知回调以及嵌入式窗口可选缩放行为。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WithScaleOptions_ShouldApplyScaleAndNotifyInDesktopAndEmbeddedWindow()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = false,
+            ResolutionWidth = 2560,
+            ResolutionHeight = 1440,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        Vector2I? observedSize = null;
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ResolveContentScaleFactor = static (size, _) => size.Y >= 1440 ? 1.25f : 1.0f,
+            ApplyScaleInEmbeddedWindow = true,
+            OnApplied = (size, _) => observedSize = size,
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(2560, 1440)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(0, 0)));
+            Assert.That(backend.ContentScaleFactor, Is.EqualTo(1.25f).Within(0.001f));
+            Assert.That(observedSize, Is.EqualTo(new Vector2I(2560, 1440)));
+        });
+
+        // 嵌入式窗口开启 ApplyScaleInEmbeddedWindow 时，跳过窗口几何变更但仍应用 UI 缩放与回调。
+        backend.Embedded = true;
+        backend.Size = new Vector2I(1280, 720);
+        var mutationsBeforeEmbedded = backend.MutationCount;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.MutationCount, Is.EqualTo(mutationsBeforeEmbedded));
+            Assert.That(backend.ContentScaleFactor, Is.EqualTo(1.0f).Within(0.001f));
+            Assert.That(observedSize, Is.EqualTo(new Vector2I(1280, 720)));
+        });
+    }
+
+    /// <summary>
+    ///     验证重复应用全屏不会产生多余窗口变更，且窗口模式下非法非正分辨率不会覆盖现有窗口尺寸。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_ShouldSkipRedundantFullscreenAndGuardInvalidResolution()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            Fullscreen = true,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.ExclusiveFullscreen,
+            Size = new Vector2I(1280, 720),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = new GodotGraphicsSettings(model.Object, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.That(backend.MutationCount, Is.Zero);
+
+        backend.Mode = DisplayServer.WindowMode.Windowed;
+        graphicsData.Fullscreen = false;
+        graphicsData.ResolutionWidth = 0;
+        graphicsData.ResolutionHeight = -100;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioSettings" /> 与 <see cref="GodotGraphicsSettings" /> 保留了既有二进制构造函数签名，
+    ///     确保已编译的下游模块升级后不会触发 <see cref="MissingMethodException" />。
+    /// </summary>
+    [Test]
+    public void SettingsAdapters_ShouldPreserveLegacyBinaryConstructorSignatures()
+    {
+        var legacyAudioCtor = typeof(GodotAudioSettings).GetConstructor([typeof(ISettingsModel), typeof(AudioBusMap)]);
+        var loggerAudioCtor = typeof(GodotAudioSettings).GetConstructor(
+            [typeof(ISettingsModel), typeof(AudioBusMap), typeof(ILogger<GodotAudioSettings>)]);
+        var legacyGraphicsCtor = typeof(GodotGraphicsSettings).GetConstructor([typeof(ISettingsModel)]);
+        var optionsGraphicsCtor = typeof(GodotGraphicsSettings).GetConstructor(
+            [typeof(ISettingsModel), typeof(GodotGraphicsSettingsOptions)]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(legacyAudioCtor, Is.Not.Null);
+            Assert.That(loggerAudioCtor, Is.Not.Null);
+            Assert.That(legacyGraphicsCtor, Is.Not.Null);
+            Assert.That(optionsGraphicsCtor, Is.Not.Null);
+        });
+    }
+
+    /// <summary>
+    ///     用于验证 <see cref="GodotAudioSettings" /> 的纯托管假音频后端。
+    /// </summary>
+    /// <param name="busNames">预先存在的总线名称集合。</param>
+    private sealed class FakeAudioBackend(IEnumerable<string> busNames) : IGodotAudioBackend
+    {
+        private readonly List<string> _busNames = [.. busNames];
+        private readonly Dictionary<int, float> _volumes = [];
+
+        /// <summary>
+        ///     获取指定总线最近一次写入的分贝音量。
+        /// </summary>
+        /// <param name="busName">总线名称。</param>
+        /// <returns>对应的分贝值。</returns>
+        public float GetVolumeDb(string busName) => _volumes[GetBusIndex(busName)];
+
+        /// <inheritdoc />
+        public int GetBusIndex(string busName) =>
+            _busNames.FindIndex(name => string.Equals(name, busName, StringComparison.Ordinal));
+
+        /// <inheritdoc />
+        public void SetBusVolumeDb(int busIndex, float volumeDb) => _volumes[busIndex] = volumeDb;
+    }
+
+    /// <summary>
+    ///     捕获警告级别日志的轻量测试记录器。
+    /// </summary>
+    private sealed class RecordingLogger : ILogger
+    {
+        /// <summary>获取已记录的警告消息列表。</summary>
+        public List<string> Warnings { get; } = [];
+
+        /// <inheritdoc />
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        /// <inheritdoc />
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        /// <inheritdoc />
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    /// <summary>
     ///     用于验证 <see cref="GodotGraphicsSettings" /> 的纯托管假显示后端。
     /// </summary>
     private sealed class FakeDisplayBackend : IGodotDisplayBackend
     {
+        /// <summary>获取或设置主视口的模拟内容缩放因子。</summary>
+        public float ContentScaleFactor { get; set; } = 1f;
         /// <summary>获取或设置是否模拟无头（headless）显示服务器。</summary>
         public bool Headless
         {
@@ -372,5 +644,14 @@ public sealed class GodotSettingsAdapterTests
 
         /// <inheritdoc />
         public Vector2I GetPrimaryScreenSize() => PrimaryScreenSize;
+
+        /// <inheritdoc />
+        public float GetContentScaleFactor() => ContentScaleFactor;
+
+        /// <inheritdoc />
+        public void SetContentScaleFactor(float factor)
+        {
+            ContentScaleFactor = factor;
+        }
     }
 }

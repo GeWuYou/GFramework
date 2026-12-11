@@ -5,46 +5,113 @@ using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Godot.Setting.Data;
 using Godot;
+using Microsoft.Extensions.Logging;
 
 namespace GFramework.Godot.Setting;
 
 /// <summary>
-///     Godot音频设置实现类，用于应用音频配置到Godot音频系统
+///     Godot 音频设置应用器，用于将 <see cref="AudioSettings" /> 应用到 Godot 音频总线。
 /// </summary>
-/// <param name="model">设置模型对象，提供音频设置数据访问</param>
-/// <param name="audioBusMap">音频总线映射对象，定义了不同音频类型的总线名称</param>
-public class GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
-    : IResetApplyAbleSettings
+/// <remarks>
+///     支持单总线与多音效总线映射（<see cref="AudioBusMap.SfxTargets" />）、每总线基准增益偏移（<see cref="AudioBusTarget.BaseDb" />）、
+///     可配置静音底噪分贝（<see cref="AudioBusMap.SilentDb" />）以及通过标准 <see cref="ILogger" /> 记录缺失总线诊断。
+/// </remarks>
+public class GodotAudioSettings : IResetApplyAbleSettings
 {
+    private readonly ISettingsModel _model;
+    private readonly AudioBusMap _audioBusMap;
+    private readonly IGodotAudioBackend _backend;
+    private readonly ILogger? _logger;
+    private readonly Action<string>? _fallbackWarning;
+
     /// <summary>
-    ///     应用音频设置到Godot音频系统
+    ///     使用默认的 Godot 音频后端初始化音频设置应用器。
+    /// </summary>
+    /// <param name="model">设置模型对象，提供音频设置数据访问。</param>
+    /// <param name="audioBusMap">音频总线映射对象，定义总线名称、基准分贝偏移与静音阈值。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 或 <paramref name="audioBusMap" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
+        : this(model, audioBusMap, new GodotAudioServerBackend(), logger: null, fallbackWarning: GD.PushWarning)
+    {
+    }
+
+    /// <summary>
+    ///     使用默认的 Godot 音频后端与可选标准日志记录器初始化音频设置应用器。
+    /// </summary>
+    /// <param name="model">设置模型对象，提供音频设置数据访问。</param>
+    /// <param name="audioBusMap">音频总线映射对象，定义总线名称、基准分贝偏移与静音阈值。</param>
+    /// <param name="logger">可选标准日志记录器；为 <see langword="null" /> 时回退使用 <see cref="GD.PushWarning(string)" />。</param>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="model" /> 或 <paramref name="audioBusMap" /> 为 <see langword="null" /> 时抛出。
+    /// </exception>
+    public GodotAudioSettings(
+        ISettingsModel model,
+        AudioBusMap audioBusMap,
+        ILogger<GodotAudioSettings>? logger)
+        : this(model, audioBusMap, new GodotAudioServerBackend(), logger, fallbackWarning: logger is null ? GD.PushWarning : null)
+    {
+    }
+
+    /// <summary>
+    ///     使用可替换的音频后端初始化音频设置应用器（用于单元测试）。
+    /// </summary>
+    /// <param name="model">设置模型对象。</param>
+    /// <param name="audioBusMap">音频总线映射配置。</param>
+    /// <param name="backend">音频总线后端实现。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="fallbackWarning">未注入日志器时使用的缺失总线警告回退回调。</param>
+    internal GodotAudioSettings(
+        ISettingsModel model,
+        AudioBusMap audioBusMap,
+        IGodotAudioBackend backend,
+        ILogger? logger = null,
+        Action<string>? fallbackWarning = null)
+    {
+        _model = model ?? throw new ArgumentNullException(nameof(model));
+        _audioBusMap = audioBusMap ?? throw new ArgumentNullException(nameof(audioBusMap));
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        _logger = logger;
+        _fallbackWarning = logger is null ? fallbackWarning : null;
+        Data = _model.GetData<AudioSettings>();
+    }
+
+    /// <summary>
+    ///     应用音频设置到 Godot 音频系统。
     /// </summary>
     /// <param name="cancellationToken">Cancels before applying native changes.</param>
     /// <returns>已完成的任务；该实现只执行同步音频总线更新。</returns>
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot AudioServer in live Godot runtime.")]
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var settings = model.GetData<AudioSettings>();
-        SetBus(audioBusMap.Master, settings.MasterVolume);
-        SetBus(audioBusMap.Bgm, settings.BgmVolume);
-        SetBus(audioBusMap.Sfx, settings.SfxVolume);
+        var settings = _model.GetData<AudioSettings>();
+        ApplyBusTarget(new AudioBusTarget(_audioBusMap.Master, _audioBusMap.MasterBaseDb), settings.MasterVolume);
+        ApplyBusTarget(new AudioBusTarget(_audioBusMap.Bgm, _audioBusMap.BgmBaseDb), settings.BgmVolume);
+        foreach (var target in _audioBusMap.GetEffectiveSfxTargets())
+        {
+            ApplyBusTarget(target, settings.SfxVolume);
+        }
+
         return Task.CompletedTask;
     }
 
     /// <summary>
-    ///     重置音频设置为默认值
+    ///     重置音频设置为默认值。
     /// </summary>
     public void Reset()
     {
-        model.GetData<AudioSettings>().Reset();
+        _model.GetData<AudioSettings>().Reset();
     }
 
     /// <summary>
     ///     获取音频设置的数据对象。
     ///     该属性提供对音频设置数据的只读访问。
     /// </summary>
-    public ISettingsData Data { get; } = model.GetData<AudioSettings>();
+    public ISettingsData Data
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取音频设置数据的类型。
@@ -53,25 +120,62 @@ public class GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)
     public Type DataType { get; } = typeof(AudioSettings);
 
     /// <summary>
-    ///     设置指定音频总线的音量
+    ///     根据线性音量、总线基准分贝偏移与静音阈值计算目标分贝值。
     /// </summary>
-    /// <param name="busName">音频总线名称</param>
-    /// <param name="linear">线性音量值（0-1之间）</param>
-    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot AudioServer in live Godot runtime.")]
-    private static void SetBus(string busName, float linear)
+    /// <param name="linear">输入线性音量（期望范围 <c>0..1</c>）。</param>
+    /// <param name="baseDb">总线基准分贝偏移（dB）。</param>
+    /// <param name="silentDb">静音底噪下限（dB）。</param>
+    /// <param name="silenceLinearThreshold">判定静音的线性音量阈值。</param>
+    /// <returns>计算得到的分贝值，不低于 <paramref name="silentDb" />。</returns>
+    internal static float ComputeVolumeDb(
+        float linear,
+        float baseDb,
+        float silentDb,
+        float silenceLinearThreshold)
     {
-        // 获取音频总线索引
-        var idx = AudioServer.GetBusIndex(busName);
-        if (idx < 0)
+        var sanitized = float.IsNaN(linear) ? 0f : Math.Clamp(linear, 0f, 1f);
+        var threshold = float.IsNaN(silenceLinearThreshold) || silenceLinearThreshold < 0f
+            ? 0f
+            : silenceLinearThreshold;
+        if (sanitized <= threshold || sanitized <= 0f)
         {
-            GD.PushWarning($"Audio bus not found: {busName}");
+            return silentDb;
+        }
+
+        var db = baseDb + (20f * MathF.Log10(sanitized));
+        return MathF.Max(silentDb, db);
+    }
+
+    private void ApplyBusTarget(AudioBusTarget target, float linear)
+    {
+        if (string.IsNullOrWhiteSpace(target.Name))
+        {
             return;
         }
 
-        // 将线性音量转换为分贝并设置到音频总线
-        AudioServer.SetBusVolumeDb(
-            idx,
-            Mathf.LinearToDb(Mathf.Clamp(linear, 0.0001f, 1f))
-        );
+        var idx = _backend.GetBusIndex(target.Name);
+        if (idx < 0)
+        {
+            if (_logger is not null)
+            {
+                if (_logger.IsEnabled(LogLevel.Warning))
+                {
+                    _logger.LogWarning("Audio bus not found: {BusName}", target.Name);
+                }
+            }
+            else
+            {
+                _fallbackWarning?.Invoke($"Audio bus not found: {target.Name}");
+            }
+
+            return;
+        }
+
+        var volumeDb = ComputeVolumeDb(
+            linear,
+            target.BaseDb,
+            _audioBusMap.SilentDb,
+            _audioBusMap.SilenceLinearThreshold);
+        _backend.SetBusVolumeDb(idx, volumeDb);
     }
 }
