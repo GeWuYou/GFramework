@@ -12,7 +12,7 @@
 
 运行期通用宿主与服务包括：封装根宿主启动/动作互斥/优雅退出与 `ThemeDB` 默认字体回退同步的 `GodotGameHost`、`GodotHostLifecycle` 与 `GodotThemeSync`；提供分组声道池、等功率双声道 BGM 交叉淡入与按钮音效自动绑定的 `GodotAudioService` 与 `GodotUiAudioBinder`；支持 `LocalizedMessage` 递归翻译与 `LocaleChanged` 广播的 `GodotLocalizationService`（可直接接入 `GodotLocalizationSettings`）；以及支持缺失负缓存与派生变体缓存的 `GodotAssetCache`。
 
-[Godot 接入](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [玩家文件与 JSON](https://gewuyou.github.io/GFramework/zh-CN/godot/storage) · [场景 UI 与节点归属](https://gewuyou.github.io/GFramework/zh-CN/godot/ui)
+[Godot 接入](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [玩家文件与 JSON](https://gewuyou.github.io/GFramework/zh-CN/godot/storage) · [场景 UI 与节点归属](https://gewuyou.github.io/GFramework/zh-CN/godot/ui) · [从 Godot 4.7 / 1.x 升级](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html#migration-godot-4-8)（Godot 4.7 或 `net8.0` / `net9.0` 项目请固定 `1.5.x`）
 
 ## English
 
@@ -24,7 +24,7 @@ Use `GodotSceneFactory` (including its parameterless constructor and `Create<TNo
 
 Runtime host and utility services include `GodotGameHost`, `GodotHostLifecycle`, and `GodotThemeSync` (for observed startup, serialized actions, graceful shutdown, and `ThemeDB` fallback font synchronization), `GodotAudioService` and `GodotUiAudioBinder` (for grouped SFX voice pools, equal-power dual-voice BGM crossfades, ambient beds, and idempotent UI button audio wiring), `GodotLocalizationService` (wired directly to `GodotLocalizationSettings` with `LocalizedMessage` formatting and `LocaleChanged` events), and `GodotAssetCache` (lazy `res://` loading with negative caching and derived variant caches).
 
-[Godot integration](https://gewuyou.github.io/GFramework/godot/) · [Player files and JSON](https://gewuyou.github.io/GFramework/godot/storage) · [Scene UI and node ownership](https://gewuyou.github.io/GFramework/godot/ui)
+[Godot integration](https://gewuyou.github.io/GFramework/godot/) · [Player files and JSON](https://gewuyou.github.io/GFramework/godot/storage) · [Scene UI and node ownership](https://gewuyou.github.io/GFramework/godot/ui) · [Upgrading from Godot 4.7 / 1.x](https://gewuyou.github.io/GFramework/getting-started/installation.html#migration-godot-4-8) (pin `1.5.x` on Godot 4.7 or `net8.0` / `net9.0`)
 
 ## 安装 · Install
 

@@ -12,7 +12,7 @@
 
 - `Enet/`：`GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend`、`GodotEnetPeerBackend`。
 
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/networking/)
+[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/networking/) · [从 Godot 4.7 / 1.x 升级](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html#migration-godot-4-8)（Godot 4.7 或 `net8.0` / `net9.0` 项目请固定 `1.5.x`）
 
 ## English
 
@@ -24,7 +24,7 @@ The adapter owns its `ENetMultiplayerPeer` instance without touching `SceneTree.
 
 - `Enet/`: `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, `IGodotEnetPeerBackend`, `GodotEnetPeerBackend`.
 
-[Read the guide](https://gewuyou.github.io/GFramework/networking/)
+[Read the guide](https://gewuyou.github.io/GFramework/networking/) · [Upgrading from Godot 4.7 / 1.x](https://gewuyou.github.io/GFramework/getting-started/installation.html#migration-godot-4-8) (pin `1.5.x` on Godot 4.7 or `net8.0` / `net9.0`)
 
 ## 安装 · Install
 
