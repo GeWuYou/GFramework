@@ -106,6 +106,31 @@ public sealed class GodotAudioCoreTests
     }
 
     /// <summary>
+    ///     验证同一音轨稳态播放后仅调整目标分贝增益时，交叉淡入控制器会平滑更新增益而不会重启声道。
+    /// </summary>
+    [Test]
+    public void AudioDualVoiceCrossfader_SameTrackGainChange_Should_SmoothlyAdjustVolumeWithoutRestart()
+    {
+        var sink = new FakeMusicSink();
+        var fader = new AudioDualVoiceCrossfader(sink, silentDb: -72f, defaultCrossfadeSeconds: 1f, defaultStopFadeSeconds: 0.25f);
+
+        fader.RequestTrack("menu", targetGainDb: 0f);
+        fader.Update(1f);
+        var startsAfterInitial = sink.StartCalls;
+
+        fader.RequestTrack("menu", targetGainDb: -12f, fadeSeconds: 0.5f);
+        Assert.That(fader.IsTransitioning, Is.True);
+
+        fader.Update(0.5f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(fader.IsTransitioning, Is.False);
+            Assert.That(sink.StartCalls, Is.EqualTo(startsAfterInitial));
+            Assert.That(sink.Volumes[0], Is.EqualTo(-12f).Within(0.1f));
+        });
+    }
+
+    /// <summary>
     ///     验证环境音淡入淡出控制器按“先淡出旧轨 -> 停止切流 -> 淡入新轨”的顺序执行切轨。
     /// </summary>
     [Test]
@@ -156,8 +181,15 @@ public sealed class GodotAudioCoreTests
 
         public List<int> StoppedSlots { get; } = [];
 
+        public int StartCalls
+        {
+            get;
+            private set;
+        }
+
         public void StartVoice(int slot, string trackId, float initialVolumeDb)
         {
+            StartCalls++;
             ActiveTracks[slot] = trackId;
             Volumes[slot] = initialVolumeDb;
         }

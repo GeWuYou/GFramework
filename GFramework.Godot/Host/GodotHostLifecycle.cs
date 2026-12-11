@@ -106,9 +106,12 @@ public sealed class GodotHostLifecycle
             throw new InvalidOperationException("Host startup has already been initiated.");
         }
 
+        // 先发布未完成任务再执行委托，防止启动回调在首个 await 前同步重入 TryRequestAction。
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         IsStarted = true;
-        StartupTask = ObserveAsync(startupAction);
-        return StartupTask;
+        StartupTask = completion.Task;
+        _ = ObserveIntoAsync(startupAction, completion);
+        return completion.Task;
     }
 
     /// <summary>
@@ -125,7 +128,10 @@ public sealed class GodotHostLifecycle
             return false;
         }
 
-        CurrentActionTask = ObserveAsync(action);
+        // 先发布未完成任务再调用委托，防止动作在同步阶段嵌套调度第二个受控动作。
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CurrentActionTask = completion.Task;
+        _ = ObserveIntoAsync(action, completion);
         return true;
     }
 
@@ -183,38 +189,66 @@ public sealed class GodotHostLifecycle
         Action<int>? completeQuit = null)
     {
         ArgumentNullException.ThrowIfNull(shutdownCoreAsync);
+        if (_shutdownTask is not null)
+        {
+            return _shutdownTask;
+        }
+
         IsClosing = true;
-        return _shutdownTask ??= RunShutdownAsync(confirmShutdownAsync, shutdownCoreAsync, completeQuit);
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _shutdownTask = completion.Task;
+        _ = RunShutdownAsync(confirmShutdownAsync, shutdownCoreAsync, completeQuit, completion);
+        return completion.Task;
+    }
+
+    private async Task ObserveIntoAsync(Func<Task> action, TaskCompletionSource completion)
+    {
+        try
+        {
+            await ObserveAsync(action).ConfigureAwait(true);
+        }
+        finally
+        {
+            completion.TrySetResult();
+        }
     }
 
     private async Task RunShutdownAsync(
         Func<Task<bool>>? confirmShutdownAsync,
         Func<Task> shutdownCoreAsync,
-        Action<int>? completeQuit)
+        Action<int>? completeQuit,
+        TaskCompletionSource completion)
     {
-        await StartupTask.ConfigureAwait(true);
-        await CurrentActionTask.ConfigureAwait(true);
-
-        if (confirmShutdownAsync is not null)
+        try
         {
-            var proceed = true;
-            await ObserveAsync(async () =>
-            {
-                proceed = await confirmShutdownAsync().ConfigureAwait(true);
-            }).ConfigureAwait(true);
+            await StartupTask.ConfigureAwait(true);
+            await CurrentActionTask.ConfigureAwait(true);
 
-            if (!proceed)
+            if (confirmShutdownAsync is not null)
             {
-                IsClosing = false;
-                _shutdownTask = null;
-                return;
+                var proceed = true;
+                await ObserveAsync(async () =>
+                {
+                    proceed = await confirmShutdownAsync().ConfigureAwait(true);
+                }).ConfigureAwait(true);
+
+                if (!proceed)
+                {
+                    IsClosing = false;
+                    _shutdownTask = null;
+                    return;
+                }
             }
-        }
 
-        ShutdownStarting?.Invoke(this, EventArgs.Empty);
-        await ObserveAsync(shutdownCoreAsync).ConfigureAwait(true);
-        ShutdownCompleted?.Invoke(this, new HostShutdownEventArgs(ExitCode));
-        completeQuit?.Invoke(ExitCode);
+            ShutdownStarting?.Invoke(this, EventArgs.Empty);
+            await ObserveAsync(shutdownCoreAsync).ConfigureAwait(true);
+            ShutdownCompleted?.Invoke(this, new HostShutdownEventArgs(ExitCode));
+            completeQuit?.Invoke(ExitCode);
+        }
+        finally
+        {
+            completion.TrySetResult();
+        }
     }
 
     private void RecordFailure(Exception exception)

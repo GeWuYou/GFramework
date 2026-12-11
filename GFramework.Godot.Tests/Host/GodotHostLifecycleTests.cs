@@ -173,4 +173,103 @@ public sealed class GodotHostLifecycleTests
             Assert.That(events, Is.EqualTo((string[])["starting", "completed:0"]));
         });
     }
+
+    /// <summary>
+    ///     验证空闲宿主上同步取消关闭后不会残留已完成关闭任务，后续再次请求关闭仍可正常确认并执行退出。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task RequestShutdownAsync_WhenSynchronouslyCanceledOnIdleHost_Should_AllowSubsequentQuit()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        await lifecycle.StartAsync(static () => Task.CompletedTask).ConfigureAwait(false);
+
+        var confirmCalls = 0;
+        var coreCalls = 0;
+        var quitCalls = 0;
+
+        await lifecycle.RequestShutdownAsync(
+            () =>
+            {
+                confirmCalls++;
+                return Task.FromResult(false);
+            },
+            () =>
+            {
+                coreCalls++;
+                return Task.CompletedTask;
+            },
+            _ => quitCalls++).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.IsClosing, Is.False);
+            Assert.That(confirmCalls, Is.EqualTo(1));
+            Assert.That(coreCalls, Is.Zero);
+            Assert.That(quitCalls, Is.Zero);
+            Assert.That(lifecycle.TryRequestAction(static () => Task.CompletedTask), Is.True);
+        });
+
+        await lifecycle.RequestShutdownAsync(
+            () =>
+            {
+                confirmCalls++;
+                return Task.FromResult(true);
+            },
+            () =>
+            {
+                coreCalls++;
+                return Task.CompletedTask;
+            },
+            _ => quitCalls++).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(confirmCalls, Is.EqualTo(2));
+            Assert.That(coreCalls, Is.EqualTo(1));
+            Assert.That(quitCalls, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    ///     验证启动委托与受控动作在其同步阶段嵌套调用 <see cref="GodotHostLifecycle.TryRequestAction" /> 时均会被互斥守卫拒绝。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task NestedSyncActionRequests_InsideStartupOrAction_Should_BeRejected()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        var nestedDuringStartupAccepted = true;
+        var nestedDuringActionAccepted = true;
+        var nestedExecuted = 0;
+
+        await lifecycle.StartAsync(() =>
+        {
+            nestedDuringStartupAccepted = lifecycle.TryRequestAction(() =>
+            {
+                nestedExecuted++;
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        }).ConfigureAwait(false);
+
+        var acceptedOuter = lifecycle.TryRequestAction(() =>
+        {
+            nestedDuringActionAccepted = lifecycle.TryRequestAction(() =>
+            {
+                nestedExecuted++;
+                return Task.CompletedTask;
+            });
+            return Task.CompletedTask;
+        });
+        await lifecycle.WaitForCurrentActionAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(acceptedOuter, Is.True);
+            Assert.That(nestedDuringStartupAccepted, Is.False);
+            Assert.That(nestedDuringActionAccepted, Is.False);
+            Assert.That(nestedExecuted, Is.Zero);
+        });
+    }
 }

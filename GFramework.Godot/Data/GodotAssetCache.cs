@@ -9,6 +9,18 @@ namespace GFramework.Godot.Data;
 ///     支持负缓存（缺失资源记忆）与派生变体缓存的 Godot 懒加载资产缓存器；
 ///     可在渲染热路径安全重复查询可选资产，并在宿主退出时通过 <see cref="Clear" /> 或 <see cref="Dispose" /> 统一释放引用。
 /// </summary>
+/// <remarks>
+///     <para>
+///         线程安全与并发约定：内部缓存字典的读写受互斥锁保护，但底层 <see cref="IGodotResourceLoaderBackend" /> 加载与
+///         <see cref="TryGetOrAddVariant{TKey, TValue}" /> 的工厂委托在锁外执行，以便派生工厂安全重入 <see cref="TryGet{TResource}" />
+///         而不发生死锁。因此，同一键发生并发缓存未命中时，加载器或工厂可能被重复调用，且最先回写锁内的实例将胜出（工厂应保持幂等且无外部副作用）。
+///     </para>
+///     <para>
+///         生命周期与清理边界：每次调用 <see cref="Clear" /> 或 <see cref="Dispose" /> 都会递增内部代次计数，
+///         使清理之前发起的在途加载/工厂结果不会在 <see cref="Clear" /> 返回后重新回填缓存；使用默认 Godot
+///         <see cref="ResourceLoader" /> 后端时仍应在 Godot 主线程执行查询，并在宿主停止消费方后再执行最终清理。
+///     </para>
+/// </remarks>
 /// <param name="backend">可选资源加载后端；默认使用 <see cref="GodotResourceLoaderBackend.Instance" />。</param>
 /// <param name="cacheMissing">是否缓存缺失资源的空结果以避免每帧重复探测磁盘，默认 <see langword="true" />。</param>
 public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null, bool cacheMissing = true) : IDisposable
@@ -22,6 +34,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 #endif
     private readonly Dictionary<ResourceCacheKey, object?> _resources = [];
     private readonly Dictionary<VariantCacheKey, object?> _variants = [];
+    private long _generation;
 
     /// <summary>
     ///     获取当前资源缓存表中的条目数量（含负缓存条目）。
@@ -68,6 +81,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         }
 
         var key = new ResourceCacheKey(typeof(TResource), resourcePath);
+        long generation;
         lock (_sync)
         {
             if (_resources.TryGetValue(key, out var cached))
@@ -75,6 +89,8 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
                 resource = cached as TResource;
                 return resource is not null;
             }
+
+            generation = _generation;
         }
 
         TResource? loaded = null;
@@ -85,6 +101,12 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 
         lock (_sync)
         {
+            if (_generation != generation)
+            {
+                resource = loaded;
+                return loaded is not null;
+            }
+
             if (_resources.TryGetValue(key, out var existing))
             {
                 resource = existing as TResource;
@@ -162,6 +184,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         ArgumentNullException.ThrowIfNull(factory);
 
         var cacheKey = new VariantCacheKey(typeof(TKey), typeof(TValue), key);
+        long generation;
         lock (_sync)
         {
             if (_variants.TryGetValue(cacheKey, out var cached))
@@ -169,11 +192,19 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
                 value = cached as TValue;
                 return value is not null;
             }
+
+            generation = _generation;
         }
 
         var created = factory(key);
         lock (_sync)
         {
+            if (_generation != generation)
+            {
+                value = created;
+                return created is not null;
+            }
+
             if (_variants.TryGetValue(cacheKey, out var existing))
             {
                 value = existing as TValue;
@@ -253,6 +284,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     {
         lock (_sync)
         {
+            _generation++;
             _resources.Clear();
             _variants.Clear();
         }

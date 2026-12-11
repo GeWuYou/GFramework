@@ -29,6 +29,12 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     protected GodotUiRoot UiRoot { get; private set; } = null!;
 
     /// <summary>
+    ///     获取用于挂载游戏玩法场景的暂停感知容器节点（默认 <see cref="Node.ProcessModeEnum.Pausable" />），
+    ///     使采用默认 <see cref="Node.ProcessModeEnum.Inherit" /> 的玩法场景在全局暂停时自动暂停，而不受宿主常驻模式影响。
+    /// </summary>
+    protected Node SceneMountRoot { get; private set; } = null!;
+
+    /// <summary>
     ///     获取绑定到 Godot 主线程的框架调度器。
     /// </summary>
     protected IGameDispatcher Dispatcher { get; private set; } = null!;
@@ -51,7 +57,18 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         GetWindow().CloseRequested += RequestQuit;
         Lifecycle.FailureObserved += HandleLifecycleFailure;
 
+        SceneMountRoot = CreateSceneMountRoot();
+        if (!SceneMountRoot.IsInsideTree() && SceneMountRoot.GetParent() is null)
+        {
+            AddChild(SceneMountRoot);
+        }
+
         UiRoot = CreateUiRoot();
+        if (!UiRoot.IsInsideTree() && UiRoot.GetParent() is null)
+        {
+            AddChild(UiRoot);
+        }
+
         Dispatcher = CreateDispatcher();
         _ = Lifecycle.StartAsync(() => OnHostStartupAsync(Dispatcher));
     }
@@ -78,7 +95,8 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     public virtual void AddScene(ISceneBehavior scene)
     {
         ArgumentNullException.ThrowIfNull(scene);
-        AddChild((Node)scene.Original);
+        var container = GodotObject.IsInstanceValid(SceneMountRoot) ? SceneMountRoot : this;
+        container.AddChild((Node)scene.Original);
     }
 
     /// <inheritdoc />
@@ -86,9 +104,15 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     {
         ArgumentNullException.ThrowIfNull(scene);
         var node = (Node)scene.Original;
-        if (GodotObject.IsInstanceValid(node) && node.GetParent() == this)
+        if (!GodotObject.IsInstanceValid(node))
         {
-            RemoveChild(node);
+            return;
+        }
+
+        var parent = node.GetParent();
+        if (parent == SceneMountRoot || parent == this)
+        {
+            parent.RemoveChild(node);
         }
     }
 
@@ -117,9 +141,15 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     protected bool RequestAction(Func<Task> action) => Lifecycle.TryRequestAction(action);
 
     /// <summary>
-    ///     创建宿主借出给 UI 服务的 <see cref="GodotUiRoot" /> 实例。
+    ///     创建宿主用于承载玩法场景的暂停感知容器节点（默认 <see cref="Node.ProcessModeEnum.Pausable" />）。
     /// </summary>
-    /// <returns>新的 <see cref="GodotUiRoot" /> 实例。</returns>
+    /// <returns>场景容器节点。</returns>
+    protected virtual Node CreateSceneMountRoot() => new() { Name = "SceneRoot", ProcessMode = ProcessModeEnum.Pausable };
+
+    /// <summary>
+    ///     创建宿主借出给 UI 服务的 <see cref="GodotUiRoot" /> 实例；若子类返回尚未入树的节点，宿主会在启动服务前自动挂载。
+    /// </summary>
+    /// <returns>新的或已挂载的 <see cref="GodotUiRoot" /> 实例。</returns>
     protected virtual GodotUiRoot CreateUiRoot() => new() { Name = "UiRoot" };
 
     /// <summary>

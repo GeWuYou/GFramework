@@ -104,6 +104,31 @@ public sealed class GodotAssetCacheTests
         Assert.That(cache.CachedResourceCount, Is.Zero);
     }
 
+    /// <summary>
+    ///     验证在途变体工厂执行期间发生 <see cref="GodotAssetCache.Clear" /> 时，清理完成后不会将过期变体回填进缓存。
+    /// </summary>
+    [Test]
+    public void Clear_DuringInFlightFactory_Should_NotRepopulateCache()
+    {
+        using var cache = new GodotAssetCache(new FakeResourceLoaderBackend());
+
+        var staleFound = cache.TryGetOrAddVariant(
+            "inflight-key",
+            _ =>
+            {
+                cache.Clear();
+                return new DerivedVariant("stale-result");
+            },
+            out var staleVariant);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(staleFound, Is.True);
+            Assert.That(staleVariant!.Tag, Is.EqualTo("stale-result"));
+            Assert.That(cache.CachedVariantCount, Is.Zero);
+        });
+    }
+
     private sealed record StubAsset(string Name);
 
     private sealed record OtherStubAsset(int Value);

@@ -10,6 +10,7 @@ namespace GFramework.Godot.Audio;
 public sealed class AudioDualVoiceCrossfader
 {
     private const int VoiceCount = 2;
+    private const float GainChangeEpsilon = 0.001f;
     private readonly IAudioMusicVoiceSink _sink;
     private readonly float _silentDb;
     private readonly float _defaultCrossfadeSeconds;
@@ -19,6 +20,7 @@ public sealed class AudioDualVoiceCrossfader
     private readonly float[] _fadeFrom = new float[VoiceCount];
     private readonly float[] _fadeTo = new float[VoiceCount];
     private string? _mixTarget;
+    private float _mixTargetGainDb;
     private float _requestedGainDb;
     private float? _requestedFadeSeconds;
     private float _fadeProgress = 1f;
@@ -82,7 +84,7 @@ public sealed class AudioDualVoiceCrossfader
         _requestedGainDb = safeGain;
         _requestedFadeSeconds = fadeSeconds;
 
-        if (!string.Equals(_mixTarget, normalized, StringComparison.Ordinal))
+        if (NeedsTransition(normalized, safeGain))
         {
             StartTransition(normalized, safeGain, fadeSeconds);
         }
@@ -116,7 +118,7 @@ public sealed class AudioDualVoiceCrossfader
             }
         }
 
-        if (_fadeProgress >= 1f && !string.Equals(RequestedTrack, _mixTarget, StringComparison.Ordinal))
+        if (_fadeProgress >= 1f && NeedsTransition(RequestedTrack, _requestedGainDb))
         {
             StartTransition(RequestedTrack, _requestedGainDb, _requestedFadeSeconds);
         }
@@ -129,6 +131,7 @@ public sealed class AudioDualVoiceCrossfader
     {
         RequestedTrack = null;
         _mixTarget = null;
+        _mixTargetGainDb = 0f;
         _requestedGainDb = 0f;
         _requestedFadeSeconds = null;
         _fadeProgress = 1f;
@@ -142,6 +145,16 @@ public sealed class AudioDualVoiceCrossfader
         }
     }
 
+    private bool NeedsTransition(string? targetTrack, float targetGainDb)
+    {
+        if (!string.Equals(_mixTarget, targetTrack, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return targetTrack is not null && MathF.Abs(_mixTargetGainDb - targetGainDb) > GainChangeEpsilon;
+    }
+
     private void StartTransition(string? trackId, float targetGainDb, float? fadeSeconds)
     {
         var nextSlot = ResolveTargetSlot(trackId);
@@ -152,6 +165,7 @@ public sealed class AudioDualVoiceCrossfader
 
         var duration = ResolveFadeDuration(trackId, fadeSeconds);
         _mixTarget = trackId;
+        _mixTargetGainDb = trackId is null ? 0f : targetGainDb;
         if (duration <= 0f)
         {
             SnapToTarget(nextSlot, targetGainDb);
