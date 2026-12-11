@@ -6,7 +6,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <PackageId>GeWuYou.GFramework</PackageId>
+        <PackageId>GeWuYou.$(AssemblyName)</PackageId>
         <Authors>gewuyou</Authors>
         <Product>GeWuYou.GFramework</Product>
         <Description>Meta-package that aggregates GFramework.Core, GFramework.Cqrs and GFramework.Game for a full runtime adoption path.</Description>
@@ -20,182 +20,25 @@
         <IncludeSymbols>false</IncludeSymbols>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+        <EnableDefaultItems>false</EnableDefaultItems>
         <IncludeBuildOutput>false</IncludeBuildOutput>
         <EnableNETAnalyzers>true</EnableNETAnalyzers>
         <!-- This package is a pure meta-package that only aggregates dependencies. -->
         <NoPackageAnalysis>false</NoPackageAnalysis>
     </PropertyGroup>
 
-    <!-- 排除不需要参与打包/编译的目录 -->
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath=""/>
         <None Include="packaging/_._" Pack="true" PackagePath="lib/net8.0/_._"/>
         <None Include="packaging/_._" Pack="true" PackagePath="lib/net9.0/_._"/>
         <None Include="packaging/_._" Pack="true" PackagePath="lib/net10.0/_._"/>
-        <None Remove="GFramework.Core\**"/>
-        <None Remove="GFramework.Game\**"/>
-        <None Remove="GFramework.Godot\**"/>
-        <None Update="GFramework.Core.SourceGenerators\logging\README.md">
-            <Link>GFramework.Core.SourceGenerators\logging\README.md</Link>
-        </None>
-        <None Update="GFramework.Core.SourceGenerators\README.md">
-            <Link>GFramework.Core.SourceGenerators\README.md</Link>
-        </None>
-        <None Update="GFramework.Core.SourceGenerators\AnalyzerReleases.Shipped.md">
-            <Link>GFramework.Core.SourceGenerators\AnalyzerReleases.Shipped.md</Link>
-        </None>
-        <None Update="GFramework.Core.SourceGenerators\AnalyzerReleases.Unshipped.md">
-            <Link>GFramework.Core.SourceGenerators\AnalyzerReleases.Unshipped.md</Link>
-        </None>
-        <None Remove="GFramework.Godot.SourceGenerators\**"/>
-        <None Remove="GFramework.SourceGenerators\**"/>
-        <None Remove="GFramework.Core.SourceGenerators\**"/>
-        <None Remove="GFramework.Core.SourceGenerators.Abstractions\**"/>
-        <None Remove="GFramework.Cqrs.SourceGenerators\**"/>
-        <None Remove="GFramework.Game.SourceGenerators\**"/>
-        <None Remove="GFramework.SourceGenerators.Common\**"/>
-        <None Remove="GFramework.SourceGenerators.Tests\**"/>
-        <None Remove="GFramework.Godot.SourceGenerators.Tests\**"/>
-        <None Remove="GFramework.Godot.SourceGenerators.Abstractions\**"/>
-        <None Remove="GFramework.SourceGenerators.Abstractions\**"/>
-        <None Remove="GFramework.Core.Abstractions\**"/>
-        <None Remove="GFramework.Godot.Abstractions\**"/>
-        <None Remove="GFramework.Game.Abstractions\**"/>
-        <None Remove="GFramework.Core.Tests\**"/>
-        <None Remove="GFramework.Ecs.Arch.Tests\**"/>
-        <None Remove="GFramework.Ecs.Arch\**"/>
-        <None Remove="GFramework.Ecs.Arch.Abstractions\**"/>
-        <None Remove="GFramework.Generator\**"/>
-        <None Remove="GFramework.Generator.Attributes\**"/>
-        <None Remove="GFramework.Godot.SourceGenerators.Attributes\**"/>
-        <None Remove="GFramework.SourceGenerators.Attributes\**"/>
-        <None Remove="Godot\**"/>
-        <None Remove="GFramework.Game.Tests\**"/>
-        <None Remove="GFramework.Godot.Tests\**"/>
-        <None Remove="GFramework.Cqrs\**"/>
-        <None Remove="GFramework.Cqrs.Abstractions\**"/>
-        <None Remove="GFramework.Benchmarks\**"/>
-        <None Remove="GFramework.Cqrs.Benchmarks\**"/>
-        <None Remove="GFramework.SourceGenerators.Benchmarks\**"/>
-        <None Remove="GFramework.Cqrs.Tests\**"/>
-        <None Remove="GFramework.Tests.Common\**"/>
-        <None Remove="ai-libs\**" />
-        <None Remove="Samples\**" />
     </ItemGroup>
+
     <!-- 聚合核心模块；CQRS 不再经由 Core 传递，改为显式聚合以保持 all-in-one 语义 -->
     <ItemGroup>
-        <ProjectReference Include="GFramework.Core\GFramework.Core.csproj" />
-        <ProjectReference Include="GFramework.Cqrs\GFramework.Cqrs.csproj" />
-        <ProjectReference Include="GFramework.Cqrs.Abstractions\GFramework.Cqrs.Abstractions.csproj" />
-        <ProjectReference Include="GFramework.Game\GFramework.Game.csproj" />
-    </ItemGroup>
-    <ItemGroup>
-        <Compile Remove="GFramework.Core\**" />
-        <Compile Remove="GFramework.Game\**" />
-        <Compile Remove="GFramework.Godot\**" />
-        <Compile Update="GFramework.Core.SourceGenerators\enums\EnumExtensionsGenerator.cs">
-            <Link>GFramework.Core.SourceGenerators\enums\EnumExtensionsGenerator.cs</Link>
-        </Compile>
-        <Compile Update="GFramework.Core.SourceGenerators\logging\Diagnostic.cs">
-            <Link>GFramework.Core.SourceGenerators\logging\Diagnostic.cs</Link>
-        </Compile>
-        <Compile Update="GFramework.Core.SourceGenerators\logging\LoggerGenerator.cs">
-            <Link>GFramework.Core.SourceGenerators\logging\LoggerGenerator.cs</Link>
-        </Compile>
-        <Compile Remove="GFramework.Godot.SourceGenerators\**" />
-        <Compile Remove="GFramework.SourceGenerators\**" />
-        <Compile Remove="GFramework.Core.SourceGenerators\**" />
-        <Compile Remove="GFramework.Core.SourceGenerators.Abstractions\**" />
-        <Compile Remove="GFramework.Cqrs.SourceGenerators\**" />
-        <Compile Remove="GFramework.Game.SourceGenerators\**" />
-        <Compile Remove="GFramework.SourceGenerators.Common\**" />
-        <Compile Remove="GFramework.SourceGenerators.Tests\**" />
-        <Compile Remove="GFramework.Godot.SourceGenerators.Tests\**" />
-        <Compile Remove="GFramework.Godot.SourceGenerators.Abstractions\**" />
-        <Compile Remove="GFramework.SourceGenerators.Abstractions\**" />
-        <Compile Remove="GFramework.Core.Abstractions\**" />
-        <Compile Remove="GFramework.Godot.Abstractions\**" />
-        <Compile Remove="GFramework.Game.Abstractions\**" />
-        <Compile Remove="GFramework.Core.Tests\**" />
-        <Compile Remove="GFramework.Ecs.Arch.Tests\**" />
-        <Compile Remove="GFramework.Ecs.Arch\**" />
-        <Compile Remove="GFramework.Ecs.Arch.Abstractions\**" />
-        <Compile Remove="GFramework.Generator\**" />
-        <Compile Remove="GFramework.Generator.Attributes\**" />
-        <Compile Remove="GFramework.Godot.SourceGenerators.Attributes\**" />
-        <Compile Remove="GFramework.SourceGenerators.Attributes\**" />
-        <Compile Remove="Godot\**" />
-        <Compile Remove="GFramework.Game.Tests\**" />
-        <Compile Remove="GFramework.Godot.Tests\**" />
-        <Compile Remove="GFramework.Cqrs\**" />
-        <Compile Remove="GFramework.Cqrs.Abstractions\**" />
-        <Compile Remove="GFramework.Benchmarks\**" />
-        <Compile Remove="GFramework.Cqrs.Benchmarks\**" />
-        <Compile Remove="GFramework.SourceGenerators.Benchmarks\**" />
-        <Compile Remove="GFramework.Cqrs.Tests\**" />
-        <Compile Remove="GFramework.Tests.Common\**" />
-        <Compile Remove="ai-libs\**" />
-        <Compile Remove="Samples\**" />
-    </ItemGroup>
-    <ItemGroup>
-        <EmbeddedResource Remove="GFramework.Core\**" />
-        <EmbeddedResource Remove="GFramework.Game\**" />
-        <EmbeddedResource Remove="GFramework.Godot\**" />
-        <EmbeddedResource Remove="GFramework.Godot.SourceGenerators\**" />
-        <EmbeddedResource Remove="GFramework.SourceGenerators\**" />
-        <EmbeddedResource Remove="GFramework.Core.SourceGenerators\**" />
-        <EmbeddedResource Remove="GFramework.Core.SourceGenerators.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Cqrs.SourceGenerators\**" />
-        <EmbeddedResource Remove="GFramework.Game.SourceGenerators\**" />
-        <EmbeddedResource Remove="GFramework.SourceGenerators.Common\**" />
-        <EmbeddedResource Remove="GFramework.SourceGenerators.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Godot.SourceGenerators.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Godot.SourceGenerators.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.SourceGenerators.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Core.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Godot.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Game.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Core.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Ecs.Arch.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Ecs.Arch\**" />
-        <EmbeddedResource Remove="GFramework.Ecs.Arch.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Generator\**" />
-        <EmbeddedResource Remove="GFramework.Generator.Attributes\**" />
-        <EmbeddedResource Remove="GFramework.Godot.SourceGenerators.Attributes\**" />
-        <EmbeddedResource Remove="GFramework.SourceGenerators.Attributes\**" />
-        <EmbeddedResource Remove="Godot\**" />
-        <EmbeddedResource Remove="GFramework.Game.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Godot.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Cqrs\**" />
-        <EmbeddedResource Remove="GFramework.Cqrs.Abstractions\**" />
-        <EmbeddedResource Remove="GFramework.Benchmarks\**" />
-        <EmbeddedResource Remove="GFramework.Cqrs.Benchmarks\**" />
-        <EmbeddedResource Remove="GFramework.SourceGenerators.Benchmarks\**" />
-        <EmbeddedResource Remove="GFramework.Cqrs.Tests\**" />
-        <EmbeddedResource Remove="GFramework.Tests.Common\**" />
-        <EmbeddedResource Remove="ai-libs\**" />
-        <EmbeddedResource Remove="Samples\**" />
-    </ItemGroup>
-    <ItemGroup>
-        <AdditionalFiles Remove="AnalyzerReleases.Shipped.md"/>
-        <AdditionalFiles Remove="AnalyzerReleases.Unshipped.md"/>
-    </ItemGroup>
-    <!-- Optional mod adapters and their tests are independently compiled and never aggregated. -->
-    <ItemGroup>
-        <Compile Remove="GFramework.Game.Harmony*/**" />
-        <None Remove="GFramework.Game.Harmony*/**" />
-        <EmbeddedResource Remove="GFramework.Game.Harmony*/**" />
-        <Compile Remove="GFramework.Gameplay.Stats*/**" />
-        <None Remove="GFramework.Gameplay.Stats*/**" />
-        <EmbeddedResource Remove="GFramework.Gameplay.Stats*/**" />
-        <Compile Remove="GFramework.Analyzers*/**" />
-        <None Remove="GFramework.Analyzers*/**" />
-        <EmbeddedResource Remove="GFramework.Analyzers*/**" />
-        <Compile Remove="GFramework.Networking*/**" />
-        <None Remove="GFramework.Networking*/**" />
-        <EmbeddedResource Remove="GFramework.Networking*/**" />
-        <Compile Remove="GFramework.Godot.Networking*/**" />
-        <None Remove="GFramework.Godot.Networking*/**" />
-        <EmbeddedResource Remove="GFramework.Godot.Networking*/**" />
+        <ProjectReference Include="GFramework.Core\GFramework.Core.csproj"/>
+        <ProjectReference Include="GFramework.Cqrs\GFramework.Cqrs.csproj"/>
+        <ProjectReference Include="GFramework.Cqrs.Abstractions\GFramework.Cqrs.Abstractions.csproj"/>
+        <ProjectReference Include="GFramework.Game\GFramework.Game.csproj"/>
     </ItemGroup>
 </Project>

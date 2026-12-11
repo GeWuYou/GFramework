@@ -9,11 +9,27 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      dotnet-10-runtime-packages:
+        patterns:
+          - "Microsoft.Extensions.*"
+          - "System.Text.Json"
+          - "System.Collections.Immutable"
+          - "Microsoft.Bcl.AsyncInterfaces"
     ignore:
       # 忽略所有依赖的大版本升级（框架项目非常建议）
       - dependency-name: "*"
         update-types:
           - "version-update:semver-major"
+      # 保持 net8.0/net9.0 多目标兼容性，阻止安全更新跨大版本升至 11.x
+      - dependency-name: "System.Text.Json"
+        versions: [">= 11.0.0"]
+      - dependency-name: "Microsoft.Bcl.AsyncInterfaces"
+        versions: [">= 11.0.0"]
+      - dependency-name: "System.Collections.Immutable"
+        versions: [">= 11.0.0"]
+      - dependency-name: "Microsoft.Extensions.*"
+        versions: [">= 11.0.0"]
 
   # ===== GitHub Actions =====
   - package-ecosystem: "github-actions"

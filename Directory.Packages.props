@@ -1,0 +1,60 @@
+<!--
+  Copyright (c) 2025-2026 GeWuYou
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+<Project>
+    <PropertyGroup>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- Analyzers & Polyfills -->
+        <PackageVersion Include="Meziantou.Analyzer" Version="3.0.353"/>
+        <PackageVersion Include="Meziantou.Polyfill" Version="1.0.174"/>
+
+        <!-- .NET 10 Runtime & Extensions -->
+        <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16"/>
+        <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16"/>
+        <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.16"/>
+        <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16"/>
+        <PackageVersion Include="Microsoft.Extensions.Logging.Console" Version="10.0.16"/>
+        <PackageVersion Include="System.Collections.Immutable" Version="10.0.16"/>
+        <PackageVersion Include="System.Text.Json" Version="10.0.16"/>
+
+        <!-- Roslyn / Source Generator / Analyzer Tooling -->
+        <PackageVersion Include="Microsoft.CodeAnalysis" Version="4.14.0"/>
+        <PackageVersion Include="Microsoft.CodeAnalysis.Analyzers" Version="5.9.0"/>
+        <PackageVersion Include="Microsoft.CodeAnalysis.Common" Version="4.14.0"/>
+        <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="4.14.0"/>
+        <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Analyzer.Testing" Version="1.1.4"/>
+        <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.SourceGenerators.Testing" Version="1.1.4"/>
+        <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="4.14.0"/>
+        <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21"/>
+
+        <!-- Engine, ECS, Modding & Serialization -->
+        <PackageVersion Include="Arch" Version="2.2.0"/>
+        <PackageVersion Include="Arch.System" Version="1.1.0"/>
+        <PackageVersion Include="Lib.Harmony" Version="2.4.3"/>
+        <PackageVersion Include="Newtonsoft.Json" Version="13.0.4"/>
+        <PackageVersion Include="YamlDotNet" Version="18.1.0"/>
+
+        <!-- Testing & Benchmarking -->
+        <PackageVersion Include="BenchmarkDotNet" Version="0.15.8"/>
+        <PackageVersion Include="coverlet.collector" Version="10.1.1"/>
+        <PackageVersion Include="MediatR" Version="14.3.0"/>
+        <PackageVersion Include="Mediator.Abstractions" Version="3.0.2"/>
+        <PackageVersion Include="Mediator.SourceGenerator" Version="3.0.2"/>
+        <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0"/>
+        <PackageVersion Include="Moq" Version="4.21.0"/>
+        <PackageVersion Include="NUnit" Version="5.0.0"/>
+        <PackageVersion Include="NUnit3TestAdapter" Version="6.3.1"/>
+    </ItemGroup>
+
+    <!-- Godot.NET.Sdk implicitly defines GodotSharp/GodotSharpEditor/Godot.SourceGenerators PackageReferences (NU1009). -->
+    <ItemGroup Condition="'$(UsingGodotNETSdk)' != 'true'">
+        <PackageVersion Include="Godot.SourceGenerators" Version="4.7.2"/>
+        <PackageVersion Include="GodotSharp" Version="4.7.2"/>
+        <PackageVersion Include="GodotSharpEditor" Version="4.7.2"/>
+    </ItemGroup>
+</Project>

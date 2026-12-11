@@ -18,7 +18,7 @@
                           OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
         <ProjectReference Include="../../GFramework.Gameplay.Stats/GFramework.Gameplay.Stats.csproj"
                           Condition="'$(StatsPackageVersion)' == ''"/>
-        <PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" Version="$(StatsPackageVersion)"
+        <PackageReference Include="GeWuYou.GFramework.Gameplay.Stats" VersionOverride="$(StatsPackageVersion)"
                           Condition="'$(StatsPackageVersion)' != ''"/>
         <None Update="config/**/*.yaml;schemas/**/*.json" CopyToOutputDirectory="PreserveNewest"/>
     </ItemGroup>
