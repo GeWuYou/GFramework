@@ -37,6 +37,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     private readonly Func<IGodotEnetPeerBackend> _backendFactory;
     private readonly GodotEnetTransportOptions _options;
     private readonly HashSet<int> _connectedPeers = [];
+    private readonly Queue<int> _pendingForcedDisconnectPeers = new();
 
     private IGodotEnetPeerBackend? _backend;
     private bool _disposed;
@@ -162,6 +163,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         _connectingElapsed = 0.0;
         _remotePeerId = null;
         _connectedPeers.Clear();
+        _pendingForcedDisconnectPeers.Clear();
         backend.PeerConnected += OnHostPeerConnected;
         backend.PeerDisconnected += OnHostPeerDisconnected;
         return Error.Ok;
@@ -212,6 +214,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         _connectingElapsed = 0.0;
         _remotePeerId = null;
         _connectedPeers.Clear();
+        _pendingForcedDisconnectPeers.Clear();
         return Error.Ok;
     }
 
@@ -250,6 +253,11 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return;
         }
 
+        if (_isHost && !DrainPendingForcedDisconnects(backend))
+        {
+            return;
+        }
+
         DrainPackets(backend);
     }
 
@@ -278,10 +286,22 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     /// <inheritdoc />
     public void DisconnectPeer(int peerId, bool force = false)
     {
-        if (_isHost && _backend is not null && _connectedPeers.Contains(peerId))
+        if (!_isHost || _backend is null || !_connectedPeers.Contains(peerId))
         {
-            _backend.DisconnectPeer(peerId, force);
+            return;
         }
+
+        _backend.DisconnectPeer(peerId, force);
+        if (!force)
+        {
+            return;
+        }
+
+        // Godot's ENetMultiplayerPeer does not emit peer_disconnected when force == true;
+        // release local seat capacity immediately and queue the disconnect callback for Poll().
+        _connectedPeers.Remove(peerId);
+        _wasConnected = _connectedPeers.Count > 0;
+        _pendingForcedDisconnectPeers.Enqueue(peerId);
     }
 
     /// <inheritdoc />
@@ -303,6 +323,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         _connectingElapsed = 0.0;
         _remotePeerId = null;
         _connectedPeers.Clear();
+        _pendingForcedDisconnectPeers.Clear();
 
         if (backend is null)
         {
@@ -407,6 +428,26 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         }
 
         return true;
+    }
+
+    private bool DrainPendingForcedDisconnects(IGodotEnetPeerBackend backend)
+    {
+        while (ReferenceEquals(_backend, backend) && _pendingForcedDisconnectPeers.Count > 0)
+        {
+            var peerId = _pendingForcedDisconnectPeers.Dequeue();
+            var detail = _options.PeerDisconnectedDetail;
+            PeerDisconnected?.Invoke(
+                this,
+                new PeerDisconnectedEventArgs(peerId, PeerDisconnectReason.ClosedLocally, detail));
+            if (!_disposed && ReferenceEquals(_backend, backend))
+            {
+                Disconnected?.Invoke(
+                    this,
+                    new TransportDisconnectedEventArgs(PeerDisconnectReason.ClosedLocally, detail, peerId));
+            }
+        }
+
+        return ReferenceEquals(_backend, backend);
     }
 
     private void DrainPackets(IGodotEnetPeerBackend backend)

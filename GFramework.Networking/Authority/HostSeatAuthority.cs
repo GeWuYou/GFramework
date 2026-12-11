@@ -223,7 +223,8 @@ public sealed class HostSeatAuthority : IHostSeatAuthority
                 return false;
             }
 
-            for (var seat = 2; seat <= _maxSeats; seat++)
+            var upperSeat = GetAttachableSeatLimitLocked();
+            for (var seat = 2; seat <= upperSeat; seat++)
             {
                 if (_seatToPeer.ContainsKey(seat))
                 {
@@ -250,7 +251,8 @@ public sealed class HostSeatAuthority : IHostSeatAuthority
 
         lock (_gate)
         {
-            if (targetSeat < 2 || targetSeat > _maxSeats)
+            var upperSeat = GetAttachableSeatLimitLocked();
+            if (targetSeat < 2 || targetSeat > upperSeat)
             {
                 return false;
             }
@@ -649,6 +651,11 @@ public sealed class HostSeatAuthority : IHostSeatAuthority
 
             return Array.AsReadOnly(entries);
         }
+    }
+
+    private int GetAttachableSeatLimitLocked()
+    {
+        return _matchStarted && _activeSeatCount > 0 ? _activeSeatCount : _maxSeats;
     }
 
     private int GetHighestOccupiedSeatLocked()

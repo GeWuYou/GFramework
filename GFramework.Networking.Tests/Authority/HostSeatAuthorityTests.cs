@@ -249,5 +249,10 @@ public sealed class HostSeatAuthorityTests
         Assert.That(activeRoster.Count, Is.EqualTo(2));
         Assert.That(activeRoster[0], Is.EqualTo(new HostSeatRosterEntry(1, IsConnected: true, IsHost: true, 1)));
         Assert.That(activeRoster[1], Is.EqualTo(new HostSeatRosterEntry(2, IsConnected: true, IsHost: false, 10)));
+
+        // After BeginMatch locks ActiveSeatCount to 2, attaching beyond seat 2 must fail so roster and barrier stay consistent.
+        Assert.That(authority.TryAttachRemotePeer(30, out _), Is.False);
+        Assert.That(authority.TryAttachRemotePeerToSeat(30, targetSeat: 3), Is.False);
+        Assert.That(authority.GetPostMatchBarrierState().RequiredCount, Is.EqualTo(2));
     }
 }

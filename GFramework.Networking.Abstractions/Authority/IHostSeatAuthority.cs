@@ -94,7 +94,7 @@ public interface IHostSeatAuthority
     bool TrySetMaxSeats(int maxSeats);
 
     /// <summary>
-    ///     将通过握手的远程对等体分配到最低空闲远程席位（2..MaxSeats）。
+    ///     将通过握手的远程对等体分配到最低空闲远程席位（开局前为 2..MaxSeats，开局后受限于 2..ActiveSeatCount）。
     /// </summary>
     /// <param name="peerId">远程对等体标识（必须大于主机保留标识）。</param>
     /// <param name="assignedSeat">成功时输出分配到的 1 起始席位编号。</param>
@@ -102,7 +102,7 @@ public interface IHostSeatAuthority
     bool TryAttachRemotePeer(int peerId, out int assignedSeat);
 
     /// <summary>
-    ///     将远程对等体直接绑定至指定的空闲远程席位。
+    ///     将远程对等体直接绑定至指定的空闲远程席位（开局前为 2..MaxSeats，开局后受限于 2..ActiveSeatCount）。
     /// </summary>
     /// <param name="peerId">远程对等体标识。</param>
     /// <param name="targetSeat">目标远程席位编号（2..MaxSeats）。</param>

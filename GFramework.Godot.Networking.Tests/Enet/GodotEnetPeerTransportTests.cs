@@ -258,6 +258,38 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(() => transport.JoinHost("127.0.0.1", 7788), Throws.TypeOf<ObjectDisposedException>());
     }
 
+    [Test]
+    public void ForcedDisconnectReleasesHostSlotImmediatelyAndEmitsNotificationOnPoll()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        using var transport = new GodotEnetPeerTransport<string>(CreateCodec(), () => backend);
+        var disconnectedPeers = new List<(int PeerId, PeerDisconnectReason Reason)>();
+        var transportDisconnects = new List<(int? PeerId, PeerDisconnectReason Reason)>();
+        transport.PeerDisconnected += (_, e) => disconnectedPeers.Add((e.PeerId, e.Reason));
+        transport.Disconnected += (_, e) => transportDisconnects.Add((e.PeerId, e.Reason));
+
+        Assert.That(transport.StartHost(7788, maxClients: 1), Is.EqualTo(Error.Ok));
+        backend.RaisePeerConnected(2);
+        Assert.That(transport.IsConnected, Is.True);
+
+        transport.DisconnectPeer(2, force: true);
+        Assert.That(transport.IsConnected, Is.False);
+        Assert.That(transport.ConnectedPeers, Is.Empty);
+        Assert.That(disconnectedPeers, Is.Empty);
+
+        // Slot is already freed so a replacement peer can connect even before a late native signal.
+        backend.RaisePeerConnected(3);
+        Assert.That(transport.ConnectedPeers, Is.EqualTo([3]));
+
+        transport.Poll();
+        Assert.That(disconnectedPeers, Is.EqualTo([(2, PeerDisconnectReason.ClosedLocally)]));
+        Assert.That(transportDisconnects, Is.EqualTo([((int?)2, PeerDisconnectReason.ClosedLocally)]));
+
+        // Any subsequent native peer_disconnected for the forcibly evicted peer is ignored.
+        backend.RaisePeerDisconnected(2);
+        Assert.That(disconnectedPeers.Count, Is.EqualTo(1));
+    }
+
     private sealed class FakeGodotEnetPeerBackend : IGodotEnetPeerBackend
     {
         private readonly Queue<(int SenderPeerId, byte[] Payload)> _incoming = new();

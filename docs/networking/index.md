@@ -70,17 +70,45 @@ client.Poll();
 
 ```csharp
 using GFramework.Godot.Networking.Enet;
+using GFramework.Networking.Abstractions.Transport;
 using Godot;
 
-using var transport = new GodotEnetPeerTransport<MyEnvelope>(
-    codec,
-    new GodotEnetTransportOptions
-    {
-        ConnectTimeoutSeconds = 8.0,
-        ReliableUpgradeThresholdBytes = 1200
-    });
+public partial class CoopNetworkNode : Node
+{
+    private GodotEnetPeerTransport<MyEnvelope>? _transport;
 
-Error startError = transport.StartHost(port: 7788, maxClients: 3);
+    public bool StartHosting(IPacketCodec<MyEnvelope> codec)
+    {
+        _transport = new GodotEnetPeerTransport<MyEnvelope>(
+            codec,
+            new GodotEnetTransportOptions
+            {
+                ConnectTimeoutSeconds = 8.0,
+                ReliableUpgradeThresholdBytes = 1200
+            });
+
+        Error startError = _transport.StartHost(port: 7788, maxClients: 3);
+        if (startError != Error.Ok)
+        {
+            _transport.Dispose();
+            _transport = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    public override void _Process(double delta)
+    {
+        _transport?.Poll(delta);
+    }
+
+    public override void _ExitTree()
+    {
+        _transport?.Dispose();
+        _transport = null;
+    }
+}
 ```
 
 For contract-only projects, see [Networking contracts](../abstractions/networking-abstractions.md). For architectural synchronization patterns, see [Integrate network synchronization](../best-practices/multiplayer.md).

@@ -70,17 +70,45 @@ client.Poll();
 
 ```csharp
 using GFramework.Godot.Networking.Enet;
+using GFramework.Networking.Abstractions.Transport;
 using Godot;
 
-using var transport = new GodotEnetPeerTransport<MyEnvelope>(
-    codec,
-    new GodotEnetTransportOptions
-    {
-        ConnectTimeoutSeconds = 8.0,
-        ReliableUpgradeThresholdBytes = 1200
-    });
+public partial class CoopNetworkNode : Node
+{
+    private GodotEnetPeerTransport<MyEnvelope>? _transport;
 
-Error startError = transport.StartHost(port: 7788, maxClients: 3);
+    public bool StartHosting(IPacketCodec<MyEnvelope> codec)
+    {
+        _transport = new GodotEnetPeerTransport<MyEnvelope>(
+            codec,
+            new GodotEnetTransportOptions
+            {
+                ConnectTimeoutSeconds = 8.0,
+                ReliableUpgradeThresholdBytes = 1200
+            });
+
+        Error startError = _transport.StartHost(port: 7788, maxClients: 3);
+        if (startError != Error.Ok)
+        {
+            _transport.Dispose();
+            _transport = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    public override void _Process(double delta)
+    {
+        _transport?.Poll(delta);
+    }
+
+    public override void _ExitTree()
+    {
+        _transport?.Dispose();
+        _transport = null;
+    }
+}
 ```
 
 若共享工程只需引用接口契约，请查看[网络接口](../abstractions/networking-abstractions.md)；联机同步架构实践见[接入游戏网络同步](../best-practices/multiplayer.md)。
