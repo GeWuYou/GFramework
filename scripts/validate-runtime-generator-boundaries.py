@@ -26,6 +26,9 @@ RUNTIME_PROJECTS = (
     "GFramework.Godot",
     "GFramework.Ecs.Arch",
     "GFramework.Ecs.Arch.Abstractions",
+    "GFramework.Networking",
+    "GFramework.Networking.Abstractions",
+    "GFramework.Godot.Networking",
 )
 
 FORBIDDEN_ATTRIBUTE_NAMES = (

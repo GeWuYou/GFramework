@@ -37,7 +37,10 @@ expected_packages=(
   "GeWuYou.GFramework.Game.SourceGenerators"
   "GeWuYou.GFramework.Gameplay.Stats"
   "GeWuYou.GFramework.Godot"
+  "GeWuYou.GFramework.Godot.Networking"
   "GeWuYou.GFramework.Godot.SourceGenerators"
+  "GeWuYou.GFramework.Networking"
+  "GeWuYou.GFramework.Networking.Abstractions"
 )
 
 work_dir="$(mktemp -d)"

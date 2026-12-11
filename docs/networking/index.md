@@ -1,0 +1,115 @@
+---
+title: "Networking"
+description: "Compose optional host seat authority, source-generated packet codecs, and Godot ENet peer transport."
+---
+
+# Networking {#overview}
+
+GFramework ships networking as three standalone optional packages so single-player games and existing `Core`, `Game`, and `Godot` consumers take zero transitive networking dependencies:
+
+| Package | Target | Responsibility |
+| --- | --- | --- |
+| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
+| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Godot.Networking` | `net8.0;net9.0;net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, and `IGodotEnetPeerBackend` |
+
+## Host seat authority {#authority}
+
+Use `HostSeatAuthority` on the authoritative host to bind trusted transport peer IDs to 1-based seats (`1` is reserved for the host, `2..MaxSeats` for remote peers), issue cryptographic reconnect tokens on `BeginMatch`, validate seat reclamation, and coordinate the post-match confirmation barrier across monotonic generations.
+
+```csharp
+using GFramework.Networking.Abstractions.Authority;
+using GFramework.Networking.Authority;
+
+var authority = new HostSeatAuthority(maxSeats: 4, maxSupportedSeats: 4);
+if (authority.TryAttachRemotePeer(peerId: 2, out var seat))
+{
+    var generation = authority.BeginMatch();
+    var token = authority.GetReconnectToken(seat);
+
+    authority.DetachRemotePeer(peerId: 2, out _, voluntaryLeave: false);
+    if (authority.TryReconnectRemotePeer(
+            newPeerId: 7,
+            token,
+            matchEnded: false,
+            out var reclaimedSeat,
+            out var rejectReason))
+    {
+        var decision = authority.SetPostMatchConfirmation(
+            senderPeerId: 7,
+            generation,
+            confirmed: true,
+            matchEnded: true);
+    }
+}
+```
+
+## Packet codecs and loopback testing {#codec-and-loopback}
+
+Use `JsonPacketCodec<TEnvelope>` with a source-generated `JsonTypeInfo<TEnvelope>` for zero-reflection serialization with strict maximum payload bounds and optional structural validation. Pair it with `InMemoryPeerTransportHub<TEnvelope>` to run deterministic host/client multiplayer tests in pure C# without launching Godot.
+
+```csharp
+using System.Text.Json.Serialization;
+using GFramework.Networking.Codec;
+using GFramework.Networking.Transport;
+
+var codec = new JsonPacketCodec<MyEnvelope>(
+    MyJsonContext.Default.MyEnvelope,
+    maxPayloadBytes: 256 * 1024);
+
+var hub = new InMemoryPeerTransportHub<MyEnvelope>(codec);
+using var host = hub.CreateHost(maxClients: 3, port: 7788);
+using var client = hub.CreateClient("127.0.0.1", port: 7788);
+host.Poll();
+client.Poll();
+```
+
+## Godot ENet transport {#godot-enet}
+
+`GodotEnetPeerTransport<TEnvelope>` owns an isolated `ENetMultiplayerPeer` without mutating `SceneTree.Multiplayer`. Unreliable payloads exceeding `ReliableUpgradeThresholdBytes` (default `1200` bytes) automatically upgrade to reliable delivery, and client disconnects drain queued packets before raising `Disconnected` so final reliable termination notices are delivered first.
+
+```csharp
+using GFramework.Godot.Networking.Enet;
+using GFramework.Networking.Abstractions.Transport;
+using Godot;
+
+public partial class CoopNetworkNode : Node
+{
+    private GodotEnetPeerTransport<MyEnvelope>? _transport;
+
+    public bool StartHosting(IPacketCodec<MyEnvelope> codec)
+    {
+        _transport?.Dispose();
+        _transport = new GodotEnetPeerTransport<MyEnvelope>(
+            codec,
+            new GodotEnetTransportOptions
+            {
+                ConnectTimeoutSeconds = 8.0,
+                ReliableUpgradeThresholdBytes = 1200
+            });
+
+        Error startError = _transport.StartHost(port: 7788, maxClients: 3);
+        if (startError != Error.Ok)
+        {
+            _transport.Dispose();
+            _transport = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    public override void _Process(double delta)
+    {
+        _transport?.Poll(delta);
+    }
+
+    public override void _ExitTree()
+    {
+        _transport?.Dispose();
+        _transport = null;
+    }
+}
+```
+
+For contract-only projects, see [Networking contracts](../abstractions/networking-abstractions.md). For architectural synchronization patterns, see [Integrate network synchronization](../best-practices/multiplayer.md).

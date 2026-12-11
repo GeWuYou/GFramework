@@ -15,6 +15,8 @@ description: "Choose NuGet packages and set up the source build and Godot enviro
 | Use Game features in Godot | `GeWuYou.GFramework.Godot` |
 | Run ECS systems on Arch | `GeWuYou.GFramework.Ecs.Arch` |
 | Add Harmony method patches to code mods | `GeWuYou.GFramework.Game.Harmony` |
+| Host seat authority, JSON packet codecs, and loopback transport | `GeWuYou.GFramework.Networking` |
+| Standalone Godot ENet peer transport adapter | `GeWuYou.GFramework.Godot.Networking` |
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

@@ -15,6 +15,8 @@ description: "为项目选择 NuGet 包，配置源码构建和 Godot 环境。"
 | 在 Godot 中使用 Game 能力 | `GeWuYou.GFramework.Godot` |
 | 用 Arch 运行 ECS 系统 | `GeWuYou.GFramework.Ecs.Arch` |
 | 为代码模组接入 Harmony 方法补丁 | `GeWuYou.GFramework.Game.Harmony` |
+| 主机席位权威、零反射 JSON 编解码与内存环回传输 | `GeWuYou.GFramework.Networking` |
+| 独立的 Godot ENet 对等传输适配器 | `GeWuYou.GFramework.Godot.Networking` |
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

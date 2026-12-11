@@ -191,5 +191,11 @@
         <Compile Remove="GFramework.Analyzers*/**" />
         <None Remove="GFramework.Analyzers*/**" />
         <EmbeddedResource Remove="GFramework.Analyzers*/**" />
+        <Compile Remove="GFramework.Networking*/**" />
+        <None Remove="GFramework.Networking*/**" />
+        <EmbeddedResource Remove="GFramework.Networking*/**" />
+        <Compile Remove="GFramework.Godot.Networking*/**" />
+        <None Remove="GFramework.Godot.Networking*/**" />
+        <EmbeddedResource Remove="GFramework.Godot.Networking*/**" />
     </ItemGroup>
 </Project>
