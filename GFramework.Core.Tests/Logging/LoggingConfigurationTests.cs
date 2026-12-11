@@ -370,4 +370,62 @@ public class LoggingConfigurationTests
         Assert.That(config.Appenders[2].MaxFileSize, Is.EqualTo(10485760));
         Assert.That(config.LoggerLevels.Count, Is.EqualTo(3));
     }
+
+    [Test]
+    public void CreateFactory_WhenSubsequentAppenderFails_ShouldDisposePreviouslyCreatedAppenders()
+    {
+        var testFile = Path.Combine(Path.GetTempPath(), $"rollback_{Guid.NewGuid()}.log");
+
+        try
+        {
+            var config = new LoggingConfiguration();
+            config.Appenders.Add(new AppenderConfiguration
+            {
+                Type = "File",
+                FilePath = testFile,
+                Formatter = "Default",
+            });
+            config.Appenders.Add(new AppenderConfiguration
+            {
+                Type = "UnsupportedType",
+                Formatter = "Default",
+            });
+
+            Assert.Throws<NotSupportedException>(() => LoggingConfigurationLoader.CreateFactory(config));
+
+            // 若首个 FileAppender 未被释放，在独占模式下打开或删除会失败。
+            Assert.DoesNotThrow(() =>
+            {
+                using var stream = new FileStream(testFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            });
+        }
+        finally
+        {
+            if (File.Exists(testFile))
+            {
+                File.Delete(testFile);
+            }
+        }
+    }
+
+    [Test]
+    public void CreateFactory_WithNullTypeOrFormatter_ShouldThrowInvalidOperationException()
+    {
+        var missingTypeConfig = new LoggingConfiguration();
+        missingTypeConfig.Appenders.Add(new AppenderConfiguration
+        {
+            Type = null!,
+            Formatter = "Default",
+        });
+
+        var missingFormatterConfig = new LoggingConfiguration();
+        missingFormatterConfig.Appenders.Add(new AppenderConfiguration
+        {
+            Type = "Console",
+            Formatter = null!,
+        });
+
+        Assert.Throws<InvalidOperationException>(() => LoggingConfigurationLoader.CreateFactory(missingTypeConfig));
+        Assert.Throws<InvalidOperationException>(() => LoggingConfigurationLoader.CreateFactory(missingFormatterConfig));
+    }
 }

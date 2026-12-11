@@ -15,7 +15,7 @@ GFramework ships networking as three standalone optional packages so single-play
 
 ## Host seat authority {#authority}
 
-Use `HostSeatAuthority` on the authoritative host to bind trusted transport peer IDs to 1-based seats (`1` is reserved for the host, `2..MaxSeats` for remote peers), issue cryptographic reconnect tokens on `BeginMatch`, validate seat reclamation, and coordinate the post-match confirmation barrier across monotonic generations.
+Use `HostSeatAuthority` on the authoritative host to bind trusted transport peer IDs to 1-based seats (`1` is reserved for the host, `2..MaxSeats` for remote peers), issue cryptographic reconnect tokens on `BeginMatch`, validate seat reclamation, and coordinate the post-match confirmation barrier across monotonic generations. During an active match, disconnected seats retaining a reconnect token are reserved for `TryReconnectRemotePeer` and cannot be reassigned via `TryAttachRemotePeer` or `TryAttachRemotePeerToSeat` until voluntary leave revokes the token or the match ends.
 
 ```csharp
 using GFramework.Networking.Abstractions.Authority;
@@ -66,7 +66,7 @@ client.Poll();
 
 ## Godot ENet transport {#godot-enet}
 
-`GodotEnetPeerTransport<TEnvelope>` owns an isolated `ENetMultiplayerPeer` without mutating `SceneTree.Multiplayer`. Unreliable payloads exceeding `ReliableUpgradeThresholdBytes` (default `1200` bytes) automatically upgrade to reliable delivery, and client disconnects drain queued packets before raising `Disconnected` so final reliable termination notices are delivered first.
+`GodotEnetPeerTransport<TEnvelope>` owns an isolated `ENetMultiplayerPeer` without mutating `SceneTree.Multiplayer`. Unreliable payloads exceeding `ReliableUpgradeThresholdBytes` (default `1200` bytes) automatically upgrade to reliable delivery, `MaxPacketsPerPoll` (default `0`, unlimited) caps inbound packets dispatched per `Poll` frame, and client disconnects drain queued packets before raising `Disconnected` so final reliable termination notices are delivered first.
 
 ```csharp
 using GFramework.Godot.Networking.Enet;

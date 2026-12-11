@@ -13,9 +13,11 @@ using Microsoft.CodeAnalysis.Operations;
 namespace GFramework.Analyzers.Lifecycle;
 
 /// <summary>
-///     Flags <c>ConfigureAwait(false)</c> inside <c>Godot.Node</c> subclasses, <c>IAsyncArchitectureHost</c>
-///     implementations, and files marked <c>gframework_arch.require_synchronization_context = true</c>
-///     (<c>GF_Life_003</c>).
+///     Flags <c>ConfigureAwait(false)</c> inside <c>Godot.Node</c> subclasses,
+///     <c>GFramework.Godot.Scene.SceneBehaviorBase&lt;T&gt;</c> subclasses,
+///     <c>GFramework.Godot.UI.IGodotUiLifecycle</c> implementations, <c>GFramework.Godot.UI.GodotUiView</c>,
+///     <c>IAsyncArchitectureHost</c> implementations, and files marked
+///     <c>gframework_arch.require_synchronization_context = true</c> (<c>GF_Life_003</c>).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
@@ -42,13 +44,17 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
-        var godotNodeType = startContext.Compilation.GetTypeByMetadataName("Godot.Node");
-        var asyncHostType = startContext.Compilation.GetTypeByMetadataName(
-            "GFramework.Core.Abstractions.Architectures.IAsyncArchitectureHost");
+        var hostSymbols = new HostContextSymbols(
+            startContext.Compilation.GetTypeByMetadataName("Godot.Node"),
+            startContext.Compilation.GetTypeByMetadataName(
+                "GFramework.Core.Abstractions.Architectures.IAsyncArchitectureHost"),
+            startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.Scene.SceneBehaviorBase`1"),
+            startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.UI.GodotUiView"),
+            startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.UI.IGodotUiLifecycle"));
 
         startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, godotNodeType, asyncHostType),
+            ctx => AnalyzeInvocation(ctx, hostSymbols),
             OperationKind.Invocation);
     }
 
@@ -70,8 +76,7 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
-        INamedTypeSymbol? godotNodeType,
-        INamedTypeSymbol? asyncHostType)
+        HostContextSymbols hostSymbols)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -103,7 +108,7 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
                 return;
             }
         }
-        else if (!IsHostBoundContext(context.ContainingSymbol, godotNodeType, asyncHostType))
+        else if (!IsHostBoundContext(context.ContainingSymbol, hostSymbols))
         {
             return;
         }
@@ -138,11 +143,49 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
 
     private static bool IsHostBoundContext(
         ISymbol? containingSymbol,
-        INamedTypeSymbol? godotNodeType,
-        INamedTypeSymbol? asyncHostType)
+        HostContextSymbols hostSymbols)
     {
         var containingType = containingSymbol as INamedTypeSymbol ?? containingSymbol?.ContainingType;
-        return SymbolAnalysisHelper.DerivesFromOrImplements(containingType, godotNodeType)
-               || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, asyncHostType);
+        return SymbolAnalysisHelper.DerivesFromOrImplements(containingType, hostSymbols.GodotNodeType)
+               || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, hostSymbols.AsyncHostType)
+               || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, hostSymbols.SceneBehaviorBaseType)
+               || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, hostSymbols.GodotUiViewType)
+               || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, hostSymbols.GodotUiLifecycleType);
+    }
+
+    /// <summary>
+    ///     Caches well-known host-bound Roslyn type symbols resolved once per compilation.
+    /// </summary>
+    private readonly struct HostContextSymbols(
+        INamedTypeSymbol? godotNodeType,
+        INamedTypeSymbol? asyncHostType,
+        INamedTypeSymbol? sceneBehaviorBaseType,
+        INamedTypeSymbol? godotUiViewType,
+        INamedTypeSymbol? godotUiLifecycleType)
+    {
+        /// <summary>
+        ///     Gets the <c>Godot.Node</c> symbol, or <see langword="null" /> when Godot is not referenced.
+        /// </summary>
+        public INamedTypeSymbol? GodotNodeType { get; } = godotNodeType;
+
+        /// <summary>
+        ///     Gets the <c>IAsyncArchitectureHost</c> symbol, or <see langword="null" /> when core abstractions are not referenced.
+        /// </summary>
+        public INamedTypeSymbol? AsyncHostType { get; } = asyncHostType;
+
+        /// <summary>
+        ///     Gets the open generic <c>SceneBehaviorBase&lt;T&gt;</c> symbol, or <see langword="null" /> when Godot scene helpers are not referenced.
+        /// </summary>
+        public INamedTypeSymbol? SceneBehaviorBaseType { get; } = sceneBehaviorBaseType;
+
+        /// <summary>
+        ///     Gets the <c>GodotUiView</c> symbol, or <see langword="null" /> when Godot UI helpers are not referenced.
+        /// </summary>
+        public INamedTypeSymbol? GodotUiViewType { get; } = godotUiViewType;
+
+        /// <summary>
+        ///     Gets the <c>IGodotUiLifecycle</c> symbol, or <see langword="null" /> when Godot UI lifecycle contracts are not referenced.
+        /// </summary>
+        public INamedTypeSymbol? GodotUiLifecycleType { get; } = godotUiLifecycleType;
     }
 }

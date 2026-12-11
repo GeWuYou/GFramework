@@ -23,7 +23,7 @@ public sealed class FileAppender : ILogAppender, IDisposable
     // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
     private readonly object _lock = new();
 #endif
-    private bool _disposed;
+    private volatile bool _disposed;
     private StreamWriter? _writer;
 
     /// <summary>
@@ -70,6 +70,9 @@ public sealed class FileAppender : ILogAppender, IDisposable
 
         lock (_lock)
         {
+            if (_disposed)
+                return;
+
             _writer?.Flush();
             _writer?.Dispose();
             _writer = null;
@@ -95,6 +98,9 @@ public sealed class FileAppender : ILogAppender, IDisposable
 
         lock (_lock)
         {
+            if (_disposed)
+                throw new ObjectDisposedException(nameof(FileAppender));
+
             _writer?.WriteLine(message);
         }
     }

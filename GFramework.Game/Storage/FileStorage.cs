@@ -18,11 +18,13 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
 {
     private readonly int _bufferSize;
     private readonly string _extension;
+    private readonly string _fullRootPath;
+    private readonly string _fullRootPathWithSeparator;
     private readonly IAsyncKeyLockManager _lockManager;
     private readonly bool _ownsLockManager;
     private readonly string _rootPath;
     private readonly ISerializer _serializer;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     /// <summary>
     ///     初始化FileStorage实例
@@ -32,12 +34,25 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
     /// <param name="extension">存储文件的扩展名</param>
     /// <param name="bufferSize">IO 缓冲区大小，默认 8KB</param>
     /// <param name="lockManager">可选的锁管理器，用于依赖注入</param>
+    /// <exception cref="ArgumentException"><paramref name="rootPath" /> 为空或空白时抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="serializer" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bufferSize" /> 小于或等于零时抛出。</exception>
     public FileStorage(string rootPath, ISerializer serializer, string extension = ".dat", int bufferSize = 8192,
         IAsyncKeyLockManager? lockManager = null)
     {
+        if (string.IsNullOrWhiteSpace(rootPath))
+            throw new ArgumentException("Root path cannot be null or whitespace.", nameof(rootPath));
+
+        ArgumentNullException.ThrowIfNull(serializer);
+
+        if (bufferSize <= 0)
+            throw new ArgumentOutOfRangeException(nameof(bufferSize), bufferSize, "Buffer size must be greater than zero.");
+
         _rootPath = rootPath;
+        _fullRootPath = Path.GetFullPath(_rootPath);
+        _fullRootPathWithSeparator = EnsureTrailingSeparator(_fullRootPath);
         _serializer = serializer;
-        _extension = extension;
+        _extension = extension ?? string.Empty;
         _bufferSize = bufferSize;
 
         if (lockManager == null)
@@ -51,7 +66,7 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
             _ownsLockManager = false;
         }
 
-        Directory.CreateDirectory(_rootPath);
+        Directory.CreateDirectory(_fullRootPath);
     }
 
     /// <summary>
@@ -112,12 +127,65 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
         var fileName = segments[^1] + _extension;
 
         var dirPath = dirSegments.Length == 0
-            ? _rootPath
-            : Path.Combine(_rootPath, Path.Combine(dirSegments));
+            ? _fullRootPath
+            : Path.Combine(_fullRootPath, Path.Combine(dirSegments));
 
-        Directory.CreateDirectory(dirPath);
+        var fullPath = Path.GetFullPath(Path.Combine(dirPath, fileName));
+        if (!IsWithinRoot(fullPath))
+            throw new ArgumentException("Storage key resolves outside the storage root.", nameof(key));
 
-        return Path.Combine(dirPath, fileName);
+        return fullPath;
+    }
+
+    /// <summary>
+    ///     解析并校验相对目录路径，确保目标目录严格位于存储根目录内。
+    /// </summary>
+    /// <param name="path">相对于存储根目录的目录路径，空字符串表示根目录。</param>
+    /// <returns>规范化的绝对目录路径。</returns>
+    private string ResolveDirectoryPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path))
+            return _fullRootPath;
+
+        if (Path.IsPathRooted(path))
+            throw new ArgumentException("Directory path must be relative to the storage root.", nameof(path));
+
+        var normalized = path.Replace('\\', '/');
+        if (normalized.Split('/', StringSplitOptions.RemoveEmptyEntries).Contains("..", StringComparer.Ordinal))
+            throw new ArgumentException("Directory path cannot contain '..'.", nameof(path));
+
+        var fullPath = Path.GetFullPath(Path.Combine(_fullRootPath, path));
+        if (!IsWithinRoot(fullPath))
+            throw new ArgumentException("Directory path resolves outside the storage root.", nameof(path));
+
+        return fullPath;
+    }
+
+    /// <summary>
+    ///     判断给定规范路径是否等于存储根目录或位于其子树内。
+    /// </summary>
+    /// <param name="fullPath">待校验的规范路径。</param>
+    /// <returns>位于根目录范围内返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    private bool IsWithinRoot(string fullPath)
+    {
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        return string.Equals(fullPath, _fullRootPath, comparison)
+               || string.Equals(EnsureTrailingSeparator(fullPath), _fullRootPathWithSeparator, comparison)
+               || fullPath.StartsWith(_fullRootPathWithSeparator, comparison);
+    }
+
+    /// <summary>
+    ///     确保目录路径以目录分隔符结尾，防止同前缀兄弟目录误匹配。
+    /// </summary>
+    /// <param name="path">规范目录路径。</param>
+    /// <returns>以分隔符结尾的路径。</returns>
+    private static string EnsureTrailingSeparator(string path)
+    {
+        return path.EndsWith(Path.DirectorySeparatorChar) || path.EndsWith(Path.AltDirectorySeparatorChar)
+            ? path
+            : path + Path.DirectorySeparatorChar;
     }
 
     #endregion
@@ -307,7 +375,8 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
     /// <returns>子目录名称列表</returns>
     public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "")
     {
-        var fullPath = string.IsNullOrEmpty(path) ? _rootPath : Path.Combine(_rootPath, path);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = ResolveDirectoryPath(path);
         if (!Directory.Exists(fullPath))
             return Task.FromResult<IReadOnlyList<string>>([]);
 
@@ -327,7 +396,8 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
     /// <returns>文件名称列表</returns>
     public Task<IReadOnlyList<string>> ListFilesAsync(string path = "")
     {
-        var fullPath = string.IsNullOrEmpty(path) ? _rootPath : Path.Combine(_rootPath, path);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = ResolveDirectoryPath(path);
         if (!Directory.Exists(fullPath))
             return Task.FromResult<IReadOnlyList<string>>([]);
 
@@ -347,7 +417,8 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
     /// <returns>如果目录存在则返回true，否则返回false</returns>
     public Task<bool> DirectoryExistsAsync(string path)
     {
-        var fullPath = string.IsNullOrEmpty(path) ? _rootPath : Path.Combine(_rootPath, path);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = ResolveDirectoryPath(path);
         return Task.FromResult(Directory.Exists(fullPath));
     }
 
@@ -358,7 +429,8 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
     /// <returns>表示异步操作的Task</returns>
     public Task CreateDirectoryAsync(string path)
     {
-        var fullPath = string.IsNullOrEmpty(path) ? _rootPath : Path.Combine(_rootPath, path);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var fullPath = ResolveDirectoryPath(path);
         Directory.CreateDirectory(fullPath);
         return Task.CompletedTask;
     }

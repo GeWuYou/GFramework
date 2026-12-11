@@ -255,4 +255,44 @@ public sealed class HostSeatAuthorityTests
         Assert.That(authority.TryAttachRemotePeerToSeat(30, targetSeat: 3), Is.False);
         Assert.That(authority.GetPostMatchBarrierState().RequiredCount, Is.EqualTo(2));
     }
+
+    [Test]
+    public void TryAttachRemotePeer_DuringActiveMatch_ShouldNotHijackSeatsReservedByReconnectTokens()
+    {
+        var authority = new HostSeatAuthority(
+            new HostSeatAuthorityOptions
+            {
+                MaxSeats = 3,
+                MaxSupportedSeats = 3,
+                ReconnectTokenFactory = seat => string.Create(CultureInfo.InvariantCulture, $"tok-{seat}"),
+            });
+
+        Assert.That(authority.TryAttachRemotePeer(10, out var seat2), Is.True);
+        Assert.That(seat2, Is.EqualTo(2));
+        authority.BeginMatch(activeSeatCount: 3);
+
+        // 席位 2 意外断线后仍保留重连令牌；席位 3 未签发令牌且空闲。
+        Assert.That(authority.DetachRemotePeer(10, out _, voluntaryLeave: false), Is.True);
+
+        // 显式指定目标席位 2 必须被拒绝。
+        Assert.That(authority.TryAttachRemotePeerToSeat(20, targetSeat: 2), Is.False);
+
+        // 自动分配必须跳过受保护的席位 2，仅分配未保留的席位 3。
+        Assert.That(authority.TryAttachRemotePeer(20, out var assignedSeat), Is.True);
+        Assert.That(assignedSeat, Is.EqualTo(3));
+
+        // 此时仅剩保留的席位 2，未经重连令牌认领的新对等体无法接入。
+        Assert.That(authority.TryAttachRemotePeer(30, out _), Is.False);
+
+        // 持有有效重连令牌的原玩家仍可重新认领席位 2。
+        Assert.That(
+            authority.TryReconnectRemotePeer(40, "tok-2", matchEnded: false, out var reclaimedSeat, out var rejectReason),
+            Is.True);
+        Assert.That(reclaimedSeat, Is.EqualTo(2));
+        Assert.That(rejectReason, Is.EqualTo(SeatReconnectRejectReason.None));
+
+        // 主动离开吊销令牌后，席位 2 恢复为可普通接入的空位。
+        Assert.That(authority.DetachRemotePeer(40, out _, voluntaryLeave: true), Is.True);
+        Assert.That(authority.TryAttachRemotePeerToSeat(50, targetSeat: 2), Is.True);
+    }
 }

@@ -35,7 +35,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 编译引用 `GFramework.Core.Abstractions` 时默认启用 | 禁止在组合根外访问 `IArchitecture.Services` 或注入/解析 `IServiceProvider` 等容器接口 |
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 编译存在 `IResourceManager` / `IResourceHandle<T>` 时启用 | 禁止丢弃 `Acquire`/`AcquireAsync`/`Retain` 租约句柄或未捕获直接读取 `.Resource` |
 | `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 编译存在 `IEventBus` / `IPauseStackManager` 时启用 | 禁止裸语句丢弃 `Subscribe`/`SubscribeWithContext`/`PauseScope`/`Push` 句柄（显式 `_ =` 放行） |
-| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
+| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` 值 |
 
 ## `.editorconfig` 配置键 {#options}

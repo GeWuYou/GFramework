@@ -46,6 +46,15 @@ public sealed class GodotEnetTransportOptions
     public int MaxSupportedClients { get; init; } = 32;
 
     /// <summary>
+    ///     获取或初始化单次 <see cref="GodotEnetPeerTransport{TEnvelope}.Poll" /> 最多排空并派发的入站报文数
+    ///     （0 表示不限制，小于 0 时校验失败；默认 0）。
+    /// </summary>
+    public int MaxPacketsPerPoll
+    {
+        get; init;
+    }
+
+    /// <summary>
     ///     获取或初始化客户端建连失败时的默认结构化本地化说明。
     /// </summary>
     public LocalizedMessage ConnectFailedDetail
@@ -137,6 +146,14 @@ public sealed class GodotEnetTransportOptions
                 nameof(options),
                 options.MaxSupportedClients,
                 "MaxSupportedClients must be at least 1.");
+        }
+
+        if (options.MaxPacketsPerPoll < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.MaxPacketsPerPoll,
+                "MaxPacketsPerPoll must be non-negative.");
         }
     }
 }

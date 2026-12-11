@@ -176,7 +176,7 @@
 
     <!-- 为所有测试项目统一接入 Coverlet 覆盖率采集器，避免逐项目漂移。 -->
     <ItemGroup Condition="'$(IsTestProject)' == 'true'">
-        <PackageReference Include="coverlet.collector" Version="10.1.1">
+        <PackageReference Include="coverlet.collector">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>

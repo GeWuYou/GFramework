@@ -404,6 +404,71 @@ public sealed class AsyncKeyLockManagerTests
         Assert.That(reacquired.Key, Is.EqualTo("test-key"));
     }
 
+    [Test]
+    public void Constructor_WithInvalidIntervals_Should_ThrowArgumentOutOfRangeException()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new AsyncKeyLockManager(cleanupInterval: TimeSpan.Zero));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new AsyncKeyLockManager(cleanupInterval: TimeSpan.FromMilliseconds(-1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => _ = new AsyncKeyLockManager(lockTimeout: TimeSpan.FromMilliseconds(-1)));
+    }
+
+    [Test]
+    public async Task AcquireLock_WithNullOrEmptyKey_Should_ThrowArgumentException()
+    {
+        using var manager = new AsyncKeyLockManager();
+
+        Assert.Throws<ArgumentNullException>(() => manager.AcquireLock(null!));
+        Assert.Throws<ArgumentException>(() => manager.AcquireLock(string.Empty));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => manager.AcquireLockAsync(null!).AsTask()).ConfigureAwait(false);
+        await Assert.ThrowsAsync<ArgumentException>(() => manager.AcquireLockAsync(string.Empty).AsTask()).ConfigureAwait(false);
+    }
+
+    [Test]
+    public async Task Dispose_WhileLockIsHeld_Should_DeferSemaphoreDisposalUntilHandleReleases()
+    {
+        var manager = new AsyncKeyLockManager();
+        var handle = await manager.AcquireLockAsync("in-flight-key").ConfigureAwait(false);
+
+        manager.Dispose();
+
+        // 管理器已释放后，现有持有者释放句柄不应抛出 ObjectDisposedException。
+        await Assert.DoesNotThrowAsync(async () => await handle.DisposeAsync().ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.That(manager.GetStatistics().TotalReleased, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task AggressiveCleanup_WithContendedSameKey_Should_PreserveStrictMutualExclusion()
+    {
+        using var manager = new AsyncKeyLockManager(
+            cleanupInterval: TimeSpan.FromMilliseconds(1),
+            lockTimeout: TimeSpan.Zero);
+
+        var activeHolders = 0;
+        var maxConcurrentHolders = 0;
+        var tasks = new List<Task>(16);
+
+        for (var i = 0; i < 16; i++)
+        {
+            tasks.Add(Task.Run(async () =>
+            {
+                for (var round = 0; round < 30; round++)
+                {
+                    await using ((await manager.AcquireLockAsync("hot-key").ConfigureAwait(false)).ConfigureAwait(false))
+                    {
+                        var current = Interlocked.Increment(ref activeHolders);
+                        UpdateMax(ref maxConcurrentHolders, current);
+                        await Task.Yield();
+                        Interlocked.Decrement(ref activeHolders);
+                    }
+                }
+            }));
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        Assert.That(maxConcurrentHolders, Is.EqualTo(1));
+    }
+
     private static void UpdateMax(ref int target, int candidate)
     {
         int current;

@@ -137,4 +137,101 @@ public sealed class SynchronizationContextAnalyzerTests
 
         Assert.That(diagnostics, Is.Empty);
     }
+
+    /// <summary>
+    ///     Verifies that <c>ConfigureAwait(false)</c> inside <c>SceneBehaviorBase&lt;T&gt;</c> subclasses,
+    ///     <c>IGodotUiLifecycle</c> implementations, and sealed <c>GodotUiView</c> reports <c>GF_Life_003</c>,
+    ///     while explicit file opt-out suppresses it.
+    /// </summary>
+    [Test]
+    public async Task ConfigureAwaitFalseInSceneBehaviorAndGodotUiWrappers_ReportsGFLife003UnlessOptedOut()
+    {
+        const string hostWrappersSource = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using GFramework.Godot.Scene;
+            using GFramework.Godot.UI;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class MenuSceneBehavior : SceneBehaviorBase<Node>
+            {
+                public async Task LoadAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+
+            public sealed class CustomUiLifecycle : IGodotUiLifecycle
+            {
+                public async Task OpenAsync(CancellationToken cancellationToken = default)
+                {
+                    await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+                }
+
+                public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+            }
+            """;
+        const string optOutSource = """
+            using System.Threading.Tasks;
+            using GFramework.Godot.Scene;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class BackgroundSceneBehavior : SceneBehaviorBase<Node>
+            {
+                public async Task RunAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string config = """
+            root = true
+            [game/BackgroundSceneBehavior.cs]
+            gframework_arch.require_synchronization_context = false
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs),
+                ("game/HostWrappers.cs", hostWrappersSource),
+                ("game/BackgroundSceneBehavior.cs", optOutSource),
+            ],
+            config).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(2));
+        Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext, StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>
+    ///     Verifies direct analysis on the sealed <c>GodotUiView</c> class itself without invalid inheritance.
+    /// </summary>
+    [Test]
+    public async Task ConfigureAwaitFalseInSealedGodotUiView_ReportsGFLife003()
+    {
+        const string sealedGodotUiViewSource = """
+            using System.Threading.Tasks;
+
+            namespace GFramework.Godot.UI;
+
+            public sealed class GodotUiView
+            {
+                public async Task OpenAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+
+        var sealedViewDiagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("GFramework.Godot/UI/GodotUiView.cs", sealedGodotUiViewSource),
+            ]).ConfigureAwait(false);
+
+        Assert.That(sealedViewDiagnostics.Length, Is.EqualTo(1));
+        Assert.That(sealedViewDiagnostics[0].Id, Is.EqualTo(AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext));
+    }
 }

@@ -54,17 +54,25 @@ public sealed class UiServiceDispatcherTests
         var registry = new UiRegistry().Register(route, (_, context, _) =>
         {
             action.Setup(item => item.HandleActionAsync(UiInputAction.Confirm, It.IsAny<CancellationToken>()))
-                .Returns(async (UiInputAction _, CancellationToken token) =>
+                .Returns((UiInputAction _, CancellationToken token) =>
                 {
-                    AssertHostContext(hostContext);
+                    // Signal entered only after HandleConfirmAsync suspends on release.Task so ConfigureAwait(false)
+                    // cannot take a synchronous fast-path back onto hostContext when release completes concurrently.
+                    var task = HandleConfirmAsync(token);
                     entered.SetResult();
-                    await release.Task.ConfigureAwait(false);
-                    Assert.That(SynchronizationContext.Current, Is.Not.SameAs(hostContext));
-                    await context.CompleteAsync(9, token).ConfigureAwait(false);
-                    return true;
+                    return task;
                 });
             ready.SetResult();
             return Task.FromResult(view.Object);
+
+            async Task<bool> HandleConfirmAsync(CancellationToken token)
+            {
+                AssertHostContext(hostContext);
+                await release.Task.ConfigureAwait(false);
+                Assert.That(SynchronizationContext.Current, Is.Not.SameAs(hostContext));
+                await context.CompleteAsync(9, token).ConfigureAwait(false);
+                return true;
+            }
         });
         await using var service = new UiService(registry, CreateHost(hostContext).Object,
             new SynchronizationContextGameDispatcher(hostContext));

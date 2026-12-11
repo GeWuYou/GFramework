@@ -179,6 +179,45 @@ internal sealed class CqrsNotificationPublisherTests
     }
 
     /// <summary>
+    ///     验证内置 `TaskWhenAll` 发布器在多个处理器同时失败时保留全部异常，而不是仅抛出首个异常。
+    /// </summary>
+    [Test]
+    public async Task PublishAsync_Should_Aggregate_All_Handler_Exceptions_When_Multiple_Handlers_Fail_In_TaskWhenAll()
+    {
+        var succeedingHandler = new RecordingNotificationHandler<PublisherNotification>("ok", []);
+        var runtime = CreateRuntime(
+            provider =>
+            {
+                provider.Register(
+                    typeof(INotificationHandler<PublisherNotification>),
+                    new CustomThrowingNotificationHandler("first-boom"),
+                    succeedingHandler,
+                    new CustomThrowingNotificationHandler("second-boom"));
+            },
+            new TaskWhenAllNotificationPublisher());
+
+        AggregateException? captured = null;
+        try
+        {
+            await runtime.PublishAsync(new PublisherNotification()).ConfigureAwait(false);
+        }
+        catch (AggregateException ex)
+        {
+            captured = ex;
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(succeedingHandler.Invoked, Is.True);
+            Assert.That(captured, Is.Not.Null);
+            Assert.That(captured!.InnerExceptions, Has.Count.EqualTo(2));
+            Assert.That(
+                captured.InnerExceptions.Select(static e => e.Message),
+                Is.EquivalentTo(["first-boom", "second-boom"]));
+        });
+    }
+
+    /// <summary>
     ///     验证默认通知发布器在零处理器场景下会保持静默完成。
     /// </summary>
     [Test]
@@ -293,6 +332,17 @@ internal sealed class CqrsNotificationPublisherTests
         public ValueTask Handle(PublisherNotification notification, CancellationToken cancellationToken)
         {
             throw new InvalidOperationException("boom");
+        }
+    }
+
+    /// <summary>
+    ///     抛出自定义消息异常的测试处理器，用于验证多异常聚合场景。
+    /// </summary>
+    private sealed class CustomThrowingNotificationHandler(string message) : INotificationHandler<PublisherNotification>
+    {
+        public ValueTask Handle(PublisherNotification notification, CancellationToken cancellationToken)
+        {
+            throw new InvalidOperationException(message);
         }
     }
 

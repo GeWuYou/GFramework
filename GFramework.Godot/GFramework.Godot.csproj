@@ -19,11 +19,11 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Godot.SourceGenerators" Version="4.7.2" PrivateAssets="all"/>
-        <PackageReference Include="GodotSharp" Version="4.7.2"/>
-        <PackageReference Include="GodotSharpEditor" Version="4.7.2" PrivateAssets="all"/>
-        <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.15"/>
-        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15"/>
+        <PackageReference Include="Godot.SourceGenerators" PrivateAssets="all"/>
+        <PackageReference Include="GodotSharp"/>
+        <PackageReference Include="GodotSharpEditor" PrivateAssets="all"/>
+        <PackageReference Include="Microsoft.Extensions.Logging"/>
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions"/>
     </ItemGroup>
 
     <ItemGroup>

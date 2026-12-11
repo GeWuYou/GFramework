@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 using Godot;
 using GFramework.Godot.Networking.Enet;
@@ -295,6 +296,70 @@ public sealed class GodotEnetPeerTransportTests
         // Any subsequent native peer_disconnected for the forcibly evicted peer is ignored.
         backend.RaisePeerDisconnected(2);
         Assert.That(disconnectedPeers.Count, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void HostDisconnectReentrancyDuplicateConnectAndBroadcastStalePeerAreGuarded()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        using var transport = new GodotEnetPeerTransport<string>(CreateCodec(), () => backend);
+
+        var connectedPeers = new List<int>();
+        var disconnectedEvents = new List<TransportDisconnectedEventArgs>();
+        transport.PeerConnected += (_, e) => connectedPeers.Add(e.PeerId);
+        transport.Disconnected += (_, e) => disconnectedEvents.Add(e);
+
+        Assert.That(transport.StartHost(7788, maxClients: 2), Is.EqualTo(Error.Ok));
+
+        // 重复的底层 PeerConnected 信号不应重复触发事件。
+        backend.RaisePeerConnected(2);
+        backend.RaisePeerConnected(2);
+        backend.RaisePeerConnected(3);
+        Assert.That(connectedPeers, Is.EqualTo([2, 3]));
+
+        // 广播期间若回调主动强制断开后续目标对等体，则不再向已断开的对等体继续发送。
+        backend.NextPutPacketError = Error.Busy;
+        transport.PacketSendFailed += (_, e) =>
+        {
+            if (e.TargetPeerId == 2)
+            {
+                transport.DisconnectPeer(3, force: true);
+            }
+        };
+        transport.Send("broadcast", NetworkingConstants.BroadcastPeerId, reliable: true);
+        Assert.That(backend.SentPackets.Select(static p => p.TargetPeerId), Is.EqualTo([2]));
+
+        // 若 PeerDisconnected 订阅方在回调内主动关闭传输，则不应再补发后续的通用 Disconnected 事件。
+        transport.PeerDisconnected += (_, _) => transport.Close();
+        backend.RaisePeerDisconnected(2);
+        Assert.That(disconnectedEvents, Is.Empty);
+    }
+
+    [Test]
+    public void MaxPacketsPerPollLimitsPacketsDrainedPerPollCycle()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        using var transport = new GodotEnetPeerTransport<string>(
+            CreateCodec(),
+            () => backend,
+            new GodotEnetTransportOptions
+            {
+                MaxPacketsPerPoll = 2,
+            });
+
+        var received = new List<string>();
+        transport.MessageReceived += (_, e) => received.Add(e.Envelope);
+
+        Assert.That(transport.StartHost(7788, maxClients: 2), Is.EqualTo(Error.Ok));
+        backend.EnqueueIncoming(2, Encoding.UTF8.GetBytes("pkt-1"));
+        backend.EnqueueIncoming(2, Encoding.UTF8.GetBytes("pkt-2"));
+        backend.EnqueueIncoming(2, Encoding.UTF8.GetBytes("pkt-3"));
+
+        transport.Poll();
+        Assert.That(received, Is.EqualTo(["pkt-1", "pkt-2"]));
+
+        transport.Poll();
+        Assert.That(received, Is.EqualTo(["pkt-1", "pkt-2", "pkt-3"]));
     }
 
     private sealed class FakeGodotEnetPeerBackend : IGodotEnetPeerBackend
