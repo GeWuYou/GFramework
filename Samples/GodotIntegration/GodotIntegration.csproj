@@ -2,9 +2,9 @@
   Copyright (c) 2025-2026 GeWuYou
   SPDX-License-Identifier: Apache-2.0
 -->
-<Project Sdk="Godot.NET.Sdk/4.7.2">
+<Project Sdk="Godot.NET.Sdk/4.8.0">
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <GenerateDocumentationFile>false</GenerateDocumentationFile>
@@ -19,7 +19,6 @@
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Extensions.Logging"/>
-        <PackageReference Include="System.Collections.Immutable"/>
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\..\GFramework.Godot\GFramework.Godot.csproj"/>

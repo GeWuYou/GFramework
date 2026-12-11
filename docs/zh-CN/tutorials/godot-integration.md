@@ -7,7 +7,7 @@ description: "在最小 Godot 场景中启动服务、打开页面并完成对�
 
 ## 构建与运行 {#run}
 
-使用 Godot 4.7.2 .NET 和仓库指定的 SDK，从仓库根目录运行：
+使用 Godot 4.8 .NET（`net10.0`）和仓库指定的 SDK，从仓库根目录运行：
 
 ```bash
 dotnet build Samples/GodotIntegration/GodotIntegration.csproj -c Debug

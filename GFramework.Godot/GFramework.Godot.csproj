@@ -9,8 +9,12 @@
         <PackageId>GeWuYou.$(AssemblyName)</PackageId>
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+        <TargetFramework>net10.0</TargetFramework>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <!-- Godot.SourceGenerators 4.8.0 emits undocumented public GodotInternal trampoline types,
+             and Roslyn does not apply per-file .editorconfig CS1591 suppression to source-generated trees.
+             Keep GenerateDocumentationFile enabled so authored XML docs are still emitted and packed. -->
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
         <EnableGFrameworkPackageTransitiveGlobalUsings>true</EnableGFrameworkPackageTransitiveGlobalUsings>
         <!-- Godot.SourceGenerators expects this property from Godot.NET.Sdk.
              Provide a safe default so source generators can run in plain SDK-style builds as well. -->

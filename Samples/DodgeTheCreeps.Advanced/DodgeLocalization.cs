@@ -32,12 +32,13 @@ internal sealed partial class DodgeLocalization : IDisposable, IAsyncDisposable
     /// <summary>Creates native localization ownership with an explicit cleanup dispatcher.</summary>
     internal DodgeLocalization(IGameDispatcher dispatcher) => _dispatcher = dispatcher;
 
-    private static readonly Regex Variables = CreateVariablesRegex();
-
     /// <summary>Matches the same invariant named placeholders with the existing one-second timeout.</summary>
     [GeneratedRegex(@"\{(?<variable>[A-Za-z_]\w*)\}", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         matchTimeoutMilliseconds: 1_000)]
-    private static partial Regex CreateVariablesRegex();
+    private static partial Regex Variables
+    {
+        get;
+    }
     private static readonly LocalizationMap Map = new(
         new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = "en", ["zh-CN"] = "zh_CN" },
         new Dictionary<string, string>(StringComparer.Ordinal) { ["en"] = "en", ["zh-CN"] = "zh-CN" });

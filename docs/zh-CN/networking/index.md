@@ -11,7 +11,7 @@ GFramework 将联机网络能力拆分为三个独立可选包，单机项目与
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IHostSeatAuthority`、断连原因与事件参数 |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
-| `GeWuYou.GFramework.Godot.Networking` | `net8.0;net9.0;net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions` 与 `IGodotEnetPeerBackend` |
+| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions` 与 `IGodotEnetPeerBackend` |
 
 ## 主机席位权威 {#authority}
 

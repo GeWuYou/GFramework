@@ -26,7 +26,35 @@ dotnet add package GeWuYou.GFramework.Core
 
 ## 环境 {#requirements}
 
-运行时包提供 `net8.0`、`net9.0` 和 `net10.0` 目标。安装时按选定 NuGet 版本核对目标框架和依赖。运行仓库样例或构建源码时，按 `global.json` 使用 .NET SDK 10.0.403 或同一功能带内较新的补丁。Godot 示例使用 Godot .NET 4.7.2。
+非 Godot 运行时包提供 `net8.0`、`net9.0` 和 `net10.0` 目标；`GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` 随 Godot 4.8 .NET 基线仅提供 `net10.0` 目标。安装时按选定 NuGet 版本核对目标框架和依赖。现有 Godot 4.7 或 `net8.0` / `net9.0` 项目请参考[从 Godot 4.7 / 1.x 升级](#migration-godot-4-8)。运行仓库样例或构建源码时，按 `global.json` 使用 .NET SDK 10.0.403 或同一功能带内较新的补丁。Godot 示例使用 Godot .NET 4.8。
+
+## 从 Godot 4.7 / 1.x 升级 {#migration-godot-4-8}
+
+- **原用法**：`GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` 的 `1.5.x` 及更早版本面向 Godot .NET 4.7.x，提供 `net8.0`、`net9.0` 与 `net10.0` 多目标框架。
+- **适用条件**：
+  - 仍停留在 Godot .NET 4.7.x 或 `net8.0` / `net9.0` 的项目，请继续固定在 `1.5.x`（如 `1.5.2`）；非 Godot 运行时包仍保持 `net8.0`、`net9.0` 与 `net10.0` 支持。
+  - 升级到 `2.0.0` 及以上版本的 Godot 集成包时，需同步将 Godot 宿主升级至 Godot .NET 4.8，并将 Godot 项目及直接引用 Godot 集成包的项目切换为 `net10.0`。
+- **迁移示例**：
+
+```xml
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="GeWuYou.GFramework.Godot" Version="2.0.0" />
+    <!-- 如需独立 ENet 传输适配器 -->
+    <PackageReference Include="GeWuYou.GFramework.Godot.Networking" Version="2.0.0" />
+  </ItemGroup>
+</Project>
+```
+
+```ini
+; project.godot
+config/features=PackedStringArray("4.8", "C#")
+```
+
+完成升级后，可按[接入 Godot](../tutorials/godot-integration.md)核对场景装配与自检流程。
 
 ## 编译期生成 {#generators}
 

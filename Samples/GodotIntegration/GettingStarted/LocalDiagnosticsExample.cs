@@ -88,7 +88,8 @@ internal sealed class LocalDiagnosticsExample
         {
             await using (output.ConfigureAwait(false))
             {
-                using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+                var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+                await using var archiveLifetime = archive.ConfigureAwait(false);
                 var summary = new
                 {
                     GameVersion = "sample",
@@ -143,7 +144,7 @@ internal sealed class LocalDiagnosticsExample
     /// <summary>Writes one fixed-name entry without exposing a local source path in the archive.</summary>
     private static async Task WriteEntryAsync(ZipArchive archive, string name, ReadOnlyMemory<byte> bytes)
     {
-        var entry = archive.CreateEntry(name).Open();
+        var entry = await archive.CreateEntry(name).OpenAsync(CancellationToken.None).ConfigureAwait(false);
         await using var entryLifetime = entry.ConfigureAwait(false);
         await entry.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
     }

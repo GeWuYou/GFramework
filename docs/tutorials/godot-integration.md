@@ -7,7 +7,7 @@ description: "Start services, open a page, and complete a dialog in a minimal Go
 
 ## Build and run {#run}
 
-Use Godot 4.7.2 .NET and the repository SDK. Run from the repository root:
+Use Godot 4.8 .NET (`net10.0`) and the repository SDK. Run from the repository root:
 
 ```bash
 dotnet build Samples/GodotIntegration/GodotIntegration.csproj -c Debug
