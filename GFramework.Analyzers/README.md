@@ -19,7 +19,7 @@
 | `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 组合根之外访问 `IArchitecture.Services` 或注入/解析服务容器 |
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 丢弃或未捕获即解引用 `IResourceManager.Acquire*` / `IResourceHandle<T>.Retain` |
 | `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 丢弃 `IEventBus.Subscribe*` 或 `IPauseStackManager.PauseScope` / `Push` 返回句柄 |
-| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | 在 `Godot.Node`、`SceneBehaviorBase<T>`、`GodotUiView`、`IAsyncArchitectureHost` 或启用同步上下文约束的文件中调用 `ConfigureAwait(false)` |
+| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | 在 `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或启用同步上下文约束的文件中调用 `ConfigureAwait(false)` |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*` 或 `gframework_arch.*` 取值非法 |
 
 ### 最小配置示例（`.editorconfig`）

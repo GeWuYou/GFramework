@@ -32,8 +32,9 @@ public sealed class HarmonyEngineVersionContractTests
 
         var document = XDocument.Load(packagesPropsPath);
         var harmonyVersionText = document.Descendants()
-            .Where(static element => string.Equals(element.Name.LocalName, "PackageVersion", StringComparison.Ordinal))
-            .Where(static element => string.Equals((string?)element.Attribute("Include"), "Lib.Harmony", StringComparison.Ordinal))
+            .Where(static element =>
+                string.Equals(element.Name.LocalName, "PackageVersion", StringComparison.Ordinal) &&
+                string.Equals((string?)element.Attribute("Include"), "Lib.Harmony", StringComparison.Ordinal))
             .Select(static element => (string?)element.Attribute("Version"))
             .FirstOrDefault();
 

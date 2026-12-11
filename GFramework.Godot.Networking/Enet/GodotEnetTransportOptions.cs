@@ -49,7 +49,10 @@ public sealed class GodotEnetTransportOptions
     ///     获取或初始化单次 <see cref="GodotEnetPeerTransport{TEnvelope}.Poll" /> 最多排空并派发的入站报文数
     ///     （0 表示不限制，小于 0 时校验失败；默认 0）。
     /// </summary>
-    public int MaxPacketsPerPoll { get; init; }
+    public int MaxPacketsPerPoll
+    {
+        get; init;
+    }
 
     /// <summary>
     ///     获取或初始化客户端建连失败时的默认结构化本地化说明。

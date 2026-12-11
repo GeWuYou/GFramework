@@ -280,12 +280,11 @@ public sealed class GodotHostLifecycle
             return;
         }
 
-        var args = new HostShutdownEventArgs(ExitCode);
         foreach (var subscriber in handlers.GetInvocationList())
         {
             try
             {
-                ((EventHandler<HostShutdownEventArgs>)subscriber)(this, args);
+                ((EventHandler<HostShutdownEventArgs>)subscriber)(this, new HostShutdownEventArgs(ExitCode));
             }
             catch (Exception ex)
             {

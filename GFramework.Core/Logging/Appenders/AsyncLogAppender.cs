@@ -62,7 +62,7 @@ public sealed class AsyncLogAppender : ILogAppender
         _cts = new CancellationTokenSource();
 
         // 启动后台处理任务
-        _processingTask = Task.Run(() => ProcessLogsAsync(_cts.Token));
+        _processingTask = Task.Run(() => ProcessLogsAsync(_cts.Token), _cts.Token);
     }
 
     /// <summary>
@@ -91,10 +91,10 @@ public sealed class AsyncLogAppender : ILogAppender
         // 标记 Channel 为完成状态，等待后台消费者排空队列
         _channel.Writer.TryComplete();
 
-        var completedGracefully = false;
+        bool completedGracefully;
         try
         {
-            completedGracefully = _processingTask.Wait(TimeSpan.FromSeconds(5));
+            completedGracefully = _processingTask.Wait(5000, CancellationToken.None);
         }
         catch (AggregateException)
         {
@@ -107,7 +107,7 @@ public sealed class AsyncLogAppender : ILogAppender
 
             try
             {
-                _processingTask.Wait(TimeSpan.FromSeconds(2));
+                _processingTask.Wait(2000, CancellationToken.None);
             }
             catch (AggregateException)
             {
@@ -193,7 +193,8 @@ public sealed class AsyncLogAppender : ILogAppender
                 remaining = TimeSpan.Zero;
             }
 
-            if (flushCompletion.Task.Wait(remaining))
+            var remainingMs = (int)Math.Min(int.MaxValue, Math.Ceiling(remaining.TotalMilliseconds));
+            if (flushCompletion.Task.Wait(remainingMs, CancellationToken.None))
             {
                 success = flushCompletion.Task.Result;
             }
@@ -307,9 +308,11 @@ public sealed class AsyncLogAppender : ILogAppender
 
         if (item.FlushCompletion is { } flushCompletion)
         {
+            var succeeded = false;
             try
             {
                 _innerAppender.Flush();
+                succeeded = true;
             }
             catch (Exception ex)
             {
@@ -317,7 +320,7 @@ public sealed class AsyncLogAppender : ILogAppender
             }
             finally
             {
-                flushCompletion.TrySetResult(true);
+                flushCompletion.TrySetResult(succeeded);
             }
         }
     }
@@ -372,18 +375,38 @@ public sealed class AsyncLogAppender : ILogAppender
     /// </summary>
     private readonly struct QueueItem
     {
+        /// <summary>
+        ///     初始化表示普通日志条目的通道元素。
+        /// </summary>
+        /// <param name="entry">待写入内部输出器的日志条目。</param>
         public QueueItem(LogEntry entry)
         {
             Entry = entry;
         }
 
+        /// <summary>
+        ///     初始化表示顺序刷新屏障的通道元素。
+        /// </summary>
+        /// <param name="flushCompletion">刷新完成信号源，返回 <see langword="true" /> 表示内部刷新成功。</param>
         public QueueItem(TaskCompletionSource<bool> flushCompletion)
         {
             FlushCompletion = flushCompletion;
         }
 
-        public LogEntry? Entry { get; }
+        /// <summary>
+        ///     获取待写入日志条目；当该项表示刷新屏障时为 <see langword="null" />。
+        /// </summary>
+        public LogEntry? Entry
+        {
+            get;
+        }
 
-        public TaskCompletionSource<bool>? FlushCompletion { get; }
+        /// <summary>
+        ///     获取刷新屏障完成信号源；当该项表示普通日志条目时为 <see langword="null" />。
+        /// </summary>
+        public TaskCompletionSource<bool>? FlushCompletion
+        {
+            get;
+        }
     }
 }

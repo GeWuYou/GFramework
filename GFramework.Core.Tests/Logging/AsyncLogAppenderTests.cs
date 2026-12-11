@@ -392,7 +392,13 @@ public class AsyncLogAppenderTests
 
         try
         {
-            asyncAppender.Append(new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger", "First", null, null));
+            asyncAppender.Append(new LogEntry(
+                DateTime.UtcNow,
+                LogLevel.Information,
+                "TestLogger",
+                "First",
+                Exception: null,
+                Properties: null));
             Assert.That(firstEntryStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
 
             for (var i = 0; i < 20; i++)
@@ -423,6 +429,30 @@ public class AsyncLogAppenderTests
         using var asyncAppender = new AsyncLogAppender(new TestAppender());
 
         Assert.Throws<ArgumentOutOfRangeException>(() => asyncAppender.Flush(TimeSpan.FromMilliseconds(-1)));
+    }
+
+    [Test]
+    public void Flush_WhenInnerAppenderFlushThrows_ShouldReportFailureAndNotifyErrorHandler()
+    {
+        var reportedExceptions = new List<Exception>();
+        var observedResults = new List<bool>();
+        var innerAppender = new ThrowingFlushAppender();
+        using var asyncAppender = new AsyncLogAppender(
+            innerAppender,
+            bufferSize: 16,
+            processingErrorHandler: reportedExceptions.Add);
+        asyncAppender.OnFlushCompleted += (_, args) => observedResults.Add(args.Success);
+
+        var result = asyncAppender.Flush(TimeSpan.FromSeconds(2));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.False);
+            Assert.That(observedResults, Is.EqualTo([false]));
+            Assert.That(reportedExceptions, Has.Count.EqualTo(1));
+            Assert.That(reportedExceptions[0], Is.TypeOf<InvalidOperationException>());
+            Assert.That(reportedExceptions[0].Message, Is.EqualTo("Flush failed"));
+        });
     }
 
     // 辅助测试类
@@ -595,6 +625,25 @@ public class AsyncLogAppenderTests
         private void Exit()
         {
             Interlocked.Decrement(ref _activeCalls);
+        }
+    }
+
+    /// <summary>
+    ///     在 Flush 时抛出异常的测试用 Appender，用于验证失败状态能准确传播到调用方与事件观察者。
+    /// </summary>
+    private sealed class ThrowingFlushAppender : ILogAppender
+    {
+        public void Append(LogEntry entry)
+        {
+        }
+
+        public void Flush()
+        {
+            throw new InvalidOperationException("Flush failed");
+        }
+
+        public void Dispose()
+        {
         }
     }
 }

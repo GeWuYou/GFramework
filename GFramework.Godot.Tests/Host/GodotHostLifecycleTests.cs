@@ -318,4 +318,35 @@ public sealed class GodotHostLifecycleTests
             Assert.That(quitExitCode, Is.EqualTo(1));
         });
     }
+
+    /// <summary>
+    ///     验证仅在 <see cref="GodotHostLifecycle.ShutdownCompleted" /> 首个订阅方抛出异常时，
+    ///     后续订阅方与最终退出回调都能观测到更新后的非零退出码而非过期的成功值。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task RequestShutdownAsync_WhenOnlyShutdownCompletedSubscriberThrows_ShouldExposeUpdatedExitCodeToLaterSubscribersAndQuit()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        await lifecycle.StartAsync(static () => Task.CompletedTask).ConfigureAwait(false);
+
+        var secondCompletedExitCode = -1;
+        var quitExitCode = -1;
+
+        lifecycle.ShutdownCompleted += static (_, _) => throw new InvalidOperationException("completed-only-boom");
+        lifecycle.ShutdownCompleted += (_, args) => secondCompletedExitCode = args.ExitCode;
+
+        await lifecycle.RequestShutdownAsync(
+            static () => Task.FromResult(true),
+            static () => Task.CompletedTask,
+            code => quitExitCode = code).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(lifecycle.HasFailed, Is.True);
+            Assert.That(lifecycle.ExitCode, Is.EqualTo(1));
+            Assert.That(secondCompletedExitCode, Is.EqualTo(1));
+            Assert.That(quitExitCode, Is.EqualTo(1));
+        });
+    }
 }

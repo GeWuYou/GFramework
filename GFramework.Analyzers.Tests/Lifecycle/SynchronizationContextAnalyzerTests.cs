@@ -139,13 +139,15 @@ public sealed class SynchronizationContextAnalyzerTests
     }
 
     /// <summary>
-    ///     Verifies that <c>ConfigureAwait(false)</c> inside <c>SceneBehaviorBase&lt;T&gt;</c> and
-    ///     <c>GodotUiView</c> subtypes reports <c>GF_Life_003</c>, while explicit file opt-out suppresses it.
+    ///     Verifies that <c>ConfigureAwait(false)</c> inside <c>SceneBehaviorBase&lt;T&gt;</c> subclasses,
+    ///     <c>IGodotUiLifecycle</c> implementations, and sealed <c>GodotUiView</c> reports <c>GF_Life_003</c>,
+    ///     while explicit file opt-out suppresses it.
     /// </summary>
     [Test]
-    public async Task ConfigureAwaitFalseInSceneBehaviorAndGodotUiView_ReportsGFLife003UnlessOptedOut()
+    public async Task ConfigureAwaitFalseInSceneBehaviorAndGodotUiWrappers_ReportsGFLife003UnlessOptedOut()
     {
         const string hostWrappersSource = """
+            using System.Threading;
             using System.Threading.Tasks;
             using GFramework.Godot.Scene;
             using GFramework.Godot.UI;
@@ -161,12 +163,14 @@ public sealed class SynchronizationContextAnalyzerTests
                 }
             }
 
-            public sealed class CustomUiView : GodotUiView
+            public sealed class CustomUiLifecycle : IGodotUiLifecycle
             {
-                public async Task OpenAsync()
+                public async Task OpenAsync(CancellationToken cancellationToken = default)
                 {
-                    await Task.Delay(1).ConfigureAwait(false);
+                    await Task.Delay(1, cancellationToken).ConfigureAwait(false);
                 }
+
+                public Task CloseAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
             }
             """;
         const string optOutSource = """
@@ -200,5 +204,34 @@ public sealed class SynchronizationContextAnalyzerTests
 
         Assert.That(diagnostics.Length, Is.EqualTo(2));
         Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext, StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>
+    ///     Verifies direct analysis on the sealed <c>GodotUiView</c> class itself without invalid inheritance.
+    /// </summary>
+    [Test]
+    public async Task ConfigureAwaitFalseInSealedGodotUiView_ReportsGFLife003()
+    {
+        const string sealedGodotUiViewSource = """
+            using System.Threading.Tasks;
+
+            namespace GFramework.Godot.UI;
+
+            public sealed class GodotUiView
+            {
+                public async Task OpenAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+
+        var sealedViewDiagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("GFramework.Godot/UI/GodotUiView.cs", sealedGodotUiViewSource),
+            ]).ConfigureAwait(false);
+
+        Assert.That(sealedViewDiagnostics.Length, Is.EqualTo(1));
+        Assert.That(sealedViewDiagnostics[0].Id, Is.EqualTo(AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext));
     }
 }

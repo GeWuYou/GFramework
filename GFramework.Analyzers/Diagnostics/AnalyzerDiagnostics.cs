@@ -113,7 +113,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.LifecycleCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Godot.Node subclasses, SceneBehaviorBase<T> subclasses, GodotUiView, IAsyncArchitectureHost implementations, and files marked require_synchronization_context must not drop the host synchronization context.",
+        description: "Godot.Node subclasses, SceneBehaviorBase<T> subclasses, IGodotUiLifecycle implementations, GodotUiView, IAsyncArchitectureHost implementations, and files marked require_synchronization_context must not drop the host synchronization context.",
         helpLinkUri: HelpLinkBase);
 
     /// <summary>

@@ -101,7 +101,7 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
             }
 
             entry.ReleaseReference();
-            ObjectDisposedException.ThrowIf(true, this);
+            ObjectDisposedException.ThrowIf(condition: true, this);
         }
 
         try

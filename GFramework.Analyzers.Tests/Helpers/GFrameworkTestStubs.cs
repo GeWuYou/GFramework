@@ -153,7 +153,13 @@ internal static class GFrameworkTestStubs
 
         namespace GFramework.Godot.UI
         {
-            public class GodotUiView { }
+            public interface IGodotUiLifecycle
+            {
+                System.Threading.Tasks.Task OpenAsync(System.Threading.CancellationToken cancellationToken = default);
+                System.Threading.Tasks.Task CloseAsync(System.Threading.CancellationToken cancellationToken = default);
+            }
+
+            public sealed class GodotUiView { }
         }
         """;
 }
