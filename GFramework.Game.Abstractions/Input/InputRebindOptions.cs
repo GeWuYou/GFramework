@@ -1,0 +1,30 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Game.Abstractions.Input;
+
+/// <summary>
+///     配置输入重绑作用域与保留键过滤策略，避免误修改或误交换引擎内置动作与保留快捷键。
+/// </summary>
+public sealed class InputRebindOptions
+{
+    /// <summary>
+    ///     获取允许被重绑、参与冲突互换以及导出/应用差量覆盖的动作白名单。
+    ///     为 <see langword="null" /> 时表示存储中的所有动作均可参与重绑。
+    /// </summary>
+    public IReadOnlyCollection<string>? AllowedActions
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     获取用于判定绑定是否属于保留键（如 Escape 或单独修饰键）的谓词。
+    ///     当谓词返回 <see langword="true" /> 时，重绑与差量导入将拒绝该绑定且不修改当前状态。
+    /// </summary>
+    public Func<InputBindingDescriptor, bool>? IsReserved
+    {
+        get;
+        init;
+    }
+}

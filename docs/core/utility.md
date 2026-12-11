@@ -10,6 +10,7 @@ Write stateless calculations as ordinary functions. Pass clocks, storage, and lo
 | Need | Entry point |
 | --- | --- |
 | Number and compact formatting | `NumericDisplayFormatter` and [numeric extensions](../core/extensions.md) |
+| Deterministic fixed-step simulation clock | `FixedTimestepClock` (`GFramework.Core.Time`) |
 | Text tables and dynamic formatting | [Localization](../core/localization.md) |
 | Represent missing values or failures | [Option and Result](../core/functional.md) |
 | Reuse objects or resources | [Object pools](../core/pool.md) and [resource leases](../core/resource.md) |

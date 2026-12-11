@@ -33,6 +33,20 @@ public interface ISettingsSystem
     Task SaveAllAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     请求以合并写盘方式保存所有设置。
+    /// </summary>
+    /// <param name="cancellationToken">取消调用方的等待；已受理的写入循环仍会继续完成。</param>
+    /// <returns>表示本次请求对应的合并保存周期完成的任务。</returns>
+    Task RequestSaveAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     冲刷并等待所有已请求的合并设置写入完成。
+    /// </summary>
+    /// <param name="cancellationToken">取消调用方的等待。</param>
+    /// <returns>表示冲刷完成的异步任务。</returns>
+    Task FlushAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     重置指定类型的设置
     /// </summary>
     /// <typeparam name="T">设置类型，必须继承自class并实现IPersistentApplyAbleSettings接口</typeparam>

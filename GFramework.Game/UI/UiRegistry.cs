@@ -29,6 +29,17 @@ public sealed class UiRegistry
         return this;
     }
 
+    /// <summary>Registers a page or window that opens without caller arguments.</summary>
+    /// <param name="route">Parameterless route definition reused at call sites.</param>
+    /// <param name="factory">Factory called on the host dispatcher.</param>
+    /// <returns>This registry for composition.</returns>
+    public UiRegistry Register(UiRoute route, Func<UiViewContext, CancellationToken, Task<IUiView>> factory)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(factory);
+        return Register<UiNoArgs>(route, (_, context, token) => factory(context, token));
+    }
+
     /// <summary>Registers a dialog whose view submits a typed result through its explicit context.</summary>
     /// <typeparam name="TArgs">Opening argument type.</typeparam>
     /// <typeparam name="TResult">Business result type.</typeparam>
@@ -45,6 +56,19 @@ public sealed class UiRegistry
                 new UiDialogContext<TResult>(handle, ct => service.CloseAsync(handle, ct),
                     (value, ct) => complete(value, ct)), token), () => new UiDialogCompletion<TResult>()));
         return this;
+    }
+
+    /// <summary>Registers a parameterless dialog whose view submits a typed result through its explicit context.</summary>
+    /// <typeparam name="TResult">Business result type.</typeparam>
+    /// <param name="route">Parameterless dialog definition reused at call sites.</param>
+    /// <param name="factory">Factory called on the host dispatcher.</param>
+    /// <returns>This registry for composition.</returns>
+    public UiRegistry Register<TResult>(UiDialogRoute<TResult> route,
+        Func<UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)
+    {
+        ArgumentNullException.ThrowIfNull(route);
+        ArgumentNullException.ThrowIfNull(factory);
+        return Register<UiNoArgs, TResult>(route, (_, context, token) => factory(context, token));
     }
 
     /// <summary>Copies registrations so an existing service has a deterministic definition set.</summary>

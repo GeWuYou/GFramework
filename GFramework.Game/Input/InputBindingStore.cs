@@ -9,7 +9,8 @@ namespace GFramework.Game.Input;
 ///     提供基于内存快照的默认输入绑定存储实现。
 /// </summary>
 /// <remarks>
-///     该实现聚焦于框架级动作绑定管理语义：默认值恢复、主绑定替换、冲突交换与快照导入导出。
+///     该实现聚焦于框架级动作绑定管理语义：默认值恢复、受作用域保护的主绑定替换与冲突互换、
+///     非破坏性局部合并、差量覆盖导出/应用以及变更通知。
 ///     它不依赖具体宿主输入事件，适合作为 `Game` 层默认运行时与单元测试基线。
 ///     该类型内部使用普通 `Dictionary` / `List` 保存可变状态，不提供额外同步原语。
 ///     宿主应在同一输入线程或受控的串行配置阶段访问它；如果存在跨线程读写需求，应由外层协调同步。
@@ -18,16 +19,33 @@ public sealed class InputBindingStore : IInputBindingStore
 {
     private readonly Dictionary<string, List<InputBindingDescriptor>> _defaultBindings;
     private readonly Dictionary<string, List<InputBindingDescriptor>> _currentBindings;
+    private readonly HashSet<string>? _allowedActions;
+    private readonly Func<InputBindingDescriptor, bool>? _isReserved;
 
     /// <summary>
-    ///     初始化输入绑定存储。
+    ///     使用默认快照初始化输入绑定存储。
     /// </summary>
     /// <param name="defaultSnapshot">默认绑定快照。</param>
     public InputBindingStore(InputBindingSnapshot defaultSnapshot)
+        : this(defaultSnapshot, options: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用默认快照与可选的重绑作用域/保留键选项初始化输入绑定存储。
+    /// </summary>
+    /// <param name="defaultSnapshot">默认绑定快照。</param>
+    /// <param name="options">可选的重绑作用域与保留键配置。</param>
+    public InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)
     {
         _defaultBindings = ToDictionary(defaultSnapshot);
         _currentBindings = CloneDictionary(_defaultBindings);
+        _allowedActions = BuildAllowedActions(options?.AllowedActions);
+        _isReserved = options?.IsReserved;
     }
+
+    /// <inheritdoc />
+    public event EventHandler? BindingsChanged;
 
     /// <inheritdoc />
     public InputActionBinding GetBindings(string actionName)
@@ -55,36 +73,101 @@ public sealed class InputBindingStore : IInputBindingStore
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        _currentBindings.Clear();
+        var before = ExportSnapshot();
+        ReplaceFromSnapshot(snapshot);
+        NotifyIfChanged(before);
+    }
+
+    /// <inheritdoc />
+    public void MergeSnapshot(InputBindingSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var before = ExportSnapshot();
         foreach (var action in snapshot.Actions)
         {
             _currentBindings[action.ActionName] = [.. action.Bindings];
         }
+
+        NotifyIfChanged(before);
     }
 
     /// <inheritdoc />
     public void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true)
     {
+        _ = TrySetPrimaryBinding(actionName, binding, swapIfTaken);
+    }
+
+    /// <inheritdoc />
+    public InputRebindResult TrySetPrimaryBinding(
+        string actionName,
+        InputBindingDescriptor binding,
+        bool swapIfTaken = true)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
         ArgumentNullException.ThrowIfNull(binding);
 
-        var targetBindings = GetOrCreateBindings(actionName);
-        var existingOwner = FindOwner(actionName, binding);
-
-        if (existingOwner is not null)
+        var result = ApplyPrimaryBindingCore(actionName, binding, swapIfTaken);
+        if (result.Changed)
         {
-            if (!swapIfTaken)
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        return result;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()
+    {
+        var overrides = new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal);
+        foreach (var actionName in EnumerateScopedActionNames())
+        {
+            var currentPrimary = GetPrimaryBinding(_currentBindings, actionName);
+            if (currentPrimary is null)
+            {
+                continue;
+            }
+
+            var defaultPrimary = GetPrimaryBinding(_defaultBindings, actionName);
+            if (defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
+            {
+                overrides[actionName] = currentPrimary;
+            }
+        }
+
+        return overrides;
+    }
+
+    /// <inheritdoc />
+    public void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)
+    {
+        ArgumentNullException.ThrowIfNull(overrides);
+
+        var validOverrides = new List<KeyValuePair<string, InputBindingDescriptor>>();
+        foreach (var pair in overrides.OrderBy(static item => item.Key, StringComparer.Ordinal))
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
+            {
+                continue;
+            }
+
+            if (IsReservedBinding(pair.Value))
             {
                 return;
             }
 
-            var previousPrimary = targetBindings.Count > 0 ? targetBindings[0] : null;
-            var ownerBindings = GetOrCreateBindings(existingOwner);
-            ReplaceBinding(ownerBindings, binding, previousPrimary);
+            validOverrides.Add(pair);
         }
 
-        RemoveBinding(targetBindings, binding);
-        targetBindings.Insert(0, binding);
+        var before = ExportSnapshot();
+        ResetScopedActionsToDefaults();
+
+        foreach (var pair in validOverrides)
+        {
+            ApplyPrimaryBindingDirect(pair.Key, pair.Value);
+        }
+
+        NotifyIfChanged(before);
     }
 
     /// <inheritdoc />
@@ -92,6 +175,202 @@ public sealed class InputBindingStore : IInputBindingStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
 
+        var before = ExportSnapshot();
+        ResetActionCore(actionName);
+        NotifyIfChanged(before);
+    }
+
+    /// <inheritdoc />
+    public void ResetAll()
+    {
+        var before = ExportSnapshot();
+        _currentBindings.Clear();
+        foreach (var pair in _defaultBindings)
+        {
+            _currentBindings[pair.Key] = [.. pair.Value];
+        }
+
+        NotifyIfChanged(before);
+    }
+
+    /// <summary>
+    ///     使用宿主外部快照同步内部镜像，不触发 <see cref="BindingsChanged" /> 事件。
+    /// </summary>
+    /// <param name="snapshot">外部后端当前快照。</param>
+    internal void SyncFromExternalSnapshot(InputBindingSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ReplaceFromSnapshot(snapshot);
+    }
+
+    /// <summary>
+    ///     比较两份输入绑定快照是否在动作集合与每个动作的绑定序列上完全一致。
+    /// </summary>
+    /// <param name="left">左侧快照。</param>
+    /// <param name="right">右侧快照。</param>
+    /// <returns>完全一致时返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    internal static bool AreSnapshotsEqual(InputBindingSnapshot left, InputBindingSnapshot right)
+    {
+        if (left.Actions.Count != right.Actions.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Actions.Count; i++)
+        {
+            var leftAction = left.Actions[i];
+            var rightAction = right.Actions[i];
+            if (!string.Equals(leftAction.ActionName, rightAction.ActionName, StringComparison.Ordinal) ||
+                !AreBindingListsEqual(leftAction.Bindings, rightAction.Bindings))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     比较两个绑定列表是否在顺序与字段上完全一致。
+    /// </summary>
+    /// <param name="left">左侧绑定列表。</param>
+    /// <param name="right">右侧绑定列表。</param>
+    /// <returns>完全一致时返回 <see langword="true" />。</returns>
+    internal static bool AreBindingListsEqual(
+        IReadOnlyList<InputBindingDescriptor> left,
+        IReadOnlyList<InputBindingDescriptor> right)
+    {
+        if (left.Count != right.Count)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < left.Count; i++)
+        {
+            var a = left[i];
+            var b = right[i];
+            if (!AreEquivalent(a, b) ||
+                !string.Equals(a.DisplayName, b.DisplayName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private InputRebindResult ApplyPrimaryBindingCore(
+        string actionName,
+        InputBindingDescriptor binding,
+        bool swapIfTaken)
+    {
+        var previousPrimary = GetPrimaryBinding(_currentBindings, actionName);
+        if (!IsActionAllowed(actionName) || IsReservedBinding(binding))
+        {
+            return new InputRebindResult(
+                Changed: false,
+                actionName,
+                SwappedActionName: null,
+                previousPrimary,
+                binding);
+        }
+
+        if (previousPrimary is not null && AreEquivalent(previousPrimary, binding))
+        {
+            return new InputRebindResult(
+                Changed: false,
+                actionName,
+                SwappedActionName: null,
+                previousPrimary,
+                binding);
+        }
+
+        var existingOwner = FindOwner(actionName, binding);
+        if (existingOwner is not null)
+        {
+            if (!swapIfTaken)
+            {
+                return new InputRebindResult(
+                    Changed: false,
+                    actionName,
+                    existingOwner,
+                    previousPrimary,
+                    binding);
+            }
+
+            var ownerBindings = GetOrCreateBindings(existingOwner);
+            ReplaceBinding(ownerBindings, binding, previousPrimary);
+        }
+
+        var targetBindings = GetOrCreateBindings(actionName);
+        RemoveBinding(targetBindings, binding);
+        targetBindings.Insert(0, binding);
+
+        return new InputRebindResult(
+            Changed: true,
+            actionName,
+            existingOwner,
+            previousPrimary,
+            binding);
+    }
+
+    private void ApplyPrimaryBindingDirect(string actionName, InputBindingDescriptor binding)
+    {
+        var targetBindings = GetOrCreateBindings(actionName);
+        var previousPrimary = targetBindings.Count > 0 ? targetBindings[0] : null;
+        if (previousPrimary is not null && AreEquivalent(previousPrimary, binding))
+        {
+            return;
+        }
+
+        var existingIndex = targetBindings.FindIndex(existing => AreEquivalent(existing, binding));
+        if (existingIndex > 0)
+        {
+            targetBindings.RemoveAt(existingIndex);
+            targetBindings.Insert(0, binding);
+            return;
+        }
+
+        if (targetBindings.Count > 0)
+        {
+            targetBindings[0] = binding;
+        }
+        else
+        {
+            targetBindings.Add(binding);
+        }
+    }
+
+    private void ReplaceFromSnapshot(InputBindingSnapshot snapshot)
+    {
+        _currentBindings.Clear();
+        foreach (var action in snapshot.Actions)
+        {
+            _currentBindings[action.ActionName] = [.. action.Bindings];
+        }
+    }
+
+    private void ResetScopedActionsToDefaults()
+    {
+        if (_allowedActions is null)
+        {
+            _currentBindings.Clear();
+            foreach (var pair in _defaultBindings)
+            {
+                _currentBindings[pair.Key] = [.. pair.Value];
+            }
+
+            return;
+        }
+
+        foreach (var actionName in _allowedActions)
+        {
+            ResetActionCore(actionName);
+        }
+    }
+
+    private void ResetActionCore(string actionName)
+    {
         if (_defaultBindings.TryGetValue(actionName, out var bindings))
         {
             _currentBindings[actionName] = [.. bindings];
@@ -101,14 +380,62 @@ public sealed class InputBindingStore : IInputBindingStore
         _currentBindings.Remove(actionName);
     }
 
-    /// <inheritdoc />
-    public void ResetAll()
+    private IEnumerable<string> EnumerateScopedActionNames()
     {
-        _currentBindings.Clear();
-        foreach (var pair in _defaultBindings)
+        if (_allowedActions is not null)
         {
-            _currentBindings[pair.Key] = [.. pair.Value];
+            return _allowedActions.Order(StringComparer.Ordinal);
         }
+
+        return _currentBindings.Keys
+            .Union(_defaultBindings.Keys, StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+    }
+
+    private bool IsActionAllowed(string actionName)
+    {
+        return _allowedActions is null || _allowedActions.Contains(actionName);
+    }
+
+    private bool IsReservedBinding(InputBindingDescriptor binding)
+    {
+        return _isReserved is not null && _isReserved(binding);
+    }
+
+    private void NotifyIfChanged(InputBindingSnapshot before)
+    {
+        if (!AreSnapshotsEqual(before, ExportSnapshot()))
+        {
+            BindingsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static HashSet<string>? BuildAllowedActions(IReadOnlyCollection<string>? allowedActions)
+    {
+        if (allowedActions is null)
+        {
+            return null;
+        }
+
+        var set = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var actionName in allowedActions)
+        {
+            if (!string.IsNullOrWhiteSpace(actionName))
+            {
+                set.Add(actionName);
+            }
+        }
+
+        return set;
+    }
+
+    private static InputBindingDescriptor? GetPrimaryBinding(
+        Dictionary<string, List<InputBindingDescriptor>> source,
+        string actionName)
+    {
+        return source.TryGetValue(actionName, out var bindings) && bindings.Count > 0
+            ? bindings[0]
+            : null;
     }
 
     private static Dictionary<string, List<InputBindingDescriptor>> ToDictionary(InputBindingSnapshot snapshot)
@@ -176,7 +503,8 @@ public sealed class InputBindingStore : IInputBindingStore
     {
         foreach (var pair in _currentBindings)
         {
-            if (string.Equals(pair.Key, excludedActionName, StringComparison.Ordinal))
+            if (string.Equals(pair.Key, excludedActionName, StringComparison.Ordinal) ||
+                !IsActionAllowed(pair.Key))
             {
                 continue;
             }

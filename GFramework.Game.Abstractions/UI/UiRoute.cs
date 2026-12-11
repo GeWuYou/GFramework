@@ -31,3 +31,9 @@ public class UiRoute<TArgs>
         get;
     }
 }
+
+/// <summary>Identifies a registered page or window that opens without caller arguments.</summary>
+/// <param name="key">Stable diagnostic and registration identifier.</param>
+/// <param name="options">Presentation policy; defaults to a page with normal navigation history.</param>
+public sealed class UiRoute(string key, UiRouteOptions? options = null)
+    : UiRoute<UiNoArgs>(key, options);

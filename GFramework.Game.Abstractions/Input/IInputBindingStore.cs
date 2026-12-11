@@ -13,6 +13,11 @@ namespace GFramework.Game.Abstractions.Input;
 public interface IInputBindingStore
 {
     /// <summary>
+    ///     当任一动作绑定因写入、重绑、差量覆盖或重置而实际发生变化时触发。
+    /// </summary>
+    event EventHandler? BindingsChanged;
+
+    /// <summary>
     ///     获取指定动作的当前绑定。
     /// </summary>
     /// <param name="actionName">动作名称。</param>
@@ -32,12 +37,39 @@ public interface IInputBindingStore
     void ImportSnapshot(InputBindingSnapshot snapshot);
 
     /// <summary>
+    ///     非破坏性地合并给定快照中出现的动作绑定，保留快照未列出的现有动作。
+    /// </summary>
+    /// <param name="snapshot">包含待合并动作的局部或全量快照。</param>
+    void MergeSnapshot(InputBindingSnapshot snapshot);
+
+    /// <summary>
     ///     把指定绑定设置为动作的主绑定。
     /// </summary>
     /// <param name="actionName">动作名称。</param>
     /// <param name="binding">新绑定。</param>
     /// <param name="swapIfTaken">是否在冲突时交换已占用绑定。</param>
     void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true);
+
+    /// <summary>
+    ///     尝试把指定绑定设置为动作的主绑定，并返回包含变更标志、互换动作与原绑定的结构化结果。
+    /// </summary>
+    /// <param name="actionName">动作名称。</param>
+    /// <param name="binding">新绑定。</param>
+    /// <param name="swapIfTaken">是否在冲突时交换已占用绑定。</param>
+    /// <returns>结构化重绑结果。</returns>
+    InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true);
+
+    /// <summary>
+    ///     导出当前相对默认绑定的非默认主绑定差量映射（受可选作用域限制）。
+    /// </summary>
+    /// <returns>仅包含偏离默认主绑定的动作覆盖字典。</returns>
+    IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides();
+
+    /// <summary>
+    ///     将作用域内动作恢复默认后应用给定的主绑定差量覆盖，同时保持非作用域动作不被破坏。
+    /// </summary>
+    /// <param name="overrides">动作名到主绑定描述的差量映射。</param>
+    void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides);
 
     /// <summary>
     ///     将指定动作恢复为默认绑定。

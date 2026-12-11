@@ -329,6 +329,127 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证受作用域与保留键保护的 <see cref="GodotInputBindingStore" /> 仅增量回写变更动作，并仅在真实变更时触发 <see cref="GodotInputBindingStore.BindingsChanged" />。
+    /// </summary>
+    [Test]
+    public void ScopedRebind_Merge_And_Overrides_Should_WriteMinimalChangesAndRaiseEventsOnlyOnMutation()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyD = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var keySpace = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:32", "Space");
+        var keyEsc = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194305", "Escape");
+
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("move_left", [keyA]),
+                new InputActionBinding("move_right", [keyD]),
+                new InputActionBinding("ui_accept", [keySpace]),
+            ]));
+        var store = new GodotInputBindingStore(
+            backend,
+            new InputRebindOptions
+            {
+                AllowedActions = ["move_left", "move_right"],
+                IsReserved = static b => string.Equals(b.Code, "key:4194305", StringComparison.Ordinal),
+            });
+
+        var eventCount = 0;
+        store.BindingsChanged += (_, _) => eventCount++;
+
+        // Read-only queries must not fire BindingsChanged even though they sync from backend.
+        _ = store.GetBindings("move_left");
+        _ = store.ExportSnapshot();
+        var rejected = store.TrySetPrimaryBinding("move_left", keyEsc);
+
+        var applied = store.TrySetPrimaryBinding("move_left", keyQ);
+        var exportedOverrides = store.ExportOverrides();
+        store.ResetAll();
+        store.ApplyOverrides(exportedOverrides);
+        store.MergeSnapshot(new InputBindingSnapshot([new InputActionBinding("move_right", [keyA])]));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rejected.Changed, Is.False);
+            Assert.That(applied.Changed, Is.True);
+            Assert.That(exportedOverrides.Count, Is.EqualTo(1));
+            Assert.That(exportedOverrides["move_left"].Code, Is.EqualTo("key:81"));
+            Assert.That(store.GetBindings("move_left").Bindings[0].Code, Is.EqualTo("key:81"));
+            Assert.That(store.GetBindings("move_right").Bindings[0].Code, Is.EqualTo("key:65"));
+            Assert.That(store.GetBindings("ui_accept").Bindings[0].Code, Is.EqualTo("key:32"));
+            Assert.That(backend.UpdatedActions, Does.Not.Contain("ui_accept"));
+            Assert.That(eventCount, Is.EqualTo(4));
+        });
+    }
+
+    /// <summary>
+    ///     验证通过 <see cref="GodotInputBindingStore.MergeSnapshot" /> 临时新增的运行时动作，
+    ///     在 <see cref="GodotInputBindingStore.ApplyOverrides" /> 恢复默认时也会从底层后端一并清理，不再回流复活。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_WhenRuntimeMergedActionRemoved_Should_ResetRemovedActionInBackend()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyF9 = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194340", "F9");
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot([new InputActionBinding("move_left", [keyA])]));
+        var store = new GodotInputBindingStore(backend);
+
+        store.MergeSnapshot(new InputBindingSnapshot([new InputActionBinding("runtime_temp", [keyF9])]));
+        Assert.That(store.GetBindings("runtime_temp").Bindings, Has.Count.EqualTo(1));
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal));
+
+        var snapshot = store.ExportSnapshot();
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshot.Actions.Any(a => string.Equals(a.ActionName, "runtime_temp", StringComparison.Ordinal)), Is.False);
+            Assert.That(backend.GetBindings("runtime_temp"), Is.Empty);
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotInputBindingStore.ApplyOverrides" /> 遇到保留键时保持现有自定义绑定不变，
+    ///     不回写后端也不触发 <see cref="GodotInputBindingStore.BindingsChanged" />。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_WhenReservedKeyPresent_Should_PreserveCustomBindingWithoutBackendWrite()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var keyEsc = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194305", "Escape");
+
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot([new InputActionBinding("move_left", [keyA])]));
+        var store = new GodotInputBindingStore(
+            backend,
+            new InputRebindOptions
+            {
+                AllowedActions = ["move_left"],
+                IsReserved = static b => string.Equals(b.Code, "key:4194305", StringComparison.Ordinal),
+            });
+
+        _ = store.TrySetPrimaryBinding("move_left", keyQ);
+        var writesBefore = backend.UpdatedActions.Count;
+        var eventsAfterRebind = 0;
+        store.BindingsChanged += (_, _) => eventsAfterRebind++;
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["move_left"] = keyEsc,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("move_left").Bindings[0].Code, Is.EqualTo("key:81"));
+            Assert.That(backend.GetBindings("move_left")[0].Code, Is.EqualTo("key:81"));
+            Assert.That(backend.UpdatedActions.Count, Is.EqualTo(writesBefore));
+            Assert.That(eventsAfterRebind, Is.Zero);
+        });
+    }
+
+    /// <summary>
     ///     测试用的纯托管 InputMap 后端。
     /// </summary>
     /// <remarks>
@@ -363,7 +484,7 @@ public sealed class GodotInputBindingStoreTests
         /// <summary>
         ///     获取调用过 <see cref="SetBindings" /> 的动作名称记录。
         /// </summary>
-        public IReadOnlyList<string> UpdatedActions => _updatedActions;
+        public List<string> UpdatedActions => _updatedActions;
 
         /// <inheritdoc />
         public void SetBindings(string actionName, IReadOnlyList<InputBindingDescriptor> bindings)

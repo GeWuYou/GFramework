@@ -41,11 +41,18 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
 #if NET9_0_OR_GREATER
     // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _migrationMapLock = new();
+    private readonly System.Threading.Lock _saveCoalesceLock = new();
 #else
     // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
     private readonly object _migrationMapLock = new();
+    private readonly object _saveCoalesceLock = new();
 #endif
     private readonly ConcurrentDictionary<(Type type, int from), ISettingsMigration> _migrations = new();
+    private readonly SemaphoreSlim _saveExecutionGate = new(1, 1);
+    private readonly AsyncLocal<bool> _inSaveExecution = new();
+    private long _requestedSaveRevision;
+    private long _completedSaveRevision;
+    private TaskCompletionSource? _activeSaveCycle;
     private volatile bool _initialized;
 
     private readonly IDataLocationProvider _locationProvider = locationProvider ?? throw new ArgumentNullException(nameof(locationProvider));
@@ -257,8 +264,10 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     ///     将所有 Settings Data 持久化。
     /// </summary>
     /// <remarks>
-    ///     在进入异步仓储写入前，通过宿主调度器捕获脱离实时对象的独立快照，
-    ///     避免后台序列化期间与主线程上的设置修改产生数据竞争。
+    ///     所有显式 <see cref="SaveAllAsync" /> 与合并保存循环共享同一执行门控 <see cref="_saveExecutionGate" />，
+    ///     确保“宿主线程捕获快照 -> 异步仓储持久化”完整区间严格串行，避免并发写盘以旧快照覆盖新状态。
+    ///     同链路仓储回调内禁止同步重入 <see cref="SaveAllAsync" />（将立即抛出 <see cref="InvalidOperationException" /> 防止门控自锁；
+    ///     如需追加写盘请调用 <see cref="RequestSaveAsync" />）；<see cref="SettingsSavedAllEvent" /> 在释放门控后触发。
     ///     快照优先通过 <see cref="ICloneable.Clone" /> 生成，否则通过公开无参构造函数（或值类型默认值实例化）与
     ///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 生成。
     /// </remarks>
@@ -267,20 +276,165 @@ public class SettingsModel<TRepository>(IDataLocationProvider locationProvider, 
     ///     某个已注册的非值类型设置数据既未实现 <see cref="ICloneable" /> 也无公开无参构造函数时抛出。
     /// </exception>
     /// <exception cref="InvalidOperationException">
-    ///     某个实现 <see cref="ICloneable" /> 的设置数据类型返回了 <see langword="null" />、实时实例本身或不兼容类型时抛出。
+    ///     在活动保存回调链路中同步重入 <see cref="SaveAllAsync" />，或某个实现 <see cref="ICloneable" /> 的设置数据类型返回了
+    ///     <see langword="null" />、实时实例本身或不兼容类型时抛出。
     /// </exception>
     public async Task SaveAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        (IDataLocation location, IData data)[] items = [];
-        await _dispatcher.InvokeAsync(() =>
+        if (_inSaveExecution.Value)
         {
-            items = CaptureSaveItems();
-            return Task.CompletedTask;
-        }, cancellationToken).ConfigureAwait(false);
+            throw new InvalidOperationException(
+                "Reentrant SaveAllAsync calls are not allowed from inside an active settings save callback; use RequestSaveAsync instead.");
+        }
 
-        await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
+        await _saveExecutionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _inSaveExecution.Value = true;
+        try
+        {
+            (IDataLocation location, IData data)[] items = [];
+            await _dispatcher.InvokeAsync(() =>
+            {
+                items = CaptureSaveItems();
+                return Task.CompletedTask;
+            }, cancellationToken).ConfigureAwait(false);
+
+            await DataRepository.SaveAllAsync(items, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _inSaveExecution.Value = false;
+            _saveExecutionGate.Release();
+        }
+
         ObserverNotification.Notify(publishEvent, (object)new SettingsSavedAllEvent(), _logger);
+    }
+
+    /// <inheritdoc />
+    public Task RequestSaveAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Task cycleTask;
+        lock (_saveCoalesceLock)
+        {
+            _requestedSaveRevision++;
+            cycleTask = EnsureCoalescedSaveCycleLocked();
+        }
+
+        return cancellationToken.CanBeCanceled ? cycleTask.WaitAsync(cancellationToken) : cycleTask;
+    }
+
+    /// <inheritdoc />
+    public Task FlushAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        Task? cycleTask;
+        lock (_saveCoalesceLock)
+        {
+            if (_activeSaveCycle is not null)
+            {
+                cycleTask = _activeSaveCycle.Task;
+            }
+            else if (_requestedSaveRevision != _completedSaveRevision)
+            {
+                cycleTask = EnsureCoalescedSaveCycleLocked();
+            }
+            else
+            {
+                cycleTask = null;
+            }
+        }
+
+        if (cycleTask is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return cancellationToken.CanBeCanceled ? cycleTask.WaitAsync(cancellationToken) : cycleTask;
+    }
+
+    /// <summary>
+    ///     在已持有 <see cref="_saveCoalesceLock" /> 的前提下确保存在唯一的活动合并保存循环。
+    /// </summary>
+    /// <remarks>
+    ///     必须在锁内完成空判断、赋值与启动，保证任何时刻至多只有一个后台写盘循环在运行，
+    ///     防止并发调用方在旧循环刚退出与新循环创建之间产生双重写盘或漏写修订的竞态。
+    /// </remarks>
+    /// <returns>当前活动保存周期的共享完成任务。</returns>
+    private Task EnsureCoalescedSaveCycleLocked()
+    {
+        if (_activeSaveCycle is not null)
+        {
+            return _activeSaveCycle.Task;
+        }
+
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _activeSaveCycle = completion;
+        _ = RunCoalescedSaveLoopAsync(completion);
+        return completion.Task;
+    }
+
+    /// <summary>
+    ///     串行消费合并保存修订队列，直至所有新提交的修改均成功持久化，或在写入失败时保留脏修订供后续重试。
+    /// </summary>
+    /// <remarks>
+    ///     核心不变量：
+    ///     1. 每轮写入前在锁内快照目标修订号 <c>targetRevision</c>；只有当 <see cref="SaveAllAsync" /> 成功返回后，
+    ///        才在锁内推进 <see cref="_completedSaveRevision" />，确保写入中发生的后续修改不会被误记为已落盘。
+    ///     2. 仅当锁内观察到 <c>_requestedSaveRevision == _completedSaveRevision</c> 时才清空 <see cref="_activeSaveCycle" /> 并退出，
+    ///        因此等待中的调用方拿到的任务必然覆盖其提交的修订。
+    ///     3. 若某轮写入抛出异常，锁内清空 <see cref="_activeSaveCycle" /> 但刻意不推进 <see cref="_completedSaveRevision" />，
+    ///        使失败状态通过 <paramref name="completion" /> 暴露给当前等待者，同时保留未落盘修订以便后续 <see cref="FlushAsync" /> 或 <see cref="RequestSaveAsync" /> 重试。
+    /// </remarks>
+    /// <param name="completion">本轮合并保存周期共享的完成源。</param>
+    private async Task RunCoalescedSaveLoopAsync(TaskCompletionSource completion)
+    {
+        // 在独立的异步执行上下文中清除重入标记，允许仓储回调内通过 RequestSaveAsync 安全预约后续落盘。
+        _inSaveExecution.Value = false;
+        try
+        {
+            while (true)
+            {
+                long targetRevision;
+                lock (_saveCoalesceLock)
+                {
+                    if (_requestedSaveRevision == _completedSaveRevision)
+                    {
+                        _activeSaveCycle = null;
+                        break;
+                    }
+
+                    targetRevision = _requestedSaveRevision;
+                }
+
+                // 已受理的写盘循环使用 CancellationToken.None 跑完，避免单个等待者取消导致落盘中断。
+                await SaveAllAsync(CancellationToken.None).ConfigureAwait(false);
+
+                lock (_saveCoalesceLock)
+                {
+                    _completedSaveRevision = targetRevision;
+                    if (_requestedSaveRevision == _completedSaveRevision)
+                    {
+                        _activeSaveCycle = null;
+                        break;
+                    }
+                }
+            }
+
+            completion.TrySetResult();
+        }
+        catch (Exception exception)
+        {
+            // 仅释放当前周期引用而不推进 _completedSaveRevision，保留脏状态以支持后续 FlushAsync 重试。
+            lock (_saveCoalesceLock)
+            {
+                _activeSaveCycle = null;
+            }
+
+            completion.TrySetException(exception);
+        }
     }
 
     /// <summary>

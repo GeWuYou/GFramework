@@ -18,3 +18,7 @@ Initialize `LocalizationManager` on startup and call `GetText("menu", "play")` f
 ## Switch languages {#switch}
 
 Call `SetLanguage` to switch languages. Keep the callback you register for language changes so the view can call `UnsubscribeFromLanguageChange` when it closes. Use `GetString` for dynamic text and register formatters as needed.
+
+## Deferred structured messages {#structured-messages}
+
+Use `LocalizedMessage` and `LocalizedMessageArg` from `GFramework.Core.Abstractions.Localization` when pure domain logic or multiplayer protocols must carry translatable messages without binding to a specific language or engine. Messages hold an immutable key and ordered primitive or nested message arguments, support `LocalizedMessage.Join` for template-based composition, and are resolved at the display boundary using `LocalizedMessageArg.ToFormatValue`.

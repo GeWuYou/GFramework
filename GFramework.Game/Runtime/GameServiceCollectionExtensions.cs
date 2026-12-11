@@ -47,6 +47,41 @@ public static class GameServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    ///     Registers one UI service with a deferred route configuration callback that receives the built <see cref="IServiceProvider" />.
+    /// </summary>
+    /// <remarks>
+    ///     Services that themselves depend on <see cref="IUiService" /> (such as a top-level application coordinator)
+    ///     should be resolved lazily inside each route's view factory rather than eagerly inside <paramref name="configureRoutes" />,
+    ///     preventing circular dependency resolution during <see cref="IUiService" /> construction.
+    /// </remarks>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configureRoutes">Callback populating the <see cref="UiRegistry" /> using the container provider.</param>
+    /// <param name="host">Native mounting and focus host, kept alive until service disposal.</param>
+    /// <param name="dispatcher">Host operation dispatcher.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddGameUi(
+        this IServiceCollection services,
+        Action<UiRegistry, IServiceProvider> configureRoutes,
+        IUiHost host,
+        IGameDispatcher dispatcher)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configureRoutes);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(IUiService)))
+            throw new InvalidOperationException("A UI service is already registered in this collection.");
+        services.AddSingleton<IUiService>(provider =>
+        {
+            var routes = new UiRegistry();
+            configureRoutes(routes, provider);
+            return new UiService(routes, host, dispatcher,
+                provider.GetService<IPauseStackManager>(), provider.GetService<ILogger<UiService>>(), provider.GetServices<IUiGuard>());
+        });
+        return services;
+    }
+
     /// <summary>Registers one scene navigator whose host and factory remain caller-owned.</summary>
     /// <param name="services">Service collection.</param>
     /// <param name="factory">Native scene factory.</param>
@@ -63,6 +98,35 @@ public static class GameServiceCollectionExtensions
             throw new InvalidOperationException("A scene navigator is already registered in this collection.");
         services.AddSingleton<ISceneRouter>(provider =>
             new SceneRouter(factory, root, dispatcher, provider.GetService<ILogger<SceneRouter>>()));
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers one cross-layer scene transition coordinator, respecting an explicitly registered implementation.
+    /// </summary>
+    /// <param name="services">Service collection.</param>
+    /// <param name="curtain">Optional presentation curtain (e.g., fade or shader wipe) owned by the caller.</param>
+    /// <param name="defaultSkipAnimation">
+    ///     When <see langword="true" />, transitions bypass curtain animations by default (for headless or smoke runs).
+    /// </param>
+    /// <param name="dispatcher">
+    ///     Optional host dispatcher ensuring curtain and transition callbacks execute on the owning thread.
+    ///     When omitted, the coordinator resolves an optional <see cref="IGameDispatcher" /> from DI or preserves caller context.
+    /// </param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddSceneTransitionCoordinator(
+        this IServiceCollection services,
+        ISceneTransitionCurtain? curtain = null,
+        bool defaultSkipAnimation = false,
+        IGameDispatcher? dispatcher = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<ISceneTransitionCoordinator>(provider =>
+            new SceneTransitionCoordinator(
+                curtain,
+                defaultSkipAnimation,
+                provider.GetService<ILogger<SceneTransitionCoordinator>>(),
+                dispatcher ?? provider.GetService<IGameDispatcher>()));
         return services;
     }
 }

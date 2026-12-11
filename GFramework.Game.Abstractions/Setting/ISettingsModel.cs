@@ -100,6 +100,24 @@ public interface ISettingsModel
     Task SaveAllAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     请求以合并写盘方式保存所有设置数据。
+    /// </summary>
+    /// <remarks>
+    ///     当高频修改（如连续拖动音量滑块）触发多次请求时，仅保持单一串行写入循环，
+    ///     并将等待期间的所有新修改合并为一次后续快照写入，避免队列堆积。
+    /// </remarks>
+    /// <param name="cancellationToken">取消调用方的等待；已受理的写入循环仍会继续完成以保护数据一致性。</param>
+    /// <returns>在至少覆盖本次请求修订的写入完成后完成的任务。</returns>
+    Task RequestSaveAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     等待当前进行中的合并保存循环完成；若存在尚未持久化的待写修订（例如上次写入失败后），则立即发起一次写入并等待完成。
+    /// </summary>
+    /// <param name="cancellationToken">取消调用方的等待。</param>
+    /// <returns>所有已请求设置修订均已落盘后完成的任务。</returns>
+    Task FlushAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     应用所有设置
     /// </summary>
     /// <returns>异步操作任务</returns>
