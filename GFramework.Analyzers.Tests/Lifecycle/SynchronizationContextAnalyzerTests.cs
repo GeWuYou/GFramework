@@ -137,4 +137,68 @@ public sealed class SynchronizationContextAnalyzerTests
 
         Assert.That(diagnostics, Is.Empty);
     }
+
+    /// <summary>
+    ///     Verifies that <c>ConfigureAwait(false)</c> inside <c>SceneBehaviorBase&lt;T&gt;</c> and
+    ///     <c>GodotUiView</c> subtypes reports <c>GF_Life_003</c>, while explicit file opt-out suppresses it.
+    /// </summary>
+    [Test]
+    public async Task ConfigureAwaitFalseInSceneBehaviorAndGodotUiView_ReportsGFLife003UnlessOptedOut()
+    {
+        const string hostWrappersSource = """
+            using System.Threading.Tasks;
+            using GFramework.Godot.Scene;
+            using GFramework.Godot.UI;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class MenuSceneBehavior : SceneBehaviorBase<Node>
+            {
+                public async Task LoadAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+
+            public sealed class CustomUiView : GodotUiView
+            {
+                public async Task OpenAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string optOutSource = """
+            using System.Threading.Tasks;
+            using GFramework.Godot.Scene;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class BackgroundSceneBehavior : SceneBehaviorBase<Node>
+            {
+                public async Task RunAsync()
+                {
+                    await Task.Delay(1).ConfigureAwait(false);
+                }
+            }
+            """;
+        const string config = """
+            root = true
+            [game/BackgroundSceneBehavior.cs]
+            gframework_arch.require_synchronization_context = false
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs),
+                ("game/HostWrappers.cs", hostWrappersSource),
+                ("game/BackgroundSceneBehavior.cs", optOutSource),
+            ],
+            config).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(2));
+        Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext, StringComparison.Ordinal)), Is.True);
+    }
 }

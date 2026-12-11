@@ -145,5 +145,15 @@ internal static class GFrameworkTestStubs
         {
             public class Array<T> { }
         }
+
+        namespace GFramework.Godot.Scene
+        {
+            public abstract class SceneBehaviorBase<T> where T : global::Godot.Node { }
+        }
+
+        namespace GFramework.Godot.UI
+        {
+            public class GodotUiView { }
+        }
         """;
 }
