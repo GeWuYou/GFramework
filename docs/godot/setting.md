@@ -43,3 +43,20 @@ if (result.Changed)
     await settings.FlushAsync(cancellationToken);
 }
 ```
+
+## Runtime localization and audio service wiring
+
+- **`GodotLocalizationService`**: create the service in your composition root and pass it to `GodotLocalizationSettings(model, localizationMap, localization)` so applying settings updates `TranslationServer`, `.NET` `CultureInfo`, and `LocaleChanged` together while supporting `LocalizedMessage` formatting.
+
+```csharp
+var localizationMap = new LocalizationMap();
+var localization = new GodotLocalizationService(new GodotLocalizationOptions
+{
+    DefaultLocale = "zh_CN",
+    LocalizationMap = localizationMap,
+});
+localization.SetLocale(localization.CurrentLocale);
+model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
+```
+
+- **`GodotAudioService` and `GodotUiAudioBinder`**: attach `GodotAudioService` to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, pitch jitter), equal-power dual-voice BGM crossfades, and ambient beds, and wire UI buttons idempotently with `GodotUiAudioBinder.AttachTree(rootControl, audio)`.

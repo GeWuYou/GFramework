@@ -1,0 +1,243 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Godot.Host;
+
+/// <summary>
+///     协调 Godot 根宿主的单次启动、互斥异步动作观测与共享优雅关闭流程。
+/// </summary>
+/// <remarks>
+///     该协调器不直接依赖任何 Godot 原生节点，可在纯托管单元测试中验证所有状态迁移；
+///     在 Godot 主线程使用时通过 <c>ConfigureAwait(true)</c> 保持回调继续运行于宿主同步上下文。
+/// </remarks>
+public sealed class GodotHostLifecycle
+{
+    private Task? _shutdownTask;
+    private bool _failureNotified;
+
+    /// <summary>
+    ///     获取一个值，指示宿主启动流程是否已发起。
+    /// </summary>
+    public bool IsStarted
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
+    ///     获取一个值，指示宿主启动任务是否已发起且执行完成。
+    /// </summary>
+    public bool IsStartupCompleted => IsStarted && StartupTask.IsCompleted;
+
+    /// <summary>
+    ///     获取一个值，指示宿主是否正在执行优雅关闭流程。
+    /// </summary>
+    public bool IsClosing
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
+    ///     获取一个值，指示当前是否仍有受控异步动作在执行。
+    /// </summary>
+    public bool IsActionRunning => !CurrentActionTask.IsCompleted;
+
+    /// <summary>
+    ///     获取宿主退出码；发生未处理异常时自动置为非零（默认 <c>1</c>）。
+    /// </summary>
+    public int ExitCode
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
+    ///     获取一个值，指示生命周期边界是否已观测到至少一次未处理异常。
+    /// </summary>
+    public bool HasFailed => LastError is not null;
+
+    /// <summary>
+    ///     获取最近一次在宿主边界捕获到的异常。
+    /// </summary>
+    public Exception? LastError
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
+    ///     获取当前启动任务；尚未启动时为已完成任务。
+    /// </summary>
+    public Task StartupTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    ///     获取当前正在执行的受控动作任务；空闲时为已完成任务。
+    /// </summary>
+    public Task CurrentActionTask { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    ///     当宿主边界首次捕获未处理异常时触发（仅触发一次，便于展示错误覆盖层或触发降级退出）。
+    /// </summary>
+    public event EventHandler<HostFailureEventArgs>? FailureObserved;
+
+    /// <summary>
+    ///     当关闭确认通过且即将执行正式销毁回调时触发。
+    /// </summary>
+    public event EventHandler? ShutdownStarting;
+
+    /// <summary>
+    ///     当优雅关闭流程完成并准备退出宿主进程时触发，事件参数包含最终退出码。
+    /// </summary>
+    public event EventHandler<HostShutdownEventArgs>? ShutdownCompleted;
+
+    /// <summary>
+    ///     发起宿主单次异步启动流程并在安全边界内观测其异常。
+    /// </summary>
+    /// <param name="startupAction">执行宿主服务与架构初始化的异步委托。</param>
+    /// <returns>受观测的启动任务。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="startupAction" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">宿主启动流程已发起时抛出。</exception>
+    public Task StartAsync(Func<Task> startupAction)
+    {
+        ArgumentNullException.ThrowIfNull(startupAction);
+        if (IsStarted)
+        {
+            throw new InvalidOperationException("Host startup has already been initiated.");
+        }
+
+        IsStarted = true;
+        StartupTask = ObserveAsync(startupAction);
+        return StartupTask;
+    }
+
+    /// <summary>
+    ///     尝试在宿主动作边界上调度一个互斥异步操作。
+    /// </summary>
+    /// <param name="action">要执行的异步动作委托。</param>
+    /// <returns>满足准入条件并已调度时返回 <see langword="true" />；若正在关闭、已失败、尚未完成启动或已有动作运行中则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="action" /> 为 <see langword="null" /> 时抛出。</exception>
+    public bool TryRequestAction(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (IsClosing || ExitCode != 0 || !IsStartupCompleted || !CurrentActionTask.IsCompleted)
+        {
+            return false;
+        }
+
+        CurrentActionTask = ObserveAsync(action);
+        return true;
+    }
+
+    /// <summary>
+    ///     等待宿主启动任务完成。
+    /// </summary>
+    /// <returns>表示启动完成的任务。</returns>
+    public Task WaitForStartupAsync() => StartupTask;
+
+    /// <summary>
+    ///     等待当前受控异步动作完成。
+    /// </summary>
+    /// <returns>表示当前动作完成的任务。</returns>
+    public Task WaitForCurrentActionAsync() => CurrentActionTask;
+
+    /// <summary>
+    ///     显式设置宿主退出码（例如受控冒烟或命令行校验失败时）。
+    /// </summary>
+    /// <param name="exitCode">进程退出码。</param>
+    public void SetExitCode(int exitCode)
+    {
+        ExitCode = exitCode;
+    }
+
+    /// <summary>
+    ///     在宿主错误观测边界内执行异步委托，捕获异常、标记非零退出码并在首次失败时通知订阅方。
+    /// </summary>
+    /// <param name="action">要观测执行的异步委托。</param>
+    /// <returns>始终正常完成的观测任务。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="action" /> 为 <see langword="null" /> 时抛出。</exception>
+    public async Task ObserveAsync(Func<Task> action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            RecordFailure(ex);
+        }
+    }
+
+    /// <summary>
+    ///     请求执行共享的优雅关闭流程；重复调用复用同一个关闭任务，且支持通过确认回调取消关闭。
+    /// </summary>
+    /// <param name="confirmShutdownAsync">可选的关闭前确认回调；返回 <see langword="false" /> 时取消本次关闭并恢复宿主可交互状态。</param>
+    /// <param name="shutdownCoreAsync">执行架构销毁与宿主服务释放的核心异步回调。</param>
+    /// <param name="completeQuit">全部清理完成后执行的最终退出回调（接收最终 <see cref="ExitCode" />）。</param>
+    /// <returns>表示本次关闭流程完成的共享任务。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="shutdownCoreAsync" /> 为 <see langword="null" /> 时抛出。</exception>
+    public Task RequestShutdownAsync(
+        Func<Task<bool>>? confirmShutdownAsync,
+        Func<Task> shutdownCoreAsync,
+        Action<int>? completeQuit = null)
+    {
+        ArgumentNullException.ThrowIfNull(shutdownCoreAsync);
+        IsClosing = true;
+        return _shutdownTask ??= RunShutdownAsync(confirmShutdownAsync, shutdownCoreAsync, completeQuit);
+    }
+
+    private async Task RunShutdownAsync(
+        Func<Task<bool>>? confirmShutdownAsync,
+        Func<Task> shutdownCoreAsync,
+        Action<int>? completeQuit)
+    {
+        await StartupTask.ConfigureAwait(true);
+        await CurrentActionTask.ConfigureAwait(true);
+
+        if (confirmShutdownAsync is not null)
+        {
+            var proceed = true;
+            await ObserveAsync(async () =>
+            {
+                proceed = await confirmShutdownAsync().ConfigureAwait(true);
+            }).ConfigureAwait(true);
+
+            if (!proceed)
+            {
+                IsClosing = false;
+                _shutdownTask = null;
+                return;
+            }
+        }
+
+        ShutdownStarting?.Invoke(this, EventArgs.Empty);
+        await ObserveAsync(shutdownCoreAsync).ConfigureAwait(true);
+        ShutdownCompleted?.Invoke(this, new HostShutdownEventArgs(ExitCode));
+        completeQuit?.Invoke(ExitCode);
+    }
+
+    private void RecordFailure(Exception exception)
+    {
+        if (ExitCode == 0)
+        {
+            ExitCode = 1;
+        }
+
+        LastError = exception;
+        if (_failureNotified)
+        {
+            return;
+        }
+
+        _failureNotified = true;
+        try
+        {
+            FailureObserved?.Invoke(this, new HostFailureEventArgs(exception));
+        }
+        catch (Exception)
+        {
+            // 故障呈现订阅方自身失败不得中断宿主观测边界与后续优雅退出。
+        }
+    }
+}

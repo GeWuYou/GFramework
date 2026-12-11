@@ -1,0 +1,195 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using GFramework.Godot.Audio;
+
+namespace GFramework.Godot.Tests.Audio;
+
+/// <summary>
+///     验证 <see cref="AudioVoicePool" />、<see cref="AudioDualVoiceCrossfader" /> 与 <see cref="AudioAmbientFader" />
+///     的声道隔离、限流、优先级抢占、等功率交叉淡入淡出及环境音平滑切轨行为。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class GodotAudioCoreTests
+{
+    /// <summary>
+    ///     验证声道池按组隔离并发槽、执行限流、优先复用空闲槽，并在满载时仅抢占不高于请求优先级的槽位。
+    /// </summary>
+    [Test]
+    public void AudioVoicePool_Should_IsolateGroupsThrottleAndPreemptByPriority()
+    {
+        var playing = new bool[4];
+        ulong now = 100;
+        var pool = new AudioVoicePool(
+            [
+                new AudioVoiceGroupConfig(AudioVoiceGroups.Combat, 2, "SFX"),
+                new AudioVoiceGroupConfig(AudioVoiceGroups.Interface, 2, "UI"),
+            ],
+            () => now,
+            index => playing[index],
+            pitchRngSeed: 0x12345678u);
+
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("shot", AudioVoiceGroups.Combat, Priority: 1, MinIntervalMsec: 50, PitchJitter: 0.07f), out var ch0, out var pitch0), Is.True);
+        playing[ch0] = true;
+
+        // 冷却窗口内重复请求被限流。
+        now = 120;
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("shot", AudioVoiceGroups.Combat, Priority: 1, MinIntervalMsec: 50), out _, out _), Is.False);
+
+        // 冷却过后分配第二个战斗槽，且不影响界面槽。
+        now = 160;
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("explosion", AudioVoiceGroups.Combat, Priority: 2), out var ch1, out _), Is.True);
+        playing[ch1] = true;
+
+        // 战斗组满载时低优先级请求不得抢占高优先级槽，但同等或更高优先级允许抢占。
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("spark", AudioVoiceGroups.Combat, Priority: 0), out _, out _), Is.False);
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("crit", AudioVoiceGroups.Combat, Priority: 1), out var preempted, out _), Is.True);
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("click", AudioVoiceGroups.Interface), out var uiCh, out _), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ch0, Is.EqualTo(0));
+            Assert.That(ch1, Is.EqualTo(1));
+            Assert.That(preempted, Is.EqualTo(0));
+            Assert.That(uiCh, Is.EqualTo(2));
+            Assert.That(pitch0, Is.InRange(0.93f, 1.07f));
+            Assert.That(pool.GetChannelDefaultBus(uiCh), Is.EqualTo("UI"));
+        });
+    }
+
+    /// <summary>
+    ///     验证双声道 BGM 交叉淡入淡出满足等功率中点增益、支持双槽占满时挂起第三首目标并在淡出完成后自动续切。
+    /// </summary>
+    [Test]
+    public void AudioDualVoiceCrossfader_Should_UseEqualPowerCurveAndQueuePendingTrack()
+    {
+        var sink = new FakeMusicSink();
+        var fader = new AudioDualVoiceCrossfader(sink, silentDb: -72f, defaultCrossfadeSeconds: 1f, defaultStopFadeSeconds: 0.25f);
+
+        fader.RequestTrack("menu", targetGainDb: 0f);
+        fader.Update(1f);
+        Assert.That(sink.Volumes[0], Is.EqualTo(0f).Within(0.01f));
+
+        // 切至 battle，推进到中点 0.5s：等功率曲线下双声道各自约为 sqrt(0.5) => ~-3.01 dB，高于线性中点 -6.02 dB。
+        fader.RequestTrack("battle", targetGainDb: 0f);
+        fader.Update(0.5f);
+        var midpointDb = sink.Volumes[1];
+
+        // 双槽都被占用期间再请求 boss，应挂起目标直至 battle 过渡完成释放旧槽后自动续切。
+        fader.RequestTrack("boss", targetGainDb: 0f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(midpointDb, Is.EqualTo(-3.01f).Within(0.15f));
+            Assert.That(fader.RequestedTrack, Is.EqualTo("boss"));
+            Assert.That(fader.ActiveTargetTrack, Is.EqualTo("battle"));
+        });
+
+        fader.Update(0.5f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(sink.StoppedSlots, Does.Contain(0));
+            Assert.That(fader.ActiveTargetTrack, Is.EqualTo("boss"));
+            Assert.That(sink.ActiveTracks[0], Is.EqualTo("boss"));
+        });
+
+        // 淡出至静音应停止全部声道。
+        fader.Update(1f);
+        fader.RequestTrack(trackId: null);
+        fader.Update(0.25f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(fader.IsTransitioning, Is.False);
+            Assert.That(sink.ActiveTracks[0], Is.Null);
+            Assert.That(sink.ActiveTracks[1], Is.Null);
+        });
+    }
+
+    /// <summary>
+    ///     验证环境音淡入淡出控制器按“先淡出旧轨 -> 停止切流 -> 淡入新轨”的顺序执行切轨。
+    /// </summary>
+    [Test]
+    public void AudioAmbientFader_Should_FadeOutSwitchAndFadeInCleanly()
+    {
+        var sink = new FakeAmbientSink();
+        var fader = new AudioAmbientFader(sink, silentDb: -72f, fadeOutRate: 2f, fadeInRate: 2f);
+
+        fader.SetTrack("rain", targetGainDb: -6f);
+        fader.Update(0.1f);
+        fader.Update(0.5f);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fader.ActiveTrack, Is.EqualTo("rain"));
+            Assert.That(fader.CurrentLevel, Is.EqualTo(1f).Within(0.001f));
+            Assert.That(sink.LastVolumeDb, Is.EqualTo(-6f).Within(0.1f));
+        });
+
+        fader.SetTrack("battle_wind", targetGainDb: -3f);
+        fader.Update(0.25f);
+        Assert.That(fader.ActiveTrack, Is.EqualTo("rain"));
+
+        fader.Update(0.3f);
+        Assert.That(fader.ActiveTrack, Is.EqualTo("battle_wind"));
+
+        fader.Update(0.5f);
+        Assert.Multiple(() =>
+        {
+            Assert.That(fader.CurrentLevel, Is.EqualTo(1f).Within(0.001f));
+            Assert.That(sink.LastVolumeDb, Is.EqualTo(-3f).Within(0.1f));
+        });
+
+        fader.Reset();
+        Assert.Multiple(() =>
+        {
+            Assert.That(fader.ActiveTrack, Is.Null);
+            Assert.That(fader.RequestedTrack, Is.Null);
+            Assert.That(sink.LastVolumeDb, Is.EqualTo(-72f));
+        });
+    }
+
+    private sealed class FakeMusicSink : IAudioMusicVoiceSink
+    {
+        public string?[] ActiveTracks { get; } = new string?[2];
+
+        public float[] Volumes { get; } = [-72f, -72f];
+
+        public List<int> StoppedSlots { get; } = [];
+
+        public void StartVoice(int slot, string trackId, float initialVolumeDb)
+        {
+            ActiveTracks[slot] = trackId;
+            Volumes[slot] = initialVolumeDb;
+        }
+
+        public void SetVoiceVolumeDb(int slot, float volumeDb) => Volumes[slot] = volumeDb;
+
+        public void StopVoice(int slot)
+        {
+            ActiveTracks[slot] = null;
+            Volumes[slot] = -72f;
+            StoppedSlots.Add(slot);
+        }
+    }
+
+    private sealed class FakeAmbientSink : IAudioAmbientVoiceSink
+    {
+        public string? ActiveTrack
+        {
+            get;
+            private set;
+        }
+
+        public float LastVolumeDb { get; private set; } = -72f;
+
+        public void StartAmbient(string trackId, float initialVolumeDb)
+        {
+            ActiveTrack = trackId;
+            LastVolumeDb = initialVolumeDb;
+        }
+
+        public void SetAmbientVolumeDb(float volumeDb) => LastVolumeDb = volumeDb;
+
+        public void StopAmbient() => ActiveTrack = null;
+    }
+}
