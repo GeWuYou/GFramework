@@ -5,11 +5,13 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 
 # 应用 Godot 设置 {#overview}
 
-创建[设置模型](../game/setting.md)和位置提供者，使用宿主的调度器装配模型与 `SettingsSystem`。根据实际功能登记 `GodotAudioSettings`、`GodotGraphicsSettings` 或 `GodotLocalizationSettings`。
+创建[设置模型](../game/setting.md)和位置提供者，使用宿主的调度器装配模型与 `SettingsSystem`。根据实际功能登记 `GodotAudioSettings`、`GodotGraphicsSettings`、`GodotLocalizationSettings` 或 `GodotInputBindingsSettings`。
 
-先等待模型加载，再应用到引擎。通过设置 UI 改变数据，在玩家确认时保存。验证项目中实际存在的 Audio Bus、窗口配置及本地化服务。
+先等待模型加载，再应用到引擎。通过设置 UI 改变数据，在玩家确认时保存。验证项目中实际存在的 Audio Bus、窗口配置、输入绑定及本地化服务。
 
-- `GodotGraphicsSettings` 在无头（headless）环境与编辑器嵌入式窗口下不修改窗口几何；切入全屏前记录窗口化尺寸和位置，并在切回窗口模式且分辨率未变更时恢复。
+- `GodotAudioSettings` 支持注入可选 `ILogger<GodotAudioSettings>`，并可通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`）、多音效总线列表（`SfxTargets` 搭配 `AudioBusTarget(Name, BaseDb)`）以及静音底噪阈值（`SilentDb`、`SilenceLinearThreshold`）。
+- `GodotGraphicsSettings` 在无头（headless）环境与编辑器嵌入式窗口下不修改窗口几何；切入全屏前记录窗口化尺寸和位置，并在切回窗口模式且分辨率未变更时恢复，同时钳制超大窗口居中坐标并支持通过 `GodotGraphicsSettingsOptions` 挂载主视口 UI 内容缩放（`ContentScaleFactor`）与应用后回调。
+- `GodotInputBindingsSettings` 将 `InputBindingsSettings` 桥接到 `IInputBindingStore`（如 `GodotInputBindingStore`），在 `ApplyAsync` 应用已保存覆盖并在重绑后通过 `SyncFromStore()` 回写模型。
 - 默认 `LocalizationMap` 同时接受显示名（`简体中文`、`English`）与标准 locale 码（如 `zh_CN`、`zh-CN`、`en`、`en_US`）。
 
 游戏代码见[暂停和设置示例](../tutorials/godot-complete-project.md#pause-settings)。

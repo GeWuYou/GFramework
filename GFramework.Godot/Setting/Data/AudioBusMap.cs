@@ -4,36 +4,98 @@
 namespace GFramework.Godot.Setting.Data;
 
 /// <summary>
-///     音频总线映射设置
-///     定义了游戏中不同音频类型的总线名称配置
+///     音频总线映射设置，定义了游戏中不同音频类型的 Godot 总线名称、基准增益偏移与静音阈值。
 /// </summary>
+/// <remarks>
+///     当 <see cref="SfxTargets" /> 非空时，音效滑块将同步驱动该集合中的所有总线及各自 <see cref="AudioBusTarget.BaseDb" />；
+///     否则回退到单一总线 <see cref="Sfx" /> 与 <see cref="SfxBaseDb" />，保持与旧版配置完全兼容。
+/// </remarks>
 public class AudioBusMap
 {
     /// <summary>
-    ///     主音频总线名称
-    ///     默认值为"Master"
+    ///     主音频总线名称，默认值为 <c>"Master"</c>。
     /// </summary>
     public string Master { get; set; } = "Master";
 
     /// <summary>
-    ///     背景音乐总线名称
-    ///     默认值为"BGM"
+    ///     主音频总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
+    /// </summary>
+    public float MasterBaseDb
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     背景音乐总线名称，默认值为 <c>"BGM"</c>。
     /// </summary>
     public string Bgm { get; set; } = "BGM";
 
     /// <summary>
-    ///     音效总线名称
-    ///     默认值为"SFX"
+    ///     背景音乐总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
+    /// </summary>
+    public float BgmBaseDb
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     默认单一音效总线名称，默认值为 <c>"SFX"</c>（当 <see cref="SfxTargets" /> 为空时生效）。
     /// </summary>
     public string Sfx { get; set; } = "SFX";
 
     /// <summary>
-    ///     重置音频总线映射设置为默认值
+    ///     默认单一音效总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
+    /// </summary>
+    public float SfxBaseDb
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     多音效总线目标列表（例如同时驱动 <c>UI</c>、<c>Weapons</c>、<c>Ambient</c> 等总线）。
+    ///     为空时自动回退到单一总线 <see cref="Sfx" /> 与 <see cref="SfxBaseDb" />。
+    /// </summary>
+    public IList<AudioBusTarget> SfxTargets { get; set; } = [];
+
+    /// <summary>
+    ///     静音底噪分贝下限（dB），默认值为 <c>-80f</c>。
+    /// </summary>
+    public float SilentDb { get; set; } = -80f;
+
+    /// <summary>
+    ///     判定为静音的线性音量阈值，低于或等于该值时直接钳制到 <see cref="SilentDb" />，默认值为 <c>0.0001f</c>。
+    /// </summary>
+    public float SilenceLinearThreshold { get; set; } = 0.0001f;
+
+    /// <summary>
+    ///     获取当前生效的音效总线目标只读快照。
+    /// </summary>
+    /// <returns>
+    ///     当 <see cref="SfxTargets" /> 非空时返回其副本，否则返回仅包含 <see cref="Sfx" /> 与 <see cref="SfxBaseDb" /> 的单元素集合。
+    /// </returns>
+    public IReadOnlyList<AudioBusTarget> GetEffectiveSfxTargets()
+    {
+        return SfxTargets is { Count: > 0 }
+            ? [.. SfxTargets]
+            : [new AudioBusTarget(Sfx, SfxBaseDb)];
+    }
+
+    /// <summary>
+    ///     重置音频总线映射设置为默认值。
     /// </summary>
     public void Reset()
     {
         Master = "Master";
+        MasterBaseDb = 0f;
         Bgm = "BGM";
+        BgmBaseDb = 0f;
         Sfx = "SFX";
+        SfxBaseDb = 0f;
+        SfxTargets = [];
+        SilentDb = -80f;
+        SilenceLinearThreshold = 0.0001f;
     }
 }

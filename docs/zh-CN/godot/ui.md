@@ -18,7 +18,9 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
     page.Configure(resources.Get("welcome"), root.RequestConfirmation));
 ```
 
-也可在回调中显式标注参数类型，由编译器推断泛型，例如 `(QuickStartPage page, int args, UiViewContext context) => …`。只有一个泛型参数的重载仍支持可选的绑定回调，回调接收 `Control`。
+也可在回调中显式标注参数类型，由编译器推断泛型，例如 `(QuickStartPage page, int args, UiViewContext context) => …`。对于无参路由（`UiRoute`），可直接使用 `RegisterGodot`、`RegisterGodotScene(route, scene, bind)` 或 `RegisterGodotScene<TControl>(route, scene, bind)`，不再需要占位参数类型。基于 `PackedScene` 的对话框（`UiDialogRoute<TResult>` 或 `UiDialogRoute<TArgs, TResult>`）可使用 `RegisterGodotDialogScene`。
+
+需要遵循无障碍“减少动态”偏好的入场、弹出、交错揭示或高亮闪烁动效时，使用 `GodotUiMotion`（`AnimateEntrance`、`AnimatePopup`、`StaggerReveal`、`PulseHighlight` 及 `GodotUiMotionOptions`），在 `ReducedMotion` 启用时自动跳过补间并立即落位至清晰终态。
 
 工厂每次实例化场景时都会检查根节点的类型，并在节点进入场景树前执行绑定。类型不匹配或绑定抛出异常时，工厂会释放新实例。需要访问已挂载节点时，用 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`。绑定成功后保持节点未挂载，由 UI 服务挂载和销毁。
 

@@ -17,8 +17,29 @@ public sealed class GodotSceneFactory(IGodotSceneRegistry registry, ILogger<Godo
     private readonly IGodotSceneRegistry _registry = registry ?? throw new ArgumentNullException(nameof(registry));
     private readonly ILogger<GodotSceneFactory> _logger = logger ?? NullLogger<GodotSceneFactory>.Instance;
 
+    /// <summary>
+    ///     初始化一个拥有独立默认 <see cref="GodotSceneRegistry" /> 的场景工厂，
+    ///     适用于仅调用 <see cref="Create{TNode}(PackedScene, string, Action{TNode})" /> 辅助方法的宿主工厂。
+    /// </summary>
+    /// <param name="logger">可选标准日志记录器。</param>
+    public GodotSceneFactory(ILogger<GodotSceneFactory>? logger = null)
+        : this(new GodotSceneRegistry(), logger)
+    {
+    }
+
     /// <inheritdoc />
-    public ISceneBehavior Create(string sceneKey) => CreateCore(_registry.Get(sceneKey), sceneKey, bind: null);
+    public ISceneBehavior Create(string sceneKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sceneKey);
+        var scene = _registry.Get(sceneKey);
+        if (_registry is GodotSceneRegistry typedRegistry &&
+            typedRegistry.TryGetTypedBinder(sceneKey, scene, out var binder))
+        {
+            return CreateCore(scene, sceneKey, node => binder(node, sceneKey));
+        }
+
+        return CreateCore(scene, sceneKey, bind: null);
+    }
 
     /// <summary>Creates a typed native scene and binds its dependencies before the scene is mounted.</summary>
     /// <typeparam name="TNode">The expected root node type.</typeparam>
@@ -41,23 +62,38 @@ public sealed class GodotSceneFactory(IGodotSceneRegistry registry, ILogger<Godo
         ArgumentException.ThrowIfNullOrWhiteSpace(sceneKey);
         ArgumentNullException.ThrowIfNull(bind);
 
-        return CreateCore(scene, sceneKey, node =>
-        {
-            if (node is not TNode typed)
-            {
-                var actualType = node?.GetType().FullName ?? "no root";
-                throw new InvalidOperationException(
-                    $"Scene '{sceneKey}' ({scene.ResourcePath}) requires a root assignable to '{typeof(TNode).FullName}', " +
-                    $"but instantiated '{actualType}'.");
-            }
+        return CreateCore(scene, sceneKey, node => ValidateAndBindTypedRoot(node, sceneKey, scene, bind));
+    }
 
-            bind(typed);
-            if (!GodotObject.IsInstanceValid(typed) || typed.IsQueuedForDeletion() || typed.GetParent() is not null)
-            {
-                throw new InvalidOperationException(
-                    $"The binder for scene '{sceneKey}' must leave its root alive and unparented.");
-            }
-        });
+    /// <summary>
+    ///     校验实例化后的场景根节点类型、调用可选绑定回调并验证根节点仍处于存活、未入删除队列且未挂载的游离状态。
+    /// </summary>
+    /// <typeparam name="TNode">期望的根节点类型。</typeparam>
+    /// <param name="node">实例化得到的原生节点。</param>
+    /// <param name="sceneKey">场景键名。</param>
+    /// <param name="scene">来源场景资源。</param>
+    /// <param name="bind">可选的挂载前依赖绑定回调。</param>
+    internal static void ValidateAndBindTypedRoot<TNode>(
+        Node node,
+        string sceneKey,
+        PackedScene scene,
+        Action<TNode>? bind)
+        where TNode : Node
+    {
+        if (node is not TNode typed)
+        {
+            var actualType = node?.GetType().FullName ?? "no root";
+            throw new InvalidOperationException(
+                $"Scene '{sceneKey}' ({scene.ResourcePath}) requires a root assignable to '{typeof(TNode).FullName}', " +
+                $"but instantiated '{actualType}'.");
+        }
+
+        bind?.Invoke(typed);
+        if (!GodotObject.IsInstanceValid(typed) || typed.IsQueuedForDeletion() || typed.GetParent() is not null)
+        {
+            throw new InvalidOperationException(
+                $"The binder for scene '{sceneKey}' must leave its root alive and unparented.");
+        }
     }
 
     /// <summary>Owns the detached root until an initialized scene behavior is returned.</summary>

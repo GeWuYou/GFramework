@@ -18,7 +18,9 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
     page.Configure(resources.Get("welcome"), root.RequestConfirmation));
 ```
 
-You can also infer both types from a callback such as `(QuickStartPage page, int args, UiViewContext context) => …`. The one-type-parameter overload still accepts an optional binder that receives a `Control`.
+You can also infer both types from a callback such as `(QuickStartPage page, int args, UiViewContext context) => …`. For routes without opening arguments (`UiRoute`), use `RegisterGodot`, `RegisterGodotScene(route, scene, bind)`, or `RegisterGodotScene<TControl>(route, scene, bind)` without placeholder arguments. For `PackedScene`-backed dialogs (`UiDialogRoute<TResult>` or `UiDialogRoute<TArgs, TResult>`), use `RegisterGodotDialogScene`.
+
+Use `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `PulseHighlight`, and `GodotUiMotionOptions`) for lightweight UI tweens that automatically skip animations and settle cleanly into the final readable state when `ReducedMotion` is enabled.
 
 The factory checks the root type each time it instantiates the scene. It runs the callback while the root is detached and frees the new node if the type check or binding fails. Use `_Ready` or `IGodotUiLifecycle.OpenAsync` for work that requires a mounted node. After binding, leave the node detached so the UI service can mount and dispose it.
 

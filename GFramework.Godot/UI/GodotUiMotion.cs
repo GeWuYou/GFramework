@@ -1,0 +1,426 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace GFramework.Godot.UI;
+
+/// <summary>
+///     提供尊重无障碍 <c>ReducedMotion</c> 偏好的 Godot UI 通用轻量级补间动效辅助（入场、弹出、交错揭示与高亮闪烁）。
+/// </summary>
+/// <remarks>
+///     所有动效均在修改控件前校验 <see cref="GodotObject.IsInstanceValid" /> 与 <see cref="Node.IsInsideTree" />；
+///     当 <c>reducedMotion</c> 为 <see langword="true" /> 或有效时长不大于 0 时，不创建任何 <see cref="Tween" />，
+///     直接将控件置为清晰可见的终态以保证无障碍可读性与冒烟测试确定性。
+/// </remarks>
+public static class GodotUiMotion
+{
+    /// <summary>
+    ///     解析考虑减少动态偏好后的有效动画持续时长；启用减少动态或输入非法/非正时返回 <c>0</c>。
+    /// </summary>
+    /// <param name="durationSeconds">期望动画时长（秒）。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式。</param>
+    /// <returns>非负有限的有效时长（秒）。</returns>
+    public static double ResolveEffectiveDuration(double durationSeconds, bool reducedMotion)
+    {
+        if (reducedMotion || !double.IsFinite(durationSeconds) || durationSeconds <= 0d)
+        {
+            return 0d;
+        }
+
+        return durationSeconds;
+    }
+
+    /// <summary>
+    ///     计算交错揭示中指定索引条目的延迟时长（秒）。
+    /// </summary>
+    /// <param name="index">从 0 开始的条目序号。</param>
+    /// <param name="stepSeconds">每项步进延迟（秒）。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式。</param>
+    /// <returns>非负有限的延迟时长（秒）。</returns>
+    public static double ComputeStaggerDelay(int index, double stepSeconds, bool reducedMotion)
+    {
+        if (reducedMotion || index <= 0 || !double.IsFinite(stepSeconds) || stepSeconds <= 0d)
+        {
+            return 0d;
+        }
+
+        return index * stepSeconds;
+    }
+
+    /// <summary>
+    ///     将透明度值规范化至 <c>[0, 1]</c> 合法区间；<see cref="float.NaN" /> 归零。
+    /// </summary>
+    /// <param name="alpha">原始透明度。</param>
+    /// <returns>钳制后的透明度值。</returns>
+    public static float ClampAlpha(float alpha)
+    {
+        return float.IsNaN(alpha) ? 0f : Math.Clamp(alpha, 0f, 1f);
+    }
+
+    /// <summary>
+    ///     规范化缩放比例；非法或非正值回退为 <c>1f</c>。
+    /// </summary>
+    /// <param name="scale">原始缩放比例。</param>
+    /// <returns>大于 0 的有限缩放比例。</returns>
+    public static float NormalizeScale(float scale)
+    {
+        return !float.IsFinite(scale) || scale <= 0f ? 1f : scale;
+    }
+
+    /// <summary>
+    ///     保留控件当前的 RGB 调制色并计算清晰可见的终态颜色（若当前透明度不大于 0 则恢复为 <c>1f</c>）。
+    /// </summary>
+    /// <param name="currentModulate">控件当前 <see cref="CanvasItem.Modulate" />。</param>
+    /// <returns>终态颜色。</returns>
+    public static Color ComputeRestingModulate(Color currentModulate)
+    {
+        var targetAlpha = currentModulate.A <= 0f ? 1f : ClampAlpha(currentModulate.A);
+        return new Color(currentModulate.R, currentModulate.G, currentModulate.B, targetAlpha);
+    }
+
+    /// <summary>
+    ///     为面板或页面容器执行淡入与微幅垂直位移动画；在减少动态模式下直接落位至终态。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="options">动效参数与减少动态配置。</param>
+    /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    public static Tween? AnimateEntrance(Control control, GodotUiMotionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(options);
+
+        return AnimateEntranceCore(
+            control,
+            options.ReducedMotion,
+            options.OffsetY,
+            options.DurationSeconds,
+            options.InitialAlpha,
+            options.Transition,
+            options.Ease);
+    }
+
+    /// <summary>
+    ///     为面板或页面容器执行淡入与微幅垂直位移动画；在减少动态模式下直接落位至终态。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式。</param>
+    /// <param name="offsetY">起始垂直偏移量（像素）。</param>
+    /// <param name="durationSeconds">动画持续时长（秒）。</param>
+    /// <param name="initialAlpha">起始透明度（<c>0..1</c>）。</param>
+    /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    public static Tween? AnimateEntrance(
+        Control control,
+        bool reducedMotion = false,
+        float offsetY = 14f,
+        double durationSeconds = 0.22,
+        float initialAlpha = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+
+        return AnimateEntranceCore(
+            control,
+            reducedMotion,
+            offsetY,
+            durationSeconds,
+            initialAlpha,
+            Tween.TransitionType.Cubic,
+            Tween.EaseType.Out);
+    }
+
+    /// <summary>
+    ///     为弹窗或卡片面板执行居中微缩放弹出与淡入动画；在减少动态模式下直接落位至终态。
+    /// </summary>
+    /// <param name="panel">目标面板控件。</param>
+    /// <param name="options">动效参数与减少动态配置。</param>
+    /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    public static Tween? AnimatePopup(Control panel, GodotUiMotionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(panel);
+        ArgumentNullException.ThrowIfNull(options);
+
+        return AnimatePopupCore(
+            panel,
+            options.ReducedMotion,
+            options.DurationSeconds,
+            options.InitialScale,
+            options.InitialAlpha,
+            options.Transition,
+            options.Ease);
+    }
+
+    /// <summary>
+    ///     为弹窗或卡片面板执行居中微缩放弹出与淡入动画；在减少动态模式下直接落位至终态。
+    /// </summary>
+    /// <param name="panel">目标面板控件。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式。</param>
+    /// <param name="durationSeconds">动画持续时长（秒）。</param>
+    /// <param name="initialScale">初始缩放比例。</param>
+    /// <param name="initialAlpha">初始透明度（<c>0..1</c>）。</param>
+    /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    public static Tween? AnimatePopup(
+        Control panel,
+        bool reducedMotion = false,
+        double durationSeconds = 0.18,
+        float initialScale = 0.94f,
+        float initialAlpha = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(panel);
+
+        return AnimatePopupCore(
+            panel,
+            reducedMotion,
+            durationSeconds,
+            initialScale,
+            initialAlpha,
+            Tween.TransitionType.Back,
+            Tween.EaseType.Out);
+    }
+
+    /// <summary>
+    ///     按序交错揭示一组卡片或列表控件，并在减少动态模式下立即落位并同步触发可选回调。
+    /// </summary>
+    /// <param name="items">待揭示的控件序列。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式。</param>
+    /// <param name="stepSeconds">相邻条目的交错步进延迟（秒）。</param>
+    /// <param name="durationSeconds">单个条目的过渡时长（秒）。</param>
+    /// <param name="initialScale">单个条目的初始缩放比例。</param>
+    /// <param name="initialAlpha">单个条目的初始透明度。</param>
+    /// <param name="onItemRevealed">条目揭示时触发的可选回调（如附加表面扫光等表现层特效）。</param>
+    /// <returns>已创建的补间列表；减少动态模式或无有效入树控件时为空集合。</returns>
+    public static IReadOnlyList<Tween> StaggerReveal(
+        IEnumerable<Control> items,
+        bool reducedMotion = false,
+        double stepSeconds = 0.035,
+        double durationSeconds = 0.18,
+        float initialScale = 0.97f,
+        float initialAlpha = 0.94f,
+        Action<Control>? onItemRevealed = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+
+        return StaggerRevealCore(
+            items,
+            reducedMotion,
+            stepSeconds,
+            durationSeconds,
+            initialScale,
+            initialAlpha,
+            onItemRevealed);
+    }
+
+    /// <summary>
+    ///     为数值标签或状态控件执行一次简短的高亮颜色闪烁并回落至基准色；减少动态模式下直接应用基准色。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="flashColor">瞬时高亮颜色。</param>
+    /// <param name="baseColor">回落终态基准色。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式。</param>
+    /// <param name="durationSeconds">回落时长（秒）。</param>
+    /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    public static Tween? PulseHighlight(
+        Control control,
+        Color flashColor,
+        Color baseColor,
+        bool reducedMotion = false,
+        double durationSeconds = 0.28)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+
+        return PulseHighlightCore(control, flashColor, baseColor, reducedMotion, durationSeconds);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    private static Tween? AnimateEntranceCore(
+        Control control,
+        bool reducedMotion,
+        float offsetY,
+        double durationSeconds,
+        float initialAlpha,
+        Tween.TransitionType transition,
+        Tween.EaseType ease)
+    {
+        if (!IsLiveInTree(control))
+        {
+            return null;
+        }
+
+        var targetColor = ComputeRestingModulate(control.Modulate);
+        var targetPosition = control.Position;
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        if (effectiveDuration <= 0d)
+        {
+            control.Modulate = targetColor;
+            control.Position = targetPosition;
+            return null;
+        }
+
+        var safeOffsetY = float.IsFinite(offsetY) ? offsetY : 0f;
+        control.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
+        control.Position = targetPosition + new Vector2(0f, safeOffsetY);
+
+        var tween = control.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
+        tween.TweenProperty(control, "modulate", targetColor, effectiveDuration);
+        tween.TweenProperty(control, "position", targetPosition, effectiveDuration);
+        return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    private static Tween? AnimatePopupCore(
+        Control panel,
+        bool reducedMotion,
+        double durationSeconds,
+        float initialScale,
+        float initialAlpha,
+        Tween.TransitionType transition,
+        Tween.EaseType ease)
+    {
+        if (!IsLiveInTree(panel))
+        {
+            return null;
+        }
+
+        var targetColor = ComputeRestingModulate(panel.Modulate);
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        if (effectiveDuration <= 0d)
+        {
+            panel.Modulate = targetColor;
+            panel.Scale = Vector2.One;
+            return null;
+        }
+
+        var normalizedScale = NormalizeScale(initialScale);
+        panel.PivotOffset = panel.Size * 0.5f;
+        panel.Scale = new Vector2(normalizedScale, normalizedScale);
+        panel.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
+
+        var tween = panel.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
+        tween.TweenProperty(panel, "scale", Vector2.One, effectiveDuration);
+        tween.TweenProperty(panel, "modulate", targetColor, effectiveDuration * 0.85d);
+        return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    private static List<Tween> StaggerRevealCore(
+        IEnumerable<Control> items,
+        bool reducedMotion,
+        double stepSeconds,
+        double durationSeconds,
+        float initialScale,
+        float initialAlpha,
+        Action<Control>? onItemRevealed)
+    {
+        var liveItems = new List<Control>();
+        foreach (var item in items)
+        {
+            if (IsLiveInTree(item))
+            {
+                liveItems.Add(item);
+            }
+        }
+
+        if (liveItems.Count == 0)
+        {
+            return [];
+        }
+
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        if (effectiveDuration <= 0d)
+        {
+            foreach (var item in liveItems)
+            {
+                item.Modulate = ComputeRestingModulate(item.Modulate);
+                item.Scale = Vector2.One;
+                onItemRevealed?.Invoke(item);
+            }
+
+            return [];
+        }
+
+        var normalizedScale = NormalizeScale(initialScale);
+        var clampedAlpha = ClampAlpha(initialAlpha);
+        var tweens = new List<Tween>(liveItems.Count);
+        for (var i = 0; i < liveItems.Count; i++)
+        {
+            var delay = ComputeStaggerDelay(i, stepSeconds, reducedMotion: false);
+            tweens.Add(CreateStaggerItemTween(
+                liveItems[i],
+                normalizedScale,
+                clampedAlpha,
+                effectiveDuration,
+                delay,
+                onItemRevealed));
+        }
+
+        return tweens;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    private static Tween CreateStaggerItemTween(
+        Control card,
+        float normalizedScale,
+        float clampedAlpha,
+        double effectiveDuration,
+        double delay,
+        Action<Control>? onItemRevealed)
+    {
+        var targetColor = ComputeRestingModulate(card.Modulate);
+        card.PivotOffset = card.Size * 0.5f;
+        card.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, clampedAlpha);
+        card.Scale = new Vector2(normalizedScale, normalizedScale);
+
+        var tween = card.CreateTween()
+            .SetParallel(parallel: true)
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(card, "modulate", targetColor, effectiveDuration).SetDelay(delay);
+        tween.TweenProperty(card, "scale", Vector2.One, effectiveDuration).SetDelay(delay);
+        if (onItemRevealed is not null)
+        {
+            var captured = card;
+            tween.TweenCallback(Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(captured))
+                {
+                    onItemRevealed(captured);
+                }
+            })).SetDelay(delay);
+        }
+
+        return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    private static Tween? PulseHighlightCore(
+        Control control,
+        Color flashColor,
+        Color baseColor,
+        bool reducedMotion,
+        double durationSeconds)
+    {
+        if (!IsLiveInTree(control))
+        {
+            return null;
+        }
+
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        if (effectiveDuration <= 0d)
+        {
+            control.Modulate = baseColor;
+            return null;
+        }
+
+        control.Modulate = flashColor;
+        var tween = control.CreateTween()
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(control, "modulate", baseColor, effectiveDuration);
+        return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot object validity and scene tree APIs.")]
+    private static bool IsLiveInTree(Control control)
+    {
+        return GodotObject.IsInstanceValid(control) && control.IsInsideTree();
+    }
+}
