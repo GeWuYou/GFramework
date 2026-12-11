@@ -365,7 +365,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         if (status == MultiplayerPeer.ConnectionStatus.Disconnected)
         {
             // Drain any final reliable termination envelope before notifying generic host disconnect.
-            DrainPackets(backend);
+            DrainPackets(backend, ignoreBudget: true);
             if (!ReferenceEquals(_backend, backend))
             {
                 return false;
@@ -399,7 +399,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
         if (status == MultiplayerPeer.ConnectionStatus.Disconnected)
         {
-            DrainPackets(backend);
+            DrainPackets(backend, ignoreBudget: true);
             if (!ReferenceEquals(_backend, backend))
             {
                 return false;
@@ -452,10 +452,19 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         return ReferenceEquals(_backend, backend);
     }
 
-    private void DrainPackets(IGodotEnetPeerBackend backend)
+    private void DrainPackets(IGodotEnetPeerBackend backend, bool ignoreBudget = false)
     {
+        var maxPackets = ignoreBudget ? 0 : _options.MaxPacketsPerPoll;
+        var processed = 0;
+
         while (ReferenceEquals(_backend, backend) && backend.GetAvailablePacketCount() > 0)
         {
+            if (maxPackets > 0 && processed >= maxPackets)
+            {
+                break;
+            }
+
+            processed++;
             var sender = backend.GetPacketPeer();
             var bytes = backend.GetPacket();
             if (bytes is null || bytes.Length == 0)
@@ -525,6 +534,11 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
                 return;
             }
 
+            if (!_connectedPeers.Contains(destinationPeerId))
+            {
+                continue;
+            }
+
             SendPacket(backend, destinationPeerId, broadcastPayload, useReliable);
         }
     }
@@ -561,13 +575,22 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         }
 
         var peerId = (int)e.PeerId;
-        if (!_connectedPeers.Contains(peerId) && _connectedPeers.Count >= _maxClients)
+        if (_connectedPeers.Contains(peerId))
+        {
+            return;
+        }
+
+        if (_connectedPeers.Count >= _maxClients)
         {
             _backend?.DisconnectPeer(peerId, force: true);
             return;
         }
 
-        _connectedPeers.Add(peerId);
+        if (!_connectedPeers.Add(peerId))
+        {
+            return;
+        }
+
         _wasConnected = _connectedPeers.Count > 0;
         PeerConnected?.Invoke(this, new PeerConnectedEventArgs(peerId));
     }
@@ -579,6 +602,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return;
         }
 
+        var backend = _backend;
         var peerId = (int)e.PeerId;
         if (!_connectedPeers.Remove(peerId))
         {
@@ -590,7 +614,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         PeerDisconnected?.Invoke(
             this,
             new PeerDisconnectedEventArgs(peerId, PeerDisconnectReason.PeerDisconnected, detail));
-        if (!_disposed)
+        if (!_disposed && ReferenceEquals(_backend, backend))
         {
             Disconnected?.Invoke(
                 this,

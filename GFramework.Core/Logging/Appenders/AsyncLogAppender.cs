@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using GFramework.Core.Abstractions.Logging;
 using GFramework.Core.Events;
 
@@ -20,15 +21,14 @@ namespace GFramework.Core.Logging.Appenders;
 /// </remarks>
 public sealed class AsyncLogAppender : ILogAppender
 {
-    private readonly Channel<LogEntry> _channel;
+    private readonly Channel<QueueItem> _channel;
     private readonly CancellationTokenSource _cts;
-    private readonly SemaphoreSlim _flushSemaphore = new(0, 1);
     private readonly ILogAppender _innerAppender;
     private readonly Action<Exception>? _processingErrorHandler;
     private readonly Task _processingTask;
-    private bool _disposed;
-    private int _isProcessingEntry;
-    private volatile bool _flushRequested;
+    private int _disposed;
+    private long _droppedCount;
+    private int _pendingCount;
 
     /// <summary>
     ///     创建异步日志输出器
@@ -58,17 +58,22 @@ public sealed class AsyncLogAppender : ILogAppender
             SingleWriter = false,
         };
 
-        _channel = Channel.CreateBounded<LogEntry>(options);
+        _channel = Channel.CreateBounded<QueueItem>(options);
         _cts = new CancellationTokenSource();
 
         // 启动后台处理任务
-        _processingTask = Task.Run(() => ProcessLogsAsync(_cts.Token), _cts.Token);
+        _processingTask = Task.Run(() => ProcessLogsAsync(_cts.Token));
     }
 
     /// <summary>
-    ///     获取当前缓冲区中的日志数量
+    ///     获取当前缓冲区中待处理的日志数量。
     /// </summary>
-    public int PendingCount => _channel.Reader.Count;
+    public int PendingCount => Math.Max(0, Volatile.Read(ref _pendingCount));
+
+    /// <summary>
+    ///     获取因缓冲区已满或通道已关闭而被丢弃的日志条目总数。
+    /// </summary>
+    public long DroppedCount => Volatile.Read(ref _droppedCount);
 
     /// <summary>
     ///     获取是否已完成处理
@@ -80,16 +85,34 @@ public sealed class AsyncLogAppender : ILogAppender
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
-        // 标记 Channel 为完成状态
-        _channel.Writer.Complete();
+        // 标记 Channel 为完成状态，等待后台消费者排空队列
+        _channel.Writer.TryComplete();
 
-        // 等待处理任务完成（最多等待 5 秒）
-        if (!_processingTask.Wait(TimeSpan.FromSeconds(5), _cts.Token))
+        var completedGracefully = false;
+        try
+        {
+            completedGracefully = _processingTask.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+            completedGracefully = true;
+        }
+
+        if (!completedGracefully)
         {
             _cts.Cancel();
+
+            try
+            {
+                _processingTask.Wait(TimeSpan.FromSeconds(2));
+            }
+            catch (AggregateException)
+            {
+                // 关闭阶段的取消或后台异常不阻断资源回收。
+            }
         }
 
         // 释放内部 Appender
@@ -99,8 +122,6 @@ public sealed class AsyncLogAppender : ILogAppender
         }
 
         _cts.Dispose();
-        _flushSemaphore.Dispose();
-        _disposed = true;
     }
 
     /// <summary>
@@ -111,11 +132,18 @@ public sealed class AsyncLogAppender : ILogAppender
         Justification = "Preserve the established short ObjectName AsyncLogAppender; the ThrowIf instance overload reports the qualified runtime type.")]
     public void Append(LogEntry entry)
     {
-        if (_disposed)
+        if (Volatile.Read(ref _disposed) != 0)
             throw new ObjectDisposedException(nameof(AsyncLogAppender));
 
-        // 尝试非阻塞写入，如果失败则丢弃（避免阻塞调用线程）
-        _channel.Writer.TryWrite(entry);
+        ArgumentNullException.ThrowIfNull(entry);
+
+        // 先递增计数再入队，避免消费者先于调用线程递减导致负数；写入失败则回滚计数并累加丢弃数。
+        Interlocked.Increment(ref _pendingCount);
+        if (!_channel.Writer.TryWrite(new QueueItem(entry)))
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            Interlocked.Increment(ref _droppedCount);
+        }
     }
 
     /// <summary>
@@ -135,33 +163,83 @@ public sealed class AsyncLogAppender : ILogAppender
     public event EventHandler<AsyncLogFlushCompletedEventArgs>? OnFlushCompleted;
 
     /// <summary>
-    ///     刷新缓冲区，等待所有日志写入完成
-    ///     使用信号量机制确保可靠的完成通知，避免竞态条件
+    ///     刷新缓冲区，通过向通道投递顺序屏障等待此前所有日志写入并刷新内部输出器。
     /// </summary>
     /// <param name="timeout">超时时间（默认30秒）</param>
-    /// <returns>是否成功刷新所有日志（true=成功，false=超时）</returns>
+    /// <returns>是否成功刷新所有日志（true=成功，false=超时或已释放）</returns>
+    /// <exception cref="ArgumentOutOfRangeException">当 <paramref name="timeout" /> 小于零时抛出。</exception>
     public bool Flush(TimeSpan? timeout = null)
     {
-        if (_disposed)
+        if (Volatile.Read(ref _disposed) != 0)
             return false;
 
         var actualTimeout = timeout ?? TimeSpan.FromSeconds(30);
+        if (actualTimeout < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(timeout), actualTimeout, "Flush timeout cannot be negative.");
+        }
 
-        // 请求刷新
-        _flushRequested = true;
-        TrySignalFlushCompletion();
+        var flushCompletion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var barrier = new QueueItem(flushCompletion);
+        var startTimestamp = Stopwatch.GetTimestamp();
+        var success = false;
+
+        if (TryEnqueueFlushBarrier(barrier, actualTimeout))
+        {
+            var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+            var remaining = actualTimeout - elapsed;
+            if (remaining < TimeSpan.Zero)
+            {
+                remaining = TimeSpan.Zero;
+            }
+
+            if (flushCompletion.Task.Wait(remaining))
+            {
+                success = flushCompletion.Task.Result;
+            }
+        }
+
+        ObserverNotification.Notify(OnFlushCompleted, this, new AsyncLogFlushCompletedEventArgs(success),
+            reportError: _processingErrorHandler);
+        return success;
+    }
+
+    /// <summary>
+    ///     尝试在限定超时时间内将刷新屏障写入通道。
+    /// </summary>
+    /// <param name="barrier">刷新屏障项。</param>
+    /// <param name="timeout">最大等待时间。</param>
+    /// <returns>成功入队返回 <see langword="true" />；超时、取消或通道关闭返回 <see langword="false" />。</returns>
+    private bool TryEnqueueFlushBarrier(QueueItem barrier, TimeSpan timeout)
+    {
+        if (_channel.Writer.TryWrite(barrier))
+        {
+            return true;
+        }
+
+        if (timeout == TimeSpan.Zero || Volatile.Read(ref _disposed) != 0)
+        {
+            return false;
+        }
 
         try
         {
-            // 等待处理任务发出完成信号
-            var success = _flushSemaphore.Wait(actualTimeout, _cts.Token);
-            ObserverNotification.Notify(OnFlushCompleted, this, new AsyncLogFlushCompletedEventArgs(success),
-                reportError: _processingErrorHandler);
-            return success;
+            using var timeoutCts = new CancellationTokenSource(timeout);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, _cts.Token);
+            _channel.Writer.WriteAsync(barrier, linkedCts.Token).AsTask().GetAwaiter().GetResult();
+            return true;
         }
-        finally
+        catch (OperationCanceledException)
         {
-            _flushRequested = false;
+            return false;
+        }
+        catch (ChannelClosedException)
+        {
+            return false;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
         }
     }
 
@@ -173,24 +251,9 @@ public sealed class AsyncLogAppender : ILogAppender
     {
         try
         {
-            await foreach (var entry in _channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var item in _channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
-                try
-                {
-                    Volatile.Write(ref _isProcessingEntry, 1);
-                    _innerAppender.Append(entry);
-                }
-                catch (Exception ex)
-                {
-                    // 后台消费失败只通过显式回调暴露，避免测试宿主将 stderr 误判为测试告警。
-                    ReportProcessingError(ex);
-                }
-                finally
-                {
-                    Volatile.Write(ref _isProcessingEntry, 0);
-                }
-
-                TrySignalFlushCompletion();
+                ProcessQueueItem(item);
             }
         }
         catch (OperationCanceledException)
@@ -212,29 +275,68 @@ public sealed class AsyncLogAppender : ILogAppender
             {
                 ReportProcessingError(ex);
             }
+
+            DrainRemainingItems();
         }
     }
 
     /// <summary>
-    ///     在后台消费者已经处理完当前条目且队列为空时完成挂起的 Flush 请求。
+    ///     顺序处理单条日志条目或执行刷新屏障。
     /// </summary>
-    private void TrySignalFlushCompletion()
+    /// <param name="item">从通道读取到的队列元素。</param>
+    private void ProcessQueueItem(QueueItem item)
     {
-        if (!_flushRequested)
+        if (item.Entry is { } entry)
         {
+            try
+            {
+                _innerAppender.Append(entry);
+            }
+            catch (Exception ex)
+            {
+                // 后台消费失败只通过显式回调暴露，避免测试宿主将 stderr 误判为测试告警。
+                ReportProcessingError(ex);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _pendingCount);
+            }
+
             return;
         }
 
-        if (Volatile.Read(ref _isProcessingEntry) != 0 || _channel.Reader.Count != 0)
+        if (item.FlushCompletion is { } flushCompletion)
         {
-            return;
+            try
+            {
+                _innerAppender.Flush();
+            }
+            catch (Exception ex)
+            {
+                ReportProcessingError(ex);
+            }
+            finally
+            {
+                flushCompletion.TrySetResult(true);
+            }
         }
+    }
 
-        _innerAppender.Flush();
-
-        if (_flushSemaphore.CurrentCount == 0)
+    /// <summary>
+    ///     排空尚未消费的队列元素，避免并发等待 Flush 的调用方悬空至超时。
+    /// </summary>
+    private void DrainRemainingItems()
+    {
+        while (_channel.Reader.TryRead(out var remaining))
         {
-            _flushSemaphore.Release();
+            if (remaining.Entry is not null)
+            {
+                Interlocked.Decrement(ref _pendingCount);
+            }
+            else
+            {
+                remaining.FlushCompletion?.TrySetResult(false);
+            }
         }
     }
 
@@ -263,5 +365,25 @@ public sealed class AsyncLogAppender : ILogAppender
         {
             // 错误观察者只用于诊断，绝不能反向影响日志处理线程的生命周期。
         }
+    }
+
+    /// <summary>
+    ///     通道元素，表示一条待写入日志或一个顺序刷新屏障。
+    /// </summary>
+    private readonly struct QueueItem
+    {
+        public QueueItem(LogEntry entry)
+        {
+            Entry = entry;
+        }
+
+        public QueueItem(TaskCompletionSource<bool> flushCompletion)
+        {
+            FlushCompletion = flushCompletion;
+        }
+
+        public LogEntry? Entry { get; }
+
+        public TaskCompletionSource<bool>? FlushCompletion { get; }
     }
 }

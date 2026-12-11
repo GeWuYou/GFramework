@@ -255,19 +255,22 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         if (!suppressed)
         {
             var player = _sfxPool[channel];
-            if (player.Playing)
+            if (GodotObject.IsInstanceValid(player))
             {
-                player.Stop();
-            }
+                if (player.Playing)
+                {
+                    player.Stop();
+                }
 
-            var preferredBus = string.IsNullOrWhiteSpace(request.BusOverride)
-                ? _voicePool.GetChannelDefaultBus(channel)
-                : request.BusOverride;
-            player.Stream = stream;
-            player.Bus = ResolveBus(preferredBus);
-            player.VolumeDb = float.IsFinite(request.GainDb) ? request.GainDb : 0f;
-            player.PitchScale = pitchScale;
-            player.Play();
+                var preferredBus = string.IsNullOrWhiteSpace(request.BusOverride)
+                    ? _voicePool.GetChannelDefaultBus(channel)
+                    : request.BusOverride;
+                player.Stream = stream;
+                player.Bus = ResolveBus(preferredBus);
+                player.VolumeDb = float.IsFinite(request.GainDb) ? request.GainDb : 0f;
+                player.PitchScale = pitchScale;
+                player.Play();
+            }
         }
 
         AdmittedCueCount++;
@@ -372,6 +375,11 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         var player = _musicPlayers[slot];
+        if (!GodotObject.IsInstanceValid(player))
+        {
+            return;
+        }
+
         player.Stream = stream;
         player.VolumeDb = initialVolumeDb;
         if (!IsPlaybackSuppressed)
@@ -477,6 +485,12 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         _initialized = true;
+        var masterIdx = AudioServer.GetBusIndex(_options.MasterBusName);
+        if (masterIdx >= 0)
+        {
+            IsMuted = AudioServer.IsBusMute(masterIdx);
+        }
+
         _voicePool = new AudioVoicePool(
             _options.VoiceGroups,
             Time.GetTicksMsec,
@@ -517,19 +531,24 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
 
         if (_options.EnableAmbientChannel)
         {
-            _ambientPlayer = new AudioStreamPlayer
-            {
-                Name = "AmbientVoice",
-                Bus = ResolveBus(_options.AmbientBusName),
-                VolumeDb = _options.SilentDb,
-            };
-            AddChild(_ambientPlayer);
-            _ambientFader = new AudioAmbientFader(
-                this,
-                _options.SilentDb,
-                _options.AmbientFadeOutRate,
-                _options.AmbientFadeInRate);
+            InitializeAmbientChannel();
         }
+    }
+
+    private void InitializeAmbientChannel()
+    {
+        _ambientPlayer = new AudioStreamPlayer
+        {
+            Name = "AmbientVoice",
+            Bus = ResolveBus(_options.AmbientBusName),
+            VolumeDb = _options.SilentDb,
+        };
+        AddChild(_ambientPlayer);
+        _ambientFader = new AudioAmbientFader(
+            this,
+            _options.SilentDb,
+            _options.AmbientFadeOutRate,
+            _options.AmbientFadeInRate);
     }
 
     private static void EnableLoopIfSupported(AudioStream stream)

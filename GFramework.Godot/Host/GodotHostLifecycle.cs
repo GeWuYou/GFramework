@@ -240,14 +240,57 @@ public sealed class GodotHostLifecycle
                 }
             }
 
-            ShutdownStarting?.Invoke(this, EventArgs.Empty);
+            RaiseShutdownStarting();
             await ObserveAsync(shutdownCoreAsync).ConfigureAwait(true);
-            ShutdownCompleted?.Invoke(this, new HostShutdownEventArgs(ExitCode));
+            RaiseShutdownCompleted();
             completeQuit?.Invoke(ExitCode);
         }
         finally
         {
             completion.TrySetResult();
+        }
+    }
+
+    private void RaiseShutdownStarting()
+    {
+        var handlers = ShutdownStarting;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var subscriber in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((EventHandler)subscriber)(this, EventArgs.Empty);
+            }
+            catch (Exception ex)
+            {
+                RecordFailure(ex);
+            }
+        }
+    }
+
+    private void RaiseShutdownCompleted()
+    {
+        var handlers = ShutdownCompleted;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        var args = new HostShutdownEventArgs(ExitCode);
+        foreach (var subscriber in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((EventHandler<HostShutdownEventArgs>)subscriber)(this, args);
+            }
+            catch (Exception ex)
+            {
+                RecordFailure(ex);
+            }
         }
     }
 

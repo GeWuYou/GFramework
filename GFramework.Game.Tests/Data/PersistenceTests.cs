@@ -49,6 +49,42 @@ public class PersistenceTests
     }
 
     /// <summary>
+    ///     验证文件存储目录操作拒绝路径穿越与绝对路径、在释放后抛出异常，且只读查询不会创建空目录。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task FileStorage_DirectoryOperations_ShouldRejectTraversalEnforceDisposalAndAvoidSideEffectsOnRead()
+    {
+        var root = CreateTempRoot();
+        var storage = new FileStorage(root, new JsonSerializer(), ".json");
+
+        try
+        {
+            // ExistsAsync 不应创建不存在的父目录。
+            Assert.That(await storage.ExistsAsync("phantom/nested/key").ConfigureAwait(false), Is.False);
+            Assert.That(Directory.Exists(Path.Combine(root, "phantom")), Is.False);
+
+            var rootedPath = Path.GetTempPath();
+            foreach (var invalidPath in new[] { "../escape", "sub/../../escape", rootedPath })
+            {
+                await Assert.ThrowsAsync<ArgumentException>(() => storage.ListDirectoriesAsync(invalidPath)).ConfigureAwait(false);
+                await Assert.ThrowsAsync<ArgumentException>(() => storage.ListFilesAsync(invalidPath)).ConfigureAwait(false);
+                await Assert.ThrowsAsync<ArgumentException>(() => storage.DirectoryExistsAsync(invalidPath)).ConfigureAwait(false);
+                await Assert.ThrowsAsync<ArgumentException>(() => storage.CreateDirectoryAsync(invalidPath)).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            storage.Dispose();
+        }
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => storage.ListDirectoriesAsync()).ConfigureAwait(false);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => storage.ListFilesAsync()).ConfigureAwait(false);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => storage.DirectoryExistsAsync("sub")).ConfigureAwait(false);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => storage.CreateDirectoryAsync("sub")).ConfigureAwait(false);
+    }
+
+    /// <summary>
     ///     验证槽位存档仓库的保存、加载、列举和删除行为。
     /// </summary>
     /// <returns>表示异步测试完成的任务。</returns>

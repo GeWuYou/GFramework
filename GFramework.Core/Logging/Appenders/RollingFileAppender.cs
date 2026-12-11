@@ -28,7 +28,7 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
     private readonly int _maxFileCount;
     private readonly long _maxFileSize;
     private long _currentSize;
-    private bool _disposed;
+    private volatile bool _disposed;
     private StreamWriter? _writer;
 
     /// <summary>
@@ -75,6 +75,9 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
 
         lock (_lock)
         {
+            if (_disposed)
+                return;
+
             _writer?.Flush();
             _writer?.Dispose();
             _writer = null;
@@ -101,8 +104,11 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
 
         lock (_lock)
         {
-            // 检查是否需要轮转
-            if (_currentSize + messageBytes > _maxFileSize)
+            if (_disposed)
+                throw new ObjectDisposedException(nameof(RollingFileAppender));
+
+            // 检查是否需要轮转（当前文件非空且追加后会超出上限时才轮转，避免单条超长日志空转）
+            if (_currentSize > 0 && _currentSize + messageBytes > _maxFileSize)
             {
                 RollFiles();
             }
@@ -133,19 +139,15 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
         _writer?.Dispose();
         _writer = null;
 
-        // 删除最旧的文件（如果存在）
-        var oldestFile = GetRolledFileName(_maxFileCount - 1);
-        if (File.Exists(oldestFile))
+        if (_maxFileCount == 1)
         {
-            try
-            {
-                File.Delete(oldestFile);
-            }
-            catch
-            {
-                // 忽略删除错误
-            }
+            TryDeleteFile(_baseFilePath);
+            InitializeWriter();
+            return;
         }
+
+        // 删除最旧的文件（如果存在）
+        TryDeleteFile(GetRolledFileName(_maxFileCount - 1));
 
         // 重命名现有文件: app.log -> app.1.log -> app.2.log -> ...
         for (int i = _maxFileCount - 2; i >= 0; i--)
@@ -157,11 +159,7 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
             {
                 try
                 {
-                    if (File.Exists(targetFile))
-                    {
-                        File.Delete(targetFile);
-                    }
-
+                    TryDeleteFile(targetFile);
                     File.Move(sourceFile, targetFile);
                 }
                 catch
@@ -173,6 +171,23 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
 
         // 重新初始化写入器
         InitializeWriter();
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch
+        {
+            // 忽略删除错误
+        }
     }
 
     /// <summary>

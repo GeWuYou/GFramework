@@ -272,4 +272,50 @@ public sealed class GodotHostLifecycleTests
             Assert.That(nestedExecuted, Is.Zero);
         });
     }
+
+    /// <summary>
+    ///     验证关闭事件订阅方抛出异常时会被逐个隔离记录，不会阻断核心销毁回调、其余订阅方与最终退出回调。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task RequestShutdownAsync_WhenEventSubscribersThrow_ShouldIsolateFailuresAndStillCompleteQuit()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        await lifecycle.StartAsync(static () => Task.CompletedTask).ConfigureAwait(false);
+
+        var secondStartingCalled = false;
+        var coreCalled = false;
+        var secondCompletedCalled = false;
+        var completedExitCode = -1;
+        var quitExitCode = -1;
+
+        lifecycle.ShutdownStarting += static (_, _) => throw new InvalidOperationException("starting-boom");
+        lifecycle.ShutdownStarting += (_, _) => secondStartingCalled = true;
+        lifecycle.ShutdownCompleted += static (_, _) => throw new InvalidOperationException("completed-boom");
+        lifecycle.ShutdownCompleted += (_, args) =>
+        {
+            secondCompletedCalled = true;
+            completedExitCode = args.ExitCode;
+        };
+
+        await lifecycle.RequestShutdownAsync(
+            static () => Task.FromResult(true),
+            () =>
+            {
+                coreCalled = true;
+                return Task.CompletedTask;
+            },
+            code => quitExitCode = code).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(secondStartingCalled, Is.True);
+            Assert.That(coreCalled, Is.True);
+            Assert.That(secondCompletedCalled, Is.True);
+            Assert.That(lifecycle.HasFailed, Is.True);
+            Assert.That(lifecycle.ExitCode, Is.EqualTo(1));
+            Assert.That(completedExitCode, Is.EqualTo(1));
+            Assert.That(quitExitCode, Is.EqualTo(1));
+        });
+    }
 }

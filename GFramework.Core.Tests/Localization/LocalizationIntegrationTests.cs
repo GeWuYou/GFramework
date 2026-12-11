@@ -191,4 +191,43 @@ public class LocalizationIntegrationTests
         Assert.That(languages, Contains.Item("eng"));
         Assert.That(languages, Contains.Item("zhs"));
     }
+
+    [TestCase("../escape")]
+    [TestCase("..\\escape")]
+    [TestCase("a/b")]
+    [TestCase("/etc")]
+    public void SetLanguage_WithPathTraversalCode_ShouldThrowArgumentException(string invalidCode)
+    {
+        Assert.Throws<ArgumentException>(() => _manager!.SetLanguage(invalidCode));
+    }
+
+    [Test]
+    public void SetLanguage_WhenTargetLanguageLacksTableFile_ShouldFallbackToFallbackLanguageTable()
+    {
+        var engExtraPath = Path.Combine(_testDataPath, "eng", "extra.json");
+        File.WriteAllText(engExtraPath, """
+                                        {
+                                          "menu.credits": "Credits"
+                                        }
+                                        """);
+
+        var config = new LocalizationConfig
+        {
+            DefaultLanguage = "eng",
+            FallbackLanguage = "eng",
+            LocalizationPath = _testDataPath,
+            EnableHotReload = false,
+            ValidateOnLoad = false,
+        };
+        var manager = new LocalizationManager(config);
+        manager.Initialize();
+
+        manager.SetLanguage("zhs");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manager.GetText("common", "game.title"), Is.EqualTo("我的游戏"));
+            Assert.That(manager.GetText("extra", "menu.credits"), Is.EqualTo("Credits"));
+        });
+    }
 }

@@ -96,5 +96,14 @@ public sealed class GodotEnetTransportOptionsTests
                     MaxSupportedClients = 0,
                 }),
             Throws.TypeOf<ArgumentOutOfRangeException>());
+
+        Assert.That(
+            () => new GodotEnetPeerTransport<string>(
+                StringCodec,
+                new GodotEnetTransportOptions
+                {
+                    MaxPacketsPerPoll = -1,
+                }),
+            Throws.TypeOf<ArgumentOutOfRangeException>());
     }
 }

@@ -177,4 +177,33 @@ public class RollingFileAppenderTests
         var content = File.ReadAllText(_testFilePath);
         Assert.That(content, Does.Contain("Test message"));
     }
+
+    [Test]
+    public void Append_WithSingleMaxFileCount_ShouldRotateByReplacingBaseFile()
+    {
+        using (var appender = new RollingFileAppender(_testFilePath, maxFileSize: 200, maxFileCount: 1))
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                var entry = new LogEntry(
+                    DateTime.UtcNow,
+                    LogLevel.Information,
+                    "TestLogger",
+                    string.Create(CultureInfo.InvariantCulture, $"Single-file rolling message {i} with padding"),
+                    Exception: null,
+                    Properties: null);
+                appender.Append(entry);
+            }
+
+            appender.Flush();
+        }
+
+        var files = Directory.GetFiles(_testDir, "*.log");
+        Assert.Multiple(() =>
+        {
+            Assert.That(files, Has.Length.EqualTo(1));
+            Assert.That(Path.GetFileName(files[0]), Is.EqualTo("app.log"));
+            Assert.That(new FileInfo(_testFilePath).Length, Is.LessThanOrEqualTo(250));
+        });
+    }
 }

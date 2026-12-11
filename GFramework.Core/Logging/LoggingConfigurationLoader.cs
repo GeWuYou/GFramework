@@ -68,18 +68,47 @@ public static class LoggingConfigurationLoader
         var appenderConfigurations = config.Appenders is { Count: > 0 }
             ? config.Appenders
             : [new() { Type = "Console" }];
-        var appenders = appenderConfigurations.Select(CreateAppender).ToArray();
-        return Microsoft.Extensions.Logging.LoggerFactory.Create(builder =>
+        var appenders = new List<ILogAppender>(appenderConfigurations.Count);
+        try
         {
-            builder.SetMinimumLevel(config.MinLevel);
-            foreach (var pair in config.LoggerLevels ?? new Dictionary<string, LogLevel>(StringComparer.Ordinal))
+            foreach (var appenderConfiguration in appenderConfigurations)
             {
-                var category = pair.Key;
-                var level = pair.Value;
-                builder.AddFilter(category, level);
+                if (appenderConfiguration is null)
+                {
+                    throw new InvalidOperationException("Appender configuration entry cannot be null.");
+                }
+
+                appenders.Add(CreateAppender(appenderConfiguration));
             }
-            builder.AddProvider(new AppenderLoggerProvider(appenders));
-        });
+
+            return Microsoft.Extensions.Logging.LoggerFactory.Create(builder =>
+            {
+                builder.SetMinimumLevel(config.MinLevel);
+                foreach (var pair in config.LoggerLevels ?? new Dictionary<string, LogLevel>(StringComparer.Ordinal))
+                {
+                    var category = pair.Key;
+                    var level = pair.Value;
+                    builder.AddFilter(category, level);
+                }
+                builder.AddProvider(new AppenderLoggerProvider(appenders));
+            });
+        }
+        catch
+        {
+            foreach (var appender in appenders)
+            {
+                try
+                {
+                    appender.Dispose();
+                }
+                catch
+                {
+                    // 保留原始异常，避免清理失败掩盖配置错误。
+                }
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -87,6 +116,12 @@ public static class LoggingConfigurationLoader
     /// </summary>
     internal static ILogAppender CreateAppender(AppenderConfiguration config)
     {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(config.Type))
+        {
+            throw new InvalidOperationException("Appender type is required.");
+        }
+
         var formatter = CreateFormatter(config.Formatter);
         var filter = config.Filter != null ? CreateFilter(config.Filter) : null;
 
@@ -107,20 +142,42 @@ public static class LoggingConfigurationLoader
                 formatter,
                 filter),
 
-            "async" => new AsyncLogAppender(
-                CreateAppender(config.InnerAppender ??
-                               throw new InvalidOperationException("InnerAppender is required for Async appender.")),
-                config.BufferSize),
+            "async" => CreateAsyncAppender(config),
 
             _ => throw new NotSupportedException($"Appender type '{config.Type}' is not supported."),
         };
     }
 
     /// <summary>
+    ///     根据配置创建异步 Appender，并在外层初始化失败时及时释放已创建的内部 Appender。
+    /// </summary>
+    /// <param name="config">异步输出器配置。</param>
+    /// <returns>创建的 <see cref="AsyncLogAppender" /> 实例。</returns>
+    private static AsyncLogAppender CreateAsyncAppender(AppenderConfiguration config)
+    {
+        var innerAppender = CreateAppender(config.InnerAppender ??
+                                           throw new InvalidOperationException("InnerAppender is required for Async appender."));
+        try
+        {
+            return new AsyncLogAppender(innerAppender, config.BufferSize);
+        }
+        catch
+        {
+            innerAppender.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
     ///     根据配置创建格式化器
     /// </summary>
-    internal static ILogFormatter CreateFormatter(string formatterType)
+    internal static ILogFormatter CreateFormatter(string? formatterType)
     {
+        if (string.IsNullOrWhiteSpace(formatterType))
+        {
+            throw new InvalidOperationException("Formatter type is required.");
+        }
+
         return formatterType.ToLowerInvariant() switch
         {
             "default" => new DefaultLogFormatter(),
@@ -134,6 +191,12 @@ public static class LoggingConfigurationLoader
     /// </summary>
     internal static ILogFilter CreateFilter(FilterConfiguration config)
     {
+        ArgumentNullException.ThrowIfNull(config);
+        if (string.IsNullOrWhiteSpace(config.Type))
+        {
+            throw new InvalidOperationException("Filter type is required.");
+        }
+
         return config.Type.ToLowerInvariant() switch
         {
             "loglevel" => new LogLevelFilter(

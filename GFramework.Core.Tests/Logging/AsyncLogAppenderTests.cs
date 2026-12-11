@@ -321,6 +321,110 @@ public class AsyncLogAppenderTests
         Assert.That(reportedExceptions, Is.Empty);
     }
 
+    [Test]
+    public async Task Flush_FromMultipleThreadsConcurrently_ShouldAllSucceedWithoutOverlap()
+    {
+        var innerAppender = new SingleThreadCheckingAppender();
+        using var asyncAppender = new AsyncLogAppender(innerAppender, bufferSize: 256);
+
+        var tasks = new List<Task<bool>>();
+        for (var i = 0; i < 8; i++)
+        {
+            var workerIndex = i;
+            tasks.Add(Task.Run(() =>
+            {
+                for (var j = 0; j < 10; j++)
+                {
+                    asyncAppender.Append(new LogEntry(
+                        DateTime.UtcNow,
+                        LogLevel.Information,
+                        "TestLogger",
+                        string.Create(CultureInfo.InvariantCulture, $"W{workerIndex}-{j}"),
+                        Exception: null,
+                        Properties: null));
+                }
+
+                return asyncAppender.Flush(TimeSpan.FromSeconds(5));
+            }));
+        }
+
+        var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(results, Has.All.True);
+            Assert.That(innerAppender.ConcurrentAccessDetected, Is.False);
+            Assert.That(innerAppender.AppendCount, Is.EqualTo(80));
+            Assert.That(innerAppender.FlushCount, Is.GreaterThanOrEqualTo(8));
+        });
+    }
+
+    [Test]
+    public async Task Dispose_ConcurrentlyFromMultipleThreads_ShouldBeIdempotent()
+    {
+        var innerAppender = new TestAppender();
+        var asyncAppender = new AsyncLogAppender(innerAppender, bufferSize: 128);
+
+        for (var i = 0; i < 20; i++)
+        {
+            asyncAppender.Append(new LogEntry(
+                DateTime.UtcNow,
+                LogLevel.Information,
+                "TestLogger",
+                string.Create(CultureInfo.InvariantCulture, $"Msg {i}"),
+                Exception: null,
+                Properties: null));
+        }
+
+        var disposeTasks = Enumerable.Range(0, 8).Select(_ => Task.Run(() => asyncAppender.Dispose())).ToArray();
+        await Task.WhenAll(disposeTasks).ConfigureAwait(false);
+
+        Assert.That(asyncAppender.Flush(TimeSpan.FromMilliseconds(50)), Is.False);
+    }
+
+    [Test]
+    public void Append_WhenBufferFull_ShouldIncrementDroppedCount()
+    {
+        using var firstEntryStarted = new ManualResetEventSlim();
+        using var releaseProcessing = new ManualResetEventSlim();
+        var innerAppender = new BlockingAppender(firstEntryStarted, releaseProcessing);
+        using var asyncAppender = new AsyncLogAppender(innerAppender, bufferSize: 2);
+
+        try
+        {
+            asyncAppender.Append(new LogEntry(DateTime.UtcNow, LogLevel.Information, "TestLogger", "First", null, null));
+            Assert.That(firstEntryStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
+
+            for (var i = 0; i < 20; i++)
+            {
+                asyncAppender.Append(new LogEntry(
+                    DateTime.UtcNow,
+                    LogLevel.Information,
+                    "TestLogger",
+                    string.Create(CultureInfo.InvariantCulture, $"Overflow {i}"),
+                    Exception: null,
+                    Properties: null));
+            }
+
+            Assert.That(asyncAppender.DroppedCount, Is.GreaterThan(0));
+        }
+        finally
+        {
+            releaseProcessing.Set();
+        }
+
+        Assert.That(asyncAppender.Flush(TimeSpan.FromSeconds(2)), Is.True);
+        Assert.That(innerAppender.ProcessedCount + asyncAppender.DroppedCount, Is.EqualTo(21));
+    }
+
+    [Test]
+    public void Flush_WithNegativeTimeout_ShouldThrowArgumentOutOfRangeException()
+    {
+        using var asyncAppender = new AsyncLogAppender(new TestAppender());
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => asyncAppender.Flush(TimeSpan.FromMilliseconds(-1)));
+    }
+
     // 辅助测试类
     private sealed class TestAppender : ILogAppender
     {
@@ -431,6 +535,66 @@ public class AsyncLogAppenderTests
 
         public void Dispose()
         {
+        }
+    }
+
+    /// <summary>
+    ///     验证内部 Appender 的 Append 与 Flush 不会出现跨线程并发重入。
+    /// </summary>
+    private sealed class SingleThreadCheckingAppender : ILogAppender
+    {
+        private int _activeCalls;
+        private int _appendCount;
+        private int _concurrentAccessDetected;
+        private int _flushCount;
+
+        public int AppendCount => Volatile.Read(ref _appendCount);
+
+        public int FlushCount => Volatile.Read(ref _flushCount);
+
+        public bool ConcurrentAccessDetected => Volatile.Read(ref _concurrentAccessDetected) != 0;
+
+        public void Append(LogEntry entry)
+        {
+            Enter();
+            try
+            {
+                Interlocked.Increment(ref _appendCount);
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
+        public void Flush()
+        {
+            Enter();
+            try
+            {
+                Interlocked.Increment(ref _flushCount);
+            }
+            finally
+            {
+                Exit();
+            }
+        }
+
+        public void Dispose()
+        {
+        }
+
+        private void Enter()
+        {
+            if (Interlocked.Increment(ref _activeCalls) > 1)
+            {
+                Interlocked.Exchange(ref _concurrentAccessDetected, 1);
+            }
+        }
+
+        private void Exit()
+        {
+            Interlocked.Decrement(ref _activeCalls);
         }
     }
 }

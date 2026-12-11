@@ -56,6 +56,8 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
             throw new ArgumentNullException(nameof(languageCode));
         }
 
+        ValidateLanguageCode(languageCode, nameof(languageCode));
+
         if (string.Equals(_currentLanguage, languageCode, StringComparison.Ordinal))
         {
             return;
@@ -219,6 +221,8 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
     /// </summary>
     private void LoadLanguage(string languageCode)
     {
+        ValidateLanguageCode(languageCode, nameof(languageCode));
+
         if (_tables.ContainsKey(languageCode))
         {
             return; // 已加载
@@ -226,7 +230,7 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
 
         var languageTables = new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
 
-        // 加载回退语言（如果不是默认语言）
+        // 加载回退语言（如果不是回退语言本身）
         Dictionary<string, ILocalizationTable>? fallbackTables = null;
         if (!string.Equals(languageCode, _config.FallbackLanguage, StringComparison.Ordinal))
         {
@@ -235,7 +239,7 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         }
 
         // 加载目标语言
-        var languagePath = Path.Combine(_config.LocalizationPath, languageCode);
+        var languagePath = ResolveLanguagePath(languageCode);
         if (Directory.Exists(languagePath))
         {
             var jsonFiles = Directory.GetFiles(languagePath, "*.json");
@@ -251,7 +255,71 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
             }
         }
 
+        // 若目标语言缺少某个回退语言的完整表，注册回退委托表以保持跨表回退一致性。
+        if (fallbackTables is not null)
+        {
+            foreach (var (tableName, fallbackTable) in fallbackTables)
+            {
+                if (!languageTables.ContainsKey(tableName))
+                {
+                    languageTables[tableName] = new LocalizationTable(
+                        tableName,
+                        languageCode,
+                        new Dictionary<string, string>(StringComparer.Ordinal),
+                        fallbackTable);
+                }
+            }
+        }
+
         _tables[languageCode] = languageTables;
+    }
+
+    /// <summary>
+    ///     校验语言代码合法性，防止路径分隔符或相对路径穿越本地化根目录。
+    /// </summary>
+    /// <param name="languageCode">待校验的语言代码。</param>
+    /// <param name="paramName">异常参数名。</param>
+    private static void ValidateLanguageCode(string languageCode, string paramName)
+    {
+        if (string.IsNullOrWhiteSpace(languageCode))
+        {
+            throw new ArgumentException("Language code cannot be null or whitespace.", paramName);
+        }
+
+        if (Path.IsPathRooted(languageCode)
+            || languageCode.Contains("..", StringComparison.Ordinal)
+            || languageCode.IndexOfAny(['/', '\\']) >= 0
+            || languageCode.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            throw new ArgumentException($"Invalid language code '{languageCode}'.", paramName);
+        }
+    }
+
+    /// <summary>
+    ///     解析并确认语言目录严格位于本地化根目录内部。
+    /// </summary>
+    /// <param name="languageCode">已通过基础字符校验的语言代码。</param>
+    /// <returns>语言目录的规范绝对路径。</returns>
+    private string ResolveLanguagePath(string languageCode)
+    {
+        var rootFullPath = Path.GetFullPath(_config.LocalizationPath);
+        var rootPrefix = rootFullPath.EndsWith(Path.DirectorySeparatorChar)
+                         || rootFullPath.EndsWith(Path.AltDirectorySeparatorChar)
+            ? rootFullPath
+            : rootFullPath + Path.DirectorySeparatorChar;
+        var candidatePath = Path.GetFullPath(Path.Combine(rootFullPath, languageCode));
+        var comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!candidatePath.StartsWith(rootPrefix, comparison))
+        {
+            throw new ArgumentException(
+                $"Language code '{languageCode}' resolves outside the localization root.",
+                nameof(languageCode));
+        }
+
+        return candidatePath;
     }
 
     /// <summary>

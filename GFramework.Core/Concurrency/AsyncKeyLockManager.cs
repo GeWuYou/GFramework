@@ -24,7 +24,7 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     private readonly Timer _cleanupTimer;
     private readonly ConcurrentDictionary<string, LockEntry> _locks = new(StringComparer.Ordinal);
     private readonly long _lockTimeoutMs;
-    private volatile bool _disposed;
+    private int _disposed;
 
     // 统计计数器
     private int _totalAcquired;
@@ -36,10 +36,30 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     /// </summary>
     /// <param name="cleanupInterval">清理间隔，默认 60 秒</param>
     /// <param name="lockTimeout">锁超时时间，默认 300 秒</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     当 <paramref name="cleanupInterval" /> 小于或等于零，或 <paramref name="lockTimeout" /> 小于零时抛出。
+    /// </exception>
     public AsyncKeyLockManager(TimeSpan? cleanupInterval = null, TimeSpan? lockTimeout = null)
     {
         var cleanupIntervalValue = cleanupInterval ?? TimeSpan.FromSeconds(60);
         var lockTimeoutValue = lockTimeout ?? TimeSpan.FromSeconds(300);
+
+        if (cleanupIntervalValue <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(cleanupInterval),
+                cleanupIntervalValue,
+                "Cleanup interval must be greater than zero.");
+        }
+
+        if (lockTimeoutValue < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(lockTimeout),
+                lockTimeoutValue,
+                "Lock timeout cannot be negative.");
+        }
+
         _lockTimeoutMs = (long)lockTimeoutValue.TotalMilliseconds;
 
         _cleanupTimer = new Timer(CleanupUnusedLocks, state: null, cleanupIntervalValue, cleanupIntervalValue);
@@ -48,33 +68,55 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     /// <summary>
     ///     异步获取指定键的锁
     /// </summary>
+    /// <param name="key">锁键名，不可为 <see langword="null" /> 或空字符串。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>锁句柄，释放后归还对应键的互斥锁。</returns>
     public async ValueTask<IAsyncLockHandle> AcquireLockAsync(string key, CancellationToken cancellationToken = default)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ArgumentException.ThrowIfNullOrEmpty(key);
 
-        var entry = _locks.GetOrAdd(key, _ => new LockEntry());
-        Interlocked.Increment(ref entry.ReferenceCount);
+        LockEntry entry;
+        while (true)
+        {
+            entry = _locks.GetOrAdd(key, static _ => new LockEntry());
+            if (entry.TryAcquireReference())
+            {
+                break;
+            }
+
+            // 条目在获取引用前已被清理或标记销毁，移除该精确映射并重试。
+            _locks.TryRemove(new KeyValuePair<string, LockEntry>(key, entry));
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        }
+
         entry.LastAccessTicks = System.Environment.TickCount64;
 
         // 再次检查 disposed（防止在 GetOrAdd 后 Dispose）
-        if (_disposed)
+        if (Volatile.Read(ref _disposed) != 0)
         {
-            Interlocked.Decrement(ref entry.ReferenceCount);
-            throw new ObjectDisposedException(nameof(AsyncKeyLockManager));
+            if (_locks.TryRemove(new KeyValuePair<string, LockEntry>(key, entry)))
+            {
+                entry.MarkForDisposal();
+            }
+
+            entry.ReleaseReference();
+            ObjectDisposedException.ThrowIf(true, this);
         }
 
         try
         {
             await entry.Semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-            Interlocked.Increment(ref _totalAcquired);
-            return new AsyncLockHandle(this, key, entry, System.Environment.TickCount64);
         }
         catch
         {
-            // 如果等待失败（取消或异常），递减引用计数以防止泄漏
-            Interlocked.Decrement(ref entry.ReferenceCount);
+            // 如果等待失败（取消或异常），递减引用计数以防止泄漏，并在已标记销毁时安全回收信号量。
+            entry.ReleaseReference();
             throw;
         }
+
+        Interlocked.Increment(ref _totalAcquired);
+        return new AsyncLockHandle(this, key, entry, System.Environment.TickCount64);
     }
 
     /// <summary>
@@ -87,6 +129,8 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     /// </remarks>
     public IAsyncLockHandle AcquireLock(string key)
     {
+        ArgumentException.ThrowIfNullOrEmpty(key);
+
         // 使用 ConfigureAwait(false) 以避免在具有同步上下文的环境中捕获上下文，降低死锁风险
         return AcquireLockAsync(key).AsTask().ConfigureAwait(false).GetAwaiter().GetResult();
     }
@@ -99,9 +143,9 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
         return new LockStatistics
         {
             ActiveLockCount = _locks.Count,
-            TotalAcquired = _totalAcquired,
-            TotalReleased = _totalReleased,
-            TotalCleaned = _totalCleaned,
+            TotalAcquired = Volatile.Read(ref _totalAcquired),
+            TotalReleased = Volatile.Read(ref _totalReleased),
+            TotalCleaned = Volatile.Read(ref _totalCleaned),
         };
     }
 
@@ -110,17 +154,20 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     /// </summary>
     public IReadOnlyDictionary<string, LockInfo> GetActiveLocks()
     {
-        return _locks.ToDictionary(
-            kvp => kvp.Key,
-            kvp => new LockInfo
+        var snapshot = new Dictionary<string, LockInfo>(StringComparer.Ordinal);
+        foreach (var (key, entry) in _locks)
+        {
+            var referenceCount = entry.ReferenceCount;
+            snapshot[key] = new LockInfo
             {
-                Key = kvp.Key,
-                ReferenceCount = kvp.Value.ReferenceCount,
-                LastAccessTicks = kvp.Value.LastAccessTicks,
-                // CurrentCount == 0 表示锁被持有，可能有等待者（近似值）
-                WaitingCount = kvp.Value.Semaphore.CurrentCount == 0 ? 1 : 0,
-            },
-            StringComparer.Ordinal);
+                Key = key,
+                ReferenceCount = referenceCount,
+                LastAccessTicks = entry.LastAccessTicks,
+                WaitingCount = Math.Max(0, referenceCount - 1),
+            };
+        }
+
+        return snapshot;
     }
 
     /// <summary>
@@ -128,19 +175,19 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     /// </summary>
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
-        _disposed = true;
 
         _cleanupTimer.Dispose();
 
-        // 统一释放所有 semaphore
-        foreach (var entry in _locks.Values)
+        // 将所有仍在表中的条目标记为销毁：无活跃引用时立即释放信号量，有活跃持有者或等待者时延后到最后一次归还释放。
+        foreach (var (key, entry) in _locks)
         {
-            entry.Dispose();
+            if (_locks.TryRemove(new KeyValuePair<string, LockEntry>(key, entry)))
+            {
+                entry.MarkForDisposal();
+            }
         }
-
-        _locks.Clear();
     }
 
     /// <summary>
@@ -149,43 +196,131 @@ public sealed class AsyncKeyLockManager : IAsyncKeyLockManager
     internal void ReleaseLock(string key, LockEntry entry)
     {
         _ = key; // Retain the lease identity parameter without changing the existing internal release contract.
-        entry.Semaphore.Release();
-        Interlocked.Decrement(ref entry.ReferenceCount);
-        Interlocked.Increment(ref _totalReleased);
         entry.LastAccessTicks = System.Environment.TickCount64;
+        entry.Semaphore.Release();
+        Interlocked.Increment(ref _totalReleased);
+        entry.ReleaseReference();
     }
 
     /// <summary>
-    ///     清理未使用的锁（不 Dispose semaphore，避免 race condition）
+    ///     清理未使用的锁；仅对引用计数原子归零并成功驱逐的条目执行精确移除与销毁。
     /// </summary>
     private void CleanupUnusedLocks(object? state)
     {
-        if (_disposed)
+        if (Volatile.Read(ref _disposed) != 0)
             return;
 
         var now = System.Environment.TickCount64;
 
         foreach (var (key, entry) in _locks)
         {
-            // 只检查引用计数和超时，不 Dispose
             if (entry.ReferenceCount == 0 &&
                 now - entry.LastAccessTicks > _lockTimeoutMs &&
-                _locks.TryRemove(key, out _))
+                entry.TryEvict())
             {
-                Interlocked.Increment(ref _totalCleaned);
+                if (_locks.TryRemove(new KeyValuePair<string, LockEntry>(key, entry)))
+                {
+                    Interlocked.Increment(ref _totalCleaned);
+                }
+
+                entry.Dispose();
             }
         }
     }
 
     /// <summary>
-    ///     锁条目，包含信号量和引用计数
+    ///     锁条目，包含信号量、访问时间戳以及位打包的引用计数与销毁状态。
     /// </summary>
     internal sealed class LockEntry : IDisposable
     {
+        private const int DisposedBit = 1 << 30;
         public readonly SemaphoreSlim Semaphore = new(1, 1);
-        public long LastAccessTicks = System.Environment.TickCount64;
-        public int ReferenceCount;
+        private long _lastAccessTicks = System.Environment.TickCount64;
+        private int _state;
 
+        /// <summary>
+        ///     获取或设置最后一次访问时间戳。
+        /// </summary>
+        public long LastAccessTicks
+        {
+            get => Volatile.Read(ref _lastAccessTicks);
+            set => Volatile.Write(ref _lastAccessTicks, value);
+        }
+
+        /// <summary>
+        ///     获取当前活跃引用计数。
+        /// </summary>
+        public int ReferenceCount => Volatile.Read(ref _state) & ~DisposedBit;
+
+        /// <summary>
+        ///     在条目尚未被驱逐或销毁的前提下原子增加引用计数。
+        /// </summary>
+        /// <returns>成功获取引用返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+        public bool TryAcquireReference()
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _state);
+                if ((current & DisposedBit) != 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _state, current + 1, current) == current)
+                {
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     仅当引用计数为 0 时原子将条目置为已驱逐状态，阻止并发获取复用该条目。
+        /// </summary>
+        /// <returns>成功驱逐返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+        public bool TryEvict()
+        {
+            return Interlocked.CompareExchange(ref _state, DisposedBit, 0) == 0;
+        }
+
+        /// <summary>
+        ///     标记条目进入销毁状态；若当前无活跃引用则立即释放信号量，否则延后至最后一次引用释放时销毁。
+        /// </summary>
+        public void MarkForDisposal()
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _state);
+                if ((current & DisposedBit) != 0)
+                {
+                    return;
+                }
+
+                if (Interlocked.CompareExchange(ref _state, current | DisposedBit, current) == current)
+                {
+                    if (current == 0)
+                    {
+                        Dispose();
+                    }
+
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     归还一次引用计数；若条目已标记销毁且本次归还使计数归零，则安全释放信号量。
+        /// </summary>
+        public void ReleaseReference()
+        {
+            if (Interlocked.Decrement(ref _state) == DisposedBit)
+            {
+                Dispose();
+            }
+        }
+
+        /// <summary>
+        ///     释放底层信号量资源。
+        /// </summary>
         public void Dispose()
         {
             Semaphore.Dispose();

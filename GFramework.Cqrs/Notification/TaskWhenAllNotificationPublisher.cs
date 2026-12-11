@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.ExceptionServices;
 using System.Threading.Tasks;
 using GFramework.Cqrs.Abstractions.Cqrs;
 
@@ -54,7 +55,20 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
             tasks[index] = InvokeHandlerSafelyAsync(context, context.Handlers[index], cancellationToken).AsTask();
         }
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        var whenAllTask = Task.WhenAll(tasks);
+        try
+        {
+            await whenAllTask.ConfigureAwait(false);
+        }
+        catch
+        {
+            if (whenAllTask.Exception is { InnerExceptions.Count: > 1 } aggregate)
+            {
+                ExceptionDispatchInfo.Capture(aggregate).Throw();
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
