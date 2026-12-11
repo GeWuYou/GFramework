@@ -17,6 +17,8 @@ namespace GFramework.Godot.Host;
 public abstract partial class GodotGameHost : Control, ISceneRoot
 {
     private bool _postStartupTriggered;
+    private bool _hostSubscriptionsAttached;
+    private Window? _subscribedWindow;
 
     /// <summary>
     ///     获取宿主生命周期协调器。
@@ -54,8 +56,14 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         }
 
         GetTree().AutoAcceptQuit = false;
-        GetWindow().CloseRequested += RequestQuit;
+        if (GetWindow() is { } window)
+        {
+            _subscribedWindow = window;
+            window.CloseRequested += RequestQuit;
+        }
+
         Lifecycle.FailureObserved += HandleLifecycleFailure;
+        _hostSubscriptionsAttached = true;
 
         SceneMountRoot = CreateSceneMountRoot();
         if (!SceneMountRoot.IsInsideTree() && SceneMountRoot.GetParent() is null)
@@ -262,8 +270,16 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
 
     private void DetachHostSubscriptions()
     {
+        if (!_hostSubscriptionsAttached)
+        {
+            return;
+        }
+
+        _hostSubscriptionsAttached = false;
         Lifecycle.FailureObserved -= HandleLifecycleFailure;
-        if (GetWindow() is { } window)
+        var window = _subscribedWindow;
+        _subscribedWindow = null;
+        if (window is not null && GodotObject.IsInstanceValid(window))
         {
             window.CloseRequested -= RequestQuit;
         }

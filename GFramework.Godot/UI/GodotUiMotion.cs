@@ -285,6 +285,19 @@ public static class GodotUiMotion
             return null;
         }
 
+        // Container 子节点的位置由父容器布局接管，严禁覆写 Position 以免在首帧延迟测量时将面板钉在左上角。
+        if (control.GetParent() is Container container)
+        {
+            return AnimateContainerEntranceCore(
+                control,
+                container,
+                reducedMotion,
+                durationSeconds,
+                initialAlpha,
+                transition,
+                ease);
+        }
+
         var state = GetOrCreateTrackState(control);
         var (targetColor, targetPosition, restoreScale) =
             state.BeginEntrance(control.Modulate, control.Position, KillTrackedTween);
@@ -309,6 +322,48 @@ public static class GodotUiMotion
         var tween = control.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
         tween.TweenProperty(control, "modulate", targetColor, effectiveDuration);
         tween.TweenProperty(control, "position", targetPosition, effectiveDuration);
+        TrackTween(state, tween);
+        return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    private static Tween? AnimateContainerEntranceCore(
+        Control control,
+        Container container,
+        bool reducedMotion,
+        double durationSeconds,
+        float initialAlpha,
+        Tween.TransitionType transition,
+        Tween.EaseType ease)
+    {
+        var state = GetOrCreateTrackState(control);
+        var (targetColor, targetScale, _) = state.BeginPopupOrStagger(control.Modulate, KillTrackedTween);
+        container.QueueSort();
+
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        if (effectiveDuration <= 0d)
+        {
+            control.Modulate = targetColor;
+            control.Scale = targetScale;
+            state.Reset();
+            return null;
+        }
+
+        control.Modulate = new Color(targetColor.R, targetColor.G, targetColor.B, ClampAlpha(initialAlpha));
+        var tween = control.CreateTween().SetParallel(parallel: true).SetTrans(transition).SetEase(ease);
+        tween.TweenProperty(control, "modulate", targetColor, effectiveDuration);
+
+        if (control.Size.X > 1f && control.Size.Y > 1f)
+        {
+            control.PivotOffset = control.Size * 0.5f;
+            control.Scale = new Vector2(0.96f, 0.96f);
+            tween.TweenProperty(control, "scale", targetScale, effectiveDuration);
+        }
+        else
+        {
+            control.Scale = targetScale;
+        }
+
         TrackTween(state, tween);
         return tween;
     }

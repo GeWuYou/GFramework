@@ -72,9 +72,7 @@ public sealed class GodotLocalizationService
         var fallback = string.IsNullOrWhiteSpace(_options.DefaultLocale) ? "en" : _options.DefaultLocale.Trim();
         if (_options.LocalizationMap is { } map)
         {
-            return string.IsNullOrWhiteSpace(locale)
-                ? map.ResolveGodotLocale(fallback)
-                : map.ResolveGodotLocale(locale);
+            return map.ResolveGodotLocale(locale, fallback);
         }
 
         return string.IsNullOrWhiteSpace(locale) ? fallback : locale.Trim();
