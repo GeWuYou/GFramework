@@ -25,6 +25,7 @@
     <ItemGroup>
         <PackageReference Include="Arch" Version="2.2.0"/>
         <PackageReference Include="Arch.System" Version="1.1.0"/>
+        <PackageReference Include="Microsoft.Bcl.AsyncInterfaces" Version="10.0.16" />
     </ItemGroup>
     <!-- Package the module guide named by PackageReadmeFile. -->
     <ItemGroup>
