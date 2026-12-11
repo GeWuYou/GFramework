@@ -367,10 +367,20 @@ public sealed class HostSeatAuthority : IHostSeatAuthority
             Dictionary<int, string>? nextTokens = null;
             if (reissueReconnectTokens)
             {
+                // Preserve retained reconnect tokens for disconnected seats while rotating tokens for online remote seats.
+                var preservedOfflineTokens = new Dictionary<int, string>();
+                foreach (var entry in _seatReconnectTokens)
+                {
+                    if (entry.Key >= 2 && entry.Key <= _activeSeatCount && !_seatToPeer.ContainsKey(entry.Key))
+                    {
+                        preservedOfflineTokens[entry.Key] = entry.Value;
+                    }
+                }
+
                 nextTokens = BuildMatchTokensLocked(
                     _activeSeatCount,
                     issueReconnectTokens: true,
-                    presetReconnectTokens: null);
+                    preservedOfflineTokens);
             }
 
             var nextGeneration = checked(_generation + 1);

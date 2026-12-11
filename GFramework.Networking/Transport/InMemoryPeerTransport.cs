@@ -66,7 +66,9 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         : (_wasConnected ? NetworkingConstants.HostPeerId : null);
 
     /// <inheritdoc />
-    public IReadOnlyCollection<int> ConnectedPeers => [.. _connectedPeers.Order()];
+    public IReadOnlyCollection<int> ConnectedPeers => IsHost
+        ? [.. _connectedPeers.Order()]
+        : (_wasConnected ? [NetworkingConstants.HostPeerId] : []);
 
     /// <inheritdoc />
     public string EndpointAddress => _endpointAddress;
@@ -83,8 +85,14 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         private set;
     }
 
+    /// <summary>
+    ///     获取创建并托管当前环回传输端的所属枢纽实例。
+    /// </summary>
     internal InMemoryPeerTransportHub<TEnvelope> Hub => _hub;
 
+    /// <summary>
+    ///     获取主机端当前允许同时连接的最大远程客户端数量。
+    /// </summary>
     internal int MaxClients => _maxClients;
 
     /// <inheritdoc />
@@ -258,6 +266,13 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         Close();
     }
 
+    /// <summary>
+    ///     创建绑定到指定枢纽的主机侧环回传输实例。
+    /// </summary>
+    /// <param name="hub">所属环回传输枢纽。</param>
+    /// <param name="maxClients">允许接纳的最大客户端数量。</param>
+    /// <param name="port">逻辑监听端口。</param>
+    /// <returns>新的主机侧环回传输实例。</returns>
     internal static InMemoryPeerTransport<TEnvelope> CreateHost(
         InMemoryPeerTransportHub<TEnvelope> hub,
         int maxClients,
@@ -272,6 +287,14 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
             connectTimeoutSeconds: 0.0);
     }
 
+    /// <summary>
+    ///     创建绑定到指定枢纽的客户端侧环回传输实例。
+    /// </summary>
+    /// <param name="hub">所属环回传输枢纽。</param>
+    /// <param name="hostAddress">逻辑目标主机地址。</param>
+    /// <param name="port">逻辑目标端口。</param>
+    /// <param name="connectTimeoutSeconds">客户端建连超时秒数。</param>
+    /// <returns>新的客户端侧环回传输实例。</returns>
     internal static InMemoryPeerTransport<TEnvelope> CreateClient(
         InMemoryPeerTransportHub<TEnvelope> hub,
         string hostAddress,
@@ -287,22 +310,39 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
             connectTimeoutSeconds);
     }
 
+    /// <summary>
+    ///     标记客户端已被主机接纳，等待下次 <see cref="Poll" /> 触发连接建立事件。
+    /// </summary>
+    /// <param name="assignedPeerId">枢纽分配的远程对等体标识。</param>
     internal void MarkPendingConnected(int assignedPeerId)
     {
         AssignedPeerId = assignedPeerId;
         _pendingConnected = true;
     }
 
+    /// <summary>
+    ///     排入一次客户端建连失败事件，将在下次 <see cref="Poll" /> 时触发。
+    /// </summary>
+    /// <param name="reason">建连失败原因分类。</param>
     internal void ScheduleConnectFailure(PeerDisconnectReason reason)
     {
         _pendingDisconnectReason = reason;
     }
 
+    /// <summary>
+    ///     排入一次主机侧断开通知，将在客户端排空现有收件箱后于 <see cref="Poll" /> 时触发。
+    /// </summary>
+    /// <param name="reason">断连原因分类。</param>
     internal void ScheduleHostDisconnect(PeerDisconnectReason reason)
     {
         _pendingDisconnectReason = reason;
     }
 
+    /// <summary>
+    ///     将一条编码后的原始字节载荷写入接收队列。
+    /// </summary>
+    /// <param name="senderPeerId">发送方对等体标识。</param>
+    /// <param name="payload">原始字节载荷。</param>
     internal void EnqueuePacket(int senderPeerId, byte[] payload)
     {
         if (IsActive)
@@ -311,11 +351,18 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         }
     }
 
+    /// <summary>
+    ///     清空尚未投递的待读报文（用于强制断开语义）。
+    /// </summary>
     internal void DiscardQueuedPackets()
     {
         _inbox.Clear();
     }
 
+    /// <summary>
+    ///     在主机事件队列中排入一条远程对等体连入通知。
+    /// </summary>
+    /// <param name="peerId">连入的远程对等体标识。</param>
     internal void EnqueueHostPeerConnected(int peerId)
     {
         if (IsActive && IsHost)
@@ -324,6 +371,11 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         }
     }
 
+    /// <summary>
+    ///     在主机事件队列中排入一条远程对等体断开通知。
+    /// </summary>
+    /// <param name="peerId">断开的远程对等体标识。</param>
+    /// <param name="reason">断连原因分类。</param>
     internal void EnqueueHostPeerDisconnected(int peerId, PeerDisconnectReason reason)
     {
         if (IsActive && IsHost)

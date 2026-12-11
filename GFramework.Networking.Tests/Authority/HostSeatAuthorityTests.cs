@@ -176,6 +176,12 @@ public sealed class HostSeatAuthorityTests
         var gen2 = authority.AdvanceGeneration(resetPostMatchConfirmations: true, reissueReconnectTokens: true);
         Assert.That(gen2, Is.EqualTo(2));
         Assert.That(authority.GetReconnectToken(2), Is.Not.Null.And.Not.EqualTo("preset-seat-2"));
+        Assert.That(authority.GetReconnectToken(3), Is.EqualTo("preset-seat-3"));
+        Assert.That(
+            authority.TryReconnectRemotePeer(28, "preset-seat-3", matchEnded: false, out var reclaimedOfflineSeat, out var rejectReason),
+            Is.True);
+        Assert.That(reclaimedOfflineSeat, Is.EqualTo(3));
+        Assert.That(rejectReason, Is.EqualTo(SeatReconnectRejectReason.None));
 
         authority.EndMatch(clearReconnectTokens: true);
         Assert.That(authority.MatchStarted, Is.False);

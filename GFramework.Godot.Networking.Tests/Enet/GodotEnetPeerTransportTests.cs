@@ -70,6 +70,7 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(transport.EndpointPort, Is.EqualTo(7788));
 
         var backend = backends[0];
+        Assert.That(backend.CreatedServerMaxClients, Is.EqualTo(32));
         backend.RaisePeerConnected(2);
         backend.RaisePeerConnected(3);
         backend.RaisePeerDisconnected(3);
@@ -157,6 +158,7 @@ public sealed class GodotEnetPeerTransportTests
         transport.Poll(0.016);
         Assert.That(transport.IsConnected, Is.True);
         Assert.That(transport.RemotePeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+        Assert.That(transport.ConnectedPeers, Is.EqualTo([NetworkingConstants.HostPeerId]));
 
         // Simulate host sending a final reliable terminate packet and disconnecting in the same poll frame.
         backend.EnqueueIncoming(NetworkingConstants.HostPeerId, Encoding.UTF8.GetBytes("terminate:protocol_mismatch"));
@@ -166,6 +168,7 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(received, Is.EqualTo(["terminate:protocol_mismatch"]));
         Assert.That(disconnectEvents, Is.Empty);
         Assert.That(transport.IsActive, Is.False);
+        Assert.That(transport.ConnectedPeers, Is.Empty);
     }
 
     [Test]
@@ -259,6 +262,12 @@ public sealed class GodotEnetPeerTransportTests
     {
         private readonly Queue<(int SenderPeerId, byte[] Payload)> _incoming = new();
 
+        public int CreatedServerMaxClients
+        {
+            get;
+            private set;
+        }
+
         public Error CreateServerError { get; set; } = Error.Ok;
 
         public Error CreateClientError { get; set; } = Error.Ok;
@@ -284,6 +293,7 @@ public sealed class GodotEnetPeerTransportTests
 
         public Error CreateServer(int port, int maxClients, int maxChannels)
         {
+            CreatedServerMaxClients = maxClients;
             return CreateServerError;
         }
 

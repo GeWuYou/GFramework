@@ -99,7 +99,9 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         : _remotePeerId;
 
     /// <inheritdoc />
-    public IReadOnlyCollection<int> ConnectedPeers => [.. _connectedPeers.Order()];
+    public IReadOnlyCollection<int> ConnectedPeers => _isHost
+        ? [.. _connectedPeers.Order()]
+        : (_wasConnected ? [NetworkingConstants.HostPeerId] : []);
 
     /// <inheritdoc />
     public string EndpointAddress => _isHost ? string.Empty : _lastHostAddress;
@@ -144,7 +146,8 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         Close();
         var backend = _backendFactory()
                       ?? throw new InvalidOperationException("Godot ENet backend factory returned null.");
-        var error = backend.CreateServer(port, maxClients, _options.ChannelCount);
+        // Allocate native ENet capacity for MaxSupportedClients so SetMaxClients can raise or lower the active lobby cap without recreating the socket.
+        var error = backend.CreateServer(port, _options.MaxSupportedClients, _options.ChannelCount);
         if (error != Error.Ok)
         {
             backend.Dispose();

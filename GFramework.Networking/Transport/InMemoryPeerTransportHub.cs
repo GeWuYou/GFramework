@@ -127,6 +127,11 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
         target.EnqueuePacket(senderPeerId, [.. rawPayload]);
     }
 
+    /// <summary>
+    ///     尝试将客户端环回端接入当前活动主机，并在房间满员时排入拒连通知。
+    /// </summary>
+    /// <param name="client">待接入的客户端环回端。</param>
+    /// <returns>接入成功返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
     internal bool TryConnectClient(InMemoryPeerTransport<TEnvelope> client)
     {
         if (_host is null || !_host.IsActive)
@@ -147,6 +152,11 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
         return true;
     }
 
+    /// <summary>
+    ///     将客户端编码后的字节报文投递至当前活动主机收件箱。
+    /// </summary>
+    /// <param name="client">发送方客户端环回端。</param>
+    /// <param name="payload">原始字节载荷。</param>
     internal void SendFromClient(InMemoryPeerTransport<TEnvelope> client, byte[] payload)
     {
         if (_host is null || !_host.IsActive || client.AssignedPeerId is not { } peerId)
@@ -162,6 +172,11 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
         _host.EnqueuePacket(peerId, [.. payload]);
     }
 
+    /// <summary>
+    ///     将主机编码后的字节报文单播或广播投递至已连接客户端收件箱。
+    /// </summary>
+    /// <param name="targetPeerId">目标客户端对等体标识；为 0 时向全体客户端广播。</param>
+    /// <param name="payload">原始字节载荷。</param>
     internal void SendFromHost(int targetPeerId, byte[] payload)
     {
         if (targetPeerId > 0)
@@ -183,6 +198,11 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
         }
     }
 
+    /// <summary>
+    ///     由主机侧发起断开指定客户端，并按冲刷策略保留或丢弃其尚未读取的收件箱报文。
+    /// </summary>
+    /// <param name="peerId">待断开的客户端对等体标识。</param>
+    /// <param name="flushQueuedPackets">为 <see langword="true" /> 时保留已入队报文供客户端断连前读取。</param>
     internal void DisconnectClientFromHost(int peerId, bool flushQueuedPackets)
     {
         if (!_clientsByPeerId.Remove(peerId, out var client))
@@ -199,6 +219,10 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
         _host?.EnqueueHostPeerDisconnected(peerId, PeerDisconnectReason.PeerDisconnected);
     }
 
+    /// <summary>
+    ///     在客户端主动关闭时将其从枢纽移除并通知主机。
+    /// </summary>
+    /// <param name="client">已关闭的客户端环回端。</param>
     internal void NotifyClientClosed(InMemoryPeerTransport<TEnvelope> client)
     {
         if (client.AssignedPeerId is not { } peerId)
@@ -212,6 +236,10 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
         }
     }
 
+    /// <summary>
+    ///     在主机主动关闭时解除枢纽绑定并向所有在线客户端排入主机断开事件。
+    /// </summary>
+    /// <param name="host">已关闭的主机环回端。</param>
     internal void NotifyHostClosed(InMemoryPeerTransport<TEnvelope> host)
     {
         if (!ReferenceEquals(_host, host))

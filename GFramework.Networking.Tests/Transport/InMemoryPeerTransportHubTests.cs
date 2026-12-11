@@ -43,6 +43,7 @@ public sealed class InMemoryPeerTransportHubTests
         Assert.That(hostConnected, Is.EqualTo([2, 3]));
         Assert.That(clientA.IsConnected, Is.True);
         Assert.That(clientA.RemotePeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+        Assert.That(clientA.ConnectedPeers, Is.EqualTo([NetworkingConstants.HostPeerId]));
 
         host.Send(new TestPacketEnvelope("broadcast", 1), targetPeerId: NetworkingConstants.BroadcastPeerId);
         host.Send(new TestPacketEnvelope("terminate", 2), targetPeerId: 2);
@@ -60,6 +61,7 @@ public sealed class InMemoryPeerTransportHubTests
         Assert.That(clientBMessages, Is.EqualTo([new TestPacketEnvelope("broadcast", 1)]));
         Assert.That(clientADisconnectReason, Is.EqualTo(PeerDisconnectReason.HostDisconnected));
         Assert.That(clientA.IsActive, Is.False);
+        Assert.That(clientA.ConnectedPeers, Is.Empty);
         Assert.That(host.ConnectedPeers, Is.EqualTo([3]));
     }
 
