@@ -480,7 +480,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         _voicePool = new AudioVoicePool(
             _options.VoiceGroups,
             Time.GetTicksMsec,
-            index => _sfxPool[index].Playing,
+            index => GodotObject.IsInstanceValid(_sfxPool[index]) && _sfxPool[index].Playing,
             _options.PitchRngSeed);
 
         _sfxPool = new AudioStreamPlayer[_voicePool.TotalChannels];

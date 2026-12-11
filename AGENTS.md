@@ -83,6 +83,21 @@ All AI agents and contributors must follow these rules when writing, reviewing, 
 - The branch naming rule for a new task branch is `<type>/<topic-or-scope>`, where `<type>` should match the intended
   Conventional Commit category as closely as practical.
 
+## Framework Neutrality and Public Artifacts
+
+- `GFramework` is a general-purpose, consumer-neutral game framework. Design APIs, abstractions, defaults, and fixes
+  around reusable framework contracts rather than tailoring them to any specific game or private downstream project.
+- Contributors and AI agents MUST NOT mention private, in-development, or specific downstream game titles, repository
+  names, or project codenames in any durable or public artifact — including GitHub issues, pull request titles,
+  descriptions, or comments, review replies, commit messages, source comments, XML documentation, tests, samples,
+  `docs/**`, and `engineering/**`.
+- When a bug report, design motivation, regression check, or verification note originates from a real consumer project,
+  describe the technical scenario, engine/runtime version, and observable behavior in generic framework-neutral terms
+  (for example, “a Godot .NET 4.7.2 consumer project” or “a dual-process ENet loopback smoke run”) without naming the
+  specific downstream game.
+- Only reference repository-owned samples under `Samples/**` or explicit read-only third-party reference snapshots under
+  `ai-libs/**` when citing concrete repository paths.
+
 ## License Header Rules
 
 - Repository-maintained source and configuration files that are supported by `scripts/license-header.py` MUST include an
@@ -508,6 +523,7 @@ Before considering work complete, confirm:
 - Sensitive or unsafe behavior was not introduced
 - User-facing documentation is updated when needed
 - Feature adoption docs under `docs/zh-CN/` were added or updated when functionality was added, removed, or refactored
+- Public artifacts (issues, PRs, commits, comments, and docs) remain framework-neutral and do not reference specific downstream games
 
 ### PR AI Review
 

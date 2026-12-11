@@ -76,7 +76,21 @@ public class LocalizationMap
     /// <returns>对应的 Godot locale；未知值时回退为英文。</returns>
     public string ResolveGodotLocale(string? storedLanguage)
     {
-        return ResolveFromMaps(_languageMap, _frameworkLanguageMap, storedLanguage, DefaultGodotLocale);
+        return ResolveGodotLocale(storedLanguage, fallbackLocale: null);
+    }
+
+    /// <summary>
+    ///     解析用户保存的语言值对应的 Godot locale，并在输入为空或未知时使用调用方指定的默认 locale 回退。
+    /// </summary>
+    /// <param name="storedLanguage">设置系统中保存的语言值。</param>
+    /// <param name="fallbackLocale">未知或空语言时的回退语言显示名或 locale 代码；为空时回退至默认英文。</param>
+    /// <returns>对应的 Godot locale。</returns>
+    public string ResolveGodotLocale(string? storedLanguage, string? fallbackLocale)
+    {
+        var effectiveFallback = string.IsNullOrWhiteSpace(fallbackLocale)
+            ? DefaultGodotLocale
+            : ResolveFromMaps(_languageMap, _frameworkLanguageMap, fallbackLocale, fallbackLocale.Trim());
+        return ResolveFromMaps(_languageMap, _frameworkLanguageMap, storedLanguage, effectiveFallback);
     }
 
     /// <summary>
@@ -90,7 +104,21 @@ public class LocalizationMap
     /// <returns>对应的框架语言码；未知值时回退为英文。</returns>
     public string ResolveFrameworkLanguage(string? storedLanguage)
     {
-        return ResolveFromMaps(_frameworkLanguageMap, _languageMap, storedLanguage, DefaultFrameworkLanguage);
+        return ResolveFrameworkLanguage(storedLanguage, fallbackLanguage: null);
+    }
+
+    /// <summary>
+    ///     解析用户保存的语言值对应的框架语言码，并在输入为空或未知时使用调用方指定的默认语言回退。
+    /// </summary>
+    /// <param name="storedLanguage">设置系统中保存的语言值。</param>
+    /// <param name="fallbackLanguage">未知或空语言时的回退语言显示名、locale 或框架语言码；为空时回退至默认英文。</param>
+    /// <returns>对应的框架语言码。</returns>
+    public string ResolveFrameworkLanguage(string? storedLanguage, string? fallbackLanguage)
+    {
+        var effectiveFallback = string.IsNullOrWhiteSpace(fallbackLanguage)
+            ? DefaultFrameworkLanguage
+            : ResolveFromMaps(_frameworkLanguageMap, _languageMap, fallbackLanguage, fallbackLanguage.Trim());
+        return ResolveFromMaps(_frameworkLanguageMap, _languageMap, storedLanguage, effectiveFallback);
     }
 
     private static string ResolveFromMaps(

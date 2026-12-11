@@ -258,6 +258,27 @@ public sealed class GodotLocalizationSettingsTests
         });
     }
 
+    /// <summary>
+    ///     验证提供自定义回退语言时，未知与空语言输入在 Godot locale 与框架语言码两侧均回退至该自定义默认语言。
+    /// </summary>
+    [Test]
+    public void LocalizationMap_WithCustomFallback_ShouldFallbackUnknownAndBlankToCustomDefault()
+    {
+        var map = new LocalizationMap();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(map.ResolveGodotLocale("fr_FR", "zh_CN"), Is.EqualTo("zh_CN"));
+            Assert.That(map.ResolveFrameworkLanguage("fr_FR", "zh_CN"), Is.EqualTo("zhs"));
+            Assert.That(map.ResolveGodotLocale("  ", "简体中文"), Is.EqualTo("zh_CN"));
+            Assert.That(map.ResolveFrameworkLanguage(storedLanguage: null, "简体中文"), Is.EqualTo("zhs"));
+            Assert.That(map.ResolveGodotLocale("en_US", "zh_CN"), Is.EqualTo("en"));
+            Assert.That(map.ResolveFrameworkLanguage("en_US", "zh_CN"), Is.EqualTo("eng"));
+            Assert.That(map.ResolveGodotLocale("unknown_locale", "fr_FR"), Is.EqualTo("fr_FR"));
+            Assert.That(map.ResolveFrameworkLanguage("unknown_locale", "fra"), Is.EqualTo("fra"));
+        });
+    }
+
     private static GodotLocalizationSettings CreateApplicator(
         string language,
         ILocalizationManager manager,

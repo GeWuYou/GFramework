@@ -63,8 +63,9 @@ public sealed class GodotLocalizationSettings(
     {
         cancellationToken.ThrowIfCancellationRequested();
         var language = _model.GetData<LocalizationSettings>().Language;
-        _applyLocale(_map.ResolveGodotLocale(language));
-        _manager?.SetLanguage(_map.ResolveFrameworkLanguage(language));
+        var fallback = LocalizationService?.NormalizeLocale(locale: null);
+        _applyLocale(_map.ResolveGodotLocale(language, fallback));
+        _manager?.SetLanguage(_map.ResolveFrameworkLanguage(language, fallback));
         return Task.CompletedTask;
     }
 

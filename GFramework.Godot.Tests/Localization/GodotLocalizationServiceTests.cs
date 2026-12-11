@@ -140,6 +140,39 @@ public sealed class GodotLocalizationServiceTests
         manager.Verify(static m => m.SetLanguage("eng"), Times.Once);
     }
 
+    /// <summary>
+    ///     验证配置自定义默认语言后，未知语言输入在服务与设置应用器中均回退到自定义默认语言而非硬编码英文。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task UnknownLocale_Should_FallbackToConfiguredDefaultLocale()
+    {
+        var backend = new FakeTranslationBackend("en");
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions
+            {
+                DefaultLocale = "zh_CN",
+                LocalizationMap = new LocalizationMap(),
+            },
+            backend);
+        var localizationData = new LocalizationSettings { Language = "xx_INVALID" };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<LocalizationSettings>()).Returns(localizationData);
+        var manager = new Mock<ILocalizationManager>();
+
+        var normalizedUnknown = service.NormalizeLocale("fr_FR");
+        var applicator = new GodotLocalizationSettings(model.Object, new LocalizationMap(), service, manager.Object);
+        await applicator.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(normalizedUnknown, Is.EqualTo("zh_CN"));
+            Assert.That(service.CurrentLocale, Is.EqualTo("zh_CN"));
+            Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+        });
+        manager.Verify(static m => m.SetLanguage("zhs"), Times.Once);
+    }
+
     private sealed class FakeTranslationBackend(string initialLocale) : IGodotTranslationBackend
     {
         private string _locale = initialLocale;
