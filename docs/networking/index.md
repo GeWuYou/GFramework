@@ -11,7 +11,7 @@ GFramework ships networking as three standalone optional packages so single-play
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
-| `GeWuYou.GFramework.Godot.Networking` | `net8.0;net9.0;net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, and `IGodotEnetPeerBackend` |
+| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, and `IGodotEnetPeerBackend` |
 
 ## Host seat authority {#authority}
 

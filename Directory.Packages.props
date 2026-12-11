@@ -53,8 +53,8 @@
 
     <!-- Godot.NET.Sdk implicitly defines GodotSharp/GodotSharpEditor/Godot.SourceGenerators PackageReferences (NU1009). -->
     <ItemGroup Condition="'$(UsingGodotNETSdk)' != 'true'">
-        <PackageVersion Include="Godot.SourceGenerators" Version="4.7.2"/>
-        <PackageVersion Include="GodotSharp" Version="4.7.2"/>
-        <PackageVersion Include="GodotSharpEditor" Version="4.7.2"/>
+        <PackageVersion Include="Godot.SourceGenerators" Version="4.8.0"/>
+        <PackageVersion Include="GodotSharp" Version="4.8.0"/>
+        <PackageVersion Include="GodotSharpEditor" Version="4.8.0"/>
     </ItemGroup>
 </Project>

@@ -26,7 +26,7 @@ dotnet add package GeWuYou.GFramework.Core
 
 ## Requirements {#requirements}
 
-Runtime packages target `net8.0`, `net9.0`, and `net10.0`. Check the target frameworks and dependencies of the NuGet version you choose. To build the repository or run its examples, use .NET SDK 10.0.403 or a newer patch in the same feature band, as specified in `global.json`. The Godot examples use Godot .NET 4.7.2.
+Non-Godot runtime packages target `net8.0`, `net9.0`, and `net10.0`; `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.Networking` target `net10.0` to match the Godot 4.8 .NET baseline. Check the target frameworks and dependencies of the NuGet version you choose. To build the repository or run its examples, use .NET SDK 10.0.403 or a newer patch in the same feature band, as specified in `global.json`. The Godot examples use Godot .NET 4.8.
 
 ## Source generation {#generators}
 

@@ -26,7 +26,7 @@ dotnet add package GeWuYou.GFramework.Core
 
 ## 环境 {#requirements}
 
-运行时包提供 `net8.0`、`net9.0` 和 `net10.0` 目标。安装时按选定 NuGet 版本核对目标框架和依赖。运行仓库样例或构建源码时，按 `global.json` 使用 .NET SDK 10.0.403 或同一功能带内较新的补丁。Godot 示例使用 Godot .NET 4.7.2。
+非 Godot 运行时包提供 `net8.0`、`net9.0` 和 `net10.0` 目标；`GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` 随 Godot 4.8 .NET 基线仅提供 `net10.0` 目标。安装时按选定 NuGet 版本核对目标框架和依赖。运行仓库样例或构建源码时，按 `global.json` 使用 .NET SDK 10.0.403 或同一功能带内较新的补丁。Godot 示例使用 Godot .NET 4.8。
 
 ## 编译期生成 {#generators}
 

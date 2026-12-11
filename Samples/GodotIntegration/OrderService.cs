@@ -18,6 +18,9 @@ public sealed class OrderService
     public void Register(string orderId, ILogger<OrderService> logger)
     {
         _orders.Add(orderId);
-        logger.LogInformation("Order {OrderId} registered via Godot host", orderId);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Order {OrderId} registered via Godot host", orderId);
+        }
     }
 }

@@ -93,7 +93,7 @@ All AI agents and contributors must follow these rules when writing, reviewing, 
   `docs/**`, and `engineering/**`.
 - When a bug report, design motivation, regression check, or verification note originates from a real consumer project,
   describe the technical scenario, engine/runtime version, and observable behavior in generic framework-neutral terms
-  (for example, “a Godot .NET 4.7.2 consumer project” or “a dual-process ENet loopback smoke run”) without naming the
+  (for example, “a Godot .NET 4.8 consumer project” or “a dual-process ENet loopback smoke run”) without naming the
   specific downstream game.
 - Only reference repository-owned samples under `Samples/**` or explicit read-only third-party reference snapshots under
   `ai-libs/**` when citing concrete repository paths.
