@@ -11,4 +11,32 @@ Give views their specific dependencies. On exit, await shutdown of scene, UI, pa
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
+## Reuse root host lifecycle with `GodotGameHost` and `GodotThemeSync`
+
+To reuse observed startup, mutually exclusive async actions, cancelable close confirmation, and shared graceful shutdown, inherit from `GodotGameHost` (backed by the engine-free `GodotHostLifecycle` coordinator):
+
+- During `_Ready`, `GodotGameHost` configures `ProcessModeEnum.Always`, disables `AutoAcceptQuit`, subscribes to `CloseRequested`, creates the main-thread `IGameDispatcher` and borrowed `GodotUiRoot`, and applies `GodotThemeSync.ApplyWindowTheme` (including `ThemeDB` fallback font synchronization so `CanvasLayer` and popup controls keep the project font).
+- Subclasses implement `OnHostStartupAsync` to initialize services and the architecture, and override `OnHostShutdownAsync` to stop them before `GodotGameHost` reclaims `UiRoot` and exits with `Lifecycle.ExitCode`.
+
+```csharp
+public partial class MyGameHost : GodotGameHost
+{
+    private MyArchitecture? _architecture;
+
+    protected override async Task OnHostStartupAsync(IGameDispatcher dispatcher)
+    {
+        _architecture = new MyArchitecture(this, UiRoot, dispatcher);
+        await _architecture.InitializeAsync().ConfigureAwait(true);
+    }
+
+    protected override async Task OnHostShutdownAsync()
+    {
+        if (_architecture is not null)
+        {
+            await _architecture.DestroyAsync().ConfigureAwait(true);
+        }
+    }
+}
+```
+
 Continue with the [integration tutorial](../tutorials/godot-integration.md).

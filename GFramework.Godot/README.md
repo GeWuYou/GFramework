@@ -10,6 +10,8 @@
 
 需要在挂载前给游戏场景注入依赖时，可使用 `GodotSceneFactory`（支持无参构造与 `Create<TNode>`）或在 `GodotSceneRegistry` 上直接调用 `RegisterGodotScene<TNode>`。页面与对话框可在 `UiRegistry` 上使用 `RegisterGodotScene`（含无参 `UiRoute`）与 `RegisterGodotDialogScene`，并在控件入树后结合尊重 `ReducedMotion` 偏好的 `GodotUiMotion` 驱动入场与交互动效。玩家存储可用可选 `ISerializer?` 的 `GodotFileStorage`；设置与输入重绑支持 `GodotInputBindingsSettings`、可选 `ILogger` 的 `GodotAudioSettings` 与多音效总线 `AudioBusMap`（`AudioBusTarget` / `SilentDb`）、带 UI 内容缩放钩子的 `GodotGraphicsSettingsOptions` 以及 `GodotInputBindingStore`。
 
+运行期通用宿主与服务包括：封装根宿主启动/动作互斥/优雅退出与 `ThemeDB` 默认字体回退同步的 `GodotGameHost`、`GodotHostLifecycle` 与 `GodotThemeSync`；提供分组声道池、等功率双声道 BGM 交叉淡入与按钮音效自动绑定的 `GodotAudioService` 与 `GodotUiAudioBinder`；支持 `LocalizedMessage` 递归翻译与 `LocaleChanged` 广播的 `GodotLocalizationService`（可直接接入 `GodotLocalizationSettings`）；以及支持缺失负缓存与派生变体缓存的 `GodotAssetCache`。
+
 [Godot 接入](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [玩家文件与 JSON](https://gewuyou.github.io/GFramework/zh-CN/godot/storage) · [场景 UI 与节点归属](https://gewuyou.github.io/GFramework/zh-CN/godot/ui)
 
 ## English
@@ -19,6 +21,8 @@ Connect GFramework services to a Godot .NET scene tree. Choose native adapters f
 `GFramework.Godot` depends on `GFramework.Game`, which brings in `GFramework.Core` and the game contracts. For generated constants from `project.godot` or build-time helpers such as node lookups and signal bindings, add `GFramework.Godot.SourceGenerators` to the Godot project.
 
 Use `GodotSceneFactory` (including its parameterless constructor and `Create<TNode>`) or `GodotSceneRegistry.RegisterGodotScene<TNode>` to validate and bind game scene roots before mounting. Register pages and dialogs on `UiRegistry` with `RegisterGodotScene` (including parameterless `UiRoute`) and `RegisterGodotDialogScene`, and call `ReducedMotion`-aware `GodotUiMotion` helpers after controls enter the scene tree. Use `GodotFileStorage` (with optional `ISerializer?` for raw snapshot/document stores), `GodotInputBindingsSettings`, `GodotAudioSettings` (with optional `ILogger`) paired with multi-bus `AudioBusMap` (`AudioBusTarget`, `SilentDb`), `GodotGraphicsSettingsOptions` UI scale hooks, and `GodotInputBindingStore`.
+
+Runtime host and utility services include `GodotGameHost`, `GodotHostLifecycle`, and `GodotThemeSync` (for observed startup, serialized actions, graceful shutdown, and `ThemeDB` fallback font synchronization), `GodotAudioService` and `GodotUiAudioBinder` (for grouped SFX voice pools, equal-power dual-voice BGM crossfades, ambient beds, and idempotent UI button audio wiring), `GodotLocalizationService` (wired directly to `GodotLocalizationSettings` with `LocalizedMessage` formatting and `LocaleChanged` events), and `GodotAssetCache` (lazy `res://` loading with negative caching and derived variant caches).
 
 [Godot integration](https://gewuyou.github.io/GFramework/godot/) · [Player files and JSON](https://gewuyou.github.io/GFramework/godot/storage) · [Scene UI and node ownership](https://gewuyou.github.io/GFramework/godot/ui)
 

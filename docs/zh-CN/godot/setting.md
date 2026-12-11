@@ -68,3 +68,20 @@ await settings.ApplyAllAsync(cancellationToken);
 音效滑条为 50% 时，`SFX` 约为 -6.02 dB，两个子总线与 `SFX` 合计约为 -9.02 dB 与 -12.02 dB。若游戏提供独立静音开关，可在 Godot 线程调用 `AudioServer.SetBusMute` 切换父总线。重置会将滑条恢复为默认值，父总线的静音开关仍由游戏控制。滑条零值是音量下限，独立静音开关用于静音。
 
 [原生冒烟示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)在 `AudioServer` 中检查实际路由、父子增益、父总线静音和设置重置。
+
+## 运行期本地化服务与音频服务接线
+
+- **`GodotLocalizationService`**：在组合根创建服务并直接传入 `GodotLocalizationSettings(model, localizationMap, localization)`，在语言设置应用时同步更新 `TranslationServer`、`.NET` `CultureInfo` 并广播 `LocaleChanged`，同时支持直接翻译领域层的 `LocalizedMessage`。
+
+```csharp
+var localizationMap = new LocalizationMap();
+var localization = new GodotLocalizationService(new GodotLocalizationOptions
+{
+    DefaultLocale = "zh_CN",
+    LocalizationMap = localizationMap,
+});
+localization.SetLocale(localization.CurrentLocale);
+model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
+```
+
+- **`GodotAudioService` 与 `GodotUiAudioBinder`**：将 `GodotAudioService` 挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、音高抖动）、等功率双声道 BGM 交叉淡入与环境音铺底，并通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定按钮悬停与点击音效。

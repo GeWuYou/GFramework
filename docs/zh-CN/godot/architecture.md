@@ -11,4 +11,32 @@ description: "在场景树中启动应用服务，并按顺序停止原生组件
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
+## 使用 `GodotGameHost` 与 `GodotThemeSync` 复用根宿主生命周期
+
+如果应用需要统一的启动观测、互斥异步动作边界、关闭确认与优雅退出流程，可继承 `GodotGameHost`（内部委托纯托管协调器 `GodotHostLifecycle`）：
+
+- 在 `_Ready` 中自动设置 `ProcessModeEnum.Always`、禁用 `AutoAcceptQuit`、拦截窗口 `CloseRequested`、创建主线程调度器与借出的 `GodotUiRoot`，并在存在主题时通过 `GodotThemeSync.ApplyWindowTheme` 同步窗口主题及 `ThemeDB` 默认回退字体（防止 `CanvasLayer` 或弹窗控件回退到引擎内置字体）。
+- 子类只需重写 `OnHostStartupAsync` 初始化服务与架构，并在 `OnHostShutdownAsync` 中按顺序销毁架构与宿主服务；`GodotGameHost` 会在清理完成后安全回收 `UiRoot` 并按最终 `Lifecycle.ExitCode` 退出场景树。
+
+```csharp
+public partial class MyGameHost : GodotGameHost
+{
+    private MyArchitecture? _architecture;
+
+    protected override async Task OnHostStartupAsync(IGameDispatcher dispatcher)
+    {
+        _architecture = new MyArchitecture(this, UiRoot, dispatcher);
+        await _architecture.InitializeAsync().ConfigureAwait(true);
+    }
+
+    protected override async Task OnHostShutdownAsync()
+    {
+        if (_architecture is not null)
+        {
+            await _architecture.DestroyAsync().ConfigureAwait(true);
+        }
+    }
+}
+```
+
 继续[接入教程](../tutorials/godot-integration.md)。
