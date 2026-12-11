@@ -242,6 +242,13 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return;
         }
 
+        // Flush queued forced-disconnect notifications before polling native events so seat release
+        // is observed ahead of any replacement peer connecting in the same frame.
+        if (_isHost && !DrainPendingForcedDisconnects(backend))
+        {
+            return;
+        }
+
         backend.Poll();
         if (!ReferenceEquals(_backend, backend))
         {
@@ -249,11 +256,6 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         }
 
         if (!_isHost && !PollClientLifecycle(backend, deltaSeconds))
-        {
-            return;
-        }
-
-        if (_isHost && !DrainPendingForcedDisconnects(backend))
         {
             return;
         }

@@ -79,6 +79,7 @@ public partial class CoopNetworkNode : Node
 
     public bool StartHosting(IPacketCodec<MyEnvelope> codec)
     {
+        _transport?.Dispose();
         _transport = new GodotEnetPeerTransport<MyEnvelope>(
             codec,
             new GodotEnetTransportOptions
