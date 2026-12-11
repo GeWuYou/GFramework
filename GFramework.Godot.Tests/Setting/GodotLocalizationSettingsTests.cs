@@ -274,6 +274,8 @@ public sealed class GodotLocalizationSettingsTests
             Assert.That(map.ResolveFrameworkLanguage(storedLanguage: null, "简体中文"), Is.EqualTo("zhs"));
             Assert.That(map.ResolveGodotLocale("en_US", "zh_CN"), Is.EqualTo("en"));
             Assert.That(map.ResolveFrameworkLanguage("en_US", "zh_CN"), Is.EqualTo("eng"));
+            Assert.That(map.ResolveGodotLocale("unknown_locale", "fr_FR"), Is.EqualTo("fr_FR"));
+            Assert.That(map.ResolveFrameworkLanguage("unknown_locale", "fra"), Is.EqualTo("fra"));
         });
     }
 

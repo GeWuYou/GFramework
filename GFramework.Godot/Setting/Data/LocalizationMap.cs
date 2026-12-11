@@ -89,7 +89,7 @@ public class LocalizationMap
     {
         var effectiveFallback = string.IsNullOrWhiteSpace(fallbackLocale)
             ? DefaultGodotLocale
-            : ResolveFromMaps(_languageMap, _frameworkLanguageMap, fallbackLocale, DefaultGodotLocale);
+            : ResolveFromMaps(_languageMap, _frameworkLanguageMap, fallbackLocale, fallbackLocale.Trim());
         return ResolveFromMaps(_languageMap, _frameworkLanguageMap, storedLanguage, effectiveFallback);
     }
 
@@ -117,7 +117,7 @@ public class LocalizationMap
     {
         var effectiveFallback = string.IsNullOrWhiteSpace(fallbackLanguage)
             ? DefaultFrameworkLanguage
-            : ResolveFromMaps(_frameworkLanguageMap, _languageMap, fallbackLanguage, DefaultFrameworkLanguage);
+            : ResolveFromMaps(_frameworkLanguageMap, _languageMap, fallbackLanguage, fallbackLanguage.Trim());
         return ResolveFromMaps(_frameworkLanguageMap, _languageMap, storedLanguage, effectiveFallback);
     }
 

@@ -285,8 +285,9 @@ public static class GodotUiMotion
             return null;
         }
 
-        // Container 子节点的位置由父容器布局接管，严禁覆写 Position 以免在首帧延迟测量时将面板钉在左上角。
-        if (control.GetParent() is Container container)
+        // Container 子节点的位置由父容器布局接管，严禁覆写 Position 以免在首帧延迟测量时将面板钉在左上角；
+        // TopLevel 控件不受容器布局排序管辖，继续保留垂直位移动画。
+        if (!control.TopLevel && control.GetParent() is Container container)
         {
             return AnimateContainerEntranceCore(
                 control,
@@ -355,9 +356,10 @@ public static class GodotUiMotion
 
         if (control.Size.X > 1f && control.Size.Y > 1f)
         {
+            var startScale = new Vector2(0.96f, 0.96f);
             control.PivotOffset = control.Size * 0.5f;
-            control.Scale = new Vector2(0.96f, 0.96f);
-            tween.TweenProperty(control, "scale", targetScale, effectiveDuration);
+            control.Scale = startScale;
+            tween.TweenProperty(control, "scale", targetScale, effectiveDuration).From(startScale);
         }
         else
         {
