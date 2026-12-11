@@ -23,9 +23,8 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 ```csharp
 var inputStore = new GodotInputBindingStore(new InputRebindOptions
 {
-    RebindableActions = ["move_up", "move_down", "pause_toggle"],
+    AllowedActions = ["move_left", "move_right"],
 });
-inputStore.CaptureDefaults();
 
 var inputApplicator = new GodotInputBindingsSettings(model, inputStore);
 model.RegisterApplicator(inputApplicator);
@@ -35,9 +34,14 @@ await model.InitializeAsync(cancellationToken);
 await settings.ApplyAllAsync(cancellationToken);
 
 // 玩家重绑按键后，从输入存储同步覆盖差量并保存
-inputStore.TrySetPrimaryBinding("move_up", InputBindingDescriptor.Key("W"), out _);
-inputApplicator.SyncFromStore();
-await model.SaveAllAsync(cancellationToken);
+var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+var result = inputStore.TrySetPrimaryBinding("move_left", keyQ);
+if (result.Changed)
+{
+    inputApplicator.SyncFromStore();
+    await settings.RequestSaveAsync(cancellationToken);
+    await settings.FlushAsync(cancellationToken);
+}
 ```
 
 ## 用一个设置控制多条音效总线

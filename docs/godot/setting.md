@@ -23,9 +23,8 @@ Share a single `GodotInputBindingStore` instance in your composition root, regis
 ```csharp
 var inputStore = new GodotInputBindingStore(new InputRebindOptions
 {
-    RebindableActions = ["move_up", "move_down", "pause_toggle"],
+    AllowedActions = ["move_left", "move_right"],
 });
-inputStore.CaptureDefaults();
 
 var inputApplicator = new GodotInputBindingsSettings(model, inputStore);
 model.RegisterApplicator(inputApplicator);
@@ -35,7 +34,12 @@ await model.InitializeAsync(cancellationToken);
 await settings.ApplyAllAsync(cancellationToken);
 
 // After the player rebinds an action, sync overrides back to the model and save
-inputStore.TrySetPrimaryBinding("move_up", InputBindingDescriptor.Key("W"), out _);
-inputApplicator.SyncFromStore();
-await model.SaveAllAsync(cancellationToken);
+var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+var result = inputStore.TrySetPrimaryBinding("move_left", keyQ);
+if (result.Changed)
+{
+    inputApplicator.SyncFromStore();
+    await settings.RequestSaveAsync(cancellationToken);
+    await settings.FlushAsync(cancellationToken);
+}
 ```
