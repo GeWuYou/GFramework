@@ -73,6 +73,9 @@ const groups = [
     ["Arch ECS","Arch ECS","ecs/index"],
     ["运行 Arch ECS 系统","Run Arch ECS systems","ecs/arch"]
   ]],
+  ["网络", "Networking", [
+    ["网络","Networking","networking/index"]
+  ]],
   ["可运行示例", "Runnable examples", [
     ["示例","Examples","tutorials/index"],
     ["接入 Godot","Integrate Godot","tutorials/godot-integration"],
@@ -118,7 +121,8 @@ const groups = [
     ["抽象接口","Abstractions","abstractions/index"],
     ["Core 接口","Core contracts","abstractions/core-abstractions"],
     ["Game 接口","Game contracts","abstractions/game-abstractions"],
-    ["Arch ECS 接口","Arch ECS contracts","abstractions/ecs-arch-abstractions"]
+    ["Arch ECS 接口","Arch ECS contracts","abstractions/ecs-arch-abstractions"],
+    ["网络接口","Networking contracts","abstractions/networking-abstractions"]
   ]],
   ["项目实践", "Project practices", [
     ["项目设计实践","Project practices","best-practices/index"],
@@ -139,7 +143,7 @@ const groups = [
 
 const main = [
   ["入门", "Get started", "getting-started/index", "getting-started/"],
-  ["指南", "Guides", "guides/index", "(guides|core|game|godot|ecs|best-practices)/"],
+  ["指南", "Guides", "guides/index", "(guides|core|game|godot|ecs|networking|best-practices)/"],
   ["示例", "Examples", "tutorials/index", "tutorials/"],
   ["参考", "Reference", "api-reference/index", "(api-reference|abstractions|source-generators|analyzers|contributor)/|faq|troubleshooting|contributing"]
 ] as const

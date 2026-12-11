@@ -1,0 +1,369 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using Godot;
+using GFramework.Godot.Networking.Enet;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Codec;
+using NUnit.Framework;
+
+namespace GFramework.Godot.Networking.Tests.Enet;
+
+/// <summary>
+///     通过可替换的 <see cref="IGodotEnetPeerBackend" /> 替身验证 <see cref="GodotEnetPeerTransport{TEnvelope}" />
+///     在主机与客户端生命周期、超 MTU 升级可靠信道、断连前排空报文、重入与释放场景下的完整行为。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class GodotEnetPeerTransportTests
+{
+    private static DelegatePacketCodec<string> CreateCodec()
+    {
+        return new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodePacket);
+    }
+
+    private static bool DecodePacket(
+        ReadOnlySpan<byte> payload,
+        [NotNullWhen(true)] out string? envelope,
+        out string? error)
+    {
+        var text = Encoding.UTF8.GetString(payload);
+        if (string.Equals(text, "__CORRUPT__", StringComparison.Ordinal))
+        {
+            envelope = null;
+            error = "corrupt_packet";
+            return false;
+        }
+
+        envelope = text;
+        error = null;
+        return true;
+    }
+
+    [Test]
+    public void StartHostEnforcesMaxClientsAndRejectsOverflowWithoutSpuriousDisconnectEvent()
+    {
+        var backends = new List<FakeGodotEnetPeerBackend>();
+        using var transport = new GodotEnetPeerTransport<string>(
+            CreateCodec(),
+            () =>
+            {
+                var backend = new FakeGodotEnetPeerBackend();
+                backends.Add(backend);
+                return backend;
+            });
+
+        var connectedPeers = new List<int>();
+        var disconnectedPeers = new List<int>();
+        transport.PeerConnected += (_, e) => connectedPeers.Add(e.PeerId);
+        transport.PeerDisconnected += (_, e) => disconnectedPeers.Add(e.PeerId);
+
+        Assert.That(transport.StartHost(7788, maxClients: 1), Is.EqualTo(Error.Ok));
+        Assert.That(transport.IsHost, Is.True);
+        Assert.That(transport.IsActive, Is.True);
+        Assert.That(transport.EndpointPort, Is.EqualTo(7788));
+
+        var backend = backends[0];
+        backend.RaisePeerConnected(2);
+        backend.RaisePeerConnected(3);
+        backend.RaisePeerDisconnected(3);
+
+        Assert.That(connectedPeers, Is.EqualTo([2]));
+        Assert.That(disconnectedPeers, Is.Empty);
+        Assert.That(backend.DisconnectedCalls, Is.EqualTo([(3, true)]));
+
+        transport.SetMaxClients(2);
+        backend.RaisePeerConnected(4);
+        Assert.That(transport.ConnectedPeers, Is.EqualTo([2, 4]));
+
+        transport.DisconnectPeerAfterFlush(2);
+        Assert.That(backend.DisconnectLaterPeers, Is.EqualTo([2]));
+
+        backend.RaisePeerDisconnected(2);
+        Assert.That(disconnectedPeers, Is.EqualTo([2]));
+        Assert.That(transport.RemotePeerId, Is.EqualTo(4));
+    }
+
+    [Test]
+    public void SendAutoUpgradesOversizedPayloadsAndReportsPutPacketErrors()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        using var transport = new GodotEnetPeerTransport<string>(
+            CreateCodec(),
+            () => backend,
+            new GodotEnetTransportOptions
+            {
+                ReliableUpgradeThresholdBytes = 10,
+            });
+
+        var sendFailures = new List<PeerPacketSendFailedEventArgs>();
+        transport.PacketSendFailed += (_, e) => sendFailures.Add(e);
+
+        Assert.That(transport.StartHost(7788, maxClients: 2), Is.EqualTo(Error.Ok));
+        backend.RaisePeerConnected(2);
+        backend.RaisePeerConnected(5);
+
+        transport.Send("small", targetPeerId: 2, reliable: false);
+        transport.Send("oversized-payload", targetPeerId: 2, reliable: false);
+        transport.Send("broadcast", targetPeerId: NetworkingConstants.BroadcastPeerId, reliable: true);
+        transport.Send("skipped", targetPeerId: 99, reliable: true);
+
+        Assert.That(backend.SentPackets.Count, Is.EqualTo(4));
+        Assert.That(backend.SentPackets[0].TransferMode, Is.EqualTo(MultiplayerPeer.TransferModeEnum.UnreliableOrdered));
+        Assert.That(backend.SentPackets[0].TransferChannel, Is.EqualTo(1));
+        Assert.That(backend.SentPackets[1].TransferMode, Is.EqualTo(MultiplayerPeer.TransferModeEnum.Reliable));
+        Assert.That(backend.SentPackets[1].TransferChannel, Is.EqualTo(0));
+        Assert.That(backend.SentPackets[2].TargetPeerId, Is.EqualTo(2));
+        Assert.That(backend.SentPackets[3].TargetPeerId, Is.EqualTo(5));
+
+        Assert.That(() => transport.Send("bad", targetPeerId: -1), Throws.TypeOf<ArgumentOutOfRangeException>());
+
+        backend.NextPutPacketError = Error.Busy;
+        transport.Send("fail-me", targetPeerId: 2, reliable: true);
+        Assert.That(sendFailures.Count, Is.EqualTo(1));
+        Assert.That(sendFailures[0].TargetPeerId, Is.EqualTo(2));
+        Assert.That(sendFailures[0].ErrorCode, Is.EqualTo(nameof(Error.Busy)));
+    }
+
+    [Test]
+    public void ClientPollDrainsFinalTerminatePacketBeforeGenericHostDisconnect()
+    {
+        var backend = new FakeGodotEnetPeerBackend
+        {
+            Status = MultiplayerPeer.ConnectionStatus.Connecting,
+        };
+        using var transport = new GodotEnetPeerTransport<string>(CreateCodec(), () => backend);
+
+        var received = new List<string>();
+        var disconnectEvents = new List<TransportDisconnectedEventArgs>();
+        transport.MessageReceived += (_, e) =>
+        {
+            received.Add(e.Envelope);
+            if (string.Equals(e.Envelope, "terminate:protocol_mismatch", StringComparison.Ordinal))
+            {
+                transport.Close();
+            }
+        };
+        transport.Disconnected += (_, e) => disconnectEvents.Add(e);
+
+        Assert.That(transport.JoinHost("127.0.0.1", 7788), Is.EqualTo(Error.Ok));
+        backend.Status = MultiplayerPeer.ConnectionStatus.Connected;
+        transport.Poll(0.016);
+        Assert.That(transport.IsConnected, Is.True);
+        Assert.That(transport.RemotePeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+
+        // Simulate host sending a final reliable terminate packet and disconnecting in the same poll frame.
+        backend.EnqueueIncoming(NetworkingConstants.HostPeerId, Encoding.UTF8.GetBytes("terminate:protocol_mismatch"));
+        backend.Status = MultiplayerPeer.ConnectionStatus.Disconnected;
+        transport.Poll(0.016);
+
+        Assert.That(received, Is.EqualTo(["terminate:protocol_mismatch"]));
+        Assert.That(disconnectEvents, Is.Empty);
+        Assert.That(transport.IsActive, Is.False);
+    }
+
+    [Test]
+    public void ClientHandlesConnectTimeoutConnectFailureReconnectAndDecodeErrors()
+    {
+        var created = new List<FakeGodotEnetPeerBackend>();
+        using var transport = new GodotEnetPeerTransport<string>(
+            CreateCodec(),
+            () =>
+            {
+                var backend = new FakeGodotEnetPeerBackend
+                {
+                    Status = MultiplayerPeer.ConnectionStatus.Connecting,
+                };
+                created.Add(backend);
+                return backend;
+            },
+            new GodotEnetTransportOptions
+            {
+                ConnectTimeoutSeconds = 2.0,
+            });
+
+        var disconnectReasons = new List<PeerDisconnectReason>();
+        var decodeErrors = new List<string>();
+        transport.Disconnected += (_, e) => disconnectReasons.Add(e.Reason);
+        transport.MessageDecodeFailed += (_, e) => decodeErrors.Add(e.ErrorCode);
+
+        Assert.That(transport.TryReconnect(), Is.False);
+        Assert.That(transport.JoinHost("127.0.0.1", 7788), Is.EqualTo(Error.Ok));
+
+        transport.Poll(double.NaN);
+        transport.Poll(-1.0);
+        transport.Poll(1.5);
+        Assert.That(disconnectReasons, Is.Empty);
+
+        transport.Poll(0.6);
+        Assert.That(disconnectReasons, Is.EqualTo([PeerDisconnectReason.ConnectTimeout]));
+        Assert.That(transport.IsActive, Is.False);
+        Assert.That(transport.EndpointAddress, Is.EqualTo("127.0.0.1"));
+        Assert.That(transport.EndpointPort, Is.EqualTo(7788));
+
+        Assert.That(transport.TryReconnect(), Is.True);
+        created[1].Status = MultiplayerPeer.ConnectionStatus.Connected;
+        created[1].EnqueueIncoming(NetworkingConstants.HostPeerId, Encoding.UTF8.GetBytes("__CORRUPT__"));
+        transport.Poll(0.016);
+        Assert.That(decodeErrors, Is.EqualTo(["corrupt_packet"]));
+
+        created[1].Status = MultiplayerPeer.ConnectionStatus.Disconnected;
+        transport.Poll(0.016);
+        Assert.That(disconnectReasons, Is.EqualTo(
+        [
+            PeerDisconnectReason.ConnectTimeout,
+            PeerDisconnectReason.HostDisconnected,
+        ]));
+
+        Assert.That(transport.TryReconnect(), Is.True);
+        created[2].Status = MultiplayerPeer.ConnectionStatus.Disconnected;
+        transport.Poll(0.016);
+        Assert.That(disconnectReasons[^1], Is.EqualTo(PeerDisconnectReason.ConnectFailed));
+    }
+
+    [Test]
+    public void StartAndJoinFailuresDisposeBackendAndDisposedTransportRejectsFurtherUse()
+    {
+        var failedBackend = new FakeGodotEnetPeerBackend
+        {
+            CreateServerError = Error.CantCreate,
+            CreateClientError = Error.CantConnect,
+        };
+        var transport = new GodotEnetPeerTransport<string>(CreateCodec(), () => failedBackend);
+
+        Assert.That(transport.StartHost(7788, maxClients: 1), Is.EqualTo(Error.CantCreate));
+        Assert.That(transport.IsActive, Is.False);
+        Assert.That(failedBackend.Disposed, Is.True);
+
+        failedBackend.Disposed = false;
+        Assert.That(transport.JoinHost("127.0.0.1", 7788), Is.EqualTo(Error.CantConnect));
+        Assert.That(transport.IsActive, Is.False);
+        Assert.That(failedBackend.Disposed, Is.True);
+
+        Assert.That(() => transport.StartHost(0), Throws.TypeOf<ArgumentOutOfRangeException>());
+        Assert.That(() => transport.JoinHost(" ", 7788), Throws.TypeOf<ArgumentException>());
+
+        transport.Dispose();
+        Assert.That(transport.TryReconnect(), Is.False);
+        Assert.That(() => transport.StartHost(7788), Throws.TypeOf<ObjectDisposedException>());
+        Assert.That(() => transport.JoinHost("127.0.0.1", 7788), Throws.TypeOf<ObjectDisposedException>());
+    }
+
+    private sealed class FakeGodotEnetPeerBackend : IGodotEnetPeerBackend
+    {
+        private readonly Queue<(int SenderPeerId, byte[] Payload)> _incoming = new();
+
+        public Error CreateServerError { get; set; } = Error.Ok;
+
+        public Error CreateClientError { get; set; } = Error.Ok;
+
+        public Error NextPutPacketError { get; set; } = Error.Ok;
+
+        public MultiplayerPeer.ConnectionStatus Status { get; set; } = MultiplayerPeer.ConnectionStatus.Connected;
+
+        public bool Disposed
+        {
+            get; set;
+        }
+
+        public List<SentPacketRecord> SentPackets { get; } = [];
+
+        public List<(int PeerId, bool Force)> DisconnectedCalls { get; } = [];
+
+        public List<int> DisconnectLaterPeers { get; } = [];
+
+        public event EventHandler<GodotEnetPeerEventArgs>? PeerConnected;
+
+        public event EventHandler<GodotEnetPeerEventArgs>? PeerDisconnected;
+
+        public Error CreateServer(int port, int maxClients, int maxChannels)
+        {
+            return CreateServerError;
+        }
+
+        public Error CreateClient(string hostAddress, int port, int channelCount)
+        {
+            return CreateClientError;
+        }
+
+        public void Poll()
+        {
+        }
+
+        public MultiplayerPeer.ConnectionStatus GetConnectionStatus()
+        {
+            return Status;
+        }
+
+        public int GetAvailablePacketCount()
+        {
+            return _incoming.Count;
+        }
+
+        public int GetPacketPeer()
+        {
+            return _incoming.Peek().SenderPeerId;
+        }
+
+        public byte[] GetPacket()
+        {
+            return _incoming.Dequeue().Payload;
+        }
+
+        public Error PutPacket(
+            int targetPeerId,
+            byte[] payload,
+            MultiplayerPeer.TransferModeEnum transferMode,
+            int transferChannel)
+        {
+            SentPackets.Add(new SentPacketRecord(targetPeerId, payload, transferMode, transferChannel));
+            return NextPutPacketError;
+        }
+
+        public void DisconnectPeer(int peerId, bool force)
+        {
+            DisconnectedCalls.Add((peerId, force));
+        }
+
+        public void DisconnectPeerLater(int peerId)
+        {
+            DisconnectLaterPeers.Add(peerId);
+        }
+
+        public void Close()
+        {
+        }
+
+        public void Dispose()
+        {
+            Disposed = true;
+        }
+
+        public void EnqueueIncoming(int senderPeerId, byte[] payload)
+        {
+            _incoming.Enqueue((senderPeerId, payload));
+        }
+
+        public void RaisePeerConnected(long peerId)
+        {
+            PeerConnected?.Invoke(this, new GodotEnetPeerEventArgs(peerId));
+        }
+
+        public void RaisePeerDisconnected(long peerId)
+        {
+            PeerDisconnected?.Invoke(this, new GodotEnetPeerEventArgs(peerId));
+        }
+    }
+
+    private sealed record SentPacketRecord(
+        int TargetPeerId,
+        byte[] Payload,
+        MultiplayerPeer.TransferModeEnum TransferMode,
+        int TransferChannel);
+}
