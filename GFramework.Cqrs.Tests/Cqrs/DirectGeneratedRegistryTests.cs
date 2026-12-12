@@ -99,6 +99,89 @@ public sealed class DirectGeneratedRegistryTests
         Assert.That(services.Count(d => d.ServiceType == typeof(GeneratedHandler)), Is.EqualTo(1));
     }
 
+    /// <summary>A failed second registry cannot leave concrete resolver keys in either global invocation cache.</summary>
+    [Test]
+    [NonParallelizable]
+    public async Task FailedRegistryBatchFallsBackWithoutLeakingConcreteInvokerKeys()
+    {
+        var assembly = new Mock<Assembly>();
+        assembly.SetupGet(static item => item.FullName).Returns(typeof(BatchHandler).Assembly.FullName);
+        assembly.Setup(static item => item.GetCustomAttributes(typeof(CqrsHandlerRegistryAttribute), inherit: false))
+            .Returns([new CqrsHandlerRegistryAttribute(typeof(BatchRegistry)), new CqrsHandlerRegistryAttribute(typeof(LastRegistry))]);
+        assembly.Setup(static item => item.GetTypes()).Returns([typeof(BatchHandler)]);
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddCqrsHandlersFromAssembly(assembly.Object);
+        Assert.That(services.Any(d => d.ServiceType == typeof(BatchHandler)), Is.False);
+        await using var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+        Assert.That(await runtime.SendAsync(new BatchQuery()).ConfigureAwait(false), Is.EqualTo(7));
+        var values = new List<int>();
+        await foreach (var item in runtime.CreateStream(new BatchStream()).ConfigureAwait(false))
+            values.Add(item);
+        Assert.That(values, Is.EqualTo([9]));
+    }
+
+    private sealed record BatchQuery : IRequest<int>;
+    private sealed record BatchStream : IStreamRequest<int>;
+
+    private sealed class BatchHandler : IRequestHandler<BatchQuery, int>, IStreamRequestHandler<BatchStream, int>
+    {
+        /// <inheritdoc />
+        public ValueTask<int> Handle(BatchQuery request, CancellationToken cancellationToken) => new(7);
+
+        /// <inheritdoc />
+        public async IAsyncEnumerable<int> Handle(BatchStream request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await Task.CompletedTask.ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return 9;
+        }
+    }
+
+    private sealed class LastRegistry : ICqrsHandlerRegistry
+    {
+        /// <inheritdoc />
+        public void Register(IServiceCollection services, ILogger logger) =>
+            throw new InvalidOperationException("Trigger assembly fallback.");
+    }
+
+    private sealed class BatchRegistry : ICqrsHandlerRegistry,
+        ICqrsRequestInvokerProvider, IEnumeratesCqrsRequestInvokerDescriptors,
+        ICqrsStreamInvokerProvider, IEnumeratesCqrsStreamInvokerDescriptors
+    {
+        private static readonly CqrsRequestInvokerDescriptorEntry RequestEntry = new(
+            typeof(BatchQuery), typeof(int),
+            CqrsRequestInvokerDescriptor.Create<int>(typeof(BatchHandler), InvokeRequest));
+        private static readonly CqrsStreamInvokerDescriptorEntry StreamEntry = new(
+            typeof(BatchStream), typeof(int),
+            CqrsStreamInvokerDescriptor.Create<int>(typeof(BatchHandler), InvokeStream));
+
+        /// <inheritdoc />
+        public void Register(IServiceCollection services, ILogger logger) => services.AddTransient<BatchHandler>();
+        /// <inheritdoc />
+        public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)
+        {
+            descriptor = requestType == typeof(BatchQuery) && responseType == typeof(int) ? RequestEntry.Descriptor : null;
+            return descriptor is not null;
+        }
+        /// <inheritdoc />
+        bool ICqrsStreamInvokerProvider.TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor? descriptor)
+        {
+            descriptor = requestType == typeof(BatchStream) && responseType == typeof(int) ? StreamEntry.Descriptor : null;
+            return descriptor is not null;
+        }
+        /// <inheritdoc />
+        public IReadOnlyList<CqrsRequestInvokerDescriptorEntry> GetDescriptors() => [RequestEntry];
+        /// <inheritdoc />
+        IReadOnlyList<CqrsStreamInvokerDescriptorEntry> IEnumeratesCqrsStreamInvokerDescriptors.GetDescriptors() => [StreamEntry];
+
+        private static ValueTask<int> InvokeRequest(object handler, object request, CancellationToken token) =>
+            ((IRequestHandler<BatchQuery, int>)handler).Handle((BatchQuery)request, token);
+        private static IAsyncEnumerable<int> InvokeStream(object handler, object request, CancellationToken token) =>
+            ((IStreamRequestHandler<BatchStream, int>)handler).Handle((BatchStream)request, token);
+    }
+
     /// <summary>Both registration paths must deliver the same notification once, even across repeated setup.</summary>
     [TestCase(true)]
     [TestCase(false)]

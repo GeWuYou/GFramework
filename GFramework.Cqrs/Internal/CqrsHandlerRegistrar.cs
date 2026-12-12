@@ -296,16 +296,18 @@ internal static partial class CqrsHandlerRegistrar
     ///     provider 作为 registry 的附加能力注册到容器后，dispatcher 才能在首次请求分发时优先消费编译期生成的 invoker 元数据。
     ///     若 registry 不实现该契约，则保持现有纯反射 request binding 创建语义。
     /// </remarks>
+    /// <param name="pending">Validated entries held until the entire registry batch succeeds.</param>
     private static void RegisterGeneratedRequestInvokerProvider(
         IServiceCollection services,
         ICqrsHandlerRegistry registry,
         string assemblyName,
-        ILogger logger)
+        ILogger logger,
+        List<CqrsRequestInvokerDescriptorEntry> pending)
     {
         if (registry is not ICqrsRequestInvokerProvider provider)
             return;
 
-        RegisterGeneratedRequestInvokerDescriptors(provider, assemblyName, logger);
+        RegisterGeneratedRequestInvokerDescriptors(provider, assemblyName, logger, pending);
         services.AddSingleton(provider);
         if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
         {
@@ -323,10 +325,12 @@ internal static partial class CqrsHandlerRegistrar
     ///     运行时当前只要求 provider 暴露可枚举的描述符集合，而不是在 dispatcher 首次命中时再回调容器。
     ///     这样 request dispatch binding 的静态缓存创建仍然只依赖类型键，不需要依赖具体容器实例。
     /// </remarks>
+    /// <param name="pending">Validated entries held until the entire registry batch succeeds.</param>
     private static void RegisterGeneratedRequestInvokerDescriptors(
         ICqrsRequestInvokerProvider provider,
         string assemblyName,
-        ILogger logger)
+        ILogger logger,
+        List<CqrsRequestInvokerDescriptorEntry> pending)
     {
         if (provider is not IEnumeratesCqrsRequestInvokerDescriptors descriptorSource)
             return;
@@ -363,13 +367,10 @@ internal static partial class CqrsHandlerRegistrar
                 continue;
             }
 
-            CqrsDispatcher.RegisterGeneratedRequestInvokerDescriptor(
-                descriptorEntry.RequestType,
-                descriptorEntry.ResponseType,
-                descriptorEntry.Descriptor);
+            pending.Add(descriptorEntry);
             if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
             {
-                logger.LogDebug("Registered generated CQRS request invoker descriptor for {RequestType} -> {ResponseType} from assembly {AssemblyName}.", descriptorEntry.RequestType.FullName, descriptorEntry.ResponseType.FullName, assemblyName);
+                logger.LogDebug("Validated generated CQRS request invoker descriptor for {RequestType} -> {ResponseType} from assembly {AssemblyName}.", descriptorEntry.RequestType.FullName, descriptorEntry.ResponseType.FullName, assemblyName);
             }
         }
     }
@@ -385,16 +386,18 @@ internal static partial class CqrsHandlerRegistrar
     ///     provider 作为 registry 的附加能力注册到容器后，dispatcher 才能在首次建流时优先消费编译期生成的 invoker 元数据。
     ///     若 registry 不实现该契约，则保持现有纯反射 stream binding 创建语义。
     /// </remarks>
+    /// <param name="pending">Validated entries held until the entire registry batch succeeds.</param>
     private static void RegisterGeneratedStreamInvokerProvider(
         IServiceCollection services,
         ICqrsHandlerRegistry registry,
         string assemblyName,
-        ILogger logger)
+        ILogger logger,
+        List<CqrsStreamInvokerDescriptorEntry> pending)
     {
         if (registry is not ICqrsStreamInvokerProvider provider)
             return;
 
-        RegisterGeneratedStreamInvokerDescriptors(provider, assemblyName, logger);
+        RegisterGeneratedStreamInvokerDescriptors(provider, assemblyName, logger, pending);
         services.AddSingleton(provider);
         if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
         {
@@ -412,10 +415,12 @@ internal static partial class CqrsHandlerRegistrar
     ///     运行时当前只要求 provider 暴露可枚举的描述符集合，而不是在 dispatcher 首次命中时再回调容器。
     ///     这样 stream dispatch binding 的静态缓存创建仍然只依赖类型键，不需要依赖具体容器实例。
     /// </remarks>
+    /// <param name="pending">Validated entries held until the entire registry batch succeeds.</param>
     private static void RegisterGeneratedStreamInvokerDescriptors(
         ICqrsStreamInvokerProvider provider,
         string assemblyName,
-        ILogger logger)
+        ILogger logger,
+        List<CqrsStreamInvokerDescriptorEntry> pending)
     {
         if (provider is not IEnumeratesCqrsStreamInvokerDescriptors descriptorSource)
             return;
@@ -452,13 +457,10 @@ internal static partial class CqrsHandlerRegistrar
                 continue;
             }
 
-            CqrsDispatcher.RegisterGeneratedStreamInvokerDescriptor(
-                descriptorEntry.RequestType,
-                descriptorEntry.ResponseType,
-                descriptorEntry.Descriptor);
+            pending.Add(descriptorEntry);
             if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
             {
-                logger.LogDebug("Registered generated CQRS stream invoker descriptor for {RequestType} -> {ResponseType} from assembly {AssemblyName}.", descriptorEntry.RequestType.FullName, descriptorEntry.ResponseType.FullName, assemblyName);
+                logger.LogDebug("Validated generated CQRS stream invoker descriptor for {RequestType} -> {ResponseType} from assembly {AssemblyName}.", descriptorEntry.RequestType.FullName, descriptorEntry.ResponseType.FullName, assemblyName);
             }
         }
     }

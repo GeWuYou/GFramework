@@ -45,6 +45,10 @@ internal static partial class CqrsHandlerRegistrar
     private static void RegisterBatch(IServiceCollection services, IReadOnlyList<ICqrsHandlerRegistry> registries,
         string assemblyName, ILogger logger)
     {
+        // Request and stream invokers are process-wide. A later registry can still
+        // reject the batch and force interface-only reflection fallback.
+        var requests = new List<CqrsRequestInvokerDescriptorEntry>();
+        var streams = new List<CqrsStreamInvokerDescriptorEntry>();
         foreach (var registry in registries)
         {
             var registryType = registry.GetType();
@@ -61,10 +65,15 @@ internal static partial class CqrsHandlerRegistrar
                 logger.LogDebug("Registering CQRS handlers for assembly {AssemblyName} via generated registry {RegistryType}.", assemblyName, registry.GetType().FullName);
             }
             registry.Register(services, logger);
-            RegisterGeneratedRequestInvokerProvider(services, registry, assemblyName, logger);
-            RegisterGeneratedStreamInvokerProvider(services, registry, assemblyName, logger);
+            RegisterGeneratedRequestInvokerProvider(services, registry, assemblyName, logger, requests);
+            RegisterGeneratedStreamInvokerProvider(services, registry, assemblyName, logger, streams);
             services.AddSingleton(new RegisteredRegistry(registryType));
         }
+
+        foreach (var entry in requests)
+            CqrsDispatcher.RegisterGeneratedRequestInvokerDescriptor(entry.RequestType, entry.ResponseType, entry.Descriptor);
+        foreach (var entry in streams)
+            CqrsDispatcher.RegisterGeneratedStreamInvokerDescriptor(entry.RequestType, entry.ResponseType, entry.Descriptor);
     }
 
 }
