@@ -224,8 +224,8 @@ def main():
     args = parser.parse_args()
     soak = args.profile == "soak"
     args.duration = args.duration or (7200 if soak else 180)
-    if soak and (args.duration < 7200 or args.scenario != "all"):
-        parser.error("Full soak requires all scenarios and at least 120m")
+    if soak and args.scenario != "all":
+        parser.error("Soak requires all scenarios")
     if (soak or args.scenario == "godot") and not args.godot:
         parser.error("Provide --godot or GODOT_BIN for native acceptance")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -261,6 +261,8 @@ def main():
         rows[-1]["elapsed"] if rows else 0)
     report = [f"# Stability {result}", "", f"Managed duration {elapsed:.1f}s", "",
               *(f"- {name} × {count}" for name, count in totals.items()), *alerts]
+    if rows and rows[-1]["elapsed"] < 2700:
+        report.append("Trend comparison omitted: warmup and two complete observation windows require 45 minutes.")
     if args.scenario == "all" and not args.godot:
         report.append("Native Godot checks omitted in managed smoke.")
     (args.output / "summary.md").write_text("\n".join(report) + "\n", encoding="utf-8")

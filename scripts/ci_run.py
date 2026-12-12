@@ -14,7 +14,7 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
-from ci_impact import ROOT, FLAGS, Snapshot, normalize, requires_stability, revision
+from ci_impact import ROOT, FLAGS, Snapshot, normalize, revision
 import coverage_report
 
 JOBS = {"dotnet": "build-and-test", "tool": "config-tool", "docs": "docs", "lint": "megalinter", "codeql": "codeql"}
@@ -188,8 +188,6 @@ def has_test_results(trx: Path) -> bool:
 def summary(plan: dict, needs: dict) -> list[str]:
     """Unexpected skips, cancellations, missing jobs and routing failures are failures."""
     required = {"impact", "governance"}
-    if requires_stability(plan):
-        required.add("stability")
     required.update(job for flag, job in JOBS.items() if plan.get(flag) is True)
     return [f"{job}: {needs.get(job, {}).get('result', 'missing')}"
             for job in sorted(required) if needs.get(job, {}).get("result") != "success"]

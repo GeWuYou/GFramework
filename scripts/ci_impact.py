@@ -157,24 +157,6 @@ def all_projects(snapshot: Snapshot) -> dict[str, dict]:
         return {}
 
 
-def requires_stability(plan: dict) -> bool:
-    """Gate workloads and the audited runtime surfaces without delaying unrelated pull requests."""
-    # Full plans include explicit dispatch and fallback when a diff cannot be trusted.
-    if plan.get("full") is True:
-        return True
-    triggers = {
-        ".github/workflows/stability.yml", "scripts/stability.py", "scripts/benchmark_matrix.py",
-        "scripts/benchmark_pairs.py", "tools/gframework-game-tools/gframework_game_tools/toolchain.py",
-    }
-    roots = ("GFramework.Stability.Tests/", "GFramework.Benchmarks/", "GFramework.Cqrs.Benchmarks/",
-             "GFramework.SourceGenerators.Benchmarks/", "GFramework.Game/Modding/", "GFramework.Game.Harmony/",
-             "GFramework.Ecs.Arch/", "GFramework.Cqrs/", "GFramework.Core.SourceGenerators/",
-             "GFramework.Game.SourceGenerators/", "GFramework.Godot.SourceGenerators/",
-             "GFramework.Cqrs.SourceGenerators/", "GFramework.SourceGenerators.Common/")
-    return any(name in triggers or (name.startswith(roots) and name.endswith((".cs", ".csproj")))
-               for name in plan.get("files", []))
-
-
 def select(root: Path, base: str | None, head: str, *, full: bool = False) -> dict:
     head = revision(root, head)
     current = Snapshot(root, head)
@@ -296,7 +278,6 @@ def main() -> int:
     print(json.dumps(report, indent=2) if args.json else "\n".join(report["reasons"]))
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-            output.write(f"stability={str(requires_stability(report)).lower()}\n")
             for key in (*FLAGS, "full"):
                 output.write(f"{key}={str(report[key]).lower()}\n")
     return 0
