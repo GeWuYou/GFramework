@@ -142,6 +142,14 @@ class ImpactTests(unittest.TestCase):
                 self.assertTrue(requires_stability({"files": [name]}))
         self.assertFalse(requires_stability({"files": ["GFramework.Cqrs/README.md", "docs/index.md"]}))
 
+    def test_stability_is_required_when_a_full_plan_has_no_changed_files(self):
+        head = self.git("rev-parse", "HEAD").strip()
+        for plan in (select(self.root, head, head, full=True), select(self.root, None, head),
+                     select(self.root, "missing-baseline", head)):
+            self.assertTrue(plan["full"])
+            self.assertEqual(plan["files"], [])
+            self.assertTrue(requires_stability(plan))
+
     def test_benchmark_workflow_selects_all_benchmark_projects_without_codeql(self):
         extra = "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj"
         self.write(extra, '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>')

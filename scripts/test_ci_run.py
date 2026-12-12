@@ -44,6 +44,14 @@ class RunTests(unittest.TestCase):
             self.assertEqual(ci_run.summary(plan, dict(needs, stability={"result": "success"})), [])
         self.assertEqual(ci_run.summary({"files": ["docs/guide.md"]}, needs), [])
 
+    def test_full_validation_never_loses_stability_without_diff(self):
+        for files in ([], ["docs/index.md"]):
+            plan = {"full": True, "files": files}
+            needs = {job: {"result": "success"} for job in ("impact", "governance")}
+            self.assertEqual(ci_run.summary(plan, needs), ["stability: missing"])
+            needs["stability"] = {"result": "success"}
+            self.assertEqual(ci_run.summary(plan, needs), [])
+
     def test_every_selected_pipeline_failure_blocks_merge_summary(self):
         plan = dict.fromkeys(ci_run.FLAGS, True)
         needs = {name: {"result": "success"}

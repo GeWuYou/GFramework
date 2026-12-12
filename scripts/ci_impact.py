@@ -159,6 +159,9 @@ def all_projects(snapshot: Snapshot) -> dict[str, dict]:
 
 def requires_stability(plan: dict) -> bool:
     """Gate workloads and the audited runtime surfaces without delaying unrelated pull requests."""
+    # Full plans include explicit dispatch and fallback when a diff cannot be trusted.
+    if plan.get("full") is True:
+        return True
     triggers = {
         ".github/workflows/stability.yml", "scripts/stability.py", "scripts/benchmark_matrix.py",
         "scripts/benchmark_pairs.py", "tools/gframework-game-tools/gframework_game_tools/toolchain.py",
