@@ -31,3 +31,5 @@ Runtime host and utility services include `GodotGameHost`, `GodotHostLifecycle`,
 ```bash
 dotnet add package GeWuYou.GFramework.Godot
 ```
+
+[Host composition and testing](../docs/zh-CN/godot/architecture.md) cover shutdown, registration and capture. See [interaction feedback](../docs/zh-CN/godot/ui.md) and [audio and settings](../docs/zh-CN/godot/setting.md).

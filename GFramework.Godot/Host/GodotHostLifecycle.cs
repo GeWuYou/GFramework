@@ -12,7 +12,15 @@ namespace GFramework.Godot.Host;
 /// </remarks>
 public sealed class GodotHostLifecycle
 {
+    private readonly AsyncLocal<Task?> _callback = new();
     private Task? _shutdownTask;
+
+    /// <summary>启动成功且未进入关闭阶段。</summary>
+    public bool IsReady => IsStartupCompleted && !HasFailed && !IsClosing;
+
+    /// <summary>最近一次普通关闭确认失败。再次请求时清除，不转入致命错误流程。</summary>
+    public Exception? ConfirmationError { get; private set; }
+
     private bool _failureNotified;
 
     /// <summary>
@@ -101,7 +109,7 @@ public sealed class GodotHostLifecycle
     public Task StartAsync(Func<Task> startupAction)
     {
         ArgumentNullException.ThrowIfNull(startupAction);
-        if (IsStarted)
+        if (IsStarted || IsClosing)
         {
             throw new InvalidOperationException("Host startup has already been initiated.");
         }
@@ -181,12 +189,36 @@ public sealed class GodotHostLifecycle
     /// <param name="confirmShutdownAsync">可选的关闭前确认回调；返回 <see langword="false" /> 时取消本次关闭并恢复宿主可交互状态。</param>
     /// <param name="shutdownCoreAsync">执行架构销毁与宿主服务释放的核心异步回调。</param>
     /// <param name="completeQuit">全部清理完成后执行的最终退出回调（接收最终 <see cref="ExitCode" />）。</param>
-    /// <returns>表示本次关闭流程完成的共享任务。</returns>
+    /// <returns>共享关闭任务。确认或最终退出回调失败时，等待者收到原异常；确认失败可重试。</returns>
+    /// <exception cref="InvalidOperationException">当前受控回调试图等待自己的退出。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="shutdownCoreAsync" /> 为 <see langword="null" /> 时抛出。</exception>
     public Task RequestShutdownAsync(
         Func<Task<bool>>? confirmShutdownAsync,
         Func<Task> shutdownCoreAsync,
         Action<int>? completeQuit = null)
+    {
+        if (_callback.Value is { IsCompleted: false })
+        {
+            throw new InvalidOperationException("Shutdown would await its caller. Use RequestShutdownAfterCallback instead.");
+        }
+
+        return BeginShutdown(confirmShutdownAsync, shutdownCoreAsync, completeQuit);
+    }
+
+    /// <summary>在启动或受控动作内请求退出，不等待当前回调自身。</summary>
+    public void RequestShutdownAfterCallback(
+        Func<Task<bool>>? confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int>? completeQuit = null)
+    {
+        _ = ObserveShutdownAsync(BeginShutdown(confirmShutdownAsync, shutdownCoreAsync, completeQuit));
+    }
+
+    private static async Task ObserveShutdownAsync(Task shutdown)
+    {
+        // 异常已记录在生命周期或确认错误中，非等待入口仍须观测任务。
+        await shutdown.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private Task BeginShutdown(Func<Task<bool>>? confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int>? completeQuit)
     {
         ArgumentNullException.ThrowIfNull(shutdownCoreAsync);
         if (_shutdownTask is not null)
@@ -194,6 +226,7 @@ public sealed class GodotHostLifecycle
             return _shutdownTask;
         }
 
+        ConfirmationError = null;
         IsClosing = true;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _shutdownTask = completion.Task;
@@ -203,6 +236,7 @@ public sealed class GodotHostLifecycle
 
     private async Task ObserveIntoAsync(Func<Task> action, TaskCompletionSource completion)
     {
+        _callback.Value = completion.Task;
         try
         {
             await ObserveAsync(action).ConfigureAwait(true);
@@ -224,18 +258,24 @@ public sealed class GodotHostLifecycle
             await StartupTask.ConfigureAwait(true);
             await CurrentActionTask.ConfigureAwait(true);
 
+            _callback.Value = completion.Task;
             if (confirmShutdownAsync is not null)
             {
-                var proceed = true;
-                await ObserveAsync(async () =>
+                try
                 {
-                    proceed = await confirmShutdownAsync().ConfigureAwait(true);
-                }).ConfigureAwait(true);
-
-                if (!proceed)
+                    if (!await confirmShutdownAsync().ConfigureAwait(true))
+                    {
+                        CancelShutdown();
+                        completion.TrySetResult();
+                        return;
+                    }
+                }
+                catch (Exception ex)
                 {
-                    IsClosing = false;
-                    _shutdownTask = null;
+                    // 确认失败不触发宿主默认的致命错误退出，允许用户保留现场后重试。
+                    ConfirmationError = ex;
+                    CancelShutdown();
+                    completion.TrySetException(ex);
                     return;
                 }
             }
@@ -244,11 +284,19 @@ public sealed class GodotHostLifecycle
             await ObserveAsync(shutdownCoreAsync).ConfigureAwait(true);
             RaiseShutdownCompleted();
             completeQuit?.Invoke(ExitCode);
-        }
-        finally
-        {
             completion.TrySetResult();
         }
+        catch (Exception ex)
+        {
+            RecordFailure(ex);
+            completion.TrySetException(ex);
+        }
+    }
+
+    private void CancelShutdown()
+    {
+        IsClosing = false;
+        _shutdownTask = null;
     }
 
     private void RaiseShutdownStarting()
@@ -307,13 +355,22 @@ public sealed class GodotHostLifecycle
         }
 
         _failureNotified = true;
-        try
+        var handlers = FailureObserved;
+        if (handlers is null)
         {
-            FailureObserved?.Invoke(this, new HostFailureEventArgs(exception));
+            return;
         }
-        catch (Exception)
+
+        foreach (var handler in handlers.GetInvocationList())
         {
-            // 故障呈现订阅方自身失败不得中断宿主观测边界与后续优雅退出。
+            try
+            {
+                ((EventHandler<HostFailureEventArgs>)handler)(this, new HostFailureEventArgs(exception));
+            }
+            catch (Exception)
+            {
+                // 保留原始故障，继续通知其余观察者。
+            }
         }
     }
 }

@@ -121,6 +121,21 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         Shutdown();
     }
 
+    /// <summary>优先注册可选外部音效，缺失时才创建回退流。</summary>
+    public bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback) =>
+        RegisterSfxWithFallback(cueId, path, fallback, out _);
+
+    /// <summary>返回实际登记的音频流；返回值指示是否使用外部资源。</summary>
+    public bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        var stream = !string.IsNullOrWhiteSpace(path) && ResourceLoader.Exists(path)
+            ? ResourceLoader.Load<AudioStream>(path) : null;
+        selected = stream ?? fallback();
+        RegisterSfx(cueId, selected);
+        return stream is not null;
+    }
+
     /// <summary>
     ///     向音效库注册一条已加载或程序化生成的音效流。
     /// </summary>

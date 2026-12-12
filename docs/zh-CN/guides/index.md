@@ -12,6 +12,12 @@ description: "按功能找到 Core、Game、Godot、ECS 和源码生成器的采
 | 在普通 .NET 应用中启动、停止服务 | 控制台应用或 Worker 安装 `GeWuYou.GFramework.Core` | `Architecture.InitializeAsync`、`DestroyAsync` 和 `AddComponent`。[仅使用 Core 的程序](../core/architecture.md#core-only) · [MinimalApp 示例工程](../../../Samples/MinimalApp) |
 | 保留存档原始字节并安全替换文件 | .NET 游戏或工具安装 `GeWuYou.GFramework.Game`，使用 Godot 原生路径时安装 `GeWuYou.GFramework.Godot` | `IStorageBackup.ReadSnapshotAsync` 和 `WriteSnapshotAsync`。[快照与安全写入示例](../game/storage.md#snapshots) · [版本化存档教程](../tutorials/save-system.md) · [Godot 存储路径](../godot/storage.md) · [保存与恢复冒烟示例](../../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
 | 注册 Godot 强类型页面，在关闭或退出场景树时释放订阅 | Godot .NET 工程安装 `GeWuYou.GFramework.Godot` | `RegisterGodotScene<TControl, TArgs>` 和 `IGodotUiLifecycle`。[页面注册与订阅示例](../godot/ui.md#page-subscriptions) · [Godot 原生示例](../../../Samples/GodotIntegration/GettingStarted) |
+| 推进固定步、加载内嵌规则或计算网格距离 | 独立 .NET 8+ 模块 Gameplay.Timing、Gameplay.Common、Gameplay.Grid | [时钟策略与规则读取](../core/utility.md) |
+| 保护进度文件，确认后重建 | Game | [按读取结果保存](../game/storage.md) |
+| 装配 Godot 宿主与隔离验收 | Godot | [运行时注册与截图](../godot/architecture.md) |
+| 构造音效、配置总线、绑定按钮 | Godot | [音频与设置](../godot/setting.md) · [按钮反馈](../godot/ui.md) |
+| 失效图集元数据与变体 | Godot | [资源缓存](../godot/resource.md) |
+| 判断握手和重连状态 | Godot.Networking | [联机接入](../networking/index.md) |
 
 ## 将指南固定到依赖版本 {#pinning}
 

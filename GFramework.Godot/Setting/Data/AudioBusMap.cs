@@ -60,6 +60,13 @@ public class AudioBusMap
     /// </summary>
     public IList<AudioBusTarget> SfxTargets { get; set; } = [];
 
+    /// <summary>非空时替代单个 Bgm 总线，可同步驱动多条音乐及环境总线。</summary>
+    public IList<AudioBusTarget> BgmTargets { get; set; } = [];
+
+    /// <summary>获取本次应用的音乐总线目标。</summary>
+    public IReadOnlyList<AudioBusTarget> GetEffectiveBgmTargets() =>
+        BgmTargets is { Count: > 0 } ? [.. BgmTargets] : [new AudioBusTarget(Bgm, BgmBaseDb)];
+
     /// <summary>
     ///     静音底噪分贝下限（dB），默认值为 <c>-80f</c>。
     /// </summary>
@@ -94,6 +101,7 @@ public class AudioBusMap
         BgmBaseDb = 0f;
         Sfx = "SFX";
         SfxBaseDb = 0f;
+        BgmTargets = [];
         SfxTargets = [];
         SilentDb = -80f;
         SilenceLinearThreshold = 0.0001f;

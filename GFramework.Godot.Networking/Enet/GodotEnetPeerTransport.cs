@@ -218,14 +218,17 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         return Error.Ok;
     }
 
+    /// <summary>当前无活动连接且上次成功建立过客户端后端时，允许手动重连。</summary>
+    public bool CanReconnect => !_disposed && !_isHost && !IsActive &&
+        !string.IsNullOrWhiteSpace(_lastHostAddress) && _lastHostPort > 0;
+
+    /// <summary>区分尚未握手的客户端与已断开的客户端。</summary>
+    public bool IsConnecting => IsActive && !_isHost && !_wasConnected;
+
     /// <inheritdoc />
     public bool TryReconnect()
     {
-        if (_disposed
-            || _isHost
-            || IsActive
-            || string.IsNullOrWhiteSpace(_lastHostAddress)
-            || _lastHostPort <= 0)
+        if (!CanReconnect)
         {
             return false;
         }

@@ -84,7 +84,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        if (!_postStartupTriggered && Lifecycle.IsStartupCompleted)
+        if (!_postStartupTriggered && Lifecycle.IsReady)
         {
             _postStartupTriggered = true;
             OnPostStartup();
@@ -129,7 +129,26 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     /// </summary>
     public void RequestQuit()
     {
-        _ = RequestQuitAsync();
+        Lifecycle.RequestShutdownAfterCallback(ConfirmAndReportAsync, PerformShutdownAsync, QuitTree);
+    }
+
+    /// <summary>仅在无法继续运行时跳过确认，仍等待启动、动作与清理。</summary>
+    public void ForceQuit()
+    {
+        Lifecycle.RequestShutdownAfterCallback(null, PerformShutdownAsync, QuitTree);
+    }
+
+    private async Task<bool> ConfirmAndReportAsync()
+    {
+        try
+        {
+            return await ConfirmShutdownAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError(ex.ToString());
+            throw;
+        }
     }
 
     /// <summary>
@@ -214,7 +233,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     {
         ArgumentNullException.ThrowIfNull(exception);
         GD.PushError(exception.ToString());
-        Callable.From(RequestQuit).CallDeferred();
+        Callable.From(ForceQuit).CallDeferred();
     }
 
     /// <summary>
@@ -293,7 +312,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         }
         catch (Exception)
         {
-            Callable.From(RequestQuit).CallDeferred();
+            Callable.From(ForceQuit).CallDeferred();
         }
     }
 

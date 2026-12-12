@@ -111,6 +111,34 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         string? expectedFingerprint = null,
         CancellationToken cancellationToken = default)
     {
+        return await WriteAsync(value, expectedFingerprint, false, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。
+    /// 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。
+    /// </summary>
+    public Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original,
+        bool confirmRecovery = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (original.Status == DocumentLoadStatus.Missing)
+        {
+            return WriteAsync(value, null, true, cancellationToken);
+        }
+
+        if (string.IsNullOrWhiteSpace(original.Fingerprint) ||
+            !(original.IsValid || (original.RequiresRecoveryConfirmation && confirmRecovery)))
+        {
+            throw new InvalidOperationException("Load the original document and confirm recovery before saving.");
+        }
+
+        return WriteAsync(value, original.Fingerprint, false, cancellationToken);
+    }
+
+    private async Task<DocumentSaveResult> WriteAsync(T value, string? expectedFingerprint, bool requireMissing,
+        CancellationToken cancellationToken)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (value is null)
         {
@@ -126,7 +154,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await SaveCoreAsync(snapshot, expectedFingerprint, cancellationToken).ConfigureAwait(false);
+            return await SaveCoreAsync(snapshot, expectedFingerprint, requireMissing, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -250,10 +278,16 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     private async Task<DocumentSaveResult> SaveCoreAsync(
         StorageSnapshot snapshot,
         string? expectedFingerprint,
+        bool requireMissing,
         CancellationToken cancellationToken)
     {
         try
         {
+            if (requireMissing && await _storage.ExistsAsync(_key).ConfigureAwait(false))
+            {
+                return new DocumentSaveResult(DocumentSaveStatus.Conflict);
+            }
+
             if (expectedFingerprint is not null)
             {
                 var conflict = await CheckExpectedFingerprintAsync(expectedFingerprint, cancellationToken)

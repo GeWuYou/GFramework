@@ -200,6 +200,8 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(transport.TryReconnect(), Is.False);
         Assert.That(transport.JoinHost("127.0.0.1", 7788), Is.EqualTo(Error.Ok));
 
+        Assert.That(transport.IsConnecting, Is.True);
+        Assert.That(transport.CanReconnect, Is.False);
         transport.Poll(double.NaN);
         transport.Poll(-1.0);
         transport.Poll(1.5);
@@ -211,6 +213,8 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(transport.EndpointAddress, Is.EqualTo("127.0.0.1"));
         Assert.That(transport.EndpointPort, Is.EqualTo(7788));
 
+        Assert.That(transport.IsConnecting, Is.False);
+        Assert.That(transport.CanReconnect, Is.True);
         Assert.That(transport.TryReconnect(), Is.True);
         created[1].Status = MultiplayerPeer.ConnectionStatus.Connected;
         created[1].EnqueueIncoming(NetworkingConstants.HostPeerId, Encoding.UTF8.GetBytes("__CORRUPT__"));

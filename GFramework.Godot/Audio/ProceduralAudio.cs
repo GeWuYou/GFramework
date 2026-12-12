@@ -1,0 +1,224 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Godot.Audio;
+
+/// <summary>按给定采样率构造单声道 PCM16，原生音频流须在 Godot 中创建。</summary>
+public sealed class ProceduralAudio
+{
+    /// <summary>初始化采样率（Hz）。</summary>
+    public ProceduralAudio(int sampleRate)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
+        SampleRate = sampleRate;
+    }
+
+    /// <summary>每秒采样数。</summary>
+    public int SampleRate { get; }
+
+    private int SampleCount(float duration, int minimum)
+    {
+        // 保持单精度配方的采样边界，先在 float 域相乘，再转为整数。
+        _ = SampleCount((double)duration, minimum);
+        return Math.Max(minimum, (int)(SampleRate * duration));
+    }
+
+    private int SampleCount(double duration, int minimum)
+    {
+        if (!double.IsFinite(duration) || duration <= 0 || SampleRate * duration > Array.MaxLength / 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(duration));
+        }
+
+        return Math.Max(minimum, (int)(SampleRate * duration));
+    }
+
+    /// <summary>按序合成音符，可混入方波。</summary>
+    public AudioStreamWav CreateToneSequence(float totalDuration, (float Freq, float Dur, float Gain)[] notes, float squareMix)
+    {
+        var count = SampleCount(totalDuration, 1);
+        var samples = new float[count];
+        var cursor = 0;
+        var phase = 0f;
+
+        foreach (var (freq, dur, gain) in notes)
+        {
+            var noteSamples = Math.Min(count - cursor, Math.Max(1, (int)(SampleRate * dur)));
+            for (var i = 0; i < noteSamples; i++)
+            {
+                var t = i / (float)noteSamples;
+                var env = MathF.Sin(MathF.Min(1f, t * 8f) * MathF.PI * 0.5f) * (1f - t * 0.85f);
+                if (freq > 0f)
+                {
+                    phase += freq / SampleRate;
+                    var sine = MathF.Sin(phase * MathF.Tau);
+                    var sq = sine >= 0f ? 1f : -1f;
+                    samples[cursor + i] = ((1f - squareMix) * sine + squareMix * sq) * gain * env;
+                }
+            }
+            cursor += noteSamples;
+            if (cursor >= count) break;
+        }
+        return EncodeWav(samples);
+    }
+
+    /// <summary>合成线性扫频和噪声。</summary>
+    public AudioStreamWav CreateSweep(float duration, float startFreq, float endFreq, float gain, float noiseMix, float squareMix)
+    {
+        var count = SampleCount(duration, 1);
+        var samples = new float[count];
+        var phase = 0f;
+        uint rng = 0x9E3779B9u;
+
+        for (var i = 0; i < count; i++)
+        {
+            var t = i / (float)count;
+            var freq = Mathf.Lerp(startFreq, endFreq, t);
+            phase += freq / SampleRate;
+            var sine = MathF.Sin(phase * MathF.Tau);
+            var sq = sine >= 0f ? 1f : -1f;
+            var wave = (1f - squareMix) * sine + squareMix * sq;
+            var noise = NextNoise(ref rng);
+            var env = MathF.Min(1f, t * 14f) * (1f - t);
+            samples[i] = ((1f - noiseMix) * wave + noiseMix * noise) * gain * env;
+        }
+        return EncodeWav(samples);
+    }
+
+    /// <summary>合成指数衰减的短音。</summary>
+    public AudioStreamWav CreateBurst(float duration, float startFreq, float endFreq, float gain, float noiseMix)
+    {
+        var count = SampleCount(duration, 1);
+        var samples = new float[count];
+        var phase = 0f;
+        uint rng = 0xA5A5F00Du;
+
+        for (var i = 0; i < count; i++)
+        {
+            var t = i / (float)count;
+            var freq = Mathf.Lerp(startFreq, endFreq, MathF.Sqrt(t));
+            phase += freq / SampleRate;
+            var tone = MathF.Sin(phase * MathF.Tau);
+            var noise = NextNoise(ref rng);
+            var env = MathF.Exp(-t * 5.2f);
+            samples[i] = ((1f - noiseMix) * tone + noiseMix * noise) * gain * env;
+        }
+        return EncodeWav(samples);
+    }
+
+    /// <summary>生成确定性的有符号噪声。</summary>
+    public static float NextNoise(ref uint state)
+    {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return (state & 0xFFFF) / 32768f - 1f;
+    }
+
+    /// <summary>限制峰值并编码为单声道音频。</summary>
+    public static byte[] EncodePcm(float[] samples)
+    {
+        var bytes = new byte[samples.Length * 2];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var clamped = Math.Clamp(samples[i], -0.95f, 0.95f);
+            var pcm = (short)(clamped * short.MaxValue);
+            bytes[i * 2] = (byte)(pcm & 0xFF);
+            bytes[i * 2 + 1] = (byte)((pcm >> 8) & 0xFF);
+        }
+
+        return bytes;
+    }
+
+    /// <summary>编码为单声道音频。</summary>
+    public AudioStreamWav EncodeWav(float[] samples) => PackWav(EncodePcm(samples));
+
+    /// <summary>合成带包络的正弦音。</summary>
+    public AudioStreamWav SynthesizeTone(double duration, double fStart, double fEnd, double gain, double noiseMix)
+    {
+        var count = SampleCount(duration, 64);
+        var bytes = new byte[count * 2];
+        var rng = new Random((int)(fStart * 31) + count);
+        var phase = 0.0;
+        for (var i = 0; i < count; i++)
+        {
+            var t = (double)i / count;
+            var freq = fStart + ((fEnd - fStart) * t);
+            phase += (Math.PI * 2.0 * freq) / SampleRate;
+            var env = Math.Sin(Math.Min(1.0, t * 14.0) * Math.PI * 0.5) * Math.Pow(1.0 - t, 1.8);
+            var noise = (rng.NextDouble() * 2.0) - 1.0;
+            var sample = ((Math.Sin(phase) * (1.0 - noiseMix)) + (noise * noiseMix)) * env * gain;
+            WriteSample(bytes, i, sample);
+        }
+
+        return PackWav(bytes);
+    }
+
+    /// <summary>合成逐音延迟的和弦。</summary>
+    public AudioStreamWav SynthesizeChord(double duration, double[] freqs, double gain)
+    {
+        var count = SampleCount(duration, 64);
+        var bytes = new byte[count * 2];
+        var norm = 1.0 / Math.Max(1, freqs.Length);
+        for (var i = 0; i < count; i++)
+        {
+            var t = (double)i / count;
+            var sec = (double)i / SampleRate;
+            var env = Math.Sin(Math.Min(1.0, t * 18.0) * Math.PI * 0.5) * Math.Pow(1.0 - t, 1.45);
+            var sum = 0.0;
+            for (var k = 0; k < freqs.Length; k++)
+            {
+                var delay = k * 0.032;
+                if (sec >= delay)
+                {
+                    sum += Math.Sin(2.0 * Math.PI * freqs[k] * (sec - delay));
+                }
+            }
+
+            WriteSample(bytes, i, sum * norm * env * gain);
+        }
+
+        return PackWav(bytes);
+    }
+
+    /// <summary>合成带通噪声。</summary>
+    public AudioStreamWav SynthesizeRustle(double duration, double gain, double cutoff)
+    {
+        var count = SampleCount(duration, 64);
+        var bytes = new byte[count * 2];
+        var rng = new Random(90421 + count + (int)(cutoff * 100));
+        var low = 0.0;
+        var prevLow = 0.0;
+        for (var i = 0; i < count; i++)
+        {
+            var t = (double)i / count;
+            var white = (rng.NextDouble() * 2.0) - 1.0;
+            low += cutoff * (white - low);
+            var band = low - (0.72 * prevLow);
+            prevLow = low;
+            var swishA = Math.Exp(-Math.Pow((t - 0.24) / 0.16, 2.0));
+            var swishB = 0.72 * Math.Exp(-Math.Pow((t - 0.62) / 0.22, 2.0));
+            var env = Math.Sin(Math.Min(1.0, t * 12.0) * Math.PI * 0.5) * (swishA + swishB) * Math.Pow(1.0 - t, 0.6);
+            WriteSample(bytes, i, band * env * gain * 1.4);
+        }
+
+        return PackWav(bytes);
+    }
+
+    /// <summary>将单个采样编码为小端 PCM16。</summary>
+    public static void WriteSample(byte[] bytes, int index, double value)
+    {
+        var clamped = (short)Math.Clamp(Math.Round(value * short.MaxValue), short.MinValue, short.MaxValue);
+        bytes[index * 2] = (byte)(clamped & 0xFF);
+        bytes[(index * 2) + 1] = (byte)((clamped >> 8) & 0xFF);
+    }
+
+    /// <summary>封装小端 PCM16 数据。</summary>
+    public AudioStreamWav PackWav(byte[] pcm) => new()
+    {
+        Data = pcm,
+        Format = AudioStreamWav.FormatEnum.Format16Bits,
+        MixRate = SampleRate,
+        Stereo = false
+    };
+}

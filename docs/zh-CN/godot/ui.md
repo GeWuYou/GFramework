@@ -62,3 +62,9 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
 - 页面打开时，让宿主先等待 `ui.StopAsync()`，再移除挂载根节点或退出，监听者数量恢复为零。另启一次临时运行，直接移除挂载子树，也应通过 `_ExitTree` 释放监听。日常导航和关闭宿主通过服务完成，确保服务状态与场景树一致。
 
 将 Godot 动作交给 `GodotUiInputBridge` 做语义分发。在宿主退出时先等待 UI 停止，再移除挂载根。完整操作见[Godot 接入教程](../tutorials/godot-integration.md)。
+
+## 按钮与材质反馈
+
+对按钮调用 `GodotButtonFeedback.Attach(button)`。重复绑定复用原实例，修改配置前先 Dispose。提供 render 回调可接收悬停、焦点和按压状态，保留原始命中区。减少动态选项变化时调用 Reset。入场动画使用 `GodotUiMotion.CancelAndRestore` 取消并归位。
+
+`GodotSurfaceMotion` 绑定控件当前在树生命周期，可用 StartSweep 和 TweenHover 独立控制材质扫光和悬停插值。使用独立材质，重新进树时重建绑定。

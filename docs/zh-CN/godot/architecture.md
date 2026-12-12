@@ -40,3 +40,15 @@ public partial class MyGameHost : GodotGameHost
 ```
 
 继续[接入教程](../tutorials/godot-integration.md)。
+
+## 组合与退出
+
+在组合根使用 `services.AddGodotGameRuntime(dispatcher, routes, uiRoot, factory, root)` 注册调度器、页面和场景，可追加帷幕及跳过动画选项。它使用 GameRuntimeModule，替换已有的同组注册，业务依赖仍由应用提供。
+
+`IsReady` 表示启动成功且尚未关闭，`OnPostStartup` 仅在此状态触发。启动或受控动作内调用同步 `RequestQuit()` 安排延后退出，在外部等待 `RequestQuitAsync()`。在受控回调中等待自身退出会被拒绝。
+确认返回 false 取消关闭，确认异常写入 `ConfirmationError` 并使等待任务失败，保留会话供重试。最终退出异常进入 `FailureObserved` 并传递给等待者。不可恢复的启动故障可使用 `ForceQuit()` 跳过确认，仍执行清理。
+
+## 隔离验收
+
+`GFramework.Godot.Testing.GodotAcceptance` 随 Godot 包提供。传入用户参数及工程专有测试标志，使用 `CreateStorage()` 创建隔离存储、`ConfigureAudio` 配置静音。`RunAsync` 将超时和异常交给宿主，测试操作须遵守取消令牌。
+纯无头场景可等待 `WaitFramesAsync`，渲染截图使用带显示的隔离环境，`CaptureAsync` 等待绘制完成并检查 PNG 保存结果。

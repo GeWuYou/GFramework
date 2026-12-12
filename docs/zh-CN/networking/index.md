@@ -113,3 +113,7 @@ public partial class CoopNetworkNode : Node
 ```
 
 若共享工程只需引用接口契约，请查看[网络接口](../abstractions/networking-abstractions.md)；联机同步架构实践见[接入游戏网络同步](../best-practices/multiplayer.md)。
+
+## 客户端重连
+
+直接构造 `GodotEnetPeerTransport<TEnvelope>` 并提供编解码器和连接选项。IsConnecting 仅表示客户端正在握手。CanReconnect 表示非活动客户端保留了可重试的端点。TryReconnect 成功只代表发起连接，继续 Poll 并等待 PeerConnected。身份恢复、房间重入和快照同步仍由协议负责。

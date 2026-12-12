@@ -25,4 +25,8 @@
         <ProjectReference Include="..\GFramework.Core\GFramework.Core.csproj"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <ProjectReference Include="../GFramework.Gameplay.Common/GFramework.Gameplay.Common.csproj"/>
+        <ProjectReference Include="../GFramework.Gameplay.Grid/GFramework.Gameplay.Grid.csproj"/>
+    </ItemGroup>
 </Project>

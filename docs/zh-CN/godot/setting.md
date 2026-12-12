@@ -85,3 +85,9 @@ model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, l
 ```
 
 - **`GodotAudioService` 与 `GodotUiAudioBinder`**：将 `GodotAudioService` 挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、音高抖动）、等功率双声道 BGM 交叉淡入与环境音铺底，并通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定按钮悬停与点击音效。
+
+## 音频与设置装配
+
+使用 `GodotSettings.CreateModel` 传入存储、序列化器、路径和调度器，按需选择 audio、localization、input 和 graphics，再登记自定义应用器并创建 SettingsSystem。已持有音频数据时可直接使用 `GodotAudioSettings.Apply(data, map)`。BgmTargets 非空时替代单一 Bgm，可给音乐及环境声设置独立基准增益。
+
+`new ProceduralAudio(44100)` 提供单声道 PCM16、扫频、音符序列、噪声和和弦。调用 `RegisterSfxWithFallback` 时传入外部路径和延迟构造的音效工厂，返回值标记是否加载了外部资源，out 参数返回实际采用的音频流。

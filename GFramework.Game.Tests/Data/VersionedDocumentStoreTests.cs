@@ -21,6 +21,26 @@ namespace GFramework.Game.Tests.Data;
 [Category("Unit")]
 public sealed class VersionedDocumentStoreTests
 {
+    /// <summary>缺失后被并发创建、未确认损坏文件以及已失效确认均不能覆盖。</summary>
+    [Test]
+    public async Task GuardedSave_RechecksOriginal()
+    {
+        var storage = new InMemoryStorage();
+        using var a = CreateStore(storage);
+        using var b = CreateStore(storage);
+        var missing = await a.LoadAsync().ConfigureAwait(false);
+        var doc = new ProfileDoc(2, "A");
+        await b.SaveGuardedAsync(doc, missing).ConfigureAwait(false);
+        var conflict = await a.SaveGuardedAsync(doc, missing).ConfigureAwait(false);
+        Assert.That(conflict.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
+        await storage.WriteSnapshotAsync(DocumentKey, new StorageSnapshot([123])).ConfigureAwait(false);
+        var corrupt = await a.LoadAsync().ConfigureAwait(false);
+        Assert.Throws<InvalidOperationException>(() => { _ = a.SaveGuardedAsync(doc, corrupt); });
+        await b.SaveAsync(doc).ConfigureAwait(false);
+        var stale = await a.SaveGuardedAsync(doc, corrupt, confirmRecovery: true).ConfigureAwait(false);
+        Assert.That(stale.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
+    }
+
     private const string DocumentKey = "user://profile.json";
 
     /// <summary>

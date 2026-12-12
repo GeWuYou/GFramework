@@ -129,6 +129,22 @@ public sealed class GodotAssetCacheTests
         });
     }
 
+    /// <summary>单键失效阻止旧工厂回填并保留其它键。</summary>
+    [Test]
+    public void Invalidate_DiscardsInFlightFactory()
+    {
+        using var cache = new GodotAssetCache(new FakeResourceLoaderBackend());
+        cache.GetOrAddMetadata("keep", _ => 1);
+        cache.GetOrAddMetadata("key", k =>
+        {
+            cache.GetOrAddMetadata(k, _ => 2);
+            Assert.That(cache.InvalidateMetadata<string, int>(k), Is.True);
+            return 3;
+        });
+        Assert.That(cache.GetOrAddMetadata("key", _ => 4), Is.EqualTo(4));
+        Assert.That(cache.GetOrAddMetadata("keep", _ => 5), Is.EqualTo(1));
+    }
+
     private sealed record StubAsset(string Name);
 
     private sealed record OtherStubAsset(int Value);

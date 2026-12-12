@@ -1,0 +1,197 @@
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+"""Export preset version stamping, Release export orchestration, and exported artifact opening smoke."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+from typing import Callable
+
+from .toolchain import ToolError, require_export_templates
+
+EXPORT_PROFILES = {"Windows Desktop": ("win-x64", "windows"), "Linux": ("linux-x64", "linuxbsd")}
+PE_VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+EXPORT_DUMMY_TEXTURE_LEAK = re.compile(
+    r"^ERROR: \d+ RID allocations of type 'PN13RendererDummy14TextureStorage12DummyTextureE' were leaked at exit\.$"
+)
+
+
+def validate_pe_version(value: str) -> str:
+    match = PE_VERSION_RE.fullmatch(value.strip())
+    if not match or any(int(part) > 65535 for part in match.groups()):
+        raise ToolError("PE version must be four numeric components A.B.C.D with each part in 0..65535.")
+    return value.strip()
+
+
+def _stamp_export_preset_version(text: str, preset_name: str, pe_version: str) -> str:
+    lines = text.splitlines(keepends=True)
+    header_re = re.compile(r"^\[preset\.(\d+)\]\s*$")
+    options_re = re.compile(r"^\[preset\.(\d+)\.options\]\s*$")
+    preset_id: str | None = None
+    current_preset: str | None = None
+    for line in lines:
+        header = header_re.match(line)
+        if header:
+            current_preset = header.group(1)
+            continue
+        if line.startswith("["):
+            current_preset = None
+            continue
+        if current_preset is not None and line.strip() == f'name="{preset_name}"':
+            preset_id = current_preset
+            break
+    if preset_id is None:
+        raise ToolError(f"Export preset {preset_name!r} was not found in game/export_presets.cfg.")
+
+    target_section = f"[preset.{preset_id}.options]"
+    start_idx: int | None = None
+    end_idx = len(lines)
+    for idx, line in enumerate(lines):
+        if options_re.match(line) and line.strip() == target_section:
+            start_idx = idx
+            continue
+        if start_idx is not None and idx > start_idx and line.startswith("["):
+            end_idx = idx
+            break
+    if start_idx is None:
+        raise ToolError(f"Options section {target_section} was not found in game/export_presets.cfg.")
+
+    newline = "\r\n" if "\r\n" in text else "\n"
+    updates = {
+        "application/file_version": f'application/file_version="{pe_version}"{newline}',
+        "application/product_version": f'application/product_version="{pe_version}"{newline}',
+    }
+    found: set[str] = set()
+    section_lines = list(lines[start_idx + 1:end_idx])
+    for idx, line in enumerate(section_lines):
+        for key, replacement in updates.items():
+            if line.startswith(key + "="):
+                section_lines[idx] = replacement
+                found.add(key)
+    missing_lines = [updates[key] for key in updates if key not in found]
+    if missing_lines:
+        insert_at = len(section_lines)
+        while insert_at > 0 and not section_lines[insert_at - 1].strip():
+            insert_at -= 1
+        section_lines[insert_at:insert_at] = missing_lines
+    return "".join(lines[:start_idx + 1] + section_lines + lines[end_idx:])
+
+
+@contextmanager
+def temporary_export_preset_version(presets_path: Path, preset_name: str, pe_version: str | None):
+    if pe_version is None:
+        yield
+        return
+    validated = validate_pe_version(pe_version)
+    original = presets_path.read_bytes()
+    updated = _stamp_export_preset_version(original.decode("utf-8"), preset_name, validated)
+    try:
+        presets_path.write_bytes(updated.encode("utf-8"))
+        yield
+    finally:
+        presets_path.write_bytes(original)
+
+
+def run_export_smoke_impl(
+    root: Path,
+    artifact: Path,
+    timeout: int,
+    *,
+    execute_fn: Callable[..., str],
+    error_line_re: re.Pattern[str],
+    marker: str,
+    extra_args: tuple[str, ...] = (),
+) -> None:
+    artifact = artifact.expanduser().resolve()
+    pack = artifact.with_suffix(".pck")
+    if not artifact.is_file() or not pack.is_file():
+        raise ToolError("Select an exported game executable with its adjacent .pck file.")
+    if (os.name == "nt" and artifact.suffix.lower() != ".exe" or
+            sys.platform.startswith("linux") and artifact.suffix != ".x86_64" or
+            os.name != "nt" and not sys.platform.startswith("linux")):
+        raise ToolError("Run this Windows Desktop or Linux artifact on its corresponding native host.")
+    with tempfile.TemporaryDirectory(prefix="game-export-smoke-") as scratch:
+        # Isolate Godot's user directory as well as the game's own smoke-mode save paths.
+        environment = dict(os.environ, APPDATA=scratch, XDG_DATA_HOME=scratch)
+        log = Path(scratch) / "opening.log"
+        label = "godot-export-opening-" + ("windows" if os.name == "nt" else "linux")
+        log_path = root / "artifacts" / "logs" / f"{label}.log"
+        output = ""
+        try:
+            output = execute_fn(
+                [str(artifact), "--headless", *extra_args, "--audio-driver", "Dummy", "--log-file", str(log), "--", "--export-opening-smoke"],
+                environment,
+                label,
+                timeout,
+            )
+        finally:
+            # Windows GUI-subsystem exports need not forward Godot stdout to Python.
+            if log.is_file():
+                if not output and log_path.is_file():
+                    output = log_path.read_text(encoding="utf-8", errors="replace")
+                output += "\n" + log.read_text(encoding="utf-8", errors="replace")
+                log_path.write_text(output, encoding="utf-8")
+        if error_line_re.search(output) or marker not in output.splitlines():
+            raise ToolError(f"The Release artifact did not pass opening smoke. See {log_path}")
+        print(f"Release opening smoke passed. See {log_path}")
+
+
+def run_export_command(
+    game_dir: Path,
+    args,
+    dotnet: str,
+    environment: dict[str, str],
+    timeout: int,
+    *,
+    native_preflight_fn: Callable[..., Path],
+    native_args_fn: Callable[..., list[str]],
+    restore_profile_fn: Callable[..., None],
+    execute_fn: Callable[..., str],
+) -> None:
+    if not (game_dir / "export_presets.cfg").is_file():
+        raise ToolError("game/export_presets.cfg is missing; add an explicit export preset first.")
+    if args.preset not in EXPORT_PROFILES:
+        raise ToolError("Select the configured Windows Desktop or Linux export preset.")
+    require_export_templates(args.preset)
+    binary = native_preflight_fn(environment, dotnet, timeout, rebuild=True)
+    execute_fn([*native_args_fn(binary, True), "--editor", "--import"], environment,
+               "godot-import", timeout, native=True, mode="import")
+    # Cached binary scenes can preserve properties dropped by an older Debug assembly.
+    converted_scenes = game_dir / ".godot" / "exported"
+    if converted_scenes.exists():
+        if not converted_scenes.resolve().is_relative_to(game_dir.resolve()):
+            raise ToolError("The generated export cache must be inside this checkout's game directory.")
+        shutil.rmtree(converted_scenes)
+    runtime_id, _ = EXPORT_PROFILES[args.preset]
+    restore_profile_fn(dotnet, environment, "ExportRelease", runtime_id, False, timeout)
+    # Godot's internal publish restores again; both environment and root
+    # properties keep that restore locked to this configuration/RID graph.
+    export_environment = dict(environment, RestoreLockedMode="true")
+    if args.version_prefix:
+        export_environment["GameVersionPrefix"] = args.version_prefix
+    if args.version_suffix:
+        export_environment["GameVersionSuffix"] = args.version_suffix
+    if args.pe_version:
+        validated_pe = validate_pe_version(args.pe_version)
+        export_environment["GameFileVersion"] = validated_pe
+    else:
+        validated_pe = None
+    if args.informational_version:
+        export_environment["GameInformationalVersion"] = args.informational_version
+    if args.release_build:
+        export_environment["GameReleaseBuild"] = "true"
+    destination = args.output.expanduser().resolve()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    preset_pe = validated_pe if args.preset == "Windows Desktop" else None
+    with temporary_export_preset_version(game_dir / "export_presets.cfg", args.preset, preset_pe):
+        execute_fn([*native_args_fn(binary, True), "--export-release", args.preset, str(destination)],
+                   export_environment, "godot-export", timeout, native=True,
+                   ignore_error_patterns=(EXPORT_DUMMY_TEXTURE_LEAK,))
+    if not destination.is_file():
+        raise ToolError("Godot reported success but the requested export file is missing.")

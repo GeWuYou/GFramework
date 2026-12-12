@@ -26,3 +26,7 @@ if (cache.TryGetTexture("res://assets/ui/panel.png", out var texture))
     sprite.Texture = texture;
 }
 ```
+
+## 变体失效
+
+值类型元数据使用 `GetOrAddMetadata` 和 `InvalidateMetadata`。单路径或变体失效撤销对应的在途加载票据，先前调用者仍能得到结果，但该结果不会回填缓存。资源和派生键分别失效。

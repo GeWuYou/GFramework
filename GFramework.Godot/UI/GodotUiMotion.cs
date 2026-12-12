@@ -569,7 +569,37 @@ public static class GodotUiMotion
         return tween;
     }
 
-    [ExcludeFromCodeCoverage(Justification = "Tracks live Godot Control instances and Tween lifecycles.")]
+    /// <summary>停止未完成的补间并恢复控件初始状态。</summary>
+    public static void CancelAndRestore(Control control)
+    {
+        if (!GodotObject.IsInstanceValid(control) || !ActiveMotionStates.TryGetValue(control, out var state))
+        {
+            return;
+        }
+
+        if (state.ActiveToken is { } active)
+        {
+            KillTrackedTween(active);
+        }
+
+        if (state.RestingPosition is { } position)
+        {
+            control.Position = position;
+        }
+
+        if (state.RestingModulate is { } modulate)
+        {
+            control.Modulate = modulate;
+        }
+
+        if (state.RestingScale is { } scale)
+        {
+            control.Scale = scale;
+        }
+
+        state.Reset();
+    }
+
     private static GodotUiMotionTrackState GetOrCreateTrackState(Control control)
     {
         return ActiveMotionStates.GetOrCreateValue(control);

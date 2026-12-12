@@ -35,3 +35,7 @@ return factory.Create<Control>(scene, sceneKey, static root =>
 回调收到的是尚未挂载的根节点。可以在回调中赋值或注入依赖，并将完整场景的挂载交给 `SceneRouter`。需要访问场景树的工作放到节点的 `_Ready`。工厂在绑定后选择节点提供的行为或按原生节点类型创建行为。根类型不符时，异常包含场景键、资源路径和类型。校验、绑定或行为创建失败时，工厂会回收新实例。
 
 [原生接入示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)覆盖挂载前绑定、类型错误、绑定抛错时释放实例，以及按键创建场景。
+
+## 默认转场遮罩
+
+继承 `GodotSceneTransitionCurtain` 提供全屏 Curtain 控件。可选覆写 TipLayer、PrepareTransition 和 SetProgress 来绘制提示与材质。由 SceneTransitionCoordinator 串行推进，点击或按键跳过停留。失败、取消和退出场景树时恢复输入，`HideImmediately` 可手动复位。
