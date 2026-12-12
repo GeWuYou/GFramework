@@ -13,6 +13,7 @@ import sys
 import tempfile
 from typing import Callable
 
+from .runtime import state_lock
 from .toolchain import ToolError, require_export_templates
 
 EXPORT_PROFILES = {"Windows Desktop": ("win-x64", "windows"), "Linux": ("linux-x64", "linuxbsd")}
@@ -85,6 +86,14 @@ def _stamp_export_preset_version(text: str, preset_name: str, pe_version: str) -
 
 @contextmanager
 def temporary_export_preset_version(presets_path: Path, preset_name: str, pe_version: str | None):
+    # This lock is distinct from the launch lock, including for unversioned readers.
+    with state_lock(presets_path.resolve().parent / ".godot" / "export-preset"):
+        with _stamped_preset(presets_path, preset_name, pe_version):
+            yield
+
+
+@contextmanager
+def _stamped_preset(presets_path: Path, preset_name: str, pe_version: str | None):
     if pe_version is None:
         yield
         return
@@ -133,8 +142,7 @@ def run_export_smoke_impl(
         finally:
             # Windows GUI-subsystem exports need not forward Godot stdout to Python.
             if log.is_file():
-                if not output and log_path.is_file():
-                    output = log_path.read_text(encoding="utf-8", errors="replace")
+                log_path.parent.mkdir(parents=True, exist_ok=True)
                 output += "\n" + log.read_text(encoding="utf-8", errors="replace")
                 log_path.write_text(output, encoding="utf-8")
         if error_line_re.search(output) or marker not in output.splitlines():

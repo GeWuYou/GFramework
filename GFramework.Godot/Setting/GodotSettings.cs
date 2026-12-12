@@ -17,6 +17,16 @@ namespace GFramework.Godot.Setting;
 public static class GodotSettings
 {
     /// <summary>仅登记显式选择的应用器，允许调用者追加领域设置后再启动系统。</summary>
+    /// <param name="storage">由宿主持有的可序列化存储。</param>
+    /// <param name="serializer">与存储兼容的序列化器。</param>
+    /// <param name="path">设置文档键。</param>
+    /// <param name="dispatcher">原生线程调度器。</param>
+    /// <param name="locations">可选的配置节定位器。</param>
+    /// <param name="audio">音量映射。</param>
+    /// <param name="localization">语言映射和本地化服务。</param>
+    /// <param name="input">输入绑定存储。</param>
+    /// <param name="graphics">显示设置选项。</param>
+    /// <returns>未初始化的模型，注册领域应用器后再初始化。</returns>
     public static SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage,
         IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher,
         IDataLocationProvider? locations = null, AudioBusMap? audio = null,

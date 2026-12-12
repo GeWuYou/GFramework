@@ -135,7 +135,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     /// <summary>仅在无法继续运行时跳过确认，仍等待启动、动作与清理。</summary>
     public void ForceQuit()
     {
-        Lifecycle.RequestShutdownAfterCallback(null, PerformShutdownAsync, QuitTree);
+        Lifecycle.RequestForcedShutdown(PerformShutdownAsync, QuitTree);
     }
 
     private async Task<bool> ConfirmAndReportAsync()

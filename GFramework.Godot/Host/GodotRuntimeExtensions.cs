@@ -15,6 +15,16 @@ namespace GFramework.Godot.Host;
 public static class GodotRuntimeExtensions
 {
     /// <summary>注册调度器及统一停止的运行时模块。传入帷幕时启用转场。</summary>
+    /// <param name="services">组合根的服务集合。</param>
+    /// <param name="dispatcher">调度到宿主线程的实例。</param>
+    /// <param name="routes">页面注册表。</param>
+    /// <param name="uiRoot">借用的 UI 宿主。</param>
+    /// <param name="scenes">场景工厂。</param>
+    /// <param name="sceneRoot">借用的场景根。</param>
+    /// <param name="curtain">非空时登记转场协调器。</param>
+    /// <param name="skipAnimation">是否默认跳过动画。</param>
+    /// <returns>包含运行时模块的原集合。</returns>
+    /// <exception cref="InvalidOperationException">UI 或场景等服务已单独注册。</exception>
     public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
         IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
         ISceneTransitionCurtain? curtain = null, bool skipAnimation = false)

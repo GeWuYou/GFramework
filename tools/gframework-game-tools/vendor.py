@@ -26,6 +26,9 @@ def main() -> None:
     contents = {p.name: p.read_text(encoding="utf-8") for p in sorted(source.glob("*.py"))}
     contents["SHA256SUMS"] = "".join(
         f"{hashlib.sha256(text.encode()).hexdigest()}  {name}\n" for name, text in contents.items())
+    extra = sorted(path.name for path in target.glob("*.py") if path.name not in contents)
+    if extra:
+        parser.error("Unexpected modules in the destination: " + ", ".join(extra))
     for name, text in contents.items():
         dest = target / name
         if dest.is_symlink():

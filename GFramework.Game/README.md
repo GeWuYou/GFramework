@@ -24,4 +24,4 @@ Add typed configuration, content packs, mods, saves, settings, input, scenes, an
 dotnet add package GeWuYou.GFramework.Game
 ```
 
-Use `SaveGuardedAsync` with a previous load result to guard creation and replacement. [Document storage](../docs/zh-CN/game/storage.md).
+Use `SaveGuardedAsync` with a previous load result to guard creation and replacement. [Document storage](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/game/storage.md).

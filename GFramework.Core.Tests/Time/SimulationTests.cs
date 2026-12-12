@@ -13,6 +13,8 @@ namespace GFramework.Core.Tests.Time;
 public sealed class SimulationTests
 {
     /// <summary>整步附近不因分帧顺序少执行一步。</summary>
+    /// <param name="delta">帧长（秒）。</param>
+    /// <param name="expected">应执行的模拟步数。</param>
     [TestCase(0.15, 3)]
     [TestCase(1.0, 20)]
     [TestCase(0.149999, 2)]
@@ -40,24 +42,40 @@ public sealed class SimulationTests
         Assert.That(restored.Advance(0.05), Is.EqualTo(4));
     }
 
+    /// <summary>回调中切换状态时新余额归下一次推进所有。</summary>
+    [Test]
+    public void Advance_DoesNotOverwriteRestoredTime()
+    {
+        var clock = new FixedTimestepClock(0.125);
+        var restored = new FixedTimestepState(1, 0.5, 1, IsPaused: false, 0.125);
+        Assert.That(clock.Advance(0.25, _ => clock.RestoreState(restored)), Is.EqualTo(1));
+        Assert.That(clock.CaptureState(), Is.EqualTo(restored));
+    }
+
     /// <summary>校验保留一帧、零输入和先钳制再倍速。</summary>
     [Test]
     public void Advance_RespectsPolicies()
     {
         var clock = new FixedTimestepClock(new FixedTimestepOptions
         {
-            Overflow = FixedTimestepOverflow.KeepOneStep, DrainOnZeroDelta = true,
+            Overflow = FixedTimestepOverflow.KeepOneStep,
+            DrainOnZeroDelta = true,
         });
         Assert.That(clock.Advance(1), Is.EqualTo(5));
         Assert.That(clock.Advance(0), Is.EqualTo(1));
         var fast = new FixedTimestepClock(new FixedTimestepOptions
         {
-            MaxDeltaSeconds = 0.25, MaxStepsPerAdvance = 20,
-        }) { TimeScale = 3 };
+            MaxDeltaSeconds = 0.25,
+            MaxStepsPerAdvance = 20,
+        })
+        {
+            TimeScale = 3,
+        };
         Assert.That(fast.Advance(2), Is.EqualTo(15));
         var bounded = new FixedTimestepClock(new FixedTimestepOptions
         {
-            Overflow = FixedTimestepOverflow.ClampBeforeAdvance, MaxStepsPerAdvance = 8,
+            Overflow = FixedTimestepOverflow.ClampBeforeAdvance,
+            MaxStepsPerAdvance = 8,
         });
         Assert.That(bounded.Advance(0.42), Is.EqualTo(8));
         Assert.That(bounded.Accumulator, Is.Zero);

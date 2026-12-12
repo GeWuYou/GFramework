@@ -24,4 +24,4 @@ Lifecycle coordination, synchronous events, state, resources, pools, fixed-times
 dotnet add package GeWuYou.GFramework.Core
 ```
 
-The clock is forwarded to Gameplay.Timing. [Timing options and recovery](../docs/zh-CN/core/utility.md).
+The clock is forwarded to Gameplay.Timing. [Timing options and recovery](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/core/utility.md).

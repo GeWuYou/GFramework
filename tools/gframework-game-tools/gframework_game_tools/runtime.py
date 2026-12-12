@@ -20,34 +20,65 @@ class OwnershipError(RuntimeError):
     """A receipt or process no longer belongs to the selected task."""
 
 
+def _windows_process(pid: int, *, include_exited: bool = False, stop_identity: str | None = None) -> str | None:
+    """Check birth time and optionally terminate using one pinned kernel handle."""
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    access = 0x1000 | (0x0001 if stop_identity is not None else 0)
+    handle = kernel.OpenProcess(access, False, pid)
+    if not handle:
+        if ctypes.get_last_error() == 87:
+            return None
+        raise OwnershipError("Cannot verify Windows process ownership.")
+    try:
+        code = wintypes.DWORD()
+        if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
+            raise OwnershipError("Cannot verify Windows process lifetime.")
+        if code.value != 259 and not include_exited:
+            return None
+        creation, exit_time, system, user = (wintypes.FILETIME() for _ in range(4))
+        if not kernel.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time),
+                                      ctypes.byref(system), ctypes.byref(user)):
+            raise OwnershipError("Cannot read Windows process creation time.")
+        identity = str((creation.dwHighDateTime << 32) | creation.dwLowDateTime)
+        if stop_identity == identity and not kernel.TerminateProcess(handle, 1):
+            raise OwnershipError("Failed to stop the verified Windows process.")
+        return identity
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _terminate_owned(pid: int, identity: str) -> None:
+    """Never send a signal through a reusable numeric PID."""
+    if os.name == "nt":
+        _windows_process(pid, stop_identity=identity)
+        return
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise OwnershipError("Stopping an owned process requires kernel pidfd support.")
+    try:
+        handle = os.pidfd_open(pid)
+        try:
+            if process_identity(pid) == identity:
+                signal.pidfd_send_signal(handle, signal.SIGTERM)
+        finally:
+            os.close(handle)
+    except ProcessLookupError:
+        return
+    except OSError as error:
+        raise OwnershipError("Cannot signal the verified process through its pidfd.") from error
+
+
 def process_identity(pid: int, *, include_exited: bool = False) -> str | None:
     """Identify a particular process creation, protecting against PID reuse."""
     if os.name == "nt":
-        import ctypes
-        from ctypes import wintypes
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        kernel.OpenProcess.restype = wintypes.HANDLE
-        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-        kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
-        handle = kernel.OpenProcess(0x1000, False, pid)
-        if not handle:
-            if ctypes.get_last_error() == 87:
-                return None
-            raise OwnershipError("Cannot verify Windows process ownership.")
-        try:
-            code = wintypes.DWORD()
-            if not kernel.GetExitCodeProcess(handle, ctypes.byref(code)):
-                raise OwnershipError("Cannot verify Windows process lifetime.")
-            if code.value != 259 and not include_exited:
-                return None
-            creation, exit_time, system, user = (wintypes.FILETIME() for _ in range(4))
-            if not kernel.GetProcessTimes(handle, ctypes.byref(creation), ctypes.byref(exit_time), ctypes.byref(system), ctypes.byref(user)):
-                raise OwnershipError("Cannot read Windows process creation time.")
-            return str((creation.dwHighDateTime << 32) | creation.dwLowDateTime)
-        finally:
-            kernel.CloseHandle(handle)
+        return _windows_process(pid, include_exited=include_exited)
     if not sys.platform.startswith("linux"):
         raise OwnershipError("Owned native process receipts currently support Linux/WSL and Windows.")
     try:
@@ -192,27 +223,28 @@ def live_processes(data: dict) -> dict[int, str]:
         if not isinstance(pid, int) or not expected:
             continue
         identity = process_identity(pid)
-        if identity is not None and identity != expected:
-            raise OwnershipError("Recorded PID was reused by a foreign process; nothing was stopped.")
-        if identity:
+        if identity == expected:
             live[pid] = identity
     if data.get("session_id") or data.get("supervisor_pid"):
         table = process_table()
         supervisor = data.get("supervisor_pid")
         supervised = supervisor and table.get(supervisor, (None, None))[1] == data.get("supervisor_identity")
+        leader = data.get("pid")
+        # Session membership is evidence only while the recorded leader can still
+        # be verified. Once gone, rely on recorded children or the live supervisor.
+        session = (sys.platform.startswith("linux") and leader in live
+                   and data.get("session_id") == leader and table.get(leader, (None, None))[1] == live[leader])
         for pid, (parent, identity) in table.items():
-            in_session = False
-            if sys.platform.startswith("linux") and data.get("process_identity") and data.get("session_id") == data.get("pid"):
+            if pid == leader:
+                continue
+            if session:
                 try:
-                    in_session = os.getsid(pid) == data["session_id"]
+                    if os.getsid(pid) == leader:
+                        live[pid] = identity
                 except ProcessLookupError:
-                    pass
-            adopted = supervised and parent == supervisor and pid != data.get("pid")
-            if adopted and os.name != "nt" and data.get("process_identity"):
-                adopted = int(identity) >= int(data["process_identity"])
-            elif adopted and not data.get("process_identity"):
-                adopted = False
-            if in_session or adopted:
+                    continue
+            if (supervised and parent == supervisor and data.get("process_identity")
+                    and int(identity) >= int(data["process_identity"])):
                 live[pid] = identity
     return live
 
@@ -224,7 +256,9 @@ def status(root: Path) -> dict:
         identity = hashlib.sha256((str(root.resolve()) + "|" + task_identity()).encode()).hexdigest()[:24]
         return {"schema": 1, "checkout": str(root.resolve()), "task": task_identity(),
                 "instance": identity, "status": "stopped", "resources_created": False}
-    if data.get("status") in ("destroyed", "stopped"):
+    if data.get("status") == "destroyed":
+        return data
+    if data.get("status") == "stopped" and not data.get("children"):
         return data
     if not isinstance(data.get("pid"), int) or not data.get("process_identity"):
         raise OwnershipError("Running receipt has no verifiable process identity.")
@@ -267,21 +301,6 @@ def refresh(root: Path, data: dict) -> dict:
         live = live_processes(current)
         table = process_table()
         owned = dict(live)
-        supervisor = current.get("supervisor_pid")
-        if supervisor and table.get(supervisor, (None, None))[1] == current.get("supervisor_identity"):
-            for pid, (parent, identity) in table.items():
-                if parent == supervisor and pid != current.get("pid"):
-                    if os.name == "nt" or int(identity) >= int(current["process_identity"]):
-                        owned[pid] = identity
-        # A Linux session id cannot be reused while its members remain. Check
-        # the saved leader identity too, so PID reuse always fails closed.
-        if sys.platform.startswith("linux") and current.get("session_id"):
-            for pid, (_, identity) in table.items():
-                try:
-                    if os.getsid(pid) == current["session_id"]:
-                        owned[pid] = identity
-                except ProcessLookupError:
-                    pass
         changed = True
         while changed:
             changed = False
@@ -333,6 +352,8 @@ def stop(root: Path, confirm: str | None, dry_run: bool = False, *, destroy: boo
         current = status(root)
         if current["instance"] != confirm:
             raise OwnershipError("Runtime instance changed before cleanup.")
+        if current.get("status") == "destroyed":
+            return current
         data = {**current, "stop_requested": True}
         _write_receipt(root, data)
     live = live_processes(data) if data.get("status") == "running" else {}
@@ -342,24 +363,17 @@ def stop(root: Path, confirm: str | None, dry_run: bool = False, *, destroy: boo
         for pid, identity in live.items():
             if (pid, identity) in signalled:
                 continue
-            try:
-                current_identity = process_identity(pid)
-                if current_identity is None:
-                    continue
-                if current_identity != identity:
-                    raise OwnershipError("Process identity changed before cleanup.")
-                os.kill(pid, signal.SIGTERM)
-                signalled.add((pid, identity))
-            except ProcessLookupError:
-                pass
+            _terminate_owned(pid, identity)
+            signalled.add((pid, identity))
         time.sleep(0.05)
         data = refresh(root, data)
+        if data["instance"] != confirm:
+            raise OwnershipError("Runtime instance changed during cleanup.")
+        if data.get("status") == "destroyed":
+            return data
         live = live_processes(data)
-    remaining = live_processes(data)
-    if remaining:
-        raise OwnershipError("Owned processes did not stop; preserve the receipt for inspection.")
     if os.name != "nt":
-        for pid in live:
+        for pid, _ in signalled:
             if pid != data.get("pid"):
                 try:
                     os.waitpid(pid, os.WNOHANG)
@@ -367,10 +381,14 @@ def stop(root: Path, confirm: str | None, dry_run: bool = False, *, destroy: boo
                     pass
     with state_lock(root):
         current = read_receipt(root)
-        if current and current["instance"] != confirm:
+        if not current or current["instance"] != confirm:
             raise OwnershipError("Runtime instance changed before cleanup.")
-        result = {**data, "status": "destroyed" if destroy else "stopped",
-                  "resources_created": False if destroy else data.get("resources_created", False)}
+        if current.get("status") == "destroyed":
+            return current
+        if live_processes(current):
+            raise OwnershipError("Owned processes did not stop; preserve the receipt for inspection.")
+        result = {**current, "status": "destroyed" if destroy else "stopped",
+                  "resources_created": False if destroy else current.get("resources_created", False)}
         _write_receipt(root, result)
     return result
 

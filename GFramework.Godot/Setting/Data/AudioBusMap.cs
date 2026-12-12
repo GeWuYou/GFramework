@@ -64,6 +64,7 @@ public class AudioBusMap
     public IList<AudioBusTarget> BgmTargets { get; set; } = [];
 
     /// <summary>获取本次应用的音乐总线目标。</summary>
+    /// <returns>自定义目标快照或单个默认音乐总线。</returns>
     public IReadOnlyList<AudioBusTarget> GetEffectiveBgmTargets() =>
         BgmTargets is { Count: > 0 } ? [.. BgmTargets] : [new AudioBusTarget(Bgm, BgmBaseDb)];
 

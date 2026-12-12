@@ -222,7 +222,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     public bool CanReconnect => !_disposed && !_isHost && !IsActive &&
         !string.IsNullOrWhiteSpace(_lastHostAddress) && _lastHostPort > 0;
 
-    /// <summary>区分尚未握手的客户端与已断开的客户端。</summary>
+    /// <summary>客户端后端已创建、尚未由 Poll 确认连通时为真。该值随轮询更新。</summary>
     public bool IsConnecting => IsActive && !_isHost && !_wasConnected;
 
     /// <inheritdoc />

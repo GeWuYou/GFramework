@@ -10,6 +10,11 @@ namespace GFramework.Gameplay.Common;
 public static class EventBuffer
 {
     /// <summary>提取独立的有序批次，复用原列表容量。</summary>
+    /// <typeparam name="T">事件类型。</typeparam>
+    /// <param name="events">可清空的有序列表，成功复制后会清空。</param>
+    /// <returns>独立的事件数组。</returns>
+    /// <exception cref="ArgumentNullException">列表为空引用。</exception>
+    /// <exception cref="NotSupportedException">非空列表不支持清空。</exception>
     public static T[] Drain<T>(IList<T> events)
     {
         ArgumentNullException.ThrowIfNull(events);

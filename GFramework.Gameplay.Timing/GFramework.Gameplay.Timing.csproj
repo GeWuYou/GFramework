@@ -5,6 +5,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <PackageId>GeWuYou.$(AssemblyName)</PackageId>
+        <!-- Keep the forwarded public clock in its original namespace. -->
+        <RootNamespace>GFramework.Core.Time</RootNamespace>
         <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>

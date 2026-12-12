@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Storage;
 using GFramework.Godot.Audio;
@@ -15,6 +16,8 @@ public sealed class GodotAcceptance
     private readonly string[] _arguments;
 
     /// <summary>读取用户参数，附加触发器用于特定工程的测试模式。</summary>
+    /// <param name="arguments">宿主用户参数。</param>
+    /// <param name="additionalFlags">除内置标志外会触发隔离的选项。</param>
     public GodotAcceptance(string[] arguments, params string[] additionalFlags)
     {
         ArgumentNullException.ThrowIfNull(arguments);
@@ -23,12 +26,19 @@ public sealed class GodotAcceptance
     }
 
     /// <summary>是否启用内存存档与静音。</summary>
-    public bool IsIsolated { get; }
+    public bool IsIsolated
+    {
+        get;
+    }
 
     /// <summary>是否提供指定参数。</summary>
+    /// <param name="flag">完整参数名。</param>
+    /// <returns>按大小写精确匹配的结果。</returns>
     public bool Has(string flag) => Array.IndexOf(_arguments, flag) >= 0;
 
     /// <summary>读取紧邻参数的值，缺少值返回空。</summary>
+    /// <param name="flag">完整参数名。</param>
+    /// <returns>首个匹配后的值，缺失时为空。</returns>
     public string? Value(string flag)
     {
         var index = Array.IndexOf(_arguments, flag) + 1;
@@ -37,12 +47,25 @@ public sealed class GodotAcceptance
     }
 
     /// <summary>创建当前模式的存储，调用者负责回收。</summary>
-    public IStorage CreateStorage() => IsIsolated ? new InMemoryStorage() : new GodotFileStorage();
+    /// <returns>仅处理原始快照的存储，类型化读写请使用序列化器重载。</returns>
+    public IStorage CreateStorage() => CreateStorage(serializer: null);
+
+    /// <summary>为类型化读写配置存储层序列化器。</summary>
+    /// <param name="serializer">应与设置仓库使用相同的序列化器，仅使用原始快照时可为空。</param>
+    /// <returns>隔离模式的内存存储或常规文件存储，调用方负责释放。</returns>
+    public IStorage CreateStorage(ISerializer? serializer) =>
+        IsIsolated ? new InMemoryStorage(serializer) : new GodotFileStorage(serializer);
 
     /// <summary>在音频节点挂载前配置静音。</summary>
+    /// <param name="audio">挂载前的音频节点。</param>
     public void ConfigureAudio(GodotAudioService audio) => audio.IsPlaybackSuppressed = IsIsolated;
 
     /// <summary>等待指定数量的处理帧。</summary>
+    /// <param name="node">在树中的宿主节点。</param>
+    /// <param name="count">非负帧数。</param>
+    /// <param name="cancellationToken">每帧等待前检查的取消令牌。</param>
+    /// <returns>指定帧数结束时完成的任务。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">帧数为负。</exception>
     public static async Task WaitFramesAsync(Node node, int count, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -54,6 +77,12 @@ public sealed class GodotAcceptance
     }
 
     /// <summary>等待绘制，保存视口图像。仅适用于带渲染的隔离显示器。</summary>
+    /// <param name="viewport">可渲染的原生视口。</param>
+    /// <param name="path">文件系统 PNG 输出路径。</param>
+    /// <param name="cancellationToken">取消等待绘制。</param>
+    /// <returns>写入完成的任务。</returns>
+    /// <exception cref="TimeoutException">十秒内未收到绘制信号。</exception>
+    /// <exception cref="IOException">文件写入失败。</exception>
     public static async Task CaptureAsync(Viewport viewport, string path, CancellationToken cancellationToken = default)
     {
         var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -78,6 +107,10 @@ public sealed class GodotAcceptance
     }
 
     /// <summary>以超时令牌执行验收并通过宿主记录异常和非零退出码。</summary>
+    /// <param name="lifecycle">负责观察失败的宿主生命周期。</param>
+    /// <param name="test">必须响应取消的验收操作。</param>
+    /// <param name="timeout">验收时间上限。</param>
+    /// <returns>宿主退出码，异常或超时为非零。</returns>
     public static async Task<int> RunAsync(Host.GodotHostLifecycle lifecycle,
         Func<CancellationToken, Task> test, TimeSpan timeout)
     {

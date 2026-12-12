@@ -11,6 +11,11 @@ namespace GFramework.Game.Data;
 public static class DocumentStorageExtensions
 {
     /// <summary>登记唯一的存储实例。实例由调用者持有并在所有文档停止后释放。</summary>
+    /// <typeparam name="TStorage">同时实现存储和快照接口的类型。</typeparam>
+    /// <param name="services">服务集合。</param>
+    /// <param name="storage">调用方持有的单例。</param>
+    /// <returns>原服务集合。</returns>
+    /// <exception cref="InvalidOperationException">已有任一存储接口注册。</exception>
     public static IServiceCollection AddDocumentStorage<TStorage>(this IServiceCollection services, TStorage storage)
         where TStorage : class, IStorage, IStorageBackup
     {

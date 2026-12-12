@@ -39,6 +39,7 @@ internal static class QuickStartSmoke
         await CheckSceneRegistrationAsync(root).ConfigureAwait(true);
         await CheckNativeSceneFactoryAsync(root).ConfigureAwait(true);
         await CheckAudioBusHierarchyAsync().ConfigureAwait(true);
+        await CheckRepeatedTransitionsAsync(root).ConfigureAwait(true);
         await CheckPageSubscriptionsAsync(root).ConfigureAwait(true);
         await CheckEffectiveFocusAsync(root).ConfigureAwait(true);
         var title = root.FindChild("Title", recursive: true, owned: false) as Label;
@@ -59,6 +60,38 @@ internal static class QuickStartSmoke
         Click(root, "OpenConfirm");
         await WaitAsync(root, () => root.FindChild("Cancel", recursive: true, owned: false) is not null).ConfigureAwait(true);
         // The host's outer self-check joins shutdown after this method returns, avoiding a startup/stop cycle.
+    }
+
+    private static async Task CheckRepeatedTransitionsAsync(QuickStartRoot root)
+    {
+        var overlay = new TransitionProbe();
+        root.AddChild(overlay);
+        try
+        {
+            var button = new Button { Size = new Vector2(100, 100), Scale = new Vector2(0.8f, 0.8f) };
+            overlay.AddChild(button);
+            var origin = button.GetTransform().Origin;
+            using var feedback = GodotButtonFeedback.Attach(button);
+            button.EmitSignal(BaseButton.SignalName.ButtonDown);
+            Require(button.GetTransform().Origin.IsEqualApprox(origin), "Centering the pivot shifted the control.");
+            feedback.Reset();
+            Require(button.PivotOffset.IsEqualApprox(Vector2.Zero) && button.GetTransform().Origin.IsEqualApprox(origin),
+                "Resting transform changed after the button feedback was reset.");
+
+            for (var cycle = 0; cycle < 2; cycle++)
+            {
+                await overlay.CloseAsync().ConfigureAwait(true);
+                Require(overlay.Tip.Visible && overlay.Tip.Modulate.A > 0.99f, "A subsequent tip remained hidden.");
+                await overlay.OpenAsync().ConfigureAwait(true);
+                Require(!overlay.Tip.Visible, "The tip stayed visible after opening.");
+            }
+        }
+        finally
+        {
+            overlay.QueueFree();
+        }
+
+        GD.Print("GFRAMEWORK_NATIVE_TRANSITION_RECOVERY_PASS");
     }
 
     private static async Task CheckEffectiveFocusAsync(QuickStartRoot root)

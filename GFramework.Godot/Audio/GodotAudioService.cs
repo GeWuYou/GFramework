@@ -122,10 +122,19 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     }
 
     /// <summary>优先注册可选外部音效，缺失时才创建回退流。</summary>
+    /// <param name="cueId">音效键。</param>
+    /// <param name="path">可选的原生资源路径。</param>
+    /// <param name="fallback">仅在资源缺失时调用的流工厂。</param>
+    /// <returns>是否成功使用外部资源。</returns>
     public bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback) =>
         RegisterSfxWithFallback(cueId, path, fallback, out _);
 
     /// <summary>返回实际登记的音频流；返回值指示是否使用外部资源。</summary>
+    /// <param name="cueId">音效键。</param>
+    /// <param name="path">可选的原生资源路径。</param>
+    /// <param name="fallback">仅在资源缺失时调用的流工厂。</param>
+    /// <param name="selected">最终注册的流。</param>
+    /// <returns>是否成功使用外部资源。</returns>
     public bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)
     {
         ArgumentNullException.ThrowIfNull(fallback);

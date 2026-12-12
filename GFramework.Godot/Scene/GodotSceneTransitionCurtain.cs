@@ -6,6 +6,7 @@ using GFramework.Game.Abstractions.Scene;
 namespace GFramework.Godot.Scene;
 
 /// <summary>标准转场遮罩。子类提供遮罩控件、进度渲染和可选提示内容。</summary>
+/// <remarks>在 Godot 主线程串行调用。子类在入树后初始化控件，成功闭幕后须揭幕；离树时调用基类清理。</remarks>
 public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneTransitionCurtain
 {
     private bool _active;
@@ -14,15 +15,20 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     private CancellationTokenSource? _lifetime;
 
     /// <summary>拦截输入的全屏控件。</summary>
-    protected abstract Control Curtain { get; }
+    protected abstract Control Curtain
+    {
+        get;
+    }
 
     /// <summary>可选的提示卡片。</summary>
     protected virtual Control? TipLayer => null;
 
     /// <summary>准备下一次遮罩，返回是否展示提示。</summary>
+    /// <returns>本次是否启用提示层。</returns>
     protected virtual bool PrepareTransition() => false;
 
     /// <summary>更新遮罩进度，0 表示透明，1 表示完全遮挡。</summary>
+    /// <param name="progress">零到一之间的遮罩进度。</param>
     protected virtual void SetProgress(float progress) => Curtain.Modulate = new Color(Curtain.Modulate, progress);
 
     /// <summary>闭幕时间。</summary>
@@ -37,11 +43,18 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     /// <inheritdoc />
     public override void _Input(InputEvent @event)
     {
-        if (_active && @event is InputEventMouseButton { Pressed: true } or InputEventKey { Pressed: true, Echo: false })
+        if (!_active)
+        {
+            return;
+        }
+
+        if (@event is InputEventMouseButton { Pressed: true } or InputEventKey { Pressed: true, Echo: false }
+            or InputEventJoypadButton { Pressed: true } or InputEventScreenTouch { Pressed: true })
         {
             _skip = true;
-            GetViewport().SetInputAsHandled();
         }
+
+        GetViewport().SetInputAsHandled();
     }
 
     /// <inheritdoc />
@@ -64,6 +77,12 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         try
         {
             _showTip = PrepareTransition() && TipLayer is not null;
+            if (TipLayer is { } tip)
+            {
+                tip.Visible = _showTip;
+                SetAlpha(0);
+            }
+
             Curtain.Visible = true;
             Curtain.MouseFilter = Control.MouseFilterEnum.Stop;
             await AnimateAsync(SetProgress, 0, 1, CloseSeconds, cancellationToken).ConfigureAwait(true);

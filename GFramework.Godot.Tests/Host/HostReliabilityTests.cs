@@ -30,9 +30,39 @@ public sealed class HostReliabilityTests
         Assert.That(host.IsReady, Is.True);
         Assert.That(host.ConfirmationError, Is.TypeOf<FormatException>());
         Assert.That(stops, Is.Zero);
-        await host.RequestShutdownAsync(null, Stop).ConfigureAwait(false);
+        await host.RequestShutdownAsync(confirmShutdownAsync: null, Stop).ConfigureAwait(false);
         Assert.That(stops, Is.EqualTo(1));
         Assert.That(host.ConfirmationError, Is.Null);
+    }
+
+    /// <summary>强制退出接管正在等待的确认，迟到的拒绝不能撤销清理。</summary>
+    [Test]
+    public async Task Force_UpgradesPendingConfirmation()
+    {
+        var host = new GodotHostLifecycle();
+        var approval = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stops = 0;
+        var request = host.RequestShutdownAsync(() => approval.Task, () =>
+        {
+            stops++;
+            return Task.CompletedTask;
+        });
+        host.RequestForcedShutdown(() => throw new InvalidOperationException());
+        await request.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        approval.SetResult(false);
+        Assert.That(stops, Is.EqualTo(1));
+        Assert.That(host.IsClosing, Is.True);
+        Assert.That(host.HasFailed, Is.False);
+    }
+
+    /// <summary>隔离设置存储接受显式序列化器并支持类型化往返。</summary>
+    [Test]
+    public async Task AcceptanceStorage_RoundTrips()
+    {
+        var mode = new GodotAcceptance(["--smoke"]);
+        var store = mode.CreateStorage(new Game.Serializer.JsonSerializer());
+        await store.WriteAsync("test", 42).ConfigureAwait(false);
+        Assert.That(await store.ReadAsync<int>("test").ConfigureAwait(false), Is.EqualTo(42));
     }
 
     /// <summary>最终退出失败传递给共享任务，并隔离异常观察者。</summary>
@@ -43,7 +73,7 @@ public sealed class HostReliabilityTests
         var observed = false;
         host.FailureObserved += (_, _) => throw new InvalidOperationException();
         host.FailureObserved += (_, _) => observed = true;
-        await Assert.ThrowsAsync<FormatException>(() => host.RequestShutdownAsync(null, () => Task.CompletedTask,
+        await Assert.ThrowsAsync<FormatException>(() => host.RequestShutdownAsync(confirmShutdownAsync: null, () => Task.CompletedTask,
             _ => throw new FormatException()));
         Assert.That(host.HasFailed && observed, Is.True);
         Assert.Throws<InvalidOperationException>(() => { _ = host.StartAsync(() => Task.CompletedTask); });
@@ -62,14 +92,14 @@ public sealed class HostReliabilityTests
             await Task.Yield();
             try
             {
-                _ = host.RequestShutdownAsync(null, () => Task.CompletedTask);
+                _ = host.RequestShutdownAsync(confirmShutdownAsync: null, () => Task.CompletedTask);
             }
             catch (InvalidOperationException)
             {
                 rejected = true;
             }
 
-            host.RequestShutdownAfterCallback(null, () => Task.CompletedTask, _ => stopped.SetResult());
+            host.RequestShutdownAfterCallback(confirmShutdownAsync: null, () => Task.CompletedTask, _ => stopped.SetResult());
         });
         await stopped.Task.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
         Assert.That(rejected, Is.True);
@@ -94,6 +124,8 @@ public sealed class HostReliabilityTests
     [Test]
     public void Audio_EncodesAndResets()
     {
+        var audio = new ProceduralAudio(31);
+        Assert.Throws<ArgumentOutOfRangeException>(() => audio.CreateSweep(34636832f, 4, 4, 1, 0, 0));
         var bytes = new byte[4];
         ProceduralAudio.WriteSample(bytes, 0, -2);
         ProceduralAudio.WriteSample(bytes, 1, 2);

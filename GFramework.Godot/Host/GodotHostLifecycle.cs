@@ -14,12 +14,16 @@ public sealed class GodotHostLifecycle
 {
     private readonly AsyncLocal<Task?> _callback = new();
     private Task? _shutdownTask;
+    private TaskCompletionSource? _force;
 
     /// <summary>启动成功且未进入关闭阶段。</summary>
     public bool IsReady => IsStartupCompleted && !HasFailed && !IsClosing;
 
     /// <summary>最近一次普通关闭确认失败。再次请求时清除，不转入致命错误流程。</summary>
-    public Exception? ConfirmationError { get; private set; }
+    public Exception? ConfirmationError
+    {
+        get; private set;
+    }
 
     private bool _failureNotified;
 
@@ -206,10 +210,29 @@ public sealed class GodotHostLifecycle
     }
 
     /// <summary>在启动或受控动作内请求退出，不等待当前回调自身。</summary>
+    /// <param name="confirmShutdownAsync">可选确认，返回 false 保留运行状态。</param>
+    /// <param name="shutdownCoreAsync">等待现有动作后执行的清理。</param>
+    /// <param name="completeQuit">清理后接收退出码的回调。</param>
+    /// <exception cref="ArgumentNullException">清理回调为空。</exception>
     public void RequestShutdownAfterCallback(
         Func<Task<bool>>? confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int>? completeQuit = null)
     {
         _ = ObserveShutdownAsync(BeginShutdown(confirmShutdownAsync, shutdownCoreAsync, completeQuit));
+    }
+
+    /// <summary>提升当前退出请求或发起不等待确认的关闭。始终等待启动和已接纳的动作。</summary>
+    /// <param name="shutdownCoreAsync">首个请求提供的清理操作只执行一次。</param>
+    /// <param name="completeQuit">清理后接收退出码的宿主回调。</param>
+    public void RequestForcedShutdown(Func<Task> shutdownCoreAsync, Action<int>? completeQuit = null)
+    {
+        ArgumentNullException.ThrowIfNull(shutdownCoreAsync);
+        if (_shutdownTask is not null)
+        {
+            _force?.TrySetResult();
+            return;
+        }
+
+        RequestShutdownAfterCallback(confirmShutdownAsync: null, shutdownCoreAsync, completeQuit);
     }
 
     private static async Task ObserveShutdownAsync(Task shutdown)
@@ -229,6 +252,7 @@ public sealed class GodotHostLifecycle
         ConfirmationError = null;
         IsClosing = true;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _force = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _shutdownTask = completion.Task;
         _ = RunShutdownAsync(confirmShutdownAsync, shutdownCoreAsync, completeQuit, completion);
         return completion.Task;
@@ -259,11 +283,19 @@ public sealed class GodotHostLifecycle
             await CurrentActionTask.ConfigureAwait(true);
 
             _callback.Value = completion.Task;
-            if (confirmShutdownAsync is not null)
+            var force = _force!.Task;
+            if (confirmShutdownAsync is not null && !force.IsCompleted)
             {
                 try
                 {
-                    if (!await confirmShutdownAsync().ConfigureAwait(true))
+                    var approval = confirmShutdownAsync();
+                    await Task.WhenAny(approval, force).ConfigureAwait(true);
+                    if (force.IsCompleted)
+                    {
+                        // 用户对话框可能要等宿主离树才完成，不能阻塞清理或遗漏迟到异常。
+                        _ = ObserveShutdownAsync(approval);
+                    }
+                    else if (!await approval.ConfigureAwait(true))
                     {
                         CancelShutdown();
                         completion.TrySetResult();
@@ -273,10 +305,13 @@ public sealed class GodotHostLifecycle
                 catch (Exception ex)
                 {
                     // 确认失败不触发宿主默认的致命错误退出，允许用户保留现场后重试。
-                    ConfirmationError = ex;
-                    CancelShutdown();
-                    completion.TrySetException(ex);
-                    return;
+                    if (!force.IsCompleted)
+                    {
+                        ConfirmationError = ex;
+                        CancelShutdown();
+                        completion.TrySetException(ex);
+                        return;
+                    }
                 }
             }
 
@@ -297,6 +332,7 @@ public sealed class GodotHostLifecycle
     {
         IsClosing = false;
         _shutdownTask = null;
+        _force = null;
     }
 
     private void RaiseShutdownStarting()

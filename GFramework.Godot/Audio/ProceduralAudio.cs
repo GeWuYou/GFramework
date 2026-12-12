@@ -7,6 +7,8 @@ namespace GFramework.Godot.Audio;
 public sealed class ProceduralAudio
 {
     /// <summary>初始化采样率（Hz）。</summary>
+    /// <param name="sampleRate">每秒采样数（Hz）。</param>
+    /// <exception cref="ArgumentOutOfRangeException">采样率非正数。</exception>
     public ProceduralAudio(int sampleRate)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sampleRate);
@@ -14,13 +16,21 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>每秒采样数。</summary>
-    public int SampleRate { get; }
+    public int SampleRate
+    {
+        get;
+    }
 
     private int SampleCount(float duration, int minimum)
     {
         // 保持单精度配方的采样边界，先在 float 域相乘，再转为整数。
-        _ = SampleCount((double)duration, minimum);
-        return Math.Max(minimum, (int)(SampleRate * duration));
+        var samples = SampleRate * duration;
+        if (!float.IsFinite(samples) || duration <= 0 || (double)samples > Array.MaxLength / 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(duration));
+        }
+
+        return Math.Max(minimum, (int)samples);
     }
 
     private int SampleCount(double duration, int minimum)
@@ -34,12 +44,17 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>按序合成音符，可混入方波。</summary>
+    /// <param name="totalDuration">总秒数。</param>
+    /// <param name="notes">各音符的频率（Hz，非正值休止）、秒数和线性增益。</param>
+    /// <param name="squareMix">方波占比（0 到 1）。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateToneSequence(float totalDuration, (float Freq, float Dur, float Gain)[] notes, float squareMix)
     {
         var count = SampleCount(totalDuration, 1);
         var samples = new float[count];
         var cursor = 0;
-        var phase = 0f;
+        var phase = 0d;
 
         foreach (var (freq, dur, gain) in notes)
         {
@@ -50,32 +65,41 @@ public sealed class ProceduralAudio
                 var env = MathF.Sin(MathF.Min(1f, t * 8f) * MathF.PI * 0.5f) * (1f - t * 0.85f);
                 if (freq > 0f)
                 {
-                    phase += freq / SampleRate;
-                    var sine = MathF.Sin(phase * MathF.Tau);
+                    phase = (phase + (double)freq / SampleRate) % 1d;
+                    var sine = MathF.Sin((float)phase * MathF.Tau);
                     var sq = sine >= 0f ? 1f : -1f;
                     samples[cursor + i] = ((1f - squareMix) * sine + squareMix * sq) * gain * env;
                 }
             }
             cursor += noteSamples;
-            if (cursor >= count) break;
+            if (cursor >= count)
+                break;
         }
         return EncodeWav(samples);
     }
 
     /// <summary>合成线性扫频和噪声。</summary>
+    /// <param name="duration">正的有限秒数。</param>
+    /// <param name="startFreq">起始频率（Hz）。</param>
+    /// <param name="endFreq">结束频率（Hz）。</param>
+    /// <param name="gain">线性增益。</param>
+    /// <param name="noiseMix">噪声占比（0 到 1）。</param>
+    /// <param name="squareMix">方波占比（0 到 1）。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateSweep(float duration, float startFreq, float endFreq, float gain, float noiseMix, float squareMix)
     {
         var count = SampleCount(duration, 1);
         var samples = new float[count];
-        var phase = 0f;
+        var phase = 0d;
         uint rng = 0x9E3779B9u;
 
         for (var i = 0; i < count; i++)
         {
             var t = i / (float)count;
             var freq = Mathf.Lerp(startFreq, endFreq, t);
-            phase += freq / SampleRate;
-            var sine = MathF.Sin(phase * MathF.Tau);
+            phase = (phase + (double)freq / SampleRate) % 1d;
+            var sine = MathF.Sin((float)phase * MathF.Tau);
             var sq = sine >= 0f ? 1f : -1f;
             var wave = (1f - squareMix) * sine + squareMix * sq;
             var noise = NextNoise(ref rng);
@@ -86,19 +110,26 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>合成指数衰减的短音。</summary>
+    /// <param name="duration">正的有限秒数。</param>
+    /// <param name="startFreq">起始频率（Hz）。</param>
+    /// <param name="endFreq">结束频率（Hz）。</param>
+    /// <param name="gain">线性增益。</param>
+    /// <param name="noiseMix">噪声占比（0 到 1）。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateBurst(float duration, float startFreq, float endFreq, float gain, float noiseMix)
     {
         var count = SampleCount(duration, 1);
         var samples = new float[count];
-        var phase = 0f;
+        var phase = 0d;
         uint rng = 0xA5A5F00Du;
 
         for (var i = 0; i < count; i++)
         {
             var t = i / (float)count;
             var freq = Mathf.Lerp(startFreq, endFreq, MathF.Sqrt(t));
-            phase += freq / SampleRate;
-            var tone = MathF.Sin(phase * MathF.Tau);
+            phase = (phase + (double)freq / SampleRate) % 1d;
+            var tone = MathF.Sin((float)phase * MathF.Tau);
             var noise = NextNoise(ref rng);
             var env = MathF.Exp(-t * 5.2f);
             samples[i] = ((1f - noiseMix) * tone + noiseMix * noise) * gain * env;
@@ -107,6 +138,8 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>生成确定性的有符号噪声。</summary>
+    /// <param name="state">可变的非零随机种子。</param>
+    /// <returns>范围为 [-1,1) 的噪声采样。</returns>
     public static float NextNoise(ref uint state)
     {
         state ^= state << 13;
@@ -116,8 +149,17 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>限制峰值并编码为单声道音频。</summary>
+    /// <param name="samples">归一化采样，峰值限制在 ±0.95。</param>
+    /// <returns>小端 PCM16 字节。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
     public static byte[] EncodePcm(float[] samples)
     {
+        ArgumentNullException.ThrowIfNull(samples);
+        if (samples.Length > Array.MaxLength / 2)
+        {
+            throw new ArgumentOutOfRangeException(nameof(samples));
+        }
+
         var bytes = new byte[samples.Length * 2];
         for (var i = 0; i < samples.Length; i++)
         {
@@ -131,9 +173,19 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>编码为单声道音频。</summary>
+    /// <param name="samples">归一化采样，峰值限制在 ±0.95。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
     public AudioStreamWav EncodeWav(float[] samples) => PackWav(EncodePcm(samples));
 
     /// <summary>合成带包络的正弦音。</summary>
+    /// <param name="duration">正的有限秒数。</param>
+    /// <param name="fStart">起始频率（Hz）。</param>
+    /// <param name="fEnd">结束频率（Hz）。</param>
+    /// <param name="gain">线性增益。</param>
+    /// <param name="noiseMix">噪声占比（0 到 1）。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav SynthesizeTone(double duration, double fStart, double fEnd, double gain, double noiseMix)
     {
         var count = SampleCount(duration, 64);
@@ -155,6 +207,11 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>合成逐音延迟的和弦。</summary>
+    /// <param name="duration">正的有限秒数。</param>
+    /// <param name="freqs">各声部频率（Hz）。</param>
+    /// <param name="gain">线性增益。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav SynthesizeChord(double duration, double[] freqs, double gain)
     {
         var count = SampleCount(duration, 64);
@@ -182,6 +239,11 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>合成带通噪声。</summary>
+    /// <param name="duration">正的有限秒数。</param>
+    /// <param name="gain">线性增益。</param>
+    /// <param name="cutoff">低通滤波系数（0 到 1）。</param>
+    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav SynthesizeRustle(double duration, double gain, double cutoff)
     {
         var count = SampleCount(duration, 64);
@@ -206,19 +268,31 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>将单个采样编码为小端 PCM16。</summary>
+    /// <param name="bytes">目标 PCM 缓冲区。</param>
+    /// <param name="index">采样下标，每个采样占两字节。</param>
+    /// <param name="value">归一化振幅，越界时饱和。</param>
+    /// <exception cref="ArgumentOutOfRangeException">下标越界。</exception>
     public static void WriteSample(byte[] bytes, int index, double value)
     {
-        var clamped = (short)Math.Clamp(Math.Round(value * short.MaxValue), short.MinValue, short.MaxValue);
+        ArgumentNullException.ThrowIfNull(bytes);
+        if ((uint)index >= (uint)(bytes.Length / 2))
+        {
+            throw new ArgumentOutOfRangeException(nameof(index));
+        }
+
+        var clamped = (short)Math.Clamp(Math.Round(value * short.MaxValue, MidpointRounding.ToEven), short.MinValue, short.MaxValue);
         bytes[index * 2] = (byte)(clamped & 0xFF);
         bytes[(index * 2) + 1] = (byte)((clamped >> 8) & 0xFF);
     }
 
     /// <summary>封装小端 PCM16 数据。</summary>
+    /// <param name="pcm">小端单声道 PCM16 字节序列。</param>
+    /// <returns>按当前采样率封装的音频流。</returns>
     public AudioStreamWav PackWav(byte[] pcm) => new()
     {
         Data = pcm,
         Format = AudioStreamWav.FormatEnum.Format16Bits,
         MixRate = SampleRate,
-        Stereo = false
+        Stereo = false,
     };
 }

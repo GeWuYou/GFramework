@@ -17,6 +17,7 @@ namespace GFramework.Core.Time;
 public sealed class FixedTimestepClock
 {
     private readonly FixedTimestepOptions _options;
+    private long _revision;
     private double _timeScale = 1.0;
 
     /// <summary>
@@ -33,6 +34,9 @@ public sealed class FixedTimestepClock
     }
 
     /// <summary>使用指定的输入、精度与积压策略创建时钟。</summary>
+    /// <param name="options">步长、输入限幅、容差及积压处理策略。</param>
+    /// <exception cref="ArgumentNullException">参数为空。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">步长、容差、步数或策略无效。</exception>
     public FixedTimestepClock(FixedTimestepOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -134,23 +138,33 @@ public sealed class FixedTimestepClock
     /// <summary>
     ///     按给定帧耗时推进时钟，并返回本次应当执行的固定步数。
     /// </summary>
-    /// <param name="deltaSeconds">外部帧耗时（秒）；非正值返回 0。</param>
+    /// <param name="deltaSeconds">外部帧耗时（秒）；负值返回 0。仅启用 DrainOnZeroDelta 时零值可消费已有积压。</param>
     /// <returns>本次推进消费的固定步数。</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaSeconds" /> 为 NaN 或无穷大时抛出。</exception>
-    public int Advance(double deltaSeconds) => AdvanceCore(deltaSeconds, null, null);
+    public int Advance(double deltaSeconds) => AdvanceCore(deltaSeconds, action: null, predicate: null);
 
     /// <summary>逐步回调；暂停时保留余量。</summary>
+    /// <param name="deltaSeconds">帧时长（秒），零值仅在开启 DrainOnZeroDelta 后排空积压。</param>
+    /// <param name="onStep">收到每步秒数的回调，重置或恢复状态会中止当前推进。</param>
+    /// <returns>实际执行的步数，含中止时已消费的一步。</returns>
+    /// <exception cref="ArgumentNullException">回调为空。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">输入或累积时长非有限数。</exception>
     public int Advance(double deltaSeconds, Action<double> onStep)
     {
         ArgumentNullException.ThrowIfNull(onStep);
-        return AdvanceCore(deltaSeconds, onStep, null);
+        return AdvanceCore(deltaSeconds, onStep, predicate: null);
     }
 
     /// <summary>执行每个固定步。回调返回 false 时停止本帧并保留积压。</summary>
+    /// <param name="deltaSeconds">帧时长（秒），零值仅在开启 DrainOnZeroDelta 后排空积压。</param>
+    /// <param name="onStep">收到每步秒数的回调，重置或恢复状态会中止当前推进。</param>
+    /// <returns>实际执行的步数，含中止时已消费的一步。</returns>
+    /// <exception cref="ArgumentNullException">回调为空。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">输入或累积时长非有限数。</exception>
     public int AdvanceWhile(double deltaSeconds, Func<double, bool> onStep)
     {
         ArgumentNullException.ThrowIfNull(onStep);
-        return AdvanceCore(deltaSeconds, null, onStep);
+        return AdvanceCore(deltaSeconds, action: null, onStep);
     }
 
     private int AdvanceCore(double deltaSeconds, Action<double>? action, Func<double, bool>? predicate)
@@ -169,6 +183,7 @@ public sealed class FixedTimestepClock
         }
 
         // 用本帧起始余额计算每个边界，避免反复相减累积误差。
+        var revision = ++_revision;
         Accumulator = available;
         var tolerance = Math.Max(_options.ToleranceSeconds, Math.Min(StepSeconds * 1e-10, available * 2e-15));
         var steps = 0;
@@ -178,7 +193,7 @@ public sealed class FixedTimestepClock
             steps++;
             Accumulator = Math.Max(0, available - steps * StepSeconds);
             action?.Invoke(StepSeconds);
-            if (predicate?.Invoke(StepSeconds) == false || IsPaused)
+            if (predicate?.Invoke(StepSeconds) == false || IsPaused || _revision != revision)
             {
                 return steps;
             }
@@ -193,9 +208,12 @@ public sealed class FixedTimestepClock
     }
 
     /// <summary>捕获包括暂停、倍率及完整积压时间的运行状态。</summary>
+    /// <returns>当前步长、步数、余量、暂停和倍率的副本。</returns>
     public FixedTimestepState CaptureState() => new(TotalSteps, Accumulator, TimeScale, IsPaused, StepSeconds);
 
     /// <summary>还原步长一致的时钟。允许暂停时积压多个完整步长。</summary>
+    /// <param name="state">相同步长时钟捕获的状态。</param>
+    /// <exception cref="ArgumentOutOfRangeException">步长不匹配或计数、余量、倍率无效。</exception>
     public void RestoreState(FixedTimestepState state)
     {
         if (state.StepSeconds != StepSeconds || state.TotalSteps < 0 ||
@@ -206,6 +224,7 @@ public sealed class FixedTimestepClock
 
         TimeScale = state.TimeScale;
         IsPaused = state.IsPaused;
+        _revision++;
         TotalSteps = state.TotalSteps;
         Accumulator = state.Accumulator;
     }
@@ -231,6 +250,7 @@ public sealed class FixedTimestepClock
                 "Accumulator must be finite, non-negative, and strictly less than StepSeconds.");
         }
 
+        _revision++;
         TotalSteps = totalSteps;
         Accumulator = accumulator;
     }

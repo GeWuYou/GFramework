@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """Offline game development helpers for Python 3.11+."""
-__version__ = "1.0.0"
+__version__ = "1.0.1"

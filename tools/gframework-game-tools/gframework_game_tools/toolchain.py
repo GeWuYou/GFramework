@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import platform
@@ -255,7 +256,17 @@ def _templates_ready(directory: Path, required: tuple[str, ...] | None) -> bool:
     if not version_file.read_text(encoding="utf-8", errors="replace").strip().startswith(EXPORT_TEMPLATES_VERSION):
         return False
     if required is None:
-        return any(item.is_file() and item.name != "version.txt" for item in directory.iterdir())
+        # A partial profile shares version.txt with the complete distribution.
+        try:
+            manifest = json.loads((directory / ".gframework-all.json").read_text(encoding="utf-8"))
+            files = manifest["files"]
+            return (manifest["sha512"] == EXPORT_TEMPLATES_ARCHIVE[1] and isinstance(files, dict)
+                    and len(files) > 1 and "version.txt" in files
+                    and all((directory / name).resolve().is_relative_to(directory.resolve())
+                            and (directory / name).is_file() and (directory / name).stat().st_size == size
+                            for name, size in files.items()))
+        except (OSError, ValueError, TypeError, KeyError):
+            return False
     return all((directory / name).is_file() and (directory / name).stat().st_size > 0 for name in required)
 
 
@@ -332,6 +343,11 @@ def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600) -
             tmp_dst = dst.with_name(dst.name + ".tmp")
             shutil.copy2(src, tmp_dst)
             tmp_dst.replace(dst)
+        if required is None:
+            files = {rel: (staged / rel).stat().st_size for rel in extracted}
+            marker = work / "all.json"
+            marker.write_text(json.dumps({"sha512": expected, "files": files}), encoding="utf-8")
+            marker.replace(destination / ".gframework-all.json")
     if not _templates_ready(destination, required):
         raise ToolError("Installed export templates did not satisfy the expected version or file list.")
     return destination

@@ -56,3 +56,16 @@ description: "按功能找到 Core、Game、Godot、ECS 和源码生成器的采
 | 在构建时生成胶水代码 | [源码生成器](../source-generators/index.md) |
 
 查看[可运行示例](../tutorials/index.md)，或在出现问题时查阅[故障排查](../troubleshooting.md)。
+
+## 独立开发工具
+
+[Godot 游戏开发工具](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools) 只需 Python 3.11 及以上版本。
+在该工具目录执行以下命令，把固定版本的源码和校验清单安装到已有 dev.py 的工程，并检查文件是否一致。
+
+~~~bash
+python3 vendor.py /path/to/game/scripts --version 1.0.1
+python3 vendor.py /path/to/game/scripts --version 1.0.1 --check
+~~~
+
+用户工程自行指定缓存名、导出预设和冒烟标记。升级前检查版本差异和多余模块，保留受版本控制的配置和许可证。
+进程清理需要 Windows 进程句柄或支持 pidfd 的 Linux 环境，无法确认身份时停止操作并保留运行记录。

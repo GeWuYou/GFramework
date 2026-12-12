@@ -16,11 +16,20 @@ public sealed record FixedTimestepOptions
     public double MaxDeltaSeconds { get; init; } = double.MaxValue;
 
     /// <summary>额外允许的边界误差，单位为秒。</summary>
-    public double ToleranceSeconds { get; init; }
+    public double ToleranceSeconds
+    {
+        get; init;
+    }
 
     /// <summary>积压处理策略。</summary>
-    public FixedTimestepOverflow Overflow { get; init; }
+    public FixedTimestepOverflow Overflow
+    {
+        get; init;
+    }
 
     /// <summary>是否允许零时长输入消费已有积压。</summary>
-    public bool DrainOnZeroDelta { get; init; }
+    public bool DrainOnZeroDelta
+    {
+        get; init;
+    }
 }

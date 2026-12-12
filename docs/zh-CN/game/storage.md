@@ -57,6 +57,6 @@ await snapshots.WriteSnapshotAsync(saveKey,
 
 ## 按读取结果保存
 
-保留 `VersionedDocumentStore<T>.LoadAsync` 的原始结果，传给同一文档的 `SaveGuardedAsync(value, original)`。缺失只允许新建，正常读取则核对指纹。损坏或版本不兼容时先保留原文件，用户明确同意重建后才传 `confirmRecovery: true`。读取失败必须先重试读取。若返回 Conflict，请重新读取并重新确认，保存成功后更新所持指纹。
+保留 `VersionedDocumentStore<T>.LoadAsync` 的原始结果，传给同一文档的 `SaveGuardedAsync(value, original)`。缺失只允许新建，正常读取则核对指纹。损坏或版本不兼容时先保留原文件，用户明确同意重建后才传 `confirmRecovery: true`。读取失败必须先重试读取。若返回 Conflict，请重新读取并重新确认，保存成功后重新加载并保留完整结果，或用已保存的值和返回的新指纹构造 Valid 结果。首次创建后继续传 Missing 会被视为再次建档。
 
 `services.AddDocumentStorage(storage)` 以同一实例提供 IStorage 与 IStorageBackup，调用者在文档停止后释放它。检查与写入只对同进程内使用同一存储实例、同一键的协调器串行化。跨进程或绕过协调器的写入需要后端另行提供互斥。

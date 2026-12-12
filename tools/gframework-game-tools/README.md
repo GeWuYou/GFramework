@@ -3,7 +3,7 @@
 Python 3.11+, standard library only. The game owns dev.py, export presets, process permissions,
 smoke scenarios, success markers and pinned lockfiles. Use the standalone snapshot without a network
 or source checkout at run time. From this directory, install in a clean game task branch with
-python3 vendor.py /path/to/game/scripts --version 1.0.0 and repeat with --check to compare the
+python3 vendor.py /path/to/game/scripts --version 1.0.1 and repeat with --check to compare the
 versioned source and SHA-256 manifest. Review the diff before committing. Change shared code here
 and update the version for subsequent distributions.
 

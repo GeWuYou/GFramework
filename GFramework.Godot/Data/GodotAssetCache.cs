@@ -39,7 +39,10 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 
     private sealed class LoadTicket
     {
-        public int Readers { get; set; }
+        public int Readers
+        {
+            get; set;
+        }
     }
 
     private LoadTicket BeginLoad(object key)
@@ -281,6 +284,11 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     }
 
     /// <summary>获取值类型元数据，按键和值类型隔离，默认值也是有效命中。</summary>
+    /// <typeparam name="TKey">键类型。</typeparam>
+    /// <typeparam name="TValue">值类型元数据。</typeparam>
+    /// <param name="key">缓存键。</param>
+    /// <param name="factory">锁外调用的幂等工厂。</param>
+    /// <returns>缓存值或新创建的值。</returns>
     public TValue GetOrAddMetadata<TKey, TValue>(TKey key, Func<TKey, TValue> factory)
         where TKey : notnull
         where TValue : struct
@@ -291,6 +299,10 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     }
 
     /// <summary>使指定的值类型元数据及未完成的创建操作失效。</summary>
+    /// <typeparam name="TKey">键类型。</typeparam>
+    /// <typeparam name="TValue">值类型元数据。</typeparam>
+    /// <param name="key">缓存键。</param>
+    /// <returns>是否移除了既有条目。</returns>
     public bool InvalidateMetadata<TKey, TValue>(TKey key)
         where TKey : notnull
         where TValue : struct => InvalidateVariant<TKey, Metadata<TValue>>(key);
