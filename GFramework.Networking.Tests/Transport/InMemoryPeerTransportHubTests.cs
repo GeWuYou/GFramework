@@ -36,12 +36,16 @@ public sealed class InMemoryPeerTransportHubTests
         clientB.MessageReceived += (_, e) => clientBMessages.Add(e.Envelope);
         clientA.Disconnected += (_, e) => clientADisconnectReason = e.Reason;
 
+        Assert.That(host.ConnectionState, Is.EqualTo(PeerConnectionState.Listening));
+        Assert.That(clientA.ConnectionState, Is.EqualTo(PeerConnectionState.Connecting));
         host.Poll();
         clientA.Poll();
         clientB.Poll();
 
         Assert.That(hostConnected, Is.EqualTo([2, 3]));
         Assert.That(clientA.IsConnected, Is.True);
+        Assert.That(clientA.ConnectionState, Is.EqualTo(PeerConnectionState.Connected));
+        Assert.That(clientA.CanReconnect, Is.False);
         Assert.That(clientA.RemotePeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
         Assert.That(clientA.ConnectedPeers, Is.EqualTo([NetworkingConstants.HostPeerId]));
 

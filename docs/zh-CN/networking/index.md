@@ -116,4 +116,38 @@ public partial class CoopNetworkNode : Node
 
 ## 客户端重连
 
-直接构造 `GodotEnetPeerTransport<TEnvelope>` 并提供编解码器和连接选项。IsConnecting 仅表示客户端正在握手。CanReconnect 表示非活动客户端保留了可重试的端点。TryReconnect 成功只代表发起连接，继续 Poll 并等待 PeerConnected。身份恢复、房间重入和快照同步仍由协议负责。
+`IPeerTransport<TEnvelope>` 保留原有接口。ENet 和内存环回都额外实现了 `IPeerConnectionStatus`。
+`ConnectionState` 区分尚未使用、监听、连接中、已连接、断开和释放。
+`CanReconnect` 只表示底层允许尝试，业务仍须确认凭证、房间与席位有效。
+`GodotEnetPeerTransport.IsConnecting` 在传输连通后即结束，随后还需要应用协议握手。
+
+在已进入房间的客户端持有一个 `GFramework.Networking.Transport.PeerReconnectCoordinator`。
+确认当前连接意外断开后调用 `Disconnect()`。玩家选择重试时，在连接委托内订阅事件，捕获本次编号，
+再调用传输的 `TryReconnect()`。下面的函数假设调用前已经检查过业务资格。
+
+```csharp
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Transport;
+
+static bool Reconnect<T>(PeerReconnectCoordinator session, IPeerTransport<T> transport,
+    Action<long> attach)
+{
+    return session.TryStart(() =>
+    {
+        attach(session.Attempt);
+        return transport.TryReconnect();
+    }, transport as IPeerConnectionStatus);
+}
+```
+
+- 只在 `OnConnected(attempt)` 首次返回真时发送握手。收到预期主机的响应后，先检查协议与凭证，再以
+  `BeginRestore(attempt)` 的返回值决定是否应用快照。恢复成功后调用 `Complete(attempt)`。
+- 在轮询线程用 `Advance(deltaSeconds)` 推进连接、握手与恢复共用的时限，默认 15 秒。到期仅返回一次真。
+  连接委托异常会向上传递；握手被拒或恢复失败时调用 `Fail(attempt)`。手动重试前应先解除旧事件订阅并关闭旧连接。
+- 在异步回调里使用订阅时捕获的编号，不能读取当前编号来代替它。编号只标识本地尝试，不能验证网络消息来源。
+  永久离开会话时调用 `Stop()` 并释放传输。协调器不订阅事件、不发送报文，也不自动重试。
+
+主机可为每个席位持有一个 `GFramework.Networking.Authority.ReconnectGraceWindow`。
+掉线时调用 `Start(seat, seconds)`，席位从 1 开始。重连凭证经主机验证后调用 `Cancel(seat)`。
+在主机轮询中推进 `Advance(deltaSeconds)`，仅到期当次触发业务处理。换局时调用 `Reset()`。
+等待期间是否暂停、何时结算以及各席位的时限由游戏决定。

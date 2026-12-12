@@ -60,9 +60,9 @@ public interface IInputBindingStore
     InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken = true);
 
     /// <summary>
-    ///     导出当前相对默认绑定的非默认主绑定差量映射（受可选作用域限制）。
+    ///     导出相对默认绑定的主键覆盖（受可选作用域限制），单键模式也保留仅移除默认次键的动作，明确清空的动作使用 InputBindingKind.Unbound。
     /// </summary>
-    /// <returns>仅包含偏离默认主绑定的动作覆盖字典。</returns>
+    /// <returns>可用于重新应用差量的动作覆盖字典。</returns>
     IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides();
 
     /// <summary>

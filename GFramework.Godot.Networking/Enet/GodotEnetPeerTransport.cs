@@ -28,7 +28,7 @@ namespace GFramework.Godot.Networking.Enet;
 ///         <see cref="Close" />，则不再补发重复的通用断连事件。
 ///     </para>
 /// </remarks>
-public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
+public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, IPeerConnectionStatus
 {
     private const int MinPort = 1;
     private const int MaxPort = 65535;
@@ -87,6 +87,30 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
     /// <inheritdoc />
     public bool IsHost => _isHost;
+
+    /// <inheritdoc />
+    public PeerConnectionState ConnectionState
+    {
+        get
+        {
+            if (_disposed)
+            {
+                return PeerConnectionState.Disposed;
+            }
+
+            if (!IsActive)
+            {
+                return IsHost || CanReconnect ? PeerConnectionState.Disconnected : PeerConnectionState.Idle;
+            }
+
+            if (IsConnected)
+            {
+                return PeerConnectionState.Connected;
+            }
+
+            return IsHost ? PeerConnectionState.Listening : PeerConnectionState.Connecting;
+        }
+    }
 
     /// <inheritdoc />
     public bool IsActive => !_disposed && _backend is not null;

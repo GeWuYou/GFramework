@@ -48,7 +48,10 @@ public sealed class VersionedDocumentStoreTests
     {
         var storage = new InMemoryStorage();
         var services = new ServiceCollection();
-        services.AddDocumentStorage(storage);
+        IStorage borrowed = storage;
+        Assert.Throws<ArgumentException>(() => services.AddDocumentStorage(new Mock<IStorage>().Object));
+        Assert.That(services, Is.Empty);
+        services.AddDocumentStorage(borrowed);
         using var provider = services.BuildServiceProvider();
         Assert.That(provider.GetRequiredService<IStorage>(), Is.SameAs(storage));
         Assert.That(provider.GetRequiredService<IStorageBackup>(), Is.SameAs(storage));

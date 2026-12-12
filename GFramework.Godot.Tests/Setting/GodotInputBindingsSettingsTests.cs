@@ -84,6 +84,37 @@ public sealed class GodotInputBindingsSettingsTests
         });
     }
 
+    /// <summary>空目标接收已占用的按键后，保存并加载不能使原拥有者重新获得该键。</summary>
+    /// <returns>验证差量写入、加载与重置的任务。</returns>
+    [Test]
+    public async Task EmptyOwnerSurvivesSerializedSingleKeySwap()
+    {
+        var first = GodotInputBindingStore.LogicalKey(global::Godot.Key.A);
+        var second = GodotInputBindingStore.LogicalKey(global::Godot.Key.D);
+        var defaults = new InputBindingSnapshot(
+        [
+            new InputActionBinding("target", []),
+            new InputActionBinding("owner", [first, second]),
+        ]);
+        var options = new InputRebindOptions { SingleBindingPerAction = true, AllowedActions = ["target", "owner"] };
+        var serializer = new JsonSerializer();
+        var storage = new InMemoryStorage(serializer);
+        var (store, _, applicator, system) = CreateSettingsStack(storage, serializer, defaults, options);
+        Assert.That(store.TrySetPrimaryBinding("target", first).SwappedActionName, Is.EqualTo("owner"));
+        Assert.That(store.GetBindings("owner").Bindings, Is.Empty);
+        applicator.SyncFromStore();
+        await system.SaveAllAsync().ConfigureAwait(false);
+
+        var (loaded, model, _, restored) = CreateSettingsStack(storage, serializer, defaults, options);
+        await model.InitializeAsync().ConfigureAwait(false);
+        await restored.ApplyAllAsync().ConfigureAwait(false);
+        Assert.That(loaded.GetBindings("target").Bindings.Single().Code, Is.EqualTo(first.Code));
+        Assert.That(loaded.GetBindings("owner").Bindings, Is.Empty);
+        await restored.ResetAllAsync().ConfigureAwait(false);
+        Assert.That(loaded.GetBindings("target").Bindings, Is.Empty);
+        Assert.That(loaded.GetBindings("owner").Bindings, Is.EqualTo([first, second]));
+    }
+
     private static (
         GodotInputBindingStore Store,
         SettingsModel<UnifiedSettingsDataRepository> Model,

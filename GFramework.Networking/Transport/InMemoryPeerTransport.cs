@@ -13,7 +13,7 @@ namespace GFramework.Networking.Transport;
 ///     由 <see cref="InMemoryPeerTransportHub{TEnvelope}" /> 创建的单个进程内环回对等传输端。
 /// </summary>
 /// <typeparam name="TEnvelope">协议顶层信封类型。</typeparam>
-public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
+public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, IPeerConnectionStatus
 {
     private readonly InMemoryPeerTransportHub<TEnvelope> _hub;
     private readonly HashSet<int> _connectedPeers = [];
@@ -52,6 +52,33 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     public bool IsHost
     {
         get;
+    }
+
+    /// <inheritdoc />
+    public bool CanReconnect => !_disposed && !IsHost && !_isActive;
+
+    /// <inheritdoc />
+    public PeerConnectionState ConnectionState
+    {
+        get
+        {
+            if (_disposed)
+            {
+                return PeerConnectionState.Disposed;
+            }
+
+            if (!IsActive)
+            {
+                return PeerConnectionState.Disconnected;
+            }
+
+            if (IsConnected)
+            {
+                return PeerConnectionState.Connected;
+            }
+
+            return IsHost ? PeerConnectionState.Listening : PeerConnectionState.Connecting;
+        }
     }
 
     /// <inheritdoc />
@@ -210,7 +237,7 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     /// <inheritdoc />
     public bool TryReconnect()
     {
-        if (_disposed || IsHost || _isActive)
+        if (!CanReconnect)
         {
             return false;
         }

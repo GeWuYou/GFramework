@@ -26,15 +26,30 @@ public static class DocumentStorageExtensions
     /// </code>
     /// </example>
     public static IServiceCollection AddDocumentStorage<TStorage>(this IServiceCollection services, TStorage storage)
-        where TStorage : class, IStorage, IStorageBackup
+        where TStorage : class, IStorage, IStorageBackup =>
+        AddDocumentStorage(services, (IStorage)storage);
+
+    /// <summary>为只公开基本存储接口的工厂结果登记同一个存储及其备份能力。释放仍由调用者负责。</summary>
+    /// <param name="services">服务集合。</param>
+    /// <param name="storage">同时支持快照的存储。</param>
+    /// <returns>原服务集合。</returns>
+    /// <exception cref="ArgumentNullException">任一参数为空。</exception>
+    /// <exception cref="ArgumentException">缺少备份接口。</exception>
+    /// <exception cref="InvalidOperationException">任一接口已注册。</exception>
+    public static IServiceCollection AddDocumentStorage(this IServiceCollection services, IStorage storage)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(storage);
+        if (storage is not IStorageBackup backup)
+        {
+            throw new ArgumentException("Storage must support backups.", nameof(storage));
+        }
+
         if (services.Any(x => x.ServiceType == typeof(IStorage) || x.ServiceType == typeof(IStorageBackup)))
         {
             throw new InvalidOperationException("Storage is already registered.");
         }
 
-        return services.AddSingleton<IStorage>(storage).AddSingleton<IStorageBackup>(storage);
+        return services.AddSingleton<IStorage>(storage).AddSingleton<IStorageBackup>(backup);
     }
 }

@@ -91,3 +91,35 @@ model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, l
 使用 `GodotSettings.CreateModel` 传入存储、序列化器、路径和调度器，按需选择 audio、localization、input 和 graphics，再登记自定义应用器并创建 SettingsSystem。已持有音频数据时可直接使用 `GodotAudioSettings.Apply(data, map)`。BgmTargets 非空时替代单一 Bgm，可给音乐及环境声设置独立基准增益。
 
 `new ProceduralAudio(44100)` 提供单声道 PCM16、扫频、音符序列、噪声和和弦。调用 `RegisterSfxWithFallback` 时传入外部路径和延迟构造的音效工厂，返回值标记是否加载了外部资源，out 参数返回实际采用的音频流。
+
+## 保存与关闭
+
+在宿主线程为每份设置创建一个 `GodotSettingsRuntime`，把已有的读取、应用与写入函数交给它。
+例如，以下函数可接在 `GodotSettings.CreateModel` 和 `SettingsSystem` 的装配之后。
+
+```csharp
+using GFramework.Game.Abstractions.Setting;
+using GFramework.Godot.Setting;
+
+static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem system)
+{
+    return new GodotSettingsRuntime(async token =>
+    {
+        await model.InitializeAsync(token);
+        await system.ApplyAllAsync(token);
+    }, () => system.RequestSaveAsync());
+}
+```
+
+1. 在同一主线程上下文等待 `InitializeAsync()`，成功后再开放编辑。旧版 JSON 可以使用自己的读写委托，
+   保留文件名、字段与版本检查。写入失败时委托应抛出异常；不要在委托内等待同一运行时。
+2. 修改前检查 `IsAcceptingChanges`，修改后调用并观察 `RequestSaveAsync()`。写入期间的后续请求合并为补写，
+   每次写入委托读取最新值。关闭对话框仍可取消时使用 `FlushAsync()`，失败后允许重试。
+3. 确认退出后等待 `StopAsync()` 停止接收修改并刷新，再等待 `DisposeAsync()` 释放独占资源。
+   写入失败会保留待保存状态，可再次刷新。多个文档共享的存储不要传给 `ownedResource`，
+   应通过 `services.AddDocumentStorage(storage)` 注册，并由宿主在使用者全部停止后释放。
+   该注册要求实例同时支持 `IStorage` 与 `IStorageBackup`，不提供跨进程互斥。
+
+已有独立显示配置时，可使用 `GodotGraphicsSettings.ForData(data, options)` 关联一份可变的
+`GraphicsSettings`。每个窗口复用同一个应用器，修改数据后在主线程调用 `Apply()`，
+以便退出全屏时恢复窗口几何。保存格式和自定义视觉选项由宿主管理。
