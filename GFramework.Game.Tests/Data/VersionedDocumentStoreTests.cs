@@ -11,6 +11,7 @@ using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GFramework.Game.Tests.Data;
 
@@ -39,6 +40,19 @@ public sealed class VersionedDocumentStoreTests
         await b.SaveAsync(doc).ConfigureAwait(false);
         var stale = await a.SaveGuardedAsync(doc, corrupt, confirmRecovery: true).ConfigureAwait(false);
         Assert.That(stale.Status, Is.EqualTo(DocumentSaveStatus.Conflict));
+    }
+
+    /// <summary>两个公开存储接口共享同一实例，避免注册丢失文档的并发边界。</summary>
+    [Test]
+    public void DocumentStorage_BindsOneBorrowedInstance()
+    {
+        var storage = new InMemoryStorage();
+        var services = new ServiceCollection();
+        services.AddDocumentStorage(storage);
+        using var provider = services.BuildServiceProvider();
+        Assert.That(provider.GetRequiredService<IStorage>(), Is.SameAs(storage));
+        Assert.That(provider.GetRequiredService<IStorageBackup>(), Is.SameAs(storage));
+        Assert.Throws<InvalidOperationException>(() => services.AddDocumentStorage(storage));
     }
 
     private const string DocumentKey = "user://profile.json";

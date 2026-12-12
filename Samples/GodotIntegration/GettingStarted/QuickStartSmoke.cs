@@ -16,6 +16,7 @@ using GFramework.Game.Runtime;
 using GFramework.Game.Serializer;
 using GFramework.Game.Setting;
 using GFramework.Game.UI;
+using GFramework.Godot.Audio;
 using GFramework.Godot.Scene;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
@@ -39,6 +40,7 @@ internal static class QuickStartSmoke
         await CheckSceneRegistrationAsync(root).ConfigureAwait(true);
         await CheckNativeSceneFactoryAsync(root).ConfigureAwait(true);
         await CheckAudioBusHierarchyAsync().ConfigureAwait(true);
+        CheckToneSequence();
         await CheckRepeatedTransitionsAsync(root).ConfigureAwait(true);
         await CheckPageSubscriptionsAsync(root).ConfigureAwait(true);
         await CheckEffectiveFocusAsync(root).ConfigureAwait(true);
@@ -60,6 +62,18 @@ internal static class QuickStartSmoke
         Click(root, "OpenConfirm");
         await WaitAsync(root, () => root.FindChild("Cancel", recursive: true, owned: false) is not null).ConfigureAwait(true);
         // The host's outer self-check joins shutdown after this method returns, avoiding a startup/stop cycle.
+    }
+
+    private static void CheckToneSequence()
+    {
+        var synth = new ProceduralAudio(8000);
+        using var tone = synth.CreateToneSequence(0.125f, [(440f, 0.125f, 0.25f)], squareMix: 0f);
+        using var longNote = synth.CreateToneSequence(0.125f, [(440f, float.MaxValue, 0.25f)], squareMix: 0f);
+        using var silent = synth.CreateToneSequence(0.125f, [], squareMix: 0f);
+        var pcm = tone.Data;
+        Require(pcm.Length == 2000 && !pcm.AsSpan().SequenceEqual(silent.Data), "Unexpected tone or silence.");
+        Require(pcm.AsSpan().SequenceEqual(longNote.Data), "A long note must fill the remaining buffer.");
+        GD.Print("GFRAMEWORK_TONE_DURATION_PASS");
     }
 
     private static async Task CheckRepeatedTransitionsAsync(QuickStartRoot root)

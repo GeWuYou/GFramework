@@ -129,6 +129,12 @@ public sealed class GodotAcceptance
     /// <exception cref="ArgumentNullException">宿主生命周期或验收委托为空引用。</exception>
     /// <exception cref="ArgumentOutOfRangeException">超时时长超出 CancellationTokenSource 允许的范围。</exception>
     /// <remarks>在宿主线程调用。测试异常或超时由生命周期记录并转换为退出码。超时仅取消等待，操作须响应令牌并自行完成清理；本方法不关闭宿主。</remarks>
+    /// <example>
+    /// <code>
+    /// var lifecycle = new GodotHostLifecycle();
+    /// int exitCode = await GodotAcceptance.RunAsync(lifecycle, _ =&gt; Task.CompletedTask, TimeSpan.FromSeconds(10));
+    /// </code>
+    /// </example>
     public static async Task<int> RunAsync(Host.GodotHostLifecycle lifecycle,
         Func<CancellationToken, Task> test, TimeSpan timeout)
     {

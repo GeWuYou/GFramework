@@ -120,6 +120,32 @@ public sealed class HostReliabilityTests
         Assert.That(code, Is.Not.Zero);
     }
 
+    /// <summary>在创建 Godot 对象前拒绝超出公开契约的配方。</summary>
+    [Test]
+    public void ToneSequence_RejectsInvalidMixAndNotes()
+    {
+        var audio = new ProceduralAudio(8000);
+        Assert.Throws<ArgumentOutOfRangeException>(() => audio.CreateToneSequence(1, [], float.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => audio.CreateToneSequence(1, [], 1.1f));
+        Assert.Throws<ArgumentOutOfRangeException>(() => audio.CreateToneSequence(1, [], -0.1f));
+        Assert.Throws<ArgumentException>(() => audio.CreateToneSequence(1, [(440, 0, 1)], 0));
+        Assert.Throws<ArgumentException>(() => audio.CreateToneSequence(1, [(float.NaN, 1, 1)], 0));
+        Assert.Throws<ArgumentException>(() => audio.CreateToneSequence(1, [(440, 1, float.PositiveInfinity)], 0));
+    }
+
+    /// <summary>用例正常结束时返回宿主退出码，参数错误在进入观测边界之前拒绝。</summary>
+    [Test]
+    public async Task Acceptance_RespectsTimeoutContract()
+    {
+        var lifecycle = new GodotHostLifecycle();
+        var code = await GodotAcceptance.RunAsync(lifecycle, _ => Task.CompletedTask, TimeSpan.FromSeconds(10))
+            .ConfigureAwait(false);
+        Assert.That(code, Is.Zero);
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            GodotAcceptance.RunAsync(lifecycle, _ => Task.CompletedTask, TimeSpan.FromSeconds(-2))).ConfigureAwait(false);
+        Assert.That(lifecycle.HasFailed, Is.False);
+    }
+
     /// <summary>校验音频采样与自定义多总线复位。</summary>
     [Test]
     public void Audio_EncodesAndResets()

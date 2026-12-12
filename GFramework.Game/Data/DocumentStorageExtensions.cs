@@ -18,6 +18,13 @@ public static class DocumentStorageExtensions
     /// <exception cref="InvalidOperationException">已有任一存储接口注册。</exception>
     /// <exception cref="ArgumentNullException">services 或 storage 为空引用。</exception>
     /// <remarks>请在构建服务提供程序前调用一次。两个接口引用同一实例，容器不接管其释放。按键互斥仅限同一进程中共享此实例的文档协调器。</remarks>
+    /// <example>
+    /// <code>
+    /// var storage = new GFramework.Game.Storage.InMemoryStorage();
+    /// var services = new ServiceCollection();
+    /// services.AddDocumentStorage(storage);
+    /// </code>
+    /// </example>
     public static IServiceCollection AddDocumentStorage<TStorage>(this IServiceCollection services, TStorage storage)
         where TStorage : class, IStorage, IStorageBackup
     {

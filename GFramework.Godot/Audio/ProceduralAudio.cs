@@ -44,16 +44,39 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>按序合成音符，可混入方波。</summary>
-    /// <param name="totalDuration">正的有限秒数，至少生成一个采样，总长度不能超过单个 PCM16 数组的容量。</param>
-    /// <param name="notes">按顺序给出有限频率（Hz，非正值休止）、持续时间（正秒数）和线性增益（通常在 0 到 1 之间）。允许空数组。</param>
-    /// <param name="squareMix">方波在线性混合中的权重，调用者传入 [0, 1]，0 为正弦波，1 为方波。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
-    /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
+    /// <param name="totalDuration">输出总时长（秒），必须为有限正数，至少生成一个采样且不能超过单个 PCM16 数组容量。</param>
+    /// <param name="notes">
+    /// 顺序音符数组。Freq 为有限频率（Hz），非正值表示休止。Dur 为有限正时长（秒）。
+    /// Gain 为有限线性振幅倍率，0 为静音，1 为单位增益，负数反相。空数组输出静音。
+    /// </param>
+    /// <param name="squareMix">方波的有限混合权重，范围 [0, 1]。0 为纯正弦波，1 为纯方波。</param>
+    /// <returns>新建的小端单声道 PCM16 流，采样率由构造函数指定。调用方负责释放不再使用的流。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">总时长、采样容量或方波混合权重超出允许范围。</exception>
+    /// <exception cref="ArgumentException">音符含非有限值或持续时间非正。</exception>
     /// <exception cref="ArgumentNullException">音符数组为空引用。</exception>
+    /// <example>
+    /// <code>
+    /// var synth = new ProceduralAudio(8000);
+    /// using var tone = synth.CreateToneSequence(0.125f, [(440f, 0.125f, 0.25f)], squareMix: 0f);
+    /// </code>
+    /// </example>
     /// <remarks>在 Godot 主线程创建流。每个音符最少占一个采样，超出总时长时截断，剩余时长补静音。混合权重不自动归一化，编码时限制峰值为 ±0.95。</remarks>
     public AudioStreamWav CreateToneSequence(float totalDuration, (float Freq, float Dur, float Gain)[] notes, float squareMix)
     {
         ArgumentNullException.ThrowIfNull(notes);
+        if (!float.IsFinite(squareMix) || squareMix is < 0 or > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(squareMix));
+        }
+
+        foreach (var (frequency, duration, amplitude) in notes)
+        {
+            if (!float.IsFinite(frequency) || !float.IsFinite(duration) || duration <= 0 || !float.IsFinite(amplitude))
+            {
+                throw new ArgumentException("Notes require finite values and a positive duration.", nameof(notes));
+            }
+        }
+
         var count = SampleCount(totalDuration, 1);
         var samples = new float[count];
         var cursor = 0;
