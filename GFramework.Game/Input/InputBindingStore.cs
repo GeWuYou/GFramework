@@ -20,6 +20,7 @@ public sealed class InputBindingStore : IInputBindingStore
     private readonly Dictionary<string, List<InputBindingDescriptor>> _defaultBindings;
     private readonly Dictionary<string, List<InputBindingDescriptor>> _currentBindings;
     private readonly HashSet<string>? _allowedActions;
+    private readonly bool _singleBinding;
     private readonly Func<InputBindingDescriptor, bool>? _isReserved;
 
     /// <summary>
@@ -42,6 +43,7 @@ public sealed class InputBindingStore : IInputBindingStore
         _currentBindings = CloneDictionary(_defaultBindings);
         _allowedActions = BuildAllowedActions(options?.AllowedActions);
         _isReserved = options?.IsReserved;
+        _singleBinding = options?.SingleBindingPerAction == true;
     }
 
     /// <inheritdoc />
@@ -277,12 +279,13 @@ public sealed class InputBindingStore : IInputBindingStore
 
         if (previousPrimary is not null && AreEquivalent(previousPrimary, binding))
         {
-            return new InputRebindResult(
-                Changed: false,
-                actionName,
-                SwappedActionName: null,
-                previousPrimary,
-                binding);
+            var trim = _singleBinding && _currentBindings[actionName].Count > 1;
+            if (trim)
+            {
+                ReplaceSingle(_currentBindings[actionName], previousPrimary);
+            }
+
+            return new InputRebindResult(trim, actionName, SwappedActionName: null, previousPrimary, binding);
         }
 
         var existingOwner = FindOwner(actionName, binding);
@@ -299,13 +302,17 @@ public sealed class InputBindingStore : IInputBindingStore
             }
 
             var ownerBindings = GetOrCreateBindings(existingOwner);
-            ReplaceBinding(ownerBindings, binding, previousPrimary);
+            if (_singleBinding)
+            {
+                ReplaceSingle(ownerBindings, previousPrimary);
+            }
+            else
+            {
+                ReplaceBinding(ownerBindings, binding, previousPrimary);
+            }
         }
 
-        var targetBindings = GetOrCreateBindings(actionName);
-        RemoveBinding(targetBindings, binding);
-        targetBindings.Insert(0, binding);
-
+        SetTargetBinding(GetOrCreateBindings(actionName), binding);
         return new InputRebindResult(
             Changed: true,
             actionName,
@@ -314,9 +321,36 @@ public sealed class InputBindingStore : IInputBindingStore
             binding);
     }
 
+    private void SetTargetBinding(List<InputBindingDescriptor> targetBindings, InputBindingDescriptor binding)
+    {
+        if (_singleBinding)
+        {
+            ReplaceSingle(targetBindings, binding);
+            return;
+        }
+
+        RemoveBinding(targetBindings, binding);
+        targetBindings.Insert(0, binding);
+    }
+
+    private static void ReplaceSingle(List<InputBindingDescriptor> bindings, InputBindingDescriptor? replacement)
+    {
+        bindings.Clear();
+        if (replacement is not null)
+        {
+            bindings.Add(replacement);
+        }
+    }
+
     private void ApplyPrimaryBindingDirect(string actionName, InputBindingDescriptor binding)
     {
         var targetBindings = GetOrCreateBindings(actionName);
+        if (_singleBinding)
+        {
+            ReplaceSingle(targetBindings, binding);
+            return;
+        }
+
         var previousPrimary = targetBindings.Count > 0 ? targetBindings[0] : null;
         if (previousPrimary is not null && AreEquivalent(previousPrimary, binding))
         {

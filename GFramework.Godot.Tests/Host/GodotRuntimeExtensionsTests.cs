@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Game.Abstractions.Input;
+using GFramework.Godot.Localization;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Abstractions.UI;
@@ -94,5 +96,14 @@ public sealed class GodotRuntimeExtensionsTests
             new InlineGameDispatcher(), audio: new AudioBusMap());
         Assert.That(model.GetApplicator<GodotAudioSettings>(), Is.Not.Null);
         Assert.That(model.GetApplicator<GodotGraphicsSettings>(), Is.Null);
+
+        var all = GodotSettings.CreateModel(mode.CreateStorage(serializer), serializer, "all.json",
+            new InlineGameDispatcher(), audio: new AudioBusMap(),
+            localization: (new LocalizationMap(), new GodotLocalizationService()),
+            input: Mock.Of<IInputBindingStore>(), graphics: new GodotGraphicsSettingsOptions());
+        Assert.That(all.GetApplicator<GodotAudioSettings>(), Is.Not.Null);
+        Assert.That(all.GetApplicator<GodotGraphicsSettings>(), Is.Not.Null);
+        Assert.That(all.GetApplicator<GodotInputBindingsSettings>(), Is.Not.Null);
+        Assert.That(all.GetApplicator<GodotLocalizationSettings>(), Is.Not.Null);
     }
 }

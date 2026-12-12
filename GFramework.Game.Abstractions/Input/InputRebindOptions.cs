@@ -8,6 +8,12 @@ namespace GFramework.Game.Abstractions.Input;
 /// </summary>
 public sealed class InputRebindOptions
 {
+    /// <summary>重绑和应用覆盖时仅保留一个主绑定。默认保留次绑定；不修改原始快照或未参与的动作。</summary>
+    public bool SingleBindingPerAction
+    {
+        get; init;
+    }
+
     /// <summary>
     ///     获取允许被重绑、参与冲突互换以及导出/应用差量覆盖的动作白名单。
     ///     为 <see langword="null" /> 时表示存储中的所有动作均可参与重绑。

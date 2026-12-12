@@ -187,10 +187,7 @@ public sealed class GodotEnetPeerTransportTests
                 created.Add(backend);
                 return backend;
             },
-            new GodotEnetTransportOptions
-            {
-                ConnectTimeoutSeconds = 2.0,
-            });
+            new GodotEnetTransportOptions { ConnectTimeoutSeconds = 2.0 });
 
         var disconnectReasons = new List<PeerDisconnectReason>();
         var decodeErrors = new List<string>();
@@ -201,6 +198,7 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(transport.JoinHost("127.0.0.1", 7788), Is.EqualTo(Error.Ok));
 
         Assert.That(transport.IsConnecting, Is.True);
+        Assert.That(transport.ConnectionState, Is.EqualTo(PeerConnectionState.Connecting));
         Assert.That(transport.CanReconnect, Is.False);
         transport.Poll(double.NaN);
         transport.Poll(-1.0);
@@ -215,6 +213,7 @@ public sealed class GodotEnetPeerTransportTests
 
         Assert.That(transport.IsConnecting, Is.False);
         Assert.That(transport.CanReconnect, Is.True);
+        Assert.That(transport.ConnectionState, Is.EqualTo(PeerConnectionState.Disconnected));
         Assert.That(transport.TryReconnect(), Is.True);
         created[1].Status = MultiplayerPeer.ConnectionStatus.Connected;
         created[1].EnqueueIncoming(NetworkingConstants.HostPeerId, Encoding.UTF8.GetBytes("__CORRUPT__"));

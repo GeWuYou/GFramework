@@ -250,6 +250,32 @@ public sealed class InputBindingStoreTests
         });
     }
 
+    /// <summary>单键连续改绑不残留次键，交换后恢复默认映射，原有多键模式不受影响。</summary>
+    [Test]
+    public void SingleBindingDoesNotLeaveStaleOwners()
+    {
+        var original = CreateStore();
+        var store = new InputBindingStore(original.ExportSnapshot(),
+            new InputRebindOptions { SingleBindingPerAction = true });
+        var key = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        original.SetPrimaryBinding("move_left", key);
+        Assert.That(original.GetBindings("move_left").Bindings, Has.Count.EqualTo(2));
+        store.SetPrimaryBinding("move_left", key);
+        var result = store.TrySetPrimaryBinding("move_left", store.GetBindings("move_right").Bindings[0]);
+        Assert.That(result.SwappedActionName, Is.EqualTo("move_right"));
+        Assert.That(store.GetBindings("move_right").Bindings.Single(), Is.SameAs(key));
+        var old = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        Assert.That(store.TrySetPrimaryBinding("move_right", old).SwappedActionName, Is.Null);
+        Assert.That(store.GetBindings("move_left").Bindings.Single().Code, Is.EqualTo("key:68"));
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal) { ["move_left"] = key });
+        Assert.That(store.GetBindings("move_left").Bindings.Single(), Is.SameAs(key));
+        store.ImportSnapshot(original.ExportSnapshot());
+        Assert.That(store.TrySetPrimaryBinding("move_left", key).Changed, Is.True);
+        Assert.That(store.GetBindings("move_left").Bindings.Single(), Is.SameAs(key));
+        store.ResetAll();
+        Assert.That(store.ExportOverrides(), Is.Empty);
+    }
+
     private static InputBindingStore CreateStore()
     {
         return new InputBindingStore(

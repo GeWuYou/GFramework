@@ -16,14 +16,31 @@ namespace GFramework.Godot.Setting;
 /// </remarks>
 public class GodotGraphicsSettings : IResetApplyAbleSettings
 {
-    private readonly ISettingsModel _model;
+    private readonly ISettingsModel? _model;
     private readonly IGodotDisplayBackend _backend;
+
     private readonly GodotGraphicsSettingsOptions? _options;
     private bool _hasSavedWindowedGeometry;
     private Vector2I _savedFullscreenTargetSize;
     private DisplayServer.WindowMode _savedWindowedMode = DisplayServer.WindowMode.Windowed;
     private Vector2I _savedWindowedPosition;
     private Vector2I _savedWindowedSize;
+
+    /// <summary>对已有显示配置使用同一窗口策略，不改变其文档格式。每个窗口应复用一个应用器。</summary>
+    /// <param name="data">由宿主持有和持久化的可变设置。</param>
+    /// <param name="options">缩放与通知选项。</param>
+    /// <returns>在 Godot 主线程应用的图形设置。</returns>
+    /// <exception cref="ArgumentNullException">配置为空。</exception>
+    public static GodotGraphicsSettings ForData(GraphicsSettings data, GodotGraphicsSettingsOptions? options = null)
+        => new(data, options);
+
+    private GodotGraphicsSettings(GraphicsSettings data, GodotGraphicsSettingsOptions? options)
+    {
+        Data = data ?? throw new ArgumentNullException(nameof(data));
+        _backend = new GodotDisplayServerBackend();
+        _options = options;
+    }
+
 
     /// <summary>
     ///     使用默认的 Godot 显示后端初始化图形设置应用器。
@@ -79,7 +96,16 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var settings = _model.GetData<GraphicsSettings>();
+        ApplyWindowSettings();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>在 Godot 主线程同步应用本次窗口配置，保留切换全屏前的几何快照。</summary>
+    public void Apply() => ApplyWindowSettings();
+
+    private void ApplyWindowSettings()
+    {
+        var settings = _model?.GetData<GraphicsSettings>() ?? (GraphicsSettings)Data;
         var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
 
         // 无头运行环境与嵌入式编辑器窗口由宿主全权管理窗口几何，应用器不应改动窗口状态。
@@ -90,7 +116,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
                 ApplyUiScaleAndNotify(settings, requestedSize);
             }
 
-            return Task.CompletedTask;
+            return;
         }
 
         if (settings.Fullscreen)
@@ -103,7 +129,6 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         }
 
         ApplyUiScaleAndNotify(settings, requestedSize);
-        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -111,7 +136,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// </summary>
     public void Reset()
     {
-        _model.GetData<GraphicsSettings>().Reset();
+        (_model?.GetData<GraphicsSettings>() ?? (GraphicsSettings)Data).Reset();
     }
 
     /// <summary>

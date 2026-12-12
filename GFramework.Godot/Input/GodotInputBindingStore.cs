@@ -15,6 +15,53 @@ namespace GFramework.Godot.Input;
 /// </remarks>
 public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTracker
 {
+    /// <summary>从旧配置的单个逻辑键构造绑定，不需要初始化引擎。</summary>
+    /// <param name="key">不含修饰符的有效逻辑键。</param>
+    /// <returns>可传给重绑存储的键盘描述。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">键值未定义或为空。</exception>
+    public static InputBindingDescriptor LogicalKey(Key key)
+    {
+        if (key is Key.None or Key.Unknown || !Enum.IsDefined(key))
+        {
+            throw new ArgumentOutOfRangeException(nameof(key));
+        }
+
+        var binding = new GodotKeyboardBinding(key, GodotKeyboardBinding.MatchMode.Logical);
+        return new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key,
+            binding.ToCode(), key.ToString());
+    }
+
+    /// <summary>仅接受能无损写回单键字段的逻辑键，避免丢失物理键或修饰符。</summary>
+    /// <param name="binding">待转换的绑定。</param>
+    /// <param name="key">成功时返回逻辑键，否则为无键。</param>
+    /// <returns>是否能写回单键字段。</returns>
+    public static bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)
+    {
+        key = Key.None;
+        if (binding is not { DeviceKind: InputDeviceKind.KeyboardMouse, BindingKind: InputBindingKind.Key })
+        {
+            return false;
+        }
+
+        try
+        {
+            var parsed = GodotKeyboardBinding.Parse(binding.Code);
+            if (parsed.Mode != GodotKeyboardBinding.MatchMode.Logical || parsed.Modifiers != (KeyModifierMask)0 ||
+                parsed.Location != KeyLocation.Unspecified || parsed.Code is Key.None or Key.Unknown ||
+                !Enum.IsDefined(parsed.Code))
+            {
+                return false;
+            }
+
+            key = parsed.Code;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private readonly IGodotInputMapBackend _backend;
     private readonly InputBindingStore _state;
     private readonly InputDeviceTracker _deviceTracker;
