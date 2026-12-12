@@ -48,12 +48,23 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           test "$(git rev-parse 'v2.2.0^{commit}')" = 36d9e0c40ef0b915b8533214fb242bc14a0e6927
+      # Godot hosts the latest installed runtime. Keep newer machine-wide
+      # CoreCLR versions out of the process hosting the Harmony sample.
       - uses: actions/setup-dotnet@v6
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/stability-dotnet
         with:
           global-json-file: global.json
           dotnet-version: |
             8.0.x
             9.0.x
+      - name: Verify private runtime root
+        run: |
+          test "$DOTNET_ROOT" = "$RUNNER_TEMP/stability-dotnet"
+          echo "DOTNET_ROOT_X64=$DOTNET_ROOT" >> "$GITHUB_ENV"
+          dotnet --list-runtimes
+          latest=$(dotnet --list-runtimes | awk '$1 == "Microsoft.NETCore.App" {print $2}' | sort -V | tail -n 1)
+          [[ "$latest" == 10.* ]]
       - name: Install verified Godot .NET
         env:
           PYTHONPATH: tools/gframework-game-tools
@@ -65,6 +76,8 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
               print(f"GODOT_BIN={binary}", file=output)
           PY
+      - name: Verify native Mod startup before benchmarking
+        run: python3 -B scripts/stability.py --scenario godot --output artifacts/native-preflight
       - name: Measure three pairs on this runner
         run: |
           python3 -B scripts/benchmark_matrix.py --baseline v2.2.0 --report-only
@@ -86,6 +99,7 @@ jobs:
           name: stability-${{ env.TARGET_SHA }}-${{ github.run_attempt }}
           path: |
             artifacts/benchmarks/
+            artifacts/native-preflight/
             artifacts/stability/
           if-no-files-found: error
           retention-days: 30
