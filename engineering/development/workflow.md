@@ -74,7 +74,16 @@ GitHub 自动管理的 NuGet 依赖提交独立于主 CI。默认分支规则集
 - `GFramework.Cqrs.Benchmarks`：保留与 `MediatR` 及 NuGet `Mediator` 的同条件对照与隔离宿主运行模式。
 - `GFramework.SourceGenerators.Benchmarks`：基于 Roslyn `CSharpGeneratorDriver` 测量全部 4 个增量源生成器的冷运行、热缓存命中与无关文件增量编辑开销。
 
-基准统一标注 `Micro`、`Allocation`、`Macro`、`Startup`、`Generator` 类别，可通过 `--anyCategories` 按需筛选。面向 PR 门禁的确定性零分配回归守卫以 `[Category("PerformanceContract")]` 与 `[NonParallelizable]` 放在各模块测试项目中，基于 `GC.GetAllocatedBytesForCurrentThread()` 校验稳态 0 字节分配，避免共享 CI 机器上的 wall-clock 抖动误报。`scripts/benchmark_compare.py` 解析 `*-report-full.json` 生成汇总表或与 `--baseline` 对比回归（支持 `--mean-threshold`、`--alloc-threshold` 与 `--fail-on-regression`）。`.github/workflows/benchmark.yml` 支持手动选择套件/过滤/模式（默认 `build-only`）以及每周定时执行轻量 `Micro` 采样并上传制品与步骤摘要。
+基准统一标注 `Micro`、`Allocation`、`Macro`、`Startup`、`Generator` 类别，可通过 `--anyCategories` 按需筛选。面向 PR 门禁的确定性零分配回归守卫以 `[Category("PerformanceContract")]` 与 `[NonParallelizable]` 放在各模块测试项目中，基于 `GC.GetAllocatedBytesForCurrentThread()` 校验稳态 0 字节分配，避免共享 CI 机器上的 wall-clock 抖动误报。`scripts/benchmark_compare.py` 解析 `*-report-full.json` 生成汇总表或与 `--baseline` 对比回归（支持 `--mean-threshold`、`--alloc-threshold` 与 `--fail-on-regression`）。`.github/workflows/benchmark.yml` 支持手动选择套件/过滤/模式（默认 `build-only`）以及每周定时执行 `Micro`、`Generator` 并在奇偶周分别加入 `Macro`、`Startup`，上传制品与步骤摘要。
+
+### 同机基准与长稳
+
+- 在干净的候选提交运行 `python3 scripts/benchmark_matrix.py --baseline v2.2.0`。仅使用可信本地标签。脚本在临时目录展开基线，复用候选基准源码，按 AB、BA、AB 顺序执行三轮。单次测量使用 Release 编译和进程隔离，Mod 用例按单次调用限制进程内程序集累积。
+- `python3 scripts/benchmark_pairs.py artifacts/benchmarks` 复算六组 Full JSON。环境、作业参数、场景集合或分配数据缺失会中止比较。配对耗时上升超过 15%、吞吐下降超过 15%、从零开始分配或非零分配增长超过 10% 且至少 32 B/op 时标记异常。三轮至少两次越界且中位数越界为回退。仅有单轮波动时保留原始测量。可用 `--extended --suite gen --output artifacts/recheck` 增加预热并复测生成器组。
+- `python3 scripts/stability.py --profile smoke` 默认运行 180 秒托管检查及独立 Mod 进程。指定 `--godot` 或 `GODOT_BIN` 后，在隔离目录重新导入自带样例，验证四阶段 Mod 与普通原生流程。单场景可使用 `--scenario cqrs --seed 20261212`，独立子进程场景运行一轮。
+- 候选冻结后分时执行 `python3 scripts/stability.py --profile soak --duration 120m --godot /path/to/godot`。使用 Godot .NET 4.8，原生检查必须通过。每 10 秒采样，托管堆在测量区间外强制回收后读取，GC 次数包含采样回收。每 5 分钟输出摘要。超时或异常保留最近进度。使用 `--output` 指定新的空目录，默认输出到 `artifacts/stability`。
+- 预热 15 分钟后比较首尾各 15 分钟的中位数。保留堆同时增加超过 10% 和 16 MiB、任一场景 P95 增长超过 20%、线程或句柄连续三个完整窗口增长且未回落时，检查原始指标并复测。独立 Mod 进程按作用域回收验收，程序集保留到进程退出。
+- 使用 `python3 scripts/check_packaged_generators.py <包目录>` 验证已打包的生成器。临时消费工程独立还原指定版本，检查生成结果、运行时依赖及调度结果。额外依赖可通过 `--dependencies` 指定离线源。
 
 ## PR AI review
 

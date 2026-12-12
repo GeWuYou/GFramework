@@ -80,7 +80,13 @@ jobs:
             suite="all"
             job_mode="short"
             benchmark_filter=""
-            category_filter="Micro,Generator"
+            # Alternate heavy categories without dropping the weekly micro or generator suites.
+            week="${BENCHMARK_WEEK:-$(date -u +%V)}"
+            if (( 10#$week % 2 )); then
+              category_filter="Micro,Generator,Macro"
+            else
+              category_filter="Micro,Generator,Startup"
+            fi
           else
             suite="${INPUT_SUITE:-all}"
             job_mode="${INPUT_JOB_MODE:-build-only}"

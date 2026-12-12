@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Pause;
@@ -313,6 +314,8 @@ public partial class GameApplication
     /// <summary>Publishes a machine-readable result and performs normal asynchronous shutdown.</summary>
     private void FinishSmoke(bool passed)
     {
+        // Capture at a consistent checkpoint before normal shutdown. Counters are local to this process.
+        GD.Print(string.Create(CultureInfo.InvariantCulture, $"DODGE_COUNTERS {GetTree().GetNodeCount()} {Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount)} {GetTree().GetProcessedTweens().Count} {Performance.GetMonitor(Performance.Monitor.ObjectResourceCount)}"));
         GD.Print("DODGE_SMOKE_RESULT " + (passed ? "PASS" : "FAIL"));
         if (!passed)
             System.Environment.ExitCode = 1;

@@ -276,15 +276,21 @@ class ReleaseTests(unittest.TestCase):
                 },
             ),
             (
-                "schedule_runs_short_micro_and_generator",
-                {"EVENT_NAME": "schedule"},
+                "schedule_runs_short_micro_and_generator_with_macro",
+                {"EVENT_NAME": "schedule", "BENCHMARK_WEEK": "09"},
                 {
                     "suite": "all",
                     "job_mode": "short",
                     "benchmark_filter": "",
-                    "category_filter": "Micro,Generator",
+                    "category_filter": "Micro,Generator,Macro",
                     "should_run": "true",
                 },
+            ),
+            (
+                "schedule_rotates_startup",
+                {"EVENT_NAME": "schedule", "BENCHMARK_WEEK": "08"},
+                {"suite": "all", "job_mode": "short", "benchmark_filter": "",
+                 "category_filter": "Micro,Generator,Startup", "should_run": "true"},
             ),
         )
         for case_name, overrides, expected in cases:

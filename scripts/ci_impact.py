@@ -23,6 +23,8 @@ GLOBAL_INPUTS = {
     "GFramework.sln", "global.json", "nuget.config", "NuGet.Config", ".editorconfig",
     "coverlet.runsettings", ".config/dotnet-tools.json", ".mega-linter.yml", ".github/workflows/ci.yml",
     "scripts/ci_impact.py", "scripts/ci_run.py", "scripts/ci_release_tag.py",
+    "scripts/check_packaged_generators.py", "scripts/benchmark_matrix.py",
+    "scripts/stability.py", "scripts/test_stability.py", "scripts/benchmark_pairs.py",
     "scripts/benchmark_compare.py", "scripts/coverage_report.py", "scripts/validate-test-categories.py",
     "scripts/test_benchmark_compare.py", "scripts/test_ci_impact.py", "scripts/test_ci_run.py",
     "scripts/test_ci_workflows.py", "scripts/test_coverage_report.py", "scripts/test_validate_test_categories.py",
