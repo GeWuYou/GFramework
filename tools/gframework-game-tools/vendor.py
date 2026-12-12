@@ -29,12 +29,14 @@ def main() -> None:
     extra = sorted(path.name for path in target.glob("*.py") if path.name not in contents)
     if extra:
         parser.error("Unexpected modules in the destination: " + ", ".join(extra))
-    for name, text in contents.items():
+    for name in contents:
         dest = target / name
         if dest.is_symlink():
             parser.error(f"Refusing a symlink: {dest}")
+    for name, text in contents.items():
+        dest = target / name
         if args.check:
-            if not dest.is_file() or dest.read_text(encoding="utf-8") != text:
+            if not dest.is_file() or dest.read_bytes() != text.encode("utf-8"):
                 parser.error(f"Out of date: {dest}")
         else:
             target.mkdir(exist_ok=True)

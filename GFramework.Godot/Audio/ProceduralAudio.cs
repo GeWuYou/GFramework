@@ -111,7 +111,7 @@ public sealed class ProceduralAudio
     /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
     /// <param name="noiseMix">噪声的线性权重，调用者传入 [0, 1]，0 为纯音，1 为纯噪声。</param>
     /// <param name="squareMix">方波在线性混合中的权重，调用者传入 [0, 1]，0 为正弦波，1 为方波。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateSweep(float duration, float startFreq, float endFreq, float gain, float noiseMix, float squareMix)
     {
@@ -141,7 +141,7 @@ public sealed class ProceduralAudio
     /// <param name="endFreq">结束频率（Hz）。</param>
     /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
     /// <param name="noiseMix">噪声的线性权重，调用者传入 [0, 1]，0 为纯音，1 为纯噪声。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateBurst(float duration, float startFreq, float endFreq, float gain, float noiseMix)
     {
@@ -201,7 +201,7 @@ public sealed class ProceduralAudio
 
     /// <summary>编码为单声道音频。</summary>
     /// <param name="samples">归一化采样，峰值限制在 ±0.95。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
     /// <exception cref="ArgumentNullException">采样数组为空引用。</exception>
     public AudioStreamWav EncodeWav(float[] samples) => PackWav(EncodePcm(samples));
@@ -212,7 +212,7 @@ public sealed class ProceduralAudio
     /// <param name="fEnd">结束频率（Hz）。</param>
     /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
     /// <param name="noiseMix">噪声的线性权重，调用者传入 [0, 1]，0 为纯音，1 为纯噪声。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav SynthesizeTone(double duration, double fStart, double fEnd, double gain, double noiseMix)
     {
@@ -238,7 +238,7 @@ public sealed class ProceduralAudio
     /// <param name="duration">正的有限秒数。</param>
     /// <param name="freqs">各声部频率（Hz）。</param>
     /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     /// <exception cref="ArgumentNullException">频率数组为空引用。</exception>
     /// <remarks>频率须为有限值。各声部按 32 毫秒的间隔进入，空数组生成静音。</remarks>
@@ -273,7 +273,7 @@ public sealed class ProceduralAudio
     /// <param name="duration">正的有限秒数。</param>
     /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
     /// <param name="cutoff">低通滤波系数（0 到 1）。</param>
-    /// <returns>新建的单声道 PCM16 音频流。</returns>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav SynthesizeRustle(double duration, double gain, double cutoff)
     {
@@ -319,7 +319,7 @@ public sealed class ProceduralAudio
 
     /// <summary>封装小端 PCM16 数据。</summary>
     /// <param name="pcm">小端单声道 PCM16 字节序列。</param>
-    /// <returns>按当前采样率封装的音频流。</returns>
+    /// <returns>在 Godot 主线程以当前采样率封装的流。播放结束且不再使用后由调用方释放。</returns>
     /// <exception cref="ArgumentNullException">PCM 数据为空引用。</exception>
     /// <exception cref="ArgumentException">字节数为奇数，最后一个 16 位采样不完整。</exception>
     public AudioStreamWav PackWav(byte[] pcm)

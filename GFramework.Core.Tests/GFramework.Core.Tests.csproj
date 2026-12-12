@@ -26,6 +26,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <EmbeddedResource Include="Time/Rules.json" LogicalName="Tests.Rules.json" />
         <ProjectReference Include="../GFramework.Gameplay.Common/GFramework.Gameplay.Common.csproj"/>
         <ProjectReference Include="../GFramework.Gameplay.Grid/GFramework.Gameplay.Grid.csproj"/>
     </ItemGroup>

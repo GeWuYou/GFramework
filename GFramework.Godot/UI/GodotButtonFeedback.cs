@@ -114,6 +114,11 @@ public sealed class GodotButtonFeedback : IDisposable
             return;
         }
 
+        if (!_down && !hovered && !focused && !_resting.HasValue)
+        {
+            return;
+        }
+
         GodotUiMotion.CancelAndRestore(_button);
         if (!_resting.HasValue)
         {

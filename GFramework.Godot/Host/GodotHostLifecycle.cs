@@ -223,6 +223,7 @@ public sealed class GodotHostLifecycle
     /// <summary>提升当前退出请求或发起不等待确认的关闭。始终等待启动和已接纳的动作。</summary>
     /// <param name="shutdownCoreAsync">首个请求提供的清理操作只执行一次。</param>
     /// <param name="completeQuit">清理后接收退出码的宿主回调。</param>
+    /// <exception cref="ArgumentNullException">清理委托为空。</exception>
     public void RequestForcedShutdown(Func<Task> shutdownCoreAsync, Action<int>? completeQuit = null)
     {
         ArgumentNullException.ThrowIfNull(shutdownCoreAsync);

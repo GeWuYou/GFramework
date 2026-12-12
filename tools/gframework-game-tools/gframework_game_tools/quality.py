@@ -18,6 +18,8 @@ Diagnostic codes:
 from __future__ import annotations
 
 import argparse
+import io
+import tokenize
 import os
 from collections import defaultdict
 import json
@@ -135,11 +137,19 @@ def parse_ignore_markers(rel_path: str, text: str) -> tuple[list[dict[str, Any]]
     exemptions: list[dict[str, Any]] = []
     diagnostics: list[Diagnostic] = []
     is_python = PurePosixPath(rel_path).suffix.lower() == ".py"
+    comment_lines: set[int] = set()
+    if is_python and "file-size:ignore" in text:
+        try:
+            for token in tokenize.generate_tokens(io.StringIO(text).readline):
+                if token.type == tokenize.COMMENT:
+                    comment_lines.add(token.start[0])
+        except (tokenize.TokenError, IndentationError):
+            pass  # Unparsed lines cannot exempt a file.
     for line_no, raw in enumerate(text.splitlines(), start=1):
         if "file-size:ignore" not in raw:
             continue
         stripped = raw.strip()
-        is_comment = stripped.startswith("#") if is_python else stripped.startswith(("//", "/*", "*"))
+        is_comment = (line_no in comment_lines and stripped.startswith("#")) if is_python else stripped.startswith(("//", "/*", "*"))
         if not is_comment:
             continue
         match = IGNORE_RE.search(raw)

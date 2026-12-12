@@ -21,6 +21,7 @@ namespace GFramework.Godot.Tests.Host;
 public sealed class GodotRuntimeExtensionsTests
 {
     /// <summary>未配置帷幕时仍可独立解析调度器、页面和场景。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task RegistersRuntimeWithoutTransition()
     {
@@ -39,6 +40,7 @@ public sealed class GodotRuntimeExtensionsTests
 
     /// <summary>可选转场由同一容器管理，验收模式只跳过动画。</summary>
     /// <param name="skip">是否跳过帷幕动画。</param>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [TestCase(false)]
     [TestCase(true)]
     public async Task RoutesTransitionThroughConfiguredCurtain(bool skip)

@@ -18,6 +18,21 @@ namespace GFramework.Godot.Tests.Setting;
 [Category("Unit")]
 public sealed class GodotSettingsAdapterTests
 {
+    /// <summary>自定义音乐总线分别应用偏移并取代旧单总线。</summary>
+    /// <returns>完成音量读取与断言的任务。</returns>
+    [Test]
+    public async Task AppliesOnlyExplicitMusicTargets()
+    {
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(new AudioSettings { BgmVolume = 0.5f });
+        var backend = new FakeAudioBackend(["Master", "BGM", "Music", "Ambient", "SFX"]);
+        var map = new AudioBusMap { BgmTargets = [new("Music", -2f), new("Ambient", -6f)] };
+        await new GodotAudioSettings(model.Object, map, backend).ApplyAsync().ConfigureAwait(false);
+        Assert.That(backend.GetVolumeDb("Music"), Is.EqualTo(-8.0206).Within(0.001));
+        Assert.That(backend.GetVolumeDb("Ambient"), Is.EqualTo(-12.0206).Within(0.001));
+        Assert.That(backend.WasWritten("BGM"), Is.False);
+    }
+
     /// <summary>
     ///     验证音频设置适配器正确暴露数据、类型，并能重置底层音频设置。
     /// </summary>
@@ -515,6 +530,11 @@ public sealed class GodotSettingsAdapterTests
         /// <param name="busName">总线名称。</param>
         /// <returns>对应的分贝值。</returns>
         public float GetVolumeDb(string busName) => _volumes[GetBusIndex(busName)];
+
+        /// <summary>检查后端是否写入指定总线。</summary>
+        /// <param name="busName">总线名。</param>
+        /// <returns>已收到音量写入时为真。</returns>
+        public bool WasWritten(string busName) => _volumes.ContainsKey(GetBusIndex(busName));
 
         /// <inheritdoc />
         public int GetBusIndex(string busName) =>

@@ -57,7 +57,7 @@ description: "按功能找到 Core、Game、Godot、ECS 和源码生成器的采
 
 查看[可运行示例](../tutorials/index.md)，或在出现问题时查阅[故障排查](../troubleshooting.md)。
 
-## 独立开发工具
+## 独立开发工具 {#game-tools}
 
 [Godot 游戏开发工具](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools) 只需 Python 3.11 及以上版本。
 在该工具目录执行以下命令，把固定版本的源码和校验清单安装到已有 dev.py 的工程，并检查文件是否一致。

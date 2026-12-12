@@ -54,3 +54,7 @@ Reuse one storage instance for a save root. `FileStorage` serializes operations 
 The game owns which saves are obsolete, when to delete them, backup retention and the meaning of resetting progress. Scope deletion to application-owned keys and use `DeleteAsync` only after that policy selects a file. `SaveRepository<TSaveData>` provides a workflow for versioned slots, migration, confirmation and recovery. When a Godot project needs `user://` or `res://`, use `GodotFileStorage` from `GeWuYou.GFramework.Godot` and follow its thread and path rules.
 
 For game saves and settings, choose a [repository](../game/data.md) over storage. See [Godot storage](../godot/storage.md) for native path mapping.
+
+## Guarded document saves
+
+Pass the full LoadAsync result to SaveGuardedAsync. Missing permits creation only. Corrupt and incompatible data require explicit confirmation. On conflict, load again. After success, keep the entire updated result, including the new fingerprint. Coordination requires the same storage instance and key within a single process.

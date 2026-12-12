@@ -12,7 +12,7 @@ from threading import Event
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import zipfile
 
 from gframework_game_tools import development as dev, export, quality, runtime, toolchain, __version__
@@ -26,6 +26,11 @@ class GameToolsTests(unittest.TestCase):
             command = [sys.executable, str(Path(__file__).with_name("vendor.py")), work, "--version", __version__]
             subprocess.run(command, check=True)
             subprocess.run(command + ["--check"], check=True)
+            source = root / "gframework_game_tools" / "runtime.py"
+            original = source.read_bytes()
+            source.write_bytes(original.replace(b"\n", b"\r\n"))
+            self.assertNotEqual(subprocess.run(command + ["--check"], capture_output=True).returncode, 0)
+            source.write_bytes(original)
             extra = root / "gframework_game_tools" / "obsolete.py"
             extra.touch()
             self.assertNotEqual(subprocess.run(command + ["--check"], capture_output=True).returncode, 0)
@@ -90,6 +95,7 @@ class GameToolsTests(unittest.TestCase):
             (root / "windows_release_x86_64.exe").unlink()
             self.assertFalse(toolchain._templates_ready(root, None))
 
+    @unittest.skipUnless(sys.platform.startswith("linux") or os.name == "nt", "Desktop export hosts")
     def test_smoke_never_accepts_past_output(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -103,9 +109,11 @@ class GameToolsTests(unittest.TestCase):
             def execute(args, *_):
                 Path(args[args.index("--log-file") + 1]).write_text("no result\n")
                 return ""
+            run = Mock(side_effect=execute)
             with self.assertRaises(toolchain.ToolError):
-                export.run_export_smoke_impl(root, exe, 30, execute_fn=execute,
+                export.run_export_smoke_impl(root, exe, 30, execute_fn=run,
                                              error_line_re=re.compile("ERROR:"), marker="OK")
+            run.assert_called_once()
             self.assertNotIn("OK", log.read_text())
 
     def test_quality_scans_only_governed_files(self):
@@ -136,17 +144,54 @@ class GameToolsTests(unittest.TestCase):
             original = b'[preset.0]\r\nname="Windows Desktop"\r\n[preset.0.options]\r\n'
             path.write_bytes(original)
             waiting = Event()
+            actual = export.state_lock
+
+            def observe_lock(directory, **kwargs):
+                waiting.set()
+                return actual(directory, **kwargs)
 
             def second():
-                waiting.set()
                 with export.temporary_export_preset_version(path, "Windows Desktop", "2.0.0.0"):
                     self.assertIn("2.0.0.0", path.read_text())
                     raise RuntimeError("failed export")
 
             with export.temporary_export_preset_version(path, "Windows Desktop", "1.0.0.0"):
-                result = executor.submit(second)
-                self.assertTrue(waiting.wait(5))
-                self.assertIn("1.0.0.0", path.read_text())
+                with patch.object(export, "state_lock", side_effect=observe_lock):
+                    result = executor.submit(second)
+                    self.assertTrue(waiting.wait(5))
+                    self.assertFalse(result.done())
+                    self.assertIn("1.0.0.0", path.read_text())
             with self.assertRaisesRegex(RuntimeError, "failed export"):
                 result.result(timeout=5)
             self.assertEqual(path.read_bytes(), original)
+
+    def test_preset_without_final_newline(self):
+        raw = '[preset.0]\nname="Windows Desktop"\n[preset.0.options]\nlast=true'
+        updated = export._stamp_export_preset_version(raw, "Windows Desktop", "1.0.0.0")
+        self.assertIn("\nlast=true\napplication/file_version=", updated)
+
+    def test_python_exemption_requires_comment_token(self):
+        marker = "# file-size:ignore reason=fixture"
+        self.assertFalse(quality.parse_ignore_markers("scripts/a.py", '"""\n' + marker + '\n"""')[0])
+        self.assertTrue(quality.parse_ignore_markers("scripts/a.py", marker)[0])
+
+    def test_sdk_selected_in_project_directory(self):
+        root = Path.cwd()
+        with patch.object(toolchain.subprocess, "run") as run, patch.object(Path, "is_file", return_value=True):
+            run.return_value = subprocess.CompletedProcess([], 0, "10.0.115\n")
+            with self.assertRaisesRegex(toolchain.ToolError, "global.json"):
+                toolchain.dotnet_environment(root)
+            run.return_value = subprocess.CompletedProcess([], 0, toolchain.SDK_VERSION + "\n")
+            toolchain.dotnet_environment(root)
+            self.assertEqual(run.call_args.kwargs["cwd"], root)
+            self.assertEqual(run.call_args.args[0][-1], "--version")
+
+    def test_portable_editor_templates(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work).resolve()
+            binary = root / "engine"
+            (root / "._sc_").touch()
+            expected = root / "editor_data" / "export_templates" / toolchain.EXPORT_TEMPLATES_VERSION
+            with patch.dict(os.environ, {"GODOT_BIN": str(binary)}):
+                self.assertEqual(toolchain.export_templates_dir(), expected)
+            self.assertEqual(toolchain.export_templates_dir(binary), expected)

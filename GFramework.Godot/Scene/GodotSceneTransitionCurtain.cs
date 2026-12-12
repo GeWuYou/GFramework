@@ -58,12 +58,13 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     }
 
     /// <inheritdoc />
+    /// <exception cref="InvalidOperationException">遮罩尚未入树或已经闭幕，不能保证切换期间的输入隔离。</exception>
     public async Task CloseAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!IsInsideTree())
         {
-            return;
+            throw new InvalidOperationException("The curtain must be in the scene tree before closing.");
         }
 
         if (_active)

@@ -80,14 +80,17 @@ def _stamp_export_preset_version(text: str, preset_name: str, pe_version: str) -
         insert_at = len(section_lines)
         while insert_at > 0 and not section_lines[insert_at - 1].strip():
             insert_at -= 1
+        if insert_at and not section_lines[insert_at - 1].endswith(("\n", "\r")):
+            section_lines[insert_at - 1] += newline
         section_lines[insert_at:insert_at] = missing_lines
     return "".join(lines[:start_idx + 1] + section_lines + lines[end_idx:])
 
 
 @contextmanager
-def temporary_export_preset_version(presets_path: Path, preset_name: str, pe_version: str | None):
+def temporary_export_preset_version(presets_path: Path, preset_name: str, pe_version: str | None,
+                                    *, timeout: float = 600):
     # This lock is distinct from the launch lock, including for unversioned readers.
-    with state_lock(presets_path.resolve().parent / ".godot" / "export-preset"):
+    with state_lock(presets_path.resolve().parent / ".godot" / "export-preset", timeout=timeout):
         with _stamped_preset(presets_path, preset_name, pe_version):
             yield
 
@@ -166,8 +169,8 @@ def run_export_command(
         raise ToolError("game/export_presets.cfg is missing; add an explicit export preset first.")
     if args.preset not in EXPORT_PROFILES:
         raise ToolError("Select the configured Windows Desktop or Linux export preset.")
-    require_export_templates(args.preset)
     binary = native_preflight_fn(environment, dotnet, timeout, rebuild=True)
+    require_export_templates(args.preset, binary=binary)
     execute_fn([*native_args_fn(binary, True), "--editor", "--import"], environment,
                "godot-import", timeout, native=True, mode="import")
     # Cached binary scenes can preserve properties dropped by an older Debug assembly.
@@ -197,7 +200,7 @@ def run_export_command(
     destination = args.output.expanduser().resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
     preset_pe = validated_pe if args.preset == "Windows Desktop" else None
-    with temporary_export_preset_version(game_dir / "export_presets.cfg", args.preset, preset_pe):
+    with temporary_export_preset_version(game_dir / "export_presets.cfg", args.preset, preset_pe, timeout=timeout or 600):
         execute_fn([*native_args_fn(binary, True), "--export-release", args.preset, str(destination)],
                    export_environment, "godot-export", timeout, native=True,
                    ignore_error_patterns=(EXPORT_DUMMY_TEXTURE_LEAK,))

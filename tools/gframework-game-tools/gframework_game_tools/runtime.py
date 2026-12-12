@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
@@ -16,11 +17,40 @@ import time
 import uuid
 
 
+_subreaper_pid: int | None = None
+
+
 class OwnershipError(RuntimeError):
     """A receipt or process no longer belongs to the selected task."""
 
 
-def _windows_process(pid: int, *, include_exited: bool = False, stop_identity: str | None = None) -> str | None:
+def _windows_parent(handle, pid: int) -> int:
+    """Read InheritedFromUniqueProcessId from the same handle used for GetProcessTimes."""
+    import ctypes
+    from ctypes import wintypes
+
+    class BasicInfo(ctypes.Structure):
+        _fields_ = [("exit_status", wintypes.LONG), ("peb", ctypes.c_void_p),
+                    ("affinity", ctypes.c_size_t), ("priority", wintypes.LONG),
+                    ("process_id", ctypes.c_size_t), ("parent", ctypes.c_size_t)]
+
+    try:
+        query = ctypes.WinDLL("ntdll").NtQueryInformationProcess
+    except (AttributeError, OSError) as error:
+        raise OwnershipError("No process ancestry information available.") from error
+    query.argtypes = [wintypes.HANDLE, wintypes.ULONG, ctypes.POINTER(BasicInfo),
+                      wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    query.restype = wintypes.LONG
+    info = BasicInfo()
+    length = wintypes.ULONG()
+    status_code = query(handle, 0, ctypes.byref(info), ctypes.sizeof(info), ctypes.byref(length))
+    if status_code != 0 or length.value != ctypes.sizeof(info) or info.process_id != pid:
+        raise OwnershipError("Cannot verify the parent of this Windows process.")
+    return info.parent
+
+
+def _windows_process(pid: int, *, include_exited: bool = False, stop_identity: str | None = None,
+                     table: dict[int, tuple[int, str]] | None = None) -> str | None:
     """Check birth time and optionally terminate using one pinned kernel handle."""
     import ctypes
     from ctypes import wintypes
@@ -31,7 +61,7 @@ def _windows_process(pid: int, *, include_exited: bool = False, stop_identity: s
     kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
     kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, *([ctypes.POINTER(wintypes.FILETIME)] * 4)]
     kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-    access = 0x1000 | (0x0001 if stop_identity is not None else 0)
+    access = (0x0400 if table is not None else 0x1000) | (0x0001 if stop_identity is not None else 0)
     handle = kernel.OpenProcess(access, False, pid)
     if not handle:
         if ctypes.get_last_error() == 87:
@@ -48,6 +78,8 @@ def _windows_process(pid: int, *, include_exited: bool = False, stop_identity: s
                                       ctypes.byref(system), ctypes.byref(user)):
             raise OwnershipError("Cannot read Windows process creation time.")
         identity = str((creation.dwHighDateTime << 32) | creation.dwLowDateTime)
+        if table is not None:
+            table[pid] = (_windows_parent(handle, pid), identity)
         if stop_identity == identity and not kernel.TerminateProcess(handle, 1):
             raise OwnershipError("Failed to stop the verified Windows process.")
         return identity
@@ -75,6 +107,15 @@ def _terminate_owned(pid: int, identity: str) -> None:
         raise OwnershipError("Cannot signal the verified process through its pidfd.") from error
 
 
+def _linux_stat(path: Path) -> tuple[bytes, int, str]:
+    """Parse only the suffix after comm, which may contain arbitrary bytes and parentheses."""
+    _, separator, suffix = path.read_bytes().rpartition(b")")
+    fields = suffix.split()
+    if not separator or len(fields) < 20 or not fields[1].isdigit() or not fields[19].isdigit():
+        raise ValueError("Malformed proc stat record")
+    return fields[0], int(fields[1]), fields[19].decode("ascii")
+
+
 def process_identity(pid: int, *, include_exited: bool = False) -> str | None:
     """Identify a particular process creation, protecting against PID reuse."""
     if os.name == "nt":
@@ -83,13 +124,12 @@ def process_identity(pid: int, *, include_exited: bool = False) -> str | None:
         raise OwnershipError("Owned native process receipts currently support Linux/WSL and Windows.")
     try:
         # /proc starttime is stable for this PID creation, unlike process names.
-        raw = Path(f"/proc/{pid}/stat").read_text()
-        suffix = raw[raw.rfind(")") + 2:].split()
-        return None if suffix[0] == "Z" and not include_exited else suffix[19]
+        state, _, birth = _linux_stat(Path(f"/proc/{pid}/stat"))
+        return None if state == b"Z" and not include_exited else birth
     except (FileNotFoundError, ProcessLookupError):
         # Linux can report ESRCH if a process exits after its stat file was opened.
         return None
-    except (PermissionError, IndexError) as error:
+    except (PermissionError, ValueError) as error:
         raise OwnershipError("Cannot verify native process ownership.") from error
 
 
@@ -120,7 +160,7 @@ def read_receipt(root: Path) -> dict | None:
 
 
 @contextmanager
-def state_lock(root: Path):
+def state_lock(root: Path, *, timeout: float = 10.0):
     """Serialize admissions and receipt mutations across independent callers.
 
     Status remains read-only and uses atomic receipt replacement. Only mutation
@@ -137,7 +177,17 @@ def state_lock(root: Path):
                 lock.write(b"0")
                 lock.flush()
             lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            deadline = time.monotonic() + timeout
+            while True:
+                try:
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise OwnershipError("Timed out waiting for the workspace lock.") from error
+                    time.sleep(0.05)
             try:
                 yield
             finally:
@@ -191,9 +241,7 @@ def process_table() -> dict[int, tuple[int, str]]:
             more = kernel.Process32FirstW(handle, ctypes.byref(entry))
             while more:
                 try:
-                    identity = process_identity(entry.pid)
-                    if identity:
-                        result[entry.pid] = (entry.parent, identity)
+                    _windows_process(entry.pid, table=result)
                 except OwnershipError:
                     pass  # Unrelated protected system processes are outside our tree.
                 more = kernel.Process32NextW(handle, ctypes.byref(entry))
@@ -205,10 +253,10 @@ def process_table() -> dict[int, tuple[int, str]]:
         if not directory.name.isdigit():
             continue
         try:
-            fields = (directory / "stat").read_text().rsplit(")", 1)[1].split()
-            if fields[0] != "Z":
-                result[int(directory.name)] = (int(fields[1]), fields[19])
-        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            state, parent, birth = _linux_stat(directory / "stat")
+            if state != b"Z":
+                result[int(directory.name)] = (parent, birth)
+        except (FileNotFoundError, ProcessLookupError, PermissionError, ValueError):
             continue
     return result
 
@@ -269,6 +317,12 @@ def status(root: Path) -> dict:
 
 def started(root: Path, process: subprocess.Popen, **metadata) -> dict:
     """Atomically admit one native launch; legacy callers remain supported."""
+    if _subreaper_pid == os.getpid():
+        # An opted-in launcher must be dedicated to one session. Without its
+        # identity the reparented children cannot be proved after editor exit.
+        birth = process_identity(_subreaper_pid)
+        if not birth or metadata.get("supervisor_pid") != _subreaper_pid or metadata.get("supervisor_identity") != birth:
+            raise OwnershipError("A subreaper must register its own supervisor_pid and supervisor_identity.")
     with state_lock(root):
         previous = status(root)
         if previous["status"] == "running":
@@ -285,11 +339,13 @@ def started(root: Path, process: subprocess.Popen, **metadata) -> dict:
 
 
 def enable_subreaper() -> None:
-    """Keep daemonized editor children attributable after a fast parent exit."""
+    """Opt in from a dedicated launcher; started() then requires its PID and birth identity."""
+    global _subreaper_pid
     if sys.platform.startswith("linux"):
         import ctypes
         if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
             raise OwnershipError("Cannot establish owned descendant supervision.")
+        _subreaper_pid = os.getpid()
 
 
 def refresh(root: Path, data: dict) -> dict:

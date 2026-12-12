@@ -60,3 +60,7 @@ model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, l
 ```
 
 - **`GodotAudioService` and `GodotUiAudioBinder`**: attach `GodotAudioService` to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, pitch jitter), equal-power dual-voice BGM crossfades, and ambient beds, and wire UI buttons idempotently with `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
+
+## Sound and settings
+
+GodotSettings.CreateModel registers only selected applicators. AudioBusMap.BgmTargets and SfxTargets can drive multiple buses with independent gain offsets. ProceduralAudio generates mono PCM16 streams on the Godot thread. Release the streams after playback and all users have stopped.

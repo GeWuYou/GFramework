@@ -12,6 +12,12 @@ description: "Find adoption paths for Core, Game, Godot, ECS, and source generat
 | Start and stop application services in plain .NET | `GeWuYou.GFramework.Core` in a console app or worker | `Architecture.InitializeAsync`, `DestroyAsync` and `AddComponent`. [Core-only program](../core/architecture.md#core-only) · [MinimalApp source project](../../Samples/MinimalApp) |
 | Preserve serialized saves and replace a file safely | `GeWuYou.GFramework.Game` in a .NET game or utility. Use `GeWuYou.GFramework.Godot` for native paths | `IStorageBackup.ReadSnapshotAsync` and `WriteSnapshotAsync`. [Raw snapshot and safe-write example](../game/storage.md#snapshots) · [Versioned save tutorial](../tutorials/save-system.md) · [Godot storage paths](../godot/storage.md) · [Save and recovery smoke](../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
 | Register a typed Godot page and release subscriptions on close or tree exit | `GeWuYou.GFramework.Godot` in Godot .NET | `RegisterGodotScene<TControl, TArgs>` and `IGodotUiLifecycle`. [Page registration and subscription example](../godot/ui.md#page-subscriptions) · [Godot native example](../../Samples/GodotIntegration/GettingStarted) |
+| Advance a simulation, read embedded rules or measure grid distances | Standalone .NET 8+ packages Gameplay.Timing, Gameplay.Common and Gameplay.Grid | [Fixed steps and rules](../core/utility.md) |
+| Protect saved progress and confirm recovery | Game | [Guarded document saves](../game/storage.md) |
+| Compose a Godot host and isolate acceptance runs | Godot | [Host registration and capture](../godot/architecture.md) |
+| Generate audio, map buses and bind buttons | Godot | [Audio and settings](../godot/setting.md) · [Button feedback](../godot/ui.md) |
+| Invalidate atlas metadata and variants | Godot | [Resource cache](../godot/resource.md) |
+| Check connection and reconnect state | Godot.Networking | [Networking](../networking/index.md) |
 
 ## Pin the guide to your dependencies {#pinning}
 
@@ -50,3 +56,16 @@ The [v1.1.0 guide landing page](https://github.com/GeWuYou/GFramework/blob/v1.1.
 | Generate integration code at build time | [Source generators](../source-generators/index.md) |
 
 Browse [runnable examples](../tutorials/index.md) or consult [troubleshooting](../troubleshooting.md) when you encounter an issue.
+
+## Standalone development tools {#game-tools}
+
+[Godot game tools](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools) require Python 3.11 or later.
+From the tool directory, install the pinned snapshot next to your project's dev.py and check its contents.
+
+~~~bash
+python3 vendor.py /path/to/game/scripts --version 1.0.1
+python3 vendor.py /path/to/game/scripts --version 1.0.1 --check
+~~~
+
+Keep cache names, export presets and smoke markers in your game. A dedicated Linux supervisor using
+`enable_subreaper()` must supply its own process ID and birth identity to `started()`.

@@ -84,11 +84,11 @@ def dotnet_environment(root: Path) -> tuple[str, dict[str, str]]:
             # Avoid hanging on blackholed WSL IPv6 routes during NuGet restore unless overridden.
             environment.setdefault("DOTNET_SYSTEM_NET_DISABLEIPV6", "1")
         environment["PATH"] = str(candidate.parent) + os.pathsep + environment.get("PATH", "")
-        result = subprocess.run([str(candidate), "--list-sdks"], cwd=root, env=environment,
+        result = subprocess.run([str(candidate), "--version"], cwd=root, env=environment,
                                 capture_output=True, text=True, timeout=20, check=False)
-        if result.returncode == 0 and any(line.startswith(SDK_VERSION + " ") for line in result.stdout.splitlines()):
+        if result.returncode == 0 and result.stdout.strip().splitlines()[-1:] == [SDK_VERSION]:
             return str(candidate), environment
-    raise ToolError(f".NET SDK {SDK_VERSION} is required. Install it locally and set DOTNET_ROOT; no global settings were changed.")
+    raise ToolError(f".NET SDK {SDK_VERSION} is required. Check global.json in the project and the SDK selected by DOTNET_ROOT.")
 
 
 def godot_version(binary: Path) -> str:
@@ -216,9 +216,17 @@ def bootstrap() -> Path:
     return installed
 
 
-def export_templates_dir() -> Path:
+def export_templates_dir(binary: Path | None = None) -> Path:
     """Return Godot's user-local export templates directory for the pinned .NET version."""
     system = platform.system()
+    if binary is None and os.environ.get("GODOT_BIN"):
+        binary = Path(os.environ["GODOT_BIN"]).expanduser()
+    if binary is not None:
+        directory = binary.resolve().parent
+        if system == "Darwin" and directory.name == "MacOS" and directory.parent.name == "Contents":
+            directory = directory.parent
+        if any((directory / marker).is_file() for marker in ("._sc_", "_sc_")):
+            return directory / "editor_data" / "export_templates" / EXPORT_TEMPLATES_VERSION
     if system == "Windows":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
         return base / "Godot" / "export_templates" / EXPORT_TEMPLATES_VERSION
@@ -234,12 +242,12 @@ PRESET_REQUIRED_TEMPLATES: dict[str, tuple[str, ...]] = {
 }
 
 
-def require_export_templates(preset_name: str) -> Path:
+def require_export_templates(preset_name: str, *, binary: Path | None = None) -> Path:
     """Verify required Godot .NET export templates exist before invoking headless export."""
     required = PRESET_REQUIRED_TEMPLATES.get(preset_name)
     if required is None:
         raise ToolError(f"Unsupported export preset for template preflight: {preset_name!r}.")
-    destination = export_templates_dir()
+    destination = export_templates_dir(binary) if binary is not None else export_templates_dir()
     if not _templates_ready(destination, required):
         platform_arg = "windows" if preset_name == "Windows Desktop" else "desktop"
         raise ToolError(
@@ -315,12 +323,12 @@ def extract_templates_checked(archive: Path, destination: Path, selected: tuple[
     return sorted(extracted)
 
 
-def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600) -> Path:
+def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600, *, binary: Path | None = None) -> Path:
     """Install pinned Godot .NET export templates into Godot's user data directory."""
     if platform_profile not in TEMPLATE_PROFILES:
         raise ToolError(f"Unsupported template profile: {platform_profile}. Choose from: {', '.join(TEMPLATE_PROFILES)}.")
     required = TEMPLATE_PROFILES[platform_profile]
-    destination = export_templates_dir()
+    destination = export_templates_dir(binary) if binary is not None else export_templates_dir()
     if _templates_ready(destination, required):
         return destination
     destination.mkdir(parents=True, exist_ok=True)
@@ -340,11 +348,11 @@ def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600) -
             src = staged / rel
             dst = destination / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            tmp_dst = dst.with_name(dst.name + ".tmp")
-            shutil.copy2(src, tmp_dst)
-            tmp_dst.replace(dst)
+            # The checked staging directory is unique to this installation
+            # and sits beside the destination on the same filesystem.
+            src.replace(dst)
         if required is None:
-            files = {rel: (staged / rel).stat().st_size for rel in extracted}
+            files = {rel: (destination / rel).stat().st_size for rel in extracted}
             marker = work / "all.json"
             marker.write_text(json.dumps({"sha512": expected, "files": files}), encoding="utf-8")
             marker.replace(destination / ".gframework-all.json")

@@ -73,25 +73,39 @@ internal static class QuickStartSmoke
         var pcm = tone.Data;
         Require(pcm.Length == 2000 && !pcm.AsSpan().SequenceEqual(silent.Data), "Unexpected tone or silence.");
         Require(pcm.AsSpan().SequenceEqual(longNote.Data), "A long note must fill the remaining buffer.");
+        using var burst = synth.CreateBurst(0.125f, 440f, 220f, 0.5f, 0.2f);
+        using var sweep = synth.CreateSweep(0.125f, 440f, 220f, 0.5f, 0.2f, 0.1f);
+        using var single = synth.SynthesizeTone(0.125, 440, 220, 0.5, 0.1);
+        using var chord = synth.SynthesizeChord(0.125, [440, 660], 0.3);
+        using var rustle = synth.SynthesizeRustle(0.125, 0.3, 0.2);
+        foreach (var stream in new[] { burst, sweep, single, chord, rustle })
+        {
+            Require(stream.Format == AudioStreamWav.FormatEnum.Format16Bits && stream.MixRate == 8000 && !stream.Stereo,
+                "Expected mono PCM16 at the selected sample rate.");
+            var data = stream.Data;
+            Require(data.Length == pcm.Length && !data.AsSpan().SequenceEqual(silent.Data), "Unexpected synthesized stream.");
+        }
+
         GD.Print("GFRAMEWORK_TONE_DURATION_PASS");
     }
 
     private static async Task CheckRepeatedTransitionsAsync(QuickStartRoot root)
     {
         var overlay = new TransitionProbe();
+        try
+        {
+            await overlay.CloseAsync().ConfigureAwait(true);
+            throw new InvalidDataException("A detached curtain admitted the transition.");
+        }
+        catch (InvalidOperationException)
+        {
+            // A detached overlay cannot intercept input.
+        }
+
         root.AddChild(overlay);
         try
         {
-            var button = new Button { Size = new Vector2(100, 100), Scale = new Vector2(0.8f, 0.8f) };
-            overlay.AddChild(button);
-            var origin = button.GetTransform().Origin;
-            using var feedback = GodotButtonFeedback.Attach(button);
-            button.EmitSignal(BaseButton.SignalName.ButtonDown);
-            Require(button.GetTransform().Origin.IsEqualApprox(origin), "Centering the pivot shifted the control.");
-            feedback.Reset();
-            Require(button.PivotOffset.IsEqualApprox(Vector2.Zero) && button.GetTransform().Origin.IsEqualApprox(origin),
-                "Resting transform changed after the button feedback was reset.");
-
+            CheckButtonLifetime(overlay);
             for (var cycle = 0; cycle < 2; cycle++)
             {
                 await overlay.CloseAsync().ConfigureAwait(true);
@@ -106,6 +120,44 @@ internal static class QuickStartSmoke
         }
 
         GD.Print("GFRAMEWORK_NATIVE_TRANSITION_RECOVERY_PASS");
+    }
+
+    private static void CheckButtonLifetime(TransitionProbe overlay)
+    {
+        var button = new Button { Size = new Vector2(100, 100), Scale = new Vector2(0.8f, 0.8f) };
+        overlay.AddChild(button);
+        var origin = button.GetTransform().Origin;
+        using var feedback = GodotButtonFeedback.Attach(button);
+        button.EmitSignal(BaseButton.SignalName.ButtonDown);
+        Require(button.GetTransform().Origin.IsEqualApprox(origin), "Centering the pivot shifted the control.");
+        Require(ReferenceEquals(feedback, GodotButtonFeedback.Attach(button)), "A button received two bindings.");
+        button.Disabled = true;
+        button.EmitSignal(CanvasItem.SignalName.Draw);
+        Require(button.PivotOffset == Vector2.Zero, "Disabled button retained its pressed pivot.");
+        button.Disabled = false;
+        button.EmitSignal(BaseButton.SignalName.ButtonDown);
+        using var motion = new GodotSurfaceMotion(button);
+        var stale = false;
+        var final = 0f;
+        motion.TweenHover(0f, 1f, 0.1, _ => stale = true);
+        motion.TweenHover(0f, 0.5f, 0.1, value => final = value, reducedMotion: true);
+        Require(final == 0.5f, "Reduced motion did not apply the target.");
+        overlay.RemoveChild(button);
+        try
+        {
+            motion.TweenHover(0f, 1f, 0.1, _ => stale = true);
+            throw new InvalidDataException("An unmounted surface accepted an animation.");
+        }
+        catch (ObjectDisposedException)
+        {
+            Require(!stale, "A replaced hover track ran after cancellation.");
+        }
+
+        Require(button.PivotOffset.IsEqualApprox(Vector2.Zero) && button.GetTransform().Origin.IsEqualApprox(origin),
+            "Resting transform changed after the button feedback was reset.");
+
+        overlay.AddChild(button);
+        GD.Print("GFRAMEWORK_BUTTON_SURFACE_LIFETIME_PASS");
     }
 
     private static async Task CheckEffectiveFocusAsync(QuickStartRoot root)

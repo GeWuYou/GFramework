@@ -318,6 +318,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     /// </summary>
     /// <param name="resourcePath">要失效的资源路径。</param>
     /// <returns>移除了至少一条缓存记录时返回 <see langword="true" />。</returns>
+    /// <remarks>同时撤销匹配的在途票据。旧调用仍可返回结果但不能回填。若仅存在在途调用，返回 false。</remarks>
     public bool Invalidate(string resourcePath)
     {
         if (string.IsNullOrWhiteSpace(resourcePath))
@@ -358,6 +359,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     /// <typeparam name="TValue">变体值类型。</typeparam>
     /// <param name="key">变体键。</param>
     /// <returns>成功移除条目时返回 <see langword="true" />。</returns>
+    /// <remarks>同时撤销匹配的在途票据。旧调用仍可返回结果但不能回填。若仅存在在途调用，返回 false。</remarks>
     public bool InvalidateVariant<TKey, TValue>(TKey key)
         where TKey : notnull
         where TValue : class

@@ -14,6 +14,7 @@ namespace GFramework.Godot.Tests.Host;
 public sealed class HostReliabilityTests
 {
     /// <summary>确认回调失败应保留会话并允许重试。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task ConfirmationError_CanRetry()
     {
@@ -36,6 +37,7 @@ public sealed class HostReliabilityTests
     }
 
     /// <summary>强制退出接管正在等待的确认，迟到的拒绝不能撤销清理。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task Force_UpgradesPendingConfirmation()
     {
@@ -56,6 +58,7 @@ public sealed class HostReliabilityTests
     }
 
     /// <summary>隔离设置存储接受显式序列化器并支持类型化往返。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task AcceptanceStorage_RoundTrips()
     {
@@ -66,6 +69,7 @@ public sealed class HostReliabilityTests
     }
 
     /// <summary>最终退出失败传递给共享任务，并隔离异常观察者。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task FinalQuitFailure_ReachesAllObservers()
     {
@@ -80,6 +84,7 @@ public sealed class HostReliabilityTests
     }
 
     /// <summary>动作不能等待自己的关闭，但可延迟触发。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task Action_CanDeferQuit()
     {
@@ -106,6 +111,7 @@ public sealed class HostReliabilityTests
     }
 
     /// <summary>失败启动不允许业务进入，验收异常设置非零退出码。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task FailedStartup_IsNotReady()
     {
@@ -134,6 +140,7 @@ public sealed class HostReliabilityTests
     }
 
     /// <summary>用例正常结束时返回宿主退出码，参数错误在进入观测边界之前拒绝。</summary>
+    /// <returns>断言及异步清理全部完成时结束的任务。</returns>
     [Test]
     public async Task Acceptance_RespectsTimeoutContract()
     {

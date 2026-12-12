@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GFramework.Core.Time;
 using GFramework.Gameplay.Common;
 using GFramework.Gameplay.Grid;
@@ -12,6 +14,24 @@ namespace GFramework.Core.Tests.Time;
 [Category("Unit")]
 public sealed class SimulationTests
 {
+    /// <summary>校验内嵌数据使用调用方提供的数值策略，并传播业务校验异常。</summary>
+    [Test]
+    public void EmbeddedJson_RespectsCallerOptionsAndValidation()
+    {
+        var assembly = typeof(SimulationTests).Assembly;
+        const string resource = "Tests.Rules.json";
+        var options = new JsonSerializerOptions { NumberHandling = JsonNumberHandling.AllowReadingFromString };
+        Assert.Throws<JsonException>(() => EmbeddedRules.ReadJson<Dictionary<string, int>>(assembly, resource));
+        var observed = 0;
+        var received = EmbeddedRules.ReadJson<Dictionary<string, int>>(assembly, resource, options,
+            data => observed = data["steps"]);
+        Assert.That(received["steps"], Is.EqualTo(20));
+        Assert.That(observed, Is.EqualTo(20));
+        var error = new InvalidOperationException("rule rejected");
+        Assert.That(Assert.Throws<InvalidOperationException>(() =>
+            EmbeddedRules.ReadJson<Dictionary<string, int>>(assembly, resource, options, _ => throw error)), Is.SameAs(error));
+    }
+
     /// <summary>整步附近不因分帧顺序少执行一步。</summary>
     /// <param name="delta">帧长（秒）。</param>
     /// <param name="expected">应执行的模拟步数。</param>

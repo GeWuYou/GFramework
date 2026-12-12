@@ -26,3 +26,7 @@ if (cache.TryGetTexture("res://assets/ui/panel.png", out var texture))
     sprite.Texture = texture;
 }
 ```
+
+## Metadata and variants
+
+GetOrAddMetadata caches value types. InvalidateMetadata and InvalidateVariant revoke outstanding loads for the selected key. An earlier caller may still receive the old result, but it cannot repopulate the cache.
