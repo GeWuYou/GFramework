@@ -48,6 +48,8 @@ public sealed class GodotButtonFeedback : IDisposable
     /// <param name="reducedMotion">读取当前减少动效设置。</param>
     /// <param name="render">自定义悬停、聚焦和按压渲染，接管缩放行为。</param>
     /// <returns>已有或新建的绑定，调用 Dispose 解除绑定。</returns>
+    /// <exception cref="ArgumentNullException">目标按钮为空引用。</exception>
+    /// <remarks>只在原生线程绑定。重复调用沿用第一次配置，修改配置前先释放原绑定。退出场景树会复位状态，永久移除时调用 Dispose。</remarks>
     public static GodotButtonFeedback Attach(BaseButton button, float hoverScale = 1.025f, float pressedScale = 0.97f,
         Func<bool>? reducedMotion = null, Action<bool, bool, bool>? render = null)
     {

@@ -39,6 +39,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 
     private sealed class LoadTicket
     {
+        /// <summary>仍持有当前代次票据的在途调用数，仅在缓存锁内读写。</summary>
         public int Readers
         {
             get; set;
@@ -289,6 +290,8 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     /// <param name="key">缓存键。</param>
     /// <param name="factory">锁外调用的幂等工厂。</param>
     /// <returns>缓存值或新创建的值。</returns>
+    /// <exception cref="ArgumentNullException">键或工厂为空引用。</exception>
+    /// <remarks>并发未命中可能多次执行工厂，失效后已有调用可收到结果，但不会将旧值写回。</remarks>
     public TValue GetOrAddMetadata<TKey, TValue>(TKey key, Func<TKey, TValue> factory)
         where TKey : notnull
         where TValue : struct
@@ -303,6 +306,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     /// <typeparam name="TValue">值类型元数据。</typeparam>
     /// <param name="key">缓存键。</param>
     /// <returns>是否移除了既有条目。</returns>
+    /// <exception cref="ArgumentNullException">键为空引用。</exception>
     public bool InvalidateMetadata<TKey, TValue>(TKey key)
         where TKey : notnull
         where TValue : struct => InvalidateVariant<TKey, Metadata<TValue>>(key);

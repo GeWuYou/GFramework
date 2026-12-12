@@ -27,6 +27,9 @@ public static class GodotSettings
     /// <param name="input">输入绑定存储。</param>
     /// <param name="graphics">显示设置选项。</param>
     /// <returns>未初始化的模型，注册领域应用器后再初始化。</returns>
+    /// <exception cref="ArgumentNullException">存储、序列化器、路径或调度器为空引用。</exception>
+    /// <exception cref="ArgumentException">设置路径为空白。</exception>
+    /// <remarks>在组合根创建并长期复用，宿主负责在停止保存操作后释放存储，模型不接管原生节点。</remarks>
     public static SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage,
         IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher,
         IDataLocationProvider? locations = null, AudioBusMap? audio = null,

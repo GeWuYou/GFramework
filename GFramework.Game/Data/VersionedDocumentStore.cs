@@ -125,6 +125,8 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     /// <returns>保存状态以及可用的新指纹或异常。</returns>
     /// <exception cref="InvalidOperationException">原档未成功读取或尚未确认恢复。</exception>
     /// <exception cref="ArgumentNullException">原始结果或目标值为空。</exception>
+    /// <exception cref="ObjectDisposedException">文档协调器已关闭。</exception>
+    /// <exception cref="OperationCanceledException">等待写入或执行存储操作期间取消。</exception>
     public Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original,
         bool confirmRecovery = false, CancellationToken cancellationToken = default)
     {

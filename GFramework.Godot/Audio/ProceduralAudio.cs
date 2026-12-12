@@ -44,13 +44,16 @@ public sealed class ProceduralAudio
     }
 
     /// <summary>按序合成音符，可混入方波。</summary>
-    /// <param name="totalDuration">总秒数。</param>
-    /// <param name="notes">各音符的频率（Hz，非正值休止）、秒数和线性增益。</param>
-    /// <param name="squareMix">方波占比（0 到 1）。</param>
+    /// <param name="totalDuration">正的有限秒数，至少生成一个采样，总长度不能超过单个 PCM16 数组的容量。</param>
+    /// <param name="notes">按顺序给出有限频率（Hz，非正值休止）、持续时间（正秒数）和线性增益（通常在 0 到 1 之间）。允许空数组。</param>
+    /// <param name="squareMix">方波在线性混合中的权重，调用者传入 [0, 1]，0 为正弦波，1 为方波。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
+    /// <exception cref="ArgumentNullException">音符数组为空引用。</exception>
+    /// <remarks>在 Godot 主线程创建流。每个音符最少占一个采样，超出总时长时截断，剩余时长补静音。混合权重不自动归一化，编码时限制峰值为 ±0.95。</remarks>
     public AudioStreamWav CreateToneSequence(float totalDuration, (float Freq, float Dur, float Gain)[] notes, float squareMix)
     {
+        ArgumentNullException.ThrowIfNull(notes);
         var count = SampleCount(totalDuration, 1);
         var samples = new float[count];
         var cursor = 0;
@@ -82,9 +85,9 @@ public sealed class ProceduralAudio
     /// <param name="duration">正的有限秒数。</param>
     /// <param name="startFreq">起始频率（Hz）。</param>
     /// <param name="endFreq">结束频率（Hz）。</param>
-    /// <param name="gain">线性增益。</param>
-    /// <param name="noiseMix">噪声占比（0 到 1）。</param>
-    /// <param name="squareMix">方波占比（0 到 1）。</param>
+    /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
+    /// <param name="noiseMix">噪声的线性权重，调用者传入 [0, 1]，0 为纯音，1 为纯噪声。</param>
+    /// <param name="squareMix">方波在线性混合中的权重，调用者传入 [0, 1]，0 为正弦波，1 为方波。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateSweep(float duration, float startFreq, float endFreq, float gain, float noiseMix, float squareMix)
@@ -113,8 +116,8 @@ public sealed class ProceduralAudio
     /// <param name="duration">正的有限秒数。</param>
     /// <param name="startFreq">起始频率（Hz）。</param>
     /// <param name="endFreq">结束频率（Hz）。</param>
-    /// <param name="gain">线性增益。</param>
-    /// <param name="noiseMix">噪声占比（0 到 1）。</param>
+    /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
+    /// <param name="noiseMix">噪声的线性权重，调用者传入 [0, 1]，0 为纯音，1 为纯噪声。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav CreateBurst(float duration, float startFreq, float endFreq, float gain, float noiseMix)
@@ -152,6 +155,7 @@ public sealed class ProceduralAudio
     /// <param name="samples">归一化采样，峰值限制在 ±0.95。</param>
     /// <returns>小端 PCM16 字节。</returns>
     /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
+    /// <exception cref="ArgumentNullException">采样数组为空引用。</exception>
     public static byte[] EncodePcm(float[] samples)
     {
         ArgumentNullException.ThrowIfNull(samples);
@@ -176,14 +180,15 @@ public sealed class ProceduralAudio
     /// <param name="samples">归一化采样，峰值限制在 ±0.95。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
+    /// <exception cref="ArgumentNullException">采样数组为空引用。</exception>
     public AudioStreamWav EncodeWav(float[] samples) => PackWav(EncodePcm(samples));
 
     /// <summary>合成带包络的正弦音。</summary>
     /// <param name="duration">正的有限秒数。</param>
     /// <param name="fStart">起始频率（Hz）。</param>
     /// <param name="fEnd">结束频率（Hz）。</param>
-    /// <param name="gain">线性增益。</param>
-    /// <param name="noiseMix">噪声占比（0 到 1）。</param>
+    /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
+    /// <param name="noiseMix">噪声的线性权重，调用者传入 [0, 1]，0 为纯音，1 为纯噪声。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
     public AudioStreamWav SynthesizeTone(double duration, double fStart, double fEnd, double gain, double noiseMix)
@@ -209,11 +214,14 @@ public sealed class ProceduralAudio
     /// <summary>合成逐音延迟的和弦。</summary>
     /// <param name="duration">正的有限秒数。</param>
     /// <param name="freqs">各声部频率（Hz）。</param>
-    /// <param name="gain">线性增益。</param>
+    /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
+    /// <exception cref="ArgumentNullException">频率数组为空引用。</exception>
+    /// <remarks>频率须为有限值。各声部按 32 毫秒的间隔进入，空数组生成静音。</remarks>
     public AudioStreamWav SynthesizeChord(double duration, double[] freqs, double gain)
     {
+        ArgumentNullException.ThrowIfNull(freqs);
         var count = SampleCount(duration, 64);
         var bytes = new byte[count * 2];
         var norm = 1.0 / Math.Max(1, freqs.Length);
@@ -240,7 +248,7 @@ public sealed class ProceduralAudio
 
     /// <summary>合成带通噪声。</summary>
     /// <param name="duration">正的有限秒数。</param>
-    /// <param name="gain">线性增益。</param>
+    /// <param name="gain">有限的线性振幅系数，通常在 0 到 1 之间。</param>
     /// <param name="cutoff">低通滤波系数（0 到 1）。</param>
     /// <returns>新建的单声道 PCM16 音频流。</returns>
     /// <exception cref="ArgumentOutOfRangeException">时长非法或采样容量超限。</exception>
@@ -272,6 +280,7 @@ public sealed class ProceduralAudio
     /// <param name="index">采样下标，每个采样占两字节。</param>
     /// <param name="value">归一化振幅，越界时饱和。</param>
     /// <exception cref="ArgumentOutOfRangeException">下标越界。</exception>
+    /// <exception cref="ArgumentNullException">目标缓冲区为空引用。</exception>
     public static void WriteSample(byte[] bytes, int index, double value)
     {
         ArgumentNullException.ThrowIfNull(bytes);
@@ -288,11 +297,22 @@ public sealed class ProceduralAudio
     /// <summary>封装小端 PCM16 数据。</summary>
     /// <param name="pcm">小端单声道 PCM16 字节序列。</param>
     /// <returns>按当前采样率封装的音频流。</returns>
-    public AudioStreamWav PackWav(byte[] pcm) => new()
+    /// <exception cref="ArgumentNullException">PCM 数据为空引用。</exception>
+    /// <exception cref="ArgumentException">字节数为奇数，最后一个 16 位采样不完整。</exception>
+    public AudioStreamWav PackWav(byte[] pcm)
     {
-        Data = pcm,
-        Format = AudioStreamWav.FormatEnum.Format16Bits,
-        MixRate = SampleRate,
-        Stereo = false,
-    };
+        ArgumentNullException.ThrowIfNull(pcm);
+        if (pcm.Length % 2 != 0)
+        {
+            throw new ArgumentException("PCM16 requires complete sample pairs.", nameof(pcm));
+        }
+
+        return new AudioStreamWav
+        {
+            Data = pcm,
+            Format = AudioStreamWav.FormatEnum.Format16Bits,
+            MixRate = SampleRate,
+            Stereo = false,
+        };
+    }
 }

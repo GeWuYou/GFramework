@@ -25,6 +25,8 @@ public static class GodotRuntimeExtensions
     /// <param name="skipAnimation">是否默认跳过动画。</param>
     /// <returns>包含运行时模块的原集合。</returns>
     /// <exception cref="InvalidOperationException">UI 或场景等服务已单独注册。</exception>
+    /// <exception cref="ArgumentNullException">服务集合、调度器、路由、场景工厂或原生根节点为空引用。</exception>
+    /// <remarks>在唯一组合根中配置一次。不得同时单独登记 UI 或场景服务，注册后由 GameRuntimeModule 按生命周期顺序停止各项服务。</remarks>
     public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
         IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
         ISceneTransitionCurtain? curtain = null, bool skipAnimation = false)

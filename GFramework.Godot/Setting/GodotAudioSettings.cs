@@ -92,6 +92,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
     /// <summary>在原生线程直接应用已有设置数据，无需创建设置模型。</summary>
     /// <param name="data">待应用的音量。</param>
     /// <param name="map">原生总线及增益映射。</param>
+    /// <exception cref="ArgumentNullException">音频数据或总线映射为空引用。</exception>
     public static void Apply(AudioSettings data, AudioBusMap map)
     {
         ArgumentNullException.ThrowIfNull(data);

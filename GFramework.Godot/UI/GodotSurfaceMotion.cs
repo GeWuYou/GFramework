@@ -13,6 +13,7 @@ public sealed class GodotSurfaceMotion : IDisposable
 
     /// <summary>绑定当前场景树生命周期。重新进入时重新创建。</summary>
     /// <param name="owner">当前场景树中持有补间的控件。</param>
+    /// <exception cref="ArgumentNullException">目标控件为空引用。</exception>
     public GodotSurfaceMotion(Control owner)
     {
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -24,6 +25,8 @@ public sealed class GodotSurfaceMotion : IDisposable
     /// <param name="seconds">扫光时长（秒）。</param>
     /// <param name="reducedMotion">是否禁用动画。</param>
     /// <param name="parameter">进度着色器参数名。</param>
+    /// <exception cref="ArgumentNullException">材质为空引用。</exception>
+    /// <exception cref="ObjectDisposedException">轨道已释放或所属控件已离树。</exception>
     public void StartSweep(ShaderMaterial material, double seconds, bool reducedMotion = false,
         string parameter = "sweep_phase")
     {
@@ -52,6 +55,8 @@ public sealed class GodotSurfaceMotion : IDisposable
     /// <param name="seconds">时长（秒）。</param>
     /// <param name="apply">应用当前插值。</param>
     /// <param name="reducedMotion">是否立即落位。</param>
+    /// <exception cref="ArgumentNullException">插值回调为空引用。</exception>
+    /// <exception cref="ObjectDisposedException">轨道已释放或所属控件已离树。</exception>
     public void TweenHover(float from, float to, double seconds, Action<float> apply, bool reducedMotion = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

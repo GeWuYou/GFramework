@@ -126,6 +126,9 @@ public sealed class HostReliabilityTests
     {
         var audio = new ProceduralAudio(31);
         Assert.Throws<ArgumentOutOfRangeException>(() => audio.CreateSweep(34636832f, 4, 4, 1, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => audio.CreateToneSequence(1, null!, 0));
+        Assert.Throws<ArgumentNullException>(() => audio.SynthesizeChord(1, null!, 1));
+        Assert.Throws<ArgumentException>(() => audio.PackWav([1]));
         var bytes = new byte[4];
         ProceduralAudio.WriteSample(bytes, 0, -2);
         ProceduralAudio.WriteSample(bytes, 1, 2);
