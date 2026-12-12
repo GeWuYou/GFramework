@@ -117,6 +117,14 @@ internal sealed class GodotDisplayServerBackend(Window? targetWindow = null) : I
     }
 
     /// <inheritdoc />
+    public Vector2I GetScaleTargetSize()
+    {
+        return ResolveTargetWindow() is { } window && window.Size.X > 0 && window.Size.Y > 0
+            ? window.Size
+            : DisplayServer.WindowGetSize();
+    }
+
+    /// <inheritdoc />
     public float GetContentScaleFactor()
     {
         return ResolveTargetWindow() is { } window ? window.ContentScaleFactor : 1f;

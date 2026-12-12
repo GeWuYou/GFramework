@@ -109,6 +109,12 @@ internal interface IGodotDisplayBackend
     void SetMaxFps(int maxFps);
 
     /// <summary>
+    ///     获取当前用于计算 UI 缩放因子与触发应用后回调的目标窗口像素尺寸。
+    /// </summary>
+    /// <returns>目标缩放窗口的像素尺寸。</returns>
+    Vector2I GetScaleTargetSize();
+
+    /// <summary>
     ///     获取主视口当前的内容缩放因子（<c>Window.ContentScaleFactor</c>）。
     /// </summary>
     /// <returns>当前内容缩放因子。</returns>

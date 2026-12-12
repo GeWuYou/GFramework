@@ -274,16 +274,11 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
 
         if (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
         {
-            _backend.SetWindowSize(_savedWindowedSize);
-            _backend.SetWindowPosition(_savedWindowedPosition);
-            if (_savedWindowedMode != DisplayServer.WindowMode.Windowed)
-            {
-                _backend.SetWindowMode(_savedWindowedMode);
-            }
+            var restoredCleanly = RestoreSavedWindowedGeometry(screenCount);
 
             // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸。
             _hasSavedWindowedGeometry = false;
-            _hasAppliedWindowGeometry = true;
+            _hasAppliedWindowGeometry = restoredCleanly;
             _lastAppliedMode = WindowDisplayMode.Windowed;
             _lastAppliedResolution = requestedSize;
             return;
@@ -298,20 +293,68 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             return;
         }
 
+        var geometryCommitted = true;
         if (leavingFullscreen
             || !_hasAppliedWindowGeometry
             || _lastAppliedMode != WindowDisplayMode.Windowed
             || _lastAppliedResolution != requestedSize)
         {
-            ApplyCenteredWindowedGeometry(requestedSize, screenCount);
+            geometryCommitted = ApplyCenteredWindowedGeometry(requestedSize, screenCount);
         }
 
-        _hasAppliedWindowGeometry = true;
+        _hasAppliedWindowGeometry = geometryCommitted;
         _lastAppliedMode = WindowDisplayMode.Windowed;
         _lastAppliedResolution = requestedSize;
     }
 
-    private void ApplyCenteredWindowedGeometry(Vector2I requestedSize, int screenCount)
+    private bool RestoreSavedWindowedGeometry(int screenCount)
+    {
+        var restoredSize = _savedWindowedSize;
+        var restoredPosition = _savedWindowedPosition;
+        var fitted = true;
+
+        if (_options?.ClampWindowSizeToUsableRect == true)
+        {
+            var screen = ResolveSafeScreenIndex(
+                _backend.GetCurrentScreen(),
+                _backend.GetPrimaryScreen(),
+                screenCount);
+            if (screen >= 0)
+            {
+                var usable = _backend.GetScreenUsableRect(screen);
+                if (usable.Size.X > 0 && usable.Size.Y > 0)
+                {
+                    restoredSize = new Vector2I(
+                        Math.Min(restoredSize.X, usable.Size.X),
+                        Math.Min(restoredSize.Y, usable.Size.Y));
+                    var maxX = usable.Position.X + Math.Max(0, usable.Size.X - restoredSize.X);
+                    var maxY = usable.Position.Y + Math.Max(0, usable.Size.Y - restoredSize.Y);
+                    restoredPosition = new Vector2I(
+                        Math.Clamp(restoredPosition.X, usable.Position.X, maxX),
+                        Math.Clamp(restoredPosition.Y, usable.Position.Y, maxY));
+                }
+                else
+                {
+                    fitted = false;
+                }
+            }
+            else
+            {
+                fitted = false;
+            }
+        }
+
+        _backend.SetWindowSize(restoredSize);
+        _backend.SetWindowPosition(restoredPosition);
+        if (_savedWindowedMode != DisplayServer.WindowMode.Windowed)
+        {
+            _backend.SetWindowMode(_savedWindowedMode);
+        }
+
+        return fitted;
+    }
+
+    private bool ApplyCenteredWindowedGeometry(Vector2I requestedSize, int screenCount)
     {
         var screen = ResolveSafeScreenIndex(
             _backend.GetCurrentScreen(),
@@ -331,11 +374,12 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
                 var centeredX = usable.Position.X + Math.Max(0, (usable.Size.X - targetSize.X) / 2);
                 var centeredY = usable.Position.Y + Math.Max(0, (usable.Size.Y - targetSize.Y) / 2);
                 _backend.SetWindowPosition(new Vector2I(centeredX, centeredY));
-                return;
+                return true;
             }
         }
 
         _backend.SetWindowSize(requestedSize);
+        return false;
     }
 
     private void ApplyUiScaleAndNotify(GraphicsSettings settings, Vector2I requestedSize)
@@ -345,7 +389,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             return;
         }
 
-        var currentSize = _backend.GetWindowSize();
+        var currentSize = _backend.GetScaleTargetSize();
         var effectiveSize = currentSize.X > 0 && currentSize.Y > 0 ? currentSize : requestedSize;
 
         if (_options.ResolveContentScaleFactor is { } resolver)

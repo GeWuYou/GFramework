@@ -716,17 +716,133 @@ public sealed class GodotSettingsAdapterTests
             Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
             Assert.That(backend.Position, Is.EqualTo(new Vector2I(2080, 130)));
         });
+    }
 
-        // 当可用区尺寸非正时安全回退为仅设置尺寸而不更新位置。
-        backend.ScreenUsableRects[1] = new Rect2I(0, 0, 0, 0);
-        var posBeforeInvalidRect = backend.Position;
-        graphicsData.ResolutionWidth = 1440;
-        graphicsData.ResolutionHeight = 810;
+    /// <summary>
+    ///     验证屏幕可用区尺寸非正时安全回退为仅设置目标尺寸，并在可用区恢复有效后允许相同设置重试夹取与居中。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WhenUsableRectWasEmpty_ShouldRetryFittingOnNextApply()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.Windowed,
+            ResolutionWidth = 1440,
+            ResolutionHeight = 810,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            ScreenCount = 1,
+            CurrentScreen = 0,
+            PrimaryScreen = 0,
+            Position = new Vector2I(50, 60),
+            ScreenUsableRects = new Dictionary<int, Rect2I>
+            {
+                [0] = new Rect2I(0, 0, 0, 0),
+            },
+        };
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ClampWindowSizeToUsableRect = true,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.Multiple(() =>
         {
             Assert.That(backend.Size, Is.EqualTo(new Vector2I(1440, 810)));
-            Assert.That(backend.Position, Is.EqualTo(posBeforeInvalidRect));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(50, 60)));
+        });
+
+        // 可用区恢复有效后，即使设置未变，再次 ApplyAsync 也会重新执行夹取与居中。
+        backend.ScreenUsableRects[0] = new Rect2I(1920, 40, 1280, 720);
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(1920, 40)));
+        });
+    }
+
+    /// <summary>
+    ///     验证开启 <see cref="GodotGraphicsSettingsOptions.ClampWindowSizeToUsableRect" /> 时，
+    ///     退出全屏恢复先前窗口化几何也会按当前屏幕可用区夹取尺寸与坐标，避免全屏期间切换显示器导致窗口越界。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WhenRestoringWindowedGeometryWithClampEnabled_ShouldFitCurrentUsableRect()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.BorderlessFullscreen,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1920, 1080),
+            Position = new Vector2I(2400, 300),
+            PrimaryScreenSize = new Vector2I(2560, 1440),
+        };
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ClampWindowSizeToUsableRect = true,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        // 模拟全屏期间显示器分辨率缩小或副屏断开。
+        backend.ScreenUsableRects = new Dictionary<int, Rect2I>
+        {
+            [0] = new Rect2I(0, 40, 1280, 720),
+        };
+        graphicsData.WindowMode = WindowDisplayMode.Windowed;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(0, 40)));
+        });
+    }
+
+    /// <summary>
+    ///     验证 UI 缩放计算与 <see cref="GodotGraphicsSettingsOptions.OnApplied" /> 使用目标缩放窗口尺寸而非主窗口尺寸。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_ApplyUiScaleAndNotify_ShouldUseScaleTargetSize()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.Windowed,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1920, 1080),
+            ScaleTargetSize = new Vector2I(1280, 720),
+        };
+        Vector2I? observedSize = null;
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ResolveContentScaleFactor = static (size, _) => size.Y <= 720 ? 0.85f : 1.25f,
+            OnApplied = (size, _) => observedSize = size,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(observedSize, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.ContentScaleFactor, Is.EqualTo(0.85f).Within(0.001f));
         });
     }
 
@@ -879,6 +995,13 @@ public sealed class GodotSettingsAdapterTests
         /// <summary>获取或设置当前模拟窗口模式。</summary>
         public DisplayServer.WindowMode Mode { get; set; } = DisplayServer.WindowMode.Windowed;
 
+        /// <summary>获取或设置可选的目标缩放窗口尺寸；为空时回退至 <see cref="Size" />。</summary>
+        public Vector2I? ScaleTargetSize
+        {
+            get;
+            set;
+        }
+
         /// <summary>获取或设置当前模拟窗口像素尺寸。</summary>
         public Vector2I Size { get; set; } = new(1920, 1080);
 
@@ -1028,6 +1151,9 @@ public sealed class GodotSettingsAdapterTests
         {
             MaxFps = maxFps;
         }
+
+        /// <inheritdoc />
+        public Vector2I GetScaleTargetSize() => ScaleTargetSize ?? Size;
 
         /// <inheritdoc />
         public float GetContentScaleFactor() => ContentScaleFactor;
