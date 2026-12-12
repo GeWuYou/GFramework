@@ -459,7 +459,7 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
-    ///     验证重复应用全屏不会产生多余窗口变更，且窗口模式下非法非正分辨率不会覆盖现有窗口尺寸。
+    ///     验证重复应用相同全屏模式不会产生多余窗口变更，且窗口模式下非法非正分辨率不会覆盖现有窗口尺寸。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
@@ -467,7 +467,7 @@ public sealed class GodotSettingsAdapterTests
     {
         var graphicsData = new GraphicsSettings
         {
-            Fullscreen = true,
+            WindowMode = WindowDisplayMode.BorderlessFullscreen,
             ResolutionWidth = 1920,
             ResolutionHeight = 1080,
         };
@@ -475,7 +475,7 @@ public sealed class GodotSettingsAdapterTests
         model.Setup(static m => m.GetData<GraphicsSettings>()).Returns(graphicsData);
         var backend = new FakeDisplayBackend
         {
-            Mode = DisplayServer.WindowMode.ExclusiveFullscreen,
+            Mode = DisplayServer.WindowMode.Fullscreen,
             Size = new Vector2I(1280, 720),
             PrimaryScreenSize = new Vector2I(1920, 1080),
         };
@@ -484,12 +484,290 @@ public sealed class GodotSettingsAdapterTests
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.That(backend.MutationCount, Is.Zero);
 
+        graphicsData.WindowMode = WindowDisplayMode.ExclusiveFullscreen;
+        backend.Mode = DisplayServer.WindowMode.ExclusiveFullscreen;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.That(backend.MutationCount, Is.Zero);
+
         backend.Mode = DisplayServer.WindowMode.Windowed;
         graphicsData.Fullscreen = false;
         graphicsData.ResolutionWidth = 0;
         graphicsData.ResolutionHeight = -100;
         await adapter.ApplyAsync().ConfigureAwait(false);
-        Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.BorderlessMutationCount, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    ///     验证安全屏幕索引解析与窗口模式映射的边界条件。
+    /// </summary>
+    [Test]
+    public void GodotGraphicsSettings_StaticHelpers_ShouldHandleScreenAndModeBoundaries()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(0, 0, 0), Is.EqualTo(-1));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(-1, 0, 0), Is.EqualTo(-1));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(0, 0, 2), Is.EqualTo(0));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(1, 0, 2), Is.EqualTo(1));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(-1, 1, 2), Is.EqualTo(1));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(5, 1, 2), Is.EqualTo(1));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(-1, -1, 2), Is.EqualTo(0));
+            Assert.That(GodotGraphicsSettings.ResolveSafeScreenIndex(4, 3, 2), Is.EqualTo(0));
+            Assert.That(
+                GodotGraphicsSettings.ResolveTargetWindowMode(WindowDisplayMode.Windowed),
+                Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(
+                GodotGraphicsSettings.ResolveTargetWindowMode(WindowDisplayMode.BorderlessFullscreen),
+                Is.EqualTo(DisplayServer.WindowMode.Fullscreen));
+            Assert.That(
+                GodotGraphicsSettings.ResolveTargetWindowMode(WindowDisplayMode.ExclusiveFullscreen),
+                Is.EqualTo(DisplayServer.WindowMode.ExclusiveFullscreen));
+        });
+    }
+
+    /// <summary>
+    ///     验证无可用屏幕（<c>screenCount == 0</c>）时跳过全部原生窗口与屏幕查询操作，且仍应用帧率上限、垂直同步与缩放回调。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WhenScreenCountIsZero_ShouldSkipWindowMutationsAndScreenQueries()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.BorderlessFullscreen,
+            ResolutionWidth = 1600,
+            ResolutionHeight = 900,
+            VSync = false,
+            MaxFps = 120,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            ScreenCount = 0,
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+        };
+        Vector2I? notifiedSize = null;
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ResolveContentScaleFactor = static (_, _) => 1.1f,
+            OnApplied = (size, _) => notifiedSize = size,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.MutationCount, Is.Zero);
+            Assert.That(backend.ScreenQueryCount, Is.Zero);
+            Assert.That(backend.MaxFps, Is.EqualTo(120));
+            Assert.That(backend.VsyncMode, Is.EqualTo(DisplayServer.VSyncMode.Disabled));
+            Assert.That(backend.ContentScaleFactor, Is.EqualTo(1.1f).Within(0.001f));
+            Assert.That(notifiedSize, Is.EqualTo(new Vector2I(1280, 720)));
+        });
+    }
+
+    /// <summary>
+    ///     验证三态全屏切换绝不触发无边框标志变更，支持独占全屏与无边框全屏互切，且保留原始窗口化几何快照。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_ShouldSwitchBetweenFullscreenModesWithoutBorderlessFlagAndPreserveWindowedSnapshot()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.BorderlessFullscreen,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            Position = new Vector2I(140, 90),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Fullscreen));
+            Assert.That(backend.BorderlessMutationCount, Is.Zero);
+        });
+
+        graphicsData.WindowMode = WindowDisplayMode.ExclusiveFullscreen;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.ExclusiveFullscreen));
+            Assert.That(backend.BorderlessMutationCount, Is.Zero);
+        });
+
+        graphicsData.WindowMode = WindowDisplayMode.BorderlessFullscreen;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Fullscreen));
+            Assert.That(backend.BorderlessMutationCount, Is.Zero);
+        });
+
+        graphicsData.WindowMode = WindowDisplayMode.Windowed;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Mode, Is.EqualTo(DisplayServer.WindowMode.Windowed));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(140, 90)));
+            Assert.That(backend.BorderlessMutationCount, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    ///     验证窗口化模式下重复应用相同配置具有幂等性，且仅当无边框标志为开启状态时才执行一次清除。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WindowedApply_ShouldBeIdempotentAndClearBorderlessOnlyWhenSet()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.Windowed,
+            ResolutionWidth = 1600,
+            ResolutionHeight = 900,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Borderless = true,
+            Size = new Vector2I(1280, 720),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        var mutationsAfterFirstApply = backend.MutationCount;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Borderless, Is.False);
+            Assert.That(backend.BorderlessMutationCount, Is.EqualTo(1));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1600, 900)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(160, 90)));
+        });
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.MutationCount, Is.EqualTo(mutationsAfterFirstApply));
+            Assert.That(backend.BorderlessMutationCount, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    ///     验证启用 <see cref="GodotGraphicsSettingsOptions.ClampWindowSizeToUsableRect" /> 时按目标屏幕可用区域夹取并偏移居中，
+    ///     且在可用区尺寸无效时安全回退为仅设置目标尺寸。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WithClampWindowSizeToUsableRect_ShouldClampAndCenterWithinUsableRect()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.Windowed,
+            ResolutionWidth = 2560,
+            ResolutionHeight = 1440,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            ScreenCount = 2,
+            CurrentScreen = 5,
+            PrimaryScreen = 1,
+            ScreenUsableRects = new Dictionary<int, Rect2I>
+            {
+                [0] = new Rect2I(0, 0, 1920, 1040),
+                [1] = new Rect2I(1920, 40, 1600, 900),
+            },
+        };
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ClampWindowSizeToUsableRect = true,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.LastQueriedScreen, Is.EqualTo(1));
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1600, 900)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(1920, 40)));
+        });
+
+        // 切换到较小目标分辨率以验证非零原点可用区内的居中计算。
+        graphicsData.ResolutionWidth = 1280;
+        graphicsData.ResolutionHeight = 720;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(2080, 130)));
+        });
+
+        // 当可用区尺寸非正时安全回退为仅设置尺寸而不更新位置。
+        backend.ScreenUsableRects[1] = new Rect2I(0, 0, 0, 0);
+        var posBeforeInvalidRect = backend.Position;
+        graphicsData.ResolutionWidth = 1440;
+        graphicsData.ResolutionHeight = 810;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1440, 810)));
+            Assert.That(backend.Position, Is.EqualTo(posBeforeInvalidRect));
+        });
+    }
+
+    /// <summary>
+    ///     验证启用 <see cref="GodotGraphicsSettingsOptions.SkipWindowGeometry" /> 时跳过全部窗口几何与垂直同步修改，
+    ///     但仍安全应用非负 <see cref="GraphicsSettings.MaxFps" />。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WithSkipWindowGeometry_ShouldSkipNativeWindowAndVsyncButApplyMaxFps()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.ExclusiveFullscreen,
+            ResolutionWidth = 1600,
+            ResolutionHeight = 900,
+            VSync = true,
+            MaxFps = -30,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+        };
+        var options = new GodotGraphicsSettingsOptions
+        {
+            SkipWindowGeometry = true,
+            ApplyScaleInEmbeddedWindow = true,
+            ResolveContentScaleFactor = static (_, _) => 1.5f,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.MutationCount, Is.Zero);
+            Assert.That(backend.VsyncMode, Is.Null);
+            Assert.That(backend.MaxFps, Is.EqualTo(0));
+            Assert.That(backend.ContentScaleFactor, Is.EqualTo(1f).Within(0.001f));
+        });
     }
 
     /// <summary>
@@ -613,6 +891,57 @@ public sealed class GodotSettingsAdapterTests
         /// <summary>获取或设置主显示器的模拟像素尺寸。</summary>
         public Vector2I PrimaryScreenSize { get; set; } = new(1920, 1080);
 
+        /// <summary>获取或设置模拟的可用屏幕数量。</summary>
+        public int ScreenCount { get; set; } = 1;
+
+        /// <summary>获取或设置当前窗口所在屏幕下标。</summary>
+        public int CurrentScreen
+        {
+            get; set;
+        }
+
+        /// <summary>获取或设置主屏幕下标。</summary>
+        public int PrimaryScreen
+        {
+            get; set;
+        }
+
+        /// <summary>可选按屏幕下标配置的可用区矩形映射。</summary>
+        public Dictionary<int, Rect2I>? ScreenUsableRects
+        {
+            get; set;
+        }
+
+        /// <summary>获取最近一次查询可用区时使用的屏幕下标。</summary>
+        public int? LastQueriedScreen
+        {
+            get; private set;
+        }
+
+        /// <summary>获取可用区屏幕查询次数。</summary>
+        public int ScreenQueryCount
+        {
+            get; private set;
+        }
+
+        /// <summary>获取无边框标志被修改的总次数。</summary>
+        public int BorderlessMutationCount
+        {
+            get; private set;
+        }
+
+        /// <summary>获取最近一次写入的垂直同步模式。</summary>
+        public DisplayServer.VSyncMode? VsyncMode
+        {
+            get; private set;
+        }
+
+        /// <summary>获取最近一次写入的最大帧率上限。</summary>
+        public int? MaxFps
+        {
+            get; private set;
+        }
+
         /// <summary>获取窗口变更操作被调用的总次数。</summary>
         public int MutationCount
         {
@@ -626,6 +955,28 @@ public sealed class GodotSettingsAdapterTests
         public bool IsEmbeddedWindow() => Embedded;
 
         /// <inheritdoc />
+        public int GetScreenCount() => ScreenCount;
+
+        /// <inheritdoc />
+        public int GetCurrentScreen() => CurrentScreen;
+
+        /// <inheritdoc />
+        public int GetPrimaryScreen() => PrimaryScreen;
+
+        /// <inheritdoc />
+        public Rect2I GetScreenUsableRect(int screen)
+        {
+            ScreenQueryCount++;
+            LastQueriedScreen = screen;
+            if (ScreenUsableRects is not null && ScreenUsableRects.TryGetValue(screen, out var rect))
+            {
+                return rect;
+            }
+
+            return new Rect2I(Vector2I.Zero, PrimaryScreenSize);
+        }
+
+        /// <inheritdoc />
         public DisplayServer.WindowMode GetWindowMode() => Mode;
 
         /// <inheritdoc />
@@ -635,9 +986,13 @@ public sealed class GodotSettingsAdapterTests
         public Vector2I GetWindowPosition() => Position;
 
         /// <inheritdoc />
+        public bool GetWindowBorderless() => Borderless;
+
+        /// <inheritdoc />
         public void SetWindowBorderless(bool borderless)
         {
             MutationCount++;
+            BorderlessMutationCount++;
             Borderless = borderless;
         }
 
@@ -663,7 +1018,16 @@ public sealed class GodotSettingsAdapterTests
         }
 
         /// <inheritdoc />
-        public Vector2I GetPrimaryScreenSize() => PrimaryScreenSize;
+        public void SetVsyncMode(DisplayServer.VSyncMode mode)
+        {
+            VsyncMode = mode;
+        }
+
+        /// <inheritdoc />
+        public void SetMaxFps(int maxFps)
+        {
+            MaxFps = maxFps;
+        }
 
         /// <inheritdoc />
         public float GetContentScaleFactor() => ContentScaleFactor;

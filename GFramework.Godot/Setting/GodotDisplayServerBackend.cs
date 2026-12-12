@@ -9,8 +9,9 @@ namespace GFramework.Godot.Setting;
 /// <summary>
 ///     基于 Godot 原生 <see cref="DisplayServer" /> 与主 <see cref="SceneTree" /> 的默认显示后端实现。
 /// </summary>
+/// <param name="targetWindow">可选显式目标窗口引用，用于嵌入式窗口检测与缩放因子读写。</param>
 [ExcludeFromCodeCoverage(Justification = "Invokes Godot DisplayServer and SceneTree in live Godot runtime.")]
-internal sealed class GodotDisplayServerBackend : IGodotDisplayBackend
+internal sealed class GodotDisplayServerBackend(Window? targetWindow = null) : IGodotDisplayBackend
 {
     /// <inheritdoc />
     public bool IsHeadless()
@@ -22,7 +23,37 @@ internal sealed class GodotDisplayServerBackend : IGodotDisplayBackend
     public bool IsEmbeddedWindow()
     {
         return Engine.IsEmbeddedInEditor()
+               || (targetWindow is not null && GodotObject.IsInstanceValid(targetWindow) && targetWindow.IsEmbedded())
                || (Engine.GetMainLoop() is SceneTree { Root: { } root } && root.IsEmbedded());
+    }
+
+    /// <inheritdoc />
+    public int GetScreenCount()
+    {
+        return DisplayServer.GetScreenCount();
+    }
+
+    /// <inheritdoc />
+    public int GetCurrentScreen()
+    {
+        return DisplayServer.WindowGetCurrentScreen();
+    }
+
+    /// <inheritdoc />
+    public int GetPrimaryScreen()
+    {
+        return DisplayServer.GetPrimaryScreen();
+    }
+
+    /// <inheritdoc />
+    public Rect2I GetScreenUsableRect(int screen)
+    {
+        var screenCount = DisplayServer.GetScreenCount();
+        var safeScreen = GodotGraphicsSettings.ResolveSafeScreenIndex(
+            screen,
+            DisplayServer.GetPrimaryScreen(),
+            screenCount);
+        return safeScreen >= 0 ? DisplayServer.ScreenGetUsableRect(safeScreen) : default;
     }
 
     /// <inheritdoc />
@@ -41,6 +72,12 @@ internal sealed class GodotDisplayServerBackend : IGodotDisplayBackend
     public Vector2I GetWindowPosition()
     {
         return DisplayServer.WindowGetPosition();
+    }
+
+    /// <inheritdoc />
+    public bool GetWindowBorderless()
+    {
+        return DisplayServer.WindowGetFlag(DisplayServer.WindowFlags.Borderless);
     }
 
     /// <inheritdoc />
@@ -68,26 +105,39 @@ internal sealed class GodotDisplayServerBackend : IGodotDisplayBackend
     }
 
     /// <inheritdoc />
-    public Vector2I GetPrimaryScreenSize()
+    public void SetVsyncMode(DisplayServer.VSyncMode mode)
     {
-        var screen = DisplayServer.GetPrimaryScreen();
-        return DisplayServer.ScreenGetSize(screen);
+        DisplayServer.WindowSetVsyncMode(mode);
+    }
+
+    /// <inheritdoc />
+    public void SetMaxFps(int maxFps)
+    {
+        Engine.MaxFps = Math.Max(0, maxFps);
     }
 
     /// <inheritdoc />
     public float GetContentScaleFactor()
     {
-        return Engine.GetMainLoop() is SceneTree { Root: { } root }
-            ? root.ContentScaleFactor
-            : 1f;
+        return ResolveTargetWindow() is { } window ? window.ContentScaleFactor : 1f;
     }
 
     /// <inheritdoc />
     public void SetContentScaleFactor(float factor)
     {
-        if (Engine.GetMainLoop() is SceneTree { Root: { } root })
+        if (ResolveTargetWindow() is { } window)
         {
-            root.ContentScaleFactor = factor;
+            window.ContentScaleFactor = factor;
         }
+    }
+
+    private Window? ResolveTargetWindow()
+    {
+        if (targetWindow is not null && GodotObject.IsInstanceValid(targetWindow))
+        {
+            return targetWindow;
+        }
+
+        return Engine.GetMainLoop() is SceneTree { Root: { } root } ? root : null;
     }
 }
