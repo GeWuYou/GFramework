@@ -28,6 +28,26 @@ class RuntimeTests(unittest.TestCase):
         self.data = runtime.started(self.root, process, session_id=11)
         self.instance = self.data["instance"]
 
+    def test_unverified_supervisor_cannot_adopt_processes(self):
+        self.table.return_value = {12: (77, "102")}
+        data = {**self.data, "supervisor_pid": 77, "session_id": None}
+        self.assertEqual(runtime.live_processes(data), {11: "101"})
+
+    def test_surviving_windows_child_cannot_follow_reused_parent_pid(self):
+        # Parent PID 11 has a new creation time of 101. The older process still
+        # reports 11 as parent, but neither it nor its subtree belongs to us.
+        self.table.return_value = {
+            11: (1, "101"), 12: (11, "99"), 13: (12, "102"),
+            14: (11, "104"), 15: (14, "103"), 16: (14, "105"),
+        }
+        self.identities.update({12: "99", 13: "102", 14: "104", 15: "103", 16: "105"})
+        with patch.object(runtime.sys, "platform", "win32"):
+            result = runtime.refresh(self.root, self.data)
+            self.assertEqual({entry["pid"] for entry in result["children"]}, {14, 16})
+            with patch.object(runtime, "_terminate_owned", side_effect=lambda pid, _: self.identities.pop(pid)):
+                runtime.stop(self.root, self.instance)
+        self.assertEqual(self.identities, {12: "99", 13: "102", 15: "103"})
+
     def test_reused_leader_does_not_grant_new_session_ownership(self):
         self.identities[11] = "202"
         self.table.return_value = {11: (1, "202"), 12: (11, "203")}

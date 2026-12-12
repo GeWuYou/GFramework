@@ -26,14 +26,21 @@ public static class GodotRuntimeExtensions
     /// <returns>包含运行时模块的原集合。</returns>
     /// <exception cref="InvalidOperationException">UI 或场景等服务已单独注册。</exception>
     /// <exception cref="ArgumentNullException">服务集合、调度器、路由、场景工厂或原生根节点为空引用。</exception>
-    /// <remarks>在唯一组合根中配置一次。不得同时单独登记 UI 或场景服务，注册后由 GameRuntimeModule 按生命周期顺序停止各项服务。</remarks>
+    /// <remarks>在唯一组合根中配置一次。不得同时单独登记 UI 或场景服务，注册冲突不会留下部分服务。注册后由 GameRuntimeModule 按生命周期顺序停止各项服务。</remarks>
     public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
         IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
         ISceneTransitionCurtain? curtain = null, bool skipAnimation = false)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.AddSingleton(dispatcher);
-        return services.AddModule(new GameRuntimeModule(dispatcher, runtime =>
+        // 先在描述符副本上执行模块自身的校验。任一登记被拒绝时，调用方可继续使用原集合。
+        IServiceCollection pending = new ServiceCollection();
+        foreach (var descriptor in services)
+        {
+            pending.Add(descriptor);
+        }
+
+        pending.AddSingleton(dispatcher);
+        pending.AddModule(new GameRuntimeModule(dispatcher, runtime =>
         {
             runtime.AddGameUi(routes, uiRoot, dispatcher);
             runtime.AddGameScenes(scenes, sceneRoot, dispatcher);
@@ -42,5 +49,12 @@ public static class GodotRuntimeExtensions
                 runtime.AddSceneTransitionCoordinator(curtain, skipAnimation, dispatcher);
             }
         }));
+
+        for (var index = services.Count; index < pending.Count; index++)
+        {
+            services.Add(pending[index]);
+        }
+
+        return services;
     }
 }

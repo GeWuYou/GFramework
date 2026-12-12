@@ -228,7 +228,9 @@ def live_processes(data: dict) -> dict[int, str]:
     if data.get("session_id") or data.get("supervisor_pid"):
         table = process_table()
         supervisor = data.get("supervisor_pid")
-        supervised = supervisor and table.get(supervisor, (None, None))[1] == data.get("supervisor_identity")
+        supervisor_birth = data.get("supervisor_identity")
+        supervised = (supervisor and supervisor_birth
+                      and table.get(supervisor, (None, None))[1] == supervisor_birth)
         leader = data.get("pid")
         # Session membership is evidence only while the recorded leader can still
         # be verified. Once gone, rely on recorded children or the live supervisor.
@@ -244,7 +246,7 @@ def live_processes(data: dict) -> dict[int, str]:
                 except ProcessLookupError:
                     continue
             if (supervised and parent == supervisor and data.get("process_identity")
-                    and int(identity) >= int(data["process_identity"])):
+                    and int(identity) >= max(int(data["process_identity"]), int(supervisor_birth))):
                 live[pid] = identity
     return live
 
@@ -305,8 +307,16 @@ def refresh(root: Path, data: dict) -> dict:
         while changed:
             changed = False
             for pid, (parent, identity) in table.items():
-                if pid not in owned and parent in owned and table.get(parent, (None, None))[1] == owned[parent]:
-                    owned[pid] = identity; changed = True
+                if pid in owned or parent not in owned:
+                    continue
+                # Windows keeps the original parent PID after exit. A surviving
+                # child can predate the process now occupying that PID. Check
+                # every edge, including grandchildren, before recording it.
+                parent_birth = owned[parent]
+                if table.get(parent, (None, None))[1] != parent_birth or int(identity) < int(parent_birth):
+                    continue
+                owned[pid] = identity
+                changed = True
         children = {item["pid"]: item["identity"] for item in current.get("children", [])
                     if live.get(item["pid"]) == item["identity"]}
         children.update({pid: identity for pid, identity in owned.items() if pid != current.get("pid")})
