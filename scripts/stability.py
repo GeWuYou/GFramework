@@ -93,14 +93,18 @@ async def native_round(binary, project, output, iteration):
                 if not match:
                     raise RuntimeError("Missing isolated continuation identity")
                 flag = "--modding-smoke-continue=" + match[1]
-            line = next(line for line in text.splitlines() if line.startswith("DODGE_COUNTERS "))
-            nodes, orphans, tweens, resources = map(int, line.split()[1:])
-            record = dict(iteration=iteration, stage=stage, nodes=nodes, orphans=orphans,
-                          tweens=tweens, resources=resources)
+            checkpoints = {}
+            for line in text.splitlines():
+                if line.startswith("DODGE_COUNTERS "):
+                    _, phase, nodes, orphans, tweens, resources = line.split()
+                    checkpoints[phase] = dict(nodes=int(nodes), orphans=int(orphans),
+                                              tweens=int(tweens), resources=int(resources))
+            record = dict(iteration=iteration, stage=stage, before=checkpoints["BEFORE"],
+                          drained=checkpoints["DRAINED"])
             with (output / "native.jsonl").open("a", encoding="utf-8") as log:
                 print(json.dumps(record), file=log)
-            if orphans:
-                raise RuntimeError(f"Godot orphan nodes at stage {stage}: {orphans}")
+            if record["drained"]["orphans"]:
+                raise RuntimeError(f"Godot orphan nodes after native drain: {record}")
 
 
 async def isolated(args, project, stop, totals):

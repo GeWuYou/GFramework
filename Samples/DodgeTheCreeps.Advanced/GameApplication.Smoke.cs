@@ -311,11 +311,21 @@ public partial class GameApplication
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    /// <summary>Only the sample's smoke process reports counters, including deferred frees after native drain.</summary>
+    internal void ReportSmokeCounters(string phase)
+    {
+        if (!_smokeMode)
+            return;
+        var tree = GetTree();
+        var orphans = Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount);
+        var resources = Performance.GetMonitor(Performance.Monitor.ObjectResourceCount);
+        GD.Print(string.Create(CultureInfo.InvariantCulture, $"DODGE_COUNTERS {phase} {tree.GetNodeCount()} {orphans} {tree.GetProcessedTweens().Count} {resources}"));
+    }
+
     /// <summary>Publishes a machine-readable result and performs normal asynchronous shutdown.</summary>
     private void FinishSmoke(bool passed)
     {
-        // Capture at a consistent checkpoint before normal shutdown. Counters are local to this process.
-        GD.Print(string.Create(CultureInfo.InvariantCulture, $"DODGE_COUNTERS {GetTree().GetNodeCount()} {Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount)} {GetTree().GetProcessedTweens().Count} {Performance.GetMonitor(Performance.Monitor.ObjectResourceCount)}"));
+        ReportSmokeCounters("BEFORE");
         GD.Print("DODGE_SMOKE_RESULT " + (passed ? "PASS" : "FAIL"));
         if (!passed)
             System.Environment.ExitCode = 1;
