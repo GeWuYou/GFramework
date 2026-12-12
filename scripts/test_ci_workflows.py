@@ -715,6 +715,186 @@ class ReleaseTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(proc.returncode, 0)
 
+    def test_publish_docs_workflow_splits_build_and_deploy_and_waits_for_artifact(self):
+        workflow = (ROOT / ".github/workflows/publish-docs.yml").read_text(encoding="utf-8")
+
+        header, jobs_body = workflow.split("\njobs:\n", 1)
+        self.assertIn("permissions:\n  contents: read", header)
+        self.assertNotIn("pages: write", header)
+        self.assertNotIn("id-token: write", header)
+        self.assertNotIn("\n  build-and-deploy:\n", jobs_body)
+
+        self.assertIn("\n  build:\n", jobs_body)
+        self.assertIn("\n  deploy:\n", jobs_body)
+        build_block, deploy_block = jobs_body.split("\n  build:\n", 1)[1].split("\n  deploy:\n", 1)
+
+        self.assertIn("needs: version", build_block)
+        self.assertIn("if: needs.version.outputs.docs == 'true' || github.event_name == 'workflow_dispatch'", build_block)
+        self.assertIn("pages: read", build_block)
+        self.assertIn("artifact_id: ${{ steps.upload.outputs.artifact_id }}", build_block)
+        self.assertIn("id: upload", build_block)
+        self.assertIn("uses: actions/upload-pages-artifact@v5", build_block)
+        self.assertNotIn("actions/deploy-pages@", build_block)
+        self.assertNotIn("environment:", build_block)
+
+        self.assertIn("needs: build", deploy_block)
+        self.assertIn("actions: read", deploy_block)
+        self.assertIn("pages: write", deploy_block)
+        self.assertIn("id-token: write", deploy_block)
+        self.assertIn("environment:\n      name: github-pages", deploy_block)
+        self.assertNotIn("actions/upload-pages-artifact@", deploy_block)
+        self.assertLess(
+            deploy_block.index("- name: Wait for Pages artifact metadata"),
+            deploy_block.index("uses: actions/deploy-pages@v5"),
+        )
+
+        match = re.search(
+            r"(?ms)^      - name: Wait for Pages artifact metadata\n.*?^        run: \|\n((?:          [^\n]*\n|\n)+)",
+            workflow,
+        )
+        self.assertIsNotNone(match, "Wait for Pages artifact metadata run block not found")
+        wait_script = textwrap.dedent(match.group(1))
+
+        artifacts_path = "/repos/GeWuYou/GFramework/actions/runs/48854285291/artifacts?name=github-pages&per_page=100"
+        mock_state = {
+            "list_pages": {},
+            "ref_status": 200,
+            "ref_body": b"{}",
+            "post_actions": {},
+            "cancelled_paths": [],
+            "requests": [],
+            "on_list": None,
+        }
+        server, thread, base_url = _start_mock_actions_server(mock_state)
+        try:
+            def run_wait(responses: list, expected_id: str = "16559688752") -> subprocess.CompletedProcess[str]:
+                mock_state["requests"].clear()
+                queue = list(responses)
+                mock_state["list_pages"] = {artifacts_path: queue.pop(0)}
+
+                def advance(_path: str) -> None:
+                    if queue:
+                        mock_state["list_pages"][artifacts_path] = queue.pop(0)
+
+                mock_state["on_list"] = advance
+                env = {
+                    **os.environ,
+                    "no_proxy": "127.0.0.1,localhost",
+                    "NO_PROXY": "127.0.0.1,localhost",
+                    "GITHUB_API_URL": base_url,
+                    "GITHUB_REPOSITORY": "GeWuYou/GFramework",
+                    "GITHUB_TOKEN": "test-token",
+                    "GITHUB_RUN_ID": "48854285291",
+                    "ARTIFACT_NAME": "github-pages",
+                    "EXPECTED_ARTIFACT_ID": expected_id,
+                    "ARTIFACT_WAIT_DELAYS": "0 0",
+                }
+                return subprocess.run(["bash", "-c", wait_script], env=env, capture_output=True, text=True)
+
+            active_artifact = (
+                200,
+                json.dumps(
+                    {
+                        "total_count": 1,
+                        "artifacts": [{"id": 16559688752, "name": "github-pages", "expired": False}],
+                    }
+                ).encode("utf-8"),
+                {},
+            )
+            empty_artifacts = (200, json.dumps({"total_count": 0, "artifacts": []}).encode("utf-8"), {})
+            expired_artifact = (
+                200,
+                json.dumps(
+                    {
+                        "total_count": 1,
+                        "artifacts": [{"id": 111, "name": "github-pages", "expired": True}],
+                    }
+                ).encode("utf-8"),
+                {},
+            )
+
+            # 1. Immediate visibility matching expected artifact ID
+            res_ok = run_wait([active_artifact])
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+            self.assertEqual(mock_state["requests"], [("GET", artifacts_path)])
+            self.assertIn("Verified Pages artifact github-pages (id=16559688752) is visible", res_ok.stdout)
+            self.assertNotIn("::warning::", res_ok.stdout)
+
+            # 2. Delayed visibility across empty + expired responses before active artifact appears
+            res_delayed = run_wait([empty_artifacts, expired_artifact, active_artifact])
+            self.assertEqual(res_delayed.returncode, 0, res_delayed.stdout + res_delayed.stderr)
+            self.assertEqual(len(mock_state["requests"]), 3)
+            self.assertIn("on attempt 3/3.", res_delayed.stdout)
+            self.assertNotIn("::warning::", res_delayed.stdout)
+
+            # 3. Empty EXPECTED_ARTIFACT_ID accepts single active artifact
+            res_no_id = run_wait([active_artifact], expected_id="")
+            self.assertEqual(res_no_id.returncode, 0, res_no_id.stdout + res_no_id.stderr)
+            self.assertEqual(len(mock_state["requests"]), 1)
+            self.assertIn("Verified Pages artifact github-pages (id=16559688752)", res_no_id.stdout)
+
+            # 4. Duplicate active artifacts stop immediately and delegate validation to deploy-pages
+            dup_artifacts = (
+                200,
+                json.dumps(
+                    {
+                        "total_count": 2,
+                        "artifacts": [
+                            {"id": 16559688752, "name": "github-pages", "expired": False},
+                            {"id": 16559688753, "name": "github-pages", "expired": False},
+                        ],
+                    }
+                ).encode("utf-8"),
+                {},
+            )
+            res_dup = run_wait([dup_artifacts])
+            self.assertEqual(res_dup.returncode, 0, res_dup.stdout + res_dup.stderr)
+            self.assertEqual(len(mock_state["requests"]), 1)
+            self.assertIn("::warning::Found 2 active github-pages artifacts", res_dup.stdout)
+
+            # 5. Mismatched artifact ID retries all attempts then warns without blocking deploy-pages
+            wrong_id_artifact = (
+                200,
+                json.dumps(
+                    {
+                        "total_count": 1,
+                        "artifacts": [{"id": 99999, "name": "github-pages", "expired": False}],
+                    }
+                ).encode("utf-8"),
+                {},
+            )
+            res_mismatch = run_wait([wrong_id_artifact, wrong_id_artifact, wrong_id_artifact])
+            self.assertEqual(res_mismatch.returncode, 0, res_mismatch.stdout + res_mismatch.stderr)
+            self.assertEqual(len(mock_state["requests"]), 3)
+            self.assertIn("::warning::Artifact github-pages was not confirmed", res_mismatch.stdout)
+
+            # 6. Non-retryable HTTP 403 exits early with warning without blocking deploy-pages
+            res_403 = run_wait([(403, b'{"message":"forbidden"}', {})])
+            self.assertEqual(res_403.returncode, 0, res_403.stdout + res_403.stderr)
+            self.assertEqual(len(mock_state["requests"]), 1)
+            self.assertIn("::warning::Artifact readiness check returned HTTP 403", res_403.stdout)
+
+            # 7. Transient HTTP 503 retries and succeeds on attempt 2
+            res_503 = run_wait([(503, b'{"message":"unavailable"}', {}), active_artifact])
+            self.assertEqual(res_503.returncode, 0, res_503.stdout + res_503.stderr)
+            self.assertEqual(len(mock_state["requests"]), 2)
+            self.assertIn("on attempt 2/3.", res_503.stdout)
+
+            # 8. Transport drop and malformed JSON warn and proceed to deploy-pages
+            res_drop = run_wait(["drop"])
+            self.assertEqual(res_drop.returncode, 0, res_drop.stdout + res_drop.stderr)
+            self.assertEqual(len(mock_state["requests"]), 3)
+            self.assertRegex(res_drop.stdout, r"::warning::Failed to query artifact metadata.*curl_exit=[1-9]\d*")
+
+            res_bad_json = run_wait([(200, b"not-json", {})])
+            self.assertEqual(res_bad_json.returncode, 0, res_bad_json.stdout + res_bad_json.stderr)
+            self.assertEqual(len(mock_state["requests"]), 1)
+            self.assertIn("::warning::Failed to parse artifact metadata response", res_bad_json.stdout)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
 
 if __name__ == "__main__":
     unittest.main()

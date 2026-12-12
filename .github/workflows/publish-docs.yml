@@ -15,14 +15,10 @@ on:
   workflow_dispatch:
 
 # 权限配置
-# 配置工作流所需的权限：
+# 默认按最小权限收窄工作流级令牌，仅在需要页面部署的作业内授予写权限：
 # - contents: read（读取仓库内容）
-# - pages: write（写入 GitHub Pages）
-# - id-token: write（写入身份令牌）
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # 并发控制配置
 # 设置并发组为 "pages"，并且不允许取消正在进行的任务
@@ -43,8 +39,8 @@ jobs:
       - id: tag
         run: python3 scripts/ci_release_tag.py
 
-  # 构建和部署任务
-  build-and-deploy:
+  # 构建并上传 Pages 产物，与部署拆分为独立作业以避免同作业内产物元数据竞态
+  build:
     # 条件判断：仅当推送的是正式版本标签（不包含预发布标识）或手动触发时执行
     needs: version
     if: needs.version.outputs.docs == 'true' || github.event_name == 'workflow_dispatch'
@@ -52,10 +48,12 @@ jobs:
     # 指定运行环境为最新版 Ubuntu
     runs-on: ubuntu-latest
 
-    # 环境配置
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: read
+
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact_id }}
 
     # 步骤定义
     steps:
@@ -82,7 +80,7 @@ jobs:
       - name: Build VitePress
         working-directory: docs
         run: bun run build
-      
+
       # 生成 LLM 索引文件
       - name: Make docs LLM ready
         uses: demodrive-ai/llms-txt-action@v1
@@ -107,12 +105,113 @@ jobs:
           fi
 
           echo "Generated $md_count markdown files for LLM ingestion."
-      
+
       # 上传构建产物作为 Pages 部署工件
       - name: Upload Pages Artifact
+        id: upload
         uses: actions/upload-pages-artifact@v5
         with:
           path: docs/.vitepress/dist
+
+  # 独立部署任务：隔离构建凭证并允许失败时仅重跑部署而不重复上传产物
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+
+    # 环境配置
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      # 等待 GitHub Actions 产物元数据索引可见，缓解最终一致性导致的偶发找不到产物错误
+      - name: Wait for Pages artifact metadata
+        env:
+          GITHUB_API_URL: ${{ github.api_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          ARTIFACT_NAME: github-pages
+          EXPECTED_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          response_file="$(mktemp)"
+          trap 'rm -f "${response_file}"' EXIT
+
+          artifact_name="${ARTIFACT_NAME:-github-pages}"
+          expected_id="${EXPECTED_ARTIFACT_ID:-}"
+          delays_str="${ARTIFACT_WAIT_DELAYS-1 2 4 8}"
+          retry_delays=()
+          if [ -n "${delays_str}" ]; then
+            read -r -a retry_delays <<< "${delays_str}"
+          fi
+          max_attempts=$(( ${#retry_delays[@]} + 1 ))
+          api_url="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts"
+
+          for (( attempt = 1; attempt <= max_attempts; attempt++ )); do
+            fetch_rc=0
+            http_status="$(
+              curl -sS --connect-timeout 10 --max-time 30 --get \
+                --data-urlencode "name=${artifact_name}" \
+                --data-urlencode "per_page=100" \
+                -o "${response_file}" -w "%{http_code}" \
+                -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                "${api_url}"
+            )" || fetch_rc=$?
+
+            if [ "${fetch_rc}" -eq 0 ] && [ "${http_status}" = "200" ]; then
+              if ! jq -e 'type == "object" and (.artifacts | type == "array")' "${response_file}" >/dev/null 2>&1; then
+                echo "::warning::Failed to parse artifact metadata response for ${artifact_name} (attempt ${attempt}/${max_attempts}); proceeding to deploy-pages."
+                exit 0
+              fi
+
+              active_count="$(
+                jq -r --arg name "${artifact_name}" \
+                  '[.artifacts[] | select(type == "object" and .name == $name and (.expired != true))] | length' \
+                  "${response_file}"
+              )"
+              if [ "${active_count}" -gt 1 ]; then
+                echo "::warning::Found ${active_count} active ${artifact_name} artifacts in run ${GITHUB_RUN_ID}; delegating duplicate validation to deploy-pages."
+                exit 0
+              fi
+
+              if [ "${active_count}" -eq 1 ]; then
+                found_id="$(
+                  jq -r --arg name "${artifact_name}" \
+                    '(([.artifacts[] | select(type == "object" and .name == $name and (.expired != true))][0].id // "") | tostring)' \
+                    "${response_file}"
+                )"
+                if [ -z "${expected_id}" ] || [ "${found_id}" = "${expected_id}" ]; then
+                  echo "Verified Pages artifact ${artifact_name} (id=${found_id:-<unknown>}) is visible in GitHub Actions API on attempt ${attempt}/${max_attempts}."
+                  exit 0
+                fi
+                echo "Attempt ${attempt}/${max_attempts}: found ${artifact_name} artifact id=${found_id:-<missing>}, expected id=${expected_id}."
+              else
+                echo "Attempt ${attempt}/${max_attempts}: artifact ${artifact_name} not yet visible in GitHub Actions API."
+              fi
+            elif [ "${fetch_rc}" -eq 0 ] && [[ "${http_status}" =~ ^4[0-9][0-9]$ ]] && [ "${http_status}" != "408" ] && [ "${http_status}" != "429" ]; then
+              echo "::warning::Artifact readiness check returned HTTP ${http_status} for ${artifact_name}; proceeding to deploy-pages."
+              exit 0
+            else
+              echo "::warning::Failed to query artifact metadata for ${artifact_name} on attempt ${attempt}/${max_attempts} (curl_exit=${fetch_rc}, HTTP ${http_status:-none})."
+            fi
+
+            if [ "${attempt}" -lt "${max_attempts}" ]; then
+              delay="${retry_delays[$((attempt - 1))]}"
+              echo "Waiting ${delay}s before retrying artifact metadata lookup..."
+              sleep "${delay}"
+            fi
+          done
+
+          echo "::warning::Artifact ${artifact_name} was not confirmed via GitHub REST API after ${max_attempts} attempts; proceeding to deploy-pages."
 
       # 将文档部署到 GitHub Pages
       - name: Deploy to GitHub Pages
