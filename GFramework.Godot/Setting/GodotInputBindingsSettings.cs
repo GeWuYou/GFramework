@@ -63,7 +63,7 @@ public sealed class GodotInputBindingsSettings : IResetApplyAbleSettings
     }
 
     /// <summary>
-    ///     从底层 <see cref="IInputBindingStore" /> 导出当前非默认主绑定覆盖并回写至模型数据，
+    ///     从底层 <see cref="IInputBindingStore" /> 导出当前主绑定覆盖（单键模式包含仅移除次键的修改）并回写至模型数据，
     ///     便于随后调用 <see cref="ISettingsModel.RequestSaveAsync" /> 或 <see cref="ISettingsModel.SaveAllAsync" /> 持久化。
     /// </summary>
     public void SyncFromStore()

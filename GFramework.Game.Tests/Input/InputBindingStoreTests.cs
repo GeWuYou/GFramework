@@ -276,6 +276,52 @@ public sealed class InputBindingStoreTests
         Assert.That(store.ExportOverrides(), Is.Empty);
     }
 
+    /// <summary>只移除默认次键也必须导出差量；重新加载后保持单键，显式恢复时找回完整默认值。</summary>
+    [Test]
+    public void TrimOnlyOverrideSurvivesReload()
+    {
+        var primary = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var secondary = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:66", "B");
+        var defaults = new InputBindingSnapshot([new InputActionBinding("open", [primary, secondary])]);
+        var options = new InputRebindOptions { SingleBindingPerAction = true };
+        var source = new InputBindingStore(defaults, options);
+        Assert.That(source.ExportOverrides(), Is.Empty);
+        Assert.That(source.TrySetPrimaryBinding("open", primary).Changed, Is.True);
+
+        var restored = new InputBindingStore(defaults, options);
+        restored.ApplyOverrides(source.ExportOverrides());
+        Assert.That(restored.GetBindings("open").Bindings, Is.EqualTo([primary]));
+        Assert.That(restored.ExportOverrides()["open"], Is.SameAs(primary));
+        restored.ResetAll();
+        Assert.That(restored.GetBindings("open").Bindings, Is.EqualTo([primary, secondary]));
+        Assert.That(restored.ExportOverrides(), Is.Empty);
+    }
+
+    /// <summary>空作用域拒绝编辑；有限作用域内的单键操作不能删除无关动作的次绑定。</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SingleKeyTrimmingRespectsAllowedActions(bool allowTarget)
+    {
+        var first = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var second = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:66", "B");
+        var defaults = new InputBindingSnapshot(
+        [
+            new InputActionBinding("target", [first, second]),
+            new InputActionBinding("other", [second, first]),
+        ]);
+        var store = new InputBindingStore(defaults, new InputRebindOptions
+        {
+            SingleBindingPerAction = true,
+            AllowedActions = allowTarget ? ["target"] : [],
+        });
+        var changes = 0;
+        store.BindingsChanged += (_, _) => changes++;
+        Assert.That(store.TrySetPrimaryBinding("target", first).Changed, Is.EqualTo(allowTarget));
+        Assert.That(changes, Is.EqualTo(allowTarget ? 1 : 0));
+        Assert.That(store.GetBindings("target").Bindings, Has.Count.EqualTo(allowTarget ? 1 : 2));
+        Assert.That(store.GetBindings("other").Bindings, Is.EqualTo([second, first]));
+    }
+
     private static InputBindingStore CreateStore()
     {
         return new InputBindingStore(

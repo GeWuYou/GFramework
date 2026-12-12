@@ -17,6 +17,10 @@ namespace GFramework.Game.Input;
 /// </remarks>
 public sealed class InputBindingStore : IInputBindingStore
 {
+    // 快照用空列表表示未绑定，差量还需要把它与“未覆盖默认值”区分开。
+    private static readonly InputBindingDescriptor ClearOverride =
+        new(InputDeviceKind.Unknown, InputBindingKind.Unbound, "unbound", string.Empty);
+
     private readonly Dictionary<string, List<InputBindingDescriptor>> _defaultBindings;
     private readonly Dictionary<string, List<InputBindingDescriptor>> _currentBindings;
     private readonly HashSet<string>? _allowedActions;
@@ -125,13 +129,21 @@ public sealed class InputBindingStore : IInputBindingStore
         foreach (var actionName in EnumerateScopedActionNames())
         {
             var currentPrimary = GetPrimaryBinding(_currentBindings, actionName);
+            var defaultPrimary = GetPrimaryBinding(_defaultBindings, actionName);
             if (currentPrimary is null)
             {
+                if (_singleBinding && defaultPrimary is not null)
+                {
+                    overrides[actionName] = ClearOverride;
+                }
+
                 continue;
             }
 
-            var defaultPrimary = GetPrimaryBinding(_defaultBindings, actionName);
-            if (defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
+            // 默认主键相同也可能已移除次键。保留这项覆盖，重新加载时才能再次收敛到单键。
+            var trimmed = _singleBinding && _currentBindings[actionName].Count == 1 &&
+                          _defaultBindings.TryGetValue(actionName, out var defaults) && defaults.Count > 1;
+            if (trimmed || defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
             {
                 overrides[actionName] = currentPrimary;
             }
@@ -150,6 +162,16 @@ public sealed class InputBindingStore : IInputBindingStore
         {
             if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
             {
+                continue;
+            }
+
+            if (pair.Value.BindingKind == InputBindingKind.Unbound)
+            {
+                if (_singleBinding && AreEquivalent(pair.Value, ClearOverride))
+                {
+                    validOverrides.Add(pair);
+                }
+
                 continue;
             }
 
@@ -267,7 +289,7 @@ public sealed class InputBindingStore : IInputBindingStore
         bool swapIfTaken)
     {
         var previousPrimary = GetPrimaryBinding(_currentBindings, actionName);
-        if (!IsActionAllowed(actionName) || IsReservedBinding(binding))
+        if (!IsActionAllowed(actionName) || binding.BindingKind == InputBindingKind.Unbound || IsReservedBinding(binding))
         {
             return new InputRebindResult(
                 Changed: false,
@@ -347,7 +369,7 @@ public sealed class InputBindingStore : IInputBindingStore
         var targetBindings = GetOrCreateBindings(actionName);
         if (_singleBinding)
         {
-            ReplaceSingle(targetBindings, binding);
+            ReplaceSingle(targetBindings, binding.BindingKind == InputBindingKind.Unbound ? null : binding);
             return;
         }
 

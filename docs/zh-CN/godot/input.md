@@ -15,7 +15,9 @@ description: "在原生动作表上实现重绑定、恢复和持久化。"
 
 仅需要一个快捷键的动作可使用 `InputRebindOptions.SingleBindingPerAction`。
 默认仍保留次绑定。启用后，重绑目标和参与交换的动作只保留新的主绑定，应用差量覆盖时也只写入一个键。
-快照导入和恢复默认值仍按原始内容处理。请用 `AllowedActions` 限定快捷键范围，避免清除其他动作的手柄或鼠标输入。
+快照导入和恢复默认值仍按原始内容处理。单键模式会导出只移除次键的修改。
+交换后没有剩余绑定的动作通过 `InputBindingKind.Unbound` 记录显式清空；这个标记只供差量存储往返，
+不能作为新键分配。请用 `AllowedActions` 限定快捷键范围，避免清除其他动作的手柄或鼠标输入。
 
 ```csharp
 using GFramework.Game.Abstractions.Input;

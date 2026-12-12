@@ -32,4 +32,7 @@ public enum InputBindingKind
     ///     手柄轴向。
     /// </summary>
     GamepadAxis = 4,
+
+    /// <summary>仅用于单绑定差量的显式清空标记，不是可分配的设备输入。</summary>
+    Unbound = 5,
 }
