@@ -4,6 +4,7 @@
 """Pinned development tools without global environment or package-manager changes."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -323,6 +324,21 @@ def extract_templates_checked(archive: Path, destination: Path, selected: tuple[
     return sorted(extracted)
 
 
+def _publish_template(source: Path, destination: Path) -> None:
+    """Keep the fast rename on one volume and isolate each cross-volume copy."""
+    try:
+        source.replace(destination)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        # A nested template directory may itself be a mount point. Stage on
+        # that mount and never expose a partial copy or a shared .tmp path.
+        with tempfile.TemporaryDirectory(prefix=".publish-", dir=destination.parent) as temporary:
+            local = Path(temporary) / "payload"
+            shutil.copy2(source, local)
+            local.replace(destination)
+
+
 def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600, *, binary: Path | None = None) -> Path:
     """Install pinned Godot .NET export templates into Godot's user data directory."""
     if platform_profile not in TEMPLATE_PROFILES:
@@ -333,7 +349,7 @@ def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600, *
         return destination
     destination.mkdir(parents=True, exist_ok=True)
     filename, expected = EXPORT_TEMPLATES_ARCHIVE
-    with tempfile.TemporaryDirectory(prefix="godot-templates-", dir=destination.parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix=".godot-templates-", dir=destination) as temporary:
         work = Path(temporary)
         archive = work / filename
         download(f"{RELEASE_ROOT}/{filename}", archive, timeout=timeout)
@@ -344,18 +360,18 @@ def bootstrap_templates(platform_profile: str = "windows", timeout: int = 600, *
         staged = work / "unpacked"
         staged.mkdir()
         extracted = extract_templates_checked(archive, staged, required)
+        target_root = destination.resolve()
+        files = {rel: (staged / rel).stat().st_size for rel in extracted}
         for rel in extracted:
-            src = staged / rel
             dst = destination / rel
+            if not dst.parent.resolve().is_relative_to(target_root):
+                raise ToolError("Template directory escapes the selected installation.")
             dst.parent.mkdir(parents=True, exist_ok=True)
-            # The checked staging directory is unique to this installation
-            # and sits beside the destination on the same filesystem.
-            src.replace(dst)
+            _publish_template(staged / rel, dst)
         if required is None:
-            files = {rel: (destination / rel).stat().st_size for rel in extracted}
             marker = work / "all.json"
             marker.write_text(json.dumps({"sha512": expected, "files": files}), encoding="utf-8")
-            marker.replace(destination / ".gframework-all.json")
+            _publish_template(marker, destination / ".gframework-all.json")
     if not _templates_ready(destination, required):
         raise ToolError("Installed export templates did not satisfy the expected version or file list.")
     return destination

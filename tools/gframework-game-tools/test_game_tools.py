@@ -5,6 +5,8 @@
 from pathlib import Path
 import subprocess
 import json
+import hashlib
+import shutil
 import re
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -195,3 +197,45 @@ class GameToolsTests(unittest.TestCase):
             with patch.dict(os.environ, {"GODOT_BIN": str(binary)}):
                 self.assertEqual(toolchain.export_templates_dir(), expected)
             self.assertEqual(toolchain.export_templates_dir(binary), expected)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Separate Linux filesystems")
+    def test_install_templates_to_symlink_on_another_volume(self):
+        ram = Path("/dev/shm")
+        if not ram.is_dir() or not os.access(ram, os.W_OK):
+            self.skipTest("No writable tmpfs")
+        with tempfile.TemporaryDirectory() as local, tempfile.TemporaryDirectory(dir=ram) as remote:
+            root = Path(local)
+            if root.stat().st_dev == Path(remote).stat().st_dev:
+                self.skipTest("Second filesystem unavailable")
+            link = root / "linked-templates"
+            link.symlink_to(remote, target_is_directory=True)
+            payload = root / "new-template"
+            payload.write_bytes(b"new")
+            existing = link / "existing"
+            existing.write_bytes(b"old")
+            with patch.object(shutil, "copy2", side_effect=OSError("simulated copy error")):
+                with self.assertRaisesRegex(OSError, "simulated copy error"):
+                    toolchain._publish_template(payload, existing)
+            self.assertEqual(existing.read_bytes(), b"old")
+            self.assertFalse(list(link.glob(".publish-*")))
+            toolchain._publish_template(payload, existing)
+            self.assertEqual(existing.read_bytes(), b"new")
+            archive = root / "fixture.tpz"
+            with zipfile.ZipFile(archive, "w") as output:
+                output.writestr("templates/version.txt", toolchain.EXPORT_TEMPLATES_VERSION)
+                output.writestr("templates/linux_release.x86_64", b"binary")
+                output.writestr("templates/subdir/optional", b"extra")
+            digest = hashlib.sha512(archive.read_bytes()).hexdigest()
+
+            def copy_fixture(_url, target, **_kwargs):
+                shutil.copyfile(archive, target)
+
+            with patch.object(toolchain, "export_templates_dir", return_value=link), \
+                    patch.object(toolchain, "EXPORT_TEMPLATES_ARCHIVE", ("fixture.tpz", digest)), \
+                    patch.object(toolchain, "download", side_effect=copy_fixture) as download:
+                self.assertEqual(toolchain.bootstrap_templates("all"), link)
+                self.assertEqual((link / "subdir/optional").read_bytes(), b"extra")
+                self.assertTrue(toolchain._templates_ready(link, None))
+                self.assertEqual(toolchain.bootstrap_templates("all"), link)
+                download.assert_called_once()
+                self.assertFalse(list(link.rglob("*.tmp")))
