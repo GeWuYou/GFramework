@@ -1,9 +1,13 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using GFramework.Benchmarks.Game;
 
 namespace GFramework.Stability.Tests;
@@ -17,15 +21,8 @@ internal static class Program
         {
             var mod = new ModLifecycleBenchmarks { Modules = int.Parse(modules, CultureInfo.InvariantCulture) };
             await mod.Setup().ConfigureAwait(false);
-            try
-            {
-                await mod.RunCycle().ConfigureAwait(false);
-                Console.WriteLine("MOD_CLEANUP_PASS");
-            }
-            finally
-            {
-                mod.Cleanup();
-            }
+            await mod.RunCycle().ConfigureAwait(false);
+            Console.WriteLine("MOD_CLEANUP_PASS");
             return;
         }
 
@@ -79,7 +76,9 @@ internal static class Program
         }
         if (samples.Values.First().Count > 0)
             Sample(process, elapsed, cycle, samples, scenarios, dispatch);
-        Console.WriteLine("COMPLETE");
+        // The final delay can cross the deadline with no new observations.
+        // Report elapsed time independently rather than inventing another percentile.
+        Console.WriteLine("COMPLETE " + elapsed.Elapsed.TotalSeconds.ToString("R", CultureInfo.InvariantCulture));
     }
 
     private static void Sample(Process process, Stopwatch elapsed, int cycle, Dictionary<string, List<double>> samples, Scenarios scenarios, Dispatch dispatch)

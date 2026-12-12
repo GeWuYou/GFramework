@@ -60,6 +60,7 @@ public class RequestDepthBenchmarks
 
     private sealed class Probe : IRequest<int>
     {
+        /// <summary>Calls observed during the current dispatch, reset before each invocation.</summary>
         internal int Count
         {
             get; set;

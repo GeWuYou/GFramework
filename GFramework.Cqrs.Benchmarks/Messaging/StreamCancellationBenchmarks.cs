@@ -55,6 +55,7 @@ public class StreamCancellationBenchmarks
 
     private sealed class Read : IStreamRequest<int>
     {
+        /// <summary>Set by the iterator finally block before cancellation reaches the consumer.</summary>
         internal bool Released
         {
             get; set;

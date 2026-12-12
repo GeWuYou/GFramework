@@ -1,7 +1,11 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
 using GFramework.Cqrs;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,15 +17,18 @@ internal sealed class Dispatch : IDisposable
 {
     private readonly ServiceProvider _provider;
 
+    /// <summary>Total caller-owned scopes opened since startup.</summary>
     internal long ScopesCreated
     {
         get; private set;
     }
+    /// <summary>Scopes whose state reported exactly one disposal after enumeration.</summary>
     internal long ScopesReleased
     {
         get; private set;
     }
 
+    /// <summary>Creates one provider shared across independent, scope-bound streams.</summary>
     internal Dispatch()
     {
         var services = new ServiceCollection();
@@ -31,6 +38,7 @@ internal sealed class Dispatch : IDisposable
         _provider = services.BuildServiceProvider(validateScopes: true);
     }
 
+    /// <summary>Run all four stream exits and assert iterator cleanup precedes scope disposal.</summary>
     internal async Task RunAsync()
     {
         for (var mode = 0; mode < 4; mode++)
@@ -78,10 +86,12 @@ internal sealed class Dispatch : IDisposable
 
     private sealed class State : IDisposable
     {
+        /// <summary>Number of executions of this iterator’s finally block.</summary>
         internal int Releases
         {
             get; set;
         }
+        /// <summary>Number of times the owning scope released this dependency.</summary>
         internal int Disposals
         {
             get; private set;

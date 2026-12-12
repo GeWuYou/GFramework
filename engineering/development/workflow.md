@@ -79,7 +79,7 @@ GitHub 自动管理的 NuGet 依赖提交独立于主 CI。默认分支规则集
 ### 同机基准与长稳
 
 - 在干净的候选提交运行 `python3 scripts/benchmark_matrix.py --baseline v2.2.0`。仅使用可信本地标签。脚本在临时目录展开基线，复用候选基准源码，按 AB、BA、AB 顺序执行三轮。单次测量使用 Release 编译和进程隔离，Mod 用例按单次调用限制进程内程序集累积。
-- `python3 scripts/benchmark_pairs.py artifacts/benchmarks` 复算六组 Full JSON。环境、作业参数、场景集合或分配数据缺失会中止比较。配对耗时上升超过 15%、吞吐下降超过 15%、从零开始分配或非零分配增长超过 10% 且至少 32 B/op 时标记异常。三轮至少两次越界且中位数越界为回退。仅有单轮波动时保留原始测量。可用 `--extended --suite gen --output artifacts/recheck` 增加预热并复测生成器组。
+- `python3 scripts/benchmark_pairs.py artifacts/benchmarks` 复算六组 Full JSON。必需环境字段为空、作业参数或场景集合不一致、分配数据缺失会中止比较。比较工具无法识别六份报告共同遗漏的场景，矩阵入口另行核对各组预期数量。Mod 基准使用独立工作进程，父进程在退出后回收临时安装目录，不使用进程内模式。配对耗时上升超过 15%、吞吐下降超过 15%、从零开始分配或非零分配增长超过 10% 且至少 32 B/op 时标记异常。三轮至少两次越界且中位数越界为回退。仅有单轮波动时保留原始测量。可用 `--extended --suite gen --output artifacts/recheck` 增加预热并复测生成器组。
 - `python3 scripts/stability.py --profile smoke` 默认运行 180 秒托管检查及独立 Mod 进程。指定 `--godot` 或 `GODOT_BIN` 后，在隔离目录重新导入自带样例，验证四阶段 Mod 与普通原生流程。单场景可使用 `--scenario cqrs --seed 20261212`，独立子进程场景运行一轮。
 - 候选冻结后分时执行 `python3 scripts/stability.py --profile soak --duration 120m --godot /path/to/godot`。使用 Godot .NET 4.8，原生检查必须通过。每 10 秒采样，托管堆在测量区间外强制回收后读取，GC 次数包含采样回收。每 5 分钟输出摘要。超时或异常保留最近进度。使用 `--output` 指定新的空目录，默认输出到 `artifacts/stability`。
 - 预热 15 分钟后比较首尾各 15 分钟的中位数。保留堆同时增加超过 10% 和 16 MiB、任一场景 P95 增长超过 20%、线程或句柄连续三个完整窗口增长且未回落时，检查原始指标并复测。独立 Mod 进程按作用域回收验收，程序集保留到进程退出。

@@ -22,7 +22,8 @@ namespace GFramework.Benchmarks.Game;
 [WarmupCount(1)]
 public class ModLifecycleBenchmarks
 {
-    private string _directory = null!;
+    /// <summary>Both entrypoints supply a private directory owned by the supervising process.</summary>
+    internal const string InstallationRootVariable = "GFRAMEWORK_MOD_BENCHMARK_ROOT";
     private ContentLoadPlan _plan = null!;
     private int _stops;
     private int _disposals;
@@ -41,40 +42,36 @@ public class ModLifecycleBenchmarks
         var project = typeof(ModLifecycleBenchmarks).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Single(static item => item.Key is "GFrameworkBenchmarkProjectPath").Value!;
         var fixture = Path.Combine(Path.GetDirectoryName(project)!, "../GFramework.Game.Tests/Modding/Fixtures/ModOne/bin/Release/net8.0");
-        _directory = Directory.CreateTempSubdirectory("gf-mod-").FullName;
+        // Code contexts are non-collectible. On Windows their images stay mapped
+        // until this worker exits, so cleanup must be performed by its parent.
+        var parent = Environment.GetEnvironmentVariable(InstallationRootVariable)
+            ?? throw new InvalidOperationException("Mod measurements require a supervising process.");
+        var directory = Path.Combine(parent, Guid.NewGuid().ToString("N"));
         var ids = Enumerable.Range(1, Modules).Select(static index => string.Create(CultureInfo.InvariantCulture, $"mod-{index}")).ToArray();
-        try
+        foreach (var id in ids.Prepend("base"))
         {
-            foreach (var id in ids.Prepend("base"))
+            var folder = Directory.CreateDirectory(Path.Combine(directory, id)).FullName;
+            var manifest = new ContentPackManifest
             {
-                var folder = Directory.CreateDirectory(Path.Combine(_directory, id)).FullName;
-                var manifest = new ContentPackManifest
+                Id = id,
+                Name = id,
+                GameId = "test",
+                Code = id is "base" ? null : new ContentCodeEntrypoint
                 {
-                    Id = id,
-                    Name = id,
-                    GameId = "test",
-                    Code = id is "base" ? null : new ContentCodeEntrypoint
-                    {
-                        AssemblyPath = "FixtureMod.dll",
-                        EntryType = "FixtureMod.BasicMod",
-                        ApiVersions = new ContentVersionRange { MinimumInclusive = "1.0.0", MaximumExclusive = "2.0.0" },
-                    },
-                };
-                await File.WriteAllTextAsync(Path.Combine(folder, "content-pack.json"), JsonSerializer.Serialize(manifest, JsonSerializerOptions.Web)).ConfigureAwait(false);
-                if (manifest.Code is not null)
-                    foreach (var file in Directory.EnumerateFiles(fixture))
-                        if (file.EndsWith(".dll", StringComparison.Ordinal) || file.EndsWith(".deps.json", StringComparison.Ordinal))
-                            File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
-            }
-            var packs = await new ContentPackDiscovery().DiscoverAsync([_directory]).ConfigureAwait(false);
-            _plan = ContentPackResolver.Resolve(packs, new ContentPackProfile { EnabledPackages = ids, LoadOrder = ids },
-                new ContentHostCompatibility { GameId = "test", CodeApiVersion = "1.0.0" });
+                    AssemblyPath = "FixtureMod.dll",
+                    EntryType = "FixtureMod.BasicMod",
+                    ApiVersions = new ContentVersionRange { MinimumInclusive = "1.0.0", MaximumExclusive = "2.0.0" },
+                },
+            };
+            await File.WriteAllTextAsync(Path.Combine(folder, "content-pack.json"), JsonSerializer.Serialize(manifest, JsonSerializerOptions.Web)).ConfigureAwait(false);
+            if (manifest.Code is not null)
+                foreach (var file in Directory.EnumerateFiles(fixture))
+                    if (file.EndsWith(".dll", StringComparison.Ordinal) || file.EndsWith(".deps.json", StringComparison.Ordinal))
+                        File.Copy(file, Path.Combine(folder, Path.GetFileName(file)));
         }
-        catch
-        {
-            Cleanup();
-            throw;
-        }
+        var packs = await new ContentPackDiscovery().DiscoverAsync([directory]).ConfigureAwait(false);
+        _plan = ContentPackResolver.Resolve(packs, new ContentPackProfile { EnabledPackages = ids, LoadOrder = ids },
+            new ContentHostCompatibility { GameId = "test", CodeApiVersion = "1.0.0" });
     }
 
     /// <summary>Exercise all lifecycle stages and verify that each fixture reports both cleanup operations.</summary>
@@ -100,14 +97,6 @@ public class ModLifecycleBenchmarks
             await host.StartAsync().ConfigureAwait(false);
         if (_stops != Modules || _disposals != Modules)
             throw new InvalidOperationException("Incomplete mod cleanup.");
-    }
-
-    /// <summary>Remove only this invocation's isolated installation.</summary>
-    [GlobalCleanup]
-    public void Cleanup()
-    {
-        if (Directory.Exists(_directory))
-            Directory.Delete(_directory, recursive: true);
     }
 
     private sealed class Observer(Action<string> observe) : IServiceProvider

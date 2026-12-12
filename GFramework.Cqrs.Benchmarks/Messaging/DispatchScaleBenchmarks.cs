@@ -54,6 +54,7 @@ public class DispatchScaleBenchmarks
 
     private sealed class Notice : INotification
     {
+        /// <summary>Calls observed during the current dispatch, reset before each invocation.</summary>
         internal int Count
         {
             get; set;

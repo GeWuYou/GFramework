@@ -6,6 +6,7 @@
 import argparse
 import asyncio
 import json
+import math
 import os
 import platform
 import re
@@ -113,7 +114,9 @@ async def isolated(args, project, stop, totals):
     while True:
         if args.scenario in ("all", "mod"):
             count = ("1", "10", "50")[iteration % 3]
-            text = await child(["dotnet", str(DLL), "mod", count])
+            with tempfile.TemporaryDirectory() as installation:
+                text = await child(["dotnet", str(DLL), "mod", count],
+                                   env=dict(os.environ, GFRAMEWORK_MOD_BENCHMARK_ROOT=installation))
             if "MOD_CLEANUP_PASS" not in text:
                 raise RuntimeError("Mod lifecycle incomplete")
             totals["mod"] = iteration + 1
@@ -130,6 +133,12 @@ async def isolated(args, project, stop, totals):
             pass
 
 
+def complete(rows, completed, duration_seconds):
+    """A last sample can precede completion by a partial interval, including the final pacing delay."""
+    return bool(rows) and math.isfinite(completed) and completed >= duration_seconds and (
+        0 <= completed - rows[-1]["elapsed"] <= 10.5)
+
+
 async def managed(args, rows, totals, stop):
     if args.scenario in ("mod", "godot"):
         return
@@ -137,14 +146,14 @@ async def managed(args, rows, totals, stop):
                                                 args.scenario, cwd=ROOT, stdout=asyncio.subprocess.PIPE,
                                                 stderr=asyncio.subprocess.STDOUT)
     recent = []
-    completed = False
+    completed = 0.0
     try:
         with (args.output / "metrics.jsonl").open("w", encoding="utf-8") as log:
             while line := await asyncio.wait_for(proc.stdout.readline(), 60):
                 text = line.decode(errors="replace").strip()
                 recent = [*recent[-24:], text]
-                if text == "COMPLETE":
-                    completed = True
+                if text.startswith("COMPLETE "):
+                    completed = float(text.split()[1])
                     break
                 if not text.startswith("{"):
                     continue
@@ -161,8 +170,9 @@ async def managed(args, rows, totals, stop):
                     print(summary, flush=True)
                     with (args.output / "progress.log").open("a", encoding="utf-8") as progress:
                         print(summary, file=progress)
-        if await asyncio.wait_for(proc.wait(), 60) or not completed or not rows or rows[-1]["elapsed"] < args.duration:
+        if await asyncio.wait_for(proc.wait(), 60) or not complete(rows, completed, args.duration):
             raise RuntimeError("Incomplete run")
+        save(args.output / "completion.json", {"elapsed": completed})
     except (Exception, asyncio.CancelledError):
         save(args.output / "failures/last-progress.json", recent)
         raise
@@ -246,7 +256,9 @@ def main():
         save(args.output / "failures/error.json", alerts)
     save(args.output / "scenarios.json", totals)
     result = "INVESTIGATE" if alerts else "PASS"
-    elapsed = rows[-1]["elapsed"] if rows else 0
+    completion = args.output / "completion.json"
+    elapsed = json.loads(completion.read_text(encoding="utf-8"))["elapsed"] if completion.exists() else (
+        rows[-1]["elapsed"] if rows else 0)
     report = [f"# Stability {result}", "", f"Managed duration {elapsed:.1f}s", "",
               *(f"- {name} × {count}" for name, count in totals.items()), *alerts]
     if args.scenario == "all" and not args.godot:

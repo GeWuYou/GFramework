@@ -25,7 +25,10 @@ def load(directory):
     for path in reports:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
         host = data["HostEnvironmentInfo"]
-        hosts.add(tuple(host[key] for key in ENVIRONMENT))
+        fields = tuple(host[key] for key in ENVIRONMENT)
+        if any(value is None or not str(value).strip() for value in fields):
+            raise ValueError(f"Incomplete environment in {path}")
+        hosts.add(fields)
         for item in data["Benchmarks"]:
             # The generated job ID varies between launches, but its settings must not.
             jobs[item["FullName"]] = item["DisplayInfo"].partition("(")[2]

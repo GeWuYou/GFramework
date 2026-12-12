@@ -14,7 +14,10 @@ import zipfile
 MODULES = ("Core", "Cqrs", "Game", "Godot", "Core.SourceGenerators",
            "Cqrs.SourceGenerators", "Game.SourceGenerators", "Godot.SourceGenerators")
 
-SOURCE = """using GFramework.Core.SourceGenerators.Abstractions.Bases;
+SOURCE = """using System;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Core.SourceGenerators.Abstractions.Bases;
 using GFramework.Cqrs;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Game.Config.Generated;
@@ -65,7 +68,7 @@ def check(feed, dependencies):
         project = ET.Element("Project", Sdk="Microsoft.NET.Sdk")
         props = ET.SubElement(project, "PropertyGroup")
         for key, value in dict(OutputType="Exe", TargetFramework="net10.0", Nullable="enable",
-                               ImplicitUsings="enable", EmitCompilerGeneratedFiles="true").items():
+                               ImplicitUsings="disable", EmitCompilerGeneratedFiles="true").items():
             ET.SubElement(props, key).text = value
         refs = ET.SubElement(project, "ItemGroup")
         for module in MODULES:

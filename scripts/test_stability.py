@@ -10,10 +10,17 @@ from pathlib import Path
 
 from benchmark_compare import BenchmarkEntry
 from benchmark_pairs import ENVIRONMENT, classify, compare
-from stability import assess, duration
+from stability import assess, complete, duration
 
 
 class StabilityTests(unittest.TestCase):
+    def test_terminal_duration_is_independent_of_sample_boundary(self):
+        rows = [{"elapsed": 10.97}]
+        self.assertTrue(complete(rows, 11.02, 11))
+        self.assertFalse(complete(rows, 10.99, 11))
+        self.assertFalse(complete(rows, 22, 11))
+        self.assertFalse(complete([], 11, 11))
+
     def test_duration_and_windows(self):
         self.assertEqual(duration("120m"), duration("2h"))
         rows = [dict(elapsed=i * 10, live=100_000_000, handles=10, threads=5, p95={"ecs": 1})
@@ -58,6 +65,11 @@ class StabilityTests(unittest.TestCase):
                     report = folder / "A-report-full.json"
                     report.write_text(json.dumps(sample))
             self.assertEqual(compare(root), 0)
+            for blank in (None, "   "):
+                sample["HostEnvironmentInfo"]["ProcessorName"] = blank
+                report.write_text(json.dumps(sample))
+                with self.assertRaisesRegex(ValueError, "Incomplete environment"):
+                    compare(root)
             sample["HostEnvironmentInfo"]["ProcessorName"] = "different"
             report.write_text(json.dumps(sample))
             with self.assertRaisesRegex(ValueError, "Different runtime"):

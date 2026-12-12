@@ -68,6 +68,7 @@ public sealed class GameModHostTests
     /// <summary>Simulates a host thread temporarily refusing work before it enters the callback.</summary>
     private sealed class ControlledDispatcher : IGameDispatcher
     {
+        /// <summary>Refuse dispatch before the callback can take ownership of its work.</summary>
         internal bool Reject
         {
             get; set;
@@ -120,7 +121,9 @@ public sealed class GameModHostTests
 
     private sealed class BlockingDispatcher : IGameDispatcher
     {
+        /// <summary>Signals when the first operation holds the lifecycle gate.</summary>
         internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Unblocks the dispatcher after cancellation of the waiting operation.</summary>
         internal TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <inheritdoc />
@@ -134,6 +137,7 @@ public sealed class GameModHostTests
 
     private sealed class TrackingExtension : IGameModExtension
     {
+        /// <summary>Per-module scopes retained for post-shutdown accounting.</summary>
         internal List<TrackingScope> Scopes { get; } = [];
         /// <inheritdoc />
         public string Capability => "tracking";
@@ -151,10 +155,12 @@ public sealed class GameModHostTests
 
     private sealed class TrackingScope : IGameModServiceScope, IDisposable
     {
+        /// <summary>Number of releases through the synchronous registration handle.</summary>
         internal int Registrations
         {
             get; private set;
         }
+        /// <summary>Number of times the owning scope released this dependency.</summary>
         internal int Disposals
         {
             get; private set;

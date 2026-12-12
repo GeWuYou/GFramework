@@ -1,6 +1,11 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Arch.Core;
 using GFramework.Benchmarks.Core;
 using GFramework.Core.Events;
@@ -17,16 +22,19 @@ using GFramework.SourceGenerators.Benchmarks.Generators;
 namespace GFramework.Stability.Tests;
 
 /// <summary>Bounded, repeatable workloads. A failed invariant aborts the run immediately.</summary>
+/// <param name="seed">Seed shared by the bounded input generators.</param>
 internal sealed class Scenarios(int seed)
 {
     private readonly Random _random = new(seed);
     private readonly StateMachineAndStartupBenchmarks _startup = new();
     private readonly CoreSourceGeneratorBenchmarks _driver = new() { Candidates = 100 };
 
+    /// <summary>Capacity of the most recently leased builder after appending the seeded payload.</summary>
     internal int PoolCapacity
     {
         get; private set;
     }
+    /// <summary>Final entity count after reconciling this frame with the independent model.</summary>
     internal int Entities
     {
         get; private set;
@@ -34,21 +42,28 @@ internal sealed class Scenarios(int seed)
 
     private static readonly string[] _documents = ["a", "b"];
 
+    /// <summary>Entries retained after invalidation and explicit cache cleanup.</summary>
     internal int CachedEntries
     {
         get; private set;
     }
+    /// <summary>Completed leases whose handlers no longer receive events after disposal.</summary>
     internal long VerifiedSubscriptions
     {
         get; private set;
     }
 
+    /// <summary>Abort the run when an operation violates its observable contract.</summary>
+    /// <param name="condition">Expected invariant.</param>
+    /// <param name="reason">Failure detail to preserve in the report.</param>
+    /// <exception cref="InvalidOperationException">The invariant failed.</exception>
     internal static void Require(bool condition, string reason)
     {
         if (!condition)
             throw new InvalidOperationException(reason);
     }
 
+    /// <summary>Exercise container teardown, pause boundaries and event subscription ownership.</summary>
     internal async Task CoreAsync()
     {
         Require(await _startup.Architecture_ColdInitializeAndDestroyAsync().ConfigureAwait(false) == 1, "Container identity");
@@ -71,6 +86,7 @@ internal sealed class Scenarios(int seed)
         PoolCapacity = lease.Value.Capacity;
     }
 
+    /// <summary>Apply seeded entity mutations on the creating thread and compare the native query with a reference set.</summary>
     internal void Ecs()
     {
         using var world = World.Create();
@@ -117,6 +133,7 @@ internal sealed class Scenarios(int seed)
     private readonly record struct Identity(int Key);
     private readonly record struct Marker;
 
+    /// <summary>Hold an in-flight metadata factory across invalidation and check its write ticket is revoked.</summary>
     internal async Task CacheAsync()
     {
         using var cache = new GodotAssetCache();
@@ -138,6 +155,7 @@ internal sealed class Scenarios(int seed)
         Require(CachedEntries == 0, "Cache retained entries");
     }
 
+    /// <summary>Race two guarded writes, cancel an update and explicitly recover a damaged document.</summary>
     internal static async Task SaveAsync()
     {
         var storage = new InMemoryStorage();
@@ -166,8 +184,10 @@ internal sealed class Scenarios(int seed)
         Require(recovery.Status == DocumentSaveStatus.Saved, "Recovery failed");
     }
 
+    /// <summary>Compile the fixture and prime the incremental driver before timing.</summary>
     internal void PrepareGenerators() => _driver.Setup();
 
+    /// <summary>Check cold and warm output counts through edits and removal of the input file.</summary>
     internal void Generators()
     {
         var count = _driver.ColdRun();
