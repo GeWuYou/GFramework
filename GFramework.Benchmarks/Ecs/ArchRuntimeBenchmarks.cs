@@ -24,7 +24,7 @@ public class ArchRuntimeBenchmarks
     /// <summary>
     ///     获取或设置每个 ECS 世界中创建的实体数量。
     /// </summary>
-    [Params(1_000, 10_000)]
+    [Params(0, 1_000, 10_000, 100_000)]
     public int EntityCount
     {
         get; set;

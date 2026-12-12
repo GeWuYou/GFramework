@@ -53,10 +53,20 @@ public class CoreSourceGeneratorBenchmarks
     private ISourceGenerator[] _generators = null!;
     private CSharpCompilation _baseCompilation = null!;
     private CSharpCompilation _editedCompilation = null!;
+    private CSharpCompilation _targetEdit = null!;
+    private CSharpCompilation _removed = null!;
+
+    /// <summary>Number of annotated declarations split equally across the two generators.</summary>
+    [Params(100, 1000, 5000)]
+    public int Candidates
+    {
+        get; set;
+    }
+
     private GeneratorDriver _warmDriver = null!;
 
     /// <summary>
-    ///     构造包含 10 个枚举与 10 个优先级类的合成编译，并预热增量驱动。
+    ///     构造包含 枚举与优先级类的合成编译，并预热增量驱动。
     /// </summary>
     [GlobalSetup]
     public void Setup()
@@ -67,7 +77,7 @@ public class CoreSourceGeneratorBenchmarks
             new PriorityGenerator().AsSourceGenerator(),
         ];
 
-        var appSource = BuildAnnotatedSource(10);
+        var appSource = BuildAnnotatedSource(Candidates / 2);
         var contractsTree = CSharpSyntaxTree.ParseText(ContractsSource, path: "Contracts.cs");
         var appTree = CSharpSyntaxTree.ParseText(appSource, path: "AppTypes.cs");
         var helperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { public int Value => 1; } }", path: "Helper.cs");
@@ -78,6 +88,9 @@ public class CoreSourceGeneratorBenchmarks
             contractsTree,
             appTree,
             helperTree);
+        _targetEdit = _baseCompilation.ReplaceSyntaxTree(appTree, CSharpSyntaxTree.ParseText(
+            appSource.Replace("OrderedSystem0 ", "RenamedSystem ", System.StringComparison.Ordinal), path: "AppTypes.cs"));
+        _removed = _baseCompilation.RemoveSyntaxTrees(appTree);
         _editedCompilation = _baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree);
 
         _warmDriver = GeneratorBenchmarkHelper.RunAndVerifyWarmSetup(
@@ -120,6 +133,14 @@ public class CoreSourceGeneratorBenchmarks
         var updated = _warmDriver.RunGenerators(_editedCompilation);
         return updated.GetRunResult().GeneratedTrees.Length;
     }
+
+    /// <summary>Rename one target using the same warm baseline for each invocation.</summary>
+    [Benchmark]
+    public int TargetEdit() => _warmDriver.RunGenerators(_targetEdit).GetRunResult().GeneratedTrees.Length;
+
+    /// <summary>Remove the annotated file and invalidate all previous outputs.</summary>
+    [Benchmark]
+    public int DeleteTargets() => _warmDriver.RunGenerators(_removed).GetRunResult().GeneratedTrees.Length;
 
     private static string BuildAnnotatedSource(int count)
     {

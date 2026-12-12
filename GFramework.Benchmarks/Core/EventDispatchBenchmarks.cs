@@ -28,7 +28,7 @@ public class EventDispatchBenchmarks
     /// <summary>
     ///     获取或设置每个事件通道的订阅者数量。
     /// </summary>
-    [Params(1, 10, 50)]
+    [Params(0, 1, 10, 100)]
     public int SubscriberCount
     {
         get; set;
