@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from ci_impact import ROOT, Snapshot, select
+from ci_impact import ROOT, Snapshot, requires_stability, select
 
 
 class ImpactTests(unittest.TestCase):
@@ -133,6 +133,14 @@ class ImpactTests(unittest.TestCase):
                 self.assertTrue(plan["dotnet"] and plan["lint"])
                 self.assertFalse(plan["codeql"] or plan["full"])
                 self.git("reset", "--hard", self.base)
+
+    def test_long_validation_is_scoped_to_runtime_and_measurement_inputs(self):
+        for name in ("GFramework.Cqrs/Internal/CqrsHandlerRegistrar.cs", "GFramework.Ecs.Arch/ArchRuntime.cs",
+                     "GFramework.Game/Modding/GameModHost.cs", "GFramework.Core.SourceGenerators/Generator.cs",
+                     "GFramework.Stability.Tests/Program.cs", "scripts/benchmark_matrix.py"):
+            with self.subTest(name=name):
+                self.assertTrue(requires_stability({"files": [name]}))
+        self.assertFalse(requires_stability({"files": ["GFramework.Cqrs/README.md", "docs/index.md"]}))
 
     def test_benchmark_workflow_selects_all_benchmark_projects_without_codeql(self):
         extra = "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj"

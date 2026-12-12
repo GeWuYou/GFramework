@@ -146,7 +146,7 @@ class ReleaseTests(unittest.TestCase):
     def test_reports_are_guarded_and_summary_cannot_be_skipped(self):
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("name: CI Result\n    if: always()", text)
-        self.assertIn("needs: [impact, governance, megalinter, build-and-test, config-tool, docs, codeql]", text)
+        self.assertIn("needs: [impact, governance, megalinter, build-and-test, config-tool, docs, codeql, stability]", text)
         self.assertEqual(text.count("if: always() && steps.tests.outputs.ran_tests == 'true'"), 3)
         codeql = (ROOT / ".github/workflows/codeql.yml").read_text()
         self.assertIn("  workflow_call:", codeql)
@@ -203,6 +203,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("hashFiles", upload)
         self.assertIn("sarif_file: megalinter-reports/megalinter-report.sarif", upload)
         self.assertIn("category: megalinter", upload)
+
+    def test_stability_runs_serially_on_immutable_head(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("uses: ./.github/workflows/stability.yml", ci)
+        self.assertIn("sha: ${{ github.event.pull_request.head.sha || github.sha }}", ci)
+        text = (ROOT / ".github/workflows/stability.yml").read_text()
+        for event in ("workflow_call", "workflow_dispatch", "schedule"):
+            self.assertIn(f"  {event}:", text)
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("ref: ${{ env.TARGET_SHA }}", text)
+        self.assertLess(text.index("scripts/benchmark_matrix.py"), text.index("scripts/stability.py"))
+        self.assertIn("--profile soak --duration 120m", text)
+        self.assertIn("if: always()", text)
+        self.assertIn("artifacts/stability/", text)
 
     def test_benchmark_workflow_covers_all_suites_and_renders_summary(self):
         bench = (ROOT / ".github/workflows/benchmark.yml").read_text()

@@ -55,6 +55,8 @@ def measure(checkout, destination, suite, *, extended=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report-only", action="store_true",
+                        help="Report timing variance on shared workers. Incomplete measurements still fail.")
     parser.add_argument("--extended", action="store_true", help="Longer warmup and measurement for noisy comparisons")
     parser.add_argument("--suite", choices=tuple(SUITES), help="Limit repeated measurements to one suite")
     parser.add_argument("--baseline", default="v2.2.0", help="Trusted local commit or tag")
@@ -91,7 +93,11 @@ def main():
                             extended=args.extended)
         if git("rev-parse", "HEAD") != head or git("status", "--porcelain", "--untracked-files=no"):
             raise ValueError("Candidate changed during measurement")
-    return compare(output)
+    result = compare(output)
+    if result and args.report_only:
+        print("::warning::Paired benchmarks require investigation. See comparison.md before merging.")
+        return 0
+    return result
 
 
 if __name__ == "__main__":

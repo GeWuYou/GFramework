@@ -31,6 +31,19 @@ class RunTests(unittest.TestCase):
         del needs["build-and-test"]
         self.assertTrue(ci_run.summary(plan, needs))
 
+    def test_stability_is_mandatory_for_selected_inputs(self):
+        needs = {job: {"result": "success"} for job in ("impact", "governance")}
+        for name in ("GFramework.Cqrs/Internal/CqrsDispatcher.cs", "scripts/stability.py",
+                     ".github/workflows/stability.yml", "GFramework.Game/Modding/GameModHost.cs"):
+            plan = {"files": [name]}
+            for result in ("failed", "cancelled", "skipped", "missing"):
+                jobs = dict(needs)
+                if result != "missing":
+                    jobs["stability"] = {"result": result}
+                self.assertEqual(ci_run.summary(plan, jobs), ["stability: " + result])
+            self.assertEqual(ci_run.summary(plan, dict(needs, stability={"result": "success"})), [])
+        self.assertEqual(ci_run.summary({"files": ["docs/guide.md"]}, needs), [])
+
     def test_every_selected_pipeline_failure_blocks_merge_summary(self):
         plan = dict.fromkeys(ci_run.FLAGS, True)
         needs = {name: {"result": "success"}
