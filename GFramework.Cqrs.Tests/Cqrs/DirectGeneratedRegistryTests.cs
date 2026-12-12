@@ -86,6 +86,55 @@ public sealed class DirectGeneratedRegistryTests
         });
     }
 
+    /// <summary>Fallback or retry must start with the exact descriptor list from before a failed registration.</summary>
+    [Test]
+    public void FailedBatchRestoresOriginalDescriptors()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<NotificationProbe>();
+        var original = services.Single();
+        Assert.Throws<InvalidOperationException>(() => services.AddCqrsHandlers(new PartialRegistry(fail: true)));
+        Assert.That(services, Is.EqualTo([original]));
+        services.AddCqrsHandlers(new PartialRegistry(fail: false));
+        Assert.That(services.Count(d => d.ServiceType == typeof(GeneratedHandler)), Is.EqualTo(1));
+    }
+
+    /// <summary>Both registration paths must deliver the same notification once, even across repeated setup.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task RegistryAndReflectionDeliverOnce(bool generated)
+    {
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<NotificationProbe>();
+        var assembly = new Mock<Assembly>();
+        assembly.SetupGet(static item => item.FullName).Returns(typeof(GeneratedHandler).Assembly.FullName);
+        assembly.Setup(static item => item.GetTypes()).Returns([typeof(GeneratedHandler)]);
+        for (var i = 0; i < 2; i++)
+        {
+            if (generated)
+                services.AddCqrsHandlers(new MixedRegistry());
+            else
+                services.AddCqrsHandlersFromAssembly(assembly.Object);
+        }
+        await using var provider = services.BuildServiceProvider();
+        await provider.GetRequiredService<ICqrsRuntime>().PublishAsync(new ObservedNotification()).ConfigureAwait(false);
+        Assert.That(provider.GetRequiredService<NotificationProbe>().GeneratedCount, Is.EqualTo(1));
+    }
+
+    private sealed class PartialRegistry(bool fail) : ICqrsHandlerRegistry
+    {
+        /// <inheritdoc />
+        public void Register(IServiceCollection services, ILogger logger)
+        {
+            services.AddTransient<GeneratedHandler>();
+            if (!fail)
+                return;
+            services.RemoveAt(0);
+            throw new InvalidOperationException("Registration interrupted.");
+        }
+    }
+
     /// <summary>Registers one notification handler through unconditional generated-style DI calls.</summary>
     private sealed class MixedRegistry : ICqrsHandlerRegistry
     {

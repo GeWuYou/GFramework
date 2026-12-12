@@ -18,6 +18,37 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 [Category("Integration")]
 internal sealed class CqrsNotificationPublisherTests
 {
+    /// <summary>Cancellation raised by a handler remains observable through either dispatch mode.</summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task NotificationCancellationFlowsThroughPublisher(bool parallel)
+    {
+        using var source = new CancellationTokenSource();
+        var runtime = CreateRuntime(provider => provider.Register(
+            typeof(INotificationHandler<PublisherNotification>),
+            new CancellingHandler(source), new RecordingNotificationHandler<PublisherNotification>("after", [])),
+            parallel ? new TaskWhenAllNotificationPublisher() : new SequentialNotificationPublisher());
+        try
+        {
+            await runtime.PublishAsync(new PublisherNotification(), source.Token).ConfigureAwait(false);
+            Assert.Fail("Expected cancellation.");
+        }
+        catch (OperationCanceledException error)
+        {
+            Assert.That(error.CancellationToken, Is.EqualTo(source.Token));
+        }
+    }
+
+    private sealed class CancellingHandler(CancellationTokenSource source) : INotificationHandler<PublisherNotification>
+    {
+        /// <inheritdoc />
+        public async ValueTask Handle(PublisherNotification notification, CancellationToken cancellationToken)
+        {
+            await source.CancelAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+    }
+
     /// <summary>
     ///     验证当调用方显式提供自定义通知发布器时，dispatcher 会按该发布器定义的顺序执行处理器。
     /// </summary>
