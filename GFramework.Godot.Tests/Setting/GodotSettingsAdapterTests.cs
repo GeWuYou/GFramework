@@ -811,6 +811,54 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
+    ///     验证开启 <see cref="GodotGraphicsSettingsOptions.ClampWindowSizeToUsableRect" /> 时，
+    ///     若退出全屏时可用区暂时为空，下次重试仍以玩家原保存尺寸与位置为适配目标，而非退回配置分辨率居中。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotGraphicsSettings_WhenRestoreRetryAfterEmptyUsableRect_ShouldKeepSavedWindowLayout()
+    {
+        var graphicsData = new GraphicsSettings
+        {
+            WindowMode = WindowDisplayMode.BorderlessFullscreen,
+            ResolutionWidth = 1920,
+            ResolutionHeight = 1080,
+        };
+        var backend = new FakeDisplayBackend
+        {
+            Mode = DisplayServer.WindowMode.Windowed,
+            Size = new Vector2I(1280, 720),
+            Position = new Vector2I(240, 140),
+            PrimaryScreenSize = new Vector2I(1920, 1080),
+        };
+        var options = new GodotGraphicsSettingsOptions
+        {
+            ClampWindowSizeToUsableRect = true,
+        };
+        var adapter = GodotGraphicsSettings.ForData(graphicsData, backend, options);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        // 退出全屏时可用区暂时为空，先恢复保存几何但保持待适配状态。
+        backend.ScreenUsableRects = new Dictionary<int, Rect2I>
+        {
+            [0] = new Rect2I(0, 0, 0, 0),
+        };
+        graphicsData.WindowMode = WindowDisplayMode.Windowed;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        // 可用区恢复有效后，重试仍保留原保存尺寸与位置并在新可用区内夹取，而非切为 1920x1080 居中。
+        backend.ScreenUsableRects[0] = new Rect2I(0, 40, 1440, 900);
+        await adapter.ApplyAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.Size, Is.EqualTo(new Vector2I(1280, 720)));
+            Assert.That(backend.Position, Is.EqualTo(new Vector2I(160, 140)));
+        });
+    }
+
+    /// <summary>
     ///     验证 UI 缩放计算与 <see cref="GodotGraphicsSettingsOptions.OnApplied" /> 使用目标缩放窗口尺寸而非主窗口尺寸。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>

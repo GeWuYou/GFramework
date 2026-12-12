@@ -23,6 +23,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
 
     private readonly GodotGraphicsSettingsOptions? _options;
     private bool _hasAppliedWindowGeometry;
+    private bool _hasPendingRestoredWindowedGeometry;
     private bool _hasSavedWindowedGeometry;
     private WindowDisplayMode _lastAppliedMode;
     private Vector2I _lastAppliedResolution;
@@ -237,6 +238,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         var currentMode = _backend.GetWindowMode();
         var targetMode = ResolveTargetWindowMode(targetDisplayMode);
 
+        _hasPendingRestoredWindowedGeometry = false;
         if (!IsFullscreenMode(currentMode))
         {
             _savedWindowedMode = currentMode;
@@ -272,12 +274,17 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             _backend.SetWindowBorderless(borderless: false);
         }
 
-        if (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
+        var shouldRestoreSavedGeometry =
+            (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
+            || (!leavingFullscreen && _hasPendingRestoredWindowedGeometry && requestedSize == _savedFullscreenTargetSize);
+        if (shouldRestoreSavedGeometry)
         {
             var restoredCleanly = RestoreSavedWindowedGeometry(screenCount);
 
-            // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸。
+            // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸；
+            // 若因可用区暂时为空未能完成夹取适配，则保留为待重试恢复目标，直至适配成功或设置变更。
             _hasSavedWindowedGeometry = false;
+            _hasPendingRestoredWindowedGeometry = !restoredCleanly;
             _hasAppliedWindowGeometry = restoredCleanly;
             _lastAppliedMode = WindowDisplayMode.Windowed;
             _lastAppliedResolution = requestedSize;
@@ -285,6 +292,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         }
 
         _hasSavedWindowedGeometry = false;
+        _hasPendingRestoredWindowedGeometry = false;
         if (requestedSize.X <= 0 || requestedSize.Y <= 0)
         {
             _hasAppliedWindowGeometry = true;
