@@ -111,6 +111,43 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         string? expectedFingerprint = null,
         CancellationToken cancellationToken = default)
     {
+        return await WriteAsync(value, expectedFingerprint, requireMissing: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。
+    /// 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。
+    /// </summary>
+    /// <param name="value">待写入的值。</param>
+    /// <param name="original">同一键最近一次加载的完整结果。</param>
+    /// <param name="confirmRecovery">仅在明确同意覆盖损坏或不兼容文档后设为真。</param>
+    /// <param name="cancellationToken">取消等待和存储操作。</param>
+    /// <returns>保存状态以及可用的新指纹或异常。</returns>
+    /// <exception cref="InvalidOperationException">原档未成功读取或尚未确认恢复。</exception>
+    /// <exception cref="ArgumentNullException">原始结果或目标值为空。</exception>
+    /// <exception cref="ObjectDisposedException">文档协调器已关闭。</exception>
+    /// <exception cref="OperationCanceledException">等待写入或执行存储操作期间取消。</exception>
+    public Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original,
+        bool confirmRecovery = false, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(original);
+        if (original.Status == DocumentLoadStatus.Missing)
+        {
+            return WriteAsync(value, expectedFingerprint: null, requireMissing: true, cancellationToken);
+        }
+
+        if (string.IsNullOrWhiteSpace(original.Fingerprint) ||
+            !(original.IsValid || (original.RequiresRecoveryConfirmation && confirmRecovery)))
+        {
+            throw new InvalidOperationException("Load the original document and confirm recovery before saving.");
+        }
+
+        return WriteAsync(value, original.Fingerprint, requireMissing: false, cancellationToken);
+    }
+
+    private async Task<DocumentSaveResult> WriteAsync(T value, string? expectedFingerprint, bool requireMissing,
+        CancellationToken cancellationToken)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (value is null)
         {
@@ -126,7 +163,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await SaveCoreAsync(snapshot, expectedFingerprint, cancellationToken).ConfigureAwait(false);
+            return await SaveCoreAsync(snapshot, expectedFingerprint, requireMissing, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -250,10 +287,16 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     private async Task<DocumentSaveResult> SaveCoreAsync(
         StorageSnapshot snapshot,
         string? expectedFingerprint,
+        bool requireMissing,
         CancellationToken cancellationToken)
     {
         try
         {
+            if (requireMissing && await _storage.ExistsAsync(_key).ConfigureAwait(false))
+            {
+                return new DocumentSaveResult(DocumentSaveStatus.Conflict);
+            }
+
             if (expectedFingerprint is not null)
             {
                 var conflict = await CheckExpectedFingerprintAsync(expectedFingerprint, cancellationToken)

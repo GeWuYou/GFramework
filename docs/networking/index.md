@@ -113,3 +113,7 @@ public partial class CoopNetworkNode : Node
 ```
 
 For contract-only projects, see [Networking contracts](../abstractions/networking-abstractions.md). For architectural synchronization patterns, see [Integrate network synchronization](../best-practices/multiplayer.md).
+
+## Connection state
+
+Poll the GodotEnetPeerTransport regularly. IsConnecting remains true until polling observes the connection or failure. CanReconnect requires an inactive client with a known endpoint. TryReconnect starts a new attempt. Wait for PeerConnected before rejoining the room.

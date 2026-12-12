@@ -171,6 +171,9 @@ public sealed class GodotSceneFactoryTests
             var error = await standardError.ConfigureAwait(false);
             Assert.That(process.ExitCode, Is.Zero, output + error);
             Assert.That(output, Does.Contain("GFRAMEWORK_TYPED_NATIVE_SCENE_OWNERSHIP_PASS"), output + error);
+            Assert.That(output, Does.Contain("GFRAMEWORK_BUTTON_SURFACE_LIFETIME_PASS"), output + error);
+            Assert.That(output, Does.Contain("GFRAMEWORK_NATIVE_TRANSITION_RECOVERY_PASS"), output + error);
+            Assert.That(output, Does.Contain("GFRAMEWORK_TONE_DURATION_PASS"), output + error);
         }
         finally
         {

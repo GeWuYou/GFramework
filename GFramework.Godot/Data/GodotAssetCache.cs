@@ -16,7 +16,7 @@ namespace GFramework.Godot.Data;
 ///         而不发生死锁。因此，同一键发生并发缓存未命中时，加载器或工厂可能被重复调用，且最先回写锁内的实例将胜出（工厂应保持幂等且无外部副作用）。
 ///     </para>
 ///     <para>
-///         生命周期与清理边界：每次调用 <see cref="Clear" /> 或 <see cref="Dispose" /> 都会递增内部代次计数，
+///         生命周期与清理边界：每次调用 <see cref="Clear" /> 或 <see cref="Dispose" /> 都会撤销未完成的加载票据，
 ///         使清理之前发起的在途加载/工厂结果不会在 <see cref="Clear" /> 返回后重新回填缓存；使用默认 Godot
 ///         <see cref="ResourceLoader" /> 后端时仍应在 Godot 主线程执行查询，并在宿主停止消费方后再执行最终清理。
 ///     </para>
@@ -34,7 +34,44 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 #endif
     private readonly Dictionary<ResourceCacheKey, object?> _resources = [];
     private readonly Dictionary<VariantCacheKey, object?> _variants = [];
-    private long _generation;
+    // 仅未完成的加载持有票据，按键失效不会影响其它资源或长驻已失效的键。
+    private readonly Dictionary<object, LoadTicket> _pending = [];
+
+    private sealed class LoadTicket
+    {
+        /// <summary>仍持有当前代次票据的在途调用数，仅在缓存锁内读写。</summary>
+        public int Readers
+        {
+            get; set;
+        }
+    }
+
+    private LoadTicket BeginLoad(object key)
+    {
+        if (!_pending.TryGetValue(key, out var ticket))
+        {
+            ticket = new LoadTicket();
+            _pending.Add(key, ticket);
+        }
+
+        ticket.Readers++;
+        return ticket;
+    }
+
+    private bool FinishLoad(object key, LoadTicket ticket)
+    {
+        if (!_pending.TryGetValue(key, out var current) || current != ticket)
+        {
+            return false;
+        }
+
+        if (--ticket.Readers == 0)
+        {
+            _pending.Remove(key);
+        }
+
+        return true;
+    }
 
     /// <summary>
     ///     获取当前资源缓存表中的条目数量（含负缓存条目）。
@@ -81,7 +118,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         }
 
         var key = new ResourceCacheKey(typeof(TResource), resourcePath);
-        long generation;
+        LoadTicket ticket;
         lock (_sync)
         {
             if (_resources.TryGetValue(key, out var cached))
@@ -90,18 +127,30 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
                 return resource is not null;
             }
 
-            generation = _generation;
+            ticket = BeginLoad(resourcePath);
         }
 
         TResource? loaded = null;
-        if (_backend.Exists(resourcePath))
+        try
         {
-            loaded = _backend.Load(resourcePath, typeof(TResource)) as TResource;
+            if (_backend.Exists(resourcePath))
+            {
+                loaded = _backend.Load(resourcePath, typeof(TResource)) as TResource;
+            }
+        }
+        catch
+        {
+            lock (_sync)
+            {
+                FinishLoad(resourcePath, ticket);
+            }
+
+            throw;
         }
 
         lock (_sync)
         {
-            if (_generation != generation)
+            if (!FinishLoad(resourcePath, ticket))
             {
                 resource = loaded;
                 return loaded is not null;
@@ -184,7 +233,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         ArgumentNullException.ThrowIfNull(factory);
 
         var cacheKey = new VariantCacheKey(typeof(TKey), typeof(TValue), key);
-        long generation;
+        LoadTicket ticket;
         lock (_sync)
         {
             if (_variants.TryGetValue(cacheKey, out var cached))
@@ -193,13 +242,27 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
                 return value is not null;
             }
 
-            generation = _generation;
+            ticket = BeginLoad(cacheKey);
         }
 
-        var created = factory(key);
+        TValue? created;
+        try
+        {
+            created = factory(key);
+        }
+        catch
+        {
+            lock (_sync)
+            {
+                FinishLoad(cacheKey, ticket);
+            }
+
+            throw;
+        }
+
         lock (_sync)
         {
-            if (_generation != generation)
+            if (!FinishLoad(cacheKey, ticket))
             {
                 value = created;
                 return created is not null;
@@ -221,11 +284,41 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         return created is not null;
     }
 
+    /// <summary>获取值类型元数据，按键和值类型隔离，默认值也是有效命中。</summary>
+    /// <typeparam name="TKey">键类型。</typeparam>
+    /// <typeparam name="TValue">值类型元数据。</typeparam>
+    /// <param name="key">缓存键。</param>
+    /// <param name="factory">锁外调用的幂等工厂。</param>
+    /// <returns>缓存值或新创建的值。</returns>
+    /// <exception cref="ArgumentNullException">键或工厂为空引用。</exception>
+    /// <remarks>并发未命中可能多次执行工厂，失效后已有调用可收到结果，但不会将旧值写回。</remarks>
+    public TValue GetOrAddMetadata<TKey, TValue>(TKey key, Func<TKey, TValue> factory)
+        where TKey : notnull
+        where TValue : struct
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        TryGetOrAddVariant<TKey, Metadata<TValue>>(key, k => new Metadata<TValue>(factory(k)), out var box);
+        return box!.Value;
+    }
+
+    /// <summary>使指定的值类型元数据及未完成的创建操作失效。</summary>
+    /// <typeparam name="TKey">键类型。</typeparam>
+    /// <typeparam name="TValue">值类型元数据。</typeparam>
+    /// <param name="key">缓存键。</param>
+    /// <returns>是否移除了既有条目。</returns>
+    /// <exception cref="ArgumentNullException">键为空引用。</exception>
+    public bool InvalidateMetadata<TKey, TValue>(TKey key)
+        where TKey : notnull
+        where TValue : struct => InvalidateVariant<TKey, Metadata<TValue>>(key);
+
+    private sealed record Metadata<T>(T Value) where T : struct;
+
     /// <summary>
     ///     失效指定资源路径对应的全部已缓存资源条目（不限于单一资源类型）。
     /// </summary>
     /// <param name="resourcePath">要失效的资源路径。</param>
     /// <returns>移除了至少一条缓存记录时返回 <see langword="true" />。</returns>
+    /// <remarks>同时撤销匹配的在途票据。旧调用仍可返回结果但不能回填。若仅存在在途调用，返回 false。</remarks>
     public bool Invalidate(string resourcePath)
     {
         if (string.IsNullOrWhiteSpace(resourcePath))
@@ -235,6 +328,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
 
         lock (_sync)
         {
+            _pending.Remove(resourcePath);
             List<ResourceCacheKey>? toRemove = null;
             foreach (var key in _resources.Keys)
             {
@@ -265,6 +359,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     /// <typeparam name="TValue">变体值类型。</typeparam>
     /// <param name="key">变体键。</param>
     /// <returns>成功移除条目时返回 <see langword="true" />。</returns>
+    /// <remarks>同时撤销匹配的在途票据。旧调用仍可返回结果但不能回填。若仅存在在途调用，返回 false。</remarks>
     public bool InvalidateVariant<TKey, TValue>(TKey key)
         where TKey : notnull
         where TValue : class
@@ -273,6 +368,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
         var cacheKey = new VariantCacheKey(typeof(TKey), typeof(TValue), key);
         lock (_sync)
         {
+            _pending.Remove(cacheKey);
             return _variants.Remove(cacheKey);
         }
     }
@@ -284,7 +380,7 @@ public sealed class GodotAssetCache(IGodotResourceLoaderBackend? backend = null,
     {
         lock (_sync)
         {
-            _generation++;
+            _pending.Clear();
             _resources.Clear();
             _variants.Clear();
         }

@@ -62,3 +62,7 @@ Run at least two open, update, and close cycles with the same route and event. C
 - With the page open, have the host await `ui.StopAsync()` before removing the mount root or quitting. The listener count returns to zero. In a separate disposable run, removing the mount subtree directly should also drop the listener via `_ExitTree`. Use the service to manage navigation and shutdown so its state and the scene tree stay aligned.
 
 Use `GodotUiInputBridge` to dispatch semantic actions from Godot. Await UI shutdown before removing the mount root. See [the integration tutorial](../tutorials/godot-integration.md) for the full interaction.
+
+## Button feedback
+
+GodotButtonFeedback.Attach returns the existing binding when called again. Dispose it to reconfigure the button. GodotSurfaceMotion tracks hover and sweep independently during a single tree lifetime.

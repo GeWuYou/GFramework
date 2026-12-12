@@ -59,3 +59,7 @@ Godot 等具有线程约束的宿主应显式提供 `AddArch(..., hostContext: S
 完成／状态变化通知在提交后逐个隔离直接订阅者及诊断通道异常，业务 hook、guard、reducer 和 EventBus 保留原异常契约。根服务入口覆盖 keyed 解析和自身 provider 身份，不追踪全部作用域；宿主先停止工作并结束其作用域。
 
 YAML 保留泛型提交委托，配置表提供非泛型键存在能力；独立数据仓库用显式类型登记处理异构批次。消费端 CQRS 生成入口直接创建注册器并提供编译委托；程序集扫描及其构造反射只在调用方明确选择的动态路径执行。Mod 激活、Harmony 加载上下文桥接和任意委托弱订阅继续使用局部必要反射。
+
+## 独立规则包与工具
+
+Gameplay.Timing、Gameplay.Grid 和 Gameplay.Common 可单独引用，无引擎、容器或生成器依赖。Core 经类型转发兼容既有时钟。Godot 组合根仍由 GameRuntimeModule 协调停止，宿主承担原生线程与生命周期。独立 Python 工具从 tools/gframework-game-tools 分发，工程入口保留自身策略。

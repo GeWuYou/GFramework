@@ -31,3 +31,5 @@ The adapter owns its `ENetMultiplayerPeer` instance without touching `SceneTree.
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.Networking
 ```
+
+Use `IsConnecting` for a pending client handshake and `CanReconnect` for a disconnected endpoint. See [connection states](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/networking/index.md).

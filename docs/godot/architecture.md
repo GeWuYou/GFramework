@@ -40,3 +40,7 @@ public partial class MyGameHost : GodotGameHost
 ```
 
 Continue with the [integration tutorial](../tutorials/godot-integration.md).
+
+## Host registration and capture
+
+Use AddGodotGameRuntime instead of separate dispatcher, UI and scene registrations. Use RequestQuit inside a managed callback. ForceQuit upgrades pending confirmation during a fatal failure. GodotAcceptance provides isolated storage, audio suppression and CaptureAsync for rendered tests. Pass the same serializer to CreateStorage and the settings model for typed writes.

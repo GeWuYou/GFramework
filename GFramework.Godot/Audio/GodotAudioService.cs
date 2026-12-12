@@ -121,6 +121,36 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         Shutdown();
     }
 
+    /// <summary>优先注册可选外部音效，缺失时才创建回退流。</summary>
+    /// <param name="cueId">音效键。</param>
+    /// <param name="path">可选的原生资源路径。</param>
+    /// <param name="fallback">仅在资源缺失时调用的流工厂。</param>
+    /// <returns>是否成功使用外部资源。</returns>
+    /// <exception cref="ArgumentNullException">键、回退工厂或工厂返回的音频流为空引用。</exception>
+    /// <exception cref="ArgumentException">音效键为空白。</exception>
+    /// <remarks>在 Godot 线程调用。缺失外部资源时同步执行回退工厂，重复键更新当前映射。</remarks>
+    public bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback) =>
+        RegisterSfxWithFallback(cueId, path, fallback, out _);
+
+    /// <summary>返回实际登记的音频流；返回值指示是否使用外部资源。</summary>
+    /// <param name="cueId">音效键。</param>
+    /// <param name="path">可选的原生资源路径。</param>
+    /// <param name="fallback">仅在资源缺失时调用的流工厂。</param>
+    /// <param name="selected">最终注册的流。</param>
+    /// <returns>是否成功使用外部资源。</returns>
+    /// <exception cref="ArgumentNullException">键、回退工厂或工厂返回的音频流为空引用。</exception>
+    /// <exception cref="ArgumentException">音效键为空白。</exception>
+    /// <remarks>在 Godot 线程调用。缺失外部资源时同步执行回退工厂，重复键更新当前映射。</remarks>
+    public bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)
+    {
+        ArgumentNullException.ThrowIfNull(fallback);
+        var stream = !string.IsNullOrWhiteSpace(path) && ResourceLoader.Exists(path)
+            ? ResourceLoader.Load<AudioStream>(path) : null;
+        selected = stream ?? fallback();
+        RegisterSfx(cueId, selected);
+        return stream is not null;
+    }
+
     /// <summary>
     ///     向音效库注册一条已加载或程序化生成的音效流。
     /// </summary>

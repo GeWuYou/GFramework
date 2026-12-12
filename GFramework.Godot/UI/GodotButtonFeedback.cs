@@ -1,0 +1,205 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Runtime.CompilerServices;
+
+namespace GFramework.Godot.UI;
+
+/// <summary>单个按钮的交互反馈绑定。重复绑定复用同一实例，节点退出时复位。</summary>
+public sealed class GodotButtonFeedback : IDisposable
+{
+    private static readonly ConditionalWeakTable<BaseButton, GodotButtonFeedback> Bindings = [];
+    private readonly BaseButton _button;
+    private readonly Func<bool>? _reducedMotion;
+    private readonly Action<bool, bool, bool>? _render;
+    private readonly float _hoverScale;
+    private readonly float _pressedScale;
+    private Vector2? _resting;
+    private Tween? _tween;
+    private Vector2 _pivot;
+    private bool _disabled;
+    private bool _down;
+    private bool _disposed;
+
+    private GodotButtonFeedback(BaseButton button, float hoverScale, float pressedScale,
+        Func<bool>? reducedMotion, Action<bool, bool, bool>? render)
+    {
+        _button = button;
+        _disabled = button.Disabled;
+        _hoverScale = hoverScale;
+        _pressedScale = pressedScale;
+        _reducedMotion = reducedMotion;
+        _render = render;
+        button.ButtonDown += Press;
+        button.ButtonUp += Release;
+        button.MouseEntered += Update;
+        button.MouseExited += Update;
+        button.FocusEntered += Update;
+        button.FocusExited += Update;
+        button.VisibilityChanged += Update;
+        button.Draw += CheckDisabled;
+        button.TreeExiting += Reset;
+    }
+
+    /// <summary>绑定悬停、聚焦与按压。提供 render 时仅报告三种状态，不改动控件布局。</summary>
+    /// <param name="button">目标原生按钮。</param>
+    /// <param name="hoverScale">悬停或聚焦相对缩放。</param>
+    /// <param name="pressedScale">按下时的相对缩放。</param>
+    /// <param name="reducedMotion">读取当前减少动效设置。</param>
+    /// <param name="render">自定义悬停、聚焦和按压渲染，接管缩放行为。</param>
+    /// <returns>已有或新建的绑定，调用 Dispose 解除绑定。</returns>
+    /// <exception cref="ArgumentNullException">目标按钮为空引用。</exception>
+    /// <remarks>只在原生线程绑定。重复调用沿用第一次配置，修改配置前先释放原绑定。退出场景树会复位状态，永久移除时调用 Dispose。</remarks>
+    public static GodotButtonFeedback Attach(BaseButton button, float hoverScale = 1.025f, float pressedScale = 0.97f,
+        Func<bool>? reducedMotion = null, Action<bool, bool, bool>? render = null)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+        return Bindings.GetValue(button, b => new GodotButtonFeedback(b, hoverScale, pressedScale, reducedMotion, render));
+    }
+
+    private void Press()
+    {
+        _down = true;
+        Update();
+    }
+
+    private void Release()
+    {
+        _down = false;
+        Update();
+    }
+
+    private void CheckDisabled()
+    {
+        if (_disabled == _button.Disabled)
+        {
+            return;
+        }
+
+        _disabled = _button.Disabled;
+        if (_disabled)
+        {
+            Reset();
+        }
+        else
+        {
+            Callable.From(Update).CallDeferred();
+        }
+    }
+
+    private void Update()
+    {
+        if (_disposed || !GodotObject.IsInstanceValid(_button))
+        {
+            return;
+        }
+
+        if (!_button.IsInsideTree() || _button.Disabled || !_button.IsVisibleInTree())
+        {
+            Reset();
+            return;
+        }
+
+        var hovered = _button.IsHovered();
+        var focused = _button.HasFocus();
+        if (_render is not null)
+        {
+            _render(hovered, focused, _down);
+            return;
+        }
+
+        if (_reducedMotion?.Invoke() == true)
+        {
+            Reset();
+            return;
+        }
+
+        if (!_down && !hovered && !focused && !_resting.HasValue)
+        {
+            return;
+        }
+
+        GodotUiMotion.CancelAndRestore(_button);
+        if (!_resting.HasValue)
+        {
+            _resting = _button.Scale;
+            _pivot = _button.PivotOffset;
+            SetPivot(_button.Size * 0.5f);
+        }
+
+        StopTween();
+        var factor = _down ? _pressedScale : hovered || focused ? _hoverScale : 1f;
+        var tween = _button.CreateTween().SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
+        _tween = tween;
+        tween.TweenProperty(_button, "scale", _resting.Value * factor, _down ? 0.06 : 0.11);
+        tween.Finished += () =>
+        {
+            if (_tween == tween && factor == 1f)
+            {
+                SetPivot(_pivot);
+                _resting = null;
+                _tween = null;
+            }
+        };
+    }
+
+    private void SetPivot(Vector2 pivot)
+    {
+        // 修改旋转中心时补偿局部变换产生的平移，不覆盖容器期间的重新布局。
+        var before = _button.GetTransform().Origin;
+        _button.PivotOffset = pivot;
+        _button.Position += before - _button.GetTransform().Origin;
+    }
+
+    private void StopTween()
+    {
+        if (_tween is not null && GodotObject.IsInstanceValid(_tween))
+        {
+            _tween.Kill();
+        }
+
+        _tween = null;
+    }
+
+    /// <summary>立即取消按压反馈，可在切换减少动态选项时调用。</summary>
+    public void Reset()
+    {
+        StopTween();
+        _down = false;
+        if (_resting.HasValue && GodotObject.IsInstanceValid(_button))
+        {
+            _button.Scale = _resting.Value;
+            SetPivot(_pivot);
+        }
+
+        _resting = null;
+        _render?.Invoke(false, false, false);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Bindings.Remove(_button);
+        if (!GodotObject.IsInstanceValid(_button))
+        {
+            return;
+        }
+
+        _button.ButtonDown -= Press;
+        _button.ButtonUp -= Release;
+        _button.MouseEntered -= Update;
+        _button.MouseExited -= Update;
+        _button.FocusEntered -= Update;
+        _button.FocusExited -= Update;
+        _button.VisibilityChanged -= Update;
+        _button.Draw -= CheckDisabled;
+        _button.TreeExiting -= Reset;
+        Reset();
+    }
+}

@@ -85,15 +85,34 @@ public class GodotAudioSettings : IResetApplyAbleSettings
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var settings = _model.GetData<AudioSettings>();
-        ApplyBusTarget(new AudioBusTarget(_audioBusMap.Master, _audioBusMap.MasterBaseDb), settings.MasterVolume);
-        ApplyBusTarget(new AudioBusTarget(_audioBusMap.Bgm, _audioBusMap.BgmBaseDb), settings.BgmVolume);
-        foreach (var target in _audioBusMap.GetEffectiveSfxTargets())
+        ApplyCore(_model.GetData<AudioSettings>(), _audioBusMap, _backend, _logger, _fallbackWarning);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>在原生线程直接应用已有设置数据，无需创建设置模型。</summary>
+    /// <param name="data">待应用的音量。</param>
+    /// <param name="map">原生总线及增益映射。</param>
+    /// <exception cref="ArgumentNullException">音频数据或总线映射为空引用。</exception>
+    public static void Apply(AudioSettings data, AudioBusMap map)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(map);
+        ApplyCore(data, map, new GodotAudioServerBackend(), logger: null, GD.PushWarning);
+    }
+
+    private static void ApplyCore(AudioSettings settings, AudioBusMap map, IGodotAudioBackend backend,
+        ILogger? logger, Action<string>? fallbackWarning)
+    {
+        ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Master, map.MasterBaseDb), settings.MasterVolume);
+        foreach (var target in map.GetEffectiveBgmTargets())
         {
-            ApplyBusTarget(target, settings.SfxVolume);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.BgmVolume);
         }
 
-        return Task.CompletedTask;
+        foreach (var target in map.GetEffectiveSfxTargets())
+        {
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume);
+        }
     }
 
     /// <summary>
@@ -146,26 +165,27 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         return MathF.Max(silentDb, db);
     }
 
-    private void ApplyBusTarget(AudioBusTarget target, float linear)
+    private static void ApplyBusTarget(AudioBusMap map, IGodotAudioBackend backend,
+        ILogger? logger, Action<string>? fallbackWarning, AudioBusTarget target, float linear)
     {
         if (string.IsNullOrWhiteSpace(target.Name))
         {
             return;
         }
 
-        var idx = _backend.GetBusIndex(target.Name);
+        var idx = backend.GetBusIndex(target.Name);
         if (idx < 0)
         {
-            if (_logger is not null)
+            if (logger is not null)
             {
-                if (_logger.IsEnabled(LogLevel.Warning))
+                if (logger.IsEnabled(LogLevel.Warning))
                 {
-                    _logger.LogWarning("Audio bus not found: {BusName}", target.Name);
+                    logger.LogWarning("Audio bus not found: {BusName}", target.Name);
                 }
             }
             else
             {
-                _fallbackWarning?.Invoke($"Audio bus not found: {target.Name}");
+                fallbackWarning?.Invoke($"Audio bus not found: {target.Name}");
             }
 
             return;
@@ -174,8 +194,8 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         var volumeDb = ComputeVolumeDb(
             linear,
             target.BaseDb,
-            _audioBusMap.SilentDb,
-            _audioBusMap.SilenceLinearThreshold);
-        _backend.SetBusVolumeDb(idx, volumeDb);
+            map.SilentDb,
+            map.SilenceLinearThreshold);
+        backend.SetBusVolumeDb(idx, volumeDb);
     }
 }
