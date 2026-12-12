@@ -10,7 +10,7 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 先等待模型加载，再应用到引擎。通过设置 UI 改变数据，在玩家确认时保存。验证项目中实际存在的 Audio Bus、窗口配置、输入绑定及本地化服务。
 
 - `GodotAudioSettings` 支持注入可选 `ILogger<GodotAudioSettings>`，并可通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`）、多音效总线列表（`SfxTargets` 搭配 `AudioBusTarget(Name, BaseDb)`）以及静音底噪阈值（`SilentDb`、`SilenceLinearThreshold`）。
-- `GodotGraphicsSettings` 在无头（headless）环境与编辑器嵌入式窗口下不修改窗口几何；切入全屏前记录窗口化尺寸和位置，并在切回窗口模式且分辨率未变更时恢复，同时钳制超大窗口居中坐标并支持通过 `GodotGraphicsSettingsOptions` 挂载主视口 UI 内容缩放（`ContentScaleFactor`）与应用后回调。
+- `GodotGraphicsSettings` 在无头（headless）环境或嵌入式窗口下跳过窗口模式与几何修改（嵌入式窗口可通过 `ApplyScaleInEmbeddedWindow` 选择仍应用 `ContentScaleFactor` 与 `OnApplied`），在启用 `SkipWindowGeometry` 时跳过原生窗口几何、`VSync`、缩放钩子与 `OnApplied`（若配置了 `MaxFps` 仍应用帧率上限），并在可用屏幕数为 `0` 时跳过窗口模式与定位操作以避免平台显示服务越界；支持 `WindowDisplayMode` 三态切换（`Windowed`、`BorderlessFullscreen` 映射为 Godot 4 原生 `Fullscreen`、`ExclusiveFullscreen`）、退出全屏且目标分辨率未变时恢复原窗口几何、幂等窗口几何应用、仅在无边框标志开启时清除 `Borderless`、可选 `VSync`/`MaxFps`、通过 `ClampWindowSizeToUsableRect` 按安全屏幕可用区夹取尺寸与位置，以及通过 `GodotGraphicsSettingsOptions` 绑定缩放/嵌入检测目标窗口（`TargetWindow`；窗口模式、尺寸与位置仍作用于主窗口）、UI 内容缩放（`ContentScaleFactor`）与应用后回调。
 - `GodotInputBindingsSettings` 将 `InputBindingsSettings` 桥接到 `IInputBindingStore`（如 `GodotInputBindingStore`），在 `ApplyAsync` 应用已保存覆盖并在重绑后通过 `SyncFromStore()` 回写模型。
 - 默认 `LocalizationMap` 同时接受显示名（`简体中文`、`English`）与标准 locale 码（如 `zh_CN`、`zh-CN`、`en`、`en_US`）。
 
@@ -121,5 +121,5 @@ static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem 
    该注册要求实例同时支持 `IStorage` 与 `IStorageBackup`，不提供跨进程互斥。
 
 已有独立显示配置时，可使用 `GodotGraphicsSettings.ForData(data, options)` 关联一份可变的
-`GraphicsSettings`。每个窗口复用同一个应用器，修改数据后在主线程调用 `Apply()`，
-以便退出全屏时恢复窗口几何。保存格式和自定义视觉选项由宿主管理。
+`GraphicsSettings`（按需设置 `WindowMode`、`ResolutionWidth`/`ResolutionHeight`、`VSync`、`MaxFps`）。
+主窗口生命周期内复用同一个应用器（窗口模式、尺寸与位置始终作用于主窗口；`TargetWindow` 仅控制嵌入式检测、缩放读写与回调尺寸），修改数据后在主线程调用 `Apply()`，即可获得屏幕索引越界守卫、幂等窗口几何更新以及退出全屏且目标分辨率未变更时的原窗口几何恢复（分辨率变更时则按新尺寸居中）；隔离冒烟或固定分辨率截图场景可通过 `SkipWindowGeometry = true` 跳过原生窗口几何、`VSync`、缩放钩子与 `OnApplied`（仅保留 `MaxFps`）。保存格式和自定义视觉选项由宿主管理。

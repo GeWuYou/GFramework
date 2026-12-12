@@ -8,12 +8,49 @@ namespace GFramework.Game.Abstractions.Setting.Data;
 /// </summary>
 public class GraphicsSettings : ISettingsData
 {
+    private WindowDisplayMode _windowMode;
+
     /// <summary>
-    ///     获取或设置是否启用全屏模式
+    ///     获取或设置窗口显示模式。
     /// </summary>
+    /// <remarks>
+    ///     设置非法枚举值时会回退为 <see cref="WindowDisplayMode.Windowed" />。
+    /// </remarks>
+    public WindowDisplayMode WindowMode
+    {
+        get => _windowMode;
+        set => _windowMode = value is WindowDisplayMode.Windowed
+            or WindowDisplayMode.BorderlessFullscreen
+            or WindowDisplayMode.ExclusiveFullscreen
+            ? value
+            : WindowDisplayMode.Windowed;
+    }
+
+    /// <summary>
+    ///     获取或设置是否启用全屏模式。
+    /// </summary>
+    /// <remarks>
+    ///     与 <see cref="WindowMode" /> 保持同步：当 <see cref="WindowMode" /> 已设为
+    ///     <see cref="WindowDisplayMode.ExclusiveFullscreen" /> 时，写入 <see langword="true" /> 会保留独占全屏，
+    ///     以兼容不同属性顺序的 JSON 反序列化；写入 <see langword="false" /> 始终切回 <see cref="WindowDisplayMode.Windowed" />。
+    /// </remarks>
     public bool Fullscreen
     {
-        get; set;
+        get => _windowMode != WindowDisplayMode.Windowed;
+        set
+        {
+            if (value)
+            {
+                if (_windowMode == WindowDisplayMode.Windowed)
+                {
+                    _windowMode = WindowDisplayMode.BorderlessFullscreen;
+                }
+            }
+            else
+            {
+                _windowMode = WindowDisplayMode.Windowed;
+            }
+        }
     }
 
     /// <summary>
@@ -27,13 +64,31 @@ public class GraphicsSettings : ISettingsData
     public int ResolutionHeight { get; set; } = 1080;
 
     /// <summary>
+    ///     获取或设置可选的垂直同步开关；为 <see langword="null" /> 时表示不修改当前引擎垂直同步状态。
+    /// </summary>
+    public bool? VSync
+    {
+        get; set;
+    }
+
+    /// <summary>
+    ///     获取或设置可选的最大帧率上限；为 <see langword="null" /> 时表示不修改引擎帧率上限，<c>0</c> 表示不限制。
+    /// </summary>
+    public int? MaxFps
+    {
+        get; set;
+    }
+
+    /// <summary>
     ///     重置图形设置为默认值
     /// </summary>
     public void Reset()
     {
-        Fullscreen = false;
+        _windowMode = WindowDisplayMode.Windowed;
         ResolutionWidth = 1920;
         ResolutionHeight = 1080;
+        VSync = null;
+        MaxFps = null;
     }
 
     /// <summary>
@@ -57,9 +112,11 @@ public class GraphicsSettings : ISettingsData
             return;
 
         // 将源设置中的属性值复制到当前对象
-        Fullscreen = settings.Fullscreen;
+        WindowMode = settings.WindowMode;
         ResolutionWidth = settings.ResolutionWidth;
         ResolutionHeight = settings.ResolutionHeight;
+        VSync = settings.VSync;
+        MaxFps = settings.MaxFps;
         Version = settings.Version;
         LastModified = settings.LastModified;
     }

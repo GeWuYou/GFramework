@@ -11,8 +11,10 @@ namespace GFramework.Godot.Setting;
 ///     Godot图形设置应用器
 /// </summary>
 /// <remarks>
-///     在 headless 或编辑器嵌入式窗口环境下跳过原生窗口几何修改；
-///     从窗口模式切换至全屏时保存当前窗口尺寸、位置与模式，切回窗口模式且未修改目标分辨率时予以恢复。
+///     在 headless、编辑器嵌入式窗口或 <see cref="GodotGraphicsSettingsOptions.SkipWindowGeometry" /> 模式下跳过原生窗口几何修改；
+///     在可用屏幕数为 0 时跳过窗口模式与定位操作以避免平台显示服务越界；
+///     支持窗口化、无边框全屏（原生 <see cref="DisplayServer.WindowMode.Fullscreen" />）与独占全屏三态切换，
+///     从窗口模式切入全屏时保存当前窗口尺寸、位置与模式，切回窗口模式且未修改目标分辨率时予以恢复。
 /// </remarks>
 public class GodotGraphicsSettings : IResetApplyAbleSettings
 {
@@ -20,7 +22,11 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     private readonly IGodotDisplayBackend _backend;
 
     private readonly GodotGraphicsSettingsOptions? _options;
+    private bool _hasAppliedWindowGeometry;
+    private bool _hasPendingRestoredWindowedGeometry;
     private bool _hasSavedWindowedGeometry;
+    private WindowDisplayMode _lastAppliedMode;
+    private Vector2I _lastAppliedResolution;
     private Vector2I _savedFullscreenTargetSize;
     private DisplayServer.WindowMode _savedWindowedMode = DisplayServer.WindowMode.Windowed;
     private Vector2I _savedWindowedPosition;
@@ -28,16 +34,33 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
 
     /// <summary>对已有显示配置使用同一窗口策略，不改变其文档格式。每个窗口应复用一个应用器。</summary>
     /// <param name="data">由宿主持有和持久化的可变设置。</param>
-    /// <param name="options">缩放与通知选项。</param>
+    /// <param name="options">缩放、窗口守卫与通知选项。</param>
     /// <returns>在 Godot 主线程应用的图形设置。</returns>
     /// <exception cref="ArgumentNullException">配置为空。</exception>
     public static GodotGraphicsSettings ForData(GraphicsSettings data, GodotGraphicsSettingsOptions? options = null)
-        => new(data, options);
+        => new(data, new GodotDisplayServerBackend(options?.TargetWindow), options);
 
-    private GodotGraphicsSettings(GraphicsSettings data, GodotGraphicsSettingsOptions? options)
+    /// <summary>
+    ///     使用可替换的显示后端创建独立图形设置应用器（用于单元测试）。
+    /// </summary>
+    /// <param name="data">由宿主持有的可变设置。</param>
+    /// <param name="backend">显示后端实现。</param>
+    /// <param name="options">可选的缩放、窗口守卫与通知选项。</param>
+    /// <returns>图形设置应用器实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="data" /> 或 <paramref name="backend" /> 为空。</exception>
+    internal static GodotGraphicsSettings ForData(
+        GraphicsSettings data,
+        IGodotDisplayBackend backend,
+        GodotGraphicsSettingsOptions? options = null)
+        => new(data, backend, options);
+
+    private GodotGraphicsSettings(
+        GraphicsSettings data,
+        IGodotDisplayBackend backend,
+        GodotGraphicsSettingsOptions? options)
     {
         Data = data ?? throw new ArgumentNullException(nameof(data));
-        _backend = new GodotDisplayServerBackend();
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
         _options = options;
     }
 
@@ -58,12 +81,12 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     ///     使用默认的 Godot 显示后端与可选缩放钩子配置初始化图形设置应用器。
     /// </summary>
     /// <param name="model">设置模型接口。</param>
-    /// <param name="options">可选的 UI 内容缩放钩子与应用后通知配置。</param>
+    /// <param name="options">可选的 UI 内容缩放钩子、窗口守卫与应用后通知配置。</param>
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="model" /> 为 <see langword="null" /> 时抛出。
     /// </exception>
     public GodotGraphicsSettings(ISettingsModel model, GodotGraphicsSettingsOptions? options)
-        : this(model, new GodotDisplayServerBackend(), options)
+        : this(model, new GodotDisplayServerBackend(options?.TargetWindow), options)
     {
     }
 
@@ -103,15 +126,60 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// <summary>在 Godot 主线程同步应用本次窗口配置，保留切换全屏前的几何快照。</summary>
     public void Apply() => ApplyWindowSettings();
 
+    /// <summary>
+    ///     根据当前屏幕下标、主屏下标与可用屏幕总数解析安全的屏幕索引；无可用屏幕时返回 <c>-1</c>。
+    /// </summary>
+    /// <param name="currentScreen">窗口当前所在屏幕下标。</param>
+    /// <param name="primaryScreen">系统主屏下标。</param>
+    /// <param name="screenCount">当前可用屏幕总数。</param>
+    /// <returns>位于 <c>[0, screenCount)</c> 范围内的安全屏幕索引；当 <paramref name="screenCount" /> 小于等于 0 时返回 <c>-1</c>。</returns>
+    public static int ResolveSafeScreenIndex(int currentScreen, int primaryScreen, int screenCount)
+    {
+        if (screenCount <= 0)
+        {
+            return -1;
+        }
+
+        if (currentScreen >= 0 && currentScreen < screenCount)
+        {
+            return currentScreen;
+        }
+
+        if (primaryScreen >= 0 && primaryScreen < screenCount)
+        {
+            return primaryScreen;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    ///     将引擎无关的 <see cref="WindowDisplayMode" /> 映射为对应的 Godot 原生 <see cref="DisplayServer.WindowMode" />。
+    /// </summary>
+    /// <param name="mode">目标窗口显示模式。</param>
+    /// <returns>对应的 Godot 原生窗口模式（无边框全屏直接使用原生 <see cref="DisplayServer.WindowMode.Fullscreen" />）。</returns>
+    public static DisplayServer.WindowMode ResolveTargetWindowMode(WindowDisplayMode mode) => mode switch
+    {
+        WindowDisplayMode.BorderlessFullscreen => DisplayServer.WindowMode.Fullscreen,
+        WindowDisplayMode.ExclusiveFullscreen => DisplayServer.WindowMode.ExclusiveFullscreen,
+        _ => DisplayServer.WindowMode.Windowed,
+    };
+
     private void ApplyWindowSettings()
     {
         var settings = _model?.GetData<GraphicsSettings>() ?? (GraphicsSettings)Data;
         var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
 
-        // 无头运行环境与嵌入式编辑器窗口由宿主全权管理窗口几何，应用器不应改动窗口状态。
-        if (_backend.IsHeadless() || _backend.IsEmbeddedWindow())
+        if (settings.MaxFps is { } maxFps)
         {
-            if (_options?.ApplyScaleInEmbeddedWindow == true && _backend.IsEmbeddedWindow())
+            _backend.SetMaxFps(Math.Max(0, maxFps));
+        }
+
+        // 无头运行环境、嵌入式编辑器窗口与显式跳过几何模式下不改动原生窗口状态。
+        var skipGeometry = _options?.SkipWindowGeometry == true;
+        if (skipGeometry || _backend.IsHeadless() || _backend.IsEmbeddedWindow())
+        {
+            if (!skipGeometry && _options?.ApplyScaleInEmbeddedWindow == true && _backend.IsEmbeddedWindow())
             {
                 ApplyUiScaleAndNotify(settings, requestedSize);
             }
@@ -119,13 +187,24 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             return;
         }
 
-        if (settings.Fullscreen)
+        var screenCount = _backend.GetScreenCount();
+        if (screenCount > 0)
         {
-            ApplyFullscreen(requestedSize);
+            if (settings.WindowMode is WindowDisplayMode.BorderlessFullscreen or WindowDisplayMode.ExclusiveFullscreen)
+            {
+                ApplyFullscreen(settings.WindowMode, requestedSize);
+            }
+            else
+            {
+                ApplyWindowed(requestedSize, screenCount);
+            }
         }
-        else
+
+        if (settings.VSync is { } vsync)
         {
-            ApplyWindowed(requestedSize);
+            _backend.SetVsyncMode(vsync
+                ? DisplayServer.VSyncMode.Enabled
+                : DisplayServer.VSyncMode.Disabled);
         }
 
         ApplyUiScaleAndNotify(settings, requestedSize);
@@ -154,57 +233,161 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// </summary>
     public Type DataType { get; } = typeof(GraphicsSettings);
 
-    private void ApplyFullscreen(Vector2I requestedSize)
+    private void ApplyFullscreen(WindowDisplayMode targetDisplayMode, Vector2I requestedSize)
     {
         var currentMode = _backend.GetWindowMode();
-        if (IsFullscreenMode(currentMode))
+        var targetMode = ResolveTargetWindowMode(targetDisplayMode);
+
+        _hasPendingRestoredWindowedGeometry = false;
+        if (!IsFullscreenMode(currentMode))
         {
-            return;
+            _savedWindowedMode = currentMode;
+            _savedWindowedSize = _backend.GetWindowSize();
+            _savedWindowedPosition = _backend.GetWindowPosition();
+            _savedFullscreenTargetSize = requestedSize;
+            _hasSavedWindowedGeometry = _savedWindowedSize.X > 0 && _savedWindowedSize.Y > 0;
         }
 
-        _savedWindowedMode = currentMode;
-        _savedWindowedSize = _backend.GetWindowSize();
-        _savedWindowedPosition = _backend.GetWindowPosition();
-        _savedFullscreenTargetSize = requestedSize;
-        _hasSavedWindowedGeometry = _savedWindowedSize.X > 0 && _savedWindowedSize.Y > 0;
+        if (currentMode != targetMode)
+        {
+            // Godot 4 的 WindowMode.Fullscreen 已是原生无边框全屏；切入全屏时不再调用 WindowFlags.Borderless，
+            // 以避免在 Windows DisplayServer 上触发多余窗口样式刷新与越界屏幕索引查询。
+            _backend.SetWindowMode(targetMode);
+        }
 
-        _backend.SetWindowBorderless(borderless: false);
-        _backend.SetWindowMode(DisplayServer.WindowMode.Fullscreen);
+        _hasAppliedWindowGeometry = true;
+        _lastAppliedMode = targetDisplayMode;
     }
 
-    private void ApplyWindowed(Vector2I requestedSize)
+    private void ApplyWindowed(Vector2I requestedSize, int screenCount)
     {
         var currentMode = _backend.GetWindowMode();
         var leavingFullscreen = IsFullscreenMode(currentMode);
 
-        _backend.SetWindowBorderless(borderless: false);
-        _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
-
-        if (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
+        if (currentMode != DisplayServer.WindowMode.Windowed)
         {
-            _backend.SetWindowSize(_savedWindowedSize);
-            _backend.SetWindowPosition(_savedWindowedPosition);
-            if (_savedWindowedMode != DisplayServer.WindowMode.Windowed)
-            {
-                _backend.SetWindowMode(_savedWindowedMode);
-            }
+            _backend.SetWindowMode(DisplayServer.WindowMode.Windowed);
+        }
 
-            // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸。
+        if (_backend.GetWindowBorderless())
+        {
+            _backend.SetWindowBorderless(borderless: false);
+        }
+
+        var shouldRestoreSavedGeometry =
+            (leavingFullscreen && _hasSavedWindowedGeometry && requestedSize == _savedFullscreenTargetSize)
+            || (!leavingFullscreen && _hasPendingRestoredWindowedGeometry && requestedSize == _savedFullscreenTargetSize);
+        if (shouldRestoreSavedGeometry)
+        {
+            var restoredCleanly = RestoreSavedWindowedGeometry(screenCount);
+
+            // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸；
+            // 若因可用区暂时为空未能完成夹取适配，则保留为待重试恢复目标，直至适配成功或设置变更。
             _hasSavedWindowedGeometry = false;
+            _hasPendingRestoredWindowedGeometry = !restoredCleanly;
+            _hasAppliedWindowGeometry = restoredCleanly;
+            _lastAppliedMode = WindowDisplayMode.Windowed;
+            _lastAppliedResolution = requestedSize;
             return;
         }
 
         _hasSavedWindowedGeometry = false;
+        _hasPendingRestoredWindowedGeometry = false;
         if (requestedSize.X <= 0 || requestedSize.Y <= 0)
         {
+            _hasAppliedWindowGeometry = true;
+            _lastAppliedMode = WindowDisplayMode.Windowed;
+            _lastAppliedResolution = requestedSize;
             return;
         }
 
+        var geometryCommitted = true;
+        if (leavingFullscreen
+            || !_hasAppliedWindowGeometry
+            || _lastAppliedMode != WindowDisplayMode.Windowed
+            || _lastAppliedResolution != requestedSize)
+        {
+            geometryCommitted = ApplyCenteredWindowedGeometry(requestedSize, screenCount);
+        }
+
+        _hasAppliedWindowGeometry = geometryCommitted;
+        _lastAppliedMode = WindowDisplayMode.Windowed;
+        _lastAppliedResolution = requestedSize;
+    }
+
+    private bool RestoreSavedWindowedGeometry(int screenCount)
+    {
+        var restoredSize = _savedWindowedSize;
+        var restoredPosition = _savedWindowedPosition;
+        var fitted = true;
+
+        if (_options?.ClampWindowSizeToUsableRect == true)
+        {
+            var screen = ResolveSafeScreenIndex(
+                _backend.GetCurrentScreen(),
+                _backend.GetPrimaryScreen(),
+                screenCount);
+            if (screen >= 0)
+            {
+                var usable = _backend.GetScreenUsableRect(screen);
+                if (usable.Size.X > 0 && usable.Size.Y > 0)
+                {
+                    restoredSize = new Vector2I(
+                        Math.Min(restoredSize.X, usable.Size.X),
+                        Math.Min(restoredSize.Y, usable.Size.Y));
+                    var maxX = usable.Position.X + Math.Max(0, usable.Size.X - restoredSize.X);
+                    var maxY = usable.Position.Y + Math.Max(0, usable.Size.Y - restoredSize.Y);
+                    restoredPosition = new Vector2I(
+                        Math.Clamp(restoredPosition.X, usable.Position.X, maxX),
+                        Math.Clamp(restoredPosition.Y, usable.Position.Y, maxY));
+                }
+                else
+                {
+                    fitted = false;
+                }
+            }
+            else
+            {
+                fitted = false;
+            }
+        }
+
+        _backend.SetWindowSize(restoredSize);
+        _backend.SetWindowPosition(restoredPosition);
+        if (_savedWindowedMode != DisplayServer.WindowMode.Windowed)
+        {
+            _backend.SetWindowMode(_savedWindowedMode);
+        }
+
+        return fitted;
+    }
+
+    private bool ApplyCenteredWindowedGeometry(Vector2I requestedSize, int screenCount)
+    {
+        var screen = ResolveSafeScreenIndex(
+            _backend.GetCurrentScreen(),
+            _backend.GetPrimaryScreen(),
+            screenCount);
+        if (screen >= 0)
+        {
+            var usable = _backend.GetScreenUsableRect(screen);
+            if (usable.Size.X > 0 && usable.Size.Y > 0)
+            {
+                var targetSize = _options?.ClampWindowSizeToUsableRect == true
+                    ? new Vector2I(
+                        Math.Min(requestedSize.X, usable.Size.X),
+                        Math.Min(requestedSize.Y, usable.Size.Y))
+                    : requestedSize;
+                _backend.SetWindowSize(targetSize);
+                var centeredX = usable.Position.X + Math.Max(0, (usable.Size.X - targetSize.X) / 2);
+                var centeredY = usable.Position.Y + Math.Max(0, (usable.Size.Y - targetSize.Y) / 2);
+                _backend.SetWindowPosition(new Vector2I(centeredX, centeredY));
+                return true;
+            }
+        }
+
         _backend.SetWindowSize(requestedSize);
-        var screenSize = _backend.GetPrimaryScreenSize();
-        var centeredX = Math.Max(0, (screenSize.X - requestedSize.X) / 2);
-        var centeredY = Math.Max(0, (screenSize.Y - requestedSize.Y) / 2);
-        _backend.SetWindowPosition(new Vector2I(centeredX, centeredY));
+        return false;
     }
 
     private void ApplyUiScaleAndNotify(GraphicsSettings settings, Vector2I requestedSize)
@@ -214,7 +397,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             return;
         }
 
-        var currentSize = _backend.GetWindowSize();
+        var currentSize = _backend.GetScaleTargetSize();
         var effectiveSize = currentSize.X > 0 && currentSize.Y > 0 ? currentSize : requestedSize;
 
         if (_options.ResolveContentScaleFactor is { } resolver)

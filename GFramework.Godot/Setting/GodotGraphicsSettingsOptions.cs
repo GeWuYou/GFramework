@@ -38,4 +38,34 @@ public sealed class GodotGraphicsSettingsOptions
         get;
         init;
     }
+
+    /// <summary>
+    ///     指示是否跳过原生窗口模式、无边框标志、尺寸、位置与垂直同步修改（例如在隔离冒烟或固定分辨率截图场景下）。
+    ///     默认为 <see langword="false" />；即使为 <see langword="true" />，若配置了 <see cref="GraphicsSettings.MaxFps" /> 仍会应用帧率上限。
+    /// </summary>
+    public bool SkipWindowGeometry
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     指示在窗口化模式下是否将目标尺寸按当前安全屏幕可用区域（<c>ScreenGetUsableRect</c>）夹取后再设置尺寸与居中。
+    ///     默认为 <see langword="false" />，保留请求尺寸不截断的既有行为。
+    /// </summary>
+    public bool ClampWindowSizeToUsableRect
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     可选显式目标窗口引用；指定后将纳入嵌入式窗口检测并作为 <c>ContentScaleFactor</c> 的读写目标。
+    ///     为 <see langword="null" /> 时默认使用主 <c>SceneTree.Root</c>。
+    /// </summary>
+    public Window? TargetWindow
+    {
+        get;
+        init;
+    }
 }
