@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using System.IO;
+using GFramework.Game.SourceGenerators.Config;
+using Microsoft.CodeAnalysis.Text;
 using GFramework.Core.SourceGenerators.Bases;
 using GFramework.Core.SourceGenerators.Enums;
 using GFramework.Cqrs.SourceGenerators.Cqrs;
@@ -271,6 +273,56 @@ public sealed class GeneratorIncrementalCachingTests
 
         var secondRun = driver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree));
         AssertAllOutputStepsCached(secondRun.GetRunResult());
+    }
+
+    /// <summary>Unrelated syntax edits reuse schema output. Removing a file must also invalidate its aggregate registration.</summary>
+    [Test]
+    public void SchemaEditsInvalidateOnlyCurrentInputs()
+    {
+        var input = new SchemaInput("schemas/sample.schema.json");
+        var compilation = CreateCompilation("SchemaInputs");
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new SchemaConfigGenerator().AsSourceGenerator()], additionalTexts: [input],
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+        driver = driver.RunGenerators(compilation);
+        Assert.That(driver.GetRunResult().GeneratedTrees, Is.Not.Empty);
+        var edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText("class Other {}"));
+        driver = driver.RunGenerators(edited);
+        AssertAllOutputStepsCached(driver.GetRunResult());
+        var removed = driver.RemoveAdditionalTexts([input]).RunGenerators(edited).GetRunResult();
+        Assert.That(removed.GeneratedTrees.Any(tree => tree.ToString().Contains("SampleConfig", StringComparison.Ordinal)), Is.False);
+        Assert.That(removed.Diagnostics, Is.Empty);
+    }
+
+    /// <summary>Same symbols in different source orders and folders must emit identical sources.</summary>
+    [Test]
+    public void PriorityOutputsAreDeterministicAndRemovedOnDeletion()
+    {
+        const string code = "using GFramework.Core.SourceGenerators.Abstractions.Bases; namespace Demo { [Priority(42)] public partial class Sample {} }";
+        var contracts = CSharpSyntaxTree.ParseText(CoreContractsSource);
+        var target = CSharpSyntaxTree.ParseText(code, path: "First/A.cs");
+        var input = CreateCompilation("Determinism", contracts, target);
+        GeneratorDriver driver = CreateTrackedDriver(new PriorityGenerator());
+        var first = driver.RunGeneratorsAndUpdateCompilation(input, out var result, out _);
+        Assert.That(result.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var other = driver.RunGenerators(CreateCompilation("Determinism",
+            CSharpSyntaxTree.ParseText(code, path: "Other/Z.cs"), contracts));
+        Assert.That(first.GetRunResult().GeneratedTrees.Single().ToString(),
+            Is.EqualTo(other.GetRunResult().GeneratedTrees.Single().ToString()));
+        Assert.That(first.RunGenerators(input.RemoveSyntaxTrees(target)).GetRunResult().GeneratedTrees, Is.Empty);
+        using var cancelled = new System.Threading.CancellationTokenSource();
+        cancelled.Cancel();
+        Assert.Catch<OperationCanceledException>(() => driver.RunGenerators(input, cancelled.Token));
+    }
+
+    private sealed class SchemaInput(string path) : AdditionalText
+    {
+        /// <inheritdoc />
+        public override string Path => path;
+
+        /// <inheritdoc />
+        public override SourceText GetText(System.Threading.CancellationToken cancellationToken = default) =>
+            SourceText.From("""{"type":"object","required":["id"],"properties":{"id":{"type":"integer"}}}""");
     }
 
     private static CSharpGeneratorDriver CreateTrackedDriver(IIncrementalGenerator generator)
