@@ -130,6 +130,29 @@ public sealed class ArchRuntimeTests
         Assert.That(system.Stops, Is.EqualTo(1));
     }
 
+    /// <summary>Stopping an adapter must not destroy the borrowed world or advance a stopped frame.</summary>
+    [Test]
+    public void StoppedRuntimeLeavesExternalWorldUsable()
+    {
+        using var world = World.Create();
+        var calls = new List<string>();
+        using var system = new Probe(world, calls, "owner", 0);
+        var runtime = new ArchRuntime(world, [system], new ArchOptions { EnableStatistics = true });
+        runtime.Initialize();
+        runtime.Initialize();
+        runtime.Update(1);
+        runtime.Stop();
+        calls.Clear();
+        runtime.Update(1);
+        runtime.Stop();
+        Assert.That(calls, Is.Empty);
+        Assert.That(runtime.GetStatistics()!.CompletedFrames, Is.EqualTo(1));
+        Assert.That(system.Stops, Is.EqualTo(1));
+        var entity = world.Create(42);
+        Assert.That(world.Get<int>(entity), Is.EqualTo(42));
+        Assert.Throws<InvalidOperationException>(runtime.Initialize);
+    }
+
     /// <summary>Duplicate root instances cannot start or stop twice.</summary>
     [Test]
     public void DuplicateRootsAreRejected()

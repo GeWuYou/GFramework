@@ -25,7 +25,7 @@ public class CoroutineSchedulerBenchmarks
     /// <summary>
     ///     获取或设置并发活跃协程数量。
     /// </summary>
-    [Params(100, 1_000)]
+    [Params(100, 1_000, 10_000)]
     public int ActiveCoroutines
     {
         get; set;

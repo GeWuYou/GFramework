@@ -1,0 +1,105 @@
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+name: Runtime stability
+
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Optional full commit SHA, defaults to the selected ref
+        required: false
+        type: string
+      duration:
+        description: Observation time after benchmarks
+        type: choice
+        default: '120m'
+        options: ['15m', '30m', '60m', '120m']
+  schedule:
+    - cron: '17 1 * * 6'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Paired benchmarks and stability observation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      TARGET_SHA: ${{ inputs.sha || github.sha }}
+      OBSERVATION: ${{ inputs.duration || '120m' }}
+      DOTNET_PROCESSOR_COUNT: '2'
+    steps:
+      - name: Validate immutable revision
+        run: |
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TARGET_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify workload inputs
+        run: |
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$(git rev-parse 'v2.2.0^{commit}')" = 36d9e0c40ef0b915b8533214fb242bc14a0e6927
+      # Godot hosts the latest installed runtime. Keep newer machine-wide
+      # CoreCLR versions out of the process hosting the Harmony sample.
+      - uses: actions/setup-dotnet@v6
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/stability-dotnet
+        with:
+          global-json-file: global.json
+          dotnet-version: |
+            8.0.x
+            9.0.x
+      - name: Verify private runtime root
+        run: |
+          test "$DOTNET_ROOT" = "$RUNNER_TEMP/stability-dotnet"
+          echo "DOTNET_ROOT_X64=$DOTNET_ROOT" >> "$GITHUB_ENV"
+          dotnet --list-runtimes
+          latest=$(dotnet --list-runtimes | awk '$1 == "Microsoft.NETCore.App" {print $2}' | sort -V | tail -n 1)
+          [[ "$latest" == 10.* ]]
+      - name: Install verified Godot .NET
+        env:
+          PYTHONPATH: tools/gframework-game-tools
+        run: |
+          python3 -B - <<'PY'
+          import os
+          from gframework_game_tools.toolchain import bootstrap
+          binary = bootstrap()
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+              print(f"GODOT_BIN={binary}", file=output)
+          PY
+      - name: Verify native Mod startup before benchmarking
+        run: python3 -B scripts/stability.py --scenario godot --output artifacts/native-preflight
+      - name: Measure three pairs on this runner
+        run: |
+          python3 -B scripts/benchmark_matrix.py --baseline v2.2.0 --report-only
+          cat artifacts/benchmarks/comparison.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Exercise managed and native lifecycles
+        timeout-minutes: 145
+        run: python3 -u scripts/stability.py --profile soak --duration "$OBSERVATION"
+      - name: Record result and candidate
+        if: always()
+        run: |
+          echo "Candidate \`$TARGET_SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          if test -f artifacts/stability/summary.md; then
+            cat artifacts/stability/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Preserve measurements and failure evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: stability-${{ env.TARGET_SHA }}-${{ github.run_attempt }}
+          path: |
+            artifacts/benchmarks/
+            artifacts/native-preflight/
+            artifacts/stability/
+          if-no-files-found: error
+          retention-days: 30

@@ -84,6 +84,66 @@ public sealed class CqrsScopedRuntimeTests
         Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<ICqrsRuntime>());
     }
 
+    /// <summary>Release concurrent first dispatches together while keeping each handler in its own provider.</summary>
+    [Test]
+    public async Task FirstDispatchDoesNotCaptureAnotherProvider()
+    {
+        using var barrier = new Barrier(4);
+        var tasks = new Task[barrier.ParticipantCount];
+        for (var i = 0; i < tasks.Length; i++)
+        {
+            tasks[i] = Task.Factory.StartNew(async () =>
+            {
+                var services = new ServiceCollection();
+                services.AddScopedCqrsRuntime();
+                services.AddScoped<ScopeState>();
+                services.AddScoped<IRequestHandler<ColdRequest, Guid>, ColdHandler<object>>();
+                var root = services.BuildServiceProvider();
+                await using var lifetime = root.ConfigureAwait(false);
+                var scope = root.CreateAsyncScope();
+                await using var scopeLifetime = scope.ConfigureAwait(false);
+                var runtime = scope.ServiceProvider.GetRequiredService<ICqrsRuntime>();
+                var state = scope.ServiceProvider.GetRequiredService<ScopeState>();
+                Assert.That(barrier.SignalAndWait(TimeSpan.FromSeconds(10)), Is.True);
+                Assert.That(await runtime.SendAsync(new ColdRequest()).ConfigureAwait(false), Is.EqualTo(state.Id));
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
+        }
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    /// <summary>Keep the assembly strongly referenced by its own cached type, but nowhere outside the weak cache.</summary>
+    [Test]
+    [NonParallelizable]
+    public void RegistrarReleasesCollectibleAssembly()
+    {
+        var probe = ScanAndUnload();
+        for (var i = 0; i < 10 && probe.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.That(probe.IsAlive, Is.False);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference ScanAndUnload()
+    {
+        var context = new System.Runtime.Loader.AssemblyLoadContext("cqrs-test", isCollectible: true);
+        var assembly = context.LoadFromAssemblyPath(typeof(ScopeRequest).Assembly.Location);
+        new ServiceCollection().AddCqrsHandlersFromAssembly(assembly);
+        var reference = new WeakReference(context);
+        context.Unload();
+        return reference;
+    }
+
+    private sealed record ColdRequest : IRequest<Guid>;
+
+    private sealed class ColdHandler<TFixture>(ScopeState state) : IRequestHandler<ColdRequest, Guid>
+    {
+        /// <inheritdoc />
+        public ValueTask<Guid> Handle(ColdRequest request, CancellationToken cancellationToken) => new(state.Id);
+    }
+
     private static async Task AssertDispatchesInScope(ICqrsRuntime runtime, ScopeState state)
     {
         Assert.That(await runtime.SendAsync(new ScopeRequest()).ConfigureAwait(false), Is.EqualTo(state.Id));

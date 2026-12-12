@@ -138,6 +138,8 @@ public sealed class GameModHost : IAsyncDisposable
     }
 
     /// <summary>Stops each entered mod and scope in reverse order, continuing after cleanup failures.</summary>
+    /// <remarks>If dispatch is rejected before cleanup starts, retry StopAsync after restoring the dispatcher.
+    /// Already entered stop callbacks and resource disposals are never repeated.</remarks>
     /// <param name="cancellationToken">Cancels admission only; accepted cleanup always finishes.</param>
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -146,8 +148,18 @@ public sealed class GameModHost : IAsyncDisposable
         {
             if (_state == HostState.Stopped)
                 return;
-            _state = HostState.Stopped;
-            await CleanupOnDispatcherAsync().ConfigureAwait(false);
+            // Revoke admission immediately. Only retire the session once the dispatcher
+            // has taken ownership of every context, even when individual callbacks fail.
+            _state = HostState.Failed;
+            try
+            {
+                await CleanupOnDispatcherAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                if (_mods.TrueForAll(static mod => mod.Context is null && mod.Instance is null))
+                    _state = HostState.Stopped;
+            }
         }
         finally { _lifecycle.Release(); }
     }

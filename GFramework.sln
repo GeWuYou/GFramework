@@ -120,6 +120,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GFramework.Gameplay.Grid", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GFramework.Gameplay.Timing", "GFramework.Gameplay.Timing\GFramework.Gameplay.Timing.csproj", "{BF0EB51D-F775-44B8-8513-7C79CDCF5C69}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GFramework.Stability.Tests", "GFramework.Stability.Tests\GFramework.Stability.Tests.csproj", "{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -766,6 +768,18 @@ Global
 		{BF0EB51D-F775-44B8-8513-7C79CDCF5C69}.Release|x64.Build.0 = Release|Any CPU
 		{BF0EB51D-F775-44B8-8513-7C79CDCF5C69}.Release|x86.ActiveCfg = Release|Any CPU
 		{BF0EB51D-F775-44B8-8513-7C79CDCF5C69}.Release|x86.Build.0 = Release|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Debug|x64.Build.0 = Debug|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Debug|x86.Build.0 = Debug|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Release|x64.ActiveCfg = Release|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Release|x64.Build.0 = Release|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Release|x86.ActiveCfg = Release|Any CPU
+		{CDD5E2C0-8A42-4B8F-8862-8E82036E0E0F}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

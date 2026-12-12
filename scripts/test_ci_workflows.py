@@ -204,6 +204,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("sarif_file: megalinter-reports/megalinter-report.sarif", upload)
         self.assertIn("category: megalinter", upload)
 
+    def test_stability_runs_serially_on_immutable_head(self):
+        ci = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertNotIn("uses: ./.github/workflows/stability.yml", ci)
+        self.assertIn("scripts/stability.py --profile smoke", ci)
+        self.assertNotIn("--profile soak", ci)
+        text = (ROOT / ".github/workflows/stability.yml").read_text()
+        for event in ("workflow_call", "workflow_dispatch", "schedule"):
+            self.assertIn(f"  {event}:", text)
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("ref: ${{ env.TARGET_SHA }}", text)
+        self.assertIn("DOTNET_INSTALL_DIR: ${{ runner.temp }}/stability-dotnet", text)
+        self.assertIn('[[ "$latest" == 10.* ]]', text)
+        self.assertLess(text.index("--scenario godot"), text.index("scripts/benchmark_matrix.py"))
+        self.assertLess(text.index("scripts/benchmark_matrix.py"), text.index("--profile soak"))
+        self.assertIn('--profile soak --duration "$OBSERVATION"', text)
+        self.assertIn("inputs.duration || '120m'", text)
+        self.assertNotIn("  pull_request:", text)
+        self.assertIn("retention-days: 30", text)
+        self.assertIn("if: always()", text)
+        self.assertIn("artifacts/stability/", text)
+
     def test_benchmark_workflow_covers_all_suites_and_renders_summary(self):
         bench = (ROOT / ".github/workflows/benchmark.yml").read_text()
         self.assertIn("  workflow_dispatch:\n", bench)
@@ -276,15 +297,21 @@ class ReleaseTests(unittest.TestCase):
                 },
             ),
             (
-                "schedule_runs_short_micro_and_generator",
-                {"EVENT_NAME": "schedule"},
+                "schedule_runs_short_micro_and_generator_with_macro",
+                {"EVENT_NAME": "schedule", "BENCHMARK_WEEK": "09"},
                 {
                     "suite": "all",
                     "job_mode": "short",
                     "benchmark_filter": "",
-                    "category_filter": "Micro,Generator",
+                    "category_filter": "Micro,Generator,Macro",
                     "should_run": "true",
                 },
+            ),
+            (
+                "schedule_rotates_startup",
+                {"EVENT_NAME": "schedule", "BENCHMARK_WEEK": "08"},
+                {"suite": "all", "job_mode": "short", "benchmark_filter": "",
+                 "category_filter": "Micro,Generator,Startup", "should_run": "true"},
             ),
         )
         for case_name, overrides, expected in cases:

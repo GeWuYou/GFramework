@@ -19,15 +19,20 @@ public sealed class ArchRuntimeAllocationContractTests
     /// <summary>
     ///     验证禁用统计时的 <see cref="ArchRuntime.Update" /> 配合值类型查询访客在连续帧更新中分配 0 字节。
     /// </summary>
-    [Test]
-    public void ArchRuntime_UpdateWithStatisticsDisabled_ShouldAllocateZeroBytes()
+    /// <param name="entities">Include empty and large worlds under the same steady-state contract.</param>
+    [TestCase(0)]
+    [TestCase(256)]
+    [TestCase(1000)]
+    [TestCase(10000)]
+    [TestCase(100000)]
+    public void ArchRuntime_UpdateWithStatisticsDisabled_ShouldAllocateZeroBytes(int entities)
     {
         var world = World.Create();
         ArchRuntime? runtime = null;
         try
         {
             Entity trackedEntity = default;
-            for (var i = 0; i < 256; i++)
+            for (var i = 0; i < entities; i++)
             {
                 var created = world.Create(new Position(i, i * 0.5f), new Velocity(2f, -1f));
                 if (i == 0)
@@ -54,10 +59,12 @@ public sealed class ArchRuntimeAllocationContractTests
             }
 
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            var finalPositionX = world.Get<Position>(trackedEntity).X;
+            var finalPositionX = entities == 0 ? 0 : world.Get<Position>(trackedEntity).X;
             Assert.Multiple(() =>
             {
-                Assert.That(finalPositionX, Is.GreaterThan(0f), "Tracked entity position must advance during Update.");
+                Assert.That(world.Size, Is.EqualTo(entities));
+                if (entities > 0)
+                    Assert.That(finalPositionX, Is.GreaterThan(0f), "Tracked entity position must advance during Update.");
                 Assert.That(allocated, Is.Zero, "ArchRuntime.Update with statistics disabled must allocate 0 bytes.");
             });
         }

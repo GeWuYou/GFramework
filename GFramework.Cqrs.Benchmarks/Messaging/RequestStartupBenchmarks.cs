@@ -26,7 +26,7 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 public class RequestStartupBenchmarks
 {
     private static readonly ILogger RuntimeLogger = CreateLogger(nameof(RequestStartupBenchmarks));
-    private static readonly BenchmarkRequest Request = new(Guid.NewGuid());
+    private BenchmarkRequest _request = null!;
 
     private BenchmarkServiceHost _container = null!;
     private ServiceProvider _serviceProvider = null!;
@@ -78,8 +78,10 @@ public class RequestStartupBenchmarks
     ///     可以把“清理静态缓存”留在测量边界之外，只保留宿主构建与首次发送本身。
     /// </remarks>
     [IterationSetup]
-    public static void ResetColdStartCaches()
+    public void ResetColdStartCaches()
     {
+        // Scope the input to this iteration. BenchmarkDotNet requires instance entrypoints.
+        _request = new(Guid.NewGuid());
         BenchmarkDispatcherCacheHelper.ClearDispatcherCaches();
     }
 
@@ -131,13 +133,13 @@ public class RequestStartupBenchmarks
     /// <returns>当前 request 的响应结果。</returns>
     [Benchmark(Baseline = true)]
     [BenchmarkCategory("ColdStart")]
-    public static async Task<BenchmarkResponse> ColdStart_MediatR()
+    public async Task<BenchmarkResponse> ColdStart_MediatR()
     {
         var serviceProvider = CreateMediatRServiceProvider();
         await using (serviceProvider.ConfigureAwait(false))
         {
             var mediator = serviceProvider.GetRequiredService<IMediator>();
-            return await mediator.Send(Request, CancellationToken.None).ConfigureAwait(false);
+            return await mediator.Send(_request, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -147,13 +149,13 @@ public class RequestStartupBenchmarks
     /// <returns>当前 request 的响应结果。</returns>
     [Benchmark]
     [BenchmarkCategory("ColdStart")]
-    public static async ValueTask<BenchmarkResponse> ColdStart_GFrameworkCqrs()
+    public async ValueTask<BenchmarkResponse> ColdStart_GFrameworkCqrs()
     {
         var container = CreateGFrameworkContainer();
         await using (container.ConfigureAwait(false))
         {
             var runtime = CreateGFrameworkRuntime(container);
-            return await runtime.SendAsync(Request, CancellationToken.None).ConfigureAwait(false);
+            return await runtime.SendAsync(_request, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -163,14 +165,33 @@ public class RequestStartupBenchmarks
     /// <returns>当前 request 的响应结果。</returns>
     [Benchmark]
     [BenchmarkCategory("ColdStart")]
-    public static async ValueTask<BenchmarkResponse> ColdStart_Mediator()
+    public async ValueTask<BenchmarkResponse> ColdStart_Mediator()
     {
         var serviceProvider = CreateMediatorServiceProvider();
         await using (serviceProvider.ConfigureAwait(false))
         {
             var mediator = serviceProvider.GetRequiredService<GeneratedMediator>();
-            return await mediator.Send(Request, CancellationToken.None).ConfigureAwait(false);
+            return await mediator.Send(_request, CancellationToken.None).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Race four isolated providers against the same cold dispatch binding.</summary>
+    [Benchmark]
+    [BenchmarkCategory("Concurrent")]
+    public async Task ConcurrentFirstDispatch()
+    {
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tasks = new Task[4];
+        for (var i = 0; i < tasks.Length; i++)
+            tasks[i] = DispatchAfterAsync(start.Task);
+        start.SetResult();
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+    }
+
+    private async Task DispatchAfterAsync(Task start)
+    {
+        await start.ConfigureAwait(false);
+        await ColdStart_GFrameworkCqrs().ConfigureAwait(false);
     }
 
     /// <summary>

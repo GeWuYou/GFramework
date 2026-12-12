@@ -155,6 +155,8 @@ class ImpactTests(unittest.TestCase):
                 "GFramework.Core.Benchmarks/GFramework.Core.Benchmarks.csproj",
                 "GFramework.Cqrs.Benchmarks/GFramework.Cqrs.Benchmarks.csproj",
                 "GFramework.SourceGenerators.Benchmarks/GFramework.SourceGenerators.Benchmarks.csproj",
+                # The stability runner consumes all three fixtures through project references.
+                "GFramework.Stability.Tests/GFramework.Stability.Tests.csproj",
             ],
         )
         self.assertEqual(plan["test_projects"], [])

@@ -30,6 +30,33 @@ public sealed class HarmonyModExtensionTests
 {
     private static readonly string[] _otherOwners = ["other-owner"];
 
+    /// <summary>Removing and applying the same patch must not retain a second copy across sessions.</summary>
+    [Test]
+    public async Task RepeatedApplyAndRemoveLeavesOriginalMethod()
+    {
+        var extension = new HarmonyModExtension();
+        for (var session = 0; session < 2; session++)
+        {
+            var scope = extension.CreateScope(new TestContext("repeated"));
+            await using (scope.ConfigureAwait(false))
+            {
+                var patches = (IModPatchService)scope.GetService(typeof(IModPatchService))!;
+                for (var cycle = 0; cycle < 2; cycle++)
+                {
+                    patches.Patch(Method(nameof(Score)), postfix: new ModPatchMethod(Method(nameof(AddOne))));
+                    Assert.That(Score(), Is.EqualTo(11));
+                    Assert.That(patches.GetPatches(), Has.Count.EqualTo(1));
+                    if (cycle == 0)
+                    {
+                        patches.UnpatchAll();
+                        Assert.That(Score(), Is.EqualTo(10));
+                    }
+                }
+            }
+            Assert.That(Score(), Is.EqualTo(10));
+        }
+    }
+
     /// <summary>Stopping one owner preserves a second owner's patch on the same method.</summary>
     [Test]
     public async Task TwoOwners_CoexistAndUnpatchIndependently()

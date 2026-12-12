@@ -38,7 +38,7 @@ public class StreamStartupBenchmarks
 {
     private static readonly ILogger ReflectionRuntimeLogger = CreateLogger(nameof(StreamStartupBenchmarks) + ".Reflection");
     private static readonly ILogger GeneratedRuntimeLogger = CreateLogger(nameof(StreamStartupBenchmarks) + ".Generated");
-    private static readonly BenchmarkStreamRequest Request = new(Guid.NewGuid(), 3);
+    private BenchmarkStreamRequest _request = null!;
 
     private BenchmarkServiceHost _reflectionContainer = null!;
     private ICqrsRuntime _reflectionRuntime = null!;
@@ -92,8 +92,10 @@ public class StreamStartupBenchmarks
     ///     在每次 cold-start 迭代前清空 dispatcher 静态缓存，确保首次绑定路径可重复观察。
     /// </summary>
     [IterationSetup]
-    public static void ResetColdStartCaches()
+    public void ResetColdStartCaches()
     {
+        // Scope the input to this iteration. BenchmarkDotNet requires instance entrypoints.
+        _request = new(Guid.NewGuid(), 3);
         BenchmarkDispatcherCacheHelper.ClearDispatcherCaches();
     }
 
@@ -156,13 +158,13 @@ public class StreamStartupBenchmarks
     /// <returns>首个 stream 响应元素。</returns>
     [Benchmark(Baseline = true)]
     [BenchmarkCategory("ColdStart")]
-    public static async Task<BenchmarkResponse> ColdStart_MediatR()
+    public async Task<BenchmarkResponse> ColdStart_MediatR()
     {
         var serviceProvider = CreateMediatRServiceProvider();
         await using (serviceProvider.ConfigureAwait(false))
         {
             var mediator = serviceProvider.GetRequiredService<IMediator>();
-            return await ConsumeFirstItemAsync(mediator.CreateStream(Request, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
+            return await ConsumeFirstItemAsync(mediator.CreateStream(_request, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -172,14 +174,14 @@ public class StreamStartupBenchmarks
     /// <returns>首个 stream 响应元素。</returns>
     [Benchmark]
     [BenchmarkCategory("ColdStart")]
-    public static async ValueTask<BenchmarkResponse> ColdStart_GFrameworkReflection()
+    public async ValueTask<BenchmarkResponse> ColdStart_GFrameworkReflection()
     {
         var container = CreateReflectionContainer();
         await using (container.ConfigureAwait(false))
         {
             var runtime = CreateRuntime(container, ReflectionRuntimeLogger);
             return await ConsumeFirstItemAsync(
-                    runtime.CreateStream(Request, CancellationToken.None),
+                    runtime.CreateStream(_request, CancellationToken.None),
                     CancellationToken.None)
                 .ConfigureAwait(false);
         }
@@ -191,14 +193,14 @@ public class StreamStartupBenchmarks
     /// <returns>首个 stream 响应元素。</returns>
     [Benchmark]
     [BenchmarkCategory("ColdStart")]
-    public static async ValueTask<BenchmarkResponse> ColdStart_GFrameworkGenerated()
+    public async ValueTask<BenchmarkResponse> ColdStart_GFrameworkGenerated()
     {
         var container = CreateGeneratedContainer();
         await using (container.ConfigureAwait(false))
         {
             var runtime = CreateRuntime(container, GeneratedRuntimeLogger);
             return await ConsumeFirstItemAsync(
-                    runtime.CreateStream(Request, CancellationToken.None),
+                    runtime.CreateStream(_request, CancellationToken.None),
                     CancellationToken.None)
                 .ConfigureAwait(false);
         }
@@ -210,13 +212,13 @@ public class StreamStartupBenchmarks
     /// <returns>首个 stream 响应元素。</returns>
     [Benchmark]
     [BenchmarkCategory("ColdStart")]
-    public static async ValueTask<BenchmarkResponse> ColdStart_Mediator()
+    public async ValueTask<BenchmarkResponse> ColdStart_Mediator()
     {
         var serviceProvider = CreateMediatorServiceProvider();
         await using (serviceProvider.ConfigureAwait(false))
         {
             var mediator = serviceProvider.GetRequiredService<GeneratedMediator>();
-            return await ConsumeFirstItemAsync(mediator.CreateStream(Request, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
+            return await ConsumeFirstItemAsync(mediator.CreateStream(_request, CancellationToken.None), CancellationToken.None).ConfigureAwait(false);
         }
     }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Pause;
@@ -310,9 +311,21 @@ public partial class GameApplication
         if (!condition)
             throw new InvalidOperationException(message);
     }
+    /// <summary>Only the sample's smoke process reports counters, including deferred frees after native drain.</summary>
+    internal void ReportSmokeCounters(string phase)
+    {
+        if (!_smokeMode)
+            return;
+        var tree = GetTree();
+        var orphans = Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount);
+        var resources = Performance.GetMonitor(Performance.Monitor.ObjectResourceCount);
+        GD.Print(string.Create(CultureInfo.InvariantCulture, $"DODGE_COUNTERS {phase} {tree.GetNodeCount()} {orphans} {tree.GetProcessedTweens().Count} {resources}"));
+    }
+
     /// <summary>Publishes a machine-readable result and performs normal asynchronous shutdown.</summary>
     private void FinishSmoke(bool passed)
     {
+        ReportSmokeCounters("BEFORE");
         GD.Print("DODGE_SMOKE_RESULT " + (passed ? "PASS" : "FAIL"));
         if (!passed)
             System.Environment.ExitCode = 1;

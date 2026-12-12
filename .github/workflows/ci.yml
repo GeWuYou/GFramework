@@ -118,6 +118,26 @@ jobs:
       - name: Test affected projects sequentially
         id: tests
         run: python3 scripts/ci_run.py test
+      - name: Stability smoke and benchmark discovery
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 12
+        run: |
+          if jq -e '.full' .local/ci/impact.json > /dev/null; then
+            python3 scripts/check_packaged_generators.py .local/ci/packages
+          fi
+          python3 scripts/stability.py --profile smoke
+          dotnet run --project GFramework.Benchmarks -c Release --no-build -- \
+            --filter '*TimingBenchmarks.Frame*' --job dry --artifacts "$PWD/artifacts/dry"
+          python3 scripts/benchmark_compare.py artifacts/dry
+      - name: Upload stability results
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: stability-smoke
+          path: |
+            artifacts/stability/
+            artifacts/dry/results/
+          if-no-files-found: warn
       - name: Run GFramework.Godot.Tests Diagnostics
         if: always() && steps.tests.outputs.godot_failed == 'true'
         continue-on-error: true

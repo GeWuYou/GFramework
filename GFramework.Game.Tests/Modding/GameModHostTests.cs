@@ -8,6 +8,7 @@ using System.Linq.Expressions;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using GFramework.Game.Abstractions.Modding;
+using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Content;
 using GFramework.Game.Modding;
@@ -41,6 +42,139 @@ public sealed class GameModHostTests
         Assert.That(observed, Is.EqualTo([ "alpha:init:1", "alpha:start", "beta:init:2", "beta:start",
             "beta:stop", "beta:dispose", "alpha:stop", "alpha:dispose" ]));
         await Assert.ThrowsAsync<InvalidOperationException>(() => new ContentCatalogLoader().LoadAsync(plan, host.Admission)).ConfigureAwait(false);
+    }
+
+    /// <summary>A rejected dispatch cannot silently retire live registrations or reopen admission.</summary>
+    [Test]
+    public async Task StopRejectedBeforeDispatchAllowsCleanupRetry()
+    {
+        using var workspace = new ModWorkspace();
+        workspace.AddMod("alpha", "one");
+        var plan = await workspace.ResolveAsync("alpha").ConfigureAwait(false);
+        var observed = new List<string>();
+        var dispatcher = new ControlledDispatcher();
+        var host = await GameModHost.PrepareAsync(plan, Options(observed, dispatcher)).ConfigureAwait(false);
+        await using var cleanup = host.ConfigureAwait(false);
+        await host.StartAsync().ConfigureAwait(false);
+        dispatcher.Reject = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StopAsync()).ConfigureAwait(false);
+        Assert.That(host.IsStarted, Is.False);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => host.StartAsync()).ConfigureAwait(false);
+        dispatcher.Reject = false;
+        await Task.WhenAll(host.StopAsync(), host.StopAsync()).ConfigureAwait(false);
+        Assert.That(observed, Is.EqualTo(["alpha:init:1", "alpha:start", "alpha:stop", "alpha:dispose"]));
+    }
+
+    /// <summary>Simulates a host thread temporarily refusing work before it enters the callback.</summary>
+    private sealed class ControlledDispatcher : IGameDispatcher
+    {
+        /// <summary>Refuse dispatch before the callback can take ownership of its work.</summary>
+        internal bool Reject
+        {
+            get; set;
+        }
+
+        /// <inheritdoc />
+        public Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default) =>
+            Reject ? Task.FromException(new InvalidOperationException("Dispatcher unavailable")) : callback();
+    }
+
+    /// <summary>Cancel admission while another operation owns the lifecycle and drain all registered resources once.</summary>
+    [Test]
+    public async Task CancelledWaitDoesNotStealCleanupOrShareScopes()
+    {
+        using var workspace = new ModWorkspace();
+        workspace.AddMod("alpha", "one");
+        workspace.AddMod("beta", "two");
+        var plan = await workspace.ResolveAsync("alpha", "beta").ConfigureAwait(false);
+        var extension = new TrackingExtension();
+        var dispatcher = new BlockingDispatcher();
+        var host = await GameModHost.PrepareAsync(plan, new GameModHostOptions
+        {
+            GameId = "test",
+            CodeApiVersion = "1.0.0",
+            TrustPolicy = static _ => true,
+            Extensions = [extension],
+            Dispatcher = dispatcher,
+        }).ConfigureAwait(false);
+        await using var cleanup = host.ConfigureAwait(false);
+        var starting = host.StartAsync();
+        try
+        {
+            await dispatcher.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+            using var cancel = new CancellationTokenSource();
+            var pending = host.StopAsync(cancel.Token);
+            await cancel.CancelAsync().ConfigureAwait(false);
+            Assert.That(async () => await pending.ConfigureAwait(false), Throws.InstanceOf<OperationCanceledException>());
+        }
+        finally
+        {
+            dispatcher.Resume.TrySetResult();
+        }
+        await starting.ConfigureAwait(false);
+        Assert.That(extension.Scopes, Has.Count.EqualTo(2));
+        Assert.That(extension.Scopes[0], Is.Not.SameAs(extension.Scopes[1]));
+        await Task.WhenAll(host.DisposeAsync().AsTask(), host.StopAsync()).ConfigureAwait(false);
+        foreach (var scope in extension.Scopes)
+            Assert.That((scope.Registrations, scope.Disposals), Is.EqualTo((1, 1)));
+    }
+
+    private sealed class BlockingDispatcher : IGameDispatcher
+    {
+        /// <summary>Signals when the first operation holds the lifecycle gate.</summary>
+        internal TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Unblocks the dispatcher after cancellation of the waiting operation.</summary>
+        internal TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <inheritdoc />
+        public async Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken = default)
+        {
+            Entered.TrySetResult();
+            await Resume.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            await callback().ConfigureAwait(false);
+        }
+    }
+
+    private sealed class TrackingExtension : IGameModExtension
+    {
+        /// <summary>Per-module scopes retained for post-shutdown accounting.</summary>
+        internal List<TrackingScope> Scopes { get; } = [];
+        /// <inheritdoc />
+        public string Capability => "tracking";
+        /// <inheritdoc />
+        public IReadOnlyList<System.Reflection.Assembly> SharedAssemblies => [];
+        /// <inheritdoc />
+        public IGameModServiceScope CreateScope(IGameModContext context)
+        {
+            var scope = new TrackingScope();
+            Scopes.Add(scope);
+            context.OwnRegistration(scope);
+            return scope;
+        }
+    }
+
+    private sealed class TrackingScope : IGameModServiceScope, IDisposable
+    {
+        /// <summary>Number of releases through the synchronous registration handle.</summary>
+        internal int Registrations
+        {
+            get; private set;
+        }
+        /// <summary>Number of times the owning scope released this dependency.</summary>
+        internal int Disposals
+        {
+            get; private set;
+        }
+        /// <inheritdoc />
+        public object? GetService(Type serviceType) => null;
+        /// <inheritdoc />
+        public void Dispose() => Registrations++;
+        /// <inheritdoc />
+        public ValueTask DisposeAsync()
+        {
+            Disposals++;
+            return ValueTask.CompletedTask;
+        }
     }
 
     private static readonly string[] value = ["alpha"];
@@ -229,12 +363,13 @@ public sealed class GameModHostTests
     }
 
     /// <summary>Supplies a host observer through standard services while approving exact discovered stamps.</summary>
-    private static GameModHostOptions Options(List<string> observed) => new()
+    private static GameModHostOptions Options(List<string> observed, IGameDispatcher? dispatcher = null) => new()
     {
         GameId = "test",
         CodeApiVersion = "1.0.0",
         TrustPolicy = static _ => true,
         Services = new ObserverServices(observed.Add),
+        Dispatcher = dispatcher ?? new GFramework.Game.Runtime.InlineGameDispatcher(),
     };
 
     /// <summary>Shares only a BCL delegate so fixture-private types never leak into the host contract.</summary>

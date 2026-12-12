@@ -76,6 +76,7 @@ public partial class AdvancedGameRoot : Node, ISceneRoot
         {
             if (_architecture is not null)
                 await _architecture.DestroyAsync().ConfigureAwait(true);
+            _application?.ReportSmokeCounters("DRAINED");
         }
         catch (Exception error)
         {

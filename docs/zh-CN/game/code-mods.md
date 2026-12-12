@@ -20,3 +20,7 @@ description: "为桌面 .NET 游戏接入可信的代码模组。"
 需要方法补丁时，在宿主安装 `GeWuYou.GFramework.Game.Harmony` 并配置 `HarmonyModExtension`。用模组自己的 owner 管理补丁与撤销。由公开 API 提供的玩法扩展可直接使用原有接口。
 
 参见 [Dodge the Creeps 模组契约](https://github.com/GeWuYou/GFramework/tree/main/Samples/DodgeTheCreeps.ModApi)。
+
+## 关闭时的线程调度
+
+在宿主线程仍可接收任务时等待 `StopAsync`。如果调度器在执行清理前拒绝请求，恢复调度后可再次调用 `StopAsync` 或 `DisposeAsync`。已经执行过的停止和资源释放回调不会重复执行。停止后不能重新启动同一宿主。释放注册与服务作用域不会卸载进程内的代码程序集。
