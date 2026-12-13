@@ -39,3 +39,41 @@ return factory.Create<Control>(scene, sceneKey, static root =>
 ## 默认转场遮罩
 
 继承 `GodotSceneTransitionCurtain` 提供全屏 Curtain 控件。可选覆写 TipLayer、PrepareTransition 和 SetProgress 来绘制提示与材质。由 SceneTransitionCoordinator 串行推进，点击或按键跳过停留。失败、取消和退出场景树时恢复输入，`HideImmediately` 可手动复位。
+
+## 启动开屏序列覆盖层
+
+使用 `GodotSplashOverlay` 在独立高优先级 `CanvasLayer`（默认 `Layer = 120`）上串行播放多张启动开屏幻灯片。每张幻灯片通过 `GodotSplashSlide` 提供按需创建控件的工厂与可选入场/每帧进度回调，时间推进与跳过逻辑由纯托管状态机 `SplashSequenceController` 驱动。
+
+```csharp
+var splash = new GodotSplashOverlay { Name = "IntroSplashOverlay" };
+AddChild(splash);
+
+var options = new SplashPlaybackOptions
+{
+    BackgroundColor = new Color(0.031f, 0.039f, 0.059f, 1f),
+    ReducedMotion = reducedMotion,
+    SkipImmediately = isHeadlessOrSmoke,
+    SkipHintText = "Press any key to skip",
+};
+
+if (!options.SkipImmediately)
+{
+    splash.CoverWithBackground(options.BackgroundColor);
+}
+
+var slides = new[]
+{
+    new GodotSplashSlide
+    {
+        CreateContent = CreatePrimaryCard,
+        Timing = SplashSlideTiming.Default,
+        OnEntered = PlayIntroStinger,
+    },
+};
+
+await splash.PlayAsync(slides, options, onRevealStarting: StartMenuBgmFadeIn);
+```
+
+- 在挂载底层主界面前先调用 `CoverWithBackground` 可防止冷启动首帧闪露主菜单；底层遮罩即将淡出时通过 `onRevealStarting` 触发音乐淡入并立即解除输入拦截。
+- 播放期间会屏蔽底层输入：`Escape` 或 `ui_cancel` 跳过全部剩余幻灯片，其余按键、点击或手柄输入平滑快退并跳过当前幻灯片。
+- 自动化无头测试与冒烟验收可将 `SplashPlaybackOptions.SkipImmediately` 设为 `true` 实现零延迟直通；离线视觉截图可调用 `ShowPreviewSlide` 同步展示指定幻灯片的停留期静帧。

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="gf-outer" x1="16" y1="12" x2="104" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="52%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="gf-accent" x1="58" y1="54" x2="112" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2DD4BF"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#3B82F6"/>
+    </linearGradient>
+  </defs>
+  <polygon points="101.15,30.45 64.00,9.00 16.37,36.50 16.37,91.50 64.00,119.00 80.19,109.65 72.61,94.53 64.00,99.50 33.26,81.75 33.26,46.25 64.00,28.50 86.14,41.28" fill="url(#gf-outer)"/>
+  <polygon points="64.00,9.00 16.37,36.50 33.26,46.25 64.00,28.50" fill="#FFFFFF" fill-opacity="0.14"/>
+  <polygon points="66.50,55.60 111.63,55.60 111.63,91.50 86.86,105.80 77.53,91.69 94.74,81.75 94.74,73.10 58.50,73.10" fill="url(#gf-accent)"/>
+</svg>
