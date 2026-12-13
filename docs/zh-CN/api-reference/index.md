@@ -1,18 +1,92 @@
 ---
 title: "API 参考"
-description: "按任务定位 GFramework 的公共类型、契约与生成器入口。"
+description: "覆盖 GFramework 全部已发布 NuGet 包的包名、命名空间、公开入口与文档指南总览地图。"
+packages:
+  - "GeWuYou.GFramework"
+  - "GeWuYou.GFramework.Core"
+  - "GeWuYou.GFramework.Cqrs"
+  - "GeWuYou.GFramework.Game"
+  - "GeWuYou.GFramework.Godot"
+  - "GeWuYou.GFramework.Ecs.Arch"
+  - "GeWuYou.GFramework.Networking"
+  - "GeWuYou.GFramework.Godot.Networking"
+  - "GeWuYou.GFramework.Networking.Steam"
+  - "GeWuYou.GFramework.Gameplay.Common"
+  - "GeWuYou.GFramework.Gameplay.Grid"
+  - "GeWuYou.GFramework.Gameplay.Stats"
+  - "GeWuYou.GFramework.Gameplay.Timing"
+  - "GeWuYou.GFramework.Analyzers"
+host: "any-dotnet-or-godot"
+key_apis:
+  - "Architecture"
+  - "ICqrsRuntime"
+  - "IEventBus"
+  - "YamlConfigLoader"
+  - "SaveRepository<T>"
+  - "UiService"
+  - "GodotGameHost"
+  - "IArchRuntime"
+  - "HostSeatAuthority"
+difficulty: "reference"
 ---
 
 # API 参考 {#overview}
 
-| 任务 | 公开入口 | 说明 |
-| --- | --- | --- |
-| 注册服务、启动和停止 | `Architecture`、`AddComponent` | [生命周期](../core/architecture.md) |
-| 分发请求、通知和流 | `ICqrsRuntime` | [CQRS](../core/cqrs.md) |
-| 订阅或持有资源 | `IEventBus`、`IResourceHandle<T>` | [事件](../core/events.md) · [资源](../core/resource.md) |
-| 读取配置 | `ConfigRegistry`、`YamlConfigLoader` | [类型化配置](../game/config-system.md) |
-| 保存游戏数据 | `SaveRepository<T>` | [版本化存档](../game/data.md) |
-| 导航场景与 UI | `SceneRouter`、`UiService` | [场景](../game/scene.md) · [UI](../game/ui.md) |
-| 接入 Godot 与 ECS | `GodotUiRoot`、`IArchRuntime` | [Godot](../godot/index.md) · [Arch](../ecs/arch.md) |
+通过以下包地图快速定位每个 GFramework 已发布模块的 NuGet 包名、目标框架、核心命名空间、主要公开入口与对应指南。
 
-在 IDE 中查看这些类型的参数、返回值和生命周期说明。接口包见[抽象接口](../abstractions/index.md)，编译期输入与诊断见[源码生成器](../source-generators/index.md)。
+## Core、CQRS 与 Game 运行时包 {#runtime-packages}
+
+| NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
+| --- | --- | --- | --- | --- |
+| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | 聚合元包 | 聚合 `Core`、`Cqrs`、`Cqrs.Abstractions` 与 `Game` | [安装与选包](../getting-started/installation.md) |
+| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `GFramework.Core.Architectures`、`.Events`、`.Coroutine`、`.State`、`.StateManagement`、`.Resource`、`.Pool`、`.Pause`、`.Localization`、`.Functional`、`.Logging`、`.Time` | `Architecture`、`EventBus`、`CoroutineScheduler`、`AsyncStateMachine`、`Store<TState>`、`ResourceManager`、`ObjectPoolSystem<TKey, TValue>`、`PauseStackManager`、`Result<T>`、`Option<T>` | [Core 基础框架](../core/index.md) |
+| `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`、`AddCqrsHandlers(...)`、`AddCqrsHandlersFromAssembly(...)`、`ICqrsRuntime`、`ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting`、`.Modding` | `ConfigRegistry`、`YamlConfigLoader`、`SaveRepository<T>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackLoader` | [Game 业务系统](../game/index.md) |
+| `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`、`IModPatchService`、`ModPatchDiagnostic`、`ModPatchMethod` | [代码模组与 Harmony](../game/code-mods.md) |
+| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`、`IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions` | [Arch ECS](../ecs/arch.md) |
+
+## 独立玩法规则包（Gameplay.*） {#gameplay-packages}
+
+零引擎依赖的纯 C# 玩法积木：
+
+| NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
+| --- | --- | --- | --- | --- |
+| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Common` | `DeterministicRandom`、`DeterministicSeed`、`ShuffleBag<T>`、`EventBuffer`、`EmbeddedRules` | [独立玩法规则包](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Grid` | `GridPoint` | [独立玩法规则包](../game/gameplay-packages.md) |
+| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | `GFramework.Gameplay.Stats` | `StatEvaluator`、`StatOperation`、`StatOperationKind`、`StatEvaluationTrace`、`StatTraceEntry` | [游戏属性求值（Stats）](../game/gameplay-stats.md) |
+| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | `GFramework.Core.Time` | `FixedTimestepClock`、`FixedTimestepOptions`、`FixedTimestepOverflow`、`FixedTimestepState` | [独立玩法规则包](../game/gameplay-packages.md) |
+
+## Godot 4.8 与联机网络包 {#godot-networking-packages}
+
+| NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
+| --- | --- | --- | --- | --- |
+| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`、`.Architectures`、`.Scene`、`.UI`、`.Input`、`.Audio`、`.Storage`、`.Setting`、`.Localization`、`.Coroutine`、`.Pool`、`.Logging`、`.Text`、`.Testing` | `GodotGameHost`、`AbstractArchitecture`、`GodotUiRoot`、`GodotSceneFactory`、`GodotSplashOverlay`、`GodotFileStorage`、`GodotInputBindingStore`、`GodotSettingsRuntime`、`GodotLocalizationService`、`GodotPauseHandler`、`AbstractNodePoolSystem<TKey, TNode>`、`SignalBuilder`、`GodotUiReadabilityProbe` | [Godot 4.8 集成](../godot/index.md) |
+| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Authority`、`.Codec`、`.Transport` | `HostSeatAuthority`、`HostSeatAuthorityOptions`、`PeerSeatRateLimiter`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`DelegatePacketCodec<TEnvelope>`、`JsonPacketCodec<TEnvelope>`、`InMemoryPeerTransport<TEnvelope>` | [联机网络](../networking/index.md) |
+| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GFramework.Godot.Networking.Enet`、`.Lan` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`GodotLanDiscovery<TBeacon>`、`LanAddressResolver` | [联机网络](../networking/index.md) |
+| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Steam.Lobby`、`.Transport`、`.Loopback`、`.Native` | `ISteamPlatform`、`SteamworksPlatform`、`NullSteamPlatform`、`LoopbackSteamPlatform`、`SteamPeerTransport<TEnvelope>`、`SteamworksSocketsBackend`、`SteamworksNativeResolver` | [联机网络](../networking/index.md) |
+
+## 抽象契约包（`netstandard2.1`） {#abstractions-packages}
+
+| NuGet PackageId | 核心命名空间 | 主要公开入口 | 指南 |
+| --- | --- | --- | --- |
+| `GeWuYou.GFramework.Core.Abstractions` | `GFramework.Core.Abstractions.*` | `IArchitecture`、`IArchitectureModule`、`IInitializable`、`IAsyncInitializable`、`IEventBus`、`IResourceManager`、`IResourceHandle<T>`、`IStore<TState>`、`IPauseStackManager`、`ITimeProvider` | [Core 接口契约](../abstractions/core-abstractions.md) |
+| `GeWuYou.GFramework.Cqrs.Abstractions` | `GFramework.Cqrs.Abstractions.Cqrs` | `IRequest<TResponse>`、`IRequestHandler<TRequest, TResponse>`、`INotification`、`INotificationHandler<TNotification>`、`IStreamRequest<TResponse>`、`IStreamRequestHandler<TRequest, TResponse>`、`IPipelineBehavior<TRequest, TResponse>`、`ICqrsRuntime` | [CQRS](../core/cqrs.md) |
+| `GeWuYou.GFramework.Game.Abstractions` | `GFramework.Game.Abstractions.*` | `IConfigRegistry`、`IDataRepository`、`IFileStorage`、`IGameMod`、`ISceneRouter`、`IUiService`、`ISettingsSystem`、`IGameDispatcher`、`IInputBindingStore` | [Game 接口契约](../abstractions/game-abstractions.md) |
+| `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `GFramework.Ecs.Arch.Abstractions` | `IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions`、`ArchUpdatePhase`、`ArchStatisticsSnapshot` | [Arch ECS 接口契约](../abstractions/ecs-arch-abstractions.md) |
+| `GeWuYou.GFramework.Networking.Abstractions` | `GFramework.Networking.Abstractions.Transport`、`.Authority` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IHostSeatAuthority`、`NetworkingConstants`、`PeerDisconnectReason` | [网络接口契约](../abstractions/networking-abstractions.md) |
+
+## 源码生成器与静态分析器（`netstandard2.0` 编译期） {#build-time-packages}
+
+| NuGet PackageId | 特性 / 诊断 | 生成入口 / 规则 | 指南 |
+| --- | --- | --- | --- |
+| `GeWuYou.GFramework.Core.SourceGenerators` | `[GenerateEnumExtensions]`、`[Priority]` | `<Enum>Extensions`（`IsXxx`、`IsIn`）、`IPrioritized.Priority` | [源码生成器概览](../source-generators/index.md) |
+| `GeWuYou.GFramework.Game.SourceGenerators` | `schemas/**/*.schema.json`（`GF_ConfigSchema_001..017`） | `<Entity>Config`、`<Entity>Table`、`GeneratedConfigCatalog`、`RegisterAllGeneratedConfigTables()` | [Schema 配置生成器](../source-generators/schema-config-generator.md) |
+| `GeWuYou.GFramework.Cqrs.SourceGenerators` | 自动扫描具体处理器（`GF_Cqrs_001..002`） | `GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry()`、强类型调用描述符 | [CQRS 处理器注册表生成器](../source-generators/cqrs-handler-registry-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | `project.godot`、`[AutoLoad]`、`[GetNode]`、`[BindNodeSignal]`、`[AutoScene]`、`[AutoRegisterExportedCollections]`、`[RegisterExportedCollection]` | `AutoLoads`、`InputActions`、`__InjectGetNodes_Generated()`、`__BindNodeSignals_Generated()`、`GetScene()`、`__RegisterExportedCollections_Generated()` | [源码生成器概览](../source-generators/index.md) |
+| `GeWuYou.GFramework.Analyzers` | `.editorconfig`（`GF_Size_001..003`、`GF_Arch_001..002`、`GF_Life_001..003`、`GF_Config_001`） | 编译期架构边界、文件规模、资源租约、事件订阅与 `SynchronizationContext` 静态检查 | [静态分析器](../analyzers/index.md) |
+
+## 快速检索提示 {#task-lookup}
+
+- 需要查看精确的参数签名与 XML 文档注释？所有已发布运行时包与抽象包均随附 XML 文档文件，可直接在 IDE IntelliSense 中查看。
+- 需要端到端可运行示例？浏览[教程与示例总览](../tutorials/index.md)。
+- 需要面向 AI 编程助手的纯 Markdown 镜像或分域 `llms-*.txt` 汇总包？请见[AI 辅助开发与爬取接入](../ai-docs.md)。

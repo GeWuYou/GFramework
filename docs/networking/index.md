@@ -1,22 +1,49 @@
 ---
 title: "Networking"
-description: "Compose optional host seat authority, source-generated packet codecs, and Godot ENet peer transport."
+description: "Compose optional host seat authority, source-generated packet codecs, client reconnect coordination, Godot ENet + LAN discovery, and Steamworks peer transport."
+packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
+host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
+key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
+difficulty: "advanced"
 ---
 
 # Networking {#overview}
 
-GFramework ships networking as four standalone optional packages so single-player games and existing `Core`, `Game`, and `Godot` consumers take zero transitive networking dependencies:
+GFramework ships networking as four standalone optional packages so single-player games and existing `Core`, `Game`, and `Godot` consumers take zero transitive networking dependencies. Every transport adapter implements the same poll-driven `IPeerTransport<TEnvelope>` contract over `IPacketCodec<TEnvelope>`, allowing you to switch between in-memory loopback tests, Godot ENet LAN/direct connections, and Steamworks SDR lobbies without rewriting gameplay protocol logic.
+
+```mermaid
+flowchart TD
+    Abs["GeWuYou.GFramework.Networking.Abstractions (netstandard2.1)"]
+    CoreNet["GeWuYou.GFramework.Networking (net8.0/9.0/10.0)"]
+    GodotNet["GeWuYou.GFramework.Godot.Networking (net10.0)"]
+    SteamNet["GeWuYou.GFramework.Networking.Steam (net8.0/9.0/10.0)"]
+
+    Abs --> CoreNet
+    Abs --> GodotNet
+    Abs --> SteamNet
+
+    CoreNet --> Auth["HostSeatAuthority / RateLimiter / SequenceGuard / Reconnect"]
+    CoreNet --> Codec["JsonPacketCodec / DelegatePacketCodec / InMemoryPeerTransportHub"]
+    GodotNet --> Enet["GodotEnetPeerTransport (Isolated ENetMultiplayerPeer)"]
+    GodotNet --> Lan["GodotLanDiscovery (UDP Beacon Broadcast & Listen)"]
+    SteamNet --> SteamProd["SteamPeerTransport + SteamworksPlatform + SteamworksNativeResolver"]
+    SteamNet --> SteamLoop["LoopbackSteamPlatform + LoopbackSteamSocketsBackend"]
+```
 
 | Package | Target | Responsibility |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
-| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
-| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, and `IGodotEnetPeerBackend` |
+| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IPeerConnectionStatus`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
+| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, `IGodotEnetPeerBackend`, and UDP LAN discovery `GodotLanDiscovery<TBeacon>` |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`, `ISteamPlatform`, `SteamworksPlatform`, `SteamworksNativeResolver`, and pure .NET loopback runtime `LoopbackSteamPlatform` |
 
 ## Host seat authority {#authority}
 
-Use `HostSeatAuthority` on the authoritative host to bind trusted transport peer IDs to 1-based seats (`1` is reserved for the host, `2..MaxSeats` for remote peers), issue cryptographic reconnect tokens on `BeginMatch`, validate seat reclamation, and coordinate the post-match confirmation barrier across monotonic generations. During an active match, disconnected seats retaining a reconnect token are reserved for `TryReconnectRemotePeer` and cannot be reassigned via `TryAttachRemotePeer` or `TryAttachRemotePeerToSeat` until voluntary leave revokes the token or the match ends.
+Use `HostSeatAuthority` on the authoritative host to bind trusted transport peer IDs to 1-based seats (`1` is reserved for the host, `2..MaxSeats` for remote peers), issue cryptographic reconnect tokens on `BeginMatch`, validate seat reclamation, and coordinate the post-match confirmation barrier across monotonic generations.
+
+- Never trust a client-reported player or seat field inside a packet: always resolve the authoritative seat from the transport `senderPeerId` via `TryGetSeatForPeer`.
+- During an active match, disconnected seats retaining a reconnect token are reserved for `TryReconnectRemotePeer` and cannot be reassigned via `TryAttachRemotePeer` or `TryAttachRemotePeerToSeat` until voluntary leave revokes the token or the match ends.
+- Pair `HostSeatAuthority` with `PeerSeatRateLimiter` (per-seat cooldown throttling resilient to clock rollbacks) and `SeatCommandSequenceGuard<TVerdict>` (strictly increasing command sequence replay protection with idempotent verdict caching).
 
 ```csharp
 using GFramework.Networking.Abstractions.Authority;
@@ -47,7 +74,7 @@ if (authority.TryAttachRemotePeer(peerId: 2, out var seat))
 
 ## Packet codecs and loopback testing {#codec-and-loopback}
 
-Use `JsonPacketCodec<TEnvelope>` with a source-generated `JsonTypeInfo<TEnvelope>` for zero-reflection serialization with strict maximum payload bounds and optional structural validation. Pair it with `InMemoryPeerTransportHub<TEnvelope>` to run deterministic host/client multiplayer tests in pure C# without launching Godot.
+Use `JsonPacketCodec<TEnvelope>` with a source-generated `JsonTypeInfo<TEnvelope>` for zero-reflection serialization with strict maximum payload bounds and optional structural validation (or `DelegatePacketCodec<TEnvelope>` for custom binary framing). Pair it with `InMemoryPeerTransportHub<TEnvelope>` to run deterministic host/client multiplayer tests in pure C# without launching Godot or Steam.
 
 ```csharp
 using System.Text.Json.Serialization;
@@ -67,7 +94,12 @@ client.Poll();
 
 ## Godot ENet transport {#godot-enet}
 
-`GodotEnetPeerTransport<TEnvelope>` owns an isolated `ENetMultiplayerPeer` without mutating `SceneTree.Multiplayer`. Unreliable payloads exceeding `ReliableUpgradeThresholdBytes` (default `1200` bytes) automatically upgrade to reliable delivery, `MaxPacketsPerPoll` (default `0`, unlimited) caps inbound packets dispatched per `Poll` frame, and client disconnects drain queued packets before raising `Disconnected` so final reliable termination notices are delivered first.
+`GodotEnetPeerTransport<TEnvelope>` owns an isolated `ENetMultiplayerPeer` without mutating `SceneTree.Multiplayer`:
+
+- Unreliable payloads exceeding `ReliableUpgradeThresholdBytes` (default `1200` bytes) automatically upgrade to reliable delivery.
+- `MaxPacketsPerPoll` (default `0`, unlimited) caps inbound packets dispatched per `Poll` frame to prevent frame spikes.
+- Client disconnects drain queued packets before raising `Disconnected` so final reliable termination notices from the host are delivered first.
+- `GodotEnetPeerTransport<TEnvelope>` implements `IPeerConnectionStatus`; `IsConnecting` remains true until polling observes connection or failure.
 
 ```csharp
 using GFramework.Godot.Networking.Enet;
@@ -113,20 +145,74 @@ public partial class CoopNetworkNode : Node
 }
 ```
 
-For contract-only projects, see [Networking contracts](../abstractions/networking-abstractions.md). For architectural synchronization patterns, see [Integrate network synchronization](../best-practices/multiplayer.md).
+::: warning Do not mutate `SceneTree.Multiplayer` or skip polling
+`GodotEnetPeerTransport<TEnvelope>` intentionally manages its own isolated `ENetMultiplayerPeer`—never attach it to `GetTree().Multiplayer`. Poll `_transport.Poll(delta)` every frame on the owning thread so connection timeouts, inbound envelopes, and disconnect drains advance deterministically.
+:::
 
-## Connection state
+## Client reconnection {#reconnection}
 
-Poll the GodotEnetPeerTransport regularly. IsConnecting remains true until polling observes the connection or failure. CanReconnect requires an inactive client with a known endpoint. TryReconnect starts a new attempt. Wait for PeerConnected before rejoining the room.
+`IPeerTransport<TEnvelope>` preserves its core contract while ENet, in-memory loopback, and Steam transports also implement `IPeerConnectionStatus` (`PeerConnectionState`: `Idle`, `Listening`, `Connecting`, `Connected`, `Disconnected`, `Disposed`, plus `CanReconnect`). Note that `CanReconnect` only reports transport eligibility (an inactive client with a saved endpoint); your game must still verify reconnect tokens, room state, and seat eligibility, and wait for `PeerConnected` followed by application handshake and state restore.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Connected: Session joined
+    Connected --> Disconnected: Disconnect()
+    Disconnected --> Connecting: TryStart(connect, status)
+    Failed --> Connecting: TryStart(connect, status)
+    Connecting --> AwaitingHandshake: OnConnected(attempt)
+    AwaitingHandshake --> Restoring: BeginRestore(attempt)
+    Restoring --> Connected: Complete(attempt)
+    Connecting --> Failed: Fail(attempt) / Advance timeout
+    AwaitingHandshake --> Failed: Fail(attempt) / Advance timeout
+    Restoring --> Failed: Fail(attempt) / Advance timeout
+    Connected --> Stopped: Stop()
+    Disconnected --> Stopped: Stop()
+    Failed --> Stopped: Stop()
+    Stopped --> [*]
+```
+
+Hold one `GFramework.Networking.Transport.PeerReconnectCoordinator` per joined client session. Call `Disconnect()` when an unexpected disconnect occurs. When the player initiates a retry, subscribe events and capture `session.Attempt` inside the `TryStart` delegate before calling `transport.TryReconnect()`:
+
+```csharp
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Transport;
+
+static bool Reconnect<T>(
+    PeerReconnectCoordinator session,
+    IPeerTransport<T> transport,
+    Action<long> attach)
+{
+    return session.TryStart(() =>
+    {
+        attach(session.Attempt);
+        return transport.TryReconnect();
+    }, transport as IPeerConnectionStatus);
+}
+```
+
+- Send the reconnect handshake only when `OnConnected(attempt)` returns `true` for the first time. After validating the host response and token, apply the snapshot only if `BeginRestore(attempt)` returns `true`, then call `Complete(attempt)`.
+- Advance the shared connect + handshake + restore timeout budget (default `15` seconds) on the polling thread via `Advance(deltaSeconds)`; expiration returns `true` once. Call `Fail(attempt)` on rejected handshakes or failed restores, and unsubscribe old event handlers and close the old connection before retrying.
+- Always compare using the `attempt` captured when subscribing—never read `session.Attempt` inside an async callback. `Attempt` identifies local attempts only and never authenticates network senders. Call `Stop()` and dispose the transport when permanently leaving a session.
+
+On the host, hold a `GFramework.Networking.Authority.ReconnectGraceWindow` per seat: call `Start(seat, seconds)` on disconnect (1-based seat), `Cancel(seat)` once a verified reconnect arrives, `Advance(deltaSeconds)` on the host polling loop (returns `true` once on expiry), and `Reset()` when switching matches.
+
+## LAN room discovery {#lan-discovery}
+
+`GFramework.Godot.Networking.Lan` provides the generic UDP broadcast discovery service `GodotLanDiscovery<TBeacon>`, reusing any `IPacketCodec<TBeacon>` (such as `JsonPacketCodec<TBeacon>`) for zero-reflection room beacons:
+
+- Hosts call `StartHostBroadcast(beaconProvider)` to periodically broadcast magic-prefixed UDP frames every `LanDiscoveryOptions.BroadcastIntervalSeconds` (default `1.5s`, port `7789`, magic `"GFRAMEWORK_LAN_V1"`).
+- Clients call `StartClientListen(roomKeySelector)` to collect active rooms, automatically expiring silent hosts after `RoomTimeoutSeconds` (default `4.5s`) and raising `RoomsChanged`.
+- Call `GetPreferredLanIpv4Addresses()` (or `LanAddressResolver.SelectPreferredIpv4Addresses`) to rank local IPv4 addresses by private LAN priority (`192.168.*` > `10.*` > `172.16-31.*` > `127.0.0.1`).
+- If OS broadcast is disabled, the UDP port is busy, or `LanDiscoveryOptions.Disabled = true`, discovery degrades silently by returning `false` without impacting manual IP direct connect. Inject `IGodotUdpDiscoveryBackend` for pure unit tests.
 
 ## Steam peer transport and lobby platform {#steam-transport}
 
-`GeWuYou.GFramework.Networking.Steam` provides an engine-independent Steamworks transport and lobby lifecycle layer with no `GodotSharp` dependency:
+`GeWuYou.GFramework.Networking.Steam` provides an engine-independent Steamworks transport and lobby lifecycle layer with zero `GodotSharp` dependency:
 
-- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes sockets only while preserving the reconnect target and lobby membership; `Dispose()` permanently tears down the transport and leaves the associated lobby.
-- `SteamworksPlatform` surfaces structured `SteamInitFailureKind` diagnostics (distinguishing `VersionMismatch` from offline states), subscribes to both `GameLobbyJoinRequested_t` and `GameRichPresenceJoinRequested_t`, manages FriendsOnly and Public lobbies with key/value metadata and filtered public lobby discovery, and exposes Rich Presence and achievement helpers.
-- `SteamworksNativeResolver` preloads cross-platform native `steam_api` binaries in safe static-constructor order and provides `VerifyNativeBindingsLoadable(...)` for headless CI smoke checks.
-- `LoopbackSteamPlatform` and `LoopbackSteamSocketsBackend` provide a pure .NET TCP loopback runtime for deterministic single-process and multi-process automated testing without a running Steam client.
+- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes active sockets only while preserving the client reconnect target and lobby membership (supporting reconnect grace windows); `Dispose()` permanently tears down the transport, leaves the associated lobby, and disposes the backend.
+- `SteamworksPlatform` surfaces structured `SteamInitFailureKind` diagnostics (`None`, `NotRunning`, `VersionMismatch`, `RestartRequired`, `NativeLoadFailed`, `Failed`), subscribes to both `GameLobbyJoinRequested_t` and `GameRichPresenceJoinRequested_t`, manages `FriendsOnly` and `Public` lobbies with metadata and filtered discovery, and provides Rich Presence and achievement helpers.
+- `SteamworksNativeResolver` preloads cross-platform native `steam_api` binaries in safe static-constructor order (preventing `Steamworks.NET.AnyCPU` resolver collisions) and exposes `VerifyNativeBindingsLoadable(...)` for headless CI smoke verification.
+- `LoopbackSteamPlatform` and `LoopbackSteamSocketsBackend` provide a pure .NET TCP loopback runtime coordinated via a temp/shared directory so you can run single-process or multi-process automated Steam multiplayer tests without a running Steam client.
 
 ```csharp
 using GFramework.Networking.Steam.Lobby;
@@ -172,3 +258,27 @@ if (platform.IsAvailable)
     }
 }
 ```
+
+::: warning Steam runtime pitfalls to avoid
+1. **Always pump `platform.RunCallbacks()`**: Steamworks asynchronous lobby creation, joins, queries, and friend invite callbacks will never complete unless `RunCallbacks()` is pumped regularly on the owning thread—both while awaiting tasks and during active gameplay.
+2. **Never commit `steam_appid.txt`**: Keep any local development `steam_appid.txt` untracked (`.gitignore`) and never ship it inside Steam retail builds; configure `SteamPlatformOptions.RequireSteamRestart` and `RestartAppId` for Steam client launches instead.
+:::
+
+## Key APIs and contracts
+
+| Type | Namespace | Responsibility | Threading & Ownership |
+| --- | --- | --- | --- |
+| `IPeerTransport<TEnvelope>` | `GFramework.Networking.Abstractions.Transport` | Poll-driven peer messaging (`Poll`, `Send`, `DisconnectPeer`, `DisconnectPeerAfterFlush`, `TryReconnect`, `Close`) | Single polling thread; caller disposes |
+| `HostSeatAuthority` | `GFramework.Networking.Authority` | Authoritative 1-based seat map, cryptographic reconnect tokens, and post-match confirmation barrier | Host-side authority; resolve seats by `senderPeerId` only |
+| `PeerReconnectCoordinator` | `GFramework.Networking.Transport` | Local client reconnect phase & timeout state machine (`TryStart`, `OnConnected`, `BeginRestore`, `Complete`, `Fail`, `Advance`) | Polling thread only; does not send packets or auto-retry |
+| `GodotEnetPeerTransport<TEnvelope>` | `GFramework.Godot.Networking.Enet` | Isolated Godot `ENetMultiplayerPeer` adapter with MTU reliable upgrade and disconnect packet draining | Main/polling thread; never mutates `SceneTree.Multiplayer` |
+| `GodotLanDiscovery<TBeacon>` | `GFramework.Godot.Networking.Lan` | UDP broadcast beacon host/listener with timeout expiration and silent fallback | Main/polling thread; caller disposes |
+| `SteamPeerTransport<TEnvelope>` | `GFramework.Networking.Steam.Transport` | Engine-independent Steamworks SDR peer transport (`Close` keeps lobby/target; `Dispose` leaves lobby) | Single polling thread; pair with `platform.RunCallbacks()` |
+| `SteamworksPlatform` / `LoopbackSteamPlatform` | `GFramework.Networking.Steam.Lobby` / `.Loopback` | `ISteamPlatform` production Steamworks runtime and zero-client TCP loopback test runtime | Owning thread; pump `RunCallbacks()` and `Dispose()` on exit |
+
+## Next steps
+
+<NextStepCards :columns="2" :items='[
+  {"title": "Networking contracts", "description": "Reference GeWuYou.GFramework.Networking.Abstractions in shared contract assemblies.", "href": "/abstractions/networking-abstractions", "badge": "Contracts"},
+  {"title": "Multiplayer synchronization guide", "description": "Design authoritative host/client simulation, snapshots, and reconnect flows.", "href": "/best-practices/multiplayer", "badge": "Architecture"}
+]' />

@@ -1,54 +1,90 @@
 ---
 title: "挂载 Godot UI"
-description: "在原生 Control 场景中打开页面、传参和确认结果。"
+description: "注册原生 Control PackedScene 视图、传递强类型参数、管理视图生命周期订阅，并使用动效与可读性工具。"
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe"]
+difficulty: "intermediate"
 ---
 
 # 挂载 Godot UI {#overview}
 
+`GeWuYou.GFramework.Godot` 允许你直接用普通 Godot `Control` 场景（`PackedScene`）构建页面、窗口与对话框，同时把路由、层级、模态遮罩、焦点恢复、暂停联动与资源回收交由 `UiService` 统一管理。视图脚本无需继承特定基类，也无需生成额外的页面提供者样板代码。
+
+```mermaid
+flowchart LR
+    Reg["RegisterGodotScene / RegisterGodotDialogScene"] --> Inst["实例化 PackedScene 并校验根节点类型"]
+    Inst --> Bind["在游离节点上执行绑定 (失败则立即 Free)"]
+    Bind --> Mount["GodotUiRoot.Attach (CanvasLayer + 可选 ModalShield)"]
+    Mount --> Open["IGodotUiLifecycle.OpenAsync (已挂载且隐藏)"]
+    Open --> Show["SetVisible(true) 与 SetActive(true)"]
+    Show --> Close["CloseAsync() 或节点 _ExitTree()"]
+    Close --> Dispose["GodotUiRoot.Detach -> GodotUiView.DisposeAsync (QueueFree)"]
+```
+
 ## 创建宿主 {#host}
 
-在引擎线程上将 `GodotUiRoot` 添加到场景树。通过同一个 `IGameDispatcher` 创建 `UiService`，将路由和原生视图工厂登记到 `UiRegistry`。需要暂停菜单时传入同一个暂停管理器。
+在引擎主线程上先将 `GodotUiRoot` 添加到场景树，再用同一个 `IGameDispatcher` 创建 `UiService`，并将路由与原生视图工厂登记到 `UiRegistry`。如果某些页面打开时需要暂停游戏玩法，请把同一个 `PauseStackManager` 传入 `UiService`。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
-用 `RegisterGodotScene<TControl, TArgs>` 指定 `PackedScene` 的根节点类型并绑定数据。快速入门示例中的 `root.PageScene` 是导出的场景引用，回调接收 `QuickStartPage` 并配置页面。
+使用 `RegisterGodotScene<TControl, TArgs>` 指定 `PackedScene` 的根节点类型并绑定数据。快速入门示例中的 `root.PageScene` 是导出的场景引用，回调接收 `QuickStartPage` 并完成配置：
 
 ```csharp
 routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.PageScene, (page, _, _) =>
     page.Configure(resources.Get("welcome"), root.RequestConfirmation));
 ```
 
-也可在回调中显式标注参数类型，由编译器推断泛型，例如 `(QuickStartPage page, int args, UiViewContext context) => …`。对于无参路由（`UiRoute`），可直接使用 `RegisterGodot`、`RegisterGodotScene(route, scene, bind)` 或 `RegisterGodotScene<TControl>(route, scene, bind)`，不再需要占位参数类型。基于 `PackedScene` 的对话框（`UiDialogRoute<TResult>` 或 `UiDialogRoute<TArgs, TResult>`）可使用 `RegisterGodotDialogScene`。
+按路由签名选择对应的注册扩展方法：
 
-需要遵循无障碍“减少动态”偏好的入场、弹出、交错揭示或高亮闪烁动效时，请在控件进入场景树后（例如 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`，切勿在挂载前的场景绑定回调中）调用 `GodotUiMotion`（`AnimateEntrance`、`AnimatePopup`、`StaggerReveal`、`PulseHighlight`）。可直接传入 `reducedMotion` 布尔参数或共享的 `GodotUiMotionOptions`（`new GodotUiMotionOptions { ReducedMotion = reducedMotion }`）；当 `ReducedMotion` 启用时会自动跳过补间并立即落位至清晰终态。
+| 路由类型 | `PackedScene` 场景注册辅助 | 代码工厂注册辅助 |
+| --- | --- | --- |
+| 无参页面 `UiRoute` | `RegisterGodotScene(route, scene, bind)` 或 `RegisterGodotScene<TControl>(route, scene, bind)` | `RegisterGodot(route, create)` |
+| 带参页面 `UiRoute<TArgs>` | `RegisterGodotScene<TArgs>(route, scene, bind)` 或 `RegisterGodotScene<TControl, TArgs>(route, scene, bind)` | `RegisterGodot<TArgs>(route, create)` |
+| 无参对话框 `UiDialogRoute<TResult>` | `RegisterGodotDialogScene<TResult>(route, scene, bind)` 或 `RegisterGodotDialogScene<TControl, TResult>(route, scene, bind)` | `RegisterGodotDialog<TResult>(route, create)` |
+| 带参对话框 `UiDialogRoute<TArgs, TResult>` | `RegisterGodotDialogScene<TArgs, TResult>(route, scene, bind)` 或 `RegisterGodotDialogScene<TControl, TArgs, TResult>(route, scene, bind)` | `RegisterGodotDialog<TArgs, TResult>(route, create)` |
 
-工厂每次实例化场景时都会检查根节点的类型，并在节点进入场景树前执行绑定。类型不匹配或绑定抛出异常时，工厂会释放新实例。需要访问已挂载节点时，用 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`。绑定成功后保持节点未挂载，由 UI 服务挂载和销毁。
+也可以在回调中显式标注参数类型，由编译器自动推断泛型，例如 `(QuickStartPage page, int args, UiViewContext context) => ...`。
+
+::: warning 挂载前绑定回调约束
+工厂每次实例化场景时都会校验根节点类型，并在节点**进入场景树之前**执行绑定回调。类型不匹配或绑定抛错时，工厂会立即释放新创建的节点实例。
+- 切勿在挂载前的绑定回调中创建 `Tween` 或调用 `GodotUiMotion`；需要节点已入树的工作应放在 `_Ready` 或 `IGodotUiLifecycle.OpenAsync` 中。
+- 绑定成功后保持节点未挂载，将挂载与释放所有权交给 `GodotUiRoot` 与 `GodotUiView`。
+:::
 
 ## 打开页面与对话框 {#navigation}
 
-使用普通 `Control` 场景制作视图。页面接收参数和动作，通过 `UiViewContext` 关闭自己。对话框用其上下文完成带类型的结果。
+使用普通 `Control` 场景制作视图。页面接收参数与动作回调，并通过 `UiViewContext` 关闭自身；对话框接收 `UiDialogContext<TResult>`，通过 `CompleteAsync(result)` 返回强类型结果或通过 `CloseAsync()` 取消关闭。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
+
+通过 `GodotUiInputBridge` 将未被原生控件消费的取消输入（默认为 `ui_cancel`）分发给 `IUiService.DispatchActionAsync(UiInputAction.Cancel)`，并可配置 `UnhandledCancelAsync` 回退行为（例如在玩法进行中打开暂停菜单）。`GodotUiInputBridge` 会自动设置 `ProcessMode = ProcessModeEnum.Always`，确保暂停期间仍可正常返回。
 
 ## 视图生命周期 {#view-lifecycle}
 
 <span id="可选生命周期"></span>
 
-需要业务订阅时，实现 `IGodotUiLifecycle`，在 `OpenAsync` 准备状态，在 `CloseAsync` 解除订阅。打开时视图处于已挂载、隐藏状态。节点由视图租约释放。
+当视图需要在打开期间准备异步状态或管理事件订阅时，在 `Control` 脚本上实现 `IGodotUiLifecycle`：
+- **`OpenAsync(CancellationToken)`**：在 `Control` 已挂载到 `GodotUiRoot` 且仍处于隐藏状态时调用。`GodotUiView` 会先根据 `UiRouteOptions.ContinueProcessingWhenPaused` 解析根节点 `ProcessMode`（启用时设为 `Always`，否则将 `Inherit` 节点设为 `Pausable`），再调用 `OpenAsync`。
+- **`CloseAsync(CancellationToken)`**：在 `GodotUiRoot.Detach` 移除节点前调用，用于解除业务事件订阅。
+- **`IGodotUiActivation`（可选）**：实现 `OnActivated()` / `OnDeactivated()` 以响应视图成为顶层或被上层窗口遮挡的状态变化，无需手改控件原有的 `MouseFilter` 与 `FocusMode`（`GodotUiView.SetActive` 会自动保存并在重新激活时恢复）。
 
 <a id="page-subscriptions" name="page-subscriptions"></a>
 
 ## 管理强类型页面打开期间的订阅
 
-在 Godot .NET 工程中安装 `GeWuYou.GFramework.Godot`。沿用上面的宿主，使用一个[以 `ScorePage` 为根节点的 `PackedScene`](../../../Samples/GodotIntegration/GettingStarted/ScorePage.tscn)。让页面的事件生产者在 Godot 线程上工作，或先把更新分发到该线程再操作 `Control`。
-
-参考 [`ScorePage` 脚本](../../../Samples/GodotIntegration/GettingStarted/ScorePage.cs)。
+在安装 `GeWuYou.GFramework.Godot` 的 Godot .NET 工程中，沿用上述宿主，将 [`ScorePage`](../../../Samples/GodotIntegration/GettingStarted/ScorePage.cs) 脚本挂在 [`PackedScene`](../../../Samples/GodotIntegration/GettingStarted/ScorePage.tscn) 根节点上。确保事件生产者在 Godot 主线程触发，或在操作 `Control` 前先把更新分发回主线程。
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/ScorePage.cs{csharp}
 
-在装配入口将这个场景作为 `scoreScene` 登记。使用该 registry、已挂载的根节点和 dispatcher 创建宿主的 `UiService`。绑定回调只保存强类型数据。页面挂载后在 `OpenAsync` 中订阅并持有返回的 `IDisposable`。服务调用 `CloseAsync`、节点触发 `_ExitTree` 时都释放订阅，先后执行也安全。
+在组合根向 `UiRegistry` 登记 `scoreScene`。绑定回调只负责保存强类型事件与初始参数；页面挂载后在 `OpenAsync` 中订阅并持有返回的 `IDisposable`。服务调用 `CloseAsync` 与节点触发 `_ExitTree` 都会幂等地调用 `ReleaseSubscription()`，即使两者先后触发也安全。
 
 ```csharp
+using GFramework.Core.Events;
+using GFramework.Game.Abstractions.UI;
+using GFramework.Game.UI;
+using GFramework.Godot.UI;
+
 var scoreChanged = new Event<int>();
 var scoreRoute = new UiRoute<int>("score");
 var routes = new UiRegistry();
@@ -56,21 +92,54 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
     (page, score, _) => page.Configure(scoreChanged, score));
 ```
 
-使用同一个路由和事件实例连续打开、更新、关闭至少两轮。打开后检查初始参数和每次更新后的页面内容，等待 `ui.CloseAsync(handle)` 后检查监听数为零，并再次触发事件确认页面不再收到更新。可在[原生冒烟示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)中运行这些场景。
+参考[原生冒烟示例](../../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)验证订阅清理边界：
+- 用同一个路由与 `Event<int>` 实例连续执行至少两轮「打开 → 更新 → 关闭」；等待 `await ui.CloseAsync(handle)` 后确认监听数为零，再触发事件确认已关闭页面不会收到更新。
+- 从页面返回与关闭句柄具有相同的清理边界；推入另一个页面可能仅隐藏旧页面并保留历史，旧页面在真正关闭前仍保持打开期订阅。
+- 宿主退出时务必先等待 `ui.StopAsync()` 再移除 `GodotUiRoot` 或退出场景树，保持服务状态与场景树一致（直接移除挂载子树也会通过 `_ExitTree` 兜底释放监听）。
 
-- 从该页面返回和关闭句柄都会执行同样的清理。推入另一个页面可能仅隐藏旧页面并保留历史，原页面在真正关闭前仍持有打开期间的订阅。
-- 页面打开时，让宿主先等待 `ui.StopAsync()`，再移除挂载根节点或退出，监听者数量恢复为零。另启一次临时运行，直接移除挂载子树，也应通过 `_ExitTree` 释放监听。日常导航和关闭宿主通过服务完成，确保服务状态与场景树一致。
+## 动效、交互反馈、角标与自动化 UI 可读性探针 {#ui-utilities}
 
-将 Godot 动作交给 `GodotUiInputBridge` 做语义分发。在宿主退出时先等待 UI 停止，再移除挂载根。完整操作见[Godot 接入教程](../tutorials/godot-integration.md)。
+### 遵循减少动态偏好的轻量动效（`GodotUiMotion`）
 
-## 按钮与材质反馈
+请在控件**进入场景树之后**（如 `_Ready` 或 `IGodotUiLifecycle.OpenAsync`）调用 `GodotUiMotion`（`AnimateEntrance`、`AnimatePopup`、`StaggerReveal`、`PulseHighlight`、`CancelAndRestore`），传入 `reducedMotion` 布尔值或共享的 `GodotUiMotionOptions`（`new GodotUiMotionOptions { ReducedMotion = reducedMotion }`）：
+- 当 `ReducedMotion` 为 `true`（或有效时长 `<= 0`）时，不创建任何 `Tween`，控件直接落位至清晰可见的终态，兼顾无障碍体验与冒烟测试确定性。
+- 可通过 `GodotUiMotion.CancelAndRestore(control)` 随时取消进行中的入场动画并干净恢复控件的初始位置、缩放与透明度。
 
-对按钮调用 `GodotButtonFeedback.Attach(button)`。重复绑定复用原实例，修改配置前先 Dispose。提供 render 回调可接收悬停、焦点和按压状态，保留原始命中区。减少动态选项变化时调用 Reset。入场动画使用 `GodotUiMotion.CancelAndRestore` 取消并归位。
+### 按钮与材质反馈（`GodotButtonFeedback` 与 `GodotSurfaceMotion`）
 
-`GodotSurfaceMotion` 绑定控件当前在树生命周期，可用 StartSweep 和 TweenHover 独立控制材质扫光和悬停插值。使用独立材质，重新进树时重建绑定。
+- **`GodotButtonFeedback.Attach(button, hoverScale, pressedScale, reducedMotion, render)`**：在主线程绑定 `BaseButton` 的悬停、焦点与按压反馈。重复对同一按钮调用会复用原实例，修改参数配置前须先 `Dispose()`。提供 `render(hovered, focused, pressed)` 回调即可自定义视觉表现并保留按钮原始命中区；切换减少动态选项时调用 `Reset()` 立即复位。
+- **`GodotSurfaceMotion`**：绑定到控件当前在树生命周期，提供相互独立的 `StartSweep(...)`（着色器扫光）与 `TweenHover(...)`（悬停插值）轨道。请为控件分配独立 `ShaderMaterial` 实例避免污染共享材质；控件离树会自动释放，重新入树时需重新创建。
 
-## 过渡幕布、帧率角标与自动化 UI 可读性探针 {#ui-utilities}
+### 过渡幕布、帧率角标与自动化可读性探针
 
-- `GodotSceneTransitionCurtain` 支持通过重写 `ShaderProgressParameter` 自动驱动全屏着色器进度参数，并通过 `ShowPreview(showTip)` 在静态截图验收场景中直接定格呈现。
-- `GodotFpsOverlay` 为零空闲开销的顶层帧率角标 `CanvasLayer`，通过 `IsOverlayVisible` 与设置开关联动。
-- `GodotUiReadabilityProbe` 与 `UiReadabilityOptions` 在 Godot 场景树与视口帧缓冲上执行空屏、非祖先重叠、视口裁切、文本截断、未本地化键/禁用词、过小按钮目标、HUD 占屏比与 WCAG 2.1 对比度采样，并通过 `WriteManifest` 写出标准化的 `audit_manifest.json`（与 `gframework_game_tools.audit` 配套）。
+- **`GodotSceneTransitionCurtain`**：支持通过覆写 `ShaderProgressParameter` 自动驱动全屏着色器进度参数，并通过 `ShowPreview(showTip)` 在静态截图验收中直接定格满幕画面。详细用法见[挂载 Godot 场景](./scene.md#transition-curtain)。
+- **`GodotFpsOverlay`**：零空闲开销的顶层帧率角标 `CanvasLayer`（默认 `Layer = 120`），隐藏时自动关闭 `_Process` 轮询；开启 `IsOverlayVisible = true` 后按 `UpdateIntervalSeconds`（默认 `0.25s`）刷新显示，可直接与设置项联动。
+- **`GodotUiReadabilityProbe` 与 `UiReadabilityOptions`**：在真实 Godot 场景树与视口帧缓冲上执行空屏、非祖先重叠、视口裁切、文本截断、未本地化键名/禁用词、过小按钮命中目标、HUD 占屏比与 WCAG 2.1 像素对比度采样，并通过 `GodotUiReadabilityProbe.WriteManifest(outputDir, resolution, screens)` 输出与 `gframework_game_tools.audit` 配套的标准化 `audit_manifest.json`。
+
+::: tip 保持可读性审计结果稳定
+在调用 `GodotUiReadabilityProbe.InspectScreen` 前，建议启用 `ReducedMotion = true` 并等待 `GodotAcceptance.WaitFramesAsync`（或 `RenderingServer.FramePostDraw`），避免入场淡入尚未完成导致误报空屏或对比度不足。
+:::
+
+## 核心 API 与契约
+
+| 类型 | 命名空间 | 线程要求 | 所有权与释放 |
+| --- | --- | --- | --- |
+| `GodotUiRoot` | `GFramework.Godot.UI` | Godot 主线程 | 由宿主挂载；释放前须先停止 `UiService`。 |
+| `GodotUiView` | `GFramework.Godot.UI` | Godot 主线程 | 持有 `Control` 租约；`DisposeAsync()` 调用 `QueueFree()`。 |
+| `GodotUiRegistrationExtensions` | `GFramework.Godot.UI` | 组合根登记（工厂在主线程执行） | 类型不符或绑定失败时自动释放游离节点。 |
+| `IGodotUiLifecycle` | `GFramework.Godot.UI` | Godot 主线程 | `Control` 脚本可选接口，提供 `OpenAsync` / `CloseAsync`。 |
+| `GodotUiInputBridge` | `GFramework.Godot.UI` | Godot 主线程（`ProcessMode.Always`） | 挂载在宿主下；通过 `RunAction` 派发语义取消动作。 |
+| `GodotUiMotion` | `GFramework.Godot.UI` | Godot 主线程（已入树控件） | 静态动效辅助，自动遵循 `ReducedMotion`。 |
+| `GodotButtonFeedback` | `GFramework.Godot.UI` | Godot 主线程 | 按 `BaseButton` 缓存的可释放绑定；离树自动复位。 |
+| `GodotSurfaceMotion` | `GFramework.Godot.UI` | Godot 主线程 | 绑定单次在树生命周期；`TreeExiting` 时自动释放。 |
+| `GodotFpsOverlay` | `GFramework.Godot.UI` | Godot 主线程（`ProcessMode.Always`） | 自管理 `CanvasLayer`；隐藏时无 `_Process` 开销。 |
+| `GodotUiReadabilityProbe` | `GFramework.Godot.Testing` | Godot 主线程 | 静态分析器；自动释放内部抓取的视口 `Image`。 |
+
+## 下一步
+
+<NextStepCards :columns="2" :items='[
+  { "title": "最小 Godot 接入教程", "description": "逐步了解 QuickStartArchitecture、QuickStartConfirm 与快速启动自检。", "href": "/tutorials/godot-integration", "badge": "教程" },
+  { "title": "挂载 Godot 场景", "description": "接入 PackedScene 玩法场景、全屏转场帷幕与启动开屏序列。", "href": "/godot/scene", "badge": "场景" },
+  { "title": "暂停 Godot 场景树", "description": "用 GodotPauseHandler 协调暂停页与设置窗口的嵌套暂停。", "href": "/godot/pause", "badge": "暂停" },
+  { "title": "适配 Godot InputMap", "description": "配置动作映射与玩家自定义键位重绑。", "href": "/godot/input", "badge": "输入" }
+]' />

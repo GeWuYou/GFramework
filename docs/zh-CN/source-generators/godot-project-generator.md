@@ -1,10 +1,144 @@
 ---
-title: "生成 Godot 项目元数据"
-description: "从 project.godot 生成 Autoload 和 InputMap 的 C# 入口。"
+title: "Godot 项目元数据生成器"
+description: "从 project.godot 生成强类型 C# AutoLoads 访问器与 InputActions 常量。"
+packages:
+  - "GeWuYou.GFramework.Godot.SourceGenerators"
+  - "GeWuYou.GFramework.Godot"
+host: "godot-4.8"
+key_apis:
+  - "AutoLoadAttribute"
+  - "GFramework.Godot.Generated.AutoLoads"
+  - "GFramework.Godot.Generated.InputActions"
+difficulty: "beginner"
 ---
 
-# 生成 Godot 项目元数据 {#overview}
+# Godot 项目元数据生成器 {#overview}
 
-安装 `GeWuYou.GFramework.Godot.SourceGenerators`，让根目录的 `project.godot` 作为 `AdditionalFiles` 参与编译。NuGet 包自动添加根目录文件，并在项目已显式声明同一文件时自动去重；如需关闭自动注入，可在 `.csproj` 设置 `<GFrameworkAutoIncludeGodotProjectFile>false</GFrameworkAutoIncludeGodotProjectFile>`。仓库内的项目引用可显式指定 `AdditionalFiles`。
+Godot 项目元数据生成器在编译期解析 Godot 工程的 `project.godot` 文件，为 `[autoload]` 单例与 `[input]` 动作名生成强类型 C# 入口，避免查找 AutoLoad 或绑定 `InputMap` 动作时因字符串拼写错误在运行时失败。
 
-`[autoload]` 生成 `GFramework.Godot.Generated.AutoLoads`，`[input]` 生成 `GFramework.Godot.Generated.InputActions`。用生成的动作名接入[输入绑定](../godot/input.md)。添加或重命名 Godot 动作后重新构建。
+## 安装与 MSBuild 配置 {#install}
+
+在 Godot C# 项目（`net10.0`）中安装生成器包：
+
+```bash
+dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
+```
+
+默认情况下，包的 `.targets` 文件会自动将项目根目录下的 `project.godot` 注册为 `AdditionalFiles`，并在你已显式声明时自动去重。
+
+| MSBuild 属性 | 默认值 | 用途 |
+| --- | --- | --- |
+| `GFrameworkAutoIncludeGodotProjectFile` | `true` | 设为 `false` 可关闭自动注入，改为手动管理 `AdditionalFiles`。 |
+| `GFrameworkGodotProjectFile` | `project.godot` | 相对于 `.csproj` 目录的 `project.godot` 路径；文件名本身必须保持为 `project.godot`。 |
+
+当 `.csproj` 位于子目录时（或采用项目引用而非 NuGet 时）：
+
+```xml
+<PropertyGroup>
+  <GFrameworkGodotProjectFile>..\project.godot</GFrameworkGodotProjectFile>
+</PropertyGroup>
+```
+
+或改为手动声明 `AdditionalFiles`：
+
+```xml
+<PropertyGroup>
+  <GFrameworkAutoIncludeGodotProjectFile>false</GFrameworkAutoIncludeGodotProjectFile>
+</PropertyGroup>
+<ItemGroup>
+  <AdditionalFiles Include="project.godot" />
+</ItemGroup>
+```
+
+## `project.godot` 输入与 `[AutoLoad]` 映射 {#usage}
+
+假设 `project.godot` 包含以下 `[autoload]` 与 `[input]` 配置：
+
+```ini
+[autoload]
+GameRoot="*res://scripts/GameRoot.cs"
+AudioHub="*res://scenes/AudioHub.tscn"
+
+[input]
+move_left={ "deadzone": 0.5, "events": [] }
+jump={ "deadzone": 0.5, "events": [] }
+```
+
+当 AutoLoad 指向 `.tscn` 场景或脚本类名与 AutoLoad 键名不同时，可在对应的 `Godot.Node` 类上添加 `[AutoLoad("AudioHub")]`，让生成的访问器精确返回该 C# 类型而非退化为 `Godot.Node`：
+
+```csharp
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.Audio;
+
+[AutoLoad("AudioHub")]
+public partial class AudioHubNode : Node
+{
+    public void PlayClick() { /* ... */ }
+}
+```
+
+## 生成输出 {#generated-output}
+
+两个生成类都位于 `namespace GFramework.Godot.Generated`：
+
+```csharp
+// AutoLoads（节选）
+namespace GFramework.Godot.Generated;
+
+public static partial class AutoLoads
+{
+    public static global::MyGame.Audio.AudioHubNode AudioHub
+        => GetRequiredNode<global::MyGame.Audio.AudioHubNode>("AudioHub");
+
+    public static bool TryGetAudioHub(out global::MyGame.Audio.AudioHubNode? value)
+        => TryGetNode("AudioHub", out value);
+}
+
+// InputActions（节选）
+namespace GFramework.Godot.Generated;
+
+public static partial class InputActions
+{
+    public const string MoveLeft = "move_left";
+    public const string Jump = "jump";
+}
+```
+
+在[适配 Godot InputMap](../godot/input.md) 时直接引用 `InputActions` 常量；若代码可能在无活跃 `SceneTree` 的环境（如单元测试或工具脚本）中执行，请优先使用 `AutoLoads.TryGetAudioHub(out var hub)`。
+
+## 特性参数 {#options}
+
+命名空间：`GFramework.Godot.SourceGenerators.Abstractions`
+
+| 成员 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `AutoLoadAttribute(string name)` | `string` | 是 | `project.godot` 中 `[autoload]` 节声明的精确键名，不能为空或纯空白。 |
+
+## 约束与注意事项 {#pitfalls}
+
+::: warning 修改 `project.godot` 后需重新构建
+在 Godot 编辑器中修改 Project Settings 会直接写回 `project.godot`。新增、删除或重命名 AutoLoad 或 InputMap 动作后，请重新执行构建（`dotnet build` 或 Godot 编辑器 Build）以刷新生成成员。
+:::
+
+::: warning 目标文件名必须保持为 `project.godot`
+`GFrameworkGodotProjectFile` 允许更改相对目录，但文件名必须保持为 `project.godot`，否则生成器会忽略该文件并输出 MSBuild 警告。
+:::
+
+## 诊断规则 {#diagnostics}
+
+| 诊断 ID | 级别 | 原因 | 修复方式 |
+| --- | --- | --- | --- |
+| `GF_Godot_Project_001` | Error | 标注了 `[AutoLoad]` 的类未继承自 `Godot.Node` | 让目标类型继承 `Godot.Node` 或其子类 |
+| `GF_Godot_Project_002` | Warning | 多个 C# 类型映射到同一个 AutoLoad 名称，生成的访问器退化为 `Godot.Node` | 确保每个 AutoLoad 键至多映射到一个 `[AutoLoad("...")]` 类型 |
+| `GF_Godot_Project_003` | Warning | 多个 AutoLoad 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 如需更清晰的标识符，可重命名其中一个 AutoLoad 键 |
+| `GF_Godot_Project_004` | Warning | 多个 Input Action 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 重命名冲突的动作键以消除歧义 |
+| `GF_Godot_Project_005` | Warning | `project.godot` 中存在重复的 `[autoload]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
+| `GF_Godot_Project_006` | Warning | `project.godot` 中存在重复的 `[input]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
+
+## 相关文档 {#related}
+
+- [适配 Godot InputMap](../godot/input.md)
+- [节点查找生成器](./get-node-generator.md)
+- [源码生成器概览](./index.md)

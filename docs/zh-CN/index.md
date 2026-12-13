@@ -1,6 +1,6 @@
 ---
 title: GFramework
-description: 从最小 C# 示例开始，为游戏项目按需接入 GFramework 和 Godot 集成。
+description: 面向 C# 游戏开发与 Godot 4.8 .NET 的模块化开源框架，兼顾人类初学者学习与 AI 文档高效爬取。
 layout: page
 sidebar: false
 ---
@@ -10,11 +10,26 @@ import DocsHome from '../.vitepress/theme/DocsHome.vue'
 </script>
 
 <DocsHome>
+<template #minimal>
 
 <<< ../../Samples/MinimalApp/Program.cs#minimal-architecture{csharp}
 
-```bash
-dotnet run --project Samples/MinimalApp -c Release
-```
+</template>
+<template #cqrs>
 
+<<< ../../Samples/CqrsPipelineDemo/Program.cs#scoped-pipeline{csharp}
+
+</template>
+<template #godot>
+
+<<< ../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
+
+</template>
+<template #config>
+
+<<< ../../Samples/GodotIntegration/schemas/gameplay.schema.json{json}
+
+<<< ../../Samples/GodotIntegration/config/gameplay/default.yaml{yaml}
+
+</template>
 </DocsHome>

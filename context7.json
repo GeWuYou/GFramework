@@ -1,0 +1,46 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "GFramework",
+  "description": "Modular C# framework for games and Godot 4.8 .NET projects providing application lifecycle, CQRS, typed YAML/Schema configuration, versioned saves, scene and UI routing, Arch ECS, ENet and Steam networking, Roslyn source generators, and static analyzers.",
+  "folders": [
+    "docs",
+    "Samples"
+  ],
+  "excludeFolders": [
+    "engineering",
+    "ai-libs",
+    "docs/.vitepress",
+    "docs/node_modules",
+    "docs/public",
+    "GFramework.Core.Tests",
+    "GFramework.Cqrs.Tests",
+    "GFramework.Game.Tests",
+    "GFramework.Game.Harmony.Tests",
+    "GFramework.Gameplay.Stats.Tests",
+    "GFramework.Godot.Tests",
+    "GFramework.Godot.Networking.Tests",
+    "GFramework.Networking.Tests",
+    "GFramework.Networking.Steam.Tests",
+    "GFramework.Ecs.Arch.Tests",
+    "GFramework.Analyzers.Tests",
+    "GFramework.SourceGenerators.Tests",
+    "GFramework.Godot.SourceGenerators.Tests",
+    "GFramework.Stability.Tests",
+    "GFramework.Benchmarks",
+    "GFramework.Cqrs.Benchmarks",
+    "GFramework.SourceGenerators.Benchmarks"
+  ],
+  "excludeFiles": [
+    "docs/bun.lock",
+    "docs/package.json"
+  ],
+  "rules": [
+    "Keep DI container access strictly inside composition roots (Architecture, IArchitectureModule, IAsyncArchitectureHost, or IServiceCollection extensions); never inject IServiceProvider into domain services.",
+    "Register ordinary services with standard Microsoft.Extensions.DependencyInjection; only use AddComponent<T>() for services that require ordered Initialize/Destroy lifecycle participation.",
+    "Non-Godot runtime packages target net8.0, net9.0, and net10.0; GeWuYou.GFramework.Godot and GeWuYou.GFramework.Godot.Networking target net10.0 for Godot 4.8 .NET.",
+    "Never reference *.SourceGenerators packages from framework runtime, abstractions, or meta-package libraries; install source generators only in consumer projects.",
+    "On Godot hosts, perform scene tree and Control operations on the owning Godot main thread via IGameDispatcher and dispose IResourceHandle<T>, IEventBus subscriptions, and pause scopes deterministically.",
+    "Use VersionedDocumentStore<T> or SaveRepository<T> with IStorageBackup for atomic, fingerprint-guarded persistence and explicit user confirmation before committing migrated saves.",
+    "Prefer English documentation under docs/ or Chinese documentation under docs/zh-CN/ consistently rather than mixing locales in a single context."
+  ]
+}

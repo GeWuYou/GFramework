@@ -1,20 +1,174 @@
 ---
 title: "Utilities"
-description: "Choose standalone formatting, resource, and functional tools."
+description: "Standalone formatting, deterministic fixed-timestep simulation clocks, embedded rules, event buffers, deterministic randomness, and grid coordinate helpers."
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Grid"]
+host: ".NET 8/9/10"
+key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "NumericDisplayFormatter"]
+difficulty: "intermediate"
 ---
 
 # Utilities {#overview}
 
-Write stateless calculations as ordinary functions. Pass clocks, storage, and loaders through constructors to services that access resources.
+Write stateless calculations as plain C# functions, and pass clocks, loaders, and storage through constructors to services that touch runtime resources. GFramework keeps general-purpose helpers decoupled from engine loops so pure domain rules and headless simulations can adopt only the packages they need.
 
-| Need | Entry point |
+## Entry Point Index
+
+| Need | Entry Point | Package |
+| --- | --- | --- |
+| Compact & custom numeric display | `NumericDisplayFormatter`, `NumericDisplay`, [General Extensions](./extensions.md) | `GeWuYou.GFramework.Core` |
+| Deterministic fixed-step simulation clock | `FixedTimestepClock` (`GFramework.Core.Time`) | `GeWuYou.GFramework.Gameplay.Timing` (forwarded by `GeWuYou.GFramework.Core`) |
+| Embedded JSON/binary rule assets & event buffers | `EmbeddedRules`, `EventBuffer` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
+| Cross-platform deterministic seeds, PRNG, and shuffle bags | `DeterministicSeed`, `DeterministicRandom`, `ShuffleBag<T>` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
+| Integer grid coordinates, distances, and orthogonal neighbors | `GridPoint` (`GFramework.Gameplay.Grid`) | `GeWuYou.GFramework.Gameplay.Grid` |
+| Localized text tables & deferred messages | [Game Text Localization](./localization.md) | `GeWuYou.GFramework.Core` |
+| Explicit absence or failure values | [Option and Result](./functional.md) | `GeWuYou.GFramework.Core` |
+| Reusable objects or shared assets | [Object Pools](./pool.md) · [Resource Leases](./resource.md) | `GeWuYou.GFramework.Core` |
+
+All packages listed above target `net8.0`, `net9.0`, and `net10.0`. See [Standalone Gameplay Packages](../game/gameplay-packages.md) for the zero-engine gameplay package overview.
+
+## Fixed-Step Simulation Clock
+
+Pure rule libraries can install `GeWuYou.GFramework.Gameplay.Timing` directly without referencing `GeWuYou.GFramework.Core`. Projects already referencing `GeWuYou.GFramework.Core` continue using the `GFramework.Core.Time` namespace seamlessly via `[assembly: TypeForwardedTo(typeof(FixedTimestepClock))]` (ensure the matching version of `GeWuYou.GFramework.Gameplay.Timing` is deployed alongside Core).
+
+```bash
+dotnet add package GeWuYou.GFramework.Gameplay.Timing
+```
+
+```csharp
+using System;
+using GFramework.Core.Time;
+
+var clock = new FixedTimestepClock(new FixedTimestepOptions
+{
+    StepSeconds = 0.05,
+    MaxStepsPerAdvance = 8,
+    MaxDeltaSeconds = 0.25,
+    Overflow = FixedTimestepOverflow.ClampBeforeAdvance,
+    DrainOnZeroDelta = false,
+});
+
+// Advance by frame seconds and run fixed simulation ticks.
+int executed = clock.AdvanceWhile(0.15, stepSeconds =>
+{
+    Console.WriteLine($"Step {clock.TotalSteps}, dt={stepSeconds}");
+    // Returning false pauses early while leaving remaining backlog inside the clock.
+    return clock.TotalSteps < 2;
+});
+
+// Capture and restore full state, including multi-step backlog, TimeScale, and IsPaused.
+FixedTimestepState snapshot = clock.CaptureState();
+clock.RestoreState(snapshot);
+
+Console.WriteLine($"Executed={executed}, Remaining={clock.Accumulator:F3}, Alpha={clock.InterpolationAlpha:F2}");
+```
+
+### Overflow & Backlog Rules
+
+Input `deltaSeconds` is clamped by `MaxDeltaSeconds` **first**, then multiplied by `TimeScale`. While `IsPaused` is `true` or `TimeScale == 0`, no new time is accumulated.
+
+| `FixedTimestepOverflow` | Behavior When `MaxStepsPerAdvance` Is Hit with Full Steps Remaining |
 | --- | --- |
-| Number and compact formatting | `NumericDisplayFormatter` and [numeric extensions](../core/extensions.md) |
-| Deterministic fixed-step simulation clock | `FixedTimestepClock` (`GFramework.Core.Time`) |
-| Text tables and dynamic formatting | [Localization](../core/localization.md) |
-| Represent missing values or failures | [Option and Result](../core/functional.md) |
-| Reuse objects or resources | [Object pools](../core/pool.md) and [resource leases](../core/resource.md) |
+| `DropOverflow` (default) | Preserves sub-step remainder; drops all remaining overflow if a full step still remains after reaching `MaxStepsPerAdvance`. |
+| `KeepOneStep` | Caps leftover backlog to at most one `StepSeconds`. |
+| `ClampBeforeAdvance` | Clamps total available time to `MaxStepsPerAdvance * StepSeconds` before entering the step loop. |
 
-## Simulation helpers
+Additional contracts:
 
-Use FixedTimestepClock from GeWuYou.GFramework.Gameplay.Timing. Core forwards the original type. Feed frame seconds to Advance. CaptureState and RestoreState preserve a backlog when a callback pauses or exits early. The Grid package provides GridPoint distances and orthogonal neighbors. Gameplay.Common provides EmbeddedRules.ReadJson and EventBuffer.Drain for caller-owned lists.
+- **`AdvanceWhile`**: If the callback returns `false` (or pauses/resets the clock), the already-executed step counts toward the returned total, and unconsumed backlog remains in `Accumulator`.
+- **`DrainOnZeroDelta`**: When `true`, passing `0.0` seconds still drains any existing accumulated backlog; when `false` (default), `0.0` returns `0` immediately.
+- **`Reset` vs. `RestoreState`**: `Reset(totalSteps, accumulator)` requires `0 <= accumulator < StepSeconds`. To restore a mid-pause multi-step backlog, use `RestoreState(FixedTimestepState)` on a clock configured with the exact same `StepSeconds`. When upgrading replay versions, verify boundary-frame step counts and event ordering first.
+
+## Embedded Rules, Event Buffers, and Deterministic Randomness
+
+Install `GeWuYou.GFramework.Gameplay.Common` for zero-dependency rule-loading, event batching, and deterministic PRNG primitives:
+
+```bash
+dotnet add package GeWuYou.GFramework.Gameplay.Common
+```
+
+- **`EmbeddedRules.ReadBytes(assembly, name)` & `ReadJson<T>(assembly, name, options, validate)`**: Reads manifest-embedded resources by assembly and full logical resource name without holding streams or global state. Hash the raw bytes from `ReadBytes` when you need content fingerprints; pass `validate` to `ReadJson<T>` to enforce domain invariants before returning.
+- **`EventBuffer.Drain<T>(IList<T> events)`**: Copies a caller-owned ordered list into an independent `T[]` batch and clears the list while preserving its capacity. Call inside your simulation session's synchronization boundary.
+- **`DeterministicSeed`**: Cross-process, cross-platform seed derivation using FNV-1a and Murmur3 (`Mix32`) / SplitMix64 (`Mix64`) avalanche mixing across integers (`Combine`, `Combine64`) and UTF-8 strings (`FromString`, `FromString64`). Unlike `string.GetHashCode()`, outputs stay identical across restarts and CPU architectures.
+- **`DeterministicRandom`**: Lightweight, zero-allocation SplitMix64 PRNG supporting unbiased `NextInt`, `NextUInt64`, `NextSingle`, `NextDouble`, and lossless checkpointing via `CaptureState()` / `RestoreState(DeterministicRandomState)`.
+- **`ShuffleBag<T>`**: Fisher-Yates draw-without-replacement bag backed by `DeterministicRandom`. Automatically reshuffles when a cycle finishes and, when `avoidConsecutiveRepeat` is `true` (default), swaps the first draw of a new cycle when distinct items exist so consecutive cycles do not repeat back-to-back.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using GFramework.Gameplay.Common;
+
+// Derive isolated deterministic subsystem seeds from a readable run code.
+ulong runSeed = DeterministicSeed.FromString64("DAILY-2026-04-15");
+ulong lootSeed = DeterministicSeed.Combine64(runSeed, 1UL, 42UL);
+
+var rng = new DeterministicRandom(lootSeed);
+DeterministicRandomState checkpoint = rng.CaptureState();
+int rollA = rng.NextInt(1, 101);
+
+rng.RestoreState(checkpoint);
+int rollB = rng.NextInt(1, 101); // Guaranteed equal to rollA
+
+var bag = new ShuffleBag<string>(["fire", "ice", "lightning"], seed: lootSeed);
+string firstDraw = bag.Next();
+
+// Drain an ordered simulation event list into an independent snapshot array.
+var pendingEvents = new List<string> { "Spawned", "Hit" };
+string[] batch = EventBuffer.Drain(pendingEvents);
+Console.WriteLine($"Rolls={rollA}/{rollB}, Draw={firstDraw}, Batch={batch.Length}, Pending={pendingEvents.Count}");
+```
+
+## Grid Coordinates
+
+Install `GeWuYou.GFramework.Gameplay.Grid` for lightweight 2D integer grid coordinates:
+
+```bash
+dotnet add package GeWuYou.GFramework.Gameplay.Grid
+```
+
+`GridPoint(int X, int Y)` is a `readonly record struct` providing checked arithmetic (`Offset`), `ManhattanTo`, `ChebyshevTo`, `DistanceSquaredTo`, and zero-allocation orthogonal neighbor generation via `WriteNeighbors(Span<GridPoint>)` in deterministic order: **right `(X+1, Y)`**, **left `(X-1, Y)`**, **down `(X, Y+1)`**, **up `(X, Y-1)`**. Map bounds, obstacles, and persistence schemas remain owned by the caller.
+
+```csharp
+using System;
+using GFramework.Gameplay.Grid;
+
+var origin = new GridPoint(3, 4);
+var target = origin.Offset(2, -1); // (5, 3)
+int manhattan = origin.ManhattanTo(target);           // 3
+int chebyshev = origin.ChebyshevTo(target);           // 2
+int distSq = origin.DistanceSquaredTo(target);        // 5
+
+Span<GridPoint> neighbors = stackalloc GridPoint[4];
+origin.WriteNeighbors(neighbors); // (4,4), (2,4), (3,5), (3,3)
+Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[0]}");
+```
+
+## Key API & Contract
+
+| API | Namespace | Responsibility | Threading & Ownership |
+| --- | --- | --- | --- |
+| `FixedTimestepClock` | `GFramework.Core.Time` | Fixed-step accumulator with `Advance`, `AdvanceWhile`, `CaptureState`, `RestoreState`, `Reset`, and `InterpolationAlpha`. | Not internally locked; drive on the simulation session's single thread or synchronization boundary. |
+| `EmbeddedRules` / `EventBuffer` | `GFramework.Gameplay.Common` | Stateless embedded resource reader and caller-owned list drainer. | `EventBuffer.Drain` requires external synchronization if lists are accessed concurrently. |
+| `DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>` | `GFramework.Gameplay.Common` | Cross-platform deterministic seed derivation, SplitMix64 PRNG, and no-repeat shuffle bag. | Non-cryptographic; `DeterministicRandom` and `ShuffleBag<T>` are stateful and not thread-safe. |
+| `GridPoint` | `GFramework.Gameplay.Grid` | Immutable 2D integer coordinate with checked distance calculations and `WriteNeighbors`. | Pure value type; throws `OverflowException` on `Int32` overflow and `ArgumentException` if `output.Length < 4`. |
+| `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | Formats `INumber<T>` values with suffix rules (`NumericSuffixFormatRule.InternationalCompact` by default). | Stateless once constructed; safe for concurrent formatting. |
+
+## Pitfalls & Best Practices
+
+::: warning Never Use `DeterministicRandom` for Security
+`DeterministicRandom` and `DeterministicSeed` are designed for reproducible gameplay simulation and replays, **not** cryptography. Never use them for auth tokens, session IDs, or encryption keys.
+:::
+
+::: warning Do Not Use `string.GetHashCode()` for Replay Seeds
+.NET randomizes `string.GetHashCode()` per process for hash-flood protection. Always use `DeterministicSeed.FromString` or `FromString64` when deriving seeds from level names or player-entered codes.
+:::
+
+::: warning Match `StepSeconds` on `RestoreState`
+`FixedTimestepClock.RestoreState(state)` throws `ArgumentOutOfRangeException` if `state.StepSeconds != clock.StepSeconds`, preventing silent physics drift when loading snapshots from incompatible tick rates.
+:::
+
+## Related Topics
+
+- [Standalone Gameplay Packages](../game/gameplay-packages.md) — Overview of all zero-engine `GFramework.Gameplay.*` packages including `StatEvaluator`.
+- [General Extensions](./extensions.md) — `ToCompactString`, `ToDisplayString`, `ArrayPoolExtensions`, and `SpanExtensions`.
+- [Game Text Localization](./localization.md) — Text tables and `LocalizedMessage`.
+- [Option and Result](./functional.md) — Functional absence and failure handling.

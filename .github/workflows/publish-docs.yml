@@ -76,35 +76,31 @@ jobs:
         working-directory: docs
         run: bun install
 
-      # 构建 VitePress 文档
+      # 构建 VitePress 文档（buildEnd 同步生成双语 llms.txt、分模块包、llms-manifest.json 与页面级 .md 镜像）
       - name: Build VitePress
         working-directory: docs
         run: bun run build
 
-      # 生成 LLM 索引文件
-      - name: Make docs LLM ready
-        uses: demodrive-ai/llms-txt-action@v1
-        with:
-          docs_dir: docs/.vitepress/dist
-          sitemap_path: sitemap.xml
-          skip_llms_txt: 'false'
-          skip_llms_full_txt: 'false'
-          skip_md_files: 'false'
-
-      # 在上传前校验 LLM 索引产物，避免部署出“步骤成功但文件缺失”的 Pages 站点。
+      # 校验文档结构、双语一致性与构建期 LLM 产物质量，避免部署缺失或污染的 Pages 站点
       - name: Verify LLM artifacts
+        working-directory: docs
         run: |
-          test -f docs/.vitepress/dist/sitemap.xml
-          test -f docs/.vitepress/dist/llms.txt
-          test -f docs/.vitepress/dist/llms-full.txt
+          bun run check
+          test -f .vitepress/dist/sitemap.xml
+          test -f .vitepress/dist/robots.txt
+          test -f .vitepress/dist/llms.txt
+          test -f .vitepress/dist/llms-full.txt
+          test -f .vitepress/dist/zh-CN/llms.txt
+          test -f .vitepress/dist/zh-CN/llms-full.txt
+          test -f .vitepress/dist/llms-manifest.json
 
-          md_count="$(find docs/.vitepress/dist -type f -name '*.md' | wc -l)"
+          md_count="$(find .vitepress/dist -type f -name '*.md' | wc -l)"
           if [ "$md_count" -eq 0 ]; then
-            echo "Expected llms-txt-action to generate page-level markdown files, but none were found."
+            echo "Expected VitePress build to generate page-level markdown mirrors, but none were found."
             exit 1
           fi
 
-          echo "Generated $md_count markdown files for LLM ingestion."
+          echo "Verified $md_count markdown mirrors and localized LLM bundles for ingestion."
 
       # 上传构建产物作为 Pages 部署工件
       - name: Upload Pages Artifact

@@ -1,12 +1,85 @@
 ---
 title: "Adapt Godot InputMap"
-description: "Rebind, reset, and persist native actions."
+description: "Rebind, swap, reset, track active devices, and persist Godot InputMap actions with GodotInputBindingStore."
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding"]
+difficulty: "intermediate"
 ---
 
 # Adapt Godot InputMap {#overview}
 
-Define default actions in `project.godot`. Read and update `InputMap` through `GodotInputBindingStore` (with optional `InputRebindOptions` to restrict allowed actions and reject reserved keys). To persist non-default primary overrides inside `SettingsModel`, register `GodotInputBindingsSettings`, call `SyncFromStore()` after `TrySetPrimaryBinding(...)`, and save through `SettingsSystem`. Import full snapshots with `ImportSnapshot` or `MergeSnapshot`, and use reset operations to restore defaults.
+`GodotInputBindingStore` adapts Godot's global `InputMap` and `InputEvent` types to GFramework's `IInputBindingStore` and `IInputDeviceTracker` contracts. Define your default actions in `project.godot`, then use `GodotInputBindingStore` (optionally scoped by `InputRebindOptions`) to inspect, rebind, swap conflicts, import/merge snapshots, reset defaults, and track whether the player last used keyboard/mouse or a gamepad.
 
-Keyboard snapshots preserve the configured logical key, physical key with location, or key label, together with the required modifiers. Show `InputBindingDescriptor.DisplayName` in the UI and store the descriptor's `Code` as an opaque value. Existing plain keyboard codes remain readable as logical bindings. To distinguish an unmodified key from a chord, pass `exactMatch: true` to `InputEvent.IsActionPressed`.
+## Persist and Restore Rebindings
 
-Generate `InputActions` with the [project metadata generator](../source-generators/godot-project-generator.md) for named constants. Map actions such as open menu, confirm, and cancel to [UI input dispatch](../godot/ui.md).
+- **Scope & reserved keys**: Construct `GodotInputBindingStore(new InputRebindOptions { AllowedActions = ..., ReservedBindings = ... })` on the Godot main thread **after** default actions are registered in `InputMap`.
+- **Settings persistence**: Register `GodotInputBindingsSettings` with your `SettingsModel` to persist only non-default overrides. After a successful `TrySetPrimaryBinding(...)`, call `SyncFromStore()` and save through `SettingsSystem` (see [Apply Godot settings](./setting.md#input-rebind-persistence)).
+- **Snapshots & resets**: Use `ExportSnapshot()`, `ImportSnapshot(...)` (full table replace), `MergeSnapshot(...)` (targeted update of included actions), `ResetAction(actionName)`, and `ResetAll()` to restore defaults.
+- **Active device tracking**: Forward raw input events to `UpdateDeviceFromInput(inputEvent)` to keep `CurrentDevice` (`InputDeviceContext`) accurate for dynamic button prompts.
+
+## Keyboard Encoding & Exact Chord Matching
+
+Keyboard snapshots preserve the configured logical key, physical key with `KeyLocation`, or key label together with required modifier masks (`GodotKeyboardBinding`):
+- Display `InputBindingDescriptor.DisplayName` (or `GodotKeyFormatting.FormatKey` for compact keycap labels) in your UI, and store `InputBindingDescriptor.Code` as an opaque value.
+- Existing plain keyboard codes remain readable as logical bindings for backward compatibility.
+- To distinguish an unmodified key press from a modifier chord (for example `R` vs `Ctrl+R`), pass `exactMatch: true` to `InputEvent.IsActionPressed(action, exactMatch: true)`.
+- Use `GodotKeyFormatting.IsModifierKey` and `GodotKeyFormatting.IsStandardSystemKey` when filtering candidate keys during interactive key capture.
+
+To avoid hand-typing action names as string literals, generate `InputActions` constants with the [Godot project metadata generator](../source-generators/godot-project-generator.md). Route semantic UI actions such as confirm and cancel through [Godot UI input dispatch](./ui.md#navigation).
+
+## Single-Binding Shortcut Mode {#single-binding-mode}
+
+Actions that should only ever hold a single shortcut key can enable `InputRebindOptions.SingleBindingPerAction`.
+
+By default, rebinding keeps secondary bindings intact. When `SingleBindingPerAction` is `true`:
+- Both the target action and any action swapped due to a conflict retain only their new primary binding.
+- Applying override diffs writes only a single key per affected action, and exporting overrides captures removals of secondary bindings.
+- Snapshot imports (`ImportSnapshot` / `MergeSnapshot`) and resets still apply their exact contents.
+- If a swap leaves an action with no remaining binding, the store records an explicit clear using `InputBindingKind.Unbound`. This marker exists solely for override diff round-tripping and cannot be assigned directly as a new binding.
+
+::: warning Scope Single-Binding Mode with `AllowedActions`
+Always pair `SingleBindingPerAction = true` with an explicit `AllowedActions` list so single-key rebinding never strips gamepad or mouse bindings from unrelated gameplay actions.
+:::
+
+```csharp
+using GFramework.Game.Abstractions.Input;
+using GFramework.Godot.Input;
+using Godot;
+
+var bindings = new GodotInputBindingStore(new InputRebindOptions
+{
+    AllowedActions = ["map", "inventory"],
+    SingleBindingPerAction = true,
+});
+
+var result = bindings.TrySetPrimaryBinding("map", GodotInputBindingStore.LogicalKey(Key.M));
+if (result.Changed)
+{
+    // Persist overrides via GodotInputBindingsSettings.SyncFromStore()
+}
+```
+
+### Legacy Single-Key Migration & Settings Preview
+
+- **Initializing from legacy files**: Create `GodotInputBindingStore` on the Godot main thread after default actions exist. Validate integer key codes from legacy config files against valid `Key` enum values and reserved keys, convert with `GodotInputBindingStore.LogicalKey(key)`, and apply them in original order via `TrySetPrimaryBinding` so conflicts resolve deterministically.
+- **Preview before applying**: When a settings screen needs live preview with Cancel/Discard support, construct a temporary `InputBindingStore` from `bindings.ExportSnapshot()`, let the user edit that copy, and apply confirmed changes back to the live `GodotInputBindingStore` using `MergeSnapshot(...)` so only managed actions update.
+- **Lossless single-key writeback**: Before writing a binding back to a legacy single-key format, check `GodotInputBindingStore.TryGetLogicalKey(descriptor, out var key)`. Physical keys, key labels, key locations, or modifier chords return `false` and must be stored using the full `InputBindingDescriptor`.
+
+## Key APIs & Contracts
+
+| Type | Namespace | Threading | Responsibility |
+| --- | --- | --- | --- |
+| `GodotInputBindingStore` | `GFramework.Godot.Input` | Godot main thread | Adapts `InputMap` to `IInputBindingStore` and `IInputDeviceTracker`; fires `BindingsChanged`. |
+| `GodotInputBindingsSettings` | `GFramework.Godot.Setting` | Godot main thread | Bridges `InputBindingsSettings` in `SettingsModel` to `IInputBindingStore` via `ApplyAsync` and `SyncFromStore()`. |
+| `GodotKeyboardBinding` | `GFramework.Godot.Input` | Pure managed | Encodes/parses logical, physical (+ location), and label keys with modifier masks. |
+| `GodotKeyFormatting` | `GFramework.Godot.Input` | Pure managed | Compact keycap formatting (`FormatKey`) and modifier/system-key checks. |
+
+## Next Steps
+
+<NextStepCards :columns="2" :items='[
+  { "title": "Apply Godot Settings", "description": "Persist rebindings with GodotInputBindingsSettings alongside audio, graphics, and locale.", "href": "/godot/setting", "badge": "Settings" },
+  { "title": "Mount Godot UI", "description": "Dispatch semantic cancel and navigation actions with GodotUiInputBridge.", "href": "/godot/ui", "badge": "UI" },
+  { "title": "Godot Project Metadata Generator", "description": "Generate strongly typed InputActions constants from project.godot.", "href": "/source-generators/godot-project-generator", "badge": "Generator" },
+  { "title": "Run the Godot Runtime Sample", "description": "Test live keybinding changes, saving, and restart recovery.", "href": "/godot/runtime-sample", "badge": "Sample" }
+]' />

@@ -1,25 +1,34 @@
 ---
-title: "Guides"
-description: "Find adoption paths for Core, Game, Godot, ECS, and source generators."
+title: "Task Index & Guides"
+description: "Find integration guides by task across Core, CQRS, Game, Gameplay.*, Godot 4.8, Networking, Arch ECS, Analyzers, and pin docs to a release tag."
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Analyzers"]
+host: ".NET 8/9/10 & Godot 4.8 .NET"
+key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "IStorageBackup", "VersionedDocumentStore", "SaveRepository", "GodotGameHost", "IGodotUiLifecycle", "ArchRuntime"]
+difficulty: "intermediate"
 ---
 
-# Guides {#overview}
+# Task Index & Guides {#overview}
 
-## Find an integration by task {#tasks}
+Use this index to jump straight from a concrete engineering task to the required package, public entry points, and runnable repository sample.
 
-| Task | Install and run in | Public entry points and example |
+## Find an Integration by Task {#tasks}
+
+| Task | Package & Host | Public Entry Points & Examples |
 | --- | --- | --- |
-| Start and stop application services in plain .NET | `GeWuYou.GFramework.Core` in a console app or worker | `Architecture.InitializeAsync`, `DestroyAsync` and `AddComponent`. [Core-only program](../core/architecture.md#core-only) · [MinimalApp source project](../../Samples/MinimalApp) |
-| Preserve serialized saves and replace a file safely | `GeWuYou.GFramework.Game` in a .NET game or utility. Use `GeWuYou.GFramework.Godot` for native paths | `IStorageBackup.ReadSnapshotAsync` and `WriteSnapshotAsync`. [Raw snapshot and safe-write example](../game/storage.md#snapshots) · [Versioned save tutorial](../tutorials/save-system.md) · [Godot storage paths](../godot/storage.md) · [Save and recovery smoke](../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
-| Register a typed Godot page and release subscriptions on close or tree exit | `GeWuYou.GFramework.Godot` in Godot .NET | `RegisterGodotScene<TControl, TArgs>` and `IGodotUiLifecycle`. [Page registration and subscription example](../godot/ui.md#page-subscriptions) · [Godot native example](../../Samples/GodotIntegration/GettingStarted) |
-| Advance a simulation, read embedded rules or measure grid distances | Standalone .NET 8+ packages Gameplay.Timing, Gameplay.Common and Gameplay.Grid | [Fixed steps and rules](../core/utility.md) |
-| Protect saved progress and confirm recovery | Game | [Guarded document saves](../game/storage.md) |
-| Compose a Godot host and isolate acceptance runs | Godot | [Host registration and capture](../godot/architecture.md) |
-| Generate audio, map buses and bind buttons | Godot | [Audio and settings](../godot/setting.md) · [Button feedback](../godot/ui.md) |
-| Invalidate atlas metadata and variants | Godot | [Resource cache](../godot/resource.md) |
-| Check connection and reconnect state | Godot.Networking | [Networking](../networking/index.md) |
+| Start and stop application services in plain `.NET` | `GeWuYou.GFramework.Core` (console, worker, or test host) | `Architecture.InitializeAsync`, `DestroyAsync`, `AddComponent<T>`. [Core-only program](../core/architecture.md#core-only) · [MinimalApp sample](../../Samples/MinimalApp) |
+| Dispatch typed commands, queries, notifications, and streams with DI scopes | `GeWuYou.GFramework.Cqrs` + `GeWuYou.GFramework.Cqrs.SourceGenerators` | `ICqrsRuntime`, `IRequest<TResponse>`, `IPipelineBehavior<TRequest, TResponse>`. [CQRS pipeline guide](../core/cqrs.md#pipeline) |
+| Load schema-validated YAML configs, DLC content packs, or code mods | `GeWuYou.GFramework.Game` (+ optional `Game.SourceGenerators` / `Game.Harmony`) | Typed config loaders, `ContentPack`, Harmony patch bridge. [Typed configuration](../game/config-system.md) · [DLC & data mods](../game/content-packs.md) · [Code mods & Harmony](../game/code-mods.md) |
+| Preserve serialized saves, guard against corruption, and confirm migration | `GeWuYou.GFramework.Game` (add `GeWuYou.GFramework.Godot` for native `user://` paths) | `IStorageBackup.ReadSnapshotAsync`, `WriteSnapshotAsync`, `VersionedDocumentStore<T>`, `SaveRepository<TSaveData>`. [Raw snapshot & safe-write](../game/storage.md#snapshots) · [Versioned save tutorial](../tutorials/save-system.md) · [Godot storage paths](../godot/storage.md) · [Persistence smoke source](../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
+| Route scenes, layered UI pages, and confirmation dialogs | `GeWuYou.GFramework.Game` (engine-independent) or `GeWuYou.GFramework.Godot` | Scene router, UI router, dialog stack. [Scene routing](../game/scene.md) · [UI routes & dialogs](../game/ui.md) |
+| Evaluate stats, advance fixed timesteps, read embedded JSON rules, or compute grid distances | Standalone `.NET` 8/9/10 packages: `Gameplay.Stats`, `Gameplay.Timing`, `Gameplay.Common`, `Gameplay.Grid` | Zero DI/engine dependencies. [Standalone gameplay packages](../game/gameplay-packages.md) · [Gameplay stat evaluation](../game/gameplay-stats.md) · [Utilities & simulation helpers](../core/utility.md) |
+| Compose a Godot 4.8 host, main-thread dispatch, and isolated acceptance runs | `GeWuYou.GFramework.Godot` (`net10.0`, Godot 4.8 `.NET`) | `GodotGameHost`, `IGameDispatcher`, `GodotHostLifecycle`. [Host registration & capture](../godot/architecture.md) · [Godot quickstart tutorial](../tutorials/godot-integration.md) |
+| Register a typed Godot page and release subscriptions on close or tree exit | `GeWuYou.GFramework.Godot` (`net10.0`, Godot 4.8 `.NET`) | `RegisterGodotScene<TControl, TArgs>`, `IGodotUiLifecycle`. [Page registration & subscription example](../godot/ui.md#page-subscriptions) · [Godot GettingStarted sample](../../Samples/GodotIntegration/GettingStarted) |
+| Configure audio buses, player settings, button feedback, and resource cache invalidation | `GeWuYou.GFramework.Godot` (`net10.0`, Godot 4.8 `.NET`) | Audio & settings adapters, atlas/variant cache invalidation. [Audio & settings](../godot/setting.md) · [Button feedback](../godot/ui.md) · [Resource cache](../godot/resource.md) |
+| Build multiplayer sessions over ENet or Steamworks with host seat authority | `GeWuYou.GFramework.Networking` + `GeWuYou.GFramework.Godot.Networking` (`net10.0`) and/or `GeWuYou.GFramework.Networking.Steam` (`net8.0+`) | Seat authority, zero-reflection JSON codecs, ENet peer adapter, Steam transport & lobby platform. [Networking & transports](../networking/index.md) · [Multiplayer practices](../best-practices/multiplayer.md) |
+| Run Arch ECS systems with 3-phase updates and host thread dispatch | `GeWuYou.GFramework.Ecs.Arch` (`net8.0+`) | `ArchEcsModule`, `ArchRuntime`, `AddArch(..., hostContext)`. [Arch ECS integration](../ecs/arch.md) |
+| Enforce file size, layer boundaries, composition-root discipline, and handle disposal at compile time | `GeWuYou.GFramework.Analyzers` (consumer project, zero runtime dependency) | `GF_Size_*`, `GF_Arch_*`, `GF_Life_*`, `GF_Config_*` via `.editorconfig`. [Roslyn analyzers guide](../analyzers/index.md) |
 
-## Pin the guide to your dependencies {#pinning}
+## Pin the Guide to Your Dependencies {#pinning}
 
 Read the versions resolved in your project first. On GitHub, open this Guides page at the corresponding release tag and follow its relative links to guides and examples at that same revision. This documentation site follows the published site revision and may be ahead of your packages. Use the tagged GitHub pages to confirm API and dependency compatibility.
 
@@ -44,28 +53,27 @@ The [v1.1.0 guide landing page](https://github.com/GeWuYou/GFramework/blob/v1.1.
 - **Game** — [File storage](https://github.com/GeWuYou/GFramework/blob/v1.1.0/docs/game/storage.md), [persistence smoke source](https://github.com/GeWuYou/GFramework/blob/v1.1.0/Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs), and [Godot storage paths](https://github.com/GeWuYou/GFramework/blob/v1.1.0/docs/godot/storage.md).
 - **Godot** — [UI registration and lifecycle](https://github.com/GeWuYou/GFramework/blob/v1.1.0/docs/godot/ui.md), [the native quick start](https://github.com/GeWuYou/GFramework/tree/v1.1.0/Samples/GodotIntegration/GettingStarted) and [its registration smoke](https://github.com/GeWuYou/GFramework/blob/v1.1.0/Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs).
 
-## Browse by module {#modules}
+## Browse by Module {#modules}
 
-| Task | Guide |
+| Module | Guide |
 | --- | --- |
-| Organize services and application lifetime | [Core](../core/index.md) |
-| Process requests and notifications | [CQRS](../core/cqrs.md) |
-| Manage content, saves, scenes, and UI | [Game](../game/index.md) |
-| Connect framework services to native nodes | [Godot](../godot/index.md) |
-| Run entity systems | [Arch ECS](../ecs/index.md) |
-| Generate integration code at build time | [Source generators](../source-generators/index.md) |
+| Application composition, DI, events, state, coroutines, resources | [Core Framework](../core/index.md) |
+| Typed requests, notifications, streams, and pipeline behaviors | [CQRS](../core/cqrs.md) |
+| Configs, content packs, code mods, saves, scenes, UI, and `Gameplay.*` | [Game & Gameplay Systems](../game/index.md) |
+| Godot 4.8 `.NET` host, scenes, UI, input, signals, resources, settings | [Godot 4.8 Integration](../godot/index.md) |
+| Host seat authority, JSON codecs, ENet, and Steamworks transport/lobby | [Networking & Transports](../networking/index.md) |
+| Native Arch ECS lifecycle and frame telemetry | [Arch ECS](../ecs/index.md) |
+| Compile-time enum, config, CQRS, and Godot code generation | [Source Generators](../source-generators/index.md) |
+| Compile-time size, layer, composition-root, and lifecycle rules | [Roslyn Analyzers](../analyzers/index.md) |
+| Companion VS Code config tool and Python Godot dev toolkit | [Developer Tools](../tools/index.md) |
 
-Browse [runnable examples](../tutorials/index.md) or consult [troubleshooting](../troubleshooting.md) when you encounter an issue.
+Browse [runnable examples](../tutorials/index.md), review [AI & LLM Docs Guide](../ai-docs.md), or consult [troubleshooting](../troubleshooting.md) when diagnosing an issue.
 
-## Standalone development tools {#game-tools}
+## Standalone Development Tools {#game-tools}
 
-[Godot game tools](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools) require Python 3.11 or later.
-From the tool directory, install the pinned snapshot next to your project's dev.py and check its contents.
+GFramework provides two companion developer tools that stay completely decoupled from your runtime C# packages:
 
-~~~bash
-python3 vendor.py /path/to/game/scripts --version 1.0.1
-python3 vendor.py /path/to/game/scripts --version 1.0.1 --check
-~~~
+- **Godot Game Tools (`tools/gframework-game-tools`)**: A Python 3.11+ standard-library-only toolkit vendored into game repositories for pinned `.NET`/Godot toolchain resolution, isolated Linux Xvfb capture and UI readability audits, export stamping, multi-domain `.po` localization catalog tooling, and snapshot releases.
+- **VS Code Configuration Tool (`gframework-config-tool`)**: Visual schema-driven YAML editor for game configuration tables.
 
-Keep cache names, export presets and smoke markers in your game. A dedicated Linux supervisor using
-`enable_subreaper()` must supply its own process ID and birth identity to `started()`.
+See [Developer Tools](../tools/index.md) for current vendoring commands, SHA-256 manifest verification, and module documentation, or view the [tool source directory](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools).
