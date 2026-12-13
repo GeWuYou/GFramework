@@ -1,0 +1,248 @@
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+"""Pure-Python GNU gettext (.po) parser, canonical serializer, and .NET format validator."""
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+import json
+from pathlib import Path
+
+
+@dataclass(frozen=True, order=True)
+class LocalizationDiagnostic:
+    """Single actionable localization diagnostic bound to a repository-relative location."""
+
+    file: str
+    line: int
+    column: int
+    code: str
+    message: str
+
+    def format_line(self) -> str:
+        """Render the diagnostic in standard compiler-like file:line:col format."""
+        return f"{self.file}:{self.line}:{self.column}: {self.code} {self.message}"
+
+
+@dataclass(frozen=True)
+class PoEntry:
+    """Single translated message entry parsed from a GNU gettext .po file."""
+
+    key: str
+    value: str
+    line: int
+    fuzzy: bool = False
+
+
+@dataclass(frozen=True)
+class PoFile:
+    """Parsed GNU gettext .po file with header metadata, entries, and syntax diagnostics."""
+
+    path: Path
+    rel_path: str
+    header: str | None
+    language: str | None
+    entries: tuple[PoEntry, ...]
+    diagnostics: tuple[LocalizationDiagnostic, ...]
+
+
+def has_han(text: str) -> bool:
+    """Return True if text contains any CJK Unified Ideograph code point."""
+    for ch in text:
+        code = ord(ch)
+        if 0x3400 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF or 0x20000 <= code <= 0x323AF:
+            return True
+    return False
+
+
+def parse_dotnet_format(template: str) -> tuple[int, tuple[int, ...]] | None:
+    """Validate .NET CompositeFormat placeholders and return (arity, sorted_unique_indices).
+
+    Returns None when the template contains unescaped lone braces or malformed placeholders.
+    """
+    indices: set[int] = set()
+    pos = 0
+    length = len(template)
+    while pos < length:
+        ch = template[pos]
+        if ch == "{":
+            if pos + 1 < length and template[pos + 1] == "{":
+                pos += 2
+                continue
+            pos += 1
+            start = pos
+            while pos < length and "0" <= template[pos] <= "9":
+                pos += 1
+            if pos == start:
+                return None
+            index = int(template[start:pos])
+            if pos < length and template[pos] == ",":
+                pos += 1
+                while pos < length and template[pos] == " ":
+                    pos += 1
+                if pos < length and template[pos] == "-":
+                    pos += 1
+                align_start = pos
+                while pos < length and "0" <= template[pos] <= "9":
+                    pos += 1
+                if pos == align_start:
+                    return None
+                while pos < length and template[pos] == " ":
+                    pos += 1
+            if pos < length and template[pos] == ":":
+                pos += 1
+                while pos < length and template[pos] != "}":
+                    if template[pos] == "{":
+                        return None
+                    pos += 1
+            if pos >= length or template[pos] != "}":
+                return None
+            indices.add(index)
+            pos += 1
+        elif ch == "}":
+            if pos + 1 < length and template[pos + 1] == "}":
+                pos += 2
+                continue
+            return None
+        else:
+            pos += 1
+    ordered = tuple(sorted(indices))
+    arity = (ordered[-1] + 1) if ordered else 0
+    return arity, ordered
+
+
+def _decode_quoted(raw: str, rel_path: str, line_no: int, diagnostics: list[LocalizationDiagnostic]) -> str | None:
+    normalized = raw.replace("\r\n", "\\n").replace("\n", "\\n")
+    try:
+        decoded = json.loads(normalized)
+    except json.JSONDecodeError:
+        diagnostics.append(LocalizationDiagnostic(rel_path, line_no, 1, "L10N007", "Malformed quoted string."))
+        return None
+    if not isinstance(decoded, str):
+        diagnostics.append(LocalizationDiagnostic(rel_path, line_no, 1, "L10N007", "Expected quoted string literal."))
+        return None
+    return decoded
+
+
+def _extract_language(header_text: str) -> str | None:
+    for line in header_text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Language:"):
+            return stripped[len("Language:"):].strip()
+    return None
+
+
+def parse_po_file(path: Path, rel_path: str, expected_locale: str) -> PoFile:
+    """Parse one GNU gettext .po file and emit structural diagnostics."""
+    diagnostics: list[LocalizationDiagnostic] = []
+    entries: list[PoEntry] = []
+    header_text: str | None = None
+    seen_header = False
+    detected_language: str | None = None
+
+    id_parts: list[str] = []
+    str_parts: list[str] = []
+    id_line = 0
+    reached_translation = False
+    is_fuzzy = False
+
+    def flush() -> None:
+        nonlocal header_text, seen_header, detected_language, id_line, reached_translation, is_fuzzy
+        if id_line == 0:
+            return
+        key = "".join(id_parts)
+        value = "".join(str_parts)
+        if key == "":
+            if seen_header:
+                diagnostics.append(LocalizationDiagnostic(rel_path, id_line, 1, "L10N003", "Duplicate catalog header."))
+            if reached_translation:
+                header_text = value
+                lang = _extract_language(value)
+                if lang is not None:
+                    detected_language = lang
+                if any(item.rstrip("\r") == f"Language: {expected_locale}" for item in value.split("\n")):
+                    seen_header = True
+        else:
+            if is_fuzzy or not reached_translation or not value.strip():
+                diagnostics.append(LocalizationDiagnostic(
+                    rel_path, id_line, 1, "L10N003", f"Missing, blank or fuzzy translation for '{key}'.",
+                ))
+            entries.append(PoEntry(key=key, value=value, line=id_line, fuzzy=is_fuzzy))
+        id_parts.clear()
+        str_parts.clear()
+        id_line = 0
+        reached_translation = False
+        is_fuzzy = False
+
+    for line_no, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            flush()
+            is_fuzzy = False
+            continue
+        if line.startswith("#"):
+            if id_line != 0:
+                flush()
+            if line.startswith("#,") and any(flag.strip() == "fuzzy" for flag in line[2:].split(",")):
+                is_fuzzy = True
+            if line.startswith("#~"):
+                diagnostics.append(LocalizationDiagnostic(
+                    rel_path, line_no, 1, "L10N003",
+                    f"Remove obsolete entries from the active {expected_locale} catalog.",
+                ))
+            continue
+        if line.startswith("msgid "):
+            if id_line != 0:
+                flush()
+            id_line = line_no
+            decoded = _decode_quoted(line[6:].lstrip(), rel_path, line_no, diagnostics)
+            if decoded is not None:
+                id_parts.append(decoded)
+        elif line.startswith("msgstr ") and id_line != 0 and not reached_translation:
+            reached_translation = True
+            decoded = _decode_quoted(line[7:].lstrip(), rel_path, line_no, diagnostics)
+            if decoded is not None:
+                str_parts.append(decoded)
+        elif line.startswith('"') and id_line != 0:
+            decoded = _decode_quoted(line, rel_path, line_no, diagnostics)
+            if decoded is not None:
+                (str_parts if reached_translation else id_parts).append(decoded)
+        else:
+            diagnostics.append(LocalizationDiagnostic(
+                rel_path, line_no, 1, "L10N003",
+                "Expected msgid, msgstr or a quoted continuation in the project catalog.",
+            ))
+
+    flush()
+    if not seen_header:
+        diagnostics.append(LocalizationDiagnostic(
+            rel_path, 1, 1, "L10N003", f"Catalog header must declare Language: {expected_locale}.",
+        ))
+    return PoFile(
+        path=path,
+        rel_path=rel_path,
+        header=header_text,
+        language=detected_language,
+        entries=tuple(entries),
+        diagnostics=tuple(diagnostics),
+    )
+
+
+def render_po_file(locale: str, plural_forms: str, entries: Iterable[tuple[str, str]]) -> str:
+    """Serialize a locale domain catalog in canonical UTF-8 gettext format sorted by Ordinal key."""
+    lines = [
+        'msgid ""',
+        'msgstr ""',
+        f'"Language: {locale}\\n"',
+        '"MIME-Version: 1.0\\n"',
+        '"Content-Type: text/plain; charset=UTF-8\\n"',
+        '"Content-Transfer-Encoding: 8bit\\n"',
+    ]
+    if plural_forms:
+        lines.append(f'"Plural-Forms: {plural_forms}\\n"')
+    for key, value in sorted(entries, key=lambda item: item[0]):
+        lines.append("")
+        lines.append(f"msgid {json.dumps(key, ensure_ascii=False)}")
+        lines.append(f"msgstr {json.dumps(value, ensure_ascii=False)}")
+    return "\n".join(lines) + "\n"

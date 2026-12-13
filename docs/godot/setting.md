@@ -59,6 +59,8 @@ localization.SetLocale(localization.CurrentLocale);
 model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
 ```
 
+- **Multi-domain gettext `.po` catalog organization**: `GodotLocalizationService` delegates to Godot's native `TranslationServer` and works identically whether each locale loads one `.po` file or multiple domain-split `.po` files. Once a project grows past several hundred strings or uses parallel feature branches, split catalogs by locale directory and functional domain (for example `res://localization/en/system.po` and `res://localization/en/gameplay.po`, targeting roughly 100–600 entries per domain), keep a complete `Language: <locale>\n` header in every `.po` file, and register all `.po` files in `project.godot` under `locale/translations`. Because Godot silently shadows duplicate `msgid` entries across `.po` files of the same locale, pair the split layout with the `localization` module in `gframework-game-tools` (declarative `domains.json` routing, cross-file uniqueness, locale/domain/placeholder parity, canonical Ordinal sorting, and `project.godot` registration sync).
+
 - **`GodotAudioService` and `GodotUiAudioBinder`**: attach `GodotAudioService` to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, pitch jitter), equal-power dual-voice BGM crossfades, and ambient beds, and wire UI buttons idempotently with `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
 
 ## Sound and settings

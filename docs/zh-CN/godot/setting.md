@@ -84,6 +84,8 @@ localization.SetLocale(localization.CurrentLocale);
 model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
 ```
 
+- **多域 gettext `.po` 目录组织**：`GodotLocalizationService` 委托给 Godot 原生 `TranslationServer`，对单语加载 1 个还是多个 `.po` 文件透明。当词条规模增长到数百条以上或需要多人/多分支并行维护时，建议按“语言目录 + 业务域文件”拆分（例如 `res://localization/zh_CN/system.po`、`res://localization/zh_CN/gameplay.po`，每域保持约 100–600 条键），保留每个 `.po` 文件独立的 `Language: <locale>\n` 头部并在 `project.godot` 的 `locale/translations` 中显式注册全部文件。由于 Godot 在同语种多 `.po` 存在重复 `msgid` 时会按注册顺序静默覆盖，可配合 `gframework-game-tools` 中的 `localization` 模块（`domains.json` 路由清单、跨文件去重、双语同域与占位符对等、域内字典序排序与 `project.godot` 同步）在本地与 CI 守卫词库一致性。
+
 - **`GodotAudioService` 与 `GodotUiAudioBinder`**：将 `GodotAudioService` 挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、同音效并发上限 `MaxConcurrentSameCue`、音高与音量分贝抖动 `PitchJitter`/`VolumeJitterDb`）、等功率双声道 BGM 交叉淡入与环境音铺底（`TryLoadBgm` / `TryLoadAmbient`），并通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定按钮悬停与点击音效。
 - **`GodotKeyFormatting`**：提供键盘修饰键/系统保留键判定（`IsModifierKey`、`IsStandardSystemKey`）与紧凑键帽文本格式化（`FormatKey`）。
 
