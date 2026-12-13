@@ -83,9 +83,12 @@ public class AudioBusMap
     }
 
     /// <summary>
-    ///     当目标总线线性音量低于或等于 <see cref="SilenceLinearThreshold" /> 时，是否同步设置总线静音标志，默认值为 <see langword="true" />。
+    ///     当目标总线线性音量低于或等于 <see cref="SilenceLinearThreshold" /> 时，是否同步设置总线静音标志，默认值为 <see langword="false" />（仅应用静音底噪分贝，保留游戏外部独立静音开关语义）。
     /// </summary>
-    public bool MuteBusWhenSilent { get; set; } = true;
+    public bool MuteBusWhenSilent
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     多音效总线目标列表（例如同时驱动 <c>UI</c>、<c>Weapons</c>、<c>Ambient</c> 等总线）。
@@ -139,7 +142,7 @@ public class AudioBusMap
         UiBaseDb = 0f;
         Ambient = string.Empty;
         AmbientBaseDb = 0f;
-        MuteBusWhenSilent = true;
+        MuteBusWhenSilent = false;
         BgmTargets = [];
         SfxTargets = [];
         SilentDb = -80f;

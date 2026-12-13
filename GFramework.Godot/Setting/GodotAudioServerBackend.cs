@@ -24,6 +24,12 @@ internal sealed class GodotAudioServerBackend : IGodotAudioBackend
     }
 
     /// <inheritdoc />
+    public bool IsBusMute(int busIndex)
+    {
+        return AudioServer.IsBusMute(busIndex);
+    }
+
+    /// <inheritdoc />
     public void SetBusMute(int busIndex, bool mute)
     {
         AudioServer.SetBusMute(busIndex, mute);

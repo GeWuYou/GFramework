@@ -275,7 +275,11 @@ public sealed class GodotSettingsAdapterTests
             Assert.That(backend.GetMuted("SFX"), Is.True);
         });
 
+        // 即使外部静音的 SFX 滑条一度拖到 0 再恢复，也不能抢占并清除外部静音所有权。
+        audioData.SfxVolume = 0f;
+        await adapter.ApplyAsync().ConfigureAwait(false);
         busMap.MuteBusWhenSilent = false;
+        audioData.SfxVolume = 0.8f;
         audioData.AmbientVolume = 0.6f;
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.Multiple(() =>
@@ -1130,6 +1134,9 @@ public sealed class GodotSettingsAdapterTests
 
         /// <inheritdoc />
         public void SetBusVolumeDb(int busIndex, float volumeDb) => _volumes[busIndex] = volumeDb;
+
+        /// <inheritdoc />
+        public bool IsBusMute(int busIndex) => _mutes.TryGetValue(busIndex, out var muted) && muted;
 
         /// <inheritdoc />
         public void SetBusMute(int busIndex, bool mute) => _mutes[busIndex] = mute;

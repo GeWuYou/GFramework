@@ -277,8 +277,11 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         var shouldMute = forceMute || (map.MuteBusWhenSilent && IsLinearSilent(linear, map.SilenceLinearThreshold));
         if (shouldMute)
         {
-            ownedMutedBuses.Add(idx);
-            backend.SetBusMute(idx, mute: true);
+            if (!backend.IsBusMute(idx))
+            {
+                backend.SetBusMute(idx, mute: true);
+                ownedMutedBuses.Add(idx);
+            }
         }
         else if (ownedMutedBuses.Remove(idx))
         {
