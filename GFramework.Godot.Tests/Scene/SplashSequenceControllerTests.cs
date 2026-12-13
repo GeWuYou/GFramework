@@ -12,6 +12,8 @@ namespace GFramework.Godot.Tests.Scene;
 [Category("Unit")]
 public sealed class SplashSequenceControllerTests
 {
+    private static readonly int[] ExpectedTwoSlides = [0, 1];
+    private static readonly SplashSlidePhase[] ExpectedTwoFadeIns = [SplashSlidePhase.FadeIn, SplashSlidePhase.FadeIn];
     /// <summary>
     ///     构造参数为空或包含空幻灯片描述时应立即拒绝。
     /// </summary>
@@ -102,7 +104,7 @@ public sealed class SplashSequenceControllerTests
             Assert.That(fadeOut.SlideOpacity, Is.InRange(0.01f, 0.99f));
             Assert.That(gap.Phase, Is.EqualTo(SplashSlidePhase.Gap));
             Assert.That(slideTwo.SlideIndex, Is.EqualTo(1));
-            Assert.That(entered, Is.EqualTo(new[] { 0, 1 }));
+            Assert.That(entered, Is.EqualTo(ExpectedTwoSlides));
             Assert.That(controller.IsCompleted, Is.True);
             Assert.That(end.Phase, Is.EqualTo(SplashSlidePhase.Completed));
             Assert.That(completedCount, Is.EqualTo(1));
@@ -163,7 +165,7 @@ public sealed class SplashSequenceControllerTests
         Assert.Multiple(() =>
         {
             Assert.That(secondSlide.SlideIndex, Is.EqualTo(1));
-            Assert.That(entered, Is.EqualTo(new[] { 0, 1 }));
+            Assert.That(entered, Is.EqualTo(ExpectedTwoSlides));
         });
 
         Assert.That(controller.RequestSkip(SplashSkipMode.SkipAll), Is.True);
@@ -171,7 +173,7 @@ public sealed class SplashSequenceControllerTests
         Assert.Multiple(() =>
         {
             Assert.That(controller.IsCompleted, Is.True);
-            Assert.That(entered, Is.EqualTo(new[] { 0, 1 }));
+            Assert.That(entered, Is.EqualTo(ExpectedTwoSlides));
         });
     }
 
@@ -332,7 +334,7 @@ public sealed class SplashSequenceControllerTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(observedPhases, Is.EqualTo(new[] { SplashSlidePhase.FadeIn, SplashSlidePhase.FadeIn }));
+            Assert.That(observedPhases, Is.EqualTo(ExpectedTwoFadeIns));
             Assert.That(controller.IsCompleted, Is.True);
             Assert.That(controller.CurrentSlideIndex, Is.EqualTo(-1));
             Assert.That(afterSecondEntry.Phase, Is.EqualTo(SplashSlidePhase.Completed));

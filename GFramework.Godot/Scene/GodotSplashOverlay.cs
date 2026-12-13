@@ -170,17 +170,7 @@ public partial class GodotSplashOverlay : CanvasLayer
                 return;
             }
 
-            DetachActiveSlide();
-            HideSkipHint();
-            _blockInput = false;
-            _backdrop!.MouseFilter = Control.MouseFilterEnum.Ignore;
-            NotifyRevealOnce();
-
-            var fadeOutSeconds = ResolveFinalFadeOutSeconds(resolvedOptions);
-            if (fadeOutSeconds > 0d)
-            {
-                await FadeBackdropOutAsync(fadeOutSeconds, linked.Token).ConfigureAwait(true);
-            }
+            await RevealBackdropAsync(resolvedOptions, NotifyRevealOnce, linked.Token).ConfigureAwait(true);
         }
         finally
         {
@@ -192,8 +182,32 @@ public partial class GodotSplashOverlay : CanvasLayer
             if (_sessionVersion == sessionVersion)
             {
                 HideImmediately();
-                NotifyRevealOnce();
+                // 本次会话已完成自身视觉复位；若因外部取消提前结束且节点仍在场景树内，
+                // 仍须补发一次揭幕回调，避免调用方依赖该回调启动的主界面音乐或状态缺失。
+                if (!revealNotified && IsInsideTree())
+                {
+                    revealNotified = true;
+                    onRevealStarting?.Invoke();
+                }
             }
+        }
+    }
+
+    private async Task RevealBackdropAsync(
+        SplashPlaybackOptions resolvedOptions,
+        Action notifyRevealOnce,
+        CancellationToken cancellationToken)
+    {
+        DetachActiveSlide();
+        HideSkipHint();
+        _blockInput = false;
+        _backdrop!.MouseFilter = Control.MouseFilterEnum.Ignore;
+        notifyRevealOnce();
+
+        var fadeOutSeconds = ResolveFinalFadeOutSeconds(resolvedOptions);
+        if (fadeOutSeconds > 0d)
+        {
+            await FadeBackdropOutAsync(fadeOutSeconds, cancellationToken).ConfigureAwait(true);
         }
     }
 

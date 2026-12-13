@@ -37,7 +37,10 @@ public sealed class SplashPlaybackOptions
     /// <summary>
     ///     指示是否启用无障碍减少动态偏好。
     /// </summary>
-    public bool ReducedMotion { get; init; }
+    public bool ReducedMotion
+    {
+        get; init;
+    }
 
     /// <summary>
     ///     在 <see cref="ReducedMotion" /> 为 <see langword="true" /> 时采用的降级行为。
@@ -47,10 +50,16 @@ public sealed class SplashPlaybackOptions
     /// <summary>
     ///     指示是否立即零延迟跳过整个开屏序列（适用于无头模式、自动化冒烟测试或命令行跳过参数）。
     /// </summary>
-    public bool SkipImmediately { get; init; }
+    public bool SkipImmediately
+    {
+        get; init;
+    }
 
     /// <summary>
     ///     可选的本地化跳过提示文案；为空或空白时不显示角落提示标签。
     /// </summary>
-    public string? SkipHintText { get; init; }
+    public string? SkipHintText
+    {
+        get; init;
+    }
 }

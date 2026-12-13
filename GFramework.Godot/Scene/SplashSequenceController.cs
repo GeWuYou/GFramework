@@ -168,7 +168,6 @@ public sealed class SplashSequenceController
                     _slideVisibleElapsed += remaining;
                 }
 
-                remaining = 0d;
                 break;
             }
 
