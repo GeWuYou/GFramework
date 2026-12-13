@@ -409,6 +409,19 @@ def format_catalogs(
     if not project_path.is_file():
         raise LocalizationConfigError(f"Godot project file not found: {project_path}")
 
+    known_codes = {item.code for item in manifest.locales}
+    if loc_root.is_dir():
+        for flat_po in sorted(loc_root.glob("*.po")):
+            if not migrate_flat or flat_po.stem not in known_codes:
+                raise LocalizationConfigError(
+                    f"Legacy or undeclared flat catalog '{_rel(root, flat_po)}' must be migrated with --migrate-flat or removed."
+                )
+        for subdir in sorted(p for p in loc_root.iterdir() if p.is_dir()):
+            if subdir.name not in known_codes and any(subdir.rglob("*.po")):
+                raise LocalizationConfigError(
+                    f"Undeclared locale directory '{_rel(root, subdir)}' contains .po files."
+                )
+
     pre_maps: dict[str, dict[str, str]] = {}
     flat_to_remove: list[Path] = []
     routed: dict[str, dict[str, list[tuple[str, str]]]] = {}

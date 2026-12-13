@@ -358,6 +358,18 @@ class LocalizationCatalogTests(unittest.TestCase):
             with self.assertRaises(localization.LocalizationConfigError):
                 localization.load_manifest(bad_manifest)
 
+            # Reject coexisting flat catalogs (without --migrate-flat) and undeclared locale dirs.
+            stray_flat = root / "game/本地化(ui)/zh_CN.po"
+            stray_flat.write_text(ZH_HEADER + '\nmsgid "l10n.ui.old"\nmsgstr "旧"\n', encoding="utf-8")
+            with self.assertRaises(localization.LocalizationConfigError):
+                localization.format_catalogs(root, manifest, migrate_flat=False)
+            stray_flat.unlink()
+            extra_dir = root / "game/本地化(ui)/ja"
+            extra_dir.mkdir(parents=True)
+            (extra_dir / "system.po").write_text(ZH_HEADER.replace("zh_CN", "ja"), encoding="utf-8")
+            with self.assertRaises(localization.LocalizationConfigError):
+                localization.format_catalogs(root, manifest, migrate_flat=True)
+
 
 if __name__ == "__main__":
     unittest.main()
