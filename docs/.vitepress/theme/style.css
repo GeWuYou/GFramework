@@ -338,21 +338,8 @@ html[lang="zh-CN"] .vp-doc li {
   padding: clamp(44px, 6.5vw, 84px) 0 clamp(36px, 5vw, 64px);
 }
 
-.docs-brand-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.docs-brand-logo {
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-}
-
 .docs-wordmark {
-  margin: 0;
+  margin: 0 0 12px;
   color: var(--vp-c-brand-1);
   font-size: 16px;
   font-weight: 750;

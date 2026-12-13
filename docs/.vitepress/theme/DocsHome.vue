@@ -279,10 +279,6 @@ function href(path: string): string {
   <main class="docs-home" aria-labelledby="home-heading">
     <section class="docs-hero">
       <div class="docs-hero-intro">
-        <div class="docs-brand-row">
-          <img class="docs-brand-logo" :src="withBase('/logo-icon.svg')" alt="GFramework" width="34" height="34" />
-          <p class="docs-wordmark">GFramework</p>
-        </div>
         <h1 id="home-heading">{{ copy.heading }}</h1>
         <p class="docs-lede">{{ copy.description }}</p>
         <ul class="docs-caps">
