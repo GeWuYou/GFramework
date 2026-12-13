@@ -53,7 +53,7 @@ public sealed partial class SteamworksPlatform
             completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
         });
 
-        _activeCallResults.Add(callResult);
+        TrackCallResult(callResult);
         try
         {
             callResult.Set(SteamMatchmaking.CreateLobby(MapLobbyType(visibility), clampedMembers));
@@ -68,8 +68,7 @@ public sealed partial class SteamworksPlatform
         }
         finally
         {
-            _activeCallResults.Remove(callResult);
-            callResult.Dispose();
+            ReleaseCallResult(callResult);
         }
     }
 
@@ -112,7 +111,7 @@ public sealed partial class SteamworksPlatform
             completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
         });
 
-        _activeCallResults.Add(callResult);
+        TrackCallResult(callResult);
         try
         {
             callResult.Set(SteamMatchmaking.JoinLobby(new CSteamID(lobbyId)));
@@ -127,8 +126,7 @@ public sealed partial class SteamworksPlatform
         }
         finally
         {
-            _activeCallResults.Remove(callResult);
-            callResult.Dispose();
+            ReleaseCallResult(callResult);
         }
     }
 
@@ -161,7 +159,7 @@ public sealed partial class SteamworksPlatform
             completion.TrySetResult(new SteamLobbyListResult(Success: true, lobbies));
         });
 
-        _activeCallResults.Add(callResult);
+        TrackCallResult(callResult);
         try
         {
             SteamworksPlatform.ApplyLobbyQueryFilters(resolvedQuery);
@@ -180,8 +178,7 @@ public sealed partial class SteamworksPlatform
         }
         finally
         {
-            _activeCallResults.Remove(callResult);
-            callResult.Dispose();
+            ReleaseCallResult(callResult);
         }
     }
 

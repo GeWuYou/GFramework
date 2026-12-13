@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using GFramework.Core.Abstractions.Localization;
@@ -20,7 +21,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 {
     private readonly SteamPlatformOptions _options;
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
-    private readonly HashSet<IDisposable> _activeCallResults = [];
+    private readonly ConcurrentDictionary<IDisposable, byte> _activeCallResults = new();
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
@@ -342,14 +343,29 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _options.Log?.Invoke(message);
     }
 
-    private void DisposePendingCallsAndCallbacks()
+    private void TrackCallResult(IDisposable callResult)
     {
-        foreach (var callResult in _activeCallResults.ToArray())
+        _activeCallResults.TryAdd(callResult, 0);
+    }
+
+    private void ReleaseCallResult(IDisposable callResult)
+    {
+        if (_activeCallResults.TryRemove(callResult, out _))
         {
             callResult.Dispose();
         }
+    }
 
-        _activeCallResults.Clear();
+    private void DisposePendingCallsAndCallbacks()
+    {
+        foreach (var callResult in _activeCallResults.Keys.ToArray())
+        {
+            if (_activeCallResults.TryRemove(callResult, out _))
+            {
+                callResult.Dispose();
+            }
+        }
+
         _lobbyJoinRequestedCallback?.Dispose();
         _lobbyJoinRequestedCallback = null;
         _richPresenceJoinRequestedCallback?.Dispose();

@@ -231,6 +231,42 @@ public sealed class SteamPeerTransportTests
     }
 
     [Test]
+    public void HostShouldStopDrainingDeferredPacketsAfterDisconnectingPeerInHandler()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        var options = new SteamPeerTransportOptions { MaxPacketsPerPoll = 2 };
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend, options);
+
+        var received = new List<string>();
+        host.MessageReceived += (_, args) =>
+        {
+            received.Add(args.Envelope);
+            if (string.Equals(args.Envelope, "kick-me", StringComparison.Ordinal))
+            {
+                host.DisconnectPeer(args.SenderPeerId, force: true);
+            }
+        };
+
+        Assert.That(host.StartHost(76561198000000001UL, maxClients: 2), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        // 首批 4 条报文：首帧派发前 2 条，后 2 条暂存到 _deferredInbound。
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("m1"));
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("m2"));
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("kick-me"));
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("must-not-deliver"));
+        host.Poll();
+        Assert.That(received, Is.EqualTo(["m1", "m2"]));
+
+        // 第二帧处理 kick-me 时主动踢出对等体，后续暂存的 must-not-deliver 不得再投递。
+        host.Poll();
+        Assert.That(received, Is.EqualTo(["m1", "m2", "kick-me"]));
+        Assert.That(host.ConnectedPeers, Is.Empty);
+    }
+
+    [Test]
     public void OptionsValidationShouldRejectInvalidBounds()
     {
         var backend = new FakeSteamSocketsBackend();

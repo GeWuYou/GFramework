@@ -427,26 +427,37 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         }
     }
 
+    private bool IsConnectionStillActive(uint connection)
+    {
+        if (_disposed || !IsActive || connection == 0)
+        {
+            return false;
+        }
+
+        return _isHost ? _connToPeer.ContainsKey(connection) : _clientConnection == connection;
+    }
+
     private void DrainConnectionMessages(uint connection, int senderPeerId, ref int remainingBudget)
     {
         var budget = remainingBudget;
 
-        // 先派发上次轮询因预算受限而暂存的入站报文，确保可靠报文不会被丢弃。
+        // 先派发上次轮询因预算受限而暂存的入站报文，确保可靠报文不会被丢弃；
+        // 若回调内主动断开该对等体，则立即中止继续派发其剩余报文。
         if (_deferredInbound.TryGetValue(connection, out var deferred))
         {
-            while (budget > 0 && deferred.Count > 0 && !_disposed && IsActive)
+            while (budget > 0 && deferred.Count > 0 && IsConnectionStillActive(connection))
             {
                 budget--;
                 DeliverPacket(senderPeerId, deferred.Dequeue());
             }
 
-            if (deferred.Count == 0)
+            if (deferred.Count == 0 || !IsConnectionStillActive(connection))
             {
                 _deferredInbound.Remove(connection);
             }
         }
 
-        if (budget <= 0 || _disposed || !IsActive)
+        if (budget <= 0 || !IsConnectionStillActive(connection))
         {
             remainingBudget = budget;
             return;
@@ -456,12 +467,17 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             connection,
             payload =>
             {
-                if (budget > 0 && !_disposed && IsActive)
+                if (!IsConnectionStillActive(connection))
+                {
+                    return;
+                }
+
+                if (budget > 0)
                 {
                     budget--;
                     DeliverPacket(senderPeerId, payload);
                 }
-                else if (!_disposed && IsActive && payload is { Length: > 0 })
+                else if (payload is { Length: > 0 })
                 {
                     EnqueueDeferredInbound(connection, payload);
                 }
@@ -473,13 +489,21 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     {
         if (_deferredInbound.Remove(connection, out var deferred))
         {
-            while (deferred.Count > 0)
+            while (deferred.Count > 0 && IsConnectionStillActive(connection))
             {
                 DeliverPacket(senderPeerId, deferred.Dequeue());
             }
         }
 
-        _backend.ReceiveMessages(connection, payload => DeliverPacket(senderPeerId, payload));
+        _backend.ReceiveMessages(
+            connection,
+            payload =>
+            {
+                if (IsConnectionStillActive(connection))
+                {
+                    DeliverPacket(senderPeerId, payload);
+                }
+            });
     }
 
     private void EnqueueDeferredInbound(uint connection, byte[] payload)
