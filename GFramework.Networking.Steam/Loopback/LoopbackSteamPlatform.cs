@@ -24,6 +24,9 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
 {
     private const ulong DefaultMockHostId = 76561199000000001UL;
     private const ulong BaseMockLobbyId = 109775240000000000UL;
+    private const int LockRetryMaxMilliseconds = 2000;
+
+    private static long _globalLobbySequence;
 
     private readonly SteamPlatformOptions _platformOptions;
     private readonly string _mockDir;
@@ -36,7 +39,6 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
     private ulong _activeLobbyId;
     private bool _initialized;
     private bool _disposed;
-    private int _lobbySequence;
 
     /// <summary>
     ///     使用指定选项创建本机回环 Steam 模拟平台实例。
@@ -236,19 +238,24 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             LeaveLobby(_activeLobbyId);
         }
 
-        _lobbySequence++;
-        var lobbyId = BaseMockLobbyId + (ulong)(Environment.ProcessId % 100000) * 1000UL + (ulong)_lobbySequence;
         var clampedMax = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
         var copiedMetadata = CopyMetadata(metadata);
-        var record = new MockLobbyRecord(
-            lobbyId,
-            LocalSteamId,
-            Joinable: true,
-            clampedMax,
-            visibility,
-            [LocalSteamId],
-            copiedMetadata);
-        WriteJsonAtomic(LobbyFilePath(lobbyId), record);
+        var lobbyId = WithFileLock(
+            Path.Combine(_mockDir, "lobbies.lock"),
+            () =>
+            {
+                var allocatedId = AllocateUniqueLobbyId();
+                var record = new MockLobbyRecord(
+                    allocatedId,
+                    LocalSteamId,
+                    Joinable: true,
+                    clampedMax,
+                    visibility,
+                    [LocalSteamId],
+                    copiedMetadata);
+                WriteJsonAtomic(LobbyFilePath(allocatedId), record);
+                return allocatedId;
+            });
 
         _activeLobbyId = lobbyId;
         _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
@@ -277,37 +284,47 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             LeaveLobby(_activeLobbyId);
         }
 
-        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
-        if (record is null || !record.Joinable)
-        {
-            return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyJoinFailedKey)));
-        }
-
-        var members = record.Members is { Count: > 0 } ? new List<ulong>(record.Members) : [record.HostSteamId];
-        if (!members.Contains(LocalSteamId))
-        {
-            if (members.Count >= record.MaxMembers)
+        var joinResult = WithFileLock(
+            LobbyLockPath(lobbyId),
+            () =>
             {
-                return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyFullKey)));
-            }
+                var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+                if (record is null || !record.Joinable)
+                {
+                    return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyJoinFailedKey));
+                }
 
-            members.Add(LocalSteamId);
-            WriteJsonAtomic(LobbyFilePath(lobbyId), record with
-            {
-                Members = members,
+                var members = record.Members is { Count: > 0 } ? new List<ulong>(record.Members) : [record.HostSteamId];
+                if (!members.Contains(LocalSteamId))
+                {
+                    if (members.Count >= record.MaxMembers)
+                    {
+                        return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyFullKey));
+                    }
+
+                    members.Add(LocalSteamId);
+                    WriteJsonAtomic(LobbyFilePath(lobbyId), record with
+                    {
+                        Members = members,
+                    });
+                }
+
+                var snapshot = new SteamLobbySnapshot(
+                    lobbyId,
+                    record.HostSteamId,
+                    members.Count,
+                    record.MaxMembers,
+                    CopyMetadata(record.Metadata));
+                return new SteamLobbyOperationResult(Success: true, snapshot);
             });
+
+        if (joinResult.Success)
+        {
+            _activeLobbyId = lobbyId;
+            _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
         }
 
-        _activeLobbyId = lobbyId;
-        _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
-
-        var snapshot = new SteamLobbySnapshot(
-            lobbyId,
-            record.HostSteamId,
-            members.Count,
-            record.MaxMembers,
-            CopyMetadata(record.Metadata));
-        return Task.FromResult(new SteamLobbyOperationResult(Success: true, snapshot));
+        return Task.FromResult(joinResult);
     }
 
     /// <inheritdoc />
@@ -350,24 +367,27 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
-        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
-        if (existing is null || existing.HostSteamId != LocalSteamId)
+        WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            return;
-        }
-
-        var merged = CopyMetadata(existing.Metadata);
-        foreach (var (key, value) in metadata)
-        {
-            if (!string.IsNullOrEmpty(key))
+            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            if (existing is null || existing.HostSteamId != LocalSteamId)
             {
-                merged[key] = value ?? string.Empty;
+                return;
             }
-        }
 
-        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
-        {
-            Metadata = merged,
+            var merged = CopyMetadata(existing.Metadata);
+            foreach (var (key, value) in metadata)
+            {
+                if (!string.IsNullOrEmpty(key))
+                {
+                    merged[key] = value ?? string.Empty;
+                }
+            }
+
+            WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+            {
+                Metadata = merged,
+            });
         });
     }
 
@@ -379,16 +399,19 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
-        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
-        if (existing is null || existing.HostSteamId != LocalSteamId)
+        WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            return;
-        }
+            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            if (existing is null || existing.HostSteamId != LocalSteamId)
+            {
+                return;
+            }
 
-        var clamped = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
-        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
-        {
-            MaxMembers = clamped,
+            var clamped = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
+            WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+            {
+                MaxMembers = clamped,
+            });
         });
     }
 
@@ -400,15 +423,18 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
-        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
-        if (existing is null || existing.HostSteamId != LocalSteamId)
+        WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            return;
-        }
+            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            if (existing is null || existing.HostSteamId != LocalSteamId)
+            {
+                return;
+            }
 
-        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
-        {
-            Visibility = visibility,
+            WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+            {
+                Visibility = visibility,
+            });
         });
     }
 
@@ -420,15 +446,18 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
-        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
-        if (existing is null || existing.HostSteamId != LocalSteamId)
+        WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            return;
-        }
+            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            if (existing is null || existing.HostSteamId != LocalSteamId)
+            {
+                return;
+            }
 
-        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
-        {
-            Joinable = joinable,
+            WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+            {
+                Joinable = joinable,
+            });
         });
     }
 
@@ -440,25 +469,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
-        var path = LobbyFilePath(lobbyId);
-        var existing = ReadJson<MockLobbyRecord>(path);
-        if (existing is not null)
-        {
-            if (existing.HostSteamId == LocalSteamId)
-            {
-                TryDeleteFile(path);
-            }
-            else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
-            {
-                WriteJsonAtomic(path, existing);
-            }
-        }
-
-        if (_activeLobbyId == lobbyId)
-        {
-            _activeLobbyId = 0;
-            _richPresence.Remove("connect");
-        }
+        LeaveLobbyCore(lobbyId);
     }
 
     /// <inheritdoc />
@@ -542,7 +553,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
 
         if (_activeLobbyId != 0)
         {
-            LeaveLobby(_activeLobbyId);
+            LeaveLobbyCore(_activeLobbyId);
         }
 
         TryDeleteFile(HostRoutePath(_mockDir, LocalSteamId));
@@ -557,8 +568,9 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             return;
         }
 
-        _disposed = true;
+        // 先执行退房与成员槽位清理，再标记已释放，避免共享协调目录下残留幽灵房间或占槽成员。
         Shutdown();
+        _disposed = true;
         if (_ownsMockDir)
         {
             try
@@ -567,6 +579,97 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
             }
             catch (IOException)
             {
+            }
+        }
+    }
+
+    private void LeaveLobbyCore(ulong lobbyId)
+    {
+        var path = LobbyFilePath(lobbyId);
+        var deleteLockFile = false;
+        WithFileLock(LobbyLockPath(lobbyId), () =>
+        {
+            var existing = ReadJson<MockLobbyRecord>(path);
+            if (existing is not null)
+            {
+                if (existing.HostSteamId == LocalSteamId)
+                {
+                    TryDeleteFile(path);
+                    deleteLockFile = true;
+                }
+                else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
+                {
+                    WriteJsonAtomic(path, existing);
+                }
+            }
+        });
+
+        if (deleteLockFile)
+        {
+            TryDeleteFile(LobbyLockPath(lobbyId));
+        }
+
+        if (_activeLobbyId == lobbyId)
+        {
+            _activeLobbyId = 0;
+            _richPresence.Remove("connect");
+        }
+    }
+
+    private ulong AllocateUniqueLobbyId()
+    {
+        var processSegment = (ulong)(Environment.ProcessId % 100000) * 10000UL;
+        while (true)
+        {
+            var sequence = (ulong)Interlocked.Increment(ref _globalLobbySequence);
+            var candidate = BaseMockLobbyId + processSegment + sequence;
+            if (!File.Exists(LobbyFilePath(candidate)))
+            {
+                return candidate;
+            }
+        }
+    }
+
+    private string LobbyLockPath(ulong lobbyId)
+    {
+        return Path.Combine(_mockDir, $"lobby_{lobbyId.ToString(CultureInfo.InvariantCulture)}.lock");
+    }
+
+    private static void WithFileLock(string lockPath, Action action)
+    {
+        _ = WithFileLock(
+            lockPath,
+            () =>
+            {
+                action();
+                return true;
+            });
+    }
+
+    private static T WithFileLock<T>(string lockPath, Func<T> action)
+    {
+        var directory = Path.GetDirectoryName(lockPath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        using var stream = AcquireLockStream(lockPath);
+        return action();
+    }
+
+    private static FileStream AcquireLockStream(string lockPath)
+    {
+        var deadline = Environment.TickCount64 + LockRetryMaxMilliseconds;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(5);
             }
         }
     }

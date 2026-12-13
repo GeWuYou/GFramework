@@ -143,7 +143,8 @@ using var platform = new SteamworksPlatform(new SteamPlatformOptions
 platform.Initialize();
 if (platform.IsAvailable)
 {
-    var created = await platform.CreateLobbyAsync(
+    // Pump RunCallbacks() while awaiting Steam lobby tasks; callbacks will not fire without pumping.
+    var createTask = platform.CreateLobbyAsync(
         maxMembers: 4,
         SteamLobbyVisibility.FriendsOnly,
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -152,10 +153,22 @@ if (platform.IsAvailable)
             ["proto"] = "1"
         });
 
+    while (!createTask.IsCompleted)
+    {
+        platform.RunCallbacks();
+        await Task.Delay(16);
+    }
+
+    var created = await createTask;
     if (created.Success && created.Lobby is { } lobby)
     {
         using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
-        // Pump platform.RunCallbacks() and transport.Poll(deltaSeconds) in the host loop.
+        while (running)
+        {
+            platform.RunCallbacks();
+            transport.Poll(0.016);
+            await Task.Delay(16);
+        }
     }
 }
 ```

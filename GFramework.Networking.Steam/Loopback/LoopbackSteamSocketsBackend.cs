@@ -553,6 +553,14 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
 
     private sealed record LoopbackHostRouteRecord(ulong HostSteamId, int Port);
 
+    /// <summary>
+    ///     封装单个本机回环 TCP 连接及其可变接收缓冲区，负责维护未消费字节窗口并按需压缩或扩容。
+    /// </summary>
+    /// <remarks>
+    ///     所有权与复用策略：实例独占底层 <see cref="TcpClient" /> 与内部字节数组 <c>_buffer</c>。
+    ///     已消费字节通过推进 <c>_offset</c> 实现零拷贝滑动；仅当尾部剩余空间不足以容纳新到达字节时，
+    ///     才将有效窗口搬移回索引 0 或按二倍策略扩容；全部消费完毕后立即重置 <c>_offset = 0</c> 以复用整块缓冲区。
+    /// </remarks>
     private sealed class LoopbackConnection : IDisposable
     {
         private readonly TcpClient _client;
@@ -560,28 +568,43 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         private int _offset;
         private int _count;
 
+        /// <summary>
+        ///     使用已建立的 <see cref="TcpClient" /> 创建回环连接封装。
+        /// </summary>
+        /// <param name="client">由本实例接管释放责任的底层 TCP 客户端。</param>
+        /// <param name="accepted">连接是否已处于可收发数据的已接受状态。</param>
         internal LoopbackConnection(TcpClient client, bool accepted)
         {
             _client = client;
             Accepted = accepted;
         }
 
+        /// <summary>获取底层已连接 <see cref="Socket" /> 实例。</summary>
         internal Socket Socket => _client.Client;
 
+        /// <summary>获取或设置该连接是否已被房主接受（客机出站连接创建即已接受）。</summary>
         internal bool Accepted
         {
             get; set;
         }
 
+        /// <summary>获取或设置是否已向传输层派发过对端断开事件，防止重复通知。</summary>
         internal bool ClosedNotified
         {
             get; set;
         }
 
+        /// <summary>获取当前接收缓冲区内尚未解析消费的有效字节长度。</summary>
         internal int BufferedLength => _count;
 
+        /// <summary>获取当前接收缓冲区中有效未消费数据的只读切片视图。</summary>
         internal ReadOnlySpan<byte> BufferedSpan => _buffer.AsSpan(_offset, _count);
 
+        /// <summary>
+        ///     将新读取到的字节追加到接收缓冲区尾部，在必要时先压缩前部已消费空洞，再按需扩容。
+        /// </summary>
+        /// <param name="source">包含本次读取字节的暂存数组。</param>
+        /// <param name="length">本次从 <paramref name="source" /> 起始位置复制的有效字节数。</param>
         internal void AppendBytes(byte[] source, int length)
         {
             if (_count == 0)
@@ -605,6 +628,10 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
             _count += length;
         }
 
+        /// <summary>
+        ///     从接收窗口头部消费指定字节数；当剩余有效长度为 0 时重置偏移以复用整个缓冲区。
+        /// </summary>
+        /// <param name="byteCount">已解析并出队的帧字节数。</param>
         internal void Consume(int byteCount)
         {
             _offset += byteCount;
@@ -615,6 +642,7 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
             }
         }
 
+        /// <summary>释放底层 <see cref="TcpClient" /> 资源。</summary>
         public void Dispose()
         {
             _client.Dispose();

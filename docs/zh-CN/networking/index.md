@@ -185,7 +185,8 @@ using var platform = new SteamworksPlatform(new SteamPlatformOptions
 platform.Initialize();
 if (platform.IsAvailable)
 {
-    var created = await platform.CreateLobbyAsync(
+    // 必须在等待任何异步 Steam 大厅任务完成前持续泵取 RunCallbacks()，否则不会触发 Steam 回调。
+    var createTask = platform.CreateLobbyAsync(
         maxMembers: 4,
         SteamLobbyVisibility.FriendsOnly,
         new Dictionary<string, string>(StringComparer.Ordinal)
@@ -194,10 +195,22 @@ if (platform.IsAvailable)
             ["proto"] = "1"
         });
 
+    while (!createTask.IsCompleted)
+    {
+        platform.RunCallbacks();
+        await Task.Delay(16);
+    }
+
+    var created = await createTask;
     if (created.Success && created.Lobby is { } lobby)
     {
         using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
-        // 在主循环中周期性调用 platform.RunCallbacks() 与 transport.Poll(deltaSeconds)
+        while (running)
+        {
+            platform.RunCallbacks();
+            transport.Poll(0.016);
+            await Task.Delay(16);
+        }
     }
 }
 ```

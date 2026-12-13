@@ -215,12 +215,15 @@ public sealed class SteamPeerTransportTests
         host.Poll();
         Assert.That(host.ConnectedPeers.Count, Is.EqualTo(2));
 
-        // 校验 MaxPacketsPerPoll 与解码失败上报。
+        // 校验 MaxPacketsPerPoll 与解码失败上报：超出单帧预算的报文应保留到下一帧派发，不得丢失。
         backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("BAD:frame"));
         backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("valid-frame"));
         host.Poll();
         Assert.That(decodeErrors, Is.EqualTo(["corrupted_payload"]));
         Assert.That(received, Is.Empty);
+
+        host.Poll();
+        Assert.That(received, Is.EqualTo(["valid-frame"]));
 
         host.DisconnectPeerAfterFlush(2);
         Assert.That(backend.FlushedConnections, Does.Contain(10u));

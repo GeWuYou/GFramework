@@ -35,8 +35,7 @@ public sealed partial class SteamworksPlatform
 
         var clampedMembers = Math.Clamp(maxMembers, 2, _options.MaxLobbyMembers);
         var completion = new TaskCompletionSource<SteamLobbyOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pendingCreateLobby?.Dispose();
-        _pendingCreateLobby = CallResult<LobbyCreated_t>.Create((payload, ioFailure) =>
+        var callResult = CallResult<LobbyCreated_t>.Create((payload, ioFailure) =>
         {
             if (ioFailure || payload.m_eResult != EResult.k_EResultOK || payload.m_ulSteamIDLobby == 0)
             {
@@ -54,18 +53,23 @@ public sealed partial class SteamworksPlatform
             completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
         });
 
-        _pendingCreateLobby.Set(SteamMatchmaking.CreateLobby(MapLobbyType(visibility), clampedMembers));
-
+        _activeCallResults.Add(callResult);
         try
         {
+            callResult.Set(SteamMatchmaking.CreateLobby(MapLobbyType(visibility), clampedMembers));
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.LobbyOperationTimeout);
             return await completion.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            _pendingCreateLobby?.Cancel();
+            callResult.Cancel();
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
+        }
+        finally
+        {
+            _activeCallResults.Remove(callResult);
+            callResult.Dispose();
         }
     }
 
@@ -87,8 +91,7 @@ public sealed partial class SteamworksPlatform
         LeaveCurrentLobby();
 
         var completion = new TaskCompletionSource<SteamLobbyOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pendingJoinLobby?.Dispose();
-        _pendingJoinLobby = CallResult<LobbyEnter_t>.Create((payload, ioFailure) =>
+        var callResult = CallResult<LobbyEnter_t>.Create((payload, ioFailure) =>
         {
             var response = (EChatRoomEnterResponse)payload.m_EChatRoomEnterResponse;
             if (ioFailure || response != EChatRoomEnterResponse.k_EChatRoomEnterResponseSuccess || payload.m_ulSteamIDLobby == 0)
@@ -109,18 +112,23 @@ public sealed partial class SteamworksPlatform
             completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
         });
 
-        _pendingJoinLobby.Set(SteamMatchmaking.JoinLobby(new CSteamID(lobbyId)));
-
+        _activeCallResults.Add(callResult);
         try
         {
+            callResult.Set(SteamMatchmaking.JoinLobby(new CSteamID(lobbyId)));
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.LobbyOperationTimeout);
             return await completion.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            _pendingJoinLobby?.Cancel();
+            callResult.Cancel();
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
+        }
+        finally
+        {
+            _activeCallResults.Remove(callResult);
+            callResult.Dispose();
         }
     }
 
@@ -138,13 +146,12 @@ public sealed partial class SteamworksPlatform
         SteamLobbyQueryOptions.Validate(resolvedQuery);
 
         var completion = new TaskCompletionSource<SteamLobbyListResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pendingListLobbies?.Dispose();
-        _pendingListLobbies = CallResult<LobbyMatchList_t>.Create((payload, ioFailure) =>
+        var callResult = CallResult<LobbyMatchList_t>.Create((payload, ioFailure) =>
         {
             if (ioFailure)
             {
                 completion.TrySetResult(new SteamLobbyListResult(
-Success: false,
+                    Success: false,
                     [],
                     LocalizedMessage.Of(_options.LobbyListFailedKey)));
                 return;
@@ -154,22 +161,27 @@ Success: false,
             completion.TrySetResult(new SteamLobbyListResult(Success: true, lobbies));
         });
 
-        SteamworksPlatform.ApplyLobbyQueryFilters(resolvedQuery);
-        _pendingListLobbies.Set(SteamMatchmaking.RequestLobbyList());
-
+        _activeCallResults.Add(callResult);
         try
         {
+            SteamworksPlatform.ApplyLobbyQueryFilters(resolvedQuery);
+            callResult.Set(SteamMatchmaking.RequestLobbyList());
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.LobbyOperationTimeout);
             return await completion.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            _pendingListLobbies?.Cancel();
+            callResult.Cancel();
             return new SteamLobbyListResult(
-Success: false,
+                Success: false,
                 [],
                 LocalizedMessage.Of(_options.LobbyTimeoutKey));
+        }
+        finally
+        {
+            _activeCallResults.Remove(callResult);
+            callResult.Dispose();
         }
     }
 

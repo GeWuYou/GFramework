@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Native;
@@ -19,13 +20,11 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 {
     private readonly SteamPlatformOptions _options;
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
+    private readonly HashSet<IDisposable> _activeCallResults = [];
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
     private Callback<GameOverlayActivated_t>? _overlayActivatedCallback;
-    private CallResult<LobbyCreated_t>? _pendingCreateLobby;
-    private CallResult<LobbyEnter_t>? _pendingJoinLobby;
-    private CallResult<LobbyMatchList_t>? _pendingListLobbies;
 
     private bool _initialized;
     private bool _disposed;
@@ -326,8 +325,9 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             return;
         }
 
-        _disposed = true;
+        // 先执行退房与运行时关闭，再标记已释放，避免 LeaveLobby 因 IsAvailable 为 false 提前返回。
         Shutdown();
+        _disposed = true;
     }
 
     private void SetInitFailure(SteamInitFailureKind kind, string? detail)
@@ -344,12 +344,12 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
     private void DisposePendingCallsAndCallbacks()
     {
-        _pendingCreateLobby?.Dispose();
-        _pendingCreateLobby = null;
-        _pendingJoinLobby?.Dispose();
-        _pendingJoinLobby = null;
-        _pendingListLobbies?.Dispose();
-        _pendingListLobbies = null;
+        foreach (var callResult in _activeCallResults.ToArray())
+        {
+            callResult.Dispose();
+        }
+
+        _activeCallResults.Clear();
         _lobbyJoinRequestedCallback?.Dispose();
         _lobbyJoinRequestedCallback = null;
         _richPresenceJoinRequestedCallback?.Dispose();

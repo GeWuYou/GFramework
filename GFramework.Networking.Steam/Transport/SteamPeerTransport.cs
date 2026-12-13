@@ -38,6 +38,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     private readonly Action? _onDisposed;
     private readonly Dictionary<uint, int> _connToPeer = [];
     private readonly Dictionary<int, uint> _peerToConn = [];
+    private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
     private readonly HashSet<uint> _pendingConnections = [];
     private readonly HashSet<int> _connectedPeers = [];
 
@@ -337,6 +338,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         }
 
         _connToPeer.Remove(conn);
+        _deferredInbound.Remove(conn);
         _connectedPeers.Remove(peerId);
         _wasConnected = _connectedPeers.Count > 0;
         _backend.CloseConnection(conn, 1000, "peer_disconnected", enableLinger: !force);
@@ -351,6 +353,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         }
 
         _connToPeer.Remove(conn);
+        _deferredInbound.Remove(conn);
         _connectedPeers.Remove(peerId);
         _wasConnected = _connectedPeers.Count > 0;
         _backend.FlushMessages(conn);
@@ -427,19 +430,67 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     private void DrainConnectionMessages(uint connection, int senderPeerId, ref int remainingBudget)
     {
         var budget = remainingBudget;
+
+        // 先派发上次轮询因预算受限而暂存的入站报文，确保可靠报文不会被丢弃。
+        if (_deferredInbound.TryGetValue(connection, out var deferred))
+        {
+            while (budget > 0 && deferred.Count > 0 && !_disposed && IsActive)
+            {
+                budget--;
+                DeliverPacket(senderPeerId, deferred.Dequeue());
+            }
+
+            if (deferred.Count == 0)
+            {
+                _deferredInbound.Remove(connection);
+            }
+        }
+
+        if (budget <= 0 || _disposed || !IsActive)
+        {
+            remainingBudget = budget;
+            return;
+        }
+
         _backend.ReceiveMessages(
             connection,
             payload =>
             {
-                if (budget <= 0)
+                if (budget > 0 && !_disposed && IsActive)
                 {
-                    return;
+                    budget--;
+                    DeliverPacket(senderPeerId, payload);
                 }
-
-                budget--;
-                DeliverPacket(senderPeerId, payload);
+                else if (!_disposed && IsActive && payload is { Length: > 0 })
+                {
+                    EnqueueDeferredInbound(connection, payload);
+                }
             });
         remainingBudget = budget;
+    }
+
+    private void DrainAllConnectionMessagesBeforeDisconnect(uint connection, int senderPeerId)
+    {
+        if (_deferredInbound.Remove(connection, out var deferred))
+        {
+            while (deferred.Count > 0)
+            {
+                DeliverPacket(senderPeerId, deferred.Dequeue());
+            }
+        }
+
+        _backend.ReceiveMessages(connection, payload => DeliverPacket(senderPeerId, payload));
+    }
+
+    private void EnqueueDeferredInbound(uint connection, byte[] payload)
+    {
+        if (!_deferredInbound.TryGetValue(connection, out var queue))
+        {
+            queue = new Queue<byte[]>();
+            _deferredInbound[connection] = queue;
+        }
+
+        queue.Enqueue(payload);
     }
 
     private void DeliverPacket(int senderPeerId, byte[] payload)
@@ -557,7 +608,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var hadPeer = _connToPeer.TryGetValue(socketEvent.ConnectionHandle, out var existingPeerId);
         if (hadPeer)
         {
-            _backend.ReceiveMessages(socketEvent.ConnectionHandle, payload => DeliverPacket(existingPeerId, payload));
+            DrainAllConnectionMessagesBeforeDisconnect(socketEvent.ConnectionHandle, existingPeerId);
         }
 
         if (_disposed || (hadPeer && !_connToPeer.ContainsKey(socketEvent.ConnectionHandle)))
@@ -612,7 +663,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var dropped = _clientConnection;
         if (wasConnected && dropped != 0)
         {
-            _backend.ReceiveMessages(dropped, payload => DeliverPacket(NetworkingConstants.HostPeerId, payload));
+            DrainAllConnectionMessagesBeforeDisconnect(dropped, NetworkingConstants.HostPeerId);
         }
 
         if (_disposed || _clientConnection != dropped)
@@ -657,6 +708,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
 
         _connToPeer.Clear();
         _peerToConn.Clear();
+        _deferredInbound.Clear();
         _pendingConnections.Clear();
         _connectedPeers.Clear();
 

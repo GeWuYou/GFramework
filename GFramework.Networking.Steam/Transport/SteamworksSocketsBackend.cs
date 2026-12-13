@@ -136,33 +136,66 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
                 break;
             }
 
-            for (var index = 0; index < count; index++)
+            try
             {
-                var msgPtr = _receiveBuffer[index];
-                if (msgPtr == IntPtr.Zero)
+                for (var index = 0; index < count; index++)
                 {
-                    continue;
-                }
-
-                try
-                {
-                    var netMsg = SteamNetworkingMessage_t.FromIntPtr(msgPtr);
-                    if (netMsg.m_cbSize > 0 && netMsg.m_pData != IntPtr.Zero)
+                    var data = CopyAndReleaseNativeMessage(index);
+                    if (data is not null)
                     {
-                        var data = new byte[netMsg.m_cbSize];
-                        Marshal.Copy(netMsg.m_pData, data, 0, netMsg.m_cbSize);
                         onPayload(data);
                     }
                 }
-                finally
-                {
-                    SteamNetworkingMessage_t.Release(msgPtr);
-                }
+            }
+            finally
+            {
+                ReleaseRemainingNativeMessages(count);
             }
 
             if (count < _receiveBuffer.Length)
             {
                 break;
+            }
+        }
+    }
+
+    private byte[]? CopyAndReleaseNativeMessage(int index)
+    {
+        var msgPtr = _receiveBuffer[index];
+        if (msgPtr == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        try
+        {
+            var netMsg = SteamNetworkingMessage_t.FromIntPtr(msgPtr);
+            if (netMsg.m_cbSize > 0 && netMsg.m_pData != IntPtr.Zero)
+            {
+                var data = new byte[netMsg.m_cbSize];
+                Marshal.Copy(netMsg.m_pData, data, 0, netMsg.m_cbSize);
+                return data;
+            }
+
+            return null;
+        }
+        finally
+        {
+            // 先释放并清零原生消息句柄，再返回给业务回调，确保回调抛异常时不会泄漏任何消息。
+            SteamNetworkingMessage_t.Release(msgPtr);
+            _receiveBuffer[index] = IntPtr.Zero;
+        }
+    }
+
+    private void ReleaseRemainingNativeMessages(int count)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var remainingPtr = _receiveBuffer[index];
+            if (remainingPtr != IntPtr.Zero)
+            {
+                SteamNetworkingMessage_t.Release(remainingPtr);
+                _receiveBuffer[index] = IntPtr.Zero;
             }
         }
     }

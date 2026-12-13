@@ -155,6 +155,77 @@ public sealed class LoopbackSteamPlatformTests
         }
     }
 
+    [Test]
+    public async Task SameProcessHostsShouldAllocateDistinctLobbiesAndDisposeShouldCleanUpMembers()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-multi-host-test-").FullName;
+        try
+        {
+            using var hostA = CreatePlatform(mockDir, 76561199000000301UL, "HostA");
+            using var hostB = CreatePlatform(mockDir, 76561199000000302UL, "HostB");
+            using var browser = CreatePlatform(mockDir, 76561199000000303UL, "Browser");
+
+            var lobbyA = await hostA.CreateLobbyAsync(2, SteamLobbyVisibility.Public);
+            var lobbyB = await hostB.CreateLobbyAsync(2, SteamLobbyVisibility.Public);
+            Assert.That(lobbyA.Success, Is.True);
+            Assert.That(lobbyB.Success, Is.True);
+            Assert.That(lobbyA.Lobby!.LobbyId, Is.Not.EqualTo(lobbyB.Lobby!.LobbyId));
+
+            var both = await browser.RequestPublicLobbiesAsync();
+            Assert.That(both.Lobbies.Count, Is.EqualTo(2));
+
+            // 客机加入后直接 Dispose 应释放成员槽位，使其他客机仍可加入。
+            var guestA = CreatePlatform(mockDir, 76561199000000304UL, "GuestA");
+            var joinFirst = await guestA.JoinLobbyAsync(lobbyA.Lobby.LobbyId);
+            Assert.That(joinFirst.Success, Is.True);
+            guestA.Dispose();
+
+            using var guestB = CreatePlatform(mockDir, 76561199000000305UL, "GuestB");
+            var joinSecond = await guestB.JoinLobbyAsync(lobbyA.Lobby.LobbyId);
+            Assert.That(joinSecond.Success, Is.True);
+            Assert.That(joinSecond.Lobby!.MemberCount, Is.EqualTo(2));
+
+            // 房主 Dispose 应删除大厅文件，公开列表不再返回该房间。
+            hostA.Dispose();
+            var remaining = await browser.RequestPublicLobbiesAsync();
+            Assert.That(remaining.Lobbies.Count, Is.EqualTo(1));
+            Assert.That(remaining.Lobbies[0].LobbyId, Is.EqualTo(lobbyB.Lobby.LobbyId));
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    [Test]
+    public async Task ConcurrentJoinsShouldRespectMaxMembersWithoutOverwritingMembers()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-lock-test-").FullName;
+        try
+        {
+            using var host = CreatePlatform(mockDir, 76561199000000401UL, "LockHost");
+            using var guest1 = CreatePlatform(mockDir, 76561199000000402UL, "LockGuest1");
+            using var guest2 = CreatePlatform(mockDir, 76561199000000403UL, "LockGuest2");
+
+            var created = await host.CreateLobbyAsync(2, SteamLobbyVisibility.Public);
+            var lobbyId = created.Lobby!.LobbyId;
+
+            var tasks = new[]
+            {
+                Task.Run(() => guest1.JoinLobbyAsync(lobbyId)),
+                Task.Run(() => guest2.JoinLobbyAsync(lobbyId)),
+            };
+            var results = await Task.WhenAll(tasks);
+
+            var succeeded = (results[0].Success ? 1 : 0) + (results[1].Success ? 1 : 0);
+            Assert.That(succeeded, Is.EqualTo(1));
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
     private static LoopbackSteamPlatform CreatePlatform(string? mockDir, ulong steamId, string name)
     {
         var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
