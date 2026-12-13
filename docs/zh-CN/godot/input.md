@@ -1,23 +1,46 @@
 ---
 title: "适配 Godot InputMap"
-description: "在原生动作表上实现重绑定、恢复和持久化。"
+description: "使用 GodotInputBindingStore 在原生 InputMap 上实现按键重绑、冲突交换、设备追踪、恢复默认与持久化。"
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding"]
+difficulty: "intermediate"
 ---
 
 # 适配 Godot InputMap {#overview}
 
-在 `project.godot` 定义默认动作。用 `GodotInputBindingStore`（可配 `InputRebindOptions` 限定允许重绑的作用域并拦截保留键）读取和更新 `InputMap`。如需将非默认主绑定差量持久化到 `SettingsModel`，注册 `GodotInputBindingsSettings` 并在调用 `TrySetPrimaryBinding(...)` 后通过 `SyncFromStore()` 同步给设置模型再保存。全量或局部导入使用 `ImportSnapshot` / `MergeSnapshot`，恢复默认时使用存储或设置系统的重置入口。
+`GodotInputBindingStore` 将 Godot 全局 `InputMap` 与原生 `InputEvent` 适配到 GFramework 的 `IInputBindingStore` 和 `IInputDeviceTracker` 契约。先在 `project.godot` 定义默认动作，再通过 `GodotInputBindingStore`（可配 `InputRebindOptions` 限定作用域与保留键）完成读取、重绑、冲突交换、快照导入合并、默认重置与当前活跃输入设备识别。
 
-键盘快照会保留配置的逻辑键码、物理键码及位置或键面标签，同时保留所需的修饰键。界面展示 `InputBindingDescriptor.DisplayName`，持久化时原样存储描述中的 `Code`。旧版未修饰的键盘编码仍按逻辑键码读取。 用 `InputEvent.IsActionPressed` 检查按键时传入 `exactMatch: true`，即可区分裸键和组合键。
+## 持久化与恢复默认
 
-如需避免手写动作名，用[项目元数据生成器](../source-generators/godot-project-generator.md)生成 `InputActions`。把打开菜单、确认和返回等动作接到[UI 输入分发](../godot/ui.md)。
+- **作用域与保留键**：在 Godot 主线程初始化默认动作**之后**创建 `GodotInputBindingStore(new InputRebindOptions { AllowedActions = ..., ReservedBindings = ... })`。
+- **接入设置系统**：在 `SettingsModel` 中注册 `GodotInputBindingsSettings` 以仅持久化非默认主绑定差量；调用 `TrySetPrimaryBinding(...)` 成功后执行 `SyncFromStore()` 并通过 `SettingsSystem` 保存（详见[应用 Godot 设置](./setting.md#input-rebind-persistence)）。
+- **快照与重置**：全量替换使用 `ImportSnapshot(...)`，局部更新使用 `MergeSnapshot(...)`，单动作或全局复位使用 `ResetAction(actionName)` / `ResetAll()`。
+- **活跃设备追踪**：将原生输入事件传给 `UpdateDeviceFromInput(inputEvent)`，即可通过 `CurrentDevice`（`InputDeviceContext`）实时切换键鼠/手柄图标提示。
 
-## 兼容单键配置
+## 键盘编码与精确组合键匹配
 
-仅需要一个快捷键的动作可使用 `InputRebindOptions.SingleBindingPerAction`。
-默认仍保留次绑定。启用后，重绑目标和参与交换的动作只保留新的主绑定，应用差量覆盖时也只写入一个键。
-快照导入和恢复默认值仍按原始内容处理。单键模式会导出只移除次键的修改。
-交换后没有剩余绑定的动作通过 `InputBindingKind.Unbound` 记录显式清空；这个标记只供差量存储往返，
-不能作为新键分配。请用 `AllowedActions` 限定快捷键范围，避免清除其他动作的手柄或鼠标输入。
+键盘快照会完整保留配置的逻辑键码、物理键码及位置（`KeyLocation`）或键面标签，同时保留所需的修饰键（`GodotKeyboardBinding`）：
+- 界面展示使用 `InputBindingDescriptor.DisplayName`（或使用 `GodotKeyFormatting.FormatKey` 生成紧凑键帽文本），持久化时原样保存 `InputBindingDescriptor.Code`。
+- 旧版未修饰的键盘编码仍按逻辑键码兼容读取。
+- 使用 `InputEvent.IsActionPressed(action, exactMatch: true)` 检查按键，即可准确区分裸键与组合键（例如 `R` 与 `Ctrl+R`）。
+- 交互式录键时可借助 `GodotKeyFormatting.IsModifierKey` 与 `GodotKeyFormatting.IsStandardSystemKey` 过滤纯修饰键或系统保留键。
+
+如需避免手写动作名字符串，可使用[项目元数据生成器](../source-generators/godot-project-generator.md)自动生成 `InputActions` 常量。将打开菜单、确认和返回等语义动作接入[UI 输入分发](./ui.md#navigation)。
+
+## 兼容单键配置 {#single-binding-mode}
+
+仅需要一个快捷键的动作可启用 `InputRebindOptions.SingleBindingPerAction`。
+
+默认情况下重绑会保留次绑定。启用单键模式后：
+- 重绑目标与参与冲突交换的动作都只保留新的主绑定。
+- 应用差量覆盖时也只写入单个键，且导出差量会包含仅移除次键的修改。
+- 快照导入（`ImportSnapshot` / `MergeSnapshot`）与恢复默认值仍按原始内容处理。
+- 交换后没有剩余绑定的动作会通过 `InputBindingKind.Unbound` 记录显式清空；该标记只用于差量存储往返，不能直接作为新键分配。
+
+::: warning 务必配合 `AllowedActions` 限定单键作用域
+启用 `SingleBindingPerAction = true` 时，请务必通过 `AllowedActions` 明确列出快捷键动作，避免误清空其他玩法动作的手柄或鼠标输入绑定。
+:::
 
 ```csharp
 using GFramework.Game.Abstractions.Input;
@@ -26,14 +49,37 @@ using Godot;
 
 var bindings = new GodotInputBindingStore(new InputRebindOptions
 {
-    AllowedActions = new[] { "map", "inventory" },
-    SingleBindingPerAction = true
+    AllowedActions = ["map", "inventory"],
+    SingleBindingPerAction = true,
 });
+
 var result = bindings.TrySetPrimaryBinding("map", GodotInputBindingStore.LogicalKey(Key.M));
+if (result.Changed)
+{
+    // 通过 GodotInputBindingsSettings.SyncFromStore() 同步回设置模型并保存
+}
 ```
 
-在 Godot 主线程初始化默认动作之后创建绑定存储。旧文件中的整数键码应先校验有效范围与保留键，
-再按原顺序调用 `TrySetPrimaryBinding` 以处理冲突。设置界面需要先预览时，
-从快照构造 `InputBindingStore`，确认后用 `MergeSnapshot` 只更新受管动作。
-写回单键格式前用 `GodotInputBindingStore.TryGetLogicalKey` 检查能否无损转换；
-物理键、键位标签或带修饰符的组合需要保留完整描述。
+### 旧格式迁移与设置界面预览
+
+- **读取旧版单键配置**：在 Godot 主线程初始化默认动作后创建绑定存储。对旧文件中的整数键码先校验有效范围与保留键，再通过 `GodotInputBindingStore.LogicalKey(key)` 构造描述并按原顺序调用 `TrySetPrimaryBinding` 以确定性地处理冲突。
+- **设置页预览与放弃修改**：设置界面需要先预览并支持取消时，可用 `bindings.ExportSnapshot()` 构造临时 `InputBindingStore` 进行编辑，玩家确认后再用 `MergeSnapshot(...)` 仅更新受管动作。
+- **无损写回单键格式**：写回单键字段前先调用 `GodotInputBindingStore.TryGetLogicalKey(descriptor, out var key)` 检查能否无损转换；物理键、键位位置、键面标签或带修饰符的组合会返回 `false`，需要保留完整的 `InputBindingDescriptor`。
+
+## 核心 API 与契约
+
+| 类型 | 命名空间 | 线程要求 | 职责 |
+| --- | --- | --- | --- |
+| `GodotInputBindingStore` | `GFramework.Godot.Input` | Godot 主线程 | 将 `InputMap` 适配为 `IInputBindingStore` 与 `IInputDeviceTracker`，并在变更时触发 `BindingsChanged`。 |
+| `GodotInputBindingsSettings` | `GFramework.Godot.Setting` | Godot 主线程 | 通过 `ApplyAsync` 与 `SyncFromStore()` 桥接 `SettingsModel` 中的 `InputBindingsSettings`。 |
+| `GodotKeyboardBinding` | `GFramework.Godot.Input` | 纯托管 | 编码与解析逻辑键、物理键（含位置）、键面标签及修饰键掩码。 |
+| `GodotKeyFormatting` | `GFramework.Godot.Input` | 纯托管 | 紧凑键帽文本格式化（`FormatKey`）与修饰键/系统键判断。 |
+
+## 下一步
+
+<NextStepCards :columns="2" :items='[
+  { "title": "应用 Godot 设置", "description": "通过 GodotInputBindingsSettings 与音频、图形、语言一起持久化按键重绑。", "href": "/godot/setting", "badge": "设置" },
+  { "title": "挂载 Godot UI", "description": "用 GodotUiInputBridge 分发语义取消与导航动作。", "href": "/godot/ui", "badge": "UI" },
+  { "title": "Godot 项目元数据生成器", "description": "从 project.godot 自动生成强类型 InputActions 常量。", "href": "/source-generators/godot-project-generator", "badge": "生成器" },
+  { "title": "运行 Godot 示例", "description": "体验实时改键、保存并在重启后恢复绑定。", "href": "/godot/runtime-sample", "badge": "示例" }
+]' />

@@ -1,26 +1,41 @@
 ---
-title: "Apply Godot settings"
-description: "Apply audio, graphics, and language preferences on the engine thread."
+title: "Apply Godot Settings"
+description: "Apply and persist audio, three-state graphics, multi-domain gettext localization, and input binding preferences on the Godot main thread."
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap"]
+difficulty: "intermediate"
 ---
 
-# Apply Godot settings {#overview}
+# Apply Godot Settings {#overview}
 
-Create a [settings model](../game/setting.md) and a location provider. Use the host dispatcher when creating the model and `SettingsSystem`. Register `GodotAudioSettings`, `GodotGraphicsSettings`, `GodotLocalizationSettings`, or `GodotInputBindingsSettings` as needed.
+Create a [settings model](../game/setting.md) (or compose one with `GodotSettings.CreateModel`) using the host's main-thread `IGameDispatcher` and `SettingsSystem`. Register only the native applicators your project needs: `GodotAudioSettings`, `GodotGraphicsSettings`, `GodotLocalizationSettings`, and `GodotInputBindingsSettings`.
 
-Wait for the model to load before applying values to the engine. Update the data from settings UI and save when the player confirms. Verify the audio buses, window configuration, input bindings, and localization service used by the project.
+Always await model initialization before applying values to the engine. Mutate data from settings UI, keep preview and confirmed save separate, and verify the actual audio buses, window display options, input bindings, and localization service configured in your project. See the [pause and settings example](../tutorials/godot-complete-project.md#pause-settings) for full in-game usage.
 
-- `GodotAudioSettings` accepts an optional `ILogger<GodotAudioSettings>` and supports per-bus gain offsets (`MasterBaseDb`, `BgmBaseDb`, `SfxBaseDb`), multi-bus SFX targets (`AudioBusMap.SfxTargets` using `AudioBusTarget(Name, BaseDb)`), and configurable silence thresholds (`SilentDb`, `SilenceLinearThreshold`).
-- `GodotGraphicsSettings` skips window mode and geometry mutations under headless runtimes or embedded windows (embedded windows can opt into `ContentScaleFactor` and `OnApplied` via `ApplyScaleInEmbeddedWindow`), skips native window geometry, `VSync`, scale hooks, and `OnApplied` when `SkipWindowGeometry` is enabled (while still applying `MaxFps` if set), and skips window mode/geometry calls whenever no active screens are reported (`screenCount <= 0`). It supports three-state `WindowDisplayMode` (`Windowed`, `BorderlessFullscreen` mapped directly to Godot 4's native `Fullscreen`, and `ExclusiveFullscreen`), restoring saved windowed geometry when leaving fullscreen at an unchanged target resolution, idempotent windowed geometry updates, clearing the `Borderless` flag only when currently enabled, optional `VSync`/`MaxFps`, safe usable-rect centering and fitting with optional `ClampWindowSizeToUsableRect`, and `GodotGraphicsSettingsOptions` for `TargetWindow` (embedded detection and UI scale/callback target, while window geometry always targets the main window), UI content scaling (`ContentScaleFactor`), and post-apply callbacks.
-- `GodotInputBindingsSettings` bridges `InputBindingsSettings` to an `IInputBindingStore` (`GodotInputBindingStore`), applying saved overrides in `ApplyAsync` and capturing rebind diffs back to the model via `SyncFromStore()`.
-- The default `LocalizationMap` accepts both display names (`简体中文`, `English`) and canonical locale codes (such as `zh_CN`, `zh-CN`, `en`, and `en_US`).
+## Native Applicator Capabilities
 
-See the [pause and settings example](../tutorials/godot-complete-project.md#pause-settings).
+- **`GodotAudioSettings`**: Accepts an optional `ILogger<GodotAudioSettings>` and configures per-bus gain offsets (`MasterBaseDb`, `BgmBaseDb`, `SfxBaseDb`), optional independent `Ui` / `Ambient` targets (`AudioSettings.UiVolume` / `AmbientVolume`), multi-bus target lists (`AudioBusMap.SfxTargets` and `AudioBusMap.BgmTargets` using `AudioBusTarget(Name, BaseDb)`), silence thresholds (`SilentDb`, `SilenceLinearThreshold`, `MuteBusWhenSilent`), and manual or unfocused master muting (`MasterMuted`, `MuteWhenUnfocused`, and `SetWindowFocused(bool)`).
+- **`GodotGraphicsSettings`**:
+  - Supports three-state `WindowDisplayMode`: `Windowed`, `BorderlessFullscreen` (mapped directly to Godot 4's native `Fullscreen`), and `ExclusiveFullscreen`.
+  - Restores saved windowed geometry when leaving fullscreen at an unchanged target resolution (and centers on the new size when resolution changes), applies windowed geometry idempotently, clears `Borderless` only when enabled, supports optional `VSync` / `MaxFps`, and clamps/centers windows safely inside the screen usable rect via `ClampWindowSizeToUsableRect`.
+  - Automatically skips window mode and geometry mutations under headless runtimes, embedded windows (embedded windows can opt into `ContentScaleFactor` and `OnApplied` via `ApplyScaleInEmbeddedWindow`), or whenever `screenCount <= 0`.
+  - When `SkipWindowGeometry = true` (useful for isolated smoke tests or fixed-resolution captures), skips native window geometry, `VSync`, scale hooks, and `OnApplied` while still applying `MaxFps` if configured.
+  - Accepts `GodotGraphicsSettingsOptions` for `TargetWindow` (controls embedded detection, `ContentScaleFactor`, and `OnApplied` callback size, while window mode/size/position always target the main window).
+  - For standalone mutable display data, use `GodotGraphicsSettings.ForData(data, options)`, reuse one applicator across the main window lifetime, and call `Apply()` on the main thread after updates.
+- **`GodotInputBindingsSettings`**: Bridges `InputBindingsSettings` to an `IInputBindingStore` (`GodotInputBindingStore`), applying saved overrides in `ApplyAsync` and writing player rebind diffs back to the model via `SyncFromStore()`.
+- **`GodotLocalizationSettings` & `LocalizationMap`**: Default `LocalizationMap` accepts both display names (`简体中文`, `English`) and canonical locale codes (`zh_CN`, `zh-CN`, `en`, `en_US`).
 
-## Persist and synchronize input rebindings
+## Persist and Synchronize Input Rebindings {#input-rebind-persistence}
 
 Share a single `GodotInputBindingStore` instance in your composition root, register `GodotInputBindingsSettings` with the settings model, initialize and apply settings on startup, and call `SyncFromStore()` before saving after a player rebinds a key:
 
 ```csharp
+using GFramework.Game.Abstractions.Input;
+using GFramework.Game.Setting;
+using GFramework.Godot.Input;
+using GFramework.Godot.Setting;
+
 var inputStore = new GodotInputBindingStore(new InputRebindOptions
 {
     AllowedActions = ["move_left", "move_right"],
@@ -44,11 +59,44 @@ if (result.Changed)
 }
 ```
 
-## Runtime localization and audio service wiring
+## Control Multiple SFX Buses from One Volume Slider {#audio-buses}
 
-- **`GodotLocalizationService`**: create the service in your composition root and pass it to `GodotLocalizationSettings(model, localizationMap, localization)` so applying settings updates `TranslationServer`, `.NET` `CultureInfo`, and `LocaleChanged` together while supporting `LocalizedMessage` formatting.
+In Godot's audio bus layout, keep distinct base gains for each sound category and route them to a shared parent `SFX` bus (placed to the left of its child buses):
+
+| Bus | Sends To | Layout Base Gain |
+| --- | --- | --- |
+| `Master` | Output | `0 dB` |
+| `BGM` | `Master` | `0 dB` |
+| `SFX` | `Master` | `0 dB` |
+| `Interface` | `SFX` | `-3 dB` |
+| `Combat` | `SFX` | `-6 dB` |
+
+Sound players target `Interface` or `Combat`. By default `AudioBusMap` maps `AudioSettings.SfxVolume` to `SFX`:
 
 ```csharp
+using GFramework.Game.Setting;
+using GFramework.Godot.Setting;
+using GFramework.Godot.Setting.Data;
+
+model.RegisterApplicator(new GodotAudioSettings(model, new AudioBusMap()));
+var settings = new SettingsSystem(model, dispatcher: dispatcher);
+await model.InitializeAsync(cancellationToken);
+await settings.ApplyAllAsync(cancellationToken);
+```
+
+At 50% SFX volume, `SFX` sits around `-6.02 dB`, giving effective totals of `-9.02 dB` for `Interface` and `-12.02 dB` for `Combat`. For an independent mute toggle, call `AudioServer.SetBusMute` on the Godot main thread (resetting settings restores slider defaults without overriding a separate game-controlled mute toggle). The [native smoke example](../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs) verifies actual `AudioServer` bus routing, parent/child gains, parent mute state, and settings reset.
+
+## Runtime Localization and Audio Service Wiring {#localization-audio}
+
+### `GodotLocalizationService` and Multi-Domain Gettext `.po` Catalogs
+
+Create `GodotLocalizationService` in your composition root and pass it to `GodotLocalizationSettings(model, localizationMap, localization)` so applying language settings updates Godot's `TranslationServer`, `.NET` `CultureInfo`, and the `LocaleChanged` event together while formatting domain `LocalizedMessage` values:
+
+```csharp
+using GFramework.Godot.Localization;
+using GFramework.Godot.Setting;
+using GFramework.Godot.Setting.Data;
+
 var localizationMap = new LocalizationMap();
 var localization = new GodotLocalizationService(new GodotLocalizationOptions
 {
@@ -59,45 +107,95 @@ localization.SetLocale(localization.CurrentLocale);
 model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
 ```
 
-- **Multi-domain gettext `.po` catalog organization**: `GodotLocalizationService` delegates to Godot's native `TranslationServer` and works identically whether each locale loads one `.po` file or multiple domain-split `.po` files. Once a project grows past several hundred strings or uses parallel feature branches, split catalogs by locale directory and functional domain (for example `res://localization/en/system.po` and `res://localization/en/gameplay.po`, targeting roughly 100–600 entries per domain), keep a complete `Language: <locale>\n` header in every `.po` file, and register all `.po` files in `project.godot` under `locale/translations`. Because Godot silently shadows duplicate `msgid` entries across `.po` files of the same locale, pair the split layout with the `localization` module in `gframework-game-tools`.
+`GodotLocalizationService` delegates to Godot's native `TranslationServer` and works identically whether each locale loads one `.po` file or multiple domain-split `.po` files. Once a project grows past several hundred strings or uses parallel feature branches, split catalogs by locale directory and functional domain (for example `res://localization/en/system.po` and `res://localization/en/gameplay.po`, targeting roughly 100–600 entries per domain), keep a complete `Language: <locale>\n` header in every `.po` file, and register all `.po` files in `project.godot` under `locale/translations`.
 
-  Add a declarative routing manifest at `scripts/localization/domains.json`:
+::: warning Avoid Silent Duplicate `msgid` Shadowing
+Godot silently shadows duplicate `msgid` entries across `.po` files of the same locale according to registration order. Pair a multi-domain `.po` layout with the `localization` module in `gframework-game-tools` to enforce uniqueness and parity in CI.
+:::
 
-  ```json
-  {
-    "schemaVersion": 1,
-    "localizationDir": "game/localization",
-    "projectGodot": "game/project.godot",
-    "defaultLocale": "zh_CN",
-    "locales": [
-      { "code": "zh_CN", "pluralForms": "nplurals=1; plural=0;", "disallowHan": false },
-      { "code": "en", "pluralForms": "nplurals=2; plural=(n != 1);", "disallowHan": true, "allowHanKeys": [] }
-    ],
-    "keyPattern": "^l10n(?:\\.[a-z0-9][a-z0-9_]*){2,}$",
-    "defaultDomain": null,
-    "requireSorted": true,
-    "domains": [
-      { "name": "system", "prefixes": ["l10n.ui", "l10n.app"] },
-      { "name": "gameplay", "prefixes": ["l10n.core"] }
-    ]
-  }
-  ```
+Add a declarative routing manifest at `scripts/localization/domains.json`:
 
-  With `gframework-game-tools` `1.2.0` vendored under `scripts/`, invoke `gframework_game_tools.localization.cli_main` for validation, formatting, or flat-catalog migration:
+```json
+{
+  "schemaVersion": 1,
+  "localizationDir": "game/localization",
+  "projectGodot": "game/project.godot",
+  "defaultLocale": "zh_CN",
+  "locales": [
+    { "code": "zh_CN", "pluralForms": "nplurals=1; plural=0;", "disallowHan": false },
+    { "code": "en", "pluralForms": "nplurals=2; plural=(n != 1);", "disallowHan": true, "allowHanKeys": [] }
+  ],
+  "keyPattern": "^l10n(?:\\.[a-z0-9][a-z0-9_]*){2,}$",
+  "defaultDomain": null,
+  "requireSorted": true,
+  "domains": [
+    { "name": "system", "prefixes": ["l10n.ui", "l10n.app"] },
+    { "name": "gameplay", "prefixes": ["l10n.core"] }
+  ]
+}
+```
 
-  ```bash
-  # Validate domain routing, cross-file uniqueness, parity, UTF-16 Ordinal order, and project.godot sync
-  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' check
+With `gframework-game-tools` `1.2.0` vendored under `scripts/`, invoke `gframework_game_tools.localization.cli_main` for validation, formatting, or flat-catalog migration:
 
-  # Migrate legacy flat game/localization/<locale>.po catalogs into split domain files and sync project.godot
-  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --migrate-flat
+```bash
+# Validate domain routing, cross-file uniqueness, parity, UTF-16 Ordinal order, and project.godot sync
+PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' check
 
-  # Check or apply canonical formatting in CI/local scripts
-  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --check
-  ```
+# Migrate legacy flat game/localization/<locale>.po catalogs into split domain files and sync project.godot
+PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --migrate-flat
 
-- **`GodotAudioService` and `GodotUiAudioBinder`**: attach `GodotAudioService` to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, pitch jitter), equal-power dual-voice BGM crossfades, and ambient beds, and wire UI buttons idempotently with `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
+# Check or apply canonical formatting in CI/local scripts
+PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --check
+```
 
-## Sound and settings
+### `GodotAudioService`, `GodotUiAudioBinder`, and `ProceduralAudio`
 
-GodotSettings.CreateModel registers only selected applicators. AudioBusMap.BgmTargets and SfxTargets can drive multiple buses with independent gain offsets. ProceduralAudio generates mono PCM16 streams on the Godot thread. Release the streams after playback and all users have stopped.
+- **`GodotAudioService`**: Attach to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, `MaxConcurrentSameCue`, `PitchJitter` / `VolumeJitterDb`), equal-power dual-voice BGM crossfades, and ambient beds (`TryLoadBgm` / `TryLoadAmbient`).
+- **`GodotUiAudioBinder`**: Wire hover and click sounds across an entire UI subtree idempotently via `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
+- **`ProceduralAudio`**: `new ProceduralAudio(44100)` generates mono PCM16 streams (sweeps, note sequences, noise, chords) on the Godot thread. Use `RegisterSfxWithFallback` with an external path and lazy procedural fallback factory; the boolean return indicates whether the external asset loaded, and the `out` parameter returns the active stream. Release streams only after playback and all consumers have stopped.
+
+## Compose Settings & Coordinate Shutdown (`GodotSettings` & `GodotSettingsRuntime`) {#settings-runtime}
+
+Use `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` to register only the selected native applicators (`audio`, `localization`, `input`, `graphics`), append any game-specific applicators, and construct `SettingsSystem`. When you already hold `AudioSettings`, you can also call `GodotAudioSettings.Apply(data, map)` directly; a non-empty `AudioBusMap.BgmTargets` replaces the single `Bgm` target so music and ambient buses can carry independent base gains.
+
+To coordinate initialization, coalesced saves, and graceful host exit for a settings document without locking your project into a single JSON format, create a `GodotSettingsRuntime` on the host thread:
+
+```csharp
+using GFramework.Game.Abstractions.Setting;
+using GFramework.Godot.Setting;
+
+static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem system)
+{
+    return new GodotSettingsRuntime(
+        async token =>
+        {
+            await model.InitializeAsync(token);
+            await system.ApplyAllAsync(token);
+        },
+        () => system.RequestSaveAsync());
+}
+```
+
+1. **Initialize before editing**: Await `InitializeAsync()` on the Godot main thread before enabling settings controls. Legacy JSON files can pass custom load/save delegates that preserve filenames, schemas, and version checks. Throw on write failure and never await the same `GodotSettingsRuntime` from inside its own delegates.
+2. **Coalesced saves**: Check `IsAcceptingChanges` before edits, then call and observe `RequestSaveAsync()`. Concurrent edits while a write is in flight coalesce into one follow-up write reading the latest state. Call `FlushAsync()` before a cancelable dialog closes so failures allow retry.
+3. **Graceful stop & storage ownership**: On confirmed quit, await `StopAsync()` to stop accepting edits and flush pending writes, then `await DisposeAsync()` to release any exclusive `ownedResource`. If a save fails, dirty state is preserved so you can retry `FlushAsync()` or `StopAsync()`. Do **not** pass storage shared by multiple documents as `ownedResource`; register shared storage via `services.AddDocumentStorage(storage)` (requires both `IStorage` and `IStorageBackup`, without cross-process locking) and dispose it only after every consumer has stopped.
+
+## Key APIs & Contracts
+
+| Type | Namespace | Threading | Responsibility |
+| --- | --- | --- | --- |
+| `GodotSettings` | `GFramework.Godot.Setting` | Composition root | Factory (`CreateModel`) wiring unified settings storage with selected Godot applicators. |
+| `GodotSettingsRuntime` | `GFramework.Godot.Setting` | Godot main thread | Coordinates one-shot init, coalesced saves, retryable flush, and ordered stop/dispose. |
+| `GodotAudioSettings` | `GFramework.Godot.Setting` | Godot main thread | Applies `AudioSettings` to `AudioServer` buses with base dB offsets and focus muting. |
+| `GodotGraphicsSettings` | `GFramework.Godot.Setting` | Godot main thread | Applies three-state `WindowDisplayMode`, geometry restore, clamping, `VSync`, `MaxFps`, and UI scale. |
+| `GodotLocalizationService` | `GFramework.Godot.Localization` | Godot main thread | Synchronizes `TranslationServer`, `.NET` `CultureInfo`, `LocaleChanged`, and `LocalizedMessage`. |
+| `GodotAudioService` | `GFramework.Godot.Audio` | Godot main thread | Pooled SFX voices, dual-voice BGM crossfader, and ambient bed player. |
+
+## Next Steps
+
+<NextStepCards :columns="2" :items='[
+  { "title": "Godot Storage Paths", "description": "Choose res:// vs user:// paths and atomic snapshot writes with GodotFileStorage.", "href": "/godot/storage", "badge": "Storage" },
+  { "title": "Adapt Godot InputMap", "description": "Configure scoped key rebinding, single-binding shortcuts, and device tracking.", "href": "/godot/input", "badge": "Input" },
+  { "title": "Core Settings System", "description": "Learn ISettingsModel, SettingsSystem, and custom domain settings sections.", "href": "/game/setting", "badge": "Game" },
+  { "title": "Build a Godot Game", "description": "See pause and settings preview/save flow in Dodge the Creeps.", "href": "/tutorials/godot-complete-project#pause-settings", "badge": "Tutorial" }
+]' />

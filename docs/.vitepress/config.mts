@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type DefaultTheme } from 'vitepress'
+import { generateLlmsArtifacts } from './llms.mts'
 import { navigation } from './navigation.mts'
 
 const base = '/GFramework/'
@@ -13,7 +14,7 @@ const zhPrefix = '/zh-CN'
 
 const samplesRoot = new URL('../../Samples/', import.meta.url)
 const commitSha = /^[0-9a-f]{40}$/i
-const sampleLink = /^(?:\.\.\/){2,3}Samples\/(.+)$/
+const sampleLink = /^(?:\.\.\/){2,4}Samples\/(.+)$/
 
 function buildRevision() {
   const checkout = new URL('../../', import.meta.url)
@@ -33,7 +34,7 @@ const search: DefaultTheme.Config['search'] = {
     locales: {
       'zh-CN': {
         translations: {
-          button: { buttonText: '搜索', buttonAriaLabel: '搜索文档' },
+          button: { buttonText: '搜索文档', buttonAriaLabel: '搜索文档' },
           modal: {
             displayDetails: '显示详细结果',
             resetButtonTitle: '清除搜索',
@@ -54,6 +55,10 @@ const search: DefaultTheme.Config['search'] = {
 function publishedUrl(relativePath: string) {
   const route = relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '.html')
   return new URL(base + route, site).href
+}
+
+function publishedMarkdownUrl(relativePath: string) {
+  return new URL(base + relativePath, site).href
 }
 
 export default defineConfig({
@@ -83,26 +88,45 @@ export default defineConfig({
         }
         return renderLink?.(tokens, index, options, env, self) ?? self.renderToken(tokens, index, options)
       }
+
+      const defaultFence = md.renderer.rules.fence
+      md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+        const token = tokens[idx]
+        if (token.info.trim().toLowerCase() === 'mermaid') {
+          const encoded = encodeURIComponent(token.content.trim())
+          return `<MermaidDiagram code="${encoded}" />\n`
+        }
+        return defaultFence ? defaultFence(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options)
+      }
     }
   },
-  head: [['link', { rel: 'icon', type: 'image/png', href: base + 'favicon.png' }]],
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: base + 'logo-icon.svg' }],
+    ['link', { rel: 'icon', type: 'image/png', href: base + 'favicon.png' }],
+    ['meta', { property: 'og:site_name', content: 'GFramework' }],
+    ['meta', { name: 'twitter:card', content: 'summary' }]
+  ],
   themeConfig: {
-    logo: '/logo-icon.png',
+    logo: '/logo-icon.svg',
     search,
+    outline: { level: [2, 3] },
     socialLinks: [{ icon: 'github', link: 'https://github.com/GeWuYou/GFramework' }]
   },
   locales: {
     root: {
       lang: 'en',
-      description: 'A modular C# framework for games and Godot projects.',
+      description: 'A modular C# framework for games and Godot 4.8 .NET projects.',
       themeConfig: {
         ...navigation('en', ''),
-        footer: { message: 'Apache License 2.0', copyright: '© GeWuYou' }
+        footer: {
+          message: 'Released under the Apache 2.0 License · <a href="/GFramework/llms.txt">llms.txt</a>',
+          copyright: '© 2025-2026 GeWuYou'
+        }
       }
     },
     'zh-CN': {
       lang: 'zh-CN',
-      description: '面向 C# 游戏开发与 Godot 项目的模块化框架。',
+      description: '面向 C# 游戏开发与 Godot 4.8 .NET 项目的模块化框架。',
       themeConfig: {
         ...navigation('zh', zhPrefix),
         sidebarMenuLabel: '目录',
@@ -110,24 +134,67 @@ export default defineConfig({
         returnToTopLabel: '返回顶部',
         darkModeSwitchLabel: '外观',
         docFooter: { prev: '上一篇', next: '下一篇' },
-        footer: { message: 'Apache 2.0 许可证', copyright: '© GeWuYou' }
+        footer: {
+          message: '基于 Apache 2.0 许可证发布 · <a href="/GFramework/zh-CN/llms.txt">llms.txt</a>',
+          copyright: '© 2025-2026 GeWuYou'
+        }
       }
     }
   },
   transformPageData(page) {
     if (page.relativePath === '404.md') return
+    const isZh = page.relativePath.startsWith('zh-CN/')
     const source = page.relativePath.replace(/^zh-CN\//, '')
     const translated = 'zh-CN/' + source
     const docsRoot = new URL('../', import.meta.url)
     const hasBothLocales = [source, translated].every(
       path => existsSync(fileURLToPath(new URL(path, docsRoot)))
     )
-    if (!hasBothLocales) return
-    page.frontmatter.head = [
-      ...(page.frontmatter.head ?? []),
-      ['link', { rel: 'canonical', href: publishedUrl(page.relativePath) }],
-      ['link', { rel: 'alternate', hreflang: 'en', href: publishedUrl(source) }],
-      ['link', { rel: 'alternate', hreflang: 'zh-CN', href: publishedUrl(translated) }]
+
+    const canonical = publishedUrl(page.relativePath)
+    const mdAlternate = publishedMarkdownUrl(page.relativePath)
+    const llmsIndex = new URL(base + (isZh ? 'zh-CN/llms.txt' : 'llms.txt'), site).href
+    const title = page.frontmatter.title ? `${page.frontmatter.title} | GFramework` : 'GFramework'
+    const description =
+      page.frontmatter.description ||
+      (isZh
+        ? '面向 C# 游戏开发与 Godot 4.8 .NET 项目的模块化框架。'
+        : 'A modular C# framework for games and Godot 4.8 .NET projects.')
+
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': source === 'index.md' ? 'WebSite' : 'TechArticle',
+      name: page.frontmatter.title || 'GFramework',
+      headline: page.frontmatter.title || 'GFramework',
+      description,
+      inLanguage: isZh ? 'zh-CN' : 'en',
+      url: canonical,
+      isPartOf: {
+        '@type': 'WebSite',
+        name: 'GFramework',
+        url: new URL(base, site).href
+      }
+    }
+
+    const headEntries: Array<[string, Record<string, string>, string?]> = [
+      ['link', { rel: 'canonical', href: canonical }],
+      ['link', { rel: 'alternate', type: 'text/markdown', href: mdAlternate }],
+      ['link', { rel: 'describedby', type: 'text/markdown', href: llmsIndex }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { property: 'og:type', content: source === 'index.md' ? 'website' : 'article' }],
+      ['meta', { property: 'og:url', content: canonical }],
+      ['script', { type: 'application/ld+json' }, JSON.stringify(jsonLd)]
     ]
-  }
+
+    if (hasBothLocales) {
+      headEntries.push(
+        ['link', { rel: 'alternate', hreflang: 'en', href: publishedUrl(source) }],
+        ['link', { rel: 'alternate', hreflang: 'zh-CN', href: publishedUrl(translated) }]
+      )
+    }
+
+    page.frontmatter.head = [...(page.frontmatter.head ?? []), ...headEntries]
+  },
+  buildEnd: generateLlmsArtifacts
 })

@@ -1,15 +1,90 @@
 ---
 title: "Source generators"
-description: "Choose GFramework generators by compile-time task."
+description: "Choose and configure GFramework Roslyn source generators by compile-time task."
+packages:
+  - "GeWuYou.GFramework.Core.SourceGenerators"
+  - "GeWuYou.GFramework.Game.SourceGenerators"
+  - "GeWuYou.GFramework.Cqrs.SourceGenerators"
+  - "GeWuYou.GFramework.Godot.SourceGenerators"
+host: "any-dotnet-or-godot"
+key_apis:
+  - "GenerateEnumExtensionsAttribute"
+  - "PriorityAttribute"
+  - "GeneratedConfigCatalog"
+  - "CqrsRegistration.CreateRegistry"
+  - "GetNodeAttribute"
+  - "BindNodeSignalAttribute"
+  - "AutoSceneAttribute"
+  - "AutoRegisterExportedCollectionsAttribute"
+difficulty: "intermediate"
 ---
 
 # Source generators {#overview}
 
-Add the matching `GeWuYou.GFramework.*.SourceGenerators` package to the consuming project. The package supplies its associated attributes and generated helpers. After a build, inspect generated sources and diagnostics in the IDE.
+GFramework ships incremental Roslyn source generators in dedicated `GeWuYou.GFramework.*.SourceGenerators` packages. They shift reflection, string-based lookups, schema modeling, and Godot node wiring from runtime into compilation, producing AOT-friendly C# code and compile-time diagnostics.
 
-| Package suffix | Features |
-| --- | --- |
-| `Core.SourceGenerators` | [Enum extensions](../source-generators/enum-generator.md) and [priority](../source-generators/priority-generator.md) |
-| `Game.SourceGenerators` | [Configuration types and tables](../source-generators/schema-config-generator.md) |
-| `Cqrs.SourceGenerators` | [Handler registries](../source-generators/cqrs-handler-registry-generator.md) |
-| `Godot.SourceGenerators` | [Project metadata](../source-generators/godot-project-generator.md), [node lookups](../source-generators/get-node-generator.md), [signal bindings](../source-generators/bind-node-signal-generator.md), [scene helpers](../source-generators/auto-scene-generator.md), and [collection registration](../source-generators/auto-register-exported-collections-generator.md) |
+## Consumer-only installation model {#consumer-only}
+
+Runtime packages (`GeWuYou.GFramework.Core`, `GeWuYou.GFramework.Game`, `GeWuYou.GFramework.Cqrs`, `GeWuYou.GFramework.Godot`) do **not** bundle source generators transitively. Install each generator package directly in the consuming project that declares the target types, handlers, schemas, or `project.godot` file, and keep its version aligned with the matching runtime package.
+
+```mermaid
+flowchart LR
+    P["Consuming Project (.csproj)"] --> R["Runtime Package (Core / Game / Cqrs / Godot)"]
+    P --> G["Generator Package (*.SourceGenerators)"]
+    G --> A["Bundled Attributes & MSBuild Targets"]
+    G --> S["Generated *.g.cs + GF_* Diagnostics"]
+    S --> C["C# Compilation (No Runtime Reflection)"]
+```
+
+::: warning Keep runtime and generator versions aligned
+Generator packages target `netstandard2.0` as Roslyn analyzers, but the code they emit binds to specific runtime contracts (such as `ICqrsHandlerRegistry`, `YamlConfigLoader`, or `SceneBehaviorFactory`). Mismatched versions can trigger compile-time contract diagnostics (for example `GF_Cqrs_002`).
+:::
+
+## Generator catalog {#catalog}
+
+| Generator package | Target host | Generators & capabilities | Guide |
+| --- | --- | --- | --- |
+| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Enum test helpers (`IsXxx`, `IsIn`) | [Enum Extensions Generator](./enum-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Attribute-driven `IPrioritized` implementation | [Priority Property Generator](./priority-generator.md) |
+| `GeWuYou.GFramework.Game.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Strongly typed config classes, tables, bindings, and `GeneratedConfigCatalog` from `*.schema.json` | [Schema Config Generator](./schema-config-generator.md) |
+| `GeWuYou.GFramework.Cqrs.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Assembly-level CQRS handler registry and zero-reflection invoker descriptors | [CQRS Handler Registry Generator](./cqrs-handler-registry-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed `AutoLoads` and `InputActions` from `project.godot` | [Godot Project Metadata Generator](./godot-project-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Compile-time `GetNode` / `GetNodeOrNull` field injection | [Node Lookup Generator](./get-node-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Declarative Godot CLR signal subscribe/unsubscribe wiring | [Node Signal Binding Generator](./bind-node-signal-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Keyed `ISceneBehavior` wrapper (`SceneKeyStr`, `GetScene()`) | [Scene Wrapper Generator](./auto-scene-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Batch registration of `[Export]` collections into a host registry | [Exported Collections Generator](./auto-register-exported-collections-generator.md) |
+
+## Inspecting generated source files {#inspect-generated-code}
+
+To inspect the exact `.g.cs` files emitted during compilation, enable compiler output emission in the consuming `.csproj`:
+
+```xml
+<PropertyGroup>
+  <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+  <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)Generated</CompilerGeneratedFilesOutputPath>
+</PropertyGroup>
+```
+
+You can also view generated files directly under **Dependencies → Analyzers** in Rider or Visual Studio without writing files to disk.
+
+## Common diagnostics {#common-diagnostics}
+
+Shared structural rules apply across multiple generators:
+
+| Diagnostic ID | Severity | Cause | Fix |
+| --- | --- | --- | --- |
+| `GF_Common_Class_001` | Error | Target type is not declared `partial` | Add the `partial` modifier to all declarations of the type |
+| `GF_Common_Class_002` | Error | User code defines a zero-parameter method or member with a reserved generated name (such as `__InjectGetNodes_Generated` or `GetScene`) | Rename or remove the conflicting member |
+
+::: tip Do not reference `*.SourceGenerators.Abstractions` separately
+The attribute assemblies are packed into the matching `GeWuYou.GFramework.*.SourceGenerators` NuGet package and are not published as standalone packages.
+:::
+
+## Next steps {#next-steps}
+
+<NextStepCards :columns="2" :items='[
+  {"title":"CQRS Handler Registry Generator","description":"Replace runtime assembly scanning with compile-time handler registration and typed invokers.","href":"/source-generators/cqrs-handler-registry-generator","badge":"CQRS"},
+  {"title":"Schema Config Generator","description":"Generate C# config models, lookup tables, and catalog helpers from JSON schemas.","href":"/source-generators/schema-config-generator","badge":"Game"},
+  {"title":"Node Lookup Generator","description":"Eliminate stringly typed GetNode boilerplate in Godot C# nodes.","href":"/source-generators/get-node-generator","badge":"Godot"},
+  {"title":"Roslyn Analyzers","description":"Enforce architectural boundaries and framework rules at compile time.","href":"/analyzers/","badge":"Analyzers"}
+]' />

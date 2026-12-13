@@ -1,22 +1,49 @@
 ---
 title: "网络"
-description: "按需组合独立可选的主机席位权威、零反射报文编解码与 Godot ENet 传输适配器。"
+description: "按需组合独立可选的主机席位权威、零反射报文编解码、客户端重连协调、Godot ENet 与局域网发现以及 Steamworks 对等传输。"
+packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
+host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
+key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
+difficulty: "advanced"
 ---
 
 # 网络 {#overview}
 
-GFramework 将联机网络能力拆分为四个独立可选包，单机项目与既有 `Core`、`Game`、`Godot` 消费者不会引入任何传递性网络依赖：
+GFramework 将联机网络能力拆分为四个独立可选包，单机项目与既有 `Core`、`Game`、`Godot` 消费者不会引入任何传递性网络依赖。所有传输适配器均实现统一的轮询驱动契约 `IPeerTransport<TEnvelope>` 并复用同一套 `IPacketCodec<TEnvelope>`，可在纯内存环回测试、Godot ENet 直连/局域网与 Steamworks SDR 大厅之间无缝切换，无需重写业务协议。
 
-| 包 | 目标框架 | 职责 |
+```mermaid
+flowchart TD
+    Abs["GeWuYou.GFramework.Networking.Abstractions (netstandard2.1)"]
+    CoreNet["GeWuYou.GFramework.Networking (net8.0/9.0/10.0)"]
+    GodotNet["GeWuYou.GFramework.Godot.Networking (net10.0)"]
+    SteamNet["GeWuYou.GFramework.Networking.Steam (net8.0/9.0/10.0)"]
+
+    Abs --> CoreNet
+    Abs --> GodotNet
+    Abs --> SteamNet
+
+    CoreNet --> Auth["HostSeatAuthority / RateLimiter / SequenceGuard / 重连协调"]
+    CoreNet --> Codec["JsonPacketCodec / DelegatePacketCodec / InMemoryPeerTransportHub"]
+    GodotNet --> Enet["GodotEnetPeerTransport (独立 ENetMultiplayerPeer)"]
+    GodotNet --> Lan["GodotLanDiscovery (UDP 局域网信标广播与发现)"]
+    SteamNet --> SteamProd["SteamPeerTransport + SteamworksPlatform + SteamworksNativeResolver"]
+    SteamNet --> SteamLoop["LoopbackSteamPlatform + LoopbackSteamSocketsBackend"]
+```
+
+| NuGet 包 | 目标框架 | 职责 |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IHostSeatAuthority`、断连原因与事件参数 |
-| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IPeerConnectionStatus`、`IHostSeatAuthority`、断连原因与事件参数 |
+| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend` 与局域网 UDP 发现 `GodotLanDiscovery<TBeacon>` |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`、`ISteamPlatform`、`SteamworksPlatform`、`SteamworksNativeResolver` 与纯 .NET 本机回环测试运行时 `LoopbackSteamPlatform` |
 
 ## 主机席位权威 {#authority}
 
-在权威主机侧使用 `HostSeatAuthority`，将受信任的传输对等体标识绑定到 1 起始席位（`1` 固定为主机，`2..MaxSeats` 分配给远程客机），在 `BeginMatch` 时签发密码学随机重连令牌，校验离线席位认领，并按单调递增的对局代数协调战后全员确认屏障。对局进行期间，仍保留断线重连令牌的离线席位仅允许通过 `TryReconnectRemotePeer` 凭令牌认领，在主动离开吊销令牌或对局结束前不会被 `TryAttachRemotePeer` / `TryAttachRemotePeerToSeat` 分配给新连接。
+在权威主机侧使用 `HostSeatAuthority`，将受信任的传输对等体标识绑定到 1 起始席位（`1` 固定为主机，`2..MaxSeats` 分配给远程客机），在 `BeginMatch` 时签发密码学随机重连令牌，校验离线席位认领，并按单调递增的对局代数协调战后全员确认屏障。
+
+- 严禁采信客户端报文内自报的玩家或席位字段：所有远程命令都应通过 `TryGetSeatForPeer(senderPeerId, out var seat)` 从受信任的传输对等体标识反查权威席位。
+- 对局进行期间，仍保留断线重连令牌的离线席位仅允许通过 `TryReconnectRemotePeer` 凭令牌认领，在主动离开吊销令牌或对局结束前不会被 `TryAttachRemotePeer` / `TryAttachRemotePeerToSeat` 分配给新连接。
+- 配合 `PeerSeatRateLimiter`（按席位冷却限频，兼容时钟回拨）与 `SeatCommandSequenceGuard<TVerdict>`（按席位单调递增命令序号防重放，支持幂等裁决缓存）保护主机命令入口。
 
 ```csharp
 using GFramework.Networking.Abstractions.Authority;
@@ -47,7 +74,7 @@ if (authority.TryAttachRemotePeer(peerId: 2, out var seat))
 
 ## 报文编解码与内存环回测试 {#codec-and-loopback}
 
-使用 `JsonPacketCodec<TEnvelope>` 配合源生成的 `JsonTypeInfo<TEnvelope>` 实现零反射编解码、最大报文体积拦截与可选结构校验；配合 `InMemoryPeerTransportHub<TEnvelope>` 可在不启动 Godot 的纯 C# 环境中确定性地测试主机与多客机联机闭环。
+使用 `JsonPacketCodec<TEnvelope>` 配合源生成的 `JsonTypeInfo<TEnvelope>` 实现零反射编解码、最大报文体积拦截与可选结构校验（需要自定义二进制格式时可使用 `DelegatePacketCodec<TEnvelope>`）；配合 `InMemoryPeerTransportHub<TEnvelope>` 可在不启动 Godot 或 Steam 的纯 C# 环境中确定性地测试主机与多客机联机闭环。
 
 ```csharp
 using System.Text.Json.Serialization;
@@ -67,7 +94,12 @@ client.Poll();
 
 ## Godot ENet 传输适配 {#godot-enet}
 
-`GodotEnetPeerTransport<TEnvelope>` 自主管理独立的 `ENetMultiplayerPeer`，绝不篡改 `SceneTree.Multiplayer`。超过 `ReliableUpgradeThresholdBytes`（默认 `1200` 字节）的不可靠报文会自动升级为可靠有序信道；可通过 `MaxPacketsPerPoll`（默认 `0`，不限制）限制单次 `Poll` 最多派发的入站报文数；客户端在断连帧会先排空已到达报文再触发 `Disconnected`，确保主机最后发出的可靠终止通知不被吞掉。
+`GodotEnetPeerTransport<TEnvelope>` 自主管理独立的 `ENetMultiplayerPeer`，绝不篡改 `SceneTree.Multiplayer`：
+
+- 超过 `ReliableUpgradeThresholdBytes`（默认 `1200` 字节）的不可靠报文会自动升级为可靠有序信道。
+- 可通过 `MaxPacketsPerPoll`（默认 `0`，不限制）限制单次 `Poll` 最多派发的入站报文数，防止单帧尖峰卡顿。
+- 客户端在断连帧会先排空已到达报文再触发 `Disconnected`，确保主机最后发出的可靠终止通知不被吞掉。
+- 实现 `IPeerConnectionStatus`，在轮询观察到连通或失败前 `IsConnecting` 保持为真。
 
 ```csharp
 using GFramework.Godot.Networking.Enet;
@@ -113,24 +145,41 @@ public partial class CoopNetworkNode : Node
 }
 ```
 
-若共享工程只需引用接口契约，请查看[网络接口](../abstractions/networking-abstractions.md)；联机同步架构实践见[接入游戏网络同步](../best-practices/multiplayer.md)。
+::: warning 切勿篡改 `SceneTree.Multiplayer` 或遗漏轮询
+`GodotEnetPeerTransport<TEnvelope>` 刻意隔离管理自有的 `ENetMultiplayerPeer`，请勿将其挂载到 `GetTree().Multiplayer`。必须在主循环每帧调用 `_transport.Poll(delta)`，以确保建连超时、入站派发与断连排空按确定性顺序推进。
+:::
 
-## 客户端重连
+## 客户端重连 {#reconnection}
 
-`IPeerTransport<TEnvelope>` 保留原有接口。ENet 和内存环回都额外实现了 `IPeerConnectionStatus`。
-`ConnectionState` 区分尚未使用、监听、连接中、已连接、断开和释放。
-`CanReconnect` 只表示底层允许尝试，业务仍须确认凭证、房间与席位有效。
-`GodotEnetPeerTransport.IsConnecting` 在传输连通后即结束，随后还需要应用协议握手。
+`IPeerTransport<TEnvelope>` 保留原有接口，ENet、内存环回与 Steam 传输均额外实现了 `IPeerConnectionStatus`（`PeerConnectionState` 区分 `Idle`、`Listening`、`Connecting`、`Connected`、`Disconnected`、`Disposed`，并提供 `CanReconnect`）。`CanReconnect` 只表示底层允许尝试（未激活且保留历史端点的客机），业务层仍须确认重连凭证、房间与席位资格；`IsConnecting` 在底层传输连通后即结束，随后仍需完成应用协议握手与状态恢复。
 
-在已进入房间的客户端持有一个 `GFramework.Networking.Transport.PeerReconnectCoordinator`。
-确认当前连接意外断开后调用 `Disconnect()`。玩家选择重试时，在连接委托内订阅事件，捕获本次编号，
-再调用传输的 `TryReconnect()`。下面的函数假设调用前已经检查过业务资格。
+```mermaid
+stateDiagram-v2
+    [*] --> Connected: 已进入房间
+    Connected --> Disconnected: Disconnect()
+    Disconnected --> Connecting: TryStart(connect, status)
+    Failed --> Connecting: TryStart(connect, status)
+    Connecting --> AwaitingHandshake: OnConnected(attempt)
+    AwaitingHandshake --> Restoring: BeginRestore(attempt)
+    Restoring --> Connected: Complete(attempt)
+    Connecting --> Failed: Fail(attempt) / Advance 超时
+    AwaitingHandshake --> Failed: Fail(attempt) / Advance 超时
+    Restoring --> Failed: Fail(attempt) / Advance 超时
+    Connected --> Stopped: Stop()
+    Disconnected --> Stopped: Stop()
+    Failed --> Stopped: Stop()
+    Stopped --> [*]
+```
+
+在已进入房间的客户端持有一个 `GFramework.Networking.Transport.PeerReconnectCoordinator`。确认当前连接意外断开后调用 `Disconnect()`；玩家选择重试时，在连接委托内订阅事件、捕获本次尝试编号 `session.Attempt`，再调用传输的 `TryReconnect()`：
 
 ```csharp
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Transport;
 
-static bool Reconnect<T>(PeerReconnectCoordinator session, IPeerTransport<T> transport,
+static bool Reconnect<T>(
+    PeerReconnectCoordinator session,
+    IPeerTransport<T> transport,
     Action<long> attach)
 {
     return session.TryStart(() =>
@@ -141,23 +190,18 @@ static bool Reconnect<T>(PeerReconnectCoordinator session, IPeerTransport<T> tra
 }
 ```
 
-- 只在 `OnConnected(attempt)` 首次返回真时发送握手。收到预期主机的响应后，先检查协议与凭证，再以
-  `BeginRestore(attempt)` 的返回值决定是否应用快照。恢复成功后调用 `Complete(attempt)`。
-- 在轮询线程用 `Advance(deltaSeconds)` 推进连接、握手与恢复共用的时限，默认 15 秒。到期仅返回一次真。
-  连接委托异常会向上传递；握手被拒或恢复失败时调用 `Fail(attempt)`。手动重试前应先解除旧事件订阅并关闭旧连接。
-- 在异步回调里使用订阅时捕获的编号，不能读取当前编号来代替它。编号只标识本地尝试，不能验证网络消息来源。
-  永久离开会话时调用 `Stop()` 并释放传输。协调器不订阅事件、不发送报文，也不自动重试。
+- 只在 `OnConnected(attempt)` 首次返回 `true` 时发送重连握手。收到预期主机的响应后，先检查协议与凭证，再以 `BeginRestore(attempt)` 的返回值决定是否应用快照，恢复成功后调用 `Complete(attempt)`。
+- 在轮询线程用 `Advance(deltaSeconds)` 推进连接、握手与恢复共用的超时预算（默认 `15` 秒），到期仅返回一次 `true`。连接委托异常会向上传播；握手被拒或恢复失败时调用 `Fail(attempt)`。手动重试前应先解除旧事件订阅并关闭旧连接。
+- 在异步回调里必须使用订阅时捕获的 `attempt`，不可读取当前的 `session.Attempt` 代替。编号仅用于隔离本地尝试，不能验证网络消息来源。永久离开会话时调用 `Stop()` 并释放传输。协调器不订阅事件、不发送报文，也不自动重试。
 
-主机可为每个席位持有一个 `GFramework.Networking.Authority.ReconnectGraceWindow`。
-掉线时调用 `Start(seat, seconds)`，席位从 1 开始。重连凭证经主机验证后调用 `Cancel(seat)`。
-在主机轮询中推进 `Advance(deltaSeconds)`，仅到期当次触发业务处理。换局时调用 `Reset()`。
-等待期间是否暂停、何时结算以及各席位的时限由游戏决定。
+主机可为每个席位持有一个 `GFramework.Networking.Authority.ReconnectGraceWindow`：掉线时调用 `Start(seat, seconds)`（席位从 `1` 开始），重连凭证经主机验证后调用 `Cancel(seat)`，在主机轮询中推进 `Advance(deltaSeconds)`（仅到期当次返回 `true`），换局时调用 `Reset()`。等待期间是否暂停、何时结算以及各席位时限由游戏决定。
 
 ## 局域网房间自动发现 {#lan-discovery}
 
-`GFramework.Godot.Networking.Lan` 提供泛型 UDP 广播发现服务 `GodotLanDiscovery<TBeacon>`，复用了 `IPacketCodec<TBeacon>`（如 `JsonPacketCodec<TBeacon>`）对应用自定义的房间信标载荷进行零反射编解码。
+`GFramework.Godot.Networking.Lan` 提供泛型 UDP 广播发现服务 `GodotLanDiscovery<TBeacon>`，复用 `IPacketCodec<TBeacon>`（如 `JsonPacketCodec<TBeacon>`）对应用自定义的房间信标载荷进行零反射编解码：
 
-- 主机侧调用 `StartHostBroadcast(beaconProvider)` 按 `LanDiscoveryOptions.BroadcastIntervalSeconds` 周期性广播带魔数前缀的 UDP 报文；客机侧调用 `StartClientListen(roomKeySelector)` 接收并按 `RoomTimeoutSeconds` 自动淘汰超时房间，活跃列表变更时触发 `RoomsChanged`。
+- 主机侧调用 `StartHostBroadcast(beaconProvider)` 按 `LanDiscoveryOptions.BroadcastIntervalSeconds`（默认 `1.5` 秒、端口 `7789`、魔数 `"GFRAMEWORK_LAN_V1"`）周期性广播带魔数前缀的 UDP 报文。
+- 客机侧调用 `StartClientListen(roomKeySelector)` 接收并按 `RoomTimeoutSeconds`（默认 `4.5` 秒）自动淘汰超时房间，活跃列表变更时触发 `RoomsChanged`。
 - 可通过 `GetPreferredLanIpv4Addresses()` / `LanAddressResolver.SelectPreferredIpv4Addresses` 按私网网段优先级（`192.168.*` > `10.*` > `172.16-31.*` > `127.0.0.1`）列出本机局域网地址。
 - 当操作系统禁用广播、端口被占用或 `LanDiscoveryOptions.Disabled = true` 时静默降级返回 `false`，不影响手动直连；单元测试可注入 `IGodotUdpDiscoveryBackend`。
 
@@ -165,9 +209,9 @@ static bool Reconnect<T>(PeerReconnectCoordinator session, IPeerTransport<T> tra
 
 `GeWuYou.GFramework.Networking.Steam` 提供引擎无关的 Steamworks 联机传输与大厅管理实现，不依赖 `GodotSharp`：
 
-- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，`Dispose()` 才触发关联大厅退房并释放底层后端。
-- `SteamworksPlatform` 统一处理 `SteamAPI.InitEx` 结构化失败分类（区分 `SteamInitFailureKind.VersionMismatch` 与离线降级）、`GameLobbyJoinRequested_t` 与 `GameRichPresenceJoinRequested_t` 好友邀请回调、好友/公开大厅建房与按字符串条件过滤的公开房间检索、Rich Presence 及成就同步。
-- `SteamworksNativeResolver` 解决跨平台原生库定位与静态构造顺序冲突；在自动化无头验收中调用 `SteamworksNativeResolver.VerifyNativeBindingsLoadable(...)` 即可守卫原生绑定回归。
+- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，保留客机重连目标与大厅归属；`Dispose()` 才触发关联大厅退房并释放底层后端。
+- `SteamworksPlatform` 统一处理 `SteamAPI.InitEx` 结构化失败分类（`SteamInitFailureKind`：`None`、`NotRunning`、`VersionMismatch`、`RestartRequired`、`NativeLoadFailed`、`Failed`）、`GameLobbyJoinRequested_t` 与 `GameRichPresenceJoinRequested_t` 好友邀请回调、`FriendsOnly` / `Public` 大厅建房与按字符串条件过滤的公开房间检索、Rich Presence 及成就同步。
+- `SteamworksNativeResolver` 按安全静态构造顺序预加载跨平台原生 `steam_api` 动态库（避免与 `Steamworks.NET.AnyCPU` 解析器冲突），并提供 `VerifyNativeBindingsLoadable(...)` 用于自动化无头 CI 回归守卫。
 - `LoopbackSteamPlatform` 与 `LoopbackSteamSocketsBackend` 基于本机 TCP 回环与共享目录协调文件，支持在无真实 Steam 客户端环境下运行单进程或双进程联机验收。
 
 ```csharp
@@ -214,3 +258,27 @@ if (platform.IsAvailable)
     }
 }
 ```
+
+::: warning Steam 运行时注意事项
+1. **必须持续泵取 `platform.RunCallbacks()`**：Steamworks 的建房、入房、公开大厅检索与好友邀请异步任务只有在拥有线程持续调用 `RunCallbacks()` 时才会触发回调，等待任务期间与对局运行期间均不可中断。
+2. **切勿提交 `steam_appid.txt`**：本地调试使用的 `steam_appid.txt` 应保持在 `.gitignore` 中不被提交，也不要打入正式 Steam 发行包；正式发行启动请通过 `SteamPlatformOptions.RequireSteamRestart` 与 `RestartAppId` 接入 Steam 客户端校验。
+:::
+
+## 核心 API 与契约
+
+| 类型 | 命名空间 | 职责 | 线程与所有权 |
+| --- | --- | --- | --- |
+| `IPeerTransport<TEnvelope>` | `GFramework.Networking.Abstractions.Transport` | 轮询驱动的对等消息传输（`Poll`、`Send`、`DisconnectPeer`、`DisconnectPeerAfterFlush`、`TryReconnect`、`Close`） | 单一轮询线程；由调用方释放 |
+| `HostSeatAuthority` | `GFramework.Networking.Authority` | 1 起始权威席位映射、密码学重连令牌与战后确认屏障 | 主机权威侧；仅按 `senderPeerId` 解析席位 |
+| `PeerReconnectCoordinator` | `GFramework.Networking.Transport` | 客户端本地重连阶段与超时状态机（`TryStart`、`OnConnected`、`BeginRestore`、`Complete`、`Fail`、`Advance`） | 仅在轮询线程调用；不发包、不自动重试 |
+| `GodotEnetPeerTransport<TEnvelope>` | `GFramework.Godot.Networking.Enet` | 独立 Godot `ENetMultiplayerPeer` 适配，带 MTU 自动可靠升级与断连排空 | 主循环/轮询线程；绝不修改 `SceneTree.Multiplayer` |
+| `GodotLanDiscovery<TBeacon>` | `GFramework.Godot.Networking.Lan` | UDP 局域网广播/监听服务，支持超时淘汰与静默降级 | 主循环/轮询线程；由调用方释放 |
+| `SteamPeerTransport<TEnvelope>` | `GFramework.Networking.Steam.Transport` | 引擎无关 Steamworks SDR 对等传输（`Close` 保留重连目标与大厅，`Dispose` 退房） | 单一轮询线程；配合 `platform.RunCallbacks()` |
+| `SteamworksPlatform` / `LoopbackSteamPlatform` | `GFramework.Networking.Steam.Lobby` / `.Loopback` | `ISteamPlatform` 生产 Steamworks 运行时与无客户端 TCP 回环测试运行时 | 拥有线程；周期泵取 `RunCallbacks()`，退出时释放 |
+
+## 下一步
+
+<NextStepCards :columns="2" :items='[
+  {"title": "网络接口契约", "description": "在共享协议工程中引用 GeWuYou.GFramework.Networking.Abstractions。", "href": "/abstractions/networking-abstractions", "badge": "契约"},
+  {"title": "接入游戏网络同步", "description": "了解权威主机/客机同步、快照恢复与断线重连架构实践。", "href": "/best-practices/multiplayer", "badge": "架构"}
+]' />

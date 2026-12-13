@@ -1,10 +1,144 @@
 ---
-title: "Generate Godot project metadata"
-description: "Generate C# entry points for Autoload and InputMap from project.godot."
+title: "Godot project metadata generator"
+description: "Generate strongly typed C# AutoLoads accessors and InputActions constants from project.godot."
+packages:
+  - "GeWuYou.GFramework.Godot.SourceGenerators"
+  - "GeWuYou.GFramework.Godot"
+host: "godot-4.8"
+key_apis:
+  - "AutoLoadAttribute"
+  - "GFramework.Godot.Generated.AutoLoads"
+  - "GFramework.Godot.Generated.InputActions"
+difficulty: "beginner"
 ---
 
-# Generate Godot project metadata {#overview}
+# Godot project metadata generator {#overview}
 
-Install `GeWuYou.GFramework.Godot.SourceGenerators`. Include the project-root `project.godot` as an `AdditionalFiles` input. The NuGet package adds the root file automatically and deduplicates it if already declared explicitly; set `<GFrameworkAutoIncludeGodotProjectFile>false</GFrameworkAutoIncludeGodotProjectFile>` to opt out. With a project reference, configure the input explicitly.
+The Godot project metadata generator parses your Godot project's `project.godot` file at compile time and emits strongly typed C# entry points for `[autoload]` singletons and `[input]` action names. This eliminates string typos when looking up AutoLoads or binding Godot `InputMap` actions.
 
-`[autoload]` generates `GFramework.Godot.Generated.AutoLoads` and `[input]` generates `GFramework.Godot.Generated.InputActions`. Use generated names in [input bindings](../godot/input.md). Rebuild after adding or renaming Godot actions.
+## Installation and MSBuild configuration {#install}
+
+Install the generator package in your Godot C# project (`net10.0`):
+
+```bash
+dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
+```
+
+By default, the package's `.targets` file automatically registers the project-root `project.godot` as an `AdditionalFiles` item and deduplicates it if you already declared one.
+
+| MSBuild property | Default | Purpose |
+| --- | --- | --- |
+| `GFrameworkAutoIncludeGodotProjectFile` | `true` | Set to `false` to manage `project.godot` `AdditionalFiles` manually. |
+| `GFrameworkGodotProjectFile` | `project.godot` | Relative path from the `.csproj` directory to `project.godot`. The file name must remain `project.godot`. |
+
+Example for a `.csproj` located in a subfolder (or when using a project reference instead of NuGet):
+
+```xml
+<PropertyGroup>
+  <GFrameworkGodotProjectFile>..\project.godot</GFrameworkGodotProjectFile>
+</PropertyGroup>
+```
+
+Or manual `AdditionalFiles` registration:
+
+```xml
+<PropertyGroup>
+  <GFrameworkAutoIncludeGodotProjectFile>false</GFrameworkAutoIncludeGodotProjectFile>
+</PropertyGroup>
+<ItemGroup>
+  <AdditionalFiles Include="project.godot" />
+</ItemGroup>
+```
+
+## Input `project.godot` and `[AutoLoad]` mapping {#usage}
+
+Given a `project.godot` with `[autoload]` and `[input]` sections:
+
+```ini
+[autoload]
+GameRoot="*res://scripts/GameRoot.cs"
+AudioHub="*res://scenes/AudioHub.tscn"
+
+[input]
+move_left={ "deadzone": 0.5, "events": [] }
+jump={ "deadzone": 0.5, "events": [] }
+```
+
+When an AutoLoad points to a `.tscn` scene or a script whose C# type name differs from the AutoLoad key, annotate the `Godot.Node` class with `[AutoLoad("AudioHub")]` so the generated accessor resolves to the exact C# type instead of `Godot.Node`:
+
+```csharp
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.Audio;
+
+[AutoLoad("AudioHub")]
+public partial class AudioHubNode : Node
+{
+    public void PlayClick() { /* ... */ }
+}
+```
+
+## Generated output {#generated-output}
+
+Both generated classes are emitted in `namespace GFramework.Godot.Generated`:
+
+```csharp
+// AutoLoads (simplified)
+namespace GFramework.Godot.Generated;
+
+public static partial class AutoLoads
+{
+    public static global::MyGame.Audio.AudioHubNode AudioHub
+        => GetRequiredNode<global::MyGame.Audio.AudioHubNode>("AudioHub");
+
+    public static bool TryGetAudioHub(out global::MyGame.Audio.AudioHubNode? value)
+        => TryGetNode("AudioHub", out value);
+}
+
+// InputActions (simplified)
+namespace GFramework.Godot.Generated;
+
+public static partial class InputActions
+{
+    public const string MoveLeft = "move_left";
+    public const string Jump = "jump";
+}
+```
+
+Use the generated constants in [Godot InputMap integration](../godot/input.md) and call `AutoLoads.TryGetAudioHub(out var hub)` when code may execute outside an active `SceneTree` (such as unit tests or early tool scripts).
+
+## Attribute options {#options}
+
+Namespace: `GFramework.Godot.SourceGenerators.Abstractions`
+
+| Member | Type | Required | Description |
+| --- | --- | --- | --- |
+| `AutoLoadAttribute(string name)` | `string` | Yes | Exact AutoLoad key declared under `[autoload]` in `project.godot`. Must be non-null and non-whitespace. |
+
+## Constraints and pitfalls {#pitfalls}
+
+::: warning Rebuild after editing `project.godot`
+Godot's Project Settings editor writes changes to `project.godot` on disk. Rebuild the C# project (`dotnet build` or Godot's Build button) after adding, removing, or renaming AutoLoads or InputMap actions so IntelliSense picks up the regenerated members.
+:::
+
+::: warning File name must stay `project.godot`
+`GFrameworkGodotProjectFile` can point to a different relative folder, but the file name itself must remain `project.godot` or the generator ignores the file and emits an MSBuild warning.
+:::
+
+## Diagnostics {#diagnostics}
+
+| Diagnostic ID | Severity | Cause | Fix |
+| --- | --- | --- | --- |
+| `GF_Godot_Project_001` | Error | Class marked with `[AutoLoad]` does not derive from `Godot.Node` | Inherit from `Godot.Node` (or a subtype) |
+| `GF_Godot_Project_002` | Warning | Multiple C# types map to the same AutoLoad name; generated accessor falls back to `Godot.Node` | Keep at most one `[AutoLoad("...")]` mapping per AutoLoad key |
+| `GF_Godot_Project_003` | Warning | Two AutoLoad keys normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the AutoLoad keys if you want cleaner identifiers |
+| `GF_Godot_Project_004` | Warning | Two InputMap action names normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the action keys to avoid ambiguity |
+| `GF_Godot_Project_005` | Warning | Duplicate `[autoload]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
+| `GF_Godot_Project_006` | Warning | Duplicate `[input]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
+
+## Related pages {#related}
+
+- [Adapt Godot InputMap](../godot/input.md)
+- [Node lookup generator](./get-node-generator.md)
+- [Source generators overview](./index.md)

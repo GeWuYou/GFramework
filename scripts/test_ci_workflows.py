@@ -761,6 +761,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("artifact_id: ${{ steps.upload.outputs.artifact_id }}", build_block)
         self.assertIn("id: upload", build_block)
         self.assertIn("uses: actions/upload-pages-artifact@v5", build_block)
+        self.assertNotIn("demodrive-ai/llms-txt-action", build_block)
+        self.assertIn("bun run check", build_block)
         self.assertNotIn("actions/deploy-pages@", build_block)
         self.assertNotIn("environment:", build_block)
 

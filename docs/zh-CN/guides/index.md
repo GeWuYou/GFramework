@@ -1,23 +1,32 @@
 ---
-title: "接入指南"
-description: "按功能找到 Core、Game、Godot、ECS 和源码生成器的采用路径。"
+title: "任务速查与接入指南"
+description: "按开发任务定位 Core、CQRS、Game、Gameplay.*、Godot 4.8、联机网络、Arch ECS 与静态分析器的公开入口，并将文档固定到发布标签。"
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Analyzers"]
+host: ".NET 8/9/10 & Godot 4.8 .NET"
+key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "IStorageBackup", "VersionedDocumentStore", "SaveRepository", "GodotGameHost", "IGodotUiLifecycle", "ArchRuntime"]
+difficulty: "intermediate"
 ---
 
-# 接入指南 {#overview}
+# 任务速查与接入指南 {#overview}
+
+从具体的开发任务出发，快速定位所需安装的 NuGet 包、公开入口以及可运行的仓库示例。
 
 ## 按任务查找接入方式 {#tasks}
 
 | 任务 | 包与运行宿主 | 公开入口与示例 |
 | --- | --- | --- |
-| 在普通 .NET 应用中启动、停止服务 | 控制台应用或 Worker 安装 `GeWuYou.GFramework.Core` | `Architecture.InitializeAsync`、`DestroyAsync` 和 `AddComponent`。[仅使用 Core 的程序](../core/architecture.md#core-only) · [MinimalApp 示例工程](../../../Samples/MinimalApp) |
-| 保留存档原始字节并安全替换文件 | .NET 游戏或工具安装 `GeWuYou.GFramework.Game`，使用 Godot 原生路径时安装 `GeWuYou.GFramework.Godot` | `IStorageBackup.ReadSnapshotAsync` 和 `WriteSnapshotAsync`。[快照与安全写入示例](../game/storage.md#snapshots) · [版本化存档教程](../tutorials/save-system.md) · [Godot 存储路径](../godot/storage.md) · [保存与恢复冒烟示例](../../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
-| 注册 Godot 强类型页面，在关闭或退出场景树时释放订阅 | Godot .NET 工程安装 `GeWuYou.GFramework.Godot` | `RegisterGodotScene<TControl, TArgs>` 和 `IGodotUiLifecycle`。[页面注册与订阅示例](../godot/ui.md#page-subscriptions) · [Godot 原生示例](../../../Samples/GodotIntegration/GettingStarted) |
-| 推进固定步、加载内嵌规则或计算网格距离 | 独立 .NET 8+ 模块 Gameplay.Timing、Gameplay.Common、Gameplay.Grid | [时钟策略与规则读取](../core/utility.md) |
-| 保护进度文件，确认后重建 | Game | [按读取结果保存](../game/storage.md) |
-| 装配 Godot 宿主与隔离验收 | Godot | [运行时注册与截图](../godot/architecture.md) |
-| 构造音效、配置总线、绑定按钮 | Godot | [音频与设置](../godot/setting.md) · [按钮反馈](../godot/ui.md) |
-| 失效图集元数据与变体 | Godot | [资源缓存](../godot/resource.md) |
-| 判断握手和重连状态 | Godot.Networking | [联机接入](../networking/index.md) |
+| 在普通 `.NET` 应用中启动、停止服务 | 控制台、Worker 或测试宿主安装 `GeWuYou.GFramework.Core` | `Architecture.InitializeAsync`、`DestroyAsync`、`AddComponent<T>`。[仅使用 Core 的程序](../core/architecture.md#core-only) · [MinimalApp 示例工程](../../../Samples/MinimalApp) |
+| 使用带 DI 作用域的强类型命令、查询、通知与流 | `GeWuYou.GFramework.Cqrs` + `GeWuYou.GFramework.Cqrs.SourceGenerators` | `ICqrsRuntime`、`IRequest<TResponse>`、`IPipelineBehavior<TRequest, TResponse>`。[CQRS 管道指南](../core/cqrs.md#pipeline) |
+| 加载 Schema 校验的 YAML 配置、DLC 内容包或代码模组 | `GeWuYou.GFramework.Game`（按需叠加 `Game.SourceGenerators` / `Game.Harmony`） | 强类型配置加载器、`ContentPack`、Harmony 补丁桥接。[类型化游戏配置](../game/config-system.md) · [DLC 与资料型模组](../game/content-packs.md) · [代码模组与 Harmony](../game/code-mods.md) |
+| 保留存档原始字节、防止写入损坏并在确认后提交迁移 | `GeWuYou.GFramework.Game`（使用 Godot 原生 `user://` 路径时安装 `GeWuYou.GFramework.Godot`） | `IStorageBackup.ReadSnapshotAsync`、`WriteSnapshotAsync`、`VersionedDocumentStore<T>`、`SaveRepository<TSaveData>`。[快照与安全写入](../game/storage.md#snapshots) · [版本化存档教程](../tutorials/save-system.md) · [Godot 存储路径](../godot/storage.md) · [保存与恢复冒烟源码](../../../Samples/DodgeTheCreeps.Advanced/GameApplication.PersistenceSmoke.cs) |
+| 管理游戏场景切换、分层 UI 页面与确认对话框 | `GeWuYou.GFramework.Game`（引擎无关）或 `GeWuYou.GFramework.Godot` | 场景路由、UI 路由与对话框栈。[场景路由](../game/scene.md) · [UI 路由与对话框](../game/ui.md) |
+| 计算属性加成、推进固定步长、读取内嵌 JSON 规则或网格距离 | 独立 `.NET` 8/9/10 包：`Gameplay.Stats`、`Gameplay.Timing`、`Gameplay.Common`、`Gameplay.Grid` | 零 DI 与引擎依赖。[独立玩法规则包总览](../game/gameplay-packages.md) · [游戏属性求值（Stats）](../game/gameplay-stats.md) · [通用工具与时钟](../core/utility.md) |
+| 装配 Godot 4.8 宿主、主线程调度与隔离验收运行 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | `GodotGameHost`、`IGameDispatcher`、`GodotHostLifecycle`。[宿主装配与截图验收](../godot/architecture.md) · [Godot 最小接入教程](../tutorials/godot-integration.md) |
+| 注册 Godot 强类型页面并在关闭或退出场景树时释放订阅 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | `RegisterGodotScene<TControl, TArgs>`、`IGodotUiLifecycle`。[页面注册与订阅示例](../godot/ui.md#page-subscriptions) · [Godot 原生示例](../../../Samples/GodotIntegration/GettingStarted) |
+| 配置音频总线、玩家设置、按钮反馈与图集资源缓存失效 | `GeWuYou.GFramework.Godot`（`net10.0`，Godot 4.8 `.NET`） | 音频/设置适配、图集与变体缓存失效。[音频与设置](../godot/setting.md) · [按钮反馈](../godot/ui.md) · [资源缓存](../godot/resource.md) |
+| 基于 ENet 或 Steamworks 构建带主机席位权威的多人联机 | `GeWuYou.GFramework.Networking` + `GeWuYou.GFramework.Godot.Networking`（`net10.0`）和/或 `GeWuYou.GFramework.Networking.Steam`（`net8.0+`） | 席位权威、零反射 JSON 编解码、ENet 对等适配器、Steam 传输与大厅平台。[联机网络与传输适配](../networking/index.md) · [联机同步实践](../best-practices/multiplayer.md) |
+| 运行带三阶段更新与宿主线程调度的 Arch ECS 系统 | `GeWuYou.GFramework.Ecs.Arch`（`net8.0+`） | `ArchEcsModule`、`ArchRuntime`、`AddArch(..., hostContext)`。[Arch ECS 接入](../ecs/arch.md) |
+| 在编译期约束文件规模、命名空间分层、组合根边界与句柄释放 | `GeWuYou.GFramework.Analyzers`（仅消费项目，零运行时依赖） | 通过 `.editorconfig` 配置 `GF_Size_*`、`GF_Arch_*`、`GF_Life_*`、`GF_Config_*`。[静态分析器指南](../analyzers/index.md) |
 
 ## 将指南固定到依赖版本 {#pinning}
 
@@ -46,26 +55,25 @@ description: "按功能找到 Core、Game、Godot、ECS 和源码生成器的采
 
 ## 按模块浏览 {#modules}
 
-| 任务 | 指南 |
+| 模块 | 指南 |
 | --- | --- |
-| 组织服务与应用生命周期 | [Core](../core/index.md) |
-| 处理请求与通知 | [CQRS](../core/cqrs.md) |
-| 管理内容、存档、场景和 UI | [Game](../game/index.md) |
-| 把框架服务接入原生节点 | [Godot](../godot/index.md) |
-| 运行面向实体的系统 | [Arch ECS](../ecs/index.md) |
-| 在构建时生成胶水代码 | [源码生成器](../source-generators/index.md) |
+| 应用装配、DI、事件总线、状态、协程、资源租约 | [Core 基础框架](../core/index.md) |
+| 强类型请求、通知、流与 DI 管道行为 | [CQRS](../core/cqrs.md) |
+| 配置、内容包、代码模组、存档、场景、UI 与 `Gameplay.*` | [Game 业务与玩法系统](../game/index.md) |
+| Godot 4.8 `.NET` 宿主、场景、UI、输入、信号、资源与设置 | [Godot 4.8 集成](../godot/index.md) |
+| 主机席位权威、JSON 编解码、ENet 与 Steamworks 传输/大厅 | [联机网络与传输适配](../networking/index.md) |
+| 原生 Arch ECS 生命周期与帧性能快照 | [Arch ECS](../ecs/index.md) |
+| 编译期枚举、配置、CQRS 与 Godot 代码生成 | [源码生成器](../source-generators/index.md) |
+| 编译期规模、分层、组合根与生命周期静态规则 | [静态分析器](../analyzers/index.md) |
+| 配套 VS Code 配置工具与 Python Godot 开发工具集 | [开发工具集](../tools/index.md) |
 
-查看[可运行示例](../tutorials/index.md)，或在出现问题时查阅[故障排查](../troubleshooting.md)。
+查看[可运行示例](../tutorials/index.md)、阅读[AI 辅助开发与爬取接入](../ai-docs.md)，或在排查异常时查阅[故障排查](../troubleshooting.md)。
 
 ## 独立开发工具 {#game-tools}
 
-[Godot 游戏开发工具](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools) 只需 Python 3.11 及以上版本。
-在该工具目录执行以下命令，把固定版本的源码和校验清单安装到已有 dev.py 的工程，并检查文件是否一致。
+GFramework 提供两套与 C# 运行时包完全解耦的配套开发工具：
 
-~~~bash
-python3 vendor.py /path/to/game/scripts --version 1.0.1
-python3 vendor.py /path/to/game/scripts --version 1.0.1 --check
-~~~
+- **Godot 游戏开发工具（`tools/gframework-game-tools`）**：基于 Python 3.11+ 标准库的独立工具集，可直接 vendor 到游戏仓库，覆盖固定版本的 `.NET`/Godot 工具链解析、Linux Xvfb 隔离截图与 UI 可读性审计、导出版本盖章、多域 `.po` 本地化校验以及快照发布。
+- **VS Code 配置工具（`gframework-config-tool`）**：面向游戏配置表的可视化 JSON Schema + YAML 编辑器。
 
-用户工程自行指定缓存名、导出预设和冒烟标记。升级前检查版本差异和多余模块，保留受版本控制的配置和许可证。
-进程清理需要 Windows 进程句柄或支持 pidfd 的 Linux 环境，无法确认身份时停止操作并保留运行记录。
+当前 vendor 安装命令、SHA-256 清单校验及模块说明请参见[开发工具集](../tools/index.md)，或浏览[工具源码目录](https://github.com/GeWuYou/GFramework/tree/main/tools/gframework-game-tools)。

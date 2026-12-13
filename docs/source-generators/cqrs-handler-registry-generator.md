@@ -1,33 +1,66 @@
 ---
-title: "Generate a CQRS handler registry"
-description: "Install the runtime and generator in the handler project and register handlers from the host."
+title: "CQRS handler registry generator"
+description: "Discover CQRS request, notification, and stream handlers at compile time with zero-reflection invocation descriptors."
+packages:
+  - "GeWuYou.GFramework.Cqrs.SourceGenerators"
+  - "GeWuYou.GFramework.Cqrs"
+  - "GeWuYou.GFramework.Cqrs.Abstractions"
+host: "any-dotnet"
+key_apis:
+  - "CqrsRegistration.CreateRegistry"
+  - "ICqrsHandlerRegistry"
+  - "IRequestHandler<TRequest, TResponse>"
+  - "INotificationHandler<TNotification>"
+  - "IStreamRequestHandler<TRequest, TResponse>"
+difficulty: "intermediate"
 ---
 
-# Generate a CQRS handler registry {#overview}
+# CQRS handler registry generator {#overview}
+
+The CQRS handler registry generator scans concrete, non-generic handler types in the current assembly at compile time and emits an `ICqrsHandlerRegistry` implementation alongside strongly typed request and stream invoker descriptors.
+
+Instead of scanning assemblies with reflection at startup or constructing generic `MethodInfo` delegates on the hot path, `GFramework.Cqrs` registers handlers and dispatches calls directly through the generated registry.
+
+```mermaid
+flowchart LR
+    H["Handler Classes (IRequestHandler / INotificationHandler / IStreamRequestHandler)"] --> GEN["CqrsHandlerRegistryGenerator"]
+    GEN --> FILE["CqrsHandlerRegistry.g.cs (internal)"]
+    FILE --> REG["CqrsRegistration.CreateRegistry()"]
+    REG --> DI["services.AddCqrsHandlers(registry)"]
+    FILE --> INV["Typed Request & Stream Invoker Descriptors"]
+    INV --> DISP["Zero-Reflection Dispatch"]
+```
 
 ## Install packages {#install}
 
-Run both commands from the project that declares the handlers:
+Install both the runtime and the source generator in every project that declares CQRS handlers:
 
 ```bash
 dotnet add package GeWuYou.GFramework.Cqrs
 dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 ```
 
-`GFramework.Cqrs` supplies the registry interface and attribute the generator needs. It also brings in `GFramework.Cqrs.Abstractions`, which defines `IRequestHandler<,>`, `INotificationHandler<>`, and `IStreamRequestHandler<,>`. A shared project that declares only messages can reference the abstractions package directly.
+`GeWuYou.GFramework.Cqrs` supplies the runtime registry contracts (`ICqrsHandlerRegistry`, `CqrsHandlerRegistryAttribute`, invoker descriptors) required by the generator and brings in `GeWuYou.GFramework.Cqrs.Abstractions` (`IRequestHandler<TRequest, TResponse>`, `INotificationHandler<TNotification>`, `IStreamRequestHandler<TRequest, TResponse>`).
+
+A shared contracts library that declares only message records (requests/notifications) needs only `GeWuYou.GFramework.Cqrs.Abstractions`.
 
 ## Register handlers {#register}
 
-When the host and handlers are in the same project, use the generated factory in the composition root:
+When the host and handlers live in the same project, call the generated `CqrsRegistration.CreateRegistry()` factory in your composition root:
 
 ```csharp
+using GFramework.Cqrs;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddCqrsRuntime();
 services.AddCqrsHandlers(
     GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry());
 ```
 
 ## Register from a separate library {#separate-library}
 
-Add a project reference from the host to the handler library. The generated factory is internal to the handler assembly. Expose a public method in that library to register its handlers:
+Because the generated registry type and `CqrsRegistration` factory are `internal` to the handler assembly, expose a public registration facade in each handler library:
 
 ```csharp
 using GFramework.Cqrs;
@@ -43,6 +76,44 @@ public static class HandlerRegistration
 }
 ```
 
-Import `MyGame.Handlers` in the host. Call `services.AddCqrsRuntime()` and `HandlerRegistration.AddHandlers(services)` in the host before building the provider. The handler library's reference to `GFramework.Cqrs` supplies the runtime transitively to the host.
+Reference the handler library from your host and wire both the runtime and the library facade before building the service provider:
 
-Use `AddCqrsHandlersFromAssembly` for dynamically loaded assemblies or a generated registry that requires reflection fallback. Run the [CQRS pipeline example](../core/cqrs.md#pipeline) to verify dispatch and scoping.
+```csharp
+services.AddCqrsRuntime();
+MyGame.Handlers.HandlerRegistration.AddHandlers(services);
+```
+
+## What the generator emits {#generated-output}
+
+When an assembly contains at least one concrete closed handler implementing `IRequestHandler<,>`, `INotificationHandler<>`, or `IStreamRequestHandler<,>`, the generator emits `CqrsHandlerRegistry.g.cs`:
+
+- Assembly-level `[assembly: CqrsHandlerRegistryAttribute(typeof(GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]` so `AddCqrsHandlersFromAssembly(...)` can also discover the generated registry without full reflection scanning.
+- `internal sealed class __GFrameworkGeneratedCqrsHandlerRegistry` implementing `ICqrsHandlerRegistry`, `ICqrsRequestInvokerProvider`, `IEnumeratesCqrsRequestInvokerDescriptors`, `ICqrsStreamInvokerProvider`, and `IEnumeratesCqrsStreamInvokerDescriptors`.
+- Static bridge methods (`InvokeRequestHandler0`, `InvokeStreamHandler0`, ...) that cast and invoke each handler directly without runtime delegate compilation.
+- `internal static class CqrsRegistration` with `CreateRegistry()`.
+- Optional `[assembly: CqrsReflectionFallbackAttribute(...)]` metadata when an inaccessible or exotic handler shape requires targeted runtime recovery.
+
+::: info Empty handler projects
+If a project has no concrete CQRS handler classes (or does not reference `GeWuYou.GFramework.Cqrs`), the generator skips emitting `CqrsHandlerRegistry.g.cs` so no unused types are added.
+:::
+
+## Reflection fallback & dynamic assemblies {#fallback}
+
+Use `services.AddCqrsHandlersFromAssembly(assembly)` when loading plugin/mod assemblies dynamically at runtime or when a handler shape triggers assembly-level fallback metadata. When the target assembly was compiled with `GeWuYou.GFramework.Cqrs.SourceGenerators`, `AddCqrsHandlersFromAssembly` automatically prefers its `[assembly: CqrsHandlerRegistryAttribute]` before falling back to reflection.
+
+::: warning Open-generic and abstract handlers
+The generator intentionally ignores `abstract` types and open-generic handler declarations (such as `class GenericHandler<T> : IRequestHandler<...>`). Register open-generic handlers explicitly in DI if your application uses them.
+:::
+
+## Diagnostics {#diagnostics}
+
+| Diagnostic ID | Severity | Cause | Fix |
+| --- | --- | --- | --- |
+| `GF_Cqrs_001` | Error | One or more handlers require reflection fallback metadata, but `CqrsReflectionFallbackAttribute` is missing or incompatible in the referenced `GFramework.Cqrs` runtime | Upgrade `GeWuYou.GFramework.Cqrs` to match `GeWuYou.GFramework.Cqrs.SourceGenerators` |
+| `GF_Cqrs_002` | Error | Referenced `GFramework.Cqrs` runtime does not expose the typed invoker descriptor factory signatures required by the generator | Upgrade `GeWuYou.GFramework.Cqrs` and `GeWuYou.GFramework.Cqrs.SourceGenerators` together to matching versions |
+
+## Related pages {#related}
+
+- [CQRS requests, notifications, and streams](../core/cqrs.md)
+- [Dependency injection](../core/ioc.md)
+- [Source generators overview](./index.md)

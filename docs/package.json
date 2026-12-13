@@ -2,12 +2,14 @@
   "dependencies": {},
   "devDependencies": {
     "@types/node": "^25.2.3",
+    "mermaid": "^12.4.1",
     "vitepress": "^2.0.0-alpha.16",
     "vue": "^3.5.28"
   },
   "scripts": {
     "dev": "vitepress dev",
     "build": "vitepress build",
-    "preview": "vitepress preview"
+    "preview": "vitepress preview",
+    "check": "bun scripts/validate-docs.mjs"
   }
 }

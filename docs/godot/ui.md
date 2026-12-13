@@ -1,54 +1,90 @@
 ---
 title: "Mount Godot UI"
-description: "Open native Control scenes, pass arguments, and confirm dialog results."
+description: "Register native Control PackedScene views, pass typed arguments, manage view-lifetime subscriptions, and use Godot UI motion and readability utilities."
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe"]
+difficulty: "intermediate"
 ---
 
 # Mount Godot UI {#overview}
 
+`GeWuYou.GFramework.Godot` lets you build UI pages, windows, and dialogs with ordinary Godot `Control` scenes (`PackedScene`) while `UiService` owns routing, layering, modal shields, focus restoration, pause integration, and teardown. Views do not need any special base class or generated provider boilerplate.
+
+```mermaid
+flowchart LR
+    Reg["RegisterGodotScene / RegisterGodotDialogScene"] --> Inst["Instantiate PackedScene & Type-Check Root"]
+    Inst --> Bind["Bind Detached Control (Failure -> Free)"]
+    Bind --> Mount["GodotUiRoot.Attach (CanvasLayer + Optional ModalShield)"]
+    Mount --> Open["IGodotUiLifecycle.OpenAsync (Mounted & Hidden)"]
+    Open --> Show["SetVisible(true) & SetActive(true)"]
+    Show --> Close["CloseAsync() or Node._ExitTree()"]
+    Close --> Dispose["GodotUiRoot.Detach -> GodotUiView.DisposeAsync (QueueFree)"]
+```
+
 ## Create the host {#host}
 
-Add `GodotUiRoot` to the scene tree on the engine thread. Create `UiService` with the host's `IGameDispatcher`, and register routes and native view factories in `UiRegistry`. Share one pause manager with the UI if you use pause menus.
+Add `GodotUiRoot` to the scene tree on the Godot main thread before constructing `UiService`. Pass the host's `IGameDispatcher` to `UiService`, register routes and native view factories in `UiRegistry`, and share the same `PauseStackManager` if any route pauses gameplay while visible.
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
-Use `RegisterGodotScene<TControl, TArgs>` to bind data to a typed `PackedScene` root. In the quick start, `root.PageScene` is an exported scene reference and the callback receives a `QuickStartPage`.
+Use `RegisterGodotScene<TControl, TArgs>` to bind typed arguments and callbacks to a `PackedScene` whose root inherits `TControl`. In the quick start, `root.PageScene` is an exported `PackedScene` and the callback receives a `QuickStartPage`:
 
 ```csharp
 routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.PageScene, (page, _, _) =>
     page.Configure(resources.Get("welcome"), root.RequestConfirmation));
 ```
 
-You can also infer both types from a callback such as `(QuickStartPage page, int args, UiViewContext context) => …`. For routes without opening arguments (`UiRoute`), use `RegisterGodot`, `RegisterGodotScene(route, scene, bind)`, or `RegisterGodotScene<TControl>(route, scene, bind)` without placeholder arguments. For `PackedScene`-backed dialogs (`UiDialogRoute<TResult>` or `UiDialogRoute<TArgs, TResult>`), use `RegisterGodotDialogScene`.
+Choose the registration overload that matches your route shape:
 
-Use `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `PulseHighlight`) after controls enter the scene tree (for example in `_Ready` or `IGodotUiLifecycle.OpenAsync`, rather than in pre-mount scene binding callbacks). Pass either the `reducedMotion` flag or a shared `GodotUiMotionOptions` (`new GodotUiMotionOptions { ReducedMotion = reducedMotion }`); when `ReducedMotion` is enabled, tweens are skipped and controls settle immediately into their resting state.
+| Route Type | `PackedScene` Helper | Code-Factory Helper |
+| --- | --- | --- |
+| Parameterless `UiRoute` | `RegisterGodotScene(route, scene, bind)` or `RegisterGodotScene<TControl>(route, scene, bind)` | `RegisterGodot(route, create)` |
+| Typed `UiRoute<TArgs>` | `RegisterGodotScene<TArgs>(route, scene, bind)` or `RegisterGodotScene<TControl, TArgs>(route, scene, bind)` | `RegisterGodot<TArgs>(route, create)` |
+| Parameterless `UiDialogRoute<TResult>` | `RegisterGodotDialogScene<TResult>(route, scene, bind)` or `RegisterGodotDialogScene<TControl, TResult>(route, scene, bind)` | `RegisterGodotDialog<TResult>(route, create)` |
+| Typed `UiDialogRoute<TArgs, TResult>` | `RegisterGodotDialogScene<TArgs, TResult>(route, scene, bind)` or `RegisterGodotDialogScene<TControl, TArgs, TResult>(route, scene, bind)` | `RegisterGodotDialog<TArgs, TResult>(route, create)` |
 
-The factory checks the root type each time it instantiates the scene. It runs the callback while the root is detached and frees the new node if the type check or binding fails. Use `_Ready` or `IGodotUiLifecycle.OpenAsync` for work that requires a mounted node. After binding, leave the node detached so the UI service can mount and dispose it.
+You can also let the compiler infer both type arguments by typing the callback parameters, for example `(QuickStartPage page, int args, UiViewContext context) => ...`.
+
+::: warning Pre-Mount Binding Rules
+The factory validates the instantiated root type on every open and runs the binding callback **while the node is still detached**. If the root type does not match or the callback throws, the factory frees the new node immediately.
+- Do **not** start `Tween`s or call `GodotUiMotion` inside the pre-mount binding callback; move tree-dependent work to `_Ready` or `IGodotUiLifecycle.OpenAsync`.
+- Leave the bound node detached so `GodotUiRoot` and `GodotUiView` own mounting and disposal.
+:::
 
 ## Open a page or dialog {#navigation}
 
-Build views from regular `Control` scenes. Pages receive arguments and actions and can close themselves through `UiViewContext`. A dialog uses its context to complete a typed result.
+Build views from regular `Control` scenes. Pages receive arguments and actions and can close themselves through `UiViewContext`. Dialogs receive `UiDialogContext<TResult>` to complete a typed result (`CompleteAsync(result)`) or dismiss (`CloseAsync()`).
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
+
+Use `GodotUiInputBridge` to route unhandled native cancel input (`ui_cancel` by default) to `IUiService.DispatchActionAsync(UiInputAction.Cancel)`, with an optional `UnhandledCancelAsync` fallback (for example opening a pause menu during gameplay). `GodotUiInputBridge` sets `ProcessMode = ProcessModeEnum.Always` so cancel navigation still works while gameplay is paused.
 
 ## View lifecycle {#view-lifecycle}
 
 <span id="可选生命周期"></span>
 
-Implement `IGodotUiLifecycle` to prepare state in `OpenAsync` and release application subscriptions in `CloseAsync`. The view is mounted and hidden when it opens. Its lease handles node cleanup.
+Implement `IGodotUiLifecycle` on a `Control` script when a view needs async preparation or event subscriptions bounded to its open lifetime:
+- **`OpenAsync(CancellationToken)`**: Runs after the `Control` is mounted into `GodotUiRoot` and while it is still hidden. `GodotUiView` resolves `ProcessMode` automatically (`Always` when `UiRouteOptions.ContinueProcessingWhenPaused` is `true`, otherwise `Pausable` for `Inherit` controls) before invoking `OpenAsync`.
+- **`CloseAsync(CancellationToken)`**: Runs before `GodotUiRoot.Detach` removes the view. Unsubscribe from application events here.
+- **`IGodotUiActivation` (optional)**: Implement `OnActivated()` / `OnDeactivated()` to react when a view becomes topmost or is covered by a higher window, without mutating authored `MouseFilter` or `FocusMode` (which `GodotUiView.SetActive` saves and restores automatically).
 
 <a id="page-subscriptions" name="page-subscriptions"></a>
 
 ## Subscribe while a typed page is open
 
-Install `GeWuYou.GFramework.Godot` in a Godot .NET project. In the host described above, use a [`PackedScene` with a `ScorePage` root](../../Samples/GodotIntegration/GettingStarted/ScorePage.tscn). Keep the page's event producer on the Godot thread, or dispatch its updates to that thread before touching a `Control`.
-
-See [`ScorePage` script](../../Samples/GodotIntegration/GettingStarted/ScorePage.cs).
+In a Godot .NET project using `GeWuYou.GFramework.Godot`, attach a `Control` script such as [`ScorePage`](../../Samples/GodotIntegration/GettingStarted/ScorePage.cs) to a [`PackedScene`](../../Samples/GodotIntegration/GettingStarted/ScorePage.tscn). Keep the event producer on the Godot thread, or dispatch updates to that thread before modifying any `Control`.
 
 <<< ../../Samples/GodotIntegration/GettingStarted/ScorePage.cs{csharp}
 
-In the composition root, register that scene as `scoreScene`. Create the host's `UiService` with this registry, mounted root, and dispatcher. The binding callback only stores the typed data. The mounted page subscribes during `OpenAsync` and owns the returned `IDisposable`. Both the service's `CloseAsync` callback and the node's `_ExitTree` release it safely, even when both run.
+In the composition root, register `scoreScene` with `UiRegistry`. The binding callback only stores the typed event and initial argument. After mounting, `OpenAsync` subscribes and stores the returned `IDisposable`. Both `CloseAsync` and `_ExitTree` call `ReleaseSubscription()` idempotently, so cleanup stays safe even if both run.
 
 ```csharp
+using GFramework.Core.Events;
+using GFramework.Game.Abstractions.UI;
+using GFramework.Game.UI;
+using GFramework.Godot.UI;
+
 var scoreChanged = new Event<int>();
 var scoreRoute = new UiRoute<int>("score");
 var routes = new UiRegistry();
@@ -56,13 +92,54 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
     (page, score, _) => page.Configure(scoreChanged, score));
 ```
 
-Run at least two open, update, and close cycles with the same route and event. Check the initial argument and the display after each update. Await `ui.CloseAsync(handle)`, check that the listener count returns to zero, and trigger another event to confirm the closed page receives no update. Run these scenarios in the [native smoke example](../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs).
+To verify subscription hygiene (as exercised in the [native smoke example](../../Samples/GodotIntegration/GettingStarted/QuickStartSmoke.cs)):
+- Run at least two open → update → close cycles with the same route and `Event<int>` instance; confirm the listener count returns to zero after `await ui.CloseAsync(handle)` and closed pages receive no subsequent updates.
+- Navigating back from the page shares the same cleanup boundary as closing the handle. Pushing another page may hide this page while retaining it in history; its subscription remains active until the page actually closes.
+- During host shutdown, always await `ui.StopAsync()` before removing `GodotUiRoot` or quitting so service state and the scene tree stay aligned (direct subtree removal also releases subscriptions via `_ExitTree` as a safety net).
 
-- Navigating back from the page has the same cleanup boundary as closing the handle. Pushing another page can hide this one while retaining it in history. Its open-lifetime subscription stays active until it actually closes.
-- With the page open, have the host await `ui.StopAsync()` before removing the mount root or quitting. The listener count returns to zero. In a separate disposable run, removing the mount subtree directly should also drop the listener via `_ExitTree`. Use the service to manage navigation and shutdown so its state and the scene tree stay aligned.
+## Motion, feedback, overlays, and readability utilities {#ui-utilities}
 
-Use `GodotUiInputBridge` to dispatch semantic actions from Godot. Await UI shutdown before removing the mount root. See [the integration tutorial](../tutorials/godot-integration.md) for the full interaction.
+### Accessible UI motion (`GodotUiMotion`)
 
-## Button feedback
+Call `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `PulseHighlight`, `CancelAndRestore`) **after** controls enter the scene tree (in `_Ready` or `IGodotUiLifecycle.OpenAsync`). Pass either a `reducedMotion` boolean or a shared `GodotUiMotionOptions` (`new GodotUiMotionOptions { ReducedMotion = reducedMotion }`):
+- When `ReducedMotion` is `true` (or effective duration `<= 0`), no `Tween` is created and controls settle immediately into their clear resting state for accessibility and deterministic smoke tests.
+- Call `GodotUiMotion.CancelAndRestore(control)` to stop an in-flight entrance tween and restore the control's resting position, scale, and modulate cleanly.
 
-GodotButtonFeedback.Attach returns the existing binding when called again. Dispose it to reconfigure the button. GodotSurfaceMotion tracks hover and sweep independently during a single tree lifetime.
+### Button and shader surface feedback (`GodotButtonFeedback` & `GodotSurfaceMotion`)
+
+- **`GodotButtonFeedback.Attach(button, hoverScale, pressedScale, reducedMotion, render)`**: Binds hover, focus, and press feedback to a `BaseButton` on the main thread. Calling `Attach` again on the same button returns the existing instance — `Dispose()` it first before reconfiguring parameters. Supply a `render(hovered, focused, pressed)` callback to drive custom visuals while preserving the button's hit area. Call `Reset()` when the player toggles reduced motion.
+- **`GodotSurfaceMotion`**: Binds independent `StartSweep(...)` (shader sweep phase) and `TweenHover(...)` tracks to a `Control`'s current scene-tree lifetime. Use a per-control `ShaderMaterial` instance so tweens do not mutate shared materials, and create a new `GodotSurfaceMotion` if the control re-enters the tree.
+
+### Transition curtains, FPS overlay, and readability probe
+
+- **`GodotSceneTransitionCurtain`**: Full-screen transition `CanvasLayer` supporting automatic shader progress driving via `ShaderProgressParameter` and static full-curtain rendering via `ShowPreview(showTip)` for visual verification. See [Mount Godot scenes](./scene.md#transition-curtain) for full usage.
+- **`GodotFpsOverlay`**: Zero-idle-overhead top-level `CanvasLayer` (`Layer = 120` by default) that disables `_Process` when hidden and refreshes at `UpdateIntervalSeconds` (default `0.25s`) when `IsOverlayVisible = true`. Bind `IsOverlayVisible` directly to your settings toggle.
+- **`GodotUiReadabilityProbe` & `UiReadabilityOptions`**: Inspects a live Godot `Control` subtree and rendered `Viewport` framebuffer for blank frames, non-ancestor overlaps, viewport clipping, label truncation, unlocalized keys or forbidden terms, undersized button hit targets, HUD screen ratio, and WCAG 2.1 pixel contrast. Call `GodotUiReadabilityProbe.WriteManifest(outputDir, resolution, screens)` to emit a standardized `audit_manifest.json` compatible with `gframework_game_tools.audit`.
+
+::: tip Keep Readability Audits Deterministic
+Run `GodotUiReadabilityProbe.InspectScreen` after awaiting `GodotAcceptance.WaitFramesAsync` (or `RenderingServer.FramePostDraw`) with `ReducedMotion = true` so mid-animation fade-ins do not cause false low-contrast or blank-frame errors.
+:::
+
+## Key APIs & Contracts
+
+| Type | Namespace | Threading | Ownership / Disposal |
+| --- | --- | --- | --- |
+| `GodotUiRoot` | `GFramework.Godot.UI` | Godot main thread | Mounted by host; stop `UiService` before freeing. |
+| `GodotUiView` | `GFramework.Godot.UI` | Godot main thread | Owned lease around `Control`; `DisposeAsync()` calls `QueueFree()`. |
+| `GodotUiRegistrationExtensions` | `GFramework.Godot.UI` | Composition root (factory runs on main thread) | Frees detached node on type mismatch or bind failure. |
+| `IGodotUiLifecycle` | `GFramework.Godot.UI` | Godot main thread | Optional interface on `Control` scripts for `OpenAsync` / `CloseAsync`. |
+| `GodotUiInputBridge` | `GFramework.Godot.UI` | Godot main thread (`ProcessMode.Always`) | Node child on host; delegates actions through `RunAction`. |
+| `GodotUiMotion` | `GFramework.Godot.UI` | Godot main thread (in-tree controls) | Static helper; respects `ReducedMotion`. |
+| `GodotButtonFeedback` | `GFramework.Godot.UI` | Godot main thread | Disposable binding cached per `BaseButton`; resets on `TreeExiting`. |
+| `GodotSurfaceMotion` | `GFramework.Godot.UI` | Godot main thread | Disposable per tree lifetime; auto-disposes on `TreeExiting`. |
+| `GodotFpsOverlay` | `GFramework.Godot.UI` | Godot main thread (`ProcessMode.Always`) | Self-managed `CanvasLayer`; zero `_Process` cost when hidden. |
+| `GodotUiReadabilityProbe` | `GFramework.Godot.Testing` | Godot main thread | Static analyzer; disposes internally captured `Image`. |
+
+## Next Steps
+
+<NextStepCards :columns="2" :items='[
+  { "title": "Minimal Godot Integration Tutorial", "description": "Walk through QuickStartArchitecture, QuickStartConfirm, and the quickstart smoke test.", "href": "/tutorials/godot-integration", "badge": "Tutorial" },
+  { "title": "Mount Godot Scenes", "description": "Connect PackedScene gameplay worlds, transition curtains, and startup splash overlays.", "href": "/godot/scene", "badge": "Scenes" },
+  { "title": "Pause the Godot Scene Tree", "description": "Coordinate nested pause and settings routes with GodotPauseHandler.", "href": "/godot/pause", "badge": "Pause" },
+  { "title": "Adapt Godot InputMap", "description": "Connect semantic actions and player-customizable keybindings.", "href": "/godot/input", "badge": "Input" }
+]' />

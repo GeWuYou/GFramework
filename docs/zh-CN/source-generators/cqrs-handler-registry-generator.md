@@ -1,33 +1,66 @@
 ---
-title: "生成 CQRS 处理器注册表"
-description: "在处理器项目安装运行时和生成器，并从宿主完成处理器注册。"
+title: "CQRS 处理器注册表生成器"
+description: "在编译期发现 CQRS 请求、通知与流处理器并生成零反射调用描述符。"
+packages:
+  - "GeWuYou.GFramework.Cqrs.SourceGenerators"
+  - "GeWuYou.GFramework.Cqrs"
+  - "GeWuYou.GFramework.Cqrs.Abstractions"
+host: "any-dotnet"
+key_apis:
+  - "CqrsRegistration.CreateRegistry"
+  - "ICqrsHandlerRegistry"
+  - "IRequestHandler<TRequest, TResponse>"
+  - "INotificationHandler<TNotification>"
+  - "IStreamRequestHandler<TRequest, TResponse>"
+difficulty: "intermediate"
 ---
 
-# 生成 CQRS 处理器注册表 {#overview}
+# CQRS 处理器注册表生成器 {#overview}
+
+CQRS 处理器注册表生成器在编译期扫描当前程序集中所有具体、非泛型的处理器类型，生成 `ICqrsHandlerRegistry` 实现以及强类型请求/流式调用描述符。
+
+`GFramework.Cqrs` 可直接通过生成的注册表完成 DI 注册与分发，无需在启动时通过反射遍历程序集，也无需在热路径上动态构建泛型委托。
+
+```mermaid
+flowchart LR
+    H["处理器类 (IRequestHandler / INotificationHandler / IStreamRequestHandler)"] --> GEN["CqrsHandlerRegistryGenerator"]
+    GEN --> FILE["CqrsHandlerRegistry.g.cs (internal)"]
+    FILE --> REG["CqrsRegistration.CreateRegistry()"]
+    REG --> DI["services.AddCqrsHandlers(registry)"]
+    FILE --> INV["强类型请求与流调用描述符"]
+    INV --> DISP["零反射分发调用"]
+```
 
 ## 安装包 {#install}
 
-在声明处理器的项目目录执行这两条命令：
+在每个声明 CQRS 处理器的项目中同时安装运行时与源码生成器包：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Cqrs
 dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 ```
 
-`GFramework.Cqrs` 提供生成器需要的注册表接口和特性，同时带入定义 `IRequestHandler<,>`、`INotificationHandler<>` 和 `IStreamRequestHandler<,>` 的 `GFramework.Cqrs.Abstractions`。仅声明消息的共享项目可以直接引用契约包。
+`GeWuYou.GFramework.Cqrs` 提供生成器所需的运行时注册契约（`ICqrsHandlerRegistry`、`CqrsHandlerRegistryAttribute`、调用描述符），并自动引入 `GeWuYou.GFramework.Cqrs.Abstractions`（包含 `IRequestHandler<TRequest, TResponse>`、`INotificationHandler<TNotification>`、`IStreamRequestHandler<TRequest, TResponse>`）。
+
+如果某个共享契约项目仅声明消息记录（请求/通知）而不包含处理器实现，只需直接引用 `GeWuYou.GFramework.Cqrs.Abstractions`。
 
 ## 注册处理器 {#register}
 
-宿主与处理器在同一个项目时，在组合根调用生成的工厂：
+当宿主与处理器位于同一项目时，直接在组合根调用生成的 `CqrsRegistration.CreateRegistry()`：
 
 ```csharp
+using GFramework.Cqrs;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddCqrsRuntime();
 services.AddCqrsHandlers(
     GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry());
 ```
 
 ## 注册独立处理器库 {#separate-library}
 
-让宿主引用处理器库。生成的工厂是处理器程序集的内部类型，在该库中开放一个公开方法注册处理器：
+由于生成的注册表类型与 `CqrsRegistration` 工厂方法在处理器程序集中为 `internal`，请在独立处理器库中暴露一个公开注册门面方法：
 
 ```csharp
 using GFramework.Cqrs;
@@ -43,6 +76,44 @@ public static class HandlerRegistration
 }
 ```
 
-在宿主引入 `MyGame.Handlers`，并在构建服务提供程序前调用 `services.AddCqrsRuntime()` 和 `HandlerRegistration.AddHandlers(services)`。宿主通过处理器库的包引用取得 `GFramework.Cqrs` 运行时。
+在宿主项目中引用该处理器库，并在构建服务提供程序前调用运行时与库注册方法：
 
-动态加载程序集或生成的注册表需要反射回退时，使用 `AddCqrsHandlersFromAssembly`。运行 [CQRS 管道示例](../core/cqrs.md#pipeline) 验证消息分发与作用域。
+```csharp
+services.AddCqrsRuntime();
+MyGame.Handlers.HandlerRegistration.AddHandlers(services);
+```
+
+## 生成产物说明 {#generated-output}
+
+当程序集包含至少一个实现 `IRequestHandler<,>`、`INotificationHandler<>` 或 `IStreamRequestHandler<,>` 的具体封闭类型时，生成器会发射 `CqrsHandlerRegistry.g.cs`：
+
+- 程序集级 `[assembly: CqrsHandlerRegistryAttribute(typeof(GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]`，使 `AddCqrsHandlersFromAssembly(...)` 也能优先命中生成注册表。
+- `internal sealed class __GFrameworkGeneratedCqrsHandlerRegistry`，实现 `ICqrsHandlerRegistry`、`ICqrsRequestInvokerProvider`、`IEnumeratesCqrsRequestInvokerDescriptors`、`ICqrsStreamInvokerProvider` 与 `IEnumeratesCqrsStreamInvokerDescriptors`。
+- 静态强类型桥接方法（`InvokeRequestHandler0`、`InvokeStreamHandler0` 等），在分发阶段直接强转并调用处理器，无需运行时反射编译。
+- `internal static class CqrsRegistration` 及其 `CreateRegistry()` 工厂方法。
+- 当遇到不可直接引用或特殊形态的处理器时，按需附带程序集级 `[assembly: CqrsReflectionFallbackAttribute(...)]` 元数据以供运行时定向补全。
+
+::: info 无处理器项目不会生成多余代码
+如果项目未声明任何具体 CQRS 处理器（或未引用 `GeWuYou.GFramework.Cqrs`），生成器会自动跳过发射 `CqrsHandlerRegistry.g.cs`。
+:::
+
+## 反射回退与动态程序集 {#fallback}
+
+对于运行时动态加载的插件/模组程序集，或触发了回退元数据的场景，请使用 `services.AddCqrsHandlersFromAssembly(assembly)`。若目标程序集编译时启用了 `GeWuYou.GFramework.Cqrs.SourceGenerators`，该方法仍会优先使用生成注册表，仅对必要类型执行定向回退。
+
+::: warning 开放泛型与抽象处理器
+生成器会有意忽略 `abstract` 类型以及开放泛型处理器声明（例如 `class GenericHandler<T> : IRequestHandler<...>`）。如需使用开放泛型处理器，请在 DI 容器中显式注册。
+:::
+
+## 诊断规则 {#diagnostics}
+
+| 诊断 ID | 级别 | 原因 | 修复方式 |
+| --- | --- | --- | --- |
+| `GF_Cqrs_001` | Error | 存在需要反射回退元数据的处理器，但当前引用的 `GFramework.Cqrs` 缺少或不支持 `CqrsReflectionFallbackAttribute` | 升级 `GeWuYou.GFramework.Cqrs` 使其与生成器版本匹配 |
+| `GF_Cqrs_002` | Error | 当前引用的 `GFramework.Cqrs` 运行时不提供生成器所需的强类型调用描述符工厂签名 | 同步升级 `GeWuYou.GFramework.Cqrs` 与 `GeWuYou.GFramework.Cqrs.SourceGenerators` 至同一版本 |
+
+## 相关文档 {#related}
+
+- [CQRS 请求、通知与流](../core/cqrs.md)
+- [依赖注入](../core/ioc.md)
+- [源码生成器概览](./index.md)

@@ -1,0 +1,10 @@
+# GFramework Documentation Robots Policy
+# AI Documentation Indexes:
+#   English: https://gewuyou.github.io/GFramework/llms.txt
+#   Chinese: https://gewuyou.github.io/GFramework/zh-CN/llms.txt
+#   Manifest: https://gewuyou.github.io/GFramework/llms-manifest.json
+
+User-agent: *
+Allow: /
+
+Sitemap: https://gewuyou.github.io/GFramework/sitemap.xml

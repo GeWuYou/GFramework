@@ -1,0 +1,97 @@
+---
+title: "开发工具集"
+description: "使用 gframework-game-tools 1.2.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
+packages:
+  - "gframework-game-tools"
+  - "gframework-config-tool"
+host: "VS Code 与 Python 3.11+"
+key_apis:
+  - "vendor.py"
+  - "gframework_game_tools.toolchain"
+  - "gframework_game_tools.audit"
+  - "gframework_game_tools.localization"
+  - "gframework_game_tools.snapshot"
+difficulty: "intermediate"
+---
+
+# 开发工具集 {#overview}
+
+GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
+
+1. **`tools/gframework-game-tools`（`1.2.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式引入游戏仓库，覆盖工具链锁定、Linux Xvfb 隔离 UI 审计、导出版本注入、多域 gettext `.po` 本地化工作流以及产物快照发布。
+2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
+
+## GFramework 游戏开发工具箱（`1.2.0`） {#game-tools}
+
+`tools/gframework-game-tools` 仅依赖 **Python 3.11+ 标准库**——无需 `pip`、虚拟环境或运行时网络访问。游戏仓库保留对自身 `dev.py` 入口、导出预设、冒烟场景、成功标记与锁文件的完全控制权，同时通过可校验的 vendor 快照复用公共工程基础设施。
+
+### Vendor 引入与完整性校验 {#vendoring}
+
+```mermaid
+flowchart LR
+    UP["tools/gframework-game-tools (v1.2.0)"] -->|"vendor.py /path/to/game/scripts --version 1.2.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
+    GAME -->|"SHA-256 清单"| CHK["vendor.py ... --check (漂移校验)"]
+    GAME --> DEV["游戏自有 dev.py 入口"]
+```
+
+在干净的游戏任务分支中，从 `tools/gframework-game-tools` 目录执行：
+
+```bash
+# 安装或升级到指定版本的 vendor 快照
+python3 vendor.py /path/to/game/scripts --version 1.2.0
+
+# 对比已引入文件与上游源码及 SHA-256 清单
+python3 vendor.py /path/to/game/scripts --version 1.2.0 --check
+```
+
+在提交到游戏仓库前请先审阅变更 diff。若修改了 `tools/gframework-game-tools` 中的共享模块，请在升级版本号前运行其单元测试：
+
+```bash
+cd tools/gframework-game-tools
+python3 -m unittest discover
+```
+
+::: warning 共享修改应在上游完成
+不要直接在游戏仓库中魔改已 vendor 的文件；`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
+:::
+
+### 包含的 12 组模块（`1.2.0`） {#modules}
+
+| 模块 | 职责 | 使用要点 |
+| --- | --- | --- |
+| `toolchain` | 固定版本的 .NET / Godot 二进制与导出模板解析，并执行 SHA-512 校验 | 在游戏入口脚本解析工具前先设置 `toolchain.CACHE_NAMESPACE`，按项目隔离本地缓存。 |
+| `development` | 锁文件 NuGet 还原配置、构建/测试命令、日志标记检查与 Linux 隔离 Xvfb 采集 | 使用 `run_isolated_capture` 在 Linux CI 中执行可复现的无头截图与运行验证。 |
+| `runtime` | 绑定到工作树的本地进程回执、subreaper 托管、状态检查与安全停止/销毁 | 防止多工作树并行运行或任务中断后残留孤儿游戏进程。 |
+| `export` | 为 `export_presets.cfg` 临时注入 PE 版本号并运行导出包启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号。 |
+| `quality` | 文件规模治理扫描、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，支持非 C# 资产或仓库级基线治理。 |
+| `release` | 1.0 前 / SemVer 稳定发布标签与确定性开发快照版本号计算 | 为 CI 标签与导出版本号注入生成一致的版本字符串。 |
+| `snapshot`、`snapshot_gitea`、`snapshot_release` | Windows x64 构建包校验、zip 打包、Gitea V4 Actions Artifact 上传/保留策略清理与不可变标签/Release 发布 | 在游戏发布脚本中直接接入共享的 `snapshot_cli_main` 入口。 |
+| `ai_editor` | 可选的固定版本 Godot AI 插件安装、工作树局部编辑器配置与 MCP 桥接校验 | 将 AI 编辑器配置隔离在当前工作树，不污染全局用户设置。 |
+| `audit` | 隔离 Xvfb 的 UI 可读性审计运行器、`UiAuditManifest` v1 校验与 Markdown 报告生成 | 在无头环境下自动验证界面可读性、裁切与布局截图。 |
+| `test_runners` | NUnit `Category=` 套件执行器（平衡性模拟/模糊测试）与双进程无头联机冒烟助手 | 编排无头服务端与客户端进程，自动完成联机链路冒烟验证。 |
+| `po_codec` | 纯 Python GNU gettext `.po` 解析器、规范 UTF-8 序列化器、`.NET` 复合格式校验器与汉字检测器 | 无需外部 gettext 二进制即可校验 `{0}` / `{1:N0}` 等占位符一致性。 |
+| `localization` | 多域 `.po` 清单加载、跨文件去重、语言/域/占位符一致性校验、规范 `Ordinal` 排序、平铺到分域迁移及 `project.godot` `locale/translations` 同步 | 保持 Godot `.po` 本地化词库确定性排序，避免合并冲突与漏翻。 |
+
+## VS Code 配置工具（`gframework-config-tool`） {#config-tool}
+
+`tools/gframework-config-tool` 是专为 GFramework YAML + JSON Schema 配置体系打造的 VS Code 扩展。
+
+### 安装与使用流程 {#config-tool-setup}
+
+1. 从 Visual Studio Marketplace 安装：[GFramework Config Tool](https://marketplace.visualstudio.com/items?itemName=GeWuYou.gframework-config-tool)。
+2. 在 VS Code 中打开同时包含 `config/`（YAML 数据目录）和 `schemas/`（`*.schema.json` 定义目录）的项目根目录。
+3. 通过侧边栏的 **GFramework Config** 配置树浏览配置域、记录与 Schema 定义：
+   - 使用自动生成的表单界面编辑受支持字段，或直接打开原始 YAML 文件。
+   - 使用**批量标量编辑**一次性修改同一配置域下的顶层标量或标量数组字段。
+   - 在运行 `dotnet build` 之前即时发现数值约束、字符串格式、枚举值与 `x-gframework-ref-table` 跨表外键错误。
+
+完整的 Schema 契约、目录布局与热重载流程请参考[VS Code 配置工具](../game/config-tool.md)与[Schema 配置生成器](../source-generators/schema-config-generator.md)。
+
+## 延伸阅读 {#related}
+
+<NextStepCards :columns="2" :items='[
+  {"title":"VS Code 配置工具","description":"深入了解表单编辑、Schema 校验与同域批量编辑工作流。","href":"/zh-CN/game/config-tool","badge":"Game"},
+  {"title":"Schema 配置生成器","description":"在编译期将 JSON Schema 生成为强类型 C# 配置表与目录。","href":"/zh-CN/source-generators/schema-config-generator","badge":"生成器"},
+  {"title":"静态分析器","description":"在编译期强制约束文件规模、分层依赖与生命周期安全。","href":"/zh-CN/analyzers/","badge":"分析器"},
+  {"title":"开发环境配置","description":"准备本地 .NET 10、Godot 4.8、Python 3.11+ 与 Bun 开发环境。","href":"/zh-CN/contributor/development-environment","badge":"贡献"}
+]' />
