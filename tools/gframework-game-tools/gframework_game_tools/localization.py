@@ -23,10 +23,8 @@ from gframework_game_tools.po_codec import (
 SCHEMA_VERSION = 1
 DOMAIN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 LOCALE_CODE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-QUOTED_ITEM_RE = re.compile(r'"(?:\\.|[^"\\])*"')
-TRANSLATIONS_RE = re.compile(
-    r'^[ \t]*locale/translations[ \t]*=[ \t]*PackedStringArray\((?P<resources>(?:\s*"(?:\\.|[^"\\])*"\s*(?:,\s*)?)*)\)',
-    re.MULTILINE,
+TRANSLATIONS_HEAD_RE = re.compile(
+    r"^[ \t]*locale/translations[ \t]*=[ \t]*PackedStringArray\(", re.MULTILINE,
 )
 FALLBACK_RE = re.compile(r'^[ \t]*locale/fallback[ \t]*=[ \t]*"(?P<locale>[^"\r\n]*)"[ \t]*\r?$', re.MULTILINE)
 SECTION_RE = re.compile(r"^\[(?P<name>[^\]\r\n]+)\][ \t]*\r?$", re.MULTILINE)
@@ -203,31 +201,84 @@ def discover_po_files(localization_dir: Path) -> list[Path]:
     )
 
 
+def _find_section_span(text: str, section_name: str) -> tuple[int, int] | None:
+    """Return (body_start, body_end) slice bounds for the named top-level INI section."""
+    matches = list(SECTION_RE.finditer(text))
+    for idx, match in enumerate(matches):
+        if match.group("name") == section_name:
+            return match.end(), (matches[idx + 1].start() if idx + 1 < len(matches) else len(text))
+    return None
+
+
+def _skip_ws_and_comments(text: str, pos: int) -> int:
+    length = len(text)
+    while pos < length:
+        if text[pos] in " \t\r\n":
+            pos += 1
+        elif text[pos] == ";":
+            nl = text.find("\n", pos)
+            pos = length if nl < 0 else nl + 1
+        else:
+            break
+    return pos
+
+
+def _decode_godot_quoted(token: str) -> str | None:
+    try:
+        decoded = json.loads(token)
+    except json.JSONDecodeError:
+        decoded = token[1:-1]
+    return decoded if isinstance(decoded, str) else None
+
+
+def _find_packed_string_array(section_text: str) -> tuple[int, int, list[str]] | None:
+    """Scan locale/translations=PackedStringArray(...) in linear time, honoring ';' comments."""
+    length, found = len(section_text), None
+    for head in TRANSLATIONS_HEAD_RE.finditer(section_text):
+        pos, items = head.end(), []
+        while True:
+            pos = _skip_ws_and_comments(section_text, pos)
+            if pos >= length:
+                break
+            if section_text[pos] == ")":
+                found = (head.start(), pos + 1, items)
+                break
+            if section_text[pos] != '"':
+                break
+            q = pos + 1
+            while q < length and section_text[q] != '"':
+                q += 2 if section_text[q] == "\\" else 1
+            if q >= length:
+                break
+            decoded = _decode_godot_quoted(section_text[pos:q + 1])
+            if decoded is not None:
+                items.append(decoded)
+            pos = _skip_ws_and_comments(section_text, q + 1)
+            if pos < length and section_text[pos] == ",":
+                pos += 1
+            elif pos < length and section_text[pos] == ")":
+                found = (head.start(), pos + 1, items)
+                break
+            else:
+                break
+    return found
+
+
 def _check_project_registration(
-    root: Path,
-    manifest: LocalizationManifest,
-    expected_resources: list[str],
-    diags: list[LocalizationDiagnostic],
+    root: Path, manifest: LocalizationManifest, expected_resources: list[str], diags: list[LocalizationDiagnostic],
 ) -> None:
-    project_path = root / manifest.project_godot
-    rel_project = manifest.project_godot
+    project_path, rel_project = root / manifest.project_godot, manifest.project_godot
     if not project_path.is_file():
         _add(diags, rel_project, 1, "L10N006", "Godot project file is missing.")
         return
     text = project_path.read_text(encoding="utf-8")
-    fallback = FALLBACK_RE.search(text)
-    if fallback is None or fallback.group("locale") != manifest.default_locale:
+    span = _find_section_span(text, "internationalization")
+    section = text[span[0]:span[1]] if span is not None else ""
+    fallbacks = list(FALLBACK_RE.finditer(section))
+    if not fallbacks or fallbacks[-1].group("locale") != manifest.default_locale:
         _add(diags, rel_project, 1, "L10N006", f"Set the Godot locale fallback to {manifest.default_locale}.")
-    match = TRANSLATIONS_RE.search(text)
-    actual: list[str] = []
-    if match:
-        for token in QUOTED_ITEM_RE.findall(match.group("resources")):
-            try:
-                decoded = json.loads(token)
-            except json.JSONDecodeError:
-                decoded = token[1:-1]
-            if isinstance(decoded, str):
-                actual.append(decoded)
+    parsed_array = _find_packed_string_array(section)
+    actual = parsed_array[2] if parsed_array is not None else []
     if actual != expected_resources:
         missing = [item for item in expected_resources if item not in actual]
         extra = [item for item in actual if item not in expected_resources]
@@ -237,11 +288,8 @@ def _check_project_registration(
 
 
 def _index_locale(
-    root: Path,
-    manifest: LocalizationManifest,
-    locale: LocaleSpec,
-    po_files: list[Path],
-    diags: list[LocalizationDiagnostic],
+    root: Path, manifest: LocalizationManifest, locale: LocaleSpec,
+    po_files: list[Path], diags: list[LocalizationDiagnostic],
 ) -> dict[str, _IndexedEntry]:
     indexed: dict[str, _IndexedEntry] = {}
     for po_path in po_files:
@@ -256,33 +304,27 @@ def _index_locale(
             if manifest.key_pattern is not None and not manifest.key_pattern.fullmatch(entry.key):
                 _add(diags, rel_path, entry.line, "L10N004", f"Invalid translation key '{entry.key}'.")
             if locale.disallow_han and entry.key not in locale.allow_han_keys and has_han(entry.value):
-                _add(diags, rel_path, entry.line, "L10N003",
-                     f"Untranslated Han character(s) found in {locale.code} translation for '{entry.key}'.")
+                _add(diags, rel_path, entry.line, "L10N003", f"Untranslated Han character(s) found in {locale.code} translation for '{entry.key}'.")
             expected_domain = route_key(entry.key, manifest)
             if expected_domain is None:
-                _add(diags, rel_path, entry.line, "L10N008",
-                     f"Translation key '{entry.key}' does not match any configured domain prefix.")
+                _add(diags, rel_path, entry.line, "L10N008", f"Translation key '{entry.key}' does not match any configured domain prefix.")
             elif expected_domain != domain:
                 expected_rel = f"{manifest.localization_dir}/{locale.code}/{expected_domain}.po"
-                _add(diags, rel_path, entry.line, "L10N008",
-                     f"Key '{entry.key}' belongs in '{expected_rel}', found in '{rel_path}'.")
+                _add(diags, rel_path, entry.line, "L10N008", f"Key '{entry.key}' belongs in '{expected_rel}', found in '{rel_path}'.")
             if manifest.require_sorted and previous_key is not None and utf16_ordinal_key(entry.key) < utf16_ordinal_key(previous_key):
-                _add(diags, rel_path, entry.line, "L10N009",
-                     f"Key '{entry.key}' is out of Ordinal sort order after '{previous_key}'.")
+                _add(diags, rel_path, entry.line, "L10N009", f"Key '{entry.key}' is out of Ordinal sort order after '{previous_key}'.")
             previous_key = entry.key
 
             fmt = parse_dotnet_format(entry.value)
             if fmt is None:
-                _add(diags, rel_path, entry.line, "L10N005",
-                     f"Invalid .NET composite format for '{entry.key}'. Escape literal braces.")
+                _add(diags, rel_path, entry.line, "L10N005", f"Invalid .NET composite format for '{entry.key}'. Escape literal braces.")
                 arity, indices = None, ()
             else:
                 arity, indices = fmt
 
             existing = indexed.get(entry.key)
             if existing is not None:
-                _add(diags, rel_path, entry.line, "L10N003",
-                     f"Duplicate translation key '{entry.key}' (first defined at {existing.file}:{existing.line}).")
+                _add(diags, rel_path, entry.line, "L10N003", f"Duplicate translation key '{entry.key}' (first defined at {existing.file}:{existing.line}).")
             else:
                 indexed[entry.key] = _IndexedEntry(rel_path, domain, entry.line, entry.value, arity, indices)
     return indexed
@@ -294,14 +336,12 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
     loc_root = root / manifest.localization_dir
     diags: list[LocalizationDiagnostic] = []
     if not loc_root.is_dir():
-        _add(diags, manifest.localization_dir, 1, "L10N006",
-             f"Localization directory '{manifest.localization_dir}' is missing.")
+        _add(diags, manifest.localization_dir, 1, "L10N006", f"Localization directory '{manifest.localization_dir}' is missing.")
         return diags, {}
 
     for flat_po in sorted(loc_root.glob("*.po")):
         rel_flat = _rel(root, flat_po)
-        _add(diags, rel_flat, 1, "L10N006",
-             f"Legacy flat catalog '{rel_flat}' must be split into locale subdirectories.")
+        _add(diags, rel_flat, 1, "L10N006", f"Legacy flat catalog '{rel_flat}' must be split into locale subdirectories.")
 
     known_codes = {item.code for item in manifest.locales}
     for subdir in sorted(p for p in loc_root.iterdir() if p.is_dir()):
@@ -314,18 +354,15 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
     for locale in manifest.locales:
         locale_dir = loc_root / locale.code
         if not locale_dir.is_dir():
-            _add(diags, f"{manifest.localization_dir}/{locale.code}", 1, "L10N006",
-                 f"Locale directory '{manifest.localization_dir}/{locale.code}' is missing.")
+            _add(diags, f"{manifest.localization_dir}/{locale.code}", 1, "L10N006", f"Locale directory '{manifest.localization_dir}/{locale.code}' is missing.")
             locale_files[locale.code], locale_indexes[locale.code] = [], {}
             continue
         for nested in sorted(p for p in locale_dir.rglob("*.po") if p.is_file() and p.parent != locale_dir):
             rel_nested = _rel(root, nested)
-            _add(diags, rel_nested, 1, "L10N006",
-                 f"Nested catalog '{rel_nested}' is not allowed inside '{manifest.localization_dir}/{locale.code}'.")
+            _add(diags, rel_nested, 1, "L10N006", f"Nested catalog '{rel_nested}' is not allowed inside '{manifest.localization_dir}/{locale.code}'.")
         files = sorted((p for p in locale_dir.glob("*.po") if p.is_file()), key=lambda p: p.name)
         if not files:
-            _add(diags, _rel(root, locale_dir), 1, "L10N006",
-                 f"Locale directory '{_rel(root, locale_dir)}' contains no .po catalogs.")
+            _add(diags, _rel(root, locale_dir), 1, "L10N006", f"Locale directory '{_rel(root, locale_dir)}' contains no .po catalogs.")
         locale_files[locale.code] = files
         locale_indexes[locale.code] = _index_locale(root, manifest, locale, files, diags)
 
@@ -337,11 +374,9 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
             continue
         other_domains = {p.name for p in locale_files.get(locale.code, [])}
         for missing_file in sorted(base_domains - other_domains):
-            _add(diags, f"{manifest.localization_dir}/{locale.code}/{missing_file}", 1, "L10N003",
-                 f"Missing domain catalog '{missing_file}' for locale {locale.code}.")
+            _add(diags, f"{manifest.localization_dir}/{locale.code}/{missing_file}", 1, "L10N003", f"Missing domain catalog '{missing_file}' for locale {locale.code}.")
         for extra_file in sorted(other_domains - base_domains):
-            _add(diags, f"{manifest.localization_dir}/{locale.code}/{extra_file}", 1, "L10N003",
-                 f"Extra domain catalog '{extra_file}' for locale {locale.code} not present in {base_code}.")
+            _add(diags, f"{manifest.localization_dir}/{locale.code}/{extra_file}", 1, "L10N003", f"Extra domain catalog '{extra_file}' for locale {locale.code} not present in {base_code}.")
 
         other_index = locale_indexes.get(locale.code, {})
         for key, base_entry in base_index.items():
@@ -351,19 +386,14 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
                 _add(diags, expected, 1, "L10N003", f"Missing {locale.code} translation for key '{key}' in {expected}.")
                 continue
             if other_entry.domain != base_entry.domain:
-                _add(diags, other_entry.file, other_entry.line, "L10N003",
-                     f"Key '{key}' is in '{other_entry.domain}.po' for {locale.code}, "
-                     f"but in '{base_entry.domain}.po' for {base_code}.")
+                _add(diags, other_entry.file, other_entry.line, "L10N003", f"Key '{key}' is in '{other_entry.domain}.po' for {locale.code}, but in '{base_entry.domain}.po' for {base_code}.")
             if (base_entry.arity is not None and other_entry.arity is not None
                     and (base_entry.arity != other_entry.arity or base_entry.indices != other_entry.indices)):
                 _add(diags, other_entry.file, other_entry.line, "L10N005",
-                     f"Placeholder mismatch for '{key}' in {other_entry.file}: expected {base_entry.arity} "
-                     f"argument(s) {list(base_entry.indices)} to match {base_entry.file}, "
-                     f"found {other_entry.arity} {list(other_entry.indices)}.")
+                     f"Placeholder mismatch for '{key}' in {other_entry.file}: expected {base_entry.arity} argument(s) {list(base_entry.indices)} to match {base_entry.file}, found {other_entry.arity} {list(other_entry.indices)}.")
         for key, other_entry in other_index.items():
             if key not in base_index:
-                _add(diags, other_entry.file, other_entry.line, "L10N003",
-                     f"Extra translation key '{key}' in {other_entry.file} is not present in {base_code}.")
+                _add(diags, other_entry.file, other_entry.line, "L10N003", f"Extra translation key '{key}' in {other_entry.file} is not present in {base_code}.")
 
     project_dir = (root / manifest.project_godot).parent
     expected_resources = sorted(_to_res_path(project_dir, p) for files in locale_files.values() for p in files)
@@ -375,34 +405,41 @@ def _update_project_godot_text(text: str, resources: list[str], default_locale: 
     quoted = ", ".join(json.dumps(item, ensure_ascii=False) for item in resources)
     trans_line = f"locale/translations=PackedStringArray({quoted})"
     fallback_line = f'locale/fallback="{default_locale}"'
-    has_section = any(m.group("name") == "internationalization" for m in SECTION_RE.finditer(text))
-    if not has_section:
+    span = _find_section_span(text, "internationalization")
+    if span is None:
         suffix = "" if text.endswith("\n") or not text else "\n"
         return f"{text}{suffix}\n[internationalization]\n\n{fallback_line}\n{trans_line}\n"
 
-    updated = FALLBACK_RE.sub(lambda _: fallback_line, text, count=1) if FALLBACK_RE.search(text) else None
-    if updated is None:
-        for match in SECTION_RE.finditer(text):
-            if match.group("name") == "internationalization":
-                updated = text[:match.end()] + "\n" + fallback_line + text[match.end():]
-                break
-        assert updated is not None
-    if TRANSLATIONS_RE.search(updated):
-        return TRANSLATIONS_RE.sub(lambda _: trans_line, updated, count=1)
-    for match in SECTION_RE.finditer(updated):
-        if match.group("name") == "internationalization":
-            return updated[:match.end()] + "\n" + trans_line + updated[match.end():]
-    return updated
+    body_start, body_end = span
+    section = text[body_start:body_end]
+    fallbacks = list(FALLBACK_RE.finditer(section))
+    if fallbacks:
+        fb = fallbacks[-1]
+        section = section[:fb.start()] + fallback_line + section[fb.end():]
+    else:
+        section = "\n" + fallback_line + section
+    parsed_array = _find_packed_string_array(section)
+    if parsed_array is not None:
+        section = section[:parsed_array[0]] + trans_line + section[parsed_array[1]:]
+    else:
+        fb_after = list(FALLBACK_RE.finditer(section))
+        insert_at = fb_after[-1].end() if fb_after else 0
+        section = section[:insert_at] + "\n" + trans_line + section[insert_at:]
+    return text[:body_start] + section + text[body_end:]
 
 
 def format_catalogs(
-    root: Path,
-    manifest_path: Path,
-    *,
-    migrate_flat: bool = False,
-    check_only: bool = False,
+    root: Path, manifest_path: Path, *, migrate_flat: bool = False, check_only: bool = False,
 ) -> dict[str, object]:
-    """Route, canonically sort, and serialize all locale catalogs and synchronize project.godot."""
+    """Route, sort, and serialize locale catalogs and synchronize project.godot.
+
+    Sequence: (1) preflight validation (project file, stray flat files, undeclared/nested dirs,
+    parse/duplicate/routing checks); (2) plan desired domain files and project diff (return early
+    on check_only); (3) write domain .po files; (4) verify post-write round-trip parse and
+    key-value identity before deleting any source file so legacy catalogs stay intact on error;
+    (5) remove stale/migrated sources; (6) write project.godot. Failures after step (3) do not
+    roll back already-written domain files.
+    """
     manifest = load_manifest(manifest_path)
     loc_root = root / manifest.localization_dir
     project_path = root / manifest.project_godot
@@ -413,14 +450,10 @@ def format_catalogs(
     if loc_root.is_dir():
         for flat_po in sorted(loc_root.glob("*.po")):
             if not migrate_flat or flat_po.stem not in known_codes:
-                raise LocalizationConfigError(
-                    f"Legacy or undeclared flat catalog '{_rel(root, flat_po)}' must be migrated with --migrate-flat or removed."
-                )
+                raise LocalizationConfigError(f"Legacy or undeclared flat catalog '{_rel(root, flat_po)}' must be migrated with --migrate-flat or removed.")
         for subdir in sorted(p for p in loc_root.iterdir() if p.is_dir()):
             if subdir.name not in known_codes and any(subdir.rglob("*.po")):
-                raise LocalizationConfigError(
-                    f"Undeclared locale directory '{_rel(root, subdir)}' contains .po files."
-                )
+                raise LocalizationConfigError(f"Undeclared locale directory '{_rel(root, subdir)}' contains .po files.")
 
     pre_maps: dict[str, dict[str, str]] = {}
     flat_to_remove: list[Path] = []
@@ -432,9 +465,7 @@ def format_catalogs(
         if locale_dir.is_dir():
             nested = sorted(p for p in locale_dir.rglob("*.po") if p.is_file() and p.parent != locale_dir)
             if nested:
-                raise LocalizationConfigError(
-                    f"Nested catalog '{_rel(root, nested[0])}' is not allowed under '{manifest.localization_dir}/{locale.code}'."
-                )
+                raise LocalizationConfigError(f"Nested catalog '{_rel(root, nested[0])}' is not allowed under '{manifest.localization_dir}/{locale.code}'.")
             sources.extend(sorted((p for p in locale_dir.glob("*.po") if p.is_file()), key=lambda p: p.name))
         if migrate_flat and (loc_root / f"{locale.code}.po").is_file():
             flat = loc_root / f"{locale.code}.po"
@@ -452,14 +483,10 @@ def format_catalogs(
                 raise LocalizationConfigError(f"Cannot format {source}: {fatal[0].format_line()}")
             for entry in parsed.entries:
                 if entry.key in locale_map:
-                    raise LocalizationConfigError(
-                        f"Duplicate key '{entry.key}' in locale {locale.code!r} ({_rel(root, source)}:{entry.line})."
-                    )
+                    raise LocalizationConfigError(f"Duplicate key '{entry.key}' in locale {locale.code!r} ({_rel(root, source)}:{entry.line}).")
                 domain = route_key(entry.key, manifest)
                 if domain is None:
-                    raise LocalizationConfigError(
-                        f"Key '{entry.key}' in locale {locale.code!r} does not match any domain in {manifest_path}."
-                    )
+                    raise LocalizationConfigError(f"Key '{entry.key}' in locale {locale.code!r} does not match any domain in {manifest_path}.")
                 locale_map[entry.key] = entry.value
                 buckets.setdefault(domain, []).append((entry.key, entry.value))
         pre_maps[locale.code] = locale_map
@@ -528,9 +555,7 @@ def format_catalogs(
 
 
 def cli_main(
-    argv: list[str] | None = None,
-    *,
-    root: Path | None = None,
+    argv: list[str] | None = None, *, root: Path | None = None,
     default_manifest: str = "scripts/localization/domains.json",
 ) -> int:
     """Shared CLI entrypoint for multi-domain PO catalog validation and formatting."""

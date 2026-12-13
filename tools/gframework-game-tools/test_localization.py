@@ -75,7 +75,8 @@ class PoCodecTests(unittest.TestCase):
         self.assertEqual(po_codec.parse_dotnet_format("Plain text"), (0, ()))
         self.assertEqual(po_codec.parse_dotnet_format("{{escaped}} {0} / {2:0.0} {0,-4}"), (3, (0, 2)))
         self.assertEqual(po_codec.parse_dotnet_format("{0 } {1 ,4} {2 :N2}"), (3, (0, 1, 2)))
-        for bad in ("{0", "bad } brace", "{}", "{-1}", "{abc}", "{0:{1}}"):
+        self.assertEqual(po_codec.parse_dotnet_format("{0,10} {0,9999999} {0,-9999999} {0,000000009999999} {00000000}"), (1, (0,)))
+        for bad in ("{0", "bad } brace", "{}", "{-1}", "{abc}", "{0:{1}}", "{10000000}", "{0,10000000}", "{0,-10000000}", "{0,000000010000000}"):
             self.assertIsNone(po_codec.parse_dotnet_format(bad), f"Expected failure for {bad!r}")
 
     def test_parse_po_handles_multiline_fuzzy_obsolete_and_headers(self) -> None:
@@ -369,6 +370,68 @@ class LocalizationCatalogTests(unittest.TestCase):
             (extra_dir / "system.po").write_text(ZH_HEADER.replace("zh_CN", "ja"), encoding="utf-8")
             with self.assertRaises(localization.LocalizationConfigError):
                 localization.format_catalogs(root, manifest, migrate_flat=True)
+
+    def test_project_section_scoping_semicolon_comments_linear_scan_and_dotnet_width_gate(self) -> None:
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = _write_manifest(root)
+            project = root / "game/project.godot"
+            project.parent.mkdir(parents=True)
+            # Decoy locale keys in [application] must not satisfy check or be overwritten by format.
+            project.write_text(
+                '[application]\n'
+                'locale/fallback="zh_CN"\n'
+                'locale/translations=PackedStringArray("res://localization/en/system.po", "res://localization/zh_CN/system.po")\n\n'
+                '[internationalization]\n'
+                'locale/fallback="en"\n'
+                'locale/translations=PackedStringArray(\n'
+                '  "res://localization/zh_CN.po",\n'
+                '  "res://localization/en.po",\n'
+                '  ; Godot 4.8 VariantParser comment before closing paren\n'
+                ')\n',
+                encoding="utf-8",
+            )
+            loc = root / "game/localization"
+            loc.mkdir(parents=True)
+            (loc / "zh_CN.po").write_text(ZH_HEADER + '\nmsgid "l10n.ui.width"\nmsgstr "宽度 {0,10000000}"\n', encoding="utf-8")
+            (loc / "en.po").write_text(EN_HEADER + '\nmsgid "l10n.ui.width"\nmsgstr "Width {0,10000000}"\n', encoding="utf-8")
+
+            localization.format_catalogs(root, manifest, migrate_flat=True)
+            updated = project.read_text(encoding="utf-8")
+            app_section = updated.split("[internationalization]")[0]
+            i18n_section = updated.split("[internationalization]")[1]
+            self.assertIn('locale/fallback="zh_CN"', app_section)
+            self.assertIn('res://localization/en/system.po', app_section)
+            self.assertEqual(i18n_section.count("locale/translations="), 1)
+            self.assertNotIn("res://localization/zh_CN.po", i18n_section)
+            self.assertIn('locale/fallback="zh_CN"', i18n_section)
+
+            # Both locales using rejected .NET width {0,10000000} must still trigger L10N005.
+            diags, _ = localization.check_catalogs(root, manifest)
+            self.assertTrue(any(d.code == "L10N005" for d in diags), [d.format_line() for d in diags])
+
+            # Decoy keys in [application] must not mask missing/stale keys in [internationalization].
+            project.write_text(
+                '[application]\n'
+                'locale/fallback="zh_CN"\n'
+                'locale/translations=PackedStringArray("res://localization/en/system.po", "res://localization/zh_CN/system.po")\n\n'
+                '[internationalization]\n'
+                'locale/fallback="en"\n',
+                encoding="utf-8",
+            )
+            diags_scoped, _ = localization.check_catalogs(root, manifest)
+            self.assertTrue(any(d.code == "L10N006" and "fallback" in d.message for d in diags_scoped))
+            self.assertTrue(any(d.code == "L10N006" and "locale/translations" in d.message for d in diags_scoped))
+
+        # Unclosed PackedStringArray with many entries and comments must scan in linear time.
+        unclosed = "locale/translations=PackedStringArray(\n" + "".join(
+            f'  "res://localization/en/d{i}.po" ,  \n  ; comment {i}\n' for i in range(40)
+        )
+        t0 = time.monotonic()
+        self.assertIsNone(localization._find_packed_string_array(unclosed))
+        self.assertLess(time.monotonic() - t0, 0.2)
 
 
 if __name__ == "__main__":

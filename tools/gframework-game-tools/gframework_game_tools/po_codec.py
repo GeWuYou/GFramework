@@ -60,6 +60,20 @@ _SIMPLE_ESCAPES: dict[str, str] = {
     "v": "\v",
     "0": "\0",
 }
+_DOTNET_FORMAT_SCAN_LIMIT = 1_000_000
+
+
+def _scan_dotnet_number(template: str, pos: int) -> tuple[int, int] | None:
+    """Scan an ASCII index/width matching .NET ValueStringBuilder.AppendFormatHelper."""
+    length = len(template)
+    if pos >= length or not ("0" <= template[pos] <= "9"):
+        return None
+    value = ord(template[pos]) - ord("0")
+    pos += 1
+    while pos < length and "0" <= template[pos] <= "9" and value < _DOTNET_FORMAT_SCAN_LIMIT:
+        value = value * 10 + (ord(template[pos]) - ord("0"))
+        pos += 1
+    return value, pos
 
 
 def utf16_ordinal_key(text: str) -> bytes:
@@ -91,12 +105,10 @@ def parse_dotnet_format(template: str) -> tuple[int, tuple[int, ...]] | None:
                 pos += 2
                 continue
             pos += 1
-            start = pos
-            while pos < length and "0" <= template[pos] <= "9":
-                pos += 1
-            if pos == start:
+            scanned_index = _scan_dotnet_number(template, pos)
+            if scanned_index is None:
                 return None
-            index = int(template[start:pos])
+            index, pos = scanned_index
             while pos < length and template[pos] == " ":
                 pos += 1
             if pos < length and template[pos] == ",":
@@ -105,11 +117,10 @@ def parse_dotnet_format(template: str) -> tuple[int, tuple[int, ...]] | None:
                     pos += 1
                 if pos < length and template[pos] == "-":
                     pos += 1
-                align_start = pos
-                while pos < length and "0" <= template[pos] <= "9":
-                    pos += 1
-                if pos == align_start:
+                scanned_align = _scan_dotnet_number(template, pos)
+                if scanned_align is None:
                     return None
+                _, pos = scanned_align
                 while pos < length and template[pos] == " ":
                     pos += 1
             if pos < length and template[pos] == ":":
@@ -135,6 +146,14 @@ def parse_dotnet_format(template: str) -> tuple[int, tuple[int, ...]] | None:
 
 
 def _unescape_po_literal(raw: str) -> str | None:
+    """Decode one quoted PO string literal with C/gettext and Unicode escape validation.
+
+    Supports ``_SIMPLE_ESCAPES`` (including ``\\'`` and ``\\0``), ``\\uXXXX`` (combining valid
+    UTF-16 high/low surrogate pairs into one Unicode scalar and rejecting lone/malformed
+    surrogates), and ``\\UXXXXXXXX`` (rejecting surrogate and out-of-range code points).
+    Returns ``None`` on missing outer quotes, unescaped inner quotes, truncated escapes, or
+    unknown escape sequences.
+    """
     if len(raw) < 2 or raw[0] != '"' or raw[-1] != '"':
         return None
     out: list[str] = []
@@ -227,6 +246,12 @@ def parse_po_file(path: Path, rel_path: str, expected_locale: str) -> PoFile:
     is_fuzzy = False
 
     def flush() -> None:
+        """Commit the buffered PO entry on blank/comment/next-msgid/EOF boundaries and reset state.
+
+        Validates duplicate headers as well as missing, blank, or fuzzy translations before
+        clearing ``id_parts``, ``str_parts``, ``id_line``, ``reached_translation``, and
+        ``is_fuzzy`` together so per-entry state cannot leak into the following record.
+        """
         nonlocal header_text, seen_header, detected_language, id_line, reached_translation, is_fuzzy
         if id_line == 0:
             return
