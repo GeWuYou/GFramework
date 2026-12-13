@@ -17,6 +17,7 @@ description: "为项目选择 NuGet 包，配置源码构建和 Godot 环境。"
 | 为代码模组接入 Harmony 方法补丁 | `GeWuYou.GFramework.Game.Harmony` |
 | 主机席位权威、零反射 JSON 编解码与内存环回传输 | `GeWuYou.GFramework.Networking` |
 | 独立的 Godot ENet 对等传输适配器 | `GeWuYou.GFramework.Godot.Networking` |
+| 引擎无关的 Steam 对等传输、大厅平台与本机回环测试运行时 | `GeWuYou.GFramework.Networking.Steam` |
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

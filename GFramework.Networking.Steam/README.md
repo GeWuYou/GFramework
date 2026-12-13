@@ -1,0 +1,61 @@
+# Networking.Steam
+
+[简体中文](#简体中文) · [English](#english)
+
+## 简体中文
+
+为 GFramework 提供引擎无关的 Steamworks 对等传输（`SteamPeerTransport<TEnvelope>`）、通用大厅生命周期平台（`ISteamPlatform` / `SteamworksPlatform`）、跨平台原生库解析与绑定自检（`SteamworksNativeResolver`）以及零引擎依赖的纯 .NET 本机回环测试运行时（`LoopbackSteamPlatform` / `LoopbackSteamSocketsBackend`）。
+
+`GFramework.Networking.Steam` 仅依赖 `GFramework.Networking.Abstractions` 与 `Steamworks.NET.AnyCPU`（SDK v1.62 兼容线），不依赖 `GodotSharp`，也不会向 `GFramework.Core`、`GFramework.Game`、`GFramework.Godot` 或 `GFramework.Networking` 引入任何 Steam 依赖。
+
+### 主要目录
+
+- `Native/`：`SteamworksNativeResolver`，负责跨平台预加载 `steam_api` 原生库、按安全顺序初始化内置解析器，并提供 `VerifyNativeBindingsLoadable()` 供 CI 烟测。
+- `Transport/`：`SteamPeerTransport<TEnvelope>`、`SteamPeerTransportOptions`、`ISteamSocketsBackend`、`SteamworksSocketsBackend`、`SteamConnectionState` 与 `SteamSocketEvent`。
+- `Lobby/`：`ISteamPlatform`、`SteamworksPlatform`、`NullSteamPlatform`、`SteamPlatformOptions`、`SteamLobbyQueryOptions`、`SteamLobbySnapshot` 与 `SteamEndpointAddress`。
+- `Loopback/`：`LoopbackSteamPlatform`、`LoopbackSteamSocketsBackend` 与 `LoopbackSteamOptions`，支持无 Steam 客户端环境下的单进程与双进程自动化联机验收。
+
+### 最小接入路径
+
+1. 共享领域工程保持只引用 `GeWuYou.GFramework.Networking.Abstractions`（或 `GeWuYou.GFramework.Networking`），面向 `IPeerTransport<TEnvelope>` 与 `IPacketCodec<TEnvelope>` 编程。
+2. 宿主工程安装 `GeWuYou.GFramework.Networking.Steam`，在启动阶段创建 `SteamworksPlatform`（或测试模式下的 `LoopbackSteamPlatform`）并调用 `Initialize()`，主循环每帧调用 `RunCallbacks()`。
+3. 宿主自行维护业务大厅元数据字典与 UI；通过 `CreateHostTransport<TEnvelope>` / `CreateClientTransport<TEnvelope>` 获取与 `IPeerTransport<TEnvelope>` 兼容的 Steam 传输实例。
+4. 在本地无头验收中调用 `SteamworksNativeResolver.VerifyNativeBindingsLoadable(...)` 守卫原生库与 P/Invoke 绑定回归。
+
+### 第三方许可说明
+
+本包通过 NuGet 传递引用 `Steamworks.NET.AnyCPU`（MIT 许可），其发行包内含 Valve Steamworks SDK 原生可再分发二进制组件；分发最终游戏产物时请遵守 Valve Steamworks SDK 许可条款，且切勿将开发测试用 `steam_appid.txt` 提交至代码仓库或正式发行包。
+
+[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/networking/#steam-transport)
+
+## English
+
+Provides an engine-independent Steamworks peer transport (`SteamPeerTransport<TEnvelope>`), generic lobby platform (`ISteamPlatform` / `SteamworksPlatform`), cross-platform native library resolver and binding self-check (`SteamworksNativeResolver`), and pure .NET local loopback test runtime (`LoopbackSteamPlatform` / `LoopbackSteamSocketsBackend`) for GFramework.
+
+`GFramework.Networking.Steam` depends only on `GFramework.Networking.Abstractions` and `Steamworks.NET.AnyCPU` (SDK v1.62 compatibility baseline). It takes no `GodotSharp` dependency and keeps `GFramework.Core`, `GFramework.Game`, `GFramework.Godot`, and `GFramework.Networking` free of Steam dependencies.
+
+### Main Subdirectories
+
+- `Native/`: `SteamworksNativeResolver`, preloading native `steam_api` binaries across platforms, initializing the built-in resolver in safe static-constructor order, and exposing `VerifyNativeBindingsLoadable()` for CI smoke verification.
+- `Transport/`: `SteamPeerTransport<TEnvelope>`, `SteamPeerTransportOptions`, `ISteamSocketsBackend`, `SteamworksSocketsBackend`, `SteamConnectionState`, and `SteamSocketEvent`.
+- `Lobby/`: `ISteamPlatform`, `SteamworksPlatform`, `NullSteamPlatform`, `SteamPlatformOptions`, `SteamLobbyQueryOptions`, `SteamLobbySnapshot`, and `SteamEndpointAddress`.
+- `Loopback/`: `LoopbackSteamPlatform`, `LoopbackSteamSocketsBackend`, and `LoopbackSteamOptions` for deterministic single-process and multi-process automated multiplayer verification without a live Steam client.
+
+### Minimal Adoption Path
+
+1. Keep shared domain libraries referencing only `GeWuYou.GFramework.Networking.Abstractions` (or `GeWuYou.GFramework.Networking`) against `IPeerTransport<TEnvelope>` and `IPacketCodec<TEnvelope>`.
+2. Install `GeWuYou.GFramework.Networking.Steam` in the host project, construct `SteamworksPlatform` (or `LoopbackSteamPlatform` in automated tests), call `Initialize()`, and pump `RunCallbacks()` once per main-loop tick.
+3. Map application-specific lobby metadata dictionaries and UI in the host, and obtain `IPeerTransport<TEnvelope>` instances via `CreateHostTransport<TEnvelope>` and `CreateClientTransport<TEnvelope>`.
+4. Invoke `SteamworksNativeResolver.VerifyNativeBindingsLoadable(...)` in headless smoke tests to guard against native library or resolver regressions.
+
+### Third-Party Notice
+
+This package transitively references `Steamworks.NET.AnyCPU` (MIT license), which bundles Valve Steamworks SDK native redistributables. Follow Valve's Steamworks SDK license terms when shipping game builds, and never commit development `steam_appid.txt` files into source control or production release exports.
+
+[Read the guide](https://gewuyou.github.io/GFramework/networking/#steam-transport)
+
+## 安装 · Install
+
+```bash
+dotnet add package GeWuYou.GFramework.Networking.Steam
+```

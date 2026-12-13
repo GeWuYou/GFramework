@@ -1,0 +1,831 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Lobby;
+
+namespace GFramework.Networking.Steam.Transport;
+
+/// <summary>
+///     基于 <see cref="ISteamSocketsBackend" /> 实现的引擎无关 Steam 对等传输状态机，实现
+///     <see cref="IPeerTransport{TEnvelope}" /> 与 <see cref="IPeerConnectionStatus" />。
+/// </summary>
+/// <typeparam name="TEnvelope">在传输边界上收发的协议顶层信封类型。</typeparam>
+/// <remarks>
+///     <para>
+///         线程安全：该传输面向单线程游戏循环或专用轮询线程设计，不是线程安全类型。调用方应在统一线程上执行
+///         <see cref="StartHost" />、<see cref="JoinHost" />、<see cref="Poll" />、<see cref="Send" />、
+///         <see cref="Close" /> 与 <see cref="Dispose" />。
+///     </para>
+///     <para>
+///         重连与退房语义：<see cref="Close" /> 仅关闭当前活跃套接字，保留客机重连目标且不触发
+///         <c>onDisposed</c> 退房清理回调，以便在局内断线重连宽限窗口内保留 Steam 大厅归属；
+///         <see cref="Dispose" /> 负责永久销毁传输、触发一次退房回调并释放底层后端。
+///     </para>
+/// </remarks>
+public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, IPeerConnectionStatus
+{
+    /// <summary>Steam 对等监听与拨号的默认虚拟端口索引。</summary>
+    public const int DefaultVirtualPort = 0;
+
+    private readonly IPacketCodec<TEnvelope> _codec;
+    private readonly ISteamSocketsBackend _backend;
+    private readonly SteamPeerTransportOptions _options;
+    private readonly Action? _onDisposed;
+    private readonly Dictionary<uint, int> _connToPeer = [];
+    private readonly Dictionary<int, uint> _peerToConn = [];
+    private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
+    private readonly HashSet<uint> _pendingConnections = [];
+    private readonly HashSet<int> _connectedPeers = [];
+
+    private bool _disposed;
+    private bool _disposedCallbackFired;
+    private bool _isHost;
+    private int _maxClients = 1;
+    private int _virtualPort = DefaultVirtualPort;
+    private uint _listenSocket;
+    private uint _clientConnection;
+    private ulong _localHostSteamId;
+    private ulong _targetHostSteamId;
+    private bool _wasConnected;
+    private double _connectingElapsed;
+    private int? _remotePeerId;
+    private int _nextPeerId = NetworkingConstants.HostPeerId + 1;
+    private int _hostPollStartIndex;
+
+    /// <summary>
+    ///     使用指定协议编解码器、套接字后端与可选配置创建 Steam 对等传输实例。
+    /// </summary>
+    /// <param name="codec">用于收发信封的协议编解码器。</param>
+    /// <param name="backend">底层 Steam 对等套接字后端（生产 SDR 或回环/测试桩）。</param>
+    /// <param name="options">可选的超时、MTU 自动升级阈值、并发上限与本地化断连文案配置。</param>
+    /// <param name="onDisposed">在 <see cref="Dispose" /> 首次执行时触发的可选清理回调（通常用于离开关联大厅）。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="codec" /> 或 <paramref name="backend" /> 为 <see langword="null" /> 时抛出。</exception>
+    public SteamPeerTransport(
+        IPacketCodec<TEnvelope> codec,
+        ISteamSocketsBackend backend,
+        SteamPeerTransportOptions? options = null,
+        Action? onDisposed = null)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        ArgumentNullException.ThrowIfNull(backend);
+
+        var resolvedOptions = options ?? new SteamPeerTransportOptions();
+        SteamPeerTransportOptions.Validate(resolvedOptions);
+
+        _codec = codec;
+        _backend = backend;
+        _options = resolvedOptions;
+        _onDisposed = onDisposed;
+    }
+
+    /// <inheritdoc />
+    public bool IsHost => _isHost;
+
+    /// <inheritdoc />
+    public bool IsActive => !_disposed && (_isHost ? _listenSocket != 0 : _clientConnection != 0);
+
+    /// <inheritdoc />
+    public bool IsConnected => _isHost ? _connectedPeers.Count > 0 : _wasConnected;
+
+    /// <inheritdoc />
+    public bool CanReconnect => !_disposed && !_isHost && !IsActive && _targetHostSteamId != 0;
+
+    /// <inheritdoc />
+    public PeerConnectionState ConnectionState
+    {
+        get
+        {
+            if (_disposed)
+            {
+                return PeerConnectionState.Disposed;
+            }
+
+            if (IsConnected)
+            {
+                return PeerConnectionState.Connected;
+            }
+
+            if (IsActive)
+            {
+                return IsHost ? PeerConnectionState.Listening : PeerConnectionState.Connecting;
+            }
+
+            return IsHost || CanReconnect ? PeerConnectionState.Disconnected : PeerConnectionState.Idle;
+        }
+    }
+
+    /// <inheritdoc />
+    public int? RemotePeerId => _isHost
+        ? (_connectedPeers.Count > 0 ? _connectedPeers.Min() : null)
+        : _remotePeerId;
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<int> ConnectedPeers => _isHost
+        ? _connectedPeers.Order().ToArray()
+        : (_wasConnected ? [NetworkingConstants.HostPeerId] : []);
+
+    /// <inheritdoc />
+    public string EndpointAddress => _isHost
+        ? (_localHostSteamId > 0 ? SteamEndpointAddress.FormatHostAddress(_localHostSteamId) : string.Empty)
+        : (_targetHostSteamId > 0 ? SteamEndpointAddress.FormatHostAddress(_targetHostSteamId) : string.Empty);
+
+    /// <inheritdoc />
+    public int EndpointPort => _virtualPort;
+
+    /// <summary>
+    ///     获取当前允许接入的最大远程客机数量。
+    /// </summary>
+    public int MaxClients => _maxClients;
+
+    /// <inheritdoc />
+    public event EventHandler<PeerConnectedEventArgs>? PeerConnected;
+
+    /// <inheritdoc />
+    public event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected;
+
+    /// <inheritdoc />
+    public event EventHandler<TransportDisconnectedEventArgs>? Disconnected;
+
+    /// <inheritdoc />
+    public event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived;
+
+    /// <inheritdoc />
+    public event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
+
+    /// <summary>
+    ///     当底层 Steam 套接字后端拒绝发送单个报文时触发，便于上层记录诊断日志或做背压统计。
+    /// </summary>
+    public event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
+
+    /// <summary>
+    ///     启动房主监听，接受来自远端 Steam 对等体的入站连接。
+    /// </summary>
+    /// <param name="localSteamId">房主本地 64 位 SteamID。</param>
+    /// <param name="maxClients">允许同时接入的最大客机数量（必须在 <c>[1, MaxSupportedClients]</c> 范围内）。</param>
+    /// <param name="virtualPort">虚拟监听端口索引，默认 0。</param>
+    /// <returns>监听创建成功返回 <see langword="true" />。</returns>
+    /// <exception cref="ObjectDisposedException">传输已释放时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxClients" /> 超出允许范围时抛出。</exception>
+    public bool StartHost(ulong localSteamId, int maxClients, int virtualPort = DefaultVirtualPort)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (maxClients < 1 || maxClients > _options.MaxSupportedClients)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxClients),
+                maxClients,
+                string.Create(CultureInfo.InvariantCulture, $"maxClients must be within [1, {_options.MaxSupportedClients}]."));
+        }
+
+        CloseSocketsOnly();
+        var listen = _backend.CreateListenSocket(virtualPort);
+        if (listen == 0)
+        {
+            return false;
+        }
+
+        _isHost = true;
+        _maxClients = maxClients;
+        _virtualPort = virtualPort;
+        _listenSocket = listen;
+        _localHostSteamId = localSteamId;
+        _targetHostSteamId = 0;
+        _wasConnected = false;
+        _connectingElapsed = 0.0;
+        _remotePeerId = null;
+        return true;
+    }
+
+    /// <summary>
+    ///     建房后动态调整房主允许接入的最大远程客机数量（不强踢已连入对等体）。
+    /// </summary>
+    /// <param name="maxClients">新的客机数量上限（必须在 <c>[1, MaxSupportedClients]</c> 范围内）。</param>
+    /// <exception cref="ObjectDisposedException">传输已释放时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxClients" /> 超出允许范围时抛出。</exception>
+    public void SetMaxClients(int maxClients)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (maxClients < 1 || maxClients > _options.MaxSupportedClients)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxClients),
+                maxClients,
+                string.Create(CultureInfo.InvariantCulture, $"maxClients must be within [1, {_options.MaxSupportedClients}]."));
+        }
+
+        _maxClients = maxClients;
+    }
+
+    /// <summary>
+    ///     作为客机向目标房主的 64 位 SteamID 发起对等连接。
+    /// </summary>
+    /// <param name="hostSteamId">目标房主的 64 位 SteamID。</param>
+    /// <param name="virtualPort">目标虚拟端口索引，默认 0。</param>
+    /// <returns>连接请求成功提交返回 <see langword="true" />。</returns>
+    /// <exception cref="ObjectDisposedException">传输已释放时抛出。</exception>
+    public bool JoinHost(ulong hostSteamId, int virtualPort = DefaultVirtualPort)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (hostSteamId == 0)
+        {
+            return false;
+        }
+
+        CloseSocketsOnly();
+        var connection = _backend.Connect(hostSteamId, virtualPort);
+        if (connection == 0)
+        {
+            return false;
+        }
+
+        _isHost = false;
+        _maxClients = 1;
+        _virtualPort = virtualPort;
+        _clientConnection = connection;
+        _targetHostSteamId = hostSteamId;
+        _localHostSteamId = 0;
+        _wasConnected = false;
+        _connectingElapsed = 0.0;
+        _remotePeerId = null;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TryReconnect()
+    {
+        if (!CanReconnect)
+        {
+            return false;
+        }
+
+        return JoinHost(_targetHostSteamId, _virtualPort);
+    }
+
+    /// <inheritdoc />
+    public void Poll(double deltaSeconds = 0.0)
+    {
+        if (_disposed || !IsActive)
+        {
+            return;
+        }
+
+        _backend.DrainEvents(HandleSocketEvent);
+        if (_disposed || !IsActive)
+        {
+            return;
+        }
+
+        if (!_isHost && !_wasConnected && _clientConnection != 0 && TryHandleConnectTimeout(deltaSeconds))
+        {
+            return;
+        }
+
+        PumpInboundMessages();
+    }
+
+    /// <inheritdoc />
+    public void Send(
+        TEnvelope envelope,
+        int targetPeerId = NetworkingConstants.BroadcastPeerId,
+        bool reliable = true)
+    {
+        if (_disposed || !IsActive)
+        {
+            return;
+        }
+
+        if (!_isHost)
+        {
+            if (!_wasConnected || _clientConnection == 0)
+            {
+                return;
+            }
+
+            var clientBytes = _codec.Encode(envelope);
+            var clientReliable = reliable || clientBytes.Length > _options.ReliableUpgradeThresholdBytes;
+            if (!_backend.SendMessage(_clientConnection, clientBytes, clientReliable))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(
+                        NetworkingConstants.HostPeerId,
+                        clientBytes.Length,
+                        clientReliable,
+                        "send_rejected"));
+            }
+
+            return;
+        }
+
+        if (_connectedPeers.Count == 0)
+        {
+            return;
+        }
+
+        var hostBytes = _codec.Encode(envelope);
+        var hostReliable = reliable || hostBytes.Length > _options.ReliableUpgradeThresholdBytes;
+        if (targetPeerId > 0)
+        {
+            if (_peerToConn.TryGetValue(targetPeerId, out var conn) &&
+                !_backend.SendMessage(conn, hostBytes, hostReliable))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(targetPeerId, hostBytes.Length, hostReliable, "send_rejected"));
+            }
+
+            return;
+        }
+
+        foreach (var (peerId, conn) in _peerToConn.ToArray())
+        {
+            if (!_backend.SendMessage(conn, hostBytes, hostReliable))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(peerId, hostBytes.Length, hostReliable, "send_rejected"));
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public void DisconnectPeer(int peerId, bool force = false)
+    {
+        if (_disposed || !_isHost || !_peerToConn.Remove(peerId, out var conn))
+        {
+            return;
+        }
+
+        _connToPeer.Remove(conn);
+        _deferredInbound.Remove(conn);
+        _connectedPeers.Remove(peerId);
+        _wasConnected = _connectedPeers.Count > 0;
+        _backend.CloseConnection(conn, 1000, "peer_disconnected", enableLinger: !force);
+    }
+
+    /// <inheritdoc />
+    public void DisconnectPeerAfterFlush(int peerId)
+    {
+        if (_disposed || !_isHost || !_peerToConn.Remove(peerId, out var conn))
+        {
+            return;
+        }
+
+        _connToPeer.Remove(conn);
+        _deferredInbound.Remove(conn);
+        _connectedPeers.Remove(peerId);
+        _wasConnected = _connectedPeers.Count > 0;
+        _backend.FlushMessages(conn);
+        _backend.CloseConnection(conn, 1000, "peer_disconnected_flush", enableLinger: true);
+    }
+
+    /// <summary>
+    ///     仅关闭当前活跃套接字，保留客机重连目标与 Steam 房间归属；永久退房与后端释放由 <see cref="Dispose" /> 负责。
+    /// </summary>
+    public void Close()
+    {
+        CloseSocketsOnly();
+    }
+
+    /// <summary>
+    ///     永久销毁传输实例：关闭全部套接字、触发一次退房清理回调并释放底层后端。
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        CloseSocketsOnly();
+        FireDisposedOnce();
+        _backend.Dispose();
+    }
+
+    private bool TryHandleConnectTimeout(double deltaSeconds)
+    {
+        _connectingElapsed += Math.Max(0.0, deltaSeconds);
+        if (_connectingElapsed < _options.ConnectTimeoutSeconds)
+        {
+            return false;
+        }
+
+        var timedOut = _clientConnection;
+        _clientConnection = 0;
+        _connectingElapsed = 0.0;
+        _remotePeerId = null;
+        _backend.CloseConnection(timedOut, 1002, "connect_timeout", enableLinger: false);
+        Disconnected?.Invoke(
+            this,
+            new TransportDisconnectedEventArgs(PeerDisconnectReason.ConnectTimeout, _options.ConnectTimeoutDetail));
+        return true;
+    }
+
+    private void PumpInboundMessages()
+    {
+        var remainingBudget = _options.MaxPacketsPerPoll > 0 ? _options.MaxPacketsPerPoll : int.MaxValue;
+        if (_isHost)
+        {
+            var peers = _connToPeer.ToArray();
+            if (peers.Length == 0)
+            {
+                return;
+            }
+
+            // 轮询起始游标按帧轮转，避免高吞吐单对等体在 MaxPacketsPerPoll 限额下饿死其余对等体。
+            var start = _hostPollStartIndex % peers.Length;
+            _hostPollStartIndex = (start + 1) % peers.Length;
+            for (var offset = 0; offset < peers.Length && remainingBudget > 0; offset++)
+            {
+                var (conn, peerId) = peers[(start + offset) % peers.Length];
+                if (_disposed || !_connToPeer.ContainsKey(conn))
+                {
+                    continue;
+                }
+
+                DrainConnectionMessages(conn, peerId, ref remainingBudget);
+            }
+
+            return;
+        }
+
+        if (_wasConnected && _clientConnection != 0 && remainingBudget > 0)
+        {
+            DrainConnectionMessages(_clientConnection, NetworkingConstants.HostPeerId, ref remainingBudget);
+        }
+    }
+
+    private bool IsConnectionStillActive(uint connection)
+    {
+        if (_disposed || !IsActive || connection == 0)
+        {
+            return false;
+        }
+
+        return _isHost ? _connToPeer.ContainsKey(connection) : _clientConnection == connection;
+    }
+
+    private void DrainConnectionMessages(uint connection, int senderPeerId, ref int remainingBudget)
+    {
+        var budget = remainingBudget;
+
+        // 先派发上次轮询因预算受限而暂存的入站报文，确保可靠报文不会被丢弃；
+        // 若回调内主动断开该对等体，则立即中止继续派发其剩余报文。
+        if (_deferredInbound.TryGetValue(connection, out var deferred))
+        {
+            while (budget > 0 && deferred.Count > 0 && IsConnectionStillActive(connection))
+            {
+                budget--;
+                DeliverPacket(senderPeerId, deferred.Dequeue());
+            }
+
+            if (deferred.Count == 0 || !IsConnectionStillActive(connection))
+            {
+                _deferredInbound.Remove(connection);
+            }
+        }
+
+        if (budget <= 0 || !IsConnectionStillActive(connection))
+        {
+            remainingBudget = budget;
+            return;
+        }
+
+        _backend.ReceiveMessages(
+            connection,
+            payload =>
+            {
+                if (!IsConnectionStillActive(connection))
+                {
+                    return;
+                }
+
+                if (budget > 0)
+                {
+                    budget--;
+                    DeliverPacket(senderPeerId, payload);
+                }
+                else if (payload is { Length: > 0 })
+                {
+                    EnqueueDeferredInbound(connection, payload);
+                }
+            });
+        remainingBudget = budget;
+    }
+
+    private void DrainAllConnectionMessagesBeforeDisconnect(uint connection, int senderPeerId)
+    {
+        if (_deferredInbound.Remove(connection, out var deferred))
+        {
+            while (deferred.Count > 0 && IsConnectionStillActive(connection))
+            {
+                DeliverPacket(senderPeerId, deferred.Dequeue());
+            }
+        }
+
+        _backend.ReceiveMessages(
+            connection,
+            payload =>
+            {
+                if (IsConnectionStillActive(connection))
+                {
+                    DeliverPacket(senderPeerId, payload);
+                }
+            });
+    }
+
+    private void EnqueueDeferredInbound(uint connection, byte[] payload)
+    {
+        if (!_deferredInbound.TryGetValue(connection, out var queue))
+        {
+            queue = new Queue<byte[]>();
+            _deferredInbound[connection] = queue;
+        }
+
+        queue.Enqueue(payload);
+    }
+
+    private void DeliverPacket(int senderPeerId, byte[] payload)
+    {
+        if (_disposed || !IsActive || payload is null || payload.Length == 0)
+        {
+            return;
+        }
+
+        if (_codec.TryDecode(payload, out var envelope, out var error) && envelope is not null)
+        {
+            MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(senderPeerId, envelope));
+        }
+        else
+        {
+            MessageDecodeFailed?.Invoke(
+                this,
+                new PeerMessageDecodeFailedEventArgs(senderPeerId, error ?? "decode_failed", payload.Length));
+        }
+    }
+
+    private void HandleSocketEvent(SteamSocketEvent socketEvent)
+    {
+        if (_disposed || !IsActive)
+        {
+            return;
+        }
+
+        if (_isHost)
+        {
+            HandleHostEvent(socketEvent);
+        }
+        else
+        {
+            HandleClientEvent(socketEvent);
+        }
+    }
+
+    private void HandleHostEvent(SteamSocketEvent socketEvent)
+    {
+        if (socketEvent.ListenSocketHandle != 0 && socketEvent.ListenSocketHandle != _listenSocket)
+        {
+            return;
+        }
+
+        if (socketEvent.ListenSocketHandle == 0 &&
+            !_pendingConnections.Contains(socketEvent.ConnectionHandle) &&
+            !_connToPeer.ContainsKey(socketEvent.ConnectionHandle))
+        {
+            return;
+        }
+
+        switch (socketEvent.NewState)
+        {
+            case SteamConnectionState.Connecting:
+                HandleHostConnecting(socketEvent.ConnectionHandle);
+                break;
+            case SteamConnectionState.Connected:
+                HandleHostConnected(socketEvent.ConnectionHandle);
+                break;
+            case SteamConnectionState.ClosedByPeer:
+            case SteamConnectionState.ProblemDetectedLocally:
+                HandleHostDisconnected(socketEvent);
+                break;
+        }
+    }
+
+    private void HandleHostConnecting(uint connectionHandle)
+    {
+        if (_connToPeer.ContainsKey(connectionHandle) || _pendingConnections.Contains(connectionHandle))
+        {
+            return;
+        }
+
+        if (_connectedPeers.Count + _pendingConnections.Count >= _maxClients)
+        {
+            _backend.CloseConnection(connectionHandle, 1001, "room_full", enableLinger: false);
+            return;
+        }
+
+        if (!_backend.AcceptConnection(connectionHandle))
+        {
+            _backend.CloseConnection(connectionHandle, 1003, "accept_failed", enableLinger: false);
+            return;
+        }
+
+        _pendingConnections.Add(connectionHandle);
+    }
+
+    private void HandleHostConnected(uint connectionHandle)
+    {
+        _pendingConnections.Remove(connectionHandle);
+        if (_connToPeer.ContainsKey(connectionHandle))
+        {
+            return;
+        }
+
+        if (_connectedPeers.Count >= _maxClients)
+        {
+            _backend.CloseConnection(connectionHandle, 1001, "room_full", enableLinger: false);
+            return;
+        }
+
+        var peerId = AllocatePeerId();
+        _connToPeer[connectionHandle] = peerId;
+        _peerToConn[peerId] = connectionHandle;
+        _connectedPeers.Add(peerId);
+        _wasConnected = true;
+        PeerConnected?.Invoke(this, new PeerConnectedEventArgs(peerId));
+    }
+
+    private void HandleHostDisconnected(SteamSocketEvent socketEvent)
+    {
+        _pendingConnections.Remove(socketEvent.ConnectionHandle);
+        var hadPeer = _connToPeer.TryGetValue(socketEvent.ConnectionHandle, out var existingPeerId);
+        var removedPeerId = 0;
+        var shouldNotify = false;
+        var drainCompleted = false;
+        try
+        {
+            if (hadPeer)
+            {
+                DrainAllConnectionMessagesBeforeDisconnect(socketEvent.ConnectionHandle, existingPeerId);
+            }
+
+            drainCompleted = true;
+        }
+        finally
+        {
+            if (!_disposed && (!hadPeer || _connToPeer.ContainsKey(socketEvent.ConnectionHandle)))
+            {
+                _backend.CloseConnection(socketEvent.ConnectionHandle, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
+                if (_connToPeer.Remove(socketEvent.ConnectionHandle, out var peerId))
+                {
+                    _peerToConn.Remove(peerId);
+                    _deferredInbound.Remove(socketEvent.ConnectionHandle);
+                    _connectedPeers.Remove(peerId);
+                    _wasConnected = _connectedPeers.Count > 0;
+                    removedPeerId = peerId;
+                    shouldNotify = drainCompleted;
+                }
+            }
+        }
+
+        if (!shouldNotify)
+        {
+            return;
+        }
+
+        var detail = _options.PeerDisconnectedDetail;
+        PeerDisconnected?.Invoke(this, new PeerDisconnectedEventArgs(removedPeerId, PeerDisconnectReason.PeerDisconnected, detail));
+        Disconnected?.Invoke(this, new TransportDisconnectedEventArgs(PeerDisconnectReason.PeerDisconnected, detail, removedPeerId));
+    }
+
+    private void HandleClientEvent(SteamSocketEvent socketEvent)
+    {
+        if (socketEvent.ConnectionHandle != _clientConnection)
+        {
+            return;
+        }
+
+        switch (socketEvent.NewState)
+        {
+            case SteamConnectionState.Connected:
+                if (_wasConnected)
+                {
+                    return;
+                }
+
+                _wasConnected = true;
+                _remotePeerId = NetworkingConstants.HostPeerId;
+                PeerConnected?.Invoke(this, new PeerConnectedEventArgs(NetworkingConstants.HostPeerId));
+                break;
+
+            case SteamConnectionState.ClosedByPeer:
+            case SteamConnectionState.ProblemDetectedLocally:
+                HandleClientDisconnected(socketEvent);
+                break;
+        }
+    }
+
+    private void HandleClientDisconnected(SteamSocketEvent socketEvent)
+    {
+        var wasConnected = _wasConnected;
+        var dropped = _clientConnection;
+        var shouldNotify = false;
+        var drainCompleted = false;
+        try
+        {
+            if (wasConnected && dropped != 0)
+            {
+                DrainAllConnectionMessagesBeforeDisconnect(dropped, NetworkingConstants.HostPeerId);
+            }
+
+            drainCompleted = true;
+        }
+        finally
+        {
+            if (!_disposed && _clientConnection == dropped)
+            {
+                _clientConnection = 0;
+                _wasConnected = false;
+                _connectingElapsed = 0.0;
+                _remotePeerId = null;
+                _deferredInbound.Remove(dropped);
+                _backend.CloseConnection(dropped, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
+                shouldNotify = drainCompleted;
+            }
+        }
+
+        if (!shouldNotify)
+        {
+            return;
+        }
+
+        var disconnectReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
+        var detail = wasConnected ? _options.HostDisconnectedDetail : _options.ConnectFailedDetail;
+        Disconnected?.Invoke(
+            this,
+            new TransportDisconnectedEventArgs(disconnectReason, detail, wasConnected ? NetworkingConstants.HostPeerId : null));
+    }
+
+    private int AllocatePeerId()
+    {
+        while (_nextPeerId <= NetworkingConstants.HostPeerId || _peerToConn.ContainsKey(_nextPeerId))
+        {
+            _nextPeerId = _nextPeerId == int.MaxValue ? NetworkingConstants.HostPeerId + 1 : _nextPeerId + 1;
+        }
+
+        return _nextPeerId++;
+    }
+
+    private void CloseSocketsOnly()
+    {
+        foreach (var conn in _connToPeer.Keys.ToArray())
+        {
+            _backend.CloseConnection(conn, 1000, "transport_closed", enableLinger: false);
+        }
+
+        foreach (var pending in _pendingConnections.ToArray())
+        {
+            _backend.CloseConnection(pending, 1000, "transport_closed", enableLinger: false);
+        }
+
+        _connToPeer.Clear();
+        _peerToConn.Clear();
+        _deferredInbound.Clear();
+        _pendingConnections.Clear();
+        _connectedPeers.Clear();
+
+        if (_listenSocket != 0)
+        {
+            var listen = _listenSocket;
+            _listenSocket = 0;
+            _backend.CloseListenSocket(listen);
+        }
+
+        if (_clientConnection != 0)
+        {
+            var conn = _clientConnection;
+            _clientConnection = 0;
+            _backend.CloseConnection(conn, 1000, "transport_closed", enableLinger: false);
+        }
+
+        _wasConnected = false;
+        _connectingElapsed = 0.0;
+        _remotePeerId = null;
+    }
+
+    private void FireDisposedOnce()
+    {
+        if (_disposedCallbackFired)
+        {
+            return;
+        }
+
+        _disposedCallbackFired = true;
+        _onDisposed?.Invoke();
+    }
+}

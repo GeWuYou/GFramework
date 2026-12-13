@@ -1,0 +1,42 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using GFramework.Networking.Steam.Lobby;
+
+namespace GFramework.Networking.Steam.Loopback;
+
+/// <summary>
+///     配置离线本地回环 <see cref="LoopbackSteamPlatform" /> 的端口、共享协调目录、模拟身份与平台选项。
+/// </summary>
+public sealed class LoopbackSteamOptions
+{
+    /// <summary>获取或初始化房主优先绑定的本机回环 TCP 端口（0 表示自动分配临时端口）。</summary>
+    public int PreferredPort
+    {
+        get; init;
+    }
+
+    /// <summary>获取或初始化多进程共享的模拟协调目录路径；留空时自动创建并由平台释放临时目录。</summary>
+    public string? MockDirectory
+    {
+        get; init;
+    }
+
+    /// <summary>获取或初始化模拟本地玩家的 64 位 SteamID；留空时使用默认模拟房主 ID。</summary>
+    public ulong? LocalSteamId
+    {
+        get; init;
+    }
+
+    /// <summary>获取或初始化模拟本地玩家的展示昵称；留空时按 SteamID 生成确定性昵称。</summary>
+    public string? PersonaName
+    {
+        get; init;
+    }
+
+    /// <summary>获取或初始化底层共享平台选项（超时、人数上限、日志委托与本地化文案键）。</summary>
+    public SteamPlatformOptions? PlatformOptions
+    {
+        get; init;
+    }
+}

@@ -5,13 +5,14 @@ description: "Compose optional host seat authority, source-generated packet code
 
 # Networking {#overview}
 
-GFramework ships networking as three standalone optional packages so single-player games and existing `Core`, `Game`, and `Godot` consumers take zero transitive networking dependencies:
+GFramework ships networking as four standalone optional packages so single-player games and existing `Core`, `Game`, and `Godot` consumers take zero transitive networking dependencies:
 
 | Package | Target | Responsibility |
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, and `IGodotEnetPeerBackend` |
+| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`, `ISteamPlatform`, `SteamworksPlatform`, `SteamworksNativeResolver`, and pure .NET loopback runtime `LoopbackSteamPlatform` |
 
 ## Host seat authority {#authority}
 
@@ -117,3 +118,57 @@ For contract-only projects, see [Networking contracts](../abstractions/networkin
 ## Connection state
 
 Poll the GodotEnetPeerTransport regularly. IsConnecting remains true until polling observes the connection or failure. CanReconnect requires an inactive client with a known endpoint. TryReconnect starts a new attempt. Wait for PeerConnected before rejoining the room.
+
+## Steam peer transport and lobby platform {#steam-transport}
+
+`GeWuYou.GFramework.Networking.Steam` provides an engine-independent Steamworks transport and lobby lifecycle layer with no `GodotSharp` dependency:
+
+- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes sockets only while preserving the reconnect target and lobby membership; `Dispose()` permanently tears down the transport and leaves the associated lobby.
+- `SteamworksPlatform` surfaces structured `SteamInitFailureKind` diagnostics (distinguishing `VersionMismatch` from offline states), subscribes to both `GameLobbyJoinRequested_t` and `GameRichPresenceJoinRequested_t`, manages FriendsOnly and Public lobbies with key/value metadata and filtered public lobby discovery, and exposes Rich Presence and achievement helpers.
+- `SteamworksNativeResolver` preloads cross-platform native `steam_api` binaries in safe static-constructor order and provides `VerifyNativeBindingsLoadable(...)` for headless CI smoke checks.
+- `LoopbackSteamPlatform` and `LoopbackSteamSocketsBackend` provide a pure .NET TCP loopback runtime for deterministic single-process and multi-process automated testing without a running Steam client.
+
+```csharp
+using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Native;
+
+SteamworksNativeResolver.VerifyNativeBindingsLoadable();
+
+using var platform = new SteamworksPlatform(new SteamPlatformOptions
+{
+    MaxLobbyMembers = 4,
+    Log = message => Console.WriteLine(message)
+});
+
+platform.Initialize();
+if (platform.IsAvailable)
+{
+    // Pump RunCallbacks() while awaiting Steam lobby tasks; callbacks will not fire without pumping.
+    var createTask = platform.CreateLobbyAsync(
+        maxMembers: 4,
+        SteamLobbyVisibility.FriendsOnly,
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["game"] = "sample_coop",
+            ["proto"] = "1"
+        });
+
+    while (!createTask.IsCompleted)
+    {
+        platform.RunCallbacks();
+        await Task.Delay(16);
+    }
+
+    var created = await createTask;
+    if (created.Success && created.Lobby is { } lobby)
+    {
+        using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
+        while (running)
+        {
+            platform.RunCallbacks();
+            transport.Poll(0.016);
+            await Task.Delay(16);
+        }
+    }
+}
+```
