@@ -1,0 +1,358 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Codec;
+using GFramework.Networking.Steam.Transport;
+using NUnit.Framework;
+
+namespace GFramework.Networking.Steam.Tests.Transport;
+
+/// <summary>
+///     验证 <see cref="SteamPeerTransport{TEnvelope}" /> 与 <see cref="SteamPeerTransportOptions" /> 的纯内存状态机契约。
+/// </summary>
+[TestFixture]
+[Category("Unit")]
+public sealed class SteamPeerTransportTests
+{
+    private static readonly IPacketCodec<string> Utf8Codec = new DelegatePacketCodec<string>(
+        value => Encoding.UTF8.GetBytes(value),
+        TryDecodeUtf8);
+
+    private static bool TryDecodeUtf8(
+        ReadOnlySpan<byte> payload,
+        [NotNullWhen(true)] out string? envelope,
+        out string? error)
+    {
+        var decoded = Encoding.UTF8.GetString(payload);
+        if (decoded.StartsWith("BAD:", StringComparison.Ordinal))
+        {
+            envelope = null;
+            error = "corrupted_payload";
+            return false;
+        }
+
+        envelope = decoded;
+        error = null;
+        return true;
+    }
+
+    [Test]
+    public void HostAndClientShouldHandshakeAndExchangeMessages()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        var connectedPeers = new List<int>();
+        var hostReceived = new List<(int PeerId, string Payload)>();
+        var clientReceived = new List<string>();
+        host.PeerConnected += (_, args) => connectedPeers.Add(args.PeerId);
+        host.MessageReceived += (_, args) => hostReceived.Add((args.SenderPeerId, args.Envelope));
+        client.MessageReceived += (_, args) => clientReceived.Add(args.Envelope);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
+        Assert.That(connectedPeers, Is.EqualTo([2]));
+        Assert.That(host.EndpointAddress, Is.EqualTo("steam:76561198000000001"));
+        Assert.That(client.RemotePeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+
+        backendHost.EnqueueInbound(10, Encoding.UTF8.GetBytes("hello-host"));
+        host.Poll();
+        Assert.That(hostReceived, Is.EqualTo([(2, "hello-host")]));
+
+        host.Send("hello-client", targetPeerId: 2, reliable: true);
+        Assert.That(backendHost.SentMessages.Count, Is.EqualTo(1));
+        backendClient.EnqueueInbound(1, backendHost.SentMessages[0].Payload);
+        client.Poll();
+        Assert.That(clientReceived, Is.EqualTo(["hello-client"]));
+    }
+
+    [Test]
+    public void ClientShouldUpgradePayloadsExceedingThresholdToReliable()
+    {
+        var backendClient = new FakeSteamSocketsBackend();
+        var options = new SteamPeerTransportOptions { ReliableUpgradeThresholdBytes = 16 };
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient, options);
+
+        Assert.That(client.JoinHost(76561198000000001UL), Is.True);
+        backendClient.EnqueueEvent(new SteamSocketEvent(1, 0, 76561198000000001UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        client.Poll();
+
+        client.Send("short", reliable: false);
+        client.Send("payload-longer-than-sixteen-bytes", reliable: false);
+
+        Assert.That(backendClient.SentMessages.Count, Is.EqualTo(2));
+        Assert.That(backendClient.SentMessages[0].Reliable, Is.False);
+        Assert.That(backendClient.SentMessages[1].Reliable, Is.True);
+    }
+
+    [Test]
+    public void CloseShouldPreserveReconnectTargetWithoutFiringDisposedCallback()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        var disposedCount = 0;
+        var transport = new SteamPeerTransport<string>(
+            Utf8Codec,
+            backend,
+            onDisposed: () => disposedCount++);
+
+        Assert.That(transport.JoinHost(76561198000000009UL), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(1, 0, 76561198000000009UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        transport.Poll();
+        Assert.That(transport.IsConnected, Is.True);
+
+        transport.Close();
+        Assert.That(transport.IsActive, Is.False);
+        Assert.That(transport.CanReconnect, Is.True);
+        Assert.That(transport.ConnectionState, Is.EqualTo(PeerConnectionState.Disconnected));
+        Assert.That(disposedCount, Is.EqualTo(0));
+        Assert.That(backend.Disposed, Is.False);
+
+        Assert.That(transport.TryReconnect(), Is.True);
+        Assert.That(transport.IsActive, Is.True);
+        Assert.That(transport.ConnectionState, Is.EqualTo(PeerConnectionState.Connecting));
+
+        transport.Dispose();
+        transport.Dispose();
+        Assert.That(disposedCount, Is.EqualTo(1));
+        Assert.That(backend.Disposed, Is.True);
+        Assert.That(transport.CanReconnect, Is.False);
+        Assert.That(transport.ConnectionState, Is.EqualTo(PeerConnectionState.Disposed));
+    }
+
+    [Test]
+    public void ClientDisconnectShouldDrainFinalPacketsAndSuppressDuplicateDisconnectWhenHandlerCloses()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backend);
+
+        var received = new List<string>();
+        var disconnectCount = 0;
+        client.MessageReceived += (_, args) =>
+        {
+            received.Add(args.Envelope);
+            if (string.Equals(args.Envelope, "final-kicked", StringComparison.Ordinal))
+            {
+                client.Close();
+            }
+        };
+        client.Disconnected += (_, _) => disconnectCount++;
+
+        Assert.That(client.JoinHost(76561198000000001UL), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(1, 0, 76561198000000001UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        client.Poll();
+
+        backend.EnqueueInbound(1, Encoding.UTF8.GetBytes("final-kicked"));
+        backend.EnqueueEvent(new SteamSocketEvent(1, 0, 76561198000000001UL, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+        client.Poll();
+
+        Assert.That(received, Is.EqualTo(["final-kicked"]));
+        Assert.That(disconnectCount, Is.EqualTo(0));
+        Assert.That(client.CanReconnect, Is.True);
+    }
+
+    [Test]
+    public void ClientConnectTimeoutShouldRaiseConnectTimeoutWithConfiguredNotice()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        var expectedNotice = LocalizedMessage.Of("custom.steam.timeout");
+        var options = new SteamPeerTransportOptions
+        {
+            ConnectTimeoutSeconds = 2.0,
+            ConnectTimeoutDetail = expectedNotice,
+        };
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backend, options);
+
+        TransportDisconnectedEventArgs? disconnected = null;
+        client.Disconnected += (_, args) => disconnected = args;
+
+        Assert.That(client.JoinHost(76561198000000001UL), Is.True);
+        client.Poll(1.0);
+        Assert.That(disconnected, Is.Null);
+
+        client.Poll(1.5);
+        Assert.That(disconnected, Is.Not.Null);
+        Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.ConnectTimeout));
+        Assert.That(disconnected.Detail, Is.EqualTo(expectedNotice));
+        Assert.That(client.CanReconnect, Is.True);
+    }
+
+    [Test]
+    public void HostShouldEnforceMaxClientsDynamicLimitAndDecodeErrors()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        var options = new SteamPeerTransportOptions
+        {
+            MaxSupportedClients = 3,
+            MaxPacketsPerPoll = 1,
+        };
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend, options);
+
+        var decodeErrors = new List<string>();
+        var received = new List<string>();
+        host.MessageDecodeFailed += (_, args) => decodeErrors.Add(args.ErrorCode);
+        host.MessageReceived += (_, args) => received.Add(args.Envelope);
+
+        Assert.That(host.StartHost(76561198000000001UL, maxClients: 1), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, 76561198000000003UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll();
+
+        Assert.That(backend.AcceptedConnections, Is.EqualTo([10u]));
+        Assert.That(backend.ClosedConnections, Does.Contain((11u, "room_full")));
+
+        // 动态扩容后允许接入第二位客机。
+        host.SetMaxClients(2);
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        backend.EnqueueEvent(new SteamSocketEvent(12, 1, 76561198000000004UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(12, 1, 76561198000000004UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+        Assert.That(host.ConnectedPeers.Count, Is.EqualTo(2));
+
+        // 校验 MaxPacketsPerPoll 与解码失败上报。
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("BAD:frame"));
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("valid-frame"));
+        host.Poll();
+        Assert.That(decodeErrors, Is.EqualTo(["corrupted_payload"]));
+        Assert.That(received, Is.Empty);
+
+        host.DisconnectPeerAfterFlush(2);
+        Assert.That(backend.FlushedConnections, Does.Contain(10u));
+        Assert.That(backend.ClosedConnections, Does.Contain((10u, "peer_disconnected_flush")));
+    }
+
+    [Test]
+    public void OptionsValidationShouldRejectInvalidBounds()
+    {
+        var backend = new FakeSteamSocketsBackend();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { ConnectTimeoutSeconds = 0.0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { ReliableUpgradeThresholdBytes = -1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { MaxSupportedClients = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { MaxPacketsPerPoll = -1 }));
+    }
+
+    private static void ConnectPair(
+        SteamPeerTransport<string> host,
+        FakeSteamSocketsBackend backendHost,
+        SteamPeerTransport<string> client,
+        FakeSteamSocketsBackend backendClient,
+        ulong hostSteamId,
+        ulong clientSteamId)
+    {
+        Assert.That(host.StartHost(hostSteamId, maxClients: 2), Is.True);
+        Assert.That(client.JoinHost(hostSteamId), Is.True);
+
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll();
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        backendClient.EnqueueEvent(new SteamSocketEvent(1, 0, hostSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        client.Poll();
+    }
+
+    private sealed class FakeSteamSocketsBackend : ISteamSocketsBackend
+    {
+        private readonly Queue<SteamSocketEvent> _events = new();
+        private readonly Dictionary<uint, Queue<byte[]>> _inbound = [];
+        private uint _nextClientHandle = 1;
+
+        internal List<uint> AcceptedConnections { get; } = [];
+        internal List<(uint Connection, string Reason)> ClosedConnections { get; } = [];
+        internal List<uint> FlushedConnections { get; } = [];
+        internal List<(uint Connection, byte[] Payload, bool Reliable)> SentMessages { get; } = [];
+        internal bool Disposed
+        {
+            get; private set;
+        }
+
+        internal void EnqueueEvent(SteamSocketEvent socketEvent)
+        {
+            _events.Enqueue(socketEvent);
+        }
+
+        internal void EnqueueInbound(uint connection, byte[] payload)
+        {
+            if (!_inbound.TryGetValue(connection, out var queue))
+            {
+                queue = new Queue<byte[]>();
+                _inbound[connection] = queue;
+            }
+
+            queue.Enqueue(payload);
+        }
+
+        public uint CreateListenSocket(int virtualPort)
+        {
+            return 1;
+        }
+
+        public void CloseListenSocket(uint listenSocket)
+        {
+        }
+
+        public uint Connect(ulong remoteSteamId, int virtualPort)
+        {
+            return _nextClientHandle++;
+        }
+
+        public bool AcceptConnection(uint connection)
+        {
+            AcceptedConnections.Add(connection);
+            return true;
+        }
+
+        public void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)
+        {
+            ClosedConnections.Add((connection, debugReason));
+        }
+
+        public bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)
+        {
+            SentMessages.Add((connection, payload.ToArray(), reliable));
+            return true;
+        }
+
+        public void FlushMessages(uint connection)
+        {
+            FlushedConnections.Add(connection);
+        }
+
+        public void ReceiveMessages(uint connection, Action<byte[]> onPayload)
+        {
+            if (!_inbound.TryGetValue(connection, out var queue))
+            {
+                return;
+            }
+
+            while (queue.Count > 0)
+            {
+                onPayload(queue.Dequeue());
+            }
+        }
+
+        public void DrainEvents(Action<SteamSocketEvent> onEvent)
+        {
+            while (_events.Count > 0)
+            {
+                onEvent(_events.Dequeue());
+            }
+        }
+
+        public void Dispose()
+        {
+            Disposed = true;
+        }
+    }
+}

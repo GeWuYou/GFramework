@@ -5,13 +5,14 @@ description: "按需组合独立可选的主机席位权威、零反射报文编
 
 # 网络 {#overview}
 
-GFramework 将联机网络能力拆分为三个独立可选包，单机项目与既有 `Core`、`Game`、`Godot` 消费者不会引入任何传递性网络依赖：
+GFramework 将联机网络能力拆分为四个独立可选包，单机项目与既有 `Core`、`Game`、`Godot` 消费者不会引入任何传递性网络依赖：
 
 | 包 | 目标框架 | 职责 |
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IHostSeatAuthority`、断连原因与事件参数 |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend` 与局域网 UDP 发现 `GodotLanDiscovery<TBeacon>` |
+| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`、`ISteamPlatform`、`SteamworksPlatform`、`SteamworksNativeResolver` 与纯 .NET 本机回环测试运行时 `LoopbackSteamPlatform` |
 
 ## 主机席位权威 {#authority}
 
@@ -159,3 +160,44 @@ static bool Reconnect<T>(PeerReconnectCoordinator session, IPeerTransport<T> tra
 - 主机侧调用 `StartHostBroadcast(beaconProvider)` 按 `LanDiscoveryOptions.BroadcastIntervalSeconds` 周期性广播带魔数前缀的 UDP 报文；客机侧调用 `StartClientListen(roomKeySelector)` 接收并按 `RoomTimeoutSeconds` 自动淘汰超时房间，活跃列表变更时触发 `RoomsChanged`。
 - 可通过 `GetPreferredLanIpv4Addresses()` / `LanAddressResolver.SelectPreferredIpv4Addresses` 按私网网段优先级（`192.168.*` > `10.*` > `172.16-31.*` > `127.0.0.1`）列出本机局域网地址。
 - 当操作系统禁用广播、端口被占用或 `LanDiscoveryOptions.Disabled = true` 时静默降级返回 `false`，不影响手动直连；单元测试可注入 `IGodotUdpDiscoveryBackend`。
+
+## Steam 对等传输与大厅平台 {#steam-transport}
+
+`GeWuYou.GFramework.Networking.Steam` 提供引擎无关的 Steamworks 联机传输与大厅管理实现，不依赖 `GodotSharp`：
+
+- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，`Dispose()` 才触发关联大厅退房并释放底层后端。
+- `SteamworksPlatform` 统一处理 `SteamAPI.InitEx` 结构化失败分类（区分 `SteamInitFailureKind.VersionMismatch` 与离线降级）、`GameLobbyJoinRequested_t` 与 `GameRichPresenceJoinRequested_t` 好友邀请回调、好友/公开大厅建房与按字符串条件过滤的公开房间检索、Rich Presence 及成就同步。
+- `SteamworksNativeResolver` 解决跨平台原生库定位与静态构造顺序冲突；在自动化无头验收中调用 `SteamworksNativeResolver.VerifyNativeBindingsLoadable(...)` 即可守卫原生绑定回归。
+- `LoopbackSteamPlatform` 与 `LoopbackSteamSocketsBackend` 基于本机 TCP 回环与共享目录协调文件，支持在无真实 Steam 客户端环境下运行单进程或双进程联机验收。
+
+```csharp
+using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Native;
+
+SteamworksNativeResolver.VerifyNativeBindingsLoadable();
+
+using var platform = new SteamworksPlatform(new SteamPlatformOptions
+{
+    MaxLobbyMembers = 4,
+    Log = message => Console.WriteLine(message)
+});
+
+platform.Initialize();
+if (platform.IsAvailable)
+{
+    var created = await platform.CreateLobbyAsync(
+        maxMembers: 4,
+        SteamLobbyVisibility.FriendsOnly,
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["game"] = "sample_coop",
+            ["proto"] = "1"
+        });
+
+    if (created.Success && created.Lobby is { } lobby)
+    {
+        using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
+        // 在主循环中周期性调用 platform.RunCallbacks() 与 transport.Poll(deltaSeconds)
+    }
+}
+```

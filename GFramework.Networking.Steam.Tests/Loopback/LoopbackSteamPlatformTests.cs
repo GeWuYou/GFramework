@@ -1,0 +1,199 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Codec;
+using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Loopback;
+using GFramework.Networking.Steam.Transport;
+using NUnit.Framework;
+
+namespace GFramework.Networking.Steam.Tests.Loopback;
+
+/// <summary>
+///     验证 <see cref="LoopbackSteamPlatform" /> 与 <see cref="LoopbackSteamSocketsBackend" /> 的端到端大厅发现、
+///     好友邀请、TCP 回环传输与断线重连闭环。
+/// </summary>
+[TestFixture]
+[Category("Integration")]
+public sealed class LoopbackSteamPlatformTests
+{
+    private static readonly IPacketCodec<string> Utf8Codec = new DelegatePacketCodec<string>(
+        value => Encoding.UTF8.GetBytes(value),
+        TryDecodeUtf8);
+
+    private static bool TryDecodeUtf8(
+        ReadOnlySpan<byte> payload,
+        [NotNullWhen(true)] out string? envelope,
+        out string? error)
+    {
+        envelope = Encoding.UTF8.GetString(payload);
+        error = null;
+        return true;
+    }
+
+    [Test]
+    public async Task PublicLobbyDiscoveryAndInvitesShouldRespectVisibilityAndFilters()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-lobby-test-").FullName;
+        try
+        {
+            using var hostPlatform = CreatePlatform(mockDir, 76561199000000101UL, "HostAlpha");
+            using var clientPlatform = CreatePlatform(mockDir, 76561199000000102UL, "GuestBeta");
+
+            var metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["game"] = "sample_td", ["proto"] = "4" };
+            var created = await hostPlatform.CreateLobbyAsync(2, SteamLobbyVisibility.FriendsOnly, metadata);
+            Assert.That(created.Success, Is.True);
+
+            var query = new SteamLobbyQueryOptions { StringFilters = metadata };
+            var hiddenList = await clientPlatform.RequestPublicLobbiesAsync(query);
+            Assert.That(hiddenList.Success, Is.True);
+            Assert.That(hiddenList.Lobbies, Is.Empty);
+
+            var lobbyId = created.Lobby!.LobbyId;
+            hostPlatform.SetLobbyVisibility(lobbyId, SteamLobbyVisibility.Public);
+            hostPlatform.SetLobbyMemberLimit(lobbyId, 3);
+            hostPlatform.UpdateLobbyMetadata(lobbyId, new Dictionary<string, string>(StringComparer.Ordinal) { ["map"] = "sector_01" });
+
+            var publicList = await clientPlatform.RequestPublicLobbiesAsync(query);
+            Assert.That(publicList.Success, Is.True);
+            Assert.That(publicList.Lobbies.Count, Is.EqualTo(1));
+            Assert.That(publicList.Lobbies[0].LobbyId, Is.EqualTo(lobbyId));
+            Assert.That(publicList.Lobbies[0].MaxMembers, Is.EqualTo(3));
+            Assert.That(publicList.Lobbies[0].Metadata["map"], Is.EqualTo("sector_01"));
+
+            ulong invitedLobby = 0;
+            clientPlatform.LobbyJoinRequested += (_, args) => invitedLobby = args.LobbyId;
+            hostPlatform.SendMockInvite(lobbyId, clientPlatform.LocalSteamId);
+            clientPlatform.RunCallbacks();
+            Assert.That(invitedLobby, Is.EqualTo(lobbyId));
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    [Test]
+    public void RichPresenceAchievementsAndOverlaySimulationShouldRecordState()
+    {
+        using var platform = CreatePlatform(mockDir: null, 76561199000000109UL, "SoloTester");
+        Assert.That(platform.IsMockMode, Is.True);
+        Assert.That(platform.DiagnosticsMode, Is.EqualTo("mock"));
+
+        platform.SetRichPresenceStatus("in_lobby", "sector_01");
+        Assert.That(platform.RichPresence["status"], Is.EqualTo("in_lobby: sector_01"));
+
+        platform.UnlockAchievement("ACH_FIRST_WIN");
+        platform.SyncUnlockedAchievements(["ACH_SECOND_WIN"]);
+        Assert.That(platform.SyncedAchievements, Does.Contain("ACH_FIRST_WIN"));
+        Assert.That(platform.SyncedAchievements, Does.Contain("ACH_SECOND_WIN"));
+
+        bool? overlayState = null;
+        platform.OverlayActivated += (_, args) => overlayState = args.IsActive;
+        platform.SimulateOverlayActivated(active: true);
+        Assert.That(overlayState, Is.True);
+    }
+
+    [Test]
+    public async Task TcpLoopbackTransportShouldConnectExchangeMessagesAndReconnect()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-tcp-test-").FullName;
+        try
+        {
+            using var hostPlatform = CreatePlatform(mockDir, 76561199000000201UL, "TcpHost");
+            using var clientPlatform = CreatePlatform(mockDir, 76561199000000202UL, "TcpGuest");
+
+            var created = await hostPlatform.CreateLobbyAsync(2, SteamLobbyVisibility.Public);
+            var lobbyId = created.Lobby!.LobbyId;
+            var joined = await clientPlatform.JoinLobbyAsync(lobbyId);
+            Assert.That(joined.Success, Is.True);
+
+            using var hostTransport = hostPlatform.CreateHostTransport(Utf8Codec, lobbyId, maxClients: 2);
+            using var clientTransport = clientPlatform.CreateClientTransport(Utf8Codec, lobbyId, hostPlatform.LocalSteamId);
+
+            var hostReceived = new List<string>();
+            var clientReceived = new List<string>();
+            hostTransport.MessageReceived += (_, args) => hostReceived.Add(args.Envelope);
+            clientTransport.MessageReceived += (_, args) => clientReceived.Add(args.Envelope);
+
+            WaitUntil(() => PollBoth(hostTransport, clientTransport) && hostTransport.IsConnected && clientTransport.IsConnected,
+                "Loopback host and client did not connect.");
+
+            clientTransport.Send("ping-from-guest");
+            hostTransport.Send("pong-from-host");
+            WaitUntil(() => PollBoth(hostTransport, clientTransport) && hostReceived.Contains("ping-from-guest") && clientReceived.Contains("pong-from-host"),
+                "Loopback host and client did not exchange messages.");
+
+            // Close() 仅断开套接字并保留大厅归属，随后 TryReconnect() 可重新连回主机。
+            clientTransport.Close();
+            Assert.That(clientPlatform.ActiveLobbyId, Is.EqualTo(lobbyId));
+            WaitUntil(() => { hostTransport.Poll(0.016); return !hostTransport.IsConnected; }, "Host did not observe disconnect.");
+
+            Assert.That(clientTransport.TryReconnect(), Is.True);
+            WaitUntil(() => PollBoth(hostTransport, clientTransport) && hostTransport.IsConnected && clientTransport.IsConnected,
+                "Loopback client failed to reconnect.");
+
+            clientTransport.Send("reconnected-ok");
+            WaitUntil(() => PollBoth(hostTransport, clientTransport) && hostReceived.Contains("reconnected-ok"),
+                "Host did not receive message after reconnect.");
+
+            clientTransport.Dispose();
+            Assert.That(clientPlatform.ActiveLobbyId, Is.EqualTo(0UL));
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    private static LoopbackSteamPlatform CreatePlatform(string? mockDir, ulong steamId, string name)
+    {
+        var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
+        {
+            MockDirectory = mockDir,
+            LocalSteamId = steamId,
+            PersonaName = name,
+            PlatformOptions = new SteamPlatformOptions { MaxLobbyMembers = 4 },
+        });
+        platform.Initialize();
+        return platform;
+    }
+
+    private static bool PollBoth(SteamPeerTransport<string> host, SteamPeerTransport<string> client)
+    {
+        host.Poll(0.016);
+        client.Poll(0.016);
+        return true;
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
+        }
+    }
+
+    private static void WaitUntil(Func<bool> predicate, string failureMessage)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        while (!predicate())
+        {
+            if (stopwatch.Elapsed > TimeSpan.FromSeconds(5))
+            {
+                Assert.Fail(failureMessage);
+            }
+
+            Thread.Sleep(10);
+        }
+    }
+}

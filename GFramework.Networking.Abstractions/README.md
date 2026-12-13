@@ -6,7 +6,7 @@
 
 提供引擎无关的对等传输（`IPeerTransport<TEnvelope>`）、报文编解码（`IPacketCodec<TEnvelope>`）与主机席位权威（`IHostSeatAuthority`）契约，面向 `netstandard2.1` 且不引入任何具体传输实现或引擎依赖。
 
-`GFramework.Networking.Abstractions` 仅依赖 `GFramework.Core.Abstractions` 的 `LocalizedMessage` 契约，用于在断连通知与协议边界传递可延迟本地化的结构化消息。共享领域工程可只引用本包，宿主再按需安装 `GFramework.Networking` 或 `GFramework.Godot.Networking`。
+`GFramework.Networking.Abstractions` 仅依赖 `GFramework.Core.Abstractions` 的 `LocalizedMessage` 契约，用于在断连通知与协议边界传递可延迟本地化的结构化消息。共享领域工程可只引用本包，宿主再按需安装 `GFramework.Networking`、`GFramework.Godot.Networking` 或 `GFramework.Networking.Steam`。
 
 ### 主要目录
 
@@ -19,7 +19,7 @@
 
 Provides engine-independent peer transport (`IPeerTransport<TEnvelope>`), packet codec (`IPacketCodec<TEnvelope>`), and host seat authority (`IHostSeatAuthority`) contracts targeting `netstandard2.1` with no transport runtime or engine dependency.
 
-`GFramework.Networking.Abstractions` depends only on `GFramework.Core.Abstractions` for `LocalizedMessage`, allowing disconnect notices to carry structured localization payloads across pure domain and protocol boundaries. Reference this package from shared projects and install `GFramework.Networking` or `GFramework.Godot.Networking` in the host as needed.
+`GFramework.Networking.Abstractions` depends only on `GFramework.Core.Abstractions` for `LocalizedMessage`, allowing disconnect notices to carry structured localization payloads across pure domain and protocol boundaries. Reference this package from shared projects and install `GFramework.Networking`, `GFramework.Godot.Networking`, or `GFramework.Networking.Steam` in the host as needed.
 
 ### Main Subdirectories
 

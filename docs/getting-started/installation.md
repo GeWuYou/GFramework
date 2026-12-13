@@ -17,6 +17,7 @@ description: "Choose NuGet packages and set up the source build and Godot enviro
 | Add Harmony method patches to code mods | `GeWuYou.GFramework.Game.Harmony` |
 | Host seat authority, JSON packet codecs, and loopback transport | `GeWuYou.GFramework.Networking` |
 | Standalone Godot ENet peer transport adapter | `GeWuYou.GFramework.Godot.Networking` |
+| Engine-independent Steam peer transport, lobby platform, and loopback test runtime | `GeWuYou.GFramework.Networking.Steam` |
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

@@ -44,6 +44,7 @@ expected_packages=(
   "GeWuYou.GFramework.Godot.SourceGenerators"
   "GeWuYou.GFramework.Networking"
   "GeWuYou.GFramework.Networking.Abstractions"
+  "GeWuYou.GFramework.Networking.Steam"
 )
 
 work_dir="$(mktemp -d)"

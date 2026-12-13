@@ -69,6 +69,7 @@ public sealed class NetworkingPackageBoundaryTests
 
     [TestCase("GFramework.Networking.Abstractions/GFramework.Networking.Abstractions.csproj")]
     [TestCase("GFramework.Networking/GFramework.Networking.csproj")]
+    [TestCase("GFramework.Networking.Steam/GFramework.Networking.Steam.csproj")]
     [TestCase("GFramework.Godot.Networking/GFramework.Godot.Networking.csproj")]
     public void NetworkingPackagesEnableTransitiveGlobalUsingsAndPackageReadme(string relativeProjectPath)
     {

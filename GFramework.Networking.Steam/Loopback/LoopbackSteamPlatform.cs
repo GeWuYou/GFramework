@@ -1,0 +1,748 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Transport;
+
+namespace GFramework.Networking.Steam.Loopback;
+
+/// <summary>
+///     离线本机回环 <see cref="ISteamPlatform" /> 实现：基于共享目录的原子 JSON 协调文件与
+///     <see cref="LoopbackSteamSocketsBackend" />，在无真实 Steam 客户端环境下驱动同一套生产级
+///     <see cref="SteamPeerTransport{TEnvelope}" />、公开大厅检索、好友邀请、Rich Presence、成就同步与 Overlay 模拟。
+/// </summary>
+public sealed class LoopbackSteamPlatform : ISteamPlatform
+{
+    private const ulong DefaultMockHostId = 76561199000000001UL;
+    private const ulong BaseMockLobbyId = 109775240000000000UL;
+
+    private readonly SteamPlatformOptions _platformOptions;
+    private readonly string _mockDir;
+    private readonly int _preferredPort;
+    private readonly bool _ownsMockDir;
+    private readonly HashSet<string> _seenInviteNonces = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _richPresence = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _syncedAchievements = new(StringComparer.Ordinal);
+
+    private ulong _activeLobbyId;
+    private bool _initialized;
+    private bool _disposed;
+    private int _lobbySequence;
+
+    /// <summary>
+    ///     使用指定选项创建本机回环 Steam 模拟平台实例。
+    /// </summary>
+    /// <param name="options">可选的回环配置项。</param>
+    public LoopbackSteamPlatform(LoopbackSteamOptions? options = null)
+    {
+        var resolved = options ?? new LoopbackSteamOptions();
+        _platformOptions = resolved.PlatformOptions ?? new SteamPlatformOptions();
+        SteamPlatformOptions.Validate(_platformOptions);
+
+        _preferredPort = resolved.PreferredPort;
+        if (string.IsNullOrWhiteSpace(resolved.MockDirectory))
+        {
+            _mockDir = Directory.CreateTempSubdirectory("gframework-steam-mock-").FullName;
+            _ownsMockDir = true;
+        }
+        else
+        {
+            _mockDir = resolved.MockDirectory;
+            Directory.CreateDirectory(_mockDir);
+            _ownsMockDir = false;
+        }
+
+        LocalSteamId = resolved.LocalSteamId is > 0 ? resolved.LocalSteamId.Value : DefaultMockHostId;
+        LocalPersonaName = string.IsNullOrWhiteSpace(resolved.PersonaName)
+            ? $"MockPlayer_{(LocalSteamId % 1000).ToString(CultureInfo.InvariantCulture)}"
+            : resolved.PersonaName.Trim();
+        StatusNotice = LocalizedMessage.Of(_platformOptions.UnavailableNoticeKey);
+    }
+
+    /// <inheritdoc />
+    public bool IsAvailable => _initialized && !_disposed;
+
+    /// <inheritdoc />
+    public bool IsMockMode => true;
+
+    /// <inheritdoc />
+    public string DiagnosticsMode => "mock";
+
+    /// <inheritdoc />
+    public SteamInitFailureKind InitFailureKind => SteamInitFailureKind.None;
+
+    /// <inheritdoc />
+    public string InitFailureDetail => string.Empty;
+
+    /// <inheritdoc />
+    public LocalizedMessage StatusNotice
+    {
+        get; private set;
+    }
+
+    /// <inheritdoc />
+    public ulong LocalSteamId
+    {
+        get;
+    }
+
+    /// <inheritdoc />
+    public string LocalPersonaName
+    {
+        get;
+    }
+
+    /// <inheritdoc />
+    public ulong ActiveLobbyId => _activeLobbyId;
+
+    /// <summary>获取回环模拟协调目录的绝对路径。</summary>
+    public string MockDirectory => _mockDir;
+
+    /// <summary>获取当前本地模拟 Rich Presence 键值只读视图，供自动化测试断言。</summary>
+    public IReadOnlyDictionary<string, string> RichPresence => _richPresence;
+
+    /// <summary>获取本地已记录同步的 Steam 成就 API 名称集合，供自动化测试断言。</summary>
+    public IReadOnlySet<string> SyncedAchievements => _syncedAchievements;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated;
+
+    /// <inheritdoc />
+    public void Initialize()
+    {
+        if (_disposed || _initialized)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(_mockDir);
+        _initialized = true;
+        StatusNotice = LocalizedMessage.Of(_platformOptions.MockReadyNoticeKey, LocalPersonaName);
+        _platformOptions.Log?.Invoke(
+            $"[SteamMock] Initialized user='{LocalPersonaName}' steamId={LocalSteamId} dir={_mockDir}");
+    }
+
+    /// <inheritdoc />
+    public void RunCallbacks()
+    {
+        if (!IsAvailable)
+        {
+            return;
+        }
+
+        PollInviteFile(
+            Path.Combine(_mockDir, $"invite_{LocalSteamId.ToString(CultureInfo.InvariantCulture)}.json"),
+            deleteAfterRead: true);
+        PollInviteFile(
+            Path.Combine(_mockDir, "invite_broadcast.json"),
+            deleteAfterRead: false);
+    }
+
+    /// <inheritdoc />
+    public void SetRichPresenceStatus(string statusKey, string? detail = null)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(statusKey))
+        {
+            return;
+        }
+
+        _richPresence["status"] = string.IsNullOrWhiteSpace(detail) ? statusKey : $"{statusKey}: {detail}";
+    }
+
+    /// <inheritdoc />
+    public void UnlockAchievement(string achievementId)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(achievementId))
+        {
+            return;
+        }
+
+        _syncedAchievements.Add(achievementId);
+    }
+
+    /// <inheritdoc />
+    public void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)
+    {
+        if (!IsAvailable || achievementIds is null)
+        {
+            return;
+        }
+
+        foreach (var achievementId in achievementIds)
+        {
+            if (!string.IsNullOrWhiteSpace(achievementId))
+            {
+                _syncedAchievements.Add(achievementId);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     模拟 Steam Overlay 打开或关闭事件，供自动化测试验证暂停策略。
+    /// </summary>
+    /// <param name="active"><see langword="true" /> 表示 Overlay 打开，<see langword="false" /> 表示关闭。</param>
+    public void SimulateOverlayActivated(bool active)
+    {
+        if (IsAvailable)
+        {
+            OverlayActivated?.Invoke(this, new SteamOverlayActivatedEventArgs(active));
+        }
+    }
+
+    /// <summary>
+    ///     向指定模拟 SteamID 投递定向大厅邀请，供双进程自动化测试确定性触发 <see cref="LobbyJoinRequested" />。
+    /// </summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="targetSteamId">目标受邀玩家的 64 位模拟 SteamID。</param>
+    public void SendMockInvite(ulong lobbyId, ulong targetSteamId)
+    {
+        if (!IsAvailable || lobbyId == 0 || targetSteamId == 0)
+        {
+            return;
+        }
+
+        var nonce = $"{lobbyId}-{Guid.NewGuid():N}";
+        WriteJsonAtomic(
+            Path.Combine(_mockDir, $"invite_{targetSteamId.ToString(CultureInfo.InvariantCulture)}.json"),
+            new MockInviteRecord(lobbyId, LocalSteamId, nonce));
+    }
+
+    /// <inheritdoc />
+    public Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable)
+        {
+            return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: StatusNotice));
+        }
+
+        if (_activeLobbyId != 0)
+        {
+            LeaveLobby(_activeLobbyId);
+        }
+
+        _lobbySequence++;
+        var lobbyId = BaseMockLobbyId + (ulong)(Environment.ProcessId % 100000) * 1000UL + (ulong)_lobbySequence;
+        var clampedMax = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
+        var copiedMetadata = CopyMetadata(metadata);
+        var record = new MockLobbyRecord(
+            lobbyId,
+            LocalSteamId,
+            Joinable: true,
+            clampedMax,
+            visibility,
+            [LocalSteamId],
+            copiedMetadata);
+        WriteJsonAtomic(LobbyFilePath(lobbyId), record);
+
+        _activeLobbyId = lobbyId;
+        _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
+
+        var snapshot = new SteamLobbySnapshot(lobbyId, LocalSteamId, 1, clampedMax, copiedMetadata);
+        return Task.FromResult(new SteamLobbyOperationResult(Success: true, snapshot));
+    }
+
+    /// <inheritdoc />
+    public Task<SteamLobbyOperationResult> JoinLobbyAsync(
+        ulong lobbyId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable)
+        {
+            return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: StatusNotice));
+        }
+
+        if (lobbyId == 0)
+        {
+            return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyInvalidKey)));
+        }
+
+        if (_activeLobbyId != 0 && _activeLobbyId != lobbyId)
+        {
+            LeaveLobby(_activeLobbyId);
+        }
+
+        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        if (record is null || !record.Joinable)
+        {
+            return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyJoinFailedKey)));
+        }
+
+        var members = record.Members is { Count: > 0 } ? new List<ulong>(record.Members) : [record.HostSteamId];
+        if (!members.Contains(LocalSteamId))
+        {
+            if (members.Count >= record.MaxMembers)
+            {
+                return Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyFullKey)));
+            }
+
+            members.Add(LocalSteamId);
+            WriteJsonAtomic(LobbyFilePath(lobbyId), record with
+            {
+                Members = members,
+            });
+        }
+
+        _activeLobbyId = lobbyId;
+        _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
+
+        var snapshot = new SteamLobbySnapshot(
+            lobbyId,
+            record.HostSteamId,
+            members.Count,
+            record.MaxMembers,
+            CopyMetadata(record.Metadata));
+        return Task.FromResult(new SteamLobbyOperationResult(Success: true, snapshot));
+    }
+
+    /// <inheritdoc />
+    public Task<SteamLobbyListResult> RequestPublicLobbiesAsync(
+        SteamLobbyQueryOptions? query = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable)
+        {
+            return Task.FromResult(new SteamLobbyListResult(Success: false, [], StatusNotice));
+        }
+
+        var resolvedQuery = query ?? new SteamLobbyQueryOptions();
+        SteamLobbyQueryOptions.Validate(resolvedQuery);
+
+        var snapshots = new List<SteamLobbySnapshot>();
+        if (Directory.Exists(_mockDir))
+        {
+            foreach (var file in Directory.EnumerateFiles(_mockDir, "lobby_*.json"))
+            {
+                TryCollectPublicLobby(file, resolvedQuery, snapshots);
+            }
+        }
+
+        snapshots.Sort((left, right) => left.LobbyId.CompareTo(right.LobbyId));
+        if (snapshots.Count > resolvedQuery.MaxResults)
+        {
+            snapshots.RemoveRange(resolvedQuery.MaxResults, snapshots.Count - resolvedQuery.MaxResults);
+        }
+
+        return Task.FromResult(new SteamLobbyListResult(Success: true, snapshots));
+    }
+
+    /// <inheritdoc />
+    public void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+        if (!IsAvailable || lobbyId == 0)
+        {
+            return;
+        }
+
+        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        if (existing is null || existing.HostSteamId != LocalSteamId)
+        {
+            return;
+        }
+
+        var merged = CopyMetadata(existing.Metadata);
+        foreach (var (key, value) in metadata)
+        {
+            if (!string.IsNullOrEmpty(key))
+            {
+                merged[key] = value ?? string.Empty;
+            }
+        }
+
+        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+        {
+            Metadata = merged,
+        });
+    }
+
+    /// <inheritdoc />
+    public void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)
+    {
+        if (!IsAvailable || lobbyId == 0)
+        {
+            return;
+        }
+
+        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        if (existing is null || existing.HostSteamId != LocalSteamId)
+        {
+            return;
+        }
+
+        var clamped = Math.Clamp(maxMembers, 2, _platformOptions.MaxLobbyMembers);
+        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+        {
+            MaxMembers = clamped,
+        });
+    }
+
+    /// <inheritdoc />
+    public void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)
+    {
+        if (!IsAvailable || lobbyId == 0)
+        {
+            return;
+        }
+
+        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        if (existing is null || existing.HostSteamId != LocalSteamId)
+        {
+            return;
+        }
+
+        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+        {
+            Visibility = visibility,
+        });
+    }
+
+    /// <inheritdoc />
+    public void SetLobbyJoinable(ulong lobbyId, bool joinable)
+    {
+        if (!IsAvailable || lobbyId == 0)
+        {
+            return;
+        }
+
+        var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        if (existing is null || existing.HostSteamId != LocalSteamId)
+        {
+            return;
+        }
+
+        WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
+        {
+            Joinable = joinable,
+        });
+    }
+
+    /// <inheritdoc />
+    public void LeaveLobby(ulong lobbyId)
+    {
+        if (!IsAvailable || lobbyId == 0)
+        {
+            return;
+        }
+
+        var path = LobbyFilePath(lobbyId);
+        var existing = ReadJson<MockLobbyRecord>(path);
+        if (existing is not null)
+        {
+            if (existing.HostSteamId == LocalSteamId)
+            {
+                TryDeleteFile(path);
+            }
+            else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
+            {
+                WriteJsonAtomic(path, existing);
+            }
+        }
+
+        if (_activeLobbyId == lobbyId)
+        {
+            _activeLobbyId = 0;
+            _richPresence.Remove("connect");
+        }
+    }
+
+    /// <inheritdoc />
+    public bool OpenInviteOverlay(ulong lobbyId)
+    {
+        if (!IsAvailable || lobbyId == 0)
+        {
+            return false;
+        }
+
+        var nonce = $"{lobbyId}-{Guid.NewGuid():N}";
+        WriteJsonAtomic(
+            Path.Combine(_mockDir, "invite_broadcast.json"),
+            new MockInviteRecord(lobbyId, LocalSteamId, nonce));
+        return true;
+    }
+
+    /// <inheritdoc />
+    public SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(
+        IPacketCodec<TEnvelope> codec,
+        ulong lobbyId,
+        int maxClients,
+        SteamPeerTransportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("Loopback Steam mock platform is not initialized.");
+        }
+
+        var backend = new LoopbackSteamSocketsBackend(_mockDir, LocalSteamId, _preferredPort);
+        var transport = new SteamPeerTransport<TEnvelope>(
+            codec,
+            backend,
+            options ?? _platformOptions.TransportOptions,
+            () => LeaveLobby(lobbyId));
+        if (!transport.StartHost(LocalSteamId, maxClients))
+        {
+            transport.Dispose();
+            throw new InvalidOperationException("Failed to start loopback Steam host socket.");
+        }
+
+        return transport;
+    }
+
+    /// <inheritdoc />
+    public SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(
+        IPacketCodec<TEnvelope> codec,
+        ulong lobbyId,
+        ulong hostSteamId,
+        SteamPeerTransportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("Loopback Steam mock platform is not initialized.");
+        }
+
+        var backend = new LoopbackSteamSocketsBackend(_mockDir, LocalSteamId, preferredPort: 0);
+        var transport = new SteamPeerTransport<TEnvelope>(
+            codec,
+            backend,
+            options ?? _platformOptions.TransportOptions,
+            () => LeaveLobby(lobbyId));
+        if (!transport.JoinHost(hostSteamId))
+        {
+            transport.Dispose();
+            throw new InvalidOperationException("Failed to connect loopback Steam client socket.");
+        }
+
+        return transport;
+    }
+
+    /// <inheritdoc />
+    public void Shutdown()
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+
+        if (_activeLobbyId != 0)
+        {
+            LeaveLobby(_activeLobbyId);
+        }
+
+        TryDeleteFile(HostRoutePath(_mockDir, LocalSteamId));
+        _initialized = false;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Shutdown();
+        if (_ownsMockDir)
+        {
+            try
+            {
+                Directory.Delete(_mockDir, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private void TryCollectPublicLobby(string file, SteamLobbyQueryOptions query, List<SteamLobbySnapshot> snapshots)
+    {
+        var record = ReadJson<MockLobbyRecord>(file);
+        if (record is null || !record.Joinable || record.Visibility != SteamLobbyVisibility.Public)
+        {
+            return;
+        }
+
+        if ((query.ExcludeSelfHosted && record.HostSteamId == LocalSteamId) ||
+            (query.ExcludeActiveLobby && record.LobbyId == _activeLobbyId))
+        {
+            return;
+        }
+
+        var metadata = CopyMetadata(record.Metadata);
+        if (!MatchesStringFilters(metadata, query.StringFilters))
+        {
+            return;
+        }
+
+        var memberCount = Math.Max(1, record.Members?.Count ?? 1);
+        var maxMembers = Math.Clamp(record.MaxMembers, 2, _platformOptions.MaxLobbyMembers);
+        if (query.MinimumAvailableSlots > 0 && maxMembers - memberCount < query.MinimumAvailableSlots)
+        {
+            return;
+        }
+
+        snapshots.Add(new SteamLobbySnapshot(record.LobbyId, record.HostSteamId, memberCount, maxMembers, metadata));
+    }
+
+    private static bool MatchesStringFilters(
+        Dictionary<string, string> metadata,
+        IReadOnlyDictionary<string, string>? filters)
+    {
+        if (filters is null || filters.Count == 0)
+        {
+            return true;
+        }
+
+        foreach (var (key, expected) in filters)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                continue;
+            }
+
+            if (!metadata.TryGetValue(key, out var actual) ||
+                !string.Equals(actual, expected ?? string.Empty, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void PollInviteFile(string path, bool deleteAfterRead)
+    {
+        var invite = ReadJson<MockInviteRecord>(path);
+        if (invite is null || invite.LobbyId == 0 || invite.FromSteamId == LocalSteamId)
+        {
+            return;
+        }
+
+        if (!_seenInviteNonces.Add(invite.Nonce))
+        {
+            return;
+        }
+
+        if (deleteAfterRead)
+        {
+            TryDeleteFile(path);
+        }
+
+        LobbyJoinRequested?.Invoke(this, new SteamLobbyJoinRequestedEventArgs(invite.LobbyId));
+    }
+
+    private string LobbyFilePath(ulong lobbyId)
+    {
+        return Path.Combine(_mockDir, $"lobby_{lobbyId.ToString(CultureInfo.InvariantCulture)}.json");
+    }
+
+    private static Dictionary<string, string> CopyMetadata(IReadOnlyDictionary<string, string>? metadata)
+    {
+        var copy = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (metadata is null)
+        {
+            return copy;
+        }
+
+        foreach (var (key, value) in metadata)
+        {
+            if (!string.IsNullOrEmpty(key))
+            {
+                copy[key] = value ?? string.Empty;
+            }
+        }
+
+        return copy;
+    }
+
+    /// <summary>生成指定模拟房主对应的路由协调文件路径。</summary>
+    /// <param name="dir">协调根目录。</param>
+    /// <param name="hostSteamId">房主 64 位模拟 SteamID。</param>
+    /// <returns>完整文件路径。</returns>
+    internal static string HostRoutePath(string dir, ulong hostSteamId)
+    {
+        return Path.Combine(dir, $"host_{hostSteamId.ToString(CultureInfo.InvariantCulture)}.json");
+    }
+
+    /// <summary>通过临时文件替换的方式原子写入 JSON 协调记录。</summary>
+    /// <typeparam name="T">序列化对象类型。</typeparam>
+    /// <param name="path">目标文件路径。</param>
+    /// <param name="value">待写入对象。</param>
+    internal static void WriteJsonAtomic<T>(string path, T value)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var tempPath = string.Create(CultureInfo.InvariantCulture, $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp");
+        File.WriteAllText(tempPath, JsonSerializer.Serialize(value));
+        File.Move(tempPath, path, overwrite: true);
+    }
+
+    /// <summary>安全读取并反序列化 JSON 协调记录；文件不存在或损坏时返回 <see langword="null" />。</summary>
+    /// <typeparam name="T">目标记录类型。</typeparam>
+    /// <param name="path">文件路径。</param>
+    /// <returns>反序列化结果，失败时返回 <see langword="null" />。</returns>
+    internal static T? ReadJson<T>(string path) where T : class
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>尽力删除指定协调文件，忽略瞬时 I/O 争用异常。</summary>
+    /// <param name="path">待删除文件路径。</param>
+    internal static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private sealed record MockLobbyRecord(
+        ulong LobbyId,
+        ulong HostSteamId,
+        bool Joinable,
+        int MaxMembers,
+        SteamLobbyVisibility Visibility,
+        List<ulong> Members,
+        Dictionary<string, string> Metadata);
+
+    private sealed record MockInviteRecord(ulong LobbyId, ulong FromSteamId, string Nonce);
+}

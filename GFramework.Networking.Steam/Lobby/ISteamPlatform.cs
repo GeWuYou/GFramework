@@ -1,0 +1,184 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Transport;
+
+namespace GFramework.Networking.Steam.Lobby;
+
+/// <summary>
+///     引擎无关的 Steam 联机平台服务契约：统一管理 Steamworks 生命周期、回调泵取、大厅创建/加入/公开检索、
+///     Overlay 好友邀请、Rich Presence、成就同步与对等传输构造。
+/// </summary>
+public interface ISteamPlatform : IDisposable
+{
+    /// <summary>获取 Steam 平台运行时是否已初始化并可用于大厅与对等通信。</summary>
+    bool IsAvailable
+    {
+        get;
+    }
+
+    /// <summary>获取当前是否运行在显式激活的本地回环模拟模式。</summary>
+    bool IsMockMode
+    {
+        get;
+    }
+
+    /// <summary>获取简短诊断模式标识（<c>native</c>、<c>mock</c> 或 <c>disabled</c>）。</summary>
+    string DiagnosticsMode
+    {
+        get;
+    }
+
+    /// <summary>获取最近一次初始化失败的结构化分类。</summary>
+    SteamInitFailureKind InitFailureKind
+    {
+        get;
+    }
+
+    /// <summary>获取最近一次初始化失败的底层详情文本（无错误或无详情时为空字符串）。</summary>
+    string InitFailureDetail
+    {
+        get;
+    }
+
+    /// <summary>获取描述当前可用性或离线降级原因的结构化本地化提示。</summary>
+    LocalizedMessage StatusNotice
+    {
+        get;
+    }
+
+    /// <summary>获取本地玩家的 64 位 SteamID，不可用时为 0。</summary>
+    ulong LocalSteamId
+    {
+        get;
+    }
+
+    /// <summary>获取本地玩家的 Steam 昵称，不可用时为空字符串。</summary>
+    string LocalPersonaName
+    {
+        get;
+    }
+
+    /// <summary>获取当前加入的 64 位 Steam 大厅标识，未入房时为 0。</summary>
+    ulong ActiveLobbyId
+    {
+        get;
+    }
+
+    /// <summary>当玩家接受好友邀请或从好友列表发起加入大厅请求时在轮询线程触发。</summary>
+    event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
+
+    /// <summary>当 Steam Overlay 打开或关闭时触发。</summary>
+    event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated;
+
+    /// <summary>在宿主主线程初始化底层 Steamworks 或回环模拟运行时。</summary>
+    void Initialize();
+
+    /// <summary>在宿主主线程周期性泵取 Steam 回调或本地模拟邀请事件。</summary>
+    void RunCallbacks();
+
+    /// <summary>退出当前大厅并安全关闭底层运行时。</summary>
+    void Shutdown();
+
+    /// <summary>发布玩家当前 Rich Presence 状态，不覆盖活跃大厅的 <c>connect</c> 字段。</summary>
+    /// <param name="statusKey">状态键或展示文本。</param>
+    /// <param name="detail">可选附加详情。</param>
+    void SetRichPresenceStatus(string statusKey, string? detail = null);
+
+    /// <summary>在平台可用时解锁并持久化单项 Steam 成就。</summary>
+    /// <param name="achievementId">Steamworks 后台配置的成就 API 名称。</param>
+    void UnlockAchievement(string achievementId);
+
+    /// <summary>在平台可用时批量同步本地已解锁的 Steam 成就标识集合。</summary>
+    /// <param name="achievementIds">已解锁成就的 API 名称集合。</param>
+    void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds);
+
+    /// <summary>按指定人数上限、可见性与初始键值元数据异步创建 Steam 大厅。</summary>
+    /// <param name="maxMembers">大厅最大成员数量（至少为 2）。</param>
+    /// <param name="visibility">大厅可见性（仅好友或公开）。</param>
+    /// <param name="metadata">写入大厅的初始键值元数据字典。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>包含创建结果与大厅快照的异步任务。</returns>
+    Task<SteamLobbyOperationResult> CreateLobbyAsync(
+        int maxMembers,
+        SteamLobbyVisibility visibility,
+        IReadOnlyDictionary<string, string>? metadata = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>按 64 位大厅 ID 异步加入已有 Steam 大厅并读取其元数据快照。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>包含加入结果与大厅快照的异步任务。</returns>
+    Task<SteamLobbyOperationResult> JoinLobbyAsync(
+        ulong lobbyId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>按给定过滤条件异步检索公开 Steam 大厅列表。</summary>
+    /// <param name="query">检索过滤条件；为 <see langword="null" /> 时使用默认配置。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>包含匹配大厅快照集合的异步任务。</returns>
+    Task<SteamLobbyListResult> RequestPublicLobbiesAsync(
+        SteamLobbyQueryOptions? query = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>将键值元数据字典写入指定活跃大厅。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="metadata">待写入的键值对字典。</param>
+    void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata);
+
+    /// <summary>动态调整指定大厅的最大成员人数上限。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="maxMembers">新的最大成员数。</param>
+    void SetLobbyMemberLimit(ulong lobbyId, int maxMembers);
+
+    /// <summary>动态切换指定大厅的可见性（仅好友或公开）。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="visibility">目标可见性策略。</param>
+    void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility);
+
+    /// <summary>控制是否允许新玩家加入指定大厅。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="joinable">是否允许加入。</param>
+    void SetLobbyJoinable(ulong lobbyId, bool joinable);
+
+    /// <summary>离开指定大厅并清理 Rich Presence 中的 <c>connect</c> 字段。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    void LeaveLobby(ulong lobbyId);
+
+    /// <summary>打开 Steam Overlay 好友邀请面板（在本地模拟模式下发送广播邀请）。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <returns>请求已成功发起返回 <see langword="true" />。</returns>
+    bool OpenInviteOverlay(ulong lobbyId);
+
+    /// <summary>创建绑定到 <paramref name="lobbyId" /> 的房主侧对等传输实例。</summary>
+    /// <typeparam name="TEnvelope">协议信封类型。</typeparam>
+    /// <param name="codec">协议报文编解码器。</param>
+    /// <param name="lobbyId">关联的 64 位大厅 ID（在传输 <see cref="IDisposable.Dispose" /> 时自动退房）。</param>
+    /// <param name="maxClients">允许接入的最大远程客机数量。</param>
+    /// <param name="options">可选的传输配置；为 <see langword="null" /> 时使用平台默认配置。</param>
+    /// <returns>已启动监听的房主侧 <see cref="SteamPeerTransport{TEnvelope}" />。</returns>
+    SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(
+        IPacketCodec<TEnvelope> codec,
+        ulong lobbyId,
+        int maxClients,
+        SteamPeerTransportOptions? options = null);
+
+    /// <summary>创建连向 <paramref name="hostSteamId" /> 的客机侧对等传输实例。</summary>
+    /// <typeparam name="TEnvelope">协议信封类型。</typeparam>
+    /// <param name="codec">协议报文编解码器。</param>
+    /// <param name="lobbyId">关联的 64 位大厅 ID（在传输 <see cref="IDisposable.Dispose" /> 时自动退房）。</param>
+    /// <param name="hostSteamId">目标房主的 64 位 SteamID。</param>
+    /// <param name="options">可选的传输配置；为 <see langword="null" /> 时使用平台默认配置。</param>
+    /// <returns>已发起拨号的客机侧 <see cref="SteamPeerTransport{TEnvelope}" />。</returns>
+    SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(
+        IPacketCodec<TEnvelope> codec,
+        ulong lobbyId,
+        ulong hostSteamId,
+        SteamPeerTransportOptions? options = null);
+}

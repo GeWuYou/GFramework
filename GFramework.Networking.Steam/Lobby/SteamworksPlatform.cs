@@ -1,0 +1,429 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Native;
+using GFramework.Networking.Steam.Transport;
+using Steamworks;
+
+namespace GFramework.Networking.Steam.Lobby;
+
+/// <summary>
+///     生产环境 Steamworks 联机平台服务（基于 <c>Steamworks.NET.AnyCPU</c> / SDK v1.62）：
+///     负责 SteamAPI 生命周期、回调泵取、Rich Presence、成就同步与 Valve SDR 对等传输构造。
+/// </summary>
+public sealed partial class SteamworksPlatform : ISteamPlatform
+{
+    private readonly SteamPlatformOptions _options;
+    private readonly List<SteamworksSocketsBackend> _activeBackends = [];
+    private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
+    private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
+    private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
+    private Callback<GameOverlayActivated_t>? _overlayActivatedCallback;
+    private CallResult<LobbyCreated_t>? _pendingCreateLobby;
+    private CallResult<LobbyEnter_t>? _pendingJoinLobby;
+    private CallResult<LobbyMatchList_t>? _pendingListLobbies;
+
+    private bool _initialized;
+    private bool _disposed;
+    private ulong _activeLobbyId;
+    private string? _richPresenceStatus;
+
+    /// <summary>
+    ///     使用可选配置创建生产 Steamworks 平台实例。
+    /// </summary>
+    /// <param name="options">可选平台配置项。</param>
+    public SteamworksPlatform(SteamPlatformOptions? options = null)
+    {
+        _options = options ?? new SteamPlatformOptions();
+        SteamPlatformOptions.Validate(_options);
+        StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
+    }
+
+    /// <inheritdoc />
+    public bool IsAvailable => _initialized && !_disposed;
+
+    /// <inheritdoc />
+    public bool IsMockMode => false;
+
+    /// <inheritdoc />
+    public string DiagnosticsMode => IsAvailable ? "native" : "disabled";
+
+    /// <inheritdoc />
+    public SteamInitFailureKind InitFailureKind { get; private set; } = SteamInitFailureKind.None;
+
+    /// <inheritdoc />
+    public string InitFailureDetail { get; private set; } = string.Empty;
+
+    /// <inheritdoc />
+    public LocalizedMessage StatusNotice
+    {
+        get; private set;
+    }
+
+    /// <inheritdoc />
+    public ulong LocalSteamId
+    {
+        get; private set;
+    }
+
+    /// <inheritdoc />
+    public string LocalPersonaName { get; private set; } = string.Empty;
+
+    /// <inheritdoc />
+    public ulong ActiveLobbyId => _activeLobbyId;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated;
+
+    /// <inheritdoc />
+    public void Initialize()
+    {
+        if (_disposed || _initialized)
+        {
+            return;
+        }
+
+        try
+        {
+            SteamworksNativeResolver.EnsureRegistered(_options.AdditionalNativeSearchRoots);
+            if (_options.RequireSteamRestart &&
+                _options.RestartAppId > 0 &&
+                SteamAPI.RestartAppIfNecessary(new AppId_t(_options.RestartAppId)))
+            {
+                SetInitFailure(SteamInitFailureKind.RestartRequired, string.Empty);
+                return;
+            }
+
+            var result = SteamAPI.InitEx(out var errorMessage);
+            if (result != ESteamAPIInitResult.k_ESteamAPIInitResult_OK)
+            {
+                Log($"[Steam] Steamworks unavailable ({result}): {errorMessage}");
+                var failureKind = MapInitFailureKind(result);
+                SetInitFailure(failureKind, errorMessage);
+                return;
+            }
+
+            SteamNetworkingUtils.InitRelayNetworkAccess();
+            LocalSteamId = SteamUser.GetSteamID().m_SteamID;
+            LocalPersonaName = SteamFriends.GetPersonaName() ?? string.Empty;
+
+            // 将回调对象保存在实例字段中，避免被 GC 提前回收导致底层事件丢失。
+            _lobbyJoinRequestedCallback = Callback<GameLobbyJoinRequested_t>.Create(OnGameLobbyJoinRequested);
+            _richPresenceJoinRequestedCallback = Callback<GameRichPresenceJoinRequested_t>.Create(OnGameRichPresenceJoinRequested);
+            _connectionStatusChangedCallback = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(OnConnectionStatusChanged);
+            _overlayActivatedCallback = Callback<GameOverlayActivated_t>.Create(OnGameOverlayActivated);
+
+            _initialized = true;
+            InitFailureKind = SteamInitFailureKind.None;
+            InitFailureDetail = string.Empty;
+            StatusNotice = LocalizedMessage.Of(_options.ReadyNoticeKey, LocalPersonaName);
+            Log($"[Steam] Steamworks initialized for user '{LocalPersonaName}' ({LocalSteamId}).");
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or TypeInitializationException or BadImageFormatException or EntryPointNotFoundException)
+        {
+            var detail = ex.InnerException is { } inner
+                ? $"{ex.GetType().Name}: {ex.Message} -> {inner.GetType().Name}: {inner.Message}"
+                : $"{ex.GetType().Name}: {ex.Message}";
+            Log($"[Steam] Native Steamworks binary not loaded; falling back to offline mode ({detail}).");
+            SetInitFailure(SteamInitFailureKind.NativeLoadFailed, detail);
+        }
+        catch (Exception ex)
+        {
+            var detail = $"{ex.GetType().Name}: {ex.Message}";
+            Log($"[Steam] Steamworks initialization skipped ({detail}).");
+            SetInitFailure(SteamInitFailureKind.Failed, detail);
+        }
+    }
+
+    /// <inheritdoc />
+    public void RunCallbacks()
+    {
+        if (!IsAvailable)
+        {
+            return;
+        }
+
+        SteamAPI.RunCallbacks();
+    }
+
+    /// <inheritdoc />
+    public void SetRichPresenceStatus(string statusKey, string? detail = null)
+    {
+        _richPresenceStatus = string.IsNullOrWhiteSpace(detail) ? statusKey : $"{statusKey}: {detail}";
+        if (!IsAvailable || string.IsNullOrWhiteSpace(_richPresenceStatus))
+        {
+            return;
+        }
+
+        try
+        {
+            SteamFriends.SetRichPresence("status", _richPresenceStatus);
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] SetRichPresenceStatus ignored error: {ex.Message}");
+        }
+    }
+
+    /// <inheritdoc />
+    public void UnlockAchievement(string achievementId)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(achievementId))
+        {
+            return;
+        }
+
+        try
+        {
+            if (SteamUserStats.GetAchievement(achievementId, out var achieved) && achieved)
+            {
+                return;
+            }
+
+            if (SteamUserStats.SetAchievement(achievementId))
+            {
+                SteamUserStats.StoreStats();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] UnlockAchievement('{achievementId}') ignored error: {ex.Message}");
+        }
+    }
+
+    /// <inheritdoc />
+    public void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)
+    {
+        if (!IsAvailable || achievementIds is null || achievementIds.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var dirty = false;
+            foreach (var achievementId in achievementIds)
+            {
+                if (string.IsNullOrWhiteSpace(achievementId))
+                {
+                    continue;
+                }
+
+                if (SteamUserStats.GetAchievement(achievementId, out var achieved) && achieved)
+                {
+                    continue;
+                }
+
+                if (SteamUserStats.SetAchievement(achievementId))
+                {
+                    dirty = true;
+                }
+            }
+
+            if (dirty)
+            {
+                SteamUserStats.StoreStats();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] SyncUnlockedAchievements ignored error: {ex.Message}");
+        }
+    }
+
+    /// <inheritdoc />
+    public SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(
+        IPacketCodec<TEnvelope> codec,
+        ulong lobbyId,
+        int maxClients,
+        SteamPeerTransportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("Steamworks is not initialized.");
+        }
+
+        var backend = new SteamworksSocketsBackend(OnBackendDisposed);
+        _activeBackends.Add(backend);
+        var transport = new SteamPeerTransport<TEnvelope>(
+            codec,
+            backend,
+            options ?? _options.TransportOptions,
+            () => LeaveLobby(lobbyId));
+        if (!transport.StartHost(LocalSteamId, maxClients))
+        {
+            transport.Dispose();
+            throw new InvalidOperationException("Failed to create Steam listen socket.");
+        }
+
+        return transport;
+    }
+
+    /// <inheritdoc />
+    public SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(
+        IPacketCodec<TEnvelope> codec,
+        ulong lobbyId,
+        ulong hostSteamId,
+        SteamPeerTransportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(codec);
+        if (!IsAvailable)
+        {
+            throw new InvalidOperationException("Steamworks is not initialized.");
+        }
+
+        var backend = new SteamworksSocketsBackend(OnBackendDisposed);
+        _activeBackends.Add(backend);
+        var transport = new SteamPeerTransport<TEnvelope>(
+            codec,
+            backend,
+            options ?? _options.TransportOptions,
+            () => LeaveLobby(lobbyId));
+        if (!transport.JoinHost(hostSteamId))
+        {
+            transport.Dispose();
+            throw new InvalidOperationException("Failed to initiate Steam connection.");
+        }
+
+        return transport;
+    }
+
+    /// <inheritdoc />
+    public void Shutdown()
+    {
+        if (!_initialized)
+        {
+            return;
+        }
+
+        LeaveCurrentLobby();
+        DisposePendingCallsAndCallbacks();
+        _activeBackends.Clear();
+        _initialized = false;
+        try
+        {
+            SteamAPI.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] SteamAPI.Shutdown ignored error: {ex.Message}");
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        Shutdown();
+    }
+
+    private void SetInitFailure(SteamInitFailureKind kind, string? detail)
+    {
+        InitFailureKind = kind;
+        InitFailureDetail = detail?.Trim() ?? string.Empty;
+        StatusNotice = _options.ResolveInitFailureNotice(kind, detail);
+    }
+
+    private void Log(string message)
+    {
+        _options.Log?.Invoke(message);
+    }
+
+    private void DisposePendingCallsAndCallbacks()
+    {
+        _pendingCreateLobby?.Dispose();
+        _pendingCreateLobby = null;
+        _pendingJoinLobby?.Dispose();
+        _pendingJoinLobby = null;
+        _pendingListLobbies?.Dispose();
+        _pendingListLobbies = null;
+        _lobbyJoinRequestedCallback?.Dispose();
+        _lobbyJoinRequestedCallback = null;
+        _richPresenceJoinRequestedCallback?.Dispose();
+        _richPresenceJoinRequestedCallback = null;
+        _connectionStatusChangedCallback?.Dispose();
+        _connectionStatusChangedCallback = null;
+        _overlayActivatedCallback?.Dispose();
+        _overlayActivatedCallback = null;
+    }
+
+    private void OnBackendDisposed(SteamworksSocketsBackend backend)
+    {
+        _activeBackends.Remove(backend);
+    }
+
+    private void OnGameLobbyJoinRequested(GameLobbyJoinRequested_t payload)
+    {
+        var lobbyId = payload.m_steamIDLobby.m_SteamID;
+        if (lobbyId != 0)
+        {
+            LobbyJoinRequested?.Invoke(this, new SteamLobbyJoinRequestedEventArgs(lobbyId));
+        }
+    }
+
+    private void OnGameRichPresenceJoinRequested(GameRichPresenceJoinRequested_t payload)
+    {
+        if (SteamEndpointAddress.TryParseConnectString(payload.m_rgchConnect, out var lobbyId))
+        {
+            LobbyJoinRequested?.Invoke(this, new SteamLobbyJoinRequestedEventArgs(lobbyId));
+        }
+    }
+
+    private void OnGameOverlayActivated(GameOverlayActivated_t payload)
+    {
+        OverlayActivated?.Invoke(this, new SteamOverlayActivatedEventArgs(payload.m_bActive != 0));
+    }
+
+    private void OnConnectionStatusChanged(SteamNetConnectionStatusChangedCallback_t payload)
+    {
+        var socketEvent = new SteamSocketEvent(
+            payload.m_hConn.m_HSteamNetConnection,
+            payload.m_info.m_hListenSocket.m_HSteamListenSocket,
+            payload.m_info.m_identityRemote.GetSteamID64(),
+            MapState(payload.m_eOldState),
+            MapState(payload.m_info.m_eState),
+            payload.m_info.m_eEndReason,
+            payload.m_info.m_szEndDebug ?? string.Empty);
+
+        foreach (var backend in _activeBackends.ToArray())
+        {
+            backend.EnqueueEvent(socketEvent);
+        }
+    }
+
+    private static SteamInitFailureKind MapInitFailureKind(ESteamAPIInitResult result)
+    {
+        return result switch
+        {
+            ESteamAPIInitResult.k_ESteamAPIInitResult_VersionMismatch => SteamInitFailureKind.VersionMismatch,
+            ESteamAPIInitResult.k_ESteamAPIInitResult_NoSteamClient => SteamInitFailureKind.NotRunning,
+            _ => SteamInitFailureKind.Failed,
+        };
+    }
+
+    private static SteamConnectionState MapState(ESteamNetworkingConnectionState state)
+    {
+        return state switch
+        {
+            ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connecting => SteamConnectionState.Connecting,
+            ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_FindingRoute => SteamConnectionState.FindingRoute,
+            ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected => SteamConnectionState.Connected,
+            ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer => SteamConnectionState.ClosedByPeer,
+            ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally => SteamConnectionState.ProblemDetectedLocally,
+            _ => SteamConnectionState.None,
+        };
+    }
+}
