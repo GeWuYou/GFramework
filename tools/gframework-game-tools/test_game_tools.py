@@ -420,7 +420,17 @@ class GameToolsTests(unittest.TestCase):
             self.assertGreater(port, 0)
             captured: list[tuple[list[str], dict[str, str]]] = []
             (root / "reports").mkdir()
-            (root / "reports/out.json").write_text("{}", encoding="utf-8")
+            (root / "reports/out.json").write_text("stale", encoding="utf-8")
+
+            def fake_nunit_run(cmd, env, _label, _timeout):
+                captured.append((cmd, env))
+                res_dir = Path(cmd[cmd.index("--results-directory") + 1])
+                (res_dir / "results.trx").write_text(
+                    '<TestRun><ResultSummary><Counters total="2" executed="2" passed="2" /></ResultSummary></TestRun>',
+                    encoding="utf-8",
+                )
+                (root / "reports/out.json").write_text("{}", encoding="utf-8")
+
             test_runners.run_nunit_category_suite(
                 root,
                 root / "Tests.csproj",
@@ -431,11 +441,24 @@ class GameToolsTests(unittest.TestCase):
                 out_dir=Path("reports"),
                 report_dir_env="REPORT_DIR",
                 expected_files=("out.json",),
-                execute_fn=lambda cmd, env, _label, _timeout: captured.append((cmd, env)),
+                execute_fn=fake_nunit_run,
             )
             self.assertIn("Category=BalanceSim", captured[0][0])
             self.assertEqual(captured[0][1]["RUNS"], "5")
             self.assertEqual(captured[0][1]["REPORT_DIR"], str((root / "reports").resolve()))
+
+            # 0 executed tests must fail even with a zero exit code.
+            def fake_empty_run(cmd, _env, _label, _timeout):
+                res_dir = Path(cmd[cmd.index("--results-directory") + 1])
+                (res_dir / "results.trx").write_text(
+                    '<TestRun><ResultSummary><Counters total="0" executed="0" passed="0" /></ResultSummary></TestRun>',
+                    encoding="utf-8",
+                )
+
+            with self.assertRaises(toolchain.ToolError):
+                test_runners.run_nunit_category_suite(
+                    root, root / "Tests.csproj", "MissingCategory", "dotnet", {}, execute_fn=fake_empty_run
+                )
 
             host_text, client_text = test_runners.run_dual_process_smoke(
                 root=root,
@@ -452,3 +475,91 @@ class GameToolsTests(unittest.TestCase):
             )
             self.assertIn("HOST_OK", host_text)
             self.assertIn("CLIENT_OK", client_text)
+
+    def test_publish_release_lifecycle_and_guards(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "SampleApp-v0.1.0-win-x64.zip"
+            archive.write_bytes(b"zip-payload")
+            archive_sha = snapshot.sha256_file(archive)
+            checksums = root / "SHA256SUMS.txt"
+            checksums.write_text(f"{archive_sha}  {archive.name}\n", encoding="utf-8")
+            checksums_sha = snapshot.sha256_file(checksums)
+            revision = "a" * 40
+            manifest = {
+                "app": "SampleApp",
+                "tag": "v0.1.0",
+                "version": "0.1.0",
+                "major": 0,
+                "pe_version": "0.1.0.0",
+                "prerelease": True,
+                "revision": revision,
+                "archive_path": str(archive),
+                "archive_name": archive.name,
+                "archive_sha256": archive_sha,
+                "archive_size": archive.stat().st_size,
+                "checksums_path": str(checksums),
+            }
+
+            # 1. Fresh publication creates tag, draft release, uploads both assets, and publishes.
+            api = Mock()
+            api.tag.side_effect = [None, {"commit": {"sha": revision}}]
+            api.release_by_tag.return_value = None
+            api.create_release.return_value = {"id": 42, "assets": []}
+            api.release_by_id.return_value = {
+                "id": 42,
+                "html_url": "https://git.example.test/o/r/releases/v0.1.0",
+                "assets": [
+                    {"name": archive.name, "size": archive.stat().st_size},
+                    {"name": checksums.name, "size": checksums.stat().st_size},
+                ],
+            }
+            api.update_release.return_value = {"html_url": "https://git.example.test/o/r/releases/v0.1.0"}
+            receipt = snapshot_release.publish_release(api, "owner/sample", manifest)
+            self.assertEqual(receipt["release_id"], 42)
+            self.assertEqual(api.upload_release_asset.call_count, 2)
+            api.create_tag.assert_called_once()
+            api.update_release.assert_called_once()
+
+            # 2. Tag pointing to another commit is rejected.
+            bad_tag_api = Mock()
+            bad_tag_api.tag.return_value = {"commit": {"sha": "b" * 40}}
+            with self.assertRaises(snapshot.SnapshotError):
+                snapshot_release.publish_release(bad_tag_api, "owner/sample", manifest)
+
+            # 3. Partial-upload retry verifies existing archive SHA-256 and uploads only missing checksums.
+            retry_api = Mock()
+            retry_api.tag.return_value = {"commit": {"sha": revision}}
+            retry_api.release_by_tag.return_value = {
+                "id": 42,
+                "assets": [{
+                    "name": archive.name,
+                    "size": archive.stat().st_size,
+                    "browser_download_url": "https://git.example.test/a.zip",
+                }],
+            }
+            retry_api.download_asset_sha256.return_value = archive_sha
+            retry_api.release_by_id.return_value = api.release_by_id.return_value
+            retry_api.update_release.return_value = api.update_release.return_value
+            snapshot_release.publish_release(retry_api, "owner/sample", manifest)
+            retry_api.upload_release_asset.assert_called_once_with("owner/sample", 42, checksums)
+
+            # 4. Existing asset with matching size but mismatched SHA-256 is rejected.
+            mismatch_api = Mock()
+            mismatch_api.tag.return_value = {"commit": {"sha": revision}}
+            mismatch_api.release_by_tag.return_value = {
+                "id": 42,
+                "assets": [{
+                    "name": archive.name,
+                    "size": archive.stat().st_size,
+                    "browser_download_url": "https://git.example.test/a.zip",
+                }],
+            }
+            mismatch_api.download_asset_sha256.return_value = checksums_sha
+            with self.assertRaises(snapshot.SnapshotError):
+                snapshot_release.publish_release(mismatch_api, "owner/sample", manifest)
+
+            # 5. SHA256SUMS.txt naming a different archive/hash is rejected before any API call.
+            checksums.write_text(f"{archive_sha}  OtherApp.zip\n", encoding="utf-8")
+            with self.assertRaises(snapshot.SnapshotError):
+                snapshot_release.publish_release(Mock(), "owner/sample", manifest)

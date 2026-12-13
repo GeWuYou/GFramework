@@ -238,12 +238,49 @@ public sealed class GodotSettingsAdapterTests
         audioData.MasterMuted = true;
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.That(backend.GetMuted("Master"), Is.True);
+    }
 
-        // 先因静音阈值静默的非主总线，在后续关闭 MuteBusWhenSilent 并拉高音量后必须恢复解除静音。
+    /// <summary>
+    ///     验证本适配器仅清除自身因静音阈值设置的非主总线静音，不破坏游戏外部独立设置的静音开关。
+    /// </summary>
+    [Test]
+    public async Task GodotAudioSettings_Should_PreserveExternalBusMuteAndRestoreOwnedSilenceMute()
+    {
+        var audioData = new AudioSettings
+        {
+            AmbientVolume = 0f,
+            SfxVolume = 0.8f,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(m => m.GetData<AudioSettings>()).Returns(audioData);
+        var busMap = new AudioBusMap
+        {
+            Master = "Master",
+            Bgm = "Music",
+            Sfx = "SFX",
+            Ambient = "Ambient",
+            SilenceLinearThreshold = 0.001f,
+            MuteBusWhenSilent = true,
+        };
+        var backend = new FakeAudioBackend(["Master", "Music", "SFX", "Ambient"]);
+        backend.SetBusMute(backend.GetBusIndex("SFX"), mute: true);
+
+        var adapter = new GodotAudioSettings(model.Object, busMap, backend);
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetMuted("Ambient"), Is.True);
+            Assert.That(backend.GetMuted("SFX"), Is.True);
+        });
+
         busMap.MuteBusWhenSilent = false;
         audioData.AmbientVolume = 0.6f;
         await adapter.ApplyAsync().ConfigureAwait(false);
-        Assert.That(backend.GetMuted("Ambient"), Is.False);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetMuted("Ambient"), Is.False);
+            Assert.That(backend.GetMuted("SFX"), Is.True);
+        });
     }
 
     /// <summary>

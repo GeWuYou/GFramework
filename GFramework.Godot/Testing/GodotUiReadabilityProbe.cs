@@ -265,7 +265,7 @@ public static class GodotUiReadabilityProbe
                 return;
             }
 
-            if (rect.Size.X >= 2f && rect.Size.Y >= 2f)
+            if (rect.Size.X >= 2f && rect.Size.Y >= 2f && ComputeEffectiveModulate(control).A > 0.01f)
             {
                 results.Add(control);
             }

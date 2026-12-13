@@ -14,9 +14,27 @@ import subprocess
 import tempfile
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 from . import development
 from .toolchain import ToolError
+
+
+def _verify_trx_executed_tests(trx_path: Path, suite_label: str) -> None:
+    if not trx_path.is_file():
+        raise ToolError(f"{suite_label} did not produce a TRX test result file at {trx_path}.")
+    try:
+        tree = ET.parse(trx_path)
+    except ET.ParseError as error:
+        raise ToolError(f"{suite_label} produced malformed TRX output: {error}") from None
+    root_el = tree.getroot()
+    executed = 0
+    for elem in root_el.iter():
+        if elem.tag.endswith("Counters"):
+            executed = int(elem.attrib.get("executed", "0"))
+            break
+    if executed <= 0:
+        raise ToolError(f"{suite_label} executed 0 tests; verify the NUnit Category filter matches existing tests.")
 
 
 def run_nunit_category_suite(
@@ -36,6 +54,7 @@ def run_nunit_category_suite(
     no_build: bool = False,
     execute_fn: Callable | None = None,
     label: str | None = None,
+    require_executed_tests: bool = True,
 ) -> Path | None:
     """Execute a dotnet test NUnit Category filter with optional environment overrides and report checks."""
     if not category.strip():
@@ -47,40 +66,44 @@ def run_nunit_category_suite(
         resolved = out_dir.expanduser()
         resolved_out = (root / resolved).resolve() if not resolved.is_absolute() else resolved.resolve()
         resolved_out.mkdir(parents=True, exist_ok=True)
+        for name in expected_files:
+            (resolved_out / name).unlink(missing_ok=True)
         if report_dir_env:
             run_env[report_dir_env] = str(resolved_out)
 
     if env_overrides:
         run_env.update(env_overrides)
 
-    if no_build:
+    suite_label = label or category.lower()
+    with tempfile.TemporaryDirectory(prefix="gframework-nunit-") as results_raw:
+        results_dir = Path(results_raw)
+        trx_name = "results.trx"
+        base_cmd = (
+            development.dotnet_command(dotnet, "test", test_project, configuration)
+            if no_build
+            else [dotnet, "test", str(test_project), "-c", configuration]
+        )
         cmd = [
-            *development.dotnet_command(dotnet, "test", test_project, configuration),
+            *base_cmd,
             "--filter",
             f"Category={category}",
+            "--results-directory",
+            str(results_dir),
             "--logger",
             f"console;verbosity={verbosity}",
-        ]
-    else:
-        cmd = [
-            dotnet,
-            "test",
-            str(test_project),
-            "-c",
-            configuration,
-            "--filter",
-            f"Category={category}",
             "--logger",
-            f"console;verbosity={verbosity}",
+            f"trx;LogFileName={trx_name}",
         ]
 
-    suite_label = label or category.lower()
-    if execute_fn is not None:
-        execute_fn(cmd, run_env, suite_label, timeout)
-    else:
-        completed = subprocess.run(cmd, cwd=root, env=run_env, timeout=timeout, check=False)
-        if completed.returncode != 0:
-            raise ToolError(f"{suite_label} failed with exit {completed.returncode}.")
+        if execute_fn is not None:
+            execute_fn(cmd, run_env, suite_label, timeout)
+        else:
+            completed = subprocess.run(cmd, cwd=root, env=run_env, timeout=timeout, check=False)
+            if completed.returncode != 0:
+                raise ToolError(f"{suite_label} failed with exit {completed.returncode}.")
+
+        if require_executed_tests:
+            _verify_trx_executed_tests(results_dir / trx_name, suite_label)
 
     if resolved_out is not None and expected_files:
         missing = [name for name in expected_files if not (resolved_out / name).is_file()]

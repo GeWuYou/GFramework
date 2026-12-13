@@ -238,8 +238,13 @@ def package_windows(
     output_dir.mkdir(parents=True, exist_ok=True)
     stage_parent = staging_dir.expanduser().resolve() if staging_dir else output_dir / "staging"
     stage_parent.mkdir(parents=True, exist_ok=True)
-    bundle_dir = (stage_parent / bundle_name).resolve()
-    if bundle_dir == resolved_root or bundle_dir in resolved_root.parents:
+    bundle_dir = stage_parent / bundle_name
+    if bundle_dir.is_symlink():
+        raise SnapshotError(f"Refusing symlinked staging bundle directory: {bundle_dir}")
+    if bundle_dir.parent != stage_parent:
+        raise SnapshotError(f"Staging bundle path escaped staging directory: {bundle_dir}")
+    resolved_bundle = bundle_dir.resolve()
+    if resolved_bundle == resolved_root or resolved_bundle in resolved_root.parents:
         raise SnapshotError(f"Refusing unsafe staging bundle path: {bundle_dir}")
     if bundle_dir.exists():
         shutil.rmtree(bundle_dir)

@@ -242,12 +242,12 @@ def run_ui_audit(
                 fail_on_errors=fail_on_errors,
             )
         finally:
+            for stale in expected_pngs:
+                (resolved_out / stale).unlink(missing_ok=True)
+            for png in stage_dir.glob("*.png"):
+                shutil.copy2(png, resolved_out / png.name)
             for artifact in ("audit_manifest.json", "audit-report.md"):
                 src = stage_dir / artifact
                 if src.is_file():
                     shutil.copy2(src, resolved_out / artifact)
-        for stale in expected_pngs:
-            (resolved_out / stale).unlink(missing_ok=True)
-        for png in stage_dir.glob("*.png"):
-            shutil.copy2(png, resolved_out / png.name)
         return manifest

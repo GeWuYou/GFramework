@@ -18,6 +18,8 @@ namespace GFramework.Godot.Setting;
 /// </remarks>
 public class GodotAudioSettings : IResetApplyAbleSettings
 {
+    private static readonly Lock StaticMuteLock = new();
+    private static readonly HashSet<int> StaticSilenceMutedBuses = [];
     private readonly ISettingsModel _model;
     private readonly AudioBusMap _audioBusMap;
     private readonly IGodotAudioBackend _backend;
@@ -124,7 +126,10 @@ public class GodotAudioSettings : IResetApplyAbleSettings
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(map);
-        ApplyCore(data, map, new GodotAudioServerBackend(), logger: null, GD.PushWarning, isWindowFocused, silenceMutedBuses: null);
+        lock (StaticMuteLock)
+        {
+            ApplyCore(data, map, new GodotAudioServerBackend(), logger: null, GD.PushWarning, isWindowFocused, StaticSilenceMutedBuses);
+        }
     }
 
     private static void ApplyCore(
@@ -283,11 +288,9 @@ public class GodotAudioSettings : IResetApplyAbleSettings
                 silenceMutedBuses?.Remove(idx);
             }
         }
-        else if (map.MuteBusWhenSilent ||
-                 (silenceMutedBuses?.Remove(idx) ?? false) ||
+        else if ((silenceMutedBuses?.Remove(idx) ?? false) ||
                  string.Equals(target.Name, map.Master, StringComparison.Ordinal))
         {
-            silenceMutedBuses?.Remove(idx);
             backend.SetBusMute(idx, mute: false);
         }
     }

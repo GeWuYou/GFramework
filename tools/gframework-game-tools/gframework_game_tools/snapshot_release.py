@@ -60,6 +60,10 @@ def _validate_release_manifest(
     actual_size = archive.stat().st_size
     if actual_sha != manifest.get("archive_sha256") or actual_size != manifest.get("archive_size"):
         raise SnapshotError("Local release archive checksum or size differs from manifest.")
+    expected_checksum_line = f"{actual_sha}  {archive.name}"
+    checksum_lines = [line.strip() for line in checksums.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if checksum_lines != [expected_checksum_line]:
+        raise SnapshotError("SHA256SUMS.txt does not match the manifest release archive hash and filename.")
     return tag, revision, archive, checksums, actual_sha, actual_size
 
 
