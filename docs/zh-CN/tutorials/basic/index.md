@@ -36,7 +36,7 @@ flowchart LR
 | 6 | [装配依赖与组合根](./06-utility-system.md) | `OrderArchitecture.cs`、`CoreOnlyLifecycle.cs` | 组合根、`ConfigureServices` 与 `AddComponent<T>` 生命周期 |
 | 7 | [总结与进阶路线](./07-summary.md) | `MinimalApp` 全篇回顾 | 进阶接入 CQRS、Game、Arch ECS 或 Godot 4.8 |
 
-::: tip 想先花 5 分钟跑起来？
+::: tip 五分钟快速概览
 可以直接先看[5 分钟快速开始](../../getting-started/quick-start.md)运行示例，再回到这里逐文件深入理解设计原因。
 :::
 

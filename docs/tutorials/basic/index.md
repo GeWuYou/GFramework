@@ -36,7 +36,7 @@ flowchart LR
 | 6 | [Compose Dependencies](./06-utility-system.md) | `OrderArchitecture.cs`, `CoreOnlyLifecycle.cs` | Composition root, `ConfigureServices`, and `AddComponent<T>` lifecycle |
 | 7 | [Summary & Next Steps](./07-summary.md) | Full `MinimalApp` recap | Transitioning to CQRS, Game, Arch ECS, or Godot 4.8 |
 
-::: tip Prefer a 5-minute overview first?
+::: tip Five-minute quick overview
 Run the sample immediately via [Quickstart](../../getting-started/quick-start.md), then return here for the full step-by-step explanation.
 :::
 

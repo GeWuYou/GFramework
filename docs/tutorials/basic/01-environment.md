@@ -34,7 +34,7 @@ Key observations:
 2. **Standard `.NET` logging**: `Microsoft.Extensions.Logging` and `Microsoft.Extensions.Logging.Console` are used directly for the standalone DI path in `Program.cs`.
 3. **Explicit compiler hygiene**: `<Nullable>enable</Nullable>` and `<ImplicitUsings>disable</ImplicitUsings>` keep every type import explicit and easy to trace.
 
-::: info Running outside the repository?
+::: info Standalone project setup
 In a standalone project of your own, replace `<ProjectReference Include="..\..\GFramework.Core\GFramework.Core.csproj" />` with:
 
 ```bash

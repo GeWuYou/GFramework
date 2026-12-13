@@ -33,6 +33,6 @@ GFramework is a modular C# framework for games and `.NET` applications. Every pa
 - **Godot integration packages** (`GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.Networking`) target `net10.0` for **Godot .NET 4.8**.
 - **Contract packages** (`*.Abstractions`) target `netstandard2.1`; **source generators and analyzers** target `netstandard2.0` and belong strictly in consumer projects.
 
-::: tip Staying on Godot 4.7 or `net8.0` / `net9.0`?
+::: tip Godot 4.7 and `net8.0` / `net9.0` compatibility
 If your Godot host is still on 4.7.x, see [Upgrading from Godot 4.7 / 1.x](./installation.md#migration-godot-4-8) for version pinning guidance before adding packages.
 :::

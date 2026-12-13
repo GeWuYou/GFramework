@@ -84,10 +84,56 @@ function parseInlineArray(raw: string): string[] {
   if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return []
   const inner = trimmed.slice(1, -1).trim()
   if (!inner) return []
-  return inner
-    .split(',')
-    .map(item => unquote(item))
-    .filter(Boolean)
+
+  // Try strict JSON first (fast path for standard double-quoted arrays)
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (Array.isArray(parsed)) {
+      return parsed.map(item => String(item).trim()).filter(Boolean)
+    }
+  } catch {
+    // Fall back to quote-aware splitting for single-quoted or unquoted YAML inline arrays
+  }
+
+  const items: string[] = []
+  let current = ''
+  let quote: '"' | "'" | null = null
+  let escaped = false
+
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i]
+    if (escaped) {
+      current += ch
+      escaped = false
+      continue
+    }
+    if (ch === '\\' && quote !== null) {
+      current += ch
+      escaped = true
+      continue
+    }
+    if ((ch === '"' || ch === "'") && quote === null) {
+      quote = ch
+      current += ch
+      continue
+    }
+    if (ch === quote) {
+      quote = null
+      current += ch
+      continue
+    }
+    if (ch === ',' && quote === null) {
+      const val = unquote(current)
+      if (val) items.push(val)
+      current = ''
+      continue
+    }
+    current += ch
+  }
+
+  const last = unquote(current)
+  if (last) items.push(last)
+  return items
 }
 
 function parseFrontmatter(content: string): { frontmatter: ParsedFrontmatter; body: string } {
@@ -559,14 +605,20 @@ function stripVueMarkup(markdown: string): string {
       /^<\/?DocsHome\b[^>]*>$/.test(trimmed) ||
       /^<template\s+#[a-zA-Z0-9_-]+>$/.test(trimmed) ||
       trimmed === '</template>' ||
-      /^<(?:NextStepCards|PackageCardGrid)\b[^>]*\/>$/.test(trimmed) ||
-      /^<(?:a|span)\s+id="[^"]+"[^>]*><\/(?:a|span)>$/.test(trimmed)
+      /^<(?:NextStepCards|PackageCardGrid)\b[^>]*\/>$/.test(trimmed)
     ) {
       continue
     }
 
-    // Strip VitePress custom anchor suffixes from headings ({#anchor})
-    out.push(line.replace(/^(#{1,6}\s+.+?)\s*\{#[^}]+\}\s*$/, '$1'))
+    // Preserve VitePress custom heading anchors as portable HTML anchors so fragment links stay valid
+    const headingAnchor = line.match(/^(#{1,6}\s+.+?)\s*\{#([^}]+)\}\s*$/)
+    if (headingAnchor) {
+      out.push(`<a id="${headingAnchor[2].trim()}"></a>`)
+      out.push(headingAnchor[1])
+      continue
+    }
+
+    out.push(line)
   }
 
   return out

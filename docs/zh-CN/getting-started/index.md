@@ -33,6 +33,6 @@ GFramework 是面向游戏开发与 `.NET` 应用的模块化 C# 框架。所有
 - **Godot 集成包**（`GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking`）随 **Godot .NET 4.8** 基线仅面向 `net10.0`。
 - **契约包**（`*.Abstractions`）面向 `netstandard2.1`；**源码生成器与静态分析器**面向 `netstandard2.0`，且仅安装在消费项目中。
 
-::: tip 仍在使用 Godot 4.7 或 `net8.0` / `net9.0`？
+::: tip Godot 4.7 与 `net8.0` / `net9.0` 兼容说明
 如果你的 Godot 宿主尚未升级到 4.8，请先阅读[从 Godot 4.7 / 1.x 升级](./installation.md#migration-godot-4-8)，确认版本固定策略后再安装包。
 :::

@@ -50,7 +50,7 @@ godot --headless --path Samples/GodotIntegration -- --smoke-continue=<run-guid>
 | `godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --quickstart-smoke` | `QuickStartArchitecture` startup, typed `PackedScene` binding, failure cleanup, confirmation dialog, `ScorePage` subscriptions, and audio bus routing |
 | `godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --diagnostics-example` | Allowlist-based local diagnostics ZIP export (`summary-only.zip`, `with-save.zip`, `oversized-save.zip`) |
 
-::: tip Looking for a Complete Playable Game?
+::: tip Complete Playable Sample
 If you want to study a full arcade game with content packs, code mods, migrations, and layered Clean Architecture, move on to [Build a Godot game (Dodge the Creeps)](../tutorials/godot-complete-project.md) or [Structure an advanced Godot project](../tutorials/godot-advanced-project.md).
 :::
 

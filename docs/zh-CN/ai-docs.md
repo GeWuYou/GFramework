@@ -76,7 +76,7 @@ curl -s https://gewuyou.github.io/GFramework/llms-manifest.json \
 
 ## Context7 接入配置（`context7.json`） {#context7}
 
-仓库根目录内置已校验的 [`context7.json`](https://github.com/GeWuYou/GFramework/blob/main/context7.json)，让 Context7 MCP 客户端仅索引 `docs/` 与 `Samples/`，自动排除测试工程、基准测试、构建输出与内部工程记录，并将关键架构约束内置为 Context7 规则：
+仓库根目录内置已校验的 [Context7 配置文件](https://github.com/GeWuYou/GFramework/blob/main/context7.json)，让 Context7 MCP 客户端仅索引 `docs/` 与 `Samples/`，自动排除测试工程、基准测试、构建输出与内部工程记录，并将关键架构约束内置为 Context7 规则：
 
 - DI 容器访问必须限制在组合根（`Architecture`、`IArchitectureModule`、`IAsyncArchitectureHost` 或 `IServiceCollection` 扩展方法）内，禁止向领域服务注入 `IServiceProvider`。
 - 普通业务服务使用标准 `Microsoft.Extensions.DependencyInjection` 注册；仅对需要有序 `Initialize`/`Destroy` 生命周期的组件使用 `AddComponent<T>()`。

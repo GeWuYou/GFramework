@@ -50,7 +50,7 @@ godot --headless --path Samples/GodotIntegration -- --smoke-continue=<run-guid>
 | `godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --quickstart-smoke` | `QuickStartArchitecture` 启动、类型化 `PackedScene` 绑定、绑定失败清理、确认框、`ScorePage` 订阅与音频总线路由 |
 | `godot --headless --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn -- --diagnostics-example` | 基于白名单导出本地诊断 ZIP（`summary-only.zip`、`with-save.zip`、`oversized-save.zip`） |
 
-::: tip 想看完整可玩小游戏？
+::: tip 完整可玩示例
 如需学习带内容包、代码模组、存档迁移与分层架构的完整可玩项目，请前往[制作 Godot 小游戏（Dodge the Creeps）](../tutorials/godot-complete-project.md)或[组织进阶 Godot 项目](../tutorials/godot-advanced-project.md)。
 :::
 

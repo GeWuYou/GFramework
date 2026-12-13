@@ -75,7 +75,7 @@ sequenceDiagram
 | 运行阶段 | `Services.GetRequiredService<T>()` | 仅在组合根（`OrderArchitecture`）内部访问；普通领域服务一律通过构造函数注入获取协作依赖 |
 | 关闭阶段 | `DestroyAsync()` / `DisposeAsync()` | 按实际启动的逆序停止组件，再释放架构拥有的 `IServiceProvider`，重复调用共享同一结果 |
 
-::: tip 什么时候需要使用 `AddComponent<T>()`？
+::: tip `AddComponent<T>()` 的适用场景
 `OrderService` 与 `OrderProcessor` 是被动调用的普通服务，因此直接使用标准 `AddSingleton<T>()` 即可。只有当服务实现 `IInitializable` / `IAsyncInitializable` / `IDestroyable` / `IAsyncDestroyable` 且需要参与顺序启动与逆序停止时，才使用 `services.AddComponent<T>(order)`。参见[仅使用 Core 的生命周期示例](../core/architecture.md#core-only)。
 :::
 

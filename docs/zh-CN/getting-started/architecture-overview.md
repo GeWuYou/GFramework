@@ -78,7 +78,7 @@ flowchart TB
     NetAbs --> CoreAbs
 ```
 
-::: info 为什么 `GFramework.Core` 依赖 `Gameplay.Timing`？
+::: info `GFramework.Core` 对 `Gameplay.Timing` 的依赖原因
 `GFramework.Core` 通过类型转发保持对既有时钟类型的兼容性；而 `Gameplay.Timing`、`Gameplay.Stats`、`Gameplay.Grid` 与 `Gameplay.Common` 本身均无 Core、DI 容器或引擎依赖，均可单独引用。
 :::
 

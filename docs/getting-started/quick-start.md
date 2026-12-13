@@ -75,7 +75,7 @@ sequenceDiagram
 | Runtime | `Services.GetRequiredService<T>()` | Accessed strictly inside the composition root (`OrderArchitecture`) after startup; domain services receive collaborators via constructor injection |
 | Shutdown | `DestroyAsync()` / `DisposeAsync()` | Stops started components in reverse order and disposes the owned `IServiceProvider` in one idempotent call |
 
-::: tip When do you need `AddComponent<T>()`?
+::: tip When to use `AddComponent<T>()`
 `OrderService` and `OrderProcessor` are passive services, so they use plain `AddSingleton<T>()`. Reach for `services.AddComponent<T>(order)` only when a service implements `IInitializable` / `IAsyncInitializable` / `IDestroyable` / `IAsyncDestroyable` and must participate in ordered startup and reverse shutdown. See [Core-only lifecycle example](../core/architecture.md#core-only).
 :::
 

@@ -26,10 +26,10 @@ GFramework's storage and repository services accept pluggable serialization cont
 
 ```csharp
 using GFramework.Core.Abstractions.Serializer;
-using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
+using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 var settings = new JsonSerializerSettings
 {
@@ -38,7 +38,7 @@ var settings = new JsonSerializerSettings
 };
 settings.Converters.Add(new StringEnumConverter());
 
-IRuntimeTypeSerializer serializer = new JsonSerializer(settings);
+IRuntimeTypeSerializer serializer = new GameJsonSerializer(settings);
 using var storage = new FileStorage("GameData", serializer, ".json");
 ```
 

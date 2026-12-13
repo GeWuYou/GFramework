@@ -76,7 +76,7 @@ curl -s https://gewuyou.github.io/GFramework/llms-manifest.json \
 
 ## Context7 Integration (`context7.json`) {#context7}
 
-The repository root ships a verified [`context7.json`](https://github.com/GeWuYou/GFramework/blob/main/context7.json) so Context7 MCP clients index `docs/` and `Samples/` cleanly while excluding test projects, benchmarks, build outputs, and internal engineering logs. It also encodes key GFramework invariants directly as Context7 rules:
+The repository root ships a verified [Context7 configuration](https://github.com/GeWuYou/GFramework/blob/main/context7.json) so Context7 MCP clients index `docs/` and `Samples/` cleanly while excluding test projects, benchmarks, build outputs, and internal engineering logs. It also encodes key GFramework invariants directly as Context7 rules:
 
 - Keep DI container access strictly inside composition roots (`Architecture`, `IArchitectureModule`, `IAsyncArchitectureHost`, or `IServiceCollection` extensions); never inject `IServiceProvider` into domain services.
 - Register ordinary services with standard `Microsoft.Extensions.DependencyInjection`; reserve `AddComponent<T>()` for ordered `Initialize`/`Destroy` lifecycle participants.

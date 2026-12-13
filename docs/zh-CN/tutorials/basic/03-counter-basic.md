@@ -38,7 +38,7 @@ difficulty: "beginner"
 | `private readonly HashSet<string> _orders = new(StringComparer.Ordinal);` | 封装集合并使用 `Ordinal` 比较器 | 自动去重并消除跨区域文化（Culture）的字符串比较陷阱 |
 | `public void Register(string orderId)` | 显式变更方法 | 所有状态修改都经过命名清晰的业务入口 |
 
-::: info 这和 GFramework 中的 `Model` 是什么关系？
+::: info 与 GFramework 中 `Model` 的关系
 在 GFramework 的架构约定里，负责持有可变领域状态并保护不变量的类承担 **Model** 职责。除非某个类确实需要参与 `Architecture` 的有序启停（如实现 `IInitializable`），否则不需要继承任何框架基类或标记接口。详见[领域状态（Model）](../../core/model.md)。
 :::
 

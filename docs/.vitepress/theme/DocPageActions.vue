@@ -34,7 +34,7 @@ const difficultyLabel = computed(() => {
 const mdHref = computed(() => withBase('/' + page.value.relativePath))
 const llmsHref = computed(() => withBase(isZh.value ? '/zh-CN/llms.txt' : '/llms.txt'))
 
-const copyState = ref<'idle' | 'copied' | 'error'>('idle')
+const copyState = ref<'idle' | 'copied' | 'copied-url' | 'failed'>('idle')
 let resetTimer: ReturnType<typeof setTimeout> | undefined
 
 async function copyMarkdown() {
@@ -48,9 +48,9 @@ async function copyMarkdown() {
   } catch {
     try {
       await navigator.clipboard.writeText(window.location.href)
-      copyState.value = 'error'
+      copyState.value = 'copied-url'
     } catch {
-      copyState.value = 'error'
+      copyState.value = 'failed'
     }
   }
   if (resetTimer) clearTimeout(resetTimer)
@@ -61,7 +61,8 @@ async function copyMarkdown() {
 
 const copyLabel = computed(() => {
   if (copyState.value === 'copied') return isZh.value ? '已复制 Markdown' : 'Copied Markdown'
-  if (copyState.value === 'error') return isZh.value ? '已复制链接' : 'Copied URL'
+  if (copyState.value === 'copied-url') return isZh.value ? '已复制链接' : 'Copied URL'
+  if (copyState.value === 'failed') return isZh.value ? '复制失败' : 'Copy failed'
   return isZh.value ? '复制 Markdown' : 'Copy Markdown'
 })
 </script>

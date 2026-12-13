@@ -38,7 +38,7 @@ Key observations:
 | `private readonly HashSet<string> _orders = new(StringComparer.Ordinal);` | Encapsulated state with ordinal comparison | Prevents duplicate order IDs and eliminates locale-dependent string mismatches |
 | `public void Register(string orderId)` | Explicit mutation method | Every state change flows through a named domain operation |
 
-::: info How does this relate to `Model` in GFramework?
+::: info Relation to `Model` in GFramework
 In GFramework's architecture vocabulary, a class that owns mutable domain state and protects its invariants plays the **Model** role. You do not need to inherit from a framework base class or implement a marker interface unless a specific feature (like ordered startup via `IInitializable`) actually needs a lifecycle callback. See [Domain State (Model)](../../core/model.md).
 :::
 

@@ -70,7 +70,7 @@ public sealed class OrderLedger
 | 领域状态变化完成后向互不引用的模块广播事件 | `IEventBus` | [同步事件总线](../../core/events.md) |
 
 ::: tip 让 UI 与存档模型与核心领域解耦
-返回专门的快照类型（如 `OrderSnapshot`）可防止界面展示格式或 JSON 存档迁移注解侵入核心领域对象。想看完整 Godot 游戏中的落地结构，可参考 `Samples/DodgeTheCreeps.Advanced` 对应的[组织进阶 Godot 分层项目](../godot-advanced-project.md)。
+返回专门的快照类型（如 `OrderSnapshot`）可防止界面展示格式或 JSON 存档迁移注解侵入核心领域对象。完整 Godot 游戏中的分层落地结构可参考 `Samples/DodgeTheCreeps.Advanced` 对应的[组织进阶 Godot 分层项目](../godot-advanced-project.md)。
 :::
 
 ## 验证方式 {#verify}

@@ -34,7 +34,7 @@ GFramework 将**构建本仓库源码**与**在外部项目消费 NuGet 包**清
 2. **标准 `.NET` 日志**：显式引用 `Microsoft.Extensions.Logging` 与 `Microsoft.Extensions.Logging.Console`，用于 `Program.cs` 中的纯标准 DI 路径。
 3. **显式编译卫生**：启用 `<Nullable>enable</Nullable>` 与 `<ImplicitUsings>disable</ImplicitUsings>`，确保每个命名空间与可空性都清晰可见。
 
-::: info 在仓库外的新建项目中复刻？
+::: info 独立新建项目配置
 在你自己的独立项目中，用以下命令替代 `<ProjectReference Include="..\..\GFramework.Core\GFramework.Core.csproj" />`：
 
 ```bash
@@ -55,7 +55,7 @@ dotnet build Samples/MinimalApp -c Release
 - `dotnet --version` 输出 `10.0.403` 或 `10.0.4xx` 功能带内的较新补丁版本。
 - `dotnet build` 以 `0 Warning(s)`、`0 Error(s)` 成功完成。
 
-::: warning 遇到 `global.json` SDK 不匹配错误？
+::: warning 处理 `global.json` SDK 版本不匹配
 若提示未找到 `10.0.403` 版本 SDK，请先安装 `.NET` SDK `10.0.403`（或同功能带较新补丁）后再构建仓库示例。
 :::
 
