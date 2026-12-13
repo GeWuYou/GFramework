@@ -103,7 +103,7 @@ class PoCodecTests(unittest.TestCase):
         rendered = po_codec.render_po_file(
             "zh_CN",
             "nplurals=1; plural=0;",
-            [("b.key", 'Quote "hi"\nLine 2'), ("a.key", "简单")],
+            [("b.key", 'Quote "hi"\nLine 2\u2028Sep\u2029End'), ("a.key", "简单")],
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "system.po"
@@ -111,7 +111,7 @@ class PoCodecTests(unittest.TestCase):
             parsed = po_codec.parse_po_file(path, "zh_CN/system.po", "zh_CN")
             self.assertEqual(parsed.diagnostics, ())
             self.assertEqual([e.key for e in parsed.entries], ["a.key", "b.key"])
-            self.assertEqual(parsed.entries[1].value, 'Quote "hi"\nLine 2')
+            self.assertEqual(parsed.entries[1].value, 'Quote "hi"\nLine 2\u2028Sep\u2029End')
 
 
 class LocalizationCatalogTests(unittest.TestCase):
@@ -263,6 +263,55 @@ class LocalizationCatalogTests(unittest.TestCase):
                 self.assertEqual(localization.cli_main(["format", "--check", "--root", str(root), "--manifest", str(manifest)]), 1)
                 self.assertEqual(localization.cli_main(["format", "--root", str(root), "--manifest", str(manifest)]), 0)
                 self.assertEqual(localization.cli_main(["check", "--root", str(root), "--manifest", str(manifest)]), 0)
+
+    def test_edge_cases_multiline_project_nested_catalogs_empty_catalogs_and_fallback_sync(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = _write_manifest(root)
+            project = root / "game/project.godot"
+            project.parent.mkdir(parents=True)
+            project.write_text(
+                '[internationalization]\n'
+                'locale/fallback="en"\n'
+                'locale/translations=PackedStringArray(\n'
+                '  "res://localization/zh_CN.po",\n'
+                '  "res://localization/en.po"\n'
+                ')\n',
+                encoding="utf-8",
+            )
+            zh_dir = root / "game/localization/zh_CN"
+            en_dir = root / "game/localization/en"
+            zh_dir.mkdir(parents=True)
+            en_dir.mkdir(parents=True)
+            (zh_dir / "system.po").write_text(ZH_HEADER + '\nmsgid "l10n.ui.ok"\nmsgstr "确定"\n', encoding="utf-8")
+            (en_dir / "system.po").write_text(EN_HEADER + '\nmsgid "l10n.ui.ok"\nmsgstr "OK"\n', encoding="utf-8")
+
+            # Nested catalog is rejected by both check and format before mutating files.
+            nested = en_dir / "archive/extra.po"
+            nested.parent.mkdir(parents=True)
+            nested.write_text(EN_HEADER + '\nmsgid "l10n.ui.extra"\nmsgstr "Extra"\n', encoding="utf-8")
+            diags, _ = localization.check_catalogs(root, manifest)
+            self.assertTrue(any("Nested catalog" in d.message for d in diags))
+            with self.assertRaises(localization.LocalizationConfigError):
+                localization.format_catalogs(root, manifest)
+            nested.unlink()
+            nested.parent.rmdir()
+
+            # Multiline PackedStringArray and mismatched fallback are both replaced cleanly.
+            localization.format_catalogs(root, manifest)
+            updated_project = project.read_text(encoding="utf-8")
+            self.assertEqual(updated_project.count("locale/translations="), 1)
+            self.assertIn('locale/fallback="zh_CN"', updated_project)
+            diags2, _ = localization.check_catalogs(root, manifest)
+            self.assertEqual(diags2, [], [d.format_line() for d in diags2])
+
+            # Header-only catalogs with zero entries fail closed without deleting files.
+            (zh_dir / "system.po").write_text(ZH_HEADER, encoding="utf-8")
+            (en_dir / "system.po").write_text(EN_HEADER, encoding="utf-8")
+            with self.assertRaises(localization.LocalizationConfigError):
+                localization.format_catalogs(root, manifest)
+            self.assertTrue((zh_dir / "system.po").is_file())
+            self.assertTrue((en_dir / "system.po").is_file())
 
 
 if __name__ == "__main__":

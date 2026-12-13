@@ -23,9 +23,10 @@ SCHEMA_VERSION = 1
 DOMAIN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 LOCALE_CODE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 TRANSLATIONS_RE = re.compile(
-    r"^[ \t]*locale/translations[ \t]*=[ \t]*PackedStringArray\((?P<resources>[^)\r\n]*)\)",
+    r"^[ \t]*locale/translations[ \t]*=[ \t]*PackedStringArray\((?P<resources>[^)]*)\)",
     re.MULTILINE,
 )
+QUOTED_RESOURCE_RE = re.compile(r'"([^"\r\n]*)"')
 FALLBACK_RE = re.compile(r'^[ \t]*locale/fallback[ \t]*=[ \t]*"(?P<locale>[^"\r\n]*)"[ \t]*\r?$', re.MULTILINE)
 SECTION_RE = re.compile(r"^\[(?P<name>[^\]\r\n]+)\][ \t]*\r?$", re.MULTILINE)
 
@@ -214,11 +215,7 @@ def _check_project_registration(
     if fallback is None or fallback.group("locale") != manifest.default_locale:
         _add(diags, rel_project, 1, "L10N006", f"Set the Godot locale fallback to {manifest.default_locale}.")
     match = TRANSLATIONS_RE.search(text)
-    actual = [
-        item.strip().strip('"')
-        for item in (match.group("resources").split(",") if match else [])
-        if item.strip().strip('"')
-    ]
+    actual = QUOTED_RESOURCE_RE.findall(match.group("resources")) if match else []
     if actual != expected_resources:
         missing = [item for item in expected_resources if item not in actual]
         extra = [item for item in actual if item not in expected_resources]
@@ -309,6 +306,10 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
                  f"Locale directory '{manifest.localization_dir}/{locale.code}' is missing.")
             locale_files[locale.code], locale_indexes[locale.code] = [], {}
             continue
+        for nested in sorted(p for p in locale_dir.rglob("*.po") if p.is_file() and p.parent != locale_dir):
+            rel_nested = _rel(root, nested)
+            _add(diags, rel_nested, 1, "L10N006",
+                 f"Nested catalog '{rel_nested}' is not allowed inside '{manifest.localization_dir}/{locale.code}'.")
         files = sorted((p for p in locale_dir.glob("*.po") if p.is_file()), key=lambda p: p.name)
         if not files:
             _add(diags, _rel(root, locale_dir), 1, "L10N006",
@@ -360,14 +361,26 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
 
 def _update_project_godot_text(text: str, resources: list[str], default_locale: str) -> str:
     quoted = ", ".join(json.dumps(item) for item in resources)
-    line = f"locale/translations=PackedStringArray({quoted})"
-    if TRANSLATIONS_RE.search(text):
-        return TRANSLATIONS_RE.sub(lambda _: line, text, count=1)
-    for match in SECTION_RE.finditer(text):
+    trans_line = f"locale/translations=PackedStringArray({quoted})"
+    fallback_line = f'locale/fallback="{default_locale}"'
+    has_section = any(m.group("name") == "internationalization" for m in SECTION_RE.finditer(text))
+    if not has_section:
+        suffix = "" if text.endswith("\n") or not text else "\n"
+        return f"{text}{suffix}\n[internationalization]\n\n{fallback_line}\n{trans_line}\n"
+
+    updated = FALLBACK_RE.sub(lambda _: fallback_line, text, count=1) if FALLBACK_RE.search(text) else None
+    if updated is None:
+        for match in SECTION_RE.finditer(text):
+            if match.group("name") == "internationalization":
+                updated = text[:match.end()] + "\n" + fallback_line + text[match.end():]
+                break
+        assert updated is not None
+    if TRANSLATIONS_RE.search(updated):
+        return TRANSLATIONS_RE.sub(lambda _: trans_line, updated, count=1)
+    for match in SECTION_RE.finditer(updated):
         if match.group("name") == "internationalization":
-            return text[:match.end()] + "\n" + line + text[match.end():]
-    suffix = "" if text.endswith("\n") or not text else "\n"
-    return f'{text}{suffix}\n[internationalization]\n\nlocale/fallback="{default_locale}"\n{line}\n'
+            return updated[:match.end()] + "\n" + trans_line + updated[match.end():]
+    return updated
 
 
 def format_catalogs(
@@ -392,6 +405,11 @@ def format_catalogs(
         sources: list[Path] = []
         locale_dir = loc_root / locale.code
         if locale_dir.is_dir():
+            nested = sorted(p for p in locale_dir.rglob("*.po") if p.is_file() and p.parent != locale_dir)
+            if nested:
+                raise LocalizationConfigError(
+                    f"Nested catalog '{_rel(root, nested[0])}' is not allowed under '{manifest.localization_dir}/{locale.code}'."
+                )
             sources.extend(sorted((p for p in locale_dir.glob("*.po") if p.is_file()), key=lambda p: p.name))
         if migrate_flat and (loc_root / f"{locale.code}.po").is_file():
             flat = loc_root / f"{locale.code}.po"
@@ -423,6 +441,8 @@ def format_catalogs(
         routed[locale.code] = buckets
 
     active_domains = sorted({domain for buckets in routed.values() for domain in buckets})
+    if not active_domains:
+        raise LocalizationConfigError("No translation entries found across catalogs; refusing to clear domain files.")
     desired_files: dict[Path, str] = {}
     expected_resources: list[str] = []
     project_dir = project_path.parent
@@ -460,11 +480,6 @@ def format_catalogs(
         target.parent.mkdir(parents=True, exist_ok=True)
         if not target.is_file() or target.read_text(encoding="utf-8") != content:
             target.write_text(content, encoding="utf-8", newline="\n")
-    for stale in stale_files + flat_to_remove:
-        if stale.is_file():
-            stale.unlink()
-    if updated_project != original_project:
-        project_path.write_text(updated_project, encoding="utf-8", newline="\n")
 
     for locale in manifest.locales:
         post_map: dict[str, str] = {}
@@ -477,6 +492,12 @@ def format_catalogs(
                 post_map[entry.key] = entry.value
         if post_map != pre_maps[locale.code]:
             raise RuntimeError(f"Post-write identity mismatch for locale {locale.code}.")
+
+    for stale in stale_files + flat_to_remove:
+        if stale.is_file():
+            stale.unlink()
+    if updated_project != original_project:
+        project_path.write_text(updated_project, encoding="utf-8", newline="\n")
 
     return {"changed": bool(changed_files), "changedFiles": changed_files, "counts": counts}
 

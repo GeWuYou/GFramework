@@ -126,7 +126,7 @@ def _decode_quoted(raw: str, rel_path: str, line_no: int, diagnostics: list[Loca
 
 
 def _extract_language(header_text: str) -> str | None:
-    for line in header_text.splitlines():
+    for line in header_text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         stripped = line.strip()
         if stripped.startswith("Language:"):
             return stripped[len("Language:"):].strip()
@@ -175,7 +175,8 @@ def parse_po_file(path: Path, rel_path: str, expected_locale: str) -> PoFile:
         reached_translation = False
         is_fuzzy = False
 
-    for line_no, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    raw_lines = path.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    for line_no, raw_line in enumerate(raw_lines, start=1):
         line = raw_line.strip()
         if not line:
             flush()
