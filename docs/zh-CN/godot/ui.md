@@ -68,3 +68,9 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
 对按钮调用 `GodotButtonFeedback.Attach(button)`。重复绑定复用原实例，修改配置前先 Dispose。提供 render 回调可接收悬停、焦点和按压状态，保留原始命中区。减少动态选项变化时调用 Reset。入场动画使用 `GodotUiMotion.CancelAndRestore` 取消并归位。
 
 `GodotSurfaceMotion` 绑定控件当前在树生命周期，可用 StartSweep 和 TweenHover 独立控制材质扫光和悬停插值。使用独立材质，重新进树时重建绑定。
+
+## 过渡幕布、帧率角标与自动化 UI 可读性探针 {#ui-utilities}
+
+- `GodotSceneTransitionCurtain` 支持通过重写 `ShaderProgressParameter` 自动驱动全屏着色器进度参数，并通过 `ShowPreview(showTip)` 在静态截图验收场景中直接定格呈现。
+- `GodotFpsOverlay` 为零空闲开销的顶层帧率角标 `CanvasLayer`，通过 `IsOverlayVisible` 与设置开关联动。
+- `GodotUiReadabilityProbe` 与 `UiReadabilityOptions` 在 Godot 场景树与视口帧缓冲上执行空屏、非祖先重叠、视口裁切、文本截断、未本地化键/禁用词、过小按钮目标、HUD 占屏比与 WCAG 2.1 对比度采样，并通过 `WriteManifest` 写出标准化的 `audit_manifest.json`（与 `gframework_game_tools.audit` 配套）。

@@ -196,6 +196,27 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <returns>成功加载并注册时返回 <see langword="true" />。</returns>
     public bool TryLoadBgm(string trackId, bool enableLoop = true, params string[] candidatePaths)
     {
+        return TryLoadTrack(_bgmBank, trackId, enableLoop, candidatePaths);
+    }
+
+    /// <summary>
+    ///     按顺序尝试从候选资源路径加载一条环境底噪音轨并注册到环境音库（可选自动开启 OGG/WAV 循环）。
+    /// </summary>
+    /// <param name="trackId">环境音轨标识键。</param>
+    /// <param name="enableLoop">是否对加载的 OGG/WAV 流开启循环播放。</param>
+    /// <param name="candidatePaths">按优先级排列的候选资源路径。</param>
+    /// <returns>成功加载并注册时返回 <see langword="true" />。</returns>
+    public bool TryLoadAmbient(string trackId, bool enableLoop = true, params string[] candidatePaths)
+    {
+        return TryLoadTrack(_ambientBank, trackId, enableLoop, candidatePaths);
+    }
+
+    private static bool TryLoadTrack(
+        Dictionary<string, AudioStream> bank,
+        string trackId,
+        bool enableLoop,
+        string[] candidatePaths)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(trackId);
         ArgumentNullException.ThrowIfNull(candidatePaths);
 
@@ -216,7 +237,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                 EnableLoopIfSupported(stream);
             }
 
-            _bgmBank[trackId] = stream;
+            bank[trackId] = stream;
             return true;
         }
 
@@ -276,10 +297,13 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             return false;
         }
 
-        if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale))
+        if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbOffset))
         {
             return false;
         }
+
+        var baseGainDb = float.IsFinite(request.GainDb) ? request.GainDb : 0f;
+        var effectiveGainDb = baseGainDb + gainDbOffset;
 
         var suppressed = IsPlaybackSuppressed || IsMuted;
         if (!suppressed)
@@ -297,7 +321,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                     : request.BusOverride;
                 player.Stream = stream;
                 player.Bus = ResolveBus(preferredBus);
-                player.VolumeDb = float.IsFinite(request.GainDb) ? request.GainDb : 0f;
+                player.VolumeDb = effectiveGainDb;
                 player.PitchScale = pitchScale;
                 player.Play();
             }
@@ -308,7 +332,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             request.CueId,
             request.VoiceGroup,
             channel,
-            request.GainDb,
+            effectiveGainDb,
             pitchScale,
             suppressed));
         return true;

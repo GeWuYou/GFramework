@@ -20,4 +20,21 @@ public readonly record struct AudioCuePlayRequest(
     ulong MinIntervalMsec = 0,
     float GainDb = 0f,
     float PitchJitter = 0f,
-    string? BusOverride = null);
+    string? BusOverride = null)
+{
+    /// <summary>
+    ///     可选的分贝增益对称随机抖动幅度（例如 <c>1.2f</c> 表示 <c>[-1.2, +1.2]</c> dB）；默认 <c>0f</c> 不抖动。
+    /// </summary>
+    public float VolumeJitterDb
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     可选的同声道组内相同 <see cref="CueId" /> 并发播放上限；小于等于 <c>0</c> 表示不限制。
+    /// </summary>
+    public int MaxConcurrentSameCue
+    {
+        get; init;
+    }
+}

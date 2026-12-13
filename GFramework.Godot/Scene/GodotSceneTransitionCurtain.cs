@@ -23,13 +23,25 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     /// <summary>可选的提示卡片。</summary>
     protected virtual Control? TipLayer => null;
 
+    /// <summary>可选的着色器进度参数名；非空且 <see cref="Curtain" /> 挂载 <see cref="ShaderMaterial" /> 时由默认 <see cref="SetProgress" /> 自动写入。</summary>
+    protected virtual string? ShaderProgressParameter => null;
+
     /// <summary>准备下一次遮罩，返回是否展示提示。</summary>
     /// <returns>本次是否启用提示层。</returns>
     protected virtual bool PrepareTransition() => false;
 
     /// <summary>更新遮罩进度，0 表示透明，1 表示完全遮挡。</summary>
     /// <param name="progress">零到一之间的遮罩进度。</param>
-    protected virtual void SetProgress(float progress) => Curtain.Modulate = new Color(Curtain.Modulate, progress);
+    protected virtual void SetProgress(float progress)
+    {
+        if (!string.IsNullOrWhiteSpace(ShaderProgressParameter) && Curtain.Material is ShaderMaterial material)
+        {
+            material.SetShaderParameter(ShaderProgressParameter, progress);
+            return;
+        }
+
+        Curtain.Modulate = new Color(Curtain.Modulate, progress);
+    }
 
     /// <summary>闭幕时间。</summary>
     protected virtual double CloseSeconds => 0.22;
@@ -178,6 +190,24 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
             {
                 tween.Kill();
             }
+        }
+    }
+
+    /// <summary>在静止满幕状态下展示转场与可选提示层（供自动化截图或视觉检查使用，不启动过渡动画）。</summary>
+    /// <param name="showTip">是否同时展示提示层。</param>
+    public void ShowPreview(bool showTip = true)
+    {
+        if (!IsInsideTree() || !GodotObject.IsInstanceValid(Curtain))
+        {
+            return;
+        }
+
+        Curtain.Visible = true;
+        SetProgress(1f);
+        if (GodotObject.IsInstanceValid(TipLayer))
+        {
+            TipLayer!.Visible = showTip;
+            SetAlpha(showTip ? 1f : 0f);
         }
     }
 

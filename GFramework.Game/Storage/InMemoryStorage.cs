@@ -20,7 +20,7 @@ namespace GFramework.Game.Storage;
 /// <param name="serializer">
 ///     可选的对象序列化器；仅在调用对象读写或 <see cref="DeserializeSnapshot{T}" /> 时需要。
 /// </param>
-public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, IStorageBackup
+public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, IStorageBackup, IExclusiveSnapshotStorage
 {
     private readonly ISerializer? _serializer = serializer;
     private readonly Dictionary<string, byte[]> _entries = new(StringComparer.Ordinal);
@@ -290,6 +290,20 @@ public sealed class InMemoryStorage(ISerializer? serializer = null) : IStorage, 
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(snapshot);
+        var normalized = NormalizeKey(key);
+        var copy = snapshot.ToArray();
+
+        lock (_syncRoot)
+        {
+            return Task.FromResult(_entries.TryAdd(normalized, copy));
+        }
     }
 
     private ISerializer RequireSerializer()

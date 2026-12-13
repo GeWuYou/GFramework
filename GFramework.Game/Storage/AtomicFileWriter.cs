@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace GFramework.Game.Storage;
@@ -77,6 +78,67 @@ internal static class AtomicFileWriter
             }
 
             throw;
+        }
+    }
+
+    /// <summary>
+    ///     先将完整字节写入同目录临时文件并落盘，再以非覆写排他重命名发布至目标路径；目标已存在时返回 <see langword="false" /> 且不修改原文件。
+    /// </summary>
+    /// <param name="path">物理目标文件路径。</param>
+    /// <param name="bytes">待写入的完整字节内容。</param>
+    /// <param name="bufferSize">文件流缓冲区大小。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>首次创建并完整发布成功返回 <see langword="true" />；目标文件已存在返回 <see langword="false" />。</returns>
+    internal static async Task<bool> TryCreateExclusiveAsync(
+        string path,
+        byte[] bytes,
+        int bufferSize = 8192,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var fullPath = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+
+        if (File.Exists(fullPath))
+        {
+            return false;
+        }
+
+        var tempPath = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var published = false;
+        try
+        {
+            {
+                var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                    bufferSize, useAsync: true);
+                await using var configuredStream = stream.ConfigureAwait(false);
+                await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(tempPath, fullPath, overwrite: false);
+            published = true;
+            return true;
+        }
+        catch (IOException) when (!published && File.Exists(fullPath))
+        {
+            return false;
+        }
+        finally
+        {
+            if (!published)
+            {
+                try
+                {
+                    File.Delete(tempPath);
+                }
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+            }
         }
     }
 }

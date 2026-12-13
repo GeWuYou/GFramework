@@ -201,6 +201,60 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         }
     }
 
+    /// <summary>
+    ///     在确认当前存储中的文档指纹与 <paramref name="original" /> 完全一致后，再执行删除操作，
+    ///     避免误删外部进程或并发写入替换后的较新文档。
+    /// </summary>
+    /// <param name="original">同一键最近一次读取得到的有效或待恢复文档结果（必须携带指纹）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>
+    ///     指纹一致且删除成功时返回 <c>Succeeded = true</c>；指纹已变化或文件已被外部移除时返回
+    ///     <c>Succeeded = false, Conflict = true</c>；发生 I/O 异常时返回对应 <c>Error</c>。
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="original" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="InvalidOperationException"><paramref name="original" /> 未携带可用指纹或读取失败时抛出。</exception>
+    /// <exception cref="ObjectDisposedException">当前文档协调器已释放时抛出。</exception>
+    public async Task<DocumentDeleteResult> DeleteGuardedAsync(
+        DocumentLoadResult<T> original,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(original);
+        if (string.IsNullOrWhiteSpace(original.Fingerprint) ||
+            !(original.IsValid || original.RequiresRecoveryConfirmation))
+        {
+            throw new InvalidOperationException("Load the original document with a valid fingerprint before guarded deletion.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var conflict = await CheckExpectedFingerprintAsync(original.Fingerprint, cancellationToken)
+                .ConfigureAwait(false);
+            if (conflict is not null)
+            {
+                return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
+            }
+
+            var deleteTask = _deleteOverride is not null
+                ? _deleteOverride(_key, cancellationToken)
+                : _storage.DeleteAsync(_key);
+            await deleteTask.ConfigureAwait(false);
+            return new DocumentDeleteResult(Succeeded: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Failed to delete versioned document '{DocumentKey}'.", _key);
+            return new DocumentDeleteResult(Succeeded: false, Error: ex);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -292,9 +346,21 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
         try
         {
-            if (requireMissing && await _storage.ExistsAsync(_key).ConfigureAwait(false))
+            if (requireMissing)
             {
-                return new DocumentSaveResult(DocumentSaveStatus.Conflict);
+                if (_storage is IExclusiveSnapshotStorage exclusive)
+                {
+                    var created = await exclusive.TryCreateSnapshotAsync(_key, snapshot, cancellationToken)
+                        .ConfigureAwait(false);
+                    return created
+                        ? new DocumentSaveResult(DocumentSaveStatus.Saved, Fingerprint: snapshot.Fingerprint)
+                        : new DocumentSaveResult(DocumentSaveStatus.Conflict);
+                }
+
+                if (await _storage.ExistsAsync(_key).ConfigureAwait(false))
+                {
+                    return new DocumentSaveResult(DocumentSaveStatus.Conflict);
+                }
             }
 
             if (expectedFingerprint is not null)

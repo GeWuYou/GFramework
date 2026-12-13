@@ -21,7 +21,7 @@ namespace GFramework.Godot.Storage;
 ///     res:// 只用于读取打包资源；存档和设置应使用 user://。user:// 文件操作在首次异步等待前解析路径，
 ///     因此应从 Godot 线程调用。
 /// </summary>
-public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
+public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnapshotStorage, IDisposable
 {
     private readonly IAsyncKeyLockManager _lockManager;
     private readonly bool _ownsLockManager;
@@ -118,6 +118,23 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IDisposable
         var bytes = snapshot.ToArray();
         // Once admitted, the atomic snapshot write must finish even if its caller stops waiting.
         await AtomicFileWriter.WriteAsync(path, stream => stream.WriteAsync(bytes, CancellationToken.None).AsTask()).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        cancellationToken.ThrowIfCancellationRequested();
+        var logicalPath = ToAbsolutePath(key);
+        var path = ResolveSnapshotPath(logicalPath, nameof(key));
+        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        await using var configuredPathLock = pathLock.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var bytes = snapshot.ToArray();
+        return await AtomicFileWriter.TryCreateExclusiveAsync(path, bytes, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Snapshots are for writable saves, never exported res:// resource packages.</summary>
