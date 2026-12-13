@@ -17,7 +17,21 @@ import unittest
 from unittest.mock import patch, Mock
 import zipfile
 
-from gframework_game_tools import development as dev, export, quality, runtime, toolchain, __version__
+from gframework_game_tools import (
+    ai_editor,
+    audit,
+    development as dev,
+    export,
+    quality,
+    release,
+    runtime,
+    snapshot,
+    snapshot_gitea,
+    snapshot_release,
+    test_runners,
+    toolchain,
+    __version__,
+)
 
 
 class GameToolsTests(unittest.TestCase):
@@ -239,3 +253,173 @@ class GameToolsTests(unittest.TestCase):
                 self.assertEqual(toolchain.bootstrap_templates("all"), link)
                 download.assert_called_once()
                 self.assertFalse(list(link.rglob("*.tmp")))
+
+    def test_release_semver_and_pre_1_0_rules(self):
+        self.assertEqual(release.release_level([("feat(ui): add panel", "")]), "minor")
+        self.assertEqual(release.release_level([("fix: bug", "")]), "patch")
+        self.assertEqual(release.release_level([("feat!: breaking", "")]), "major")
+        self.assertEqual(release.release_level([("chore: docs", "")]), None)
+
+        pre1 = release.next_stable_version(["v0.1.0"], [("feat!: big break", "")], "0.1.0")
+        self.assertEqual(pre1["tag"], "v0.2.0")
+        self.assertTrue(pre1["prerelease"])
+
+        promoted = release.next_stable_version(["v0.2.0"], [], "0.1.0", release_mode="promote_1_0_0")
+        self.assertEqual(promoted["tag"], "v1.0.0")
+        self.assertFalse(promoted["prerelease"])
+
+        post1 = release.next_stable_version(["v1.0.0"], [("feat!: major change", "")], "0.1.0")
+        self.assertEqual(post1["tag"], "v2.0.0")
+        self.assertFalse(post1["prerelease"])
+
+    def test_snapshot_packaging_and_pruning_rules(self):
+        cfg = snapshot.SnapshotConfig(app_name="SampleApp", exe_name="SampleApp.exe")
+        self.assertEqual(
+            snapshot.parse_snapshot_artifact_name("SampleApp-0.1.0-dev.12-abcdef1-win-x64", cfg),
+            (0, 1, 0, 12),
+        )
+        self.assertIsNone(snapshot.parse_snapshot_artifact_name("OtherApp-0.1.0-dev.12-abcdef1-win-x64", cfg))
+
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            bundle = root / "SampleApp-0.1.0-dev.1-abcdef1-win-x64"
+            (bundle / "data_SampleApp_windows_x86_64").mkdir(parents=True)
+            (bundle / "SampleApp.exe").write_bytes(b"exe")
+            (bundle / "SampleApp.pck").write_bytes(b"pck")
+            (bundle / "data_SampleApp_windows_x86_64" / "SampleApp.dll").write_bytes(b"dll")
+            checked = snapshot.verify_export_bundle(bundle, "SampleApp.exe")
+            self.assertEqual(checked["data_file_count"], 1)
+            archive = root / "out.zip"
+            digest, size = snapshot.create_verified_zip(bundle, archive)
+            self.assertEqual(len(digest), 64)
+            self.assertGreater(size, 0)
+
+        self.assertEqual(snapshot_gitea.validate_server_origin("https://git.example.test/"), "https://git.example.test")
+        with self.assertRaises(snapshot.SnapshotError):
+            snapshot_gitea.validate_server_origin("https://user:pass@git.example.test")
+
+        fake_api = Mock()
+        fake_api.run_artifacts.return_value = [
+            {"id": 30, "name": "SampleApp-0.1.0-dev.3-aaaaaaa-win-x64", "size_in_bytes": 100, "expired": False},
+        ]
+        fake_api.repo_artifacts.return_value = [
+            {"id": 10, "name": "SampleApp-0.1.0-dev.1-1111111-win-x64", "size_in_bytes": 100, "created_at": "2026-01-01"},
+            {"id": 20, "name": "SampleApp-0.1.0-dev.2-2222222-win-x64", "size_in_bytes": 100, "created_at": "2026-01-02"},
+            {"id": 30, "name": "SampleApp-0.1.0-dev.3-aaaaaaa-win-x64", "size_in_bytes": 100, "created_at": "2026-01-03"},
+            {"id": 99, "name": "unrelated-artifact", "size_in_bytes": 50},
+        ]
+        report = snapshot_gitea.prune_snapshot_artifacts(
+            fake_api,
+            "owner/sample",
+            config=cfg,
+            run_id=7,
+            expected_name="SampleApp-0.1.0-dev.3-aaaaaaa-win-x64",
+            keep=2,
+            dry_run=False,
+        )
+        self.assertEqual([item["id"] for item in report["kept"]], [30, 20])
+        self.assertEqual([item["id"] for item in report["deleted"]], [10])
+        fake_api.delete_artifact.assert_called_once_with("owner/sample", 10)
+        notes = snapshot_release.render_release_notes({
+            "app": "SampleApp",
+            "tag": "v0.1.0",
+            "version": "0.1.0",
+            "pe_version": "0.1.0.0",
+            "revision": "a" * 40,
+            "archive_name": "SampleApp.zip",
+            "archive_size": 123,
+            "archive_sha256": "b" * 64,
+        })
+        self.assertIn("SampleApp v0.1.0", notes)
+
+    def test_ai_editor_audit_and_test_runners(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            pair = ai_editor.choose_ports(root, None, None)
+            self.assertNotEqual(pair["http_port"], pair["ws_port"])
+            ai_editor.configure(root, pair, mcp_server_name="sample-godot")
+            mcp_cfg = json.loads((root / ".local/mcp.wsl.json").read_text(encoding="utf-8"))
+            self.assertIn("sample-godot", mcp_cfg["mcpServers"])
+
+            out_dir = root / "audit-out"
+            out_dir.mkdir()
+            (out_dir / "01_screen.png").write_bytes(b"png")
+            manifest = {
+                "schemaVersion": 1,
+                "resolution": "1280x720",
+                "viewportWidth": 1280,
+                "viewportHeight": 720,
+                "generatedAtUtc": "2026-01-01T00:00:00Z",
+                "overallPass": True,
+                "totalErrors": 0,
+                "totalWarnings": 0,
+                "screens": [
+                    {
+                        "screenId": "opening",
+                        "fileName": "01_screen.png",
+                        "title": "Opening",
+                        "width": 1280,
+                        "height": 720,
+                        "fileSizeBytes": 3,
+                        "isNonBlank": True,
+                        "hudCoveragePercent": 12.5,
+                        "visibleControls": 10,
+                        "overlapCount": 0,
+                        "viewportClipCount": 0,
+                        "labelTruncationCount": 0,
+                        "unlocalizedKeyCount": 0,
+                        "smallButtonCount": 0,
+                        "contrast": {"minContrastRatio": 5.2, "meanContrastRatio": 7.1},
+                        "issues": [],
+                        "metadata": {"phase": "Title"},
+                    }
+                ],
+            }
+            (out_dir / "audit_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            parsed = audit.verify_and_render_manifest(
+                out_dir,
+                ("01_screen.png",),
+                title="Sample Audit",
+                metadata_columns=(("Phase", "phase"),),
+            )
+            self.assertTrue(parsed["overallPass"])
+            report_text = (out_dir / "audit-report.md").read_text(encoding="utf-8")
+            self.assertIn("Sample Audit", report_text)
+            self.assertIn("Title", report_text)
+
+            port = test_runners.allocate_udp_port()
+            self.assertGreater(port, 0)
+            captured: list[tuple[list[str], dict[str, str]]] = []
+            (root / "reports").mkdir()
+            (root / "reports/out.json").write_text("{}", encoding="utf-8")
+            test_runners.run_nunit_category_suite(
+                root,
+                root / "Tests.csproj",
+                "BalanceSim",
+                "dotnet",
+                {"BASE": "1"},
+                env_overrides={"RUNS": "5"},
+                out_dir=Path("reports"),
+                report_dir_env="REPORT_DIR",
+                expected_files=("out.json",),
+                execute_fn=lambda cmd, env, _label, _timeout: captured.append((cmd, env)),
+            )
+            self.assertIn("Category=BalanceSim", captured[0][0])
+            self.assertEqual(captured[0][1]["RUNS"], "5")
+            self.assertEqual(captured[0][1]["REPORT_DIR"], str((root / "reports").resolve()))
+
+            host_text, client_text = test_runners.run_dual_process_smoke(
+                root=root,
+                environment=dict(os.environ),
+                timeout=15,
+                label="dual-smoke",
+                host_cmd=[sys.executable, "-c", "print('HOST_OK')"],
+                client_cmd=[sys.executable, "-c", "print('CLIENT_OK')"],
+                host_log=root / "logs/host.log",
+                client_log=root / "logs/client.log",
+                host_marker="HOST_OK",
+                client_marker="CLIENT_OK",
+                error_line_re=re.compile(r"^ERROR:", re.M),
+            )
+            self.assertIn("HOST_OK", host_text)
+            self.assertIn("CLIENT_OK", client_text)

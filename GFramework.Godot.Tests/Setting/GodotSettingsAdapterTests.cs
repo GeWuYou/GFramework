@@ -182,6 +182,99 @@ public sealed class GodotSettingsAdapterTests
     }
 
     /// <summary>
+    ///     验证 <see cref="GodotAudioSettings" /> 支持独立 UI/Ambient 总线、零音量自动静音以及主动静音/失焦静音的统一主总线合成。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task GodotAudioSettings_Should_ApplyExtendedBusesSilentMuteAndFocusCompositeMute()
+    {
+        var audioData = new AudioSettings
+        {
+            MasterVolume = 0.8f,
+            BgmVolume = 0.5f,
+            SfxVolume = 0.6f,
+            UiVolume = 0.5f,
+            AmbientVolume = 0.0f,
+            MasterMuted = false,
+            MuteWhenUnfocused = true,
+        };
+        var model = new Mock<ISettingsModel>();
+        model.Setup(static m => m.GetData<AudioSettings>()).Returns(audioData);
+
+        var busMap = new AudioBusMap
+        {
+            Master = "Master",
+            Bgm = "Music",
+            Sfx = "SFX",
+            Ui = "UI",
+            UiBaseDb = -3f,
+            Ambient = "Ambient",
+            AmbientBaseDb = -6f,
+            SilentDb = -72f,
+            SilenceLinearThreshold = 0.001f,
+            MuteBusWhenSilent = true,
+        };
+        var backend = new FakeAudioBackend(["Master", "Music", "SFX", "UI", "Ambient"]);
+        var adapter = new GodotAudioSettings(model.Object, busMap, backend);
+
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(backend.GetVolumeDb("UI"), Is.EqualTo(-3f + (20f * MathF.Log10(0.5f))).Within(0.01f));
+            Assert.That(backend.GetMuted("UI"), Is.False);
+            Assert.That(backend.GetVolumeDb("Ambient"), Is.EqualTo(-72f).Within(0.001f));
+            Assert.That(backend.GetMuted("Ambient"), Is.True);
+            Assert.That(backend.GetMuted("Master"), Is.False);
+        });
+
+        // 窗口失焦时立即静音 Master；恢复焦点时取消静音。
+        adapter.SetWindowFocused(focused: false);
+        Assert.That(backend.GetMuted("Master"), Is.True);
+
+        adapter.SetWindowFocused(focused: true);
+        Assert.That(backend.GetMuted("Master"), Is.False);
+
+        // 主动静音时即使窗口持有焦点也保持静音。
+        audioData.MasterMuted = true;
+        await adapter.ApplyAsync().ConfigureAwait(false);
+        Assert.That(backend.GetMuted("Master"), Is.True);
+    }
+
+    /// <summary>
+    ///     验证 <see cref="AudioSettings" /> 扩展属性在 <see cref="AudioSettings.LoadFrom" /> 与 <see cref="AudioSettings.Reset" /> 中完整保留。
+    /// </summary>
+    [Test]
+    public void AudioSettings_ExtendedFields_Should_CopyAndResetCleanly()
+    {
+        var source = new AudioSettings
+        {
+            UiVolume = 0.5f,
+            AmbientVolume = 0.2f,
+            MasterMuted = true,
+            MuteWhenUnfocused = true,
+        };
+        var copy = new AudioSettings();
+        copy.LoadFrom(source);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(copy.UiVolume, Is.EqualTo(0.5f));
+            Assert.That(copy.AmbientVolume, Is.EqualTo(0.2f));
+            Assert.That(copy.MasterMuted, Is.True);
+            Assert.That(copy.MuteWhenUnfocused, Is.True);
+        });
+
+        copy.Reset();
+        Assert.Multiple(() =>
+        {
+            Assert.That(copy.UiVolume, Is.EqualTo(1.0f));
+            Assert.That(copy.AmbientVolume, Is.EqualTo(1.0f));
+            Assert.That(copy.MasterMuted, Is.False);
+            Assert.That(copy.MuteWhenUnfocused, Is.False);
+        });
+    }
+
+    /// <summary>
     ///     验证图形设置适配器正确暴露数据、类型，并能重置底层图形设置。
     /// </summary>
     [Test]
@@ -978,12 +1071,22 @@ public sealed class GodotSettingsAdapterTests
         /// <returns>已收到音量写入时为真。</returns>
         public bool WasWritten(string busName) => _volumes.ContainsKey(GetBusIndex(busName));
 
+        /// <summary>获取指定总线最近一次设置的静音状态。</summary>
+        /// <param name="busName">总线名称。</param>
+        /// <returns>是否处于静音状态。</returns>
+        public bool GetMuted(string busName) => _mutes.TryGetValue(GetBusIndex(busName), out var muted) && muted;
+
+        private readonly Dictionary<int, bool> _mutes = [];
+
         /// <inheritdoc />
         public int GetBusIndex(string busName) =>
             _busNames.FindIndex(name => string.Equals(name, busName, StringComparison.Ordinal));
 
         /// <inheritdoc />
         public void SetBusVolumeDb(int busIndex, float volumeDb) => _volumes[busIndex] = volumeDb;
+
+        /// <inheritdoc />
+        public void SetBusMute(int busIndex, bool mute) => _mutes[busIndex] = mute;
     }
 
     /// <summary>

@@ -11,7 +11,7 @@ GFramework 将联机网络能力拆分为三个独立可选包，单机项目与
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IHostSeatAuthority`、断连原因与事件参数 |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
-| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions` 与 `IGodotEnetPeerBackend` |
+| `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend` 与局域网 UDP 发现 `GodotLanDiscovery<TBeacon>` |
 
 ## 主机席位权威 {#authority}
 
@@ -151,3 +151,11 @@ static bool Reconnect<T>(PeerReconnectCoordinator session, IPeerTransport<T> tra
 掉线时调用 `Start(seat, seconds)`，席位从 1 开始。重连凭证经主机验证后调用 `Cancel(seat)`。
 在主机轮询中推进 `Advance(deltaSeconds)`，仅到期当次触发业务处理。换局时调用 `Reset()`。
 等待期间是否暂停、何时结算以及各席位的时限由游戏决定。
+
+## 局域网房间自动发现 {#lan-discovery}
+
+`GFramework.Godot.Networking.Lan` 提供泛型 UDP 广播发现服务 `GodotLanDiscovery<TBeacon>`，复用了 `IPacketCodec<TBeacon>`（如 `JsonPacketCodec<TBeacon>`）对应用自定义的房间信标载荷进行零反射编解码。
+
+- 主机侧调用 `StartHostBroadcast(beaconProvider)` 按 `LanDiscoveryOptions.BroadcastIntervalSeconds` 周期性广播带魔数前缀的 UDP 报文；客机侧调用 `StartClientListen(roomKeySelector)` 接收并按 `RoomTimeoutSeconds` 自动淘汰超时房间，活跃列表变更时触发 `RoomsChanged`。
+- 可通过 `GetPreferredLanIpv4Addresses()` / `LanAddressResolver.SelectPreferredIpv4Addresses` 按私网网段优先级（`192.168.*` > `10.*` > `172.16-31.*` > `127.0.0.1`）列出本机局域网地址。
+- 当操作系统禁用广播、端口被占用或 `LanDiscoveryOptions.Disabled = true` 时静默降级返回 `false`，不影响手动直连；单元测试可注入 `IGodotUdpDiscoveryBackend`。

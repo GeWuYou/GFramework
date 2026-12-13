@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace GFramework.Game.Storage;
@@ -68,6 +69,59 @@ internal static class AtomicFileWriter
             try
             {
                 File.Delete(tempPath);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    ///     使用操作系统级 <see cref="FileMode.CreateNew" /> 排他语义首次创建物理文件；目标已存在时返回 <see langword="false" /> 且不修改原文件。
+    /// </summary>
+    /// <param name="path">物理目标文件路径。</param>
+    /// <param name="bytes">待写入的完整字节内容。</param>
+    /// <param name="bufferSize">文件流缓冲区大小。</param>
+    /// <param name="cancellationToken">取消令牌（仅在创建文件前检查，已进入写入流程时完整落盘或清理半成品）。</param>
+    /// <returns>首次创建并完整写入成功返回 <see langword="true" />；文件已存在返回 <see langword="false" />。</returns>
+    internal static async Task<bool> TryCreateExclusiveAsync(
+        string path,
+        byte[] bytes,
+        int bufferSize = 8192,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var fullPath = Path.GetFullPath(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+
+        FileStream stream;
+        try
+        {
+            stream = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                bufferSize, useAsync: true);
+        }
+        catch (IOException) when (File.Exists(fullPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            await using var configuredStream = stream.ConfigureAwait(false);
+            await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+            await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(fullPath);
             }
             catch (IOException)
             {

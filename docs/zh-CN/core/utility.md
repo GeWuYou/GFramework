@@ -40,7 +40,10 @@ clock.RestoreState(state);
 
 ## 内嵌规则、事件和网格
 
-`GeWuYou.GFramework.Gameplay.Common` 提供 `EmbeddedRules.ReadBytes` 和 `ReadJson<T>`，传入资源所属程序集和完整逻辑名。需要指纹时对原始字节计算哈希，业务校验可通过 validate 回调执行。
-在会话锁内对可写事件列表调用 `EventBuffer.Drain`，得到与原列表独立的有序批次。
+`GeWuYou.GFramework.Gameplay.Common` 提供 `EmbeddedRules.ReadBytes` 和 `ReadJson<T>`（传入资源所属程序集和完整逻辑名，需要指纹时对原始字节计算哈希，业务校验可通过 validate 回调执行）、`EventBuffer.Drain`（在会话锁内抽取独立有序事件批次），以及纯托管确定性随机辅助：
+
+- `DeterministicSeed`：使用 SplitMix64 混合整数、无符号整数与 UTF-8 字符串生成跨平台确定性种子。
+- `DeterministicRandom`：轻量级 XorShift64* 确定性随机数生成器，支持 `CaptureState()` / `RestoreState(DeterministicRandomState)` 用于存档与回放断点恢复。
+- `ShuffleBag<T>`：基于 Fisher-Yates 洗牌的不重复抽签袋，整轮抽完自动重洗且避免相邻两轮首尾连续重复。
 
 `GeWuYou.GFramework.Gameplay.Grid` 的 `GridPoint` 支持曼哈顿距离、切比雪夫距离和欧氏距离平方，`WriteNeighbors` 依次写入右、左、下、上四个坐标。地图边界、障碍物和存档结构由调用方定义。
