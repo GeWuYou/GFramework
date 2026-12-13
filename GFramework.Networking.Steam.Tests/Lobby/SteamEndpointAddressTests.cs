@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Steam.Lobby;
 using NUnit.Framework;
@@ -107,5 +108,40 @@ public sealed class SteamEndpointAddressTests
         Assert.That(
             options.ResolveInitFailureNotice(SteamInitFailureKind.NativeLoadFailed, "Missing DLL"),
             Is.EqualTo(LocalizedMessage.Of("test.unavailable")));
+    }
+
+    [Test]
+    public void AreLobbyMetadataEntriesValidShouldEnforceSteamworksByteLimits()
+    {
+        Assert.That(SteamworksPlatform.AreLobbyMetadataEntriesValid(metadata: null), Is.True);
+        Assert.That(
+            SteamworksPlatform.AreLobbyMetadataEntriesValid(
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["game"] = "sample",
+                    ["title"] = "房间标题",
+                }),
+            Is.True);
+
+        var oversizedKey = new string('k', 256);
+        Assert.That(
+            SteamworksPlatform.AreLobbyMetadataEntriesValid(
+                new Dictionary<string, string>(StringComparer.Ordinal) { [oversizedKey] = "ok" }),
+            Is.False);
+
+        var oversizedValue = new string('v', 8193);
+        Assert.That(
+            SteamworksPlatform.AreLobbyMetadataEntriesValid(
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["payload"] = oversizedValue }),
+            Is.False);
+    }
+
+    [Test]
+    public void LobbyQueryOptionsValidationShouldRejectInvalidBounds()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SteamLobbyQueryOptions.Validate(new SteamLobbyQueryOptions { MaxResults = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            SteamLobbyQueryOptions.Validate(new SteamLobbyQueryOptions { MinimumAvailableSlots = -1 }));
     }
 }

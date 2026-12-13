@@ -226,14 +226,127 @@ public sealed class LoopbackSteamPlatformTests
         }
     }
 
-    private static LoopbackSteamPlatform CreatePlatform(string? mockDir, ulong steamId, string name)
+    [Test]
+    public async Task PublicLobbyQueryShouldPreserveRemoteCapacityAndHonorMaxResults()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-capacity-test-").FullName;
+        try
+        {
+            using var hostA = CreatePlatform(mockDir, 76561199000000501UL, "LargeHostA", maxLobbyMembers: 8);
+            using var hostB = CreatePlatform(mockDir, 76561199000000502UL, "LargeHostB", maxLobbyMembers: 8);
+            using var browser = CreatePlatform(mockDir, 76561199000000503UL, "SmallBrowser", maxLobbyMembers: 2);
+
+            var lobbyA = await hostA.CreateLobbyAsync(6, SteamLobbyVisibility.Public);
+            var lobbyB = await hostB.CreateLobbyAsync(6, SteamLobbyVisibility.Public);
+            Assert.That(lobbyA.Success, Is.True);
+            Assert.That(lobbyB.Success, Is.True);
+
+            var filtered = await browser.RequestPublicLobbiesAsync(new SteamLobbyQueryOptions
+            {
+                MinimumAvailableSlots = 2,
+                MaxResults = 10,
+            });
+            Assert.That(filtered.Success, Is.True);
+            Assert.That(filtered.Lobbies.Count, Is.EqualTo(2));
+            Assert.That(filtered.Lobbies[0].MaxMembers, Is.EqualTo(6));
+
+            var truncated = await browser.RequestPublicLobbiesAsync(new SteamLobbyQueryOptions
+            {
+                MinimumAvailableSlots = 2,
+                MaxResults = 1,
+            });
+            Assert.That(truncated.Success, Is.True);
+            Assert.That(truncated.Lobbies.Count, Is.EqualTo(1));
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    [Test]
+    public async Task PreCancelledTokenShouldFailWithoutMutatingActiveLobbyState()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-cancel-test-").FullName;
+        try
+        {
+            using var host = CreatePlatform(mockDir, 76561199000000601UL, "CancelHost");
+            using var browser = CreatePlatform(mockDir, 76561199000000602UL, "CancelBrowser");
+
+            var created = await host.CreateLobbyAsync(2, SteamLobbyVisibility.Public);
+            Assert.That(created.Success, Is.True);
+            var activeLobbyId = created.Lobby!.LobbyId;
+
+            using var cancelledCts = new CancellationTokenSource();
+            await cancelledCts.CancelAsync();
+
+            var cancelledCreate = await host.CreateLobbyAsync(2, SteamLobbyVisibility.Public, cancellationToken: cancelledCts.Token);
+            var cancelledJoin = await host.JoinLobbyAsync(activeLobbyId + 1, cancelledCts.Token);
+            var cancelledList = await browser.RequestPublicLobbiesAsync(cancellationToken: cancelledCts.Token);
+
+            Assert.That(cancelledCreate.Success, Is.False);
+            Assert.That(cancelledJoin.Success, Is.False);
+            Assert.That(cancelledList.Success, Is.False);
+            Assert.That(host.ActiveLobbyId, Is.EqualTo(activeLobbyId));
+
+            var stillDiscoverable = await browser.RequestPublicLobbiesAsync(cancellationToken: CancellationToken.None);
+            Assert.That(stillDiscoverable.Lobbies.Count, Is.EqualTo(1));
+            Assert.That(stillDiscoverable.Lobbies[0].LobbyId, Is.EqualTo(activeLobbyId));
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    [Test]
+    public async Task ShutdownShouldDisposeActiveTransportsAndOldTransportShouldPreserveReplacementRoute()
+    {
+        var mockDir = Directory.CreateTempSubdirectory("gframework-steam-route-owner-test-").FullName;
+        try
+        {
+            using var hostPlatform = CreatePlatform(mockDir, 76561199000000701UL, "RouteHost");
+            using var clientPlatform = CreatePlatform(mockDir, 76561199000000702UL, "RouteGuest");
+
+            var created = await hostPlatform.CreateLobbyAsync(2, SteamLobbyVisibility.Public);
+            var lobbyId = created.Lobby!.LobbyId;
+
+            var oldTransport = hostPlatform.CreateHostTransport(Utf8Codec, lobbyId, maxClients: 2);
+            var newTransport = hostPlatform.CreateHostTransport(Utf8Codec, lobbyId, maxClients: 2);
+
+            // 释放旧传输不得误删新传输发布的同 SteamID 路由文件。
+            oldTransport.Dispose();
+            var routePath = LoopbackSteamPlatform.HostRoutePath(mockDir, hostPlatform.LocalSteamId);
+            Assert.That(File.Exists(routePath), Is.True);
+
+            using var clientTransport = clientPlatform.CreateClientTransport(Utf8Codec, lobbyId, hostPlatform.LocalSteamId);
+            WaitUntil(
+                () => PollBoth(newTransport, clientTransport) && newTransport.IsConnected && clientTransport.IsConnected,
+                "Client failed to connect to replacement host transport.");
+
+            // 平台 Shutdown 应主动释放托管传输并清理路由文件。
+            hostPlatform.Shutdown();
+            Assert.That(newTransport.ConnectionState, Is.EqualTo(PeerConnectionState.Disposed));
+            Assert.That(File.Exists(routePath), Is.False);
+        }
+        finally
+        {
+            TryDeleteDirectory(mockDir);
+        }
+    }
+
+    private static LoopbackSteamPlatform CreatePlatform(
+        string? mockDir,
+        ulong steamId,
+        string name,
+        int maxLobbyMembers = 4)
     {
         var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
         {
             MockDirectory = mockDir,
             LocalSteamId = steamId,
             PersonaName = name,
-            PlatformOptions = new SteamPlatformOptions { MaxLobbyMembers = 4 },
+            PlatformOptions = new SteamPlatformOptions { MaxLobbyMembers = maxLobbyMembers },
         });
         platform.Initialize();
         return platform;

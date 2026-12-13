@@ -55,6 +55,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     private double _connectingElapsed;
     private int? _remotePeerId;
     private int _nextPeerId = NetworkingConstants.HostPeerId + 1;
+    private int _hostPollStartIndex;
 
     /// <summary>
     ///     使用指定协议编解码器、套接字后端与可选配置创建 Steam 对等传输实例。
@@ -155,6 +156,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
 
     /// <inheritdoc />
     public event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
+
+    /// <summary>
+    ///     当底层 Steam 套接字后端拒绝发送单个报文时触发，便于上层记录诊断日志或做背压统计。
+    /// </summary>
+    public event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
 
     /// <summary>
     ///     启动房主监听，接受来自远端 Steam 对等体的入站连接。
@@ -302,7 +308,17 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
 
             var clientBytes = _codec.Encode(envelope);
             var clientReliable = reliable || clientBytes.Length > _options.ReliableUpgradeThresholdBytes;
-            _backend.SendMessage(_clientConnection, clientBytes, clientReliable);
+            if (!_backend.SendMessage(_clientConnection, clientBytes, clientReliable))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(
+                        NetworkingConstants.HostPeerId,
+                        clientBytes.Length,
+                        clientReliable,
+                        "send_rejected"));
+            }
+
             return;
         }
 
@@ -315,17 +331,25 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var hostReliable = reliable || hostBytes.Length > _options.ReliableUpgradeThresholdBytes;
         if (targetPeerId > 0)
         {
-            if (_peerToConn.TryGetValue(targetPeerId, out var conn))
+            if (_peerToConn.TryGetValue(targetPeerId, out var conn) &&
+                !_backend.SendMessage(conn, hostBytes, hostReliable))
             {
-                _backend.SendMessage(conn, hostBytes, hostReliable);
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(targetPeerId, hostBytes.Length, hostReliable, "send_rejected"));
             }
 
             return;
         }
 
-        foreach (var conn in _peerToConn.Values.ToArray())
+        foreach (var (peerId, conn) in _peerToConn.ToArray())
         {
-            _backend.SendMessage(conn, hostBytes, hostReliable);
+            if (!_backend.SendMessage(conn, hostBytes, hostReliable))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(peerId, hostBytes.Length, hostReliable, "send_rejected"));
+            }
         }
     }
 
@@ -408,9 +432,19 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var remainingBudget = _options.MaxPacketsPerPoll > 0 ? _options.MaxPacketsPerPoll : int.MaxValue;
         if (_isHost)
         {
-            foreach (var (conn, peerId) in _connToPeer.ToArray())
+            var peers = _connToPeer.ToArray();
+            if (peers.Length == 0)
             {
-                if (_disposed || remainingBudget <= 0 || !_connToPeer.ContainsKey(conn))
+                return;
+            }
+
+            // 轮询起始游标按帧轮转，避免高吞吐单对等体在 MaxPacketsPerPoll 限额下饿死其余对等体。
+            var start = _hostPollStartIndex % peers.Length;
+            _hostPollStartIndex = (start + 1) % peers.Length;
+            for (var offset = 0; offset < peers.Length && remainingBudget > 0; offset++)
+            {
+                var (conn, peerId) = peers[(start + offset) % peers.Length];
+                if (_disposed || !_connToPeer.ContainsKey(conn))
                 {
                     continue;
                 }
@@ -630,28 +664,43 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     {
         _pendingConnections.Remove(socketEvent.ConnectionHandle);
         var hadPeer = _connToPeer.TryGetValue(socketEvent.ConnectionHandle, out var existingPeerId);
-        if (hadPeer)
+        var removedPeerId = 0;
+        var shouldNotify = false;
+        var drainCompleted = false;
+        try
         {
-            DrainAllConnectionMessagesBeforeDisconnect(socketEvent.ConnectionHandle, existingPeerId);
+            if (hadPeer)
+            {
+                DrainAllConnectionMessagesBeforeDisconnect(socketEvent.ConnectionHandle, existingPeerId);
+            }
+
+            drainCompleted = true;
+        }
+        finally
+        {
+            if (!_disposed && (!hadPeer || _connToPeer.ContainsKey(socketEvent.ConnectionHandle)))
+            {
+                _backend.CloseConnection(socketEvent.ConnectionHandle, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
+                if (_connToPeer.Remove(socketEvent.ConnectionHandle, out var peerId))
+                {
+                    _peerToConn.Remove(peerId);
+                    _deferredInbound.Remove(socketEvent.ConnectionHandle);
+                    _connectedPeers.Remove(peerId);
+                    _wasConnected = _connectedPeers.Count > 0;
+                    removedPeerId = peerId;
+                    shouldNotify = drainCompleted;
+                }
+            }
         }
 
-        if (_disposed || (hadPeer && !_connToPeer.ContainsKey(socketEvent.ConnectionHandle)))
+        if (!shouldNotify)
         {
             return;
         }
 
-        _backend.CloseConnection(socketEvent.ConnectionHandle, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
-        if (!_connToPeer.Remove(socketEvent.ConnectionHandle, out var peerId))
-        {
-            return;
-        }
-
-        _peerToConn.Remove(peerId);
-        _connectedPeers.Remove(peerId);
-        _wasConnected = _connectedPeers.Count > 0;
         var detail = _options.PeerDisconnectedDetail;
-        PeerDisconnected?.Invoke(this, new PeerDisconnectedEventArgs(peerId, PeerDisconnectReason.PeerDisconnected, detail));
-        Disconnected?.Invoke(this, new TransportDisconnectedEventArgs(PeerDisconnectReason.PeerDisconnected, detail, peerId));
+        PeerDisconnected?.Invoke(this, new PeerDisconnectedEventArgs(removedPeerId, PeerDisconnectReason.PeerDisconnected, detail));
+        Disconnected?.Invoke(this, new TransportDisconnectedEventArgs(PeerDisconnectReason.PeerDisconnected, detail, removedPeerId));
     }
 
     private void HandleClientEvent(SteamSocketEvent socketEvent)
@@ -685,21 +734,35 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     {
         var wasConnected = _wasConnected;
         var dropped = _clientConnection;
-        if (wasConnected && dropped != 0)
+        var shouldNotify = false;
+        var drainCompleted = false;
+        try
         {
-            DrainAllConnectionMessagesBeforeDisconnect(dropped, NetworkingConstants.HostPeerId);
+            if (wasConnected && dropped != 0)
+            {
+                DrainAllConnectionMessagesBeforeDisconnect(dropped, NetworkingConstants.HostPeerId);
+            }
+
+            drainCompleted = true;
+        }
+        finally
+        {
+            if (!_disposed && _clientConnection == dropped)
+            {
+                _clientConnection = 0;
+                _wasConnected = false;
+                _connectingElapsed = 0.0;
+                _remotePeerId = null;
+                _deferredInbound.Remove(dropped);
+                _backend.CloseConnection(dropped, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
+                shouldNotify = drainCompleted;
+            }
         }
 
-        if (_disposed || _clientConnection != dropped)
+        if (!shouldNotify)
         {
             return;
         }
-
-        _clientConnection = 0;
-        _wasConnected = false;
-        _connectingElapsed = 0.0;
-        _remotePeerId = null;
-        _backend.CloseConnection(dropped, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
 
         var disconnectReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
         var detail = wasConnected ? _options.HostDisconnectedDetail : _options.ConnectFailedDetail;

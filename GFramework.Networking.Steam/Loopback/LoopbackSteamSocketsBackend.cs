@@ -39,6 +39,7 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
     private ulong _targetHostSteamId;
     private TcpClient? _pendingClient;
     private Task? _pendingClientConnect;
+    private string? _routeOwnerToken;
     private bool _disposed;
 
     /// <summary>
@@ -75,10 +76,20 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         _listener = listener;
         _isHost = true;
         _listenHandle = 1;
-        LoopbackSteamPlatform.WriteJsonAtomic(
-            LoopbackSteamPlatform.HostRoutePath(_mockDir, _localSteamId),
-            new LoopbackHostRouteRecord(_localSteamId, port));
-        return _listenHandle;
+        var ownerToken = Guid.NewGuid().ToString("N");
+        _routeOwnerToken = ownerToken;
+        try
+        {
+            PublishHostRoute(port, ownerToken);
+            return _listenHandle;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            _routeOwnerToken = null;
+            _isHost = false;
+            CloseAll();
+            return 0;
+        }
     }
 
     /// <inheritdoc />
@@ -90,12 +101,17 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         }
 
         CloseAll();
-        LoopbackSteamPlatform.TryDeleteFile(LoopbackSteamPlatform.HostRoutePath(_mockDir, _localSteamId));
+        TryDeleteOwnedHostRoute();
     }
 
     /// <inheritdoc />
     public uint Connect(ulong remoteSteamId, int virtualPort)
     {
+        if (_isHost)
+        {
+            TryDeleteOwnedHostRoute();
+        }
+
         CloseAll();
         var route = LoopbackSteamPlatform.ReadJson<LoopbackHostRouteRecord>(
             LoopbackSteamPlatform.HostRoutePath(_mockDir, remoteSteamId));
@@ -281,7 +297,7 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         _disposed = true;
         if (_isHost)
         {
-            LoopbackSteamPlatform.TryDeleteFile(LoopbackSteamPlatform.HostRoutePath(_mockDir, _localSteamId));
+            TryDeleteOwnedHostRoute();
         }
 
         CloseAll();
@@ -551,7 +567,48 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
         }
     }
 
-    private sealed record LoopbackHostRouteRecord(ulong HostSteamId, int Port);
+    private void PublishHostRoute(int port, string ownerToken)
+    {
+        var routePath = LoopbackSteamPlatform.HostRoutePath(_mockDir, _localSteamId);
+        LoopbackSteamPlatform.WithFileLock(
+            routePath + ".lock",
+            () =>
+            {
+                LoopbackSteamPlatform.WriteJsonAtomic(
+                    routePath,
+                    new LoopbackHostRouteRecord(_localSteamId, port, ownerToken));
+            });
+    }
+
+    private void TryDeleteOwnedHostRoute()
+    {
+        var ownerToken = _routeOwnerToken;
+        _routeOwnerToken = null;
+        if (string.IsNullOrEmpty(ownerToken))
+        {
+            return;
+        }
+
+        var routePath = LoopbackSteamPlatform.HostRoutePath(_mockDir, _localSteamId);
+        try
+        {
+            LoopbackSteamPlatform.WithFileLock(
+                routePath + ".lock",
+                () =>
+                {
+                    var current = LoopbackSteamPlatform.ReadJson<LoopbackHostRouteRecord>(routePath);
+                    if (current is not null && string.Equals(current.OwnerToken, ownerToken, StringComparison.Ordinal))
+                    {
+                        LoopbackSteamPlatform.TryDeleteFile(routePath);
+                    }
+                });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+        }
+    }
+
+    private sealed record LoopbackHostRouteRecord(ulong HostSteamId, int Port, string OwnerToken);
 
     /// <summary>
     ///     封装单个本机回环 TCP 连接及其可变接收缓冲区，负责维护未消费字节窗口并按需压缩或扩容。

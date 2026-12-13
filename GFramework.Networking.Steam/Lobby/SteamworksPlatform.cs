@@ -5,6 +5,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Native;
@@ -22,6 +23,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     private readonly SteamPlatformOptions _options;
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
     private readonly ConcurrentDictionary<IDisposable, byte> _activeCallResults = new();
+    private readonly SemaphoreSlim _lobbyListGate = new(1, 1);
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
@@ -329,6 +331,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         // 先执行退房与运行时关闭，再标记已释放，避免 LeaveLobby 因 IsAvailable 为 false 提前返回。
         Shutdown();
         _disposed = true;
+        _lobbyListGate.Dispose();
     }
 
     private void SetInitFailure(SteamInitFailureKind kind, string? detail)

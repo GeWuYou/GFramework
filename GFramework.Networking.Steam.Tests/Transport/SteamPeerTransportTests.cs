@@ -281,6 +281,100 @@ public sealed class SteamPeerTransportTests
             _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { MaxPacketsPerPoll = -1 }));
     }
 
+    [Test]
+    public void SendShouldRaisePacketSendFailedWhenBackendRejectsMessage()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
+
+        var clientFailures = new List<PeerPacketSendFailedEventArgs>();
+        var hostFailures = new List<PeerPacketSendFailedEventArgs>();
+        client.PacketSendFailed += (_, args) => clientFailures.Add(args);
+        host.PacketSendFailed += (_, args) => hostFailures.Add(args);
+
+        backendClient.RejectSends = true;
+        client.Send("drop-client", reliable: true);
+        Assert.That(clientFailures.Count, Is.EqualTo(1));
+        Assert.That(clientFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+        Assert.That(clientFailures[0].Reliable, Is.True);
+        Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("send_rejected"));
+
+        backendHost.RejectSends = true;
+        host.Send("drop-unicast", targetPeerId: 2, reliable: false);
+        host.Send("drop-broadcast", targetPeerId: NetworkingConstants.BroadcastPeerId, reliable: true);
+        Assert.That(hostFailures.Count, Is.EqualTo(2));
+        Assert.That(hostFailures[0].TargetPeerId, Is.EqualTo(2));
+        Assert.That(hostFailures[0].Reliable, Is.False);
+        Assert.That(hostFailures[1].TargetPeerId, Is.EqualTo(2));
+        Assert.That(hostFailures[1].Reliable, Is.True);
+    }
+
+    [Test]
+    public void HostShouldRoundRobinPeersUnderMaxPacketsPerPoll()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        var options = new SteamPeerTransportOptions { MaxPacketsPerPoll = 1 };
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend, options);
+
+        var deliveryOrder = new List<(int PeerId, string Payload)>();
+        host.MessageReceived += (_, args) => deliveryOrder.Add((args.SenderPeerId, args.Envelope));
+
+        Assert.That(host.StartHost(76561198000000001UL, maxClients: 2), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, 76561198000000003UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, 76561198000000003UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("p2-a"));
+        backend.EnqueueInbound(10, Encoding.UTF8.GetBytes("p2-b"));
+        backend.EnqueueInbound(11, Encoding.UTF8.GetBytes("p3-a"));
+        backend.EnqueueInbound(11, Encoding.UTF8.GetBytes("p3-b"));
+
+        host.Poll();
+        host.Poll();
+        host.Poll();
+        host.Poll();
+
+        Assert.That(
+            deliveryOrder,
+            Is.EqualTo([(3, "p3-a"), (2, "p2-a"), (3, "p3-b"), (2, "p2-b")]));
+    }
+
+    [Test]
+    public void DisconnectShouldCleanupClientAndHostStateEvenWhenFinalMessageHandlerThrows()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
+
+        client.MessageReceived += (_, _) => throw new InvalidOperationException("client-handler-boom");
+        backendClient.EnqueueInbound(1, Encoding.UTF8.GetBytes("last-from-host"));
+        backendClient.EnqueueEvent(new SteamSocketEvent(1, 0, 76561198000000001UL, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+
+        Assert.Throws<InvalidOperationException>(() => client.Poll());
+        Assert.That(client.IsConnected, Is.False);
+        Assert.That(client.IsActive, Is.False);
+        Assert.That(client.CanReconnect, Is.True);
+        Assert.That(backendClient.ClosedConnections, Has.Some.Matches<(uint Connection, string Reason)>(x => x.Connection == 1u));
+
+        host.MessageReceived += (_, _) => throw new InvalidOperationException("host-handler-boom");
+        backendHost.EnqueueInbound(10, Encoding.UTF8.GetBytes("last-from-client"));
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000002UL, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+
+        Assert.Throws<InvalidOperationException>(() => host.Poll());
+        Assert.That(host.ConnectedPeers, Is.Empty);
+        Assert.That(host.IsConnected, Is.False);
+        Assert.That(backendHost.ClosedConnections, Has.Some.Matches<(uint Connection, string Reason)>(x => x.Connection == 10u));
+    }
+
     private static void ConnectPair(
         SteamPeerTransport<string> host,
         FakeSteamSocketsBackend backendHost,
@@ -311,6 +405,10 @@ public sealed class SteamPeerTransportTests
         internal List<(uint Connection, string Reason)> ClosedConnections { get; } = [];
         internal List<uint> FlushedConnections { get; } = [];
         internal List<(uint Connection, byte[] Payload, bool Reliable)> SentMessages { get; } = [];
+        internal bool RejectSends
+        {
+            get; set;
+        }
         internal bool Disposed
         {
             get; private set;
@@ -359,6 +457,11 @@ public sealed class SteamPeerTransportTests
 
         public bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)
         {
+            if (RejectSends)
+            {
+                return false;
+            }
+
             SentMessages.Add((connection, payload.ToArray(), reliable));
             return true;
         }
