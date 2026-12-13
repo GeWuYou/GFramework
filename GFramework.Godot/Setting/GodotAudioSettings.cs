@@ -19,13 +19,13 @@ namespace GFramework.Godot.Setting;
 public class GodotAudioSettings : IResetApplyAbleSettings
 {
     private static readonly Lock StaticMuteLock = new();
-    private static readonly HashSet<int> StaticSilenceMutedBuses = [];
+    private static readonly HashSet<int> StaticOwnedMutedBuses = [];
     private readonly ISettingsModel _model;
     private readonly AudioBusMap _audioBusMap;
     private readonly IGodotAudioBackend _backend;
     private readonly ILogger? _logger;
     private readonly Action<string>? _fallbackWarning;
-    private readonly HashSet<int> _silenceMutedBuses = [];
+    private readonly HashSet<int> _ownedMutedBuses = [];
     private bool _isWindowFocused = true;
 
     /// <summary>
@@ -89,7 +89,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        ApplyCore(_model.GetData<AudioSettings>(), _audioBusMap, _backend, _logger, _fallbackWarning, _isWindowFocused, _silenceMutedBuses);
+        ApplyCore(_model.GetData<AudioSettings>(), _audioBusMap, _backend, _logger, _fallbackWarning, _isWindowFocused, _ownedMutedBuses);
         return Task.CompletedTask;
     }
 
@@ -105,7 +105,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         }
 
         _isWindowFocused = focused;
-        ApplyMasterBus(_model.GetData<AudioSettings>(), _audioBusMap, _backend, _logger, _fallbackWarning, _isWindowFocused, _silenceMutedBuses);
+        ApplyMasterBus(_model.GetData<AudioSettings>(), _audioBusMap, _backend, _logger, _fallbackWarning, _isWindowFocused, _ownedMutedBuses);
     }
 
     /// <summary>在原生线程直接应用已有设置数据，无需创建设置模型。</summary>
@@ -128,7 +128,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         ArgumentNullException.ThrowIfNull(map);
         lock (StaticMuteLock)
         {
-            ApplyCore(data, map, new GodotAudioServerBackend(), logger: null, GD.PushWarning, isWindowFocused, StaticSilenceMutedBuses);
+            ApplyCore(data, map, new GodotAudioServerBackend(), logger: null, GD.PushWarning, isWindowFocused, StaticOwnedMutedBuses);
         }
     }
 
@@ -139,27 +139,27 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         ILogger? logger,
         Action<string>? fallbackWarning,
         bool isWindowFocused,
-        HashSet<int>? silenceMutedBuses)
+        HashSet<int> ownedMutedBuses)
     {
-        ApplyMasterBus(settings, map, backend, logger, fallbackWarning, isWindowFocused, silenceMutedBuses);
+        ApplyMasterBus(settings, map, backend, logger, fallbackWarning, isWindowFocused, ownedMutedBuses);
         foreach (var target in map.GetEffectiveBgmTargets())
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.BgmVolume, forceMute: false, silenceMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.BgmVolume, forceMute: false, ownedMutedBuses);
         }
 
         foreach (var target in map.GetEffectiveSfxTargets())
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume, forceMute: false, silenceMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume, forceMute: false, ownedMutedBuses);
         }
 
         if (!string.IsNullOrWhiteSpace(map.Ui))
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ui, map.UiBaseDb), settings.UiVolume, forceMute: false, silenceMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ui, map.UiBaseDb), settings.UiVolume, forceMute: false, ownedMutedBuses);
         }
 
         if (!string.IsNullOrWhiteSpace(map.Ambient))
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, silenceMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, ownedMutedBuses);
         }
     }
 
@@ -170,7 +170,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         ILogger? logger,
         Action<string>? fallbackWarning,
         bool isWindowFocused,
-        HashSet<int>? silenceMutedBuses)
+        HashSet<int> ownedMutedBuses)
     {
         var forceMute = settings.MasterMuted || (!isWindowFocused && settings.MuteWhenUnfocused);
         ApplyBusTarget(
@@ -181,7 +181,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             new AudioBusTarget(map.Master, map.MasterBaseDb),
             settings.MasterVolume,
             forceMute,
-            silenceMutedBuses);
+            ownedMutedBuses);
     }
 
     /// <summary>
@@ -242,7 +242,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         AudioBusTarget target,
         float linear,
         bool forceMute,
-        HashSet<int>? silenceMutedBuses)
+        HashSet<int> ownedMutedBuses)
     {
         if (string.IsNullOrWhiteSpace(target.Name))
         {
@@ -274,22 +274,13 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             map.SilenceLinearThreshold);
         backend.SetBusVolumeDb(idx, volumeDb);
 
-        var isSilent = IsLinearSilent(linear, map.SilenceLinearThreshold);
-        var muteBySilence = map.MuteBusWhenSilent && isSilent;
-        if (forceMute || muteBySilence)
+        var shouldMute = forceMute || (map.MuteBusWhenSilent && IsLinearSilent(linear, map.SilenceLinearThreshold));
+        if (shouldMute)
         {
+            ownedMutedBuses.Add(idx);
             backend.SetBusMute(idx, mute: true);
-            if (muteBySilence)
-            {
-                silenceMutedBuses?.Add(idx);
-            }
-            else
-            {
-                silenceMutedBuses?.Remove(idx);
-            }
         }
-        else if ((silenceMutedBuses?.Remove(idx) ?? false) ||
-                 string.Equals(target.Name, map.Master, StringComparison.Ordinal))
+        else if (ownedMutedBuses.Remove(idx))
         {
             backend.SetBusMute(idx, mute: false);
         }

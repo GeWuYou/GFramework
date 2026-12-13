@@ -263,12 +263,14 @@ public sealed class GodotSettingsAdapterTests
             MuteBusWhenSilent = true,
         };
         var backend = new FakeAudioBackend(["Master", "Music", "SFX", "Ambient"]);
+        backend.SetBusMute(backend.GetBusIndex("Master"), mute: true);
         backend.SetBusMute(backend.GetBusIndex("SFX"), mute: true);
 
         var adapter = new GodotAudioSettings(model.Object, busMap, backend);
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.Multiple(() =>
         {
+            Assert.That(backend.GetMuted("Master"), Is.True);
             Assert.That(backend.GetMuted("Ambient"), Is.True);
             Assert.That(backend.GetMuted("SFX"), Is.True);
         });
@@ -278,6 +280,7 @@ public sealed class GodotSettingsAdapterTests
         await adapter.ApplyAsync().ConfigureAwait(false);
         Assert.Multiple(() =>
         {
+            Assert.That(backend.GetMuted("Master"), Is.True);
             Assert.That(backend.GetMuted("Ambient"), Is.False);
             Assert.That(backend.GetMuted("SFX"), Is.True);
         });
