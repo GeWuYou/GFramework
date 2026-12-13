@@ -17,16 +17,17 @@ from gframework_game_tools.po_codec import (
     parse_dotnet_format,
     parse_po_file,
     render_po_file,
+    utf16_ordinal_key,
 )
 
 SCHEMA_VERSION = 1
 DOMAIN_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 LOCALE_CODE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+QUOTED_ITEM_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 TRANSLATIONS_RE = re.compile(
-    r"^[ \t]*locale/translations[ \t]*=[ \t]*PackedStringArray\((?P<resources>[^)]*)\)",
+    r'^[ \t]*locale/translations[ \t]*=[ \t]*PackedStringArray\((?P<resources>(?:\s*"(?:\\.|[^"\\])*"\s*(?:,\s*)?)*)\)',
     re.MULTILINE,
 )
-QUOTED_RESOURCE_RE = re.compile(r'"([^"\r\n]*)"')
 FALLBACK_RE = re.compile(r'^[ \t]*locale/fallback[ \t]*=[ \t]*"(?P<locale>[^"\r\n]*)"[ \t]*\r?$', re.MULTILINE)
 SECTION_RE = re.compile(r"^\[(?P<name>[^\]\r\n]+)\][ \t]*\r?$", re.MULTILINE)
 
@@ -126,9 +127,12 @@ def load_manifest(path: Path) -> LocalizationManifest:
         allow_han = item.get("allowHanKeys", [])
         if not isinstance(allow_han, list) or not all(isinstance(k, str) for k in allow_han):
             raise LocalizationConfigError(f"allowHanKeys for locale {code!r} must be a list of strings.")
+        plural_forms = str(item.get("pluralForms", "")).strip()
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in plural_forms):
+            raise LocalizationConfigError(f"pluralForms for locale {code!r} must not contain control characters.")
         locales.append(LocaleSpec(
             code=code,
-            plural_forms=str(item.get("pluralForms", "")).strip(),
+            plural_forms=plural_forms,
             disallow_han=bool(item.get("disallowHan", False)),
             allow_han_keys=frozenset(allow_han),
         ))
@@ -215,7 +219,15 @@ def _check_project_registration(
     if fallback is None or fallback.group("locale") != manifest.default_locale:
         _add(diags, rel_project, 1, "L10N006", f"Set the Godot locale fallback to {manifest.default_locale}.")
     match = TRANSLATIONS_RE.search(text)
-    actual = QUOTED_RESOURCE_RE.findall(match.group("resources")) if match else []
+    actual: list[str] = []
+    if match:
+        for token in QUOTED_ITEM_RE.findall(match.group("resources")):
+            try:
+                decoded = json.loads(token)
+            except json.JSONDecodeError:
+                decoded = token[1:-1]
+            if isinstance(decoded, str):
+                actual.append(decoded)
     if actual != expected_resources:
         missing = [item for item in expected_resources if item not in actual]
         extra = [item for item in actual if item not in expected_resources]
@@ -254,7 +266,7 @@ def _index_locale(
                 expected_rel = f"{manifest.localization_dir}/{locale.code}/{expected_domain}.po"
                 _add(diags, rel_path, entry.line, "L10N008",
                      f"Key '{entry.key}' belongs in '{expected_rel}', found in '{rel_path}'.")
-            if manifest.require_sorted and previous_key is not None and entry.key < previous_key:
+            if manifest.require_sorted and previous_key is not None and utf16_ordinal_key(entry.key) < utf16_ordinal_key(previous_key):
                 _add(diags, rel_path, entry.line, "L10N009",
                      f"Key '{entry.key}' is out of Ordinal sort order after '{previous_key}'.")
             previous_key = entry.key
@@ -360,7 +372,7 @@ def check_catalogs(root: Path, manifest_path: Path) -> tuple[list[LocalizationDi
 
 
 def _update_project_godot_text(text: str, resources: list[str], default_locale: str) -> str:
-    quoted = ", ".join(json.dumps(item) for item in resources)
+    quoted = ", ".join(json.dumps(item, ensure_ascii=False) for item in resources)
     trans_line = f"locale/translations=PackedStringArray({quoted})"
     fallback_line = f'locale/fallback="{default_locale}"'
     has_section = any(m.group("name") == "internationalization" for m in SECTION_RE.finditer(text))

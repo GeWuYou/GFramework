@@ -47,6 +47,26 @@ class PoFile:
     diagnostics: tuple[LocalizationDiagnostic, ...]
 
 
+_SIMPLE_ESCAPES: dict[str, str] = {
+    '"': '"',
+    "'": "'",
+    "\\": "\\",
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "v": "\v",
+    "0": "\0",
+}
+
+
+def utf16_ordinal_key(text: str) -> bytes:
+    """Return a sort key matching .NET StringComparer.Ordinal (UTF-16 code unit order)."""
+    return text.encode("utf-16-be")
+
+
 def has_han(text: str) -> bool:
     """Return True if text contains any CJK Unified Ideograph code point."""
     for ch in text:
@@ -77,6 +97,8 @@ def parse_dotnet_format(template: str) -> tuple[int, tuple[int, ...]] | None:
             if pos == start:
                 return None
             index = int(template[start:pos])
+            while pos < length and template[pos] == " ":
+                pos += 1
             if pos < length and template[pos] == ",":
                 pos += 1
                 while pos < length and template[pos] == " ":
@@ -112,15 +134,47 @@ def parse_dotnet_format(template: str) -> tuple[int, tuple[int, ...]] | None:
     return arity, ordered
 
 
-def _decode_quoted(raw: str, rel_path: str, line_no: int, diagnostics: list[LocalizationDiagnostic]) -> str | None:
-    normalized = raw.replace("\r\n", "\\n").replace("\n", "\\n")
-    try:
-        decoded = json.loads(normalized)
-    except json.JSONDecodeError:
-        diagnostics.append(LocalizationDiagnostic(rel_path, line_no, 1, "L10N007", "Malformed quoted string."))
+def _unescape_po_literal(raw: str) -> str | None:
+    if len(raw) < 2 or raw[0] != '"' or raw[-1] != '"':
         return None
-    if not isinstance(decoded, str):
-        diagnostics.append(LocalizationDiagnostic(rel_path, line_no, 1, "L10N007", "Expected quoted string literal."))
+    out: list[str] = []
+    pos = 1
+    end = len(raw) - 1
+    while pos < end:
+        ch = raw[pos]
+        if ch == '"':
+            return None
+        if ch != "\\":
+            out.append(ch)
+            pos += 1
+            continue
+        pos += 1
+        if pos >= end:
+            return None
+        esc = raw[pos]
+        if esc in _SIMPLE_ESCAPES:
+            out.append(_SIMPLE_ESCAPES[esc])
+            pos += 1
+        elif esc in ("u", "U"):
+            width = 4 if esc == "u" else 8
+            hex_part = raw[pos + 1:pos + 1 + width]
+            if len(hex_part) != width:
+                return None
+            try:
+                code = int(hex_part, 16)
+                out.append(chr(code))
+            except ValueError:
+                return None
+            pos += 1 + width
+        else:
+            return None
+    return "".join(out)
+
+
+def _decode_quoted(raw: str, rel_path: str, line_no: int, diagnostics: list[LocalizationDiagnostic]) -> str | None:
+    decoded = _unescape_po_literal(raw.strip())
+    if decoded is None:
+        diagnostics.append(LocalizationDiagnostic(rel_path, line_no, 1, "L10N007", "Malformed quoted string."))
         return None
     return decoded
 
@@ -241,8 +295,10 @@ def render_po_file(locale: str, plural_forms: str, entries: Iterable[tuple[str, 
         '"Content-Transfer-Encoding: 8bit\\n"',
     ]
     if plural_forms:
-        lines.append(f'"Plural-Forms: {plural_forms}\\n"')
-    for key, value in sorted(entries, key=lambda item: item[0]):
+        if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in plural_forms):
+            raise ValueError(f"Invalid pluralForms value containing control characters: {plural_forms!r}")
+        lines.append(json.dumps(f"Plural-Forms: {plural_forms}\n", ensure_ascii=False))
+    for key, value in sorted(entries, key=lambda item: utf16_ordinal_key(item[0])):
         lines.append("")
         lines.append(f"msgid {json.dumps(key, ensure_ascii=False)}")
         lines.append(f"msgstr {json.dumps(value, ensure_ascii=False)}")

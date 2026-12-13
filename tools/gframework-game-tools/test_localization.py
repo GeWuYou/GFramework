@@ -74,6 +74,7 @@ class PoCodecTests(unittest.TestCase):
     def test_dotnet_format_validator_accepts_valid_and_rejects_malformed(self) -> None:
         self.assertEqual(po_codec.parse_dotnet_format("Plain text"), (0, ()))
         self.assertEqual(po_codec.parse_dotnet_format("{{escaped}} {0} / {2:0.0} {0,-4}"), (3, (0, 2)))
+        self.assertEqual(po_codec.parse_dotnet_format("{0 } {1 ,4} {2 :N2}"), (3, (0, 1, 2)))
         for bad in ("{0", "bad } brace", "{}", "{-1}", "{abc}", "{0:{1}}"):
             self.assertIsNone(po_codec.parse_dotnet_format(bad), f"Expected failure for {bad!r}")
 
@@ -82,7 +83,7 @@ class PoCodecTests(unittest.TestCase):
             po = Path(tmp) / "en.po"
             po.write_text(
                 EN_HEADER
-                + '\nmsgid "l10n.ui.multi"\nmsgstr ""\n"Line 1\\n"\n"Line 2"\n'
+                + '\nmsgid "l10n.ui.multi"\nmsgstr ""\n"Line 1\\n"\n"Player\\\'s turn"\n'
                 + '\n#, fuzzy\nmsgid "l10n.ui.fuzzy"\nmsgstr "Draft"\n'
                 + '\n#, fuzzy\n\nmsgid "l10n.ui.clean"\nmsgstr "Clean"\n'
                 + '\n#~ msgid "l10n.ui.old"\n#~ msgstr "Old"\n',
@@ -91,7 +92,7 @@ class PoCodecTests(unittest.TestCase):
             parsed = po_codec.parse_po_file(po, "en.po", "en")
             self.assertEqual(parsed.language, "en")
             entries = {e.key: e for e in parsed.entries}
-            self.assertEqual(entries["l10n.ui.multi"].value, "Line 1\nLine 2")
+            self.assertEqual(entries["l10n.ui.multi"].value, "Line 1\nPlayer's turn")
             self.assertTrue(entries["l10n.ui.fuzzy"].fuzzy)
             self.assertFalse(entries["l10n.ui.clean"].fuzzy)
             messages = [d.message for d in parsed.diagnostics]
@@ -312,6 +313,48 @@ class LocalizationCatalogTests(unittest.TestCase):
                 localization.format_catalogs(root, manifest)
             self.assertTrue((zh_dir / "system.po").is_file())
             self.assertTrue((en_dir / "system.po").is_file())
+
+    def test_utf16_ordinal_parentheses_non_ascii_paths_and_plural_forms_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = _sample_manifest()
+            data["localizationDir"] = "game/本地化(ui)"
+            data["keyPattern"] = None
+            manifest = _write_manifest(root, data)
+            project = root / "game/project.godot"
+            project.parent.mkdir(parents=True)
+            project.write_text(
+                '[internationalization]\nlocale/fallback="zh_CN"\n'
+                'locale/translations=PackedStringArray("res://本地化(ui)/en/system.po")\n',
+                encoding="utf-8",
+            )
+            zh_dir = root / "game/本地化(ui)/zh_CN"
+            en_dir = root / "game/本地化(ui)/en"
+            zh_dir.mkdir(parents=True)
+            en_dir.mkdir(parents=True)
+            # In UTF-16 Ordinal (.NET), U+10000 (surrogate 0xD800) sorts BEFORE U+E000.
+            k_sup = "l10n.ui.\U00010000"
+            k_pua = "l10n.ui.\ue000"
+            (zh_dir / "system.po").write_text(
+                ZH_HEADER + f'\nmsgid "{k_pua}"\nmsgstr "私有"\n\nmsgid "{k_sup}"\nmsgstr "辅助"\n',
+                encoding="utf-8",
+            )
+            (en_dir / "system.po").write_text(
+                EN_HEADER + f'\nmsgid "{k_pua}"\nmsgstr "PUA"\n\nmsgid "{k_sup}"\nmsgstr "Sup"\n',
+                encoding="utf-8",
+            )
+            localization.format_catalogs(root, manifest)
+            parsed = po_codec.parse_po_file(zh_dir / "system.po", "zh_CN/system.po", "zh_CN")
+            self.assertEqual([e.key for e in parsed.entries], [k_sup, k_pua])
+            diags, _ = localization.check_catalogs(root, manifest)
+            self.assertEqual(diags, [], [d.format_line() for d in diags])
+
+            bad_data = _sample_manifest()
+            bad_data["locales"][0]["pluralForms"] = "nplurals=1;\nplural=0;"
+            bad_manifest = root / "scripts/localization/bad.json"
+            bad_manifest.write_text(json.dumps(bad_data), encoding="utf-8")
+            with self.assertRaises(localization.LocalizationConfigError):
+                localization.load_manifest(bad_manifest)
 
 
 if __name__ == "__main__":
