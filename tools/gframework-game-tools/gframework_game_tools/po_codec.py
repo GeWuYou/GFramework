@@ -155,17 +155,42 @@ def _unescape_po_literal(raw: str) -> str | None:
         if esc in _SIMPLE_ESCAPES:
             out.append(_SIMPLE_ESCAPES[esc])
             pos += 1
-        elif esc in ("u", "U"):
-            width = 4 if esc == "u" else 8
-            hex_part = raw[pos + 1:pos + 1 + width]
-            if len(hex_part) != width:
+        elif esc == "u":
+            hex_part = raw[pos + 1:pos + 5]
+            if len(hex_part) != 4:
                 return None
             try:
                 code = int(hex_part, 16)
+            except ValueError:
+                return None
+            pos += 5
+            if 0xD800 <= code <= 0xDBFF:
+                if pos + 6 > end or raw[pos:pos + 2] != "\\u":
+                    return None
+                try:
+                    low = int(raw[pos + 2:pos + 6], 16)
+                except ValueError:
+                    return None
+                if not (0xDC00 <= low <= 0xDFFF):
+                    return None
+                out.append(chr(0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00)))
+                pos += 6
+            elif 0xDC00 <= code <= 0xDFFF:
+                return None
+            else:
+                out.append(chr(code))
+        elif esc == "U":
+            hex_part = raw[pos + 1:pos + 9]
+            if len(hex_part) != 8:
+                return None
+            try:
+                code = int(hex_part, 16)
+                if 0xD800 <= code <= 0xDFFF:
+                    return None
                 out.append(chr(code))
             except ValueError:
                 return None
-            pos += 1 + width
+            pos += 9
         else:
             return None
     return "".join(out)

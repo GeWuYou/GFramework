@@ -59,7 +59,42 @@ localization.SetLocale(localization.CurrentLocale);
 model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
 ```
 
-- **Multi-domain gettext `.po` catalog organization**: `GodotLocalizationService` delegates to Godot's native `TranslationServer` and works identically whether each locale loads one `.po` file or multiple domain-split `.po` files. Once a project grows past several hundred strings or uses parallel feature branches, split catalogs by locale directory and functional domain (for example `res://localization/en/system.po` and `res://localization/en/gameplay.po`, targeting roughly 100–600 entries per domain), keep a complete `Language: <locale>\n` header in every `.po` file, and register all `.po` files in `project.godot` under `locale/translations`. Because Godot silently shadows duplicate `msgid` entries across `.po` files of the same locale, pair the split layout with the `localization` module in `gframework-game-tools` (declarative `domains.json` routing, cross-file uniqueness, locale/domain/placeholder parity, canonical Ordinal sorting, and `project.godot` registration sync).
+- **Multi-domain gettext `.po` catalog organization**: `GodotLocalizationService` delegates to Godot's native `TranslationServer` and works identically whether each locale loads one `.po` file or multiple domain-split `.po` files. Once a project grows past several hundred strings or uses parallel feature branches, split catalogs by locale directory and functional domain (for example `res://localization/en/system.po` and `res://localization/en/gameplay.po`, targeting roughly 100–600 entries per domain), keep a complete `Language: <locale>\n` header in every `.po` file, and register all `.po` files in `project.godot` under `locale/translations`. Because Godot silently shadows duplicate `msgid` entries across `.po` files of the same locale, pair the split layout with the `localization` module in `gframework-game-tools`.
+
+  Add a declarative routing manifest at `scripts/localization/domains.json`:
+
+  ```json
+  {
+    "schemaVersion": 1,
+    "localizationDir": "game/localization",
+    "projectGodot": "game/project.godot",
+    "defaultLocale": "zh_CN",
+    "locales": [
+      { "code": "zh_CN", "pluralForms": "nplurals=1; plural=0;", "disallowHan": false },
+      { "code": "en", "pluralForms": "nplurals=2; plural=(n != 1);", "disallowHan": true, "allowHanKeys": [] }
+    ],
+    "keyPattern": "^l10n(?:\\.[a-z0-9][a-z0-9_]*){2,}$",
+    "defaultDomain": null,
+    "requireSorted": true,
+    "domains": [
+      { "name": "system", "prefixes": ["l10n.ui", "l10n.app"] },
+      { "name": "gameplay", "prefixes": ["l10n.core"] }
+    ]
+  }
+  ```
+
+  With `gframework-game-tools` `1.2.0` vendored under `scripts/`, invoke `gframework_game_tools.localization.cli_main` for validation, formatting, or flat-catalog migration:
+
+  ```bash
+  # Validate domain routing, cross-file uniqueness, parity, UTF-16 Ordinal order, and project.godot sync
+  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' check
+
+  # Migrate legacy flat game/localization/<locale>.po catalogs into split domain files and sync project.godot
+  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --migrate-flat
+
+  # Check or apply canonical formatting in CI/local scripts
+  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --check
+  ```
 
 - **`GodotAudioService` and `GodotUiAudioBinder`**: attach `GodotAudioService` to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, pitch jitter), equal-power dual-voice BGM crossfades, and ambient beds, and wire UI buttons idempotently with `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
 

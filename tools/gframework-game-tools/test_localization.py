@@ -83,7 +83,8 @@ class PoCodecTests(unittest.TestCase):
             po = Path(tmp) / "en.po"
             po.write_text(
                 EN_HEADER
-                + '\nmsgid "l10n.ui.multi"\nmsgstr ""\n"Line 1\\n"\n"Player\\\'s turn"\n'
+                + '\nmsgid "l10n.ui.multi"\nmsgstr ""\n"Line 1\\n"\n"Player\\\'s turn \\ud83d\\ude00"\n'
+                + '\nmsgid "l10n.ui.lone_surrogate"\nmsgstr "Bad \\ud83d"\n'
                 + '\n#, fuzzy\nmsgid "l10n.ui.fuzzy"\nmsgstr "Draft"\n'
                 + '\n#, fuzzy\n\nmsgid "l10n.ui.clean"\nmsgstr "Clean"\n'
                 + '\n#~ msgid "l10n.ui.old"\n#~ msgstr "Old"\n',
@@ -92,7 +93,8 @@ class PoCodecTests(unittest.TestCase):
             parsed = po_codec.parse_po_file(po, "en.po", "en")
             self.assertEqual(parsed.language, "en")
             entries = {e.key: e for e in parsed.entries}
-            self.assertEqual(entries["l10n.ui.multi"].value, "Line 1\nPlayer's turn")
+            self.assertEqual(entries["l10n.ui.multi"].value, "Line 1\nPlayer's turn \U0001f600")
+            self.assertTrue(any(d.code == "L10N007" for d in parsed.diagnostics))
             self.assertTrue(entries["l10n.ui.fuzzy"].fuzzy)
             self.assertFalse(entries["l10n.ui.clean"].fuzzy)
             messages = [d.message for d in parsed.diagnostics]

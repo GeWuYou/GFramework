@@ -84,7 +84,42 @@ localization.SetLocale(localization.CurrentLocale);
 model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
 ```
 
-- **多域 gettext `.po` 目录组织**：`GodotLocalizationService` 委托给 Godot 原生 `TranslationServer`，对单语加载 1 个还是多个 `.po` 文件透明。当词条规模增长到数百条以上或需要多人/多分支并行维护时，建议按“语言目录 + 业务域文件”拆分（例如 `res://localization/zh_CN/system.po`、`res://localization/zh_CN/gameplay.po`，每域保持约 100–600 条键），保留每个 `.po` 文件独立的 `Language: <locale>\n` 头部并在 `project.godot` 的 `locale/translations` 中显式注册全部文件。由于 Godot 在同语种多 `.po` 存在重复 `msgid` 时会按注册顺序静默覆盖，可配合 `gframework-game-tools` 中的 `localization` 模块（`domains.json` 路由清单、跨文件去重、双语同域与占位符对等、域内字典序排序与 `project.godot` 同步）在本地与 CI 守卫词库一致性。
+- **多域 gettext `.po` 目录组织**：`GodotLocalizationService` 委托给 Godot 原生 `TranslationServer`，对单语加载 1 个还是多个 `.po` 文件透明。当词条规模增长到数百条以上或需要多人/多分支并行维护时，建议按“语言目录 + 业务域文件”拆分（例如 `res://localization/zh_CN/system.po`、`res://localization/zh_CN/gameplay.po`，每域保持约 100–600 条键），保留每个 `.po` 文件独立的 `Language: <locale>\n` 头部并在 `project.godot` 的 `locale/translations` 中显式注册全部文件。由于 Godot 在同语种多 `.po` 存在重复 `msgid` 时会按注册顺序静默覆盖，可配合 `gframework-game-tools` 中的 `localization` 模块守卫词库一致性。
+
+  在项目根目录下新增声明式路由清单 `scripts/localization/domains.json`：
+
+  ```json
+  {
+    "schemaVersion": 1,
+    "localizationDir": "game/localization",
+    "projectGodot": "game/project.godot",
+    "defaultLocale": "zh_CN",
+    "locales": [
+      { "code": "zh_CN", "pluralForms": "nplurals=1; plural=0;", "disallowHan": false },
+      { "code": "en", "pluralForms": "nplurals=2; plural=(n != 1);", "disallowHan": true, "allowHanKeys": [] }
+    ],
+    "keyPattern": "^l10n(?:\\.[a-z0-9][a-z0-9_]*){2,}$",
+    "defaultDomain": null,
+    "requireSorted": true,
+    "domains": [
+      { "name": "system", "prefixes": ["l10n.ui", "l10n.app"] },
+      { "name": "gameplay", "prefixes": ["l10n.core"] }
+    ]
+  }
+  ```
+
+  引入 `gframework-game-tools` `1.2.0` 后，可直接通过 `gframework_game_tools.localization.cli_main` 执行校验、格式化与首次扁平词库迁移：
+
+  ```bash
+  # 校验多域结构、跨文件去重、双语同域与占位符对等、UTF-16 Ordinal 排序及 project.godot 注册同步
+  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' check
+
+  # 首次将旧的扁平 game/localization/<locale>.po 无损拆分至多域目录并同步 project.godot
+  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --migrate-flat
+
+  # 日常格式化排序与检查（不写盘时附加 --check）
+  PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --check
+  ```
 
 - **`GodotAudioService` 与 `GodotUiAudioBinder`**：将 `GodotAudioService` 挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、同音效并发上限 `MaxConcurrentSameCue`、音高与音量分贝抖动 `PitchJitter`/`VolumeJitterDb`）、等功率双声道 BGM 交叉淡入与环境音铺底（`TryLoadBgm` / `TryLoadAmbient`），并通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定按钮悬停与点击音效。
 - **`GodotKeyFormatting`**：提供键盘修饰键/系统保留键判定（`IsModifierKey`、`IsStandardSystemKey`）与紧凑键帽文本格式化（`FormatKey`）。
