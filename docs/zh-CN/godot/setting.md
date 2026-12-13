@@ -9,7 +9,7 @@ description: "在引擎线程应用音频、图形和语言偏好。"
 
 先等待模型加载，再应用到引擎。通过设置 UI 改变数据，在玩家确认时保存。验证项目中实际存在的 Audio Bus、窗口配置、输入绑定及本地化服务。
 
-- `GodotAudioSettings` 支持注入可选 `ILogger<GodotAudioSettings>`，并可通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`）、多音效总线列表（`SfxTargets` 搭配 `AudioBusTarget(Name, BaseDb)`）以及静音底噪阈值（`SilentDb`、`SilenceLinearThreshold`）。
+- `GodotAudioSettings` 支持注入可选 `ILogger<GodotAudioSettings>`，并可通过 `AudioBusMap` 配置各总线基准分贝偏移（`MasterBaseDb`、`BgmBaseDb`、`SfxBaseDb`）、可选独立 `Ui`/`Ambient` 总线目标（对应 `AudioSettings.UiVolume` / `AmbientVolume`）、多音效/音乐总线列表（`SfxTargets` / `BgmTargets`）、静音底噪阈值（`SilentDb`、`SilenceLinearThreshold`、`MuteBusWhenSilent`）以及主总线手动/失焦静音（`MasterMuted`、`MuteWhenUnfocused` 与 `SetWindowFocused(bool)`）。
 - `GodotGraphicsSettings` 在无头（headless）环境或嵌入式窗口下跳过窗口模式与几何修改（嵌入式窗口可通过 `ApplyScaleInEmbeddedWindow` 选择仍应用 `ContentScaleFactor` 与 `OnApplied`），在启用 `SkipWindowGeometry` 时跳过原生窗口几何、`VSync`、缩放钩子与 `OnApplied`（若配置了 `MaxFps` 仍应用帧率上限），并在可用屏幕数为 `0` 时跳过窗口模式与定位操作以避免平台显示服务越界；支持 `WindowDisplayMode` 三态切换（`Windowed`、`BorderlessFullscreen` 映射为 Godot 4 原生 `Fullscreen`、`ExclusiveFullscreen`）、退出全屏且目标分辨率未变时恢复原窗口几何、幂等窗口几何应用、仅在无边框标志开启时清除 `Borderless`、可选 `VSync`/`MaxFps`、通过 `ClampWindowSizeToUsableRect` 按安全屏幕可用区夹取尺寸与位置，以及通过 `GodotGraphicsSettingsOptions` 绑定缩放/嵌入检测目标窗口（`TargetWindow`；窗口模式、尺寸与位置仍作用于主窗口）、UI 内容缩放（`ContentScaleFactor`）与应用后回调。
 - `GodotInputBindingsSettings` 将 `InputBindingsSettings` 桥接到 `IInputBindingStore`（如 `GodotInputBindingStore`），在 `ApplyAsync` 应用已保存覆盖并在重绑后通过 `SyncFromStore()` 回写模型。
 - 默认 `LocalizationMap` 同时接受显示名（`简体中文`、`English`）与标准 locale 码（如 `zh_CN`、`zh-CN`、`en`、`en_US`）。
@@ -84,7 +84,8 @@ localization.SetLocale(localization.CurrentLocale);
 model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, localization));
 ```
 
-- **`GodotAudioService` 与 `GodotUiAudioBinder`**：将 `GodotAudioService` 挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、音高抖动）、等功率双声道 BGM 交叉淡入与环境音铺底，并通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定按钮悬停与点击音效。
+- **`GodotAudioService` 与 `GodotUiAudioBinder`**：将 `GodotAudioService` 挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、同音效并发上限 `MaxConcurrentSameCue`、音高与音量分贝抖动 `PitchJitter`/`VolumeJitterDb`）、等功率双声道 BGM 交叉淡入与环境音铺底（`TryLoadBgm` / `TryLoadAmbient`），并通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定按钮悬停与点击音效。
+- **`GodotKeyFormatting`**：提供键盘修饰键/系统保留键判定（`IsModifierKey`、`IsStandardSystemKey`）与紧凑键帽文本格式化（`FormatKey`）。
 
 ## 音频与设置装配
 

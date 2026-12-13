@@ -24,6 +24,32 @@ public class AudioSettings : ISettingsData
     public float SfxVolume { get; set; } = 0.8f;
 
     /// <summary>
+    ///     获取或设置界面交互音效总线线性音量，默认值为 <c>1.0f</c>。
+    /// </summary>
+    public float UiVolume { get; set; } = 1.0f;
+
+    /// <summary>
+    ///     获取或设置环境底噪总线线性音量，默认值为 <c>1.0f</c>。
+    /// </summary>
+    public float AmbientVolume { get; set; } = 1.0f;
+
+    /// <summary>
+    ///     获取或设置全局主总线是否手动静音，默认值为 <see langword="false" />。
+    /// </summary>
+    public bool MasterMuted
+    {
+        get; set;
+    }
+
+    /// <summary>
+    ///     获取或设置宿主窗口失去焦点时是否自动静音主总线，默认值为 <see langword="false" />。
+    /// </summary>
+    public bool MuteWhenUnfocused
+    {
+        get; set;
+    }
+
+    /// <summary>
     ///     重置音频设置为默认值
     /// </summary>
     public void Reset()
@@ -32,6 +58,10 @@ public class AudioSettings : ISettingsData
         MasterVolume = 1.0f;
         BgmVolume = 0.8f;
         SfxVolume = 0.8f;
+        UiVolume = 1.0f;
+        AmbientVolume = 1.0f;
+        MasterMuted = false;
+        MuteWhenUnfocused = false;
     }
 
     /// <summary>
@@ -58,6 +88,10 @@ public class AudioSettings : ISettingsData
         MasterVolume = audioSettings.MasterVolume;
         BgmVolume = audioSettings.BgmVolume;
         SfxVolume = audioSettings.SfxVolume;
+        UiVolume = audioSettings.UiVolume;
+        AmbientVolume = audioSettings.AmbientVolume;
+        MasterMuted = audioSettings.MasterMuted;
+        MuteWhenUnfocused = audioSettings.MuteWhenUnfocused;
         Version = audioSettings.Version;
         LastModified = audioSettings.LastModified;
     }

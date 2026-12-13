@@ -55,6 +55,42 @@ public class AudioBusMap
     }
 
     /// <summary>
+    ///     可选的独立界面交互音效总线名称；为空白时跳过，默认值为空字符串以兼容将界面总线并入 <see cref="SfxTargets" /> 的既有配置。
+    /// </summary>
+    public string Ui { get; set; } = string.Empty;
+
+    /// <summary>
+    ///     独立界面交互音效总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
+    /// </summary>
+    public float UiBaseDb
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     可选的独立环境底噪总线名称；为空白时跳过，默认值为空字符串以兼容将环境总线并入 <see cref="BgmTargets" /> 或 <see cref="SfxTargets" /> 的既有配置。
+    /// </summary>
+    public string Ambient { get; set; } = string.Empty;
+
+    /// <summary>
+    ///     独立环境底噪总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
+    /// </summary>
+    public float AmbientBaseDb
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     当目标总线线性音量低于或等于 <see cref="SilenceLinearThreshold" /> 时，是否同步设置总线静音标志，默认值为 <see langword="false" />（仅应用静音底噪分贝，保留游戏外部独立静音开关语义）。
+    /// </summary>
+    public bool MuteBusWhenSilent
+    {
+        get; set;
+    }
+
+    /// <summary>
     ///     多音效总线目标列表（例如同时驱动 <c>UI</c>、<c>Weapons</c>、<c>Ambient</c> 等总线）。
     ///     为空时自动回退到单一总线 <see cref="Sfx" /> 与 <see cref="SfxBaseDb" />。
     /// </summary>
@@ -102,6 +138,11 @@ public class AudioBusMap
         BgmBaseDb = 0f;
         Sfx = "SFX";
         SfxBaseDb = 0f;
+        Ui = string.Empty;
+        UiBaseDb = 0f;
+        Ambient = string.Empty;
+        AmbientBaseDb = 0f;
+        MuteBusWhenSilent = false;
         BgmTargets = [];
         SfxTargets = [];
         SilentDb = -80f;

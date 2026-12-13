@@ -14,6 +14,7 @@ public sealed class AudioVoicePool
     private readonly Dictionary<string, ulong> _lastPlayedMsec = new(StringComparer.Ordinal);
     private readonly int[] _groupCursors;
     private readonly int[] _channelPriorities;
+    private readonly string?[] _channelCueIds;
     private readonly string[] _channelDefaultBuses;
     private readonly Func<ulong> _getTicksMsec;
     private readonly Func<int, bool> _isChannelPlaying;
@@ -66,6 +67,7 @@ public sealed class AudioVoicePool
         TotalChannels = totalChannels;
         _groupCursors = new int[configList.Count];
         _channelPriorities = new int[totalChannels];
+        _channelCueIds = new string?[totalChannels];
         _channelDefaultBuses = new string[totalChannels];
         var cursor = 0;
         foreach (var config in configList)
@@ -101,11 +103,29 @@ public sealed class AudioVoicePool
     /// <param name="request">音效播放请求。</param>
     /// <param name="channelIndex">成功时输出分配到的槽索引；失败时为 <c>-1</c>。</param>
     /// <param name="pitchScale">成功时输出应用抖动后的正音高倍率；失败时为 <c>1f</c>。</param>
-    /// <returns>成功准入并分配声道时返回 <see langword="true" />；被限流、声道组未知或高优先级占满时返回 <see langword="false" />。</returns>
+    /// <returns>成功准入并分配声道时返回 <see langword="true" />；被限流、声道组未知、超出同音效并发上限或高优先级占满时返回 <see langword="false" />。</returns>
     public bool TryAcquireChannel(AudioCuePlayRequest request, out int channelIndex, out float pitchScale)
+    {
+        return TryAcquireChannel(request, out channelIndex, out pitchScale, out _);
+    }
+
+    /// <summary>
+    ///     尝试为一次音效播放请求分配声道槽，并计算音高倍率与确定性分贝增益抖动偏移。
+    /// </summary>
+    /// <param name="request">音效播放请求。</param>
+    /// <param name="channelIndex">成功时输出分配到的槽索引；失败时为 <c>-1</c>。</param>
+    /// <param name="pitchScale">成功时输出应用抖动后的正音高倍率；失败时为 <c>1f</c>。</param>
+    /// <param name="gainDbOffset">成功时输出分贝增益抖动偏移（dB）；未配置抖动或失败时为 <c>0f</c>。</param>
+    /// <returns>成功准入并分配声道时返回 <see langword="true" />；被限流、声道组未知、超出同音效并发上限或高优先级占满时返回 <see langword="false" />。</returns>
+    public bool TryAcquireChannel(
+        AudioCuePlayRequest request,
+        out int channelIndex,
+        out float pitchScale,
+        out float gainDbOffset)
     {
         channelIndex = -1;
         pitchScale = 1f;
+        gainDbOffset = 0f;
         if (string.IsNullOrWhiteSpace(request.CueId) ||
             string.IsNullOrWhiteSpace(request.VoiceGroup) ||
             !_groups.TryGetValue(request.VoiceGroup, out var span))
@@ -122,6 +142,12 @@ public sealed class AudioVoicePool
             return false;
         }
 
+        if (request.MaxConcurrentSameCue > 0 &&
+            CountActiveSameCue(span, request.CueId) >= request.MaxConcurrentSameCue)
+        {
+            return false;
+        }
+
         var selected = SelectChannel(span, request.Priority);
         if (selected < 0)
         {
@@ -130,20 +156,39 @@ public sealed class AudioVoicePool
 
         _lastPlayedMsec[request.CueId] = now;
         _channelPriorities[selected] = request.Priority;
+        _channelCueIds[selected] = request.CueId;
         channelIndex = selected;
         pitchScale = ComputePitchScale(request.PitchJitter);
+        gainDbOffset = ComputeGainDbOffset(request.VolumeJitterDb);
         return true;
     }
 
     /// <summary>
-    ///     重置限流记录、轮询游标、声道优先级与音高随机序列状态。
+    ///     重置限流记录、轮询游标、声道优先级、音效标识与随机序列状态。
     /// </summary>
     public void Reset()
     {
         _lastPlayedMsec.Clear();
         Array.Clear(_groupCursors);
         Array.Clear(_channelPriorities);
+        Array.Clear(_channelCueIds);
         _rngState = _initialSeed;
+    }
+
+    private int CountActiveSameCue(GroupSpan span, string cueId)
+    {
+        var active = 0;
+        for (var i = 0; i < span.Count; i++)
+        {
+            var channel = span.Start + i;
+            if (_isChannelPlaying(channel) &&
+                string.Equals(_channelCueIds[channel], cueId, StringComparison.Ordinal))
+            {
+                active++;
+            }
+        }
+
+        return active;
     }
 
     private int SelectChannel(GroupSpan span, int priority)
@@ -187,6 +232,16 @@ public sealed class AudioVoicePool
 
         var signed = NextSigned();
         return MathF.Max(0.05f, 1f + (signed * pitchJitter));
+    }
+
+    private float ComputeGainDbOffset(float volumeJitterDb)
+    {
+        if (!float.IsFinite(volumeJitterDb) || volumeJitterDb <= 0f)
+        {
+            return 0f;
+        }
+
+        return NextSigned() * volumeJitterDb;
     }
 
     private float NextSigned()

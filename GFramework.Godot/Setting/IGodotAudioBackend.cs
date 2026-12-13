@@ -22,4 +22,18 @@ internal interface IGodotAudioBackend
     /// <param name="busIndex">有效总线索引。</param>
     /// <param name="volumeDb">目标分贝值（dB）。</param>
     void SetBusVolumeDb(int busIndex, float volumeDb);
+
+    /// <summary>
+    ///     查询指定索引音频总线当前是否处于静音状态。
+    /// </summary>
+    /// <param name="busIndex">有效总线索引。</param>
+    /// <returns>处于静音状态时返回 <see langword="true" />。</returns>
+    bool IsBusMute(int busIndex);
+
+    /// <summary>
+    ///     设置指定索引音频总线的静音状态。
+    /// </summary>
+    /// <param name="busIndex">有效总线索引。</param>
+    /// <param name="mute">是否静音该总线。</param>
+    void SetBusMute(int busIndex, bool mute);
 }

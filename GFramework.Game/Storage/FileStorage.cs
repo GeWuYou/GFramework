@@ -14,7 +14,7 @@ namespace GFramework.Game.Storage;
 ///     基于文件系统的存储实现，实现了IFileStorage接口，支持按key细粒度锁保证线程安全
 ///     使用异步安全的锁机制、原子写入和自动清理
 /// </summary>
-public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
+public sealed class FileStorage : IFileStorage, IStorageBackup, IExclusiveSnapshotStorage, IDisposable
 {
     private readonly int _bufferSize;
     private readonly string _extension;
@@ -223,6 +223,22 @@ public sealed class FileStorage : IFileStorage, IStorageBackup, IDisposable
         var bytes = snapshot.ToArray();
         // Admission is cancellable; an accepted atomic replacement is always joined through completion.
         await AtomicFileWriter.WriteAsync(path, stream => stream.WriteAsync(bytes, CancellationToken.None).AsTask(), _bufferSize)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        cancellationToken.ThrowIfCancellationRequested();
+        var path = ToPath(key);
+        var pathLock = await _lockManager.AcquireLockAsync(path, cancellationToken).ConfigureAwait(false);
+        await using var configuredPathLock = pathLock.ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        var bytes = snapshot.ToArray();
+        return await AtomicFileWriter.TryCreateExclusiveAsync(path, bytes, _bufferSize, cancellationToken)
             .ConfigureAwait(false);
     }
 

@@ -59,6 +59,48 @@ public sealed class GodotAudioCoreTests
     }
 
     /// <summary>
+    ///     验证 <see cref="AudioVoicePool" /> 的同音效并发上限与确定性分贝增益抖动偏移计算。
+    /// </summary>
+    [Test]
+    public void AudioVoicePool_Should_EnforceMaxConcurrentSameCueAndComputeVolumeJitter()
+    {
+        var playing = new bool[4];
+        ulong now = 500;
+        var pool = new AudioVoicePool(
+            [new AudioVoiceGroupConfig(AudioVoiceGroups.Combat, 4, "SFX")],
+            () => now,
+            index => playing[index],
+            pitchRngSeed: 0x2468ACE0u);
+
+        var req = new AudioCuePlayRequest("rifle", AudioVoiceGroups.Combat, Priority: 1, PitchJitter: 0.05f)
+        {
+            VolumeJitterDb = 1.5f,
+            MaxConcurrentSameCue = 2,
+        };
+
+        Assert.That(pool.TryAcquireChannel(req, out var c0, out _, out var gain0), Is.True);
+        playing[c0] = true;
+        Assert.That(pool.TryAcquireChannel(req, out var c1, out _, out var gain1), Is.True);
+        playing[c1] = true;
+
+        // 已有 2 个同名音效正在播放时拒绝第 3 个，但不影响不同音效进入空闲槽。
+        Assert.That(pool.TryAcquireChannel(req, out _, out _, out _), Is.False);
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("cannon", AudioVoiceGroups.Combat), out var c2, out _, out var gain2), Is.True);
+
+        // 释放一个同名槽后恢复准入。
+        playing[c0] = false;
+        Assert.That(pool.TryAcquireChannel(req, out _, out _, out _), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(gain0, Is.InRange(-1.5f, 1.5f));
+            Assert.That(gain1, Is.InRange(-1.5f, 1.5f));
+            Assert.That(gain2, Is.EqualTo(0f));
+            Assert.That(c2, Is.EqualTo(2));
+        });
+    }
+
+    /// <summary>
     ///     验证双声道 BGM 交叉淡入淡出满足等功率中点增益、支持双槽占满时挂起第三首目标并在淡出完成后自动续切。
     /// </summary>
     [Test]

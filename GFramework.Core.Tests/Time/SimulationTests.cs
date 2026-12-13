@@ -117,4 +117,86 @@ public sealed class SimulationTests
         Assert.That(origin.DistanceSquaredTo(default), Is.EqualTo(13));
         Assert.Throws<System.IO.InvalidDataException>(() => EmbeddedRules.ReadBytes(GetType().Assembly, "absent"));
     }
+
+    /// <summary>验证洗牌袋无放回抽取、跨轮防连重及确定性重置语义。</summary>
+    [Test]
+    public void ShuffleBag_Should_DealAllItemsWithoutConsecutiveRepeatAndResetDeterministically()
+    {
+        Assert.Throws<ArgumentException>(() => _ = new ShuffleBag<int>([]));
+
+        var bag = new ShuffleBag<string>(["A", "B", "C", "D"], seed: 42UL, avoidConsecutiveRepeat: true);
+        var firstRun = new List<string>();
+        string? previous = null;
+        for (var i = 0; i < 40; i++)
+        {
+            var next = bag.Next();
+            if (previous is not null)
+            {
+                Assert.That(next, Is.Not.EqualTo(previous));
+            }
+
+            firstRun.Add(next);
+            previous = next;
+        }
+
+        // 每一轮 4 个元素均为完整排列。
+        for (var round = 0; round < 10; round++)
+        {
+            var slice = firstRun.Skip(round * 4).Take(4).Order(StringComparer.Ordinal).ToArray();
+            Assert.That(slice, Is.EqualTo((string[])["A", "B", "C", "D"]));
+        }
+
+        bag.Reset();
+        var secondRun = Enumerable.Range(0, 40).Select(_ => bag.Next()).ToList();
+        Assert.That(secondRun, Is.EqualTo(firstRun));
+
+        // 含重复权重的抽取袋 [A, A, B] 在跨轮边界也应优先避开与上一轮末项相同的值。
+        var weighted = new ShuffleBag<string>(["A", "A", "B"], seed: 7UL, avoidConsecutiveRepeat: true);
+        string? roundEnd = null;
+        for (var round = 0; round < 30; round++)
+        {
+            var first = weighted.Next();
+            var mid = weighted.Next();
+            var last = weighted.Next();
+            if (roundEnd is not null)
+            {
+                Assert.That(first, Is.Not.EqualTo(roundEnd));
+            }
+
+            _ = mid;
+            roundEnd = last;
+        }
+    }
+
+    /// <summary>验证跨进程确定性种子派生与可序列化状态 PRNG 的无损恢复。</summary>
+    [Test]
+    public void DeterministicSeedAndRandom_Should_BeStableAndSupportStateSnapshotRestore()
+    {
+        var s1 = DeterministicSeed.FromString("sector-alpha");
+        var s2 = DeterministicSeed.FromString("sector-alpha");
+        var s3 = DeterministicSeed.FromString("sector-beta");
+        Assert.Multiple(() =>
+        {
+            Assert.That(s1, Is.EqualTo(s2));
+            Assert.That(s1, Is.Not.EqualTo(s3));
+            Assert.That(DeterministicSeed.Combine(s1, 1, 2), Is.EqualTo(DeterministicSeed.Combine(s1, 1, 2)));
+            Assert.That(DeterministicSeed.Combine(s1, "loot", 3), Is.Not.EqualTo(DeterministicSeed.Combine(s1, "enemy", 3)));
+            Assert.That(DeterministicSeed.Combine64(100UL, 1UL, 2UL), Is.EqualTo(DeterministicSeed.Combine64(100UL, 1UL, 2UL)));
+        });
+
+        var rng = new DeterministicRandom(12345);
+        for (var i = 0; i < 10; i++)
+        {
+            var n = rng.NextInt(10, 20);
+            Assert.That(n, Is.InRange(10, 19));
+            Assert.That(rng.NextSingle(), Is.InRange(0f, 1f).And.LessThan(1f));
+            Assert.That(rng.NextDouble(), Is.InRange(0.0, 1.0).And.LessThan(1.0));
+        }
+
+        var snapshot = rng.CaptureState();
+        var expected = Enumerable.Range(0, 8).Select(_ => rng.NextUInt64()).ToArray();
+        var restored = new DeterministicRandom(snapshot);
+        var actual = Enumerable.Range(0, 8).Select(_ => restored.NextUInt64()).ToArray();
+        Assert.That(actual, Is.EqualTo(expected));
+    }
 }

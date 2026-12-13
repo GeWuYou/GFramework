@@ -440,6 +440,35 @@ public sealed class GodotFileStorageTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotFileStorage.TryCreateSnapshotAsync" /> 使用排他建档语义，不会覆盖已有物理文件并拒绝 <c>res://</c>。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task TryCreateSnapshotAsync_Should_CreateOnceAndRejectResourcePaths()
+    {
+        using var storage = new GodotFileStorage(
+            serializer: null,
+            lockManager: null,
+            key => Path.Combine(_root, key["user://".Length..].TrimStart('/')));
+
+        var first = new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes("initial"));
+        var second = new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes("overwrite"));
+
+        var createdFirst = await storage.TryCreateSnapshotAsync("user://exclusive/profile.json", first).ConfigureAwait(false);
+        var createdSecond = await storage.TryCreateSnapshotAsync("user://exclusive/profile.json", second).ConfigureAwait(false);
+        var readBack = await storage.ReadSnapshotAsync("user://exclusive/profile.json").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(createdFirst, Is.True);
+            Assert.That(createdSecond, Is.False);
+            Assert.That(readBack.ReadText(), Is.EqualTo("initial"));
+        });
+
+        await Assert.ThrowsAsync<ArgumentException>(() => storage.TryCreateSnapshotAsync("res://exclusive.json", first)).ConfigureAwait(false);
+    }
+
     /// <summary>Simulates failures from a custom serializer and its dependencies.</summary>
     private sealed class FailingSerializer : ISerializer
     {
