@@ -289,4 +289,54 @@ public sealed class SplashSequenceControllerTests
             Assert.Throws<ArgumentOutOfRangeException>(() => _ = controller.BuildPreviewSnapshot(2));
         });
     }
+
+    /// <summary>
+    ///     在 <see cref="SplashSequenceController.SlideEntered" /> 回调内重入调用 <see cref="SplashSequenceController.RequestSkip" />
+    ///     跳过全部时，状态机应直接保持完成终态，不得被外层入场逻辑覆写回有效阶段或导致后续推进抛错。
+    /// </summary>
+    [Test]
+    public void SlideEntered_Should_AllowReentrantSkipAll_WithoutCorruptingState()
+    {
+        var timing = new SplashSlideTiming
+        {
+            FadeInSeconds = 0.20,
+            HoldSeconds = 0.30,
+            FadeOutSeconds = 0.20,
+            GapAfterSeconds = 0.10,
+            SkipFadeOutSeconds = 0.10,
+        };
+        var controller = new SplashSequenceController(
+            [
+                new SplashSlideDescriptor { Timing = timing },
+                new SplashSlideDescriptor { Timing = timing },
+            ],
+            new SplashPlaybackOptions
+            {
+                SkipCooldownSeconds = 0.05,
+                MaxFrameDeltaSeconds = 0d,
+            });
+        var observedPhases = new List<SplashSlidePhase>();
+        controller.SlideEntered += (_, args) =>
+        {
+            observedPhases.Add(controller.CurrentProgress.Phase);
+            if (args.SlideIndex == 1)
+            {
+                Assert.That(controller.RequestSkip(SplashSkipMode.SkipAll), Is.True);
+            }
+        };
+
+        _ = controller.Start();
+        // 推进完整第一张（0.70s）+ 间隔（0.10s），触发进入第二张并在回调内立即 SkipAll。
+        var afterSecondEntry = controller.Advance(0.80);
+        var afterExtraAdvance = controller.Advance(0.05);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(observedPhases, Is.EqualTo(new[] { SplashSlidePhase.FadeIn, SplashSlidePhase.FadeIn }));
+            Assert.That(controller.IsCompleted, Is.True);
+            Assert.That(controller.CurrentSlideIndex, Is.EqualTo(-1));
+            Assert.That(afterSecondEntry.Phase, Is.EqualTo(SplashSlidePhase.Completed));
+            Assert.That(afterExtraAdvance.Phase, Is.EqualTo(SplashSlidePhase.Completed));
+        });
+    }
 }

@@ -28,6 +28,7 @@ public partial class GodotSplashOverlay : CanvasLayer
     private GodotSplashSlide? _activeSlide;
     private SplashSequenceController? _controller;
     private CancellationTokenSource? _lifetime;
+    private ulong _sessionVersion;
     private bool _isPlaying;
     private bool _blockInput;
 
@@ -51,12 +52,18 @@ public partial class GodotSplashOverlay : CanvasLayer
     /// <inheritdoc />
     public override void _Input(InputEvent @event)
     {
-        if (!_blockInput || _controller is null)
+        if (!_blockInput)
         {
             return;
         }
 
-        HandleActiveInput(@event);
+        // CoverWithBackground 在 PlayAsync 启动前即开启 _blockInput，此时 _controller 尚未创建；
+        // 仍须吞掉键盘、手柄与鼠标事件，避免隐藏在底层的菜单在启动间隙被误触发。
+        if (_controller is not null)
+        {
+            HandleActiveInput(@event);
+        }
+
         GetViewport()?.SetInputAsHandled();
     }
 
@@ -73,6 +80,7 @@ public partial class GodotSplashOverlay : CanvasLayer
     public void CoverWithBackground(Color backgroundColor)
     {
         EnsureVisualTree();
+        _blockInput = true;
         _backdrop!.Color = backgroundColor;
         _backdrop.Modulate = Colors.White;
         _backdrop.Visible = true;
@@ -130,15 +138,19 @@ public partial class GodotSplashOverlay : CanvasLayer
         Action? onRevealStarting,
         CancellationToken cancellationToken)
     {
+        // 每次播放分配唯一单调递增会话版本号，确保被 ShowPreviewSlide 或新一轮 PlayAsync 顶替后，
+        // 旧任务的 finally 清理不会误伤新会话的共享控件与可见状态。
+        var sessionVersion = ++_sessionVersion;
+        using var sessionLifetime = new CancellationTokenSource();
         _controller = controller;
-        _lifetime = new CancellationTokenSource();
+        _lifetime = sessionLifetime;
         _isPlaying = true;
         _blockInput = true;
 
         var revealNotified = false;
         void NotifyRevealOnce()
         {
-            if (revealNotified)
+            if (revealNotified || _sessionVersion != sessionVersion)
             {
                 return;
             }
@@ -150,8 +162,13 @@ public partial class GodotSplashOverlay : CanvasLayer
         try
         {
             PrepareVisualsForPlayback(resolvedOptions);
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, sessionLifetime.Token);
             await RunSequenceLoopAsync(slides, controller, resolvedOptions, linked.Token).ConfigureAwait(true);
+
+            if (_sessionVersion != sessionVersion)
+            {
+                return;
+            }
 
             DetachActiveSlide();
             HideSkipHint();
@@ -167,8 +184,16 @@ public partial class GodotSplashOverlay : CanvasLayer
         }
         finally
         {
-            HideImmediately();
-            NotifyRevealOnce();
+            if (ReferenceEquals(_lifetime, sessionLifetime))
+            {
+                _lifetime = null;
+            }
+
+            if (_sessionVersion == sessionVersion)
+            {
+                HideImmediately();
+                NotifyRevealOnce();
+            }
         }
     }
 
@@ -201,6 +226,8 @@ public partial class GodotSplashOverlay : CanvasLayer
 
         EnsureVisualTree();
         CoverWithBackground(resolvedOptions.BackgroundColor);
+        // 静帧预览仅用于离线或截图观测，不拦截外部输入。
+        _blockInput = false;
         MountSlide(slides[slideIndex], invokeEntered: false);
         ApplyProgressToActiveSlide(snapshot);
 
@@ -217,6 +244,8 @@ public partial class GodotSplashOverlay : CanvasLayer
     /// </summary>
     public void HideImmediately()
     {
+        // 先推进会话版本并取消在途令牌，使被中断的 PlayAsync 立即失去共享状态所有权。
+        _sessionVersion++;
         _isPlaying = false;
         _blockInput = false;
         _controller = null;
@@ -225,12 +254,22 @@ public partial class GodotSplashOverlay : CanvasLayer
         {
             _lifetime = null;
             lifetime.Cancel();
-            lifetime.Dispose();
         }
 
-        DetachActiveSlide();
-        HideSkipHint();
+        // 即使自定义幻灯片的 OnExiting 回调抛出异常，也必须保证节点卸载、提示隐藏与底色遮罩复位全部完成。
+        try
+        {
+            DetachActiveSlide();
+        }
+        finally
+        {
+            HideSkipHint();
+            ResetBackdropVisuals();
+        }
+    }
 
+    private void ResetBackdropVisuals()
+    {
         if (_backdrop is not null && GodotObject.IsInstanceValid(_backdrop))
         {
             _backdrop.Visible = false;
@@ -355,24 +394,23 @@ public partial class GodotSplashOverlay : CanvasLayer
 
     private void DetachActiveSlide()
     {
-        if (_activeSlide is not null)
-        {
-            var exiting = _activeSlide;
-            _activeSlide = null;
-            exiting.OnExiting?.Invoke();
-        }
-
-        if (_activeSlideControl is null)
-        {
-            return;
-        }
-
+        var exiting = _activeSlide;
         var control = _activeSlideControl;
+        _activeSlide = null;
         _activeSlideControl = null;
-        if (GodotObject.IsInstanceValid(control))
+
+        // 先清空字段并在 finally 中执行节点移除与释放，避免 OnExiting 抛错导致旧控件滞留场景树。
+        try
         {
-            control.GetParent()?.RemoveChild(control);
-            control.QueueFree();
+            exiting?.OnExiting?.Invoke();
+        }
+        finally
+        {
+            if (control is not null && GodotObject.IsInstanceValid(control))
+            {
+                control.GetParent()?.RemoveChild(control);
+                control.QueueFree();
+            }
         }
     }
 
@@ -447,10 +485,12 @@ public partial class GodotSplashOverlay : CanvasLayer
         tree.ProcessFrame += OnProcessFrame;
         try
         {
+            // ConfigureAwait(true) 将异步续体固定在 Godot 主线程同步上下文中，确保后续节点属性修改线程安全。
             await frame.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
         }
         finally
         {
+            // 取消或离树时校验 SceneTree 有效性并移除信号委托，防止悬空回调泄漏。
             if (GodotObject.IsInstanceValid(tree))
             {
                 tree.ProcessFrame -= OnProcessFrame;

@@ -149,11 +149,14 @@ public sealed class SplashSequenceController
             return CurrentProgress;
         }
 
+        // 钳制单帧最大增量，防止冷启动首帧加载卡顿将首张幻灯片的淡入阶段一次性跳过。
         var remaining = _maxFrameDeltaSeconds > 0d
             ? Math.Min(deltaSeconds, _maxFrameDeltaSeconds)
             : deltaSeconds;
         ElapsedSeconds += remaining;
 
+        // 当单帧增量跨越当前阶段边界时，将剩余时间结转到下一阶段；仅在可见阶段累计 _slideVisibleElapsed，
+        // 避免 Gap 间隔拉偏幻灯片自身的归一化动画进度。
         while (remaining > 0d && !IsCompleted)
         {
             var timeLeftInPhase = _activePhaseDuration - _phaseElapsed;
@@ -282,15 +285,17 @@ public sealed class SplashSequenceController
             _fadeOutStartOpacity = 1f;
             _isSkippingCurrentFadeOut = false;
 
-            SlideEntered?.Invoke(this, new SplashSlideEnteredEventArgs(slideIndex));
-
-            if (TryEnterFirstActivePhase(slideIndex))
+            if (!TryEnterFirstActivePhase(slideIndex))
             {
-                CurrentProgress = ComputeCurrentProgress();
-                return;
+                slideIndex++;
+                continue;
             }
 
-            slideIndex++;
+            // 必须先完成新幻灯片阶段与进度快照的发布再触发 SlideEntered，确保回调内读取 CurrentProgress
+            // 或重入调用 RequestSkip 时状态一致，且外层立即返回不会覆盖回调产生的状态迁移。
+            CurrentProgress = ComputeCurrentProgress();
+            SlideEntered?.Invoke(this, new SplashSlideEnteredEventArgs(slideIndex));
+            return;
         }
 
         CompleteSequence();
@@ -385,6 +390,7 @@ public sealed class SplashSequenceController
     private void BeginAcceleratedFadeOut()
     {
         var timing = _effectiveTimings[_currentSlideIndex];
+        // 以当前真实不透明度作为快速淡出起点，避免在淡入中途跳过时透明度骤跳至 1 再回落造成闪屏。
         var currentOpacity = ComputeCurrentProgress().SlideOpacity;
         if (timing.SkipFadeOutSeconds <= 0d || currentOpacity <= 0.001f)
         {
