@@ -149,8 +149,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
                 sb,
                 model.Members,
                 model.FullEnumName,
-                options.GenerateIsDefinedFast,
-                options.GenerateIsInMethod);
+                options.GenerateIsDefinedFast);
         }
 
         if (!options.GenerateIsInMethod)
@@ -280,18 +279,12 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         StringBuilder builder,
         EquatableArray<EnumMemberEntry> members,
         string fullEnumName,
-        bool reserveIsDefinedFast,
-        bool reserveIsIn)
+        bool reserveIsDefinedFast)
     {
         var usedMethodNames = new HashSet<string>(StringComparer.Ordinal);
         if (reserveIsDefinedFast)
         {
             usedMethodNames.Add("IsDefinedFast");
-        }
-
-        if (reserveIsIn)
-        {
-            usedMethodNames.Add("IsIn");
         }
 
         var hasGeneratedMembers = false;

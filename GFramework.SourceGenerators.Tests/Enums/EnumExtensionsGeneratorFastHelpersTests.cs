@@ -131,6 +131,7 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
                 {
                     @default = 0,
                     DefinedFast = 1,
+                    In = 2,
                 }
 
                 public static class Probe
@@ -143,14 +144,15 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
                         var definedFastIsDefined = KeywordState.DefinedFast.IsDefinedFast();
                         var unknownIsDefined = !((KeywordState)99).IsDefinedFast();
                         var perMemberCheck = KeywordState.DefinedFast.IsDefinedFastValue() && !KeywordState.@default.IsDefinedFastValue();
-                        return $"{name},{parsedOk},{defaultIsDefined},{definedFastIsDefined},{unknownIsDefined},{perMemberCheck},{KeywordStateExtensions.GetValues().Length}";
+                        var inMemberCheck = KeywordState.In.IsIn() && !KeywordState.@default.IsIn();
+                        return $"{name},{parsedOk},{defaultIsDefined},{definedFastIsDefined},{unknownIsDefined},{perMemberCheck},{inMemberCheck},{KeywordStateExtensions.GetValues().Length}";
                     }
                 }
             }
             """;
 
         var result = CompileAndRunProbe(source);
-        Assert.That(result, Is.EqualTo("default,True,True,True,True,True,2"));
+        Assert.That(result, Is.EqualTo("default,True,True,True,True,True,True,3"));
     }
 
     private static string CompileAndRunProbe(string source)
