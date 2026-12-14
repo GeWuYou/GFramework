@@ -107,6 +107,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
           ['对象池', 'Object Pools', 'core/pool'],
           ['游戏文本本地化', 'Game Text Localization', 'core/localization'],
           ['应用日志', 'Application Logging', 'core/logging'],
+          ['运行时性能监控与诊断导出', 'Runtime Performance & Diagnostics', 'core/runtime-performance'],
           ['应用配置', 'Application Configuration', 'core/configuration'],
           ['宿主环境', 'Host Environment', 'core/environment']
         ]

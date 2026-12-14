@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-标准 DI 上的生命周期、同步事件、状态、资源、对象池、固定步长时钟（`FixedTimestepClock`）与协程。安装 Core 后，可在现有组合根逐项采用。需要协调启停时，使用 Architecture 与 AddComponent。
+标准 DI 上的生命周期、同步事件、状态、资源、对象池、固定步长时钟（`FixedTimestepClock`）、低消耗运行时性能监控与诊断包导出（`RuntimePerformanceMonitor` / `ZipDiagnosticBundleWriter`）以及协程。安装 Core 后，可在现有组合根逐项采用。需要协调启停时，使用 Architecture 与 AddComponent。
 
 `GFramework.Core` 会安装提供生命周期、事件、资源和结构化本地化契约的 `GFramework.Core.Abstractions`。只需要共享接口的项目可以直接引用契约包。需要枚举扩展或优先级生成时，在声明对应类型的项目中另装 `GFramework.Core.SourceGenerators`。
 
@@ -12,7 +12,7 @@
 
 ## English
 
-Lifecycle coordination, synchronous events, state, resources, pools, fixed-timestep simulation timing (`FixedTimestepClock`), and coroutines on standard DI. Install Core and adopt the services you need in an existing composition root. Use Architecture and AddComponent to coordinate startup and shutdown.
+Lifecycle coordination, synchronous events, state, resources, pools, fixed-timestep simulation timing (`FixedTimestepClock`), low-overhead runtime performance monitoring and diagnostic bundle export (`RuntimePerformanceMonitor` / `ZipDiagnosticBundleWriter`), and coroutines on standard DI. Install Core and adopt the services you need in an existing composition root. Use Architecture and AddComponent to coordinate startup and shutdown.
 
 `GFramework.Core` brings in `GFramework.Core.Abstractions` for lifecycle, event, resource, and localization contracts. Reference the contract package directly from a project that only shares interfaces. For enum extensions or generated priorities, add `GFramework.Core.SourceGenerators` to the project that declares the types.
 

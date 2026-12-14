@@ -1,0 +1,273 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+using System.IO;
+using System.Text;
+using GFramework.Core.Abstractions.Diagnostics;
+using GFramework.Core.Diagnostics;
+
+namespace GFramework.Godot.Diagnostics;
+
+/// <summary>
+///     Godot 运行时性能监控适配节点：
+///     驱动 <see cref="IRuntimePerformanceMonitor" /> 帧采样、周期拉取 <see cref="Performance" /> 引擎指标、
+///     自动在窗口失焦时抑制告警，并将告警转发至 <see cref="GD.PushWarning(string)" /> 与可选轮转日志文件。
+/// </summary>
+[ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, Performance monitors, and DisplayServer.")]
+public partial class GodotPerformanceMonitorNode : Node
+{
+    private const double DefaultGaugeIntervalSeconds = 0.5;
+    private const int DefaultMaxAlertBuffer = 400;
+    private const int DefaultMaxRetainedLogFiles = 10;
+
+    private readonly Lock _logSync = new();
+    private readonly List<string> _warningLines = new(64);
+    private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
+    private bool _subscribed;
+    private double _gaugeAccumulator;
+    private string? _sessionLogFilePath;
+
+    /// <summary>
+    ///     获取或设置底层运行时性能监控器。
+    /// </summary>
+    public IRuntimePerformanceMonitor Monitor
+    {
+        get => _monitor;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            DetachAlertSubscription();
+            _monitor = value;
+            if (IsInsideTree())
+            {
+                AttachAlertSubscription();
+                SetProcess(_monitor.Options.Enabled);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置 Godot 引擎指标轮询周期（秒），默认 <c>0.5</c> 秒。
+    /// </summary>
+    public double GaugeSampleIntervalSeconds { get; set; } = DefaultGaugeIntervalSeconds;
+
+    /// <summary>
+    ///     获取或设置可选的告警日志输出目录（物理路径）；为空时仅写入内存缓冲与引擎警告输出。
+    /// </summary>
+    public string? LogDirectoryPath { get; set; }
+
+    /// <summary>
+    ///     获取或设置是否将告警转发至 <see cref="GD.PushWarning(string)" />（默认开启）。
+    /// </summary>
+    public bool EmitGodotWarnings { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置是否在窗口失焦期间自动抑制告警（默认开启）。
+    /// </summary>
+    public bool SuppressOnFocusLoss { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置内存保留告警行上限（默认 400）。
+    /// </summary>
+    public int MaxBufferedWarningLines { get; set; } = DefaultMaxAlertBuffer;
+
+    /// <summary>
+    ///     获取或设置目录内最多保留的会话日志文件数量（默认 10）。
+    /// </summary>
+    public int MaxRetainedLogFiles { get; set; } = DefaultMaxRetainedLogFiles;
+
+    /// <inheritdoc />
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+        AttachAlertSubscription();
+        SetProcess(_monitor.Options.Enabled);
+    }
+
+    /// <inheritdoc />
+    public override void _ExitTree()
+    {
+        DetachAlertSubscription();
+    }
+
+    /// <inheritdoc />
+    public override void _Notification(int what)
+    {
+        if (!SuppressOnFocusLoss)
+        {
+            return;
+        }
+
+        if (what == (int)MainLoop.NotificationApplicationFocusOut)
+        {
+            _monitor.Suppress("focus_loss");
+        }
+        else if (what == (int)MainLoop.NotificationApplicationFocusIn)
+        {
+            _monitor.Resume("focus_loss");
+        }
+    }
+
+    /// <inheritdoc />
+    public override void _Process(double delta)
+    {
+        if (!_monitor.Options.Enabled)
+        {
+            SetProcess(false);
+            return;
+        }
+
+        _monitor.RecordFrame(delta);
+        _gaugeAccumulator += delta;
+        var interval = GaugeSampleIntervalSeconds > 0.05 ? GaugeSampleIntervalSeconds : DefaultGaugeIntervalSeconds;
+        if (_gaugeAccumulator >= interval)
+        {
+            _gaugeAccumulator = 0.0;
+            SampleEngineGauges();
+        }
+    }
+
+    /// <summary>
+    ///     同步配置更新并按需启停 <c>_Process</c> 轮询。
+    /// </summary>
+    /// <param name="configure">配置修改回调。</param>
+    public void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)
+    {
+        _monitor.Configure(configure);
+        SetProcess(_monitor.Options.Enabled);
+    }
+
+    /// <summary>
+    ///     立即采样 Godot 引擎指标并返回最新性能快照。
+    /// </summary>
+    /// <returns>最新性能快照。</returns>
+    public RuntimePerformanceSnapshot CaptureSnapshotWithEngineGauges()
+    {
+        SampleEngineGauges();
+        return _monitor.CaptureSnapshot();
+    }
+
+    /// <summary>
+    ///     获取当前会话缓冲的告警日志行副本。
+    /// </summary>
+    /// <returns>告警日志行只读列表。</returns>
+    public IReadOnlyList<string> GetBufferedWarningLines()
+    {
+        lock (_logSync)
+        {
+            return _warningLines.ToArray();
+        }
+    }
+
+    /// <summary>
+    ///     立即从 Godot <see cref="Performance" /> 拉取标准引擎指标。
+    /// </summary>
+    public void SampleEngineGauges()
+    {
+        _monitor.SetGauge("time.process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
+        _monitor.SetGauge("time.physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
+        _monitor.SetGauge("render.draw_calls", Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame));
+        _monitor.SetGauge("render.primitives", Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame));
+        _monitor.SetGauge("godot.objects", Performance.GetMonitor(Performance.Monitor.ObjectCount));
+        _monitor.SetGauge("godot.nodes", Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
+        _monitor.SetGauge("memory.static_bytes", Performance.GetMonitor(Performance.Monitor.MemoryStatic));
+    }
+
+    private void AttachAlertSubscription()
+    {
+        if (_subscribed)
+        {
+            return;
+        }
+
+        _monitor.AlertRaised += OnAlertRaised;
+        _subscribed = true;
+    }
+
+    private void DetachAlertSubscription()
+    {
+        if (!_subscribed)
+        {
+            return;
+        }
+
+        _monitor.AlertRaised -= OnAlertRaised;
+        _subscribed = false;
+    }
+
+    private void OnAlertRaised(object? sender, PerformanceAlertEventArgs e)
+    {
+        var alert = e.Alert;
+        var snapshot = _monitor.CaptureSnapshot();
+        var line = RuntimePerformanceMonitor.FormatAlertLine(alert, snapshot);
+
+        lock (_logSync)
+        {
+            var limit = Math.Max(16, MaxBufferedWarningLines);
+            if (_warningLines.Count >= limit)
+            {
+                _warningLines.RemoveAt(0);
+            }
+
+            _warningLines.Add(line);
+        }
+
+        if (!_monitor.Options.AutoLogWarnings)
+        {
+            return;
+        }
+
+        if (EmitGodotWarnings)
+        {
+            GD.PushWarning(line);
+        }
+
+        if (!string.IsNullOrWhiteSpace(LogDirectoryPath))
+        {
+            AppendSessionLogLine(LogDirectoryPath!, line);
+        }
+    }
+
+    private void AppendSessionLogLine(string directory, string line)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(_sessionLogFilePath))
+            {
+                Directory.CreateDirectory(directory);
+                PruneOldLogs(directory, Math.Max(1, MaxRetainedLogFiles));
+                _sessionLogFilePath = Path.Combine(directory, $"perf_session_{DateTime.UtcNow:yyyyMMdd_HHmmss}.log");
+            }
+
+            File.AppendAllText(_sessionLogFilePath, line + System.Environment.NewLine, Encoding.UTF8);
+        }
+        catch (IOException)
+        {
+            // 文件落盘失败不中断游戏主循环。
+        }
+    }
+
+    private static void PruneOldLogs(string directory, int maxFiles)
+    {
+        try
+        {
+            var files = Directory.GetFiles(directory, "perf_session_*.log");
+            if (files.Length < maxFiles)
+            {
+                return;
+            }
+
+            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            var removeCount = files.Length - maxFiles + 1;
+            for (var i = 0; i < removeCount; i++)
+            {
+                File.Delete(files[i]);
+            }
+        }
+        catch (IOException)
+        {
+            // 忽略轮转清理异常。
+        }
+    }
+}
