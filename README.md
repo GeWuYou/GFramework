@@ -15,7 +15,7 @@ GFramework 是面向 C# 游戏开发与 Godot 4.8 .NET 的模块化开源框架�
 
 - **核心基座**：`GeWuYou.GFramework.Core`（生命周期、事件、状态机、协程、资源租约）、`GeWuYou.GFramework.Cqrs`（请求、通知、流管道）与对应 `.Abstractions` 契约包。
 - **游戏业务与独立规则包**：`GeWuYou.GFramework.Game`（YAML/Schema 配置、内容包、代码模组、版本化存档、场景与 UI 路由）以及零引擎依赖的 `Gameplay.Stats`、`Gameplay.Timing`、`Gameplay.Grid`、`Gameplay.Common`。
-- **宿主与联机适配**：`GeWuYou.GFramework.Godot`（Godot 4.8 / `net10.0`）、`GeWuYou.GFramework.Ecs.Arch`、`GeWuYou.GFramework.Networking`、`GeWuYou.GFramework.Godot.Networking`、`GeWuYou.GFramework.Networking.Steam`。
+- **宿主与联机适配**：`GeWuYou.GFramework.Godot`（Godot 4.8 / `net10.0`）、`GeWuYou.GFramework.Godot.Vfx`、`GeWuYou.GFramework.Ecs.Arch`、`GeWuYou.GFramework.Networking`、`GeWuYou.GFramework.Godot.Networking`、`GeWuYou.GFramework.Networking.Steam`。
 - **编译期与开发工具**：各模块 `.SourceGenerators`、`GeWuYou.GFramework.Analyzers`、VS Code 配置扩展与 `gframework-game-tools`。
 
 ### 快速起步
@@ -43,7 +43,7 @@ GFramework is a modular open-source C# framework for games and Godot 4.8 .NET pr
 
 - **Core foundation**: `GeWuYou.GFramework.Core` (lifecycle, events, state machines, coroutines, resource leases), `GeWuYou.GFramework.Cqrs` (requests, notifications, streams), and `.Abstractions` contract packages.
 - **Game systems & standalone rules**: `GeWuYou.GFramework.Game` (YAML/Schema configuration, content packs, code mods, versioned saves, scene & UI routing) plus zero-engine-dependency `Gameplay.Stats`, `Gameplay.Timing`, `Gameplay.Grid`, and `Gameplay.Common`.
-- **Host & networking adapters**: `GeWuYou.GFramework.Godot` (Godot 4.8 / `net10.0`), `GeWuYou.GFramework.Ecs.Arch`, `GeWuYou.GFramework.Networking`, `GeWuYou.GFramework.Godot.Networking`, and `GeWuYou.GFramework.Networking.Steam`.
+- **Host & networking adapters**: `GeWuYou.GFramework.Godot` (Godot 4.8 / `net10.0`), `GeWuYou.GFramework.Godot.Vfx`, `GeWuYou.GFramework.Ecs.Arch`, `GeWuYou.GFramework.Networking`, `GeWuYou.GFramework.Godot.Networking`, and `GeWuYou.GFramework.Networking.Steam`.
 - **Compile-time & developer tools**: Per-module `.SourceGenerators`, `GeWuYou.GFramework.Analyzers`, the VS Code configuration extension, and `gframework-game-tools`.
 
 ### Quick Install

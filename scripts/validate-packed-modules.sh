@@ -42,6 +42,7 @@ expected_packages=(
   "GeWuYou.GFramework.Godot"
   "GeWuYou.GFramework.Godot.Networking"
   "GeWuYou.GFramework.Godot.SourceGenerators"
+  "GeWuYou.GFramework.Godot.Vfx"
   "GeWuYou.GFramework.Networking"
   "GeWuYou.GFramework.Networking.Abstractions"
   "GeWuYou.GFramework.Networking.Steam"

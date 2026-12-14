@@ -14,6 +14,7 @@ difficulty: "beginner"
 ::: info Package & Target Framework Requirements
 - **`GeWuYou.GFramework.Godot`** targets **`net10.0`** and pairs with **Godot 4.8 .NET** (`GodotSharp`).
 - **`GeWuYou.GFramework.Godot.Networking`** also targets **`net10.0`** for standalone Godot ENet peer transport without mutating `SceneTree` multiplayer state.
+- **`GeWuYou.GFramework.Godot.Vfx`** also targets **`net10.0`** as an opt-in package for sprite-sheet manifests, act beat choreography, hitstop/camera-trauma, budgeted VFX pools, and `gl_compatibility` shaders.
 - Non-Godot core packages (`GeWuYou.GFramework.Core`, `GeWuYou.GFramework.Game`, etc.) multi-target `net8.0;net9.0;net10.0`, so your pure domain and unit test projects remain completely free of Godot dependencies.
 :::
 
@@ -49,6 +50,7 @@ Choose the guide matching the subsystem you are integrating:
 | Scene routing & splash | [Mount Godot scenes](./scene.md) | `GodotSceneRegistry`, `GodotSceneFactory`, `GodotSceneTransitionCurtain`, `GodotSplashOverlay` |
 | Input & rebinding | [Adapt Godot InputMap](./input.md) | `GodotInputBindingStore`, `InputRebindOptions`, `GodotInputBindingsSettings` |
 | Settings, audio & localization | [Apply Godot settings](./setting.md) · [Audio service & procedural SFX](./audio.md) | `GodotSettings`, `GodotAudioService`, `AudioCueCatalog`, `ProceduralPcmSynth`, `GodotLocalizationService` |
+| VFX, choreography & shaders | [VFX, choreography & shaders](./vfx.md) | `SpriteSheetManifestParser`, `ActTimelinePlayer`, `HitstopController`, `CameraTraumaController`, `VfxBudgetPool`, `GodotVfxService`, `GodotVisualShaders` |
 | Storage & diagnostics | [Godot storage paths](./storage.md) | `GodotFileStorage`, `StorageSnapshot`, `res://` vs `user://` |
 | Resources & asset cache | [Load Godot resources](./resource.md) | `GodotResourceRepository<TKey, TResource>`, `GodotAssetCache` |
 | Pause & signals | [Pause](./pause.md) · [Signals](./signal.md) | `GodotPauseHandler`, `SignalFluentExtensions`, `SignalBuilder` |
