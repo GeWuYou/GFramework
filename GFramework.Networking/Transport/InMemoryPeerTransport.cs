@@ -137,6 +137,9 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     /// <inheritdoc />
     public event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
+    /// <inheritdoc />
+    public event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
+
     /// <summary>
     ///     在主机模式下调整可接纳的客户端上限。
     /// </summary>
@@ -188,7 +191,18 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
                 return;
             }
 
-            var clientBytes = _hub.Codec.Encode(envelope);
+            if (!_hub.Codec.TryEncode(envelope, out var clientBytes, out var clientError))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(
+                        NetworkingConstants.HostPeerId,
+                        0,
+                        reliable,
+                        clientError ?? "encode_failed"));
+                return;
+            }
+
             _hub.SendFromClient(this, clientBytes);
             return;
         }
@@ -208,7 +222,18 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
             return;
         }
 
-        var hostBytes = _hub.Codec.Encode(envelope);
+        if (!_hub.Codec.TryEncode(envelope, out var hostBytes, out var hostError))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    targetPeerId,
+                    0,
+                    reliable,
+                    hostError ?? "encode_failed"));
+            return;
+        }
+
         _hub.SendFromHost(targetPeerId, hostBytes);
     }
 

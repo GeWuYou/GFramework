@@ -375,6 +375,69 @@ public sealed class SteamPeerTransportTests
         Assert.That(backendHost.ClosedConnections, Has.Some.Matches<(uint Connection, string Reason)>(x => x.Connection == 10u));
     }
 
+    [Test]
+    public void SendShouldReportPacketSendFailedWithoutThrowingOnOversizedPayloadAndPropagateBackendErrorCode()
+    {
+        var limitedCodec = new DelegatePacketCodec<string>(
+            value => Encoding.UTF8.GetBytes(value),
+            TryDecodeUtf8,
+            maxPayloadBytes: 12);
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        var options = new SteamPeerTransportOptions
+        {
+            SendBufferSizeBytes = 2 * 1024 * 1024,
+            SendRateMinBytesPerSecond = 256 * 1024,
+            SendRateMaxBytesPerSecond = 2 * 1024 * 1024,
+        };
+        using var host = new SteamPeerTransport<string>(limitedCodec, backendHost, options);
+        using var client = new SteamPeerTransport<string>(limitedCodec, backendClient, options);
+
+        Assert.That(backendHost.ConfiguredSocketOptions, Is.EqualTo(new SteamSocketConfigOptions(
+            2 * 1024 * 1024,
+            256 * 1024,
+            2 * 1024 * 1024)));
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
+
+        var hostFailures = new List<PeerPacketSendFailedEventArgs>();
+        var clientFailures = new List<PeerPacketSendFailedEventArgs>();
+        host.PacketSendFailed += (_, e) => hostFailures.Add(e);
+        client.PacketSendFailed += (_, e) => clientFailures.Add(e);
+
+        Assert.That(() => host.Send("oversized-host-payload"), Throws.Nothing);
+        Assert.That(() => client.Send("oversized-client-payload"), Throws.Nothing);
+        Assert.That(hostFailures, Has.Count.EqualTo(1));
+        Assert.That(hostFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+        Assert.That(clientFailures, Has.Count.EqualTo(1));
+        Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+
+        backendHost.RejectSends = true;
+        backendHost.SendRejectErrorCode = "steam_limit_exceeded";
+        host.Send("ok", targetPeerId: 2, reliable: true);
+        Assert.That(hostFailures, Has.Count.EqualTo(2));
+        Assert.That(hostFailures[1].TargetPeerId, Is.EqualTo(2));
+        Assert.That(hostFailures[1].ErrorCode, Is.EqualTo("steam_limit_exceeded"));
+    }
+
+    [Test]
+    public void OptionsShouldRejectInvalidSocketConfigBounds()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { SendBufferSizeBytes = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { SendRateMinBytesPerSecond = -1 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { SendRateMaxBytesPerSecond = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions
+            {
+                SendRateMinBytesPerSecond = 1024 * 1024,
+                SendRateMaxBytesPerSecond = 512 * 1024,
+            }));
+    }
+
     private static void ConnectPair(
         SteamPeerTransport<string> host,
         FakeSteamSocketsBackend backendHost,
@@ -408,6 +471,14 @@ public sealed class SteamPeerTransportTests
         internal bool RejectSends
         {
             get; set;
+        }
+        internal string? SendRejectErrorCode
+        {
+            get; set;
+        }
+        internal SteamSocketConfigOptions ConfiguredSocketOptions
+        {
+            get; private set;
         }
         internal bool Disposed
         {
@@ -455,14 +526,26 @@ public sealed class SteamPeerTransportTests
             ClosedConnections.Add((connection, debugReason));
         }
 
+        public void ConfigureSocketOptions(SteamSocketConfigOptions options)
+        {
+            ConfiguredSocketOptions = options;
+        }
+
         public bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)
+        {
+            return TrySendMessage(connection, payload, reliable, out _);
+        }
+
+        public bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)
         {
             if (RejectSends)
             {
+                errorCode = SendRejectErrorCode ?? "send_rejected";
                 return false;
             }
 
             SentMessages.Add((connection, payload.ToArray(), reliable));
+            errorCode = null;
             return true;
         }
 

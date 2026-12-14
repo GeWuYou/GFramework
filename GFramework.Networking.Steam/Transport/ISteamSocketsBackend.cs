@@ -58,6 +58,34 @@ public interface ISteamSocketsBackend : IDisposable
     bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable);
 
     /// <summary>
+    ///     尝试向指定连接发送一条原始字节载荷，并在失败时输出机器可读的底层错误码。
+    /// </summary>
+    /// <param name="connection">目标连接句柄。</param>
+    /// <param name="payload">待发送载荷字节切片。</param>
+    /// <param name="reliable">是否按可靠有序模式发送。</param>
+    /// <param name="errorCode">发送失败时输出的规范错误码；成功时为 <see langword="null" />。</param>
+    /// <returns>压入底层发送队列成功返回 <see langword="true" />。</returns>
+    bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)
+    {
+        if (SendMessage(connection, payload, reliable))
+        {
+            errorCode = null;
+            return true;
+        }
+
+        errorCode = "send_rejected";
+        return false;
+    }
+
+    /// <summary>
+    ///     配置后续创建监听套接字或发起出站连接时应用的可选底层 SDR 传输参数。
+    /// </summary>
+    /// <param name="options">底层套接字缓冲区与发送速率配置。</param>
+    void ConfigureSocketOptions(SteamSocketConfigOptions options)
+    {
+    }
+
+    /// <summary>
     ///     立即冲刷指定连接上缓冲的出站报文。
     /// </summary>
     /// <param name="connection">目标连接句柄。</param>

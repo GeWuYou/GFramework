@@ -102,4 +102,32 @@ public sealed class InMemoryPeerTransportHubTests
         orphanClient.Poll();
         Assert.That(decodeError, Is.EqualTo("malformed_json"));
     }
+
+    [Test]
+    public void SendReportsPacketSendFailedInsteadOfThrowingWhenPayloadExceedsCodecLimit()
+    {
+        var codec = new JsonPacketCodec<TestPacketEnvelope>(
+            TestPacketJsonContext.Default.TestPacketEnvelope,
+            maxPayloadBytes: 32);
+        var hub = new InMemoryPeerTransportHub<TestPacketEnvelope>(codec);
+        using IPeerTransport<TestPacketEnvelope> host = hub.CreateHost(maxClients: 2);
+        using IPeerTransport<TestPacketEnvelope> client = hub.CreateClient();
+        host.Poll();
+        client.Poll();
+
+        var hostFailures = new List<PeerPacketSendFailedEventArgs>();
+        var clientFailures = new List<PeerPacketSendFailedEventArgs>();
+        host.PacketSendFailed += (_, e) => hostFailures.Add(e);
+        client.PacketSendFailed += (_, e) => clientFailures.Add(e);
+
+        var oversized = new TestPacketEnvelope(new string('z', 64), 1);
+        Assert.That(() => host.Send(oversized), Throws.Nothing);
+        Assert.That(() => client.Send(oversized), Throws.Nothing);
+
+        Assert.That(hostFailures, Has.Count.EqualTo(1));
+        Assert.That(hostFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+        Assert.That(clientFailures, Has.Count.EqualTo(1));
+        Assert.That(clientFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+        Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+    }
 }

@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Steamworks;
 
@@ -23,6 +26,7 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     private readonly Action<SteamworksSocketsBackend>? _onDisposed = onDisposed;
     private readonly ConcurrentQueue<SteamSocketEvent> _events = new();
     private readonly IntPtr[] _receiveBuffer = new IntPtr[64];
+    private SteamSocketConfigOptions _socketConfig;
     private bool _disposed;
 
     /// <summary>
@@ -38,9 +42,19 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     }
 
     /// <inheritdoc />
+    public void ConfigureSocketOptions(SteamSocketConfigOptions options)
+    {
+        _socketConfig = options;
+    }
+
+    /// <inheritdoc />
     public uint CreateListenSocket(int virtualPort)
     {
-        return SteamNetworkingSockets.CreateListenSocketP2P(virtualPort, 0, pOptions: null).m_HSteamListenSocket;
+        var nativeOptions = BuildNativeSocketConfig();
+        return SteamNetworkingSockets.CreateListenSocketP2P(
+            virtualPort,
+            nativeOptions?.Length ?? 0,
+            pOptions: nativeOptions).m_HSteamListenSocket;
     }
 
     /// <inheritdoc />
@@ -57,7 +71,12 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     {
         var identity = new SteamNetworkingIdentity();
         identity.SetSteamID64(remoteSteamId);
-        return SteamNetworkingSockets.ConnectP2P(ref identity, virtualPort, 0, pOptions: null).m_HSteamNetConnection;
+        var nativeOptions = BuildNativeSocketConfig();
+        return SteamNetworkingSockets.ConnectP2P(
+            ref identity,
+            virtualPort,
+            nativeOptions?.Length ?? 0,
+            pOptions: nativeOptions).m_HSteamNetConnection;
     }
 
     /// <inheritdoc />
@@ -83,30 +102,112 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     /// <inheritdoc />
     public bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)
     {
+        return TrySendMessage(connection, payload, reliable, out _);
+    }
+
+    /// <inheritdoc />
+    public bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)
+    {
         if (connection == 0 || payload.IsEmpty)
         {
+            errorCode = connection == 0 ? "invalid_connection" : "empty_payload";
             return false;
         }
 
-        var buffer = payload.ToArray();
+        // 通过共享字节池租借临时缓冲区固定给原生接口，避免高频多对等体广播触发 LOH 分配风暴。
+        var rented = ArrayPool<byte>.Shared.Rent(payload.Length);
         var flags = reliable
             ? Constants.k_nSteamNetworkingSend_Reliable
             : Constants.k_nSteamNetworkingSend_UnreliableNoNagle;
-        var handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+        GCHandle handle = default;
         try
         {
+            payload.CopyTo(rented);
+            handle = GCHandle.Alloc(rented, GCHandleType.Pinned);
             var result = SteamNetworkingSockets.SendMessageToConnection(
                 new HSteamNetConnection(connection),
                 handle.AddrOfPinnedObject(),
-                (uint)buffer.Length,
+                (uint)payload.Length,
                 flags,
                 out _);
-            return result == EResult.k_EResultOK;
+            if (result == EResult.k_EResultOK)
+            {
+                errorCode = null;
+                return true;
+            }
+
+            errorCode = MapSendErrorCode(result);
+            return false;
         }
         finally
         {
-            handle.Free();
+            if (handle.IsAllocated)
+            {
+                handle.Free();
+            }
+
+            ArrayPool<byte>.Shared.Return(rented);
         }
+    }
+
+    private SteamNetworkingConfigValue_t[]? BuildNativeSocketConfig()
+    {
+        if (!_socketConfig.HasAnyOption)
+        {
+            return null;
+        }
+
+        var options = new List<SteamNetworkingConfigValue_t>(3);
+        if (_socketConfig.SendBufferSizeBytes is { } sendBufferSize)
+        {
+            options.Add(CreateInt32Option(
+                ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendBufferSize,
+                sendBufferSize));
+        }
+
+        if (_socketConfig.SendRateMinBytesPerSecond is { } sendRateMin)
+        {
+            options.Add(CreateInt32Option(
+                ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMin,
+                sendRateMin));
+        }
+
+        if (_socketConfig.SendRateMaxBytesPerSecond is { } sendRateMax)
+        {
+            options.Add(CreateInt32Option(
+                ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax,
+                sendRateMax));
+        }
+
+        return options.ToArray();
+    }
+
+    private static SteamNetworkingConfigValue_t CreateInt32Option(
+        ESteamNetworkingConfigValue key,
+        int value)
+    {
+        return new SteamNetworkingConfigValue_t
+        {
+            m_eValue = key,
+            m_eDataType = ESteamNetworkingConfigDataType.k_ESteamNetworkingConfig_Int32,
+            m_val = new SteamNetworkingConfigValue_t.OptionValue
+            {
+                m_int32 = value,
+            },
+        };
+    }
+
+    private static string MapSendErrorCode(EResult result)
+    {
+        return result switch
+        {
+            EResult.k_EResultLimitExceeded => "steam_limit_exceeded",
+            EResult.k_EResultInvalidState => "steam_invalid_state",
+            EResult.k_EResultNoConnection => "steam_no_connection",
+            EResult.k_EResultInvalidParam => "steam_invalid_param",
+            EResult.k_EResultIgnored => "steam_ignored",
+            _ => string.Create(CultureInfo.InvariantCulture, $"steam_error_{(int)result}"),
+        };
     }
 
     /// <inheritdoc />

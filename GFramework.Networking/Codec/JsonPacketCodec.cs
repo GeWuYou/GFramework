@@ -75,6 +75,33 @@ public sealed class JsonPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
     }
 
     /// <inheritdoc />
+    public bool TryEncode(
+        TEnvelope envelope,
+        [NotNullWhen(true)] out byte[]? payload,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(envelope, _typeInfo);
+        if (bytes.Length == 0)
+        {
+            payload = null;
+            error = "empty_payload";
+            return false;
+        }
+
+        if (bytes.Length > MaxPayloadBytes)
+        {
+            payload = null;
+            error = "payload_too_large";
+            return false;
+        }
+
+        payload = bytes;
+        error = null;
+        return true;
+    }
+
+    /// <inheritdoc />
     public bool TryDecode(
         ReadOnlySpan<byte> payload,
         [NotNullWhen(true)] out TEnvelope? envelope,

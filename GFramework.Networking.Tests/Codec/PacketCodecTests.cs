@@ -57,6 +57,12 @@ public sealed class PacketCodecTests
 
         Assert.That(codec.TryDecode("null"u8, out _, out var nullError), Is.False);
         Assert.That(nullError, Is.EqualTo("invalid_envelope"));
+
+        Assert.That(
+            codec.TryEncode(new TestPacketEnvelope(new string('a', 64), 1), out var failedPayload, out var encodeError),
+            Is.False);
+        Assert.That(failedPayload, Is.Null);
+        Assert.That(encodeError, Is.EqualTo("payload_too_large"));
     }
 
     [Test]
@@ -72,6 +78,12 @@ public sealed class PacketCodecTests
         Assert.That(decoded, Is.EqualTo("ping"));
         Assert.That(error, Is.Null);
         Assert.That(() => codec.Encode("123456789"), Throws.InvalidOperationException);
+        Assert.That(codec.TryEncode("123456789", out var oversizedPayload, out var encodeError), Is.False);
+        Assert.That(oversizedPayload, Is.Null);
+        Assert.That(encodeError, Is.EqualTo("payload_too_large"));
+        Assert.That(codec.TryEncode(string.Empty, out var emptyPayload, out var emptyError), Is.False);
+        Assert.That(emptyPayload, Is.Null);
+        Assert.That(emptyError, Is.EqualTo("empty_payload"));
         Assert.That(codec.TryDecode(new byte[9], out _, out var sizeError), Is.False);
         Assert.That(sizeError, Is.EqualTo("invalid_payload_size"));
     }

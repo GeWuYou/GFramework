@@ -98,6 +98,11 @@ public interface IPeerTransport<TEnvelope> : IDisposable
     event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
     /// <summary>
+    ///     当单个出站报文编码超限或被底层传输拒绝发送时触发，避免直接以未处理异常打断宿主轮询主循环。
+    /// </summary>
+    event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
+
+    /// <summary>
     ///     轮询底层网络事件并派发所有已到达报文；建议在主循环每帧或每固定步调用。
     /// </summary>
     /// <param name="deltaSeconds">自上次轮询以来经过的秒数，用于计算客户端建连超时。</param>
