@@ -14,7 +14,7 @@ difficulty: "beginner"
 
 # Godot 项目元数据生成器 {#overview}
 
-Godot 项目元数据生成器在编译期解析 Godot 工程的 `project.godot` 文件，为 `[autoload]` 单例与 `[input]` 动作名生成强类型 C# 入口，避免查找 AutoLoad 或绑定 `InputMap` 动作时因字符串拼写错误在运行时失败。
+Godot 项目元数据生成器在编译期解析 Godot 工程的 `project.godot`（以及可选的 `AudioBusLayout` `.tres` 资源），为 `[autoload]` 单例、`[input]` 动作名、`[layer_names]` 图层编号/位掩码与音频总线名生成强类型 C# 入口，避免查找 AutoLoad、物理层、音频总线或绑定 `InputMap` 动作时因字符串拼写错误在运行时失败。
 
 ## 安装与 MSBuild 配置 {#install}
 
@@ -104,6 +104,25 @@ public static partial class InputActions
     public const string MoveLeft = "move_left";
     public const string Jump = "jump";
 }
+
+// LayerNames（从 project.godot [layer_names] 自动生成）
+public static partial class LayerNames
+{
+    public static partial class Physics2D
+    {
+        public const string World = "World";
+        public const int WorldLayer = 1;
+        public const uint WorldMask = 1u;
+    }
+}
+
+// AudioBuses（将 default_bus_layout.tres 加入 AdditionalFiles 时生成）
+public static partial class AudioBuses
+{
+    public const string Master = "Master";
+    public const string Music = "Music";
+    public static global::System.Collections.Generic.IReadOnlyList<string> All { get; } = [Master, Music];
+}
 ```
 
 在[适配 Godot InputMap](../godot/input.md) 时直接引用 `InputActions` 常量；若代码可能在无活跃 `SceneTree` 的环境（如单元测试或工具脚本）中执行，请优先使用 `AutoLoads.TryGetAudioHub(out var hub)`。
@@ -136,6 +155,8 @@ public static partial class InputActions
 | `GF_Godot_Project_004` | Warning | 多个 Input Action 名称归一化为同一个 C# 标识符，已追加稳定数字后缀 | 重命名冲突的动作键以消除歧义 |
 | `GF_Godot_Project_005` | Warning | `project.godot` 中存在重复的 `[autoload]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
 | `GF_Godot_Project_006` | Warning | `project.godot` 中存在重复的 `[input]` 条目，仅采用第一条 | 清理 `project.godot` 中的重复项 |
+| `GF_Godot_Project_007` | Warning | 同一 `[layer_names]` 分类下多个图层名称归一化为同一标识符，已追加稳定数字后缀 | 重命名图层以消除歧义 |
+| `GF_Godot_Project_008` | Warning | 多个音频总线名称归一化为同一标识符，已追加稳定数字后缀 | 重命名音频总线以消除歧义 |
 
 ## 相关文档 {#related}
 

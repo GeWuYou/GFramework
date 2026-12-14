@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Immutable;
+using System.Globalization;
 using GFramework.Core.SourceGenerators.Abstractions.Enums;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
@@ -53,32 +54,40 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
                 string.Empty,
                 string.Empty,
                 NamespaceName: null,
-                EquatableArray<string>.Empty,
-                GenerateIsMethods: false,
-                GenerateIsInMethod: false,
+                EquatableArray<EnumMemberEntry>.Empty,
+                new EnumGenerationOptions(
+                    GenerateIsMethods: false,
+                    GenerateIsInMethod: false,
+                    GenerateFastIsInOverloads: false,
+                    GenerateToStringFast: false,
+                    GenerateTryParseFast: false,
+                    GenerateIsDefinedFast: false,
+                    GenerateDefinedValues: false),
                 DiagnosticInfo.Create(CommonDiagnostics.ClassMustBePartial, syntax.Identifier.GetLocation(), symbol.Name));
         }
 
-        var (generateIsMethods, generateIsInMethod) = GetGenerationOptions(attr);
+        var options = GetGenerationOptions(attr);
         var ns = symbol.ContainingNamespace.IsGlobalNamespace
             ? null
             : symbol.ContainingNamespace.ToDisplayString();
 
         var members = symbol.GetMembers();
-        var memberNames = ImmutableArray.CreateBuilder<string>(members.Length);
+        var memberEntries = ImmutableArray.CreateBuilder<EnumMemberEntry>(members.Length);
         foreach (var member in members)
         {
-            if (member is IFieldSymbol { ConstantValue: not null } field)
-                memberNames.Add(field.Name);
+            if (member is IFieldSymbol { ConstantValue: { } constantValue } field)
+            {
+                var constantKey = Convert.ToString(constantValue, CultureInfo.InvariantCulture) ?? field.Name;
+                memberEntries.Add(new EnumMemberEntry(field.Name, constantKey));
+            }
         }
 
         return new EnumExtensionsModel(
             symbol.Name,
             symbol.ToDisplayString(),
             ns,
-            new EquatableArray<string>(memberNames.ToImmutable()),
-            generateIsMethods,
-            generateIsInMethod,
+            new EquatableArray<EnumMemberEntry>(memberEntries.ToImmutable()),
+            options,
             Diagnostic: null);
     }
 
@@ -117,28 +126,10 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         sb.Append("    public static partial class ").Append(model.EnumName).AppendLine("Extensions");
         sb.AppendLine("    {");
 
-        // 两个生成开关是彼此独立的契约，需要分别控制输出，并保持空行布局稳定，便于快照精确回归。
+        // 各个生成开关彼此独立，默认仅启用 IsXxx 与 IsIn(params T[]) 以保持既有快照输出字节级稳定。
         var hasGeneratedMembers = false;
-
-        if (model.GenerateIsMethods)
-        {
-            hasGeneratedMembers = AppendIsMethods(
-                sb,
-                model.MemberNames,
-                model.FullEnumName);
-        }
-
-        if (model.GenerateIsInMethod)
-        {
-            if (hasGeneratedMembers)
-            {
-                sb.AppendLine();
-            }
-
-            AppendIsInMethod(
-                sb,
-                model.FullEnumName);
-        }
+        AppendPrimaryMethods(sb, model, ref hasGeneratedMembers);
+        AppendFastHelperMethods(sb, model, ref hasGeneratedMembers);
 
         sb.AppendLine("    }");
         sb.AppendLine("}"); // namespace
@@ -146,22 +137,113 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         return sb.ToString();
     }
 
+    private static void AppendPrimaryMethods(
+        StringBuilder sb,
+        EnumExtensionsModel model,
+        ref bool hasGeneratedMembers)
+    {
+        var options = model.Options;
+        if (options.GenerateIsMethods)
+        {
+            hasGeneratedMembers = AppendIsMethods(
+                sb,
+                model.Members,
+                model.FullEnumName);
+        }
+
+        if (!options.GenerateIsInMethod)
+            return;
+
+        AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
+        AppendIsInMethod(sb, model.FullEnumName);
+
+        if (options.GenerateFastIsInOverloads)
+        {
+            AppendFastIsInOverloads(sb, model.FullEnumName);
+        }
+    }
+
+    private static void AppendFastHelperMethods(
+        StringBuilder sb,
+        EnumExtensionsModel model,
+        ref bool hasGeneratedMembers)
+    {
+        var options = model.Options;
+        if (options.GenerateToStringFast)
+        {
+            AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
+            AppendToStringFastMethod(sb, model.Members, model.FullEnumName);
+        }
+
+        if (options.GenerateTryParseFast)
+        {
+            AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
+            AppendTryParseFastMethods(sb, model.Members, model.FullEnumName);
+        }
+
+        if (options.GenerateIsDefinedFast)
+        {
+            AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
+            AppendIsDefinedFastMethod(sb, model.Members, model.FullEnumName);
+        }
+
+        if (options.GenerateDefinedValues)
+        {
+            AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
+            AppendDefinedValuesMembers(sb, model.Members, model.FullEnumName);
+        }
+    }
+
+    private static void AppendSectionBreakIfNeeded(StringBuilder builder, ref bool hasGeneratedMembers)
+    {
+        if (hasGeneratedMembers)
+        {
+            builder.AppendLine();
+        }
+
+        hasGeneratedMembers = true;
+    }
+
     /// <summary>
     ///     读取枚举扩展生成选项，并在属性未显式指定时回退到契约默认值。
     /// </summary>
     /// <param name="attribute">待分析的特性数据。</param>
-    /// <returns>包含各个生成开关的选项元组。</returns>
-    private static (bool GenerateIsMethods, bool GenerateIsInMethod) GetGenerationOptions(AttributeData attribute)
+    /// <returns>包含各个生成开关的配置模型。</returns>
+    private static EnumGenerationOptions GetGenerationOptions(AttributeData attribute)
     {
-        return (
-            GetNamedBooleanArgument(
+        var generateIsMethods = GetNamedBooleanArgument(
+            attribute,
+            nameof(GenerateEnumExtensionsAttribute.GenerateIsMethods),
+            defaultValue: true);
+        var generateIsInMethod = GetNamedBooleanArgument(
+            attribute,
+            nameof(GenerateEnumExtensionsAttribute.GenerateIsInMethod),
+            defaultValue: true);
+        var generateFastHelpers = GetNamedBooleanArgument(
+            attribute,
+            nameof(GenerateEnumExtensionsAttribute.GenerateFastHelpers),
+            defaultValue: false);
+
+        return new EnumGenerationOptions(
+            generateIsMethods,
+            generateIsInMethod,
+            GenerateFastIsInOverloads: generateFastHelpers,
+            GenerateToStringFast: GetNamedBooleanArgument(
                 attribute,
-                nameof(GenerateEnumExtensionsAttribute.GenerateIsMethods),
-                defaultValue: true),
-            GetNamedBooleanArgument(
+                nameof(GenerateEnumExtensionsAttribute.GenerateToStringFast),
+                defaultValue: generateFastHelpers),
+            GenerateTryParseFast: GetNamedBooleanArgument(
                 attribute,
-                nameof(GenerateEnumExtensionsAttribute.GenerateIsInMethod),
-                defaultValue: true));
+                nameof(GenerateEnumExtensionsAttribute.GenerateTryParseFast),
+                defaultValue: generateFastHelpers),
+            GenerateIsDefinedFast: GetNamedBooleanArgument(
+                attribute,
+                nameof(GenerateEnumExtensionsAttribute.GenerateIsDefinedFast),
+                defaultValue: generateFastHelpers),
+            GenerateDefinedValues: GetNamedBooleanArgument(
+                attribute,
+                nameof(GenerateEnumExtensionsAttribute.GenerateDefinedValues),
+                defaultValue: generateFastHelpers));
     }
 
     /// <summary>
@@ -189,17 +271,17 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
     ///     为每个枚举成员追加单值判断扩展方法。
     /// </summary>
     /// <param name="builder">目标源码构建器。</param>
-    /// <param name="memberNames">需要生成扩展方法的枚举成员名称集合。</param>
+    /// <param name="members">需要生成扩展方法的枚举成员集合。</param>
     /// <param name="fullEnumName">枚举的完整类型名。</param>
     /// <returns>当至少生成了一个方法时返回 <see langword="true" />。</returns>
     private static bool AppendIsMethods(
         StringBuilder builder,
-        EquatableArray<string> memberNames,
+        EquatableArray<EnumMemberEntry> members,
         string fullEnumName)
     {
         var hasGeneratedMembers = false;
 
-        foreach (var memberName in memberNames)
+        foreach (var member in members)
         {
             if (hasGeneratedMembers)
             {
@@ -207,11 +289,11 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             }
 
             builder.AppendLine("        /// <summary>");
-            builder.Append("        /// 判断给定值是否为 <see cref=\"").Append(fullEnumName).Append('.').Append(memberName).AppendLine("\" />。");
+            builder.Append("        /// 判断给定值是否为 <see cref=\"").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("\" />。");
             builder.AppendLine("        /// </summary>");
             builder.AppendLine("        /// <param name=\"value\">要检查的枚举值。</param>");
-            builder.Append("        /// <returns>当 <paramref name=\"value\" /> 等于 <see cref=\"").Append(fullEnumName).Append('.').Append(memberName).AppendLine("\" /> 时返回 <see langword=\"true\" />；否则返回 <see langword=\"false\" />。</returns>");
-            builder.Append("        public static bool Is").Append(memberName).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(memberName).Append(';').AppendLine();
+            builder.Append("        /// <returns>当 <paramref name=\"value\" /> 等于 <see cref=\"").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("\" /> 时返回 <see langword=\"true\" />；否则返回 <see langword=\"false\" />。</returns>");
+            builder.Append("        public static bool Is").Append(member.Name).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(member.Name).Append(';').AppendLine();
             hasGeneratedMembers = true;
         }
 
@@ -241,12 +323,194 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         builder.AppendLine("        }");
     }
 
+    private static void AppendFastIsInOverloads(StringBuilder builder, string fullEnumName)
+    {
+        builder.AppendLine();
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无堆分配地判断给定值是否命中两个候选值之一。");
+        builder.AppendLine("        /// </summary>");
+        builder.Append("        public static bool IsIn(this ").Append(fullEnumName).Append(" value, ").Append(fullEnumName).Append(" first, ").Append(fullEnumName).AppendLine(" second)");
+        builder.AppendLine("            => value == first || value == second;");
+        builder.AppendLine();
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无堆分配地判断给定值是否命中三个候选值之一。");
+        builder.AppendLine("        /// </summary>");
+        builder.Append("        public static bool IsIn(this ").Append(fullEnumName).Append(" value, ").Append(fullEnumName).Append(" first, ").Append(fullEnumName).Append(" second, ").Append(fullEnumName).AppendLine(" third)");
+        builder.AppendLine("            => value == first || value == second || value == third;");
+        builder.AppendLine();
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无堆分配地判断给定值是否命中四个候选值之一。");
+        builder.AppendLine("        /// </summary>");
+        builder.Append("        public static bool IsIn(this ").Append(fullEnumName).Append(" value, ").Append(fullEnumName).Append(" first, ").Append(fullEnumName).Append(" second, ").Append(fullEnumName).Append(" third, ").Append(fullEnumName).AppendLine(" fourth)");
+        builder.AppendLine("            => value == first || value == second || value == third || value == fourth;");
+    }
+
+    private static void AppendToStringFastMethod(
+        StringBuilder builder,
+        EquatableArray<EnumMemberEntry> members,
+        string fullEnumName)
+    {
+        var distinctMembers = GetDistinctValueMembers(members);
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无反射地将枚举值转换为成员名；未定义值回退到 <see cref=\"object.ToString\" />。");
+        builder.AppendLine("        /// </summary>");
+        builder.AppendLine("        /// <param name=\"value\">待转换的枚举值。</param>");
+        builder.AppendLine("        /// <returns>枚举成员名或数值字符串。</returns>");
+        builder.Append("        public static string ToStringFast(this ").Append(fullEnumName).AppendLine(" value)");
+        builder.AppendLine("        {");
+        builder.AppendLine("            return value switch");
+        builder.AppendLine("            {");
+        foreach (var member in distinctMembers)
+        {
+            builder.Append("                ").Append(fullEnumName).Append('.').Append(member.Name).Append(" => nameof(").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("),");
+        }
+
+        builder.AppendLine("                _ => value.ToString(),");
+        builder.AppendLine("            };");
+        builder.AppendLine("        }");
+    }
+
+    private static void AppendTryParseFastMethods(
+        StringBuilder builder,
+        EquatableArray<EnumMemberEntry> members,
+        string fullEnumName)
+    {
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无反射地按成员名解析枚举值。");
+        builder.AppendLine("        /// </summary>");
+        builder.AppendLine("        /// <param name=\"value\">待解析的字符切片。</param>");
+        builder.AppendLine("        /// <param name=\"result\">解析成功时输出的枚举值。</param>");
+        builder.AppendLine("        /// <param name=\"ignoreCase\">是否忽略大小写。</param>");
+        builder.AppendLine("        /// <returns>匹配到已定义成员时返回 <see langword=\"true\" />。</returns>");
+        builder.Append("        public static bool TryParseFast(global::System.ReadOnlySpan<char> value, out ").Append(fullEnumName).AppendLine(" result, bool ignoreCase = false)");
+        builder.AppendLine("        {");
+        builder.AppendLine("            var comparison = ignoreCase ? global::System.StringComparison.OrdinalIgnoreCase : global::System.StringComparison.Ordinal;");
+        foreach (var member in members)
+        {
+            builder.Append("            if (global::System.MemoryExtensions.Equals(value, nameof(").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("), comparison))");
+            builder.AppendLine("            {");
+            builder.Append("                result = ").Append(fullEnumName).Append('.').Append(member.Name).AppendLine(";");
+            builder.AppendLine("                return true;");
+            builder.AppendLine("            }");
+        }
+
+        builder.AppendLine("            result = default;");
+        builder.AppendLine("            return false;");
+        builder.AppendLine("        }");
+        builder.AppendLine();
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无反射地按成员名字符串解析枚举值。");
+        builder.AppendLine("        /// </summary>");
+        builder.AppendLine("        /// <param name=\"value\">待解析的字符串。</param>");
+        builder.AppendLine("        /// <param name=\"result\">解析成功时输出的枚举值。</param>");
+        builder.AppendLine("        /// <param name=\"ignoreCase\">是否忽略大小写。</param>");
+        builder.AppendLine("        /// <returns>匹配到已定义成员时返回 <see langword=\"true\" />。</returns>");
+        builder.Append("        public static bool TryParseFast(string value, out ").Append(fullEnumName).AppendLine(" result, bool ignoreCase = false)");
+        builder.AppendLine("        {");
+        builder.AppendLine("            if (string.IsNullOrEmpty(value))");
+        builder.AppendLine("            {");
+        builder.AppendLine("                result = default;");
+        builder.AppendLine("                return false;");
+        builder.AppendLine("            }");
+        builder.AppendLine("            return TryParseFast(global::System.MemoryExtensions.AsSpan(value), out result, ignoreCase);");
+        builder.AppendLine("        }");
+    }
+
+    private static void AppendIsDefinedFastMethod(
+        StringBuilder builder,
+        EquatableArray<EnumMemberEntry> members,
+        string fullEnumName)
+    {
+        var distinctMembers = GetDistinctValueMembers(members);
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无反射地判断给定值是否为已定义的枚举成员。");
+        builder.AppendLine("        /// </summary>");
+        builder.AppendLine("        /// <param name=\"value\">待校验的枚举值。</param>");
+        builder.AppendLine("        /// <returns>命中任一已定义枚举成员时返回 <see langword=\"true\" />。</returns>");
+        builder.Append("        public static bool IsDefinedFast(this ").Append(fullEnumName).AppendLine(" value)");
+        builder.AppendLine("        {");
+        if (distinctMembers.Count == 0)
+        {
+            builder.AppendLine("            return false;");
+        }
+        else
+        {
+            builder.AppendLine("            return value switch");
+            builder.AppendLine("            {");
+            foreach (var member in distinctMembers)
+            {
+                builder.Append("                ").Append(fullEnumName).Append('.').Append(member.Name).AppendLine(" => true,");
+            }
+
+            builder.AppendLine("                _ => false,");
+            builder.AppendLine("            };");
+        }
+
+        builder.AppendLine("        }");
+    }
+
+    private static void AppendDefinedValuesMembers(
+        StringBuilder builder,
+        EquatableArray<EnumMemberEntry> members,
+        string fullEnumName)
+    {
+        if (members.Length == 0)
+        {
+            builder.Append("        private static readonly ").Append(fullEnumName).Append("[] _definedValues = global::System.Array.Empty<").Append(fullEnumName).AppendLine(">();");
+        }
+        else
+        {
+            builder.Append("        private static readonly ").Append(fullEnumName).Append("[] _definedValues = new ").Append(fullEnumName).AppendLine("[]");
+            builder.AppendLine("        {");
+            foreach (var member in members)
+            {
+                builder.Append("            ").Append(fullEnumName).Append('.').Append(member.Name).AppendLine(",");
+            }
+
+            builder.AppendLine("        };");
+        }
+
+        builder.AppendLine();
+        builder.AppendLine("        /// <summary>");
+        builder.AppendLine("        /// 无堆分配地返回枚举的全部已定义成员切片。");
+        builder.AppendLine("        /// </summary>");
+        builder.AppendLine("        /// <returns>按声明顺序排列的只读枚举值切片。</returns>");
+        builder.Append("        public static global::System.ReadOnlySpan<").Append(fullEnumName).AppendLine("> GetValues() => _definedValues;");
+    }
+
+    private static List<EnumMemberEntry> GetDistinctValueMembers(EquatableArray<EnumMemberEntry> members)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var distinct = new List<EnumMemberEntry>(members.Length);
+        foreach (var member in members)
+        {
+            if (seen.Add(member.ConstantKey))
+            {
+                distinct.Add(member);
+            }
+        }
+
+        return distinct;
+    }
+
+    private readonly record struct EnumMemberEntry(
+        string Name,
+        string ConstantKey);
+
+    private readonly record struct EnumGenerationOptions(
+        bool GenerateIsMethods,
+        bool GenerateIsInMethod,
+        bool GenerateFastIsInOverloads,
+        bool GenerateToStringFast,
+        bool GenerateTryParseFast,
+        bool GenerateIsDefinedFast,
+        bool GenerateDefinedValues);
+
     private readonly record struct EnumExtensionsModel(
         string EnumName,
         string FullEnumName,
         string? NamespaceName,
-        EquatableArray<string> MemberNames,
-        bool GenerateIsMethods,
-        bool GenerateIsInMethod,
+        EquatableArray<EnumMemberEntry> Members,
+        EnumGenerationOptions Options,
         DiagnosticInfo? Diagnostic);
 }

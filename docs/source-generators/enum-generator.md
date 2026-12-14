@@ -107,7 +107,12 @@ Namespace: `GFramework.Core.SourceGenerators.Abstractions.Enums`
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `GenerateIsMethods` | `bool` | `true` | Emits an `Is<MemberName>()` extension method for every constant member declared on the enum. |
-| `GenerateIsInMethod` | `bool` | `true` | Emits `IsIn(params <EnumName>[] values)`, returning `false` when `values` is `null`. |
+| `GenerateIsInMethod` | `bool` | `true` | Emits `IsIn(params <EnumName>[] values)`; when `GenerateFastHelpers` is enabled, also emits 2–4 argument zero-allocation overloads. |
+| `GenerateFastHelpers` | `bool` | `false` | Enables all zero-allocation helpers (`ToStringFast`, `TryParseFast`, `IsDefinedFast`, `GetValues`, and 2–4 argument `IsIn` overloads). |
+| `GenerateToStringFast` | `bool` | `false` | Emits switch-based zero-reflection `ToStringFast()` (deduplicating duplicate constant values by first declared name). |
+| `GenerateTryParseFast` | `bool` | `false` | Emits `TryParseFast(string? / ReadOnlySpan<char>, out TEnum, bool ignoreCase = false)`. |
+| `GenerateIsDefinedFast` | `bool` | `false` | Emits zero-boxing `IsDefinedFast()`. |
+| `GenerateDefinedValues` | `bool` | `false` | Emits cached read-only `GetValues()` (`IReadOnlyList<TEnum>`). |
 
 Example opting out of `IsIn`:
 

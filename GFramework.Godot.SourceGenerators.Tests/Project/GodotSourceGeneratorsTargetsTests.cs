@@ -56,6 +56,9 @@ public sealed class GodotSourceGeneratorsTargetsTests
             .Elements()
             .Select(element => element.Name.LocalName)
             .ToArray();
+        var compilerVisibleProperties = document.Descendants(ns + "CompilerVisibleProperty")
+            .Select(element => element.Attribute("Include")?.Value)
+            .ToArray();
 
         Assert.Multiple(() =>
         {
@@ -72,6 +75,8 @@ public sealed class GodotSourceGeneratorsTargetsTests
             Assert.That(validateTarget.Descendants(ns + "_GFrameworkGodotProjectFileName").SingleOrDefault(), Is.Not.Null);
             Assert.That(topLevelProperties, Does.Not.Contain("_GFrameworkGodotProjectFilePath"));
             Assert.That(topLevelProperties, Does.Not.Contain("_GFrameworkGodotProjectFileName"));
+            Assert.That(compilerVisibleProperties, Does.Contain("GFrameworkLocalizationNamespace"));
+            Assert.That(compilerVisibleProperties, Does.Contain("GFrameworkLocalizationDefaultLocale"));
         });
     }
 

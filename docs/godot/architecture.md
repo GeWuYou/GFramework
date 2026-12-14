@@ -143,6 +143,13 @@ var exitCode = await GodotAcceptance.RunAsync(
 - **Audio suppression**: Call `ConfigureAudio(audioService)` before mounting `GodotAudioService` so isolated runs suppress playback cleanly.
 - **Timeouts & rendering**: `RunAsync` records timeouts and unhandled exceptions on `GodotHostLifecycle` and returns the resulting exit code; test delegates must honor the supplied `CancellationToken`. Use `WaitFramesAsync` in headless smoke runs and `CaptureAsync` only in a rendered display environment (such as a virtual framebuffer), where it waits for `RenderingServer.FramePostDraw` and verifies PNG output.
 
+### Non-Interactive Dev Script Probes (`GodotDevScriptRunner`)
+
+Use `GFramework.Godot.Testing.GodotDevScriptRunner` when CI, virtual framebuffers (such as Xvfb), or automated agent workflows need to chain "jump to state → wait frames → capture PNG → UI readability audit → dump runtime JSON state" in a single run:
+
+- Built-in verbs: `wait <N>f|<N>ms|<N>`, `capture <pngPath>`, `ui-audit <jsonPath> [pngPath] [--strict]`, `dump-state <jsonPath>`, and `quit`.
+- Any other verb delegates to `GodotDevScriptOptions.ExecuteCommandAsync`, state dumps delegate to `DumpStateJsonAsync`, and the runner outputs a zero-reflection JSON `GodotDevScriptReport`.
+
 ::: tip Follow the Minimal Integration Walkthrough
 Continue with the [minimal Godot integration tutorial](../tutorials/godot-integration.md) to run `QuickStartArchitecture` end to end.
 :::
@@ -157,6 +164,7 @@ Continue with the [minimal Godot integration tutorial](../tutorials/godot-integr
 | `AbstractArchitecture` | `GFramework.Godot.Architectures` | Dispatches node attach/detach to main thread | Owns `ArchitectureAnchor` and attached `IGodotModule` instances. |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot main thread | Static helper; applies window theme and `ThemeDB` fallback font. |
 | `GodotAcceptance` | `GFramework.Godot.Testing` | Godot main thread | Caller disposes storage returned by `CreateStorage(...)`. |
+| `GodotDevScriptRunner` | `GFramework.Godot.Testing` | Godot main thread | Executes scripted dev probes, captures, UI audits, and state dumps into a `GodotDevScriptReport`. |
 
 ## Next Steps
 

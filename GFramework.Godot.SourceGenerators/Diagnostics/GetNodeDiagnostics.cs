@@ -82,4 +82,28 @@ isEnabledByDefault: true);
             PathContests.GodotNamespace,
             DiagnosticSeverity.Warning,
 isEnabledByDefault: true);
+
+    /// <summary>
+    ///     必填的 <c>[GetNode]</c> 节点路径未出现在关联的 <c>.tscn</c> 场景文件中。
+    /// </summary>
+    public static readonly DiagnosticDescriptor SceneNodeNotFound =
+        new(
+            "GF_Godot_GetNode_007",
+            "Node path not found in associated .tscn scene",
+            "Field '{0}' targets node '{1}', which was not found in scene '{2}'",
+            PathContests.GodotNamespace,
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: true);
+
+    /// <summary>
+    ///     <c>[GetNode]</c> 字段类型与关联 <c>.tscn</c> 场景中的节点类型不兼容。
+    /// </summary>
+    public static readonly DiagnosticDescriptor SceneNodeTypeMismatch =
+        new(
+            "GF_Godot_GetNode_008",
+            "Field type does not match node type in associated .tscn scene",
+            "Field '{0}' expects '{1}', but node '{2}' in scene '{3}' has type '{4}'",
+            PathContests.GodotNamespace,
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: true);
 }

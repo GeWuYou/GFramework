@@ -1,0 +1,162 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Collections.Immutable;
+using System.IO;
+using System.Reflection;
+using GFramework.Core.SourceGenerators.Enums;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace GFramework.SourceGenerators.Tests.Enums;
+
+/// <summary>
+///     验证 <see cref="EnumExtensionsGenerator" /> 的零分配快速辅助方法（<c>ToStringFast</c>、
+///     <c>TryParseFast</c>、<c>IsDefinedFast</c>、<c>GetValues</c> 与固定参数 <c>IsIn</c> 重载）的生成、编译与运行行为。
+/// </summary>
+[TestFixture]
+[Category("Generator")]
+public sealed class EnumExtensionsGeneratorFastHelpersTests
+{
+    private const string AttributeStubSource = """
+        using System;
+
+        namespace GFramework.Core.SourceGenerators.Abstractions.Enums
+        {
+            [AttributeUsage(AttributeTargets.Enum)]
+            public sealed class GenerateEnumExtensionsAttribute : Attribute
+            {
+                public bool GenerateIsMethods { get; set; } = true;
+                public bool GenerateIsInMethod { get; set; } = true;
+                public bool GenerateFastHelpers { get; set; }
+                public bool GenerateToStringFast { get; set; }
+                public bool GenerateTryParseFast { get; set; }
+                public bool GenerateIsDefinedFast { get; set; }
+                public bool GenerateDefinedValues { get; set; }
+            }
+        }
+        """;
+    /// <summary>
+    ///     验证启用 <c>GenerateFastHelpers</c> 后，包含别名枚举值的枚举可零错误编译并正确执行全部生成方法。
+    /// </summary>
+    [Test]
+    public void GenerateFastHelpers_ShouldCompileAndExecuteWithDuplicateValues()
+    {
+        const string source = """
+            using System;
+            using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+            namespace SampleApp
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum SampleState
+                {
+                    Idle = 0,
+                    Running = 1,
+                    Active = 1,
+                    Stopped = 2,
+                }
+
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var ok1 = SampleState.Running.ToStringFast() == "Running";
+                        var ok2 = ((SampleState)99).ToStringFast() == "99";
+                        var ok3 = SampleStateExtensions.TryParseFast("Active".AsSpan(), out var parsed) && parsed == SampleState.Active;
+                        var ok4 = SampleStateExtensions.TryParseFast("stopped", out var parsedIgnoreCase, ignoreCase: true) && parsedIgnoreCase == SampleState.Stopped;
+                        var ok5 = !SampleStateExtensions.TryParseFast("Missing", out _);
+                        var ok6 = SampleState.Idle.IsDefinedFast() && !((SampleState)99).IsDefinedFast();
+                        var ok7 = SampleStateExtensions.GetValues().Length == 4;
+                        var ok8 = SampleState.Stopped.IsIn(SampleState.Idle, SampleState.Stopped)
+                            && SampleState.Running.IsIn(SampleState.Idle, SampleState.Running, SampleState.Stopped)
+                            && SampleState.Idle.IsIn(SampleState.Idle, SampleState.Running, SampleState.Stopped, SampleState.Active);
+                        return $"{ok1},{ok2},{ok3},{ok4},{ok5},{ok6},{ok7},{ok8}";
+                    }
+                }
+            }
+            """;
+
+        var result = CompileAndRunProbe(source);
+        Assert.That(result, Is.EqualTo("True,True,True,True,True,True,True,True"));
+    }
+
+    /// <summary>
+    ///     验证可单独启用单个快速辅助开关而不生成其余辅助方法。
+    /// </summary>
+    [Test]
+    public void IndividualFastSwitches_ShouldEmitOnlyRequestedMembers()
+    {
+        const string source = """
+            using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+            namespace SampleApp
+            {
+                [GenerateEnumExtensions(GenerateIsMethods = false, GenerateIsInMethod = false, GenerateToStringFast = true, GenerateIsDefinedFast = true)]
+                public enum MinimalMode
+                {
+                    Alpha,
+                    Beta,
+                }
+            }
+            """;
+
+        var driver = CreateDriver(source, out var outputCompilation, out var diagnostics);
+        _ = driver;
+
+        Assert.That(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        var generated = outputCompilation.SyntaxTrees.Last().ToString();
+        Assert.Multiple(() =>
+        {
+            Assert.That(generated, Does.Contain("ToStringFast"));
+            Assert.That(generated, Does.Contain("IsDefinedFast"));
+            Assert.That(generated, Does.Not.Contain("TryParseFast"));
+            Assert.That(generated, Does.Not.Contain("GetValues"));
+        });
+    }
+
+    private static string CompileAndRunProbe(string source)
+    {
+        _ = CreateDriver(source, out var outputCompilation, out var generatorDiagnostics);
+        Assert.That(generatorDiagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        using var peStream = new MemoryStream();
+        var emitResult = outputCompilation.Emit(peStream);
+        Assert.That(
+            emitResult.Success,
+            Is.True,
+            string.Join(Environment.NewLine, emitResult.Diagnostics.Select(static d => d.ToString())));
+
+        var assembly = Assembly.Load(peStream.ToArray());
+        var probeType = assembly.GetType("SampleApp.Probe", throwOnError: true)!;
+        var method = probeType.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+        return (string)method.Invoke(null, null)!;
+    }
+
+    private static GeneratorDriver CreateDriver(
+        string source,
+        out Compilation outputCompilation,
+        out ImmutableArray<Diagnostic> diagnostics)
+    {
+        var stubTree = CSharpSyntaxTree.ParseText(AttributeStubSource, path: "AttributeStub.cs");
+        var syntaxTree = CSharpSyntaxTree.ParseText(source, path: "Consumer.cs");
+        var references = CreateReferences();
+        var compilation = CSharpCompilation.Create(
+            "EnumFastHelpersTestAssembly",
+            [stubTree, syntaxTree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(new EnumExtensionsGenerator().AsSourceGenerator());
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out outputCompilation, out diagnostics);
+        return driver;
+    }
+
+    private static ImmutableArray<MetadataReference> CreateReferences()
+    {
+        var trustedAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?
+                                .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+                                ?? [];
+        return [.. trustedAssemblies.Select(static path => (MetadataReference)MetadataReference.CreateFromFile(path))];
+    }
+}

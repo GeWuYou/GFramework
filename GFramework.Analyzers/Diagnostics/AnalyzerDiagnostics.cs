@@ -128,4 +128,30 @@ public static class AnalyzerDiagnostics
         isEnabledByDefault: true,
         description: "Fix invalid gframework_size.* or gframework_arch.* .editorconfig option values so rules do not silently fail to apply.",
         helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when code calls <c>Godot.Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor BareSetAnchorsPreset = new(
+        id: AnalyzerDiagnosticIds.BareSetAnchorsPreset,
+        title: "Prefer SetAnchorsAndOffsetsPreset over SetAnchorsPreset",
+        messageFormat: "Avoid bare SetAnchorsPreset on '{0}'; call SetAnchorsAndOffsetsPreset instead so offsets are synchronized with the anchor preset",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "SetAnchorsPreset retains stale offsets on programmatic controls and can collapse or misalign fullscreen overlays and modal containers.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when a hardcoded string literal matches a generated <c>InputActions</c> constant.
+    /// </summary>
+    public static readonly DiagnosticDescriptor HardcodedInputAction = new(
+        id: AnalyzerDiagnosticIds.HardcodedInputAction,
+        title: "Use generated InputActions constant instead of hardcoded string",
+        messageFormat: "Replace hardcoded input action literal \"{0}\" with InputActions.{1}",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "When GFramework.Godot.Generated.InputActions is available, reference its compile-time constants to prevent typo drift.",
+        helpLinkUri: HelpLinkBase);
 }

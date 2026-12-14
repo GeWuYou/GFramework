@@ -112,7 +112,7 @@ Namespace: `GFramework.Godot.SourceGenerators.Abstractions`
 | `GetNodeAttribute()` | Constructor | — | Infers node path from field name and `Lookup` mode. |
 | `GetNodeAttribute(string path)` | `string` | — | Uses the explicit node path verbatim. |
 | `Path` | `string?` | `null` | Explicit path override (takes precedence over constructor/inferred path when non-whitespace). |
-| `Required` | `bool` | `true` | `true` emits `GetNode<T>(...)`; `false` emits `GetNodeOrNull<T>(...)`. |
+| `Required` | `bool` | Inferred from nullability | When omitted, nullable fields (such as `Label?`) default to `false` (`GetNodeOrNull<T>`) and non-nullable fields default to `true` (`GetNode<T>`). Explicit values always win. |
 | `Lookup` | `NodeLookupMode` | `NodeLookupMode.Auto` | Controls prefix when `Path` is inferred (`Auto`, `UniqueName`, `RelativePath`, `AbsolutePath`). |
 
 ## Pitfalls {#pitfalls}
@@ -137,6 +137,8 @@ In a custom `_Ready()`, always call `__InjectGetNodes_Generated()` **before** `_
 | `GF_Godot_GetNode_004` | Error | Field type does not derive from `Godot.Node` | Use a `Godot.Node` subtype for the field |
 | `GF_Godot_GetNode_005` | Error | Field name cannot be converted into a node path (for example `_`) | Provide an explicit `Path` or rename the field |
 | `GF_Godot_GetNode_006` | Warning | Class defines `_Ready()` without calling `__InjectGetNodes_Generated()` | Call `__InjectGetNodes_Generated()` inside `_Ready()` or use `partial void OnGetNodeReadyGenerated()` |
+| `GF_Godot_GetNode_007` | Warning | Matching `.tscn` is included in `AdditionalFiles`, but a required node path does not exist in the scene | Fix the node name / `unique_name_in_owner` flag, or mark the field nullable / `Required = false` |
+| `GF_Godot_GetNode_008` | Warning | The Godot node type in the matching `.tscn` is incompatible with the field type | Align the field type with the scene node type |
 
 ## Related pages {#related}
 

@@ -44,12 +44,14 @@ flowchart LR
 
 | 生成器包 | 适用宿主 | 生成能力 | 指南 |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 枚举判断扩展（`IsXxx`、`IsIn`） | [枚举扩展生成器](./enum-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 枚举判断扩展（`IsXxx`、`IsIn` 及可选零分配 `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`） | [枚举扩展生成器](./enum-generator.md) |
 | `GeWuYou.GFramework.Core.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 基于特性的 `IPrioritized` 自动实现 | [优先级属性生成器](./priority-generator.md) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 从 `*.schema.json` 生成强类型配置类、配置表、绑定与 `GeneratedConfigCatalog` | [Schema 配置生成器](./schema-config-generator.md) |
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | 任意 .NET（`net8.0`–`net10.0`） | 程序集级 CQRS 处理器注册表与零反射调用描述符 | [CQRS 处理器注册表生成器](./cqrs-handler-registry-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot` 生成强类型 `AutoLoads` 与 `InputActions` | [Godot 项目元数据生成器](./godot-project-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 编译期 `GetNode` / `GetNodeOrNull` 字段注入 | [节点查找生成器](./get-node-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `project.godot` 与 `AudioBusLayout` 生成 `AutoLoads`、`InputActions`、`LayerNames` 与 `AudioBuses` | [Godot 项目元数据生成器](./godot-project-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 从 `.po` 目录生成强类型 `LocalizationKeys` 与参数受检的 `TypedLocalizationAccessor` | [PO 本地化生成器](./po-localization-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 解析 `.tscn` 生成强类型懒缓存 `Nodes` 访问器（`[SceneTree]`） | [场景树访问器生成器](./scene-tree-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 编译期 `GetNode` / `GetNodeOrNull` 字段注入与 `.tscn` 存在性/类型校验 | [节点查找生成器](./get-node-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 声明式 Godot CLR 信号订阅与退订代码 | [节点信号绑定生成器](./bind-node-signal-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 带场景键的 `ISceneBehavior` 包装器（`SceneKeyStr`、`GetScene()`） | [场景包装生成器](./auto-scene-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET（`net10.0`） | 将 `[Export]` 集合批量注册到宿主注册器 | [导出集合注册生成器](./auto-register-exported-collections-generator.md) |

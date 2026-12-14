@@ -59,6 +59,8 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 编译存在 `IResourceManager` / `IResourceHandle<T>` 时启用 | 禁止丢弃 `Acquire`/`AcquireAsync`/`Retain` 租约句柄或未捕获直接读取 `.Resource` |
 | `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 编译存在 `IEventBus` / `IPauseStackManager` 时启用 | 禁止裸语句丢弃 `Subscribe`/`SubscribeWithContext`/`PauseScope`/`Push` 句柄（显式 `_ =` 放行） |
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
+| `GF_Godot_001` | `GFramework.Godot` | `Warning` | 编译存在 `Godot.Control` 时启用 | 禁止直接调用 `Control.SetAnchorsPreset`，推荐使用 `SetAnchorsAndOffsetsPreset` 同步更新偏移量 |
+| `GF_Godot_002` | `GFramework.Godot` | `Warning` | 编译存在生成的 `GFramework.Godot.Generated.InputActions` 时启用 | 在 Godot `Input`/`InputEvent`/`InputMap`（含 `GetAxis`/`GetVector`）及自定义辅助方法中禁止硬编码输入动作字符串字面量 |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` 值 |
 
 ## `.editorconfig` 配置键 {#options}
@@ -75,6 +77,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `gframework_arch.composition_root` | `true` \| `false` | `false` | 将匹配文件标记为组合根或测试夹具，豁免 `GF_Arch_002` |
 | `gframework_arch.enforce_composition_root` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Arch_002` |
 | `gframework_arch.require_synchronization_context` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Life_003` |
+| `gframework_godot.input_action_methods` | 逗号或分号分隔的方法名列表 | 空 | 为 `GF_Godot_002` 额外指定接受输入动作名的项目自定义包装方法名（如 `GetActionKeyLabel`） |
 
 ## 快速接入预设 {#presets}
 

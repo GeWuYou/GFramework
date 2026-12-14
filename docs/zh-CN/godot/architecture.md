@@ -143,6 +143,13 @@ var exitCode = await GodotAcceptance.RunAsync(
 - **音频静音**：在挂载 `GodotAudioService` 前调用 `ConfigureAudio(audioService)`，使隔离运行自动静默。
 - **超时与截图**：`RunAsync` 会将超时和未处理异常记录到 `GodotHostLifecycle` 并返回最终退出码，测试操作必须响应传入的 `CancellationToken`。纯无头自检使用 `WaitFramesAsync`；渲染截图需在带显示的隔离环境（如虚拟显示帧缓冲）中调用 `CaptureAsync`，它会等待 `RenderingServer.FramePostDraw` 并检查 PNG 写盘结果。
 
+### 非交互式开发探测脚本（`GodotDevScriptRunner`）
+
+当需要在 CI、虚拟帧缓冲（如 Xvfb）或 AI 代理调试循环中一次性串联"跳转状态 → 等待渲染帧 → 截图 → UI 可读性审计 → 导出运行期 JSON 状态"时，可使用 `GFramework.Godot.Testing.GodotDevScriptRunner`：
+
+- 内置指令：`wait <N>f|<N>ms|<N>`、`capture <pngPath>`、`ui-audit <jsonPath> [pngPath] [--strict]`、`dump-state <jsonPath>`、`quit`。
+- 其余指令自动委托给 `GodotDevScriptOptions.ExecuteCommandAsync`，状态导出委托给 `DumpStateJsonAsync`，最终输出零反射 JSON 格式的 `GodotDevScriptReport`。
+
 ::: tip 跟随最小接入教程实操
 继续阅读[最小 Godot 接入教程](../tutorials/godot-integration.md)，完整运行 `QuickStartArchitecture` 的启动与关闭流程。
 :::
@@ -157,6 +164,7 @@ var exitCode = await GodotAcceptance.RunAsync(
 | `AbstractArchitecture` | `GFramework.Godot.Architectures` | 自动将节点挂载/卸载派发回主线程 | 持有 `ArchitectureAnchor` 及已挂载的 `IGodotModule`。 |
 | `GodotThemeSync` | `GFramework.Godot.Host` | Godot 主线程 | 静态工具，同步窗口主题与 `ThemeDB` 默认字体回退。 |
 | `GodotAcceptance` | `GFramework.Godot.Testing` | Godot 主线程 | 调用方负责释放 `CreateStorage(...)` 返回的存储实例。 |
+| `GodotDevScriptRunner` | `GFramework.Godot.Testing` | Godot 主线程 | 按序执行开发探测脚本、截图、UI 审计与状态导出并写入 `GodotDevScriptReport`。 |
 
 ## 下一步
 

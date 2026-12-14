@@ -14,3 +14,5 @@
  GF_Life_002   | GFramework.Lifecycle     | Warning  | SubscriptionAndPauseAnalyzer
  GF_Life_003   | GFramework.Lifecycle     | Warning  | SynchronizationContextAnalyzer
  GF_Config_001 | GFramework.Configuration | Warning  | AnalyzerOptionsReader
+ GF_Godot_001  | GFramework.Godot         | Warning  | GodotControlAnchorAnalyzer
+ GF_Godot_002  | GFramework.Godot         | Warning  | GodotHardcodedInputActionAnalyzer

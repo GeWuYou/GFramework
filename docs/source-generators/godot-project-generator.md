@@ -14,7 +14,7 @@ difficulty: "beginner"
 
 # Godot project metadata generator {#overview}
 
-The Godot project metadata generator parses your Godot project's `project.godot` file at compile time and emits strongly typed C# entry points for `[autoload]` singletons and `[input]` action names. This eliminates string typos when looking up AutoLoads or binding Godot `InputMap` actions.
+The Godot project metadata generator parses your Godot project's `project.godot` file (and optional `AudioBusLayout` `.tres` files) at compile time and emits strongly typed C# entry points for `[autoload]` singletons, `[input]` action names, `[layer_names]` indices/bitmasks, and audio bus names. This eliminates string typos across AutoLoads, physics layers, audio buses, and `InputMap` bindings.
 
 ## Installation and MSBuild configuration {#install}
 
@@ -104,6 +104,25 @@ public static partial class InputActions
     public const string MoveLeft = "move_left";
     public const string Jump = "jump";
 }
+
+// LayerNames (emitted from [layer_names] in project.godot)
+public static partial class LayerNames
+{
+    public static partial class Physics2D
+    {
+        public const string World = "World";
+        public const int WorldLayer = 1;
+        public const uint WorldMask = 1u;
+    }
+}
+
+// AudioBuses (emitted when default_bus_layout.tres is added to AdditionalFiles)
+public static partial class AudioBuses
+{
+    public const string Master = "Master";
+    public const string Music = "Music";
+    public static global::System.Collections.Generic.IReadOnlyList<string> All { get; } = [Master, Music];
+}
 ```
 
 Use the generated constants in [Godot InputMap integration](../godot/input.md) and call `AutoLoads.TryGetAudioHub(out var hub)` when code may execute outside an active `SceneTree` (such as unit tests or early tool scripts).
@@ -136,6 +155,8 @@ Godot's Project Settings editor writes changes to `project.godot` on disk. Rebui
 | `GF_Godot_Project_004` | Warning | Two InputMap action names normalize to the same C# identifier; a stable numeric suffix was appended | Rename one of the action keys to avoid ambiguity |
 | `GF_Godot_Project_005` | Warning | Duplicate `[autoload]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
 | `GF_Godot_Project_006` | Warning | Duplicate `[input]` entry in `project.godot`; only the first entry is used | Remove the duplicate line in `project.godot` |
+| `GF_Godot_Project_007` | Warning | Multiple `[layer_names]` entries in the same category normalized to the same identifier; numeric suffix appended | Rename one of the layers to avoid ambiguity |
+| `GF_Godot_Project_008` | Warning | Multiple audio bus names normalized to the same identifier; numeric suffix appended | Rename one of the audio buses to avoid ambiguity |
 
 ## Related pages {#related}
 

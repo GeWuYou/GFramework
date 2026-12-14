@@ -75,4 +75,26 @@ isEnabledByDefault: true);
         PathContests.GodotNamespace,
         DiagnosticSeverity.Warning,
 isEnabledByDefault: true);
+
+    /// <summary>
+    ///     多个图层名称规范化为同一标识符时自动附加稳定数字后缀。
+    /// </summary>
+    public static readonly DiagnosticDescriptor LayerNameIdentifierCollision = new(
+        "GF_Godot_Project_007",
+        "Generated layer name identifier collision",
+        "Layer name '{0}' collides with another generated identifier '{1}'; a stable numeric suffix was appended",
+        PathContests.GodotNamespace,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
+
+    /// <summary>
+    ///     多个音频总线名称规范化为同一标识符时自动附加稳定数字后缀。
+    /// </summary>
+    public static readonly DiagnosticDescriptor AudioBusIdentifierCollision = new(
+        "GF_Godot_Project_008",
+        "Generated audio bus identifier collision",
+        "Audio bus '{0}' collides with another generated identifier '{1}'; a stable numeric suffix was appended",
+        PathContests.GodotNamespace,
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true);
 }

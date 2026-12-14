@@ -27,12 +27,14 @@ public sealed partial class GodotProjectMetadataGenerator
                 file.Path,
                 EquatableArray<ProjectAutoLoadEntry>.Empty,
                 EquatableArray<string>.Empty,
+                EquatableArray<ProjectLayerNameEntry>.Empty,
                 EquatableArray<DiagnosticInfo>.Empty);
         }
 
         var currentSection = string.Empty;
         var autoLoads = ImmutableArray.CreateBuilder<ProjectAutoLoadEntry>();
         var inputActions = ImmutableArray.CreateBuilder<string>();
+        var layerNames = ImmutableArray.CreateBuilder<ProjectLayerNameEntry>();
         var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
         var seenAutoLoads = new HashSet<string>(StringComparer.Ordinal);
         var seenInputActions = new HashSet<string>(StringComparer.Ordinal);
@@ -52,6 +54,9 @@ public sealed partial class GodotProjectMetadataGenerator
             if (TryCollectAutoLoadEntry(file.Path, currentSection, key, value, seenAutoLoads, autoLoads, diagnostics))
                 continue;
 
+            if (TryCollectLayerNameEntry(currentSection, key, value, layerNames))
+                continue;
+
             TryCollectInputAction(currentSection, key, seenInputActions, inputActions, diagnostics, file.Path);
         }
 
@@ -59,7 +64,140 @@ public sealed partial class GodotProjectMetadataGenerator
             file.Path,
             new EquatableArray<ProjectAutoLoadEntry>(autoLoads.ToImmutable()),
             new EquatableArray<string>(inputActions.ToImmutable()),
+            new EquatableArray<ProjectLayerNameEntry>(layerNames.ToImmutable()),
             new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
+    }
+
+    private static bool TryCollectLayerNameEntry(
+        string currentSection,
+        string key,
+        string value,
+        ImmutableArray<ProjectLayerNameEntry>.Builder layerNames)
+    {
+        if (!string.Equals(currentSection, "layer_names", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var slashIndex = key.IndexOf('/');
+        if (slashIndex <= 0 || slashIndex + 1 >= key.Length)
+            return true;
+
+        var rawDomain = key.Substring(0, slashIndex).Trim();
+        var rawLayerKey = key.Substring(slashIndex + 1).Trim();
+        if (!TryMapLayerDomain(rawDomain, out var categoryIdentifier) ||
+            !rawLayerKey.StartsWith("layer_", StringComparison.OrdinalIgnoreCase) ||
+            !int.TryParse(
+                rawLayerKey.Substring("layer_".Length),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var layerIndex) ||
+            layerIndex is < 1 or > 32)
+        {
+            return true;
+        }
+
+        var unquoted = UnquoteGodotString(value);
+        if (!string.IsNullOrWhiteSpace(unquoted))
+        {
+            layerNames.Add(new ProjectLayerNameEntry(categoryIdentifier, layerIndex, unquoted));
+        }
+
+        return true;
+    }
+
+    private static bool TryMapLayerDomain(string rawDomain, out string categoryIdentifier)
+    {
+        categoryIdentifier = rawDomain.ToLowerInvariant() switch
+        {
+            "2d_physics" => "Physics2D",
+            "3d_physics" => "Physics3D",
+            "2d_render" => "Render2D",
+            "3d_render" => "Render3D",
+            "2d_navigation" => "Navigation2D",
+            "3d_navigation" => "Navigation3D",
+            "avoidance" => "Avoidance",
+            _ => string.Empty,
+        };
+        return categoryIdentifier.Length > 0;
+    }
+
+    private static AudioBusLayoutParseResult? ParseAudioBusLayoutFile(
+        AdditionalText file,
+        CancellationToken cancellationToken)
+    {
+        var text = file.GetText(cancellationToken);
+        if (text is null)
+            return null;
+
+        var isAudioBusLayout = false;
+        var inResourceSection = false;
+        var busesByIndex = new SortedDictionary<int, string> { [0] = "Master" };
+
+        foreach (var line in text.Lines)
+        {
+            var trimmed = line.ToString().Trim();
+            if (string.IsNullOrEmpty(trimmed) || trimmed[0] == ';')
+                continue;
+
+            if (trimmed.StartsWith("[gd_resource", StringComparison.Ordinal))
+            {
+                isAudioBusLayout = trimmed.IndexOf("type=\"AudioBusLayout\"", StringComparison.Ordinal) >= 0;
+                if (!isAudioBusLayout)
+                    return null;
+                continue;
+            }
+
+            if (trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
+            {
+                inResourceSection = string.Equals(trimmed, "[resource]", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+
+            if (!isAudioBusLayout || !inResourceSection)
+                continue;
+
+            TryRecordAudioBusName(trimmed, busesByIndex);
+        }
+
+        if (!isAudioBusLayout)
+            return null;
+
+        return new AudioBusLayoutParseResult(
+            file.Path,
+            new EquatableArray<string>([.. busesByIndex.Values]));
+    }
+
+    private static void TryRecordAudioBusName(string line, SortedDictionary<int, string> busesByIndex)
+    {
+        if (!TryParseAssignment(line, out var key, out var value))
+            return;
+
+        if (!key.StartsWith("bus/", StringComparison.Ordinal) ||
+            !key.EndsWith("/name", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var indexSegment = key.Substring("bus/".Length, key.Length - "bus/".Length - "/name".Length);
+        if (!int.TryParse(indexSegment, NumberStyles.None, CultureInfo.InvariantCulture, out var busIndex))
+            return;
+
+        var name = UnquoteGodotString(value);
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            busesByIndex[busIndex] = name;
+        }
+    }
+
+    private static string UnquoteGodotString(string rawValue)
+    {
+        var trimmed = rawValue.Trim();
+        if (trimmed.StartsWith("&\"", StringComparison.Ordinal))
+            trimmed = trimmed.Substring(1);
+
+        if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
+            return trimmed.Substring(1, trimmed.Length - 2);
+
+        return trimmed;
     }
 
     private static bool TryUpdateSection(string content, ref string currentSection)

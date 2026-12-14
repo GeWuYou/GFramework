@@ -11,6 +11,8 @@
  GF_Godot_GetNode_004        | GFramework.Godot                               | Error    | GetNodeDiagnostics                         
  GF_Godot_GetNode_005        | GFramework.Godot                               | Error    | GetNodeDiagnostics                         
  GF_Godot_GetNode_006        | GFramework.Godot                               | Warning  | GetNodeDiagnostics                         
+ GF_Godot_GetNode_007        | GFramework.Godot                               | Warning  | GetNodeDiagnostics                         
+ GF_Godot_GetNode_008        | GFramework.Godot                               | Warning  | GetNodeDiagnostics                         
  GF_Godot_BindNodeSignal_001 | GFramework.Godot                               | Error    | BindNodeSignalDiagnostics                  
  GF_Godot_BindNodeSignal_002 | GFramework.Godot                               | Error    | BindNodeSignalDiagnostics                  
  GF_Godot_BindNodeSignal_003 | GFramework.Godot                               | Error    | BindNodeSignalDiagnostics                  
@@ -38,3 +40,15 @@
  GF_Godot_Project_004        | GFramework.Godot                               | Warning  | GodotProjectDiagnostics                    
  GF_Godot_Project_005        | GFramework.Godot                               | Warning  | GodotProjectDiagnostics                    
  GF_Godot_Project_006        | GFramework.Godot                               | Warning  | GodotProjectDiagnostics                    
+ GF_Godot_Project_007        | GFramework.Godot                               | Warning  | GodotProjectDiagnostics                    
+ GF_Godot_Project_008        | GFramework.Godot                               | Warning  | GodotProjectDiagnostics                    
+ GF_Godot_SceneTree_001      | GFramework.Godot                               | Error    | SceneTreeDiagnostics                       
+ GF_Godot_SceneTree_002      | GFramework.Godot                               | Error    | SceneTreeDiagnostics                       
+ GF_Godot_SceneTree_003      | GFramework.Godot                               | Error    | SceneTreeDiagnostics                       
+ GF_Godot_SceneTree_004      | GFramework.Godot                               | Error    | SceneTreeDiagnostics                       
+ GF_Godot_SceneTree_005      | GFramework.Godot                               | Warning  | SceneTreeDiagnostics                       
+ GF_Godot_L10n_001           | GFramework.Godot                               | Warning  | LocalizationDiagnostics                    
+ GF_Godot_L10n_002           | GFramework.Godot                               | Warning  | LocalizationDiagnostics                    
+ GF_Godot_L10n_003           | GFramework.Godot                               | Warning  | LocalizationDiagnostics                    
+ GF_Godot_L10n_004           | GFramework.Godot                               | Warning  | LocalizationDiagnostics                    
+ GF_Godot_L10n_005           | GFramework.Godot                               | Warning  | LocalizationDiagnostics                    

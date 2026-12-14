@@ -345,6 +345,8 @@ export const DOC_SECTIONS: readonly DocSection[] = [
       ['Schema 配置生成器', 'Schema Config Generator', 'source-generators/schema-config-generator'],
       ['CQRS 处理器注册表生成器', 'CQRS Handler Registry Generator', 'source-generators/cqrs-handler-registry-generator'],
       ['Godot 项目元数据生成器', 'Godot Project Metadata Generator', 'source-generators/godot-project-generator'],
+      ['PO 本地化生成器', 'PO Localization Generator', 'source-generators/po-localization-generator'],
+      ['场景树访问器生成器', 'Scene Tree Generator', 'source-generators/scene-tree-generator'],
       ['节点查找生成器', 'Node Lookup Generator', 'source-generators/get-node-generator'],
       ['节点信号绑定生成器', 'Node Signal Binding Generator', 'source-generators/bind-node-signal-generator'],
       ['场景包装生成器', 'Scene Wrapper Generator', 'source-generators/auto-scene-generator'],
