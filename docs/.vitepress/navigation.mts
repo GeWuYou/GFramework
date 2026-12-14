@@ -205,6 +205,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
           ['加载 Godot 资源', 'Load Godot Resources', 'godot/resource'],
           ['Godot 读写路径', 'Godot Storage Paths', 'godot/storage'],
           ['应用 Godot 设置与本地化', 'Apply Godot Settings & Localization', 'godot/setting'],
+          ['Godot 音频服务与程序化音效', 'Godot Audio Service & Procedural SFX', 'godot/audio'],
           ['输出到 Godot 控制台', 'Log to the Godot Console', 'godot/logging'],
           ['Godot 扩展方法', 'Godot Extensions', 'godot/extensions']
         ]

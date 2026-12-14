@@ -12,13 +12,15 @@ namespace GFramework.Godot.Audio;
 /// <param name="gainDb">应用的分贝增益（dB）。</param>
 /// <param name="pitchScale">应用的音高倍率。</param>
 /// <param name="playbackSuppressed">是否因无头/冒烟或静音模式抑制了实际硬件输出。</param>
+/// <param name="pan">可选的归一化立体声声像偏移（<c>-1</c> 最左，<c>0</c> 居中，<c>+1</c> 最右），默认 <c>0f</c>。</param>
 public sealed class AudioCueAdmittedEventArgs(
     string cueId,
     string voiceGroup,
     int channelIndex,
     float gainDb,
     float pitchScale,
-    bool playbackSuppressed) : EventArgs
+    bool playbackSuppressed,
+    float pan = 0f) : EventArgs
 {
     /// <summary>
     ///     获取准入的音效标识键。
@@ -49,4 +51,9 @@ public sealed class AudioCueAdmittedEventArgs(
     ///     获取一个值，指示此次准入是否抑制了实际播放器输出。
     /// </summary>
     public bool PlaybackSuppressed { get; } = playbackSuppressed;
+
+    /// <summary>
+    ///     获取此次准入请求的归一化立体声声像偏移（<c>-1..+1</c>）。
+    /// </summary>
+    public float Pan { get; } = pan;
 }

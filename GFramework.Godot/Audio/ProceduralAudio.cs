@@ -317,6 +317,18 @@ public sealed class ProceduralAudio
         bytes[(index * 2) + 1] = (byte)((clamped >> 8) & 0xFF);
     }
 
+    /// <summary>按分层配方在纯托管合成器中生成单声道 PCM16 音频流。</summary>
+    /// <param name="recipe">分层程序化音效配方。</param>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
+    /// <exception cref="ArgumentNullException">配方为空引用。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">配方时长、峰值上限或采样容量非法。</exception>
+    public AudioStreamWav SynthesizeRecipe(ProceduralSfxRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(recipe);
+        var synth = new ProceduralPcmSynth(SampleRate);
+        return PackWav(synth.RenderPcm16(recipe));
+    }
+
     /// <summary>封装小端 PCM16 数据。</summary>
     /// <param name="pcm">小端单声道 PCM16 字节序列。</param>
     /// <returns>在 Godot 主线程以当前采样率封装的流。播放结束且不再使用后由调用方释放。</returns>
