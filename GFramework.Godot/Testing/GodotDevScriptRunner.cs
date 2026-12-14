@@ -189,10 +189,8 @@ public static class GodotDevScriptRunner
         }
 
         var jsonPath = Path.GetFullPath(positional[0]);
-        var imagePath = positional.Length == 2
-            ? Path.GetFullPath(positional[1])
-            : string.Create(CultureInfo.InvariantCulture, $"step_{command.Index:D2}_viewport.png");
-        if (positional.Length == 2)
+        string? imagePath = positional.Length == 2 ? Path.GetFullPath(positional[1]) : null;
+        if (imagePath is not null)
         {
             await GodotAcceptance.CaptureAsync(viewport, imagePath, cancellationToken).ConfigureAwait(true);
         }

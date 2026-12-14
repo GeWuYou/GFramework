@@ -565,6 +565,14 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         string SourceFilePath,
         bool IsPubliclyAccessible);
 
+    /// <summary>
+    ///     描述待生成的单个强类型场景节点属性及其缓存字段元数据。
+    /// </summary>
+    /// <param name="identifier">生成的属性标识符。</param>
+    /// <param name="fieldName">生成的私有缓存字段名。</param>
+    /// <param name="lookupPath">传给 <c>GetNode</c> 的查找路径。</param>
+    /// <param name="typeName">完全限定的节点类型名。</param>
+    /// <param name="isTypePubliclyAccessible">节点类型是否公开可访问。</param>
     private sealed class GeneratedSceneNodeProperty(
         string identifier,
         string fieldName,
@@ -572,10 +580,19 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         string typeName,
         bool isTypePubliclyAccessible)
     {
+        /// <summary>获取生成的属性标识符。</summary>
         public string Identifier { get; } = identifier;
+
+        /// <summary>获取生成的缓存字段名。</summary>
         public string FieldName { get; } = fieldName;
+
+        /// <summary>获取传给 <c>GetNode</c> 的节点路径。</summary>
         public string LookupPath { get; } = lookupPath;
+
+        /// <summary>获取完全限定的节点类型名。</summary>
         public string TypeName { get; } = typeName;
+
+        /// <summary>获取目标节点类型是否公开可访问。</summary>
         public bool IsTypePubliclyAccessible { get; } = isTypePubliclyAccessible;
     }
 }

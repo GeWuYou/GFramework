@@ -375,16 +375,35 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
     private readonly record struct ResolvedLocalizationKey(string Key, int PlaceholderCount);
 
+    /// <summary>
+    ///     表示按一级前缀分组后的本地化代码生成组。
+    /// </summary>
+    /// <param name="identifier">分组的 C# 标识符。</param>
+    /// <param name="members">分组下的所有键成员。</param>
     private sealed class GeneratedLocalizationGroup(string identifier, List<GeneratedLocalizationMember> members)
     {
+        /// <summary>获取分组 C# 标识符。</summary>
         public string Identifier { get; } = identifier;
+
+        /// <summary>获取分组下的只读成员集合。</summary>
         public IReadOnlyList<GeneratedLocalizationMember> Members { get; } = members;
     }
 
+    /// <summary>
+    ///     表示分组下的单个强类型本地化键成员。
+    /// </summary>
+    /// <param name="key">原始 <c>msgid</c> 键。</param>
+    /// <param name="identifier">归一化后的 C# 成员标识符。</param>
+    /// <param name="placeholderCount">所需的复合格式化参数个数。</param>
     private sealed class GeneratedLocalizationMember(string key, string identifier, int placeholderCount)
     {
+        /// <summary>获取原始 <c>msgid</c> 本地化键。</summary>
         public string Key { get; } = key;
+
+        /// <summary>获取归一化后的 C# 标识符。</summary>
         public string Identifier { get; } = identifier;
+
+        /// <summary>获取所需的复合格式化参数个数。</summary>
         public int PlaceholderCount { get; } = placeholderCount;
     }
 }

@@ -363,18 +363,32 @@ public sealed partial class PoLocalizationGenerator
             TextSpan.FromBounds(0, 0),
             new LinePositionSpan(new LinePosition(0, 0), new LinePosition(0, 0)));
 
+    /// <summary>
+    ///     解析单个 <c>.po</c> 文件时跟踪当前条目与语言头的可变状态机。
+    /// </summary>
+    /// <param name="initialLocale">由路径推断的初始 locale 标识。</param>
     private sealed class PoParseState(string initialLocale)
     {
         private ActiveField _activeField;
 
+        /// <summary>获取或设置当前目录解析出的 locale。</summary>
         public string Locale { get; set; } = initialLocale;
+
+        /// <summary>获取当前是否已读取到待提交的 <c>msgid</c>。</summary>
         public bool HasMsgId
         {
-            get; private set;
+            get;
+            private set;
         }
+
+        /// <summary>获取当前正在拼接的 <c>msgid</c> 缓冲。</summary>
         public StringBuilder MsgId { get; } = new();
+
+        /// <summary>获取当前正在拼接的 <c>msgstr</c> 缓冲。</summary>
         public StringBuilder MsgStr { get; } = new();
 
+        /// <summary>开始读取新的 <c>msgid</c> 条目。</summary>
+        /// <param name="segment">首行去引号后的文本段。</param>
         public void BeginMsgId(string segment)
         {
             HasMsgId = true;
@@ -384,6 +398,8 @@ public sealed partial class PoLocalizationGenerator
             _activeField = ActiveField.MsgId;
         }
 
+        /// <summary>开始读取当前条目的 <c>msgstr</c> 译文。</summary>
+        /// <param name="segment">首行去引号后的译文段。</param>
         public void BeginMsgStr(string segment)
         {
             MsgStr.Clear();
@@ -391,6 +407,9 @@ public sealed partial class PoLocalizationGenerator
             _activeField = ActiveField.MsgStr;
         }
 
+        /// <summary>开始读取复数形式 <c>msgstr[n]</c> 译文，仅记录主复数槽位（<c>msgstr[0]</c>）。</summary>
+        /// <param name="isPrimaryPlural">是否为 <c>msgstr[0]</c>。</param>
+        /// <param name="segment">去引号后的译文段。</param>
         public void BeginPluralMsgStr(bool isPrimaryPlural, string segment)
         {
             if (isPrimaryPlural)
@@ -404,6 +423,8 @@ public sealed partial class PoLocalizationGenerator
             _activeField = ActiveField.None;
         }
 
+        /// <summary>向当前活跃字段追加多行续写字符串段。</summary>
+        /// <param name="segment">续行去引号后的文本段。</param>
         public void AppendContinuation(string segment)
         {
             if (_activeField == ActiveField.MsgId)
@@ -412,8 +433,10 @@ public sealed partial class PoLocalizationGenerator
                 MsgStr.Append(segment);
         }
 
+        /// <summary>暂停续行追加（遇到 <c>msgid_plural</c> 或 <c>msgctxt</c> 时调用）。</summary>
         public void StopActiveField() => _activeField = ActiveField.None;
 
+        /// <summary>清空当前条目缓冲并重置活跃字段状态。</summary>
         public void ResetEntry()
         {
             HasMsgId = false;

@@ -760,29 +760,56 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         public string Identifier { get; } = identifier;
     }
 
+    /// <summary>
+    ///     描述同一 <c>[layer_names]</c> 分类下待生成的图层常量组。
+    /// </summary>
+    /// <param name="categoryIdentifier">分类 C# 标识符（如 <c>Physics2D</c>）。</param>
+    /// <param name="members">该分类下的全部图层成员。</param>
     private sealed class GeneratedLayerCategoryGroup(
         string categoryIdentifier,
         List<GeneratedLayerNameMember> members)
     {
+        /// <summary>获取分类 C# 标识符。</summary>
         public string CategoryIdentifier { get; } = categoryIdentifier;
+
+        /// <summary>获取分类下的只读图层成员列表。</summary>
         public IReadOnlyList<GeneratedLayerNameMember> Members { get; } = members;
     }
 
+    /// <summary>
+    ///     描述单个生成后的图层常量条目。
+    /// </summary>
+    /// <param name="layerName">原始图层显示名称。</param>
+    /// <param name="identifier">去重后的 C# 标识符。</param>
+    /// <param name="layerIndex">1-based 图层编号。</param>
     private sealed class GeneratedLayerNameMember(
         string layerName,
         string identifier,
         int layerIndex)
     {
+        /// <summary>获取原始图层名称。</summary>
         public string LayerName { get; } = layerName;
+
+        /// <summary>获取去重后的 C# 标识符。</summary>
         public string Identifier { get; } = identifier;
+
+        /// <summary>获取 1-based 图层编号。</summary>
         public int LayerIndex { get; } = layerIndex;
     }
 
+    /// <summary>
+    ///     描述单个生成后的音频总线常量条目。
+    /// </summary>
+    /// <param name="busName">原始音频总线名称。</param>
+    /// <param name="identifier">去重后的 C# 标识符。</param>
     private sealed class GeneratedAudioBusMember(
         string busName,
         string identifier)
     {
+        /// <summary>获取原始音频总线名称。</summary>
         public string BusName { get; } = busName;
+
+        /// <summary>获取去重后的 C# 标识符。</summary>
         public string Identifier { get; } = identifier;
     }
 }

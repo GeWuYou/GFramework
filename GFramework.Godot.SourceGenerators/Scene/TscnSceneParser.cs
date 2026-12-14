@@ -66,6 +66,11 @@ internal static class TscnSceneParser
     /// <summary>
     ///     按显式场景路径或脚本路径/蛇形文件名从场景集合中匹配目标 <c>.tscn</c>。
     /// </summary>
+    /// <param name="scenes">已解析的 <c>.tscn</c> 场景集合。</param>
+    /// <param name="explicitScenePath">可选的显式场景路径或文件名。</param>
+    /// <param name="typeName">目标 C# 节点类型名。</param>
+    /// <param name="classSourceFilePath">目标 C# 源文件路径（用于匹配根节点脚本与同目录场景）。</param>
+    /// <returns>匹配到的候选场景列表。</returns>
     public static List<TscnSceneModel> FindMatchingScenes(
         EquatableArray<TscnSceneModel> scenes,
         string? explicitScenePath,
@@ -88,6 +93,8 @@ internal static class TscnSceneParser
     /// <summary>
     ///     规范化路径分隔符为正斜杠并移除前导 <c>res://</c>。
     /// </summary>
+    /// <param name="path">待规范化的 Godot 资源路径或文件系统路径。</param>
+    /// <returns>去除前导 <c>res://</c> 与前导斜杠后的相对路径。</returns>
     public static string NormalizeResourceSuffix(string path)
     {
         var normalized = NormalizePath(path).Trim();
@@ -99,6 +106,8 @@ internal static class TscnSceneParser
     /// <summary>
     ///     规范化文件系统路径分隔符为正斜杠。
     /// </summary>
+    /// <param name="path">原始路径字符串。</param>
+    /// <returns>统一使用正斜杠分隔的路径字符串。</returns>
     public static string NormalizePath(string path) => path.Replace('\\', '/');
 
     private static List<TscnSceneModel> MatchByExplicitPath(
@@ -376,6 +385,14 @@ internal static class TscnSceneParser
         return sb.ToString();
     }
 
+    /// <summary>
+    ///     解析单个 <c>.tscn</c> 节点节时的可变中间状态。
+    /// </summary>
+    /// <param name="name">节点名称。</param>
+    /// <param name="relativePath">相对场景根节点的路径。</param>
+    /// <param name="godotType">Godot 内置节点类型名。</param>
+    /// <param name="isRoot">是否为场景根节点。</param>
+    /// <param name="isInstancedScene">是否为外部实例化子场景节点。</param>
     private sealed class MutableNodeState(
         string name,
         string relativePath,
@@ -383,18 +400,33 @@ internal static class TscnSceneParser
         bool isRoot,
         bool isInstancedScene)
     {
+        /// <summary>获取节点名称。</summary>
         public string Name { get; } = name;
+
+        /// <summary>获取相对路径。</summary>
         public string RelativePath { get; } = relativePath;
+
+        /// <summary>获取 Godot 内置类型名。</summary>
         public string GodotType { get; } = godotType;
+
+        /// <summary>获取是否为场景根节点。</summary>
         public bool IsRoot { get; } = isRoot;
+
+        /// <summary>获取是否为实例化子场景。</summary>
         public bool IsInstancedScene { get; } = isInstancedScene;
+
+        /// <summary>获取或设置是否启用场景唯一名。</summary>
         public bool IsUniqueName
         {
-            get; set;
+            get;
+            set;
         }
+
+        /// <summary>获取或设置挂载脚本的 <c>res://</c> 路径。</summary>
         public string? ScriptResourcePath
         {
-            get; set;
+            get;
+            set;
         }
     }
 }
