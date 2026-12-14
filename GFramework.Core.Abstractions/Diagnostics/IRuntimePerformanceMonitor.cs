@@ -14,6 +14,14 @@ public interface IRuntimePerformanceMonitor
     event EventHandler<PerformanceAlertEventArgs>? AlertRaised;
 
     /// <summary>
+    ///     获取当前监控是否处于启用状态（无分配热路径只读访问）。
+    /// </summary>
+    bool IsEnabled
+    {
+        get;
+    }
+
+    /// <summary>
     ///     获取当前生效的配置快照。
     /// </summary>
     RuntimePerformanceOptions Options
@@ -49,6 +57,13 @@ public interface IRuntimePerformanceMonitor
     /// <param name="scopeName">阶段标识名。</param>
     /// <returns>作用域结束时自动提交耗时的令牌。</returns>
     PerformanceScopeToken BeginScope(string scopeName);
+
+    /// <summary>
+    ///     结束由 <see cref="BeginScope(string)" /> 开启的阶段计时作用域并提交耗时。
+    /// </summary>
+    /// <param name="scopeName">阶段标识名。</param>
+    /// <param name="startTimestamp">作用域开始时记录的高精度计时器刻度。</param>
+    void EndScope(string scopeName, long startTimestamp);
 
     /// <summary>
     ///     直接提交某阶段在高精度计时器下的耗时刻度差。

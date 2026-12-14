@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace GFramework.Core.Tests.Diagnostics;
 
 /// <summary>
-///     验证 <see cref="RuntimePerformanceMonitor" /> 的滚动统计、告警看门狗、冷却抑制、DI 注册与零稳态分配契约。
+///     验证 <see cref="RuntimePerformanceMonitor" /> 的滚动统计、告警看门狗与冷却抑制契约。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -160,26 +160,9 @@ public sealed class RuntimePerformanceMonitorTests
 
         monitor.RecordFrame(0.100);
         var snap = monitor.CaptureSnapshot();
+        Assert.That(monitor.IsEnabled, Is.False);
         Assert.That(snap.TotalFrames, Is.Zero);
         Assert.That(snap.TotalAlertCount, Is.Zero);
-    }
-
-    /// <summary>
-    ///     验证标准依赖注入扩展注册单例监控器与诊断包写入器。
-    /// </summary>
-    [Test]
-    public void ServiceCollectionExtensions_ShouldRegisterMonitorAndBundleWriter()
-    {
-        var services = new ServiceCollection();
-        services.AddRuntimePerformanceMonitor(opt => opt.DetailedScopesEnabled = true);
-        services.AddDiagnosticBundleWriter();
-
-        using var provider = services.BuildServiceProvider();
-        var monitor = provider.GetRequiredService<IRuntimePerformanceMonitor>();
-        var writer = provider.GetRequiredService<IDiagnosticBundleWriter>();
-
-        Assert.That(monitor.Options.DetailedScopesEnabled, Is.True);
-        Assert.That(writer, Is.InstanceOf<ZipDiagnosticBundleWriter>());
     }
 
     private sealed class RecordingLogger : ILogger

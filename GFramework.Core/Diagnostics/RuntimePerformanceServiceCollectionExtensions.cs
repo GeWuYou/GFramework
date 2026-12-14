@@ -25,7 +25,7 @@ public static class RuntimePerformanceServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         var options = new RuntimePerformanceOptions();
         configure?.Invoke(options);
-        var normalized = options.NormalizeCopy();
+        var normalized = RuntimePerformanceMonitor.NormalizeCopy(options);
 
         services.TryAddSingleton<IRuntimePerformanceMonitor>(sp =>
             new RuntimePerformanceMonitor(normalized, sp.GetService<ILogger<RuntimePerformanceMonitor>>()));

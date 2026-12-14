@@ -89,7 +89,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     /// <param name="logger">可选标准日志器；当 <see cref="RuntimePerformanceOptions.AutoLogWarnings" /> 开启时自动记录警告。</param>
     public RuntimePerformanceMonitor(RuntimePerformanceOptions? options = null, ILogger? logger = null)
     {
-        _options = (options ?? new RuntimePerformanceOptions()).NormalizeCopy();
+        _options = NormalizeCopy(options ?? new RuntimePerformanceOptions());
         _logger = logger;
         _frameMsRing = new double[_options.RollingWindowFrames];
         _sortedScratch = new double[_options.RollingWindowFrames];
@@ -100,13 +100,16 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     public event EventHandler<PerformanceAlertEventArgs>? AlertRaised;
 
     /// <inheritdoc />
+    public bool IsEnabled => _options.Enabled;
+
+    /// <inheritdoc />
     public RuntimePerformanceOptions Options
     {
         get
         {
             lock (_sync)
             {
-                return _options.NormalizeCopy();
+                return NormalizeCopy(_options);
             }
         }
     }
@@ -132,9 +135,9 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         ArgumentNullException.ThrowIfNull(configure);
         lock (_sync)
         {
-            var copy = _options.NormalizeCopy();
+            var copy = NormalizeCopy(_options);
             configure(copy);
-            var next = copy.NormalizeCopy();
+            var next = NormalizeCopy(copy);
             if (next.RollingWindowFrames != _frameMsRing.Length)
             {
                 ResizeFrameRingLocked(next.RollingWindowFrames);
@@ -174,7 +177,43 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     }
 
     /// <inheritdoc />
-    public PerformanceScopeToken BeginScope(string scopeName) => new(this, scopeName);
+    public PerformanceScopeToken BeginScope(string scopeName)
+    {
+        if (!IsDetailedScopeSamplingActive || string.IsNullOrEmpty(scopeName))
+        {
+            return default;
+        }
+
+        return new PerformanceScopeToken(this, scopeName, Stopwatch.GetTimestamp());
+    }
+
+    /// <inheritdoc />
+    public void EndScope(string scopeName, long startTimestamp)
+    {
+        var elapsed = Stopwatch.GetTimestamp() - startTimestamp;
+        if (elapsed > 0)
+        {
+            RecordScope(scopeName, elapsed);
+        }
+    }
+
+    internal static RuntimePerformanceOptions NormalizeCopy(RuntimePerformanceOptions source) => new()
+    {
+        Enabled = source.Enabled,
+        DetailedScopesEnabled = source.DetailedScopesEnabled,
+        GcTrackingEnabled = source.GcTrackingEnabled,
+        AutoLogWarnings = source.AutoLogWarnings,
+        RollingWindowFrames = Math.Clamp(source.RollingWindowFrames, 16, 1200),
+        SpikeFrameMs = Math.Max(4.0, source.SpikeFrameMs),
+        SevereSpikeFrameMs = Math.Max(8.0, source.SevereSpikeFrameMs),
+        SustainedAvgFrameMs = Math.Max(4.0, source.SustainedAvgFrameMs),
+        SustainedDurationSeconds = Math.Max(0.5, source.SustainedDurationSeconds),
+        SpikeAlertCooldownSeconds = Math.Max(0.2, source.SpikeAlertCooldownSeconds),
+        SustainedAlertCooldownSeconds = Math.Max(0.5, source.SustainedAlertCooldownSeconds),
+        ScopeBudgetMs = Math.Max(1.0, source.ScopeBudgetMs),
+        GcAllocAlertBytesPerFrame = Math.Max(16 * 1024, source.GcAllocAlertBytesPerFrame),
+        MaxAlertHistory = Math.Clamp(source.MaxAlertHistory, 16, 1000),
+    };
 
     /// <inheritdoc />
     public void RecordScope(string scopeName, long elapsedTimestampTicks)

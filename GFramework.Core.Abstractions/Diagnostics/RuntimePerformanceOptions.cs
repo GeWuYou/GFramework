@@ -83,26 +83,4 @@ public sealed class RuntimePerformanceOptions
     ///     获取或设置告警历史环形缓冲区保留上限（默认 200 条）。
     /// </summary>
     public int MaxAlertHistory { get; set; } = 200;
-
-    /// <summary>
-    ///     创建经过安全边界钳制的配置副本。
-    /// </summary>
-    /// <returns>规范化后的配置副本。</returns>
-    public RuntimePerformanceOptions NormalizeCopy() => new()
-    {
-        Enabled = Enabled,
-        DetailedScopesEnabled = DetailedScopesEnabled,
-        GcTrackingEnabled = GcTrackingEnabled,
-        AutoLogWarnings = AutoLogWarnings,
-        RollingWindowFrames = Math.Clamp(RollingWindowFrames, 16, 1200),
-        SpikeFrameMs = Math.Max(4.0, SpikeFrameMs),
-        SevereSpikeFrameMs = Math.Max(8.0, SevereSpikeFrameMs),
-        SustainedAvgFrameMs = Math.Max(4.0, SustainedAvgFrameMs),
-        SustainedDurationSeconds = Math.Max(0.5, SustainedDurationSeconds),
-        SpikeAlertCooldownSeconds = Math.Max(0.2, SpikeAlertCooldownSeconds),
-        SustainedAlertCooldownSeconds = Math.Max(0.5, SustainedAlertCooldownSeconds),
-        ScopeBudgetMs = Math.Max(1.0, ScopeBudgetMs),
-        GcAllocAlertBytesPerFrame = Math.Max(16 * 1024, GcAllocAlertBytesPerFrame),
-        MaxAlertHistory = Math.Clamp(MaxAlertHistory, 16, 1000),
-    };
 }

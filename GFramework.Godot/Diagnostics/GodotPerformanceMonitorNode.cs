@@ -27,8 +27,8 @@ public partial class GodotPerformanceMonitorNode : Node
     private readonly List<string> _warningLines = new(64);
     private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
     private bool _subscribed;
-    private bool _monitorEnabled = true;
     private bool _suppressOnFocusLoss = true;
+    private bool _applicationFocused = true;
     private bool _focusSuppressionActive;
     private long _lastProcessTimestamp;
     private double _gaugeAccumulator;
@@ -43,15 +43,22 @@ public partial class GodotPerformanceMonitorNode : Node
         set
         {
             ArgumentNullException.ThrowIfNull(value);
+            if (ReferenceEquals(_monitor, value))
+            {
+                return;
+            }
+
             ReleaseFocusSuppression();
             DetachAlertSubscription();
             _monitor = value;
-            _monitorEnabled = _monitor.Options.Enabled;
             _lastProcessTimestamp = 0;
             if (IsInsideTree())
             {
                 AttachAlertSubscription();
-                SetProcess(enable: _monitorEnabled);
+                if (_suppressOnFocusLoss && !_applicationFocused)
+                {
+                    ApplyFocusSuppression();
+                }
             }
         }
     }
@@ -87,6 +94,10 @@ public partial class GodotPerformanceMonitorNode : Node
             {
                 ReleaseFocusSuppression();
             }
+            else if (IsInsideTree() && !_applicationFocused)
+            {
+                ApplyFocusSuppression();
+            }
         }
     }
 
@@ -105,9 +116,13 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         ProcessMode = ProcessModeEnum.Always;
         AttachAlertSubscription();
-        _monitorEnabled = _monitor.Options.Enabled;
-        _lastProcessTimestamp = Stopwatch.GetTimestamp();
-        SetProcess(enable: _monitorEnabled);
+        if (_suppressOnFocusLoss && !_applicationFocused)
+        {
+            ApplyFocusSuppression();
+        }
+
+        _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+        SetProcess(enable: true);
     }
 
     /// <inheritdoc />
@@ -120,21 +135,17 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <inheritdoc />
     public override void _Notification(int what)
     {
-        if (!_suppressOnFocusLoss)
-        {
-            return;
-        }
-
         if (what == (int)MainLoop.NotificationApplicationFocusOut)
         {
-            if (!_focusSuppressionActive)
+            _applicationFocused = false;
+            if (_suppressOnFocusLoss)
             {
-                _monitor.Suppress("focus_loss");
-                _focusSuppressionActive = true;
+                ApplyFocusSuppression();
             }
         }
         else if (what == (int)MainLoop.NotificationApplicationFocusIn)
         {
+            _applicationFocused = true;
             ReleaseFocusSuppression();
         }
     }
@@ -142,9 +153,9 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        if (!_monitorEnabled)
+        if (!_monitor.IsEnabled)
         {
-            SetProcess(enable: false);
+            _lastProcessTimestamp = 0;
             return;
         }
 
@@ -165,15 +176,13 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
-    ///     同步配置更新并按需启停 <c>_Process</c> 轮询。
+    ///     同步配置更新并重置帧计时基准。
     /// </summary>
     /// <param name="configure">配置修改回调。</param>
     public void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)
     {
         _monitor.Configure(configure);
-        _monitorEnabled = _monitor.Options.Enabled;
-        _lastProcessTimestamp = _monitorEnabled ? Stopwatch.GetTimestamp() : 0;
-        SetProcess(enable: _monitorEnabled);
+        _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
     }
 
     /// <summary>
@@ -196,6 +205,17 @@ public partial class GodotPerformanceMonitorNode : Node
         {
             return [.. _warningLines];
         }
+    }
+
+    private void ApplyFocusSuppression()
+    {
+        if (_focusSuppressionActive)
+        {
+            return;
+        }
+
+        _monitor.Suppress("focus_loss");
+        _focusSuppressionActive = true;
     }
 
     private void ReleaseFocusSuppression()
