@@ -157,45 +157,40 @@ public sealed class InMemoryPeerTransportHub<TEnvelope>
     /// </summary>
     /// <param name="client">发送方客户端环回端。</param>
     /// <param name="payload">原始字节载荷。</param>
-    internal void SendFromClient(InMemoryPeerTransport<TEnvelope> client, byte[] payload)
+    /// <returns>成功入队返回 <see langword="true" />；主机关闭或客户端席位已移除时返回 <see langword="false" />。</returns>
+    internal bool TrySendFromClient(InMemoryPeerTransport<TEnvelope> client, byte[] payload)
     {
         if (_host is null || !_host.IsActive || client.AssignedPeerId is not { } peerId)
         {
-            return;
+            return false;
         }
 
         if (!_clientsByPeerId.ContainsKey(peerId))
         {
-            return;
+            return false;
         }
 
         _host.EnqueuePacket(peerId, [.. payload]);
+        return true;
     }
 
     /// <summary>
-    ///     将主机编码后的字节报文单播或广播投递至已连接客户端收件箱。
+    ///     将主机编码后的字节报文投递至指定客户端收件箱。
     /// </summary>
-    /// <param name="targetPeerId">目标客户端对等体标识；为 0 时向全体客户端广播。</param>
+    /// <param name="targetPeerId">目标客户端对等体标识（必须大于 0）。</param>
     /// <param name="payload">原始字节载荷。</param>
-    internal void SendFromHost(int targetPeerId, byte[] payload)
+    /// <returns>成功入队返回 <see langword="true" />；目标客户端已关闭或不存在时返回 <see langword="false" />。</returns>
+    internal bool TrySendFromHostToPeer(int targetPeerId, byte[] payload)
     {
-        if (targetPeerId > 0)
+        if (targetPeerId <= 0 ||
+            !_clientsByPeerId.TryGetValue(targetPeerId, out var client) ||
+            !client.IsActive)
         {
-            if (_clientsByPeerId.TryGetValue(targetPeerId, out var client) && client.IsActive)
-            {
-                client.EnqueuePacket(NetworkingConstants.HostPeerId, [.. payload]);
-            }
-
-            return;
+            return false;
         }
 
-        foreach (var client in _clientsByPeerId.Values.ToArray())
-        {
-            if (client.IsActive)
-            {
-                client.EnqueuePacket(NetworkingConstants.HostPeerId, [.. payload]);
-            }
-        }
+        client.EnqueuePacket(NetworkingConstants.HostPeerId, [.. payload]);
+        return true;
     }
 
     /// <summary>

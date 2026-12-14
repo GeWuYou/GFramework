@@ -4,7 +4,6 @@
 using System;
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using GFramework.Networking.Abstractions.Transport;
@@ -87,22 +86,34 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
     /// <summary>
     ///     获取单条线上传输报文允许的最大字节数（含 1 字节帧头）。
     /// </summary>
-    public int MaxWirePayloadBytes { get; }
+    public int MaxWirePayloadBytes
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取单条报文允许的最大未压缩字节数。
     /// </summary>
-    public int MaxUncompressedBytes { get; }
+    public int MaxUncompressedBytes
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取启用压缩所需的最小原始载荷字节数。
     /// </summary>
-    public int CompressionThresholdBytes { get; }
+    public int CompressionThresholdBytes
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取当前使用的 Brotli 压缩级别。
     /// </summary>
-    public CompressionLevel CompressionLevel { get; }
+    public CompressionLevel CompressionLevel
+    {
+        get;
+    }
 
     /// <inheritdoc />
     public byte[] Encode(TEnvelope envelope)
@@ -110,9 +121,7 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
         if (!TryEncode(envelope, out var payload, out var error))
         {
             throw new InvalidOperationException(
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Failed to encode compressed packet: {error ?? "encode_failed"}."));
+                $"Failed to encode compressed packet: {error ?? "encode_failed"}.");
         }
 
         return payload;
@@ -233,28 +242,10 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
         var rentedChunk = ArrayPool<byte>.Shared.Rent(DecompressChunkSize);
         try
         {
-            using var input = new MemoryStream(compressedBody.ToArray(), writable: false);
-            using var brotli = new BrotliStream(input, CompressionMode.Decompress);
             using var output = new MemoryStream(Math.Min(compressedBody.Length * 4, MaxUncompressedBytes));
-
-            var totalRead = 0;
-            while (true)
+            if (!TryDecompressStream(compressedBody, rentedChunk, output, out var totalRead, out error))
             {
-                var read = brotli.Read(rentedChunk, 0, rentedChunk.Length);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                // 在写入输出流前即校验累计字节数，避免恶意压缩炸弹触发大内存分配。
-                totalRead += read;
-                if (totalRead > MaxUncompressedBytes)
-                {
-                    error = "decompressed_payload_too_large";
-                    return false;
-                }
-
-                output.Write(rentedChunk, 0, read);
+                return false;
             }
 
             if (totalRead == 0)
@@ -267,14 +258,52 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
             error = null;
             return true;
         }
-        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException)
-        {
-            error = "corrupted_compressed_payload";
-            return false;
-        }
         finally
         {
             ArrayPool<byte>.Shared.Return(rentedChunk);
+        }
+    }
+
+    private bool TryDecompressStream(
+        ReadOnlySpan<byte> remaining,
+        byte[] rentedChunk,
+        MemoryStream output,
+        out int totalRead,
+        out string? error)
+    {
+        using var decoder = new BrotliDecoder();
+        totalRead = 0;
+        while (true)
+        {
+            var status = decoder.Decompress(remaining, rentedChunk, out var bytesConsumed, out var bytesWritten);
+            if (bytesWritten > 0)
+            {
+                // 在写入输出流前即校验累计字节数，避免恶意压缩炸弹触发大内存分配。
+                totalRead += bytesWritten;
+                if (totalRead > MaxUncompressedBytes)
+                {
+                    error = "decompressed_payload_too_large";
+                    return false;
+                }
+
+                output.Write(rentedChunk, 0, bytesWritten);
+            }
+
+            remaining = remaining[bytesConsumed..];
+            if (status == OperationStatus.Done)
+            {
+                error = remaining.IsEmpty ? null : "corrupted_compressed_payload";
+                return remaining.IsEmpty;
+            }
+
+            if (status == OperationStatus.DestinationTooSmall && (bytesConsumed > 0 || bytesWritten > 0))
+            {
+                continue;
+            }
+
+            // OperationStatus.NeedMoreData（截断帧）、无进展或 OperationStatus.InvalidData 均视为损坏载荷。
+            error = "corrupted_compressed_payload";
+            return false;
         }
     }
 }

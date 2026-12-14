@@ -4,6 +4,7 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
 using NUnit.Framework;
 
@@ -86,6 +87,52 @@ public sealed class PacketCodecTests
         Assert.That(emptyError, Is.EqualTo("empty_payload"));
         Assert.That(codec.TryDecode(new byte[9], out _, out var sizeError), Is.False);
         Assert.That(sizeError, Is.EqualTo("invalid_payload_size"));
+    }
+
+    [Test]
+    public void DefaultInterfaceTryEncodeHandlesSuccessNullEmptyOutputAndInvalidOperation()
+    {
+        IPacketCodec<string> codec = new LegacyEncodeOnlyCodec();
+
+        Assert.That(codec.TryEncode("ok", out var okPayload, out var okError), Is.True);
+        Assert.That(okError, Is.Null);
+        Assert.That(Encoding.UTF8.GetString(okPayload!), Is.EqualTo("ok"));
+
+        Assert.That(() => codec.TryEncode(null!, out _, out _), Throws.ArgumentNullException);
+
+        Assert.That(codec.TryEncode("empty", out var emptyPayload, out var emptyError), Is.False);
+        Assert.That(emptyPayload, Is.Null);
+        Assert.That(emptyError, Is.EqualTo("empty_payload"));
+
+        Assert.That(codec.TryEncode("null_bytes", out var nullPayload, out var nullError), Is.False);
+        Assert.That(nullPayload, Is.Null);
+        Assert.That(nullError, Is.EqualTo("empty_payload"));
+
+        Assert.That(codec.TryEncode("throw", out var failedPayload, out var failedError), Is.False);
+        Assert.That(failedPayload, Is.Null);
+        Assert.That(failedError, Is.EqualTo("encode_failed"));
+    }
+
+    private sealed class LegacyEncodeOnlyCodec : IPacketCodec<string>
+    {
+        public byte[] Encode(string envelope)
+        {
+            return envelope switch
+            {
+                "empty" => [],
+                "null_bytes" => null!,
+                "throw" => throw new InvalidOperationException("unsupported_state"),
+                _ => Encoding.UTF8.GetBytes(envelope),
+            };
+        }
+
+        public bool TryDecode(
+            ReadOnlySpan<byte> payload,
+            [NotNullWhen(true)] out string? envelope,
+            out string? error)
+        {
+            return DecodeUtf8String(payload, out envelope, out error);
+        }
     }
 
     private static bool DecodeUtf8String(

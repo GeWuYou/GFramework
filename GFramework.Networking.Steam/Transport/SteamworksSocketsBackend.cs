@@ -179,7 +179,7 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
                 sendRateMax));
         }
 
-        return options.ToArray();
+        return [.. options];
     }
 
     private static SteamNetworkingConfigValue_t CreateInt32Option(

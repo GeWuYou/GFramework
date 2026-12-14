@@ -53,7 +53,7 @@ public interface IPacketCodec<TEnvelope>
         catch (InvalidOperationException)
         {
             payload = null;
-            error = "payload_too_large";
+            error = "encode_failed";
             return false;
         }
     }

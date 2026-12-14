@@ -438,6 +438,68 @@ public sealed class SteamPeerTransportTests
             }));
     }
 
+    [Test]
+    public void OptionsShouldAcceptAllNullSingleFieldAndEqualRateSocketConfigVariants()
+    {
+        var defaultBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(Utf8Codec, defaultBackend, new SteamPeerTransportOptions()))
+        {
+            Assert.That(defaultBackend.ConfiguredSocketOptions, Is.EqualTo(default(SteamSocketConfigOptions)));
+            Assert.That(defaultBackend.ConfiguredSocketOptions.HasAnyOption, Is.False);
+        }
+
+        var bufferOnlyBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(
+            Utf8Codec,
+            bufferOnlyBackend,
+            new SteamPeerTransportOptions { SendBufferSizeBytes = 1024 * 1024 }))
+        {
+            Assert.That(bufferOnlyBackend.ConfiguredSocketOptions.HasAnyOption, Is.True);
+            Assert.That(bufferOnlyBackend.ConfiguredSocketOptions.SendBufferSizeBytes, Is.EqualTo(1024 * 1024));
+            Assert.That(bufferOnlyBackend.ConfiguredSocketOptions.SendRateMinBytesPerSecond, Is.Null);
+            Assert.That(bufferOnlyBackend.ConfiguredSocketOptions.SendRateMaxBytesPerSecond, Is.Null);
+        }
+
+        var minOnlyBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(
+            Utf8Codec,
+            minOnlyBackend,
+            new SteamPeerTransportOptions { SendRateMinBytesPerSecond = 128 * 1024 }))
+        {
+            Assert.That(minOnlyBackend.ConfiguredSocketOptions.HasAnyOption, Is.True);
+            Assert.That(minOnlyBackend.ConfiguredSocketOptions.SendBufferSizeBytes, Is.Null);
+            Assert.That(minOnlyBackend.ConfiguredSocketOptions.SendRateMinBytesPerSecond, Is.EqualTo(128 * 1024));
+            Assert.That(minOnlyBackend.ConfiguredSocketOptions.SendRateMaxBytesPerSecond, Is.Null);
+        }
+
+        var maxOnlyBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(
+            Utf8Codec,
+            maxOnlyBackend,
+            new SteamPeerTransportOptions { SendRateMaxBytesPerSecond = 2 * 1024 * 1024 }))
+        {
+            Assert.That(maxOnlyBackend.ConfiguredSocketOptions.HasAnyOption, Is.True);
+            Assert.That(maxOnlyBackend.ConfiguredSocketOptions.SendBufferSizeBytes, Is.Null);
+            Assert.That(maxOnlyBackend.ConfiguredSocketOptions.SendRateMinBytesPerSecond, Is.Null);
+            Assert.That(maxOnlyBackend.ConfiguredSocketOptions.SendRateMaxBytesPerSecond, Is.EqualTo(2 * 1024 * 1024));
+        }
+
+        var equalRateBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(
+            Utf8Codec,
+            equalRateBackend,
+            new SteamPeerTransportOptions
+            {
+                SendRateMinBytesPerSecond = 512 * 1024,
+                SendRateMaxBytesPerSecond = 512 * 1024,
+            }))
+        {
+            Assert.That(equalRateBackend.ConfiguredSocketOptions.HasAnyOption, Is.True);
+            Assert.That(equalRateBackend.ConfiguredSocketOptions.SendRateMinBytesPerSecond, Is.EqualTo(512 * 1024));
+            Assert.That(equalRateBackend.ConfiguredSocketOptions.SendRateMaxBytesPerSecond, Is.EqualTo(512 * 1024));
+        }
+    }
+
     private static void ConnectPair(
         SteamPeerTransport<string> host,
         FakeSteamSocketsBackend backendHost,

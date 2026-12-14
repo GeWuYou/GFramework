@@ -119,6 +119,19 @@ public sealed class CompressedPacketCodecTests
         Assert.That(decoder.TryDecode([0x01, 0xFF, 0x00, 0xAA, 0xBB], out _, out var corruptError), Is.False);
         Assert.That(corruptError, Is.EqualTo("corrupted_compressed_payload"));
 
+        var validEnvelope = new TestPacketEnvelope(string.Concat(System.Linq.Enumerable.Repeat("segment-", 128)), 7);
+        Assert.That(decoder.TryEncode(validEnvelope, out var validWire, out _), Is.True);
+        Assert.That(validWire![0], Is.EqualTo(0x01));
+        var truncatedWire = validWire[..^3];
+        Assert.That(decoder.TryDecode(truncatedWire, out _, out var truncatedError), Is.False);
+        Assert.That(truncatedError, Is.EqualTo("corrupted_compressed_payload"));
+
+        var trailingGarbageWire = new byte[validWire.Length + 2];
+        Buffer.BlockCopy(validWire, 0, trailingGarbageWire, 0, validWire.Length);
+        trailingGarbageWire[^1] = 0x55;
+        Assert.That(decoder.TryDecode(trailingGarbageWire, out _, out var trailingError), Is.False);
+        Assert.That(trailingError, Is.EqualTo("corrupted_compressed_payload"));
+
         Assert.That(decoder.TryDecode([0x09, 0x7B, 0x7D], out _, out var headerError), Is.False);
         Assert.That(headerError, Is.EqualTo("invalid_compression_header"));
 

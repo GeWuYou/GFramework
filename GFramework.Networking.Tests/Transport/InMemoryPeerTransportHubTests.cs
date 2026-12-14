@@ -110,8 +110,8 @@ public sealed class InMemoryPeerTransportHubTests
             TestPacketJsonContext.Default.TestPacketEnvelope,
             maxPayloadBytes: 32);
         var hub = new InMemoryPeerTransportHub<TestPacketEnvelope>(codec);
-        using IPeerTransport<TestPacketEnvelope> host = hub.CreateHost(maxClients: 2);
-        using IPeerTransport<TestPacketEnvelope> client = hub.CreateClient();
+        using var host = hub.CreateHost(maxClients: 2);
+        using var client = hub.CreateClient();
         host.Poll();
         client.Poll();
 
@@ -129,5 +129,52 @@ public sealed class InMemoryPeerTransportHubTests
         Assert.That(clientFailures, Has.Count.EqualTo(1));
         Assert.That(clientFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
         Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+    }
+
+    [Test]
+    public void SendReportsPacketSendFailedWhenHubRejectsDeliveryBeforePoll()
+    {
+        var codec = new JsonPacketCodec<TestPacketEnvelope>(TestPacketJsonContext.Default.TestPacketEnvelope);
+        var hub = new InMemoryPeerTransportHub<TestPacketEnvelope>(codec);
+        using var host = hub.CreateHost(maxClients: 2);
+        using var clientA = hub.CreateClient();
+        using var clientB = hub.CreateClient();
+        host.Poll();
+        clientA.Poll();
+        clientB.Poll();
+
+        var hostFailures = new List<PeerPacketSendFailedEventArgs>();
+        var clientBFailures = new List<PeerPacketSendFailedEventArgs>();
+        var clientBReceived = new List<TestPacketEnvelope>();
+        host.PacketSendFailed += (_, e) => hostFailures.Add(e);
+        clientB.PacketSendFailed += (_, e) => clientBFailures.Add(e);
+        clientB.MessageReceived += (_, e) => clientBReceived.Add(e.Envelope);
+
+        var peerAId = clientA.AssignedPeerId!.Value;
+        clientA.Close();
+
+        // 在主机调用 Poll() 之前，主机仍认为 clientA 在线，定向发送与广播都应为 clientA 上报拒发。
+        host.Send(new TestPacketEnvelope("unicast-closed", 1), targetPeerId: peerAId, reliable: true);
+        host.Send(new TestPacketEnvelope("broadcast-mixed", 2), targetPeerId: NetworkingConstants.BroadcastPeerId, reliable: false);
+
+        Assert.That(hostFailures, Has.Count.EqualTo(2));
+        Assert.That(hostFailures[0].TargetPeerId, Is.EqualTo(peerAId));
+        Assert.That(hostFailures[0].ErrorCode, Is.EqualTo("transport_send_rejected"));
+        Assert.That(hostFailures[1].TargetPeerId, Is.EqualTo(peerAId));
+        Assert.That(hostFailures[1].Reliable, Is.False);
+        Assert.That(hostFailures[1].ErrorCode, Is.EqualTo("transport_send_rejected"));
+
+        // 仍在线的 clientB 应正常收到广播，不产生失败事件。
+        clientB.Poll();
+        Assert.That(clientBReceived, Has.Count.EqualTo(1));
+        Assert.That(clientBReceived[0].Kind, Is.EqualTo("broadcast-mixed"));
+        Assert.That(clientBFailures, Is.Empty);
+
+        // 主机关闭后、clientB 尚未 Poll() 前发送，应上报拒发。
+        host.Close();
+        clientB.Send(new TestPacketEnvelope("to-closed-host", 3), reliable: true);
+        Assert.That(clientBFailures, Has.Count.EqualTo(1));
+        Assert.That(clientBFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+        Assert.That(clientBFailures[0].ErrorCode, Is.EqualTo("transport_send_rejected"));
     }
 }
