@@ -85,7 +85,74 @@ public sealed class VfxBudgetPoolTests
     }
 
     /// <summary>
-    ///     验证内置 <c>gl_compatibility</c> 2D 着色器源码声明了预期的渲染模式与统一变量。
+    ///     验证策略快照隔离、同类上限下调拒绝超限续命、同类优先级保护以及失败回滚恢复槽位与冷却记录。
+    /// </summary>
+    [Test]
+    public void VfxBudgetPool_Should_IsolatePolicySnapshotsProtectPriorityAndRollbackAtomically()
+    {
+        var pool = new VfxBudgetPool(maxActiveSlots: 4);
+        var mutablePolicy = new VfxEffectPolicy
+        {
+            EffectId = "burst",
+            MaxConcurrent = 3,
+            MinIntervalMsec = 0UL,
+            MaxDensityAddedIntervalMsec = 0UL,
+            Priority = 1,
+            DefaultDurationSeconds = 1.0f,
+        };
+        pool.RegisterPolicy(mutablePolicy);
+        mutablePolicy.DefaultDurationSeconds = float.NaN;
+
+        var a = pool.TryAcquire(new VfxSpawnRequest("burst", PriorityOverride: 5), nowMsec: 10UL);
+        var b = pool.TryAcquire(new VfxSpawnRequest("burst", PriorityOverride: 5), nowMsec: 20UL);
+        var c = pool.TryAcquire(new VfxSpawnRequest("burst", PriorityOverride: 5), nowMsec: 30UL);
+        Assert.That(a.EffectiveDurationSeconds, Is.EqualTo(1.0f));
+        Assert.That(a.Admitted && b.Admitted && c.Admitted, Is.True);
+
+        pool.RegisterPolicy(new VfxEffectPolicy
+        {
+            EffectId = "burst",
+            MaxConcurrent = 1,
+            MinIntervalMsec = 0UL,
+            MaxDensityAddedIntervalMsec = 0UL,
+            Priority = 1,
+            DefaultDurationSeconds = 1.0f,
+        });
+        var overCapRejected = pool.TryAcquire(new VfxSpawnRequest("burst", PriorityOverride: 10), nowMsec: 40UL);
+        Assert.That(overCapRejected.Admitted, Is.False);
+
+        pool.Reset();
+        var high = pool.TryAcquire(new VfxSpawnRequest("burst", PriorityOverride: 5), nowMsec: 100UL);
+        var lowSameRejected = pool.TryAcquire(new VfxSpawnRequest("burst", PriorityOverride: 1), nowMsec: 110UL);
+        Assert.Multiple(() =>
+        {
+            Assert.That(high.Admitted, Is.True);
+            Assert.That(lowSameRejected.Admitted, Is.False);
+        });
+
+        pool.Reset();
+        pool.RegisterPolicy(new VfxEffectPolicy
+        {
+            EffectId = "cd",
+            MaxConcurrent = 1,
+            MinIntervalMsec = 500UL,
+            MaxDensityAddedIntervalMsec = 0UL,
+            DefaultDurationSeconds = 1.0f,
+        });
+        var req = new VfxSpawnRequest("cd");
+        var began = pool.TryBeginAcquire(in req, nowMsec: 1000UL, density: 0f, reducedMotion: false, out _, out var rollback);
+        Assert.That(began, Is.True);
+        pool.RollbackAcquire(in rollback);
+        var retry = pool.TryAcquire(in req, nowMsec: 1010UL);
+        Assert.Multiple(() =>
+        {
+            Assert.That(retry.Admitted, Is.True);
+            Assert.That(pool.ActiveCount, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    ///     验证内置 <c>gl_compatibility</c> 2D 着色器源码声明了预期的渲染模式、调制传递与递增 smoothstep 契约。
     /// </summary>
     [Test]
     public void VisualShaders_Should_ExposeExpectedGlCompatibilityContracts()
@@ -93,9 +160,13 @@ public sealed class VfxBudgetPoolTests
         Assert.Multiple(() =>
         {
             Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Contain("shader_type canvas_item;"));
+            Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Contain("varying vec4 v_modulate;"));
+            Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Not.Contain("texture(TEXTURE, UV) * COLOR"));
             Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Contain("uniform float flash_amount"));
             Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Contain("uniform float rim_strength"));
             Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Contain("render_mode blend_add, unshaded;"));
+            Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Contain("1.0 - smoothstep(0.0, core_radius * 2.0, dist)"));
+            Assert.That(GodotVisualShaders.PaletteMaskSwapShaderCode, Does.Contain("varying vec4 v_modulate;"));
             Assert.That(GodotVisualShaders.PaletteMaskSwapShaderCode, Does.Contain("uniform vec4 primary_color"));
         });
     }

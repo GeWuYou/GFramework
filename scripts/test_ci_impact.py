@@ -86,6 +86,7 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(set(plan["test_projects"]), {
             "GFramework.Game.Tests/GFramework.Game.Tests.csproj",
             "GFramework.Godot.Tests/GFramework.Godot.Tests.csproj",
+            "GFramework.Godot.Vfx.Tests/GFramework.Godot.Vfx.Tests.csproj",
             "GFramework.Godot.SourceGenerators.Tests/GFramework.Godot.SourceGenerators.Tests.csproj"})
         self.assertNotIn("GFramework.Ecs.Arch/GFramework.Ecs.Arch.csproj", plan["build_projects"])
 

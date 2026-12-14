@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GFramework.Godot.Vfx.Choreography;
 
@@ -11,9 +12,11 @@ namespace GFramework.Godot.Vfx.Choreography;
 /// </summary>
 public sealed class ActTimelinePlayer
 {
-    private readonly List<ActHitBeat> _sortedBeats = new();
+    private readonly List<ActHitBeat> _sortedBeats = [];
     private ActChoreography? _current;
+    private double _durationSeconds;
     private int _nextBeatIndex;
+    private long _playbackGeneration;
 
     /// <summary>
     ///     获取当前是否正处于播放状态。
@@ -32,20 +35,23 @@ public sealed class ActTimelinePlayer
     }
 
     /// <summary>
-    ///     获取当前正在播放的编排定义；未播放时为 <see langword="null" />。
+    ///     获取当前正在播放的编排定义；未播放或自然结束后为 <see langword="null" />。
     /// </summary>
-    public ActChoreography? Current => _current;
+    public ActChoreography? Current => IsPlaying ? _current : null;
 
     /// <summary>
     ///     获取当前归一化播放进度（<c>[0, 1]</c>）。
     /// </summary>
-    public float NormalizedProgress => _current is null
+    public float NormalizedProgress => _durationSeconds <= 0d
         ? 0f
-        : (float)Math.Clamp(ElapsedSeconds / _current.DurationSeconds, 0d, 1d);
+        : (float)Math.Clamp(ElapsedSeconds / _durationSeconds, 0d, 1d);
 
     /// <summary>
     ///     启动指定动作编排并按节拍时刻稳定排序准备播放。
     /// </summary>
+    /// <remarks>
+    ///     调用时会快照 <see cref="ActChoreography.DurationSeconds" /> 与排序后的节拍列表；播放期间对原始编排对象的修改不会影响当前播放。
+    /// </remarks>
     /// <param name="choreography">要播放的动作编排定义。</param>
     /// <exception cref="ArgumentNullException"><paramref name="choreography" /> 为 <see langword="null" /> 时抛出。</exception>
     public void Start(ActChoreography choreography)
@@ -53,10 +59,11 @@ public sealed class ActTimelinePlayer
         ArgumentNullException.ThrowIfNull(choreography);
         choreography.Validate(nameof(choreography));
 
+        _playbackGeneration++;
         _current = choreography;
+        _durationSeconds = choreography.DurationSeconds;
         _sortedBeats.Clear();
-        _sortedBeats.AddRange(choreography.Beats);
-        _sortedBeats.Sort(static (a, b) => a.TimeSeconds.CompareTo(b.TimeSeconds));
+        _sortedBeats.AddRange(choreography.Beats.OrderBy(static beat => beat.TimeSeconds));
         _nextBeatIndex = 0;
         ElapsedSeconds = 0d;
         IsPlaying = true;
@@ -70,7 +77,7 @@ public sealed class ActTimelinePlayer
     /// <returns>本次推进触发的节拍数量。</returns>
     public int Advance(double deltaSeconds, Action<ActHitBeat>? onBeat = null)
     {
-        if (!IsPlaying || _current is null)
+        if (!IsPlaying || _durationSeconds <= 0d)
         {
             return 0;
         }
@@ -80,20 +87,21 @@ public sealed class ActTimelinePlayer
             return 0;
         }
 
-        ElapsedSeconds = Math.Min(_current.DurationSeconds, ElapsedSeconds + deltaSeconds);
+        var generation = _playbackGeneration;
+        ElapsedSeconds = Math.Min(_durationSeconds, ElapsedSeconds + deltaSeconds);
         var fired = 0;
         while (_nextBeatIndex < _sortedBeats.Count && _sortedBeats[_nextBeatIndex].TimeSeconds <= ElapsedSeconds)
         {
             var beat = _sortedBeats[_nextBeatIndex++];
             fired++;
             onBeat?.Invoke(beat);
-            if (!IsPlaying)
+            if (!IsPlaying || _playbackGeneration != generation)
             {
                 return fired;
             }
         }
 
-        if (ElapsedSeconds >= _current.DurationSeconds)
+        if (ElapsedSeconds >= _durationSeconds)
         {
             IsPlaying = false;
         }
@@ -106,8 +114,10 @@ public sealed class ActTimelinePlayer
     /// </summary>
     public void Stop()
     {
+        _playbackGeneration++;
         IsPlaying = false;
         ElapsedSeconds = 0d;
+        _durationSeconds = 0d;
         _nextBeatIndex = 0;
         _sortedBeats.Clear();
         _current = null;

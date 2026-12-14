@@ -71,7 +71,7 @@ public sealed class SpriteSheetAnimationSpec
             throw new ArgumentOutOfRangeException(paramName, StartColumn, "Animation startColumn is outside the sprite sheet column range.");
         }
 
-        if (FrameCount <= 0 || StartColumn + FrameCount > columns)
+        if (FrameCount <= 0 || FrameCount > columns - StartColumn)
         {
             throw new ArgumentOutOfRangeException(paramName, FrameCount, "Animation frameCount exceeds the remaining columns in its row.");
         }

@@ -27,10 +27,17 @@ public static class GodotVisualShaders
         uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
         uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
 
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
         void fragment() {
-            vec4 tex = texture(TEXTURE, UV) * COLOR;
-            float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-            vec3 tinted = mix(tex.rgb, faction_color.rgb * mix(0.45, 1.35, luma), faction_strength);
+            vec4 tex = texture(TEXTURE, UV);
+            vec3 base_rgb = tex.rgb * v_modulate.rgb;
+            float luma = dot(base_rgb, vec3(0.299, 0.587, 0.114));
+            vec3 tinted = mix(base_rgb, faction_color.rgb * mix(0.45, 1.35, luma), faction_strength);
             tinted = mix(tinted, tinted * biome_color.rgb, biome_strength);
 
             if (rim_strength > 0.001 && tex.a > 0.15) {
@@ -44,7 +51,7 @@ public static class GodotVisualShaders
             }
 
             vec3 final_rgb = mix(tinted, flash_color.rgb, flash_amount);
-            COLOR = vec4(final_rgb, tex.a);
+            COLOR = vec4(final_rgb, tex.a * v_modulate.a);
         }
         """;
 
@@ -63,14 +70,20 @@ public static class GodotVisualShaders
         uniform float pulse_speed : hint_range(0.0, 20.0) = 0.0;
         uniform float pulse_amount : hint_range(0.0, 0.5) = 0.0;
 
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
         void fragment() {
             vec2 centered = (UV - vec2(0.5)) * 2.0;
             float dist = length(centered);
             float halo = pow(clamp(1.0 - dist, 0.0, 1.0), softness);
-            float core = smoothstep(core_radius * 2.0, 0.0, dist);
+            float core = 1.0 - smoothstep(0.0, core_radius * 2.0, dist);
             float pulse = 1.0 + sin(TIME * pulse_speed) * pulse_amount;
-            vec3 rgb = (halo_color.rgb * halo + core_color.rgb * core) * intensity * pulse * COLOR.rgb;
-            float alpha = clamp((halo * halo_color.a + core * core_color.a) * COLOR.a, 0.0, 1.0);
+            vec3 rgb = (halo_color.rgb * halo + core_color.rgb * core) * intensity * pulse * v_modulate.rgb;
+            float alpha = clamp((halo * halo_color.a + core * core_color.a) * v_modulate.a, 0.0, 1.0);
             COLOR = vec4(rgb, alpha);
         }
         """;
@@ -87,11 +100,17 @@ public static class GodotVisualShaders
         uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
         uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
 
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
         void fragment() {
             vec4 mask = texture(TEXTURE, UV);
             vec3 mapped = (primary_color.rgb * mask.r) + (secondary_color.rgb * mask.g) + (accent_color.rgb * mask.b);
-            vec3 final_rgb = mix(mapped * COLOR.rgb, flash_color.rgb, flash_amount);
-            COLOR = vec4(final_rgb, mask.a * COLOR.a);
+            vec3 final_rgb = mix(mapped * v_modulate.rgb, flash_color.rgb, flash_amount);
+            COLOR = vec4(final_rgb, mask.a * v_modulate.a);
         }
         """;
 

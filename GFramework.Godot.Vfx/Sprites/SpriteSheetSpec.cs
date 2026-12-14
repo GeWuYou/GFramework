@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace GFramework.Godot.Vfx.Sprites;
 
@@ -71,7 +72,7 @@ public sealed class SpriteSheetSpec
     /// <summary>
     ///     获取或设置该图集声明的动画切片列表。
     /// </summary>
-    public IReadOnlyList<SpriteSheetAnimationSpec> Animations { get; set; } = Array.Empty<SpriteSheetAnimationSpec>();
+    public IReadOnlyList<SpriteSheetAnimationSpec> Animations { get; set; } = [];
 
     /// <summary>
     ///     校验图集规范与所有动画切片的完整性与边界合法性。
@@ -83,7 +84,9 @@ public sealed class SpriteSheetSpec
     {
         if (SchemaVersion != SupportedSchemaVersion)
         {
-            throw new ArgumentException($"Unsupported sprite sheet schemaVersion: {SchemaVersion}.", paramName);
+            throw new ArgumentException(
+                string.Create(CultureInfo.InvariantCulture, $"Unsupported sprite sheet schemaVersion: {SchemaVersion}."),
+                paramName);
         }
 
         if (string.IsNullOrWhiteSpace(TexturePath))

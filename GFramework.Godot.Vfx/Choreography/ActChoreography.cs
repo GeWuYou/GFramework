@@ -24,7 +24,7 @@ public sealed class ActChoreography
     /// <summary>
     ///     获取或设置该编排包含的打击节拍列表。
     /// </summary>
-    public IReadOnlyList<ActHitBeat> Beats { get; set; } = Array.Empty<ActHitBeat>();
+    public IReadOnlyList<ActHitBeat> Beats { get; set; } = [];
 
     /// <summary>
     ///     校验编排标识、总时长以及全部节拍时刻与参数的合法性。

@@ -48,8 +48,8 @@ public static class SpriteSheetManifestParser
             FrameHeight = ReadRequiredInt(root, "frameHeight", nameof(json)),
             Columns = ReadRequiredInt(root, "columns", nameof(json)),
             Rows = ReadRequiredInt(root, "rows", nameof(json)),
-            PivotX = ReadOptionalFloat(root, "pivotX", 0.5f),
-            PivotY = ReadOptionalFloat(root, "pivotY", 0.5f),
+            PivotX = ReadOptionalFloat(root, "pivotX", 0.5f, nameof(json)),
+            PivotY = ReadOptionalFloat(root, "pivotY", 0.5f, nameof(json)),
             Animations = animations,
         };
 
@@ -75,11 +75,11 @@ public static class SpriteSheetManifestParser
             list.Add(new SpriteSheetAnimationSpec
             {
                 Name = ReadRequiredString(item, "name", paramName),
-                Row = ReadOptionalInt(item, "row", 0),
-                StartColumn = ReadOptionalInt(item, "startColumn", 0),
+                Row = ReadOptionalInt(item, "row", 0, paramName),
+                StartColumn = ReadOptionalInt(item, "startColumn", 0, paramName),
                 FrameCount = ReadRequiredInt(item, "frameCount", paramName),
-                Fps = ReadOptionalFloat(item, "fps", 12f),
-                Loop = ReadOptionalBool(item, "loop", true),
+                Fps = ReadOptionalFloat(item, "fps", 12f, paramName),
+                Loop = ReadOptionalBool(item, "loop", fallback: true, paramName),
             });
         }
 
@@ -114,27 +114,48 @@ public static class SpriteSheetManifestParser
         return value;
     }
 
-    private static int ReadOptionalInt(JsonElement element, string name, int fallback)
+    private static int ReadOptionalInt(JsonElement element, string name, int fallback, string paramName)
     {
-        return element.TryGetProperty(name, out var prop) &&
-               prop.ValueKind == JsonValueKind.Number &&
-               prop.TryGetInt32(out var value)
-            ? value
-            : fallback;
+        if (!element.TryGetProperty(name, out var prop))
+        {
+            return fallback;
+        }
+
+        if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetInt32(out var value))
+        {
+            throw new ArgumentException($"Optional integer property '{name}' must be a valid 32-bit integer.", paramName);
+        }
+
+        return value;
     }
 
-    private static float ReadOptionalFloat(JsonElement element, string name, float fallback)
+    private static float ReadOptionalFloat(JsonElement element, string name, float fallback, string paramName)
     {
-        return element.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.Number
-            ? (float)prop.GetDouble()
-            : fallback;
+        if (!element.TryGetProperty(name, out var prop))
+        {
+            return fallback;
+        }
+
+        if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetSingle(out var value) || !float.IsFinite(value))
+        {
+            throw new ArgumentException($"Optional numeric property '{name}' must be a finite number.", paramName);
+        }
+
+        return value;
     }
 
-    private static bool ReadOptionalBool(JsonElement element, string name, bool fallback)
+    private static bool ReadOptionalBool(JsonElement element, string name, bool fallback, string paramName)
     {
-        return element.TryGetProperty(name, out var prop) &&
-               (prop.ValueKind == JsonValueKind.True || prop.ValueKind == JsonValueKind.False)
-            ? prop.GetBoolean()
-            : fallback;
+        if (!element.TryGetProperty(name, out var prop))
+        {
+            return fallback;
+        }
+
+        if (prop.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new ArgumentException($"Optional boolean property '{name}' must be a boolean.", paramName);
+        }
+
+        return prop.GetBoolean();
     }
 }

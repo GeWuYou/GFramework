@@ -67,6 +67,11 @@ public sealed class SpriteSheetManifestParserTests
         Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":"1","texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","frameCount":1}]}"""));
         Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","frameCount":1}]}"""));
         Assert.Throws<ArgumentOutOfRangeException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","row":0,"startColumn":1,"frameCount":2}]}"""));
+        Assert.Throws<ArgumentOutOfRangeException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","row":0,"startColumn":1,"frameCount":2147483647}]}"""));
+        Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","row":"1","frameCount":1}]}"""));
+        Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","row":0.5,"frameCount":1}]}"""));
+        Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","fps":"fast","frameCount":1}]}"""));
+        Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"a","loop":"yes","frameCount":1}]}"""));
         Assert.Throws<ArgumentException>(() => SpriteSheetManifestParser.Parse("""{"schemaVersion":1,"texturePath":"a","frameWidth":16,"frameHeight":16,"columns":2,"rows":1,"animations":[{"name":"dup","frameCount":1},{"name":"dup","frameCount":1}]}"""));
 
         var valid = SpriteSheetManifestParser.Parse(ValidJson);

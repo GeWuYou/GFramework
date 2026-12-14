@@ -11,14 +11,26 @@
         <ImplicitUsings>disable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <!-- Godot.SourceGenerators 4.8.0 emits undocumented public GodotInternal trampoline types,
+             and Roslyn does not apply per-file .editorconfig CS1591 suppression to source-generated trees.
+             Keep GenerateDocumentationFile enabled so authored XML docs are still emitted and packed. -->
+        <NoWarn>$(NoWarn);CS1591</NoWarn>
         <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
         <EnableGFrameworkPackageTransitiveGlobalUsings>true</EnableGFrameworkPackageTransitiveGlobalUsings>
+        <!-- Godot.SourceGenerators expects this property from Godot.NET.Sdk.
+             Provide a safe default so source generators can run in plain SDK-style builds as well. -->
+        <GodotProjectDir Condition="'$(GodotProjectDir)' == ''">$(MSBuildProjectDirectory)</GodotProjectDir>
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <Description>Opt-in Godot 4.8 VFX, sprite-sheet manifest, act choreography, hitstop/camera-trauma, gl_compatibility shader, and pooled effect budget adapters for GFramework.</Description>
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="Godot.SourceGenerators" PrivateAssets="all"/>
         <PackageReference Include="GodotSharp"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="GFramework.Godot.Vfx.Tests"/>
     </ItemGroup>
 
     <ItemGroup>

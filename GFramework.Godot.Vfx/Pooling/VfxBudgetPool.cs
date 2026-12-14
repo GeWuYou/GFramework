@@ -11,10 +11,14 @@ namespace GFramework.Godot.Vfx.Pooling;
 ///     纯托管确定性视觉特效预算治理器与槽位分配池：控制全局同时活跃特效上限、同类并发上限、
 ///     高密动态冷却拉长、优先级抢占与自动到期回收，不依赖任何 Godot 场景树节点。
 /// </summary>
+/// <remarks>
+///     <para>线程安全：本类型<b>非线程安全</b>；若跨线程共享同一实例，调用方必须自行加锁同步。</para>
+///     <para>失败语义：若调用方在 <see cref="TryAcquire" /> 返回准入后于下游创建或激活实例失败，必须调用 <see cref="ReleaseSlot" /> 释放槽位以免预算泄漏。</para>
+/// </remarks>
 public sealed class VfxBudgetPool
 {
     private readonly SlotState[] _slots;
-    private readonly Dictionary<string, VfxEffectPolicy> _policies = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PolicySnapshot> _policies = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _lastSpawnMsec = new(StringComparer.Ordinal);
     private ulong _sequence;
 
@@ -55,7 +59,7 @@ public sealed class VfxBudgetPool
     }
 
     /// <summary>
-    ///     注册或更新一类特效的预算策略。
+    ///     注册或更新一类特效的预算策略（内部保存校验后的不可变快照，后续修改入参对象不会影响已注册策略）。
     /// </summary>
     /// <param name="policy">特效策略定义。</param>
     /// <exception cref="ArgumentNullException"><paramref name="policy" /> 为 <see langword="null" /> 时抛出。</exception>
@@ -63,7 +67,14 @@ public sealed class VfxBudgetPool
     {
         ArgumentNullException.ThrowIfNull(policy);
         policy.Validate(nameof(policy));
-        _policies[policy.EffectId] = policy;
+        _policies[policy.EffectId] = new PolicySnapshot(
+            policy.EffectId,
+            policy.MaxConcurrent,
+            policy.MinIntervalMsec,
+            policy.MaxDensityAddedIntervalMsec,
+            policy.Priority,
+            policy.DefaultDurationSeconds,
+            policy.RespectReducedMotion);
     }
 
     /// <summary>
@@ -83,7 +94,7 @@ public sealed class VfxBudgetPool
             }
         }
 
-        return expired.ToArray();
+        return [.. expired];
     }
 
     /// <summary>
@@ -100,32 +111,48 @@ public sealed class VfxBudgetPool
         float density = 0f,
         bool reducedMotion = false)
     {
+        _ = TryBeginAcquire(in request, nowMsec, density, reducedMotion, out var decision, out _);
+        return decision;
+    }
+
+    internal bool TryBeginAcquire(
+        in VfxSpawnRequest request,
+        ulong nowMsec,
+        float density,
+        bool reducedMotion,
+        out VfxBudgetDecision decision,
+        out BudgetRollbackToken rollback)
+    {
+        decision = VfxBudgetDecision.Rejected;
+        rollback = default;
         if (string.IsNullOrWhiteSpace(request.EffectId))
         {
-            return VfxBudgetDecision.Rejected;
+            return false;
         }
 
         _ = ExpireAt(nowMsec);
 
         var clampedDensity = float.IsFinite(density) ? Math.Clamp(density, 0f, 1f) : 0f;
         var hasPolicy = _policies.TryGetValue(request.EffectId, out var policy);
-        var priority = request.PriorityOverride ?? policy?.Priority ?? 0;
+        var priority = request.PriorityOverride ?? (hasPolicy ? policy.Priority : 0);
 
-        if (hasPolicy && IsCoolingDown(policy!, nowMsec, clampedDensity))
+        if (hasPolicy && IsCoolingDown(in policy, nowMsec, clampedDensity))
         {
-            return VfxBudgetDecision.Rejected;
+            return false;
         }
 
-        var (slotIndex, preempted) = SelectSlot(request.EffectId, policy, priority);
+        var (slotIndex, preempted) = SelectSlot(request.EffectId, hasPolicy ? policy : null, priority);
         if (slotIndex < 0)
         {
-            return VfxBudgetDecision.Rejected;
+            return false;
         }
 
-        var durationSec = ResolveDuration(request.DurationOverrideSeconds, policy);
-        var intensity = ResolveIntensity(request.Intensity, clampedDensity, reducedMotion, policy);
+        var durationSec = ResolveDuration(request.DurationOverrideSeconds, hasPolicy ? policy : null);
+        var intensity = ResolveIntensity(request.Intensity, clampedDensity, reducedMotion, hasPolicy ? policy : null);
         var durationMsec = (ulong)Math.Max(1d, Math.Round(durationSec * 1000d, MidpointRounding.AwayFromZero));
         var expiresAt = SaturatingAdd(nowMsec, durationMsec);
+        var hadPreviousSpawn = _lastSpawnMsec.TryGetValue(request.EffectId, out var previousSpawnMsec);
+        rollback = new BudgetRollbackToken(slotIndex, _slots[slotIndex], request.EffectId, hadPreviousSpawn, previousSpawnMsec);
 
         _slots[slotIndex] = new SlotState(
             Active: true,
@@ -135,12 +162,35 @@ public sealed class VfxBudgetPool
             Sequence: ++_sequence);
         _lastSpawnMsec[request.EffectId] = nowMsec;
 
-        return new VfxBudgetDecision(
+        decision = new VfxBudgetDecision(
             Admitted: true,
             SlotIndex: slotIndex,
             Preempted: preempted,
             EffectiveDurationSeconds: durationSec,
             EffectiveIntensity: intensity);
+        return true;
+    }
+
+    internal void RollbackAcquire(in BudgetRollbackToken rollback)
+    {
+        if ((uint)rollback.SlotIndex < (uint)_slots.Length)
+        {
+            _slots[rollback.SlotIndex] = rollback.PreviousSlot;
+        }
+
+        if (string.IsNullOrEmpty(rollback.EffectId))
+        {
+            return;
+        }
+
+        if (rollback.HadPreviousSpawn)
+        {
+            _lastSpawnMsec[rollback.EffectId] = rollback.PreviousSpawnMsec;
+        }
+        else
+        {
+            _lastSpawnMsec.Remove(rollback.EffectId);
+        }
     }
 
     /// <summary>
@@ -165,7 +215,7 @@ public sealed class VfxBudgetPool
         _sequence = 0UL;
     }
 
-    private bool IsCoolingDown(VfxEffectPolicy policy, ulong nowMsec, float density)
+    private bool IsCoolingDown(in PolicySnapshot policy, ulong nowMsec, float density)
     {
         var added = (ulong)Math.Round(policy.MaxDensityAddedIntervalMsec * (double)density, MidpointRounding.AwayFromZero);
         var effectiveInterval = SaturatingAdd(policy.MinIntervalMsec, added);
@@ -177,29 +227,13 @@ public sealed class VfxBudgetPool
         return nowMsec >= last && (nowMsec - last) < effectiveInterval;
     }
 
-    private (int SlotIndex, bool Preempted) SelectSlot(string effectId, VfxEffectPolicy? policy, int priority)
+    private (int SlotIndex, bool Preempted) SelectSlot(string effectId, PolicySnapshot? policy, int priority)
     {
-        if (policy is not null && policy.MaxConcurrent > 0)
+        if (policy is { MaxConcurrent: > 0 } limited)
         {
-            var sameCount = 0;
-            var oldestSameSlot = -1;
-            var oldestSameSeq = ulong.MaxValue;
-            for (var i = 0; i < _slots.Length; i++)
+            if (TrySelectSameEffectSlot(effectId, limited.MaxConcurrent, priority, out var sameResult))
             {
-                if (_slots[i].Active && string.Equals(_slots[i].EffectId, effectId, StringComparison.Ordinal))
-                {
-                    sameCount++;
-                    if (_slots[i].Sequence < oldestSameSeq)
-                    {
-                        oldestSameSeq = _slots[i].Sequence;
-                        oldestSameSlot = i;
-                    }
-                }
-            }
-
-            if (sameCount >= policy.MaxConcurrent)
-            {
-                return oldestSameSlot >= 0 ? (oldestSameSlot, true) : (-1, false);
+                return sameResult;
             }
         }
 
@@ -211,10 +245,53 @@ public sealed class VfxBudgetPool
             }
         }
 
+        var victim = FindPreemptableSlot(priority, effectIdFilter: null);
+        return victim >= 0 ? (victim, true) : (-1, false);
+    }
+
+    private bool TrySelectSameEffectSlot(
+        string effectId,
+        int maxConcurrent,
+        int priority,
+        out (int SlotIndex, bool Preempted) result)
+    {
+        var sameCount = 0;
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Active && string.Equals(_slots[i].EffectId, effectId, StringComparison.Ordinal))
+            {
+                sameCount++;
+            }
+        }
+
+        if (sameCount > maxConcurrent)
+        {
+            result = (-1, false);
+            return true;
+        }
+
+        if (sameCount == maxConcurrent)
+        {
+            var victim = FindPreemptableSlot(priority, effectIdFilter: effectId);
+            result = victim >= 0 ? (victim, true) : (-1, false);
+            return true;
+        }
+
+        result = default;
+        return false;
+    }
+
+    private int FindPreemptableSlot(int priority, string? effectIdFilter)
+    {
         var victim = -1;
         for (var i = 0; i < _slots.Length; i++)
         {
-            if (_slots[i].Priority > priority)
+            if (!_slots[i].Active || _slots[i].Priority > priority)
+            {
+                continue;
+            }
+
+            if (effectIdFilter is not null && !string.Equals(_slots[i].EffectId, effectIdFilter, StringComparison.Ordinal))
             {
                 continue;
             }
@@ -227,10 +304,10 @@ public sealed class VfxBudgetPool
             }
         }
 
-        return victim >= 0 ? (victim, true) : (-1, false);
+        return victim;
     }
 
-    private static float ResolveDuration(float? overrideSeconds, VfxEffectPolicy? policy)
+    private static float ResolveDuration(float? overrideSeconds, PolicySnapshot? policy)
     {
         if (overrideSeconds is { } ov && float.IsFinite(ov) && ov > 0f)
         {
@@ -240,7 +317,7 @@ public sealed class VfxBudgetPool
         return policy?.DefaultDurationSeconds ?? 0.45f;
     }
 
-    private static float ResolveIntensity(float requested, float density, bool reducedMotion, VfxEffectPolicy? policy)
+    private static float ResolveIntensity(float requested, float density, bool reducedMotion, PolicySnapshot? policy)
     {
         var baseIntensity = float.IsFinite(requested) && requested > 0f ? requested : 1f;
         var densityScale = 1f - (0.45f * density);
@@ -254,10 +331,28 @@ public sealed class VfxBudgetPool
     }
 
     [StructLayout(LayoutKind.Auto)]
-    private readonly record struct SlotState(
+    private readonly record struct PolicySnapshot(
+        string EffectId,
+        int MaxConcurrent,
+        ulong MinIntervalMsec,
+        ulong MaxDensityAddedIntervalMsec,
+        int Priority,
+        float DefaultDurationSeconds,
+        bool RespectReducedMotion);
+
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly record struct SlotState(
         bool Active,
         string? EffectId,
         int Priority,
         ulong ExpiresAtMsec,
         ulong Sequence);
+
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly record struct BudgetRollbackToken(
+        int SlotIndex,
+        SlotState PreviousSlot,
+        string? EffectId,
+        bool HadPreviousSpawn,
+        ulong PreviousSpawnMsec);
 }

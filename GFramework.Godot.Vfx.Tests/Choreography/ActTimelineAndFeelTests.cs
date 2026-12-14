@@ -15,6 +15,8 @@ namespace GFramework.Godot.Vfx.Tests.Choreography;
 [Category("Unit")]
 public sealed class ActTimelineAndFeelTests
 {
+    private static readonly string[] ExpectedBeatTags = ["start", "hit"];
+
     /// <summary>
     ///     验证动作编排时间轴按时刻排序、支持零时刻节拍、单调仅触发一次并在到达总时长后停止。
     /// </summary>
@@ -43,9 +45,62 @@ public sealed class ActTimelineAndFeelTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(tags, Is.EqualTo(new[] { "start", "hit" }));
+            Assert.That(tags, Is.EqualTo(ExpectedBeatTags));
             Assert.That(player.IsPlaying, Is.False);
+            Assert.That(player.Current, Is.Null);
             Assert.That(player.NormalizedProgress, Is.EqualTo(1f).Within(1e-4f));
+        });
+    }
+
+    /// <summary>
+    ///     验证同一时刻节拍保持编写顺序、回调重播不会死循环以及运行中修改编排时长不影响已快照的播放。
+    /// </summary>
+    [Test]
+    public void ActTimelinePlayer_Should_PreserveEqualTimeOrderGuardReentrantRestartAndSnapshotDuration()
+    {
+        var simultaneousBeats = new ActHitBeat[20];
+        var expectedOrder = new string[20];
+        for (var i = 0; i < simultaneousBeats.Length; i++)
+        {
+            var tag = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"b{i:D2}");
+            expectedOrder[i] = tag;
+            simultaneousBeats[i] = new ActHitBeat(0.10d, EventTag: tag);
+        }
+
+        var stableAct = new ActChoreography
+        {
+            ActId = "simultaneous",
+            DurationSeconds = 0.50d,
+            Beats = simultaneousBeats,
+        };
+
+        var player = new ActTimelinePlayer();
+        var observedOrder = new List<string>();
+        player.Start(stableAct);
+        stableAct.DurationSeconds = 0.05d;
+        _ = player.Advance(0.20d, beat => observedOrder.Add(beat.EventTag ?? string.Empty));
+        Assert.That(observedOrder, Is.EqualTo(expectedOrder));
+
+        var zeroBeatAct = new ActChoreography
+        {
+            ActId = "restart_zero",
+            DurationSeconds = 0.25d,
+            Beats = [new ActHitBeat(0.0d, EventTag: "zero")],
+        };
+
+        var callbackCalls = 0;
+        player.Start(zeroBeatAct);
+        var fired = player.Advance(0.0d, _ =>
+        {
+            callbackCalls++;
+            player.Start(zeroBeatAct);
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fired, Is.EqualTo(1));
+            Assert.That(callbackCalls, Is.EqualTo(1));
+            Assert.That(player.IsPlaying, Is.True);
         });
     }
 
@@ -107,8 +162,10 @@ public sealed class ActTimelineAndFeelTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(s1.Trauma, Is.GreaterThan(s2.Trauma));
-            Assert.That(MathF.Abs(s1.OffsetX) + MathF.Abs(s1.OffsetY), Is.GreaterThan(MathF.Abs(s2.OffsetX) + MathF.Abs(s2.OffsetY)));
+            Assert.That(s2.Trauma, Is.EqualTo(s1.Trauma).Within(1e-5f));
+            Assert.That(s2.OffsetX, Is.EqualTo(s1.OffsetX * 0.25f).Within(1e-4f));
+            Assert.That(s2.OffsetY, Is.EqualTo(s1.OffsetY * 0.25f).Within(1e-4f));
+            Assert.That(s2.RotationRadians, Is.EqualTo(s1.RotationRadians * 0.25f).Within(1e-5f));
             Assert.That(settled.Trauma, Is.EqualTo(0f));
             Assert.That(settled.OffsetX, Is.EqualTo(0f));
             Assert.That(settled.RotationRadians, Is.EqualTo(0f));
