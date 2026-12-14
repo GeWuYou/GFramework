@@ -212,6 +212,12 @@ public sealed class PoLocalizationGeneratorTests
             msgid "hud.hud_group_accessor"
             msgstr "Reserved member"
 
+            msgid "hud.foo-bar"
+            msgstr "Collision A"
+
+            msgid "hud.foo_bar"
+            msgstr "Collision B"
+
             msgid "localization_keys.title"
             msgstr "Reserved group"
             """;
@@ -232,6 +238,7 @@ public sealed class PoLocalizationGeneratorTests
         Assert.Multiple(() =>
         {
             Assert.That(genIds, Does.Contain("GF_Godot_L10n_002"));
+            Assert.That(genIds, Does.Contain("GF_Godot_L10n_004"));
             Assert.That(genIds, Does.Contain("GF_Godot_L10n_005"));
             Assert.That(compileErrors, Is.Empty);
         });

@@ -83,6 +83,8 @@ public static class GodotDevScriptParser
 
     private static List<string> SplitStatements(string script)
     {
+        // 先按物理行切分并过滤整行注释（# 或 //），再做引号感知的分号切分：
+        // 避免注释中的英文撇号（如 "# don't"）误触发跨行引号状态，或注释中的分号（如 "# note; quit"）被误解析为可执行指令。
         var statements = new List<string>();
         foreach (var rawLine in script.Split('\n'))
         {
@@ -103,6 +105,7 @@ public static class GodotDevScriptParser
 
     private static void SplitLineBySemicolon(string line, List<string> statements)
     {
+        // 在单行内以分号拆分为多条语句；单双引号内部保留分号原样，且反斜杠转义（如 \"、\\）原封不动保留给后续词法切分器解转义。
         var current = new StringBuilder();
         var quote = '\0';
 
@@ -156,6 +159,7 @@ public static class GodotDevScriptParser
 
     private static List<string> Tokenize(string statement)
     {
+        // 按空白拆分命令动词与参数；单双引号包裹的词元可包含空格与分号，引号内使用反斜杠转义下一个字符（支持空引号 "" 产生空字符串词元）。
         var tokens = new List<string>();
         var current = new StringBuilder();
         var quote = '\0';

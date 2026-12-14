@@ -51,6 +51,7 @@ public sealed class GodotDevScriptOptions
 
     /// <summary>
     ///     遇单步失败时是否立即中止后续步骤，默认 <see langword="true" />。
+    ///     注意：单步超时因底层宿主回调可能仍在运行，始终中止后续步骤以避免并发竞争。
     /// </summary>
     public bool StopOnError { get; set; } = true;
 

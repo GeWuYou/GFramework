@@ -104,7 +104,8 @@ public static class GodotDevScriptRunner
                 Math.Round(watch.Elapsed.TotalMilliseconds, 2, MidpointRounding.ToEven),
                 Message: string.Create(CultureInfo.InvariantCulture,
                     $"Step timed out after {options.StepTimeout.TotalSeconds:F1}s."));
-            return (timeoutResult, false);
+            // 超时后底层宿主回调可能仍在运行，必须中止后续步骤以防与未取消的回调竞争状态或磁盘写入。
+            return (timeoutResult, true);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -201,6 +202,7 @@ public static class GodotDevScriptRunner
         var screenId = string.Create(CultureInfo.InvariantCulture, $"step_{command.Index:D2}");
         var entry = GodotUiReadabilityProbe.InspectScreen(auditRoot, viewport, screenId, imagePath, uiOptions);
         var json = JsonSerializer.Serialize(entry, GodotDevScriptJsonContext.Default.UiAuditScreenEntry);
+        cancellationToken.ThrowIfCancellationRequested();
         WriteUtf8File(jsonPath, json);
 
         var errors = entry.Issues.Count(static i => string.Equals(i.Severity, "error", StringComparison.OrdinalIgnoreCase));
@@ -227,6 +229,7 @@ public static class GodotDevScriptRunner
         }
 
         var json = await options.DumpStateJsonAsync(cancellationToken).ConfigureAwait(true);
+        cancellationToken.ThrowIfCancellationRequested();
         var fullPath = Path.GetFullPath(args[0]);
         WriteUtf8File(fullPath, json);
         return GodotDevCommandResult.Ok("State JSON dumped.", fullPath);

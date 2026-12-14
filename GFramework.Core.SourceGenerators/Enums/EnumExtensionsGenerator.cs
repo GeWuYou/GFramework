@@ -148,7 +148,9 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             hasGeneratedMembers = AppendIsMethods(
                 sb,
                 model.Members,
-                model.FullEnumName);
+                model.FullEnumName,
+                options.GenerateIsDefinedFast,
+                options.GenerateIsInMethod);
         }
 
         if (!options.GenerateIsInMethod)
@@ -181,7 +183,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             AppendTryParseFastMethods(sb, model.Members, model.FullEnumName);
         }
 
-        if (options.GenerateIsDefinedFast && !HasMemberNamedDefinedFastConflict(model.Members, options.GenerateIsMethods))
+        if (options.GenerateIsDefinedFast)
         {
             AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
             AppendIsDefinedFastMethod(sb, model.Members, model.FullEnumName);
@@ -277,8 +279,21 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
     private static bool AppendIsMethods(
         StringBuilder builder,
         EquatableArray<EnumMemberEntry> members,
-        string fullEnumName)
+        string fullEnumName,
+        bool reserveIsDefinedFast,
+        bool reserveIsIn)
     {
+        var usedMethodNames = new HashSet<string>(StringComparer.Ordinal);
+        if (reserveIsDefinedFast)
+        {
+            usedMethodNames.Add("IsDefinedFast");
+        }
+
+        if (reserveIsIn)
+        {
+            usedMethodNames.Add("IsIn");
+        }
+
         var hasGeneratedMembers = false;
 
         foreach (var member in members)
@@ -289,16 +304,49 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             }
 
             var escapedMember = EscapeIdentifier(member.Name);
+            var methodName = ResolveIsMemberMethodName(member.Name, usedMethodNames);
             builder.AppendLine("        /// <summary>");
             builder.Append("        /// 判断给定值是否为 <see cref=\"").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("\" />。");
             builder.AppendLine("        /// </summary>");
             builder.AppendLine("        /// <param name=\"value\">要检查的枚举值。</param>");
             builder.Append("        /// <returns>当 <paramref name=\"value\" /> 等于 <see cref=\"").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("\" /> 时返回 <see langword=\"true\" />；否则返回 <see langword=\"false\" />。</returns>");
-            builder.Append("        public static bool Is").Append(member.Name).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(escapedMember).Append(';').AppendLine();
+            builder.Append("        public static bool ").Append(methodName).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(escapedMember).Append(';').AppendLine();
             hasGeneratedMembers = true;
         }
 
         return hasGeneratedMembers;
+    }
+
+    private static string ResolveIsMemberMethodName(string memberName, HashSet<string> usedMethodNames)
+    {
+        var baseName = "Is" + memberName;
+        if (usedMethodNames.Add(baseName))
+        {
+            return baseName;
+        }
+
+        var valueVariant = baseName + "Value";
+        if (usedMethodNames.Add(valueVariant))
+        {
+            return valueVariant;
+        }
+
+        var memberVariant = baseName + "Member";
+        if (usedMethodNames.Add(memberVariant))
+        {
+            return memberVariant;
+        }
+
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{memberVariant}_{suffix.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!usedMethodNames.Add(candidate));
+
+        return candidate;
     }
 
     /// <summary>
@@ -484,20 +532,6 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
 
     private static string EscapeIdentifier(string name) =>
         SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
-
-    private static bool HasMemberNamedDefinedFastConflict(EquatableArray<EnumMemberEntry> members, bool generateIsMethods)
-    {
-        if (!generateIsMethods)
-            return false;
-
-        foreach (var member in members)
-        {
-            if (string.Equals(member.Name, "DefinedFast", StringComparison.Ordinal))
-                return true;
-        }
-
-        return false;
-    }
 
     private static List<EnumMemberEntry> GetDistinctValueMembers(EquatableArray<EnumMemberEntry> members)
     {

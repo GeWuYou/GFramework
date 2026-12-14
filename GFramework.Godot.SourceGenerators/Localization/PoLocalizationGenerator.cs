@@ -244,12 +244,13 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         var groups = new List<GeneratedLocalizationGroup>(rawGroups.Count);
         foreach (var pair in rawGroups)
         {
-            var usedNames = CreateReservedMemberNames(pair.Key);
+            var reservedNames = CreateReservedMemberNames(pair.Key);
+            var usedNames = new HashSet<string>(reservedNames, StringComparer.Ordinal);
             var members = new List<GeneratedLocalizationMember>(pair.Value.Count);
             foreach (var (key, memberRaw, arity) in pair.Value)
             {
                 var baseMemberId = SanitizeIdentifier(memberRaw, "Key", avoidObjectMembers: true);
-                if (usedNames.Contains(baseMemberId))
+                if (reservedNames.Contains(baseMemberId))
                     baseMemberId += "Key";
 
                 var memberId = ResolveUniqueIdentifier(context, usedNames, key, baseMemberId);
