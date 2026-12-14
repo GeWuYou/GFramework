@@ -14,6 +14,7 @@ difficulty: "beginner"
 ::: info 包与目标框架要求
 - **`GeWuYou.GFramework.Godot`** 目标框架为 **`net10.0`**，需搭配 **Godot 4.8 .NET**（`GodotSharp`）使用。
 - **`GeWuYou.GFramework.Godot.Networking`** 同样面向 **`net10.0`**，提供不侵入 `SceneTree` 联机状态的独立 Godot ENet 传输适配。
+- **`GeWuYou.GFramework.Godot.Vfx`** 同样面向 **`net10.0`**，作为独立可选包提供精灵图集清单、动作节拍编排、局部顿帧与震屏、预算化特效池与 `gl_compatibility` 着色器。
 - 非 Godot 核心包（`GeWuYou.GFramework.Core`、`GeWuYou.GFramework.Game` 等）多目标支持 `net8.0;net9.0;net10.0`，因此纯领域逻辑与单元测试工程无需引用任何 Godot 依赖。
 :::
 
@@ -49,6 +50,7 @@ flowchart LR
 | 场景路由与开屏覆盖层 | [挂载 Godot 场景](./scene.md) | `GodotSceneRegistry`、`GodotSceneFactory`、`GodotSceneTransitionCurtain`、`GodotSplashOverlay` |
 | 输入与按键重绑 | [适配 Godot InputMap](./input.md) | `GodotInputBindingStore`、`InputRebindOptions`、`GodotInputBindingsSettings` |
 | 设置、音频与本地化 | [应用 Godot 设置](./setting.md) · [音频服务与程序化音效](./audio.md) | `GodotSettings`、`GodotAudioService`、`AudioCueCatalog`、`ProceduralPcmSynth`、`GodotLocalizationService` |
+| 视觉特效、编排与着色器 | [视觉特效、打击感编排与着色器](./vfx.md) | `SpriteSheetManifestParser`、`ActTimelinePlayer`、`HitstopController`、`CameraTraumaController`、`VfxBudgetPool`、`GodotVfxService`、`GodotVisualShaders` |
 | 读写路径与诊断包 | [Godot 读写路径](./storage.md) | `GodotFileStorage`、`StorageSnapshot`、`res://` 与 `user://` |
 | 资源仓储与资产缓存 | [加载 Godot 资源](./resource.md) | `GodotResourceRepository<TKey, TResource>`、`GodotAssetCache` |
 | 场景树暂停与信号 | [暂停](./pause.md) · [信号](./signal.md) | `GodotPauseHandler`、`SignalFluentExtensions`、`SignalBuilder` |

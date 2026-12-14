@@ -19,6 +19,7 @@
     "GFramework.Gameplay.Stats.Tests",
     "GFramework.Godot.Tests",
     "GFramework.Godot.Networking.Tests",
+    "GFramework.Godot.Vfx.Tests",
     "GFramework.Networking.Tests",
     "GFramework.Networking.Steam.Tests",
     "GFramework.Ecs.Arch.Tests",
@@ -37,7 +38,7 @@
   "rules": [
     "Keep DI container access strictly inside composition roots (Architecture, IArchitectureModule, IAsyncArchitectureHost, or IServiceCollection extensions); never inject IServiceProvider into domain services.",
     "Register ordinary services with standard Microsoft.Extensions.DependencyInjection; only use AddComponent<T>() for services that require ordered Initialize/Destroy lifecycle participation.",
-    "Non-Godot runtime packages target net8.0, net9.0, and net10.0; GeWuYou.GFramework.Godot and GeWuYou.GFramework.Godot.Networking target net10.0 for Godot 4.8 .NET.",
+    "Non-Godot runtime packages target net8.0, net9.0, and net10.0; GeWuYou.GFramework.Godot, GeWuYou.GFramework.Godot.Networking, and GeWuYou.GFramework.Godot.Vfx target net10.0 for Godot 4.8 .NET.",
     "Never reference *.SourceGenerators packages from framework runtime, abstractions, or meta-package libraries; install source generators only in consumer projects.",
     "On Godot hosts, perform scene tree and Control operations on the owning Godot main thread via IGameDispatcher and dispose IResourceHandle<T>, IEventBus subscriptions, and pause scopes deterministically.",
     "Use VersionedDocumentStore<T> or SaveRepository<T> with IStorageBackup for atomic, fingerprint-guarded persistence and explicit user confirmation before committing migrated saves.",

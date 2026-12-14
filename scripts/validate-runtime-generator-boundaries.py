@@ -30,6 +30,7 @@ RUNTIME_PROJECTS = (
     "GFramework.Networking.Abstractions",
     "GFramework.Networking.Steam",
     "GFramework.Godot.Networking",
+    "GFramework.Godot.Vfx",
 )
 
 FORBIDDEN_ATTRIBUTE_NAMES = (
