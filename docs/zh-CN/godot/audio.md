@@ -12,7 +12,7 @@ difficulty: "intermediate"
 `GFramework.Godot.Audio` 提供可直接挂载到 Godot 场景树的运行期音频服务，并把纯托管规则调度与薄 Godot 节点播放分离：
 
 - **分组声道池（`AudioVoicePool`）**：按声道组（默认 `Combat` / `Interface` / `Priority`）隔离并发槽，支持单音效冷却、同音效并发上限、优先级抢占与确定性音高/分贝抖动。
-- **多变体清单银行（`AudioCueCatalog`）**：加载 `audio_manifest.json` 声明每个语义标识的变体资源路径与默认播放策略，自动执行无连续重复洗牌轮选，并在资源缺失时按需回退程序化合成。
+- **多变体清单银行（`AudioCueCatalog`）**：加载 `audio_manifest.json` 声明每个语义标识的变体资源路径与默认播放策略，自动执行无连续重复洗牌轮选；如需在音频文件缺失时回退程序化合成，请在 C# 中为 `AudioCueDefinition.FallbackRecipe` 赋值并通过 `RegisterCueDefinition` 显式注册（程序化回退在注册阶段完成合成，而非首次播放时懒合成）。
 - **纯托管分层 DSP（`ProceduralPcmSynth`）**：支持 PolyBLEP 振荡器、FM、带滤波噪声、模态敲击共振体与 Karplus-Strong 拨弦叠加，可在无 Godot 运行时的单元测试中直接验证，并通过 `ProceduralAudio.SynthesizeRecipe` 封装为 `AudioStreamWav`。
 - **2D 空间衰减与引擎无关契约**：`AudioSpatialCalculator` 将声源与听者坐标换算为距离分贝偏移与声像，`GodotAudioService` 同时实现 `IAudioCuePlayer`，便于纯 C# 玩法层触发语义化音效。
 

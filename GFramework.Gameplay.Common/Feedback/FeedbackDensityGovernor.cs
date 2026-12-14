@@ -19,7 +19,7 @@ public sealed class FeedbackDensityGovernor
     private readonly Queue<(double ExpiresAt, int Count)> _window = new();
     private double _clock;
     private int _pendingEvents;
-    private int _recentEvents;
+    private long _recentEvents;
 
     /// <summary>
     ///     使用指定配置初始化自适应反馈密度控制器。
@@ -42,9 +42,9 @@ public sealed class FeedbackDensityGovernor
     }
 
     /// <summary>
-    ///     获取当前滑动窗口内累计的有效反馈事件数。
+    ///     获取当前滑动窗口内累计的有效反馈事件数（超出 <see cref="int.MaxValue" /> 时饱和至上限）。
     /// </summary>
-    public int RecentEventCount => _recentEvents;
+    public int RecentEventCount => (int)Math.Min(_recentEvents, int.MaxValue);
 
     /// <summary>
     ///     记录当前帧观察到的可见反馈事件数量；单帧累计超过高密上限时自动截断。
@@ -95,8 +95,8 @@ public sealed class FeedbackDensityGovernor
         var clampedEntities = Math.Clamp(activeEntityCount, 0, _options.DenseEntityThreshold);
         var entityRatio = (clampedEntities - _options.SparseEntityThreshold) /
                           (float)(_options.DenseEntityThreshold - _options.SparseEntityThreshold);
-        var eventRatio = (_recentEvents - _options.SparseEventsPerWindow) /
-                         (float)(_options.DenseEventsPerWindow - _options.SparseEventsPerWindow);
+        var eventRatio = (float)((_recentEvents - (double)_options.SparseEventsPerWindow) /
+                                 (_options.DenseEventsPerWindow - (double)_options.SparseEventsPerWindow));
         var target = Math.Clamp(MathF.Max(entityRatio, eventRatio), 0f, 1f);
 
         var duration = target > Density ? _options.RiseSeconds : _options.FallSeconds;
@@ -125,7 +125,7 @@ public sealed class FeedbackDensityGovernor
     public ulong ComputeAudioIntervalMsec(ulong baseIntervalMsec, ulong maxAddedMsec)
     {
         var added = (ulong)Math.Round(maxAddedMsec * (double)Density, MidpointRounding.AwayFromZero);
-        return baseIntervalMsec + added;
+        return added >= ulong.MaxValue - baseIntervalMsec ? ulong.MaxValue : baseIntervalMsec + added;
     }
 
     /// <summary>

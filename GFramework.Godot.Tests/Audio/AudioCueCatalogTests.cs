@@ -73,15 +73,35 @@ public sealed class AudioCueCatalogTests
     }
 
     /// <summary>
-    ///     验证不支持的 schema 版本、缺失 cues 数组或缺失 cueId 被拒绝。
+    ///     验证不支持或缺失的 schema 版本、缺失 cues 数组或缺失 cueId 被拒绝。
     /// </summary>
     [Test]
     public void LoadFromJson_Should_RejectMalformedManifest()
     {
         Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":2,"cues":[]}"""));
+        Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":"2","cues":[]}"""));
+        Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":null,"cues":[]}"""));
+        Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"cues":[]}"""));
         Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":1}"""));
         Assert.Throws<ArgumentException>(() => AudioCueCatalog.LoadFromJson("""{"schemaVersion":1,"cues":[{}]}"""));
         Assert.Throws<ArgumentOutOfRangeException>(() => new AudioCueCatalog().SelectNextVariantIndex("x", 0));
+    }
+
+    /// <summary>
+    ///     验证单变体选择也会记录历史，以便后续扩展为多变体时避免连续重复。
+    /// </summary>
+    [Test]
+    public void SelectNextVariantIndex_Should_RecordHistoryForSingleVariant()
+    {
+        var catalog = new AudioCueCatalog(2u);
+        var first = catalog.SelectNextVariantIndex("ExpandingCue", 1);
+        var second = catalog.SelectNextVariantIndex("ExpandingCue", 2);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(first, Is.EqualTo(0));
+            Assert.That(second, Is.EqualTo(1));
+        });
     }
 
     /// <summary>

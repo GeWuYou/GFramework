@@ -96,4 +96,39 @@ public sealed class FeedbackDensityGovernorTests
                 WindowSeconds = double.NaN,
             }));
     }
+
+    /// <summary>
+    ///     验证跨帧超大事件累计与音频间隔拉长在边界值下饱和而不发生整数溢出回绕。
+    /// </summary>
+    [Test]
+    public void OverflowBoundaries_Should_SaturateWithoutWraparound()
+    {
+        var governor = new FeedbackDensityGovernor(new FeedbackDensityOptions
+        {
+            SparseEventsPerWindow = 100,
+            DenseEventsPerWindow = 1_500_000_000,
+            WindowSeconds = 1.0,
+            RiseSeconds = 0.05f,
+            FallSeconds = 0.05f,
+        });
+
+        governor.RecordEvents(1_500_000_000);
+        governor.Step(0.1, activeEntityCount: 0);
+        governor.RecordEvents(1_500_000_000);
+        governor.Step(0.1, activeEntityCount: 0);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(governor.RecentEventCount, Is.EqualTo(int.MaxValue));
+            Assert.That(governor.Density, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(governor.ComputeAudioIntervalMsec(ulong.MaxValue, 1UL), Is.EqualTo(ulong.MaxValue));
+        });
+
+        governor.Step(2.0, activeEntityCount: 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(governor.RecentEventCount, Is.EqualTo(0));
+            Assert.That(governor.Density, Is.EqualTo(0f).Within(1e-4f));
+        });
+    }
 }

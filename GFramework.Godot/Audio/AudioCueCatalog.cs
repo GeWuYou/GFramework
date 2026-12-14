@@ -82,12 +82,17 @@ public sealed class AudioCueCatalog
             throw new ArgumentException("Audio manifest root must be a JSON object.", nameof(json));
         }
 
-        if (root.TryGetProperty("schemaVersion", out var versionProp) &&
-            versionProp.ValueKind == JsonValueKind.Number &&
-            versionProp.GetInt32() != 1)
+        if (!root.TryGetProperty("schemaVersion", out var versionProp) ||
+            versionProp.ValueKind != JsonValueKind.Number ||
+            !versionProp.TryGetInt32(out var schemaVersion))
+        {
+            throw new ArgumentException("Audio manifest requires an integer 'schemaVersion' property.", nameof(json));
+        }
+
+        if (schemaVersion != 1)
         {
             throw new ArgumentException(
-                string.Create(CultureInfo.InvariantCulture, $"Unsupported audio manifest schemaVersion: {versionProp.GetInt32()}."),
+                string.Create(CultureInfo.InvariantCulture, $"Unsupported audio manifest schemaVersion: {schemaVersion}."),
                 nameof(json));
         }
 
@@ -158,6 +163,7 @@ public sealed class AudioCueCatalog
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(variantCount);
         if (variantCount == 1)
         {
+            _lastVariantIndex[cueId] = 0;
             return 0;
         }
 

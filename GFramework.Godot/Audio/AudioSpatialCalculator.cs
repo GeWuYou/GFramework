@@ -31,10 +31,18 @@ public static class AudioSpatialCalculator
         var dy = sourceY - listenerY;
         var dist = MathF.Sqrt((dx * dx) + (dy * dy));
 
-        var refDist = MathF.Max(0f, cfg.ReferenceDistance);
-        var maxDist = MathF.Max(refDist + 1f, cfg.MaxDistance);
-        var maxAtten = MathF.Max(0f, cfg.MaxAttenuationDb);
-        var panHalf = MathF.Max(1f, cfg.PanHalfWidth);
+        var refDist = float.IsFinite(cfg.ReferenceDistance) && cfg.ReferenceDistance > 0f
+            ? cfg.ReferenceDistance
+            : 0f;
+        var maxDist = float.IsFinite(cfg.MaxDistance) && cfg.MaxDistance > refDist
+            ? cfg.MaxDistance
+            : refDist + 1f;
+        var maxAtten = float.IsFinite(cfg.MaxAttenuationDb) && cfg.MaxAttenuationDb > 0f
+            ? cfg.MaxAttenuationDb
+            : 0f;
+        var panHalf = float.IsFinite(cfg.PanHalfWidth) && cfg.PanHalfWidth > 0f
+            ? cfg.PanHalfWidth
+            : 1f;
 
         var pan = Math.Clamp(dx / panHalf, -1f, 1f);
         if (cfg.CullBeyondMaxDistance && dist > maxDist)

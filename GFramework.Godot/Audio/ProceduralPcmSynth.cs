@@ -61,6 +61,7 @@ public sealed class ProceduralPcmSynth
         var totalSamples = Math.Max(1, (int)Math.Round(expectedSamples, MidpointRounding.AwayFromZero));
         var mix = new float[totalSamples];
         var rngState = recipe.Seed == 0u ? 0x9E3779B9u : recipe.Seed;
+        var firstActiveSample = totalSamples;
 
         foreach (var layer in recipe.Layers)
         {
@@ -69,10 +70,10 @@ public sealed class ProceduralPcmSynth
                 continue;
             }
 
-            MixLayer(mix, layer, recipe.DurationSeconds, ref rngState);
+            MixLayer(mix, layer, recipe.DurationSeconds, ref rngState, ref firstActiveSample);
         }
 
-        FinalizeMix(mix, recipe);
+        FinalizeMix(mix, recipe, firstActiveSample);
         return mix;
     }
 
@@ -93,13 +94,23 @@ public sealed class ProceduralPcmSynth
         return bytes;
     }
 
-    private void MixLayer(float[] mix, ProceduralSfxLayer layer, float totalDurationSec, ref uint rngState)
+    private void MixLayer(
+        float[] mix,
+        ProceduralSfxLayer layer,
+        float totalDurationSec,
+        ref uint rngState,
+        ref int firstActiveSample)
     {
         var delaySec = float.IsFinite(layer.DelaySeconds) && layer.DelaySeconds > 0f ? layer.DelaySeconds : 0f;
         var startIndex = (int)(delaySec * SampleRate);
         if (startIndex >= mix.Length)
         {
             return;
+        }
+
+        if (startIndex < firstActiveSample)
+        {
+            firstActiveSample = startIndex;
         }
 
         var requestedDur = float.IsFinite(layer.DurationSeconds) && layer.DurationSeconds > 0f
@@ -213,6 +224,7 @@ public sealed class ProceduralPcmSynth
         var freq = MathF.Max(30f, layer.StartFrequencyHz);
         var damping = Math.Clamp(layer.PluckDamping, 0.85f, 0.999f);
         var period = Math.Max(2, (int)MathF.Round(SampleRate / freq, MidpointRounding.AwayFromZero));
+        var durSec = buffer.Length / (float)SampleRate;
         var ring = new float[period];
         for (var i = 0; i < period; i++)
         {
@@ -224,41 +236,61 @@ public sealed class ProceduralPcmSynth
             var idx = i % period;
             var next = (idx + 1) % period;
             var value = ring[idx];
-            buffer[i] = value * layer.Gain;
+            var env = EvaluateEnvelope(i / (float)SampleRate, durSec, layer);
+            buffer[i] = value * env * layer.Gain;
             ring[idx] = damping * 0.5f * (value + ring[next]);
         }
     }
 
-    private void FinalizeMix(float[] mix, ProceduralSfxRecipe recipe)
+    private void FinalizeMix(float[] mix, ProceduralSfxRecipe recipe, int firstActiveSample)
     {
+        EnsureFiniteSamples(mix);
         if (recipe.GlobalHighPassHz > 0f)
         {
             ApplyBiquad(mix, ProceduralFilterType.HighPass, recipe.GlobalHighPassHz, 0.707f);
+            EnsureFiniteSamples(mix);
         }
 
-        RemoveDcAndFade(mix);
+        RemoveDcAndFade(mix, firstActiveSample);
         NormalizeAndSoftClip(mix, recipe);
     }
 
-    private void RemoveDcAndFade(float[] mix)
+    private static void EnsureFiniteSamples(float[] samples)
     {
+        for (var i = 0; i < samples.Length; i++)
+        {
+            if (!float.IsFinite(samples[i]))
+            {
+                throw new InvalidOperationException("Procedural audio synthesis produced a non-finite sample.");
+            }
+        }
+    }
+
+    private void RemoveDcAndFade(float[] mix, int firstActiveSample)
+    {
+        if (firstActiveSample >= mix.Length)
+        {
+            return;
+        }
+
+        var activeLength = mix.Length - firstActiveSample;
         var sum = 0d;
-        for (var i = 0; i < mix.Length; i++)
+        for (var i = firstActiveSample; i < mix.Length; i++)
         {
             sum += mix[i];
         }
 
-        var dc = (float)(sum / mix.Length);
-        for (var i = 0; i < mix.Length; i++)
+        var dc = (float)(sum / activeLength);
+        for (var i = firstActiveSample; i < mix.Length; i++)
         {
             mix[i] -= dc;
         }
 
-        var fadeIn = Math.Min(mix.Length / 8, Math.Max(4, SampleRate / 500));
-        var fadeOut = Math.Min(mix.Length / 4, Math.Max(8, SampleRate / 100));
+        var fadeIn = Math.Min(activeLength / 8, Math.Max(4, SampleRate / 500));
+        var fadeOut = Math.Min(activeLength / 4, Math.Max(8, SampleRate / 100));
         for (var i = 0; i < fadeIn; i++)
         {
-            mix[i] *= i / (float)fadeIn;
+            mix[firstActiveSample + i] *= i / (float)fadeIn;
         }
 
         for (var i = 0; i < fadeOut; i++)
@@ -274,16 +306,22 @@ public sealed class ProceduralPcmSynth
         var sqSum = 0d;
         for (var i = 0; i < mix.Length; i++)
         {
-            var av = MathF.Abs(mix[i]);
+            var sample = mix[i];
+            if (!float.IsFinite(sample))
+            {
+                throw new InvalidOperationException("Procedural audio synthesis produced a non-finite sample.");
+            }
+
+            var av = MathF.Abs(sample);
             if (av > peak)
             {
                 peak = av;
             }
 
-            sqSum += (double)mix[i] * mix[i];
+            sqSum += (double)sample * sample;
         }
 
-        if (peak <= 1e-7f)
+        if (peak <= 0f || (peak <= 1e-7f && peak <= recipe.PeakCeiling))
         {
             return;
         }
@@ -313,7 +351,9 @@ public sealed class ProceduralPcmSynth
 
     private void ApplyBiquad(float[] samples, ProceduralFilterType type, float frequencyHz, float q)
     {
-        var clampedFreq = Math.Clamp(frequencyHz, 10f, SampleRate * 0.45f);
+        var maxCutoff = SampleRate * 0.45f;
+        var minCutoff = MathF.Min(10f, maxCutoff);
+        var clampedFreq = Math.Clamp(frequencyHz, minCutoff, maxCutoff);
         var clampedQ = MathF.Max(0.1f, q);
         var w0 = TwoPi * clampedFreq / SampleRate;
         var cosW0 = MathF.Cos(w0);

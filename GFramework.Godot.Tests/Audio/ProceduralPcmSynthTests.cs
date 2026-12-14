@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Buffers.Binary;
 using System.Linq;
 using GFramework.Godot.Audio;
 
@@ -26,6 +27,17 @@ public sealed class ProceduralPcmSynthTests
         var b = synth.RenderSamples(recipe);
         var pcm = synth.RenderPcm16(recipe);
 
+        var peakIdx = 0;
+        for (var i = 1; i < a.Length; i++)
+        {
+            if (MathF.Abs(a[i]) > MathF.Abs(a[peakIdx]))
+            {
+                peakIdx = i;
+            }
+        }
+
+        var decodedPeak = BinaryPrimitives.ReadInt16LittleEndian(pcm.AsSpan(peakIdx * 2, 2)) / (float)short.MaxValue;
+
         Assert.Multiple(() =>
         {
             Assert.That(a.Length, Is.EqualTo(5280));
@@ -34,11 +46,12 @@ public sealed class ProceduralPcmSynthTests
             Assert.That(a.All(float.IsFinite), Is.True);
             Assert.That(a.Max(MathF.Abs), Is.GreaterThan(0.05f));
             Assert.That(a.Max(MathF.Abs), Is.LessThanOrEqualTo(0.801f));
+            Assert.That(decodedPeak, Is.EqualTo(a[peakIdx]).Within(1e-3f));
         });
     }
 
     /// <summary>
-    ///     验证非法采样率、非正时长或超界峰值上限会被拒绝。
+    ///     验证非法采样率、非正时长、超界峰值上限以及 <see cref="ProceduralAudio.SynthesizeRecipe" /> 的参数校验会被拒绝。
     /// </summary>
     [Test]
     public void Synth_Should_RejectInvalidParameters()
@@ -48,6 +61,105 @@ public sealed class ProceduralPcmSynthTests
         Assert.Throws<ArgumentNullException>(() => synth.RenderSamples(null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => synth.RenderSamples(new ProceduralSfxRecipe { DurationSeconds = 0f }));
         Assert.Throws<ArgumentOutOfRangeException>(() => synth.RenderSamples(new ProceduralSfxRecipe { PeakCeiling = 1.2f }));
+
+        var audio = new ProceduralAudio(24000);
+        Assert.Throws<ArgumentNullException>(() => audio.SynthesizeRecipe(null!));
+        Assert.Throws<ArgumentOutOfRangeException>(() => audio.SynthesizeRecipe(new ProceduralSfxRecipe { DurationSeconds = 0f }));
+    }
+
+    /// <summary>
+    ///     验证延迟层保留前导静音且拨弦层响应起音包络参数。
+    /// </summary>
+    [Test]
+    public void RenderSamples_Should_PreserveDelayedSilenceAndPluckEnvelope()
+    {
+        var delayed = new ProceduralPcmSynth(24000).RenderSamples(new ProceduralSfxRecipe
+        {
+            DurationSeconds = 0.1f,
+            GlobalHighPassHz = 0f,
+            Layers =
+            [
+                new ProceduralSfxLayer
+                {
+                    Waveform = ProceduralWaveform.Pluck,
+                    DelaySeconds = 0.0625f,
+                    DurationSeconds = 0.02f,
+                    StartFrequencyHz = 220f,
+                    Gain = 0.5f,
+                },
+            ],
+        });
+        Assert.That(delayed.Take(1500).All(static s => s == 0f), Is.True);
+
+        var fastAttack = RenderPluckWithAttack(0.004f);
+        var slowAttack = RenderPluckWithAttack(0.05f);
+        Assert.That(fastAttack, Is.Not.EqualTo(slowAttack));
+    }
+
+    /// <summary>
+    ///     验证低采样率默认配方、极小峰值天花板限幅以及非有限采样溢出保护。
+    /// </summary>
+    [Test]
+    public void RenderSamples_Should_HandleLowSampleRateTinyCeilingAndOverflow()
+    {
+        var lowRate = new ProceduralPcmSynth(20).RenderSamples(new ProceduralSfxRecipe());
+        Assert.Multiple(() =>
+        {
+            Assert.That(lowRate.Length, Is.GreaterThan(0));
+            Assert.That(lowRate.All(float.IsFinite), Is.True);
+        });
+
+        var tiny = new ProceduralPcmSynth(24000).RenderSamples(new ProceduralSfxRecipe
+        {
+            DurationSeconds = 0.02f,
+            PeakCeiling = 1e-10f,
+            TargetRms = 0f,
+            GlobalHighPassHz = 0f,
+            Layers =
+            [
+                new ProceduralSfxLayer
+                {
+                    Waveform = ProceduralWaveform.Pluck,
+                    StartFrequencyHz = 220f,
+                    Gain = 1e-8f,
+                },
+            ],
+        });
+        Assert.That(tiny.Max(MathF.Abs), Is.LessThanOrEqualTo(1e-10f));
+
+        Assert.Throws<InvalidOperationException>(() =>
+            new ProceduralPcmSynth(24000).RenderSamples(new ProceduralSfxRecipe
+            {
+                DurationSeconds = 0.01f,
+                Layers =
+                [
+                    new ProceduralSfxLayer
+                    {
+                        Waveform = ProceduralWaveform.Modal,
+                        Gain = 2f,
+                        ModalPartials = [new ModalPartial(440f, 3e38f, 0.02f)],
+                    },
+                ],
+            }));
+    }
+
+    private static float[] RenderPluckWithAttack(float attackSeconds)
+    {
+        return new ProceduralPcmSynth(24000).RenderSamples(new ProceduralSfxRecipe
+        {
+            DurationSeconds = 0.14f,
+            Seed = 42u,
+            Layers =
+            [
+                new ProceduralSfxLayer
+                {
+                    Waveform = ProceduralWaveform.Pluck,
+                    StartFrequencyHz = 200f,
+                    AttackSeconds = attackSeconds,
+                    Gain = 0.6f,
+                },
+            ],
+        });
     }
 
     /// <summary>

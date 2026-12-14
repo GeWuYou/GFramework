@@ -47,4 +47,31 @@ public sealed class AudioSpatialCalculatorTests
             Assert.That(far.Pan, Is.EqualTo(1f));
         });
     }
+
+    /// <summary>
+    ///     验证小于一个世界单位的有限正数衰减区间与声像半宽不会被错误抬升为 1。
+    /// </summary>
+    [Test]
+    public void Compute_Should_PreserveSubUnitDistancesAndPanHalfWidth()
+    {
+        var options = new AudioSpatialOptions
+        {
+            ReferenceDistance = 0f,
+            MaxDistance = 0.5f,
+            MaxAttenuationDb = 12f,
+            PanHalfWidth = 0.5f,
+            CullBeyondMaxDistance = true,
+        };
+
+        var atEdge = AudioSpatialCalculator.Compute(0.5f, 0f, 0f, 0f, options);
+        var beyond = AudioSpatialCalculator.Compute(0.75f, 0f, 0f, 0f, options);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(atEdge.IsCulled, Is.False);
+            Assert.That(atEdge.GainDbOffset, Is.EqualTo(-12f).Within(1e-4f));
+            Assert.That(atEdge.Pan, Is.EqualTo(1f).Within(1e-4f));
+            Assert.That(beyond.IsCulled, Is.True);
+        });
+    }
 }

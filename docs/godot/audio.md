@@ -12,7 +12,7 @@ difficulty: "intermediate"
 `GFramework.Godot.Audio` provides a scene-tree-ready audio service that separates deterministic pure-managed scheduling from thin Godot `AudioStreamPlayer` playback:
 
 - **Grouped voice pooling (`AudioVoicePool`)**: Isolates voice groups (`Combat`, `Interface`, `Priority` by default) with per-cue cooldowns, per-cue concurrency caps, priority preemption, and deterministic pitch/gain jitter.
-- **Manifest-driven multi-variant catalog (`AudioCueCatalog`)**: Parses `audio_manifest.json` for variant paths and default playback policies, selects variants without consecutive repeats, and supports lazy procedural fallbacks when asset files are absent.
+- **Manifest-driven multi-variant catalog (`AudioCueCatalog`)**: Parses `audio_manifest.json` for variant paths and default playback policies, and selects variants without consecutive repeats. When procedural fallback is needed for missing files, assign `AudioCueDefinition.FallbackRecipe` in C# and register it via `RegisterCueDefinition` (fallback synthesis runs during registration, not on first play).
 - **Pure-managed layered DSP (`ProceduralPcmSynth`)**: Synthesizes PolyBLEP oscillators, FM, filtered noise, modal struck resonators, and Karplus-Strong plucks with zero Godot dependency so waveforms can be unit-tested directly and wrapped via `ProceduralAudio.SynthesizeRecipe`.
 - **2D spatial attenuation & engine-agnostic contract**: `AudioSpatialCalculator` computes distance gain attenuation and stereo pan, while `GodotAudioService` implements `IAudioCuePlayer` so pure C# gameplay code can trigger semantic cue IDs without referencing Godot types.
 
