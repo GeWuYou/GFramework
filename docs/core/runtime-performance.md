@@ -1,0 +1,53 @@
+---
+title: "Runtime Performance Monitoring & Diagnostic Bundles"
+description: "Low-overhead runtime frame monitoring, watchdog alerting, and self-contained ZIP diagnostic bundle export for GFramework.Core and GFramework.Godot."
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
+host: "any-dotnet"
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "GodotPerformanceMonitorNode", "GodotDiagnosticEnvironmentCollector"]
+difficulty: "intermediate"
+---
+
+# Runtime Performance Monitoring & Diagnostic Bundles
+
+`GFramework.Core` and `GFramework.Godot` provide low-overhead runtime frame monitoring, watchdog alerting, and self-contained `.zip` diagnostic bundle export suitable for both development profiling and player bug reports.
+
+## Key Capabilities
+
+- **Low-Overhead Default Monitoring**: Uses a fixed-size ring buffer and pre-indexed scope/gauge slots to keep steady-state frame recording at **0 bytes allocated**, making it safe to enable by default in Release builds and toggle off in game settings.
+- **Opt-In Detailed Profiling**: Enable `DetailedScopesEnabled` for per-stage `BeginScope(...)` breakdowns and `GcTrackingEnabled` for GC collection / managed allocation tracking.
+- **Rate-Limited Watchdog & Suppressions**: Detects frame spikes, severe stalls, sustained frame-time degradation, scope budget overruns, and GC spikes with per-category cooldowns and named suppressions (`Suppress("focus_loss")`, `Suppress("scene_transition")`).
+- **One-Click Diagnostic Bundle Export**: `ZipDiagnosticBundleWriter` (`IDiagnosticBundleWriter`) validates relative entry paths against traversal and atomically writes UTF-8 diagnostic entries into a `.zip` archive.
+
+## Core Setup
+
+```csharp
+using GFramework.Core.Abstractions.Diagnostics;
+using GFramework.Core.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
+
+services.AddRuntimePerformanceMonitor(options =>
+{
+    options.Enabled = true;
+    options.DetailedScopesEnabled = false;
+    options.GcTrackingEnabled = false;
+    options.AutoLogWarnings = true;
+});
+services.AddDiagnosticBundleWriter();
+```
+
+Record frame deltas and optional scopes inside the main loop:
+
+```csharp
+using (monitor.BeginScope("sim.step"))
+{
+    StepSimulation(deltaSeconds);
+}
+
+monitor.RecordFrame(deltaSeconds);
+```
+
+## Godot Adapter
+
+1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` gauges (`render.draw_calls`, `render.primitives`, `godot.objects`, `godot.nodes`, `memory.static_bytes`) every `0.5s`, auto-suppress alerts on focus loss, and emit warnings via `GD.PushWarning` plus an optional rotating log directory.
+2. Optionally attach the monitor to `GodotFpsOverlay` via `AttachPerformanceMonitor(monitor, showDetailedMetrics: true)` without changing default pure-FPS behavior.
+3. Assemble and export a sanitized `.zip` diagnostic bundle with `GodotDiagnosticEnvironmentCollector.CollectCurrent()`, `BuildBundleEntries(...)`, and `IDiagnosticBundleWriter.WriteZip(...)`.

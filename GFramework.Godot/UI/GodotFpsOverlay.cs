@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using GFramework.Core.Abstractions.Diagnostics;
 
 namespace GFramework.Godot.UI;
 
@@ -19,6 +20,8 @@ public partial class GodotFpsOverlay : CanvasLayer
     private double _elapsed;
     private double _lastDisplayedFps = -1;
     private bool _overlayVisible;
+    private IRuntimePerformanceMonitor? _performanceMonitor;
+    private bool _showDetailedMetrics;
 
     /// <summary>
     ///     获取或设置帧率文本刷新周期（秒），默认 <c>0.25</c> 秒。
@@ -83,6 +86,22 @@ public partial class GodotFpsOverlay : CanvasLayer
     }
 
     /// <summary>
+    ///     可选绑定运行时性能监控器以在角标上追加精简帧耗时与告警计数；未绑定或关闭详情时保持原有纯 FPS 输出。
+    /// </summary>
+    /// <param name="monitor">运行时性能监控器，传 <see langword="null" /> 可解绑。</param>
+    /// <param name="showDetailedMetrics">是否展示平均/P95 帧耗时与告警数。</param>
+    public void AttachPerformanceMonitor(IRuntimePerformanceMonitor? monitor, bool showDetailedMetrics = false)
+    {
+        _performanceMonitor = monitor;
+        _showDetailedMetrics = showDetailedMetrics;
+        _lastDisplayedFps = -1;
+        if (_overlayVisible)
+        {
+            RefreshDisplay();
+        }
+    }
+
+    /// <summary>
     ///     格式化帧率显示字符串（纯托管辅助方法，便于测试与一致呈现）。
     /// </summary>
     /// <param name="framesPerSecond">当前帧率。</param>
@@ -91,6 +110,29 @@ public partial class GodotFpsOverlay : CanvasLayer
     {
         var rounded = double.IsFinite(framesPerSecond) ? Math.Max(0, (int)Math.Round(framesPerSecond, MidpointRounding.ToEven)) : 0;
         return string.Create(CultureInfo.InvariantCulture, $"FPS {rounded}");
+    }
+
+    /// <summary>
+    ///     结合可选性能快照格式化精简诊断帧率文本；未启用详细指标或快照为空时退回 <see cref="FormatFps" />。
+    /// </summary>
+    /// <param name="framesPerSecond">当前帧率。</param>
+    /// <param name="snapshot">可选性能快照。</param>
+    /// <param name="showDetails">是否附带平均/P95 毫秒耗时与告警计数。</param>
+    /// <returns>格式化后的显示文本。</returns>
+    public static string FormatDiagnosticFps(
+        double framesPerSecond,
+        RuntimePerformanceSnapshot? snapshot,
+        bool showDetails)
+    {
+        var baseText = FormatFps(framesPerSecond);
+        if (!showDetails || snapshot is null)
+        {
+            return baseText;
+        }
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{baseText} | avg {snapshot.AverageFrameMs:0.0}ms p95 {snapshot.P95FrameMs:0.0}ms W:{snapshot.TotalAlertCount}");
     }
 
     private void EnsureLabel()
@@ -144,6 +186,13 @@ public partial class GodotFpsOverlay : CanvasLayer
         }
 
         var fps = Math.Round(Engine.GetFramesPerSecond(), MidpointRounding.ToEven);
+        if (_performanceMonitor is not null && _showDetailedMetrics)
+        {
+            _lastDisplayedFps = fps;
+            _label.Text = FormatDiagnosticFps(fps, _performanceMonitor.CaptureSnapshot(), showDetails: true);
+            return;
+        }
+
         if (Math.Abs(fps - _lastDisplayedFps) < 0.5)
         {
             return;
