@@ -118,7 +118,12 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
             _activeSlots[decision.SlotIndex] = new ActiveSlot(request.EffectId, instance);
             if (previousSlot.Instance is not null)
             {
-                DeactivateAndReturn(previousSlot, errors: null);
+                List<Exception>? evictionErrors = null;
+                DeactivateAndReturn(previousSlot, ref evictionErrors);
+                if (evictionErrors is { Count: > 0 })
+                {
+                    GD.PushError($"[GFramework.Godot.Vfx] Failed to deactivate preempted VFX '{previousSlot.EffectId}': {evictionErrors[0]}");
+                }
             }
 
             return true;
@@ -271,12 +276,6 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
         instance.Scale = new Vector2(scale, scale);
         instance.Visible = true;
         instance.OnVfxActivate(request, decision.EffectiveIntensity, decision.EffectiveDurationSeconds);
-    }
-
-    private void DeactivateAndReturn(ActiveSlot slot, List<Exception>? errors)
-    {
-        DeactivateAndReturn(slot, ref errors);
-        RethrowIfAny(errors);
     }
 
     private void DeactivateAndReturn(ActiveSlot slot, ref List<Exception>? errors)

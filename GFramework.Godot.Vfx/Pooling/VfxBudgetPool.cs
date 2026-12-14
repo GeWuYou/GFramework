@@ -115,6 +115,19 @@ public sealed class VfxBudgetPool
         return decision;
     }
 
+    /// <summary>
+    ///     以事务方式尝试申请特效预算槽位，并返回用于失败回滚的快照令牌。
+    /// </summary>
+    /// <remarks>
+    ///     返回的 <paramref name="rollback" /> 仅在本次调用之后、下一次池状态变更之前有效；若在后续池变更后再回滚旧令牌，将会覆盖较新的槽位与冷却状态。
+    /// </remarks>
+    /// <param name="request">生成请求载荷。</param>
+    /// <param name="nowMsec">当前单调时钟毫秒值。</param>
+    /// <param name="density">当前战场或场景拥挤度（<c>[0, 1]</c>）。</param>
+    /// <param name="reducedMotion">是否启用无障碍减少动态模式。</param>
+    /// <param name="decision">输出准入裁决与分配槽位信息。</param>
+    /// <param name="rollback">输出用于回滚本次预占与冷却时间戳的快照令牌。</param>
+    /// <returns>成功预占槽位时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
     internal bool TryBeginAcquire(
         in VfxSpawnRequest request,
         ulong nowMsec,
@@ -171,6 +184,13 @@ public sealed class VfxBudgetPool
         return true;
     }
 
+    /// <summary>
+    ///     回滚最近一次 <see cref="TryBeginAcquire" /> 对槽位状态与同类冷却时间戳的写入。
+    /// </summary>
+    /// <remarks>
+    ///     调用方必须保证自生成 <paramref name="rollback" /> 以来未对同一 <see cref="VfxBudgetPool" /> 实例执行其他写入或重置操作；否则旧令牌会覆盖当前池状态。
+    /// </remarks>
+    /// <param name="rollback">由紧邻的 <see cref="TryBeginAcquire" /> 调用返回的回滚令牌。</param>
     internal void RollbackAcquire(in BudgetRollbackToken rollback)
     {
         if ((uint)rollback.SlotIndex < (uint)_slots.Length)
@@ -340,6 +360,14 @@ public sealed class VfxBudgetPool
         float DefaultDurationSeconds,
         bool RespectReducedMotion);
 
+    /// <summary>
+    ///     预算池单个槽位的活跃占用状态快照。
+    /// </summary>
+    /// <param name="Active">槽位当前是否处于活跃占用状态。</param>
+    /// <param name="EffectId">占用该槽位的特效标识键。</param>
+    /// <param name="Priority">占用该槽位时的生效优先级。</param>
+    /// <param name="ExpiresAtMsec">该槽位的单调时钟到期毫秒时间戳。</param>
+    /// <param name="Sequence">用于同优先级最旧抢占判定的单调递增分配序号。</param>
     [StructLayout(LayoutKind.Auto)]
     internal readonly record struct SlotState(
         bool Active,
@@ -348,6 +376,14 @@ public sealed class VfxBudgetPool
         ulong ExpiresAtMsec,
         ulong Sequence);
 
+    /// <summary>
+    ///     记录单次 <see cref="TryBeginAcquire" /> 修改前的槽位与冷却时间戳，用于下游节点创建或激活失败时的原子回滚。
+    /// </summary>
+    /// <param name="SlotIndex">本次被写入的目标槽位下标。</param>
+    /// <param name="PreviousSlot">写入前该槽位的原始状态。</param>
+    /// <param name="EffectId">本次请求的特效标识键。</param>
+    /// <param name="HadPreviousSpawn">写入前该特效是否存在历史冷却时间戳。</param>
+    /// <param name="PreviousSpawnMsec">写入前该特效的历史冷却时间戳（毫秒）。</param>
     [StructLayout(LayoutKind.Auto)]
     internal readonly record struct BudgetRollbackToken(
         int SlotIndex,
