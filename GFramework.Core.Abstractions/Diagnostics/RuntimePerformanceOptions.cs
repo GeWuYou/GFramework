@@ -16,12 +16,18 @@ public sealed class RuntimePerformanceOptions
     /// <summary>
     ///     获取或设置是否启用细分阶段耗时采样（默认关闭，可按需开启）。
     /// </summary>
-    public bool DetailedScopesEnabled { get; set; }
+    public bool DetailedScopesEnabled
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     获取或设置是否启用 GC 回收计数与托管内存分配采样（默认关闭）。
     /// </summary>
-    public bool GcTrackingEnabled { get; set; }
+    public bool GcTrackingEnabled
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     获取或设置触发告警时是否自动输出警告日志（默认开启）。
@@ -97,6 +103,6 @@ public sealed class RuntimePerformanceOptions
         SustainedAlertCooldownSeconds = Math.Max(0.5, SustainedAlertCooldownSeconds),
         ScopeBudgetMs = Math.Max(1.0, ScopeBudgetMs),
         GcAllocAlertBytesPerFrame = Math.Max(16 * 1024, GcAllocAlertBytesPerFrame),
-        MaxAlertHistory = Math.Clamp(MaxAlertHistory, 16, 1000)
+        MaxAlertHistory = Math.Clamp(MaxAlertHistory, 16, 1000),
     };
 }

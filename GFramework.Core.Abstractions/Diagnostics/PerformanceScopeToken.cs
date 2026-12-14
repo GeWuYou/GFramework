@@ -6,7 +6,7 @@ using System.Diagnostics;
 namespace GFramework.Core.Abstractions.Diagnostics;
 
 /// <summary>
-///     基于值类型的零稳态分配阶段计时令牌，配合 <c>using</c> 块自动记录阶段耗时。
+///     基于值类型的零稳态分配阶段计时令牌，配合 <see langword="using" /> 块自动记录阶段耗时。
 /// </summary>
 public readonly struct PerformanceScopeToken : IDisposable
 {

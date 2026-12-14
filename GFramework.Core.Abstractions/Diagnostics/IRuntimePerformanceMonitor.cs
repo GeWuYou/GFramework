@@ -16,17 +16,26 @@ public interface IRuntimePerformanceMonitor
     /// <summary>
     ///     获取当前生效的配置快照。
     /// </summary>
-    RuntimePerformanceOptions Options { get; }
+    RuntimePerformanceOptions Options
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取当前是否处于任意抑制源生效状态（如场景切换或窗口失焦）。
     /// </summary>
-    bool IsSuppressed { get; }
+    bool IsSuppressed
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取当前是否应执行细分阶段计时采样。
     /// </summary>
-    bool IsDetailedScopeSamplingActive { get; }
+    bool IsDetailedScopeSamplingActive
+    {
+        get;
+    }
 
     /// <summary>
     ///     热更新运行时监控开关与阈值。

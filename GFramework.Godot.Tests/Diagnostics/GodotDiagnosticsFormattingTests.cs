@@ -15,6 +15,14 @@ namespace GFramework.Godot.Tests.Diagnostics;
 [Category("Unit")]
 public sealed class GodotDiagnosticsFormattingTests
 {
+    private static readonly string[] ExpectedBundleEntryPaths =
+    [
+        "summary.txt",
+        "performance_snapshot.json",
+        "perf_warnings.log",
+        "settings_sanitized.json",
+    ];
+
     /// <summary>
     ///     验证 <see cref="GodotFpsOverlay.FormatDiagnosticFps" /> 在开关详细指标时的输出格式。
     /// </summary>
@@ -26,7 +34,7 @@ public sealed class GodotDiagnosticsFormattingTests
         var snapshot = monitor.CaptureSnapshot();
 
         Assert.That(GodotFpsOverlay.FormatDiagnosticFps(60.0, snapshot, showDetails: false), Is.EqualTo("FPS 60"));
-        Assert.That(GodotFpsOverlay.FormatDiagnosticFps(60.0, null, showDetails: true), Is.EqualTo("FPS 60"));
+        Assert.That(GodotFpsOverlay.FormatDiagnosticFps(60.0, snapshot: null, showDetails: true), Is.EqualTo("FPS 60"));
 
         var detailed = GodotFpsOverlay.FormatDiagnosticFps(60.0, snapshot, showDetails: true);
         Assert.That(detailed, Does.StartWith("FPS 60 | avg "));
@@ -58,13 +66,7 @@ public sealed class GodotDiagnosticsFormattingTests
             warningLines: ["[PerfWatchdog] FrameSpike frame=40.0ms"],
             extraEntries: [new DiagnosticBundleEntry("settings_sanitized.json", "{}")]);
 
-        Assert.That(entries.Select(e => e.EntryPath), Is.EqualTo(new[]
-        {
-            "summary.txt",
-            "performance_snapshot.json",
-            "perf_warnings.log",
-            "settings_sanitized.json"
-        }));
+        Assert.That(entries.Select(e => e.EntryPath), Is.EqualTo(ExpectedBundleEntryPaths));
 
         var summary = entries[0].Content;
         Assert.That(summary, Does.Contain("1.2.3 patched"));

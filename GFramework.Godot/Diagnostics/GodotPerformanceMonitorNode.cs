@@ -1,7 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
@@ -25,6 +27,10 @@ public partial class GodotPerformanceMonitorNode : Node
     private readonly List<string> _warningLines = new(64);
     private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
     private bool _subscribed;
+    private bool _monitorEnabled = true;
+    private bool _suppressOnFocusLoss = true;
+    private bool _focusSuppressionActive;
+    private long _lastProcessTimestamp;
     private double _gaugeAccumulator;
     private string? _sessionLogFilePath;
 
@@ -37,12 +43,15 @@ public partial class GodotPerformanceMonitorNode : Node
         set
         {
             ArgumentNullException.ThrowIfNull(value);
+            ReleaseFocusSuppression();
             DetachAlertSubscription();
             _monitor = value;
+            _monitorEnabled = _monitor.Options.Enabled;
+            _lastProcessTimestamp = 0;
             if (IsInsideTree())
             {
                 AttachAlertSubscription();
-                SetProcess(_monitor.Options.Enabled);
+                SetProcess(enable: _monitorEnabled);
             }
         }
     }
@@ -55,7 +64,10 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <summary>
     ///     获取或设置可选的告警日志输出目录（物理路径）；为空时仅写入内存缓冲与引擎警告输出。
     /// </summary>
-    public string? LogDirectoryPath { get; set; }
+    public string? LogDirectoryPath
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     获取或设置是否将告警转发至 <see cref="GD.PushWarning(string)" />（默认开启）。
@@ -65,7 +77,18 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <summary>
     ///     获取或设置是否在窗口失焦期间自动抑制告警（默认开启）。
     /// </summary>
-    public bool SuppressOnFocusLoss { get; set; } = true;
+    public bool SuppressOnFocusLoss
+    {
+        get => _suppressOnFocusLoss;
+        set
+        {
+            _suppressOnFocusLoss = value;
+            if (!value)
+            {
+                ReleaseFocusSuppression();
+            }
+        }
+    }
 
     /// <summary>
     ///     获取或设置内存保留告警行上限（默认 400）。
@@ -82,44 +105,57 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         ProcessMode = ProcessModeEnum.Always;
         AttachAlertSubscription();
-        SetProcess(_monitor.Options.Enabled);
+        _monitorEnabled = _monitor.Options.Enabled;
+        _lastProcessTimestamp = Stopwatch.GetTimestamp();
+        SetProcess(enable: _monitorEnabled);
     }
 
     /// <inheritdoc />
     public override void _ExitTree()
     {
+        ReleaseFocusSuppression();
         DetachAlertSubscription();
     }
 
     /// <inheritdoc />
     public override void _Notification(int what)
     {
-        if (!SuppressOnFocusLoss)
+        if (!_suppressOnFocusLoss)
         {
             return;
         }
 
         if (what == (int)MainLoop.NotificationApplicationFocusOut)
         {
-            _monitor.Suppress("focus_loss");
+            if (!_focusSuppressionActive)
+            {
+                _monitor.Suppress("focus_loss");
+                _focusSuppressionActive = true;
+            }
         }
         else if (what == (int)MainLoop.NotificationApplicationFocusIn)
         {
-            _monitor.Resume("focus_loss");
+            ReleaseFocusSuppression();
         }
     }
 
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        if (!_monitor.Options.Enabled)
+        if (!_monitorEnabled)
         {
-            SetProcess(false);
+            SetProcess(enable: false);
             return;
         }
 
-        _monitor.RecordFrame(delta);
-        _gaugeAccumulator += delta;
+        var now = Stopwatch.GetTimestamp();
+        var realDeltaSeconds = _lastProcessTimestamp > 0
+            ? (double)(now - _lastProcessTimestamp) / Stopwatch.Frequency
+            : Math.Max(0.0, delta);
+        _lastProcessTimestamp = now;
+
+        _monitor.RecordFrame(realDeltaSeconds);
+        _gaugeAccumulator += realDeltaSeconds;
         var interval = GaugeSampleIntervalSeconds > 0.05 ? GaugeSampleIntervalSeconds : DefaultGaugeIntervalSeconds;
         if (_gaugeAccumulator >= interval)
         {
@@ -135,7 +171,9 @@ public partial class GodotPerformanceMonitorNode : Node
     public void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)
     {
         _monitor.Configure(configure);
-        SetProcess(_monitor.Options.Enabled);
+        _monitorEnabled = _monitor.Options.Enabled;
+        _lastProcessTimestamp = _monitorEnabled ? Stopwatch.GetTimestamp() : 0;
+        SetProcess(enable: _monitorEnabled);
     }
 
     /// <summary>
@@ -156,8 +194,19 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         lock (_logSync)
         {
-            return _warningLines.ToArray();
+            return [.. _warningLines];
         }
+    }
+
+    private void ReleaseFocusSuppression()
+    {
+        if (!_focusSuppressionActive)
+        {
+            return;
+        }
+
+        _monitor.Resume("focus_loss");
+        _focusSuppressionActive = false;
     }
 
     /// <summary>
@@ -237,14 +286,16 @@ public partial class GodotPerformanceMonitorNode : Node
             {
                 Directory.CreateDirectory(directory);
                 PruneOldLogs(directory, Math.Max(1, MaxRetainedLogFiles));
-                _sessionLogFilePath = Path.Combine(directory, $"perf_session_{DateTime.UtcNow:yyyyMMdd_HHmmss}.log");
+                _sessionLogFilePath = Path.Combine(
+                    directory,
+                    string.Create(CultureInfo.InvariantCulture, $"perf_session_{DateTime.UtcNow:yyyyMMdd_HHmmss}.log"));
             }
 
             File.AppendAllText(_sessionLogFilePath, line + System.Environment.NewLine, Encoding.UTF8);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 文件落盘失败不中断游戏主循环。
+            // 文件落盘或目录权限异常不中断游戏主循环。
         }
     }
 
@@ -265,9 +316,9 @@ public partial class GodotPerformanceMonitorNode : Node
                 File.Delete(files[i]);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // 忽略轮转清理异常。
+            // 忽略轮转清理与权限异常。
         }
     }
 }

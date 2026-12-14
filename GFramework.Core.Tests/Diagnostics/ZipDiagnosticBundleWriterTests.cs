@@ -12,7 +12,7 @@ namespace GFramework.Core.Tests.Diagnostics;
 ///     验证 <see cref="ZipDiagnosticBundleWriter" /> 的压缩包写入、原子覆盖与路径穿越防护。
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class ZipDiagnosticBundleWriterTests
 {
     /// <summary>
@@ -31,13 +31,13 @@ public sealed class ZipDiagnosticBundleWriterTests
             var size1 = writer.WriteZip(zipPath,
             [
                 new DiagnosticBundleEntry("summary.txt", "first-pass"),
-                new DiagnosticBundleEntry("nested\\metrics.json", "{\"fps\":60}")
+                new DiagnosticBundleEntry("nested\\metrics.json", "{\"fps\":60}"),
             ]);
             Assert.That(size1, Is.GreaterThan(0));
 
             var size2 = writer.WriteZip(zipPath,
             [
-                new DiagnosticBundleEntry("summary.txt", "second-pass")
+                new DiagnosticBundleEntry("summary.txt", "second-pass"),
             ]);
             Assert.That(size2, Is.GreaterThan(0));
 
@@ -78,7 +78,7 @@ public sealed class ZipDiagnosticBundleWriterTests
                 writer.WriteZip(zipPath,
                 [
                     new DiagnosticBundleEntry("dup.txt", "a"),
-                    new DiagnosticBundleEntry("DUP.TXT", "b")
+                    new DiagnosticBundleEntry("DUP.TXT", "b"),
                 ]));
         }
         finally

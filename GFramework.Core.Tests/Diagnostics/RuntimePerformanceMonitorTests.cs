@@ -35,7 +35,7 @@ public sealed class RuntimePerformanceMonitorTests
             SustainedAvgFrameMs = 20.0,
             SustainedDurationSeconds = 0.5,
             SpikeAlertCooldownSeconds = 2.0,
-            SustainedAlertCooldownSeconds = 5.0
+            SustainedAlertCooldownSeconds = 5.0,
         }, logger);
         monitor.AlertRaised += (_, e) => alerts.Add(e.Alert);
 
@@ -92,7 +92,7 @@ public sealed class RuntimePerformanceMonitorTests
             SevereSpikeFrameMs = 100.0,
             SustainedAvgFrameMs = 22.0,
             SustainedDurationSeconds = 0.5,
-            SustainedAlertCooldownSeconds = 5.0
+            SustainedAlertCooldownSeconds = 5.0,
         });
         monitor.AlertRaised += (_, e) => alerts.Add(e.Alert);
 
@@ -101,13 +101,48 @@ public sealed class RuntimePerformanceMonitorTests
             monitor.RecordFrame(0.025);
         }
 
-        Assert.That(alerts.Any(a => a.Kind == PerformanceAlertKind.SustainedDegradation), Is.True);
+        Assert.That(alerts.Exists(a => a.Kind == PerformanceAlertKind.SustainedDegradation), Is.True);
 
         monitor.Reset();
         var afterReset = monitor.CaptureSnapshot();
         Assert.That(afterReset.TotalFrames, Is.Zero);
         Assert.That(afterReset.TotalAlertCount, Is.Zero);
         Assert.That(afterReset.RecentAlerts, Is.Empty);
+    }
+
+    /// <summary>
+    ///     验证 <see cref="RuntimePerformanceMonitor.Options" /> 返回独立副本，且热更新窗口与告警上限会生效。
+    /// </summary>
+    [Test]
+    public void Options_AndConfigureResize_ShouldReturnDetachedCopyAndResizeBuffers()
+    {
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            RollingWindowFrames = 30,
+            MaxAlertHistory = 32,
+            SpikeFrameMs = 30.0,
+            SpikeAlertCooldownSeconds = 0.0,
+        });
+
+        var copy = monitor.Options;
+        copy.Enabled = false;
+        Assert.That(monitor.Options.Enabled, Is.True);
+
+        for (var i = 0; i < 20; i++)
+        {
+            monitor.RecordFrame(0.016);
+        }
+
+        monitor.Configure(o =>
+        {
+            o.RollingWindowFrames = 60;
+            o.MaxAlertHistory = 16;
+        });
+
+        Assert.That(monitor.Options.RollingWindowFrames, Is.EqualTo(60));
+        Assert.That(monitor.Options.MaxAlertHistory, Is.EqualTo(16));
+        Assert.That(monitor.CaptureSnapshot().SampledFrames, Is.EqualTo(20));
     }
 
     /// <summary>
@@ -149,7 +184,10 @@ public sealed class RuntimePerformanceMonitorTests
 
     private sealed class RecordingLogger : ILogger
     {
-        public int WarningCount { get; private set; }
+        public int WarningCount
+        {
+            get; private set;
+        }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 

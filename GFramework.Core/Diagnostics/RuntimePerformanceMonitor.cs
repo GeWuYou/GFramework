@@ -13,6 +13,11 @@ namespace GFramework.Core.Diagnostics;
 ///     零稳态分配运行时性能监控器与看门狗实现：
 ///     使用固定环形缓冲、预索引阶段槽位与冷却限流，在不触发告警的稳态帧循环中不产生托管堆分配。
 /// </summary>
+/// <remarks>
+///     线程安全契约：所有公开方法均可跨线程安全调用（内部通过互斥锁保护共享状态）；
+///     <see cref="RecordFrame(double)" /> 假定由主帧循环按帧顺序调用；
+///     <see cref="AlertRaised" /> 与可选 <see cref="ILogger" /> 日志输出均在释放内部锁后于触发 <see cref="RecordFrame(double)" /> 的调用线程上同步派发，避免订阅方回调造成死锁。
+/// </remarks>
 public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 {
     private const int InitialSlotCapacity = 32;
@@ -40,8 +45,8 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private readonly object _sync = new();
 #endif
     private readonly ILogger? _logger;
-    private readonly double[] _frameMsRing;
-    private readonly double[] _sortedScratch;
+    private double[] _frameMsRing;
+    private double[] _sortedScratch;
     private readonly HashSet<string> _suppressions = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _scopeIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _gaugeIndex = new(StringComparer.Ordinal);
@@ -95,7 +100,16 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     public event EventHandler<PerformanceAlertEventArgs>? AlertRaised;
 
     /// <inheritdoc />
-    public RuntimePerformanceOptions Options => _options;
+    public RuntimePerformanceOptions Options
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _options.NormalizeCopy();
+            }
+        }
+    }
 
     /// <inheritdoc />
     public bool IsSuppressed
@@ -120,12 +134,43 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         {
             var copy = _options.NormalizeCopy();
             configure(copy);
-            _options = copy.NormalizeCopy();
+            var next = copy.NormalizeCopy();
+            if (next.RollingWindowFrames != _frameMsRing.Length)
+            {
+                ResizeFrameRingLocked(next.RollingWindowFrames);
+            }
+
+            while (_alertHistory.Count > next.MaxAlertHistory)
+            {
+                _alertHistory.Dequeue();
+            }
+
+            _options = next;
             if (!_options.GcTrackingEnabled)
             {
                 _gcBaselineInitialized = false;
             }
         }
+    }
+
+    private void ResizeFrameRingLocked(int newCapacity)
+    {
+        var newRing = new double[newCapacity];
+        var keep = Math.Min(_ringCount, newCapacity);
+        var start = (_ringHead - keep + _frameMsRing.Length) % _frameMsRing.Length;
+        var sum = 0.0;
+        for (var i = 0; i < keep; i++)
+        {
+            var sample = _frameMsRing[(start + i) % _frameMsRing.Length];
+            newRing[i] = sample;
+            sum += sample;
+        }
+
+        _frameMsRing = newRing;
+        _sortedScratch = new double[newCapacity];
+        _ringCount = keep;
+        _ringHead = keep % newCapacity;
+        _ringSumMs = sum;
     }
 
     /// <inheritdoc />
@@ -211,7 +256,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             return;
         }
 
-        PerformanceAlert? pendingAlert = null;
+        PerformanceAlert? pendingAlert;
         bool shouldAutoLog;
         lock (_sync)
         {
@@ -313,7 +358,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
                 _totalAlerts,
                 scopes,
                 gauges,
-                _alertHistory.ToArray());
+                [.. _alertHistory]);
         }
     }
 
@@ -607,6 +652,6 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         }
 
         list.Sort(static (a, b) => b.AverageMs.CompareTo(a.AverageMs));
-        return list.ToArray();
+        return [.. list];
     }
 }

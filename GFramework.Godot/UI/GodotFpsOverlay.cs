@@ -88,7 +88,7 @@ public partial class GodotFpsOverlay : CanvasLayer
     /// <summary>
     ///     可选绑定运行时性能监控器以在角标上追加精简帧耗时与告警计数；未绑定或关闭详情时保持原有纯 FPS 输出。
     /// </summary>
-    /// <param name="monitor">运行时性能监控器，传 <c>null</c> 可解绑。</param>
+    /// <param name="monitor">运行时性能监控器，传 <see langword="null" /> 可解绑。</param>
     /// <param name="showDetailedMetrics">是否展示平均/P95 帧耗时与告警数。</param>
     public void AttachPerformanceMonitor(IRuntimePerformanceMonitor? monitor, bool showDetailedMetrics = false)
     {

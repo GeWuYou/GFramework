@@ -28,7 +28,7 @@ public sealed class RuntimePerformanceAllocationContractTests
             SpikeFrameMs = 100.0,
             SevereSpikeFrameMs = 200.0,
             SustainedAvgFrameMs = 100.0,
-            ScopeBudgetMs = 100.0
+            ScopeBudgetMs = 100.0,
         });
 
         for (var i = 0; i < 16; i++)

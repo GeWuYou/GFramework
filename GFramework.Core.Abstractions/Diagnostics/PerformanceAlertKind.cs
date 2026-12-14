@@ -31,5 +31,5 @@ public enum PerformanceAlertKind
     /// <summary>
     ///     单帧垃圾回收或托管内存分配突发超标。
     /// </summary>
-    GcSpike = 4
+    GcSpike = 4,
 }

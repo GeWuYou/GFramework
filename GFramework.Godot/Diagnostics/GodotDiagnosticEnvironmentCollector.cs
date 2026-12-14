@@ -17,7 +17,7 @@ public static class GodotDiagnosticEnvironmentCollector
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true
+        WriteIndented = true,
     };
 
     /// <summary>
@@ -64,7 +64,7 @@ public static class GodotDiagnosticEnvironmentCollector
         {
             new("summary.txt", FormatSummaryDocument(environment, snapshot)),
             new("performance_snapshot.json", JsonSerializer.Serialize(snapshot, JsonOptions)),
-            new("perf_warnings.log", FormatWarningsDocument(warningLines))
+            new("perf_warnings.log", FormatWarningsDocument(warningLines)),
         };
 
         if (extraEntries is not null)
@@ -88,7 +88,7 @@ public static class GodotDiagnosticEnvironmentCollector
 
         var sb = new StringBuilder(1024);
         sb.AppendLine("=== Runtime Diagnostic Summary ===");
-        sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"GeneratedUtc : {snapshot.CapturedAtUtc:O}"));
+        sb.AppendLine($"GeneratedUtc : {snapshot.CapturedAtUtc:O}");
         sb.AppendLine($"AppVersion   : {SanitizeSingleLine(environment.ApplicationVersion, "dev")} ({SanitizeSingleLine(environment.BuildConfiguration)})");
         sb.AppendLine($"GodotVersion : {SanitizeSingleLine(environment.GodotVersion)}");
         sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"Platform     : {SanitizeSingleLine(environment.PlatformName)} | CPU Threads={Math.Max(1, environment.ProcessorCount)}"));
