@@ -197,23 +197,32 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         }
     }
 
-    internal static RuntimePerformanceOptions NormalizeCopy(RuntimePerformanceOptions source) => new()
+    /// <summary>
+    ///     创建独立的配置副本，并将窗口容量、历史上限与告警阈值限制在支持的范围内。
+    /// </summary>
+    /// <param name="source">要复制的配置；不会修改原对象。</param>
+    /// <returns>经过边界钳制且不与原对象共享状态的配置副本。</returns>
+    internal static RuntimePerformanceOptions NormalizeCopy(RuntimePerformanceOptions source)
     {
-        Enabled = source.Enabled,
-        DetailedScopesEnabled = source.DetailedScopesEnabled,
-        GcTrackingEnabled = source.GcTrackingEnabled,
-        AutoLogWarnings = source.AutoLogWarnings,
-        RollingWindowFrames = Math.Clamp(source.RollingWindowFrames, 16, 1200),
-        SpikeFrameMs = Math.Max(4.0, source.SpikeFrameMs),
-        SevereSpikeFrameMs = Math.Max(8.0, source.SevereSpikeFrameMs),
-        SustainedAvgFrameMs = Math.Max(4.0, source.SustainedAvgFrameMs),
-        SustainedDurationSeconds = Math.Max(0.5, source.SustainedDurationSeconds),
-        SpikeAlertCooldownSeconds = Math.Max(0.2, source.SpikeAlertCooldownSeconds),
-        SustainedAlertCooldownSeconds = Math.Max(0.5, source.SustainedAlertCooldownSeconds),
-        ScopeBudgetMs = Math.Max(1.0, source.ScopeBudgetMs),
-        GcAllocAlertBytesPerFrame = Math.Max(16 * 1024, source.GcAllocAlertBytesPerFrame),
-        MaxAlertHistory = Math.Clamp(source.MaxAlertHistory, 16, 1000),
-    };
+        ArgumentNullException.ThrowIfNull(source);
+        return new RuntimePerformanceOptions
+        {
+            Enabled = source.Enabled,
+            DetailedScopesEnabled = source.DetailedScopesEnabled,
+            GcTrackingEnabled = source.GcTrackingEnabled,
+            AutoLogWarnings = source.AutoLogWarnings,
+            RollingWindowFrames = Math.Clamp(source.RollingWindowFrames, 16, 1200),
+            SpikeFrameMs = Math.Max(4.0, source.SpikeFrameMs),
+            SevereSpikeFrameMs = Math.Max(8.0, source.SevereSpikeFrameMs),
+            SustainedAvgFrameMs = Math.Max(4.0, source.SustainedAvgFrameMs),
+            SustainedDurationSeconds = Math.Max(0.5, source.SustainedDurationSeconds),
+            SpikeAlertCooldownSeconds = Math.Max(0.2, source.SpikeAlertCooldownSeconds),
+            SustainedAlertCooldownSeconds = Math.Max(0.5, source.SustainedAlertCooldownSeconds),
+            ScopeBudgetMs = Math.Max(1.0, source.ScopeBudgetMs),
+            GcAllocAlertBytesPerFrame = Math.Max(16 * 1024, source.GcAllocAlertBytesPerFrame),
+            MaxAlertHistory = Math.Clamp(source.MaxAlertHistory, 16, 1000),
+        };
+    }
 
     /// <inheritdoc />
     public void RecordScope(string scopeName, long elapsedTimestampTicks)
