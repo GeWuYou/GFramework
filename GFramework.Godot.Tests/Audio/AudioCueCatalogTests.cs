@@ -85,24 +85,53 @@ public sealed class AudioCueCatalogTests
     }
 
     /// <summary>
+    ///     验证多次调用 <see cref="AudioCueCatalog.MergeJson" /> 仅返回本次增量解析的条目。
+    /// </summary>
+    [Test]
+    public void MergeJson_Should_ReturnOnlyEntriesFromCurrentManifest()
+    {
+        var catalog = AudioCueCatalog.LoadFromJson(SampleManifestJson);
+        var second = catalog.MergeJson("""
+            {
+              "schemaVersion": 1,
+              "sampleRate": 24000,
+              "cues": [
+                {
+                  "cueId": "UiConfirm",
+                  "category": "ui",
+                  "variants": ["res://assets/audio/sfx/UiConfirm.wav"]
+                }
+              ]
+            }
+            """);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(catalog.Count, Is.EqualTo(2));
+            Assert.That(second, Has.Count.EqualTo(1));
+            Assert.That(second[0].CueId, Is.EqualTo("UiConfirm"));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="GodotAudioService" /> 的新旧 <c>PlaySfx</c> / <c>PlayCue</c> / <see cref="IAudioCuePlayer" /> 重载在单参数与多参数调用下无歧义。
     /// </summary>
     [Test]
     public void GodotAudioService_Overloads_Should_ResolveUnambiguously()
     {
-        Action<GodotAudioService> compileGuard = static service =>
+        static void CompileGuard(GodotAudioService service)
         {
             _ = service.PlaySfx("legacy");
             _ = service.PlayCue("manifest");
             _ = service.PlayCue("manifest", -2.5f);
             _ = service.PlayCue("manifest", new AudioCueOptions { GainDb = -1f, Pan = 0.25f });
             _ = ((IAudioCuePlayer)service).PlaySfx("contract");
-        };
+        }
 
-        var admitted = new AudioCueAdmittedEventArgs("manifest", AudioVoiceGroups.Combat, 0, -2f, 1f, false, pan: -0.5f);
+        var admitted = new AudioCueAdmittedEventArgs("manifest", AudioVoiceGroups.Combat, 0, -2f, 1f, playbackSuppressed: false, pan: -0.5f);
         Assert.Multiple(() =>
         {
-            Assert.That(compileGuard, Is.Not.Null);
+            Assert.That((Action<GodotAudioService>)CompileGuard, Is.Not.Null);
             Assert.That(admitted.Pan, Is.EqualTo(-0.5f));
         });
     }

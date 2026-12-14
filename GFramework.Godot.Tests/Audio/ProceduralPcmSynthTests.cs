@@ -50,6 +50,48 @@ public sealed class ProceduralPcmSynthTests
         Assert.Throws<ArgumentOutOfRangeException>(() => synth.RenderSamples(new ProceduralSfxRecipe { PeakCeiling = 1.2f }));
     }
 
+    /// <summary>
+    ///     验证 <see cref="ProceduralPcmSynth.RenderPcm16" /> 保留配方允许的 <c>0.98</c> 峰值天花板而不被旧版 <c>0.95</c> 限幅削顶。
+    /// </summary>
+    [Test]
+    public void RenderPcm16_Should_PreserveHeadroomUpToRecipePeakCeiling()
+    {
+        var recipe = new ProceduralSfxRecipe
+        {
+            DurationSeconds = 0.08f,
+            PeakCeiling = 0.98f,
+            TargetRms = 0.85f,
+            GlobalHighPassHz = 0f,
+            Layers =
+            [
+                new ProceduralSfxLayer
+                {
+                    Waveform = ProceduralWaveform.Sine,
+                    StartFrequencyHz = 440f,
+                    Gain = 1.0f,
+                    SustainLevel = 1.0f,
+                    AttackSeconds = 0.002f,
+                    ReleaseSeconds = 0.002f,
+                },
+            ],
+        };
+
+        var synth = new ProceduralPcmSynth(24000);
+        var pcm = synth.RenderPcm16(recipe);
+        short maxAbs = 0;
+        for (var i = 0; i < pcm.Length; i += 2)
+        {
+            var sample = (short)(pcm[i] | (pcm[i + 1] << 8));
+            var abs = sample == short.MinValue ? short.MaxValue : Math.Abs(sample);
+            if (abs > maxAbs)
+            {
+                maxAbs = abs;
+            }
+        }
+
+        Assert.That(maxAbs, Is.GreaterThan((short)(0.96f * short.MaxValue)));
+    }
+
     private static ProceduralSfxRecipe CreateLayeredRecipe()
     {
         return new ProceduralSfxRecipe

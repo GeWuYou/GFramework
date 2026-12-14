@@ -20,7 +20,10 @@ public sealed class ProceduralSfxRecipe
     public float PeakCeiling { get; init; } = 0.85f;
 
     /// <summary>获取或设置可选的目标归一化 RMS（线性；非正数时不按 RMS 拉伸仅限幅）。</summary>
-    public float TargetRms { get; init; }
+    public float TargetRms
+    {
+        get; init;
+    }
 
     /// <summary>获取或设置全局高通滤波截止频率（Hz，默认 <c>35f</c> 用于去除次声直流偏移）。</summary>
     public float GlobalHighPassHz { get; init; } = 35f;

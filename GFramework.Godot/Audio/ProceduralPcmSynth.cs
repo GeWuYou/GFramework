@@ -77,13 +77,20 @@ public sealed class ProceduralPcmSynth
     }
 
     /// <summary>
-    ///     按给定配方确定性渲染并编码为小端单声道 PCM16 字节数组。
+    ///     按给定配方确定性渲染并编码为小端单声道 PCM16 字节数组（保留配方 <see cref="ProceduralSfxRecipe.PeakCeiling" /> 内的完整动态范围）。
     /// </summary>
     /// <param name="recipe">分层音效配方。</param>
     /// <returns>小端 PCM16 字节序列。</returns>
     public byte[] RenderPcm16(ProceduralSfxRecipe recipe)
     {
-        return ProceduralAudio.EncodePcm(RenderSamples(recipe));
+        var samples = RenderSamples(recipe);
+        var bytes = new byte[samples.Length * 2];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            ProceduralAudio.WriteSample(bytes, i, Math.Clamp(samples[i], -1f, 1f));
+        }
+
+        return bytes;
     }
 
     private void MixLayer(float[] mix, ProceduralSfxLayer layer, float totalDurationSec, ref uint rngState)
@@ -205,7 +212,7 @@ public sealed class ProceduralPcmSynth
     {
         var freq = MathF.Max(30f, layer.StartFrequencyHz);
         var damping = Math.Clamp(layer.PluckDamping, 0.85f, 0.999f);
-        var period = Math.Max(2, (int)MathF.Round(SampleRate / freq));
+        var period = Math.Max(2, (int)MathF.Round(SampleRate / freq, MidpointRounding.AwayFromZero));
         var ring = new float[period];
         for (var i = 0; i < period; i++)
         {

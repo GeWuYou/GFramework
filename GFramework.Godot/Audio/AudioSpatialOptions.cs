@@ -21,5 +21,8 @@ public sealed class AudioSpatialOptions
     public float PanHalfWidth { get; init; } = 800f;
 
     /// <summary>获取或设置超过 <see cref="MaxDistance" /> 后是否标记为不可听见以跳过播放。</summary>
-    public bool CullBeyondMaxDistance { get; init; }
+    public bool CullBeyondMaxDistance
+    {
+        get; init;
+    }
 }

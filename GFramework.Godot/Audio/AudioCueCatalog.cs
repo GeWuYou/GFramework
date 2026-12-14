@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json;
 
 namespace GFramework.Godot.Audio;
@@ -61,7 +62,7 @@ public sealed class AudioCueCatalog
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         var catalog = new AudioCueCatalog(seed);
-        catalog.MergeJson(json);
+        _ = catalog.MergeJson(json);
         return catalog;
     }
 
@@ -69,8 +70,9 @@ public sealed class AudioCueCatalog
     ///     将 JSON 清单内容合并注册到当前目录中；重复的 <c>cueId</c> 将覆盖旧定义。
     /// </summary>
     /// <param name="json">清单 JSON 文本。</param>
+    /// <returns>本次调用解析并合并的音效定义列表。</returns>
     /// <exception cref="ArgumentException">JSON 为空、schema 版本不受支持或条目非法时抛出。</exception>
-    public void MergeJson(string json)
+    public IReadOnlyList<AudioCueDefinition> MergeJson(string json)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(json);
         using var document = JsonDocument.Parse(json);
@@ -84,7 +86,9 @@ public sealed class AudioCueCatalog
             versionProp.ValueKind == JsonValueKind.Number &&
             versionProp.GetInt32() != 1)
         {
-            throw new ArgumentException($"Unsupported audio manifest schemaVersion: {versionProp.GetInt32()}.", nameof(json));
+            throw new ArgumentException(
+                string.Create(CultureInfo.InvariantCulture, $"Unsupported audio manifest schemaVersion: {versionProp.GetInt32()}."),
+                nameof(json));
         }
 
         if (root.TryGetProperty("sampleRate", out var rateProp) && rateProp.ValueKind == JsonValueKind.Number)
@@ -97,10 +101,15 @@ public sealed class AudioCueCatalog
             throw new ArgumentException("Audio manifest requires a 'cues' array.", nameof(json));
         }
 
+        var merged = new List<AudioCueDefinition>();
         foreach (var item in cuesElement.EnumerateArray())
         {
-            Register(ParseCueElement(item, nameof(json)));
+            var definition = ParseCueElement(item, nameof(json));
+            Register(definition);
+            merged.Add(definition);
         }
+
+        return merged;
     }
 
     /// <summary>

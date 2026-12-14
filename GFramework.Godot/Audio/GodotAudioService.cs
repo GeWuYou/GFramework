@@ -257,6 +257,10 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             if (definition.Loop)
             {
                 EnableLoopIfSupported(fallbackStream);
+                if (string.Equals(definition.Category, "ambient", StringComparison.OrdinalIgnoreCase))
+                {
+                    RegisterAmbient(definition.CueId, fallbackStream);
+                }
             }
 
             RegisterSfx(definition.CueId, fallbackStream);
@@ -267,17 +271,17 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     }
 
     /// <summary>
-    ///     从 <c>audio_manifest.json</c> 文本批量注册多变体音效与默认播放策略。
+    ///     从 <c>audio_manifest.json</c> 文本批量注册本次清单中的多变体音效与默认播放策略（不重复加载先前已合并的清单条目）。
     /// </summary>
     /// <param name="json">清单 JSON 文本。</param>
     /// <param name="streamLoader">可选自定义流加载委托；为空时使用 <see cref="ResourceLoader" />。</param>
-    /// <returns>成功注册至少一条音频流的音效条目数量。</returns>
+    /// <returns>本次清单中成功注册至少一条音频流的音效条目数量。</returns>
     public int LoadAudioManifest(string json, Func<string, AudioStream?>? streamLoader = null)
     {
-        _catalog.MergeJson(json);
+        var added = _catalog.MergeJson(json);
         var rate = _catalog.SampleRate > 0 ? _catalog.SampleRate : 24000;
         var registered = 0;
-        foreach (var def in _catalog.Definitions)
+        foreach (var def in added)
         {
             if (RegisterCueDefinition(def, streamLoader, rate))
             {
@@ -418,12 +422,17 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <returns>通过限流与声道分配时返回 <see langword="true" />；未注册、被限流或被高优先级占满时返回 <see langword="false" />。</returns>
     public bool PlaySfx(AudioCuePlayRequest request)
     {
-        if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !TryResolveStream(request.CueId, out var stream))
+        if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !HasSfx(request.CueId))
         {
             return false;
         }
 
         if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbOffset))
+        {
+            return false;
+        }
+
+        if (!TryResolveStream(request.CueId, out var stream))
         {
             return false;
         }
@@ -451,7 +460,10 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                 player.VolumeDb = effectiveGainDb;
                 player.PitchScale = pitchScale;
                 player.Play();
-                OnVoiceDispatched(player, request with { Pan = pan });
+                OnVoiceDispatched(player, request with
+                {
+                    Pan = pan
+                });
             }
         }
 

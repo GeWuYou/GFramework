@@ -14,10 +14,16 @@ public sealed class ProceduralSfxLayer
     public ProceduralWaveform Waveform { get; init; } = ProceduralWaveform.Sine;
 
     /// <summary>获取或设置层起始延迟（秒），默认 <c>0f</c>。</summary>
-    public float DelaySeconds { get; init; }
+    public float DelaySeconds
+    {
+        get; init;
+    }
 
     /// <summary>获取或设置层持续时长（秒）；非正数时自动填充至配方剩余时长。</summary>
-    public float DurationSeconds { get; init; }
+    public float DurationSeconds
+    {
+        get; init;
+    }
 
     /// <summary>获取或设置层线性增益权重，默认 <c>0.5f</c>。</summary>
     public float Gain { get; init; } = 0.5f;
@@ -26,10 +32,16 @@ public sealed class ProceduralSfxLayer
     public float StartFrequencyHz { get; init; } = 440f;
 
     /// <summary>获取或设置结束频率（Hz）；非正数时保持 <see cref="StartFrequencyHz" />。</summary>
-    public float EndFrequencyHz { get; init; }
+    public float EndFrequencyHz
+    {
+        get; init;
+    }
 
     /// <summary>获取或设置 FM 调制器频率（Hz）；非正数时取载波频率的 1.5 倍。</summary>
-    public float ModulatorFrequencyHz { get; init; }
+    public float ModulatorFrequencyHz
+    {
+        get; init;
+    }
 
     /// <summary>获取或设置 FM 调制深度指数，默认 <c>2.5f</c>。</summary>
     public float ModulationIndex { get; init; } = 2.5f;
@@ -41,7 +53,10 @@ public sealed class ProceduralSfxLayer
     public float DecaySeconds { get; init; } = 0.09f;
 
     /// <summary>获取或设置持续电平比例（<c>0..1</c>），默认 <c>0f</c>（纯冲击衰减）。</summary>
-    public float SustainLevel { get; init; }
+    public float SustainLevel
+    {
+        get; init;
+    }
 
     /// <summary>获取或设置释音包络时长（秒），默认 <c>0.02f</c>。</summary>
     public float ReleaseSeconds { get; init; } = 0.02f;

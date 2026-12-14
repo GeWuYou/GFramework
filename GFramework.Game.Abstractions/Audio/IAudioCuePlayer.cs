@@ -12,7 +12,10 @@ public interface IAudioCuePlayer
     /// <summary>
     ///     获取当前主音频总线是否处于静音状态。
     /// </summary>
-    bool IsMuted { get; }
+    bool IsMuted
+    {
+        get;
+    }
 
     /// <summary>
     ///     检查指定语义标识的音效是否已注册到当前音频库。
