@@ -148,10 +148,17 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
                 _alertHistory.Dequeue();
             }
 
+            var wasEnabled = _options.Enabled;
             _options = next;
-            if (!_options.GcTrackingEnabled)
+            if (!_options.GcTrackingEnabled || wasEnabled != _options.Enabled)
             {
                 _gcBaselineInitialized = false;
+            }
+
+            if (!_options.Enabled || wasEnabled != _options.Enabled)
+            {
+                ClearCurrentFrameScopesLocked();
+                _sustainedBadSeconds = 0.0;
             }
         }
     }
@@ -212,17 +219,20 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             GcTrackingEnabled = source.GcTrackingEnabled,
             AutoLogWarnings = source.AutoLogWarnings,
             RollingWindowFrames = Math.Clamp(source.RollingWindowFrames, 16, 1200),
-            SpikeFrameMs = Math.Max(4.0, source.SpikeFrameMs),
-            SevereSpikeFrameMs = Math.Max(8.0, source.SevereSpikeFrameMs),
-            SustainedAvgFrameMs = Math.Max(4.0, source.SustainedAvgFrameMs),
-            SustainedDurationSeconds = Math.Max(0.5, source.SustainedDurationSeconds),
-            SpikeAlertCooldownSeconds = Math.Max(0.2, source.SpikeAlertCooldownSeconds),
-            SustainedAlertCooldownSeconds = Math.Max(0.5, source.SustainedAlertCooldownSeconds),
-            ScopeBudgetMs = Math.Max(1.0, source.ScopeBudgetMs),
-            GcAllocAlertBytesPerFrame = Math.Max(16 * 1024, source.GcAllocAlertBytesPerFrame),
+            SpikeFrameMs = NormalizePositive(source.SpikeFrameMs, 33.3, 4.0),
+            SevereSpikeFrameMs = NormalizePositive(source.SevereSpikeFrameMs, 50.0, 8.0),
+            SustainedAvgFrameMs = NormalizePositive(source.SustainedAvgFrameMs, 22.0, 4.0),
+            SustainedDurationSeconds = NormalizePositive(source.SustainedDurationSeconds, 3.0, 0.5),
+            SpikeAlertCooldownSeconds = NormalizePositive(source.SpikeAlertCooldownSeconds, 3.0, 0.2),
+            SustainedAlertCooldownSeconds = NormalizePositive(source.SustainedAlertCooldownSeconds, 8.0, 0.5),
+            ScopeBudgetMs = NormalizePositive(source.ScopeBudgetMs, 12.0, 1.0),
+            GcAllocAlertBytesPerFrame = NormalizePositive(source.GcAllocAlertBytesPerFrame, 512 * 1024, 16 * 1024),
             MaxAlertHistory = Math.Clamp(source.MaxAlertHistory, 16, 1000),
         };
     }
+
+    private static double NormalizePositive(double value, double fallback, double minimum) =>
+        double.IsFinite(value) ? Math.Max(minimum, value) : fallback;
 
     /// <inheritdoc />
     public void RecordScope(string scopeName, long elapsedTimestampTicks)
@@ -647,9 +657,12 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         var (_, p95Ms, _) = ComputeWindowStatsLocked();
         var fps = avgMs > 0.001 ? 1000.0 / avgMs : 0.0;
-        var scopePart = string.IsNullOrEmpty(topScopeName)
+        var safeScopeName = string.IsNullOrEmpty(topScopeName)
+            ? string.Empty
+            : topScopeName.Replace('\r', ' ').Replace('\n', ' ');
+        var scopePart = string.IsNullOrEmpty(safeScopeName)
             ? "top=none"
-            : string.Create(CultureInfo.InvariantCulture, $"top={topScopeName}:{topScopeMs:0.00}ms");
+            : string.Create(CultureInfo.InvariantCulture, $"top={safeScopeName}:{topScopeMs:0.00}ms");
         var msg = string.Create(
             CultureInfo.InvariantCulture,
             $"[PerfWatchdog] {kind} frame={frameMs:0.0}ms avg={avgMs:0.0}ms p95={p95Ms:0.0}ms fps={fps:0.0} {scopePart}");

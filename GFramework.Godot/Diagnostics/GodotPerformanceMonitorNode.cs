@@ -167,7 +167,9 @@ public partial class GodotPerformanceMonitorNode : Node
 
         _monitor.RecordFrame(realDeltaSeconds);
         _gaugeAccumulator += realDeltaSeconds;
-        var interval = GaugeSampleIntervalSeconds > 0.05 ? GaugeSampleIntervalSeconds : DefaultGaugeIntervalSeconds;
+        var interval = double.IsFinite(GaugeSampleIntervalSeconds) && GaugeSampleIntervalSeconds > 0.0
+            ? GaugeSampleIntervalSeconds
+            : DefaultGaugeIntervalSeconds;
         if (_gaugeAccumulator >= interval)
         {
             _gaugeAccumulator = 0.0;
@@ -276,7 +278,7 @@ public partial class GodotPerformanceMonitorNode : Node
             var limit = Math.Max(16, MaxBufferedWarningLines);
             if (_warningLines.Count >= limit)
             {
-                _warningLines.RemoveAt(0);
+                _warningLines.RemoveRange(0, _warningLines.Count - limit + 1);
             }
 
             _warningLines.Add(line);

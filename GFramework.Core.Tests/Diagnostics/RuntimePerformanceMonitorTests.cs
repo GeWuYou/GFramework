@@ -165,6 +165,45 @@ public sealed class RuntimePerformanceMonitorTests
         Assert.That(snap.TotalAlertCount, Is.Zero);
     }
 
+    /// <summary>
+    ///     验证非法浮点阈值规范化、禁用清除待提交阶段耗时以及多行阶段名在单行告警日志中的清洗行为。
+    /// </summary>
+    [Test]
+    public void Configure_NaNDisableAndMultilineScope_ShouldNormalizeResetAndKeepSingleLineMessage()
+    {
+        var alerts = new List<PerformanceAlert>();
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            ScopeBudgetMs = 10.0,
+            SpikeAlertCooldownSeconds = 0.2,
+        });
+        monitor.AlertRaised += (_, e) => alerts.Add(e.Alert);
+
+        monitor.Configure(o =>
+        {
+            o.SpikeAlertCooldownSeconds = double.NaN;
+            o.SpikeFrameMs = double.PositiveInfinity;
+        });
+        Assert.That(double.IsFinite(monitor.Options.SpikeAlertCooldownSeconds), Is.True);
+        Assert.That(double.IsFinite(monitor.Options.SpikeFrameMs), Is.True);
+
+        monitor.RecordScope("stale.scope", Stopwatch.Frequency / 20);
+        monitor.Configure(o => o.Enabled = false);
+        monitor.Configure(o => o.Enabled = true);
+        monitor.RecordFrame(0.016);
+        Assert.That(alerts, Is.Empty);
+
+        const string multilineScope = "sim\nstep\r";
+        monitor.RecordScope(multilineScope, Stopwatch.Frequency / 20);
+        monitor.RecordFrame(0.016);
+        Assert.That(alerts, Has.Count.EqualTo(1));
+        Assert.That(alerts[0].TopScopeName, Is.EqualTo(multilineScope));
+        Assert.That(alerts[0].Message, Does.Not.Contain("\n"));
+        Assert.That(alerts[0].Message, Does.Not.Contain("\r"));
+    }
+
     private sealed class RecordingLogger : ILogger
     {
         public int WarningCount
