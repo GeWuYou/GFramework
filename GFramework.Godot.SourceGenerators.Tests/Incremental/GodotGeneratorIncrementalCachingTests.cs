@@ -6,7 +6,9 @@ using System.IO;
 using System.Text;
 using GFramework.Godot.SourceGenerators;
 using GFramework.Godot.SourceGenerators.Behavior;
+using GFramework.Godot.SourceGenerators.Localization;
 using GFramework.Godot.SourceGenerators.Registration;
+using GFramework.Godot.SourceGenerators.Scene;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 
@@ -432,6 +434,68 @@ public sealed class GodotGeneratorIncrementalCachingTests
         var bindSource = bindDriver.GetRunResult().GeneratedTrees.Single().ToString();
         Assert.That(bindSource, Does.Contain("OnOk").And.Contain("OnCancel").And.Contain("OnApply"));
         AssertAllOutputStepsCached(bindDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
+    }
+
+    /// <summary>
+    ///     验证 <see cref="PoLocalizationGenerator" /> 与 <see cref="SceneTreeGenerator" /> 在无关源码编辑时命中增量缓存。
+    /// </summary>
+    [Test]
+    public void PoLocalizationAndSceneTreeGenerators_Should_Cache_Output_On_Unrelated_Edit()
+    {
+        var stubsTree = CSharpSyntaxTree.ParseText(
+            GodotStubsSource + """
+
+            namespace GFramework.Godot.SourceGenerators.Abstractions
+            {
+                [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+                public sealed class SceneTreeAttribute : Attribute
+                {
+                    public SceneTreeAttribute() { }
+                    public SceneTreeAttribute(string scenePath) => ScenePath = scenePath;
+                    public string? ScenePath { get; }
+                    public bool UniqueNamesOnly { get; set; } = true;
+                }
+            }
+
+            namespace Godot
+            {
+                public class GodotObject
+                {
+                    public static bool IsInstanceValid(GodotObject? instance) => instance is not null;
+                }
+            }
+            """,
+            path: "GodotStubs.cs");
+
+        var menuTree = CSharpSyntaxTree.ParseText(
+            """
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            using Godot;
+
+            namespace TestApp
+            {
+                [SceneTree("menu.tscn")]
+                public partial class MenuNode : Control { }
+            }
+            """,
+            path: "MenuNode.cs");
+
+        var helperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { public int V => 1; } }", path: "Helper.cs");
+        var editedHelperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { public int V => 2; } }", path: "Helper.cs");
+        var baseCompilation = CreateCompilation("PoAndSceneTreeCacheTest", stubsTree, menuTree, helperTree);
+
+        var poText = new InMemoryAdditionalText("localization/en/ui.po", "msgid \"app.title\"\nmsgstr \"Demo\"\n");
+        var tscnText = new InMemoryAdditionalText(
+            "menu.tscn",
+            "[gd_scene format=3]\n[node name=\"MenuNode\" type=\"Control\"]\n[node name=\"OkButton\" type=\"Button\" parent=\".\"]\nunique_name_in_owner = true\n");
+
+        GeneratorDriver poDriver = CreateTrackedDriver(new PoLocalizationGenerator(), poText);
+        poDriver = poDriver.RunGenerators(baseCompilation);
+        AssertAllOutputStepsCached(poDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
+
+        GeneratorDriver sceneDriver = CreateTrackedDriver(new SceneTreeGenerator(), tscnText);
+        sceneDriver = sceneDriver.RunGenerators(baseCompilation);
+        AssertAllOutputStepsCached(sceneDriver.RunGenerators(baseCompilation.ReplaceSyntaxTree(helperTree, editedHelperTree)).GetRunResult());
     }
 
     private static CSharpGeneratorDriver CreateTrackedDriver(

@@ -20,6 +20,8 @@
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 丢弃或未捕获即解引用 `IResourceManager.Acquire*` / `IResourceHandle<T>.Retain` |
 | `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 丢弃 `IEventBus.Subscribe*` 或 `IPauseStackManager.PauseScope` / `Push` 返回句柄 |
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | 在 `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或启用同步上下文约束的文件中调用 `ConfigureAwait(false)` |
+| `GF_Godot_001` | `GFramework.Godot` | `Warning` | 在 `Godot.Control` 上直接调用 `SetAnchorsPreset`（推荐改用 `SetAnchorsAndOffsetsPreset`） |
+| `GF_Godot_002` | `GFramework.Godot` | `Warning` | 已生成 `InputActions` 时在 Godot 输入 API 或已配置辅助方法中硬编码输入动作字符串字面量 |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*` 或 `gframework_arch.*` 取值非法 |
 
 ### 最小配置示例（`.editorconfig`）

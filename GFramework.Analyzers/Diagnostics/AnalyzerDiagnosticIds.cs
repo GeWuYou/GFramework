@@ -29,6 +29,11 @@ public static class AnalyzerDiagnosticIds
     public const string ConfigurationCategory = "GFramework.Configuration";
 
     /// <summary>
+    ///     Diagnostic category for Godot-specific API safety and generated-constant usage rules.
+    /// </summary>
+    public const string GodotCategory = "GFramework.Godot";
+
+    /// <summary>
     ///     Single source file exceeds the configured maximum line count.
     /// </summary>
     public const string FileExceedsMaxLines = "GF_Size_001";
@@ -72,4 +77,14 @@ public static class AnalyzerDiagnosticIds
     ///     An <c>.editorconfig</c> option for <c>GFramework.Analyzers</c> has an invalid value.
     /// </summary>
     public const string InvalidConfigurationOption = "GF_Config_001";
+
+    /// <summary>
+    ///     Code calls bare <c>Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>.
+    /// </summary>
+    public const string BareSetAnchorsPreset = "GF_Godot_001";
+
+    /// <summary>
+    ///     Code passes a hardcoded input action string literal instead of generated <c>InputActions</c>.
+    /// </summary>
+    public const string HardcodedInputAction = "GF_Godot_002";
 }

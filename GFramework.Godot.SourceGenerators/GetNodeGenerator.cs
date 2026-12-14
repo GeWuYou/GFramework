@@ -3,10 +3,12 @@
 
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
 using GFramework.Godot.SourceGenerators.Analysis;
 using GFramework.Godot.SourceGenerators.Diagnostics;
+using GFramework.Godot.SourceGenerators.Scene;
 using GFramework.SourceGenerators.Common.Constants;
 using GFramework.SourceGenerators.Common.Diagnostics;
 using GFramework.SourceGenerators.Common.Extensions;
@@ -28,6 +30,9 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
 
     private const string GetNodeLookupModeMetadataName =
         $"{PathContests.GodotSourceGeneratorsAbstractionsPath}.NodeLookupMode";
+
+    private const string SceneTreeAttributeMetadataName =
+        $"{PathContests.GodotSourceGeneratorsAbstractionsPath}.SceneTreeAttribute";
 
     private const string InjectionMethodName = "__InjectGetNodes_Generated";
     private const string ReadyHookMethodName = "OnGetNodeReadyGenerated";
@@ -55,12 +60,32 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             .Collect()
             .Select(static (items, _) => ToEquatableModels(items));
 
+        var scenes = context.AdditionalTextsProvider
+            .Where(static file => string.Equals(Path.GetExtension(file.Path), ".tscn", StringComparison.OrdinalIgnoreCase))
+            .Select(static (file, ct) => TscnSceneParser.Parse(file, ct))
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<TscnSceneModel>(items));
+
+        var godotTypeMap = context.CompilationProvider
+            .Select(static (compilation, _) => ExtractGodotTypeHierarchy(compilation));
+
         context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
 
         var diagnostics = models.SelectMany(static (items, _) => CollectDiagnostics(items));
         context.RegisterSourceOutput(
             diagnostics.Combine(context.CompilationProvider),
             static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
+
+        var sceneDiagnostics = models
+            .Combine(scenes)
+            .Combine(godotTypeMap)
+            .SelectMany(static (state, _) => CollectSceneValidationDiagnostics(
+                state.Left.Left,
+                state.Left.Right,
+                state.Right));
+        context.RegisterSourceOutput(
+            sceneDiagnostics,
+            static (spc, diag) => spc.ReportDiagnostic(diag.ToDiagnostic()));
     }
 
     private static EquatableArray<FieldAnalysisModel> ToEquatableModels(
@@ -169,6 +194,11 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             ? LocationInfo.From(readyMethod!.Locations.FirstOrDefault())
             : null;
 
+        var explicitScenePath = ResolveExplicitScenePath(compilation, typeSymbol);
+        var sourceFilePath = typeSymbol.Locations
+            .Select(static l => l.SourceTree?.FilePath)
+            .FirstOrDefault(static p => !string.IsNullOrWhiteSpace(p));
+
         return new TypeAnalysisInfo(
             typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             typeSymbol.Name,
@@ -181,7 +211,20 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             conflictLocation,
             hasReadyMethod,
             missingReadyHook,
-            readyMethodLocation);
+            readyMethodLocation,
+            sourceFilePath is null ? string.Empty : TscnSceneParser.NormalizePath(sourceFilePath),
+            explicitScenePath);
+    }
+
+    private static string? ResolveExplicitScenePath(Compilation compilation, INamedTypeSymbol typeSymbol)
+    {
+        var sceneTreeAttr = compilation.GetTypeByMetadataName(SceneTreeAttributeMetadataName);
+        if (sceneTreeAttr is null)
+            return null;
+
+        var attr = typeSymbol.GetAttributes().FirstOrDefault(a =>
+            SymbolEqualityComparer.Default.Equals(a.AttributeClass, sceneTreeAttr));
+        return attr is { ConstructorArguments.Length: 1 } ? attr.ConstructorArguments[0].Value as string : null;
     }
 
     private static void EmitSources(
@@ -374,15 +417,18 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
             return false;
         }
 
-        var fieldTypeDisplayName = fieldSymbol.Type
-            .WithNullableAnnotation(NullableAnnotation.None)
-            .ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var nonNullableFieldType = fieldSymbol.Type.WithNullableAnnotation(NullableAnnotation.None);
+        var fieldTypeDisplayName = nonNullableFieldType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var fieldTypeSimpleName = nonNullableFieldType.Name;
+        var fieldTypeBaseNames = ExtractBaseTypeSimpleNames(nonNullableFieldType as INamedTypeSymbol);
 
         binding = new NodeBindingModel(
             fieldSymbol.Name,
             fieldTypeDisplayName,
+            fieldTypeSimpleName,
+            fieldTypeBaseNames,
             path,
-            ResolveRequired(attribute));
+            ResolveRequired(fieldSymbol, attribute));
         return true;
     }
 
@@ -412,9 +458,218 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static bool ResolveRequired(AttributeData attribute)
+    private static bool ResolveRequired(IFieldSymbol fieldSymbol, AttributeData attribute)
     {
-        return attribute.GetNamedArgument("Required", defaultValue: true);
+        foreach (var namedArg in attribute.NamedArguments)
+        {
+            if (string.Equals(namedArg.Key, "Required", StringComparison.Ordinal) &&
+                namedArg.Value.Value is bool explicitRequired)
+            {
+                return explicitRequired;
+            }
+        }
+
+        // 未显式指定 Required 时，可空字段（如 Button?）默认视为可选节点（GetNodeOrNull）。
+        return fieldSymbol.NullableAnnotation != NullableAnnotation.Annotated;
+    }
+
+    private static EquatableArray<string> ExtractBaseTypeSimpleNames(INamedTypeSymbol? symbol)
+    {
+        var builder = ImmutableArray.CreateBuilder<string>();
+        var current = symbol;
+        while (current is not null)
+        {
+            builder.Add(current.Name);
+            current = current.BaseType;
+        }
+
+        return new EquatableArray<string>(builder.ToImmutable());
+    }
+
+    private static EquatableArray<GodotTypeHierarchyEntry> ExtractGodotTypeHierarchy(Compilation compilation)
+    {
+        var godotNs = compilation.GlobalNamespace
+            .GetNamespaceMembers()
+            .FirstOrDefault(static ns => string.Equals(ns.Name, "Godot", StringComparison.Ordinal));
+        var nodeType = compilation.GetTypeByMetadataName("Godot.Node");
+        if (godotNs is null || nodeType is null)
+            return EquatableArray<GodotTypeHierarchyEntry>.Empty;
+
+        var entries = ImmutableArray.CreateBuilder<GodotTypeHierarchyEntry>();
+        foreach (var type in godotNs.GetTypeMembers())
+        {
+            if (type.TypeKind == TypeKind.Class && type.IsAssignableTo(nodeType))
+            {
+                entries.Add(new GodotTypeHierarchyEntry(type.Name, ExtractBaseTypeSimpleNames(type)));
+            }
+        }
+
+        entries.Sort(static (a, b) => StringComparer.Ordinal.Compare(a.TypeName, b.TypeName));
+        return new EquatableArray<GodotTypeHierarchyEntry>(entries.ToImmutable());
+    }
+
+    private static ImmutableArray<DiagnosticInfo> CollectSceneValidationDiagnostics(
+        EquatableArray<FieldAnalysisModel> items,
+        EquatableArray<TscnSceneModel> scenes,
+        EquatableArray<GodotTypeHierarchyEntry> godotTypeHierarchy)
+    {
+        if (items.IsDefaultOrEmpty || scenes.IsDefaultOrEmpty)
+            return [];
+
+        var hierarchyLookup = new Dictionary<string, EquatableArray<string>>(StringComparer.Ordinal);
+        foreach (var entry in godotTypeHierarchy)
+            hierarchyLookup[entry.TypeName] = entry.BaseTypeNames;
+
+        ImmutableArray<DiagnosticInfo>.Builder? builder = null;
+        foreach (var group in GroupByTypeKey(items))
+        {
+            ValidateTypeBindingsAgainstScene(group, scenes, hierarchyLookup, ref builder);
+        }
+
+        return builder is null ? [] : builder.ToImmutable();
+    }
+
+    private static void ValidateTypeBindingsAgainstScene(
+        IReadOnlyList<FieldAnalysisModel> group,
+        EquatableArray<TscnSceneModel> scenes,
+        Dictionary<string, EquatableArray<string>> hierarchyLookup,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
+    {
+        var typeInfo = group[0].Type;
+        var matches = TscnSceneParser.FindMatchingScenes(
+            scenes,
+            typeInfo.ExplicitScenePath,
+            typeInfo.TypeName,
+            typeInfo.SourceFilePath);
+
+        if (matches.Count != 1)
+            return;
+
+        var scene = matches[0];
+        foreach (var item in group)
+        {
+            if (!item.Binding.HasValue)
+                continue;
+
+            ValidateSingleBindingAgainstScene(item.Binding.Value, scene, hierarchyLookup, ref builder);
+        }
+    }
+
+    private static void ValidateSingleBindingAgainstScene(
+        NodeBindingModel binding,
+        TscnSceneModel scene,
+        Dictionary<string, EquatableArray<string>> hierarchyLookup,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
+    {
+        if (binding.Path.StartsWith(GodotAbsolutePathPrefix, StringComparison.Ordinal) ||
+            string.Equals(binding.Path, ".", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var matchedNode = FindSceneNode(scene, binding.Path);
+        if (!matchedNode.HasValue)
+        {
+            if (binding.Required && !TraversesInstancedSubScene(scene, binding.Path))
+            {
+                builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+                builder.Add(DiagnosticInfo.Create(
+                    GetNodeDiagnostics.SceneNodeNotFound,
+                    (LocationInfo?)null,
+                    binding.FieldName,
+                    binding.Path,
+                    scene.FileName));
+            }
+
+            return;
+        }
+
+        ValidateBindingNodeType(binding, matchedNode.Value, scene.FileName, hierarchyLookup, ref builder);
+    }
+
+    private static bool TraversesInstancedSubScene(TscnSceneModel scene, string path)
+    {
+        if (path.StartsWith(GodotUniqueNamePrefix, StringComparison.Ordinal))
+            return false;
+
+        foreach (var node in scene.Nodes)
+        {
+            if (node.IsInstancedScene &&
+                path.StartsWith(node.RelativePath + "/", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static TscnNodeModel? FindSceneNode(TscnSceneModel scene, string path)
+    {
+        if (path.StartsWith(GodotUniqueNamePrefix, StringComparison.Ordinal))
+        {
+            var uniqueName = path.Substring(GodotUniqueNamePrefix.Length);
+            foreach (var node in scene.Nodes)
+            {
+                if (node.IsUniqueName && string.Equals(node.Name, uniqueName, StringComparison.Ordinal))
+                    return node;
+            }
+
+            return null;
+        }
+
+        foreach (var node in scene.Nodes)
+        {
+            if (string.Equals(node.RelativePath, path, StringComparison.Ordinal))
+                return node;
+        }
+
+        return null;
+    }
+
+    private static void ValidateBindingNodeType(
+        NodeBindingModel binding,
+        TscnNodeModel sceneNode,
+        string sceneFileName,
+        Dictionary<string, EquatableArray<string>> hierarchyLookup,
+        ref ImmutableArray<DiagnosticInfo>.Builder? builder)
+    {
+        if (sceneNode.IsInstancedScene || string.IsNullOrEmpty(sceneNode.GodotType))
+            return;
+
+        if (!hierarchyLookup.TryGetValue(sceneNode.GodotType, out var sceneNodeAncestors))
+            return;
+
+        if (ContainsTypeName(sceneNodeAncestors, binding.FieldTypeSimpleName))
+            return;
+
+        // 当场景节点挂有自定义脚本且字段类型继承自该 Godot 内置类型时，运行时脚本可能就是该派生类。
+        if (!string.IsNullOrEmpty(sceneNode.ScriptResourcePath) &&
+            ContainsTypeName(binding.FieldTypeBaseNames, sceneNode.GodotType))
+        {
+            return;
+        }
+
+        builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
+        builder.Add(DiagnosticInfo.Create(
+            GetNodeDiagnostics.SceneNodeTypeMismatch,
+            (LocationInfo?)null,
+            binding.FieldName,
+            binding.FieldTypeSimpleName,
+            binding.Path,
+            sceneFileName,
+            sceneNode.GodotType));
+    }
+
+    private static bool ContainsTypeName(EquatableArray<string> names, string target)
+    {
+        foreach (var name in names)
+        {
+            if (string.Equals(name, target, StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool TryResolvePath(
@@ -629,13 +884,21 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         LocationInfo? InjectionMethodConflictLocation,
         bool HasReadyMethod,
         bool MissingReadyHook,
-        LocationInfo? ReadyMethodLocation);
+        LocationInfo? ReadyMethodLocation,
+        string SourceFilePath,
+        string? ExplicitScenePath);
 
     private readonly record struct NodeBindingModel(
         string FieldName,
         string FieldTypeDisplayName,
+        string FieldTypeSimpleName,
+        EquatableArray<string> FieldTypeBaseNames,
         string Path,
         bool Required);
+
+    private readonly record struct GodotTypeHierarchyEntry(
+        string TypeName,
+        EquatableArray<string> BaseTypeNames);
 
     private readonly record struct FieldAnalysisModel(
         TypeAnalysisInfo Type,

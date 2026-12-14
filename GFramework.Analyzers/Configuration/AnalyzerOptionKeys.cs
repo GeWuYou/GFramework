@@ -57,4 +57,10 @@ public static class AnalyzerOptionKeys
     ///     Explicitly enables or disables <c>GF_Life_003</c> synchronization-context enforcement for a file.
     /// </summary>
     public const string RequireSynchronizationContext = "gframework_arch.require_synchronization_context";
+
+    /// <summary>
+    ///     Optional comma- or semicolon-separated list of additional method names whose string literal arguments
+    ///     should be checked against generated <c>InputActions</c> (<c>GF_Godot_002</c>).
+    /// </summary>
+    public const string InputActionMethods = "gframework_godot.input_action_methods";
 }

@@ -51,6 +51,42 @@ public static class AdditionalTextGeneratorTestDriver
     }
 
     /// <summary>
+    ///     运行指定增量生成器并同时返回更新后的消费者编译对象，便于断言真实 C# 编译期错误与警告。
+    /// </summary>
+    /// <typeparam name="TGenerator">要运行的生成器类型。</typeparam>
+    /// <param name="sources">带虚拟文件路径的 C# 源码集合。</param>
+    /// <param name="additionalFiles">附加文件集合。</param>
+    /// <param name="outputCompilation">合并生成源码后的编译对象。</param>
+    /// <returns>生成器运行结果。</returns>
+    public static GeneratorDriverRunResult RunAndCompile<TGenerator>(
+        IReadOnlyList<(string Path, string Source)> sources,
+        IReadOnlyList<(string Path, string Content)> additionalFiles,
+        out Compilation outputCompilation)
+        where TGenerator : IIncrementalGenerator, new()
+    {
+        var trees = sources
+            .Select(static item => CSharpSyntaxTree.ParseText(item.Source, path: item.Path))
+            .ToArray();
+        var compilation = CSharpCompilation.Create(
+            typeof(TGenerator).Name + "CompileTests",
+            trees,
+            CachedRuntimeReferences.Value,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var additionalTexts = additionalFiles
+            .Select(static item => (AdditionalText)new InMemoryAdditionalText(item.Path, item.Content))
+            .ToImmutableArray();
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [new TGenerator().AsSourceGenerator()],
+            additionalTexts: additionalTexts,
+            parseOptions: (CSharpParseOptions)trees[0].Options);
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out outputCompilation, out _);
+        return driver.GetRunResult();
+    }
+
+    /// <summary>
     ///     将生成结果转换为文件名到文本的映射，便于断言。
     /// </summary>
     /// <param name="result">生成器运行结果。</param>

@@ -44,12 +44,14 @@ Generator packages target `netstandard2.0` as Roslyn analyzers, but the code the
 
 | Generator package | Target host | Generators & capabilities | Guide |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Enum test helpers (`IsXxx`, `IsIn`) | [Enum Extensions Generator](./enum-generator.md) |
+| `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Enum test helpers (`IsXxx`, `IsIn`, plus opt-in zero-alloc `ToStringFast` / `TryParseFast` / `IsDefinedFast` / `GetValues`) | [Enum Extensions Generator](./enum-generator.md) |
 | `GeWuYou.GFramework.Core.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Attribute-driven `IPrioritized` implementation | [Priority Property Generator](./priority-generator.md) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Strongly typed config classes, tables, bindings, and `GeneratedConfigCatalog` from `*.schema.json` | [Schema Config Generator](./schema-config-generator.md) |
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | Any .NET (`net8.0`–`net10.0`) | Assembly-level CQRS handler registry and zero-reflection invoker descriptors | [CQRS Handler Registry Generator](./cqrs-handler-registry-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed `AutoLoads` and `InputActions` from `project.godot` | [Godot Project Metadata Generator](./godot-project-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Compile-time `GetNode` / `GetNodeOrNull` field injection | [Node Lookup Generator](./get-node-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed `AutoLoads`, `InputActions`, `LayerNames`, and `AudioBuses` from `project.godot` & `AudioBusLayout` | [Godot Project Metadata Generator](./godot-project-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed `LocalizationKeys` and arity-checked `TypedLocalizationAccessor` from `.po` catalogs | [PO Localization Generator](./po-localization-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Strongly typed, lazily cached `Nodes` accessor from `.tscn` scenes (`[SceneTree]`) | [Scene Tree Generator](./scene-tree-generator.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Compile-time `GetNode` / `GetNodeOrNull` field injection with `.tscn` validation | [Node Lookup Generator](./get-node-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Declarative Godot CLR signal subscribe/unsubscribe wiring | [Node Signal Binding Generator](./bind-node-signal-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Keyed `ISceneBehavior` wrapper (`SceneKeyStr`, `GetScene()`) | [Scene Wrapper Generator](./auto-scene-generator.md) |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | Godot 4.8 .NET (`net10.0`) | Batch registration of `[Export]` collections into a host registry | [Exported Collections Generator](./auto-register-exported-collections-generator.md) |

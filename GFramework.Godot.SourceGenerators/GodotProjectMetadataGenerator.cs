@@ -48,6 +48,14 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             .Collect()
             .Select(static (items, _) => new EquatableArray<ProjectMetadataParseResult>(items));
 
+        var audioBusFiles = context.AdditionalTextsProvider
+            .Where(static file => string.Equals(Path.GetExtension(file.Path), ".tres", StringComparison.OrdinalIgnoreCase))
+            .Select(static (file, cancellationToken) => ParseAudioBusLayoutFile(file, cancellationToken))
+            .Where(static result => result.HasValue)
+            .Select(static (result, _) => result!.Value)
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<AudioBusLayoutParseResult>(items));
+
         var typeCandidates = context.SyntaxProvider.CreateSyntaxProvider(
                 static (node, _) => node is ClassDeclarationSyntax
                 {
@@ -60,12 +68,12 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             .Collect()
             .Select(static (items, _) => ToEquatableTypeModels(items));
 
-        var generationInput = hasGodotNode.Combine(projectFiles).Combine(typeCandidates);
+        var generationInput = hasGodotNode.Combine(projectFiles).Combine(typeCandidates).Combine(audioBusFiles);
         context.RegisterSourceOutput(generationInput, static (productionContext, input) =>
-            Execute(productionContext, input.Left.Left, input.Left.Right, input.Right));
+            Execute(productionContext, input.Left.Left.Left, input.Left.Left.Right, input.Left.Right, input.Right));
 
         var invalidAutoLoadDiagnostics = generationInput.SelectMany(static (input, _) =>
-            CollectInvalidAutoLoadDiagnostics(input.Left.Left, input.Left.Right, input.Right));
+            CollectInvalidAutoLoadDiagnostics(input.Left.Left.Left, input.Left.Left.Right, input.Left.Right));
         context.RegisterSourceOutput(
             invalidAutoLoadDiagnostics.Combine(context.CompilationProvider),
             static (productionContext, pair) =>
@@ -169,11 +177,35 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         SourceProductionContext context,
         bool hasGodotNode,
         EquatableArray<ProjectMetadataParseResult> projectFileResults,
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates,
+        EquatableArray<AudioBusLayoutParseResult> audioBusLayoutResults)
+    {
+        if (!projectFileResults.IsDefaultOrEmpty)
+        {
+            EmitProjectMetadata(context, hasGodotNode, projectFileResults, typeCandidates);
+        }
+
+        if (hasGodotNode && !audioBusLayoutResults.IsDefaultOrEmpty)
+        {
+            var busLayout = audioBusLayoutResults
+                .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
+                .First();
+            if (!busLayout.BusNames.IsDefaultOrEmpty)
+            {
+                var busMembers = CreateAudioBusMembers(context, busLayout);
+                context.AddSource(
+                    "GFramework_Godot_Generated_AudioBuses.g.cs",
+                    SourceText.From(GenerateAudioBusesSource(busMembers), Encoding.UTF8));
+            }
+        }
+    }
+
+    private static void EmitProjectMetadata(
+        SourceProductionContext context,
+        bool hasGodotNode,
+        EquatableArray<ProjectMetadataParseResult> projectFileResults,
         EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
     {
-        if (projectFileResults.IsDefaultOrEmpty)
-            return;
-
         var projectResult = projectFileResults
             .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
             .First();
@@ -202,6 +234,14 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             context.AddSource(
                 "GFramework_Godot_Generated_InputActions.g.cs",
                 SourceText.From(GenerateInputActionsSource(inputActionMembers), Encoding.UTF8));
+        }
+
+        if (projectResult.LayerNames.Length > 0)
+        {
+            var layerGroups = CreateLayerNameGroups(context, projectResult);
+            context.AddSource(
+                "GFramework_Godot_Generated_LayerNames.g.cs",
+                SourceText.From(GenerateLayerNamesSource(layerGroups), Encoding.UTF8));
         }
     }
 
@@ -389,6 +429,148 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         return members;
     }
 
+    private static IReadOnlyList<GeneratedLayerCategoryGroup> CreateLayerNameGroups(
+        SourceProductionContext context,
+        ProjectMetadataParseResult projectResult)
+    {
+        var grouped = new SortedDictionary<string, List<ProjectLayerNameEntry>>(StringComparer.Ordinal);
+        foreach (var entry in projectResult.LayerNames)
+        {
+            if (!grouped.TryGetValue(entry.CategoryIdentifier, out var list))
+            {
+                list = [];
+                grouped.Add(entry.CategoryIdentifier, list);
+            }
+
+            list.Add(entry);
+        }
+
+        var result = new List<GeneratedLayerCategoryGroup>(grouped.Count);
+        foreach (var pair in grouped)
+        {
+            var reserved = new HashSet<string>(StringComparer.Ordinal)
+            {
+                pair.Key,
+                "Equals",
+                "GetHashCode",
+                "GetType",
+                "ToString",
+                "ReferenceEquals",
+            };
+            var members = new List<GeneratedLayerNameMember>(pair.Value.Count);
+            foreach (var item in pair.Value.OrderBy(static x => x.LayerIndex))
+            {
+                var baseId = SanitizeIdentifier(item.LayerName, "Layer");
+                var identifier = ResolveUniqueLayerIdentifier(context, reserved, item.LayerName, baseId);
+                members.Add(new GeneratedLayerNameMember(item.LayerName, identifier, item.LayerIndex));
+            }
+
+            result.Add(new GeneratedLayerCategoryGroup(pair.Key, members));
+        }
+
+        return result;
+    }
+
+    private static string ResolveUniqueLayerIdentifier(
+        SourceProductionContext context,
+        HashSet<string> reserved,
+        string originalName,
+        string baseIdentifier)
+    {
+        if (TryReserveLayerTriplet(reserved, baseIdentifier))
+            return baseIdentifier;
+
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{baseIdentifier}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!TryReserveLayerTriplet(reserved, candidate));
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            GodotProjectDiagnostics.LayerNameIdentifierCollision,
+            Location.None,
+            originalName,
+            baseIdentifier));
+
+        return candidate;
+    }
+
+    private static bool TryReserveLayerTriplet(HashSet<string> reserved, string candidate)
+    {
+        var layerConst = candidate + "Layer";
+        var maskConst = candidate + "Mask";
+        if (reserved.Contains(candidate) || reserved.Contains(layerConst) || reserved.Contains(maskConst))
+            return false;
+
+        reserved.Add(candidate);
+        reserved.Add(layerConst);
+        reserved.Add(maskConst);
+        return true;
+    }
+
+    private static IReadOnlyList<GeneratedAudioBusMember> CreateAudioBusMembers(
+        SourceProductionContext context,
+        AudioBusLayoutParseResult busLayout)
+    {
+        var reserved = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "AudioBuses",
+            "All",
+            "Equals",
+            "GetHashCode",
+            "GetType",
+            "ToString",
+            "ReferenceEquals",
+        };
+        var members = new List<GeneratedAudioBusMember>(busLayout.BusNames.Length);
+        foreach (var busName in busLayout.BusNames)
+        {
+            var baseId = SanitizeIdentifier(busName, "Bus");
+            if (baseId is "All" or "AudioBuses")
+                baseId += "Bus";
+            var identifier = ResolveUniqueReservedIdentifier(
+                context,
+                reserved,
+                busName,
+                baseId,
+                GodotProjectDiagnostics.AudioBusIdentifierCollision);
+            members.Add(new GeneratedAudioBusMember(busName, identifier));
+        }
+
+        return members;
+    }
+
+    private static string ResolveUniqueReservedIdentifier(
+        SourceProductionContext context,
+        HashSet<string> reserved,
+        string originalName,
+        string baseIdentifier,
+        DiagnosticDescriptor collisionDiagnostic)
+    {
+        if (reserved.Add(baseIdentifier))
+            return baseIdentifier;
+
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{baseIdentifier}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!reserved.Add(candidate));
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            collisionDiagnostic,
+            Location.None,
+            originalName,
+            baseIdentifier));
+
+        return candidate;
+    }
+
     private static string ResolveUniqueIdentifier(
         SourceProductionContext context,
         IDictionary<string, int> identifierCounts,
@@ -508,10 +690,20 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         string Name,
         string ResourcePath);
 
+    private readonly record struct ProjectLayerNameEntry(
+        string CategoryIdentifier,
+        int LayerIndex,
+        string LayerName);
+
+    private readonly record struct AudioBusLayoutParseResult(
+        string FilePath,
+        EquatableArray<string> BusNames);
+
     private readonly record struct ProjectMetadataParseResult(
         string FilePath,
         EquatableArray<ProjectAutoLoadEntry> AutoLoads,
         EquatableArray<string> InputActions,
+        EquatableArray<ProjectLayerNameEntry> LayerNames,
         EquatableArray<DiagnosticInfo> Diagnostics);
 
     /// <summary>
@@ -565,6 +757,59 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         /// <summary>
         ///     获取生成后的标识符。
         /// </summary>
+        public string Identifier { get; } = identifier;
+    }
+
+    /// <summary>
+    ///     描述同一 <c>[layer_names]</c> 分类下待生成的图层常量组。
+    /// </summary>
+    /// <param name="categoryIdentifier">分类 C# 标识符（如 <c>Physics2D</c>）。</param>
+    /// <param name="members">该分类下的全部图层成员。</param>
+    private sealed class GeneratedLayerCategoryGroup(
+        string categoryIdentifier,
+        List<GeneratedLayerNameMember> members)
+    {
+        /// <summary>获取分类 C# 标识符。</summary>
+        public string CategoryIdentifier { get; } = categoryIdentifier;
+
+        /// <summary>获取分类下的只读图层成员列表。</summary>
+        public IReadOnlyList<GeneratedLayerNameMember> Members { get; } = members;
+    }
+
+    /// <summary>
+    ///     描述单个生成后的图层常量条目。
+    /// </summary>
+    /// <param name="layerName">原始图层显示名称。</param>
+    /// <param name="identifier">去重后的 C# 标识符。</param>
+    /// <param name="layerIndex">1-based 图层编号。</param>
+    private sealed class GeneratedLayerNameMember(
+        string layerName,
+        string identifier,
+        int layerIndex)
+    {
+        /// <summary>获取原始图层名称。</summary>
+        public string LayerName { get; } = layerName;
+
+        /// <summary>获取去重后的 C# 标识符。</summary>
+        public string Identifier { get; } = identifier;
+
+        /// <summary>获取 1-based 图层编号。</summary>
+        public int LayerIndex { get; } = layerIndex;
+    }
+
+    /// <summary>
+    ///     描述单个生成后的音频总线常量条目。
+    /// </summary>
+    /// <param name="busName">原始音频总线名称。</param>
+    /// <param name="identifier">去重后的 C# 标识符。</param>
+    private sealed class GeneratedAudioBusMember(
+        string busName,
+        string identifier)
+    {
+        /// <summary>获取原始音频总线名称。</summary>
+        public string BusName { get; } = busName;
+
+        /// <summary>获取去重后的 C# 标识符。</summary>
         public string Identifier { get; } = identifier;
     }
 }

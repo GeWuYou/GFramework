@@ -1,0 +1,21 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Godot.SourceGenerators.Scene;
+
+/// <summary>
+///     单个 <c>.tscn</c> 子节点的纯值相等模型。
+/// </summary>
+/// <param name="Name">节点在场景中的名称。</param>
+/// <param name="RelativePath">相对于场景根节点的路径。</param>
+/// <param name="GodotType">场景中声明的 Godot 内置类型名。</param>
+/// <param name="IsUniqueName">是否启用了 <c>unique_name_in_owner</c>。</param>
+/// <param name="IsInstancedScene">该节点是否为外部实例化子场景。</param>
+/// <param name="ScriptResourcePath">节点挂载脚本的 <c>res://</c> 资源路径（如有）。</param>
+internal readonly record struct TscnNodeModel(
+    string Name,
+    string RelativePath,
+    string GodotType,
+    bool IsUniqueName,
+    bool IsInstancedScene,
+    string? ScriptResourcePath);

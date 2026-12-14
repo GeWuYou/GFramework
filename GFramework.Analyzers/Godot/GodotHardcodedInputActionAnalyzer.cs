@@ -1,0 +1,215 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using GFramework.Analyzers.Configuration;
+using GFramework.Analyzers.Diagnostics;
+using GFramework.Analyzers.Helpers;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace GFramework.Analyzers.Godot;
+
+/// <summary>
+///     Flags hardcoded input action string literals in Godot input API calls (and optional configured wrapper methods)
+///     when <c>GFramework.Godot.Generated.InputActions</c> is present in the compilation (<c>GF_Godot_002</c>).
+/// </summary>
+[DiagnosticAnalyzer(LanguageNames.CSharp)]
+public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
+{
+    private static readonly ImmutableHashSet<string> BuiltInInputMethodNames = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "IsActionPressed",
+        "IsActionJustPressed",
+        "IsActionJustReleased",
+        "IsActionReleased",
+        "IsAction",
+        "GetActionStrength",
+        "GetActionRawStrength",
+        "GetAxis",
+        "GetVector",
+        "ActionPress",
+        "ActionRelease",
+        "HasAction",
+        "ActionGetEvents",
+        "ActionEraseEvents",
+        "ActionAddEvent",
+        "ActionEraseEvent");
+
+    private static readonly char[] OptionSeparators = [',', ';'];
+
+    /// <inheritdoc />
+    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
+    {
+        get;
+    } = [AnalyzerDiagnostics.HardcodedInputAction];
+
+    /// <inheritdoc />
+    public override void Initialize(AnalysisContext context)
+    {
+        if (context is null)
+        {
+            throw new ArgumentNullException(nameof(context));
+        }
+
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.EnableConcurrentExecution();
+        context.RegisterCompilationStartAction(OnCompilationStart);
+    }
+
+    private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
+    {
+        var inputActionsType = startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.Generated.InputActions");
+        if (inputActionsType is null)
+        {
+            return;
+        }
+
+        var actionMap = CollectGeneratedActionConstants(inputActionsType);
+        if (actionMap.Count == 0)
+        {
+            return;
+        }
+
+        var godotInputTypes = new GodotInputTypeSymbols(
+            startContext.Compilation.GetTypeByMetadataName("Godot.Input"),
+            startContext.Compilation.GetTypeByMetadataName("Godot.InputEvent"),
+            startContext.Compilation.GetTypeByMetadataName("Godot.InputMap"));
+
+        startContext.RegisterOperationAction(
+            ctx => AnalyzeInvocation(ctx, actionMap, godotInputTypes),
+            OperationKind.Invocation);
+    }
+
+    private static ImmutableDictionary<string, string> CollectGeneratedActionConstants(INamedTypeSymbol inputActionsType)
+    {
+        var builder = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
+        foreach (var member in inputActionsType.GetMembers())
+        {
+            if (member is IFieldSymbol { IsConst: true, ConstantValue: string literal } field &&
+                !builder.ContainsKey(literal))
+            {
+                builder.Add(literal, field.Name);
+            }
+        }
+
+        return builder.ToImmutable();
+    }
+
+    private static void AnalyzeInvocation(
+        OperationAnalysisContext context,
+        ImmutableDictionary<string, string> actionMap,
+        GodotInputTypeSymbols godotInputTypes)
+    {
+        if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
+        {
+            return;
+        }
+
+        var tree = invocation.Syntax.SyntaxTree;
+        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        {
+            return;
+        }
+
+        if (!IsTrackedInputMethod(invocation.TargetMethod, godotInputTypes, options))
+        {
+            return;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            if (!TryExtractStringLiteral(argument.Value, out var literal, out var location))
+            {
+                continue;
+            }
+
+            if (actionMap.TryGetValue(literal, out var fieldName))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    AnalyzerDiagnostics.HardcodedInputAction,
+                    location,
+                    literal,
+                    fieldName));
+            }
+        }
+    }
+
+    private static bool IsTrackedInputMethod(
+        IMethodSymbol method,
+        GodotInputTypeSymbols godotInputTypes,
+        AnalyzerConfigOptions options)
+    {
+        if (BuiltInInputMethodNames.Contains(method.Name) &&
+            IsGodotInputOwner(method.OriginalDefinition.ContainingType, godotInputTypes))
+        {
+            return true;
+        }
+
+        if (!options.TryGetValue(AnalyzerOptionKeys.InputActionMethods, out var rawMethods) ||
+            string.IsNullOrWhiteSpace(rawMethods))
+        {
+            return false;
+        }
+
+        foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (string.Equals(token.Trim(), method.Name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsGodotInputOwner(INamedTypeSymbol? containingType, GodotInputTypeSymbols symbols) =>
+        containingType is not null &&
+        (SymbolEqualityComparer.Default.Equals(containingType, symbols.InputType)
+            || SymbolEqualityComparer.Default.Equals(containingType, symbols.InputEventType)
+            || SymbolEqualityComparer.Default.Equals(containingType, symbols.InputMapType));
+
+    private static bool TryExtractStringLiteral(IOperation operation, out string literal, out Location location)
+    {
+        var current = operation;
+        while (current is IConversionOperation conversion)
+        {
+            current = conversion.Operand;
+        }
+
+        if (current is IObjectCreationOperation { Arguments.Length: 1 } creation &&
+            string.Equals(creation.Type?.Name, "StringName", StringComparison.Ordinal))
+        {
+            current = creation.Arguments[0].Value;
+            while (current is IConversionOperation innerConversion)
+            {
+                current = innerConversion.Operand;
+            }
+        }
+
+        if (current is ILiteralOperation { ConstantValue: { HasValue: true, Value: string value } })
+        {
+            literal = value;
+            location = current.Syntax.GetLocation();
+            return true;
+        }
+
+        literal = string.Empty;
+        location = Location.None;
+        return false;
+    }
+
+    private readonly struct GodotInputTypeSymbols(
+        INamedTypeSymbol? inputType,
+        INamedTypeSymbol? inputEventType,
+        INamedTypeSymbol? inputMapType)
+    {
+        public INamedTypeSymbol? InputType { get; } = inputType;
+        public INamedTypeSymbol? InputEventType { get; } = inputEventType;
+        public INamedTypeSymbol? InputMapType { get; } = inputMapType;
+    }
+}

@@ -107,7 +107,12 @@ namespace MyGame.Gameplay
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `GenerateIsMethods` | `bool` | `true` | 为枚举中的每个常量成员生成对应的 `Is<MemberName>()` 扩展方法。 |
-| `GenerateIsInMethod` | `bool` | `true` | 生成 `IsIn(params <EnumName>[] values)`；当 `values` 为 `null` 时返回 `false`。 |
+| `GenerateIsInMethod` | `bool` | `true` | 生成 `IsIn(params <EnumName>[] values)`；开启 `GenerateFastHelpers` 时额外生成 2–4 参数零分配重载。 |
+| `GenerateFastHelpers` | `bool` | `false` | 一键开启所有零分配辅助方法（`ToStringFast`、`TryParseFast`、`IsDefinedFast`、`GetValues` 及 2–4 参数 `IsIn` 重载）。 |
+| `GenerateToStringFast` | `bool` | `false` | 仅生成基于 `switch` 的零反射 `ToStringFast()`（按首个声明名称去重同值别名）。 |
+| `GenerateTryParseFast` | `bool` | `false` | 仅生成 `TryParseFast(string? / ReadOnlySpan<char>, out TEnum, bool ignoreCase = false)`。 |
+| `GenerateIsDefinedFast` | `bool` | `false` | 仅生成零装箱 `IsDefinedFast()`。 |
+| `GenerateDefinedValues` | `bool` | `false` | 仅生成缓存的只读切片 `GetValues()`（`ReadOnlySpan<TEnum>`）。 |
 
 关闭 `IsIn` 的示例：
 

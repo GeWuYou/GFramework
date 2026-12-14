@@ -112,7 +112,7 @@ public override void _Ready()
 | `GetNodeAttribute()` | 构造函数 | — | 按字段名与 `Lookup` 模式自动推导路径。 |
 | `GetNodeAttribute(string path)` | `string` | — | 直接使用显式指定的节点路径。 |
 | `Path` | `string?` | `null` | 显式路径覆盖（非空白时优先于构造参数和推导结果）。 |
-| `Required` | `bool` | `true` | `true` 生成 `GetNode<T>(...)`；`false` 生成 `GetNodeOrNull<T>(...)`。 |
+| `Required` | `bool` | 按字段可空性自动推导 | 未显式指定时，可空字段（如 `Label?`）默认推导为 `false`（`GetNodeOrNull<T>`），非空字段默认为 `true`（`GetNode<T>`）。显式赋值始终优先。 |
 | `Lookup` | `NodeLookupMode` | `NodeLookupMode.Auto` | 推导路径时使用的查找前缀（`Auto`、`UniqueName`、`RelativePath`、`AbsolutePath`）。 |
 
 ## 注意事项 {#pitfalls}
@@ -137,6 +137,8 @@ public override void _Ready()
 | `GF_Godot_GetNode_004` | Error | 字段类型未继承自 `Godot.Node` | 使用 `Godot.Node` 或其派生类型 |
 | `GF_Godot_GetNode_005` | Error | 无法从字段名推导出节点路径（如 `_`） | 显式提供 `Path` 或修改字段命名 |
 | `GF_Godot_GetNode_006` | Warning | 类定义了 `_Ready()` 但未调用 `__InjectGetNodes_Generated()` | 在 `_Ready()` 中调用 `__InjectGetNodes_Generated()` 或改用 `partial void OnGetNodeReadyGenerated()` |
+| `GF_Godot_GetNode_007` | Warning | 对应 `.tscn` 已加入 `AdditionalFiles`，但必填节点路径在场景中不存在 | 检查节点名、`unique_name_in_owner` 设置或将字段标为可空 / `Required = false` |
+| `GF_Godot_GetNode_008` | Warning | 对应 `.tscn` 中节点的 Godot 类型与字段声明类型不兼容 | 更正字段类型或更新场景中的节点类型 |
 
 ## 相关文档 {#related}
 

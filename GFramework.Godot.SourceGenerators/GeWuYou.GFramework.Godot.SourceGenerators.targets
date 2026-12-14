@@ -25,6 +25,11 @@
         -->
     </PropertyGroup>
 
+    <ItemGroup>
+        <CompilerVisibleProperty Include="GFrameworkLocalizationNamespace"/>
+        <CompilerVisibleProperty Include="GFrameworkLocalizationDefaultLocale"/>
+    </ItemGroup>
+
     <!--
     NuGet 打包布局中的 analyzers/dotnet/cs/*.dll 会由 SDK 自动作为 Analyzer 加载，
     这里不再重复注入 Analyzer 项，避免消费者出现重复分析器挂载。

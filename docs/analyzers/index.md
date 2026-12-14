@@ -59,6 +59,8 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | Active when `IResourceManager` / `IResourceHandle<T>` exist in compilation | Rejects discarded `Acquire`/`AcquireAsync`/`Retain` leases and inline `.Resource` dereferences |
 | `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | Active when `IEventBus` / `IPauseStackManager` exist in compilation | Flags discarded `Subscribe`/`SubscribeWithContext`/`PauseScope`/`Push` handles (explicit `_ =` discards are allowed) |
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | Inside `Godot.Node`, `SceneBehaviorBase<T>`, `IGodotUiLifecycle`, `GodotUiView`, `IAsyncArchitectureHost`, or configured files | Flags `ConfigureAwait(false)` where continuations must preserve the host `SynchronizationContext` |
+| `GF_Godot_001` | `GFramework.Godot` | `Warning` | Active when `Godot.Control` exists in compilation | Flags bare `Control.SetAnchorsPreset` calls and recommends `SetAnchorsAndOffsetsPreset` |
+| `GF_Godot_002` | `GFramework.Godot` | `Warning` | Active when generated `GFramework.Godot.Generated.InputActions` exists in compilation | Flags hardcoded input action string literals in Godot `Input`/`InputEvent`/`InputMap` APIs (including `GetAxis`/`GetVector`) and configured helper methods |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*` or `gframework_arch.*` `.editorconfig` values |
 
 ## `.editorconfig` options {#options}
@@ -75,6 +77,7 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `gframework_arch.composition_root` | `true` \| `false` | `false` | Marks composition-root or test files exempt from `GF_Arch_002` |
 | `gframework_arch.enforce_composition_root` | `true` \| `false` | Auto | Explicitly enables or disables `GF_Arch_002` |
 | `gframework_arch.require_synchronization_context` | `true` \| `false` | Auto | Explicitly enables or disables `GF_Life_003` |
+| `gframework_godot.input_action_methods` | Comma- or semicolon-separated method names | Empty | Additional project helper method names accepting input action names checked by `GF_Godot_002` (for example `GetActionKeyLabel`) |
 
 ## Quick-adoption presets {#presets}
 

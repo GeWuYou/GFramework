@@ -25,7 +25,7 @@ public static class GodotUiReadabilityProbe
     /// <param name="auditRoot">待遍历的根节点（通常为宿主根或当前场景根）。</param>
     /// <param name="viewport">用于获取可见矩形与帧缓冲图像的视口。</param>
     /// <param name="screenId">画面唯一标识。</param>
-    /// <param name="imagePath">对应截图文件路径（用于统计文件体积与文件名）。</param>
+    /// <param name="imagePath">可选的截图文件路径（用于统计文件体积与文件名）；为 <see langword="null" /> 或空白时表示仅执行内存视口检查且不对应磁盘 PNG。</param>
     /// <param name="options">可选的探针阈值与过滤配置。</param>
     /// <param name="title">可选的人类可读画面标题。</param>
     /// <param name="capturedImage">可选的已捕获视口图像；为空时从 <paramref name="viewport" /> 读取。</param>
@@ -35,7 +35,7 @@ public static class GodotUiReadabilityProbe
         Node auditRoot,
         Viewport viewport,
         string screenId,
-        string imagePath,
+        string? imagePath,
         UiReadabilityOptions? options = null,
         string? title = null,
         Image? capturedImage = null,
@@ -44,7 +44,6 @@ public static class GodotUiReadabilityProbe
         ArgumentNullException.ThrowIfNull(auditRoot);
         ArgumentNullException.ThrowIfNull(viewport);
         ArgumentException.ThrowIfNullOrWhiteSpace(screenId);
-        ArgumentException.ThrowIfNullOrWhiteSpace(imagePath);
 
         var effectiveOptions = options ?? new UiReadabilityOptions();
         var visibleRect = viewport.GetVisibleRect();
@@ -124,13 +123,12 @@ public static class GodotUiReadabilityProbe
         Rect2 visibleRect,
         Image image,
         string screenId,
-        string imagePath,
+        string? imagePath,
         string title,
         UiReadabilityOptions options,
         IReadOnlyDictionary<string, string>? metadata)
     {
-        var fileInfo = new FileInfo(imagePath);
-        var fileSize = fileInfo.Exists ? fileInfo.Length : 0L;
+        var (fileName, fileSize) = ResolveImageFileMetadata(imagePath);
         var issues = new List<UiReadabilityIssue>();
 
         var sampledPixels = SampleGridPixels(image);
@@ -163,7 +161,7 @@ public static class GodotUiReadabilityProbe
 
         return new UiAuditScreenEntry(
             ScreenId: screenId,
-            FileName: Path.GetFileName(imagePath),
+            FileName: fileName,
             Title: title,
             Width: image.GetWidth(),
             Height: image.GetHeight(),
@@ -184,6 +182,17 @@ public static class GodotUiReadabilityProbe
             Contrast: contrast,
             Issues: Array.AsReadOnly(issues.ToArray()),
             Metadata: metadata);
+    }
+
+    private static (string FileName, long FileSizeBytes) ResolveImageFileMetadata(string? imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+        {
+            return (string.Empty, 0L);
+        }
+
+        var fileInfo = new FileInfo(imagePath);
+        return (Path.GetFileName(imagePath), fileInfo.Exists ? fileInfo.Length : 0L);
     }
 
     private static Color[] SampleGridPixels(Image image)
