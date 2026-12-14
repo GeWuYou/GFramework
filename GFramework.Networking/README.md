@@ -11,7 +11,7 @@
 ### 主要目录
 
 - `Authority/`：`HostSeatAuthority`、`HostSeatAuthorityOptions`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`。
-- `Codec/`：`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`PacketDecodeDelegate<TEnvelope>`。
+- `Codec/`：`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`CompressedPacketCodec<TEnvelope>`、`PacketDecodeDelegate<TEnvelope>`。
 - `Transport/`：`InMemoryPeerTransportHub<TEnvelope>`、`InMemoryPeerTransport<TEnvelope>`。
 
 [查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/networking/)
@@ -25,7 +25,7 @@ Provides an engine-independent host seat authority (`HostSeatAuthority`), per-se
 ### Main Subdirectories
 
 - `Authority/`: `HostSeatAuthority`, `HostSeatAuthorityOptions`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`.
-- `Codec/`: `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `PacketDecodeDelegate<TEnvelope>`.
+- `Codec/`: `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `CompressedPacketCodec<TEnvelope>`, `PacketDecodeDelegate<TEnvelope>`.
 - `Transport/`: `InMemoryPeerTransportHub<TEnvelope>`, `InMemoryPeerTransport<TEnvelope>`.
 
 [Read the guide](https://gewuyou.github.io/GFramework/networking/)

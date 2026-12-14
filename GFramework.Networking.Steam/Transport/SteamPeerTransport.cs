@@ -81,6 +81,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         _backend = backend;
         _options = resolvedOptions;
         _onDisposed = onDisposed;
+        _backend.ConfigureSocketOptions(resolvedOptions.ToSocketConfigOptions());
     }
 
     /// <inheritdoc />
@@ -157,9 +158,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     /// <inheritdoc />
     public event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
-    /// <summary>
-    ///     当底层 Steam 套接字后端拒绝发送单个报文时触发，便于上层记录诊断日志或做背压统计。
-    /// </summary>
+    /// <inheritdoc />
     public event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
 
     /// <summary>
@@ -294,6 +293,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
         bool reliable = true)
     {
+        ArgumentNullException.ThrowIfNull(envelope);
         if (_disposed || !IsActive)
         {
             return;
@@ -301,42 +301,77 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
 
         if (!_isHost)
         {
-            if (!_wasConnected || _clientConnection == 0)
-            {
-                return;
-            }
-
-            var clientBytes = _codec.Encode(envelope);
-            var clientReliable = reliable || clientBytes.Length > _options.ReliableUpgradeThresholdBytes;
-            if (!_backend.SendMessage(_clientConnection, clientBytes, clientReliable))
-            {
-                PacketSendFailed?.Invoke(
-                    this,
-                    new PeerPacketSendFailedEventArgs(
-                        NetworkingConstants.HostPeerId,
-                        clientBytes.Length,
-                        clientReliable,
-                        "send_rejected"));
-            }
-
+            SendFromClient(envelope, reliable);
             return;
         }
 
+        SendFromHost(envelope, targetPeerId, reliable);
+    }
+
+    private void SendFromClient(TEnvelope envelope, bool reliable)
+    {
+        if (!_wasConnected || _clientConnection == 0)
+        {
+            return;
+        }
+
+        if (!_codec.TryEncode(envelope, out var clientBytes, out var encodeError))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    NetworkingConstants.HostPeerId,
+                    0,
+                    reliable,
+                    encodeError ?? "encode_failed"));
+            return;
+        }
+
+        var clientReliable = reliable || clientBytes.Length > _options.ReliableUpgradeThresholdBytes;
+        if (!_backend.TrySendMessage(_clientConnection, clientBytes, clientReliable, out var sendError))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    NetworkingConstants.HostPeerId,
+                    clientBytes.Length,
+                    clientReliable,
+                    sendError ?? "send_rejected"));
+        }
+    }
+
+    private void SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
+    {
         if (_connectedPeers.Count == 0)
         {
             return;
         }
 
-        var hostBytes = _codec.Encode(envelope);
+        if (!_codec.TryEncode(envelope, out var hostBytes, out var encodeError))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    targetPeerId,
+                    0,
+                    reliable,
+                    encodeError ?? "encode_failed"));
+            return;
+        }
+
         var hostReliable = reliable || hostBytes.Length > _options.ReliableUpgradeThresholdBytes;
         if (targetPeerId > 0)
         {
             if (_peerToConn.TryGetValue(targetPeerId, out var conn) &&
-                !_backend.SendMessage(conn, hostBytes, hostReliable))
+                !_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
             {
                 PacketSendFailed?.Invoke(
                     this,
-                    new PeerPacketSendFailedEventArgs(targetPeerId, hostBytes.Length, hostReliable, "send_rejected"));
+                    new PeerPacketSendFailedEventArgs(
+                        targetPeerId,
+                        hostBytes.Length,
+                        hostReliable,
+                        sendError ?? "send_rejected"));
             }
 
             return;
@@ -344,11 +379,15 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
 
         foreach (var (peerId, conn) in _peerToConn.ToArray())
         {
-            if (!_backend.SendMessage(conn, hostBytes, hostReliable))
+            if (!_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
             {
                 PacketSendFailed?.Invoke(
                     this,
-                    new PeerPacketSendFailedEventArgs(peerId, hostBytes.Length, hostReliable, "send_rejected"));
+                    new PeerPacketSendFailedEventArgs(
+                        peerId,
+                        hostBytes.Length,
+                        hostReliable,
+                        sendError ?? "send_rejected"));
             }
         }
     }

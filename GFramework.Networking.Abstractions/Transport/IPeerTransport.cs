@@ -12,7 +12,8 @@ namespace GFramework.Networking.Abstractions.Transport;
 /// <typeparam name="TEnvelope">在传输边界上收发的协议顶层信封类型。</typeparam>
 /// <remarks>
 ///     实现应自主管理底层套接字或会话连接，避免隐式篡改宿主引擎的全局多人网络状态。
-///     所有状态推进与事件回调均在调用方显式调用 <see cref="Poll" /> 时按确定性顺序触发。
+///     所有连接状态推进与入站事件回调均在调用方显式调用 <see cref="Poll" /> 时按确定性顺序触发；
+///     出站发送失败事件 <see cref="PacketSendFailed" /> 除外，它可在 <see cref="Send" /> 返回前同步触发（即使不在 <see cref="Poll" /> 内）。
 /// </remarks>
 public interface IPeerTransport<TEnvelope> : IDisposable
 {
@@ -98,6 +99,14 @@ public interface IPeerTransport<TEnvelope> : IDisposable
     event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
     /// <summary>
+    ///     当单个出站报文因 <see cref="IPacketCodec{TEnvelope}.TryEncode" /> 返回 <see langword="false" /> 而编码失败，或被底层传输拒绝发送时触发，避免因报文超限等常见失败直接打断宿主轮询主循环。
+    /// </summary>
+    /// <remarks>
+    ///     与入站和连接生命周期回调不同，该事件可在调用 <see cref="Send" /> 期间、于 <see cref="Send" /> 返回前同步触发（即使未调用 <see cref="Poll" />）。
+    /// </remarks>
+    event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
+
+    /// <summary>
     ///     轮询底层网络事件并派发所有已到达报文；建议在主循环每帧或每固定步调用。
     /// </summary>
     /// <param name="deltaSeconds">自上次轮询以来经过的秒数，用于计算客户端建连超时。</param>
@@ -107,6 +116,9 @@ public interface IPeerTransport<TEnvelope> : IDisposable
     ///     编码并发送协议信封；在主机模式下当 <paramref name="targetPeerId" /> 为
     ///     <see cref="NetworkingConstants.BroadcastPeerId" /> 时向所有已连接对等体广播。
     /// </summary>
+    /// <remarks>
+    ///     当 <see cref="IPacketCodec{TEnvelope}.TryEncode" /> 返回 <see langword="false" />（例如载荷为空或超过上限）或底层传输拒绝发送时，实现不应抛出未处理异常，而应在返回前同步触发 <see cref="PacketSendFailed" />；但自定义编码器主动抛出的其他异常仍可能直接向上传播。
+    /// </remarks>
     /// <param name="envelope">待发送的协议信封。</param>
     /// <param name="targetPeerId">目标对等体标识；客户端模式忽略该值并固定发往主机。</param>
     /// <param name="reliable">是否优先使用可靠有序传输。</param>

@@ -3,7 +3,7 @@ title: "网络"
 description: "按需组合独立可选的主机席位权威、零反射报文编解码、客户端重连协调、Godot ENet 与局域网发现以及 Steamworks 对等传输。"
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
-key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
+key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
 difficulty: "advanced"
 ---
 
@@ -33,7 +33,7 @@ flowchart TD
 | NuGet 包 | 目标框架 | 职责 |
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IPeerConnectionStatus`、`IHostSeatAuthority`、断连原因与事件参数 |
-| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`CompressedPacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend` 与局域网 UDP 发现 `GodotLanDiscovery<TBeacon>` |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`、`ISteamPlatform`、`SteamworksPlatform`、`SteamworksNativeResolver` 与纯 .NET 本机回环测试运行时 `LoopbackSteamPlatform` |
 
@@ -74,20 +74,25 @@ if (authority.TryAttachRemotePeer(peerId: 2, out var seat))
 
 ## 报文编解码与内存环回测试 {#codec-and-loopback}
 
-使用 `JsonPacketCodec<TEnvelope>` 配合源生成的 `JsonTypeInfo<TEnvelope>` 实现零反射编解码、最大报文体积拦截与可选结构校验（需要自定义二进制格式时可使用 `DelegatePacketCodec<TEnvelope>`）；配合 `InMemoryPeerTransportHub<TEnvelope>` 可在不启动 Godot 或 Steam 的纯 C# 环境中确定性地测试主机与多客机联机闭环。
+使用 `JsonPacketCodec<TEnvelope>` 配合源生成的 `JsonTypeInfo<TEnvelope>` 实现零反射编解码、最大报文体积拦截与可选结构校验（需要自定义二进制格式时可使用 `DelegatePacketCodec<TEnvelope>`）；对大型权威状态快照，可外包 `CompressedPacketCodec<TEnvelope>` 启用透明 Brotli 压缩（含小包直通阈值与解压炸弹上限守卫）。所有传输均通过 `IPacketCodec<TEnvelope>.TryEncode` 编码，超限或发送被拒时统一触发 `IPeerTransport<TEnvelope>.PacketSendFailed` 而不会以未处理异常打断主循环；配合 `InMemoryPeerTransportHub<TEnvelope>` 可在不启动 Godot 或 Steam 的纯 C# 环境中确定性地测试主机与多客机联机闭环。
 
 ```csharp
 using System.Text.Json.Serialization;
 using GFramework.Networking.Codec;
 using GFramework.Networking.Transport;
 
-var codec = new JsonPacketCodec<MyEnvelope>(
+var innerCodec = new JsonPacketCodec<MyEnvelope>(
     MyJsonContext.Default.MyEnvelope,
-    maxPayloadBytes: 256 * 1024);
+    maxPayloadBytes: 4 * 1024 * 1024);
+var codec = new CompressedPacketCodec<MyEnvelope>(
+    innerCodec,
+    maxWirePayloadBytes: 256 * 1024,
+    maxUncompressedBytes: 4 * 1024 * 1024);
 
 var hub = new InMemoryPeerTransportHub<MyEnvelope>(codec);
 using var host = hub.CreateHost(maxClients: 3, port: 7788);
 using var client = hub.CreateClient("127.0.0.1", port: 7788);
+host.PacketSendFailed += (_, e) => Console.WriteLine($"Send failed: peer={e.TargetPeerId} error={e.ErrorCode}");
 host.Poll();
 client.Poll();
 ```
@@ -209,7 +214,7 @@ static bool Reconnect<T>(
 
 `GeWuYou.GFramework.Networking.Steam` 提供引擎无关的 Steamworks 联机传输与大厅管理实现，不依赖 `GodotSharp`：
 
-- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，保留客机重连目标与大厅归属；`Dispose()` 才触发关联大厅退房并释放底层后端。
+- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，保留客机重连目标与大厅归属；`Dispose()` 才触发关联大厅退房并释放底层后端。可通过 `SteamPeerTransportOptions` 配置可选的 Valve SDR 发送缓冲区与速率上限（`SendBufferSizeBytes`、`SendRateMinBytesPerSecond`、`SendRateMaxBytesPerSecond`），并在发送失败时通过 `PacketSendFailed` 获取精准错误码（如 `steam_limit_exceeded`）。
 - `SteamworksPlatform` 统一处理 `SteamAPI.InitEx` 结构化失败分类（`SteamInitFailureKind`：`None`、`NotRunning`、`VersionMismatch`、`RestartRequired`、`NativeLoadFailed`、`Failed`）、`GameLobbyJoinRequested_t` 与 `GameRichPresenceJoinRequested_t` 好友邀请回调、`FriendsOnly` / `Public` 大厅建房与按字符串条件过滤的公开房间检索、Rich Presence 及成就同步。
 - `SteamworksNativeResolver` 按安全静态构造顺序预加载跨平台原生 `steam_api` 动态库（避免与 `Steamworks.NET.AnyCPU` 解析器冲突），并提供 `VerifyNativeBindingsLoadable(...)` 用于自动化无头 CI 回归守卫。
 - `LoopbackSteamPlatform` 与 `LoopbackSteamSocketsBackend` 基于本机 TCP 回环与共享目录协调文件，支持在无真实 Steam 客户端环境下运行单进程或双进程联机验收。

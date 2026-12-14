@@ -485,6 +485,41 @@ public sealed class GodotEnetPeerTransportTests
         }
     }
 
+    [Test]
+    public void SendReportsPacketSendFailedInsteadOfThrowingWhenPayloadExceedsCodecLimit()
+    {
+        var limitedCodec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodePacket,
+            maxPayloadBytes: 8);
+        var hostBackend = new FakeGodotEnetPeerBackend();
+        using var host = new GodotEnetPeerTransport<string>(limitedCodec, () => hostBackend);
+        var hostFailures = new List<PeerPacketSendFailedEventArgs>();
+        host.PacketSendFailed += (_, e) => hostFailures.Add(e);
+
+        Assert.That(host.StartHost(7788, maxClients: 2), Is.EqualTo(Error.Ok));
+        hostBackend.RaisePeerConnected(2);
+        Assert.That(() => host.Send("oversized-broadcast"), Throws.Nothing);
+        Assert.That(() => host.Send("oversized-unicast", targetPeerId: 2), Throws.Nothing);
+        Assert.That(hostFailures, Has.Count.EqualTo(2));
+        Assert.That(hostFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.BroadcastPeerId));
+        Assert.That(hostFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+        Assert.That(hostFailures[1].TargetPeerId, Is.EqualTo(2));
+        Assert.That(hostFailures[1].ErrorCode, Is.EqualTo("payload_too_large"));
+
+        var clientBackend = new FakeGodotEnetPeerBackend();
+        using var client = new GodotEnetPeerTransport<string>(limitedCodec, () => clientBackend);
+        var clientFailures = new List<PeerPacketSendFailedEventArgs>();
+        client.PacketSendFailed += (_, e) => clientFailures.Add(e);
+
+        Assert.That(client.JoinHost("127.0.0.1", 7788), Is.EqualTo(Error.Ok));
+        client.Poll();
+        Assert.That(() => client.Send("oversized-client"), Throws.Nothing);
+        Assert.That(clientFailures, Has.Count.EqualTo(1));
+        Assert.That(clientFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
+        Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+    }
+
     private sealed record SentPacketRecord(
         int TargetPeerId,
         byte[] Payload,

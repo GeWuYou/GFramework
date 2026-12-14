@@ -3,7 +3,7 @@ title: "Networking"
 description: "Compose optional host seat authority, source-generated packet codecs, client reconnect coordination, Godot ENet + LAN discovery, and Steamworks peer transport."
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
-key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
+key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
 difficulty: "advanced"
 ---
 
@@ -33,7 +33,7 @@ flowchart TD
 | Package | Target | Responsibility |
 | --- | --- | --- |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IPeerConnectionStatus`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
-| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
+| `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `CompressedPacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, `IGodotEnetPeerBackend`, and UDP LAN discovery `GodotLanDiscovery<TBeacon>` |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`, `ISteamPlatform`, `SteamworksPlatform`, `SteamworksNativeResolver`, and pure .NET loopback runtime `LoopbackSteamPlatform` |
 
@@ -74,20 +74,25 @@ if (authority.TryAttachRemotePeer(peerId: 2, out var seat))
 
 ## Packet codecs and loopback testing {#codec-and-loopback}
 
-Use `JsonPacketCodec<TEnvelope>` with a source-generated `JsonTypeInfo<TEnvelope>` for zero-reflection serialization with strict maximum payload bounds and optional structural validation (or `DelegatePacketCodec<TEnvelope>` for custom binary framing). Pair it with `InMemoryPeerTransportHub<TEnvelope>` to run deterministic host/client multiplayer tests in pure C# without launching Godot or Steam.
+Use `JsonPacketCodec<TEnvelope>` with a source-generated `JsonTypeInfo<TEnvelope>` for zero-reflection serialization with strict maximum payload bounds and optional structural validation (or `DelegatePacketCodec<TEnvelope>` for custom binary framing). For large authoritative state snapshots, wrap the inner codec in `CompressedPacketCodec<TEnvelope>` to add transparent Brotli framing with small-payload passthrough and bounded decompression guards. Transports encode via `IPacketCodec<TEnvelope>.TryEncode` and surface oversize or rejected sends through `IPeerTransport<TEnvelope>.PacketSendFailed` without aborting the host tick loop. Pair with `InMemoryPeerTransportHub<TEnvelope>` to run deterministic host/client multiplayer tests in pure C# without launching Godot or Steam.
 
 ```csharp
 using System.Text.Json.Serialization;
 using GFramework.Networking.Codec;
 using GFramework.Networking.Transport;
 
-var codec = new JsonPacketCodec<MyEnvelope>(
+var innerCodec = new JsonPacketCodec<MyEnvelope>(
     MyJsonContext.Default.MyEnvelope,
-    maxPayloadBytes: 256 * 1024);
+    maxPayloadBytes: 4 * 1024 * 1024);
+var codec = new CompressedPacketCodec<MyEnvelope>(
+    innerCodec,
+    maxWirePayloadBytes: 256 * 1024,
+    maxUncompressedBytes: 4 * 1024 * 1024);
 
 var hub = new InMemoryPeerTransportHub<MyEnvelope>(codec);
 using var host = hub.CreateHost(maxClients: 3, port: 7788);
 using var client = hub.CreateClient("127.0.0.1", port: 7788);
+host.PacketSendFailed += (_, e) => Console.WriteLine($"Send failed: peer={e.TargetPeerId} error={e.ErrorCode}");
 host.Poll();
 client.Poll();
 ```
@@ -209,7 +214,7 @@ On the host, hold a `GFramework.Networking.Authority.ReconnectGraceWindow` per s
 
 `GeWuYou.GFramework.Networking.Steam` provides an engine-independent Steamworks transport and lobby lifecycle layer with zero `GodotSharp` dependency:
 
-- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes active sockets only while preserving the client reconnect target and lobby membership (supporting reconnect grace windows); `Dispose()` permanently tears down the transport, leaves the associated lobby, and disposes the backend.
+- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes active sockets only while preserving the client reconnect target and lobby membership (supporting reconnect grace windows); `Dispose()` permanently tears down the transport, leaves the associated lobby, and disposes the backend. Optional Valve SDR tuning (`SendBufferSizeBytes`, `SendRateMinBytesPerSecond`, `SendRateMaxBytesPerSecond`) can be configured on `SteamPeerTransportOptions`, and send rejections report mapped error codes (such as `steam_limit_exceeded`) through `PacketSendFailed`.
 - `SteamworksPlatform` surfaces structured `SteamInitFailureKind` diagnostics (`None`, `NotRunning`, `VersionMismatch`, `RestartRequired`, `NativeLoadFailed`, `Failed`), subscribes to both `GameLobbyJoinRequested_t` and `GameRichPresenceJoinRequested_t`, manages `FriendsOnly` and `Public` lobbies with metadata and filtered discovery, and provides Rich Presence and achievement helpers.
 - `SteamworksNativeResolver` preloads cross-platform native `steam_api` binaries in safe static-constructor order (preventing `Steamworks.NET.AnyCPU` resolver collisions) and exposes `VerifyNativeBindingsLoadable(...)` for headless CI smoke verification.
 - `LoopbackSteamPlatform` and `LoopbackSteamSocketsBackend` provide a pure .NET TCP loopback runtime coordinated via a temp/shared directory so you can run single-process or multi-process automated Steam multiplayer tests without a running Steam client.

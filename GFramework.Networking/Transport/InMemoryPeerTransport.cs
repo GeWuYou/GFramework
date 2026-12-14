@@ -137,6 +137,9 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     /// <inheritdoc />
     public event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
+    /// <inheritdoc />
+    public event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
+
     /// <summary>
     ///     在主机模式下调整可接纳的客户端上限。
     /// </summary>
@@ -183,16 +186,46 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
 
         if (!IsHost)
         {
-            if (!_wasConnected)
-            {
-                return;
-            }
-
-            var clientBytes = _hub.Codec.Encode(envelope);
-            _hub.SendFromClient(this, clientBytes);
+            SendFromClient(envelope, reliable);
             return;
         }
 
+        SendFromHost(envelope, targetPeerId, reliable);
+    }
+
+    private void SendFromClient(TEnvelope envelope, bool reliable)
+    {
+        if (!_wasConnected)
+        {
+            return;
+        }
+
+        if (!_hub.Codec.TryEncode(envelope, out var clientBytes, out var clientError))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    NetworkingConstants.HostPeerId,
+                    0,
+                    reliable,
+                    clientError ?? "encode_failed"));
+            return;
+        }
+
+        if (!_hub.TrySendFromClient(this, clientBytes))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    NetworkingConstants.HostPeerId,
+                    clientBytes.Length,
+                    reliable,
+                    "transport_send_rejected"));
+        }
+    }
+
+    private void SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
+    {
         if (targetPeerId < 0)
         {
             throw new ArgumentOutOfRangeException(nameof(targetPeerId), targetPeerId, "Target peer ID cannot be negative.");
@@ -208,8 +241,47 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
             return;
         }
 
-        var hostBytes = _hub.Codec.Encode(envelope);
-        _hub.SendFromHost(targetPeerId, hostBytes);
+        if (!_hub.Codec.TryEncode(envelope, out var hostBytes, out var hostError))
+        {
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    targetPeerId,
+                    0,
+                    reliable,
+                    hostError ?? "encode_failed"));
+            return;
+        }
+
+        if (targetPeerId > 0)
+        {
+            if (!_hub.TrySendFromHostToPeer(targetPeerId, hostBytes))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(
+                        targetPeerId,
+                        hostBytes.Length,
+                        reliable,
+                        "transport_send_rejected"));
+            }
+
+            return;
+        }
+
+        foreach (var peerId in _connectedPeers.ToArray())
+        {
+            if (!_hub.TrySendFromHostToPeer(peerId, hostBytes))
+            {
+                PacketSendFailed?.Invoke(
+                    this,
+                    new PeerPacketSendFailedEventArgs(
+                        peerId,
+                        hostBytes.Length,
+                        reliable,
+                        "transport_send_rejected"));
+            }
+        }
     }
 
     /// <inheritdoc />

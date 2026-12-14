@@ -20,6 +20,45 @@ public interface IPacketCodec<TEnvelope>
     byte[] Encode(TEnvelope envelope);
 
     /// <summary>
+    ///     尝试将协议信封编码为受上限约束的字节数组；超限或空载荷时返回 <see langword="false" /> 而非抛出异常。
+    /// </summary>
+    /// <param name="envelope">待编码的协议信封。</param>
+    /// <param name="payload">成功时输出编码后的字节数组。</param>
+    /// <param name="error">失败时输出机器可读的错误码。</param>
+    /// <returns>编码成功返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    bool TryEncode(
+        TEnvelope envelope,
+        [NotNullWhen(true)] out byte[]? payload,
+        out string? error)
+    {
+        if (envelope is null)
+        {
+            throw new ArgumentNullException(nameof(envelope));
+        }
+
+        try
+        {
+            var encoded = Encode(envelope);
+            if (encoded is null || encoded.Length == 0)
+            {
+                payload = null;
+                error = "empty_payload";
+                return false;
+            }
+
+            payload = encoded;
+            error = null;
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            payload = null;
+            error = "encode_failed";
+            return false;
+        }
+    }
+
+    /// <summary>
     ///     尝试将原始字节载荷解码并校验为协议信封。
     /// </summary>
     /// <param name="payload">收到的原始字节载荷。</param>

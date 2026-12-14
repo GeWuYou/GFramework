@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using Godot;
 using GFramework.Core.Abstractions.Localization;
@@ -149,9 +150,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     /// <inheritdoc />
     public event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
-    /// <summary>
-    ///     当底层 ENet <c>PutPacket</c> 返回非 <see cref="Error.Ok" /> 状态码时触发。
-    /// </summary>
+    /// <inheritdoc />
     public event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed;
 
     /// <summary>
@@ -519,7 +518,11 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return;
         }
 
-        var payload = _codec.Encode(envelope);
+        if (!TryEncodeOrReportFailure(NetworkingConstants.HostPeerId, envelope, reliable, out var payload))
+        {
+            return;
+        }
+
         var useReliable = ShouldUseReliable(reliable, payload.Length);
         SendPacket(backend, NetworkingConstants.HostPeerId, payload, useReliable);
     }
@@ -542,17 +545,21 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
         if (targetPeerId > 0)
         {
-            if (!_connectedPeers.Contains(targetPeerId))
+            if (!_connectedPeers.Contains(targetPeerId) ||
+                !TryEncodeOrReportFailure(targetPeerId, envelope, reliable, out var targetPayload))
             {
                 return;
             }
 
-            var targetPayload = _codec.Encode(envelope);
             SendPacket(backend, targetPeerId, targetPayload, ShouldUseReliable(reliable, targetPayload.Length));
             return;
         }
 
-        var broadcastPayload = _codec.Encode(envelope);
+        if (!TryEncodeOrReportFailure(NetworkingConstants.BroadcastPeerId, envelope, reliable, out var broadcastPayload))
+        {
+            return;
+        }
+
         var useReliable = ShouldUseReliable(reliable, broadcastPayload.Length);
         foreach (var destinationPeerId in _connectedPeers.ToArray())
         {
@@ -568,6 +575,27 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
             SendPacket(backend, destinationPeerId, broadcastPayload, useReliable);
         }
+    }
+
+    private bool TryEncodeOrReportFailure(
+        int destinationPeerId,
+        TEnvelope envelope,
+        bool reliable,
+        [NotNullWhen(true)] out byte[]? payload)
+    {
+        if (_codec.TryEncode(envelope, out payload, out var encodeError))
+        {
+            return true;
+        }
+
+        PacketSendFailed?.Invoke(
+            this,
+            new PeerPacketSendFailedEventArgs(
+                destinationPeerId,
+                0,
+                reliable,
+                encodeError ?? "encode_failed"));
+        return false;
     }
 
     private bool ShouldUseReliable(bool requestedReliable, int payloadLength)

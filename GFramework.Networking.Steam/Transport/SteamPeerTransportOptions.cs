@@ -37,6 +37,31 @@ public sealed class SteamPeerTransportOptions
     }
 
     /// <summary>
+    ///     获取或初始化可选的底层 Valve SDR 单连接发送缓冲区字节上限（默认 <see langword="null" /> 表示保留 Steamworks 默认值；
+    ///     为高吞吐权威状态快照同步可配置例如 <c>2 * 1024 * 1024</c>）。
+    /// </summary>
+    public int? SendBufferSizeBytes
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或初始化可选的底层 Valve SDR 最小发送速率（字节/秒；默认 <see langword="null" /> 表示保留 Steamworks 默认值）。
+    /// </summary>
+    public int? SendRateMinBytesPerSecond
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或初始化可选的底层 Valve SDR 最大发送速率（字节/秒；默认 <see langword="null" /> 表示保留 Steamworks 默认值）。
+    /// </summary>
+    public int? SendRateMaxBytesPerSecond
+    {
+        get; init;
+    }
+
+    /// <summary>
     ///     获取或初始化客户端建连失败时的默认结构化本地化说明。
     /// </summary>
     public LocalizedMessage ConnectFailedDetail
@@ -112,6 +137,57 @@ public sealed class SteamPeerTransportOptions
                 nameof(options),
                 options.MaxPacketsPerPoll,
                 "MaxPacketsPerPoll must be non-negative.");
+        }
+
+        ValidateSocketConfigOptions(options);
+    }
+
+    /// <summary>
+    ///     将当前配置中的底层 SDR 套接字调优项投影为只读值对象。
+    /// </summary>
+    /// <returns>供 <see cref="ISteamSocketsBackend.ConfigureSocketOptions" /> 使用的套接字配置值对象。</returns>
+    internal SteamSocketConfigOptions ToSocketConfigOptions()
+    {
+        return new SteamSocketConfigOptions(
+            SendBufferSizeBytes,
+            SendRateMinBytesPerSecond,
+            SendRateMaxBytesPerSecond);
+    }
+
+    private static void ValidateSocketConfigOptions(SteamPeerTransportOptions options)
+    {
+        if (options.SendBufferSizeBytes is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.SendBufferSizeBytes,
+                "SendBufferSizeBytes must be positive when specified.");
+        }
+
+        if (options.SendRateMinBytesPerSecond is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.SendRateMinBytesPerSecond,
+                "SendRateMinBytesPerSecond must be positive when specified.");
+        }
+
+        if (options.SendRateMaxBytesPerSecond is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.SendRateMaxBytesPerSecond,
+                "SendRateMaxBytesPerSecond must be positive when specified.");
+        }
+
+        if (options.SendRateMinBytesPerSecond.HasValue &&
+            options.SendRateMaxBytesPerSecond.HasValue &&
+            options.SendRateMinBytesPerSecond.Value > options.SendRateMaxBytesPerSecond.Value)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.SendRateMinBytesPerSecond,
+                "SendRateMinBytesPerSecond must be less than or equal to SendRateMaxBytesPerSecond.");
         }
     }
 }
