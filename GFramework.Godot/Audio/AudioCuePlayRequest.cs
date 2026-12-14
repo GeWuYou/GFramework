@@ -37,4 +37,12 @@ public readonly record struct AudioCuePlayRequest(
     {
         get; init;
     }
+
+    /// <summary>
+    ///     可选的归一化立体声声像偏移（<c>-1</c> 最左，<c>0</c> 居中，<c>+1</c> 最右）；默认 <c>0f</c>。
+    /// </summary>
+    public float Pan
+    {
+        get; init;
+    }
 }

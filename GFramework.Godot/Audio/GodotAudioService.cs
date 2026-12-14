@@ -1,23 +1,28 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using GFramework.Game.Abstractions.Audio;
 
 namespace GFramework.Godot.Audio;
 
 /// <summary>
 ///     Godot 运行期全局音频服务节点：提供按组隔离的 SFX 声道池（含限流、优先级抢占、确定性音高抖动）、
-///     双声道等功率 BGM 交叉淡入淡出、可选环境音铺底、全局主总线静音与无头/冒烟抑制模式。
+///     清单驱动的多变体音效库、双声道等功率 BGM 交叉淡入淡出、可选环境音铺底、全局主总线静音与无头/冒烟抑制模式。
 /// </summary>
 /// <param name="options">音频声道组与淡入淡出配置。</param>
 /// <exception cref="ArgumentNullException"><paramref name="options" /> 为 <see langword="null" /> 时抛出。</exception>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, AudioServer, and AudioStreamPlayer runtime.")]
-public partial class GodotAudioService(GodotAudioServiceOptions options) : Node, IAudioMusicVoiceSink, IAudioAmbientVoiceSink
+public partial class GodotAudioService(GodotAudioServiceOptions options) : Node, IAudioCuePlayer, IAudioMusicVoiceSink, IAudioAmbientVoiceSink
 {
     private readonly Dictionary<string, AudioStream> _sfxBank = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AudioStream[]> _sfxVariants = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AudioStream> _bgmBank = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AudioStream> _ambientBank = new(StringComparer.Ordinal);
+    private readonly AudioCueCatalog _catalog = new();
     private GodotAudioServiceOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private AudioStreamPlayer[] _sfxPool = [];
     private AudioStreamPlayer[] _musicPlayers = [];
@@ -152,6 +157,11 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     }
 
     /// <summary>
+    ///     获取当前音频服务关联的音效清单目录（用于查询定义或注册多变体策略）。
+    /// </summary>
+    public AudioCueCatalog Catalog => _catalog;
+
+    /// <summary>
     ///     向音效库注册一条已加载或程序化生成的音效流。
     /// </summary>
     /// <param name="cueId">音效标识键。</param>
@@ -161,6 +171,125 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
         ArgumentNullException.ThrowIfNull(stream);
         _sfxBank[cueId] = stream;
+        _sfxVariants.Remove(cueId);
+    }
+
+    /// <summary>
+    ///     向音效库注册同一标识的多个音频变体，播放时自动按确定性无连续重复策略轮选。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="streams">非空的音频流变体列表。</param>
+    /// <exception cref="ArgumentException">标识空白或列表为空时抛出。</exception>
+    /// <exception cref="ArgumentNullException">列表或任一变体为空引用时抛出。</exception>
+    public void RegisterSfxVariants(string cueId, IReadOnlyList<AudioStream> streams)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(cueId);
+        ArgumentNullException.ThrowIfNull(streams);
+        if (streams.Count == 0)
+        {
+            throw new ArgumentException("At least one audio stream variant is required.", nameof(streams));
+        }
+
+        var copy = new AudioStream[streams.Count];
+        for (var i = 0; i < streams.Count; i++)
+        {
+            copy[i] = streams[i] ?? throw new ArgumentNullException(nameof(streams), "Audio variant entry cannot be null.");
+        }
+
+        _sfxVariants[cueId] = copy;
+        _sfxBank[cueId] = copy[0];
+    }
+
+    /// <summary>
+    ///     注册单条清单音效定义并尝试加载其变体资源；全部资源缺失时按需使用 <see cref="AudioCueDefinition.FallbackRecipe" /> 合成回退流。
+    /// </summary>
+    /// <param name="definition">音效定义。</param>
+    /// <param name="streamLoader">可选自定义流加载委托；为空时使用 <see cref="ResourceLoader" />。</param>
+    /// <param name="fallbackSampleRate">程序化回退合成采样率（Hz），默认 <c>24000</c>。</param>
+    /// <returns>成功注册至少一条可用音频流时返回 <see langword="true" />。</returns>
+    public bool RegisterCueDefinition(
+        AudioCueDefinition definition,
+        Func<string, AudioStream?>? streamLoader = null,
+        int fallbackSampleRate = 24000)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        _catalog.Register(definition);
+
+        var loaded = new List<AudioStream>(definition.VariantPaths.Count);
+        foreach (var path in definition.VariantPaths)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            var stream = streamLoader is not null
+                ? streamLoader(path)
+                : (ResourceLoader.Exists(path) ? ResourceLoader.Load<AudioStream>(path) : null);
+            if (stream is null)
+            {
+                continue;
+            }
+
+            if (definition.Loop)
+            {
+                EnableLoopIfSupported(stream);
+            }
+
+            loaded.Add(stream);
+        }
+
+        if (loaded.Count > 0)
+        {
+            if (definition.Loop && string.Equals(definition.Category, "ambient", StringComparison.OrdinalIgnoreCase))
+            {
+                RegisterAmbient(definition.CueId, loaded[0]);
+            }
+
+            RegisterSfxVariants(definition.CueId, loaded);
+            return true;
+        }
+
+        if (definition.FallbackRecipe is not null)
+        {
+            var synth = new ProceduralAudio(fallbackSampleRate);
+            var fallbackStream = synth.SynthesizeRecipe(definition.FallbackRecipe);
+            if (definition.Loop)
+            {
+                EnableLoopIfSupported(fallbackStream);
+                if (string.Equals(definition.Category, "ambient", StringComparison.OrdinalIgnoreCase))
+                {
+                    RegisterAmbient(definition.CueId, fallbackStream);
+                }
+            }
+
+            RegisterSfx(definition.CueId, fallbackStream);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     从 <c>audio_manifest.json</c> 文本批量注册本次清单中的多变体音效与默认播放策略（不重复加载先前已合并的清单条目）。
+    /// </summary>
+    /// <param name="json">清单 JSON 文本。</param>
+    /// <param name="streamLoader">可选自定义流加载委托；为空时使用 <see cref="ResourceLoader" />。</param>
+    /// <returns>本次清单中成功注册至少一条音频流的音效条目数量。</returns>
+    public int LoadAudioManifest(string json, Func<string, AudioStream?>? streamLoader = null)
+    {
+        var added = _catalog.MergeJson(json);
+        var rate = _catalog.SampleRate > 0 ? _catalog.SampleRate : 24000;
+        var registered = 0;
+        foreach (var def in added)
+        {
+            if (RegisterCueDefinition(def, streamLoader, rate))
+            {
+                registered++;
+            }
+        }
+
+        return registered;
     }
 
     /// <summary>
@@ -247,7 +376,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <summary>检查音效库是否已注册指定音效键。</summary>
     /// <param name="cueId">音效标识键。</param>
     /// <returns>已注册时返回 <see langword="true" />。</returns>
-    public bool HasSfx(string cueId) => !string.IsNullOrEmpty(cueId) && _sfxBank.ContainsKey(cueId);
+    public bool HasSfx(string cueId) =>
+        !string.IsNullOrEmpty(cueId) && (_sfxVariants.ContainsKey(cueId) || _sfxBank.ContainsKey(cueId));
 
     /// <summary>检查背景音乐库是否已注册指定音轨键。</summary>
     /// <param name="trackId">音轨标识键。</param>
@@ -286,13 +416,13 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     }
 
     /// <summary>
-    ///     通过完整请求对象在对应声道组中播放一条已注册音效。
+    ///     通过完整请求对象在对应声道组中播放一条已注册音效（多变体音效自动无连续重复轮选）。
     /// </summary>
     /// <param name="request">音效播放请求参数。</param>
     /// <returns>通过限流与声道分配时返回 <see langword="true" />；未注册、被限流或被高优先级占满时返回 <see langword="false" />。</returns>
     public bool PlaySfx(AudioCuePlayRequest request)
     {
-        if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !_sfxBank.TryGetValue(request.CueId, out var stream))
+        if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !HasSfx(request.CueId))
         {
             return false;
         }
@@ -302,8 +432,14 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             return false;
         }
 
+        if (!TryResolveStream(request.CueId, out var stream))
+        {
+            return false;
+        }
+
         var baseGainDb = float.IsFinite(request.GainDb) ? request.GainDb : 0f;
         var effectiveGainDb = baseGainDb + gainDbOffset;
+        var pan = float.IsFinite(request.Pan) ? Math.Clamp(request.Pan, -1f, 1f) : 0f;
 
         var suppressed = IsPlaybackSuppressed || IsMuted;
         if (!suppressed)
@@ -324,6 +460,10 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                 player.VolumeDb = effectiveGainDb;
                 player.PitchScale = pitchScale;
                 player.Play();
+                OnVoiceDispatched(player, request with
+                {
+                    Pan = pan,
+                });
             }
         }
 
@@ -334,7 +474,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             channel,
             effectiveGainDb,
             pitchScale,
-            suppressed));
+            suppressed,
+            pan));
         return true;
     }
 
@@ -366,6 +507,91 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             gainDb,
             pitchJitter,
             busOverride));
+    }
+
+    /// <inheritdoc />
+    bool IAudioCuePlayer.PlaySfx(string cueId, AudioCueOptions? options) => PlayCue(cueId, options);
+
+    /// <summary>
+    ///     按音效清单目录中的默认策略播放音效，并合并可选单次覆写参数（不与旧版 <see cref="PlaySfx(string, string, ulong, float, float, int, string?)" /> 产生单参重载冲突）。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="options">可选单次覆写选项。</param>
+    /// <returns>成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCue(string cueId, AudioCueOptions? options = null)
+    {
+        var hasDef = _catalog.TryGetDefinition(cueId, out var def);
+        var request = new AudioCuePlayRequest(
+            cueId,
+            options?.VoiceGroup ?? (hasDef ? def!.VoiceGroup : AudioVoiceGroups.Interface),
+            options?.Priority ?? (hasDef ? def!.Priority : 0),
+            options?.MinIntervalMsec ?? (hasDef ? def!.MinIntervalMsec : 0UL),
+            (hasDef ? def!.GainDb : 0f) + (options?.GainDb ?? 0f),
+            options?.PitchJitter ?? (hasDef ? def!.PitchJitter : 0f),
+            options?.BusOverride ?? (hasDef ? def!.BusOverride : null))
+        {
+            VolumeJitterDb = options?.VolumeJitterDb ?? (hasDef ? def!.VolumeJitterDb : 0f),
+            MaxConcurrentSameCue = options?.MaxConcurrentSameCue ?? (hasDef ? def!.MaxConcurrentSameCue : 0),
+            Pan = options?.Pan ?? 0f,
+        };
+        return PlaySfx(request);
+    }
+
+    /// <summary>
+    ///     使用清单默认策略播放指定标识音效，并显式传入附加增益偏移与可选限流/总线覆写。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="gainDbOffset">附加分贝增益偏移（dB）。</param>
+    /// <param name="minIntervalOverride">可选最小限流间隔覆写（毫秒）。</param>
+    /// <param name="busOverride">可选音频总线覆写。</param>
+    /// <returns>成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCue(
+        string cueId,
+        float gainDbOffset,
+        ulong? minIntervalOverride = null,
+        string? busOverride = null)
+    {
+        return PlayCue(cueId, new AudioCueOptions
+        {
+            GainDb = gainDbOffset,
+            MinIntervalMsec = minIntervalOverride,
+            BusOverride = busOverride,
+        });
+    }
+
+    /// <summary>
+    ///     基于 2D 声源与听者坐标计算距离衰减与声像后，按清单策略播放音效。
+    ///     默认池化播放器将应用距离分贝衰减，同时把夹取后的立体声声像通过 <see cref="CueAdmitted" /> 与 <see cref="OnVoiceDispatched" /> 透传给自定义空间混音子类。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="worldPosition">声源世界坐标。</param>
+    /// <param name="listenerPosition">听者世界坐标（如镜头中心）。</param>
+    /// <param name="spatialOptions">可选空间衰减配置。</param>
+    /// <param name="gainDbOffset">附加分贝增益偏移（dB）。</param>
+    /// <returns>未被空间剔除且成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCueAt(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialOptions? spatialOptions = null,
+        float gainDbOffset = 0f)
+    {
+        var spatial = AudioSpatialCalculator.Compute(
+            worldPosition.X,
+            worldPosition.Y,
+            listenerPosition.X,
+            listenerPosition.Y,
+            spatialOptions);
+        if (spatial.IsCulled)
+        {
+            return false;
+        }
+
+        return PlayCue(cueId, new AudioCueOptions
+        {
+            GainDb = gainDbOffset + spatial.GainDbOffset,
+            Pan = spatial.Pan,
+        });
     }
 
     /// <summary>
@@ -416,8 +642,22 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         _sfxBank.Clear();
+        _sfxVariants.Clear();
         _bgmBank.Clear();
         _ambientBank.Clear();
+        _catalog.ResetSelectionState();
+    }
+
+    private bool TryResolveStream(string cueId, [NotNullWhen(true)] out AudioStream? stream)
+    {
+        if (_sfxVariants.TryGetValue(cueId, out var variants) && variants.Length > 0)
+        {
+            var idx = _catalog.SelectNextVariantIndex(cueId, variants.Length);
+            stream = variants[idx];
+            return true;
+        }
+
+        return _sfxBank.TryGetValue(cueId, out stream);
     }
 
     /// <inheritdoc />
@@ -508,6 +748,15 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     ///     子类可扩展钩子：在基础声道池创建完成后注册游戏专属音效库或配置总线效果。
     /// </summary>
     protected virtual void OnAudioReady()
+    {
+    }
+
+    /// <summary>
+    ///     子类可扩展钩子：在单条音效开始于池化播放器上播放后触发，可用于应用自定义立体声声像或空间总线路由。
+    /// </summary>
+    /// <param name="player">当前分配的 Godot 音频播放器节点。</param>
+    /// <param name="request">夹取 <see cref="AudioCuePlayRequest.Pan" /> 后的本次播放请求。</param>
+    protected virtual void OnVoiceDispatched(AudioStreamPlayer player, AudioCuePlayRequest request)
     {
     }
 

@@ -48,7 +48,7 @@ flowchart LR
 | 原生 UI 与可读性探针 | [挂载 Godot UI](./ui.md) | `GodotUiRoot`、`RegisterGodotScene`、`IGodotUiLifecycle`、`GodotUiMotion`、`GodotUiReadabilityProbe` |
 | 场景路由与开屏覆盖层 | [挂载 Godot 场景](./scene.md) | `GodotSceneRegistry`、`GodotSceneFactory`、`GodotSceneTransitionCurtain`、`GodotSplashOverlay` |
 | 输入与按键重绑 | [适配 Godot InputMap](./input.md) | `GodotInputBindingStore`、`InputRebindOptions`、`GodotInputBindingsSettings` |
-| 设置、音频与本地化 | [应用 Godot 设置](./setting.md) | `GodotSettings`、`GodotAudioSettings`、`GodotGraphicsSettings`、`GodotLocalizationService`、`GodotSettingsRuntime` |
+| 设置、音频与本地化 | [应用 Godot 设置](./setting.md) · [音频服务与程序化音效](./audio.md) | `GodotSettings`、`GodotAudioService`、`AudioCueCatalog`、`ProceduralPcmSynth`、`GodotLocalizationService` |
 | 读写路径与诊断包 | [Godot 读写路径](./storage.md) | `GodotFileStorage`、`StorageSnapshot`、`res://` 与 `user://` |
 | 资源仓储与资产缓存 | [加载 Godot 资源](./resource.md) | `GodotResourceRepository<TKey, TResource>`、`GodotAssetCache` |
 | 场景树暂停与信号 | [暂停](./pause.md) · [信号](./signal.md) | `GodotPauseHandler`、`SignalFluentExtensions`、`SignalBuilder` |

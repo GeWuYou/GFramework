@@ -48,7 +48,7 @@ Choose the guide matching the subsystem you are integrating:
 | Native UI & readability | [Mount Godot UI](./ui.md) | `GodotUiRoot`, `RegisterGodotScene`, `IGodotUiLifecycle`, `GodotUiMotion`, `GodotUiReadabilityProbe` |
 | Scene routing & splash | [Mount Godot scenes](./scene.md) | `GodotSceneRegistry`, `GodotSceneFactory`, `GodotSceneTransitionCurtain`, `GodotSplashOverlay` |
 | Input & rebinding | [Adapt Godot InputMap](./input.md) | `GodotInputBindingStore`, `InputRebindOptions`, `GodotInputBindingsSettings` |
-| Settings, audio & localization | [Apply Godot settings](./setting.md) | `GodotSettings`, `GodotAudioSettings`, `GodotGraphicsSettings`, `GodotLocalizationService`, `GodotSettingsRuntime` |
+| Settings, audio & localization | [Apply Godot settings](./setting.md) · [Audio service & procedural SFX](./audio.md) | `GodotSettings`, `GodotAudioService`, `AudioCueCatalog`, `ProceduralPcmSynth`, `GodotLocalizationService` |
 | Storage & diagnostics | [Godot storage paths](./storage.md) | `GodotFileStorage`, `StorageSnapshot`, `res://` vs `user://` |
 | Resources & asset cache | [Load Godot resources](./resource.md) | `GodotResourceRepository<TKey, TResource>`, `GodotAssetCache` |
 | Pause & signals | [Pause](./pause.md) · [Signals](./signal.md) | `GodotPauseHandler`, `SignalFluentExtensions`, `SignalBuilder` |
