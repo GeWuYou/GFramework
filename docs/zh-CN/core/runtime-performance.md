@@ -1,3 +1,12 @@
+---
+title: "运行时性能监控与诊断包导出"
+description: "面向生产环境与玩家反馈排查的低消耗运行时帧性能监控、看门狗告警与自包含 ZIP 诊断包导出。"
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
+host: "any-dotnet"
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "GodotPerformanceMonitorNode", "GodotDiagnosticEnvironmentCollector"]
+difficulty: "intermediate"
+---
+
 # 运行时性能监控与诊断包导出
 
 `GFramework.Core` 与 `GFramework.Godot` 提供面向生产环境与玩家反馈排查的低消耗运行时性能监控、看门狗告警与自包含诊断包导出能力。

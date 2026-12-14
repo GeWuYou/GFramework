@@ -1,3 +1,12 @@
+---
+title: "Runtime Performance Monitoring & Diagnostic Bundles"
+description: "Low-overhead runtime frame monitoring, watchdog alerting, and self-contained ZIP diagnostic bundle export for GFramework.Core and GFramework.Godot."
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
+host: "any-dotnet"
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "GodotPerformanceMonitorNode", "GodotDiagnosticEnvironmentCollector"]
+difficulty: "intermediate"
+---
+
 # Runtime Performance Monitoring & Diagnostic Bundles
 
 `GFramework.Core` and `GFramework.Godot` provide low-overhead runtime frame monitoring, watchdog alerting, and self-contained `.zip` diagnostic bundle export suitable for both development profiling and player bug reports.
