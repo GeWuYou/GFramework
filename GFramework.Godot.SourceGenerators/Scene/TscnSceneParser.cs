@@ -335,9 +335,12 @@ internal static class TscnSceneParser
         var parenDepth = 0;
         while (i < input.Length)
         {
-            if (input[i] == '(') parenDepth++;
-            else if (input[i] == ')' && parenDepth > 0) parenDepth--;
-            else if (char.IsWhiteSpace(input[i]) && parenDepth == 0) break;
+            if (input[i] == '(')
+                parenDepth++;
+            else if (input[i] == ')' && parenDepth > 0)
+                parenDepth--;
+            else if (char.IsWhiteSpace(input[i]) && parenDepth == 0)
+                break;
             i++;
         }
 
@@ -385,7 +388,13 @@ internal static class TscnSceneParser
         public string GodotType { get; } = godotType;
         public bool IsRoot { get; } = isRoot;
         public bool IsInstancedScene { get; } = isInstancedScene;
-        public bool IsUniqueName { get; set; }
-        public string? ScriptResourcePath { get; set; }
+        public bool IsUniqueName
+        {
+            get; set;
+        }
+        public string? ScriptResourcePath
+        {
+            get; set;
+        }
     }
 }

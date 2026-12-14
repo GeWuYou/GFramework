@@ -224,21 +224,56 @@ public sealed partial class PoLocalizationGenerator
         }
 
         var cursor = digitEnd;
-        if (cursor >= template.Length || template[cursor] is not ('}' or ':' or ','))
+        if (cursor >= template.Length)
             return false;
 
-        while (cursor < template.Length && template[cursor] != '}')
+        if (template[cursor] == ',')
         {
-            if (template[cursor] == '{')
-                return false;
             cursor++;
+            if (!TrySkipCompositeAlignment(template, ref cursor))
+                return false;
         }
 
         if (cursor >= template.Length)
             return false;
 
+        if (template[cursor] == ':')
+        {
+            cursor++;
+            while (cursor < template.Length && template[cursor] != '}')
+            {
+                if (template[cursor] == '{')
+                    return false;
+                cursor++;
+            }
+        }
+
+        if (cursor >= template.Length || template[cursor] != '}')
+            return false;
+
         position = cursor + 1;
         return true;
+    }
+
+    private static bool TrySkipCompositeAlignment(string template, ref int cursor)
+    {
+        while (cursor < template.Length && template[cursor] == ' ')
+            cursor++;
+
+        if (cursor < template.Length && template[cursor] == '-')
+            cursor++;
+
+        var digitsStart = cursor;
+        while (cursor < template.Length && char.IsDigit(template[cursor]))
+            cursor++;
+
+        if (cursor == digitsStart)
+            return false;
+
+        while (cursor < template.Length && template[cursor] == ' ')
+            cursor++;
+
+        return cursor < template.Length && template[cursor] is '}' or ':';
     }
 
     private static bool TryStartDirective(string trimmed, string prefix, out string value)
@@ -333,7 +368,10 @@ public sealed partial class PoLocalizationGenerator
         private ActiveField _activeField;
 
         public string Locale { get; set; } = initialLocale;
-        public bool HasMsgId { get; private set; }
+        public bool HasMsgId
+        {
+            get; private set;
+        }
         public StringBuilder MsgId { get; } = new();
         public StringBuilder MsgStr { get; } = new();
 

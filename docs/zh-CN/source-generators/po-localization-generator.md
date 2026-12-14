@@ -72,11 +72,11 @@ string rawKey = LocalizationKeys.Hud.WaveStatus;
 
 | 诊断 ID | 级别 | 原因 | 修复方式 |
 | --- | --- | --- | --- |
-| `GF_Godot_L10n_001` | Warning | 某翻译键在部分 locale 中缺失 | 在缺失语言的 `.po` 文件中补齐对应 `msgid` |
-| `GF_Godot_L10n_002` | Warning | 同一键在不同 locale 间的复合格式占位符数量不一致 | 统一各语言模板中的 `{0}`..`{N}` 占位符数量 |
-| `GF_Godot_L10n_003` | Warning | 译文中存在未闭合或非法的复合格式占位符（如 `{0`、`{0foo}`） | 修正花括号或使用双花括号（<code v-pre>{{</code> / <code v-pre>}}</code>）转义字面花括号 |
-| `GF_Godot_L10n_004` | Warning | 同一 locale 目录下重复声明了相同的 `msgid` | 移除重复词条 |
-| `GF_Godot_L10n_005` | Warning | 多个键归一化为同一 C# 标识符，已追加稳定数字后缀 | 如需更清晰的成员名，可调整键命名避免冲突 |
+| `GF_Godot_L10n_001` | Warning | 同一 locale 目录下重复声明了相同的 `msgid` | 移除重复词条 |
+| `GF_Godot_L10n_002` | Warning | 某翻译键在部分 locale 中缺失 | 在缺失语言的 `.po` 文件中补齐对应 `msgid` |
+| `GF_Godot_L10n_003` | Warning | 同一键在不同 locale 间的复合格式占位符数量不一致 | 统一各语言模板中的 `{0}`..`{N}` 占位符数量 |
+| `GF_Godot_L10n_004` | Warning | 多个键归一化为同一 C# 标识符，已追加稳定数字后缀 | 如需更清晰的成员名，可调整键命名避免冲突 |
+| `GF_Godot_L10n_005` | Warning | 译文中存在未闭合或非法的复合格式占位符（如 `{0`、`{0,abc}`、`{0foo}`） | 修正花括号或使用双花括号（<code v-pre>{{</code> / <code v-pre>}}</code>）转义字面花括号 |
 
 ## 相关文档 {#related}
 

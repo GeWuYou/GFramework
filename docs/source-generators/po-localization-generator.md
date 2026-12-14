@@ -72,11 +72,11 @@ string rawKey = LocalizationKeys.Hud.WaveStatus;
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Godot_L10n_001` | Warning | A key is missing from one or more locales | Add the missing `msgid` entry to the affected `.po` file |
-| `GF_Godot_L10n_002` | Warning | Placeholder arity differs between locales for the same key | Align `{0}`..`{N}` placeholder counts across all locales |
-| `GF_Godot_L10n_003` | Warning | Malformed composite format placeholder (e.g. `{0`, `{0foo}`) | Fix braces or escape literal braces with doubled braces (<code v-pre>{{</code> / <code v-pre>}}</code>) |
-| `GF_Godot_L10n_004` | Warning | Duplicate `msgid` declared in the same locale | Remove the duplicate entry |
-| `GF_Godot_L10n_005` | Warning | Multiple keys normalized to the same C# identifier; numeric suffix appended | Rename one of the keys for cleaner identifiers |
+| `GF_Godot_L10n_001` | Warning | Duplicate `msgid` declared in the same locale | Remove the duplicate entry |
+| `GF_Godot_L10n_002` | Warning | A key is missing from one or more locales | Add the missing `msgid` entry to the affected `.po` file |
+| `GF_Godot_L10n_003` | Warning | Placeholder arity differs between locales for the same key | Align `{0}`..`{N}` placeholder counts across all locales |
+| `GF_Godot_L10n_004` | Warning | Multiple keys normalized to the same C# identifier; numeric suffix appended | Rename one of the keys for cleaner identifiers |
+| `GF_Godot_L10n_005` | Warning | Malformed composite format placeholder (e.g. `{0`, `{0,abc}`, `{0foo}`) | Fix braces or escape literal braces with doubled braces (<code v-pre>{{</code> / <code v-pre>}}</code>) |
 
 ## Related pages {#related}
 

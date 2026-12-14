@@ -30,7 +30,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         var targets = context.SyntaxProvider.ForAttributeWithMetadataName(
                 SceneTreeAttributeMetadataName,
                 static (node, _) => node is ClassDeclarationSyntax,
-                static (ctx, ct) => TransformTarget(ctx, ct))
+                static (ctx, _) => TransformTarget(ctx))
             .Where(static item => item.HasValue)
             .Select(static (item, _) => item!.Value);
 
@@ -60,9 +60,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             Execute(spc, state.Left.Left.Left, state.Left.Left.Right, state.Left.Right, state.Right));
     }
 
-    private static SceneTreeTargetModel? TransformTarget(
-        GeneratorAttributeSyntaxContext context,
-        CancellationToken cancellationToken)
+    private static SceneTreeTargetModel? TransformTarget(GeneratorAttributeSyntaxContext context)
     {
         if (context.TargetNode is not ClassDeclarationSyntax classDecl ||
             context.TargetSymbol is not INamedTypeSymbol typeSymbol ||
@@ -288,7 +286,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
 
             var baseId = SanitizeIdentifier(node.Name);
             var identifier = ResolveUniqueIdentifier(context, counts, node.Name, baseId);
-            var fieldName = "_" + char.ToLowerInvariant(identifier[0]) + identifier.Substring(1);
+            var fieldName = "_node_" + identifier;
             var lookupPath = node.IsUniqueName ? "%" + node.Name : node.RelativePath;
             var (typeName, isTypePublic) = ResolveNodeType(node, nodeScripts, godotTypes);
             results.Add(new GeneratedSceneNodeProperty(identifier, fieldName, lookupPath, typeName, isTypePublic));
@@ -330,18 +328,27 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             if (string.Equals(candidate.SourceFilePath, scriptSuffix, StringComparison.OrdinalIgnoreCase) ||
                 candidate.SourceFilePath.EndsWith("/" + scriptSuffix, StringComparison.OrdinalIgnoreCase))
             {
-                if (!pathMatches.Any(m => string.Equals(m.FullyQualifiedName, candidate.FullyQualifiedName, StringComparison.Ordinal)))
+                if (!pathMatches.Exists(m => string.Equals(m.FullyQualifiedName, candidate.FullyQualifiedName, StringComparison.Ordinal)))
                     pathMatches.Add(candidate);
             }
             else if (string.Equals(candidate.TypeName, expectedTypeName, StringComparison.OrdinalIgnoreCase))
             {
-                if (!nameMatches.Any(m => string.Equals(m.FullyQualifiedName, candidate.FullyQualifiedName, StringComparison.Ordinal)))
+                if (!nameMatches.Exists(m => string.Equals(m.FullyQualifiedName, candidate.FullyQualifiedName, StringComparison.Ordinal)))
                     nameMatches.Add(candidate);
             }
         }
 
         if (pathMatches.Count == 1)
             return pathMatches[0];
+
+        if (pathMatches.Count > 1)
+        {
+            var namedInFile = pathMatches
+                .Where(m => string.Equals(m.TypeName, expectedTypeName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (namedInFile.Count == 1)
+                return namedInFile[0];
+        }
 
         return nameMatches.Count == 1 ? nameMatches[0] : null;
     }
@@ -367,12 +374,13 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             sb.Append("    ").AppendLine(constraint);
 
         sb.AppendLine("{");
-        sb.AppendLine($"    private {NodesContainerTypeName}? __sceneTreeNodes_Generated;");
+        sb.Append("    private ").Append(NodesContainerTypeName).AppendLine("? __sceneTreeNodes_Generated;");
         sb.AppendLine();
         sb.AppendLine("    /// <summary>");
         sb.Append("    ///     获取与场景 <c>").Append(escapedFileName).AppendLine("</c> 绑定的强类型节点访问器。");
         sb.AppendLine("    /// </summary>");
-        sb.AppendLine($"    {accessibility} {NodesContainerTypeName} {NodesPropertyName} => __sceneTreeNodes_Generated ??= new {NodesContainerTypeName}(this);");
+        sb.Append("    ").Append(accessibility).Append(' ').Append(NodesContainerTypeName).Append(' ').Append(NodesPropertyName)
+            .Append(" => __sceneTreeNodes_Generated ??= new ").Append(NodesContainerTypeName).AppendLine("(this);");
         sb.AppendLine();
         AppendNodesContainer(sb, target, escapedFileName, accessibility, properties);
         sb.AppendLine("}");
@@ -389,16 +397,20 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         sb.AppendLine("    /// <summary>");
         sb.Append("    ///     场景 <c>").Append(escapedFileName).AppendLine("</c> 的强类型懒缓存节点集合。");
         sb.AppendLine("    /// </summary>");
-        sb.AppendLine($"    {containerAccessibility} sealed class {NodesContainerTypeName}");
+        sb.Append("    ").Append(containerAccessibility).Append(" sealed class ").AppendLine(NodesContainerTypeName);
         sb.AppendLine("    {");
-        sb.AppendLine("        private readonly global::Godot.Node _owner;");
+        sb.AppendLine("        private readonly global::Godot.Node __sceneTreeOwner;");
         foreach (var prop in properties)
         {
             sb.Append("        private ").Append(prop.TypeName).Append("? ").Append(prop.FieldName).AppendLine(";");
         }
 
         sb.AppendLine();
-        sb.AppendLine($"        internal {NodesContainerTypeName}(global::Godot.Node owner) => _owner = owner;");
+        sb.AppendLine("        /// <summary>");
+        sb.AppendLine("        ///     初始化与指定场景根节点绑定的懒缓存节点容器；节点引用随宿主生命周期有效并在释放后自动失效。");
+        sb.AppendLine("        /// </summary>");
+        sb.AppendLine("        /// <param name=\"owner\">作为节点查找起点的宿主场景节点。</param>");
+        sb.Append("        internal ").Append(NodesContainerTypeName).AppendLine("(global::Godot.Node owner) => __sceneTreeOwner = owner;");
 
         foreach (var prop in properties)
         {
@@ -412,7 +424,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             sb.AppendLine("        /// </summary>");
             sb.Append("        ").Append(propAccessibility).Append(' ').Append(prop.TypeName).Append(' ').Append(prop.Identifier).Append(" => ")
                 .Append(prop.FieldName).Append(" is not null && global::Godot.GodotObject.IsInstanceValid(").Append(prop.FieldName).Append(") ? ")
-                .Append(prop.FieldName).Append(" : (").Append(prop.FieldName).Append(" = _owner.GetNode<").Append(prop.TypeName).Append(">(").Append(pathLiteral).AppendLine("));");
+                .Append(prop.FieldName).Append(" : (").Append(prop.FieldName).Append(" = __sceneTreeOwner.GetNode<").Append(prop.TypeName).Append(">(").Append(pathLiteral).AppendLine("));");
         }
 
         sb.AppendLine();
@@ -480,7 +492,15 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
     }
 
     private static string EscapeXmlComment(string value) =>
-        value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+        value
+            .Replace("&", "&amp;")
+            .Replace("<", "&lt;")
+            .Replace(">", "&gt;")
+            .Replace("\r", "\\r")
+            .Replace("\n", "\\n")
+            .Replace("\u0085", "\\u0085")
+            .Replace("\u2028", "\\u2028")
+            .Replace("\u2029", "\\u2029");
 
     private static void FlushToken(List<string> tokens, StringBuilder buffer)
     {
@@ -494,14 +514,32 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             : char.ToUpperInvariant(token[0]) + token.Substring(1));
     }
 
-    private static string GetHintName(string typeKey) =>
-        typeKey
+    private static string GetHintName(string typeKey)
+    {
+        var sanitized = typeKey
             .Replace("global::", string.Empty)
             .Replace('<', '_')
             .Replace('>', '_')
             .Replace(',', '_')
             .Replace(" ", string.Empty)
-            .Replace('.', '_') + ".SceneTree.g.cs";
+            .Replace('.', '_');
+        var hash = ComputeFnv1a32(typeKey).ToString("x8", CultureInfo.InvariantCulture);
+        return $"{sanitized}_{hash}.SceneTree.g.cs";
+    }
+
+    private static uint ComputeFnv1a32(string text)
+    {
+        const uint offsetBasis = 2166136261u;
+        const uint prime = 16777619u;
+        var hash = offsetBasis;
+        foreach (var ch in text)
+        {
+            hash ^= ch;
+            hash *= prime;
+        }
+
+        return hash;
+    }
 
     private readonly record struct SceneTreeTargetModel(
         string TypeKey,

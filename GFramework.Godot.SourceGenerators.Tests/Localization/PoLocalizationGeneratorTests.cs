@@ -29,81 +29,78 @@ public sealed class PoLocalizationGeneratorTests
         }
         """;
 
+    private const string SampleZhPo = """
+        msgid ""
+        msgstr ""
+        "Language: zh_CN\n"
+
+        msgid "app.title"
+        msgstr "示例应用"
+
+        msgid "menu.continue_run"
+        msgstr "继续 {0} · 第 {1} 天 {{保留花括号}}"
+
+        msgid "app.intro.skip_hint"
+        msgstr "按任意键跳过"
+        """;
+
+    private const string SampleEnPo = """
+        msgid ""
+        msgstr ""
+        "Language: en\n"
+
+        msgid "app.title"
+        msgstr "Sample App"
+
+        msgid "menu.continue_run"
+        msgstr "Continue {0} · Day {1} {{literal}}"
+
+        msgid "app.intro.skip_hint"
+        msgstr "Press any key to skip"
+        """;
+
+    private const string SampleConsumer = """
+        using GFramework.Godot.Generated;
+        using GFramework.Godot.Localization;
+
+        namespace SampleConsumer
+        {
+            public static class Probe
+            {
+                public static string Call(GodotLocalizationService service)
+                {
+                    var k1 = LocalizationKeys.App.Title;
+                    var k2 = LocalizationKeys.App.IntroSkipHint;
+                    var t1 = service.Typed().App.Title();
+                    var t2 = service.Typed().Menu.ContinueRun("Story", 3);
+                    return $"{k1}|{k2}|{t1}|{t2}";
+                }
+            }
+        }
+        """;
+
     /// <summary>
     ///     验证生成器按一级前缀分组输出常量键与精确参数个数的强类型访问器，且消费端正确编译。
     /// </summary>
     [Test]
     public void Generator_ShouldEmitKeysAndArityCheckedAccessor()
     {
-        const string zhPo = """
-            msgid ""
-            msgstr ""
-            "Language: zh_CN\n"
-
-            msgid "app.title"
-            msgstr "示例应用"
-
-            msgid "menu.continue_run"
-            msgstr "继续 {0} · 第 {1} 天 {{保留花括号}}"
-
-            msgid "app.intro.skip_hint"
-            msgstr "按任意键跳过"
-            """;
-
-        const string enPo = """
-            msgid ""
-            msgstr ""
-            "Language: en\n"
-
-            msgid "app.title"
-            msgstr "Sample App"
-
-            msgid "menu.continue_run"
-            msgstr "Continue {0} · Day {1} {{literal}}"
-
-            msgid "app.intro.skip_hint"
-            msgstr "Press any key to skip"
-            """;
-
-        const string consumer = """
-            using GFramework.Godot.Generated;
-            using GFramework.Godot.Localization;
-
-            namespace SampleConsumer
-            {
-                public static class Probe
-                {
-                    public static string Call(GodotLocalizationService service)
-                    {
-                        var k1 = LocalizationKeys.App.Title;
-                        var k2 = LocalizationKeys.App.IntroSkipHint;
-                        var t1 = service.Typed().App.Title();
-                        var t2 = service.Typed().Menu.ContinueRun("Story", 3);
-                        return $"{k1}|{k2}|{t1}|{t2}";
-                    }
-                }
-            }
-            """;
-
-        var result = AdditionalTextGeneratorTestDriver.Run<PoLocalizationGenerator>(
-            LocalizationServiceStub + "\n" + consumer,
-            ("localization/zh_CN/system.po", zhPo),
-            ("localization/en/system.po", enPo));
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<PoLocalizationGenerator>(
+            [("Stubs.cs", LocalizationServiceStub), ("Consumer.cs", SampleConsumer)],
+            [("localization/zh_CN/system.po", SampleZhPo), ("localization/en/system.po", SampleEnPo)],
+            out var outputCompilation);
 
         Assert.That(result.Diagnostics, Is.Empty);
         var sources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+        var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
         Assert.Multiple(() =>
         {
             Assert.That(sources.ContainsKey("GFramework_Godot_Generated_LocalizationKeys.g.cs"), Is.True);
             Assert.That(sources.ContainsKey("GFramework_Godot_Generated_LocalizationAccessor.g.cs"), Is.True);
             Assert.That(sources["GFramework_Godot_Generated_LocalizationKeys.g.cs"], Does.Contain("public const string IntroSkipHint = \"app.intro.skip_hint\";"));
             Assert.That(sources["GFramework_Godot_Generated_LocalizationAccessor.g.cs"], Does.Contain("public string ContinueRun(object? arg0, object? arg1)"));
+            Assert.That(compileErrors, Is.Empty);
         });
-
-        var compileDiagnostics = CompileWithGenerated(
-            [LocalizationServiceStub, consumer],
-            sources.Values);
-        Assert.That(compileDiagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
     }
 
     /// <summary>
@@ -143,7 +140,7 @@ public sealed class PoLocalizationGeneratorTests
             [LocalizationServiceStub, badConsumer],
             sources.Values);
         Assert.That(
-            compileDiagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error && d.Id == "CS7036"),
+            compileDiagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error && string.Equals(d.Id, "CS7036", StringComparison.Ordinal)),
             Is.True);
     }
 
@@ -195,6 +192,48 @@ public sealed class PoLocalizationGeneratorTests
             Assert.That(ids, Does.Contain("GF_Godot_L10n_002"));
             Assert.That(ids, Does.Contain("GF_Godot_L10n_003"));
             Assert.That(ids, Does.Contain("GF_Godot_L10n_005"));
+        });
+    }
+
+    /// <summary>
+    ///     验证多行键、保留类型名冲突、空语言文件及非法对齐占位符均可安全处理且生成代码零编译错误。
+    /// </summary>
+    [Test]
+    public void Generator_ShouldSanitizeMultilineKeysReserveTypeNamesAndCheckEmptyLocales()
+    {
+        const string enPo = """
+            msgid ""
+            msgstr ""
+            "Language: en\n"
+
+            msgid "x\npublic static void Injected() {}\n///"
+            msgstr "Safe {0,abc}"
+
+            msgid "hud.hud_group_accessor"
+            msgstr "Reserved member"
+
+            msgid "localization_keys.title"
+            msgstr "Reserved group"
+            """;
+
+        const string emptyFrPo = """
+            msgid ""
+            msgstr ""
+            "Language: fr\n"
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<PoLocalizationGenerator>(
+            [("Stubs.cs", LocalizationServiceStub)],
+            [("localization/en/ui.po", enPo), ("localization/fr/ui.po", emptyFrPo)],
+            out var outputCompilation);
+
+        var genIds = result.Diagnostics.Select(static d => d.Id).ToArray();
+        var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(genIds, Does.Contain("GF_Godot_L10n_002"));
+            Assert.That(genIds, Does.Contain("GF_Godot_L10n_005"));
+            Assert.That(compileErrors, Is.Empty);
         });
     }
 

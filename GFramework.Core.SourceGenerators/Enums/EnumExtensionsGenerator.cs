@@ -181,7 +181,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             AppendTryParseFastMethods(sb, model.Members, model.FullEnumName);
         }
 
-        if (options.GenerateIsDefinedFast)
+        if (options.GenerateIsDefinedFast && !HasMemberNamedDefinedFastConflict(model.Members, options.GenerateIsMethods))
         {
             AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
             AppendIsDefinedFastMethod(sb, model.Members, model.FullEnumName);
@@ -288,12 +288,13 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
                 builder.AppendLine();
             }
 
+            var escapedMember = EscapeIdentifier(member.Name);
             builder.AppendLine("        /// <summary>");
-            builder.Append("        /// 判断给定值是否为 <see cref=\"").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("\" />。");
+            builder.Append("        /// 判断给定值是否为 <see cref=\"").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("\" />。");
             builder.AppendLine("        /// </summary>");
             builder.AppendLine("        /// <param name=\"value\">要检查的枚举值。</param>");
-            builder.Append("        /// <returns>当 <paramref name=\"value\" /> 等于 <see cref=\"").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("\" /> 时返回 <see langword=\"true\" />；否则返回 <see langword=\"false\" />。</returns>");
-            builder.Append("        public static bool Is").Append(member.Name).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(member.Name).Append(';').AppendLine();
+            builder.Append("        /// <returns>当 <paramref name=\"value\" /> 等于 <see cref=\"").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("\" /> 时返回 <see langword=\"true\" />；否则返回 <see langword=\"false\" />。</returns>");
+            builder.Append("        public static bool Is").Append(member.Name).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(escapedMember).Append(';').AppendLine();
             hasGeneratedMembers = true;
         }
 
@@ -362,7 +363,8 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         builder.AppendLine("            {");
         foreach (var member in distinctMembers)
         {
-            builder.Append("                ").Append(fullEnumName).Append('.').Append(member.Name).Append(" => nameof(").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("),");
+            var escapedMember = EscapeIdentifier(member.Name);
+            builder.Append("                ").Append(fullEnumName).Append('.').Append(escapedMember).Append(" => nameof(").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("),");
         }
 
         builder.AppendLine("                _ => value.ToString(),");
@@ -387,9 +389,10 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         builder.AppendLine("            var comparison = ignoreCase ? global::System.StringComparison.OrdinalIgnoreCase : global::System.StringComparison.Ordinal;");
         foreach (var member in members)
         {
-            builder.Append("            if (global::System.MemoryExtensions.Equals(value, nameof(").Append(fullEnumName).Append('.').Append(member.Name).AppendLine("), comparison))");
+            var escapedMember = EscapeIdentifier(member.Name);
+            builder.Append("            if (global::System.MemoryExtensions.Equals(value, nameof(").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("), comparison))");
             builder.AppendLine("            {");
-            builder.Append("                result = ").Append(fullEnumName).Append('.').Append(member.Name).AppendLine(";");
+            builder.Append("                result = ").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine(";");
             builder.AppendLine("                return true;");
             builder.AppendLine("            }");
         }
@@ -439,7 +442,8 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             builder.AppendLine("            {");
             foreach (var member in distinctMembers)
             {
-                builder.Append("                ").Append(fullEnumName).Append('.').Append(member.Name).AppendLine(" => true,");
+                var escapedMember = EscapeIdentifier(member.Name);
+                builder.Append("                ").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine(" => true,");
             }
 
             builder.AppendLine("                _ => false,");
@@ -464,7 +468,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             builder.AppendLine("        {");
             foreach (var member in members)
             {
-                builder.Append("            ").Append(fullEnumName).Append('.').Append(member.Name).AppendLine(",");
+                builder.Append("            ").Append(fullEnumName).Append('.').Append(EscapeIdentifier(member.Name)).AppendLine(",");
             }
 
             builder.AppendLine("        };");
@@ -476,6 +480,23 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         builder.AppendLine("        /// </summary>");
         builder.AppendLine("        /// <returns>按声明顺序排列的只读枚举值切片。</returns>");
         builder.Append("        public static global::System.ReadOnlySpan<").Append(fullEnumName).AppendLine("> GetValues() => _definedValues;");
+    }
+
+    private static string EscapeIdentifier(string name) =>
+        SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
+
+    private static bool HasMemberNamedDefinedFastConflict(EquatableArray<EnumMemberEntry> members, bool generateIsMethods)
+    {
+        if (!generateIsMethods)
+            return false;
+
+        foreach (var member in members)
+        {
+            if (string.Equals(member.Name, "DefinedFast", StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     private static List<EnumMemberEntry> GetDistinctValueMembers(EquatableArray<EnumMemberEntry> members)

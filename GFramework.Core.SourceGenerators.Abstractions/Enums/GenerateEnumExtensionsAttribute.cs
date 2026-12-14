@@ -23,25 +23,40 @@ public sealed class GenerateEnumExtensionsAttribute : Attribute
     ///     是否启用全部零分配快速辅助方法（包含 <c>ToStringFast</c>、<c>TryParseFast</c>、<c>IsDefinedFast</c>、
     ///     <c>GetValues</c> 以及 2–4 参数无数组分配 <c>IsIn</c> 重载，默认 false）。
     /// </summary>
-    public bool GenerateFastHelpers { get; set; }
+    public bool GenerateFastHelpers
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     是否生成零分配的 <c>ToStringFast</c> 扩展方法（默认 false）。
     /// </summary>
-    public bool GenerateToStringFast { get; set; }
+    public bool GenerateToStringFast
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     是否生成零分配的 <c>TryParseFast</c> 静态解析方法（默认 false）。
     /// </summary>
-    public bool GenerateTryParseFast { get; set; }
+    public bool GenerateTryParseFast
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     是否生成零分配的 <c>IsDefinedFast</c> 扩展方法（默认 false）。
     /// </summary>
-    public bool GenerateIsDefinedFast { get; set; }
+    public bool GenerateIsDefinedFast
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     是否生成返回所有已定义枚举成员的 <c>GetValues</c> 静态方法（默认 false）。
     /// </summary>
-    public bool GenerateDefinedValues { get; set; }
+    public bool GenerateDefinedValues
+    {
+        get; set;
+    }
 }

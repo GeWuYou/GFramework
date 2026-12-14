@@ -30,7 +30,10 @@ public sealed class SceneTreeAttribute : Attribute
     /// <summary>
     ///     获取显式指定的场景路径；未指定时为 <see langword="null" />。
     /// </summary>
-    public string? ScenePath { get; }
+    public string? ScenePath
+    {
+        get;
+    }
 
     /// <summary>
     ///     是否仅生成标记了 <c>unique_name_in_owner = true</c> 的唯一名节点属性（默认 <see langword="true" />）。

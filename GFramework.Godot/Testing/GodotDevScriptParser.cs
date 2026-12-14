@@ -68,13 +68,13 @@ public static class GodotDevScriptParser
         var trimmed = token!.Trim();
         if (trimmed.EndsWith("ms", StringComparison.OrdinalIgnoreCase))
         {
-            var number = trimmed.Substring(0, trimmed.Length - 2);
+            var number = trimmed[..^2];
             return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out milliseconds);
         }
 
         if (trimmed.EndsWith("f", StringComparison.OrdinalIgnoreCase))
         {
-            var number = trimmed.Substring(0, trimmed.Length - 1);
+            var number = trimmed[..^1];
             return int.TryParse(number, NumberStyles.None, CultureInfo.InvariantCulture, out frames);
         }
 
@@ -84,18 +84,37 @@ public static class GodotDevScriptParser
     private static List<string> SplitStatements(string script)
     {
         var statements = new List<string>();
+        foreach (var rawLine in script.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            var trimmedStart = line.TrimStart();
+            if (trimmedStart.Length == 0 ||
+                trimmedStart[0] == '#' ||
+                trimmedStart.StartsWith("//", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            SplitLineBySemicolon(line, statements);
+        }
+
+        return statements;
+    }
+
+    private static void SplitLineBySemicolon(string line, List<string> statements)
+    {
         var current = new StringBuilder();
         var quote = '\0';
 
-        for (var i = 0; i < script.Length; i++)
+        for (var i = 0; i < line.Length; i++)
         {
-            var ch = script[i];
+            var ch = line[i];
             if (quote != '\0')
             {
                 current.Append(ch);
-                if (ch == '\\' && i + 1 < script.Length)
+                if (ch == '\\' && i + 1 < line.Length)
                 {
-                    current.Append(script[++i]);
+                    current.Append(line[++i]);
                 }
                 else if (ch == quote)
                 {
@@ -112,7 +131,7 @@ public static class GodotDevScriptParser
                 continue;
             }
 
-            if (ch is ';' or '\n' or '\r')
+            if (ch == ';')
             {
                 FlushStatement(statements, current);
                 continue;
@@ -122,7 +141,6 @@ public static class GodotDevScriptParser
         }
 
         FlushStatement(statements, current);
-        return statements;
     }
 
     private static void FlushStatement(List<string> statements, StringBuilder buffer)

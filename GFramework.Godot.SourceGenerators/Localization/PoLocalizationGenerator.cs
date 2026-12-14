@@ -107,14 +107,14 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             foreach (var diag in file.Diagnostics)
                 context.ReportDiagnostic(diag.ToDiagnostic());
 
-            if (file.Entries.IsDefaultOrEmpty)
-                continue;
-
             if (!catalogs.TryGetValue(file.Locale, out var localeMap))
             {
                 localeMap = new Dictionary<string, PoEntryInfo>(StringComparer.Ordinal);
                 catalogs.Add(file.Locale, localeMap);
             }
+
+            if (file.Entries.IsDefaultOrEmpty)
+                continue;
 
             foreach (var entry in file.Entries)
             {
@@ -230,7 +230,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             var rawMember = dotIndex > 0 && dotIndex + 1 < item.Key.Length
                 ? item.Key.Substring(dotIndex + 1)
                 : item.Key;
-            var groupId = SanitizeIdentifier(rawGroup, "Group", avoidObjectMembers: true);
+            var groupId = SanitizeGroupIdentifier(rawGroup);
 
             if (!rawGroups.TryGetValue(groupId, out var list))
             {
@@ -244,16 +244,16 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         var groups = new List<GeneratedLocalizationGroup>(rawGroups.Count);
         foreach (var pair in rawGroups)
         {
-            var memberCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var usedNames = CreateReservedMemberNames(pair.Key);
             var members = new List<GeneratedLocalizationMember>(pair.Value.Count);
-            foreach (var entry in pair.Value)
+            foreach (var (key, memberRaw, arity) in pair.Value)
             {
-                var baseMemberId = SanitizeIdentifier(entry.MemberRaw, "Key", avoidObjectMembers: true);
-                if (string.Equals(baseMemberId, pair.Key, StringComparison.Ordinal))
+                var baseMemberId = SanitizeIdentifier(memberRaw, "Key", avoidObjectMembers: true);
+                if (usedNames.Contains(baseMemberId))
                     baseMemberId += "Key";
 
-                var memberId = ResolveUniqueIdentifier(context, memberCounts, entry.Key, baseMemberId);
-                members.Add(new GeneratedLocalizationMember(entry.Key, memberId, entry.Arity));
+                var memberId = ResolveUniqueIdentifier(context, usedNames, key, baseMemberId);
+                members.Add(new GeneratedLocalizationMember(key, memberId, arity));
             }
 
             groups.Add(new GeneratedLocalizationGroup(pair.Key, members));
@@ -262,27 +262,58 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         return groups;
     }
 
+    private static string SanitizeGroupIdentifier(string rawGroup)
+    {
+        var id = SanitizeIdentifier(rawGroup, "Group", avoidObjectMembers: true);
+        if (id is "LocalizationKeys" or "TypedLocalizationAccessor" or "_service" ||
+            id.EndsWith("GroupAccessor", StringComparison.Ordinal))
+        {
+            id += "Group";
+        }
+
+        return id;
+    }
+
+    private static HashSet<string> CreateReservedMemberNames(string groupId) =>
+        new(StringComparer.Ordinal)
+        {
+            groupId,
+            groupId + "GroupAccessor",
+            "LocalizationKeys",
+            "TypedLocalizationAccessor",
+            "_service",
+            "ToString",
+            "Equals",
+            "GetHashCode",
+            "GetType",
+            "ReferenceEquals",
+        };
+
     private static string ResolveUniqueIdentifier(
         SourceProductionContext context,
-        Dictionary<string, int> counts,
+        HashSet<string> usedNames,
         string originalKey,
         string baseIdentifier)
     {
-        if (!counts.TryGetValue(baseIdentifier, out var count))
-        {
-            counts.Add(baseIdentifier, 1);
+        if (usedNames.Add(baseIdentifier))
             return baseIdentifier;
-        }
 
-        count++;
-        counts[baseIdentifier] = count;
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{baseIdentifier}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!usedNames.Add(candidate));
+
         context.ReportDiagnostic(Diagnostic.Create(
             LocalizationDiagnostics.IdentifierCollision,
             Location.None,
             originalKey,
             baseIdentifier));
 
-        return $"{baseIdentifier}_{count.ToString(CultureInfo.InvariantCulture)}";
+        return candidate;
     }
 
     private static string SanitizeIdentifier(string rawName, string fallbackPrefix, bool avoidObjectMembers)

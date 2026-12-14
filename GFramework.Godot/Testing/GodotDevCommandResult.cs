@@ -21,7 +21,7 @@ public sealed record GodotDevCommandResult(
     /// <param name="artifactPath">可选的产出物路径。</param>
     /// <returns>成功状态的命令结果。</returns>
     public static GodotDevCommandResult Ok(string? message = null, string? artifactPath = null) =>
-        new(true, message, artifactPath);
+        new(Succeeded: true, message, artifactPath);
 
     /// <summary>
     ///     创建失败结果。
@@ -29,5 +29,5 @@ public sealed record GodotDevCommandResult(
     /// <param name="message">失败原因描述。</param>
     /// <returns>失败状态的命令结果。</returns>
     public static GodotDevCommandResult Fail(string message) =>
-        new(false, message);
+        new(Succeeded: false, message);
 }

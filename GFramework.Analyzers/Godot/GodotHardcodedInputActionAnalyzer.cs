@@ -145,7 +145,7 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
         AnalyzerConfigOptions options)
     {
         if (BuiltInInputMethodNames.Contains(method.Name) &&
-            IsGodotInputOwner(method.ContainingType, godotInputTypes))
+            IsGodotInputOwner(method.OriginalDefinition.ContainingType, godotInputTypes))
         {
             return true;
         }
@@ -168,9 +168,10 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
     }
 
     private static bool IsGodotInputOwner(INamedTypeSymbol? containingType, GodotInputTypeSymbols symbols) =>
-        SymbolAnalysisHelper.DerivesFromOrImplements(containingType, symbols.InputType)
-        || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, symbols.InputEventType)
-        || SymbolAnalysisHelper.DerivesFromOrImplements(containingType, symbols.InputMapType);
+        containingType is not null &&
+        (SymbolEqualityComparer.Default.Equals(containingType, symbols.InputType)
+            || SymbolEqualityComparer.Default.Equals(containingType, symbols.InputEventType)
+            || SymbolEqualityComparer.Default.Equals(containingType, symbols.InputMapType));
 
     private static bool TryExtractStringLiteral(IOperation operation, out string literal, out Location location)
     {

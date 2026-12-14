@@ -82,7 +82,7 @@ public sealed class GodotAnalyzersTests
         var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<GodotControlAnchorAnalyzer>(
             [("GodotStubs.cs", GodotStubs), ("SampleOverlay.cs", source)]);
 
-        Assert.That(diagnostics.Select(static d => d.Id), Is.EqualTo(new[] { AnalyzerDiagnosticIds.BareSetAnchorsPreset }));
+        Assert.That(diagnostics.Select(static d => d.Id), Is.EqualTo((string[])[AnalyzerDiagnosticIds.BareSetAnchorsPreset]));
     }
 
     /// <summary>

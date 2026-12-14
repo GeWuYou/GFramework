@@ -448,17 +448,20 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         var result = new List<GeneratedLayerCategoryGroup>(grouped.Count);
         foreach (var pair in grouped)
         {
-            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var reserved = new HashSet<string>(StringComparer.Ordinal)
+            {
+                pair.Key,
+                "Equals",
+                "GetHashCode",
+                "GetType",
+                "ToString",
+                "ReferenceEquals",
+            };
             var members = new List<GeneratedLayerNameMember>(pair.Value.Count);
             foreach (var item in pair.Value.OrderBy(static x => x.LayerIndex))
             {
                 var baseId = SanitizeIdentifier(item.LayerName, "Layer");
-                var identifier = ResolveUniqueIdentifier(
-                    context,
-                    counts,
-                    item.LayerName,
-                    baseId,
-                    GodotProjectDiagnostics.LayerNameIdentifierCollision);
+                var identifier = ResolveUniqueLayerIdentifier(context, reserved, item.LayerName, baseId);
                 members.Add(new GeneratedLayerNameMember(item.LayerName, identifier, item.LayerIndex));
             }
 
@@ -468,20 +471,69 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         return result;
     }
 
+    private static string ResolveUniqueLayerIdentifier(
+        SourceProductionContext context,
+        HashSet<string> reserved,
+        string originalName,
+        string baseIdentifier)
+    {
+        if (TryReserveLayerTriplet(reserved, baseIdentifier))
+            return baseIdentifier;
+
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{baseIdentifier}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!TryReserveLayerTriplet(reserved, candidate));
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            GodotProjectDiagnostics.LayerNameIdentifierCollision,
+            Location.None,
+            originalName,
+            baseIdentifier));
+
+        return candidate;
+    }
+
+    private static bool TryReserveLayerTriplet(HashSet<string> reserved, string candidate)
+    {
+        var layerConst = candidate + "Layer";
+        var maskConst = candidate + "Mask";
+        if (reserved.Contains(candidate) || reserved.Contains(layerConst) || reserved.Contains(maskConst))
+            return false;
+
+        reserved.Add(candidate);
+        reserved.Add(layerConst);
+        reserved.Add(maskConst);
+        return true;
+    }
+
     private static IReadOnlyList<GeneratedAudioBusMember> CreateAudioBusMembers(
         SourceProductionContext context,
         AudioBusLayoutParseResult busLayout)
     {
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var reserved = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "AudioBuses",
+            "All",
+            "Equals",
+            "GetHashCode",
+            "GetType",
+            "ToString",
+            "ReferenceEquals",
+        };
         var members = new List<GeneratedAudioBusMember>(busLayout.BusNames.Length);
         foreach (var busName in busLayout.BusNames)
         {
             var baseId = SanitizeIdentifier(busName, "Bus");
-            if (string.Equals(baseId, "All", StringComparison.Ordinal))
-                baseId = "AllBus";
-            var identifier = ResolveUniqueIdentifier(
+            if (baseId is "All" or "AudioBuses")
+                baseId += "Bus";
+            var identifier = ResolveUniqueReservedIdentifier(
                 context,
-                counts,
+                reserved,
                 busName,
                 baseId,
                 GodotProjectDiagnostics.AudioBusIdentifierCollision);
@@ -489,6 +541,34 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         }
 
         return members;
+    }
+
+    private static string ResolveUniqueReservedIdentifier(
+        SourceProductionContext context,
+        HashSet<string> reserved,
+        string originalName,
+        string baseIdentifier,
+        DiagnosticDescriptor collisionDiagnostic)
+    {
+        if (reserved.Add(baseIdentifier))
+            return baseIdentifier;
+
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{baseIdentifier}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!reserved.Add(candidate));
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            collisionDiagnostic,
+            Location.None,
+            originalName,
+            baseIdentifier));
+
+        return candidate;
     }
 
     private static string ResolveUniqueIdentifier(

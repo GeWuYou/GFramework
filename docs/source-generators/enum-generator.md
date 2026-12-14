@@ -112,7 +112,7 @@ Namespace: `GFramework.Core.SourceGenerators.Abstractions.Enums`
 | `GenerateToStringFast` | `bool` | `false` | Emits switch-based zero-reflection `ToStringFast()` (deduplicating duplicate constant values by first declared name). |
 | `GenerateTryParseFast` | `bool` | `false` | Emits `TryParseFast(string? / ReadOnlySpan<char>, out TEnum, bool ignoreCase = false)`. |
 | `GenerateIsDefinedFast` | `bool` | `false` | Emits zero-boxing `IsDefinedFast()`. |
-| `GenerateDefinedValues` | `bool` | `false` | Emits cached read-only `GetValues()` (`IReadOnlyList<TEnum>`). |
+| `GenerateDefinedValues` | `bool` | `false` | Emits cached read-only slice `GetValues()` (`ReadOnlySpan<TEnum>`). |
 
 Example opting out of `IsIn`:
 

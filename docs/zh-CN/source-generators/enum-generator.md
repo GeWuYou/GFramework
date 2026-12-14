@@ -112,7 +112,7 @@ namespace MyGame.Gameplay
 | `GenerateToStringFast` | `bool` | `false` | 仅生成基于 `switch` 的零反射 `ToStringFast()`（按首个声明名称去重同值别名）。 |
 | `GenerateTryParseFast` | `bool` | `false` | 仅生成 `TryParseFast(string? / ReadOnlySpan<char>, out TEnum, bool ignoreCase = false)`。 |
 | `GenerateIsDefinedFast` | `bool` | `false` | 仅生成零装箱 `IsDefinedFast()`。 |
-| `GenerateDefinedValues` | `bool` | `false` | 仅生成缓存的只读 `GetValues()`（`IReadOnlyList<TEnum>`）。 |
+| `GenerateDefinedValues` | `bool` | `false` | 仅生成缓存的只读切片 `GetValues()`（`ReadOnlySpan<TEnum>`）。 |
 
 关闭 `IsIn` 的示例：
 

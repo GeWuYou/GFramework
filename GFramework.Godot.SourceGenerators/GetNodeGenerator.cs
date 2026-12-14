@@ -561,13 +561,16 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         Dictionary<string, EquatableArray<string>> hierarchyLookup,
         ref ImmutableArray<DiagnosticInfo>.Builder? builder)
     {
-        if (binding.Path.StartsWith(GodotAbsolutePathPrefix, StringComparison.Ordinal))
+        if (binding.Path.StartsWith(GodotAbsolutePathPrefix, StringComparison.Ordinal) ||
+            string.Equals(binding.Path, ".", StringComparison.Ordinal))
+        {
             return;
+        }
 
         var matchedNode = FindSceneNode(scene, binding.Path);
         if (!matchedNode.HasValue)
         {
-            if (binding.Required)
+            if (binding.Required && !TraversesInstancedSubScene(scene, binding.Path))
             {
                 builder ??= ImmutableArray.CreateBuilder<DiagnosticInfo>();
                 builder.Add(DiagnosticInfo.Create(
@@ -582,6 +585,23 @@ public sealed class GetNodeGenerator : IIncrementalGenerator
         }
 
         ValidateBindingNodeType(binding, matchedNode.Value, scene.FileName, hierarchyLookup, ref builder);
+    }
+
+    private static bool TraversesInstancedSubScene(TscnSceneModel scene, string path)
+    {
+        if (path.StartsWith(GodotUniqueNamePrefix, StringComparison.Ordinal))
+            return false;
+
+        foreach (var node in scene.Nodes)
+        {
+            if (node.IsInstancedScene &&
+                path.StartsWith(node.RelativePath + "/", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static TscnNodeModel? FindSceneNode(TscnSceneModel scene, string path)

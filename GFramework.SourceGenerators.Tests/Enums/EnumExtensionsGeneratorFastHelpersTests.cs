@@ -115,6 +115,41 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         });
     }
 
+    /// <summary>
+    ///     验证包含 C# 关键字成员（如 <c>@default</c>）及 <c>DefinedFast</c> 成员时仍可零错误编译与运行。
+    /// </summary>
+    [Test]
+    public void KeywordMemberAndDefinedFastMember_ShouldCompileAndExecute()
+    {
+        const string source = """
+            using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+            namespace SampleApp
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum KeywordState
+                {
+                    @default = 0,
+                    DefinedFast = 1,
+                }
+
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var name = KeywordState.@default.ToStringFast();
+                        var parsedOk = KeywordStateExtensions.TryParseFast("default", out var parsed) && parsed == KeywordState.@default;
+                        var isDefinedMember = KeywordState.DefinedFast.IsDefinedFast();
+                        return $"{name},{parsedOk},{isDefinedMember},{KeywordStateExtensions.GetValues().Length}";
+                    }
+                }
+            }
+            """;
+
+        var result = CompileAndRunProbe(source);
+        Assert.That(result, Is.EqualTo("default,True,True,2"));
+    }
+
     private static string CompileAndRunProbe(string source)
     {
         _ = CreateDriver(source, out var outputCompilation, out var generatorDiagnostics);
@@ -130,7 +165,7 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         var assembly = Assembly.Load(peStream.ToArray());
         var probeType = assembly.GetType("SampleApp.Probe", throwOnError: true)!;
         var method = probeType.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
-        return (string)method.Invoke(null, null)!;
+        return (string)method.Invoke(obj: null, parameters: null)!;
     }
 
     private static GeneratorDriver CreateDriver(

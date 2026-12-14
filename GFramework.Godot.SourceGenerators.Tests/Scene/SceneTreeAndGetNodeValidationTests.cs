@@ -82,6 +82,11 @@ public sealed class SceneTreeAndGetNodeValidationTests
         unique_name_in_owner = true
         script = ExtResource("2")
 
+        [node name="Owner" type="Label" parent="Card"]
+        unique_name_in_owner = true
+
+        [node name="SubPanel" parent="." instance=ExtResource("3")]
+
         [node name="DirectChild" type="Control" parent="."]
         """;
 
@@ -91,14 +96,22 @@ public sealed class SceneTreeAndGetNodeValidationTests
     [Test]
     public void SceneTree_ShouldResolveUniqueNodesAndCustomScriptType()
     {
-        const string source = """
+        const string customButtonSource = """
+            #nullable enable
+            namespace SampleUi
+            {
+                using Godot;
+                public partial class CustomNavButton : Button { }
+                public partial class HelperButton : Button { }
+            }
+            """;
+
+        const string menuSource = """
             #nullable enable
             namespace SampleUi
             {
                 using GFramework.Godot.SourceGenerators.Abstractions;
                 using Godot;
-
-                public partial class CustomNavButton : Button { }
 
                 [SceneTree]
                 public partial class SampleMenu : Control
@@ -106,28 +119,33 @@ public sealed class SceneTreeAndGetNodeValidationTests
                     public Label GetTitle() => Nodes.TitleLabel;
                     public CustomNavButton GetStart() => Nodes.StartButton;
                     public PanelContainer GetCard() => Nodes.Card;
+                    public Label GetOwnerLabel() => Nodes.Owner;
                 }
             }
             """;
 
-        var result = AdditionalTextGeneratorTestDriver.Run<SceneTreeGenerator>(
-            Stubs + "\n" + source,
-            ("ui/sample_menu.tscn", SampleScene));
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<SceneTreeGenerator>(
+            [("ui/CustomNavButton.cs", customButtonSource), ("ui/SampleMenu.cs", menuSource)],
+            [("ui/sample_menu.tscn", SampleScene)],
+            out var outputCompilation);
 
         Assert.That(result.Diagnostics, Is.Empty);
+        var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
         var map = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
         var generated = map.Values.Single();
         Assert.Multiple(() =>
         {
+            Assert.That(compileIssues, Is.Empty);
             Assert.That(generated, Does.Contain("public global::Godot.Label TitleLabel"));
             Assert.That(generated, Does.Contain("public global::SampleUi.CustomNavButton StartButton"));
+            Assert.That(generated, Does.Contain("public global::Godot.Label Owner"));
             Assert.That(generated, Does.Contain("\"%TitleLabel\""));
             Assert.That(generated, Does.Not.Contain("DirectChild"));
         });
     }
 
     /// <summary>
-    ///     验证 <c>sealed</c> 类上的 <c>[SceneTree]</c> 生成 <c>private</c> 成员（无 CS0628），并兼容子节点的 <c>internal</c> 脚本。
+    ///     验证 <see langword="sealed" /> 类上的 <c>[SceneTree]</c> 生成 <see langword="private" /> 成员（无 CS0628），并兼容子节点的 <see langword="internal" /> 脚本。
     /// </summary>
     [Test]
     public void SceneTree_SealedClassAndInternalChildScript_ShouldCompileCleanly()
@@ -149,14 +167,17 @@ public sealed class SceneTreeAndGetNodeValidationTests
             }
             """;
 
-        var result = AdditionalTextGeneratorTestDriver.Run<SceneTreeGenerator>(
-            Stubs + "\n" + source,
-            ("ui/sample_menu.tscn", SampleScene));
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<SceneTreeGenerator>(
+            [("ui/SampleMenu.cs", source)],
+            [("ui/sample_menu.tscn", SampleScene)],
+            out var outputCompilation);
 
         Assert.That(result.Diagnostics, Is.Empty);
+        var compileIssues = outputCompilation.GetDiagnostics().Where(static d => d.Severity >= DiagnosticSeverity.Warning).ToArray();
         var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result).Values.Single();
         Assert.Multiple(() =>
         {
+            Assert.That(compileIssues, Is.Empty);
             Assert.That(generated, Does.Contain("private SceneTreeNodes Nodes"));
             Assert.That(generated, Does.Contain("private sealed class SceneTreeNodes"));
             Assert.That(generated, Does.Not.Contain("protected sealed class SceneTreeNodes"));
@@ -210,6 +231,12 @@ public sealed class SceneTreeAndGetNodeValidationTests
 
                     [GetNode("%TitleLabel")]
                     private Button _wrongType = null!;
+
+                    [GetNode(".")]
+                    private Control _selfRoot = null!;
+
+                    [GetNode("SubPanel/InnerLabel")]
+                    private Label _instancedChild = null!;
                 }
             }
             """;
@@ -219,17 +246,20 @@ public sealed class SceneTreeAndGetNodeValidationTests
             ("ui/sample_menu.tscn", SampleScene));
 
         var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result).Values.Single();
+        var missingDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_007", StringComparison.Ordinal)).ToArray();
         var diagIds = result.Diagnostics.Select(static d => d.Id).ToArray();
         Assert.Multiple(() =>
         {
             Assert.That(generated, Does.Contain("_missingOptional = GetNodeOrNull<global::Godot.Button>(\"%MissingOptional\")"));
-            Assert.That(diagIds, Does.Contain("GF_Godot_GetNode_007"));
+            Assert.That(missingDiags.Length, Is.EqualTo(1));
+            Assert.That(missingDiags[0].GetMessage(), Does.Contain("_missingRequired"));
             Assert.That(diagIds, Does.Contain("GF_Godot_GetNode_008"));
         });
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotProjectMetadataGenerator" /> 生成 <c>LayerNames</c> 与 <c>AudioBuses</c>。
+    ///     验证 <see cref="GodotProjectMetadataGenerator" /> 生成 <c>LayerNames</c> 与 <c>AudioBuses</c>，
+    ///     并正确规避派生成员后缀及封闭类型名冲突。
     /// </summary>
     [Test]
     public void ProjectMetadata_ShouldEmitLayerNamesAndAudioBuses()
@@ -237,7 +267,9 @@ public sealed class SceneTreeAndGetNodeValidationTests
         const string projectGodot = """
             [layer_names]
             2d_physics/layer_1="World"
+            2d_physics/layer_2="WorldLayer"
             2d_physics/layer_3="Hazard"
+            2d_physics/layer_4="Physics2D"
             """;
 
         const string busLayout = """
@@ -246,17 +278,19 @@ public sealed class SceneTreeAndGetNodeValidationTests
             [resource]
             bus/1/name = &"Music"
             bus/2/name = &"SFX"
+            bus/3/name = &"AudioBuses"
             """;
 
-        var result = AdditionalTextGeneratorTestDriver.Run<GodotProjectMetadataGenerator>(
-            Stubs,
-            ("project.godot", projectGodot),
-            ("default_bus_layout.tres", busLayout));
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotProjectMetadataGenerator>(
+            [("Dummy.cs", "namespace SampleUi { public sealed class Dummy { } }")],
+            [("project.godot", projectGodot), ("default_bus_layout.tres", busLayout)],
+            out var outputCompilation);
 
-        Assert.That(result.Diagnostics, Is.Empty);
+        var compileErrors = outputCompilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
         var map = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
         Assert.Multiple(() =>
         {
+            Assert.That(compileErrors, Is.Empty);
             Assert.That(map["GFramework_Godot_Generated_LayerNames.g.cs"], Does.Contain("public const string World = \"World\";"));
             Assert.That(map["GFramework_Godot_Generated_LayerNames.g.cs"], Does.Contain("public const uint HazardMask = 4u;"));
             Assert.That(map["GFramework_Godot_Generated_AudioBuses.g.cs"], Does.Contain("public const string Master = \"Master\";"));

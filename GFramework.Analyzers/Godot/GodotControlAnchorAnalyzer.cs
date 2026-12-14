@@ -62,7 +62,7 @@ public sealed class GodotControlAnchorAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!SymbolAnalysisHelper.DerivesFromOrImplements(invocation.TargetMethod.ContainingType, controlSymbol))
+        if (!SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.OriginalDefinition.ContainingType, controlSymbol))
         {
             return;
         }

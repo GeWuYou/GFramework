@@ -83,7 +83,7 @@ public static class GodotDevScriptRunner
                 viewport,
                 command,
                 options,
-                stepCts.Token).ConfigureAwait(true);
+                stepCts.Token).WaitAsync(stepCts.Token).ConfigureAwait(true);
             watch.Stop();
             var result = new GodotDevScriptStepResult(
                 command.Index,
@@ -188,7 +188,9 @@ public static class GodotDevScriptRunner
         }
 
         var jsonPath = Path.GetFullPath(positional[0]);
-        var imagePath = positional.Length == 2 ? Path.GetFullPath(positional[1]) : jsonPath;
+        var imagePath = positional.Length == 2
+            ? Path.GetFullPath(positional[1])
+            : string.Create(CultureInfo.InvariantCulture, $"step_{command.Index:D2}_viewport.png");
         if (positional.Length == 2)
         {
             await GodotAcceptance.CaptureAsync(viewport, imagePath, cancellationToken).ConfigureAwait(true);
@@ -205,7 +207,7 @@ public static class GodotDevScriptRunner
         var warnings = entry.Issues.Count - errors;
         var summary = string.Create(CultureInfo.InvariantCulture, $"UI audit saved (errors={errors}, warnings={warnings}).");
         return strict && errors > 0
-            ? new GodotDevCommandResult(false, summary, jsonPath)
+            ? new GodotDevCommandResult(Succeeded: false, summary, jsonPath)
             : GodotDevCommandResult.Ok(summary, jsonPath);
     }
 
