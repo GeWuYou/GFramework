@@ -99,7 +99,7 @@ public interface IPeerTransport<TEnvelope> : IDisposable
     event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed;
 
     /// <summary>
-    ///     当单个出站报文编码失败或被底层传输拒绝发送时触发，避免直接以未处理异常打断宿主轮询主循环。
+    ///     当单个出站报文因 <see cref="IPacketCodec{TEnvelope}.TryEncode" /> 返回 <see langword="false" /> 而编码失败，或被底层传输拒绝发送时触发，避免因报文超限等常见失败直接打断宿主轮询主循环。
     /// </summary>
     /// <remarks>
     ///     与入站和连接生命周期回调不同，该事件可在调用 <see cref="Send" /> 期间、于 <see cref="Send" /> 返回前同步触发（即使未调用 <see cref="Poll" />）。
@@ -117,7 +117,7 @@ public interface IPeerTransport<TEnvelope> : IDisposable
     ///     <see cref="NetworkingConstants.BroadcastPeerId" /> 时向所有已连接对等体广播。
     /// </summary>
     /// <remarks>
-    ///     当编码失败或底层传输拒绝发送时，实现不应抛出未处理异常，而应在返回前同步触发 <see cref="PacketSendFailed" />。
+    ///     当 <see cref="IPacketCodec{TEnvelope}.TryEncode" /> 返回 <see langword="false" />（例如载荷为空或超过上限）或底层传输拒绝发送时，实现不应抛出未处理异常，而应在返回前同步触发 <see cref="PacketSendFailed" />；但自定义编码器主动抛出的其他异常仍可能直接向上传播。
     /// </remarks>
     /// <param name="envelope">待发送的协议信封。</param>
     /// <param name="targetPeerId">目标对等体标识；客户端模式忽略该值并固定发往主机。</param>
