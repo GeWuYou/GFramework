@@ -462,7 +462,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
                 player.Play();
                 OnVoiceDispatched(player, request with
                 {
-                    Pan = pan
+                    Pan = pan,
                 });
             }
         }
