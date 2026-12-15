@@ -9,7 +9,7 @@ using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Content;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using RuntimeJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GFramework.Game.Tests.Data;
@@ -67,7 +67,7 @@ public sealed class ContentSaveTests
         var document = new SaveDocument
         {
             GameId = "test",
-            Game = new SaveDataBlock { Version = 2, Data = JObject.Parse("""{"ArenaId":"base:arena","Value":7}""") },
+            Game = new SaveDataBlock { Version = 2, Data = JsonNode.Parse("""{"ArenaId":"base:arena","Value":7}""")!.AsObject() },
         };
         await _storage.WriteSnapshotAsync("saves/slot_1/save", _codec.Encode(document));
         var repository = CreateRepository(() => CreateCatalog(includeMod: false), static (candidate, report, _) =>
@@ -152,12 +152,12 @@ public sealed class ContentSaveTests
         {
             GameId = "test",
             Content = CreateCatalog(includeMod: true).Snapshot,
-            Game = new SaveDataBlock { Version = 1, Data = JObject.Parse("""{"OldArena":"extra:arena","Value":4}""") },
+            Game = new SaveDataBlock { Version = 1, Data = JsonNode.Parse("""{"OldArena":"extra:arena","Value":4}""")!.AsObject() },
         };
         await _storage.WriteSnapshotAsync("saves/slot_1/save", _codec.Encode(source));
         var step = new SaveMigrationStep(1, 2, "Rename arena", (block, _) =>
         {
-            block.Data["ArenaId"] = block.Data["OldArena"];
+            block.Data["ArenaId"] = block.Data["OldArena"]?.DeepClone();
             block.Data.Remove("OldArena");
             block.Version = 2;
             return Task.FromResult(block);
@@ -181,9 +181,9 @@ public sealed class ContentSaveTests
         {
             GameId = "test",
             Content = CreateCatalog(includeMod: true).Snapshot,
-            Game = new SaveDataBlock { Version = 2, Data = JObject.Parse("""{"ArenaId":"extra:arena","Value":7}""") },
+            Game = new SaveDataBlock { Version = 2, Data = JsonNode.Parse("""{"ArenaId":"extra:arena","Value":7}""")!.AsObject() },
         };
-        document.Mods["extra"] = new SaveDataBlock { Version = 9, Data = JObject.Parse("""{"UnknownProgress":123}""") };
+        document.Mods["extra"] = new SaveDataBlock { Version = 9, Data = JsonNode.Parse("""{"UnknownProgress":123}""")!.AsObject() };
         await _storage.WriteSnapshotAsync("saves/slot_1/save", _codec.Encode(document));
         var repository = CreateRepository(() => CreateCatalog(includeMod: false), static (candidate, _, _) =>
         {
@@ -277,7 +277,7 @@ public sealed class ContentSaveTests
             Content = new ContentSaveOptions
             {
                 CurrentCatalog = catalog,
-                EnumerateReferences = static data => [new ContentReference("arenas", new ContentId(data.Game.Data["ArenaId"]!.Value<string>()!))],
+                EnumerateReferences = static data => [new ContentReference("arenas", new ContentId(data.Game.Data["ArenaId"]!.GetValue<string>()!))],
                 RecoverAsync = recover,
             },
             Validate = static data => { if (data.Value < 0) throw new InvalidOperationException("Invalid negative business value."); },

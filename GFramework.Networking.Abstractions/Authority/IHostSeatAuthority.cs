@@ -233,4 +233,49 @@ public interface IHostSeatAuthority
     /// <param name="activeSeatsOnly">为 <see langword="true" /> 且已开局时仅返回本局生效席位，否则返回 1..MaxSeats 全部席位。</param>
     /// <returns>按席位升序排列的只读名册。</returns>
     IReadOnlyList<HostSeatRosterEntry> BuildRoster(bool activeSeatsOnly = false);
+
+    /// <summary>
+    ///     在开局前将当前在线的远程席位紧缩到连续最低席位编号（<c>2..N</c>），并同步迁移对应席位元数据；
+    ///     已开局或无需移动时返回空映射。
+    /// </summary>
+    /// <returns>发生变动的旧席位到新席位映射字典。</returns>
+    IReadOnlyDictionary<int, int> CompactLobbySeats();
+
+    /// <summary>
+    ///     为指定席位写入或覆盖键值展示元数据（例如昵称、准备状态、职业标识）。
+    /// </summary>
+    /// <param name="seat">1 起始席位编号。</param>
+    /// <param name="key">非空元数据键。</param>
+    /// <param name="value">元数据值。</param>
+    void SetSeatMetadata(int seat, string key, string value);
+
+    /// <summary>
+    ///     查询指定席位的元数据键值。
+    /// </summary>
+    /// <param name="seat">1 起始席位编号。</param>
+    /// <param name="key">元数据键。</param>
+    /// <param name="value">命中时输出对应值，未命中输出空字符串。</param>
+    /// <returns>存在该键返回 <see langword="true" />。</returns>
+    bool TryGetSeatMetadata(int seat, string key, out string value);
+
+    /// <summary>
+    ///     获取指定席位全部元数据的只读快照副本。
+    /// </summary>
+    /// <param name="seat">1 起始席位编号。</param>
+    /// <returns>元数据只读字典快照。</returns>
+    IReadOnlyDictionary<string, string> GetSeatMetadataSnapshot(int seat);
+
+    /// <summary>
+    ///     移除指定席位的单个元数据键。
+    /// </summary>
+    /// <param name="seat">1 起始席位编号。</param>
+    /// <param name="key">元数据键。</param>
+    /// <returns>成功移除返回 <see langword="true" />。</returns>
+    bool RemoveSeatMetadata(int seat, string key);
+
+    /// <summary>
+    ///     清空指定席位的全部元数据。
+    /// </summary>
+    /// <param name="seat">1 起始席位编号。</param>
+    void ClearSeatMetadata(int seat);
 }

@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using DodgeTheCreeps.Content;
 using GFramework.Game.Abstractions.Content;
 using Godot;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace DodgeTheCreeps;
 
@@ -72,10 +72,10 @@ public partial class DodgeApp
     {
         var directory = Path.Combine(ProjectSettings.GlobalizePath(dataRoot + "/content/installed"), "review-removal");
         Directory.CreateDirectory(directory);
-        var manifest = JObject.Parse(Godot.FileAccess.GetFileAsString("res://content_sources/slow/content-pack.json"));
+        var manifest = JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://content_sources/slow/content-pack.json"))!.AsObject();
         manifest["id"] = "review-removal";
         manifest["name"] = "Required row removal probe";
-        await File.WriteAllTextAsync(Path.Combine(directory, "content-pack.json"), manifest.ToString(Newtonsoft.Json.Formatting.None), cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
+        await File.WriteAllTextAsync(Path.Combine(directory, "content-pack.json"), manifest.ToJsonString(), cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
         var patch = $"- op: remove\n  table: {table}\n  id: {row}\n";
         if (string.Equals(table, "enemies", StringComparison.Ordinal))
         {

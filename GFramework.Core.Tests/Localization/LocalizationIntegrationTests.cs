@@ -53,6 +53,9 @@ public class LocalizationIntegrationTests
                                                                 {
                                                                   "game.title": "My Game",
                                                                   "ui.message.welcome": "Welcome, {playerName}!",
+                                                                  "ui.banner": "Wave {0}: {1}",
+                                                                  "unit.one": "{0} unit",
+                                                                  "unit.many": "{0} units",
                                                                   "status.health": "Health: {current}/{max}",
                                                                   "status.gold": "Gold: {gold:compact}",
                                                                   "status.damage": "Damage: {damage:compact:maxDecimals=2}",
@@ -65,6 +68,9 @@ public class LocalizationIntegrationTests
                                                                 {
                                                                   "game.title": "我的游戏",
                                                                   "ui.message.welcome": "欢迎, {playerName}!",
+                                                                  "ui.banner": "波次 {0}：{1}",
+                                                                  "unit.one": "{0} 个单位",
+                                                                  "unit.many": "{0} 个单位",
                                                                   "status.health": "生命值: {current}/{max}",
                                                                   "status.gold": "金币: {gold:compact}",
                                                                   "status.damage": "伤害: {damage:compact:maxDecimals=2}",
@@ -97,14 +103,37 @@ public class LocalizationIntegrationTests
     }
 
     [Test]
-    public void SetLanguage_ShouldSwitchToChineseText()
+    public void SetLocale_ShouldSwitchToChineseText()
     {
         // Act
-        _manager!.SetLanguage("zhs");
+        var changed = _manager!.SetLocale("zhs");
         var title = _manager.GetText("common", "game.title");
 
         // Assert
+        Assert.That(changed, Is.True);
         Assert.That(title, Is.EqualTo("我的游戏"));
+    }
+
+    [Test]
+    public void UnifiedService_ShouldResolveFlatKeysLocalizedMessagesAndPlurals()
+    {
+        var manager = _manager!;
+        var message = LocalizedMessage.Of(
+            "common.ui.banner",
+            LocalizedMessageArg.FromInteger(4),
+            LocalizedMessageArg.FromMessage(LocalizedMessage.From("common.game.title")));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manager, Is.InstanceOf<ILocalizationService>());
+            Assert.That(manager.Get("common.game.title"), Is.EqualTo("My Game"));
+            Assert.That(manager.Get(message), Is.EqualTo("Wave 4: My Game"));
+            Assert.That(manager.GetPlural("common.unit.one", "common.unit.many", 1, 1), Is.EqualTo("1 unit"));
+            Assert.That(manager.GetPlural("common.unit.one", "common.unit.many", 3, 3), Is.EqualTo("3 units"));
+            Assert.That(manager.TryGet("common.game.title", out var text), Is.True);
+            Assert.That(text, Is.EqualTo("My Game"));
+            Assert.That(manager.TryGet("common.missing", out _), Is.False);
+        });
     }
 
     [Test]
@@ -161,31 +190,30 @@ public class LocalizationIntegrationTests
     }
 
     [Test]
-    public void LanguageChange_ShouldTriggerCallback()
+    public void LocaleChange_ShouldTriggerEvent()
     {
         // Arrange
-        var callbackTriggered = false;
-        var newLanguage = string.Empty;
-
-        _manager!.SubscribeToLanguageChange(lang =>
-        {
-            callbackTriggered = true;
-            newLanguage = lang;
-        });
+        LocaleChangedEventArgs? captured = null;
+        _manager!.LocaleChanged += (_, args) => captured = args;
 
         // Act
-        _manager.SetLanguage("zhs");
+        var changed = _manager.SetLocale("zhs");
 
         // Assert
-        Assert.That(callbackTriggered, Is.True);
-        Assert.That(newLanguage, Is.EqualTo("zhs"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(changed, Is.True);
+            Assert.That(captured, Is.Not.Null);
+            Assert.That(captured!.PreviousLocale, Is.EqualTo("eng"));
+            Assert.That(captured.CurrentLocale, Is.EqualTo("zhs"));
+        });
     }
 
     [Test]
-    public void AvailableLanguages_ShouldContainBothLanguages()
+    public void AvailableLocales_ShouldContainBothLanguages()
     {
         // Act
-        var languages = _manager!.AvailableLanguages;
+        var languages = _manager!.AvailableLocales;
 
         // Assert
         Assert.That(languages, Contains.Item("eng"));
@@ -196,13 +224,13 @@ public class LocalizationIntegrationTests
     [TestCase("..\\escape")]
     [TestCase("a/b")]
     [TestCase("/etc")]
-    public void SetLanguage_WithPathTraversalCode_ShouldThrowArgumentException(string invalidCode)
+    public void SetLocale_WithPathTraversalCode_ShouldThrowArgumentException(string invalidCode)
     {
-        Assert.Throws<ArgumentException>(() => _manager!.SetLanguage(invalidCode));
+        Assert.Throws<ArgumentException>(() => _manager!.SetLocale(invalidCode));
     }
 
     [Test]
-    public void SetLanguage_WhenTargetLanguageLacksTableFile_ShouldFallbackToFallbackLanguageTable()
+    public void SetLocale_WhenTargetLanguageLacksTableFile_ShouldFallbackToFallbackLanguageTable()
     {
         var engExtraPath = Path.Combine(_testDataPath, "eng", "extra.json");
         File.WriteAllText(engExtraPath, """
@@ -222,7 +250,7 @@ public class LocalizationIntegrationTests
         var manager = new LocalizationManager(config);
         manager.Initialize();
 
-        manager.SetLanguage("zhs");
+        manager.SetLocale("zhs");
 
         Assert.Multiple(() =>
         {

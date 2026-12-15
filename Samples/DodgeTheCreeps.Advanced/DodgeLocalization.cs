@@ -45,7 +45,7 @@ internal sealed partial class DodgeLocalization : IDisposable, IAsyncDisposable
     private LocalizationManager? _manager;
 
     /// <summary>Gets the effective supported locale, independent of an unsaved settings draft.</summary>
-    internal string CurrentLanguage => _manager?.CurrentLanguage ?? "en";
+    internal string CurrentLanguage => _manager?.CurrentLocale ?? "en";
 
     /// <summary>Gets whether the currently effective UI uses Simplified Chinese.</summary>
     internal bool IsChinese => string.Equals(CurrentLanguage, "zh-CN", StringComparison.Ordinal);
@@ -104,7 +104,7 @@ internal sealed partial class DodgeLocalization : IDisposable, IAsyncDisposable
     {
         var normalized = Normalize(language);
         TranslationServer.SetLocale(Map.ResolveGodotLocale(normalized));
-        Manager.SetLanguage(Map.ResolveFrameworkLanguage(normalized));
+        _ = Manager.SetLocale(Map.ResolveFrameworkLanguage(normalized));
     }
 
     /// <summary>Formats a named translation through the existing framework localization string capability.</summary>
@@ -119,15 +119,15 @@ internal sealed partial class DodgeLocalization : IDisposable, IAsyncDisposable
     /// <param name="refresh">Godot-thread text/theme refresh.</param>
     internal void Bind(Node owner, Action refresh)
     {
-        void Changed(string _)
+        void Changed(object? _, LocaleChangedEventArgs __)
         {
             if (GodotObject.IsInstanceValid(owner) && !owner.IsQueuedForDeletion())
                 refresh();
             else
-                Manager.UnsubscribeFromLanguageChange(Changed);
+                Manager.LocaleChanged -= Changed;
         }
-        Manager.SubscribeToLanguageChange(Changed);
-        owner.TreeExiting += () => Manager.UnsubscribeFromLanguageChange(Changed);
+        Manager.LocaleChanged += Changed;
+        owner.TreeExiting += () => Manager.LocaleChanged -= Changed;
         refresh();
     }
 

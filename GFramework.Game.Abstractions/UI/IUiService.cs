@@ -35,6 +35,17 @@ public interface IUiService : IAsyncDisposable
     /// <param name="cancellationToken">Cancellation of admission and preparation.</param>
     /// <returns>Operation outcome and window identity.</returns>
     Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken = default);
+    /// <summary>
+    ///     Shows an independent window with optional per-open presentation overrides (layer, modality, pause, back behavior).
+    /// </summary>
+    /// <typeparam name="TArgs">Opening argument type.</typeparam>
+    /// <param name="route">Registered window or flexible-presentation route definition.</param>
+    /// <param name="args">Factory arguments.</param>
+    /// <param name="openOptions">Optional per-open presentation overrides.</param>
+    /// <param name="cancellationToken">Cancellation of admission and preparation.</param>
+    /// <returns>Operation outcome and window identity.</returns>
+    Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions,
+        CancellationToken cancellationToken = default);
     /// <summary>Shows a dialog and waits outside the mutation queue until it closes.</summary>
     /// <typeparam name="TArgs">Opening argument type.</typeparam>
     /// <typeparam name="TResult">Business result type.</typeparam>

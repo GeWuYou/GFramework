@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.IO;
+using GFramework.Godot.Extensions;
 using FileAccess = Godot.FileAccess;
 
 namespace GFramework.Godot.Config;

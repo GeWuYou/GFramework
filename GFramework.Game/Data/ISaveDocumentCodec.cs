@@ -1,8 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using GFramework.Game.Abstractions.Storage;
-using Newtonsoft.Json.Linq;
 
 namespace GFramework.Game.Data;
 
@@ -23,11 +23,11 @@ public interface ISaveDocumentCodec
     /// <typeparam name="T">DTO type.</typeparam>
     /// <param name="data">DTO to encode.</param>
     /// <returns>A newly owned JSON object.</returns>
-    JObject SerializeData<T>(T data) where T : class;
+    JsonObject SerializeData<T>(T data) where T : class;
 
     /// <summary>Constructs the current DTO only after document transformations have succeeded.</summary>
     /// <typeparam name="T">Current DTO type.</typeparam>
     /// <param name="data">Current-schema plain data.</param>
     /// <returns>A newly constructed DTO.</returns>
-    T DeserializeData<T>(JObject data) where T : class;
+    T DeserializeData<T>(JsonObject data) where T : class;
 }

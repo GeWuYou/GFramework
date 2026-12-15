@@ -99,7 +99,7 @@ flowchart TD
 | --- | --- | --- |
 | 引用计数资源租约 | [资源租约管理](./resource.md) | `IResourceManager`、`IResourceHandle<T>`、`IResourceLoader<T>` |
 | 可复用对象生命周期池 | [对象池](./pool.md) | `IObjectPoolSystem`、`IPoolableObject` |
-| 多表格式化文本本地化 | [游戏文本本地化](./localization.md) | `ILocalizationManager`、`ILocalizationTable` |
+| 多表格式化文本本地化 | [游戏文本本地化](./localization.md) | `ILocalizationService`、`ITableLocalizationService`、`ILocalizationTable` |
 | 标准结构化日志接入 | [应用日志](./logging.md) | `ILogger<T>`、`ILoggerFactory`、`LoggerProperties` |
 | 应用配置加载 | [应用配置](./configuration.md) | 配置工具 |
 | 宿主与运行环境信息 | [宿主环境](./environment.md) | 环境工具 |

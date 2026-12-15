@@ -19,6 +19,8 @@ namespace GFramework.Godot.Setting;
 public class GodotGraphicsSettings : IResetApplyAbleSettings
 {
     private readonly ISettingsModel? _model;
+    private readonly Func<GraphicsSettings>? _dataProvider;
+    private readonly Action? _resetAction;
     private readonly IGodotDisplayBackend _backend;
 
     private readonly GodotGraphicsSettingsOptions? _options;
@@ -32,6 +34,15 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     private Vector2I _savedWindowedPosition;
     private Vector2I _savedWindowedSize;
 
+    /// <summary>
+    ///     获取已实际提交原生窗口模式或窗口几何变更的累计次数（便于诊断与测试断言幂等性）。
+    /// </summary>
+    public int GeometryApplyCount
+    {
+        get;
+        private set;
+    }
+
     /// <summary>对已有显示配置使用同一窗口策略，不改变其文档格式。每个窗口应复用一个应用器。</summary>
     /// <param name="data">由宿主持有和持久化的可变设置。</param>
     /// <param name="options">缩放、窗口守卫与通知选项。</param>
@@ -39,6 +50,30 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// <exception cref="ArgumentNullException">配置为空。</exception>
     public static GodotGraphicsSettings ForData(GraphicsSettings data, GodotGraphicsSettingsOptions? options = null)
         => new(data, new GodotDisplayServerBackend(options?.TargetWindow), options);
+
+    /// <summary>
+    ///     使用自定义适配委托创建图形设置应用器，允许宿主将自有显示设置 DTO 直接投影为 <see cref="GraphicsSettings" /> 而无需维护影子副本。
+    /// </summary>
+    /// <param name="dataProvider">每次应用时读取最新显示配置的委托。</param>
+    /// <param name="resetAction">可选重置回调；调用 <see cref="Reset" /> 时执行。</param>
+    /// <param name="options">可选的缩放、窗口守卫与通知选项。</param>
+    /// <returns>图形设置应用器实例。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="dataProvider" /> 为空时抛出。</exception>
+    public static GodotGraphicsSettings ForAdapter(
+        Func<GraphicsSettings> dataProvider,
+        Action? resetAction = null,
+        GodotGraphicsSettingsOptions? options = null)
+        => new(dataProvider, resetAction, new GodotDisplayServerBackend(options?.TargetWindow), options);
+
+    /// <summary>
+    ///     使用可替换的显示后端创建自定义适配图形设置应用器（用于单元测试）。
+    /// </summary>
+    internal static GodotGraphicsSettings ForAdapter(
+        Func<GraphicsSettings> dataProvider,
+        IGodotDisplayBackend backend,
+        Action? resetAction = null,
+        GodotGraphicsSettingsOptions? options = null)
+        => new(dataProvider, resetAction, backend, options);
 
     /// <summary>
     ///     使用可替换的显示后端创建独立图形设置应用器（用于单元测试）。
@@ -62,6 +97,19 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         Data = data ?? throw new ArgumentNullException(nameof(data));
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
         _options = options;
+    }
+
+    private GodotGraphicsSettings(
+        Func<GraphicsSettings> dataProvider,
+        Action? resetAction,
+        IGodotDisplayBackend backend,
+        GodotGraphicsSettingsOptions? options)
+    {
+        _dataProvider = dataProvider ?? throw new ArgumentNullException(nameof(dataProvider));
+        _resetAction = resetAction;
+        _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        _options = options;
+        Data = _dataProvider() ?? throw new InvalidOperationException("Graphics settings adapter returned null.");
     }
 
 
@@ -127,6 +175,51 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     public void Apply() => ApplyWindowSettings();
 
     /// <summary>
+    ///     清除已缓存的窗口几何与恢复快照状态，使下一次 <see cref="Apply()" /> 强制重新应用窗口模式与分辨率。
+    /// </summary>
+    public void InvalidateGeometryCache()
+    {
+        _hasAppliedWindowGeometry = false;
+        _hasSavedWindowedGeometry = false;
+        _hasPendingRestoredWindowedGeometry = false;
+    }
+
+    /// <summary>
+    ///     仅应用不触及原生窗口几何的显示参数（帧率上限、垂直同步与 UI 内容缩放/通知回调），
+    ///     适用于设置页仅调整帧率、垂直同步或缩放倍率时避免触发窗口重排。
+    /// </summary>
+    public void ApplyNonGeometry()
+    {
+        var settings = ResolveCurrentSettings();
+        var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
+        if (settings.MaxFps is { } maxFps)
+        {
+            _backend.SetMaxFps(Math.Max(0, maxFps));
+        }
+
+        var skipGeometry = _options?.SkipWindowGeometry == true;
+        if (skipGeometry || _backend.IsHeadless() || _backend.IsEmbeddedWindow())
+        {
+            if ((skipGeometry && _options?.ApplyScaleWhenSkippingGeometry == true) ||
+                (!skipGeometry && _options?.ApplyScaleInEmbeddedWindow == true && _backend.IsEmbeddedWindow()))
+            {
+                ApplyUiScaleAndNotify(settings, requestedSize);
+            }
+
+            return;
+        }
+
+        if (settings.VSync is { } vsync)
+        {
+            _backend.SetVsyncMode(vsync
+                ? DisplayServer.VSyncMode.Enabled
+                : DisplayServer.VSyncMode.Disabled);
+        }
+
+        ApplyUiScaleAndNotify(settings, requestedSize);
+    }
+
+    /// <summary>
     ///     根据当前屏幕下标、主屏下标与可用屏幕总数解析安全的屏幕索引；无可用屏幕时返回 <c>-1</c>。
     /// </summary>
     /// <param name="currentScreen">窗口当前所在屏幕下标。</param>
@@ -165,9 +258,19 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         _ => DisplayServer.WindowMode.Windowed,
     };
 
+    private GraphicsSettings ResolveCurrentSettings()
+    {
+        if (_dataProvider is not null)
+        {
+            return _dataProvider() ?? throw new InvalidOperationException("Graphics settings adapter returned null.");
+        }
+
+        return _model?.GetData<GraphicsSettings>() ?? (GraphicsSettings)Data;
+    }
+
     private void ApplyWindowSettings()
     {
-        var settings = _model?.GetData<GraphicsSettings>() ?? (GraphicsSettings)Data;
+        var settings = ResolveCurrentSettings();
         var requestedSize = new Vector2I(settings.ResolutionWidth, settings.ResolutionHeight);
 
         if (settings.MaxFps is { } maxFps)
@@ -179,7 +282,8 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         var skipGeometry = _options?.SkipWindowGeometry == true;
         if (skipGeometry || _backend.IsHeadless() || _backend.IsEmbeddedWindow())
         {
-            if (!skipGeometry && _options?.ApplyScaleInEmbeddedWindow == true && _backend.IsEmbeddedWindow())
+            if ((skipGeometry && _options?.ApplyScaleWhenSkippingGeometry == true) ||
+                (!skipGeometry && _options?.ApplyScaleInEmbeddedWindow == true && _backend.IsEmbeddedWindow()))
             {
                 ApplyUiScaleAndNotify(settings, requestedSize);
             }
@@ -215,7 +319,14 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
     /// </summary>
     public void Reset()
     {
-        (_model?.GetData<GraphicsSettings>() ?? (GraphicsSettings)Data).Reset();
+        InvalidateGeometryCache();
+        if (_resetAction is not null)
+        {
+            _resetAction();
+            return;
+        }
+
+        ResolveCurrentSettings().Reset();
     }
 
     /// <summary>
@@ -253,6 +364,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             // Godot 4 的 WindowMode.Fullscreen 已是原生无边框全屏；切入全屏时不再调用 WindowFlags.Borderless，
             // 以避免在 Windows DisplayServer 上触发多余窗口样式刷新与越界屏幕索引查询。
             _backend.SetWindowMode(targetMode);
+            GeometryApplyCount++;
         }
 
         _hasAppliedWindowGeometry = true;
@@ -280,6 +392,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
         if (shouldRestoreSavedGeometry)
         {
             var restoredCleanly = RestoreSavedWindowedGeometry(screenCount);
+            GeometryApplyCount++;
 
             // 窗口几何快照仅生效一次，避免外部代码绕过应用器切全屏后再回放过期位置和尺寸；
             // 若因可用区暂时为空未能完成夹取适配，则保留为待重试恢复目标，直至适配成功或设置变更。
@@ -308,6 +421,7 @@ public class GodotGraphicsSettings : IResetApplyAbleSettings
             || _lastAppliedResolution != requestedSize)
         {
             geometryCommitted = ApplyCenteredWindowedGeometry(requestedSize, screenCount);
+            GeometryApplyCount++;
         }
 
         _hasAppliedWindowGeometry = geometryCommitted;

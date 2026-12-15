@@ -11,9 +11,17 @@ using System.IO;
 namespace GFramework.Godot.Testing;
 
 /// <summary>显式选择隔离验收环境，宿主保留场景断言与成功标记。</summary>
-public sealed class GodotAcceptance
+public sealed class GodotAcceptance : IAcceptanceContext
 {
+    private static readonly AcceptanceFlagSpec[] BuiltInSpecs =
+    [
+        new("--smoke", RequiresValue: false, TriggersIsolation: true),
+        new("--capture", RequiresValue: false, TriggersIsolation: true),
+        new("--capture-dir", RequiresValue: true, TriggersIsolation: true),
+    ];
+
     private readonly string[] _arguments;
+    private readonly string[] _additionalFlags;
 
     /// <summary>读取用户参数，附加触发器用于特定工程的测试模式。</summary>
     /// <param name="arguments">宿主用户参数。</param>
@@ -24,13 +32,88 @@ public sealed class GodotAcceptance
         ArgumentNullException.ThrowIfNull(arguments);
         ArgumentNullException.ThrowIfNull(additionalFlags);
         _arguments = (string[])arguments.Clone();
-        IsIsolated = Has("--smoke") || Has("--capture") || Has("--capture-dir") || additionalFlags.Any(Has);
+        _additionalFlags = (string[])additionalFlags.Clone();
+        IsIsolated = Has("--smoke") || Has("--capture") || Has("--capture-dir") || _additionalFlags.Any(Has);
     }
 
     /// <summary>是否启用内存存档与静音。</summary>
     public bool IsIsolated
     {
         get;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> Arguments => _arguments;
+
+    /// <inheritdoc />
+    public AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs = null)
+    {
+        var lookup = BuildSpecLookup(specs);
+        var errors = new List<string>();
+        for (var i = 0; i < _arguments.Length; i++)
+        {
+            var token = _arguments[i];
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                continue;
+            }
+
+            if (!token.StartsWith("--", StringComparison.Ordinal))
+            {
+                errors.Add($"Unexpected positional argument '{token}'.");
+                continue;
+            }
+
+            if (!lookup.TryGetValue(token, out var spec))
+            {
+                errors.Add($"Unknown acceptance flag '{token}'.");
+                continue;
+            }
+
+            if (spec.RequiresValue)
+            {
+                if (i + 1 >= _arguments.Length || _arguments[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    errors.Add($"Flag '{token}' requires a value.");
+                }
+                else
+                {
+                    i++;
+                }
+            }
+        }
+
+        return new AcceptanceValidationResult(errors.Count == 0, errors);
+    }
+
+    private Dictionary<string, AcceptanceFlagSpec> BuildSpecLookup(IEnumerable<AcceptanceFlagSpec>? specs)
+    {
+        var map = new Dictionary<string, AcceptanceFlagSpec>(StringComparer.Ordinal);
+        foreach (var builtIn in BuiltInSpecs)
+        {
+            map[builtIn.Flag] = builtIn;
+        }
+
+        foreach (var extraFlag in _additionalFlags)
+        {
+            if (!string.IsNullOrWhiteSpace(extraFlag) && !map.ContainsKey(extraFlag))
+            {
+                map[extraFlag] = new AcceptanceFlagSpec(extraFlag, RequiresValue: false, TriggersIsolation: true);
+            }
+        }
+
+        if (specs is not null)
+        {
+            foreach (var spec in specs)
+            {
+                if (spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))
+                {
+                    map[spec.Flag] = spec;
+                }
+            }
+        }
+
+        return map;
     }
 
     /// <summary>是否提供指定参数。</summary>

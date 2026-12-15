@@ -8,7 +8,8 @@ using GFramework.Game.Data;
 using GFramework.Game.Harmony;
 using GFramework.Game.Modding;
 using GFramework.Game.Abstractions.Runtime;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 using DodgeTheCreeps.Advanced.Gameplay;
 
@@ -86,7 +87,7 @@ internal sealed class ModService
         public T? ReadState<T>(string key) where T : class
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
-            return app.ActiveModState(modId).Read<JObject>()?[key]?.ToObject<T>();
+            return app.ActiveModState(modId).Read<JsonObject>()?[key]?.Deserialize<T>();
         }
 
         /// <inheritdoc />
@@ -95,8 +96,8 @@ internal sealed class ModService
             ArgumentException.ThrowIfNullOrWhiteSpace(key);
             ArgumentNullException.ThrowIfNull(value);
             var scope = app.ActiveModState(modId);
-            var data = scope.Read<JObject>() ?? [];
-            data[key] = JToken.FromObject(value);
+            var data = scope.Read<JsonObject>() ?? [];
+            data[key] = JsonSerializer.SerializeToNode(value);
             scope.Write(data);
         }
     }

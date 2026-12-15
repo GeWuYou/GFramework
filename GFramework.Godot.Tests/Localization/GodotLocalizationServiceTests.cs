@@ -13,7 +13,7 @@ namespace GFramework.Godot.Tests.Localization;
 
 /// <summary>
 ///     验证 <see cref="GodotLocalizationService" /> 与 <see cref="GodotLocalizationSettings" /> 的语言同步、
-///     事件去重、结构化 <see cref="LocalizedMessage" /> 递归翻译及缺失键回退行为。
+///     事件去重、结构化 <see cref="LocalizedMessage" /> 递归翻译、单复数解析及缺失键回退行为。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -33,10 +33,9 @@ public sealed class GodotLocalizationServiceTests
                 LocalizationMap = new LocalizationMap(),
             },
             backend);
-        var events = new List<GodotLocaleChangedEventArgs>();
+        var events = new List<LocaleChangedEventArgs>();
         service.LocaleChanged += (_, args) => events.Add(args);
 
-        // 首次对齐默认语言时同步后端但不重复触发变更事件。
         var initialChanged = service.SetLocale("zh-CN");
         var switchedToEnglish = service.SetLocale("English");
         var repeatedEnglish = service.SetLocale("en_US");
@@ -48,6 +47,7 @@ public sealed class GodotLocalizationServiceTests
             Assert.That(repeatedEnglish, Is.False);
             Assert.That(service.CurrentLocale, Is.EqualTo("en"));
             Assert.That(service.CurrentCulture.Name, Is.EqualTo("en-US"));
+            Assert.That(service.AvailableLocales, Is.EquivalentTo((string[])["zh_CN", "en"]));
             Assert.That(backend.SetLocaleHistory, Is.EqualTo((string[])["zh_CN", "en"]));
             Assert.That(events, Has.Count.EqualTo(1));
             Assert.That(events[0].PreviousLocale, Is.EqualTo("zh_CN"));
@@ -56,26 +56,28 @@ public sealed class GodotLocalizationServiceTests
     }
 
     /// <summary>
-    ///     验证复合格式化、嵌套 <see cref="LocalizedMessage" /> 递归翻译、格式错误保护与受控键前缀缺失回退。
+    ///     验证复合格式化、嵌套 <see cref="LocalizedMessage" /> 递归翻译、单复数解析、格式错误保护与受控键前缀缺失回退。
     /// </summary>
     [Test]
-    public void Get_Should_FormatLocalizedMessagesAndFallbackOnMissingOrInvalidEntries()
+    public void Get_Should_FormatLocalizedMessagesPluralsAndFallbackOnMissingOrInvalidEntries()
     {
-        var backend = new FakeTranslationBackend("zh_CN")
+        var backend = new FakeTranslationBackend("en")
         {
             Entries =
             {
-                ["l10n.battle.banner"] = "波次 {0}：{1}",
-                ["l10n.unit.vanguard"] = "先锋步兵",
-                ["l10n.bad.format"] = "无效占位 {0} 与 {1}",
-                ["l10n.ui.common.unavailable_text"] = "[文案缺失]",
+                ["l10n.battle.banner"] = "Wave {0}: {1}",
+                ["l10n.unit.vanguard"] = "Vanguard",
+                ["l10n.unit.one"] = "{0} unit",
+                ["l10n.unit.many"] = "{0} units",
+                ["l10n.bad.format"] = "Invalid {0} and {1}",
+                ["l10n.ui.common.unavailable_text"] = "[Missing]",
             },
         };
         var warnings = new List<string>();
         var service = new GodotLocalizationService(
             new GodotLocalizationOptions
             {
-                DefaultLocale = "zh_CN",
+                DefaultLocale = "en",
                 AuthoredKeyPrefix = "l10n.",
                 MissingKeyFallbackKey = "l10n.ui.common.unavailable_text",
                 OnMissingOrInvalidKey = warnings.Add,
@@ -91,31 +93,40 @@ public sealed class GodotLocalizationServiceTests
         var resolvedMissing = service.Get("l10n.missing.key");
         var resolvedBadFormat = service.Get("l10n.bad.format", 1);
         var resolvedPlain = service.Get("unprefixed.literal");
+        var singular = service.GetPlural("l10n.unit.one", "l10n.unit.many", 1, 1);
+        var plural = service.GetPlural("l10n.unit.one", "l10n.unit.many", 5, 5);
+        var foundExisting = service.TryGet("l10n.unit.vanguard", out var rawExisting);
+        var foundMissing = service.TryGet("l10n.missing.key", out var rawMissing);
 
         Assert.Multiple(() =>
         {
-            Assert.That(resolvedMessage, Is.EqualTo("波次 3：先锋步兵"));
-            Assert.That(resolvedMissing, Is.EqualTo("[文案缺失]"));
-            Assert.That(resolvedBadFormat, Is.EqualTo("[文案缺失]"));
+            Assert.That(resolvedMessage, Is.EqualTo("Wave 3: Vanguard"));
+            Assert.That(resolvedMissing, Is.EqualTo("[Missing]"));
+            Assert.That(resolvedBadFormat, Is.EqualTo("[Missing]"));
             Assert.That(resolvedPlain, Is.EqualTo("unprefixed.literal"));
+            Assert.That(singular, Is.EqualTo("1 unit"));
+            Assert.That(plural, Is.EqualTo("5 units"));
+            Assert.That(foundExisting, Is.True);
+            Assert.That(rawExisting, Is.EqualTo("Vanguard"));
+            Assert.That(foundMissing, Is.False);
+            Assert.That(rawMissing, Is.Empty);
             Assert.That(service.Get(LocalizedMessage.Empty), Is.Empty);
+            Assert.That(service.GetFormatter("plural"), Is.Not.Null);
             Assert.That(warnings, Is.EqualTo((string[])["l10n.missing.key", "l10n.bad.format"]));
         });
     }
 
     /// <summary>
-    ///     验证 <see cref="GodotLocalizationSettings" /> 接线到 <see cref="GodotLocalizationService" /> 时同步更新服务与框架管理器，
-    ///     同时保留既有四参数二进制构造函数签名。
+    ///     验证 <see cref="GodotLocalizationSettings" /> 通过统一 <see cref="ILocalizationService" /> 同步语言并触发变更事件。
     /// </summary>
     /// <returns>表示异步测试完成的任务。</returns>
     [Test]
-    public async Task GodotLocalizationSettings_WithLocalizationService_Should_SyncServiceAndPreserveLegacyCtor()
+    public async Task GodotLocalizationSettings_WithLocalizationService_Should_SyncServiceAtomically()
     {
         var localizationData = new LocalizationSettings { Language = "English" };
         var model = new Mock<ISettingsModel>();
         model.Setup(static m => m.GetData<LocalizationSettings>()).Returns(localizationData);
 
-        var manager = new Mock<ILocalizationManager>();
         var backend = new FakeTranslationBackend("zh_CN");
         var service = new GodotLocalizationService(
             new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
@@ -123,11 +134,8 @@ public sealed class GodotLocalizationServiceTests
         var changeCount = 0;
         service.LocaleChanged += (_, _) => changeCount++;
 
-        var applicator = new GodotLocalizationSettings(model.Object, new LocalizationMap(), service, manager.Object);
+        var applicator = new GodotLocalizationSettings(model.Object, new LocalizationMap(), service);
         await applicator.ApplyAsync().ConfigureAwait(false);
-
-        var legacyCtor = typeof(GodotLocalizationSettings).GetConstructor(
-            [typeof(ISettingsModel), typeof(LocalizationMap), typeof(ILocalizationManager), typeof(Action<string>)]);
 
         Assert.Multiple(() =>
         {
@@ -135,9 +143,7 @@ public sealed class GodotLocalizationServiceTests
             Assert.That(service.CurrentLocale, Is.EqualTo("en"));
             Assert.That(backend.GetLocale(), Is.EqualTo("en"));
             Assert.That(changeCount, Is.EqualTo(1));
-            Assert.That(legacyCtor, Is.Not.Null);
         });
-        manager.Verify(static m => m.SetLanguage("eng"), Times.Once);
     }
 
     /// <summary>
@@ -158,10 +164,9 @@ public sealed class GodotLocalizationServiceTests
         var localizationData = new LocalizationSettings { Language = "xx_INVALID" };
         var model = new Mock<ISettingsModel>();
         model.Setup(static m => m.GetData<LocalizationSettings>()).Returns(localizationData);
-        var manager = new Mock<ILocalizationManager>();
 
         var normalizedUnknown = service.NormalizeLocale("fr_FR");
-        var applicator = new GodotLocalizationSettings(model.Object, new LocalizationMap(), service, manager.Object);
+        var applicator = new GodotLocalizationSettings(model.Object, new LocalizationMap(), service);
         await applicator.ApplyAsync().ConfigureAwait(false);
 
         Assert.Multiple(() =>
@@ -170,7 +175,6 @@ public sealed class GodotLocalizationServiceTests
             Assert.That(service.CurrentLocale, Is.EqualTo("zh_CN"));
             Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
         });
-        manager.Verify(static m => m.SetLanguage("zhs"), Times.Once);
     }
 
     private sealed class FakeTranslationBackend(string initialLocale) : IGodotTranslationBackend
@@ -190,5 +194,8 @@ public sealed class GodotLocalizationServiceTests
         }
 
         public string Translate(string key) => Entries.TryGetValue(key, out var value) ? value : key;
+
+        public string TranslatePlural(string singularKey, string pluralKey, int count) =>
+            count == 1 ? singularKey : pluralKey;
     }
 }

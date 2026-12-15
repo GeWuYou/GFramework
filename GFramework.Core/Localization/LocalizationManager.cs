@@ -1,77 +1,184 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using GFramework.Core.Abstractions.Lifecycle;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Core.Localization.Formatters;
-using GFramework.Core.Abstractions.Lifecycle;
 
 namespace GFramework.Core.Localization;
 
 /// <summary>
-/// 本地化管理器实现
+///     基于 JSON 表目录的本地化服务实现，同时提供统一的 <see cref="ILocalizationService" /> 与按表分区的
+///     <see cref="ITableLocalizationService" /> 能力。
 /// </summary>
-public class LocalizationManager : ILocalizationManager, ILifecycle
+public class LocalizationManager : ITableLocalizationService, ILifecycle
 {
     private readonly List<string> _availableLanguages;
     private readonly LocalizationConfig _config;
     private readonly Dictionary<string, ILocalizationFormatter> _formatters;
-    private readonly List<Action<string>> _languageChangeCallbacks;
     private readonly Dictionary<string, Dictionary<string, ILocalizationTable>> _tables;
     private CultureInfo _currentCulture;
-    private string _currentLanguage;
+    private string _currentLocale;
 
     /// <summary>
-    /// 初始化本地化管理器
+    ///     初始化本地化管理器。
     /// </summary>
-    /// <param name="config">配置</param>
+    /// <param name="config">可选配置对象；为空时使用默认配置。</param>
     public LocalizationManager(LocalizationConfig? config = null)
     {
         _config = config ?? new LocalizationConfig();
         _tables = new Dictionary<string, Dictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
         _formatters = new Dictionary<string, ILocalizationFormatter>(StringComparer.Ordinal);
-        _languageChangeCallbacks = [];
-        _currentLanguage = _config.DefaultLanguage;
-        _currentCulture = GetCultureInfo(_currentLanguage);
+        _currentLocale = _config.DefaultLanguage;
+        _currentCulture = GetCultureInfo(_currentLocale);
         _availableLanguages = [];
         RegisterBuiltInFormatters();
     }
 
-    /// <inheritdoc/>
-    public string CurrentLanguage => _currentLanguage;
+    /// <inheritdoc />
+    public string CurrentLocale => _currentLocale;
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public CultureInfo CurrentCulture => _currentCulture;
 
-    /// <inheritdoc/>
-    public IReadOnlyList<string> AvailableLanguages => _availableLanguages;
+    /// <inheritdoc />
+    public IReadOnlyList<string> AvailableLocales => _availableLanguages;
 
-    /// <inheritdoc/>
-    public void SetLanguage(string languageCode)
+    /// <inheritdoc />
+    public event EventHandler<LocaleChangedEventArgs>? LocaleChanged;
+
+    /// <inheritdoc />
+    public string NormalizeLocale(string? locale)
     {
-        if (string.IsNullOrEmpty(languageCode))
-        {
-            throw new ArgumentNullException(nameof(languageCode));
-        }
-
-        ValidateLanguageCode(languageCode, nameof(languageCode));
-
-        if (string.Equals(_currentLanguage, languageCode, StringComparison.Ordinal))
-        {
-            return;
-        }
-
-        LoadLanguage(languageCode);
-        _currentLanguage = languageCode;
-        _currentCulture = GetCultureInfo(languageCode);
-
-        // 触发语言变化回调
-        TriggerLanguageChange();
+        return string.IsNullOrWhiteSpace(locale) ? _config.DefaultLanguage : locale.Trim();
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
+    public bool SetLocale(string? locale)
+    {
+        var normalized = NormalizeLocale(locale);
+        ValidateLanguageCode(normalized, nameof(locale));
+
+        if (string.Equals(_currentLocale, normalized, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        LoadLanguage(normalized);
+        var previous = _currentLocale;
+        _currentLocale = normalized;
+        _currentCulture = GetCultureInfo(normalized);
+
+        RaiseLocaleChanged(previous, normalized, _currentCulture);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public string Get(string? key, params object?[] arguments)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            return string.Empty;
+        }
+
+        var template = TryGet(key, out var resolved) ? resolved : key;
+        var safeArguments = arguments ?? [];
+        if (safeArguments.Length == 0)
+        {
+            return template;
+        }
+
+        var resolvedArguments = ResolveArguments(safeArguments);
+        try
+        {
+            return string.Format(_currentCulture, template, resolvedArguments);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
+    }
+
+    /// <inheritdoc />
+    public string Get(LocalizedMessage? message)
+    {
+        if (message is null || message.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        if (message.Arguments.Count == 0)
+        {
+            return Get(message.Key);
+        }
+
+        var args = new object?[message.Arguments.Count];
+        for (var i = 0; i < args.Length; i++)
+        {
+            args[i] = message.Arguments[i].ToFormatValue(Get);
+        }
+
+        return Get(message.Key, args);
+    }
+
+    /// <inheritdoc />
+    public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)
+    {
+        var selectedKey = SelectPluralKey(singularKey, pluralKey, count, _currentCulture);
+        if (!TryGet(selectedKey, out _))
+        {
+            var alternate = string.Equals(selectedKey, singularKey, StringComparison.Ordinal) ? pluralKey : singularKey;
+            if (TryGet(alternate, out _))
+            {
+                selectedKey = alternate;
+            }
+        }
+
+        return Get(selectedKey, arguments);
+    }
+
+    /// <inheritdoc />
+    public bool TryGet(string key, out string text)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        var dotIndex = key.IndexOf('.', StringComparison.Ordinal);
+        if (dotIndex > 0 && dotIndex + 1 < key.Length)
+        {
+            var tableName = key[..dotIndex];
+            var entryKey = key[(dotIndex + 1)..];
+            if (TryGetText(tableName, entryKey, out text))
+            {
+                return true;
+            }
+        }
+
+        if (_tables.TryGetValue(_currentLocale, out var languageTables))
+        {
+            foreach (var table in languageTables.Values)
+            {
+                if (table.ContainsKey(key))
+                {
+                    text = table.GetRawText(key);
+                    return true;
+                }
+            }
+        }
+
+        text = string.Empty;
+        return false;
+    }
+
+    /// <inheritdoc />
     public ILocalizationTable GetTable(string tableName)
     {
         if (string.IsNullOrEmpty(tableName))
@@ -79,7 +186,7 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
             throw new ArgumentNullException(nameof(tableName));
         }
 
-        if (!_tables.TryGetValue(_currentLanguage, out var languageTables))
+        if (!_tables.TryGetValue(_currentLocale, out var languageTables))
         {
             throw new LocalizationTableNotFoundException(tableName);
         }
@@ -92,19 +199,19 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         return table;
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public string GetText(string table, string key)
     {
         return GetTable(table).GetRawText(key);
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public ILocalizationString GetString(string table, string key)
     {
         return new LocalizationString(this, table, key);
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public bool TryGetText(string table, string key, out string text)
     {
         try
@@ -114,13 +221,12 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         }
         catch (LocalizationException)
         {
-            // 只捕获本地化相关的异常（键不存在、表不存在等）
             text = string.Empty;
             return false;
         }
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void RegisterFormatter(string name, ILocalizationFormatter formatter)
     {
         if (string.IsNullOrEmpty(name))
@@ -131,7 +237,7 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         _formatters[name] = formatter ?? throw new ArgumentNullException(nameof(formatter));
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public ILocalizationFormatter? GetFormatter(string name)
     {
         if (string.IsNullOrEmpty(name))
@@ -142,41 +248,58 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         return _formatters.TryGetValue(name, out var formatter) ? formatter : null;
     }
 
-    /// <inheritdoc/>
-    public void SubscribeToLanguageChange(Action<string> callback)
-    {
-        ArgumentNullException.ThrowIfNull(callback);
-
-        if (!_languageChangeCallbacks.Contains(callback))
-        {
-            _languageChangeCallbacks.Add(callback);
-        }
-    }
-
-    /// <inheritdoc/>
-    public void UnsubscribeFromLanguageChange(Action<string> callback)
-    {
-        ArgumentNullException.ThrowIfNull(callback);
-
-        _languageChangeCallbacks.Remove(callback);
-    }
-
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Initialize()
     {
-        // 扫描可用语言
         ScanAvailableLanguages();
-
-        // 加载默认语言
         LoadLanguage(_config.DefaultLanguage);
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc />
     public void Destroy()
     {
         _tables.Clear();
         _formatters.Clear();
-        _languageChangeCallbacks.Clear();
+        LocaleChanged = null;
+    }
+
+    /// <summary>
+    ///     依据文化与数量选择单数或复数本地化键。
+    /// </summary>
+    /// <param name="singularKey">单数键。</param>
+    /// <param name="pluralKey">复数键。</param>
+    /// <param name="count">数量值。</param>
+    /// <param name="culture">当前区域文化。</param>
+    /// <returns>应查询的目标键。</returns>
+    public static string SelectPluralKey(string singularKey, string pluralKey, long count, CultureInfo culture)
+    {
+        var lang = culture.TwoLetterISOLanguageName;
+        var invariantPlural = string.Equals(lang, "zh", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(lang, "ja", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(lang, "ko", StringComparison.OrdinalIgnoreCase);
+        if (invariantPlural)
+        {
+            return pluralKey;
+        }
+
+        var isSingular = count is 1L or -1L;
+        return isSingular ? singularKey : pluralKey;
+    }
+
+    private object?[] ResolveArguments(object?[] arguments)
+    {
+        if (arguments.Length == 0 || !Array.Exists(arguments, static arg => arg is LocalizedMessage))
+        {
+            return arguments;
+        }
+
+        var resolved = new object?[arguments.Length];
+        for (var i = 0; i < arguments.Length; i++)
+        {
+            resolved[i] = arguments[i] is LocalizedMessage nested ? Get(nested) : arguments[i];
+        }
+
+        return resolved;
     }
 
     private void RegisterBuiltInFormatters()
@@ -186,9 +309,6 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         RegisterFormatter("compact", new CompactNumberLocalizationFormatter());
     }
 
-    /// <summary>
-    /// 扫描可用语言
-    /// </summary>
     private void ScanAvailableLanguages()
     {
         _availableLanguages.Clear();
@@ -216,21 +336,17 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         }
     }
 
-    /// <summary>
-    /// 加载语言
-    /// </summary>
     private void LoadLanguage(string languageCode)
     {
         ValidateLanguageCode(languageCode, nameof(languageCode));
 
         if (_tables.ContainsKey(languageCode))
         {
-            return; // 已加载
+            return;
         }
 
         var languageTables = new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
 
-        // 加载回退语言（如果不是回退语言本身）
         Dictionary<string, ILocalizationTable>? fallbackTables = null;
         if (!string.Equals(languageCode, _config.FallbackLanguage, StringComparison.Ordinal))
         {
@@ -238,7 +354,6 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
             _tables.TryGetValue(_config.FallbackLanguage, out fallbackTables);
         }
 
-        // 加载目标语言
         var languagePath = ResolveLanguagePath(languageCode);
         if (Directory.Exists(languagePath))
         {
@@ -255,7 +370,6 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
             }
         }
 
-        // 若目标语言缺少某个回退语言的完整表，注册回退委托表以保持跨表回退一致性。
         if (fallbackTables is not null)
         {
             foreach (var (tableName, fallbackTable) in fallbackTables)
@@ -274,11 +388,6 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         _tables[languageCode] = languageTables;
     }
 
-    /// <summary>
-    ///     校验语言代码合法性，防止路径分隔符或相对路径穿越本地化根目录。
-    /// </summary>
-    /// <param name="languageCode">待校验的语言代码。</param>
-    /// <param name="paramName">异常参数名。</param>
     private static void ValidateLanguageCode(string languageCode, string paramName)
     {
         if (string.IsNullOrWhiteSpace(languageCode))
@@ -295,11 +404,6 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         }
     }
 
-    /// <summary>
-    ///     解析并确认语言目录严格位于本地化根目录内部。
-    /// </summary>
-    /// <param name="languageCode">已通过基础字符校验的语言代码。</param>
-    /// <returns>语言目录的规范绝对路径。</returns>
     private string ResolveLanguagePath(string languageCode)
     {
         var rootFullPath = Path.GetFullPath(_config.LocalizationPath);
@@ -322,9 +426,6 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         return candidatePath;
     }
 
-    /// <summary>
-    /// 加载 JSON 文件
-    /// </summary>
     private static Dictionary<string, string> LoadJsonFile(string filePath)
     {
         var json = File.ReadAllText(filePath);
@@ -332,14 +433,10 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
         return data ?? new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
-    /// <summary>
-    /// 获取文化信息
-    /// </summary>
     private static CultureInfo GetCultureInfo(string languageCode)
     {
         try
         {
-            // 尝试映射常见的语言代码
             var cultureCode = languageCode switch
             {
                 "eng" => "en-US",
@@ -351,31 +448,35 @@ public class LocalizationManager : ILocalizationManager, ILifecycle
                 "deu" => "de-DE",
                 "spa" => "es-ES",
                 "rus" => "ru-RU",
-                _ => languageCode,
+                _ => languageCode.Replace('_', '-'),
             };
 
-            return new CultureInfo(cultureCode);
+            return CultureInfo.GetCultureInfo(cultureCode);
         }
-        catch
+        catch (CultureNotFoundException)
         {
             return CultureInfo.InvariantCulture;
         }
     }
 
-    /// <summary>
-    /// 触发语言变化事件
-    /// </summary>
-    private void TriggerLanguageChange()
+    private void RaiseLocaleChanged(string previousLocale, string currentLocale, CultureInfo currentCulture)
     {
-        foreach (var callback in _languageChangeCallbacks.ToList())
+        var handler = LocaleChanged;
+        if (handler is null)
+        {
+            return;
+        }
+
+        var args = new LocaleChangedEventArgs(previousLocale, currentLocale, currentCulture);
+        foreach (var single in handler.GetInvocationList())
         {
             try
             {
-                callback(_currentLanguage);
+                ((EventHandler<LocaleChangedEventArgs>)single).Invoke(this, args);
             }
             catch
             {
-                // 忽略回调异常
+                // 隔离单个订阅方异常，确保其他监听方仍可收到语言变更通知。
             }
         }
     }

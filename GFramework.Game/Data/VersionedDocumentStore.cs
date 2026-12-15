@@ -301,7 +301,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
                      ?? throw new InvalidOperationException("Document parser returned null.");
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException
-                                   or Newtonsoft.Json.JsonException
                                    or InvalidDataException
                                    or FormatException)
         {

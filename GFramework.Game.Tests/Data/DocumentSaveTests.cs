@@ -10,7 +10,8 @@ using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Data;
 using GFramework.Game.Storage;
-using Newtonsoft.Json.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using RuntimeJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GFramework.Game.Tests.Data;
@@ -49,14 +50,14 @@ public sealed class DocumentSaveTests
     {
         var source = Document(1, """{"Position":"12,34","Unknown":{"keep":true}}""");
         await WriteAsync(source);
-        Assert.Throws<Newtonsoft.Json.JsonSerializationException>(() => _codec.DeserializeData<CurrentSave>(source.Game.Data));
+        Assert.Throws<JsonException>(() => _codec.DeserializeData<CurrentSave>(source.Game.Data));
         var original = await SnapshotAsync();
         var repository = Repository(2, new SaveMigrationGraph([PositionUpgrade()]));
         var prepared = await repository.PrepareLoadAsync(1);
         Assert.Multiple(() =>
         {
             Assert.That(prepared.Data.Position.X, Is.EqualTo(12));
-            Assert.That(prepared.Document.Game.Data["Unknown"]!["keep"]!.Value<bool>(), Is.True);
+            Assert.That(prepared.Document.Game.Data["Unknown"]!["keep"]!.GetValue<bool>(), Is.True);
             Assert.That(prepared.RequiresCommit, Is.True);
             Assert.That(prepared.RequiresConfirmation, Is.False);
             Assert.That(File.ReadAllBytes(SavePath), Is.EqualTo(original.ToArray()));
@@ -65,7 +66,7 @@ public sealed class DocumentSaveTests
         var committed = await repository.CommitPreparedAsync(1, prepared);
         Assert.That((await repository.LoadAsync(1)).Position.Y, Is.EqualTo(34));
         Assert.That((await _storage.ReadSnapshotAsync("saves/slot_1/" + committed.BackupKey)).ToArray(), Is.EqualTo(original.ToArray()));
-        Assert.That(_codec.Decode(await SnapshotAsync()).Game.Data["Unknown"]!["keep"]!.Value<bool>(), Is.True);
+        Assert.That(_codec.Decode(await SnapshotAsync()).Game.Data["Unknown"]!["keep"]!.GetValue<bool>(), Is.True);
     }
 
     /// <summary>Ordinary load must not silently persist a conversion.</summary>
@@ -214,7 +215,7 @@ public sealed class DocumentSaveTests
         var repository = Repository(2, new SaveMigrationGraph([PositionUpgrade()]), storage: proxy);
         var prepared = await repository.PrepareLoadAsync(1);
         await Assert.ThrowsAsync<InvalidOperationException>(() => repository.CommitPreparedAsync(1, prepared));
-        Assert.That(_codec.Decode(await SnapshotAsync()).Game.Data["Position"]!["X"]!.Value<int>(), Is.EqualTo(99));
+        Assert.That(_codec.Decode(await SnapshotAsync()).Game.Data["Position"]!["X"]!.GetValue<int>(), Is.EqualTo(99));
     }
 
     /// <summary>Raw backups preserve BOM, whitespace and unknown fields, and restoration never interprets them.</summary>
@@ -254,7 +255,7 @@ public sealed class DocumentSaveTests
     public async Task ModData_PreservesMissingOwner_AndScopesActiveWrites()
     {
         var document = Document(2, """{}""");
-        document.Mods["missing"] = new SaveDataBlock { Version = 7, Data = JObject.Parse("""{"SecretProgress":123}""") };
+        document.Mods["missing"] = new SaveDataBlock { Version = 7, Data = JsonNode.Parse("""{"SecretProgress":123}""")!.AsObject() };
         await WriteAsync(document);
         var repository = Repository(2, mods: [new ModSavePolicy("extra", 1)]);
         var prepared = await repository.PrepareLoadAsync(1);
@@ -264,7 +265,7 @@ public sealed class DocumentSaveTests
         Assert.That(state.ForMod("extra").Read<ModCounter>()!.Count, Is.EqualTo(9));
         await repository.SaveDocumentAsync(1, prepared.Data, state);
         var saved = _codec.Decode(await SnapshotAsync());
-        Assert.That(saved.Mods["missing"].Data["SecretProgress"]!.Value<int>(), Is.EqualTo(123));
+        Assert.That(saved.Mods["missing"].Data["SecretProgress"]!.GetValue<int>(), Is.EqualTo(123));
         var enabled = Repository(2, mods: [new ModSavePolicy("missing", 7), new ModSavePolicy("extra", 1)]);
         Assert.That((await enabled.PrepareLoadAsync(1)).ModState.ForMod("extra").Read<ModCounter>()!.Count, Is.EqualTo(9));
         await enabled.SaveAsync(1, new CurrentSave());
@@ -317,7 +318,7 @@ public sealed class DocumentSaveTests
     public async Task ModData_UsesOwnMigrationGraphAndExplicitPath()
     {
         var document = Document(2, """{}""");
-        document.Mods["extra"] = new SaveDataBlock { Version = 1, Data = JObject.Parse("""{"Count":4}""") };
+        document.Mods["extra"] = new SaveDataBlock { Version = 1, Data = JsonNode.Parse("""{"Count":4}""")!.AsObject() };
         await WriteAsync(document);
         var policy = new ModSavePolicy("extra", 4, new SaveMigrationGraph([Edge(1, 2), Edge(2, 4), Edge(1, 3), Edge(3, 4)]))
         {
@@ -335,8 +336,8 @@ public sealed class DocumentSaveTests
     public async Task ModData_FreshRunDropsAllPreviousRunBlocks()
     {
         var document = Document(2, """{}""");
-        document.Mods["extra"] = new SaveDataBlock { Version = 1, Data = JObject.Parse("""{"Count":99}""") };
-        document.Mods["missing"] = new SaveDataBlock { Version = 3, Data = JObject.Parse("""{"Count":77}""") };
+        document.Mods["extra"] = new SaveDataBlock { Version = 1, Data = JsonNode.Parse("""{"Count":99}""")!.AsObject() };
+        document.Mods["missing"] = new SaveDataBlock { Version = 3, Data = JsonNode.Parse("""{"Count":77}""")!.AsObject() };
         await WriteAsync(document);
         var repository = Repository(2, mods: [new ModSavePolicy("extra", 1)]);
         await repository.SaveDocumentAsync(1, new CurrentSave(), repository.CreateModState());
@@ -349,18 +350,18 @@ public sealed class DocumentSaveTests
     public async Task ModData_ExplicitSessionDoesNotResurrectAbsentDestinationBlocks()
     {
         var source = Document(2, """{}""");
-        source.Mods["missing"] = new SaveDataBlock { Version = 7, Data = JObject.Parse("""{"Count":123}""") };
+        source.Mods["missing"] = new SaveDataBlock { Version = 7, Data = JsonNode.Parse("""{"Count":123}""")!.AsObject() };
         await WriteAsync(source);
         var repository = Repository(2, mods: [new ModSavePolicy("extra", 1)]);
         var loaded = await repository.PrepareLoadAsync(1);
         var state = loaded.ModState;
         var destination = Document(2, """{}""");
-        destination.Mods["other-run"] = new SaveDataBlock { Version = 9, Data = JObject.Parse("""{"Count":999}""") };
+        destination.Mods["other-run"] = new SaveDataBlock { Version = 9, Data = JsonNode.Parse("""{"Count":999}""")!.AsObject() };
         await _storage.WriteSnapshotAsync("saves/slot_2/save", _codec.Encode(destination));
         await repository.SaveDocumentAsync(2, loaded.Data, state);
         var saved = _codec.Decode(await _storage.ReadSnapshotAsync("saves/slot_2/save"));
         Assert.That(saved.Mods.Keys, Is.EqualTo(["missing"]));
-        Assert.That(saved.Mods["missing"].Data["Count"]!.Value<int>(), Is.EqualTo(123));
+        Assert.That(saved.Mods["missing"].Data["Count"]!.GetValue<int>(), Is.EqualTo(123));
         await repository.SaveDocumentAsync(2, loaded.Data, state);
         Assert.That(_codec.Decode(await _storage.ReadSnapshotAsync("saves/slot_2/save")).Mods.ContainsKey("other-run"), Is.False);
     }
@@ -376,7 +377,7 @@ public sealed class DocumentSaveTests
         await repository.SaveDocumentAsync(1, new CurrentSave(), state);
         var saved = _codec.Decode(await SnapshotAsync());
         Assert.That(saved.Mods.Keys, Is.EqualTo(["extra"]));
-        Assert.That(saved.Mods["extra"].Data["Count"]!.Value<int>(), Is.EqualTo(1));
+        Assert.That(saved.Mods["extra"].Data["Count"]!.GetValue<int>(), Is.EqualTo(1));
     }
 
     /// <summary>Planning a highly branching graph with no route visits schemas instead of enumerating paths.</summary>
@@ -455,8 +456,8 @@ public sealed class DocumentSaveTests
     /// <summary>Renames/retypes the historical scalar while retaining unrelated document fields.</summary>
     private static SaveMigrationStep PositionUpgrade() => new(1, 2, "Convert scalar position", (block, _) =>
     {
-        var parts = block.Data["Position"]!.Value<string>()!.Split(',');
-        block.Data["Position"] = new JObject { ["X"] = int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), ["Y"] = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) };
+        var parts = block.Data["Position"]!.GetValue<string>()!.Split(',');
+        block.Data["Position"] = new JsonObject { ["X"] = int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), ["Y"] = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture) };
         block.Version = 2;
         return Task.FromResult(block);
     });
@@ -465,7 +466,7 @@ public sealed class DocumentSaveTests
     private static SaveDocument Document(int version, string payload) => new()
     {
         GameId = "test",
-        Game = new SaveDataBlock { Version = version, Data = JObject.Parse(payload) },
+        Game = new SaveDataBlock { Version = version, Data = JsonNode.Parse(payload)!.AsObject() },
     };
 
     /// <summary>Writes an entire raw document through the production snapshot boundary.</summary>

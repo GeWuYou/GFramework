@@ -16,17 +16,97 @@ public partial class GodotFpsOverlay : CanvasLayer
 {
     private const double DefaultUpdateIntervalSeconds = 0.25;
 
+    private PanelContainer? _panel;
     private Label? _label;
     private double _elapsed;
     private double _lastDisplayedFps = -1;
     private bool _overlayVisible;
     private IRuntimePerformanceMonitor? _performanceMonitor;
     private bool _showDetailedMetrics;
+    private Control.LayoutPreset _cornerPreset = Control.LayoutPreset.TopRight;
+    private Vector2 _margin = new(10f, 10f);
+    private StyleBox? _panelStyle;
+    private int _fontSize = 13;
+    private Color _fontColor = new(0.92f, 0.96f, 0.90f, 0.95f);
 
     /// <summary>
     ///     获取或设置帧率文本刷新周期（秒），默认 <c>0.25</c> 秒。
     /// </summary>
     public double UpdateIntervalSeconds { get; set; } = DefaultUpdateIntervalSeconds;
+
+    /// <summary>
+    ///     获取或设置角标停靠预设（默认 <see cref="Control.LayoutPreset.TopRight" />）；修改后自动同步锚点与生长方向。
+    /// </summary>
+    public Control.LayoutPreset CornerPreset
+    {
+        get => _cornerPreset;
+        set
+        {
+            _cornerPreset = value;
+            ApplyPanelLayout();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置角标距屏幕边缘的像素外边距（默认 <c>(10, 10)</c>）。
+    /// </summary>
+    public Vector2 Margin
+    {
+        get => _margin;
+        set
+        {
+            _margin = value;
+            ApplyPanelLayout();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置自定义角标背景样式；为空时使用内置深色半透明圆角样式。
+    /// </summary>
+    public StyleBox? PanelStyle
+    {
+        get => _panelStyle;
+        set
+        {
+            _panelStyle = value;
+            ApplyPanelTheme();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置角标文本字号（默认 <c>13</c>）。
+    /// </summary>
+    public int FontSize
+    {
+        get => _fontSize;
+        set
+        {
+            _fontSize = Math.Max(8, value);
+            ApplyLabelTheme();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置角标文本颜色。
+    /// </summary>
+    public Color FontColor
+    {
+        get => _fontColor;
+        set
+        {
+            _fontColor = value;
+            ApplyLabelTheme();
+        }
+    }
+
+    /// <summary>
+    ///     获取或设置可选的自定义文本格式化器（参数为 FPS、性能快照与详细指标开关）。
+    /// </summary>
+    public Func<double, RuntimePerformanceSnapshot?, bool, string>? CustomFormatter
+    {
+        get;
+        set;
+    }
 
     /// <summary>
     ///     获取或设置浮层显隐状态；隐藏时自动停止 <c>_Process</c> 轮询。
@@ -137,22 +217,81 @@ public partial class GodotFpsOverlay : CanvasLayer
 
     private void EnsureLabel()
     {
-        if (_label is not null && GodotObject.IsInstanceValid(_label))
+        if (_label is not null && GodotObject.IsInstanceValid(_label) &&
+            _panel is not null && GodotObject.IsInstanceValid(_panel))
         {
             return;
         }
 
-        var panel = new PanelContainer
+        _panel = new PanelContainer
         {
             Name = "FpsPanel",
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        panel.SetAnchorsPreset(Control.LayoutPreset.TopRight);
-        panel.OffsetLeft = -96f;
-        panel.OffsetTop = 10f;
-        panel.OffsetRight = -10f;
-        panel.OffsetBottom = 38f;
+        ApplyPanelTheme();
 
+        _label = new Label
+        {
+            Name = "FpsLabel",
+            HorizontalAlignment = IsRightAligned(_cornerPreset) ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Text = FormatFps(0),
+        };
+        ApplyLabelTheme();
+        _panel.AddChild(_label);
+        AddChild(_panel);
+        ApplyPanelLayout();
+    }
+
+    private void ApplyPanelTheme()
+    {
+        if (_panel is null || !GodotObject.IsInstanceValid(_panel))
+        {
+            return;
+        }
+
+        var style = _panelStyle ?? CreateDefaultPanelStyle();
+        _panel.AddThemeStyleboxOverride("panel", style);
+    }
+
+    private void ApplyLabelTheme()
+    {
+        if (_label is null || !GodotObject.IsInstanceValid(_label))
+        {
+            return;
+        }
+
+        _label.AddThemeFontSizeOverride("font_size", _fontSize);
+        _label.AddThemeColorOverride("font_color", _fontColor);
+    }
+
+    private void ApplyPanelLayout()
+    {
+        if (_panel is null || !GodotObject.IsInstanceValid(_panel))
+        {
+            return;
+        }
+
+        _panel.SetAnchorsAndOffsetsPreset(_cornerPreset, Control.LayoutPresetMode.Minsize);
+        var isRight = IsRightAligned(_cornerPreset);
+        var isBottom = IsBottomAligned(_cornerPreset);
+        _panel.GrowHorizontal = isRight ? Control.GrowDirection.Begin : Control.GrowDirection.End;
+        _panel.GrowVertical = isBottom ? Control.GrowDirection.Begin : Control.GrowDirection.End;
+        _panel.OffsetLeft = isRight ? -_margin.X : _margin.X;
+        _panel.OffsetRight = isRight ? -_margin.X : _margin.X;
+        _panel.OffsetTop = isBottom ? -_margin.Y : _margin.Y;
+        _panel.OffsetBottom = isBottom ? -_margin.Y : _margin.Y;
+        if (_label is not null && GodotObject.IsInstanceValid(_label))
+        {
+            _label.HorizontalAlignment = isRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        }
+
+        _panel.ResetSize();
+    }
+
+    private static StyleBoxFlat CreateDefaultPanelStyle()
+    {
         var style = new StyleBoxFlat
         {
             BgColor = new Color(0.05f, 0.06f, 0.08f, 0.72f),
@@ -162,21 +301,14 @@ public partial class GodotFpsOverlay : CanvasLayer
             ContentMarginBottom = 3f,
         };
         style.SetCornerRadiusAll(4);
-        panel.AddThemeStyleboxOverride("panel", style);
-
-        _label = new Label
-        {
-            Name = "FpsLabel",
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-            Text = FormatFps(0),
-        };
-        _label.AddThemeFontSizeOverride("font_size", 13);
-        _label.AddThemeColorOverride("font_color", new Color(0.92f, 0.96f, 0.90f, 0.95f));
-        panel.AddChild(_label);
-        AddChild(panel);
+        return style;
     }
+
+    private static bool IsRightAligned(Control.LayoutPreset preset) =>
+        preset is Control.LayoutPreset.TopRight or Control.LayoutPreset.BottomRight or Control.LayoutPreset.CenterRight;
+
+    private static bool IsBottomAligned(Control.LayoutPreset preset) =>
+        preset is Control.LayoutPreset.BottomLeft or Control.LayoutPreset.BottomRight or Control.LayoutPreset.CenterBottom;
 
     private void RefreshDisplay()
     {
@@ -186,10 +318,20 @@ public partial class GodotFpsOverlay : CanvasLayer
         }
 
         var fps = Math.Round(Engine.GetFramesPerSecond(), MidpointRounding.ToEven);
-        if (_performanceMonitor is not null && _showDetailedMetrics)
+        var snapshot = _performanceMonitor is not null && _showDetailedMetrics
+            ? _performanceMonitor.CaptureSnapshot()
+            : null;
+        if (CustomFormatter is not null)
         {
             _lastDisplayedFps = fps;
-            _label.Text = FormatDiagnosticFps(fps, _performanceMonitor.CaptureSnapshot(), showDetails: true);
+            SetLabelTextAndResize(CustomFormatter(fps, snapshot, _showDetailedMetrics));
+            return;
+        }
+
+        if (snapshot is not null)
+        {
+            _lastDisplayedFps = fps;
+            SetLabelTextAndResize(FormatDiagnosticFps(fps, snapshot, showDetails: true));
             return;
         }
 
@@ -199,6 +341,20 @@ public partial class GodotFpsOverlay : CanvasLayer
         }
 
         _lastDisplayedFps = fps;
-        _label.Text = FormatFps(fps);
+        SetLabelTextAndResize(FormatFps(fps));
+    }
+
+    private void SetLabelTextAndResize(string text)
+    {
+        if (_label is null || !GodotObject.IsInstanceValid(_label))
+        {
+            return;
+        }
+
+        _label.Text = text;
+        if (_panel is not null && GodotObject.IsInstanceValid(_panel))
+        {
+            _panel.ResetSize();
+        }
     }
 }

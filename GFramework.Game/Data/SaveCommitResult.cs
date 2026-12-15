@@ -7,7 +7,7 @@ namespace GFramework.Game.Data;
 
 /// <summary>A committed current save and the lossless original backup location.</summary>
 /// <typeparam name="TSaveData">Current game DTO.</typeparam>
-public sealed class SaveCommitResult<TSaveData> where TSaveData : class, IData, new()
+public sealed class SaveCommitResult<TSaveData> where TSaveData : class, new()
 {
     /// <summary>Creates a completed commit result.</summary>
     internal SaveCommitResult(TSaveData data, string backupKey)

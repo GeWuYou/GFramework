@@ -4,7 +4,7 @@
 using System;
 using System.Threading.Tasks;
 using GFramework.Game.Data;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 namespace DodgeTheCreeps;
 
@@ -19,7 +19,7 @@ public static class DodgeProgressMigration
         new SaveMigrationStep(1, 2, "Initialize board state absent from sparse saves", (block, cancellationToken) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var data = (JObject)block.Data.DeepClone();
+            var data = (JsonObject)block.Data.DeepClone();
             data["X"] = Math.Clamp((float?)data["X"] ?? 240, 26, 454);
             data["Y"] = Math.Clamp((float?)data["Y"] ?? 580, 82, 686);
             data["ArenaId"] ??= "base:yard";
@@ -29,14 +29,14 @@ public static class DodgeProgressMigration
             data["GraceRemaining"] = 1.5;
             data["RandomSeed"] = 0xD0D63UL;
             data["RandomState"] = initialRandomState;
-            data["Enemies"] = new JArray();
+            data["Enemies"] = new JsonArray();
             return Task.FromResult(new SaveDataBlock { Version = 2, Data = data });
         }),
         new SaveMigrationStep(3, 2, "Convert nested coordinates; discard unsupported future mode", (block, cancellationToken) =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var data = (JObject)block.Data.DeepClone();
-            var position = data["Position"] as JObject ?? throw new InvalidOperationException("Version 3 requires Position.");
+            var data = (JsonObject)block.Data.DeepClone();
+            var position = data["Position"] as JsonObject ?? throw new InvalidOperationException("Version 3 requires Position.");
             data["X"] = position["X"]?.DeepClone() ?? throw new InvalidOperationException("Position.X is missing.");
             data["Y"] = position["Y"]?.DeepClone() ?? throw new InvalidOperationException("Position.Y is missing.");
             data.Remove("Position");

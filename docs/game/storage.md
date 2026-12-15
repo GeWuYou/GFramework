@@ -111,6 +111,6 @@ Register a single caller-owned storage instance as both `IStorage` and `IStorage
 
 <NextStepCards :columns="2" :items='[
   {"title": "Data and versioned saves", "description": "Build guarded single-file documents or full slot-based saves on top of IStorageBackup.", "href": "/game/data", "badge": "Persistence"},
-  {"title": "JSON serialization", "description": "Configure Newtonsoft.Json via JsonSerializer or supply explicit System.Text.Json delegates.", "href": "/game/serialization", "badge": "Serialization"},
+  {"title": "JSON serialization", "description": "Configure System.Text.Json via JsonSerializer or supply explicit source-generated delegates.", "href": "/game/serialization", "badge": "Serialization"},
   {"title": "Godot storage", "description": "Map user:// and res:// paths safely with GodotFileStorage.", "href": "/godot/storage", "badge": "Godot"}
 ]' />

@@ -3,7 +3,7 @@ title: "Game Text Localization"
 description: "Load per-language JSON text tables with fallback resolution, dynamic variable formatters, language-change subscriptions, and deferred structured messages."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["LocalizationManager", "ILocalizationManager", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
+key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
 difficulty: "beginner"
 ---
 
@@ -13,7 +13,7 @@ difficulty: "beginner"
 
 ## When to Use
 
-- Use `LocalizationManager` (`ILocalizationManager`) in applications and games that load JSON localization tables from a host-accessible directory and switch display languages at runtime.
+- Use `LocalizationManager` (`ITableLocalizationService : ILocalizationService`) in applications and games that load JSON localization tables from a host-accessible directory and switch display languages at runtime.
 - Use `LocalizedMessage` and `LocalizedMessageArg` inside pure C# rules, server logic, or combat logs that must emit translatable payloads without depending on a client's active language.
 
 ## Setup
@@ -168,7 +168,7 @@ Console.WriteLine(Translate(logEntry)); // "Alice used Health Potion (x3)"
 
 | API | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
-| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | Implements `ILocalizationManager` and `ILifecycle`; scans language directories and caches `ILocalizationTable` instances. | Not internally locked; initialize and switch languages on the UI/host thread. |
+| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | Implements `ITableLocalizationService` (`ILocalizationService`) and `ILifecycle`; scans language directories and caches `ILocalizationTable` instances. | Not internally locked; initialize and switch languages on the UI/host thread. |
 | `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | Reads raw localized text with automatic fallback resolution. | `GetText` throws `LocalizationTableNotFoundException` or `LocalizationKeyNotFoundException`; `TryGetText` returns `false` on `LocalizationException`. |
 | `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | Returns a fluent `ILocalizationString` (`WithVariable`, `WithVariables`, `Format`, `GetRaw`, `Exists`). | Missing keys return `"[Table.Key]"` from `GetRaw()` / `Format()` instead of throwing. |
 | `SubscribeToLanguageChange` / `UnsubscribeFromLanguageChange` | `GFramework.Core.Abstractions.Localization` | Manages `Action<string>` callbacks invoked on `SetLanguage`. | Callback exceptions are isolated; callers must retain the delegate reference to unsubscribe. |

@@ -1,6 +1,6 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 1.2.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
+description: "使用 gframework-game-tools 1.3.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
@@ -18,10 +18,10 @@ difficulty: "intermediate"
 
 GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
-1. **`tools/gframework-game-tools`（`1.2.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式引入游戏仓库，覆盖工具链锁定、Linux Xvfb 隔离 UI 审计、导出版本注入、多域 gettext `.po` 本地化工作流以及产物快照发布。
+1. **`tools/gframework-game-tools`（`1.3.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式引入游戏仓库，覆盖工具链锁定、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入、多域 gettext `.po` / 字体字形 / 静态引用校验以及产物快照发布。
 2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
 
-## GFramework 游戏开发工具箱（`1.2.0`） {#game-tools}
+## GFramework 游戏开发工具箱（`1.3.0`） {#game-tools}
 
 `tools/gframework-game-tools` 仅依赖 **Python 3.11+ 标准库**——无需 `pip`、虚拟环境或运行时网络访问。游戏仓库保留对自身 `dev.py` 入口、导出预设、冒烟场景、成功标记与锁文件的完全控制权，同时通过可校验的 vendor 快照复用公共工程基础设施。
 
@@ -29,7 +29,7 @@ GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.2.0)"] -->|"vendor.py /path/to/game/scripts --version 1.2.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
+    UP["tools/gframework-game-tools (v1.3.0)"] -->|"vendor.py /path/to/game/scripts --version 1.3.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
     GAME -->|"SHA-256 清单"| CHK["vendor.py ... --check (漂移校验)"]
     GAME --> DEV["游戏自有 dev.py 入口"]
 ```
@@ -38,10 +38,10 @@ flowchart LR
 
 ```bash
 # 安装或升级到指定版本的 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 1.2.0
+python3 vendor.py /path/to/game/scripts --version 1.3.0
 
 # 对比已引入文件与上游源码及 SHA-256 清单
-python3 vendor.py /path/to/game/scripts --version 1.2.0 --check
+python3 vendor.py /path/to/game/scripts --version 1.3.0 --check
 ```
 
 在提交到游戏仓库前请先审阅变更 diff。若修改了 `tools/gframework-game-tools` 中的共享模块，请在升级版本号前运行其单元测试：
@@ -55,7 +55,7 @@ python3 -m unittest discover
 不要直接在游戏仓库中魔改已 vendor 的文件；`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的 12 组模块（`1.2.0`） {#modules}
+### 包含的 15 组模块（`1.3.0`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
@@ -71,6 +71,9 @@ python3 -m unittest discover
 | `test_runners` | NUnit `Category=` 套件执行器（平衡性模拟/模糊测试）与双进程无头联机冒烟助手 | 编排无头服务端与客户端进程，自动完成联机链路冒烟验证。 |
 | `po_codec` | 纯 Python GNU gettext `.po` 解析器、规范 UTF-8 序列化器、`.NET` 复合格式校验器与汉字检测器 | 无需外部 gettext 二进制即可校验 `{0}` / `{1:N0}` 等占位符一致性。 |
 | `localization` | 多域 `.po` 清单加载、跨文件去重、语言/域/占位符一致性校验、规范 `Ordinal` 排序、平铺到分域迁移及 `project.godot` `locale/translations` 同步 | 保持 Godot `.po` 本地化词库确定性排序，避免合并冲突与漏翻。 |
+| `font_glyph_check` | 纯 Python TrueType/OpenType `cmap`（Format 4 & 12）读取器、Emoji 禁用守卫与内嵌字体栈字形覆盖校验 | 无需外部字体库即可在 CI 中拦截 `.po` 及规则文案缺字或非法 Emoji。 |
+| `dev_probe` | Linux 隔离 Xvfb 开发探测脚本运行器（`--dev-script` / `--dev-script-file`）与 `GodotDevScriptReport` v1 校验 | 以非交互方式确定性执行调试命令、视口截图、UI 审计与状态导出。 |
+| `localization_ref_check` | 配置驱动的 C#/JSON 本地化键静态引用、格式参数数量、插值模板、枚举族与 UI 探针前缀同步门禁 | 在编译与 CI 阶段提前拦截未定义键名、占位符数量不匹配与过期的原始键检测正则。 |
 
 ## VS Code 配置工具（`gframework-config-tool`） {#config-tool}
 

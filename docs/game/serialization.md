@@ -1,6 +1,6 @@
 ---
 title: "JSON serialization"
-description: "Configure GFramework's default Newtonsoft.Json serializer and understand when to use ISerializer, IRuntimeTypeSerializer, or explicit System.Text.Json delegates."
+description: "Configure GFramework's default System.Text.Json serializer and understand when to use ISerializer, IRuntimeTypeSerializer, or explicit source-generated delegates."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
 key_apis: ["ISerializer", "IRuntimeTypeSerializer", "JsonSerializer"]
@@ -9,7 +9,7 @@ difficulty: "beginner"
 
 # JSON serialization {#overview}
 
-GFramework's storage and repository services accept pluggable serialization contracts defined in `GFramework.Core.Abstractions.Serializer`, with a ready-to-use `Newtonsoft.Json` implementation shipped in `GeWuYou.GFramework.Game`.
+GFramework's storage and repository services accept pluggable serialization contracts defined in `GFramework.Core.Abstractions.Serializer`, with a ready-to-use `System.Text.Json` implementation shipped in `GeWuYou.GFramework.Game` (zero third-party JSON dependencies).
 
 ## Choosing a serialization approach
 
@@ -22,23 +22,25 @@ GFramework's storage and repository services accept pluggable serialization cont
 
 ## Configuring `JsonSerializer`
 
-`GFramework.Game.Serializer.JsonSerializer` implements `IRuntimeTypeSerializer` (which extends `ISerializer`) on top of `Newtonsoft.Json`:
+`GFramework.Game.Serializer.JsonSerializer` implements `IRuntimeTypeSerializer` (which extends `ISerializer`) on top of `System.Text.Json`:
 
 ```csharp
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Game.Storage;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
 using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
-var settings = new JsonSerializerSettings
+var options = new JsonSerializerOptions
 {
-    Formatting = Formatting.Indented,
-    NullValueHandling = NullValueHandling.Ignore
+    WriteIndented = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
 };
-settings.Converters.Add(new StringEnumConverter());
+options.Converters.Add(new JsonStringEnumConverter());
 
-IRuntimeTypeSerializer serializer = new GameJsonSerializer(settings);
+IRuntimeTypeSerializer serializer = new GameJsonSerializer(options);
 using var storage = new FileStorage("GameData", serializer, ".json");
 ```
 
@@ -48,8 +50,8 @@ Share one consistently configured serializer instance across collaborating `ISto
 
 `JsonSerializer.Deserialize` throws `ArgumentException` when the input JSON string is null or whitespace, and wraps invalid JSON syntax or `null` deserialization results into `InvalidOperationException` with the target type name so callers get a consistent exception boundary.
 
-::: warning Treat `Settings` and `Converters` as read-only after startup
-`JsonSerializer` retains and reuses the exact `JsonSerializerSettings` instance (and its `Converters` list) passed to its constructor without copying. Finish adding converters and contract resolvers during startup before sharing the serializer across concurrent tasks.
+::: warning Treat `Options` and `Converters` as read-only after startup
+`JsonSerializer` retains and reuses the exact `JsonSerializerOptions` instance passed to its constructor without copying. Finish adding converters and policies during startup before sharing the serializer across concurrent tasks.
 :::
 
 ## Key APIs and contracts
@@ -58,7 +60,7 @@ Share one consistently configured serializer instance across collaborating `ISto
 | --- | --- | --- | --- |
 | `ISerializer` | `GFramework.Core.Abstractions.Serializer` | Generic `Serialize<T>(T)` and `Deserialize<T>(string)` contract | Implementations should be thread-safe for concurrent reads/writes once configured |
 | `IRuntimeTypeSerializer` | `GFramework.Core.Abstractions.Serializer` | Extends `ISerializer` with `Serialize(object, Type)` and `Deserialize(string, Type)` | Required by repositories handling runtime-typed sections (such as `UnifiedSettingsDataRepository`) |
-| `JsonSerializer` | `GFramework.Game.Serializer` | Default `Newtonsoft.Json` implementation exposing `Settings` and `Converters` | Safe for concurrent calls once `Settings` and `Converters` are no longer mutated |
+| `JsonSerializer` | `GFramework.Game.Serializer` | Default `System.Text.Json` implementation exposing `Options` and `Converters` | Safe for concurrent calls once `Options` is no longer mutated |
 
 ## Next steps
 

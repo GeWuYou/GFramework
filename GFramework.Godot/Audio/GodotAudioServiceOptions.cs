@@ -64,6 +64,36 @@ public sealed class GodotAudioServiceOptions
     /// </summary>
     public uint PitchRngSeed { get; set; } = 0x13579BDFu;
 
+    /// <summary>
+    ///     获取或设置是否启用 2D 立体声声像池（基于 <see cref="AudioStreamPlayer2D" />），开启后 <see cref="GodotAudioService.PlayCueAt" /> 将在世界坐标处渲染左右声像。
+    ///     默认为 <see langword="false" />。
+    /// </summary>
+    public bool EnableSpatial2DPool
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置 2D 空间音效池容量（默认 <c>8</c>）。
+    /// </summary>
+    public int Spatial2DPoolSize { get; set; } = 8;
+
+    /// <summary>
+    ///     获取或设置 2D 空间音效池默认路由总线（默认 <c>"SFX"</c>）。
+    /// </summary>
+    public string Spatial2DBusName { get; set; } = "SFX";
+
+    /// <summary>
+    ///     获取或设置 2D 空间音效池播放器的最大听距（像素，默认 <c>2000f</c>）。
+    /// </summary>
+    public float Spatial2DMaxDistance { get; set; } = 2000f;
+
+    /// <summary>
+    ///     获取或设置 2D 空间音效池播放器的立体声声像强度（默认 <c>1f</c>）。
+    /// </summary>
+    public float Spatial2DPanningStrength { get; set; } = 1f;
+
     private static List<AudioVoiceGroupConfig> CreateDefaultVoiceGroups()
     {
         var priorityGroupName = AudioVoiceGroups.Priority;

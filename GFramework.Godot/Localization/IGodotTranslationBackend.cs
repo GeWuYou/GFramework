@@ -5,7 +5,7 @@ namespace GFramework.Godot.Localization;
 
 /// <summary>
 ///     抽象 <see cref="GodotLocalizationService" /> 依赖的最小翻译服务后端，
-///     以便在无原生 Godot 引擎的单元测试中验证语言切换、格式化与缺失键回退逻辑。
+///     以便在无原生 Godot 引擎的单元测试中验证语言切换、单复数解析、格式化与缺失键回退逻辑。
 /// </summary>
 public interface IGodotTranslationBackend
 {
@@ -27,4 +27,13 @@ public interface IGodotTranslationBackend
     /// <param name="key">本地化键。</param>
     /// <returns>翻译后的文本；未命中时通常返回原键。</returns>
     string Translate(string key);
+
+    /// <summary>
+    ///     根据单数键、复数键与数量查询底层翻译服务器的单复数翻译文本模板。
+    /// </summary>
+    /// <param name="singularKey">单数本地化键。</param>
+    /// <param name="pluralKey">复数本地化键。</param>
+    /// <param name="count">用于复数规则计算的数量值。</param>
+    /// <returns>翻译后的文本；若底层未注册复数条目则通常返回原键。</returns>
+    string TranslatePlural(string singularKey, string pluralKey, int count);
 }

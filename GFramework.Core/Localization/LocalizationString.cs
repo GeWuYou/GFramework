@@ -16,7 +16,7 @@ namespace GFramework.Core.Localization;
 /// <param name="table">本地化表名，用于定位本地化资源表</param>
 /// <param name="key">本地化键名，用于在表中定位具体的本地化文本</param>
 /// <exception cref="ArgumentNullException">当 manager、table 或 key 为 null 时抛出</exception>
-public partial class LocalizationString(ILocalizationManager manager, string table, string key) : ILocalizationString
+public partial class LocalizationString(ITableLocalizationService manager, string table, string key) : ILocalizationString
 {
     /// <summary>
     /// 正则分组名：变量名。
@@ -44,7 +44,7 @@ public partial class LocalizationString(ILocalizationManager manager, string tab
     /// </summary>
     private static readonly Regex FormatVariableRegex = FormatVariableRegex_();
 
-    private readonly ILocalizationManager _manager = manager ?? throw new ArgumentNullException(nameof(manager));
+    private readonly ITableLocalizationService _manager = manager ?? throw new ArgumentNullException(nameof(manager));
     private readonly Dictionary<string, object> _variables = new(StringComparer.Ordinal);
 
     /// <inheritdoc/>
@@ -134,7 +134,7 @@ public partial class LocalizationString(ILocalizationManager manager, string tab
     private static string FormatString(
         string template,
         Dictionary<string, object> variables,
-        ILocalizationManager manager)
+        ITableLocalizationService manager)
     {
         if (string.IsNullOrEmpty(template))
         {
@@ -155,7 +155,7 @@ public partial class LocalizationString(ILocalizationManager manager, string tab
     private static string FormatMatch(
         Match match,
         Dictionary<string, object> variables,
-        ILocalizationManager manager)
+        ITableLocalizationService manager)
     {
         var variableName = match.Groups[VariableGroupName].Value;
         if (!variables.TryGetValue(variableName, out var value))
@@ -187,7 +187,7 @@ public partial class LocalizationString(ILocalizationManager manager, string tab
         Match match,
         object value,
         string formatterName,
-        ILocalizationManager manager,
+        ITableLocalizationService manager,
         out string result)
     {
         var formatterArgs = GetOptionalGroupValue(match, FormatterArgsGroupName) ?? string.Empty;
@@ -207,7 +207,7 @@ public partial class LocalizationString(ILocalizationManager manager, string tab
     /// <param name="value">要格式化的值</param>
     /// <param name="manager">本地化管理器实例，提供当前文化信息</param>
     /// <returns>格式化后的字符串。如果值实现 IFormattable 接口则使用其 ToString 方法，否则调用默认的 ToString 方法</returns>
-    private static string FormatValue(object value, ILocalizationManager manager)
+    private static string FormatValue(object value, ITableLocalizationService manager)
     {
         return value switch
         {
@@ -233,7 +233,7 @@ public partial class LocalizationString(ILocalizationManager manager, string tab
     /// <param name="manager">本地化管理器实例</param>
     /// <param name="name">格式化器名称</param>
     /// <returns>如果找到对应的格式化器则返回；否则返回 null</returns>
-    private static ILocalizationFormatter? GetFormatter(ILocalizationManager manager, string name)
+    private static ILocalizationFormatter? GetFormatter(ITableLocalizationService manager, string name)
     {
         return manager.GetFormatter(name);
     }

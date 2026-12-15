@@ -1,6 +1,6 @@
 ---
 title: "JSON 序列化"
-description: "配置默认的 Newtonsoft.Json 序列化器，并了解何时使用 ISerializer、IRuntimeTypeSerializer 或 System.Text.Json 源生成委托。"
+description: "配置默认的 System.Text.Json 序列化器，并了解何时使用 ISerializer、IRuntimeTypeSerializer 或源生成委托。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
 key_apis: ["ISerializer", "IRuntimeTypeSerializer", "JsonSerializer"]
@@ -9,7 +9,7 @@ difficulty: "beginner"
 
 # JSON 序列化 {#overview}
 
-GFramework 的存储与数据仓库依赖 `GFramework.Core.Abstractions.Serializer` 中定义的可替换序列化契约，并在 `GeWuYou.GFramework.Game` 中提供开箱即用的 `Newtonsoft.Json` 默认实现。
+GFramework 的存储与数据仓库依赖 `GFramework.Core.Abstractions.Serializer` 中定义的可替换序列化契约，并在 `GeWuYou.GFramework.Game` 中提供零第三方依赖的 `System.Text.Json` 默认实现。
 
 ## 序列化方案选型
 
@@ -22,23 +22,25 @@ GFramework 的存储与数据仓库依赖 `GFramework.Core.Abstractions.Serializ
 
 ## 配置 `JsonSerializer`
 
-`GFramework.Game.Serializer.JsonSerializer` 基于 `Newtonsoft.Json` 实现 `IRuntimeTypeSerializer`（继承自 `ISerializer`）：
+`GFramework.Game.Serializer.JsonSerializer` 基于 `System.Text.Json` 实现 `IRuntimeTypeSerializer`（继承自 `ISerializer`）：
 
 ```csharp
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Game.Storage;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Converters;
 using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
-var settings = new JsonSerializerSettings
+var options = new JsonSerializerOptions
 {
-    Formatting = Formatting.Indented,
-    NullValueHandling = NullValueHandling.Ignore
+    WriteIndented = true,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
 };
-settings.Converters.Add(new StringEnumConverter());
+options.Converters.Add(new JsonStringEnumConverter());
 
-IRuntimeTypeSerializer serializer = new GameJsonSerializer(settings);
+IRuntimeTypeSerializer serializer = new GameJsonSerializer(options);
 using var storage = new FileStorage("GameData", serializer, ".json");
 ```
 
@@ -48,8 +50,8 @@ using var storage = new FileStorage("GameData", serializer, ".json");
 
 输入字符串为空或空白时，`JsonSerializer.Deserialize` 抛出 `ArgumentException`；遇到语法损坏或反序列化结果为 `null` 时，会统一包装为包含目标类型名的 `InvalidOperationException`，方便上层捕获处理。
 
-::: warning 启动后请将 `Settings` 与 `Converters` 视为只读
-`JsonSerializer` 构造时会直接持有并复用外部传入的 `JsonSerializerSettings` 实例及其 `Converters` 集合，不会做深拷贝。请在启动阶段完成所有转换器与契约解析器配置，在共享给并发调用方后再修改配置会导致不可预期行为。
+::: warning 启动后请将 `Options` 与 `Converters` 视为只读
+`JsonSerializer` 构造时会直接持有并复用外部传入的 `JsonSerializerOptions` 实例，不会做深拷贝。请在启动阶段完成所有转换器与策略配置，在共享给并发调用方后再修改配置会导致不可预期行为。
 :::
 
 ## 核心 API 与契约
@@ -58,7 +60,7 @@ using var storage = new FileStorage("GameData", serializer, ".json");
 | --- | --- | --- | --- |
 | `ISerializer` | `GFramework.Core.Abstractions.Serializer` | 静态泛型 `Serialize<T>(T)` 与 `Deserialize<T>(string)` 契约 | 配置完成后实现应支持并发读写 |
 | `IRuntimeTypeSerializer` | `GFramework.Core.Abstractions.Serializer` | 在 `ISerializer` 基础上扩展 `Serialize(object, Type)` 与 `Deserialize(string, Type)` | 供 `UnifiedSettingsDataRepository` 等运行时多类型仓库使用 |
-| `JsonSerializer` | `GFramework.Game.Serializer` | 默认 `Newtonsoft.Json` 实现，公开 `Settings` 与 `Converters` 属性 | 停止修改 `Settings` / `Converters` 后可安全并发调用 |
+| `JsonSerializer` | `GFramework.Game.Serializer` | 默认 `System.Text.Json` 实现，公开 `Options` 与 `Converters` 属性 | 停止修改 `Options` 后可安全并发调用 |
 
 ## 下一步
 

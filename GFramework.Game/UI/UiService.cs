@@ -64,17 +64,22 @@ public sealed partial class UiService : IUiService
     /// <inheritdoc />
     public Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args,
         CancellationToken cancellationToken = default) =>
-        QueueAsync(ct => OpenCoreAsync(Resolve(route, UiRouteKind.Page), args, replace: false, ct), cancellationToken);
+        QueueAsync(ct => OpenResolvedAsync(route, UiRouteKind.Page, args, replace: false, openOptions: null, ct), cancellationToken);
 
     /// <inheritdoc />
     public Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args,
         CancellationToken cancellationToken = default) =>
-        QueueAsync(ct => OpenCoreAsync(Resolve(route, UiRouteKind.Page), args, replace: true, ct), cancellationToken);
+        QueueAsync(ct => OpenResolvedAsync(route, UiRouteKind.Page, args, replace: true, openOptions: null, ct), cancellationToken);
 
     /// <inheritdoc />
     public Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args,
         CancellationToken cancellationToken = default) =>
-        QueueAsync(ct => OpenCoreAsync(Resolve(route, UiRouteKind.Window), args, replace: false, ct), cancellationToken);
+        ShowAsync(route, args, openOptions: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions,
+        CancellationToken cancellationToken = default) =>
+        QueueAsync(ct => OpenResolvedAsync(route, UiRouteKind.Window, args, replace: false, openOptions, ct), cancellationToken);
 
     /// <inheritdoc />
     public async Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route,
@@ -84,10 +89,10 @@ public sealed partial class UiService : IUiService
         UiInstanceHandle? handle = null;
         var opened = await QueueAsync(async ct =>
         {
-            var definition = Resolve(route, UiRouteKind.Window);
+            var (definition, effectiveOptions) = Resolve(route, UiRouteKind.Window, openOptions: null);
             if (definition.CreateDialog is null)
                 throw new InvalidOperationException("Register a dialog with the typed dialog factory overload before showing it.");
-            var result = await OpenCoreAsync(definition, args, replace: false, ct).ConfigureAwait(true);
+            var result = await OpenCoreAsync(definition, effectiveOptions, args, replace: false, ct).ConfigureAwait(true);
             handle = result.Handle;
             if (handle is { } identity)
                 completion = Find(identity)?.Dialog as UiDialogCompletion<TResult>
@@ -177,15 +182,54 @@ public sealed partial class UiService : IUiService
     /// <inheritdoc />
     public ValueTask DisposeAsync() => new(StopAsync());
 
+    private Task<UiOperationResult> OpenResolvedAsync<TArgs>(
+        UiRoute<TArgs> route,
+        UiRouteKind expected,
+        TArgs args,
+        bool replace,
+        UiOpenOptions? openOptions,
+        CancellationToken cancellationToken)
+    {
+        var (registration, effectiveOptions) = Resolve(route, expected, openOptions);
+        return OpenCoreAsync(registration, effectiveOptions, args, replace, cancellationToken);
+    }
+
     /// <summary>Checks typed definition identity before erasing its factory arguments.</summary>
-    private UiRegistration Resolve<TArgs>(UiRoute<TArgs> route, UiRouteKind expected)
+    private (UiRegistration Registration, UiRouteOptions EffectiveOptions) Resolve<TArgs>(
+        UiRoute<TArgs> route,
+        UiRouteKind expected,
+        UiOpenOptions? openOptions)
     {
         ArgumentNullException.ThrowIfNull(route);
         if (!_registrations.TryGetValue(route.Key, out var registration) || !ReferenceEquals(registration.Definition, route))
             throw new InvalidOperationException($"UI route '{route.Key}' is not registered with this definition.");
-        if (route.Options.Kind != expected)
+        if (route.Options.Kind != expected && !route.Options.AllowFlexiblePresentation)
             throw new ArgumentException($"UI route '{route.Key}' requires {route.Options.Kind} operations.", nameof(route));
-        return registration;
+
+        var effective = BuildEffectiveOptions(registration.Options, expected, openOptions);
+        if (effective.PauseWhileVisible && _pause is null)
+            throw new InvalidOperationException($"UI route '{route.Key}' requires a pause manager when PauseWhileVisible is enabled.");
+        return (registration, effective);
+    }
+
+    private static UiRouteOptions BuildEffectiveOptions(
+        UiRouteOptions baseOptions,
+        UiRouteKind targetKind,
+        UiOpenOptions? openOptions)
+    {
+        if (baseOptions.Kind == targetKind && openOptions is null)
+        {
+            return baseOptions;
+        }
+
+        return baseOptions with
+        {
+            Kind = targetKind,
+            Modal = openOptions?.Modal ?? baseOptions.Modal,
+            Layer = openOptions?.Layer ?? baseOptions.Layer,
+            PauseWhileVisible = openOptions?.PauseWhileVisible ?? baseOptions.PauseWhileVisible,
+            AllowBack = openOptions?.AllowBack ?? baseOptions.AllowBack,
+        };
     }
 
     /// <summary>Rejects cross-host handles even when the local numeric identity happens to match.</summary>

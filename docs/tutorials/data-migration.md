@@ -28,12 +28,12 @@ flowchart LR
 
 ## Define conversions {#migration}
 
-Each `SaveMigrationStep` transforms a historical `SaveDataBlock` (without constructing live game DTOs or Godot nodes), clones the `JObject` so the input stays immutable, and returns a new `SaveDataBlock` stamped with the output version. Mark any step that drops data (such as removing an unsupported future mode during a `3 -> 2` downgrade) with `isLossy: true`:
+Each `SaveMigrationStep` transforms a historical `SaveDataBlock` (without constructing live game DTOs or Godot nodes), clones the `JsonObject` so the input stays immutable, and returns a new `SaveDataBlock` stamped with the output version. Mark any step that drops data (such as removing an unsupported future mode during a `3 -> 2` downgrade) with `isLossy: true`:
 
 <<< ../../Samples/DodgeTheCreeps/DodgeProgressMigration.cs{csharp}
 
 ::: warning Keep Migration Steps Pure
-Never mutate `block.Data` in place or touch disk/engine APIs inside a `SaveMigrationStep`. Always work on `(JObject)block.Data.DeepClone()` and respect `cancellationToken` so an aborted load never corrupts state.
+Never mutate `block.Data` in place or touch disk/engine APIs inside a `SaveMigrationStep`. Always work on `(JsonObject)block.Data.DeepClone()` and respect `cancellationToken` so an aborted load never corrupts state.
 :::
 
 ## Prepare and commit {#commit}

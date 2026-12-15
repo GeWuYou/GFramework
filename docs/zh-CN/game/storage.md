@@ -111,6 +111,6 @@ await snapshots.WriteSnapshotAsync(saveKey,
 
 <NextStepCards :columns="2" :items='[
   {"title": "数据与版本化存档", "description": "在 IStorageBackup 之上构建指纹守卫文档或多槽位存档仓库。", "href": "/game/data", "badge": "持久化"},
-  {"title": "JSON 序列化", "description": "配置基于 Newtonsoft.Json 的 JsonSerializer，或了解源生成 System.Text.Json 委托。", "href": "/game/serialization", "badge": "序列化"},
+  {"title": "JSON 序列化", "description": "配置基于 System.Text.Json 的 JsonSerializer，或了解源生成委托。", "href": "/game/serialization", "badge": "序列化"},
   {"title": "Godot 存储", "description": "使用 GodotFileStorage 安全映射 user:// 与 res:// 路径。", "href": "/godot/storage", "badge": "Godot"}
 ]' />

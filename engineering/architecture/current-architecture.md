@@ -4,7 +4,7 @@
 
 ## 依赖方向
 
-Core.Abstractions 定义能力契约，Core 提供实现。Core 不引用 CQRS、Game、Godot 或生成器。CQRS runtime 独立使用标准 DI；Game 提供引擎无关的配置、内容、Mod、存档、UI 与场景服务；Godot 和 ECS 提供各自宿主适配。
+Core.Abstractions 定义能力契约（含统一 `ILocalizationService` 根抽象），Core 提供实现。Core 不引用 CQRS、Game、Godot 或生成器。CQRS runtime 独立使用标准 DI；Game 仅内置 `System.Text.Json`（零第三方 JSON/YAML 依赖）提供 Mod、存档、UI 与场景服务；YAML 配置与内容包加载器按需拆分到 `Game.Yaml` 与 `Godot.Yaml`；Godot 和 ECS 提供各自宿主适配。
 
 编译期能力仅进入消费项目，运行时、契约和聚合包不引用生成器。Core 生成器保留枚举与优先级，CQRS、Game 和 Godot 生成器负责各自输入。
 

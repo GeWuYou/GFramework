@@ -7,7 +7,7 @@ namespace GFramework.Game.Data;
 
 /// <summary>Explicit immutable-at-composition save policy. No version is inferred by constructing a DTO.</summary>
 /// <typeparam name="TSaveData">The current game DTO.</typeparam>
-public sealed class SaveRepositoryOptions<TSaveData> where TSaveData : class, IData, new()
+public sealed class SaveRepositoryOptions<TSaveData> where TSaveData : class, new()
 {
     /// <summary>Gets the owning game's stable identity.</summary>
     public required string GameId

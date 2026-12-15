@@ -1,0 +1,46 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Godot.Camera;
+
+/// <summary>
+///     配置 <see cref="GodotTopDownCamera2D" /> 的缩放上下限、平移速率、边缘滚动与边界留白参数。
+/// </summary>
+public sealed class GodotTopDownCameraOptions
+{
+    /// <summary>获取或设置基准地图尺寸下的默认最小缩放倍率（默认 <c>0.50f</c>）。</summary>
+    public float DefaultMinZoom { get; set; } = 0.50f;
+
+    /// <summary>获取或设置超大世界尺寸时的绝对最小缩放下限（默认 <c>0.25f</c>）。</summary>
+    public float AbsoluteMinZoom { get; set; } = 0.25f;
+
+    /// <summary>获取或设置最大放大倍率（默认 <c>2.0f</c>）。</summary>
+    public float MaxZoom { get; set; } = 2.0f;
+
+    /// <summary>获取或设置单次滚轮步进缩放系数（默认 <c>0.12f</c>）。</summary>
+    public float ZoomStep { get; set; } = 0.12f;
+
+    /// <summary>获取或设置自适应最小缩放的参考世界跨度（像素，默认 <c>2048f</c>）。</summary>
+    public float ZoomScaleReferenceExtentPx { get; set; } = 2048f;
+
+    /// <summary>获取或设置调用 <see cref="GodotTopDownCamera2D.FrameMap" /> 时的默认初始缩放倍率（默认 <c>1.55f</c>）。</summary>
+    public float DefaultFrameZoom { get; set; } = 1.55f;
+
+    /// <summary>获取或设置方向键平移基准速度（像素/秒，默认 <c>620f</c>）。</summary>
+    public float KeyboardPanSpeed { get; set; } = 620f;
+
+    /// <summary>获取或设置屏幕边缘滚动基准速度（像素/秒，默认 <c>680f</c>）。</summary>
+    public float EdgePanSpeed { get; set; } = 680f;
+
+    /// <summary>获取或设置触发边缘滚动的视口边距厚度（像素，默认 <c>22f</c>）。</summary>
+    public float EdgePanMarginPx { get; set; } = 22f;
+
+    /// <summary>获取或设置边缘滚动从起步加速到全速的坡道时长（秒，默认 <c>0.10f</c>）。</summary>
+    public float EdgePanRampSeconds { get; set; } = 0.10f;
+
+    /// <summary>获取或设置右键按下后判定为拖拽（而非短按取消）的屏幕像素位移阈值（默认 <c>6f</c>）。</summary>
+    public float RightDragThresholdPx { get; set; } = 6f;
+
+    /// <summary>获取或设置世界边界外允许相机中心继续越界留白的像素宽度（默认 <c>140f</c>）。</summary>
+    public float BoundsPaddingPx { get; set; } = 140f;
+}

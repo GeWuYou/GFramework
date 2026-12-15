@@ -1,0 +1,240 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace GFramework.Godot.Typography;
+
+/// <summary>
+///     泛型 UI 语义字号与实时档位缩放协调器：
+///     统一驱动活跃 <see cref="Theme" /> 的默认控件字号与已注册 <see cref="Control" /> 实例的语义角色字号/字体覆写，
+///     并在控件退出场景树时自动注销追踪以避免句柄泄漏。
+/// </summary>
+/// <typeparam name="TRole">语义字号角色枚举类型（例如正文、标题、数字 HUD）。</typeparam>
+/// <typeparam name="TPreset">全局文字缩放档位枚举类型（例如标准、大号、特大号）。</typeparam>
+public sealed class GodotTextScaleCoordinator<TRole, TPreset>
+    where TRole : struct, Enum
+    where TPreset : struct, Enum
+{
+    private static readonly StringName FontSizeName = new("font_size");
+    private static readonly StringName FontName = new("font");
+    private static readonly StringName TrackedMetaKey = new("_gframework_text_scale_tracked");
+
+    private readonly Func<TRole, TPreset, int> _sizeResolver;
+    private readonly Func<TPreset, TPreset> _presetNormalizer;
+    private readonly Func<TRole, Font?>? _roleFontResolver;
+    private readonly Func<Font?>? _defaultFontResolver;
+    private readonly TRole _defaultBodyRole;
+    private readonly IReadOnlyList<StringName> _regularFontThemeTypes;
+    private readonly IReadOnlyList<(StringName ThemeType, TRole Role)> _scaledThemeTypes;
+    private readonly Dictionary<ulong, (Control Control, TRole Role)> _trackedControls = [];
+
+    /// <summary>
+    ///     初始化 UI 文字缩放协调器。
+    /// </summary>
+    /// <param name="initialPreset">初始字号档位。</param>
+    /// <param name="defaultBodyRole">用作 <see cref="Theme.DefaultFontSize" /> 的默认正文角色。</param>
+    /// <param name="sizeResolver">根据角色与档位解析像素字号的委托。</param>
+    /// <param name="presetNormalizer">可选的档位归一化委托（防反序列化越界值）。</param>
+    /// <param name="roleFontResolver">可选的角色专属字体解析器（如展示衬线体或等宽数字体）。</param>
+    /// <param name="defaultFontResolver">可选的默认正文字体解析器。</param>
+    /// <param name="regularFontThemeTypes">需要同步应用默认字体的主题控件类型名称集合。</param>
+    /// <param name="scaledThemeTypes">需要同步应用语义字号的主题控件类型与角色映射集合。</param>
+    public GodotTextScaleCoordinator(
+        TPreset initialPreset,
+        TRole defaultBodyRole,
+        Func<TRole, TPreset, int> sizeResolver,
+        Func<TPreset, TPreset>? presetNormalizer = null,
+        Func<TRole, Font?>? roleFontResolver = null,
+        Func<Font?>? defaultFontResolver = null,
+        IReadOnlyList<StringName>? regularFontThemeTypes = null,
+        IReadOnlyList<(StringName ThemeType, TRole Role)>? scaledThemeTypes = null)
+    {
+        _sizeResolver = sizeResolver ?? throw new ArgumentNullException(nameof(sizeResolver));
+        _presetNormalizer = presetNormalizer ?? (static preset => preset);
+        _roleFontResolver = roleFontResolver;
+        _defaultFontResolver = defaultFontResolver;
+        _defaultBodyRole = defaultBodyRole;
+        _regularFontThemeTypes = regularFontThemeTypes ?? [];
+        _scaledThemeTypes = scaledThemeTypes ?? [];
+        CurrentPreset = _presetNormalizer(initialPreset);
+    }
+
+    /// <summary>获取当前生效的全局文字字号档位。</summary>
+    public TPreset CurrentPreset
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>当全局文字档位发生实际变更后触发。</summary>
+    public event EventHandler? TextSizeChanged;
+
+    /// <summary>解析当前档位下指定语义角色的像素字号。</summary>
+    /// <param name="role">语义角色。</param>
+    /// <returns>解析后的像素字号。</returns>
+    public int ResolveSize(TRole role) => ResolveSize(role, CurrentPreset);
+
+    /// <summary>解析指定档位与语义角色的像素字号。</summary>
+    /// <param name="role">语义角色。</param>
+    /// <param name="preset">字号档位。</param>
+    /// <returns>解析后的像素字号。</returns>
+    public int ResolveSize(TRole role, TPreset preset) => Math.Max(8, _sizeResolver(role, _presetNormalizer(preset)));
+
+    /// <summary>
+    ///     为单个控件应用语义字号与可选角色字体，并登记安全的 <see cref="Node.TreeExiting" /> 自动注销追踪。
+    /// </summary>
+    /// <param name="control">目标控件。</param>
+    /// <param name="role">语义角色。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides and SceneTree signals.")]
+    public void Apply(Control control, TRole role)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        control.AddThemeFontSizeOverride(FontSizeName, ResolveSize(role));
+        ApplyRoleFontOverride(control, role);
+
+        var id = control.GetInstanceId();
+        _trackedControls[id] = (control, role);
+        if (!control.HasMeta(TrackedMetaKey))
+        {
+            control.SetMeta(TrackedMetaKey, value: true);
+            control.TreeExiting += () => _trackedControls.Remove(id);
+        }
+    }
+
+    /// <summary>
+    ///     切换全局文字缩放档位，同步更新所有活跃主题与已追踪控件，并在档位变化时触发 <see cref="TextSizeChanged" />。
+    /// </summary>
+    /// <param name="preset">目标字号档位。</param>
+    /// <param name="applyToSceneTree">是否同步刷新当前场景树中的活跃主题与控件（纯单元测试可传 <see langword="false" />）。</param>
+    public void SetPreset(TPreset preset, bool applyToSceneTree = true)
+    {
+        var normalized = _presetNormalizer(preset);
+        var changed = !EqualityComparer<TPreset>.Default.Equals(CurrentPreset, normalized);
+        CurrentPreset = normalized;
+
+        if (applyToSceneTree)
+        {
+            RefreshSceneTree();
+        }
+
+        if (changed)
+        {
+            TextSizeChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>立即按当前档位刷新活跃主题与所有已追踪控件（例如语言字体栈变更后）。</summary>
+    [ExcludeFromCodeCoverage(Justification = "Traverses live Godot ThemeDB and SceneTree.")]
+    public void RefreshSceneTree()
+    {
+        ApplyToActiveThemes(CurrentPreset);
+        RefreshTrackedControls(CurrentPreset);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides.")]
+    private void ApplyRoleFontOverride(Control control, TRole role)
+    {
+        if (_roleFontResolver?.Invoke(role) is { } font)
+        {
+            control.AddThemeFontOverride(FontName, font);
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Traverses live Godot ThemeDB and SceneTree.")]
+    private void ApplyToActiveThemes(TPreset preset)
+    {
+        var themes = CollectActiveThemes();
+        var defaultSize = ResolveSize(_defaultBodyRole, preset);
+        var regularFont = _defaultFontResolver?.Invoke();
+        foreach (var theme in themes)
+        {
+            if (regularFont is not null)
+            {
+                theme.DefaultFont = regularFont;
+                for (var i = 0; i < _regularFontThemeTypes.Count; i++)
+                {
+                    theme.SetFont(FontName, _regularFontThemeTypes[i], regularFont);
+                }
+            }
+
+            theme.DefaultFontSize = defaultSize;
+            for (var i = 0; i < _scaledThemeTypes.Count; i++)
+            {
+                var (themeType, role) = _scaledThemeTypes[i];
+                theme.SetFontSize(FontSizeName, themeType, ResolveSize(role, preset));
+            }
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot ThemeDB and SceneTree.")]
+    private static HashSet<Theme> CollectActiveThemes()
+    {
+        var themes = new HashSet<Theme>();
+        TryAddTheme(themes, ThemeDB.GetProjectTheme());
+        if (Engine.GetMainLoop() is SceneTree tree)
+        {
+            TryAddTheme(themes, tree.Root?.Theme);
+            if (tree.CurrentScene is Control currentControl)
+            {
+                TryAddTheme(themes, currentControl.Theme);
+            }
+
+            if (tree.Root is { } root)
+            {
+                var count = root.GetChildCount();
+                for (var i = 0; i < count; i++)
+                {
+                    if (root.GetChild(i) is Control childControl)
+                    {
+                        TryAddTheme(themes, childControl.Theme);
+                    }
+                }
+            }
+        }
+
+        return themes;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Checks GodotObject validity.")]
+    private static void TryAddTheme(HashSet<Theme> target, Theme? theme)
+    {
+        if (theme is not null && GodotObject.IsInstanceValid(theme))
+        {
+            target.Add(theme);
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates tracked Godot Controls.")]
+    private void RefreshTrackedControls(TPreset preset)
+    {
+        if (_trackedControls.Count == 0)
+        {
+            return;
+        }
+
+        List<ulong>? staleIds = null;
+        foreach (var (id, entry) in _trackedControls)
+        {
+            if (!GodotObject.IsInstanceValid(entry.Control))
+            {
+                staleIds ??= [];
+                staleIds.Add(id);
+                continue;
+            }
+
+            entry.Control.AddThemeFontSizeOverride(FontSizeName, ResolveSize(entry.Role, preset));
+            ApplyRoleFontOverride(entry.Control, entry.Role);
+        }
+
+        if (staleIds is null)
+        {
+            return;
+        }
+
+        for (var i = 0; i < staleIds.Count; i++)
+        {
+            _trackedControls.Remove(staleIds[i]);
+        }
+    }
+}

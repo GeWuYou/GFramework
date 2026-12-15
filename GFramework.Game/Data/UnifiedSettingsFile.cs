@@ -28,7 +28,7 @@ internal sealed class UnifiedSettingsFile : IVersioned
     /// </summary>
     /// <remarks>
     ///     这里公开为 <see cref="IDictionary{TKey,TValue}" /> 而不是具体的 <see cref="Dictionary{TKey,TValue}" />，
-    ///     以避免暴露可替换的具体集合实现，同时继续兼容 Newtonsoft.Json 对字典对象的序列化与反序列化。
+    ///     以避免暴露可替换的具体集合实现，同时继续兼容 <see cref="System.Text.Json" /> 对字典对象的序列化与反序列化。
     ///     默认实例使用 <see cref="StringComparer.Ordinal" />；若调用方提供其他实现，仓库在可以识别底层
     ///     <see cref="Dictionary{TKey,TValue}" /> comparer 时会保留原语义，否则克隆快照时会显式回退到
     ///     <see cref="StringComparer.Ordinal" />。

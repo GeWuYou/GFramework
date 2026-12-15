@@ -1,7 +1,7 @@
 ---
 title: "DLC and data mods"
 description: "Discover, dependency-sort, patch-merge, and validate game content packs with save-snapshot reconciliation."
-packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
+packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
 key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest"]
 difficulty: "intermediate"

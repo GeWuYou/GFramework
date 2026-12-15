@@ -288,7 +288,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     }
 
     /// <inheritdoc />
-    public void Send(
+    public PeerSendResult TrySend(
         TEnvelope envelope,
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
         bool reliable = true)
@@ -296,100 +296,141 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         ArgumentNullException.ThrowIfNull(envelope);
         if (_disposed || !IsActive)
         {
-            return;
+            return PeerSendResult.NotSent("transport_inactive");
         }
 
-        if (!_isHost)
-        {
-            SendFromClient(envelope, reliable);
-            return;
-        }
-
-        SendFromHost(envelope, targetPeerId, reliable);
+        return _isHost
+            ? SendFromHost(envelope, targetPeerId, reliable)
+            : SendFromClient(envelope, reliable);
     }
 
-    private void SendFromClient(TEnvelope envelope, bool reliable)
+    /// <inheritdoc />
+    public void Send(
+        TEnvelope envelope,
+        int targetPeerId = NetworkingConstants.BroadcastPeerId,
+        bool reliable = true)
+    {
+        _ = TrySend(envelope, targetPeerId, reliable);
+    }
+
+    private PeerSendResult SendFromClient(TEnvelope envelope, bool reliable)
     {
         if (!_wasConnected || _clientConnection == 0)
         {
-            return;
+            return PeerSendResult.NotSent("not_connected");
         }
 
         if (!_codec.TryEncode(envelope, out var clientBytes, out var encodeError))
         {
+            var err = encodeError ?? "encode_failed";
             PacketSendFailed?.Invoke(
                 this,
                 new PeerPacketSendFailedEventArgs(
                     NetworkingConstants.HostPeerId,
                     0,
                     reliable,
-                    encodeError ?? "encode_failed"));
-            return;
+                    err));
+            return PeerSendResult.EncodeFailed(err);
         }
 
         var clientReliable = reliable || clientBytes.Length > _options.ReliableUpgradeThresholdBytes;
         if (!_backend.TrySendMessage(_clientConnection, clientBytes, clientReliable, out var sendError))
         {
+            var err = sendError ?? "send_rejected";
             PacketSendFailed?.Invoke(
                 this,
                 new PeerPacketSendFailedEventArgs(
                     NetworkingConstants.HostPeerId,
                     clientBytes.Length,
                     clientReliable,
-                    sendError ?? "send_rejected"));
+                    err));
+            return new PeerSendResult(Succeeded: false, clientBytes.Length, 0, 1, err);
         }
+
+        return new PeerSendResult(Succeeded: true, clientBytes.Length, 1, 0);
     }
 
-    private void SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
+    private PeerSendResult SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
     {
         if (_connectedPeers.Count == 0)
         {
-            return;
+            return PeerSendResult.NotSent("no_connected_peers");
+        }
+
+        if (targetPeerId > 0 && !_peerToConn.ContainsKey(targetPeerId))
+        {
+            return PeerSendResult.NotSent("peer_not_connected");
         }
 
         if (!_codec.TryEncode(envelope, out var hostBytes, out var encodeError))
         {
+            var err = encodeError ?? "encode_failed";
             PacketSendFailed?.Invoke(
                 this,
                 new PeerPacketSendFailedEventArgs(
                     targetPeerId,
                     0,
                     reliable,
-                    encodeError ?? "encode_failed"));
-            return;
+                    err));
+            return PeerSendResult.EncodeFailed(err);
         }
 
         var hostReliable = reliable || hostBytes.Length > _options.ReliableUpgradeThresholdBytes;
-        if (targetPeerId > 0)
-        {
-            if (_peerToConn.TryGetValue(targetPeerId, out var conn) &&
-                !_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
-            {
-                PacketSendFailed?.Invoke(
-                    this,
-                    new PeerPacketSendFailedEventArgs(
-                        targetPeerId,
-                        hostBytes.Length,
-                        hostReliable,
-                        sendError ?? "send_rejected"));
-            }
+        return targetPeerId > 0
+            ? SendFromHostToPeer(targetPeerId, hostBytes, hostReliable)
+            : BroadcastFromHost(hostBytes, hostReliable);
+    }
 
-            return;
+    private PeerSendResult SendFromHostToPeer(int targetPeerId, byte[] hostBytes, bool hostReliable)
+    {
+        if (!_peerToConn.TryGetValue(targetPeerId, out var conn))
+        {
+            return PeerSendResult.NotSent("peer_not_connected");
         }
 
+        if (!_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
+        {
+            var err = sendError ?? "send_rejected";
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    targetPeerId,
+                    hostBytes.Length,
+                    hostReliable,
+                    err));
+            return new PeerSendResult(Succeeded: false, hostBytes.Length, 0, 1, err);
+        }
+
+        return new PeerSendResult(Succeeded: true, hostBytes.Length, 1, 0);
+    }
+
+    private PeerSendResult BroadcastFromHost(byte[] hostBytes, bool hostReliable)
+    {
+        var sentCount = 0;
+        var failedCount = 0;
+        string? firstError = null;
         foreach (var (peerId, conn) in _peerToConn.ToArray())
         {
             if (!_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
             {
+                var err = sendError ?? "send_rejected";
+                failedCount++;
+                firstError ??= err;
                 PacketSendFailed?.Invoke(
                     this,
                     new PeerPacketSendFailedEventArgs(
                         peerId,
                         hostBytes.Length,
                         hostReliable,
-                        sendError ?? "send_rejected"));
+                        err));
+            }
+            else
+            {
+                sentCount++;
             }
         }
+
+        return new PeerSendResult(failedCount == 0 && sentCount > 0, hostBytes.Length, sentCount, failedCount, firstError);
     }
 
     /// <inheritdoc />

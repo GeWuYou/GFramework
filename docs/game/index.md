@@ -40,7 +40,8 @@ flowchart TD
 | Package | Target | Dependencies | Purpose |
 | --- | --- | --- | --- |
 | `GeWuYou.GFramework.Game.Abstractions` | `netstandard2.1` | `Core.Abstractions` | Shared interfaces, DTOs, route types, and event contracts for domain libraries and mod APIs |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`, `Game.Abstractions`, `Newtonsoft.Json`, `YamlDotNet` | Configuration loader, content packs, code mod host, storage, saves, settings, scenes, UI, and input |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`, `Game.Abstractions` (`System.Text.Json`, zero third-party JSON/YAML deps) | Code mod host, storage, saves, settings, scenes, UI, and input |
+| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`, `YamlDotNet` | Optional schema-validated YAML config loader and content-pack catalog loader |
 | `GeWuYou.GFramework.Game.SourceGenerators` | Roslyn analyzer | Build-time only | Generates strongly typed config records, tables, and loader registration from `schemas/*.schema.json` |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game`, `Lib.Harmony` | Opt-in Harmony patch extension (`HarmonyModExtension`) for desktop code mods |
 | `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | None | Zero-allocation ordered stat modifier evaluation and optional traces |

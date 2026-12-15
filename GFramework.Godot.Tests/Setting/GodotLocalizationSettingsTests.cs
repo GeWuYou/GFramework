@@ -24,8 +24,9 @@ public sealed class GodotLocalizationSettingsTests
     [Test]
     public async Task ApplyAsync_ShouldSyncEnglishToGodotLocaleAndFrameworkLanguage()
     {
-        var manager = new Mock<ILocalizationManager>(MockBehavior.Strict);
-        manager.Setup(it => it.SetLanguage("eng"));
+        var manager = new Mock<ITableLocalizationService>(MockBehavior.Strict);
+        manager.Setup(it => it.NormalizeLocale(locale: null)).Returns("eng");
+        manager.Setup(it => it.SetLocale("eng")).Returns(value: true);
         string? appliedLocale = null;
 
         var applicator = CreateApplicator("English", manager.Object, locale => appliedLocale = locale);
@@ -33,7 +34,7 @@ public sealed class GodotLocalizationSettingsTests
         await applicator.ApplyAsync();
 
         Assert.That(appliedLocale, Is.EqualTo("en"));
-        manager.Verify(it => it.SetLanguage("eng"), Times.Once);
+        manager.Verify(it => it.SetLocale("eng"), Times.Once);
     }
 
     /// <summary>
@@ -43,8 +44,9 @@ public sealed class GodotLocalizationSettingsTests
     [Test]
     public async Task ApplyAsync_ShouldSyncChineseToGodotLocaleAndFrameworkLanguage()
     {
-        var manager = new Mock<ILocalizationManager>(MockBehavior.Strict);
-        manager.Setup(it => it.SetLanguage("zhs"));
+        var manager = new Mock<ITableLocalizationService>(MockBehavior.Strict);
+        manager.Setup(it => it.NormalizeLocale(locale: null)).Returns("eng");
+        manager.Setup(it => it.SetLocale("zhs")).Returns(value: true);
         string? appliedLocale = null;
 
         var applicator = CreateApplicator("简体中文", manager.Object, locale => appliedLocale = locale);
@@ -52,7 +54,7 @@ public sealed class GodotLocalizationSettingsTests
         await applicator.ApplyAsync();
 
         Assert.That(appliedLocale, Is.EqualTo("zh_CN"));
-        manager.Verify(it => it.SetLanguage("zhs"), Times.Once);
+        manager.Verify(it => it.SetLocale("zhs"), Times.Once);
     }
 
     /// <summary>
@@ -62,8 +64,9 @@ public sealed class GodotLocalizationSettingsTests
     [Test]
     public async Task ApplyAsync_ShouldFallbackUnknownLanguageToEnglish()
     {
-        var manager = new Mock<ILocalizationManager>(MockBehavior.Strict);
-        manager.Setup(it => it.SetLanguage("eng"));
+        var manager = new Mock<ITableLocalizationService>(MockBehavior.Strict);
+        manager.Setup(it => it.NormalizeLocale(locale: null)).Returns("eng");
+        manager.Setup(it => it.SetLocale("eng")).Returns(value: true);
         string? appliedLocale = null;
 
         var applicator = CreateApplicator("Esperanto", manager.Object, locale => appliedLocale = locale);
@@ -71,7 +74,7 @@ public sealed class GodotLocalizationSettingsTests
         await applicator.ApplyAsync();
 
         Assert.That(appliedLocale, Is.EqualTo("en"));
-        manager.Verify(it => it.SetLanguage("eng"), Times.Once);
+        manager.Verify(it => it.SetLocale("eng"), Times.Once);
     }
 
     /// <summary>
@@ -81,10 +84,12 @@ public sealed class GodotLocalizationSettingsTests
     [Test]
     public async Task ApplyAsync_ShouldUseOnlyItsInjectedManager()
     {
-        var firstManager = new Mock<ILocalizationManager>(MockBehavior.Strict);
-        var secondManager = new Mock<ILocalizationManager>(MockBehavior.Strict);
-        firstManager.Setup(manager => manager.SetLanguage("eng"));
-        secondManager.Setup(manager => manager.SetLanguage("zhs"));
+        var firstManager = new Mock<ITableLocalizationService>(MockBehavior.Strict);
+        var secondManager = new Mock<ITableLocalizationService>(MockBehavior.Strict);
+        firstManager.Setup(manager => manager.NormalizeLocale(locale: null)).Returns("eng");
+        secondManager.Setup(manager => manager.NormalizeLocale(locale: null)).Returns("eng");
+        firstManager.Setup(manager => manager.SetLocale("eng")).Returns(value: true);
+        secondManager.Setup(manager => manager.SetLocale("zhs")).Returns(value: true);
         var firstModel = new Mock<ISettingsModel>(MockBehavior.Strict);
         var secondModel = new Mock<ISettingsModel>(MockBehavior.Strict);
         firstModel.Setup(model => model.GetData<LocalizationSettings>())
@@ -97,8 +102,8 @@ public sealed class GodotLocalizationSettingsTests
         await first.ApplyAsync();
         await second.ApplyAsync();
 
-        firstManager.Verify(manager => manager.SetLanguage("eng"), Times.Once);
-        secondManager.Verify(manager => manager.SetLanguage("zhs"), Times.Once);
+        firstManager.Verify(manager => manager.SetLocale("eng"), Times.Once);
+        secondManager.Verify(manager => manager.SetLocale("zhs"), Times.Once);
     }
 
     /// <summary>
@@ -123,8 +128,9 @@ public sealed class GodotLocalizationSettingsTests
         string expectedGodotLocale,
         string expectedFrameworkLanguage)
     {
-        var manager = new Mock<ILocalizationManager>(MockBehavior.Strict);
-        manager.Setup(it => it.SetLanguage(expectedFrameworkLanguage));
+        var manager = new Mock<ITableLocalizationService>(MockBehavior.Strict);
+        manager.Setup(it => it.NormalizeLocale(locale: null)).Returns("eng");
+        manager.Setup(it => it.SetLocale(expectedFrameworkLanguage)).Returns(value: true);
         string? appliedLocale = null;
 
         var applicator = CreateApplicator(storedLanguage, manager.Object, locale => appliedLocale = locale);
@@ -132,7 +138,7 @@ public sealed class GodotLocalizationSettingsTests
         await applicator.ApplyAsync();
 
         Assert.That(appliedLocale, Is.EqualTo(expectedGodotLocale));
-        manager.Verify(it => it.SetLanguage(expectedFrameworkLanguage), Times.Once);
+        manager.Verify(it => it.SetLocale(expectedFrameworkLanguage), Times.Once);
     }
 
     /// <summary>
@@ -281,7 +287,7 @@ public sealed class GodotLocalizationSettingsTests
 
     private static GodotLocalizationSettings CreateApplicator(
         string language,
-        ILocalizationManager manager,
+        ITableLocalizationService manager,
         Action<string> applyGodotLocale)
     {
         var settingsModel = new Mock<ISettingsModel>(MockBehavior.Strict);

@@ -18,7 +18,7 @@ namespace GFramework.Godot.SourceGenerators.Localization;
 public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 {
     private const string DefaultGeneratedNamespace = $"{PathContests.GodotNamespace}.Generated";
-    private const string GodotLocalizationServiceMetadataName = $"{PathContests.GodotNamespace}.Localization.GodotLocalizationService";
+    private const string LocalizationServiceMetadataName = "GFramework.Core.Abstractions.Localization.ILocalizationService";
     private const string ProjectFileName = "project.godot";
     private const int MaxTypedArity = 8;
 
@@ -27,7 +27,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     {
         var hasLocalizationService = context.CompilationProvider
             .Select(static (compilation, _) =>
-                compilation.GetTypeByMetadataName(GodotLocalizationServiceMetadataName) is not null);
+                compilation.GetTypeByMetadataName(LocalizationServiceMetadataName) is not null);
 
         var poFiles = context.AdditionalTextsProvider
             .Where(static file => string.Equals(Path.GetExtension(file.Path), ".po", StringComparison.OrdinalIgnoreCase))
@@ -86,7 +86,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         var groups = BuildGeneratedGroups(context, resolvedKeys);
         context.AddSource(
             "GFramework_Godot_Generated_LocalizationKeys.g.cs",
-            SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups), Encoding.UTF8));
+            SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups, resolvedKeys), Encoding.UTF8));
 
         if (hasLocalizationService)
         {
@@ -266,7 +266,8 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     private static string SanitizeGroupIdentifier(string rawGroup)
     {
         var id = SanitizeIdentifier(rawGroup, "Group", avoidObjectMembers: true);
-        if (id is "LocalizationKeys" or "TypedLocalizationAccessor" or "_service" ||
+        if (id is "LocalizationKeys" or "TypedLocalizationAccessor" or "_service"
+                or "AllPrefixes" or "AllKeys" or "RawKeyPattern" ||
             id.EndsWith("GroupAccessor", StringComparison.Ordinal))
         {
             id += "Group";

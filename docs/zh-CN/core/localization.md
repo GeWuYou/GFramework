@@ -3,7 +3,7 @@ title: "游戏文本本地化"
 description: "按语言子目录加载 JSON 文本表，支持回退解析、动态变量格式化器、语言切换订阅与延迟解析的结构化消息。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["LocalizationManager", "ILocalizationManager", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
+key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
 difficulty: "beginner"
 ---
 
@@ -13,7 +13,7 @@ difficulty: "beginner"
 
 ## 适用场景
 
-- 需要在运行时从宿主可访问目录加载 JSON 文本表并切换显示语言的应用与游戏，使用 `LocalizationManager`（`ILocalizationManager`）。
+- 需要在运行时从宿主可访问目录加载 JSON 文本表并切换显示语言的应用与游戏，使用 `LocalizationManager`（`ITableLocalizationService : ILocalizationService`）。
 - 需要在纯 C# 规则层、服务端或战斗日志中传递可翻译消息而不绑定客户端当前语言时，使用 `LocalizedMessage` 与 `LocalizedMessageArg`。
 
 ## 安装
@@ -168,7 +168,7 @@ Console.WriteLine(Translate(logEntry)); // "Alice 使用了 生命药水（x3）
 
 | API | 命名空间 | 职责 | 线程模型与所有权 |
 | --- | --- | --- | --- |
-| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | 实现 `ILocalizationManager` 与 `ILifecycle`，扫描语言目录并缓存 `ILocalizationTable`。 | 不含内部锁；请在 UI/宿主线程初始化与切换语言。 |
+| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | 实现 `ITableLocalizationService`（`ILocalizationService`）与 `ILifecycle`，扫描语言目录并缓存 `ILocalizationTable`。 | 不含内部锁；请在 UI/宿主线程初始化与切换语言。 |
 | `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | 读取原始本地化文本，并自动执行跨键/跨表回退。 | `GetText` 缺失时抛出 `LocalizationTableNotFoundException` 或 `LocalizationKeyNotFoundException`；`TryGetText` 捕获 `LocalizationException` 返回 `false`。 |
 | `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | 返回链式 `ILocalizationString`（`WithVariable`、`WithVariables`、`Format`、`GetRaw`、`Exists`）。 | 键缺失时 `GetRaw()` / `Format()` 返回 `"[Table.Key]"` 占位符而不抛异常。 |
 | `SubscribeToLanguageChange` / `UnsubscribeFromLanguageChange` | `GFramework.Core.Abstractions.Localization` | 管理 `SetLanguage` 触发的 `Action<string>` 回调列表。 | 单个回调异常会被隔离；调用方必须保存委托引用以便注销。 |

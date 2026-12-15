@@ -1,0 +1,486 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace GFramework.Godot.Camera;
+
+/// <summary>
+///     通用 2D 俯视策略相机控制器：支持滚轮缩放、中键/右键拖拽（区分短按与拖拽阈值）、方向键平移、
+///     窗口焦点感知的边缘滚动、自适应世界边界夹取、屏幕震动偏移与电影式平滑运镜。
+/// </summary>
+public partial class GodotTopDownCamera2D : Camera2D
+{
+    private GodotTopDownCameraOptions _options = new();
+    private Rect2 _worldBounds = new(0f, 0f, 1600f, 1200f);
+    private float _minZoom = 0.50f;
+    private bool _middleDragging;
+    private bool _rightPending;
+    private bool _rightDragging;
+    private Vector2 _rightDownScreen;
+    private Vector2 _lastMouseScreen;
+    private bool _edgePanEnabled = true;
+    private float _panSpeedScale = 1.0f;
+    private float _zoomSpeedScale = 1.0f;
+    private bool _edgePanSuppressed;
+    private bool _inputBlocked;
+    private bool _mouseInWindow = true;
+    private bool _hasMouseMovedInViewport;
+    private float _edgePanHoldTime;
+    private Tween? _panTween;
+    private Window? _boundWindow;
+
+    /// <summary>获取或设置相机行为参数选项。</summary>
+    public GodotTopDownCameraOptions Options
+    {
+        get => _options;
+        set
+        {
+            _options = value ?? throw new ArgumentNullException(nameof(value));
+            _minZoom = ComputeMinZoomForExtent(MathF.Max(_worldBounds.Size.X, _worldBounds.Size.Y), _options);
+        }
+    }
+
+    /// <summary>获取当前世界边界对应的自适应最小缩放倍率。</summary>
+    public float CurrentMinZoom => _minZoom;
+
+    /// <summary>获取当前世界边界矩形。</summary>
+    public Rect2 WorldBounds => _worldBounds;
+
+    /// <summary>获取或设置是否启用屏幕边缘滚动。</summary>
+    public bool EdgePanEnabled
+    {
+        get => _edgePanEnabled;
+        set => _edgePanEnabled = value;
+    }
+
+    /// <summary>获取或设置是否临时抑制边缘滚动（例如鼠标悬停在 HUD 面板上时）。</summary>
+    public bool EdgePanSuppressed
+    {
+        get => _edgePanSuppressed;
+        set => _edgePanSuppressed = value;
+    }
+
+    /// <summary>按世界像素跨度计算自适应最小缩放下限（纯托管静态方法，便于单元测试）。</summary>
+    /// <param name="maxWorldExtentPx">世界边界宽高的较大值（像素）。</param>
+    /// <param name="options">可选相机参数。</param>
+    /// <returns>位于 <c>[AbsoluteMinZoom, DefaultMinZoom]</c> 之间的缩放下限。</returns>
+    public static float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options = null)
+    {
+        var opt = options ?? new GodotTopDownCameraOptions();
+        var refExtent = MathF.Max(1f, opt.ZoomScaleReferenceExtentPx);
+        var extent = MathF.Max(refExtent, maxWorldExtentPx);
+        return Math.Clamp(opt.DefaultMinZoom * MathF.Sqrt(refExtent / extent), opt.AbsoluteMinZoom, opt.DefaultMinZoom);
+    }
+
+    /// <summary>将世界坐标夹取到含留白的世界边界内（纯托管静态方法，便于单元测试）。</summary>
+    /// <param name="position">目标世界坐标。</param>
+    /// <param name="worldBounds">世界边界矩形。</param>
+    /// <param name="paddingPx">四边留白像素宽度。</param>
+    /// <returns>夹取后的世界坐标。</returns>
+    public static Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx = 140f)
+    {
+        var pad = MathF.Max(0f, paddingPx);
+        return new Vector2(
+            Math.Clamp(position.X, worldBounds.Position.X - pad, worldBounds.End.X + pad),
+            Math.Clamp(position.Y, worldBounds.Position.Y - pad, worldBounds.End.Y + pad));
+    }
+
+    /// <summary>根据鼠标位置与视口尺寸计算归一化边缘滚动方向向量（纯托管静态方法，便于单元测试）。</summary>
+    /// <param name="mousePosition">鼠标在视口中的像素坐标。</param>
+    /// <param name="viewportSize">视口像素尺寸。</param>
+    /// <param name="marginPx">边缘触发带宽度（像素）。</param>
+    /// <returns>各分量在 <c>[-1, 1]</c> 范围内的边缘推力向量。</returns>
+    public static Vector2 ComputeEdgePanVector(Vector2 mousePosition, Vector2 viewportSize, float marginPx)
+    {
+        if (marginPx <= 0f || viewportSize.X <= marginPx * 2f || viewportSize.Y <= marginPx * 2f)
+        {
+            return Vector2.Zero;
+        }
+
+        if (mousePosition.X < -2f || mousePosition.Y < -2f ||
+            mousePosition.X > viewportSize.X + 2f || mousePosition.Y > viewportSize.Y + 2f)
+        {
+            return Vector2.Zero;
+        }
+
+        var vec = Vector2.Zero;
+        if (mousePosition.X <= marginPx)
+        {
+            vec.X = -Mathf.Lerp(0.55f, 1f, Math.Clamp((marginPx - mousePosition.X) / marginPx, 0f, 1f));
+        }
+        else if (mousePosition.X >= viewportSize.X - marginPx)
+        {
+            vec.X = Mathf.Lerp(0.55f, 1f, Math.Clamp((mousePosition.X - (viewportSize.X - marginPx)) / marginPx, 0f, 1f));
+        }
+
+        if (mousePosition.Y <= marginPx)
+        {
+            vec.Y = -Mathf.Lerp(0.55f, 1f, Math.Clamp((marginPx - mousePosition.Y) / marginPx, 0f, 1f));
+        }
+        else if (mousePosition.Y >= viewportSize.Y - marginPx)
+        {
+            vec.Y = Mathf.Lerp(0.55f, 1f, Math.Clamp((mousePosition.Y - (viewportSize.Y - marginPx)) / marginPx, 0f, 1f));
+        }
+
+        return vec;
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
+    public override void _Ready()
+    {
+        Enabled = true;
+        PositionSmoothingEnabled = false;
+        _boundWindow = GetWindow();
+        if (_boundWindow is not null)
+        {
+            _boundWindow.MouseEntered += OnWindowMouseEntered;
+            _boundWindow.MouseExited += OnWindowMouseExited;
+        }
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
+    public override void _ExitTree()
+    {
+        CancelSmoothPan();
+        if (_boundWindow is not null)
+        {
+            _boundWindow.MouseEntered -= OnWindowMouseEntered;
+            _boundWindow.MouseExited -= OnWindowMouseExited;
+            _boundWindow = null;
+        }
+    }
+
+    /// <summary>设置平移与缩放速度倍率（夹取至 <c>[0.5, 2.0]</c>）。</summary>
+    /// <param name="panSpeedScale">平移速度倍率。</param>
+    /// <param name="zoomSpeedScale">滚轮缩放速度倍率。</param>
+    public void SetSpeedScales(float panSpeedScale, float zoomSpeedScale)
+    {
+        _panSpeedScale = Math.Clamp(panSpeedScale, 0.5f, 2.0f);
+        _zoomSpeedScale = Math.Clamp(zoomSpeedScale, 0.5f, 2.0f);
+    }
+
+    /// <summary>设置是否阻塞所有相机输入（阻塞时立即清除拖拽状态）。</summary>
+    /// <param name="blocked">是否阻塞。</param>
+    public void SetInputBlocked(bool blocked)
+    {
+        _inputBlocked = blocked;
+        if (blocked)
+        {
+            _middleDragging = false;
+            _rightPending = false;
+            _rightDragging = false;
+            _edgePanHoldTime = 0f;
+        }
+    }
+
+    /// <summary>按新世界边界初始化相机位置与默认缩放。</summary>
+    /// <param name="worldBounds">世界像素边界。</param>
+    /// <param name="focusWorld">初始聚焦的世界坐标。</param>
+    /// <param name="initialZoom">可选初始缩放倍率；为空时使用 <see cref="GodotTopDownCameraOptions.DefaultFrameZoom" />。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D transform properties.")]
+    public void FrameMap(Rect2 worldBounds, Vector2 focusWorld, float? initialZoom = null)
+    {
+        CancelSmoothPan();
+        _worldBounds = worldBounds;
+        _minZoom = ComputeMinZoomForExtent(MathF.Max(worldBounds.Size.X, worldBounds.Size.Y), _options);
+        var zoom = Math.Clamp(initialZoom ?? _options.DefaultFrameZoom, _minZoom, _options.MaxZoom);
+        Position = focusWorld;
+        Zoom = new Vector2(zoom, zoom);
+        ClampToBounds();
+    }
+
+    /// <summary>动态更新世界边界与自适应最小缩放，不重置当前视角位置与缩放比例。</summary>
+    /// <param name="worldBounds">新世界边界。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D transform properties.")]
+    public void UpdateWorldBounds(Rect2 worldBounds)
+    {
+        if (_worldBounds == worldBounds)
+        {
+            return;
+        }
+
+        _worldBounds = worldBounds;
+        _minZoom = ComputeMinZoomForExtent(MathF.Max(worldBounds.Size.X, worldBounds.Size.Y), _options);
+        if (Zoom.X < _minZoom)
+        {
+            Zoom = new Vector2(_minZoom, _minZoom);
+        }
+
+        ClampToBounds();
+    }
+
+    /// <summary>应用外部屏幕震动偏移量。</summary>
+    /// <param name="offset">像素偏移量。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Offset.")]
+    public void ApplyShakeOffset(Vector2 offset) => Offset = offset;
+
+    /// <summary>将相机瞬间移动至目标世界坐标并夹取到边界内。</summary>
+    /// <param name="worldPos">目标世界坐标。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position.")]
+    public void CenterAtWorld(Vector2 worldPos)
+    {
+        CancelSmoothPan();
+        Position = worldPos;
+        ClampToBounds();
+    }
+
+    /// <summary>平滑缓动平移至目标世界坐标（玩家手动平移或拖拽会自动中止）。</summary>
+    /// <param name="worldPos">目标世界坐标。</param>
+    /// <param name="durationSeconds">过渡时长（秒，默认 <c>0.42f</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    public void SmoothPanToWorld(Vector2 worldPos, float durationSeconds = 0.42f)
+    {
+        CancelSmoothPan();
+        var clamped = ClampPosition(worldPos, _worldBounds, _options.BoundsPaddingPx);
+        if (!IsInsideTree() || durationSeconds <= 0.02f)
+        {
+            Position = clamped;
+            return;
+        }
+
+        _panTween = CreateTween();
+        _panTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+        _panTween.TweenProperty(this, "position", clamped, durationSeconds);
+    }
+
+    /// <summary>立即设置相机世界坐标与缩放倍率。</summary>
+    /// <param name="worldPos">目标世界坐标。</param>
+    /// <param name="zoom">目标缩放倍率。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position and Zoom.")]
+    public void SetCameraImmediate(Vector2 worldPos, float zoom)
+    {
+        CancelSmoothPan();
+        var clampedZoom = Math.Clamp(zoom, _minZoom, _options.MaxZoom);
+        Zoom = new Vector2(clampedZoom, clampedZoom);
+        Position = worldPos;
+        ClampToBounds();
+    }
+
+    /// <summary>平滑同步平移并缩放至目标世界坐标与缩放倍率。</summary>
+    /// <param name="worldPos">目标世界坐标。</param>
+    /// <param name="targetZoom">目标缩放倍率。</param>
+    /// <param name="durationSeconds">过渡时长（秒）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    public void SmoothMoveAndZoom(Vector2 worldPos, float targetZoom, float durationSeconds)
+    {
+        CancelSmoothPan();
+        var clampedPos = ClampPosition(worldPos, _worldBounds, _options.BoundsPaddingPx);
+        var clampedZoom = Math.Clamp(targetZoom, _minZoom, _options.MaxZoom);
+        var zoomVec = new Vector2(clampedZoom, clampedZoom);
+        if (!IsInsideTree() || durationSeconds <= 0.02f)
+        {
+            Zoom = zoomVec;
+            Position = clampedPos;
+            return;
+        }
+
+        _panTween = CreateTween();
+        _panTween.SetParallel(parallel: true);
+        _panTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
+        _panTween.TweenProperty(this, "position", clampedPos, durationSeconds);
+        _panTween.TweenProperty(this, "zoom", zoomVec, durationSeconds);
+    }
+
+    /// <summary>获取当前相机在世界坐标系中的可见矩形。</summary>
+    /// <returns>世界坐标系可见矩形。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot Viewport and Camera2D state.")]
+    public Rect2 GetVisibleWorldRect()
+    {
+        var vpSize = GetViewportRect().Size;
+        var safeZoomX = MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
+        var safeZoomY = MathF.Max(_options.AbsoluteMinZoom, Zoom.Y);
+        var worldSize = new Vector2(vpSize.X / safeZoomX, vpSize.Y / safeZoomY);
+        return new Rect2(Position - (worldSize * 0.5f), worldSize);
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot InputEvent stream.")]
+    public override void _Input(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion)
+        {
+            _hasMouseMovedInViewport = true;
+        }
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree frame loop.")]
+    public override void _Process(double delta)
+    {
+        if (_inputBlocked)
+        {
+            _edgePanHoldTime = 0f;
+            return;
+        }
+
+        var dt = (float)delta;
+        var arrowDir = ReadArrowPanDirection();
+        if (arrowDir != Vector2.Zero)
+        {
+            CancelSmoothPan();
+            _edgePanHoldTime = 0f;
+            Position += arrowDir.Normalized() * (_options.KeyboardPanSpeed * _panSpeedScale / MathF.Max(_minZoom, Zoom.X)) * dt;
+            ClampToBounds();
+            return;
+        }
+
+        UpdateEdgePan(dt);
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot InputEvent stream.")]
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_inputBlocked)
+        {
+            return;
+        }
+
+        if (@event is InputEventMouseButton mb)
+        {
+            HandleMouseButton(mb);
+            return;
+        }
+
+        if (@event is InputEventMouseMotion mm)
+        {
+            HandleMouseMotion(mm);
+        }
+    }
+
+    private void OnWindowMouseEntered() => _mouseInWindow = true;
+
+    private void OnWindowMouseExited()
+    {
+        _mouseInWindow = false;
+        _edgePanHoldTime = 0f;
+    }
+
+    private void CancelSmoothPan()
+    {
+        if (_panTween is not null && GodotObject.IsInstanceValid(_panTween))
+        {
+            _panTween.Kill();
+        }
+
+        _panTween = null;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot Input state.")]
+    private static Vector2 ReadArrowPanDirection()
+    {
+        var dir = Vector2.Zero;
+        if (global::Godot.Input.IsKeyPressed(Key.Up))
+        {
+            dir.Y -= 1f;
+        }
+
+        if (global::Godot.Input.IsKeyPressed(Key.Down))
+        {
+            dir.Y += 1f;
+        }
+
+        if (global::Godot.Input.IsKeyPressed(Key.Left))
+        {
+            dir.X -= 1f;
+        }
+
+        if (global::Godot.Input.IsKeyPressed(Key.Right))
+        {
+            dir.X += 1f;
+        }
+
+        return dir;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot Window and Viewport state.")]
+    private void UpdateEdgePan(float dt)
+    {
+        if (!_edgePanEnabled || _edgePanSuppressed || !_mouseInWindow || !_hasMouseMovedInViewport || _middleDragging || _rightDragging)
+        {
+            _edgePanHoldTime = 0f;
+            return;
+        }
+
+        var window = GetWindow();
+        if (window is null || !window.HasFocus())
+        {
+            _edgePanHoldTime = 0f;
+            return;
+        }
+
+        var edgeVec = ComputeEdgePanVector(GetViewport().GetMousePosition(), GetViewportRect().Size, _options.EdgePanMarginPx);
+        if (edgeVec == Vector2.Zero)
+        {
+            _edgePanHoldTime = 0f;
+            return;
+        }
+
+        var rampDuration = MathF.Max(0.01f, _options.EdgePanRampSeconds);
+        _edgePanHoldTime = MathF.Min(rampDuration, _edgePanHoldTime + dt);
+        var ramp = Math.Clamp(_edgePanHoldTime / rampDuration, 0.25f, 1f);
+        var len = edgeVec.Length();
+        var scaled = len > 1f ? edgeVec / len : edgeVec;
+        Position += scaled * (_options.EdgePanSpeed * _panSpeedScale * ramp / MathF.Max(_minZoom, Zoom.X)) * dt;
+        ClampToBounds();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Handles live Godot mouse button events.")]
+    private void HandleMouseButton(InputEventMouseButton mb)
+    {
+        if (mb.ButtonIndex == MouseButton.Middle)
+        {
+            _middleDragging = mb.Pressed;
+            _lastMouseScreen = mb.Position;
+        }
+        else if (mb.ButtonIndex == MouseButton.Right)
+        {
+            _rightPending = mb.Pressed;
+            _rightDragging = false;
+            _rightDownScreen = mb.Position;
+            _lastMouseScreen = mb.Position;
+        }
+        else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
+        {
+            AdjustZoom(_options.ZoomStep * _zoomSpeedScale);
+        }
+        else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
+        {
+            AdjustZoom(-_options.ZoomStep * _zoomSpeedScale);
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Handles live Godot mouse motion events.")]
+    private void HandleMouseMotion(InputEventMouseMotion mm)
+    {
+        if (_rightPending && !_rightDragging && mm.Position.DistanceTo(_rightDownScreen) > _options.RightDragThresholdPx)
+        {
+            _rightDragging = true;
+            _lastMouseScreen = mm.Position;
+        }
+
+        if (_middleDragging || _rightDragging)
+        {
+            CancelSmoothPan();
+            var delta = mm.Position - _lastMouseScreen;
+            _lastMouseScreen = mm.Position;
+            Position -= delta / MathF.Max(_options.AbsoluteMinZoom, Zoom.X);
+            ClampToBounds();
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Zoom.")]
+    private void AdjustZoom(float delta)
+    {
+        var scaled = delta * Math.Clamp(Zoom.X, 0.40f, 1.20f);
+        var next = Math.Clamp(Zoom.X + scaled, _minZoom, _options.MaxZoom);
+        Zoom = new Vector2(next, next);
+        ClampToBounds();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position.")]
+    private void ClampToBounds() => Position = ClampPosition(Position, _worldBounds, _options.BoundsPaddingPx);
+}

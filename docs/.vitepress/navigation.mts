@@ -53,7 +53,8 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     en: 'Task Index & Pinning',
     routePrefixes: ['guides/'],
     items: [
-      ['任务速查与接入指南', 'Task Index & Guides', 'guides/index']
+      ['任务速查与接入指南', 'Task Index & Guides', 'guides/index'],
+      ['v3.0.0 迁移指南', 'v3.0.0 Migration Guide', 'guides/migration-v3']
     ]
   },
   {
@@ -429,8 +430,8 @@ export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
     id: 'tooling',
     zhTitle: '源码生成器、静态分析器与开发工具',
     enTitle: 'Source Generators, Analyzers & Developer Tools',
-    zhDescription: '全部 Roslyn 源码生成器、静态分析规则（GF_*）、gframework-game-tools 1.2.0、VS Code 插件与 API 入口。',
-    enDescription: 'All Roslyn source generators, analyzer rules (GF_*), gframework-game-tools 1.2.0, VS Code extension, and API reference.',
+    zhDescription: '全部 Roslyn 源码生成器、静态分析规则（GF_*）、gframework-game-tools 1.3.0、VS Code 插件与 API 入口。',
+    enDescription: 'All Roslyn source generators, analyzer rules (GF_*), gframework-game-tools 1.3.0, VS Code extension, and API reference.',
     routePrefixes: ['source-generators/', 'analyzers/', 'tools/', 'api-reference/'],
     exactRoutes: ['abstractions/index', 'faq', 'troubleshooting']
   },

@@ -99,7 +99,7 @@ Control asset leases, object reuse, localized text, structured logging, configur
 | --- | --- | --- |
 | Reference-counted resource leases | [Resource leases](./resource.md) | `IResourceManager`, `IResourceHandle<T>`, `IResourceLoader<T>` |
 | Reusable pooled object lifecycles | [Object pools](./pool.md) | `IObjectPoolSystem`, `IPoolableObject` |
-| Multi-table formatted text localization | [Game text localization](./localization.md) | `ILocalizationManager`, `ILocalizationTable` |
+| Multi-table formatted text localization | [Game text localization](./localization.md) | `ILocalizationService`, `ITableLocalizationService`, `ILocalizationTable` |
 | Structured logging integration | [Application logging](./logging.md) | `ILogger<T>`, `ILoggerFactory`, `LoggerProperties` |
 | Application configuration loading | [Application configuration](./configuration.md) | Configuration utilities |
 | Host and runtime environment detection | [Host environment](./environment.md) | Environment utilities |

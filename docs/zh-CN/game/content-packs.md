@@ -1,7 +1,7 @@
 ---
 title: "DLC 与资料型模组"
 description: "发现、依赖排序、补丁合并并校验游戏内容包，配合存档快照实现安全降级与恢复。"
-packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
+packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
 key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest"]
 difficulty: "intermediate"

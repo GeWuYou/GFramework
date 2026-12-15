@@ -5,7 +5,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using DodgeTheCreeps.Modding;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using Godot;
 
 namespace DodgeTheCreeps;
@@ -105,7 +105,7 @@ public partial class DodgeApp
     {
         try
         {
-            _ = new DodgeModServices(this, "code-bonus").ReadState<JObject>("score");
+            _ = new DodgeModServices(this, "code-bonus").ReadState<JsonObject>("score");
             throw new InvalidOperationException("Run state was exposed before a run started.");
         }
         catch (InvalidOperationException exception)
@@ -126,7 +126,7 @@ public partial class DodgeApp
     }
 
     /// <summary>Inspects the sample mod's plain JSON through its active owner scope.</summary>
-    private int ReadBonusAwards() => (int?)_modState.ForMod("code-bonus").Read<JObject>()?["score"]?["Awards"] ?? 0;
+    private int ReadBonusAwards() => (int?)_modState.ForMod("code-bonus").Read<JsonObject>()?["score"]?["Awards"] ?? 0;
 
     /// <summary>Crosses one score boundary on a deterministic protected board rather than racing random collisions.</summary>
     private void AdvanceModScore()

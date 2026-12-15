@@ -14,6 +14,20 @@ public partial class GodotUiRoot : Node, IUiHost
     private readonly Dictionary<int, CanvasLayer> _layers = [];
     private readonly Dictionary<IUiView, Control> _mounts = [];
 
+    /// <summary>
+    ///     获取或设置模态遮罩样式与点击关闭策略配置。
+    /// </summary>
+    public GodotUiRootOptions Options { get; set; } = new();
+
+    /// <summary>
+    ///     获取或设置可选关联的 <see cref="IUiService" />；当 <see cref="GodotUiRootOptions.ClickShieldToDismissModal" /> 开启且未设置自定义回调时用于执行返回关闭。
+    /// </summary>
+    public IUiService? UiService
+    {
+        get;
+        set;
+    }
+
     /// <inheritdoc />
     public void Attach(IUiView view, int layer, long order)
     {
@@ -39,11 +53,36 @@ public partial class GodotUiRoot : Node, IUiHost
         canvas.AddChild(mount);
         if (native.Options.Modal)
         {
-            var shield = new ColorRect { Name = "ModalShield", Color = new Color(0, 0, 0, 0.55f), MouseFilter = Control.MouseFilterEnum.Stop };
-            shield.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-            mount.AddChild(shield);
+            AttachModalShield(mount, native);
         }
         mount.AddChild(native.Control);
+    }
+
+    private void AttachModalShield(Control mount, GodotUiView native)
+    {
+        var shieldColor = Options?.ModalShieldColor ?? new Color(0f, 0f, 0f, 0.55f);
+        var shield = new ColorRect { Name = "ModalShield", Color = shieldColor, MouseFilter = Control.MouseFilterEnum.Stop };
+        shield.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        shield.GuiInput += @event => HandleModalShieldInput(@event, native);
+        mount.AddChild(shield);
+    }
+
+    private void HandleModalShieldInput(InputEvent @event, GodotUiView native)
+    {
+        if (Options?.ClickShieldToDismissModal != true)
+            return;
+        if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
+            return;
+        if (Options.OnModalShieldClicked is { } handler)
+        {
+            handler(native);
+            return;
+        }
+
+        if (native.Options.AllowBack && UiService is { } uiService)
+        {
+            _ = uiService.BackAsync();
+        }
     }
     /// <inheritdoc />
     public void Detach(IUiView view)

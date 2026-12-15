@@ -11,11 +11,13 @@ namespace GFramework.Game.UI;
 public sealed partial class UiService
 {
     /// <summary>Prepares a target before changing page history or native interaction.</summary>
-    private async Task<UiOperationResult> OpenCoreAsync(UiRegistration route, object? args, bool replace,
+    private async Task<UiOperationResult> OpenCoreAsync(UiRegistration route, UiRouteOptions effectiveOptions, object? args, bool replace,
         CancellationToken cancellationToken)
     {
-        var existing = route.Options.Kind != UiRouteKind.Window || route.Options.AllowMultiple ? null :
-            _entries.LastOrDefault(entry => string.Equals(entry.Route.Key, route.Key, StringComparison.Ordinal));
+        var existing = effectiveOptions.Kind != UiRouteKind.Window || effectiveOptions.AllowMultiple ? null :
+            _entries.LastOrDefault(entry =>
+                entry.Options.Kind == UiRouteKind.Window &&
+                string.Equals(entry.Route.Key, route.Key, StringComparison.Ordinal));
         if (existing is not null && !replace)
         {
             // Window reuse preserves its original arguments and lease while bringing that instance to the front.
@@ -38,7 +40,7 @@ public sealed partial class UiService
             return new UiOperationResult(UiOperationStatus.Rejected);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var entry = await PrepareAsync(route, args, cancellationToken).ConfigureAwait(true);
+        var entry = await PrepareAsync(route, effectiveOptions, args, cancellationToken).ConfigureAwait(true);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -66,18 +68,23 @@ public sealed partial class UiService
     }
 
     /// <summary>Mounts a hidden lease and opens it before publishing any navigation state.</summary>
-    private async Task<Entry> PrepareAsync(UiRegistration route, object? args, CancellationToken cancellationToken)
+    private async Task<Entry> PrepareAsync(UiRegistration route, UiRouteOptions effectiveOptions, object? args, CancellationToken cancellationToken)
     {
         var identity = new UiInstanceHandle(_serviceId, ++_nextId);
         var view = await route.Create(args, identity, this,
             (value, ct) => CompleteDialogAsync(identity, value, ct), cancellationToken).ConfigureAwait(true)
             ?? throw new InvalidOperationException($"Factory for UI route '{route.Key}' returned null.");
-        var entry = new Entry(identity, route, view, identity.InstanceId, route.CreateDialog?.Invoke());
+        if (view is IUiOptionsAwareView configurable)
+        {
+            configurable.ApplyEffectiveOptions(effectiveOptions);
+        }
+
+        var entry = new Entry(identity, route, effectiveOptions, view, identity.InstanceId, route.CreateDialog?.Invoke());
         try
         {
             view.SetVisible(visible: false);
             entry.FocusBookmark = _host.CaptureFocus();
-            _host.Attach(view, route.Options.Layer, entry.Order);
+            _host.Attach(view, effectiveOptions.Layer, entry.Order);
             await view.OpenAsync(cancellationToken).ConfigureAwait(true);
             cancellationToken.ThrowIfCancellationRequested();
             // Native attachment/readiness and opening may create children. Disable their authored input only after
@@ -287,15 +294,15 @@ public sealed partial class UiService
         new(entry.Handle, entry.Route.Key, entry.Options, entry.Visible, entry.Active);
 
     /// <summary>Holds exactly one view lease and its independent navigation, focus and pause responsibilities.</summary>
-    private sealed class Entry(UiInstanceHandle handle, UiRegistration route, IUiView view, long order,
+    private sealed class Entry(UiInstanceHandle handle, UiRegistration route, UiRouteOptions effectiveOptions, IUiView view, long order,
         IUiDialogCompletion? dialog)
     {
         /// <summary>Gets the instance identity.</summary>
         public UiInstanceHandle Handle { get; } = handle;
         /// <summary>Gets its registered definition.</summary>
         public UiRegistration Route { get; } = route;
-        /// <summary>Gets immutable policies.</summary>
-        public UiRouteOptions Options => Route.Options;
+        /// <summary>Gets effective immutable policies for this opened instance.</summary>
+        public UiRouteOptions Options { get; } = effectiveOptions;
         /// <summary>Gets the owned view lease.</summary>
         public IUiView View { get; } = view;
         /// <summary>Gets or sets its presentation order.</summary>

@@ -143,7 +143,7 @@ public partial class DodgeApp
             Game = new SaveDataBlock
             {
                 Version = 1,
-                Data = new Newtonsoft.Json.Linq.JObject
+                Data = new System.Text.Json.Nodes.JsonObject
                 {
                     ["Score"] = 21,
                     ["X"] = 140,
@@ -165,7 +165,7 @@ public partial class DodgeApp
 
         var future = prepared.Document;
         future.Game.Version = 3;
-        future.Game.Data["Position"] = new Newtonsoft.Json.Linq.JObject { ["X"] = 140, ["Y"] = 500 };
+        future.Game.Data["Position"] = new System.Text.Json.Nodes.JsonObject { ["X"] = 140, ["Y"] = 500 };
         future.Game.Data["X"] = "incompatible with the current float DTO";
         future.Game.Data.Remove("Y");
         future.Game.Data["FutureMode"] = true;

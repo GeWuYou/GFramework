@@ -28,4 +28,8 @@ public sealed class GodotTranslationServerBackend : IGodotTranslationBackend
 
     /// <inheritdoc />
     public string Translate(string key) => TranslationServer.Translate(key);
+
+    /// <inheritdoc />
+    public string TranslatePlural(string singularKey, string pluralKey, int count) =>
+        TranslationServer.TranslatePlural(singularKey, pluralKey, count);
 }

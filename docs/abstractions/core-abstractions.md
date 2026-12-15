@@ -40,7 +40,7 @@ dotnet add package GeWuYou.GFramework.Core.Abstractions
 | `.Pause` | `IPauseStackManager`, `IPauseHandler`, `PauseGroup`, `PauseToken`, `PauseStateChangedEventArgs` | Nested pause stacks scoped by simulation/audio/UI group |
 | `.Resource` | `IResourceManager`, `IResourceHandle<T>`, `IResourceLoader<T>`, `IResourceReleaseStrategy` | Reference-counted resource leases and custom asset loaders |
 | `.Pool` | `IObjectPoolSystem<TKey, TValue>`, `IPoolableObject`, `PoolStatistics` | Pooled allocations and reusable gameplay objects |
-| `.Localization` | `ILocalizationManager`, `ILocalizationTable`, `ILocalizationString`, `ILocalizationFormatter`, `LocalizedMessage`, `LocalizedMessageArg` | Engine-neutral localized strings and structured arguments |
+| `.Localization` | `ILocalizationService`, `ITableLocalizationService`, `LocaleChangedEventArgs`, `ILocalizationTable`, `ILocalizationString`, `ILocalizationFormatter`, `LocalizedMessage`, `LocalizedMessageArg` | Engine-neutral unified localization contracts and structured arguments |
 | `.Logging` | `ILogAppender`, `ILogFormatter`, `ILogFilter`, `LogEntry` | Custom log sinks (such as Godot console appenders) |
 | `.Storage` | `IStorage` | Basic key/path persistence abstraction |
 | `.Serializer` | `ISerializer`, `IRuntimeTypeSerializer` | Pluggable serialization formats |
