@@ -3,23 +3,27 @@
 
 using System.Globalization;
 using GFramework.Core.Abstractions.Localization;
+using GFramework.Core.Localization;
+using GFramework.Core.Localization.Formatters;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GFramework.Godot.Localization;
 
 /// <summary>
-///     统一的 Godot 运行期本地化服务：负责 locale 规范化、同步 <see cref="TranslationServer" />、
-///     维护格式化 <see cref="CultureInfo" />、广播 <see cref="LocaleChanged" /> 事件并递归解析
-///     <see cref="LocalizedMessage" /> 与复合格式化参数。
+///     统一的 Godot 运行期本地化服务：实现 <see cref="ILocalizationService" />，负责 locale 规范化、
+///     同步 <see cref="TranslationServer" />、维护格式化 <see cref="CultureInfo" />、广播
+///     <see cref="LocaleChanged" /> 事件并递归解析 <see cref="LocalizedMessage" />、单复数键与复合格式化参数。
 /// </summary>
-public sealed class GodotLocalizationService
+public sealed class GodotLocalizationService : ILocalizationService
 {
     private static readonly CultureInfo ZhCnCulture = CultureInfo.GetCultureInfo("zh-CN");
     private static readonly CultureInfo EnUsCulture = CultureInfo.GetCultureInfo("en-US");
     private readonly GodotLocalizationOptions _options;
     private readonly IGodotTranslationBackend _backend;
     private readonly ILogger<GodotLocalizationService> _logger;
+    private readonly Dictionary<string, ILocalizationFormatter> _formatters = new(StringComparer.Ordinal);
+    private readonly IReadOnlyList<string> _availableLocales;
 
     /// <summary>
     ///     初始化 Godot 运行期本地化服务。
@@ -37,36 +41,31 @@ public sealed class GodotLocalizationService
         _logger = logger ?? NullLogger<GodotLocalizationService>.Instance;
         CurrentLocale = NormalizeLocale(_options.DefaultLocale);
         CurrentCulture = ResolveCultureCore(CurrentLocale);
+        _availableLocales = ResolveAvailableLocales(_options, CurrentLocale);
+        RegisterBuiltInFormatters();
     }
 
-    /// <summary>
-    ///     获取当前生效的 Godot locale 标识。
-    /// </summary>
+    /// <inheritdoc />
     public string CurrentLocale
     {
         get;
         private set;
     }
 
-    /// <summary>
-    ///     获取与 <see cref="CurrentLocale" /> 对应的 .NET 区域文化（用于数值与模板格式化）。
-    /// </summary>
+    /// <inheritdoc />
     public CultureInfo CurrentCulture
     {
         get;
         private set;
     }
 
-    /// <summary>
-    ///     当 <see cref="CurrentLocale" /> 发生实际变化时触发。
-    /// </summary>
-    public event EventHandler<GodotLocaleChangedEventArgs>? LocaleChanged;
+    /// <inheritdoc />
+    public IReadOnlyList<string> AvailableLocales => _availableLocales;
 
-    /// <summary>
-    ///     将输入语言显示名或 locale 别名规范化为目标 Godot locale。
-    /// </summary>
-    /// <param name="locale">输入语言名称或 locale 代码。</param>
-    /// <returns>规范化后的非空 Godot locale。</returns>
+    /// <inheritdoc />
+    public event EventHandler<LocaleChangedEventArgs>? LocaleChanged;
+
+    /// <inheritdoc />
     public string NormalizeLocale(string? locale)
     {
         var fallback = string.IsNullOrWhiteSpace(_options.DefaultLocale) ? "en" : _options.DefaultLocale.Trim();
@@ -78,11 +77,7 @@ public sealed class GodotLocalizationService
         return string.IsNullOrWhiteSpace(locale) ? fallback : locale.Trim();
     }
 
-    /// <summary>
-    ///     切换当前运行期语言、同步底层翻译服务器并在语言实际变更时广播 <see cref="LocaleChanged" />。
-    /// </summary>
-    /// <param name="locale">目标语言显示名或 locale 代码。</param>
-    /// <returns>本次调用导致 <see cref="CurrentLocale" /> 发生变化时返回 <see langword="true" />。</returns>
+    /// <inheritdoc />
     public bool SetLocale(string? locale)
     {
         var normalized = NormalizeLocale(locale);
@@ -99,18 +94,13 @@ public sealed class GodotLocalizationService
 
         if (changed)
         {
-            LocaleChanged?.Invoke(this, new GodotLocaleChangedEventArgs(previous, normalized, CurrentCulture));
+            LocaleChanged?.Invoke(this, new LocaleChangedEventArgs(previous, normalized, CurrentCulture));
         }
 
         return changed;
     }
 
-    /// <summary>
-    ///     查询并按当前区域文化格式化指定本地化键的文本；参数中的嵌套 <see cref="LocalizedMessage" /> 会递归翻译。
-    /// </summary>
-    /// <param name="key">本地化键。</param>
-    /// <param name="arguments">可选复合格式化参数。</param>
-    /// <returns>翻译并格式化后的最终展示文本。</returns>
+    /// <inheritdoc />
     public string Get(string? key, params object?[] arguments)
     {
         if (string.IsNullOrEmpty(key))
@@ -119,35 +109,16 @@ public sealed class GodotLocalizationService
         }
 
         var template = _backend.Translate(key) ?? key;
-        var authored = !string.IsNullOrEmpty(_options.AuthoredKeyPrefix) &&
-                       key.StartsWith(_options.AuthoredKeyPrefix, StringComparison.Ordinal);
+        var authored = IsAuthoredKey(key);
         if (authored && string.Equals(template, key, StringComparison.Ordinal))
         {
             return HandleMissingOrInvalid(key, template);
         }
 
-        var safeArguments = arguments ?? [];
-        if (safeArguments.Length == 0 && (!authored || !template.Contains('{', StringComparison.Ordinal)))
-        {
-            return template;
-        }
-
-        var resolvedArguments = ResolveArguments(safeArguments);
-        try
-        {
-            return string.Format(CurrentCulture, template, resolvedArguments);
-        }
-        catch (FormatException)
-        {
-            return HandleMissingOrInvalid(key, template);
-        }
+        return FormatTemplate(key, template, authored, arguments);
     }
 
-    /// <summary>
-    ///     递归翻译并格式化领域层结构化 <see cref="LocalizedMessage" />。
-    /// </summary>
-    /// <param name="message">结构化本地化消息。</param>
-    /// <returns>翻译并格式化后的展示文本；空消息返回空字符串。</returns>
+    /// <inheritdoc />
     public string Get(LocalizedMessage? message)
     {
         if (message is null || message.IsEmpty)
@@ -167,6 +138,107 @@ public sealed class GodotLocalizationService
         }
 
         return Get(message.Key, args);
+    }
+
+    /// <inheritdoc />
+    public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)
+    {
+        if (string.IsNullOrEmpty(singularKey) && string.IsNullOrEmpty(pluralKey))
+        {
+            return string.Empty;
+        }
+
+        var clampedCount = (int)Math.Clamp(count, int.MinValue, int.MaxValue);
+        if (!string.IsNullOrEmpty(singularKey) && !string.IsNullOrEmpty(pluralKey))
+        {
+            var nativePlural = _backend.TranslatePlural(singularKey, pluralKey, clampedCount);
+            if (!string.IsNullOrEmpty(nativePlural)
+                && !string.Equals(nativePlural, singularKey, StringComparison.Ordinal)
+                && !string.Equals(nativePlural, pluralKey, StringComparison.Ordinal))
+            {
+                var nativeAuthored = IsAuthoredKey(singularKey) || IsAuthoredKey(pluralKey);
+                return FormatTemplate(singularKey, nativePlural, nativeAuthored, arguments);
+            }
+        }
+
+        var selectedKey = string.IsNullOrEmpty(singularKey)
+            ? pluralKey
+            : string.IsNullOrEmpty(pluralKey)
+                ? singularKey
+                : LocalizationManager.SelectPluralKey(singularKey, pluralKey, count, CurrentCulture);
+        return Get(selectedKey, arguments);
+    }
+
+    /// <inheritdoc />
+    public bool TryGet(string key, out string text)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        var translated = _backend.Translate(key);
+        if (string.IsNullOrEmpty(translated) || string.Equals(translated, key, StringComparison.Ordinal))
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        text = translated;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public void RegisterFormatter(string name, ILocalizationFormatter formatter)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            throw new ArgumentNullException(nameof(name));
+        }
+
+        _formatters[name] = formatter ?? throw new ArgumentNullException(nameof(formatter));
+    }
+
+    /// <inheritdoc />
+    public ILocalizationFormatter? GetFormatter(string name)
+    {
+        if (string.IsNullOrEmpty(name))
+        {
+            return null;
+        }
+
+        return _formatters.TryGetValue(name, out var formatter) ? formatter : null;
+    }
+
+    private void RegisterBuiltInFormatters()
+    {
+        RegisterFormatter("if", new ConditionalFormatter());
+        RegisterFormatter("plural", new PluralFormatter());
+        RegisterFormatter("compact", new CompactNumberLocalizationFormatter());
+    }
+
+    private bool IsAuthoredKey(string key) =>
+        !string.IsNullOrEmpty(_options.AuthoredKeyPrefix) &&
+        key.StartsWith(_options.AuthoredKeyPrefix, StringComparison.Ordinal);
+
+    private string FormatTemplate(string key, string template, bool authored, object?[]? arguments)
+    {
+        var safeArguments = arguments ?? [];
+        if (safeArguments.Length == 0 && (!authored || !template.Contains('{', StringComparison.Ordinal)))
+        {
+            return template;
+        }
+
+        var resolvedArguments = ResolveArguments(safeArguments);
+        try
+        {
+            return string.Format(CurrentCulture, template, resolvedArguments);
+        }
+        catch (FormatException)
+        {
+            return HandleMissingOrInvalid(key, template);
+        }
     }
 
     private object?[] ResolveArguments(object?[] arguments)
@@ -199,6 +271,21 @@ public sealed class GodotLocalizationService
         }
 
         return fallbackTemplate;
+    }
+
+    private static IReadOnlyList<string> ResolveAvailableLocales(GodotLocalizationOptions options, string currentLocale)
+    {
+        if (options.AvailableLocales is { Count: > 0 } explicitLocales)
+        {
+            return [.. explicitLocales.Where(static item => !string.IsNullOrWhiteSpace(item)).Distinct(StringComparer.Ordinal)];
+        }
+
+        if (options.LocalizationMap is { LanguageMap.Count: > 0 } map)
+        {
+            return [.. map.LanguageMap.Values.Distinct(StringComparer.Ordinal)];
+        }
+
+        return [currentLocale];
     }
 
     private CultureInfo ResolveCultureCore(string locale)

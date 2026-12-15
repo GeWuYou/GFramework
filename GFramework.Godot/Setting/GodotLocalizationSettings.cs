@@ -4,75 +4,70 @@
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
-using GFramework.Godot.Localization;
 using GFramework.Godot.Setting.Data;
 
 namespace GFramework.Godot.Setting;
 
-/// <summary>Applies persisted language to Godot and an explicitly injected localization service or manager.</summary>
-/// <param name="model">Settings data service.</param>
-/// <param name="localizationMap">Display name to language-code mapping.</param>
-/// <param name="manager">Optional framework localization manager.</param>
-/// <param name="applyGodotLocale">Optional engine bridge, defaulting to <see cref="TranslationServer.SetLocale" />.</param>
-/// <exception cref="ArgumentNullException"><paramref name="model" /> or <paramref name="localizationMap" /> is null.</exception>
+/// <summary>
+///     将持久化的语言设置同步应用到统一的 <see cref="ILocalizationService" /> 与可选的 Godot 引擎语言回调。
+/// </summary>
+/// <param name="model">设置数据模型。</param>
+/// <param name="localizationMap">语言显示名、locale 与框架语言码映射表。</param>
+/// <param name="localizationService">
+///     可选统一本地化服务；传入 <see cref="ITableLocalizationService" /> 时按框架语言码同步，
+///     其余实现（如 <see cref="Localization.GodotLocalizationService" />）按 Godot locale 同步。
+/// </param>
+/// <param name="applyGodotLocale">
+///     可选 Godot 引擎 locale 回调；当 <paramref name="localizationService" /> 为空或为表级后端且未显式提供时默认回退到
+///     <see cref="TranslationServer.SetLocale" />。
+/// </param>
+/// <exception cref="ArgumentNullException"><paramref name="model" /> 或 <paramref name="localizationMap" /> 为空时抛出。</exception>
 public sealed class GodotLocalizationSettings(
     ISettingsModel model,
     LocalizationMap localizationMap,
-    ILocalizationManager? manager = null,
+    ILocalizationService? localizationService = null,
     Action<string>? applyGodotLocale = null) : IResetApplyAbleSettings
 {
     private readonly ISettingsModel _model = model ?? throw new ArgumentNullException(nameof(model));
     private readonly LocalizationMap _map = localizationMap ?? throw new ArgumentNullException(nameof(localizationMap));
-    private readonly ILocalizationManager? _manager = manager;
-    private readonly Action<string> _applyLocale = applyGodotLocale ?? TranslationServer.SetLocale;
+    private readonly ILocalizationService? _localizationService = localizationService;
+    private readonly Action<string>? _applyGodotLocale = applyGodotLocale ??
+        (localizationService is null || localizationService is ITableLocalizationService
+            ? TranslationServer.SetLocale
+            : null);
 
-    /// <summary>Creates a language applicator wired directly to a <see cref="GodotLocalizationService" /> so language changes update <see cref="TranslationServer" />, culture formatting, and <see cref="GodotLocalizationService.LocaleChanged" /> atomically.</summary>
-    /// <param name="model">Settings data service.</param>
-    /// <param name="localizationMap">Display name to language-code mapping.</param>
-    /// <param name="localizationService">Godot runtime localization service synchronized when settings apply.</param>
-    /// <param name="manager">Optional framework localization manager.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="model" />, <paramref name="localizationMap" />, or <paramref name="localizationService" /> is null.</exception>
-    public GodotLocalizationSettings(
-        ISettingsModel model,
-        LocalizationMap localizationMap,
-        GodotLocalizationService localizationService,
-        ILocalizationManager? manager = null)
-        : this(
-            model,
-            localizationMap,
-            manager,
-            CreateLocalizationServiceAction(localizationService))
-    {
-        LocalizationService = localizationService;
-    }
+    /// <summary>
+    ///     获取已绑定的统一本地化服务（若构造时提供）。
+    /// </summary>
+    public ILocalizationService? LocalizationService => _localizationService;
 
-    private static Action<string> CreateLocalizationServiceAction(GodotLocalizationService localizationService)
-    {
-        ArgumentNullException.ThrowIfNull(localizationService);
-        return locale => _ = localizationService.SetLocale(locale);
-    }
+    /// <inheritdoc />
+    public ISettingsData Data => _model.GetData<LocalizationSettings>();
 
-    /// <summary>Gets the wired <see cref="GodotLocalizationService" />, if constructed with one.</summary>
-    public GodotLocalizationService? LocalizationService
-    {
-        get;
-    }
+    /// <inheritdoc />
+    public Type DataType => typeof(LocalizationSettings);
 
     /// <inheritdoc />
     public Task ApplyAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var language = _model.GetData<LocalizationSettings>().Language;
-        var fallback = LocalizationService?.NormalizeLocale(locale: null);
-        _applyLocale(_map.ResolveGodotLocale(language, fallback));
-        _manager?.SetLanguage(_map.ResolveFrameworkLanguage(language, fallback));
+        var fallback = _localizationService?.NormalizeLocale(locale: null);
+        var godotLocale = _map.ResolveGodotLocale(language, fallback);
+
+        _applyGodotLocale?.Invoke(godotLocale);
+        if (_localizationService is ITableLocalizationService tableService)
+        {
+            _ = tableService.SetLocale(_map.ResolveFrameworkLanguage(language, fallback));
+        }
+        else if (_localizationService is not null)
+        {
+            _ = _localizationService.SetLocale(godotLocale);
+        }
+
         return Task.CompletedTask;
     }
 
     /// <inheritdoc />
     public void Reset() => _model.GetData<LocalizationSettings>().Reset();
-    /// <inheritdoc />
-    public ISettingsData Data => _model.GetData<LocalizationSettings>();
-    /// <inheritdoc />
-    public Type DataType => typeof(LocalizationSettings);
 }

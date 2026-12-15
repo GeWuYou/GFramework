@@ -7,7 +7,7 @@ namespace GFramework.Godot.UI;
 
 /// <summary>Owns a Godot Control instance and preserves its authored input settings across activation changes.</summary>
 /// <remarks>The UI service disposes this lease on the Godot thread. Scene scripts never need a page-provider interface.</remarks>
-public sealed class GodotUiView : IUiView, IUiActionTarget
+public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
 {
     private readonly Dictionary<Control, (Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> _input = [];
     private readonly Node.ProcessModeEnum _processMode;
@@ -37,6 +37,14 @@ public sealed class GodotUiView : IUiView, IUiActionTarget
     public UiRouteOptions Options
     {
         get;
+        private set;
+    }
+
+    /// <inheritdoc />
+    [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
+    public void ApplyEffectiveOptions(UiRouteOptions options)
+    {
+        Options = options ?? throw new ArgumentNullException(nameof(options));
     }
     /// <summary>Gets or sets the host-owned mount, including any modal shield.</summary>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]

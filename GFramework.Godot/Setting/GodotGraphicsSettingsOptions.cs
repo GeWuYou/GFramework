@@ -60,6 +60,16 @@ public sealed class GodotGraphicsSettingsOptions
     }
 
     /// <summary>
+    ///     指示在启用 <see cref="SkipWindowGeometry" /> 时是否仍执行 UI 内容缩放钩子与 <see cref="OnApplied" /> 回调。
+    ///     默认为 <see langword="false" />。
+    /// </summary>
+    public bool ApplyScaleWhenSkippingGeometry
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
     ///     可选显式目标窗口引用；指定后将纳入嵌入式窗口检测并作为 <c>ContentScaleFactor</c> 的读写目标。
     ///     为 <see langword="null" /> 时默认使用主 <c>SceneTree.Root</c>。
     /// </summary>

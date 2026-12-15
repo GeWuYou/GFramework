@@ -65,6 +65,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     private readonly IGodotInputMapBackend _backend;
     private readonly InputBindingStore _state;
     private readonly InputDeviceTracker _deviceTracker;
+    private readonly InputRebindOptions? _options;
 
     /// <summary>
     ///     初始化一个基于全局 `InputMap` 的输入绑定存储。
@@ -100,6 +101,7 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     internal GodotInputBindingStore(IGodotInputMapBackend backend, InputRebindOptions? options)
     {
         _backend = backend ?? throw new ArgumentNullException(nameof(backend));
+        _options = options;
         _state = new InputBindingStore(CaptureSnapshotFromBackend(), options);
         _deviceTracker = new InputDeviceTracker();
     }
@@ -240,6 +242,32 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
         _backend.ResetAll();
         ReloadFromBackend();
         NotifyIfChanged(before);
+    }
+
+    /// <summary>
+    ///     基于当前 Godot `InputMap` 状态与默认基线创建一份隔离的输入绑定事务草稿，
+    ///     提交时一次性同步回底层 `InputMap` 并仅触发一次 <see cref="BindingsChanged" />。
+    /// </summary>
+    /// <returns>可编辑、提交或回滚的输入绑定草稿。</returns>
+    public InputBindingDraft CreateDraft()
+    {
+        ReloadFromBackend();
+        return new InputBindingDraft(
+            defaultSnapshot: _state.ExportDefaultSnapshot(),
+            baselineSnapshot: _state.ExportSnapshot(),
+            options: _options,
+            commitAction: ImportSnapshot);
+    }
+
+    /// <summary>
+    ///     将输入绑定草稿的当前快照原子同步回底层 `InputMap`。
+    /// </summary>
+    /// <param name="draft">要提交的绑定草稿。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="draft" /> 为空时抛出。</exception>
+    public void ApplyDraft(InputBindingDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ImportSnapshot(draft.ExportSnapshot());
     }
 
     /// <summary>

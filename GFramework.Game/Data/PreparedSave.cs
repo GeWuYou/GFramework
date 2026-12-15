@@ -12,7 +12,7 @@ namespace GFramework.Game.Data;
 /// the private encoded candidate, never a caller-mutated object. Preparing never persists or activates gameplay.
 /// </summary>
 /// <typeparam name="TSaveData">Current game DTO.</typeparam>
-public sealed class PreparedSave<TSaveData> where TSaveData : class, IData, new()
+public sealed class PreparedSave<TSaveData> where TSaveData : class, new()
 {
     private readonly ISaveDocumentCodec _codec;
     private readonly IReadOnlyDictionary<string, ModSavePolicy> _modPolicies;

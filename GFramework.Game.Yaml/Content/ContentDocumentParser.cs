@@ -3,7 +3,7 @@
 
 using System.Globalization;
 using System.IO;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -15,7 +15,7 @@ internal static class ContentDocumentParser
     /// <summary>Reads exactly one bounded YAML sequence of operation mappings.</summary>
     /// <param name="text">Operation file contents.</param>
     /// <returns>Normalized operations.</returns>
-    internal static JArray Parse(string text)
+    internal static JsonArray Parse(string text)
     {
         var stream = new YamlStream();
         using var reader = new StringReader(text);
@@ -23,10 +23,10 @@ internal static class ContentDocumentParser
         if (stream.Documents.Count != 1 || stream.Documents[0].RootNode is not YamlSequenceNode sequence)
             throw new InvalidOperationException("A content file must contain one YAML sequence of operations.");
         var count = 0;
-        return (JArray)ConvertNode(sequence, 0, ref count);
+        return (JsonArray)ConvertNode(sequence, 0, ref count)!;
     }
 
-    private static JToken ConvertNode(YamlNode node, int depth, ref int count)
+    private static JsonNode? ConvertNode(YamlNode node, int depth, ref int count)
     {
         if (depth > 64 || ++count > 100000)
             throw new InvalidOperationException("Content YAML exceeds the supported depth or node count.");
@@ -40,7 +40,7 @@ internal static class ContentDocumentParser
             throw new InvalidOperationException("Content YAML cannot declare custom tags or runtime types.");
         if (node is YamlMappingNode mapping)
         {
-            var result = new JObject();
+            var result = new JsonObject();
             foreach (var pair in mapping.Children)
             {
                 if (pair.Key is not YamlScalarNode key || string.IsNullOrEmpty(key.Value) || result.ContainsKey(key.Value))
@@ -51,7 +51,7 @@ internal static class ContentDocumentParser
         }
         if (node is YamlSequenceNode sequence)
         {
-            var result = new JArray();
+            var result = new JsonArray();
             foreach (var item in sequence.Children)
                 result.Add(ConvertNode(item, depth + 1, ref count));
             return result;
@@ -61,21 +61,21 @@ internal static class ContentDocumentParser
         var value = scalar.Value;
         if (scalar.Style is ScalarStyle.DoubleQuoted or ScalarStyle.SingleQuoted or ScalarStyle.Literal or ScalarStyle.Folded ||
             string.Equals(tag, "tag:yaml.org,2002:str", StringComparison.Ordinal))
-            return new JValue(value ?? string.Empty);
+            return JsonValue.Create(value ?? string.Empty);
         if (value is null or "" or "null" or "Null" or "NULL" or "~")
-            return JValue.CreateNull();
+            return null;
         if (bool.TryParse(value, out var boolean))
-            return new JValue(boolean);
+            return JsonValue.Create(boolean);
         if (long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var integer))
-            return new JValue(integer);
+            return JsonValue.Create(integer);
         if (decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
-            return new JValue(number);
+            return JsonValue.Create(number);
         if (double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var floating))
         {
             if (!double.IsFinite(floating))
                 throw new InvalidOperationException("Non-finite content numbers are not allowed.");
-            return new JValue(floating);
+            return JsonValue.Create(floating);
         }
-        return new JValue(value);
+        return JsonValue.Create(value);
     }
 }

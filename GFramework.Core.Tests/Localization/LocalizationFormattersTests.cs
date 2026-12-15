@@ -139,24 +139,50 @@ public sealed class LocalizationFormattersTests
         public override string ToString() => text;
     }
 
-    /// <summary>仅提供内存字典查询的本地化管理器测试桩。</summary>
+    /// <summary>仅提供内存字典查询的本地化服务测试桩。</summary>
     private sealed class StubLocalizationManager(
         IReadOnlyDictionary<string, string> entries,
-        IReadOnlyDictionary<string, ILocalizationFormatter> formatters) : ILocalizationManager
+        IReadOnlyDictionary<string, ILocalizationFormatter> formatters) : ITableLocalizationService
     {
         /// <inheritdoc />
-        public string CurrentLanguage => "en-US";
+        public string CurrentLocale => "en-US";
 
         /// <inheritdoc />
         public CultureInfo CurrentCulture => CultureInfo.InvariantCulture;
 
         /// <inheritdoc />
-        public IReadOnlyList<string> AvailableLanguages => ["en-US"];
+        public IReadOnlyList<string> AvailableLocales => ["en-US"];
 
         /// <inheritdoc />
-        public void SetLanguage(string languageCode)
+        public event EventHandler<LocaleChangedEventArgs>? LocaleChanged
         {
+            add
+            {
+            }
+            remove
+            {
+            }
         }
+
+        /// <inheritdoc />
+        public string NormalizeLocale(string? locale) => string.IsNullOrWhiteSpace(locale) ? CurrentLocale : locale.Trim();
+
+        /// <inheritdoc />
+        public bool SetLocale(string? locale) => false;
+
+        /// <inheritdoc />
+        public string Get(string? key, params object?[] arguments) =>
+            string.IsNullOrEmpty(key) ? string.Empty : (TryGet(key, out var text) ? text : key);
+
+        /// <inheritdoc />
+        public string Get(LocalizedMessage? message) => message is null || message.IsEmpty ? string.Empty : Get(message.Key);
+
+        /// <inheritdoc />
+        public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments) =>
+            Get(count is 1L or -1L ? singularKey : pluralKey, arguments);
+
+        /// <inheritdoc />
+        public bool TryGet(string key, out string text) => entries.TryGetValue(key, out text!);
 
         /// <inheritdoc />
         public ILocalizationTable GetTable(string tableName) => throw new NotSupportedException();
@@ -179,15 +205,5 @@ public sealed class LocalizationFormattersTests
         /// <inheritdoc />
         public ILocalizationFormatter? GetFormatter(string name) =>
             formatters.TryGetValue(name, out var formatter) ? formatter : null;
-
-        /// <inheritdoc />
-        public void SubscribeToLanguageChange(Action<string> callback)
-        {
-        }
-
-        /// <inheritdoc />
-        public void UnsubscribeFromLanguageChange(Action<string> callback)
-        {
-        }
     }
 }

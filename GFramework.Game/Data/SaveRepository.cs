@@ -15,7 +15,7 @@ namespace GFramework.Game.Data;
 /// up original bytes and atomically replaces them. One repository owns a slot set; gates are not inter-process locks.
 /// </summary>
 /// <typeparam name="TSaveData">Current-schema game DTO.</typeparam>
-public sealed partial class SaveRepository<TSaveData> : ISaveRepository<TSaveData> where TSaveData : class, IData, new()
+public sealed partial class SaveRepository<TSaveData> : ISaveRepository<TSaveData> where TSaveData : class, new()
 {
     private readonly SaveConfiguration _configuration;
     private readonly ScopedStorage _rootStorage;

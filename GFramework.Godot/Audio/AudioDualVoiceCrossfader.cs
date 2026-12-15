@@ -25,6 +25,10 @@ public sealed class AudioDualVoiceCrossfader
     private float? _requestedFadeSeconds;
     private float _fadeProgress = 1f;
     private float _fadeDuration;
+    private string? _pendingGapTrack;
+    private float _pendingGapGainDb;
+    private float? _pendingGapFadeInSeconds;
+    private float _pendingGapRemainingSeconds;
 
     /// <summary>
     ///     初始化双声道交叉淡入淡出控制器。
@@ -66,9 +70,14 @@ public sealed class AudioDualVoiceCrossfader
     public string? ActiveTargetTrack => _mixTarget;
 
     /// <summary>
-    ///     获取一个值，指示当前是否正在进行交叉淡入淡出过渡。
+    ///     获取一个值，指示当前是否正在进行交叉淡入淡出或静默留白过渡。
     /// </summary>
-    public bool IsTransitioning => _fadeProgress < 1f;
+    public bool IsTransitioning => _fadeProgress < 1f || _pendingGapTrack is not null;
+
+    /// <summary>
+    ///     获取当前三拍式过渡中挂起等待静默留白结束后切入的音轨键；无挂起音轨时为 <see langword="null" />。
+    /// </summary>
+    public string? PendingGapTrack => _pendingGapTrack;
 
     /// <summary>
     ///     请求切换到目标音轨或淡出至静音（<paramref name="trackId" /> 为 <see langword="null" /> 或空白）。
@@ -76,7 +85,25 @@ public sealed class AudioDualVoiceCrossfader
     /// <param name="trackId">目标音轨标识键；为空表示淡出停止。</param>
     /// <param name="targetGainDb">目标音轨的稳态分贝增益（dB），默认 <c>0f</c>。</param>
     /// <param name="fadeSeconds">可选自定义过渡时长（秒）；为 <see langword="null" /> 时使用默认配置。</param>
-    public void RequestTrack(string? trackId, float targetGainDb = 0f, float? fadeSeconds = null)
+    public void RequestTrack(string? trackId, float targetGainDb = 0f, float? fadeSeconds = null) =>
+        RequestTrack(trackId, targetGainDb, fadeSeconds, BgmTransitionMode.Crossfade, gapSeconds: 0f, fadeOutSeconds: null);
+
+    /// <summary>
+    ///     按指定过渡模式请求切换音轨；选择 <see cref="BgmTransitionMode.FadeOutGapFadeIn" /> 时将先淡出旧曲并留出静默间隙，再平滑淡入目标曲目。
+    /// </summary>
+    /// <param name="trackId">目标音轨标识键；为空表示淡出停止。</param>
+    /// <param name="targetGainDb">目标音轨稳态分贝增益（dB）。</param>
+    /// <param name="fadeSeconds">目标曲目淡入或交叉淡变时长（秒）；为空时使用默认配置。</param>
+    /// <param name="mode">切换过渡模式。</param>
+    /// <param name="gapSeconds"><see cref="BgmTransitionMode.FadeOutGapFadeIn" /> 模式下的静默留白时长（秒）。</param>
+    /// <param name="fadeOutSeconds"><see cref="BgmTransitionMode.FadeOutGapFadeIn" /> 模式下的旧曲淡出时长（秒）；为空时使用默认停止淡出时长。</param>
+    public void RequestTrack(
+        string? trackId,
+        float targetGainDb,
+        float? fadeSeconds,
+        BgmTransitionMode mode,
+        float gapSeconds = 0f,
+        float? fadeOutSeconds = null)
     {
         var normalized = string.IsNullOrWhiteSpace(trackId) ? null : trackId;
         var safeGain = float.IsFinite(targetGainDb) ? targetGainDb : 0f;
@@ -84,23 +111,113 @@ public sealed class AudioDualVoiceCrossfader
         _requestedGainDb = safeGain;
         _requestedFadeSeconds = fadeSeconds;
 
+        if (mode == BgmTransitionMode.FadeOutGapFadeIn && normalized is not null)
+        {
+            RequestGapTransition(normalized, safeGain, fadeSeconds, gapSeconds, fadeOutSeconds);
+            return;
+        }
+
+        ClearPendingGap();
         if (NeedsTransition(normalized, safeGain))
         {
             StartTransition(normalized, safeGain, fadeSeconds);
         }
     }
 
+    private void RequestGapTransition(
+        string targetTrack,
+        float targetGainDb,
+        float? fadeInSeconds,
+        float gapSeconds,
+        float? fadeOutSeconds)
+    {
+        if (string.Equals(_mixTarget, targetTrack, StringComparison.Ordinal) && _pendingGapTrack is null)
+        {
+            if (MathF.Abs(_mixTargetGainDb - targetGainDb) > GainChangeEpsilon)
+            {
+                StartTransition(targetTrack, targetGainDb, fadeInSeconds);
+            }
+
+            return;
+        }
+
+        _pendingGapTrack = targetTrack;
+        _pendingGapGainDb = targetGainDb;
+        _pendingGapFadeInSeconds = fadeInSeconds;
+        _pendingGapRemainingSeconds = float.IsFinite(gapSeconds) && gapSeconds > 0f ? gapSeconds : 0f;
+
+        if (HasAnyActiveVoice() || _mixTarget is not null)
+        {
+            StartTransition(trackId: null, 0f, fadeOutSeconds ?? _defaultStopFadeSeconds);
+        }
+        else if (_pendingGapRemainingSeconds <= 0f)
+        {
+            FlushPendingGapTrack();
+        }
+    }
+
+    private bool HasAnyActiveVoice()
+    {
+        for (var i = 0; i < VoiceCount; i++)
+        {
+            if (_voiceTracks[i] is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ClearPendingGap()
+    {
+        _pendingGapTrack = null;
+        _pendingGapGainDb = 0f;
+        _pendingGapFadeInSeconds = null;
+        _pendingGapRemainingSeconds = 0f;
+    }
+
+    private void FlushPendingGapTrack()
+    {
+        var track = _pendingGapTrack;
+        var gain = _pendingGapGainDb;
+        var fadeIn = _pendingGapFadeInSeconds;
+        ClearPendingGap();
+        if (track is not null)
+        {
+            StartTransition(track, gain, fadeIn);
+        }
+    }
+
     /// <summary>
-    ///     推进交叉淡入淡出进度并向接收端输出等功率分贝音量，必要时停止淡出完成的声道并续切挂起目标。
+    ///     推进交叉淡入淡出与静默留白进度并向接收端输出等功率分贝音量，必要时停止淡出完成的声道并续切挂起目标。
     /// </summary>
     /// <param name="deltaSeconds">本帧增量时间（秒）。</param>
     public void Update(float deltaSeconds)
     {
-        if (_fadeProgress >= 1f || !float.IsFinite(deltaSeconds) || deltaSeconds <= 0f)
+        if (!float.IsFinite(deltaSeconds) || deltaSeconds <= 0f)
         {
             return;
         }
 
+        if (_fadeProgress < 1f)
+        {
+            AdvanceActiveFade(deltaSeconds);
+            return;
+        }
+
+        if (_pendingGapTrack is not null)
+        {
+            _pendingGapRemainingSeconds -= deltaSeconds;
+            if (_pendingGapRemainingSeconds <= 0f)
+            {
+                FlushPendingGapTrack();
+            }
+        }
+    }
+
+    private void AdvanceActiveFade(float deltaSeconds)
+    {
         _fadeProgress = _fadeDuration <= 0f
             ? 1f
             : MathF.Min(1f, _fadeProgress + (deltaSeconds / _fadeDuration));
@@ -118,7 +235,22 @@ public sealed class AudioDualVoiceCrossfader
             }
         }
 
-        if (_fadeProgress >= 1f && NeedsTransition(RequestedTrack, _requestedGainDb))
+        if (_fadeProgress < 1f)
+        {
+            return;
+        }
+
+        if (_pendingGapTrack is not null)
+        {
+            if (_pendingGapRemainingSeconds <= 0f)
+            {
+                FlushPendingGapTrack();
+            }
+
+            return;
+        }
+
+        if (NeedsTransition(RequestedTrack, _requestedGainDb))
         {
             StartTransition(RequestedTrack, _requestedGainDb, _requestedFadeSeconds);
         }
@@ -136,6 +268,7 @@ public sealed class AudioDualVoiceCrossfader
         _requestedFadeSeconds = null;
         _fadeProgress = 1f;
         _fadeDuration = 0f;
+        ClearPendingGap();
 
         for (var i = 0; i < VoiceCount; i++)
         {

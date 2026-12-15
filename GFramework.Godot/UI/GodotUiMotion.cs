@@ -270,6 +270,212 @@ public static class GodotUiMotion
         return PulseHighlightCore(control, flashColor, baseColor, reducedMotion, durationSeconds);
     }
 
+    /// <summary>
+    ///     为支持折叠/展开的裁剪面板执行弹性弹簧展开或收起动画（自动同步自动换行标签宽度并尊重减少动态偏好）。
+    /// </summary>
+    /// <param name="owner">用于创建 <see cref="Tween" /> 的入树宿主节点。</param>
+    /// <param name="clipHost">负责高度裁剪的外层容器（通常开启 <c>ClipContents</c>）。</param>
+    /// <param name="content">实际承载内容的子控件。</param>
+    /// <param name="expand">为 <see langword="true" /> 时展开，为 <see langword="false" /> 时收起。</param>
+    /// <param name="activeTween">调用方持有的当前补间引用，将被安全中止并更新。</param>
+    /// <param name="reducedMotion">是否启用减少动态模式；开启时直接落位至终态并返回 <see langword="null" />。</param>
+    /// <param name="slideOffsetY">展开/收起时的垂直滑动起始偏移（像素，默认 <c>-8f</c>）。</param>
+    /// <param name="settleBounceTarget">收起完成后可选触发轻微回弹反馈的目标控件（如标题栏）。</param>
+    /// <param name="onCompleted">动画或立即落位完成后的可选回调。</param>
+    /// <returns>创建的补间对象；减少动态模式或节点未入树时返回 <see langword="null" />。</returns>
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
+    public static Tween? AnimateCollapsible(
+        Node owner,
+        Control clipHost,
+        Control content,
+        bool expand,
+        ref Tween? activeTween,
+        bool reducedMotion = false,
+        float slideOffsetY = -8f,
+        Control? settleBounceTarget = null,
+        Action? onCompleted = null)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(clipHost);
+        ArgumentNullException.ThrowIfNull(content);
+
+        if (activeTween is not null && GodotObject.IsInstanceValid(activeTween))
+        {
+            activeTween.Kill();
+        }
+
+        activeTween = null;
+        if (reducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
+        {
+            SnapCollapsibleState(clipHost, content, expand, onCompleted);
+            return null;
+        }
+
+        var tween = owner.CreateTween();
+        activeTween = tween;
+        if (expand)
+        {
+            ConfigureExpandCollapsibleTween(tween, clipHost, content, slideOffsetY, onCompleted);
+        }
+        else
+        {
+            ConfigureCollapseCollapsibleTween(tween, clipHost, content, slideOffsetY, settleBounceTarget, onCompleted);
+        }
+
+        return tween;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]
+    private static void SnapCollapsibleState(Control clipHost, Control content, bool expand, Action? onCompleted)
+    {
+        if (expand)
+        {
+            var targetH = PrepareCollapsibleContent(clipHost, content);
+            clipHost.CustomMinimumSize = new Vector2(0f, targetH);
+            content.Position = Vector2.Zero;
+            content.Modulate = ComputeRestingModulate(content.Modulate);
+        }
+        else
+        {
+            clipHost.Visible = false;
+            content.Visible = false;
+            clipHost.CustomMinimumSize = Vector2.Zero;
+            content.Position = Vector2.Zero;
+            content.Modulate = ComputeRestingModulate(content.Modulate);
+        }
+
+        onCompleted?.Invoke();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]
+    private static float PrepareCollapsibleContent(Control clipHost, Control content)
+    {
+        clipHost.Visible = true;
+        content.Visible = true;
+        var hostW = clipHost.Size.X;
+        if (hostW <= 1f && clipHost.GetParent() is Control parentControl)
+        {
+            hostW = parentControl.Size.X;
+        }
+
+        if (hostW > 1f)
+        {
+            content.AnchorRight = 0f;
+            content.OffsetLeft = 0f;
+            content.OffsetRight = 0f;
+            content.Size = new Vector2(hostW, content.Size.Y);
+            GodotUiLayoutMeasure.SyncWrappedLabelWidths(content, hostW);
+        }
+        else
+        {
+            content.ResetSize();
+        }
+
+        var targetH = MathF.Max(1f, content.GetCombinedMinimumSize().Y);
+        if (hostW > 1f)
+        {
+            content.Size = new Vector2(hostW, targetH);
+        }
+
+        return targetH;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    private static void ConfigureExpandCollapsibleTween(
+        Tween tween,
+        Control clipHost,
+        Control content,
+        float slideOffsetY,
+        Action? onCompleted)
+    {
+        var targetH = PrepareCollapsibleContent(clipHost, content);
+        var startH = MathF.Max(0f, clipHost.CustomMinimumSize.Y > 0.5f ? clipHost.CustomMinimumSize.Y : clipHost.Size.Y);
+        if (startH < 1f)
+        {
+            content.Modulate = content.Modulate with
+            {
+                A = 0f,
+            };
+            content.Position = new Vector2(0f, slideOffsetY);
+        }
+
+        tween.SetParallel(parallel: true);
+        tween.TweenMethod(Callable.From<float>(h => clipHost.CustomMinimumSize = new Vector2(0f, MathF.Max(0f, h))), startH, targetH, 0.34f)
+            .SetTrans(Tween.TransitionType.Back)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(content, "modulate:a", 1f, 0.20f)
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(content, "position:y", 0f, 0.30f)
+            .SetTrans(Tween.TransitionType.Back)
+            .SetEase(Tween.EaseType.Out);
+        tween.Chain().TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(clipHost) && GodotObject.IsInstanceValid(content))
+            {
+                clipHost.CustomMinimumSize = new Vector2(0f, MathF.Max(1f, content.GetCombinedMinimumSize().Y));
+                content.Position = Vector2.Zero;
+                content.Modulate = Colors.White;
+            }
+
+            onCompleted?.Invoke();
+        }));
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    private static void ConfigureCollapseCollapsibleTween(
+        Tween tween,
+        Control clipHost,
+        Control content,
+        float slideOffsetY,
+        Control? settleBounceTarget,
+        Action? onCompleted)
+    {
+        var startH = MathF.Max(0f, clipHost.Size.Y > 0.5f ? clipHost.Size.Y : clipHost.CustomMinimumSize.Y);
+        tween.SetParallel(parallel: true);
+        tween.TweenMethod(Callable.From<float>(h => clipHost.CustomMinimumSize = new Vector2(0f, MathF.Max(0f, h))), startH, 0f, 0.26f)
+            .SetTrans(Tween.TransitionType.Back)
+            .SetEase(Tween.EaseType.In);
+        tween.TweenProperty(content, "modulate:a", 0f, 0.16f)
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.In);
+        tween.TweenProperty(content, "position:y", slideOffsetY * 0.6f, 0.20f)
+            .SetTrans(Tween.TransitionType.Cubic)
+            .SetEase(Tween.EaseType.In);
+        tween.Chain().TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(clipHost) && GodotObject.IsInstanceValid(content))
+            {
+                clipHost.Visible = false;
+                content.Visible = false;
+                clipHost.CustomMinimumSize = Vector2.Zero;
+                content.Position = Vector2.Zero;
+                content.Modulate = Colors.White;
+            }
+
+            PlayCollapsibleSettleBounce(settleBounceTarget);
+            onCompleted?.Invoke();
+        }));
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
+    private static void PlayCollapsibleSettleBounce(Control? target)
+    {
+        if (target is null || !GodotObject.IsInstanceValid(target) || !target.IsInsideTree())
+        {
+            return;
+        }
+
+        target.PivotOffset = target.Size * 0.5f;
+        var bounce = target.CreateTween();
+        bounce.TweenProperty(target, "scale", new Vector2(0.985f, 0.96f), 0.06f)
+            .SetTrans(Tween.TransitionType.Quad)
+            .SetEase(Tween.EaseType.Out);
+        bounce.TweenProperty(target, "scale", Vector2.One, 0.16f)
+            .SetTrans(Tween.TransitionType.Back)
+            .SetEase(Tween.EaseType.Out);
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot SceneTree and Tween APIs.")]
     private static Tween? AnimateEntranceCore(
         Control control,

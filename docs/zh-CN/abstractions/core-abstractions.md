@@ -40,7 +40,7 @@ dotnet add package GeWuYou.GFramework.Core.Abstractions
 | `.Pause` | `IPauseStackManager`、`IPauseHandler`、`PauseGroup`、`PauseToken`、`PauseStateChangedEventArgs` | 按模拟/音频/UI 分组隔离的嵌套暂停栈 |
 | `.Resource` | `IResourceManager`、`IResourceHandle<T>`、`IResourceLoader<T>`、`IResourceReleaseStrategy` | 引用计数资源租约与自定义资产加载器 |
 | `.Pool` | `IObjectPoolSystem<TKey, TValue>`、`IPoolableObject`、`PoolStatistics` | 对象池与可复用玩法对象 |
-| `.Localization` | `ILocalizationManager`、`ILocalizationTable`、`ILocalizationString`、`ILocalizationFormatter`、`LocalizedMessage`、`LocalizedMessageArg` | 引擎无关的本地化文本与结构化参数 |
+| `.Localization` | `ILocalizationService`、`ITableLocalizationService`、`LocaleChangedEventArgs`、`ILocalizationTable`、`ILocalizationString`、`ILocalizationFormatter`、`LocalizedMessage`、`LocalizedMessageArg` | 引擎无关的统一本地化契约与结构化参数 |
 | `.Logging` | `ILogAppender`、`ILogFormatter`、`ILogFilter`、`LogEntry` | 自定义日志输出目标（例如 Godot 控制台输出器） |
 | `.Storage` | `IStorage` | 基础键值/路径持久化抽象 |
 | `.Serializer` | `ISerializer`、`IRuntimeTypeSerializer` | 可插拔序列化格式契约 |

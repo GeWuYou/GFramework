@@ -28,12 +28,12 @@ flowchart LR
 
 ## 定义转换 {#migration}
 
-每条 `SaveMigrationStep` 对历史 `SaveDataBlock` 执行纯数据变换（不构造任何当前业务 DTO 或 Godot 节点），通过深拷贝 `JObject` 保持输入不可变，并返回标明目标版本号的新 `SaveDataBlock`。会丢弃字段的步骤（如 `3 -> 2` 降级丢弃不支持的未来模式）需显式标记 `isLossy: true`：
+每条 `SaveMigrationStep` 对历史 `SaveDataBlock` 执行纯数据变换（不构造任何当前业务 DTO 或 Godot 节点），通过深拷贝 `JsonObject` 保持输入不可变，并返回标明目标版本号的新 `SaveDataBlock`。会丢弃字段的步骤（如 `3 -> 2` 降级丢弃不支持的未来模式）需显式标记 `isLossy: true`：
 
 <<< ../../../Samples/DodgeTheCreeps/DodgeProgressMigration.cs{csharp}
 
 ::: warning 保持迁移步骤纯粹无副作用
-切勿在 `SaveMigrationStep` 内原地修改 `block.Data`，也不要访问磁盘或引擎对象。始终在 `(JObject)block.Data.DeepClone()` 上变换并检查 `cancellationToken`，确保中途取消不会污染任何状态。
+切勿在 `SaveMigrationStep` 内原地修改 `block.Data`，也不要访问磁盘或引擎对象。始终在 `(JsonObject)block.Data.DeepClone()` 上变换并检查 `cancellationToken`，确保中途取消不会污染任何状态。
 :::
 
 ## 准备并提交 {#commit}

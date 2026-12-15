@@ -1,13 +1,13 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Config;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -15,13 +15,18 @@ namespace GFramework.Game.Content;
 
 public sealed partial class ContentCatalogLoader
 {
+    private static readonly JsonSerializerOptions CompactJsonOptions = new()
+    {
+        WriteIndented = false,
+    };
+
     private interface IContentTableDefinition
     {
         string Name
         {
             get;
         }
-        Task<IConfigTable> BuildAsync(IReadOnlyDictionary<ContentReference, JObject> rows,
+        Task<IConfigTable> BuildAsync(IReadOnlyDictionary<ContentReference, JsonObject> rows,
             IReadOnlyDictionary<(ContentReference Reference, string Field), ContentSource> fields,
             IReadOnlyDictionary<ContentReference, List<ContentSource>> sources, CancellationToken cancellationToken);
     }
@@ -31,7 +36,7 @@ public sealed partial class ContentCatalogLoader
     {
         public string Name => name;
 
-        public async Task<IConfigTable> BuildAsync(IReadOnlyDictionary<ContentReference, JObject> rows,
+        public async Task<IConfigTable> BuildAsync(IReadOnlyDictionary<ContentReference, JsonObject> rows,
             IReadOnlyDictionary<(ContentReference Reference, string Field), ContentSource> fields,
             IReadOnlyDictionary<ContentReference, List<ContentSource>> sources, CancellationToken cancellationToken)
         {
@@ -47,7 +52,7 @@ public sealed partial class ContentCatalogLoader
                 var source = sources[reference][^1];
                 try
                 {
-                    var document = row.Value.ToString(Formatting.None);
+                    var document = row.Value.ToJsonString(CompactJsonOptions);
                     if (schema is not null)
                         ValidateReferences(reference, schema, document, source, rows, fields, sources);
                     var value = deserializer.Deserialize<T>(document);
@@ -72,7 +77,7 @@ public sealed partial class ContentCatalogLoader
         }
 
         private static void ValidateReferences(ContentReference owner, YamlConfigSchema schema, string document,
-            ContentSource source, IReadOnlyDictionary<ContentReference, JObject> rows,
+            ContentSource source, IReadOnlyDictionary<ContentReference, JsonObject> rows,
             IReadOnlyDictionary<(ContentReference Reference, string Field), ContentSource> fields,
             IReadOnlyDictionary<ContentReference, List<ContentSource>> sources)
         {

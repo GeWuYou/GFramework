@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading.Channels;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 
@@ -22,6 +23,7 @@ public partial class GodotPerformanceMonitorNode : Node
     private const double DefaultGaugeIntervalSeconds = 0.5;
     private const int DefaultMaxAlertBuffer = 400;
     private const int DefaultMaxRetainedLogFiles = 10;
+    private const int DefaultLogChannelCapacity = 512;
 
     private readonly Lock _logSync = new();
     private readonly List<string> _warningLines = new(64);
@@ -33,6 +35,9 @@ public partial class GodotPerformanceMonitorNode : Node
     private long _lastProcessTimestamp;
     private double _gaugeAccumulator;
     private string? _sessionLogFilePath;
+    private Channel<(string Directory, string Line)>? _logChannel;
+    private CancellationTokenSource? _logWriterCts;
+    private Task? _logWriterTask;
 
     /// <summary>
     ///     获取或设置底层运行时性能监控器。
@@ -59,6 +64,8 @@ public partial class GodotPerformanceMonitorNode : Node
                 {
                     ApplyFocusSuppression();
                 }
+
+                SetProcess(_monitor.IsEnabled);
             }
         }
     }
@@ -111,6 +118,15 @@ public partial class GodotPerformanceMonitorNode : Node
     /// </summary>
     public int MaxRetainedLogFiles { get; set; } = DefaultMaxRetainedLogFiles;
 
+    /// <summary>
+    ///     获取或设置可选的自定义告警行格式化器；为空时使用 <see cref="RuntimePerformanceMonitor.FormatAlertLine" />。
+    /// </summary>
+    public Func<PerformanceAlert, RuntimePerformanceSnapshot, string>? AlertFormatter
+    {
+        get;
+        set;
+    }
+
     /// <inheritdoc />
     public override void _Ready()
     {
@@ -122,7 +138,7 @@ public partial class GodotPerformanceMonitorNode : Node
         }
 
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
-        SetProcess(enable: true);
+        SetProcess(_monitor.IsEnabled);
     }
 
     /// <inheritdoc />
@@ -130,6 +146,7 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         ReleaseFocusSuppression();
         DetachAlertSubscription();
+        FlushAndStopLogWriter();
     }
 
     /// <inheritdoc />
@@ -146,6 +163,8 @@ public partial class GodotPerformanceMonitorNode : Node
         else if (what == (int)MainLoop.NotificationApplicationFocusIn)
         {
             _applicationFocused = true;
+            // 重置帧计时基准，避免切回窗口后的首帧把失焦期间的墙钟时长误计为卡顿尖刺。
+            _lastProcessTimestamp = 0;
             ReleaseFocusSuppression();
         }
     }
@@ -178,13 +197,48 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
-    ///     同步配置更新并重置帧计时基准。
+    ///     同步配置更新、重置帧计时基准并联动每帧轮询开关。
     /// </summary>
     /// <param name="configure">配置修改回调。</param>
     public void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)
     {
         _monitor.Configure(configure);
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+        if (IsInsideTree())
+        {
+            SetProcess(_monitor.IsEnabled);
+        }
+    }
+
+    /// <summary>
+    ///     快捷切换底层性能监控器的启用状态，并在关闭时立即停止 <c>_Process</c> 帧轮询。
+    /// </summary>
+    /// <param name="enabled">是否启用性能采样与告警监控。</param>
+    public void SetMonitoringEnabled(bool enabled)
+    {
+        ConfigureMonitor(options => options.Enabled = enabled);
+    }
+
+    /// <summary>
+    ///     清空当前会话的内存告警缓冲行。
+    /// </summary>
+    public void ClearBufferedWarningLines()
+    {
+        lock (_logSync)
+        {
+            _warningLines.Clear();
+        }
+    }
+
+    /// <summary>
+    ///     重置底层性能监控器统计、内存告警缓冲与本地采样计时状态。
+    /// </summary>
+    public void Reset()
+    {
+        _monitor.Reset();
+        ClearBufferedWarningLines();
+        _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+        _gaugeAccumulator = 0.0;
     }
 
     /// <summary>
@@ -271,7 +325,7 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         var alert = e.Alert;
         var snapshot = _monitor.CaptureSnapshot();
-        var line = RuntimePerformanceMonitor.FormatAlertLine(alert, snapshot);
+        var line = (AlertFormatter ?? RuntimePerformanceMonitor.FormatAlertLine)(alert, snapshot);
 
         lock (_logSync)
         {
@@ -296,8 +350,92 @@ public partial class GodotPerformanceMonitorNode : Node
 
         if (!string.IsNullOrWhiteSpace(LogDirectoryPath))
         {
-            AppendSessionLogLine(LogDirectoryPath!, line);
+            EnqueueSessionLogLine(LogDirectoryPath!, line);
         }
+    }
+
+    private void EnqueueSessionLogLine(string directory, string line)
+    {
+        Channel<(string Directory, string Line)> channel;
+        lock (_logSync)
+        {
+            if (_logChannel is null)
+            {
+                _logChannel = Channel.CreateBounded<(string Directory, string Line)>(
+                    new BoundedChannelOptions(DefaultLogChannelCapacity)
+                    {
+                        SingleReader = true,
+                        SingleWriter = false,
+                        FullMode = BoundedChannelFullMode.DropOldest,
+                    });
+                _logWriterCts = new CancellationTokenSource();
+                var reader = _logChannel.Reader;
+                var token = _logWriterCts.Token;
+                _logWriterTask = Task.Run(() => DrainLogChannelAsync(reader, token), CancellationToken.None);
+            }
+
+            channel = _logChannel;
+        }
+
+        _ = channel.Writer.TryWrite((directory, line));
+    }
+
+    private async Task DrainLogChannelAsync(
+        ChannelReader<(string Directory, string Line)> reader,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                while (reader.TryRead(out var entry))
+                {
+                    AppendSessionLogLine(entry.Directory, entry.Line);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 节点退出时按预期中止后台写日志循环。
+        }
+    }
+
+    private void FlushAndStopLogWriter()
+    {
+        Channel<(string Directory, string Line)>? channel;
+        CancellationTokenSource? cts;
+        Task? writerTask;
+        lock (_logSync)
+        {
+            channel = _logChannel;
+            cts = _logWriterCts;
+            writerTask = _logWriterTask;
+            _logChannel = null;
+            _logWriterCts = null;
+            _logWriterTask = null;
+        }
+
+        channel?.Writer.TryComplete();
+        if (writerTask is not null)
+        {
+            try
+            {
+                if (!writerTask.Wait(500, cts?.Token ?? CancellationToken.None))
+                {
+                    cts?.Cancel();
+                }
+            }
+            catch (AggregateException)
+            {
+                // 忽略退出刷盘阶段的非致命异常。
+            }
+            catch (OperationCanceledException)
+            {
+                // 忽略退出刷盘阶段的取消异常。
+            }
+        }
+
+        cts?.Dispose();
     }
 
     private void AppendSessionLogLine(string directory, string line)

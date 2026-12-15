@@ -11,7 +11,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-MODULES = ("Core", "Cqrs", "Game", "Godot", "Core.SourceGenerators",
+MODULES = ("Core", "Cqrs", "Game", "Game.Yaml", "Godot", "Core.SourceGenerators",
            "Cqrs.SourceGenerators", "Game.SourceGenerators", "Godot.SourceGenerators")
 
 SOURCE = """using System;

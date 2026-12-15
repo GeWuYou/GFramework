@@ -40,7 +40,8 @@ flowchart TD
 | NuGet 包 | 目标框架 | 依赖项 | 职责 |
 | --- | --- | --- | --- |
 | `GeWuYou.GFramework.Game.Abstractions` | `netstandard2.1` | `Core.Abstractions` | 领域库与模组契约共享的接口、DTO、路由定义与事件类型 |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions`、`Newtonsoft.Json`、`YamlDotNet` | 配置加载器、内容包、代码模组宿主、存储、存档、设置、场景、UI 与输入 |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions`（内置 `System.Text.Json`，零第三方 JSON/YAML 依赖） | 代码模组宿主、存储、存档、设置、场景、UI 与输入 |
+| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`、`YamlDotNet` | 按需安装的 Schema 校验 YAML 配置加载器与内容包目录加载器 |
 | `GeWuYou.GFramework.Game.SourceGenerators` | Roslyn 分析器 | 仅编译期 | 根据 `schemas/*.schema.json` 生成强类型配置记录、配置表与一键注册辅助 |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game`、`Lib.Harmony` | 桌面代码模组可选的 Harmony 补丁扩展（`HarmonyModExtension`） |
 | `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | 无 | 零堆分配的有序属性修饰求值与可选明细追踪 |

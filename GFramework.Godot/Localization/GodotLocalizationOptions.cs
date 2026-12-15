@@ -7,7 +7,7 @@ using GFramework.Godot.Setting.Data;
 namespace GFramework.Godot.Localization;
 
 /// <summary>
-///     配置 <see cref="GodotLocalizationService" /> 的默认语言、映射表、区域文化解析与缺失键回退策略。
+///     配置 <see cref="GodotLocalizationService" /> 的默认语言、可用语言、映射表、区域文化解析与缺失键回退策略。
 /// </summary>
 public sealed class GodotLocalizationOptions
 {
@@ -15,6 +15,15 @@ public sealed class GodotLocalizationOptions
     ///     获取或设置默认 Godot locale 标识，默认 <c>"en"</c>。
     /// </summary>
     public string DefaultLocale { get; init; } = "en";
+
+    /// <summary>
+    ///     获取或设置显式声明的可用 Godot locale 列表；为空时优先从 <see cref="LocalizationMap" /> 推导，否则包含默认 locale。
+    /// </summary>
+    public IReadOnlyList<string>? AvailableLocales
+    {
+        get;
+        init;
+    }
 
     /// <summary>
     ///     获取或设置可选的 <see cref="LocalizationMap" />；配置后用于将显示名与别名规范化为标准 Godot locale。

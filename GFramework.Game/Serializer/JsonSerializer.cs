@@ -1,117 +1,88 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GFramework.Core.Abstractions.Serializer;
-using Newtonsoft.Json;
 
 namespace GFramework.Game.Serializer;
 
 /// <summary>
-///     基于 Newtonsoft.Json 的运行时 JSON 序列化器。
+///     基于 <see cref="System.Text.Json" /> 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。
 /// </summary>
 /// <remarks>
-///     该类型会直接持有并复用外部提供的 <see cref="JsonSerializerSettings" /> 实例及其转换器集合，而不会在构造时复制配置。
-///     请在组合根或启动阶段完成全部配置，并在注册给其他组件后将这些配置视为只读；否则在并发调用期间同时修改设置或转换器集合可能导致不可预测行为。
+///     该类型会直接持有并复用外部提供的 <see cref="JsonSerializerOptions" /> 实例及其转换器集合，而不会在构造时复制配置。
+///     请在组合根或启动阶段完成全部配置，并在注册给其他组件后将这些配置视为只读；
+///     首次执行序列化或反序列化后，<see cref="System.Text.Json" /> 会冻结该选项实例以保证并发读安全。
 /// </remarks>
-/// <remarks>
-///     初始化 JSON 序列化器。
-/// </remarks>
-/// <param name="settings">
-///     可选的 Newtonsoft.Json 配置实例；不提供时使用默认配置。
-///     传入的实例会被当前序列化器直接复用，后续对该实例的修改会影响所有后续序列化与反序列化调用。
+/// <param name="options">
+///     可选的 <see cref="JsonSerializerOptions" /> 配置实例；不提供时使用默认配置。
 /// </param>
-public sealed class JsonSerializer(JsonSerializerSettings? settings = null)
-        : IRuntimeTypeSerializer
+public sealed class JsonSerializer(JsonSerializerOptions? options = null)
+    : IRuntimeTypeSerializer
 {
-    private readonly JsonSerializerSettings _settings = settings ?? new JsonSerializerSettings();
+    private readonly JsonSerializerOptions _options = options ?? new JsonSerializerOptions
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>
-    ///     获取当前序列化器使用的 Newtonsoft.Json 配置实例。
+    ///     获取当前序列化器使用的 <see cref="JsonSerializerOptions" /> 配置实例。
     /// </summary>
-    /// <remarks>
-    ///     返回的是当前序列化器持有的活动配置实例，适合在启动阶段补充 contract resolver、格式化策略或 converter。
-    ///     一旦该序列化器被共享给其他组件，应避免再修改返回值，以免破坏调用方对并发读行为的假设。
-    /// </remarks>
-    public JsonSerializerSettings Settings => _settings;
+    public JsonSerializerOptions Options => _options;
 
     /// <summary>
     ///     获取当前序列化器使用的自定义转换器集合。
     /// </summary>
-    /// <remarks>
-    ///     该集合与 <see cref="Settings" /> 的 <see cref="JsonSerializerSettings.Converters" /> 引用相同。
-    ///     请在注册序列化器前完成 converter 配置，并避免在序列化器已经发布后继续增删转换器。
-    /// </remarks>
-    public IList<JsonConverter> Converters => _settings.Converters;
+    public IList<JsonConverter> Converters => _options.Converters;
 
-    /// <summary>
-    ///     将指定类型的对象序列化为JSON字符串
-    /// </summary>
-    /// <typeparam name="T">要序列化的对象类型</typeparam>
-    /// <param name="value">要序列化的对象实例</param>
-    /// <returns>序列化后的JSON字符串</returns>
+    /// <inheritdoc />
     public string Serialize<T>(T value)
     {
-        return JsonConvert.SerializeObject(value, _settings);
+        return value is null
+            ? System.Text.Json.JsonSerializer.Serialize(value, _options)
+            : System.Text.Json.JsonSerializer.Serialize(value, value.GetType(), _options);
     }
 
-
-    /// <summary>
-    ///     将对象序列化为JSON字符串（使用运行时类型）
-    /// </summary>
-    /// <param name="obj">要序列化的对象实例</param>
-    /// <param name="type">对象的运行时类型</param>
-    /// <returns>序列化后的JSON字符串</returns>
+    /// <inheritdoc />
     public string Serialize(object obj, Type type)
     {
         ArgumentNullException.ThrowIfNull(type);
-
-        return JsonConvert.SerializeObject(obj, type, _settings);
+        return System.Text.Json.JsonSerializer.Serialize(obj, type, _options);
     }
 
-    /// <summary>
-    ///     将JSON字符串反序列化为指定类型的对象
-    /// </summary>
-    /// <typeparam name="T">要反序列化的目标类型</typeparam>
-    /// <param name="data">要反序列化的JSON字符串数据</param>
-    /// <returns>反序列化后的对象实例</returns>
-    /// <exception cref="InvalidOperationException">当无法反序列化数据时抛出</exception>
+    /// <inheritdoc />
     public T Deserialize<T>(string data)
     {
         return (T)DeserializeCore(
             data,
             typeof(T),
-            static (json, _, settings) => JsonConvert.DeserializeObject<T>(json, settings));
+            static (json, _, opts) => System.Text.Json.JsonSerializer.Deserialize<T>(json, opts));
     }
 
-    /// <summary>
-    ///     将JSON字符串反序列化为指定类型的对象（使用运行时类型）
-    /// </summary>
-    /// <param name="data">要反序列化的JSON字符串数据</param>
-    /// <param name="type">反序列化目标类型</param>
-    /// <returns>反序列化后的对象实例</returns>
-    /// <exception cref="InvalidOperationException">当无法反序列化到指定类型时抛出</exception>
+    /// <inheritdoc />
     public object Deserialize(string data, Type type)
     {
         return DeserializeCore(
             data,
             type,
-            static (json, targetType, settings) => JsonConvert.DeserializeObject(json, targetType, settings));
+            static (json, targetType, opts) => System.Text.Json.JsonSerializer.Deserialize(json, targetType, opts));
     }
 
     private object DeserializeCore(
         string data,
         Type targetType,
-        Func<string, Type, JsonSerializerSettings, object?> deserialize)
+        Func<string, Type, JsonSerializerOptions, object?> deserialize)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(data);
         ArgumentNullException.ThrowIfNull(targetType);
         ArgumentNullException.ThrowIfNull(deserialize);
 
         object? result;
-
         try
         {
-            result = deserialize(data, targetType, _settings);
+            result = deserialize(data, targetType, _options);
         }
         catch (Exception ex) when (ex is not ArgumentException)
         {
@@ -120,7 +91,7 @@ public sealed class JsonSerializer(JsonSerializerSettings? settings = null)
                 ex);
         }
 
-        if (result == null)
+        if (result is null)
         {
             throw new InvalidOperationException(
                 $"Deserialization returned null for target type '{targetType.FullName}'.");

@@ -43,6 +43,7 @@ public sealed partial class HostSeatAuthority : IHostSeatAuthority
     private readonly Dictionary<int, int> _peerToSeat = [];
     private readonly Dictionary<int, int> _seatToPeer = [];
     private readonly Dictionary<int, string> _seatReconnectTokens = [];
+    private readonly Dictionary<int, Dictionary<string, string>> _seatMetadata = [];
     private readonly HashSet<int> _postMatchConfirmed = [];
     private readonly int _reconnectTokenByteLength;
     private readonly Func<int, string>? _reconnectTokenFactory;
@@ -316,6 +317,7 @@ public sealed partial class HostSeatAuthority : IHostSeatAuthority
             if (voluntaryLeave)
             {
                 _seatReconnectTokens.Remove(seat);
+                _seatMetadata.Remove(seat);
             }
 
             if (clearPostMatchConfirmation)
@@ -353,6 +355,148 @@ public sealed partial class HostSeatAuthority : IHostSeatAuthority
             }
 
             return Array.AsReadOnly(entries);
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<int, int> CompactLobbySeats()
+    {
+        lock (_gate)
+        {
+            if (_matchStarted || _seatToPeer.Count == 0)
+            {
+                return new Dictionary<int, int>();
+            }
+
+            var orderedSeats = _seatToPeer.Keys.Order().ToArray();
+            var remapped = new Dictionary<int, int>();
+            var nextSeat = 2;
+            var newSeatToPeer = new Dictionary<int, int>(_seatToPeer.Count);
+            var newMetadata = new Dictionary<int, Dictionary<string, string>>();
+            if (_seatMetadata.TryGetValue(NetworkingConstants.HostSeat, out var hostMeta))
+            {
+                newMetadata[NetworkingConstants.HostSeat] = hostMeta;
+            }
+
+            foreach (var oldSeat in orderedSeats)
+            {
+                var peerId = _seatToPeer[oldSeat];
+                newSeatToPeer[nextSeat] = peerId;
+                _peerToSeat[peerId] = nextSeat;
+                if (_seatMetadata.TryGetValue(oldSeat, out var meta))
+                {
+                    newMetadata[nextSeat] = meta;
+                }
+
+                if (oldSeat != nextSeat)
+                {
+                    remapped[oldSeat] = nextSeat;
+                }
+
+                nextSeat++;
+            }
+
+            if (remapped.Count > 0)
+            {
+                _seatToPeer.Clear();
+                foreach (var pair in newSeatToPeer)
+                {
+                    _seatToPeer[pair.Key] = pair.Value;
+                }
+
+                _seatMetadata.Clear();
+                foreach (var pair in newMetadata)
+                {
+                    _seatMetadata[pair.Key] = pair.Value;
+                }
+            }
+
+            return remapped;
+        }
+    }
+
+    /// <inheritdoc />
+    public void SetSeatMetadata(int seat, string key, string value)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(seat, NetworkingConstants.HostSeat);
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(value);
+
+        lock (_gate)
+        {
+            if (!_seatMetadata.TryGetValue(seat, out var meta))
+            {
+                meta = new Dictionary<string, string>(StringComparer.Ordinal);
+                _seatMetadata[seat] = meta;
+            }
+
+            meta[key] = value;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryGetSeatMetadata(int seat, string key, out string value)
+    {
+        if (seat < NetworkingConstants.HostSeat || string.IsNullOrWhiteSpace(key))
+        {
+            value = string.Empty;
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_seatMetadata.TryGetValue(seat, out var meta) && meta.TryGetValue(key, out var found))
+            {
+                value = found;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, string> GetSeatMetadataSnapshot(int seat)
+    {
+        if (seat < NetworkingConstants.HostSeat)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        lock (_gate)
+        {
+            return _seatMetadata.TryGetValue(seat, out var meta)
+                ? new Dictionary<string, string>(meta, StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool RemoveSeatMetadata(int seat, string key)
+    {
+        if (seat < NetworkingConstants.HostSeat || string.IsNullOrWhiteSpace(key))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            return _seatMetadata.TryGetValue(seat, out var meta) && meta.Remove(key);
+        }
+    }
+
+    /// <inheritdoc />
+    public void ClearSeatMetadata(int seat)
+    {
+        if (seat < NetworkingConstants.HostSeat)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _seatMetadata.Remove(seat);
         }
     }
 

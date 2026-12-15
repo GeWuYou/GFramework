@@ -9,7 +9,7 @@ namespace GFramework.Game.Data;
 /// <typeparam name="TSaveData">Current game DTO.</typeparam>
 /// <remarks>Creates a load decision carrying the immutable prepared candidate.</remarks>
 /// <param name="prepared">Candidate to inspect and explicitly commit.</param>
-public sealed class SavePreparationRequiredException<TSaveData>(PreparedSave<TSaveData> prepared) : InvalidOperationException("The save requires explicit document conversion or content reconciliation before loading.") where TSaveData : class, IData, new()
+public sealed class SavePreparationRequiredException<TSaveData>(PreparedSave<TSaveData> prepared) : InvalidOperationException("The save requires explicit document conversion or content reconciliation before loading.") where TSaveData : class, new()
 {
     /// <summary>Gets the prepared load decision.</summary>
     public PreparedSave<TSaveData> Prepared { get; } = prepared ?? throw new ArgumentNullException(nameof(prepared));

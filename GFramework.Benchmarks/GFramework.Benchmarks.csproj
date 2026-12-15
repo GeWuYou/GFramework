@@ -32,6 +32,7 @@
         <ProjectReference Include="..\GFramework.Ecs.Arch\GFramework.Ecs.Arch.csproj" />
         <ProjectReference Include="..\GFramework.Game.Abstractions\GFramework.Game.Abstractions.csproj" />
         <ProjectReference Include="..\GFramework.Game\GFramework.Game.csproj" />
+        <ProjectReference Include="..\GFramework.Game.Yaml\GFramework.Game.Yaml.csproj" />
         <ProjectReference Include="..\GFramework.Gameplay.Stats\GFramework.Gameplay.Stats.csproj" />
     </ItemGroup>
 

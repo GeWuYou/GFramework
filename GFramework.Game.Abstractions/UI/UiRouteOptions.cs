@@ -51,4 +51,12 @@ public sealed record UiRouteOptions
     }
     /// <summary>Gets whether the default back operation may close this view.</summary>
     public bool AllowBack { get; init; } = true;
+    /// <summary>
+    ///     Gets whether this route may be opened either as a <see cref="UiRouteKind.Page" /> (via Push/Replace)
+    ///     or as an independent <see cref="UiRouteKind.Window" /> (via Show) without registering duplicate routes.
+    /// </summary>
+    public bool AllowFlexiblePresentation
+    {
+        get; init;
+    }
 }

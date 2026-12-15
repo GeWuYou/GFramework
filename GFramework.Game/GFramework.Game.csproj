@@ -18,10 +18,6 @@
         <ProjectReference Include="..\GFramework.Core\GFramework.Core.csproj"/>
         <ProjectReference Include="..\$(AssemblyName).Abstractions\$(AssemblyName).Abstractions.csproj"/>
     </ItemGroup>
-    <ItemGroup>
-        <PackageReference Include="Newtonsoft.Json"/>
-        <PackageReference Include="YamlDotNet"/>
-    </ItemGroup>
     <!-- Package the module guide named by PackageReadmeFile. -->
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath=""/>

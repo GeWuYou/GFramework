@@ -13,7 +13,7 @@ using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Data;
 using Godot;
-using Newtonsoft.Json.Linq;
+using System.Text.Json.Nodes;
 
 using DodgeTheCreeps.Advanced.Composition;
 using DodgeTheCreeps.Advanced.Modding;
@@ -131,13 +131,18 @@ internal sealed class SaveService : IRunStore
                     var arena = (string?)data["ArenaId"] ?? "base:yard";
                     if (!_content.Catalog.Contains(new ContentReference("arenas", new ContentId(arena))))
                         data["ArenaId"] = "base:yard";
-                    var enemies = data["Enemies"] as JArray ?? throw new InvalidOperationException("Enemies must be an array.");
-                    foreach (var enemy in enemies.OfType<JObject>().ToArray())
+                    var enemies = data["Enemies"] as JsonArray ?? throw new InvalidOperationException("Enemies must be an array.");
+                    for (var i = enemies.Count - 1; i >= 0; i--)
                     {
+                        if (enemies[i] is not JsonObject enemy)
+                        {
+                            continue;
+                        }
+
                         var id = new ContentId((string?)enemy["EnemyId"] ?? string.Empty);
                         if (!_content.Catalog.Contains(new ContentReference("enemies", id)))
                         {
-                            enemy.Remove();
+                            enemies.RemoveAt(i);
                             continue;
                         }
                         var definition = _content.Catalog.GetTable<Content.DodgeEnemyDefinition>("enemies").Get(id);
@@ -208,10 +213,10 @@ internal sealed class SaveService : IRunStore
     {
         var data = document.Game.Data;
         yield return new ContentReference("arenas", new ContentId((string?)data["ArenaId"] ?? string.Empty));
-        if (data["Enemies"] is not JArray enemies)
+        if (data["Enemies"] is not JsonArray enemies)
             throw new InvalidOperationException("Enemies must be an array.");
         foreach (var enemy in enemies)
-            yield return new ContentReference("enemies", new ContentId((string?)enemy["EnemyId"] ?? string.Empty));
+            yield return new ContentReference("enemies", new ContentId((string?)enemy?["EnemyId"] ?? string.Empty));
     }
 
     /// <summary>Validates current DTO values and resolved native presentation before persistence or activation.</summary>

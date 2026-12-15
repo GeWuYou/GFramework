@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 1.2.0 (Python 3.11+ stdlib CLI toolkit) and the VS Code configuration extension."
+description: "Use gframework-game-tools 1.3.0 (Python 3.11+ stdlib CLI toolkit) and the VS Code configuration extension."
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
@@ -18,10 +18,10 @@ difficulty: "intermediate"
 
 GFramework provides two companion developer tools that remain completely decoupled from your runtime C# dependencies:
 
-1. **`tools/gframework-game-tools` (`1.2.0`)** — A Python 3.11+ standard-library-only toolkit vendored into game repositories to automate toolchain pinning, isolated Linux Xvfb UI audits, export stamping, multi-domain gettext `.po` localization workflows, and snapshot releases.
+1. **`tools/gframework-game-tools` (`1.3.0`)** — A Python 3.11+ standard-library-only toolkit vendored into game repositories to automate toolchain pinning, isolated Linux Xvfb UI audits, dev probes, export stamping, multi-domain gettext `.po` localization/font/reference checks, and snapshot releases.
 2. **`tools/gframework-config-tool`** — A VS Code extension for browsing, validating, and visually editing YAML + JSON Schema game configuration files.
 
-## GFramework Game Tools (`1.2.0`) {#game-tools}
+## GFramework Game Tools (`1.3.0`) {#game-tools}
 
 `tools/gframework-game-tools` uses **Python 3.11+ with the standard library only**—no `pip`, virtual environments, or runtime network access required. Your game repository retains ownership of its `dev.py` entrypoint, export presets, smoke scenarios, success markers, and pinned lockfiles, while sharing battle-tested operational modules via explicit versioned vendoring.
 
@@ -29,7 +29,7 @@ GFramework provides two companion developer tools that remain completely decoupl
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.2.0)"] -->|"vendor.py /path/to/game/scripts --version 1.2.0"| GAME["Game Repo scripts/gframework_game_tools"]
+    UP["tools/gframework-game-tools (v1.3.0)"] -->|"vendor.py /path/to/game/scripts --version 1.3.0"| GAME["Game Repo scripts/gframework_game_tools"]
     GAME -->|"SHA-256 Manifest"| CHK["vendor.py ... --check (Drift Verification)"]
     GAME --> DEV["Game-Owned dev.py Entrypoint"]
 ```
@@ -38,10 +38,10 @@ Run from `tools/gframework-game-tools` inside a clean game task branch:
 
 ```bash
 # Install or update the vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 1.2.0
+python3 vendor.py /path/to/game/scripts --version 1.3.0
 
 # Verify vendored files against the versioned source and SHA-256 manifest
-python3 vendor.py /path/to/game/scripts --version 1.2.0 --check
+python3 vendor.py /path/to/game/scripts --version 1.3.0 --check
 ```
 
 Review the generated diff before committing to your game repository. When modifying shared code inside `tools/gframework-game-tools`, run its unit test suite before bumping the version:
@@ -55,7 +55,7 @@ python3 -m unittest discover
 Never patch vendored files directly in a game repository without mirroring the change upstream; `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`1.2.0`) {#modules}
+### Included modules (`1.3.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
@@ -71,6 +71,9 @@ Never patch vendored files directly in a game repository without mirroring the c
 | `test_runners` | NUnit `Category=` suite runner (balance-sim / fuzz) and dual-process headless networking smoke helper | Coordinates server + client headless processes for automated multiplayer smoke verification. |
 | `po_codec` | Pure-Python GNU gettext `.po` parser, canonical UTF-8 serializer, `.NET` composite format validator, and Han character detector | Validates `{0}` / `{1:N0}` placeholder integrity across translations without external gettext binaries. |
 | `localization` | Multi-domain `.po` catalog manifest loader, cross-file deduplication, locale/domain/placeholder parity checks, canonical `Ordinal` sorting, flat-to-split migration, and `project.godot` `locale/translations` sync | Keeps Godot `.po` localization catalogs deterministic and free of merge conflicts or missing keys. |
+| `font_glyph_check` | Pure-Python TrueType/OpenType `cmap` (Format 4 & 12) reader, emoji guard, and bundled font stack glyph coverage checker | Catches missing glyphs and disallowed emoji across `.po` files and extra rule strings in CI without native font libraries. |
+| `dev_probe` | Isolated Linux Xvfb scripted development probe runner (`--dev-script` / `--dev-script-file`) and `GodotDevScriptReport` v1 verification | Executes non-interactive scripted debug commands, captures, and state dumps deterministically. |
+| `localization_ref_check` | Config-driven static C#/JSON localization key reference, format-arity, interpolated-template, enum-family, and UI probe prefix-sync gate | Detects unresolved keys, placeholder count mismatches, and stale raw-key probe regexes before runtime. |
 
 ## VS Code Configuration Tool (`gframework-config-tool`) {#config-tool}
 

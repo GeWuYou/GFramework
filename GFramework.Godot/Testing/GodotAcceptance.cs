@@ -11,26 +11,148 @@ using System.IO;
 namespace GFramework.Godot.Testing;
 
 /// <summary>显式选择隔离验收环境，宿主保留场景断言与成功标记。</summary>
-public sealed class GodotAcceptance
+public sealed class GodotAcceptance : IAcceptanceContext
 {
+    private static readonly AcceptanceFlagSpec[] BuiltInSpecs =
+    [
+        new("--smoke", RequiresValue: false, TriggersIsolation: true),
+        new("--capture", RequiresValue: false, TriggersIsolation: true),
+        new("--capture-dir", RequiresValue: true, TriggersIsolation: true),
+    ];
+
     private readonly string[] _arguments;
+    private readonly AcceptanceFlagSpec[] _registeredSpecs;
 
     /// <summary>读取用户参数，附加触发器用于特定工程的测试模式。</summary>
     /// <param name="arguments">宿主用户参数。</param>
     /// <param name="additionalFlags">除内置标志外会触发隔离的选项。</param>
     /// <exception cref="ArgumentNullException">用户参数或附加标志数组为空引用。</exception>
     public GodotAcceptance(string[] arguments, params string[] additionalFlags)
+        : this(
+            arguments,
+            ConvertAdditionalFlags(additionalFlags))
+    {
+    }
+
+    /// <summary>读取用户参数与结构化验收标志规格，使自定义标志的隔离语义在创建存储与音频前立即生效。</summary>
+    /// <param name="arguments">宿主用户参数。</param>
+    /// <param name="flagSpecs">除内置标志外附加的验收标志规格集合。</param>
+    /// <exception cref="ArgumentNullException">用户参数或标志规格集合为空引用。</exception>
+    public GodotAcceptance(string[] arguments, IEnumerable<AcceptanceFlagSpec> flagSpecs)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        ArgumentNullException.ThrowIfNull(additionalFlags);
+        ArgumentNullException.ThrowIfNull(flagSpecs);
         _arguments = (string[])arguments.Clone();
-        IsIsolated = Has("--smoke") || Has("--capture") || Has("--capture-dir") || additionalFlags.Any(Has);
+        _registeredSpecs = [.. flagSpecs.Where(static spec => spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))];
+        var initialSpecs = BuildSpecLookup(specs: null);
+        IsIsolated = initialSpecs.Values.Any(spec => spec.TriggersIsolation && Has(spec.Flag));
     }
 
     /// <summary>是否启用内存存档与静音。</summary>
     public bool IsIsolated
     {
         get;
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> Arguments => _arguments;
+
+    /// <inheritdoc />
+    public AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs = null)
+    {
+        var lookup = BuildSpecLookup(specs);
+        var errors = new List<string>();
+        for (var i = 0; i < _arguments.Length; i++)
+        {
+            var token = _arguments[i];
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                continue;
+            }
+
+            if (!token.StartsWith("--", StringComparison.Ordinal))
+            {
+                errors.Add($"Unexpected positional argument '{token}'.");
+                continue;
+            }
+
+            if (!lookup.TryGetValue(token, out var spec))
+            {
+                errors.Add($"Unknown acceptance flag '{token}'.");
+                continue;
+            }
+
+            if (spec.RequiresValue)
+            {
+                if (i + 1 >= _arguments.Length || _arguments[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    errors.Add($"Flag '{token}' requires a value.");
+                }
+                else
+                {
+                    i++;
+                }
+            }
+        }
+
+        return new AcceptanceValidationResult(errors.Count == 0, errors);
+    }
+
+    private Dictionary<string, AcceptanceFlagSpec> BuildSpecLookup(IEnumerable<AcceptanceFlagSpec>? specs)
+    {
+        var map = new Dictionary<string, AcceptanceFlagSpec>(StringComparer.Ordinal);
+        foreach (var builtIn in BuiltInSpecs)
+        {
+            map[builtIn.Flag] = builtIn;
+        }
+
+        foreach (var registered in _registeredSpecs)
+        {
+            MergeSpec(map, registered);
+        }
+
+        if (specs is not null)
+        {
+            foreach (var spec in specs)
+            {
+                if (spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))
+                {
+                    MergeSpec(map, spec);
+                }
+            }
+        }
+
+        return map;
+    }
+
+    private static void MergeSpec(Dictionary<string, AcceptanceFlagSpec> map, AcceptanceFlagSpec spec)
+    {
+        if (map.TryGetValue(spec.Flag, out var existing))
+        {
+            map[spec.Flag] = spec with
+            {
+                RequiresValue = existing.RequiresValue || spec.RequiresValue,
+                TriggersIsolation = existing.TriggersIsolation || spec.TriggersIsolation,
+            };
+            return;
+        }
+
+        map[spec.Flag] = spec;
+    }
+
+    private static AcceptanceFlagSpec[] ConvertAdditionalFlags(string[] additionalFlags)
+    {
+        ArgumentNullException.ThrowIfNull(additionalFlags);
+        var specs = new List<AcceptanceFlagSpec>(additionalFlags.Length);
+        foreach (var flag in additionalFlags)
+        {
+            if (!string.IsNullOrWhiteSpace(flag))
+            {
+                specs.Add(new AcceptanceFlagSpec(flag, RequiresValue: false, TriggersIsolation: true));
+            }
+        }
+
+        return [.. specs];
     }
 
     /// <summary>是否提供指定参数。</summary>

@@ -38,6 +38,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     private readonly Func<IGodotEnetPeerBackend> _backendFactory;
     private readonly GodotEnetTransportOptions _options;
     private readonly HashSet<int> _connectedPeers = [];
+    private readonly List<int> _broadcastScratch = [];
     private readonly Queue<int> _pendingForcedDisconnectPeers = new();
 
     private IGodotEnetPeerBackend? _backend;
@@ -290,7 +291,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     }
 
     /// <inheritdoc />
-    public void Send(
+    public PeerSendResult TrySend(
         TEnvelope envelope,
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
         bool reliable = true)
@@ -299,16 +300,21 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         var backend = _backend;
         if (backend is null)
         {
-            return;
+            return PeerSendResult.NotSent("transport_inactive");
         }
 
-        if (!_isHost)
-        {
-            SendFromClient(backend, envelope, reliable);
-            return;
-        }
+        return _isHost
+            ? SendFromHost(backend, envelope, targetPeerId, reliable)
+            : SendFromClient(backend, envelope, reliable);
+    }
 
-        SendFromHost(backend, envelope, targetPeerId, reliable);
+    /// <inheritdoc />
+    public void Send(
+        TEnvelope envelope,
+        int targetPeerId = NetworkingConstants.BroadcastPeerId,
+        bool reliable = true)
+    {
+        _ = TrySend(envelope, targetPeerId, reliable);
     }
 
     /// <inheritdoc />
@@ -511,23 +517,26 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         }
     }
 
-    private void SendFromClient(IGodotEnetPeerBackend backend, TEnvelope envelope, bool reliable)
+    private PeerSendResult SendFromClient(IGodotEnetPeerBackend backend, TEnvelope envelope, bool reliable)
     {
         if (backend.GetConnectionStatus() != MultiplayerPeer.ConnectionStatus.Connected)
         {
-            return;
+            return PeerSendResult.NotSent("not_connected");
         }
 
-        if (!TryEncodeOrReportFailure(NetworkingConstants.HostPeerId, envelope, reliable, out var payload))
+        if (!TryEncodeOrReportFailure(NetworkingConstants.HostPeerId, envelope, reliable, out var payload, out var encodeError))
         {
-            return;
+            return PeerSendResult.EncodeFailed(encodeError);
         }
 
         var useReliable = ShouldUseReliable(reliable, payload.Length);
-        SendPacket(backend, NetworkingConstants.HostPeerId, payload, useReliable);
+        var sendError = SendPacket(backend, NetworkingConstants.HostPeerId, payload, useReliable);
+        return sendError is null
+            ? new PeerSendResult(Succeeded: true, payload.Length, 1, 0)
+            : new PeerSendResult(Succeeded: false, payload.Length, 0, 1, sendError);
     }
 
-    private void SendFromHost(
+    private PeerSendResult SendFromHost(
         IGodotEnetPeerBackend backend,
         TEnvelope envelope,
         int targetPeerId,
@@ -540,61 +549,111 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
         if (_connectedPeers.Count == 0)
         {
-            return;
+            return PeerSendResult.NotSent("no_connected_peers");
         }
 
         if (targetPeerId > 0)
         {
-            if (!_connectedPeers.Contains(targetPeerId) ||
-                !TryEncodeOrReportFailure(targetPeerId, envelope, reliable, out var targetPayload))
-            {
-                return;
-            }
-
-            SendPacket(backend, targetPeerId, targetPayload, ShouldUseReliable(reliable, targetPayload.Length));
-            return;
+            return SendFromHostToSinglePeer(backend, envelope, targetPeerId, reliable);
         }
 
-        if (!TryEncodeOrReportFailure(NetworkingConstants.BroadcastPeerId, envelope, reliable, out var broadcastPayload))
+        return BroadcastFromHost(backend, envelope, reliable);
+    }
+
+    private PeerSendResult SendFromHostToSinglePeer(
+        IGodotEnetPeerBackend backend,
+        TEnvelope envelope,
+        int targetPeerId,
+        bool reliable)
+    {
+        if (!_connectedPeers.Contains(targetPeerId))
         {
-            return;
+            return PeerSendResult.NotSent("peer_not_connected");
+        }
+
+        if (!TryEncodeOrReportFailure(targetPeerId, envelope, reliable, out var targetPayload, out var targetEncodeError))
+        {
+            return PeerSendResult.EncodeFailed(targetEncodeError);
+        }
+
+        var targetError = SendPacket(backend, targetPeerId, targetPayload, ShouldUseReliable(reliable, targetPayload.Length));
+        return targetError is null
+            ? new PeerSendResult(Succeeded: true, targetPayload.Length, 1, 0)
+            : new PeerSendResult(Succeeded: false, targetPayload.Length, 0, 1, targetError);
+    }
+
+    private PeerSendResult BroadcastFromHost(
+        IGodotEnetPeerBackend backend,
+        TEnvelope envelope,
+        bool reliable)
+    {
+        if (!TryEncodeOrReportFailure(NetworkingConstants.BroadcastPeerId, envelope, reliable, out var broadcastPayload, out var broadcastEncodeError))
+        {
+            return PeerSendResult.EncodeFailed(broadcastEncodeError);
         }
 
         var useReliable = ShouldUseReliable(reliable, broadcastPayload.Length);
-        foreach (var destinationPeerId in _connectedPeers.ToArray())
+        _broadcastScratch.Clear();
+        _broadcastScratch.AddRange(_connectedPeers);
+        var sentCount = 0;
+        var failedCount = 0;
+        string? firstError = null;
+        try
         {
-            if (!ReferenceEquals(_backend, backend))
+            for (var i = 0; i < _broadcastScratch.Count; i++)
             {
-                return;
-            }
+                var destinationPeerId = _broadcastScratch[i];
+                if (!ReferenceEquals(_backend, backend))
+                {
+                    break;
+                }
 
-            if (!_connectedPeers.Contains(destinationPeerId))
-            {
-                continue;
-            }
+                if (!_connectedPeers.Contains(destinationPeerId))
+                {
+                    continue;
+                }
 
-            SendPacket(backend, destinationPeerId, broadcastPayload, useReliable);
+                var sendError = SendPacket(backend, destinationPeerId, broadcastPayload, useReliable);
+                if (sendError is null)
+                {
+                    sentCount++;
+                }
+                else
+                {
+                    failedCount++;
+                    firstError ??= sendError;
+                }
+            }
         }
+        finally
+        {
+            _broadcastScratch.Clear();
+        }
+
+        return new PeerSendResult(failedCount == 0 && sentCount > 0, broadcastPayload.Length, sentCount, failedCount, firstError);
     }
 
     private bool TryEncodeOrReportFailure(
         int destinationPeerId,
         TEnvelope envelope,
         bool reliable,
-        [NotNullWhen(true)] out byte[]? payload)
+        [NotNullWhen(true)] out byte[]? payload,
+        out string? error)
     {
         if (_codec.TryEncode(envelope, out payload, out var encodeError))
         {
+            error = null;
             return true;
         }
 
+        error = encodeError ?? "encode_failed";
         PacketSendFailed?.Invoke(
             this,
             new PeerPacketSendFailedEventArgs(
                 destinationPeerId,
                 0,
                 reliable,
-                encodeError ?? "encode_failed"));
+                error));
         return false;
     }
 
@@ -603,7 +662,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         return requestedReliable || payloadLength > _options.ReliableUpgradeThresholdBytes;
     }
 
-    private void SendPacket(
+    private string? SendPacket(
         IGodotEnetPeerBackend backend,
         int destinationPeerId,
         byte[] payload,
@@ -616,10 +675,14 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         var error = backend.PutPacket(destinationPeerId, payload, transferMode, transferChannel);
         if (error != Error.Ok)
         {
+            var errorName = error.ToString();
             PacketSendFailed?.Invoke(
                 this,
-                new PeerPacketSendFailedEventArgs(destinationPeerId, payload.Length, reliable, error.ToString()));
+                new PeerPacketSendFailedEventArgs(destinationPeerId, payload.Length, reliable, errorName));
+            return errorName;
         }
+
+        return null;
     }
 
     private void OnHostPeerConnected(object? sender, GodotEnetPeerEventArgs e)

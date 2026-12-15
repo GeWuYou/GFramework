@@ -12,6 +12,7 @@
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="../../GFramework.Game/GFramework.Game.csproj"/>
+        <ProjectReference Include="../../GFramework.Game.Yaml/GFramework.Game.Yaml.csproj"/>
         <ProjectReference Include="../../GFramework.SourceGenerators.Common/GFramework.SourceGenerators.Common.csproj"
                           OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all"/>
         <ProjectReference Include="../../GFramework.Game.SourceGenerators/GFramework.Game.SourceGenerators.csproj"

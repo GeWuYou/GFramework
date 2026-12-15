@@ -13,6 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../GFramework.Godot/GFramework.Godot.csproj"/>
+    <ProjectReference Include="../../GFramework.Game.Yaml/GFramework.Game.Yaml.csproj"/>
     <ProjectReference Include="../../GFramework.Game.Abstractions/GFramework.Game.Abstractions.csproj"/>
     <ProjectReference Include="../../GFramework.Core.Abstractions/GFramework.Core.Abstractions.csproj"/>
     <ProjectReference Include="../../GFramework.Game.Harmony/GFramework.Game.Harmony.csproj"/>

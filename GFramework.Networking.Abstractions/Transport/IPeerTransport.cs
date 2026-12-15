@@ -113,6 +113,19 @@ public interface IPeerTransport<TEnvelope> : IDisposable
     void Poll(double deltaSeconds = 0.0);
 
     /// <summary>
+    ///     编码并发送协议信封，同步返回包含编码字节数与送达/失败计数的 <see cref="PeerSendResult" />；
+    ///     在主机模式下当 <paramref name="targetPeerId" /> 为 <see cref="NetworkingConstants.BroadcastPeerId" /> 时向所有已连接对等体广播。
+    /// </summary>
+    /// <param name="envelope">待发送的协议信封。</param>
+    /// <param name="targetPeerId">目标对等体标识；客户端模式忽略该值并固定发往主机。</param>
+    /// <param name="reliable">是否优先使用可靠有序传输。</param>
+    /// <returns>本次发送的同步结构化结果。</returns>
+    PeerSendResult TrySend(
+        TEnvelope envelope,
+        int targetPeerId = NetworkingConstants.BroadcastPeerId,
+        bool reliable = true);
+
+    /// <summary>
     ///     编码并发送协议信封；在主机模式下当 <paramref name="targetPeerId" /> 为
     ///     <see cref="NetworkingConstants.BroadcastPeerId" /> 时向所有已连接对等体广播。
     /// </summary>

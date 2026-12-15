@@ -33,4 +33,14 @@ public sealed class InputRebindOptions
         get;
         init;
     }
+
+    /// <summary>
+    ///     获取静态禁止重绑或覆盖的保留按键绑定集合（如系统返回键或调试热键）。
+    ///     与 <see cref="IsReserved" /> 共同生效，命中任一条件即拒绝修改。
+    /// </summary>
+    public IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings
+    {
+        get;
+        init;
+    }
 }

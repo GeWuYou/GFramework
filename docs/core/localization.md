@@ -3,7 +3,7 @@ title: "Game Text Localization"
 description: "Load per-language JSON text tables with fallback resolution, dynamic variable formatters, language-change subscriptions, and deferred structured messages."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["LocalizationManager", "ILocalizationManager", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
+key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
 difficulty: "beginner"
 ---
 
@@ -13,7 +13,7 @@ difficulty: "beginner"
 
 ## When to Use
 
-- Use `LocalizationManager` (`ILocalizationManager`) in applications and games that load JSON localization tables from a host-accessible directory and switch display languages at runtime.
+- Use `LocalizationManager` (`ITableLocalizationService : ILocalizationService`) in applications and games that load JSON localization tables from a host-accessible directory and switch display languages at runtime.
 - Use `LocalizedMessage` and `LocalizedMessageArg` inside pure C# rules, server logic, or combat logs that must emit translatable payloads without depending on a client's active language.
 
 ## Setup
@@ -93,22 +93,22 @@ public static class LocalizationDemo
 
 ## Switch Languages {#switch}
 
-Call `SetLanguage(languageCode)` to load the target language (if not already cached), update `CurrentLanguage` and `CurrentCulture`, and invoke all registered callbacks.
+Call `SetLocale(locale)` to load the target locale (if not already cached), update `CurrentLocale` and `CurrentCulture`, and raise the unified `LocaleChanged` event (`EventHandler<LocaleChangedEventArgs>`).
 
 Built-in language code mappings include `"eng"` (`en-US`), `"zhs"` (`zh-CN`), `"zht"` (`zh-TW`), `"jpn"` (`ja-JP`), `"kor"` (`ko-KR`), `"fra"` (`fr-FR`), `"deu"` (`de-DE`), `"spa"` (`es-ES`), and `"rus"` (`ru-RU`); standard BCP-47 tags such as `"en-GB"` are passed directly to `CultureInfo`.
 
-Keep the exact `Action<string>` delegate instance when subscribing so views can unsubscribe cleanly on teardown:
+Keep the exact `EventHandler<LocaleChangedEventArgs>` delegate instance when subscribing so views can unsubscribe cleanly on teardown:
 
 ```csharp
-Action<string> onLanguageChanged = lang =>
+void OnLocaleChanged(object? sender, LocaleChangedEventArgs args)
 {
-    Console.WriteLine($"Language switched to {lang}: {manager.GetText("menu", "play")}");
-};
+    Console.WriteLine($"Locale switched {args.PreviousLocale} -> {args.CurrentLocale}: {manager.GetText("menu", "play")}");
+}
 
-manager.SubscribeToLanguageChange(onLanguageChanged);
-manager.SetLanguage("zhs");
+manager.LocaleChanged += OnLocaleChanged;
+manager.SetLocale("zhs");
 // Later, when the view closes:
-manager.UnsubscribeFromLanguageChange(onLanguageChanged);
+manager.LocaleChanged -= OnLocaleChanged;
 ```
 
 `LocalizationManager` registers three built-in `ILocalizationFormatter` implementations for `{variable:formatter:args}` placeholders:
@@ -168,20 +168,20 @@ Console.WriteLine(Translate(logEntry)); // "Alice used Health Potion (x3)"
 
 | API | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
-| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | Implements `ILocalizationManager` and `ILifecycle`; scans language directories and caches `ILocalizationTable` instances. | Not internally locked; initialize and switch languages on the UI/host thread. |
+| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | Implements `ITableLocalizationService` (`ILocalizationService`) and `ILifecycle`; scans language directories and caches `ILocalizationTable` instances. | Not internally locked; initialize and switch languages on the UI/host thread. |
 | `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | Reads raw localized text with automatic fallback resolution. | `GetText` throws `LocalizationTableNotFoundException` or `LocalizationKeyNotFoundException`; `TryGetText` returns `false` on `LocalizationException`. |
 | `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | Returns a fluent `ILocalizationString` (`WithVariable`, `WithVariables`, `Format`, `GetRaw`, `Exists`). | Missing keys return `"[Table.Key]"` from `GetRaw()` / `Format()` instead of throwing. |
-| `SubscribeToLanguageChange` / `UnsubscribeFromLanguageChange` | `GFramework.Core.Abstractions.Localization` | Manages `Action<string>` callbacks invoked on `SetLanguage`. | Callback exceptions are isolated; callers must retain the delegate reference to unsubscribe. |
+| `SetLocale(locale)` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` | Switches the active locale, updates `CurrentLocale` and `CurrentCulture`, and broadcasts `LocaleChangedEventArgs`. | Subscribers must unsubscribe (`-=`) with the same handler when views close; callback exceptions are isolated. |
 | `LocalizedMessage` / `LocalizedMessageArg` | `GFramework.Core.Abstractions.Localization` | Immutable, engine-neutral structured messages and argument unions for deferred translation. | Thread-safe immutable value/record types with ordinal structural equality. |
 
 ## Pitfalls & Best Practices
 
-::: warning Unsubscribe with the Same Delegate Instance
-`SubscribeToLanguageChange` does not return an `IDisposable`. Store the `Action<string>` field or variable and pass that exact reference to `UnsubscribeFromLanguageChange` when a view closes so views are not retained in memory.
+::: warning Unsubscribe with the Same Event Handler
+Store the `EventHandler<LocaleChangedEventArgs>` handler or method group and detach it via `manager.LocaleChanged -= handler` when a view closes so views are not retained in memory.
 :::
 
 ::: warning Language Code Path Validation
-`SetLanguage` and table loading reject blank, rooted, or path-traversal language codes (such as `"../secret"` or codes containing `/` or `\`) with `ArgumentException` to keep file access strictly inside `LocalizationConfig.LocalizationPath`.
+`SetLocale` and table loading reject blank, rooted, or path-traversal locale codes (such as `"../secret"` or codes containing `/` or `\`) with `ArgumentException` to keep file access strictly inside `LocalizationConfig.LocalizationPath`.
 :::
 
 ::: tip Resolve Engine Virtual Paths Before Initializing

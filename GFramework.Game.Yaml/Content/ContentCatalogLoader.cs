@@ -2,13 +2,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Config;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Modding;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 
 namespace GFramework.Game.Content;
 
@@ -62,7 +61,7 @@ public sealed partial class ContentCatalogLoader
             admission.Validate(plan);
         }
         _started = true;
-        var rows = new Dictionary<ContentReference, JObject>();
+        var rows = new Dictionary<ContentReference, JsonObject>();
         var sources = new Dictionary<ContentReference, List<ContentSource>>();
         var fields = new Dictionary<(ContentReference Reference, string Field), ContentSource>();
         foreach (var package in plan.Packages)
@@ -109,11 +108,11 @@ public sealed partial class ContentCatalogLoader
             new ReadOnlyDictionary<(ContentReference Reference, string Field), ContentSource>(fields));
     }
 
-    private async Task ApplyFileAsync(ContentPack pack, string file, Dictionary<ContentReference, JObject> rows,
+    private async Task ApplyFileAsync(ContentPack pack, string file, Dictionary<ContentReference, JsonObject> rows,
         Dictionary<ContentReference, List<ContentSource>> sources,
         Dictionary<(ContentReference Reference, string Field), ContentSource> fields, CancellationToken cancellationToken)
     {
-        JArray operations;
+        JsonArray operations;
         try
         {
             operations = ContentDocumentParser.Parse(await pack.ReadTextAsync(file, cancellationToken).ConfigureAwait(false));
@@ -123,7 +122,7 @@ public sealed partial class ContentCatalogLoader
             ArgumentException or InvalidOperationException or YamlDotNet.Core.YamlException)
         {
             throw Error("InvalidContentFile", new ContentSource(pack.Manifest.Id, pack.Manifest.Version, file, 0),
-reference: null, field: null, exception.Message, exception);
+                reference: null, field: null, exception.Message, exception);
         }
         for (var index = 0; index < operations.Count; index++)
         {
@@ -141,12 +140,12 @@ reference: null, field: null, exception.Message, exception);
         }
     }
 
-    private void ApplyOperation(JToken operation, ContentSource source, Dictionary<ContentReference, JObject> rows,
+    private void ApplyOperation(JsonNode? operation, ContentSource source, Dictionary<ContentReference, JsonObject> rows,
         Dictionary<ContentReference, List<ContentSource>> sources,
         Dictionary<(ContentReference Reference, string Field), ContentSource> fields)
     {
-        if (operation is not JObject mapping || mapping.Properties().Any(static property =>
-                property.Name is not "op" and not "table" and not "id" and not "value"))
+        if (operation is not JsonObject mapping || mapping.Any(static property =>
+                property.Key is not "op" and not "table" and not "id" and not "value"))
             throw new InvalidOperationException("Operations must be objects with op, table, id and optional value.");
         var op = RequiredString(mapping, "op");
         var tableName = RequiredString(mapping, "table");
@@ -172,18 +171,18 @@ reference: null, field: null, exception.Message, exception);
         {
             if (op is not "add" and not "replace" and not "patch")
                 throw Error("UnknownOperation", source, reference, field: null, $"Unknown content operation '{op}'.");
-            if (mapping["value"] is not JObject value)
+            if (mapping["value"] is not JsonObject value)
                 throw Error("InvalidOperation", source, reference, field: null, "Add, replace and patch need an object value.");
             if (string.Equals(op, "patch", StringComparison.Ordinal))
             {
-                var merged = (JObject)existing!.DeepClone();
+                var merged = (JsonObject)existing!.DeepClone();
                 MergePatch(merged, value, reference, string.Empty, source, fields);
                 rows[reference] = merged;
             }
             else
             {
                 RemoveFieldSources(fields, reference, string.Empty);
-                rows[reference] = (JObject)value.DeepClone();
+                rows[reference] = (JsonObject)value.DeepClone();
                 RecordFields(rows[reference], reference, string.Empty, source, fields);
             }
         }
@@ -195,29 +194,29 @@ reference: null, field: null, exception.Message, exception);
         history.Add(source);
     }
 
-    private static string RequiredString(JObject mapping, string property)
-        => mapping[property] is JValue { Type: JTokenType.String } value && value.Value<string>() is { Length: > 0 } text
+    private static string RequiredString(JsonObject mapping, string property)
+        => mapping[property] is JsonValue value && value.TryGetValue<string>(out var text) && text.Length > 0
             ? text : throw new InvalidOperationException($"Operation '{property}' must be a nonempty string.");
 
-    private static void MergePatch(JObject target, JObject patch, ContentReference reference, string prefix,
+    private static void MergePatch(JsonObject target, JsonObject patch, ContentReference reference, string prefix,
         ContentSource source, Dictionary<(ContentReference Reference, string Field), ContentSource> fields)
     {
-        foreach (var property in patch.Properties())
+        foreach (var property in patch)
         {
-            var path = prefix.Length == 0 ? property.Name : prefix + "." + property.Name;
-            if (property.Value.Type == JTokenType.Null)
+            var path = prefix.Length == 0 ? property.Key : prefix + "." + property.Key;
+            if (property.Value is null)
             {
-                target.Remove(property.Name);
+                target.Remove(property.Key);
                 RemoveFieldSources(fields, reference, path);
                 // Keep deletion provenance so missing-required-field errors identify the deleting patch.
                 fields[(reference, path)] = source;
             }
-            else if (property.Value is JObject nested)
+            else if (property.Value is JsonObject nested)
             {
-                if (target[property.Name] is not JObject existing)
+                if (target[property.Key] is not JsonObject existing)
                 {
                     existing = [];
-                    target[property.Name] = existing;
+                    target[property.Key] = existing;
                     RemoveFieldSources(fields, reference, path);
                     fields[(reference, path)] = source;
                 }
@@ -225,21 +224,21 @@ reference: null, field: null, exception.Message, exception);
             }
             else
             {
-                target[property.Name] = property.Value.DeepClone();
+                target[property.Key] = property.Value.DeepClone();
                 RemoveFieldSources(fields, reference, path);
                 RecordFields(property.Value, reference, path, source, fields);
             }
         }
     }
 
-    private static void RecordFields(JToken token, ContentReference reference, string path, ContentSource source,
+    private static void RecordFields(JsonNode? token, ContentReference reference, string path, ContentSource source,
         Dictionary<(ContentReference Reference, string Field), ContentSource> fields)
     {
         fields[(reference, path)] = source;
-        if (token is not JObject mapping)
+        if (token is not JsonObject mapping)
             return;
-        foreach (var property in mapping.Properties())
-            RecordFields(property.Value, reference, path.Length == 0 ? property.Name : path + "." + property.Name, source, fields);
+        foreach (var property in mapping)
+            RecordFields(property.Value, reference, path.Length == 0 ? property.Key : path + "." + property.Key, source, fields);
     }
 
     private static void RemoveFieldSources(Dictionary<(ContentReference Reference, string Field), ContentSource> fields,

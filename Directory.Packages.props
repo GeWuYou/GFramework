@@ -36,7 +36,6 @@
         <PackageVersion Include="Arch" Version="2.2.0"/>
         <PackageVersion Include="Arch.System" Version="1.1.0"/>
         <PackageVersion Include="Lib.Harmony" Version="2.4.3"/>
-        <PackageVersion Include="Newtonsoft.Json" Version="13.0.4"/>
         <PackageVersion Include="Steamworks.NET.AnyCPU" Version="2025.162.7"/>
         <PackageVersion Include="YamlDotNet" Version="18.1.0"/>
 

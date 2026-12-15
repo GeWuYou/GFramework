@@ -198,26 +198,42 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
 
     private byte[] FramePayload(byte[] rawBytes)
     {
-        if (rawBytes.Length < CompressionThresholdBytes)
+        if (rawBytes.Length < CompressionThresholdBytes || CompressionLevel == CompressionLevel.NoCompression)
         {
             return CreateFramedBuffer(RawFrameHeader, rawBytes);
         }
 
-        using var compressedStream = new MemoryStream(Math.Min(rawBytes.Length, 4096));
-        compressedStream.WriteByte(BrotliFrameHeader);
-        using (var brotli = new BrotliStream(compressedStream, CompressionLevel, leaveOpen: true))
+        var maxCompressedLength = Math.Max(rawBytes.Length, BrotliEncoder.GetMaxCompressedLength(rawBytes.Length));
+        var pool = ArrayPool<byte>.Shared;
+        var rented = pool.Rent(maxCompressedLength);
+        try
         {
-            brotli.Write(rawBytes, 0, rawBytes.Length);
-        }
+            var quality = MapBrotliQuality(CompressionLevel);
+            if (!BrotliEncoder.TryCompress(rawBytes, rented, out var bytesWritten, quality, window: 22) ||
+                bytesWritten >= rawBytes.Length)
+            {
+                // 若压缩失败或压缩后反而未缩小（例如已压缩或高熵数据），自动退回原始透传帧避免无谓解压开销。
+                return CreateFramedBuffer(RawFrameHeader, rawBytes);
+            }
 
-        // 若压缩后反而未缩小（例如已压缩或高熵数据），自动退回原始透传帧避免无谓解压开销。
-        if (compressedStream.Length >= rawBytes.Length + 1L)
+            var framed = new byte[bytesWritten + 1];
+            framed[0] = BrotliFrameHeader;
+            Buffer.BlockCopy(rented, 0, framed, 1, bytesWritten);
+            return framed;
+        }
+        finally
         {
-            return CreateFramedBuffer(RawFrameHeader, rawBytes);
+            pool.Return(rented);
         }
-
-        return compressedStream.ToArray();
     }
+
+    private static int MapBrotliQuality(CompressionLevel level) => level switch
+    {
+        CompressionLevel.Fastest => 1,
+        CompressionLevel.SmallestSize => 11,
+        CompressionLevel.NoCompression => 0,
+        _ => 4,
+    };
 
     private static byte[] CreateFramedBuffer(byte header, byte[] body)
     {

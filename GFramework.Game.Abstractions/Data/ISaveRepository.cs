@@ -21,9 +21,9 @@ namespace GFramework.Game.Abstractions.Data;
 /// <summary>
 ///     存档仓库接口，管理基于槽位的存档系统
 /// </summary>
-/// <typeparam name="TSaveData">存档数据类型，必须实现IData接口并具有无参构造函数</typeparam>
+/// <typeparam name="TSaveData">存档数据类型，必须为引用类型且具有无参构造函数</typeparam>
 public interface ISaveRepository<TSaveData>
-    where TSaveData : class, IData, new()
+    where TSaveData : class, new()
 {
     /// <summary>
     ///     检查指定槽位是否存在存档

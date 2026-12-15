@@ -19,9 +19,17 @@ public sealed class PoLocalizationGeneratorTests
     private const string LocalizationServiceStub = """
         using System;
 
+        namespace GFramework.Core.Abstractions.Localization
+        {
+            public interface ILocalizationService
+            {
+                string Get(string? key, params object?[] arguments);
+            }
+        }
+
         namespace GFramework.Godot.Localization
         {
-            public sealed class GodotLocalizationService
+            public sealed class GodotLocalizationService : GFramework.Core.Abstractions.Localization.ILocalizationService
             {
                 public string Get(string? key, params object?[] arguments)
                     => arguments.Length == 0 ? key ?? string.Empty : $"{key}:{string.Join(",", arguments)}";
@@ -98,6 +106,8 @@ public sealed class PoLocalizationGeneratorTests
             Assert.That(sources.ContainsKey("GFramework_Godot_Generated_LocalizationKeys.g.cs"), Is.True);
             Assert.That(sources.ContainsKey("GFramework_Godot_Generated_LocalizationAccessor.g.cs"), Is.True);
             Assert.That(sources["GFramework_Godot_Generated_LocalizationKeys.g.cs"], Does.Contain("public const string IntroSkipHint = \"app.intro.skip_hint\";"));
+            Assert.That(sources["GFramework_Godot_Generated_LocalizationKeys.g.cs"], Does.Contain("AllPrefixes = global::System.Collections.Immutable.ImmutableArray.Create<string>(\"app.\", \"menu.\");"));
+            Assert.That(sources["GFramework_Godot_Generated_LocalizationKeys.g.cs"], Does.Contain("public const string RawKeyPattern = "));
             Assert.That(sources["GFramework_Godot_Generated_LocalizationAccessor.g.cs"], Does.Contain("public string ContinueRun(object? arg0, object? arg1)"));
             Assert.That(compileErrors, Is.Empty);
         });

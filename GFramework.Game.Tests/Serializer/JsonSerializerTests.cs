@@ -2,15 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using GameJsonSerializer = GFramework.Game.Serializer.JsonSerializer;
 
 namespace GFramework.Game.Tests.Serializer;
 
+/// <summary>验证基于 <see cref="System.Text.Json" /> 的运行时 JSON 序列化器往返、选项与自定义转换器行为。</summary>
 [TestFixture]
 [Category("Unit")]
 public sealed class JsonSerializerTests
 {
+    /// <summary>验证常规对象序列化与反序列化往返。</summary>
     [Test]
     public void Serialize_And_Deserialize_Should_RoundTrip_Object()
     {
@@ -31,13 +34,14 @@ public sealed class JsonSerializerTests
         });
     }
 
+    /// <summary>验证注入的 <see cref="JsonSerializerOptions" /> 被正确遵循。</summary>
     [Test]
-    public void Serialize_Should_Honor_Injected_Settings()
+    public void Serialize_Should_Honor_Injected_Options()
     {
-        var serializer = new GameJsonSerializer(new JsonSerializerSettings
+        var serializer = new GameJsonSerializer(new JsonSerializerOptions
         {
-            Formatting = Formatting.Indented,
-            NullValueHandling = NullValueHandling.Ignore,
+            WriteIndented = true,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         });
 
         var json = serializer.Serialize(new OptionalStateStub
@@ -54,19 +58,21 @@ public sealed class JsonSerializerTests
         });
     }
 
+    /// <summary>验证 <see cref="GameJsonSerializer.Options" /> 与 <see cref="GameJsonSerializer.Converters" /> 暴露活动配置实例。</summary>
     [Test]
-    public void Settings_And_Converters_Should_Expose_Live_Configuration_Instance()
+    public void Options_And_Converters_Should_Expose_Live_Configuration_Instance()
     {
-        var settings = new JsonSerializerSettings();
-        var serializer = new GameJsonSerializer(settings);
+        var options = new JsonSerializerOptions();
+        var serializer = new GameJsonSerializer(options);
 
         Assert.Multiple(() =>
         {
-            Assert.That(serializer.Settings, Is.SameAs(settings));
-            Assert.That(serializer.Converters, Is.SameAs(settings.Converters));
+            Assert.That(serializer.Options, Is.SameAs(options));
+            Assert.That(serializer.Converters, Is.SameAs(options.Converters));
         });
     }
 
+    /// <summary>验证自定义 <see cref="JsonConverter{T}" /> 生效于序列化与反序列化。</summary>
     [Test]
     public void Converters_Should_Be_Used_For_Serialization_And_Deserialization()
     {
@@ -84,6 +90,7 @@ public sealed class JsonSerializerTests
         });
     }
 
+    /// <summary>验证非法 JSON 反序列化时抛出包含目标类型上下文的 <see cref="InvalidOperationException" />。</summary>
     [Test]
     public void Deserialize_Should_Throw_With_Target_Type_Context_When_Json_Is_Invalid()
     {
@@ -100,14 +107,16 @@ public sealed class JsonSerializerTests
         });
     }
 
+    /// <summary>验证运行时类型反序列化在非法 JSON 时抛出含类型信息的异常。</summary>
     [Test]
     public void Deserialize_With_Runtime_Type_Should_Throw_With_Target_Type_Context_When_Json_Is_Invalid()
     {
         var serializer = new GameJsonSerializer();
 
+        var targetType = typeof(PlayerStateStub);
         var exception =
             Assert.Throws<InvalidOperationException>(() =>
-                serializer.Deserialize<PlayerStateStub>("{invalid json}"));
+                serializer.Deserialize("{invalid json}", targetType));
 
         Assert.Multiple(() =>
         {
@@ -117,17 +126,20 @@ public sealed class JsonSerializerTests
         });
     }
 
+    /// <summary>验证运行时类型反序列化返回准确目标类型实例。</summary>
     [Test]
     public void Deserialize_With_Runtime_Type_Should_Return_Target_Runtime_Type()
     {
         var serializer = new GameJsonSerializer();
 
-        var restored = serializer.Deserialize<PlayerStateStub>("{\"Name\":\"Runtime\",\"Level\":11}");
+        var targetType = typeof(PlayerStateStub);
+        var restored = serializer.Deserialize("{\"Name\":\"Runtime\",\"Level\":11}", targetType);
 
         Assert.That(restored, Is.TypeOf<PlayerStateStub>());
         Assert.That(((PlayerStateStub)restored).Level, Is.EqualTo(11));
     }
 
+    /// <summary>验证运行时类型序列化支持 null 输入。</summary>
     [Test]
     public void Serialize_With_Runtime_Type_Should_Allow_Null_Object()
     {
@@ -138,6 +150,7 @@ public sealed class JsonSerializerTests
         Assert.That(json, Is.EqualTo("null"));
     }
 
+    /// <summary>验证空白输入保留 <see cref="ArgumentException" /> 契约。</summary>
     [Test]
     public void Deserialize_Should_Preserve_ArgumentException_For_Invalid_Input_Arguments()
     {
@@ -183,19 +196,17 @@ public sealed class JsonSerializerTests
 
     private sealed class CoordinateStubConverter : JsonConverter<CoordinateStub>
     {
-        public override void WriteJson(JsonWriter writer, CoordinateStub? value, JsonSerializer serializer)
+        public override void Write(Utf8JsonWriter writer, CoordinateStub value, JsonSerializerOptions options)
         {
-            writer.WriteValue(string.Create(CultureInfo.InvariantCulture, $"{value?.X}:{value?.Y}"));
+            writer.WriteStringValue(string.Create(CultureInfo.InvariantCulture, $"{value.X}:{value.Y}"));
         }
 
-        public override CoordinateStub ReadJson(
-            JsonReader reader,
-            Type objectType,
-            CoordinateStub? existingValue,
-            bool hasExistingValue,
-            JsonSerializer serializer)
+        public override CoordinateStub Read(
+            ref Utf8JsonReader reader,
+            Type typeToConvert,
+            JsonSerializerOptions options)
         {
-            var raw = (string?)reader.Value ?? throw new JsonSerializationException("Coordinate value cannot be null.");
+            var raw = reader.GetString() ?? throw new JsonException("Coordinate value cannot be null.");
             var parts = raw.Split(':');
             return new CoordinateStub
             {

@@ -229,6 +229,136 @@ public static class GodotUiRegistrationExtensions
             (control, _, context) => bind(control, context));
     }
 
+    /// <summary>Registers a DI-backed native view factory with strongly typed route arguments.</summary>
+    /// <typeparam name="TArgs">Business argument type.</typeparam>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Route definition.</param>
+    /// <param name="services">Service provider forwarded into the factory on open.</param>
+    /// <param name="create">Creates an unparented Control using DI services, arguments, and view context.</param>
+    public static void RegisterGodot<TArgs>(
+        this UiRegistry registry,
+        UiRoute<TArgs> route,
+        IServiceProvider services,
+        Func<IServiceProvider, TArgs, UiViewContext, Control> create)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(create);
+        registry.RegisterGodot(route, (args, context) => create(services, args, context));
+    }
+
+    /// <summary>Registers a DI-backed parameterless native view factory.</summary>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Parameterless route definition.</param>
+    /// <param name="services">Service provider forwarded into the factory on open.</param>
+    /// <param name="create">Creates an unparented Control using DI services and view context.</param>
+    public static void RegisterGodot(
+        this UiRegistry registry,
+        UiRoute route,
+        IServiceProvider services,
+        Func<IServiceProvider, UiViewContext, Control> create)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(create);
+        registry.RegisterGodot(route, context => create(services, context));
+    }
+
+    /// <summary>Registers a DI-backed typed native dialog factory.</summary>
+    /// <typeparam name="TArgs">Opening argument type.</typeparam>
+    /// <typeparam name="TResult">Submitted dialog result type.</typeparam>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Dialog definition.</param>
+    /// <param name="services">Service provider forwarded into the factory on open.</param>
+    /// <param name="create">Creates an unparented dialog Control using DI services.</param>
+    public static void RegisterGodotDialog<TArgs, TResult>(
+        this UiRegistry registry,
+        UiDialogRoute<TArgs, TResult> route,
+        IServiceProvider services,
+        Func<IServiceProvider, TArgs, UiDialogContext<TResult>, Control> create)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(create);
+        registry.RegisterGodotDialog(route, (args, context) => create(services, args, context));
+    }
+
+    /// <summary>Registers a DI-backed scene with a typed <see cref="Control"/> root and binding callback.</summary>
+    /// <typeparam name="TControl">Expected root control type.</typeparam>
+    /// <typeparam name="TArgs">Opening argument type.</typeparam>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Route definition.</param>
+    /// <param name="scene">Packed scene.</param>
+    /// <param name="services">Service provider forwarded into the binding callback.</param>
+    /// <param name="bind">Configures the detached root with DI services and route arguments.</param>
+    public static void RegisterGodotScene<TControl, TArgs>(
+        this UiRegistry registry,
+        UiRoute<TArgs> route,
+        PackedScene scene,
+        IServiceProvider services,
+        Action<TControl, IServiceProvider, TArgs, UiViewContext> bind) where TControl : Control
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(bind);
+        registry.RegisterGodotScene<TControl, TArgs>(route, scene, (control, args, context) => bind(control, services, args, context));
+    }
+
+    /// <summary>Registers a DI-backed parameterless scene with a typed <see cref="Control"/> root.</summary>
+    /// <typeparam name="TControl">Expected root control type.</typeparam>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Parameterless route definition.</param>
+    /// <param name="scene">Packed scene.</param>
+    /// <param name="services">Service provider forwarded into the binding callback.</param>
+    /// <param name="bind">Configures the detached root with DI services.</param>
+    public static void RegisterGodotScene<TControl>(
+        this UiRegistry registry,
+        UiRoute route,
+        PackedScene scene,
+        IServiceProvider services,
+        Action<TControl, IServiceProvider, UiViewContext> bind) where TControl : Control
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(bind);
+        registry.RegisterGodotScene<TControl>(route, scene, (control, context) => bind(control, services, context));
+    }
+
+    /// <summary>Registers a DI-backed dialog scene with a typed <see cref="Control"/> root.</summary>
+    /// <typeparam name="TControl">Expected dialog root control type.</typeparam>
+    /// <typeparam name="TArgs">Opening argument type.</typeparam>
+    /// <typeparam name="TResult">Submitted dialog result type.</typeparam>
+    /// <param name="registry">Service route registry.</param>
+    /// <param name="route">Dialog route definition.</param>
+    /// <param name="scene">Packed dialog scene.</param>
+    /// <param name="services">Service provider forwarded into the binding callback.</param>
+    /// <param name="bind">Configures the detached dialog root with DI services.</param>
+    public static void RegisterGodotDialogScene<TControl, TArgs, TResult>(
+        this UiRegistry registry,
+        UiDialogRoute<TArgs, TResult> route,
+        PackedScene scene,
+        IServiceProvider services,
+        Action<TControl, IServiceProvider, TArgs, UiDialogContext<TResult>> bind) where TControl : Control
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(bind);
+        registry.RegisterGodotDialogScene<TControl, TArgs, TResult>(
+            route,
+            scene,
+            (control, args, context) => bind(control, services, args, context));
+    }
+
+    /// <summary>
+    ///     注册内置的纯 <see cref="Control" /> 主题确认对话框路由，通过 <see cref="IUiService.ShowDialogAsync" /> 返回布尔确认结果。
+    /// </summary>
+    /// <param name="registry">UI 路由注册表。</param>
+    /// <param name="route">返回 <see cref="bool" /> 的确认对话框路由定义。</param>
+    /// <param name="options">可选对话框外观与尺寸选项。</param>
+    public static void RegisterGodotConfirmDialog(
+        this UiRegistry registry,
+        UiDialogRoute<ConfirmDialogArgs, bool> route,
+        GodotConfirmDialogOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(route);
+        registry.RegisterGodotDialog(route, (args, context) => new GodotConfirmDialog(args, context, options));
+    }
+
     private static void RegisterGodotSceneCore<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route,
         PackedScene scene, Action<TControl, TArgs, UiViewContext>? bind) where TControl : Control
     {

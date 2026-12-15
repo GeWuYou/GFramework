@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Core.Abstractions.Localization;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
@@ -33,7 +34,7 @@ public static class GodotSettings
     public static SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage,
         IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher,
         IDataLocationProvider? locations = null, AudioBusMap? audio = null,
-        (LocalizationMap Map, GodotLocalizationService Service)? localization = null,
+        (LocalizationMap Map, ILocalizationService Service)? localization = null,
         IInputBindingStore? input = null, GodotGraphicsSettingsOptions? graphics = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

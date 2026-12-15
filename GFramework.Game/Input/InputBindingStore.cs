@@ -26,6 +26,8 @@ public sealed class InputBindingStore : IInputBindingStore
     private readonly HashSet<string>? _allowedActions;
     private readonly bool _singleBinding;
     private readonly Func<InputBindingDescriptor, bool>? _isReserved;
+    private readonly InputBindingDescriptor[]? _reservedBindings;
+    private readonly InputRebindOptions? _options;
 
     /// <summary>
     ///     使用默认快照初始化输入绑定存储。
@@ -45,8 +47,10 @@ public sealed class InputBindingStore : IInputBindingStore
     {
         _defaultBindings = ToDictionary(defaultSnapshot);
         _currentBindings = CloneDictionary(_defaultBindings);
+        _options = options;
         _allowedActions = BuildAllowedActions(options?.AllowedActions);
         _isReserved = options?.IsReserved;
+        _reservedBindings = BuildReservedBindings(options?.ReservedBindings);
         _singleBinding = options?.SingleBindingPerAction == true;
     }
 
@@ -215,6 +219,43 @@ public sealed class InputBindingStore : IInputBindingStore
         }
 
         NotifyIfChanged(before);
+    }
+
+    /// <summary>
+    ///     基于当前绑定快照与默认基线创建一份隔离的事务草稿，供设置界面在确认保存前自由编辑或一键回滚。
+    /// </summary>
+    /// <returns>可独立修改并在确认后提交回本存储的绑定草稿。</returns>
+    public InputBindingDraft CreateDraft()
+    {
+        return new InputBindingDraft(
+            defaultSnapshot: ExportDefaultSnapshot(),
+            baselineSnapshot: ExportSnapshot(),
+            options: _options,
+            commitAction: ImportSnapshot);
+    }
+
+    /// <summary>
+    ///     将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 <see cref="BindingsChanged" />）。
+    /// </summary>
+    /// <param name="draft">要提交的绑定草稿。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="draft" /> 为空时抛出。</exception>
+    public void ApplyDraft(InputBindingDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        ImportSnapshot(draft.ExportSnapshot());
+    }
+
+    /// <summary>
+    ///     导出当前存储记录的默认基线快照。
+    /// </summary>
+    /// <returns>默认绑定快照。</returns>
+    internal InputBindingSnapshot ExportDefaultSnapshot()
+    {
+        var actions = _defaultBindings
+            .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
+            .Select(static pair => new InputActionBinding(pair.Key, [.. pair.Value]))
+            .ToArray();
+        return new InputBindingSnapshot(actions);
     }
 
     /// <summary>
@@ -455,7 +496,44 @@ public sealed class InputBindingStore : IInputBindingStore
 
     private bool IsReservedBinding(InputBindingDescriptor binding)
     {
-        return _isReserved is not null && _isReserved(binding);
+        if (_isReserved is not null && _isReserved(binding))
+        {
+            return true;
+        }
+
+        if (_reservedBindings is null)
+        {
+            return false;
+        }
+
+        for (var i = 0; i < _reservedBindings.Length; i++)
+        {
+            if (AreEquivalent(_reservedBindings[i], binding))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static InputBindingDescriptor[]? BuildReservedBindings(IReadOnlyCollection<InputBindingDescriptor>? reserved)
+    {
+        if (reserved is null || reserved.Count == 0)
+        {
+            return null;
+        }
+
+        var list = new List<InputBindingDescriptor>(reserved.Count);
+        foreach (var item in reserved)
+        {
+            if (item is not null)
+            {
+                list.Add(item);
+            }
+        }
+
+        return list.Count == 0 ? null : [.. list];
     }
 
     private void NotifyIfChanged(InputBindingSnapshot before)

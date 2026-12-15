@@ -17,6 +17,7 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
 {
     private readonly InMemoryPeerTransportHub<TEnvelope> _hub;
     private readonly HashSet<int> _connectedPeers = [];
+    private readonly List<int> _broadcastScratch = [];
     private readonly Queue<(int SenderPeerId, byte[] Payload)> _inbox = new();
     private readonly Queue<HostPeerEvent> _hostEvents = new();
     private readonly double _connectTimeoutSeconds;
@@ -173,7 +174,7 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     }
 
     /// <inheritdoc />
-    public void Send(
+    public PeerSendResult TrySend(
         TEnvelope envelope,
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
         bool reliable = true)
@@ -181,50 +182,60 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         ArgumentNullException.ThrowIfNull(envelope);
         if (!IsActive)
         {
-            return;
+            return PeerSendResult.NotSent("transport_inactive");
         }
 
-        if (!IsHost)
-        {
-            SendFromClient(envelope, reliable);
-            return;
-        }
-
-        SendFromHost(envelope, targetPeerId, reliable);
+        return IsHost
+            ? SendFromHost(envelope, targetPeerId, reliable)
+            : SendFromClient(envelope, reliable);
     }
 
-    private void SendFromClient(TEnvelope envelope, bool reliable)
+    /// <inheritdoc />
+    public void Send(
+        TEnvelope envelope,
+        int targetPeerId = NetworkingConstants.BroadcastPeerId,
+        bool reliable = true)
+    {
+        _ = TrySend(envelope, targetPeerId, reliable);
+    }
+
+    private PeerSendResult SendFromClient(TEnvelope envelope, bool reliable)
     {
         if (!_wasConnected)
         {
-            return;
+            return PeerSendResult.NotSent("not_connected");
         }
 
         if (!_hub.Codec.TryEncode(envelope, out var clientBytes, out var clientError))
         {
+            var err = clientError ?? "encode_failed";
             PacketSendFailed?.Invoke(
                 this,
                 new PeerPacketSendFailedEventArgs(
                     NetworkingConstants.HostPeerId,
                     0,
                     reliable,
-                    clientError ?? "encode_failed"));
-            return;
+                    err));
+            return PeerSendResult.EncodeFailed(err);
         }
 
         if (!_hub.TrySendFromClient(this, clientBytes))
         {
+            const string err = "transport_send_rejected";
             PacketSendFailed?.Invoke(
                 this,
                 new PeerPacketSendFailedEventArgs(
                     NetworkingConstants.HostPeerId,
                     clientBytes.Length,
                     reliable,
-                    "transport_send_rejected"));
+                    err));
+            return new PeerSendResult(Succeeded: false, clientBytes.Length, 0, 1, err);
         }
+
+        return new PeerSendResult(Succeeded: true, clientBytes.Length, 1, 0);
     }
 
-    private void SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
+    private PeerSendResult SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
     {
         if (targetPeerId < 0)
         {
@@ -233,55 +244,89 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
 
         if (_connectedPeers.Count == 0)
         {
-            return;
+            return PeerSendResult.NotSent("no_connected_peers");
         }
 
         if (targetPeerId > 0 && !_connectedPeers.Contains(targetPeerId))
         {
-            return;
+            return PeerSendResult.NotSent("peer_not_connected");
         }
 
         if (!_hub.Codec.TryEncode(envelope, out var hostBytes, out var hostError))
         {
+            var err = hostError ?? "encode_failed";
             PacketSendFailed?.Invoke(
                 this,
                 new PeerPacketSendFailedEventArgs(
                     targetPeerId,
                     0,
                     reliable,
-                    hostError ?? "encode_failed"));
-            return;
+                    err));
+            return PeerSendResult.EncodeFailed(err);
         }
 
         if (targetPeerId > 0)
         {
-            if (!_hub.TrySendFromHostToPeer(targetPeerId, hostBytes))
-            {
-                PacketSendFailed?.Invoke(
-                    this,
-                    new PeerPacketSendFailedEventArgs(
-                        targetPeerId,
-                        hostBytes.Length,
-                        reliable,
-                        "transport_send_rejected"));
-            }
-
-            return;
+            return SendFromHostToPeer(targetPeerId, hostBytes, reliable);
         }
 
-        foreach (var peerId in _connectedPeers.ToArray())
+        return BroadcastFromHost(hostBytes, reliable);
+    }
+
+    private PeerSendResult SendFromHostToPeer(int targetPeerId, byte[] hostBytes, bool reliable)
+    {
+        if (!_hub.TrySendFromHostToPeer(targetPeerId, hostBytes))
         {
-            if (!_hub.TrySendFromHostToPeer(peerId, hostBytes))
+            const string err = "transport_send_rejected";
+            PacketSendFailed?.Invoke(
+                this,
+                new PeerPacketSendFailedEventArgs(
+                    targetPeerId,
+                    hostBytes.Length,
+                    reliable,
+                    err));
+            return new PeerSendResult(Succeeded: false, hostBytes.Length, 0, 1, err);
+        }
+
+        return new PeerSendResult(Succeeded: true, hostBytes.Length, 1, 0);
+    }
+
+    private PeerSendResult BroadcastFromHost(byte[] hostBytes, bool reliable)
+    {
+        _broadcastScratch.Clear();
+        _broadcastScratch.AddRange(_connectedPeers);
+        var sentCount = 0;
+        var failedCount = 0;
+        string? firstError = null;
+        try
+        {
+            for (var i = 0; i < _broadcastScratch.Count; i++)
             {
-                PacketSendFailed?.Invoke(
-                    this,
-                    new PeerPacketSendFailedEventArgs(
-                        peerId,
-                        hostBytes.Length,
-                        reliable,
-                        "transport_send_rejected"));
+                var peerId = _broadcastScratch[i];
+                if (!_hub.TrySendFromHostToPeer(peerId, hostBytes))
+                {
+                    failedCount++;
+                    firstError ??= "transport_send_rejected";
+                    PacketSendFailed?.Invoke(
+                        this,
+                        new PeerPacketSendFailedEventArgs(
+                            peerId,
+                            hostBytes.Length,
+                            reliable,
+                            "transport_send_rejected"));
+                }
+                else
+                {
+                    sentCount++;
+                }
             }
         }
+        finally
+        {
+            _broadcastScratch.Clear();
+        }
+
+        return new PeerSendResult(failedCount == 0 && sentCount > 0, hostBytes.Length, sentCount, failedCount, firstError);
     }
 
     /// <inheritdoc />
