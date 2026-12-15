@@ -45,7 +45,8 @@ public sealed class CompressedPacketCodecTests
                 Assert.Fail(error ?? "Decode failed");
         var framed = GC.GetAllocatedBytesForCurrentThread() - start;
 
-        TestContext.Progress.WriteLine($"Bytes per decode: direct={direct / iterations}, framed={framed / iterations}");
+        TestContext.Progress.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Bytes per decode: direct={direct / iterations}, framed={framed / iterations}"));
         Assert.That((framed - direct) / iterations, Is.LessThan(plain.Length));
     }
 
