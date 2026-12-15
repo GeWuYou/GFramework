@@ -37,18 +37,37 @@ def read_font_cmap(path: Path) -> set[int]:
         if fmt == 12:
             num_groups = struct.unpack_from(">I", data, off + 12)[0]
             for g in range(num_groups):
-                start, end, _ = struct.unpack_from(">III", data, off + 16 + g * 12)
-                codepoints.update(range(start, end + 1))
+                start, end, start_glyph_id = struct.unpack_from(">III", data, off + 16 + g * 12)
+                first_supported = start + 1 if start_glyph_id == 0 else start
+                if first_supported <= end:
+                    codepoints.update(range(first_supported, end + 1))
         elif fmt == 4:
-            seg_count = struct.unpack_from(">H", data, off + 6)[0] // 2
+            seg_count_x2 = struct.unpack_from(">H", data, off + 6)[0]
+            seg_count = seg_count_x2 // 2
             end_offs = off + 14
-            start_offs = end_offs + seg_count * 2 + 2
+            start_offs = end_offs + seg_count_x2 + 2
+            delta_offs = start_offs + seg_count_x2
+            range_offs = delta_offs + seg_count_x2
             for s in range(seg_count):
                 end = struct.unpack_from(">H", data, end_offs + s * 2)[0]
                 start = struct.unpack_from(">H", data, start_offs + s * 2)[0]
-                if start == 0xFFFF:
+                if start == 0xFFFF or start > end:
                     continue
-                codepoints.update(range(start, end + 1))
+                id_delta = struct.unpack_from(">h", data, delta_offs + s * 2)[0]
+                range_field_pos = range_offs + s * 2
+                id_range_offset = struct.unpack_from(">H", data, range_field_pos)[0]
+                if id_range_offset == 0:
+                    for cp in range(start, end + 1):
+                        if (cp + id_delta) & 0xFFFF != 0:
+                            codepoints.add(cp)
+                else:
+                    for cp in range(start, end + 1):
+                        glyph_addr = range_field_pos + id_range_offset + (cp - start) * 2
+                        if glyph_addr + 2 > len(data):
+                            continue
+                        raw_glyph = struct.unpack_from(">H", data, glyph_addr)[0]
+                        if raw_glyph != 0 and ((raw_glyph + id_delta) & 0xFFFF) != 0:
+                            codepoints.add(cp)
     return codepoints
 
 

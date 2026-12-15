@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Storage;
 using GFramework.Godot.Audio;
 using GFramework.Godot.Camera;
 using GFramework.Godot.Host;
@@ -144,6 +145,33 @@ public sealed class V3RuntimeEnhancementsTests
             Assert.That(invalidResult.Errors, Has.Count.EqualTo(3));
             Assert.That(provider.GetRequiredService<IAcceptanceContext>(), Is.SameAs(valid));
             Assert.That(provider.GetRequiredService<GodotAcceptance>(), Is.SameAs(valid));
+        });
+    }
+
+    /// <summary>验证 AcceptanceFlagSpec.TriggersIsolation 在构造期即生效并驱动隔离存储选择。</summary>
+    [Test]
+    public void GodotAcceptance_WithFlagSpecs_Should_HonorTriggersIsolationBeforeStorageCreation()
+    {
+        var isolatedSpecs = (AcceptanceFlagSpec[])
+        [
+            new("--dev-check", RequiresValue: false, TriggersIsolation: true),
+            new("--verbose", RequiresValue: false, TriggersIsolation: false),
+        ];
+
+        var isolated = new GodotAcceptance(["--dev-check"], isolatedSpecs);
+        var nonIsolated = new GodotAcceptance(["--verbose"], isolatedSpecs);
+        var services = new ServiceCollection();
+        services.AddGodotAcceptance(["--dev-check"], isolatedSpecs);
+        using var provider = services.BuildServiceProvider();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(isolated.IsIsolated, Is.True);
+            Assert.That(isolated.ValidateArguments().IsValid, Is.True);
+            Assert.That(isolated.CreateStorage(), Is.InstanceOf<InMemoryStorage>());
+            Assert.That(nonIsolated.IsIsolated, Is.False);
+            Assert.That(nonIsolated.ValidateArguments().IsValid, Is.True);
+            Assert.That(provider.GetRequiredService<IAcceptanceContext>().IsIsolated, Is.True);
         });
     }
 

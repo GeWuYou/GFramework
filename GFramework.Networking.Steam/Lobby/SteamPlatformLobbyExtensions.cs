@@ -35,7 +35,7 @@ public static class SteamPlatformLobbyExtensions
         var created = await platform.CreateLobbyAsync(
             maxMembers,
             SteamLobbyVisibility.FriendsOnly,
-            metadata: null,
+            metadata,
             cancellationToken).ConfigureAwait(false);
 
         if (!created.Success || created.Lobby is null)
@@ -44,12 +44,6 @@ public static class SteamPlatformLobbyExtensions
         }
 
         var lobbyId = created.Lobby.LobbyId;
-        platform.SetLobbyJoinable(lobbyId, joinable: false);
-        if (metadata is { Count: > 0 })
-        {
-            platform.UpdateLobbyMetadata(lobbyId, metadata);
-        }
-
         platform.SetLobbyVisibility(lobbyId, SteamLobbyVisibility.Public);
         platform.SetLobbyJoinable(lobbyId, joinable: true);
 

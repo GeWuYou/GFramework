@@ -94,11 +94,22 @@ public sealed class SparseGridIndex<T>(IEqualityComparer<T>? comparer = null)
     /// <returns>被占用返回 <see langword="true" />。</returns>
     public bool IsOccupied(GridPoint cell) => _cells.ContainsKey(cell);
 
-    /// <summary>检查给定非空矩形区域内的所有单元格是否均空闲（可选忽略某个已有实体）。</summary>
+    /// <summary>检查给定非空矩形区域内的所有单元格是否均空闲。</summary>
     /// <param name="rect">待检查区域。</param>
-    /// <param name="ignoreEntity">可选允许重叠的实体。</param>
     /// <returns>全部空闲返回 <see langword="true" />。</returns>
-    public bool IsAreaFree(GridRect rect, T? ignoreEntity = default)
+    public bool IsAreaFree(GridRect rect) => IsAreaFreeCore(rect, hasIgnore: false, ignoreEntity: default);
+
+    /// <summary>检查给定非空矩形区域内的所有单元格是否均空闲（允许与指定已有实体重叠）。</summary>
+    /// <param name="rect">待检查区域。</param>
+    /// <param name="ignoreEntity">允许重叠的已有实体。</param>
+    /// <returns>全部空闲（或仅被 <paramref name="ignoreEntity" /> 占用）返回 <see langword="true" />。</returns>
+    public bool IsAreaFree(GridRect rect, T ignoreEntity)
+    {
+        ArgumentNullException.ThrowIfNull(ignoreEntity);
+        return IsAreaFreeCore(rect, hasIgnore: true, ignoreEntity);
+    }
+
+    private bool IsAreaFreeCore(GridRect rect, bool hasIgnore, T? ignoreEntity)
     {
         if (rect.IsEmpty)
         {
@@ -106,7 +117,6 @@ public sealed class SparseGridIndex<T>(IEqualityComparer<T>? comparer = null)
         }
 
         var entityComparer = _footprints.Comparer;
-        var hasIgnore = ignoreEntity is not null;
         for (var y = rect.Y; y < rect.Bottom; y++)
         {
             for (var x = rect.X; x < rect.Right; x++)

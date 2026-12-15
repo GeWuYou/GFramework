@@ -93,22 +93,22 @@ public static class LocalizationDemo
 
 ## 切换语言 {#switch}
 
-调用 `SetLanguage(languageCode)` 会按需加载目标语言表、更新 `CurrentLanguage` 与 `CurrentCulture`，并通知所有语言变更订阅者。
+调用 `SetLocale(locale)` 会按需加载目标语言表、更新 `CurrentLocale` 与 `CurrentCulture`，并触发统一的 `LocaleChanged` 事件（`EventHandler<LocaleChangedEventArgs>`）。
 
 内置常见语言代码映射包括 `"eng"`（`en-US`）、`"zhs"`（`zh-CN`）、`"zht"`（`zh-TW`）、`"jpn"`（`ja-JP`）、`"kor"`（`ko-KR`）、`"fra"`（`fr-FR`）、`"deu"`（`de-DE`）、`"spa"`（`es-ES`）与 `"rus"`（`ru-RU`）；标准 BCP-47 代码（如 `"en-GB"`）会直接传给 `CultureInfo`。
 
-订阅语言变化时请保存同一个 `Action<string>` 委托引用，以便视图关闭时准确取消订阅：
+订阅语言变化时请保存同一个 `EventHandler<LocaleChangedEventArgs>` 事件处理器引用，以便视图关闭时准确取消订阅：
 
 ```csharp
-Action<string> onLanguageChanged = lang =>
+void OnLocaleChanged(object? sender, LocaleChangedEventArgs args)
 {
-    Console.WriteLine($"Language switched to {lang}: {manager.GetText("menu", "play")}");
-};
+    Console.WriteLine($"Locale switched {args.PreviousLocale} -> {args.CurrentLocale}: {manager.GetText("menu", "play")}");
+}
 
-manager.SubscribeToLanguageChange(onLanguageChanged);
-manager.SetLanguage("zhs");
+manager.LocaleChanged += OnLocaleChanged;
+manager.SetLocale("zhs");
 // 视图关闭时取消订阅：
-manager.UnsubscribeFromLanguageChange(onLanguageChanged);
+manager.LocaleChanged -= OnLocaleChanged;
 ```
 
 `LocalizationManager` 默认注册了三个内置 `ILocalizationFormatter`，用于 `{variable:formatter:args}` 占位符语法：
@@ -171,17 +171,17 @@ Console.WriteLine(Translate(logEntry)); // "Alice 使用了 生命药水（x3）
 | `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | 实现 `ITableLocalizationService`（`ILocalizationService`）与 `ILifecycle`，扫描语言目录并缓存 `ILocalizationTable`。 | 不含内部锁；请在 UI/宿主线程初始化与切换语言。 |
 | `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | 读取原始本地化文本，并自动执行跨键/跨表回退。 | `GetText` 缺失时抛出 `LocalizationTableNotFoundException` 或 `LocalizationKeyNotFoundException`；`TryGetText` 捕获 `LocalizationException` 返回 `false`。 |
 | `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | 返回链式 `ILocalizationString`（`WithVariable`、`WithVariables`、`Format`、`GetRaw`、`Exists`）。 | 键缺失时 `GetRaw()` / `Format()` 返回 `"[Table.Key]"` 占位符而不抛异常。 |
-| `SubscribeToLanguageChange` / `UnsubscribeFromLanguageChange` | `GFramework.Core.Abstractions.Localization` | 管理 `SetLanguage` 触发的 `Action<string>` 回调列表。 | 单个回调异常会被隔离；调用方必须保存委托引用以便注销。 |
+| `SetLocale(locale)` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` | 切换活动语言、更新 `CurrentLocale` 与 `CurrentCulture`，并广播 `LocaleChangedEventArgs`。 | 单个订阅者异常会被隔离；视图关闭时请使用 `-=` 解绑同一处理器引用。 |
 | `LocalizedMessage` / `LocalizedMessageArg` | `GFramework.Core.Abstractions.Localization` | 面向延迟翻译的不可变、引擎无关结构化消息与参数联合值。 | 不可变值/记录类型，线程安全，使用序数结构相等性。 |
 
 ## 常见陷阱与最佳实践
 
-::: warning 注销语言订阅时必须传入同一委托实例
-`SubscribeToLanguageChange` 不返回 `IDisposable`。请将 `Action<string>` 保存在字段或变量中，并在视图关闭时把同一引用传入 `UnsubscribeFromLanguageChange`，避免视图泄漏。
+::: warning 注销语言订阅时必须传入同一事件处理器
+请保存 `EventHandler<LocaleChangedEventArgs>` 委托或方法组，并在视图关闭时通过 `manager.LocaleChanged -= handler` 解除订阅，避免视图泄漏。
 :::
 
 ::: warning 语言代码的路径穿越校验
-`SetLanguage` 与语言加载会拒绝空白、绝对路径或包含 `..`、`/`、`\` 的非法语言代码并抛出 `ArgumentException`，确保文件读取严格限定在 `LocalizationConfig.LocalizationPath` 目录内。
+`SetLocale` 与语言加载会拒绝空白、绝对路径或包含 `..`、`/`、`\` 的非法语言代码并抛出 `ArgumentException`，确保文件读取严格限定在 `LocalizationConfig.LocalizationPath` 目录内。
 :::
 
 ::: tip 初始化前解析引擎虚拟路径

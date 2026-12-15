@@ -81,8 +81,62 @@ public sealed class SteamLaunchAndPublishTests
             Assert.Multiple(() =>
             {
                 Assert.That(created.Success, Is.True);
+                Assert.That(created.Lobby, Is.Not.Null);
+                Assert.That(created.Lobby!.Metadata["protocol"], Is.EqualTo("3"));
+                Assert.That(created.Lobby.Metadata["mode"], Is.EqualTo("coop"));
                 Assert.That(listed.Success, Is.True);
-                Assert.That(listed.Lobbies.Any(l => l.LobbyId == created.Lobby!.LobbyId && string.Equals(l.Metadata["mode"], "coop", StringComparison.Ordinal)), Is.True);
+                Assert.That(listed.Lobbies.Any(l => l.LobbyId == created.Lobby.LobbyId && string.Equals(l.Metadata["mode"], "coop", StringComparison.Ordinal)), Is.True);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>验证两阶段公开大厅在元数据非法时拒绝创建且不会发布残缺公开房间。</summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task CreateAndPublishPublicLobbyAsync_Should_FailWithoutPublishingWhenMetadataIsInvalid()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"gframework-steam-v3-invalid-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var platform = new LoopbackSteamPlatform(new LoopbackSteamOptions
+            {
+                MockDirectory = root,
+                LocalSteamId = 76561198000000303UL,
+                PersonaName = "HostInvalid",
+            });
+            platform.Initialize();
+
+            var created = await platform.CreateAndPublishPublicLobbyAsync(
+                maxMembers: 4,
+                metadata: new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [new string('k', 300)] = "oversized-key",
+                }).ConfigureAwait(false);
+
+            using var browser = new LoopbackSteamPlatform(new LoopbackSteamOptions
+            {
+                MockDirectory = root,
+                LocalSteamId = 76561198000000404UL,
+                PersonaName = "ClientBrowser",
+            });
+            browser.Initialize();
+
+            var listed = await browser.RequestPublicLobbiesAsync().ConfigureAwait(false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(created.Success, Is.False);
+                Assert.That(created.Lobby, Is.Null);
+                Assert.That(listed.Success, Is.True);
+                Assert.That(listed.Lobbies, Is.Empty);
             });
         }
         finally

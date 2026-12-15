@@ -67,6 +67,27 @@ public sealed class GameplayGridAndCommonTests
         });
     }
 
+    /// <summary>验证 SparseGridIndex 在值类型实体键为 0 时不会将其误判为省略的 ignoreEntity。</summary>
+    [Test]
+    public void SparseGridIndex_WithIntZeroEntity_Should_RejectOverlapAndSupportExplicitIgnore()
+    {
+        var index = new SparseGridIndex<int>();
+        var cell = new GridPoint(2, 3);
+        var rect = new GridRect(2, 3, 1, 1);
+
+        Assert.That(index.TryAdd(0, cell), Is.True);
+        Assert.That(index.TryAdd(1, cell), Is.False);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(index.EntityCount, Is.EqualTo(1));
+            Assert.That(index.OccupiedCellCount, Is.EqualTo(1));
+            Assert.That(index.IsAreaFree(rect), Is.False);
+            Assert.That(index.IsAreaFree(rect, ignoreEntity: 0), Is.True);
+            Assert.That(index.IsAreaFree(rect, ignoreEntity: 1), Is.False);
+        });
+    }
+
     /// <summary>验证 CopyOnWriteColumnGrid 克隆共享列且写入后互不影响。</summary>
     [Test]
     public void CopyOnWriteColumnGrid_Should_IsolateMutationsAfterClone()
@@ -112,6 +133,29 @@ public sealed class GameplayGridAndCommonTests
             Assert.That(workspace.GetDistance(4, 2), Is.EqualTo(4));
             Assert.That(dx, Is.LessThan(-0.5f));
             Assert.That(MathF.Abs(dy), Is.LessThan(0.25f));
+        });
+    }
+
+    /// <summary>验证 OpenRegion 在传入覆盖目标格的宽区域时仍从区域内已有可达格向外传播。</summary>
+    [Test]
+    public void FlowFieldWorkspace_OpenRegion_Should_SeedFromReachableCellsInsideOpenedRegion()
+    {
+        var blocked = new bool[3, 1];
+        blocked[1, 0] = true;
+
+        var workspace = new FlowFieldWorkspace(3, 1);
+        workspace.Compute([new GridPoint(0, 0)], (x, y) => !blocked[x, y]);
+        Assert.That(workspace.GetDistance(2, 0), Is.EqualTo(FlowFieldWorkspace.UnreachableDistance));
+
+        blocked[1, 0] = false;
+        var updated = workspace.OpenRegion(new GridRect(0, 0, 3, 1), (x, y) => !blocked[x, y]);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(updated, Is.EqualTo(2));
+            Assert.That(workspace.GetDistance(0, 0), Is.EqualTo(0));
+            Assert.That(workspace.GetDistance(1, 0), Is.EqualTo(1));
+            Assert.That(workspace.GetDistance(2, 0), Is.EqualTo(2));
         });
     }
 

@@ -21,19 +21,31 @@ public sealed class GodotAcceptance : IAcceptanceContext
     ];
 
     private readonly string[] _arguments;
-    private readonly string[] _additionalFlags;
+    private readonly AcceptanceFlagSpec[] _registeredSpecs;
 
     /// <summary>读取用户参数，附加触发器用于特定工程的测试模式。</summary>
     /// <param name="arguments">宿主用户参数。</param>
     /// <param name="additionalFlags">除内置标志外会触发隔离的选项。</param>
     /// <exception cref="ArgumentNullException">用户参数或附加标志数组为空引用。</exception>
     public GodotAcceptance(string[] arguments, params string[] additionalFlags)
+        : this(
+            arguments,
+            ConvertAdditionalFlags(additionalFlags))
+    {
+    }
+
+    /// <summary>读取用户参数与结构化验收标志规格，使自定义标志的隔离语义在创建存储与音频前立即生效。</summary>
+    /// <param name="arguments">宿主用户参数。</param>
+    /// <param name="flagSpecs">除内置标志外附加的验收标志规格集合。</param>
+    /// <exception cref="ArgumentNullException">用户参数或标志规格集合为空引用。</exception>
+    public GodotAcceptance(string[] arguments, IEnumerable<AcceptanceFlagSpec> flagSpecs)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        ArgumentNullException.ThrowIfNull(additionalFlags);
+        ArgumentNullException.ThrowIfNull(flagSpecs);
         _arguments = (string[])arguments.Clone();
-        _additionalFlags = (string[])additionalFlags.Clone();
-        IsIsolated = Has("--smoke") || Has("--capture") || Has("--capture-dir") || _additionalFlags.Any(Has);
+        _registeredSpecs = [.. flagSpecs.Where(static spec => spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))];
+        var initialSpecs = BuildSpecLookup(specs: null);
+        IsIsolated = initialSpecs.Values.Any(spec => spec.TriggersIsolation && Has(spec.Flag));
     }
 
     /// <summary>是否启用内存存档与静音。</summary>
@@ -94,12 +106,9 @@ public sealed class GodotAcceptance : IAcceptanceContext
             map[builtIn.Flag] = builtIn;
         }
 
-        foreach (var extraFlag in _additionalFlags)
+        foreach (var registered in _registeredSpecs)
         {
-            if (!string.IsNullOrWhiteSpace(extraFlag) && !map.ContainsKey(extraFlag))
-            {
-                map[extraFlag] = new AcceptanceFlagSpec(extraFlag, RequiresValue: false, TriggersIsolation: true);
-            }
+            map[registered.Flag] = registered;
         }
 
         if (specs is not null)
@@ -114,6 +123,21 @@ public sealed class GodotAcceptance : IAcceptanceContext
         }
 
         return map;
+    }
+
+    private static AcceptanceFlagSpec[] ConvertAdditionalFlags(string[] additionalFlags)
+    {
+        ArgumentNullException.ThrowIfNull(additionalFlags);
+        var specs = new List<AcceptanceFlagSpec>(additionalFlags.Length);
+        foreach (var flag in additionalFlags)
+        {
+            if (!string.IsNullOrWhiteSpace(flag))
+            {
+                specs.Add(new AcceptanceFlagSpec(flag, RequiresValue: false, TriggersIsolation: true));
+            }
+        }
+
+        return [.. specs];
     }
 
     /// <summary>是否提供指定参数。</summary>

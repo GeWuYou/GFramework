@@ -18,6 +18,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
     private Button? _confirmButton;
     private Button? _cancelButton;
     private bool _completed;
+    private bool _submitting;
 
     /// <summary>
     ///     使用打开参数、对话框完成上下文与可选样式选项初始化确认对话框。
@@ -35,7 +36,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
         _options = options ?? new GodotConfirmDialogOptions();
         Name = "GodotConfirmDialog";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        MouseFilter = MouseFilterEnum.Stop;
+        MouseFilter = MouseFilterEnum.Ignore;
         BuildVisualTree();
     }
 
@@ -164,19 +165,25 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
 
     private async Task CompleteAsync(bool accepted, CancellationToken cancellationToken)
     {
-        if (_completed)
+        if (_completed || _submitting)
         {
             return;
         }
 
-        _completed = true;
-        if (accepted)
+        _submitting = true;
+        try
         {
-            await _context.CompleteAsync(result: true, cancellationToken).ConfigureAwait(true);
+            var result = accepted
+                ? await _context.CompleteAsync(result: true, cancellationToken).ConfigureAwait(true)
+                : await _context.CloseAsync(cancellationToken).ConfigureAwait(true);
+            if (result.Status == UiOperationStatus.Applied)
+            {
+                _completed = true;
+            }
         }
-        else
+        finally
         {
-            await _context.CloseAsync(cancellationToken).ConfigureAwait(true);
+            _submitting = false;
         }
     }
 

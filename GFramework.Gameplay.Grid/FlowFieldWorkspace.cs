@@ -170,18 +170,13 @@ public sealed class FlowFieldWorkspace
         _queueHead = 0;
         _queueTail = 0;
 
-        // 收集紧邻开放区外围且已有有效距离的边界格作为松弛种子，按距离升序入队以保持最优松弛效率。
+        // 收集开放区域内部及其外扩一格边界内所有已有有效距离的格作为松弛种子，按距离升序入队以保持最优松弛效率。
         var border = clipped.Inflate(1).Intersect(new GridRect(0, 0, Width, Height));
         var seeds = new List<(int Dist, int Index)>();
         for (var y = border.Y; y < border.Bottom; y++)
         {
             for (var x = border.X; x < border.Right; x++)
             {
-                if (clipped.Contains(x, y))
-                {
-                    continue;
-                }
-
                 var idx = (y * Width) + x;
                 var dist = _distances[idx];
                 if (dist != UnreachableDistance)

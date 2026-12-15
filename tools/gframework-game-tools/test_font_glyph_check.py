@@ -61,6 +61,52 @@ class FontGlyphCheckTests(unittest.TestCase):
             self.assertNotIn(0x4E00, cps4)
             self.assertIn(0x4E00, cps12)
 
+    def test_read_font_cmap_excludes_zero_glyph_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            # Format 4: segment 0 uses idDelta mapping U+0041 ('A') -> glyph 0, U+0042 ('B') -> glyph 1;
+            # segment 1 uses idRangeOffset pointing to glyphIdArray [10, 0, 12] for U+0050..U+0052 ('P','Q','R').
+            segs = [(0x0041, 0x0042), (0x0050, 0x0052), (0xFFFF, 0xFFFF)]
+            seg_count = len(segs)
+            end_codes = b"".join(struct.pack(">H", end) for _, end in segs)
+            start_codes = b"".join(struct.pack(">H", start) for start, _ in segs)
+            id_deltas = struct.pack(">hhh", -0x0041, 0, 1)
+            # Segment 1 is at index 1 of 3 -> distance in bytes from its idRangeOffset slot to glyphIdArray is (3 - 1) * 2 = 4.
+            id_range_offsets = struct.pack(">HHH", 0, 4, 0)
+            glyph_ids = struct.pack(">HHH", 10, 0, 12)
+            subtable_len = 14 + len(end_codes) + 2 + len(start_codes) + len(id_deltas) + len(id_range_offsets) + len(glyph_ids)
+            subtable = (
+                struct.pack(">HHHHHHH", 4, subtable_len, 0, seg_count * 2, 0, 0, 0)
+                + end_codes
+                + struct.pack(">H", 0)
+                + start_codes
+                + id_deltas
+                + id_range_offsets
+                + glyph_ids
+            )
+            cmap_table = struct.pack(">HH", 0, 1) + struct.pack(">HHI", 3, 1, 12) + subtable
+            sfnt = struct.pack(">IHHHH", 0x00010000, 1, 16, 0, 0) + struct.pack(">4sIII", b"cmap", 0, 28, len(cmap_table))
+            f4 = root / "holes_f4.ttf"
+            f4.write_bytes(sfnt + cmap_table)
+            cps4 = font_glyph_check.read_font_cmap(f4)
+            self.assertNotIn(ord("A"), cps4)
+            self.assertIn(ord("B"), cps4)
+            self.assertIn(ord("P"), cps4)
+            self.assertNotIn(ord("Q"), cps4)
+            self.assertIn(ord("R"), cps4)
+
+            # Format 12: group starting at glyph_id 0 excludes start codepoint only.
+            body = struct.pack(">III", 0x4E00, 0x4E02, 0)
+            sub12 = struct.pack(">HHIII", 12, 0, 16 + len(body), 0, 1) + body
+            cmap12 = struct.pack(">HH", 0, 1) + struct.pack(">HHI", 3, 10, 12) + sub12
+            sfnt12 = struct.pack(">IHHHH", 0x00010000, 1, 16, 0, 0) + struct.pack(">4sIII", b"cmap", 0, 28, len(cmap12))
+            f12 = root / "holes_f12.ttf"
+            f12.write_bytes(sfnt12 + cmap12)
+            cps12 = font_glyph_check.read_font_cmap(f12)
+            self.assertNotIn(0x4E00, cps12)
+            self.assertIn(0x4E01, cps12)
+            self.assertIn(0x4E02, cps12)
+
     def test_coverage_detects_missing_glyph_and_disallowed_emoji(self) -> None:
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
