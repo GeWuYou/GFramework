@@ -108,7 +108,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
 
         foreach (var registered in _registeredSpecs)
         {
-            map[registered.Flag] = registered;
+            MergeSpec(map, registered);
         }
 
         if (specs is not null)
@@ -117,12 +117,27 @@ public sealed class GodotAcceptance : IAcceptanceContext
             {
                 if (spec is not null && !string.IsNullOrWhiteSpace(spec.Flag))
                 {
-                    map[spec.Flag] = spec;
+                    MergeSpec(map, spec);
                 }
             }
         }
 
         return map;
+    }
+
+    private static void MergeSpec(Dictionary<string, AcceptanceFlagSpec> map, AcceptanceFlagSpec spec)
+    {
+        if (map.TryGetValue(spec.Flag, out var existing))
+        {
+            map[spec.Flag] = spec with
+            {
+                RequiresValue = existing.RequiresValue || spec.RequiresValue,
+                TriggersIsolation = existing.TriggersIsolation || spec.TriggersIsolation,
+            };
+            return;
+        }
+
+        map[spec.Flag] = spec;
     }
 
     private static AcceptanceFlagSpec[] ConvertAdditionalFlags(string[] additionalFlags)

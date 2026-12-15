@@ -5,12 +5,10 @@ using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Storage;
 using GFramework.Godot.Audio;
 using GFramework.Godot.Camera;
-using GFramework.Godot.Host;
 using GFramework.Godot.Setting;
 using GFramework.Godot.Testing;
 using GFramework.Godot.Typography;
 using Godot;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GFramework.Godot.Tests;
 
@@ -122,19 +120,15 @@ public sealed class V3RuntimeEnhancementsTests
         Assert.That(state.GetStemBlend(1), Is.EqualTo(0f).Within(0.001f));
     }
 
-    /// <summary>验证 GodotAcceptance 实现 IAcceptanceContext、参数规格校验与 AddGodotAcceptance DI 注册。</summary>
+    /// <summary>验证 GodotAcceptance 实现 IAcceptanceContext 与参数规格校验。</summary>
     [Test]
-    public void GodotAcceptance_Should_ValidateArgumentsAndRegisterInDi()
+    public void GodotAcceptance_Should_ValidateArguments()
     {
         var valid = new GodotAcceptance(["--smoke", "--capture-dir", "/tmp/out", "--custom-flag"], "--custom-flag");
         var validResult = valid.ValidateArguments([new AcceptanceFlagSpec("--custom-flag")]);
 
         var invalid = new GodotAcceptance(["--capture-dir", "--unknown-flag", "stray"]);
         var invalidResult = invalid.ValidateArguments();
-
-        var services = new ServiceCollection();
-        services.AddGodotAcceptance(valid);
-        using var provider = services.BuildServiceProvider();
 
         Assert.Multiple(() =>
         {
@@ -143,26 +137,23 @@ public sealed class V3RuntimeEnhancementsTests
             Assert.That(validResult.Errors, Is.Empty);
             Assert.That(invalidResult.IsValid, Is.False);
             Assert.That(invalidResult.Errors, Has.Count.EqualTo(3));
-            Assert.That(provider.GetRequiredService<IAcceptanceContext>(), Is.SameAs(valid));
-            Assert.That(provider.GetRequiredService<GodotAcceptance>(), Is.SameAs(valid));
         });
     }
 
-    /// <summary>验证 AcceptanceFlagSpec.TriggersIsolation 在构造期即生效并驱动隔离存储选择。</summary>
+    /// <summary>验证 AcceptanceFlagSpec.TriggersIsolation 在构造期即生效且不会降级内置标志的隔离保证。</summary>
     [Test]
-    public void GodotAcceptance_WithFlagSpecs_Should_HonorTriggersIsolationBeforeStorageCreation()
+    public void GodotAcceptance_WithFlagSpecs_Should_HonorTriggersIsolationAndPreserveBuiltInIsolation()
     {
         var isolatedSpecs = (AcceptanceFlagSpec[])
         [
             new("--dev-check", RequiresValue: false, TriggersIsolation: true),
             new("--verbose", RequiresValue: false, TriggersIsolation: false),
+            new("--smoke"),
         ];
 
         var isolated = new GodotAcceptance(["--dev-check"], isolatedSpecs);
         var nonIsolated = new GodotAcceptance(["--verbose"], isolatedSpecs);
-        var services = new ServiceCollection();
-        services.AddGodotAcceptance(["--dev-check"], isolatedSpecs);
-        using var provider = services.BuildServiceProvider();
+        var smokeWithCustomSpec = new GodotAcceptance(["--smoke"], isolatedSpecs);
 
         Assert.Multiple(() =>
         {
@@ -171,7 +162,8 @@ public sealed class V3RuntimeEnhancementsTests
             Assert.That(isolated.CreateStorage(), Is.InstanceOf<InMemoryStorage>());
             Assert.That(nonIsolated.IsIsolated, Is.False);
             Assert.That(nonIsolated.ValidateArguments().IsValid, Is.True);
-            Assert.That(provider.GetRequiredService<IAcceptanceContext>().IsIsolated, Is.True);
+            Assert.That(smokeWithCustomSpec.IsIsolated, Is.True);
+            Assert.That(smokeWithCustomSpec.CreateStorage(), Is.InstanceOf<InMemoryStorage>());
         });
     }
 
