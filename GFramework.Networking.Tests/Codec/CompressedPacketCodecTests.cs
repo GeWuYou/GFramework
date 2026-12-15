@@ -17,6 +17,60 @@ namespace GFramework.Networking.Tests.Codec;
 [Category("Unit")]
 public sealed class CompressedPacketCodecTests
 {
+    /// <summary>
+    ///     大报文预热后，解压层不应在 JSON 解码分配之外再生成整份载荷副本。
+    /// </summary>
+    [Test]
+    public void LargeFramesAvoidPayloadSizedAllocationsBeyondInnerDecoding()
+    {
+        const int limit = 256 * 1024;
+        const int iterations = 32;
+        var inner = new JsonPacketCodec<TestPacketEnvelope>(TestPacketJsonContext.Default.TestPacketEnvelope, limit);
+        var codec = new CompressedPacketCodec<TestPacketEnvelope>(inner, 4096, limit);
+        var message = new TestPacketEnvelope(new string('a', 128 * 1024), 123);
+        var plain = inner.Encode(message);
+        var compressed = codec.Encode(message);
+        Assert.That(compressed[0], Is.EqualTo(1));
+        Assert.That(codec.TryDecode(compressed, out var decoded, out _), Is.True);
+        Assert.That(decoded, Is.EqualTo(message));
+
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+            if (!inner.TryDecode(plain, out _, out var error))
+                Assert.Fail(error ?? "Decode failed");
+        var direct = GC.GetAllocatedBytesForCurrentThread() - start;
+        start = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < iterations; i++)
+            if (!codec.TryDecode(compressed, out _, out var error))
+                Assert.Fail(error ?? "Decode failed");
+        var framed = GC.GetAllocatedBytesForCurrentThread() - start;
+
+        TestContext.Progress.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"Bytes per decode: direct={direct / iterations}, framed={framed / iterations}"));
+        Assert.That((framed - direct) / iterations, Is.LessThan(plain.Length));
+    }
+
+    /// <summary>
+    ///     池化数组长度不代表允许解压的字节数，恰好达到上限时仍应解码成功。
+    /// </summary>
+    [TestCase(8192)]
+    [TestCase(8193)]
+    [TestCase(65536)]
+    public void DecodeHonorsExactOutputLimit(int limit)
+    {
+        var inner = new JsonPacketCodec<TestPacketEnvelope>(TestPacketJsonContext.Default.TestPacketEnvelope, limit + 1);
+        var codec = new CompressedPacketCodec<TestPacketEnvelope>(inner, 1024, limit);
+        var encoder = new CompressedPacketCodec<TestPacketEnvelope>(inner, 1024, limit + 1);
+        var overhead = inner.Encode(new TestPacketEnvelope("", 1)).Length;
+        var exact = new TestPacketEnvelope(new string('x', limit - overhead), 1);
+        var excess = new TestPacketEnvelope(exact.Kind + "x", 1);
+
+        Assert.That(codec.TryDecode(encoder.Encode(excess), out _, out var error), Is.False);
+        Assert.That(error, Is.EqualTo("decompressed_payload_too_large"));
+        Assert.That(codec.TryDecode(encoder.Encode(exact), out var result, out _), Is.True);
+        Assert.That(result, Is.EqualTo(exact));
+    }
+
     [Test]
     public void SmallPayloadsBelowThresholdPassThroughWithoutCompressionAndRoundTrip()
     {

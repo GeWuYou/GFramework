@@ -193,13 +193,7 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
             return false;
         }
 
-        if (!TryDecompressBounded(body, out var decompressed, out var decompressError))
-        {
-            error = decompressError;
-            return false;
-        }
-
-        return _innerCodec.TryDecode(decompressed, out envelope, out error);
+        return TryDecodeCompressed(body, out envelope, out error);
     }
 
     private byte[] FramePayload(byte[] rawBytes)
@@ -233,77 +227,63 @@ public sealed class CompressedPacketCodec<TEnvelope> : IPacketCodec<TEnvelope>
         return result;
     }
 
-    private bool TryDecompressBounded(
-        ReadOnlySpan<byte> compressedBody,
-        [NotNullWhen(true)] out byte[]? decompressed,
+    // 解码器同步消费有效切片。池化数组仅属于本次调用，不能跨报文或线程共享可写状态。
+    private bool TryDecodeCompressed(
+        ReadOnlySpan<byte> remaining,
+        [NotNullWhen(true)] out TEnvelope? envelope,
         out string? error)
     {
-        decompressed = null;
-        var rentedChunk = ArrayPool<byte>.Shared.Rent(DecompressChunkSize);
+        envelope = default;
+        using var decoder = new BrotliDecoder();
+        var pool = ArrayPool<byte>.Shared;
+        var buffer = pool.Rent(Math.Min(DecompressChunkSize, MaxUncompressedBytes));
+        var length = 0;
+        Span<byte> overflow = stackalloc byte[1];
         try
         {
-            using var output = new MemoryStream(Math.Min(compressedBody.Length * 4, MaxUncompressedBytes));
-            if (!TryDecompressStream(compressedBody, rentedChunk, output, out var totalRead, out error))
+            while (true)
             {
-                return false;
-            }
-
-            if (totalRead == 0)
-            {
-                error = "invalid_payload_size";
-                return false;
-            }
-
-            decompressed = output.ToArray();
-            error = null;
-            return true;
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rentedChunk);
-        }
-    }
-
-    private bool TryDecompressStream(
-        ReadOnlySpan<byte> remaining,
-        byte[] rentedChunk,
-        MemoryStream output,
-        out int totalRead,
-        out string? error)
-    {
-        using var decoder = new BrotliDecoder();
-        totalRead = 0;
-        while (true)
-        {
-            var status = decoder.Decompress(remaining, rentedChunk, out var bytesConsumed, out var bytesWritten);
-            if (bytesWritten > 0)
-            {
-                // 在写入输出流前即校验累计字节数，避免恶意压缩炸弹触发大内存分配。
-                totalRead += bytesWritten;
-                if (totalRead > MaxUncompressedBytes)
+                // 池可能返回更大的桶。达到上限后仍允许消费无输出的流尾，但不再扩容。
+                var capacity = Math.Min(buffer.Length, MaxUncompressedBytes);
+                var destination = length == MaxUncompressedBytes ? overflow : buffer.AsSpan(length, capacity - length);
+                var status = decoder.Decompress(remaining, destination, out var consumed, out var written);
+                if (written > MaxUncompressedBytes - length)
                 {
                     error = "decompressed_payload_too_large";
                     return false;
                 }
 
-                output.Write(rentedChunk, 0, bytesWritten);
-            }
+                length += written;
+                remaining = remaining[consumed..];
+                if (status == OperationStatus.Done && remaining.IsEmpty)
+                {
+                    if (length == 0)
+                    {
+                        error = "invalid_payload_size";
+                        return false;
+                    }
 
-            remaining = remaining[bytesConsumed..];
-            if (status == OperationStatus.Done)
-            {
-                error = remaining.IsEmpty ? null : "corrupted_compressed_payload";
-                return remaining.IsEmpty;
-            }
+                    return _innerCodec.TryDecode(buffer.AsSpan(0, length), out envelope, out error);
+                }
 
-            if (status == OperationStatus.DestinationTooSmall && (bytesConsumed > 0 || bytesWritten > 0))
-            {
-                continue;
-            }
+                if (status != OperationStatus.DestinationTooSmall || (consumed == 0 && written == 0))
+                {
+                    error = "corrupted_compressed_payload";
+                    return false;
+                }
 
-            // OperationStatus.NeedMoreData（截断帧）、无进展或 OperationStatus.InvalidData 均视为损坏载荷。
-            error = "corrupted_compressed_payload";
-            return false;
+                if (length == capacity && capacity < MaxUncompressedBytes)
+                {
+                    var next = pool.Rent(capacity + Math.Min(capacity, MaxUncompressedBytes - capacity));
+                    buffer.AsSpan(0, length).CopyTo(next);
+                    pool.Return(buffer, clearArray: true);
+                    buffer = next;
+                }
+            }
+        }
+        finally
+        {
+            pool.Return(buffer, clearArray: true);
         }
     }
 }
