@@ -231,9 +231,24 @@ internal sealed class PortraitStageController
     /// </summary>
     internal enum LayerMaterialKind
     {
+        /// <summary>
+        ///     使用默认普通 Alpha 混合（无额外自定义材质）。
+        /// </summary>
         Default = 0,
+
+        /// <summary>
+        ///     纯加法混合自发光材质（<c>CanvasItemMaterial.BlendModeEnum.Add</c>），适用于未配置扫光的 <c>Glow</c> 图层。
+        /// </summary>
         Additive = 1,
+
+        /// <summary>
+        ///     普通 Alpha 混合下的立绘斜向高光扫光着色器材质，适用于非 <c>Glow</c> 图层的扫光效果。
+        /// </summary>
         Glint = 2,
+
+        /// <summary>
+        ///     保留 <c>blend_add, unshaded</c> 加法混合的立绘斜向扫光着色器材质，适用于同时启用扫光的 <c>Glow</c> 图层。
+        /// </summary>
         GlintAdditive = 3,
     }
 

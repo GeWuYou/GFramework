@@ -59,7 +59,7 @@ timeline.Advance(step.ScaledDeltaSeconds, beat =>
     trauma.AddTrauma(beat.Trauma, reducedMotion: reducedMotion);
     if (beat.Trauma > 0f)
     {
-        dummy.ApplyHit(beat.Trauma);
+        dummy.ApplyHit(beat.Trauma, reducedMotion: reducedMotion);
     }
 });
 

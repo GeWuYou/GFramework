@@ -71,7 +71,7 @@ public sealed class ActChoreography
             throw new ArgumentOutOfRangeException(paramName, RecoverySeconds, "RecoverySeconds must be finite and non-negative.");
         }
 
-        if (WindupSeconds + RecoverySeconds > DurationSeconds)
+        if (WindupSeconds + RecoverySeconds > DurationSeconds + 1e-9d)
         {
             throw new ArgumentOutOfRangeException(
                 paramName,

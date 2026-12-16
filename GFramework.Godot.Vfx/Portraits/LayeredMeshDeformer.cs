@@ -19,6 +19,7 @@ public static class LayeredMeshDeformer
     private const float MaxSafeStretch = 1.35f;
     private const float FloatHoverAmplitude = 0.004f;
     private const float SplineSlopeEpsilon = 0.001f;
+    private const int MaxSupportedAuditPhases = 512;
 
     /// <summary>
     ///     根据图层包围盒与细分行列数生成归一化静态参考网格与正向绕序三角形拓扑。
@@ -292,9 +293,11 @@ public static class LayeredMeshDeformer
         float aspectRatio = 1f)
     {
         ArgumentNullException.ThrowIfNull(layer);
-        if (phases < 1)
+        if (phases < 1 || phases > MaxSupportedAuditPhases)
         {
-            throw new ArgumentOutOfRangeException(nameof(phases), "Audit phases count must be >= 1.");
+            throw new ArgumentOutOfRangeException(
+                nameof(phases),
+                $"Audit phases count must lie within [1, {MaxSupportedAuditPhases}].");
         }
 
         if (!float.IsFinite(aspectRatio) || aspectRatio <= 0f)
@@ -302,12 +305,20 @@ public static class LayeredMeshDeformer
             throw new ArgumentOutOfRangeException(nameof(aspectRatio), "Aspect ratio must be finite and > 0.");
         }
 
+        var requiredPhases = ComputeMaxHarmonicMultiplier(layer) * 8L;
+        if (requiredPhases > MaxSupportedAuditPhases)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(layer),
+                $"Layer harmonic frequency requires {requiredPhases} audit phases, exceeding the maximum supported limit of {MaxSupportedAuditPhases}.");
+        }
+
         var restGrid = BuildRestGrid(layer.Bounds, cols, rows);
         var deformed = new Vector2[restGrid.RestPositions.Length];
         var flippedTriangles = 0;
         var minStretch = float.PositiveInfinity;
         var maxStretch = 0f;
-        var effectivePhases = Math.Max(phases, ComputeMaxHarmonicMultiplier(layer) * 8);
+        var effectivePhases = Math.Max(phases, (int)requiredPhases);
 
         for (var step = 0; step < effectivePhases; step++)
         {
@@ -582,12 +593,12 @@ public static class LayeredMeshDeformer
         return new Vector2(outX, outY);
     }
 
-    private static int ComputeMaxHarmonicMultiplier(PortraitLayerSpec layer)
+    private static long ComputeMaxHarmonicMultiplier(PortraitLayerSpec layer)
     {
-        var maxMultiplier = 1;
+        var maxMultiplier = 1L;
         if (layer.Sway is { Amplitude: > 0f, Mode: not PortraitDeformMode.Rigid } sway)
         {
-            var swayHarmonic = sway.Irregularity > 0f ? 2 : 1;
+            var swayHarmonic = sway.Irregularity > 0f ? 2L : 1L;
             maxMultiplier = Math.Max(maxMultiplier, sway.PeriodMult * swayHarmonic);
         }
 
@@ -601,9 +612,10 @@ public static class LayeredMeshDeformer
             maxMultiplier = Math.Max(maxMultiplier, parentPivot.PeriodMult);
         }
 
-        if (layer.ChestBounce is { } chestBounce)
+        if (layer.ChestBounce is { } chestBounce &&
+            (chestBounce.BreathLift != 0f || chestBounce.JiggleAmp != 0f || chestBounce.BreathSwell != 0f))
         {
-            var chestHarmonic = chestBounce.JiggleAmp != 0f ? 2 : 1;
+            var chestHarmonic = chestBounce.JiggleAmp != 0f ? 2L : 1L;
             maxMultiplier = Math.Max(maxMultiplier, chestBounce.PeriodMult * chestHarmonic);
         }
 

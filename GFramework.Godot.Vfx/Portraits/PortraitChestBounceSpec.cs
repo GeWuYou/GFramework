@@ -6,7 +6,8 @@ using System;
 namespace GFramework.Godot.Vfx.Portraits;
 
 /// <summary>
-///     局部高斯呼吸起伏与轻微垂向惯性微弹规范，保证影响严格衰减在指定椭圆区域内，不牵连肩颈与边缘轮廓。
+///     局部高斯呼吸起伏与轻微垂向惯性微弹规范，通过以 <see cref="Cx" />、<see cref="Cy" /> 为中心、
+///     以 <see cref="Rx" />、<see cref="Ry" /> 为衰减半轴的高斯权重快速平滑衰减，显著降低对肩颈与外轮廓的牵连。
 /// </summary>
 public sealed class PortraitChestBounceSpec
 {

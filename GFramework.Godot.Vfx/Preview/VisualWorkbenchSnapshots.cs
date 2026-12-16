@@ -235,7 +235,10 @@ public sealed class VisualWorkbenchSnapshots
         var lines = new List<string>(changedKeys.Count);
         foreach (var key in changedKeys)
         {
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{key} = {_current[key]}"));
+            var sanitizedKey = key
+                .Replace("\r", "\\r", StringComparison.Ordinal)
+                .Replace("\n", "\\n", StringComparison.Ordinal);
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"{sanitizedKey} = {_current[key]}"));
         }
 
         return lines;

@@ -315,6 +315,45 @@ public sealed class LayeredMeshDeformerTests
         });
     }
 
+    /// <summary>
+    ///     验证超出审计上限的活跃超高倍频会被立即拒绝而不会导致死循环卡顿，同时零振幅非活跃呼吸层不受高倍频影响。
+    /// </summary>
+    [Test]
+    public void AuditMeshIntegrity_Should_RejectUnsupportedActiveFrequencyAndIgnoreInactiveChestBounce()
+    {
+        var inactive = new PortraitLayerSpec
+        {
+            Id = "inactive_chest",
+            Bounds = PortraitBounds.Full,
+            ChestBounce = new PortraitChestBounceSpec
+            {
+                BreathLift = 0f,
+                JiggleAmp = 0f,
+                BreathSwell = 0f,
+                PeriodMult = 1_000_000,
+            },
+        };
+
+        var activeExtreme = new PortraitLayerSpec
+        {
+            Id = "extreme_chest",
+            Bounds = PortraitBounds.Full,
+            ChestBounce = new PortraitChestBounceSpec
+            {
+                BreathLift = 0.01f,
+                PeriodMult = 1_000_000,
+            },
+        };
+
+        var inactiveAudit = LayeredMeshDeformer.AuditMeshIntegrity(inactive);
+        Assert.Multiple(() =>
+        {
+            Assert.That(inactiveAudit.IsValid, Is.True);
+            Assert.Throws<ArgumentOutOfRangeException>(() => LayeredMeshDeformer.AuditMeshIntegrity(activeExtreme));
+            Assert.Throws<ArgumentOutOfRangeException>(() => LayeredMeshDeformer.AuditMeshIntegrity(inactive, phases: 1000));
+        });
+    }
+
     private static PortraitLayerSpec CreateComplexLayer()
     {
         return new PortraitLayerSpec
