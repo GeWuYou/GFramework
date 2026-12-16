@@ -1,20 +1,22 @@
 ---
 title: "Godot VFX, Choreography & Shaders"
-description: "Use opt-in GeWuYou.GFramework.Godot.Vfx for sprite-sheet manifests, act beat choreography, hitstop, quadratic camera trauma, budgeted VFX pools, and gl_compatibility shaders."
+description: "Use opt-in GeWuYou.GFramework.Godot.Vfx for sprite-sheet manifests, act beat choreography, target-dummy sandboxes, hitstop, quadratic camera trauma, budgeted VFX pools, zero-SDK layered mesh portraits, gl_compatibility shaders, and workbench A/B snapshots."
 packages: ["GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "ActTimelinePlayer", "HitstopController", "CameraTraumaController", "VfxBudgetPool", "GodotVfxService", "GodotVisualShaders"]
+key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "VfxBudgetPool", "GodotVfxService", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
 difficulty: "intermediate"
 ---
 
 # Godot VFX, Choreography & Shaders {#overview}
 
-`GeWuYou.GFramework.Godot.Vfx` is an opt-in package targeting **Godot 4.8 .NET (`net10.0`)**. It keeps deterministic VFX scheduling, sprite-sheet parsing, hitstop, and camera trauma pure C# so they can be verified in headless unit tests, while providing thin Godot node and `gl_compatibility` shader adapters:
+`GeWuYou.GFramework.Godot.Vfx` is an opt-in package targeting **Godot 4.8 .NET (`net10.0`)**. It keeps deterministic VFX scheduling, sprite-sheet and portrait rig parsing, mesh deformation auditing, hitstop, camera trauma, and workbench snapshots in pure C# so they can be verified in headless unit tests, while providing thin Godot node and `gl_compatibility` shader adapters:
 
 - **Sprite-sheet manifests (`GFramework.Godot.Vfx.Sprites`)**: Parse schema v1 JSON sprite-sheet manifests via `SpriteSheetManifestParser.Parse` and build zero-copy `SpriteFrames` via `SpriteFramesBuilder.Build`.
-- **Choreography & game feel (`GFramework.Godot.Vfx.Choreography`)**: Synchronize VFX, audio, hitstop, and camera trauma beats using `ActTimelinePlayer`, `HitstopController` (without mutating global `Engine.TimeScale`), and `CameraTraumaController` (`shake = trauma^2`).
+- **Choreography, game feel & target dummy (`GFramework.Godot.Vfx.Choreography`)**: Configure `ActChoreography.WindupSeconds` and `ActChoreography.RecoverySeconds` and inspect `GetTimingSummary()` (`ActTimingSummary`); synchronize VFX, audio, hitstop, and camera trauma beats with `ActTimelinePlayer`, `HitstopController` (without mutating global `Engine.TimeScale`), and `CameraTraumaController` (`shake = trauma^2`); drive sandbox impact feedback with `ActTargetDummyState`.
 - **Budgeted VFX pooling (`GFramework.Godot.Vfx.Pooling`)**: Bound global and per-effect concurrency with density-scaled cooldowns and priority preemption via `VfxBudgetPool` and `GodotVfxService`.
-- **Embedded `gl_compatibility` shaders (`GFramework.Godot.Vfx.Shaders`)**: Create GPU entity tint/rim/hit-flash, dual-layer `blend_add` glow, and RGB palette-mask materials via `GodotVisualShaders`.
+- **Embedded `gl_compatibility` shaders (`GFramework.Godot.Vfx.Shaders`)**: Create GPU entity tint/rim/hit-flash, dual-layer `blend_add` glow, RGB palette-mask, stepped 2D normal-map metallic (with `clay_mode` gray-clay volume debugging), 1D palette-ramp + additive glow dual-buffer FX, and adaptive portrait glint materials via `GodotVisualShaders`.
+- **Zero-SDK layered mesh portraits (`GFramework.Godot.Vfx.Portraits`)**: Parse schema v1 layered rigs via `PortraitRigParser.Parse`, deform and audit meshes in pure C# via `LayeredMeshDeformer`, and render them in Godot via `GodotLayeredPortrait2D` (`Control`).
+- **Visual workbench snapshots (`GFramework.Godot.Vfx.Preview`)**: Manage default values, live edits, A/B comparison slots, resets, and diff-line exports with `VisualWorkbenchSnapshots`.
 
 ## Installation
 
@@ -22,7 +24,9 @@ difficulty: "intermediate"
 dotnet add package GeWuYou.GFramework.Godot.Vfx
 ```
 
-## Act Choreography, Hitstop & Camera Trauma
+## Act Choreography, Hitstop, Camera Trauma & Target Dummy
+
+`ActChoreography` supports explicit `WindupSeconds` and `RecoverySeconds` windows alongside `GetTimingSummary()` (`ActTimingSummary`). For interactive hit-feel sandboxes, pair beat callbacks with `ActTargetDummyState` (`ApplyHit`, `Step`, `Reset`) and bind `SwayRadians`, `KnockbackOffset`, and `FlashAmount` to the preview dummy node:
 
 ```csharp
 using GFramework.Godot.Vfx.Choreography;
@@ -31,6 +35,8 @@ var act = new ActChoreography
 {
     ActId = "heavy_strike",
     DurationSeconds = 0.35d,
+    WindupSeconds = 0.14d,
+    RecoverySeconds = 0.12d,
     Beats =
     [
         new ActHitBeat(0.0d, VfxCueId: "windup_glow"),
@@ -38,9 +44,12 @@ var act = new ActChoreography
     ],
 };
 
+ActTimingSummary summary = act.GetTimingSummary();
+
 var timeline = new ActTimelinePlayer();
 var hitstop = new HitstopController();
 var trauma = new CameraTraumaController();
+var dummy = new ActTargetDummyState();
 
 timeline.Start(act);
 var step = hitstop.Step(delta);
@@ -48,11 +57,27 @@ timeline.Advance(step.ScaledDeltaSeconds, beat =>
 {
     hitstop.Request(beat.HitstopSeconds, reducedMotion: reducedMotion);
     trauma.AddTrauma(beat.Trauma, reducedMotion: reducedMotion);
+    if (beat.Trauma > 0f)
+    {
+        dummy.ApplyHit(beat.Trauma, reducedMotion: reducedMotion);
+    }
 });
+
 var shake = trauma.Step(delta);
+dummy.Step(step.ScaledDeltaSeconds);
+// Drive dummy visuals from dummy.SwayRadians, dummy.KnockbackOffset, and dummy.FlashAmount; call dummy.Reset() to clear.
 ```
 
 ## Budgeted VFX Pool & `gl_compatibility` Shaders
+
+All materials created by `GodotVisualShaders` target the `gl_compatibility` renderer:
+
+- `CreateEntityTintRimFlashMaterial()`: GPU faction/biome tinting, rim lighting, and hit-flash.
+- `CreateDualLayerGlowMaterial()`: Dual-layer `blend_add` additive glow.
+- `CreatePaletteMaskMaterial()`: RGB 3-channel mask palette swap.
+- `CreateSteppedNormalMetallicMaterial()`: Stepped 2D normal-map diffuse, metallic specular, and a `clay_mode` gray-clay volume debug switch.
+- `CreateDualBufferPaletteFxMaterial()`: 1D palette-ramp remapping plus an additive glow channel for pixel or procedural VFX.
+- `CreatePortraitGlintMaterial()`: Warm/cool adaptive sweeping specular glint for layered portraits.
 
 ```csharp
 using GFramework.Godot.Vfx.Pooling;
@@ -73,6 +98,60 @@ vfxService.TrySpawn(new VfxSpawnRequest("impact_burst", worldPos.X, worldPos.Y, 
 
 var entityMaterial = GodotVisualShaders.CreateEntityTintRimFlashMaterial();
 var glowMaterial = GodotVisualShaders.CreateDualLayerGlowMaterial();
+var normalMetallicMaterial = GodotVisualShaders.CreateSteppedNormalMetallicMaterial();
+var dualBufferFxMaterial = GodotVisualShaders.CreateDualBufferPaletteFxMaterial();
+var portraitGlintMaterial = GodotVisualShaders.CreatePortraitGlintMaterial();
+```
+
+## Zero-SDK Layered Mesh Portraits
+
+`GFramework.Godot.Vfx.Portraits` provides layered mesh portrait animation without external Live2D/Spine SDK dependencies:
+
+- **`PortraitRigParser.Parse(string json)`**: Parses a schema v1 portrait rig JSON into `PortraitRigSpec`, supporting `PortraitDeformMode` (`Rigid`, `Linear`, `StrandFlow`, `SplineFlow`) and `PortraitLayerKind` (`Background`, `Part`, `Blink`, `Glow`).
+- **`LayeredMeshDeformer`**: Pure-managed mesh subdivision, vertex evaluation, and blink/pulse evaluation, plus `AuditMeshIntegrity(layer, phases, cols, rows)` (zero flipped triangles and edge-stretch guard) and `EvaluatePointDisplacementPx(...)` for headless regression checks.
+- **`GodotLayeredPortrait2D`**: Godot `Control` adapter with `Configure(PortraitRigSpec spec, IReadOnlyDictionary<string, Texture2D> textures)`, `ReducedMotion`, `ShowStaticMaster`, `Paused`, `Phase`, and `Advance(double deltaSeconds)`.
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Godot.Vfx.Portraits;
+using Godot;
+
+PortraitRigSpec rigSpec = PortraitRigParser.Parse(rigJson);
+
+var portrait = new GodotLayeredPortrait2D
+{
+    ReducedMotion = reducedMotion,
+    ShowStaticMaster = false,
+    Paused = false,
+};
+portrait.Configure(rigSpec, textures);
+
+// When added to the scene tree, GodotLayeredPortrait2D._Process advances playback automatically.
+// For deterministic or manual stepping, disable automatic _Process first:
+portrait.SetProcess(false);
+portrait.Advance(delta);
+var currentPhase = portrait.Phase;
+```
+
+## Visual Workbench Snapshots
+
+`GFramework.Godot.Vfx.Preview.VisualWorkbenchSnapshots` provides pure-managed parameter defaults, A/B comparison slots, reset handling, and diff-line export for preview workbenches:
+
+```csharp
+using GFramework.Godot.Vfx.Preview;
+
+var snapshots = new VisualWorkbenchSnapshots();
+snapshots.RegisterDefault("rim_strength", 0.35f);
+snapshots.RegisterDefault("flash_amount", 0.0f);
+
+snapshots.SaveSlotA();
+
+snapshots.SetValue("rim_strength", 0.72f);
+snapshots.SaveSlotB();
+
+snapshots.ToggleAB();
+var diffLines = snapshots.ExportDiffLines();
+snapshots.ResetToDefaults();
 ```
 
 ## Related Topics
