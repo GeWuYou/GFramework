@@ -24,12 +24,18 @@ public sealed class ActChoreography
     /// <summary>
     ///     获取或设置前摇时长（秒，必须为有限非负数，且与后摇时长之和不超过 <see cref="DurationSeconds" />）。
     /// </summary>
-    public double WindupSeconds { get; set; }
+    public double WindupSeconds
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     获取或设置后摇时长（秒，必须为有限非负数，且与前摇时长之和不超过 <see cref="DurationSeconds" />）。
     /// </summary>
-    public double RecoverySeconds { get; set; }
+    public double RecoverySeconds
+    {
+        get; set;
+    }
 
     /// <summary>
     ///     获取或设置该编排包含的打击节拍列表。

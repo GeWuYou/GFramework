@@ -207,6 +207,114 @@ public sealed class LayeredMeshDeformerTests
         });
     }
 
+    /// <summary>
+    ///     验证声明 <see cref="PortraitBlinkSpec.HeadLayerId" /> 的眨眼层自动继承目标头部图层的形变参数，
+    ///     确保闭眼网格随移动中的面部严格同步运动。
+    /// </summary>
+    [Test]
+    public void ResolveEffectiveDeformLayer_Should_InheritHeadMotionForBlinkLayer()
+    {
+        var head = new PortraitLayerSpec
+        {
+            Id = "head",
+            Kind = PortraitLayerKind.Part,
+            Role = "head",
+            Pin = new PortraitPinSpec(0.5f, 0.65f, 0.5f, 0.25f, 0.04f, 0.25f),
+            Motion = new PortraitMotionSpec { PendulumDeg = 4.0f, PeriodMult = 1 },
+            ParentPivot = new PortraitParentPivotSpec(0.5f, 0.8f, 2.0f, PeriodMult: 1),
+        };
+        var blink = new PortraitLayerSpec
+        {
+            Id = "blink",
+            Kind = PortraitLayerKind.Blink,
+            Blink = new PortraitBlinkSpec { HeadLayerId = "head", BlinkDurationSec = 0.16f, BlinkPhase = 0.5f },
+        };
+        var rig = new PortraitRigSpec { Layers = [head, blink] };
+
+        var effective = LayeredMeshDeformer.ResolveEffectiveDeformLayer(rig, blink);
+        var headPoint = LayeredMeshDeformer.EvaluatePoint(head, 0.55f, 0.35f, 0.25d);
+        var blinkPoint = LayeredMeshDeformer.EvaluatePoint(effective, 0.55f, 0.35f, 0.25d);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(Vector2.Distance(headPoint, new Vector2(0.55f, 0.35f)), Is.GreaterThan(1e-3f));
+            Assert.That(Vector2.Distance(blinkPoint, headPoint), Is.LessThan(1e-6f));
+        });
+    }
+
+    /// <summary>
+    ///     验证非正方形画布（<c>1024×1536</c>）上执行刚性摆动与父枢轴旋转时，像素空间边长保持刚体不变形。
+    /// </summary>
+    [Test]
+    public void EvaluatePoint_Should_PreserveRigidShapeOnNonSquareCanvas()
+    {
+        const float canvasWidth = 1024f;
+        const float canvasHeight = 1536f;
+        const float aspectRatio = canvasWidth / canvasHeight;
+
+        var layer = new PortraitLayerSpec
+        {
+            Id = "rigid_part",
+            Bounds = PortraitBounds.Full,
+            ParentPivot = new PortraitParentPivotSpec(0.5f, 0.5f, 18.0f, PeriodMult: 1),
+        };
+
+        var p0 = new Vector2(0.4f, 0.4f);
+        var p1 = new Vector2(0.6f, 0.4f);
+        var p2 = new Vector2(0.4f, 0.6f);
+
+        var r0 = LayeredMeshDeformer.EvaluatePoint(layer, p0.X, p0.Y, 0.25d, aspectRatio);
+        var r1 = LayeredMeshDeformer.EvaluatePoint(layer, p1.X, p1.Y, 0.25d, aspectRatio);
+        var r2 = LayeredMeshDeformer.EvaluatePoint(layer, p2.X, p2.Y, 0.25d, aspectRatio);
+
+        static float PixelDist(Vector2 a, Vector2 b) =>
+            Vector2.Distance(new Vector2(a.X * canvasWidth, a.Y * canvasHeight), new Vector2(b.X * canvasWidth, b.Y * canvasHeight));
+
+        var audit = LayeredMeshDeformer.AuditMeshIntegrity(layer, phases: 12, cols: 6, rows: 6, aspectRatio: aspectRatio);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(PixelDist(r0, r1), Is.EqualTo(PixelDist(p0, p1)).Within(1e-2f));
+            Assert.That(PixelDist(r0, r2), Is.EqualTo(PixelDist(p0, p2)).Within(1e-2f));
+            Assert.That(audit.IsValid, Is.True);
+            Assert.That(audit.MinEdgeStretch, Is.EqualTo(1f).Within(1e-3f));
+            Assert.That(audit.MaxEdgeStretch, Is.EqualTo(1f).Within(1e-3f));
+        });
+    }
+
+    /// <summary>
+    ///     验证高频 <see cref="PortraitChestBounceSpec.PeriodMult" />（如 <c>6</c>）在默认 <c>phases = 12</c> 下
+    ///     不会因混叠落于零点而漏检网格翻转。
+    /// </summary>
+    [Test]
+    public void AuditMeshIntegrity_Should_DetectFoldsOnHighFrequencyChestBounceWithDefaultPhases()
+    {
+        var layer = new PortraitLayerSpec
+        {
+            Id = "high_freq_chest",
+            Bounds = PortraitBounds.Full,
+            ChestBounce = new PortraitChestBounceSpec
+            {
+                Cx = 0.5f,
+                Cy = 0.5f,
+                Rx = 0.08f,
+                Ry = 0.06f,
+                BreathLift = 0.12f,
+                JiggleAmp = 0f,
+                BreathSwell = 0f,
+                PeriodMult = 6,
+            },
+        };
+
+        var audit = LayeredMeshDeformer.AuditMeshIntegrity(layer);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(audit.FlippedTriangles, Is.GreaterThan(0));
+            Assert.That(audit.IsValid, Is.False);
+        });
+    }
+
     private static PortraitLayerSpec CreateComplexLayer()
     {
         return new PortraitLayerSpec

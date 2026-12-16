@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using GFramework.Godot.Vfx.Shaders;
 using Godot;
 using GodotArray = Godot.Collections.Array;
@@ -17,16 +16,17 @@ namespace GFramework.Godot.Vfx.Portraits;
 /// </summary>
 public partial class GodotLayeredPortrait2D : Control
 {
+    private readonly PortraitStageController _controller = new();
     private readonly List<LayerBinding> _layers = [];
     private Node2D? _stage;
-    private double _phase;
 
     /// <summary>
     ///     获取或设置是否启用无障碍减少动态模式（启用时锁定在静态默认位姿并隐藏闭眼层）。
     /// </summary>
     public bool ReducedMotion
     {
-        get; set;
+        get => _controller.ReducedMotion;
+        set => _controller.ReducedMotion = value;
     }
 
     /// <summary>
@@ -34,7 +34,8 @@ public partial class GodotLayeredPortrait2D : Control
     /// </summary>
     public bool ShowStaticMaster
     {
-        get; set;
+        get => _controller.ShowStaticMaster;
+        set => _controller.ShowStaticMaster = value;
     }
 
     /// <summary>
@@ -42,7 +43,8 @@ public partial class GodotLayeredPortrait2D : Control
     /// </summary>
     public bool Paused
     {
-        get; set;
+        get => _controller.Paused;
+        set => _controller.Paused = value;
     }
 
     /// <summary>
@@ -51,29 +53,18 @@ public partial class GodotLayeredPortrait2D : Control
     /// <exception cref="ArgumentOutOfRangeException">赋予非有限数值时抛出。</exception>
     public double Phase
     {
-        get => _phase;
-        set
-        {
-            if (!double.IsFinite(value))
-            {
-                throw new ArgumentOutOfRangeException(nameof(value), "Phase must be a finite number.");
-            }
-
-            var wrapped = value - Math.Floor(value);
-            _phase = wrapped >= 1.0d ? 0.0d : wrapped;
-        }
+        get => _controller.Phase;
+        set => _controller.Phase = value;
     }
 
     /// <summary>
     ///     获取当前已装配的分层立绘骨架规范；未装配时为 <see langword="null" />。
     /// </summary>
-    public PortraitRigSpec? Rig
-    {
-        get; private set;
-    }
+    public PortraitRigSpec? Rig => _controller.Rig;
 
     /// <summary>
     ///     依据立绘骨架规范与图层纹理映射表重新构建所有 <see cref="Polygon2D" /> 网格节点，并立即求值首帧位姿。
+    ///     若任一图层纹理缺失或校验失败，则在销毁现有舞台前抛出异常，保证当前立绘不受破坏。
     /// </summary>
     /// <param name="spec">已定义的分层立绘骨架规范。</param>
     /// <param name="textures">按图层 <see cref="PortraitLayerSpec.Id" /> 或 <see cref="PortraitLayerSpec.TexturePath" /> 索引的纹理集合。</param>
@@ -81,30 +72,24 @@ public partial class GodotLayeredPortrait2D : Control
     /// <exception cref="KeyNotFoundException">任一图层无法在 <paramref name="textures" /> 中解析到非空纹理时抛出。</exception>
     public void Configure(PortraitRigSpec spec, IReadOnlyDictionary<string, Texture2D> textures)
     {
-        ArgumentNullException.ThrowIfNull(spec);
-        ArgumentNullException.ThrowIfNull(textures);
-        spec.Validate(nameof(spec));
+        var prepared = PortraitStageController.PrepareLayers(spec, textures);
 
         ClearStage();
 
         var stage = new Node2D { Name = "PortraitStage" };
         AddChild(stage);
         _stage = stage;
-        Rig = spec;
-        _phase = 0.0d;
+        _controller.CommitRig(spec);
 
-        var orderedLayers = spec.Layers.OrderBy(static layer => layer.ZDepth).ToArray();
-        for (var i = 0; i < orderedLayers.Length; i++)
+        for (var i = 0; i < prepared.Length; i++)
         {
-            var layer = orderedLayers[i];
-            var texture = ResolveLayerTexture(layer, textures);
-            var binding = CreateLayerBinding(spec, layer, texture);
+            var binding = CreateLayerBinding(spec, prepared[i]);
             stage.AddChild(binding.PolygonNode);
             _layers.Add(binding);
         }
 
         UpdateStageTransform();
-        ApplyPose(useStaticPose: ReducedMotion || ShowStaticMaster);
+        ApplyPose(useStaticPose: _controller.UseStaticPose);
     }
 
     /// <summary>
@@ -113,24 +98,12 @@ public partial class GodotLayeredPortrait2D : Control
     /// <param name="deltaSeconds">帧间隔时间（秒）。</param>
     public void Advance(double deltaSeconds)
     {
-        if (Rig is null || _layers.Count == 0)
+        if (_layers.Count == 0 || !_controller.TryAdvance(deltaSeconds, out var useStaticPose))
         {
             return;
         }
 
-        if (ReducedMotion || ShowStaticMaster)
-        {
-            _phase = 0.0d;
-            ApplyPose(useStaticPose: true);
-            return;
-        }
-
-        if (!Paused && double.IsFinite(deltaSeconds) && deltaSeconds != 0.0d)
-        {
-            Phase = _phase + (deltaSeconds / Rig.LoopDurationSeconds);
-        }
-
-        ApplyPose(useStaticPose: false);
+        ApplyPose(useStaticPose);
     }
 
     /// <inheritdoc />
@@ -173,31 +146,16 @@ public partial class GodotLayeredPortrait2D : Control
         }
 
         _stage = null;
-        Rig = null;
+        _controller.Clear();
     }
 
-    private static Texture2D ResolveLayerTexture(PortraitLayerSpec layer, IReadOnlyDictionary<string, Texture2D> textures)
+    private static LayerBinding CreateLayerBinding(
+        PortraitRigSpec rig,
+        PortraitStageController.PreparedLayer<Texture2D> prepared)
     {
-        if (textures.TryGetValue(layer.Id, out var byId) && byId is not null)
-        {
-            return byId;
-        }
-
-        if (layer.TexturePath is not null &&
-            textures.TryGetValue(layer.TexturePath, out var byPath) &&
-            byPath is not null)
-        {
-            return byPath;
-        }
-
-        throw new KeyNotFoundException(
-            $"Missing Texture2D for portrait layer '{layer.Id}' (texturePath: '{layer.TexturePath ?? "<none>"}').");
-    }
-
-    private static LayerBinding CreateLayerBinding(PortraitRigSpec rig, PortraitLayerSpec layer, Texture2D texture)
-    {
+        var layer = prepared.Spec;
         var restGrid = LayeredMeshDeformer.BuildRestGrid(layer.Bounds, rig.GridCols, rig.GridRows);
-        var texSize = texture.GetSize();
+        var texSize = prepared.Texture.GetSize();
         var vertexCount = restGrid.RestPositions.Length;
         var uvs = new Vector2[vertexCount];
         for (var i = 0; i < vertexCount; i++)
@@ -215,14 +173,15 @@ public partial class GodotLayeredPortrait2D : Control
         var polygonNode = new Polygon2D
         {
             Name = layer.Id,
-            Texture = texture,
+            Texture = prepared.Texture,
             UV = uvs,
             Polygons = polygons,
         };
 
-        var glintMaterial = ConfigureLayerMaterial(polygonNode, layer);
+        var glintMaterial = ConfigureLayerMaterial(polygonNode, layer, prepared.MaterialKind);
         return new LayerBinding(
             layer,
+            prepared.DeformSpec,
             restGrid,
             polygonNode,
             glintMaterial,
@@ -230,11 +189,18 @@ public partial class GodotLayeredPortrait2D : Control
             new Vector2[vertexCount]);
     }
 
-    private static ShaderMaterial? ConfigureLayerMaterial(Polygon2D polygonNode, PortraitLayerSpec layer)
+    private static ShaderMaterial? ConfigureLayerMaterial(
+        Polygon2D polygonNode,
+        PortraitLayerSpec layer,
+        PortraitStageController.LayerMaterialKind materialKind)
     {
-        if (layer.Glint is { } glint)
+        if (materialKind is PortraitStageController.LayerMaterialKind.Glint or
+            PortraitStageController.LayerMaterialKind.GlintAdditive &&
+            layer.Glint is { } glint)
         {
-            var glintMaterial = GodotVisualShaders.CreatePortraitGlintMaterial();
+            var glintMaterial = materialKind == PortraitStageController.LayerMaterialKind.GlintAdditive
+                ? GodotVisualShaders.CreatePortraitGlintAdditiveMaterial()
+                : GodotVisualShaders.CreatePortraitGlintMaterial();
             glintMaterial.SetShaderParameter("glint_strength", glint.Strength);
             glintMaterial.SetShaderParameter("glint_phase", 0f);
             glintMaterial.SetShaderParameter("glint_dark_boost", glint.DarkBoost);
@@ -245,7 +211,7 @@ public partial class GodotLayeredPortrait2D : Control
             return glintMaterial;
         }
 
-        if (layer.Kind == PortraitLayerKind.Glow)
+        if (materialKind == PortraitStageController.LayerMaterialKind.Additive)
         {
             polygonNode.Material = new CanvasItemMaterial
             {
@@ -263,19 +229,13 @@ public partial class GodotLayeredPortrait2D : Control
             return;
         }
 
-        var targetSize = Size;
-        if (targetSize.X <= 0f || targetSize.Y <= 0f)
-        {
-            _stage.Position = Vector2.Zero;
-            _stage.Scale = Vector2.One;
-            return;
-        }
-
-        var scale = MathF.Min(targetSize.X / Rig.CanvasWidth, targetSize.Y / Rig.CanvasHeight);
-        var fittedWidth = Rig.CanvasWidth * scale;
-        var fittedHeight = Rig.CanvasHeight * scale;
-        _stage.Scale = new Vector2(scale, scale);
-        _stage.Position = new Vector2((targetSize.X - fittedWidth) * 0.5f, (targetSize.Y - fittedHeight) * 0.5f);
+        var transform = PortraitStageController.ComputeStageFitTransform(
+            Size.X,
+            Size.Y,
+            Rig.CanvasWidth,
+            Rig.CanvasHeight);
+        _stage.Scale = new Vector2(transform.Scale, transform.Scale);
+        _stage.Position = new Vector2(transform.OffsetX, transform.OffsetY);
     }
 
     private void ApplyPose(bool useStaticPose)
@@ -287,6 +247,7 @@ public partial class GodotLayeredPortrait2D : Control
 
         var width = (float)Rig.CanvasWidth;
         var height = (float)Rig.CanvasHeight;
+        var aspectRatio = width / height;
 
         for (var i = 0; i < _layers.Count; i++)
         {
@@ -296,13 +257,18 @@ public partial class GodotLayeredPortrait2D : Control
                 continue;
             }
 
-            UpdateLayerGeometry(binding, width, height, useStaticPose);
+            UpdateLayerGeometry(binding, width, height, aspectRatio, useStaticPose);
             UpdateLayerModulate(binding, Rig.LoopDurationSeconds, useStaticPose);
             UpdateLayerGlint(binding, useStaticPose);
         }
     }
 
-    private void UpdateLayerGeometry(LayerBinding binding, float width, float height, bool useStaticPose)
+    private void UpdateLayerGeometry(
+        LayerBinding binding,
+        float width,
+        float height,
+        float aspectRatio,
+        bool useStaticPose)
     {
         var canvasVertices = binding.ScratchCanvas;
         if (useStaticPose)
@@ -316,7 +282,7 @@ public partial class GodotLayeredPortrait2D : Control
         else
         {
             var normalized = binding.ScratchNormalized;
-            LayeredMeshDeformer.EvaluateVertices(binding.Spec, binding.RestGrid, _phase, normalized);
+            LayeredMeshDeformer.EvaluateVertices(binding.DeformSpec, binding.RestGrid, Phase, normalized, aspectRatio);
             for (var i = 0; i < normalized.Length; i++)
             {
                 canvasVertices[i] = new Vector2(normalized[i].X * width, normalized[i].Y * height);
@@ -335,7 +301,7 @@ public partial class GodotLayeredPortrait2D : Control
         {
             alpha *= useStaticPose
                 ? 0f
-                : LayeredMeshDeformer.EvaluateBlinkAlpha(blink, _phase, loopDurationSeconds);
+                : LayeredMeshDeformer.EvaluateBlinkAlpha(blink, Phase, loopDurationSeconds);
         }
         else if (spec.Kind == PortraitLayerKind.Blink && useStaticPose)
         {
@@ -346,7 +312,7 @@ public partial class GodotLayeredPortrait2D : Control
         {
             alpha *= useStaticPose
                 ? pulse.MaxOpacity
-                : LayeredMeshDeformer.EvaluatePulseOpacity(pulse, _phase);
+                : LayeredMeshDeformer.EvaluatePulseOpacity(pulse, Phase);
         }
 
         var modulate = binding.PolygonNode.Modulate;
@@ -368,7 +334,7 @@ public partial class GodotLayeredPortrait2D : Control
             return;
         }
 
-        var glintPhase = (_phase * glint.PeriodMult) + glint.PhaseOffset;
+        var glintPhase = (Phase * glint.PeriodMult) + glint.PhaseOffset;
         glintPhase -= Math.Floor(glintPhase);
         binding.GlintMaterial.SetShaderParameter("glint_strength", glint.Strength);
         binding.GlintMaterial.SetShaderParameter("glint_phase", (float)glintPhase);
@@ -376,6 +342,7 @@ public partial class GodotLayeredPortrait2D : Control
 
     private sealed class LayerBinding(
         PortraitLayerSpec spec,
+        PortraitLayerSpec deformSpec,
         PortraitRestGrid restGrid,
         Polygon2D polygonNode,
         ShaderMaterial? glintMaterial,
@@ -383,6 +350,8 @@ public partial class GodotLayeredPortrait2D : Control
         Vector2[] scratchCanvas)
     {
         public PortraitLayerSpec Spec { get; } = spec;
+
+        public PortraitLayerSpec DeformSpec { get; } = deformSpec;
 
         public PortraitRestGrid RestGrid { get; } = restGrid;
 

@@ -105,11 +105,8 @@ public sealed class PortraitRigSpec
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < Layers.Count; i++)
         {
-            var layer = Layers[i];
-            if (layer is null)
-            {
-                throw new ArgumentException("PortraitRigSpec.Layers cannot contain null entries.", paramName);
-            }
+            var layer = Layers[i]
+                ?? throw new ArgumentException("PortraitRigSpec.Layers cannot contain null entries.", paramName);
 
             layer.Validate(paramName);
             if (!seenIds.Add(layer.Id))

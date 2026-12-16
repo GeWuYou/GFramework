@@ -66,16 +66,77 @@ public static class LayeredMeshDeformer
     }
 
     /// <summary>
+    ///     解析图层在骨架上下文中的有效形变规范：若眨眼层声明了 <see cref="PortraitBlinkSpec.HeadLayerId" />，
+    ///     自动继承对应头部图层的锚点与运动参数，确保闭眼叠层始终紧锁移动中的面部。
+    /// </summary>
+    /// <param name="rig">所属立绘骨架规范。</param>
+    /// <param name="layer">目标图层规范。</param>
+    /// <returns>可直接用于顶点形变求值的有效 <see cref="PortraitLayerSpec" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="rig" /> 或 <paramref name="layer" /> 为空时抛出。</exception>
+    public static PortraitLayerSpec ResolveEffectiveDeformLayer(PortraitRigSpec rig, PortraitLayerSpec layer)
+    {
+        ArgumentNullException.ThrowIfNull(rig);
+        ArgumentNullException.ThrowIfNull(layer);
+
+        if (layer.Kind != PortraitLayerKind.Blink ||
+            layer.Blink is not { HeadLayerId: { Length: > 0 } headLayerId })
+        {
+            return layer;
+        }
+
+        PortraitLayerSpec? headLayer = null;
+        for (var i = 0; i < rig.Layers.Count; i++)
+        {
+            if (string.Equals(rig.Layers[i].Id, headLayerId, StringComparison.Ordinal))
+            {
+                headLayer = rig.Layers[i];
+                break;
+            }
+        }
+
+        if (headLayer is null || ReferenceEquals(headLayer, layer))
+        {
+            return layer;
+        }
+
+        var hasOwnActiveSway = layer.Sway is { Amplitude: > 0f, Mode: not PortraitDeformMode.Rigid };
+        return new PortraitLayerSpec
+        {
+            Id = layer.Id,
+            TexturePath = layer.TexturePath,
+            Kind = layer.Kind,
+            Role = layer.Role,
+            Opacity = layer.Opacity,
+            ZDepth = layer.ZDepth,
+            Bounds = layer.Bounds,
+            Pin = layer.Pin ?? headLayer.Pin,
+            Sway = hasOwnActiveSway ? layer.Sway : headLayer.Sway,
+            Motion = layer.Motion ?? headLayer.Motion,
+            ParentPivot = layer.ParentPivot ?? headLayer.ParentPivot,
+            ChestBounce = layer.ChestBounce ?? headLayer.ChestBounce,
+            Blink = layer.Blink,
+            Pulse = layer.Pulse,
+            Glint = layer.Glint,
+        };
+    }
+
+    /// <summary>
     ///     在给定循环相位下求值单个归一化参考点经图层所有形变组件叠加后的归一化坐标。
     /// </summary>
     /// <param name="layer">目标图层规范。</param>
     /// <param name="nx">参考点归一化 X 坐标。</param>
     /// <param name="ny">参考点归一化 Y 坐标。</param>
     /// <param name="phase">动画循环相位（自动归一化至 <c>[0, 1)</c>，保证 <c>0</c> 与 <c>1</c> 无缝衔接）。</param>
+    /// <param name="aspectRatio">画布宽高比（<c>CanvasWidth / CanvasHeight</c>，默认 <c>1.0</c>，用于防止非正方形画布旋转剪切变形）。</param>
     /// <returns>形变后的归一化二维坐标。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="layer" /> 为空时抛出。</exception>
-    /// <exception cref="ArgumentOutOfRangeException">坐标或相位非有限数时抛出。</exception>
-    public static Vector2 EvaluatePoint(PortraitLayerSpec layer, float nx, float ny, double phase)
+    /// <exception cref="ArgumentOutOfRangeException">坐标、相位或宽高比非法时抛出。</exception>
+    public static Vector2 EvaluatePoint(
+        PortraitLayerSpec layer,
+        float nx,
+        float ny,
+        double phase,
+        float aspectRatio = 1f)
     {
         ArgumentNullException.ThrowIfNull(layer);
         if (!float.IsFinite(nx) || !float.IsFinite(ny))
@@ -86,6 +147,11 @@ public static class LayeredMeshDeformer
         if (!double.IsFinite(phase))
         {
             throw new ArgumentOutOfRangeException(nameof(phase), "Phase must be a finite number.");
+        }
+
+        if (!float.IsFinite(aspectRatio) || aspectRatio <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(aspectRatio), "Aspect ratio must be finite and > 0.");
         }
 
         var p = WrapPhase(phase);
@@ -99,12 +165,12 @@ public static class LayeredMeshDeformer
 
         if (layer.Motion is { } motion)
         {
-            pos = ApplyMotion(pos, motion, in frame, p);
+            pos = ApplyMotion(pos, motion, in frame, p, aspectRatio);
         }
 
         if (layer.ParentPivot is { } parentPivot)
         {
-            pos = ApplyParentPivot(pos, parentPivot, p);
+            pos = ApplyParentPivot(pos, parentPivot, p, aspectRatio);
         }
 
         if (layer.ChestBounce is { } chestBounce)
@@ -122,13 +188,15 @@ public static class LayeredMeshDeformer
     /// <param name="restGrid">图层静态参考网格。</param>
     /// <param name="phase">动画循环相位。</param>
     /// <param name="destination">接收形变顶点的目标切片（长度不得小于参考顶点数）。</param>
+    /// <param name="aspectRatio">画布宽高比（<c>CanvasWidth / CanvasHeight</c>，默认 <c>1.0</c>）。</param>
     /// <exception cref="ArgumentNullException"><paramref name="layer" /> 或 <paramref name="restGrid" /> 为空时抛出。</exception>
     /// <exception cref="ArgumentException"><paramref name="destination" /> 长度不足时抛出。</exception>
     public static void EvaluateVertices(
         PortraitLayerSpec layer,
         PortraitRestGrid restGrid,
         double phase,
-        Span<Vector2> destination)
+        Span<Vector2> destination,
+        float aspectRatio = 1f)
     {
         ArgumentNullException.ThrowIfNull(layer);
         ArgumentNullException.ThrowIfNull(restGrid);
@@ -140,7 +208,7 @@ public static class LayeredMeshDeformer
 
         for (var i = 0; i < rest.Length; i++)
         {
-            destination[i] = EvaluatePoint(layer, rest[i].X, rest[i].Y, phase);
+            destination[i] = EvaluatePoint(layer, rest[i].X, rest[i].Y, phase, aspectRatio);
         }
     }
 
@@ -205,20 +273,23 @@ public static class LayeredMeshDeformer
     }
 
     /// <summary>
-    ///     对图层在完整循环的多个相位上执行网格拓扑与拉伸审计，检测三角形翻转与超限拉伸。
+    ///     对图层在完整循环的多个相位上执行网格拓扑与拉伸审计，检测三角形翻转与超限拉伸；
+    ///     自动依据图层最高谐波倍频扩增采样点数以避免高频形变周期混叠漏检。
     /// </summary>
     /// <param name="layer">待审计图层规范。</param>
-    /// <param name="phases">均匀采样相位数（必须 <c>&gt;= 1</c>，默认 <c>12</c>）。</param>
+    /// <param name="phases">基础均匀采样相位数（必须 <c>&gt;= 1</c>，默认 <c>12</c>）。</param>
     /// <param name="cols">审计网格列数（范围 <c>[2, 32]</c>，默认 <c>12</c>）。</param>
     /// <param name="rows">审计网格行数（范围 <c>[2, 32]</c>，默认 <c>12</c>）。</param>
+    /// <param name="aspectRatio">画布宽高比（<c>CanvasWidth / CanvasHeight</c>，默认 <c>1.0</c>）。</param>
     /// <returns>包含翻转计数、最小/最大边长拉伸比与综合合法结论的 <see cref="PortraitMeshAuditResult" />。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="layer" /> 为空时抛出。</exception>
-    /// <exception cref="ArgumentOutOfRangeException">相位数或网格行列数越界时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">相位数、网格行列数或宽高比越界时抛出。</exception>
     public static PortraitMeshAuditResult AuditMeshIntegrity(
         PortraitLayerSpec layer,
         int phases = 12,
         int cols = 12,
-        int rows = 12)
+        int rows = 12,
+        float aspectRatio = 1f)
     {
         ArgumentNullException.ThrowIfNull(layer);
         if (phases < 1)
@@ -226,17 +297,23 @@ public static class LayeredMeshDeformer
             throw new ArgumentOutOfRangeException(nameof(phases), "Audit phases count must be >= 1.");
         }
 
+        if (!float.IsFinite(aspectRatio) || aspectRatio <= 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(aspectRatio), "Aspect ratio must be finite and > 0.");
+        }
+
         var restGrid = BuildRestGrid(layer.Bounds, cols, rows);
         var deformed = new Vector2[restGrid.RestPositions.Length];
         var flippedTriangles = 0;
         var minStretch = float.PositiveInfinity;
         var maxStretch = 0f;
+        var effectivePhases = Math.Max(phases, ComputeMaxHarmonicMultiplier(layer) * 8);
 
-        for (var step = 0; step < phases; step++)
+        for (var step = 0; step < effectivePhases; step++)
         {
-            var phase = (double)step / phases;
-            EvaluateVertices(layer, restGrid, phase, deformed);
-            AuditPhaseTriangles(restGrid, deformed, ref flippedTriangles, ref minStretch, ref maxStretch);
+            var phase = (double)step / effectivePhases;
+            EvaluateVertices(layer, restGrid, phase, deformed, aspectRatio);
+            AuditPhaseTriangles(restGrid, deformed, aspectRatio, ref flippedTriangles, ref minStretch, ref maxStretch);
         }
 
         if (float.IsPositiveInfinity(minStretch))
@@ -274,7 +351,8 @@ public static class LayeredMeshDeformer
             throw new ArgumentOutOfRangeException(nameof(canvasWidth), "CanvasWidth and CanvasHeight must be positive.");
         }
 
-        var deformed = EvaluatePoint(layer, nx, ny, phase);
+        var aspectRatio = (float)canvasWidth / canvasHeight;
+        var deformed = EvaluatePoint(layer, nx, ny, phase, aspectRatio);
         var dxPx = (deformed.X - nx) * canvasWidth;
         var dyPx = (deformed.Y - ny) * canvasHeight;
         return MathF.Sqrt((dxPx * dxPx) + (dyPx * dyPx));
@@ -430,7 +508,12 @@ public static class LayeredMeshDeformer
         return (primary + (secondaryWeight * secondary)) / (1f + secondaryWeight);
     }
 
-    private static Vector2 ApplyMotion(Vector2 pos, PortraitMotionSpec motion, in PinFrame frame, double wrappedPhase)
+    private static Vector2 ApplyMotion(
+        Vector2 pos,
+        PortraitMotionSpec motion,
+        in PinFrame frame,
+        double wrappedPhase,
+        float aspectRatio)
     {
         var angle = TwoPi * ((wrappedPhase * motion.PeriodMult) + motion.PhaseOffset);
         var wave = MathF.Sin((float)angle);
@@ -439,7 +522,7 @@ public static class LayeredMeshDeformer
         if (motion.PendulumDeg != 0f)
         {
             var rotRad = motion.PendulumDeg * DegToRad * wave * frame.PinWeight;
-            result = RotateAround(result, frame.Root, rotRad);
+            result = RotateAround(result, frame.Root, rotRad, aspectRatio);
         }
 
         if (motion.FloatEnabled)
@@ -450,7 +533,11 @@ public static class LayeredMeshDeformer
         return result;
     }
 
-    private static Vector2 ApplyParentPivot(Vector2 pos, PortraitParentPivotSpec parentPivot, double wrappedPhase)
+    private static Vector2 ApplyParentPivot(
+        Vector2 pos,
+        PortraitParentPivotSpec parentPivot,
+        double wrappedPhase,
+        float aspectRatio)
     {
         if (parentPivot.PendulumDeg == 0f)
         {
@@ -459,7 +546,7 @@ public static class LayeredMeshDeformer
 
         var angle = TwoPi * ((wrappedPhase * parentPivot.PeriodMult) + parentPivot.PhaseOffset);
         var rotRad = parentPivot.PendulumDeg * DegToRad * MathF.Sin((float)angle);
-        return RotateAround(pos, new Vector2(parentPivot.X, parentPivot.Y), rotRad);
+        return RotateAround(pos, new Vector2(parentPivot.X, parentPivot.Y), rotRad, aspectRatio);
     }
 
     private static Vector2 ApplyChestBounce(
@@ -495,9 +582,38 @@ public static class LayeredMeshDeformer
         return new Vector2(outX, outY);
     }
 
+    private static int ComputeMaxHarmonicMultiplier(PortraitLayerSpec layer)
+    {
+        var maxMultiplier = 1;
+        if (layer.Sway is { Amplitude: > 0f, Mode: not PortraitDeformMode.Rigid } sway)
+        {
+            var swayHarmonic = sway.Irregularity > 0f ? 2 : 1;
+            maxMultiplier = Math.Max(maxMultiplier, sway.PeriodMult * swayHarmonic);
+        }
+
+        if (layer.Motion is { } motion && (motion.PendulumDeg != 0f || motion.FloatEnabled))
+        {
+            maxMultiplier = Math.Max(maxMultiplier, motion.PeriodMult);
+        }
+
+        if (layer.ParentPivot is { PendulumDeg: not 0f } parentPivot)
+        {
+            maxMultiplier = Math.Max(maxMultiplier, parentPivot.PeriodMult);
+        }
+
+        if (layer.ChestBounce is { } chestBounce)
+        {
+            var chestHarmonic = chestBounce.JiggleAmp != 0f ? 2 : 1;
+            maxMultiplier = Math.Max(maxMultiplier, chestBounce.PeriodMult * chestHarmonic);
+        }
+
+        return maxMultiplier;
+    }
+
     private static void AuditPhaseTriangles(
         PortraitRestGrid restGrid,
         Vector2[] deformed,
+        float aspectRatio,
         ref int flippedTriangles,
         ref float minStretch,
         ref float maxStretch)
@@ -511,19 +627,27 @@ public static class LayeredMeshDeformer
             var i1 = indices[i + 1];
             var i2 = indices[i + 2];
 
-            var a = deformed[i0];
-            var b = deformed[i1];
-            var c = deformed[i2];
+            var a = ScaleAspect(deformed[i0], aspectRatio);
+            var b = ScaleAspect(deformed[i1], aspectRatio);
+            var c = ScaleAspect(deformed[i2], aspectRatio);
             var signedArea2 = ((b.X - a.X) * (c.Y - a.Y)) - ((b.Y - a.Y) * (c.X - a.X));
             if (signedArea2 <= 0f || !float.IsFinite(signedArea2))
             {
                 flippedTriangles++;
             }
 
-            AccumulateEdgeStretch(rest[i0], rest[i1], a, b, ref minStretch, ref maxStretch);
-            AccumulateEdgeStretch(rest[i1], rest[i2], b, c, ref minStretch, ref maxStretch);
-            AccumulateEdgeStretch(rest[i2], rest[i0], c, a, ref minStretch, ref maxStretch);
+            var ra = ScaleAspect(rest[i0], aspectRatio);
+            var rb = ScaleAspect(rest[i1], aspectRatio);
+            var rc = ScaleAspect(rest[i2], aspectRatio);
+            AccumulateEdgeStretch(ra, rb, a, b, ref minStretch, ref maxStretch);
+            AccumulateEdgeStretch(rb, rc, b, c, ref minStretch, ref maxStretch);
+            AccumulateEdgeStretch(rc, ra, c, a, ref minStretch, ref maxStretch);
         }
+    }
+
+    private static Vector2 ScaleAspect(Vector2 point, float aspectRatio)
+    {
+        return new Vector2(point.X * aspectRatio, point.Y);
     }
 
     private static void AccumulateEdgeStretch(
@@ -552,14 +676,14 @@ public static class LayeredMeshDeformer
         }
     }
 
-    private static Vector2 RotateAround(Vector2 point, Vector2 pivot, float radians)
+    private static Vector2 RotateAround(Vector2 point, Vector2 pivot, float radians, float aspectRatio)
     {
         var cos = MathF.Cos(radians);
         var sin = MathF.Sin(radians);
-        var rx = point.X - pivot.X;
+        var rx = (point.X - pivot.X) * aspectRatio;
         var ry = point.Y - pivot.Y;
         return new Vector2(
-            pivot.X + (rx * cos) - (ry * sin),
+            pivot.X + (((rx * cos) - (ry * sin)) / aspectRatio),
             pivot.Y + (rx * sin) + (ry * cos));
     }
 

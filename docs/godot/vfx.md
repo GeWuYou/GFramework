@@ -126,7 +126,9 @@ var portrait = new GodotLayeredPortrait2D
 };
 portrait.Configure(rigSpec, textures);
 
-// Advance portrait phase in _Process or deterministic preview stepping
+// When added to the scene tree, GodotLayeredPortrait2D._Process advances playback automatically.
+// For deterministic or manual stepping, disable automatic _Process first:
+portrait.SetProcess(false);
 portrait.Advance(delta);
 var currentPhase = portrait.Phase;
 ```

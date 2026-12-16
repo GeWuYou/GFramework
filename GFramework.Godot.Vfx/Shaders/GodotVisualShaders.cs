@@ -248,6 +248,47 @@ public static class GodotVisualShaders
         """;
 
     /// <summary>
+    ///     立绘斜向高光扫光着色器源码（加法混合变体，适用于 <c>Glow</c> 自发光层叠加扫光，兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string PortraitGlintAdditiveShaderCode = """
+        shader_type canvas_item;
+        render_mode blend_add, unshaded;
+
+        uniform float glint_strength : hint_range(0.0, 2.0) = 0.0;
+        uniform float glint_phase = 0.0;
+        uniform float glint_dark_boost : hint_range(0.0, 1.0) = 0.25;
+        uniform vec2 glint_dir = vec2(0.75, 0.66);
+        uniform float glint_sweep_start = -0.25;
+        uniform float glint_sweep_span = 1.5;
+        uniform vec4 warm_tint : source_color = vec4(1.0, 0.93, 0.72, 1.0);
+        uniform vec4 cool_tint : source_color = vec4(0.76, 0.97, 1.0, 1.0);
+
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
+        void fragment() {
+            vec4 tex = texture(TEXTURE, UV);
+            vec3 col = tex.rgb * v_modulate.rgb;
+            if (glint_strength > 0.001) {
+                float diag = dot(UV, glint_dir);
+                float sweep = glint_sweep_start + fract(glint_phase) * glint_sweep_span;
+                float delta = (diag - sweep) * 14.0;
+                float band = exp(-(delta * delta));
+                float luma = dot(col, vec3(0.299, 0.587, 0.114));
+                float hi = max(smoothstep(0.45, 0.92, luma), glint_dark_boost * smoothstep(0.04, 0.30, luma));
+                float cool_ratio = smoothstep(-0.04, 0.14, col.b - col.r);
+                vec3 tint = mix(warm_tint.rgb, cool_tint.rgb, cool_ratio);
+                col += tint * band * hi * glint_strength * 1.35;
+            }
+
+            COLOR = vec4(col, tex.a * v_modulate.a);
+        }
+        """;
+
+    /// <summary>
     ///     创建配置好 GPU 阵营染色、环境色调、边缘轮廓光与受击闪白着色器的 <see cref="ShaderMaterial" />。
     /// </summary>
     /// <returns>新的 <see cref="ShaderMaterial" /> 实例（调用方可在 Godot 节点上覆写各项 uniform）。</returns>
@@ -299,6 +340,15 @@ public static class GodotVisualShaders
     public static ShaderMaterial CreatePortraitGlintMaterial()
     {
         return CreateMaterialFromCode(PortraitGlintShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好立绘斜向高光扫光加法混合着色器（<c>blend_add, unshaded</c>）的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreatePortraitGlintAdditiveMaterial()
+    {
+        return CreateMaterialFromCode(PortraitGlintAdditiveShaderCode);
     }
 
     private static ShaderMaterial CreateMaterialFromCode(string code)

@@ -126,7 +126,9 @@ var portrait = new GodotLayeredPortrait2D
 };
 portrait.Configure(rigSpec, textures);
 
-// 在 _Process 或确定性预览步进中推进立绘相位
+// 加入场景树后，GodotLayeredPortrait2D._Process 会自动推进播放；
+// 如需在预览工具中进行确定性手动步进，请先关闭自动 _Process：
+portrait.SetProcess(false);
 portrait.Advance(delta);
 var currentPhase = portrait.Phase;
 ```

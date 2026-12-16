@@ -21,6 +21,7 @@ public sealed partial class GodotVisualShadersTests
         GodotVisualShaders.SteppedNormalMetallicShaderCode,
         GodotVisualShaders.DualBufferPaletteFxShaderCode,
         GodotVisualShaders.PortraitGlintShaderCode,
+        GodotVisualShaders.PortraitGlintAdditiveShaderCode,
     ];
 
     /// <summary>
@@ -39,7 +40,7 @@ public sealed partial class GodotVisualShadersTests
                 Assert.That(code, Does.Not.Contain("texture(TEXTURE, UV) * COLOR"));
                 Assert.That(CountOccurrences(code, "texture(TEXTURE, UV)"), Is.EqualTo(1));
 
-                foreach (Match match in SmoothstepLiteralPattern().Matches(code))
+                foreach (Match match in SmoothstepLiteralPattern.Matches(code))
                 {
                     var low = double.Parse(match.Groups["low"].Value, CultureInfo.InvariantCulture);
                     var high = double.Parse(match.Groups["high"].Value, CultureInfo.InvariantCulture);
@@ -104,7 +105,8 @@ public sealed partial class GodotVisualShadersTests
     public void PortraitGlintShaderCode_Should_ExposeExpectedUniformsAndAscendingSmoothsteps()
     {
         var code = GodotVisualShaders.PortraitGlintShaderCode;
-        var smoothstepMatches = SmoothstepLiteralPattern().Matches(code);
+        var additiveCode = GodotVisualShaders.PortraitGlintAdditiveShaderCode;
+        var smoothstepMatches = SmoothstepLiteralPattern.Matches(code);
 
         Assert.Multiple(() =>
         {
@@ -120,6 +122,8 @@ public sealed partial class GodotVisualShadersTests
             Assert.That(code, Does.Contain("smoothstep(0.04, 0.30, luma)"));
             Assert.That(code, Does.Contain("smoothstep(-0.04, 0.14, col.b - col.r)"));
             Assert.That(smoothstepMatches, Has.Count.EqualTo(3));
+            Assert.That(additiveCode, Does.Contain("render_mode blend_add, unshaded;"));
+            Assert.That(additiveCode, Does.Contain("uniform float glint_strength : hint_range(0.0, 2.0) = 0.0;"));
         });
     }
 
@@ -140,5 +144,8 @@ public sealed partial class GodotVisualShadersTests
         @"smoothstep\(\s*(?<low>-?\d+(?:\.\d+)?)\s*,\s*(?<high>-?\d+(?:\.\d+)?)\s*,",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture,
         matchTimeoutMilliseconds: 1000)]
-    private static partial Regex SmoothstepLiteralPattern();
+    private static partial Regex SmoothstepLiteralPattern
+    {
+        get;
+    }
 }

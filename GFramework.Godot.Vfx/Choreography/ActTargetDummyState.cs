@@ -72,17 +72,26 @@ public sealed class ActTargetDummyState
     /// <summary>
     ///     获取当前弹簧摆动角度（弧度，正负方向与受击冲量符号一致）。
     /// </summary>
-    public float SwayRadians { get; private set; }
+    public float SwayRadians
+    {
+        get; private set;
+    }
 
     /// <summary>
     ///     获取当前击退位移偏移量（正负方向与受击冲量符号一致）。
     /// </summary>
-    public float KnockbackOffset { get; private set; }
+    public float KnockbackOffset
+    {
+        get; private set;
+    }
 
     /// <summary>
     ///     获取当前受击闪白强度（<c>[0, 1]</c>）。
     /// </summary>
-    public float FlashAmount { get; private set; }
+    public float FlashAmount
+    {
+        get; private set;
+    }
 
     /// <summary>
     ///     获取靶桩当前是否完全静止且无残留闪白。
