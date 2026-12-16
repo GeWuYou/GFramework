@@ -7,7 +7,8 @@ namespace GFramework.Godot.Vfx.Shaders;
 
 /// <summary>
 ///     内置 <c>gl_compatibility</c> 安全的 2D <c>canvas_item</c> 着色器源码与材质工厂：
-///     覆盖 GPU 阵营/环境色调 + 边缘轮廓高光 + 受击闪白、双层加法自发光（<c>blend_add</c>）以及三通道遮罩调色板替换。
+///     覆盖阵营/环境染色与受击闪白、双层加法自发光（<c>blend_add</c>）、三通道遮罩调色板替换、
+///     阶梯漫反射法线金属高光、双缓冲调色板渐变特效以及立绘斜向扫光。
 /// </summary>
 public static class GodotVisualShaders
 {
@@ -115,6 +116,138 @@ public static class GodotVisualShaders
         """;
 
     /// <summary>
+    ///     阶梯漫反射法线与 Blinn-Phong 金属高光着色器源码：支持法线贴图、金属度贴图、白模灰度检视与受击闪白（兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string SteppedNormalMetallicShaderCode = """
+        shader_type canvas_item;
+
+        uniform sampler2D normal_map : hint_normal;
+        uniform sampler2D metallic_map;
+        uniform bool use_normal_map = false;
+        uniform bool use_metallic_map = false;
+        uniform vec3 light_dir = vec3(-0.55, -0.55, 0.63);
+        uniform vec4 light_color : source_color = vec4(1.0, 0.96, 0.90, 1.0);
+        uniform vec4 ambient_color : source_color = vec4(0.24, 0.27, 0.34, 1.0);
+        uniform float diffuse_steps : hint_range(0.0, 12.0) = 4.0;
+        uniform float normal_strength : hint_range(0.0, 2.0) = 1.0;
+        uniform float specular_strength : hint_range(0.0, 2.0) = 0.75;
+        uniform float shininess : hint_range(2.0, 64.0) = 18.0;
+        uniform float clay_mode : hint_range(0.0, 1.0) = 0.0;
+        uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+        uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
+
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
+        void fragment() {
+            vec4 tex = texture(TEXTURE, UV);
+            vec3 base_albedo = tex.rgb * v_modulate.rgb;
+            vec3 albedo = base_albedo;
+            if (clay_mode > 0.0) {
+                albedo = mix(base_albedo, vec3(0.68), clay_mode);
+            }
+
+            vec3 n = vec3(0.0, 0.0, 1.0);
+            if (use_normal_map) {
+                n = normalize(mix(vec3(0.0, 0.0, 1.0), texture(normal_map, UV).rgb * 2.0 - 1.0, normal_strength));
+            }
+
+            vec3 l = normalize(light_dir);
+            float ndotl = max(dot(n, l), 0.0);
+            if (diffuse_steps >= 1.0) {
+                ndotl = floor(ndotl * diffuse_steps + 0.5) / diffuse_steps;
+            }
+
+            float metallic = 1.0;
+            if (use_metallic_map) {
+                metallic = clamp(texture(metallic_map, UV).r, 0.0, 1.0);
+            }
+
+            vec3 half_vec = normalize(l + vec3(0.0, 0.0, 1.0));
+            float spec = pow(max(dot(n, half_vec), 0.0), shininess) * specular_strength * metallic;
+            vec3 lit = albedo * (ambient_color.rgb + light_color.rgb * ndotl) + light_color.rgb * spec;
+            vec3 final_rgb = mix(lit, flash_color.rgb, flash_amount);
+            COLOR = vec4(final_rgb, tex.a * v_modulate.a);
+        }
+        """;
+
+    /// <summary>
+    ///     双缓冲亮度调色板重映射与附加辉光特效着色器源码：支持最近邻 1D 渐变映射、亮度辉光与受击闪白（兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string DualBufferPaletteFxShaderCode = """
+        shader_type canvas_item;
+
+        uniform sampler2D palette_ramp : filter_nearest;
+        uniform bool use_palette_ramp = false;
+        uniform vec4 glow_color : source_color = vec4(1.0, 0.85, 0.45, 1.0);
+        uniform float glow_strength : hint_range(0.0, 3.0) = 0.0;
+        uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
+        uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
+        void fragment() {
+            vec4 tex = texture(TEXTURE, UV);
+            float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
+            vec3 mapped = tex.rgb;
+            if (use_palette_ramp) {
+                mapped = texture(palette_ramp, vec2(clamp(luma, 0.0, 1.0), 0.5)).rgb;
+            }
+
+            vec3 shaded = (mapped + glow_color.rgb * luma * glow_strength) * v_modulate.rgb;
+            vec3 final_rgb = mix(shaded, flash_color.rgb, flash_amount);
+            COLOR = vec4(final_rgb, tex.a * v_modulate.a);
+        }
+        """;
+
+    /// <summary>
+    ///     立绘斜向高光扫光着色器源码：结合高光亮度权重、暗部微光补偿与冷暖色温自适应混合（兼容 <c>gl_compatibility</c>）。
+    /// </summary>
+    public const string PortraitGlintShaderCode = """
+        shader_type canvas_item;
+
+        uniform float glint_strength : hint_range(0.0, 2.0) = 0.0;
+        uniform float glint_phase = 0.0;
+        uniform float glint_dark_boost : hint_range(0.0, 1.0) = 0.25;
+        uniform vec2 glint_dir = vec2(0.75, 0.66);
+        uniform float glint_sweep_start = -0.25;
+        uniform float glint_sweep_span = 1.5;
+        uniform vec4 warm_tint : source_color = vec4(1.0, 0.93, 0.72, 1.0);
+        uniform vec4 cool_tint : source_color = vec4(0.76, 0.97, 1.0, 1.0);
+
+        varying vec4 v_modulate;
+
+        void vertex() {
+            v_modulate = COLOR;
+        }
+
+        void fragment() {
+            vec4 tex = texture(TEXTURE, UV);
+            vec3 col = tex.rgb * v_modulate.rgb;
+            if (glint_strength > 0.001) {
+                float diag = dot(UV, glint_dir);
+                float sweep = glint_sweep_start + fract(glint_phase) * glint_sweep_span;
+                float delta = (diag - sweep) * 14.0;
+                float band = exp(-(delta * delta));
+                float luma = dot(col, vec3(0.299, 0.587, 0.114));
+                float hi = max(smoothstep(0.45, 0.92, luma), glint_dark_boost * smoothstep(0.04, 0.30, luma));
+                float cool_ratio = smoothstep(-0.04, 0.14, col.b - col.r);
+                vec3 tint = mix(warm_tint.rgb, cool_tint.rgb, cool_ratio);
+                col += tint * band * hi * glint_strength * 1.35;
+            }
+
+            COLOR = vec4(col, tex.a * v_modulate.a);
+        }
+        """;
+
+    /// <summary>
     ///     创建配置好 GPU 阵营染色、环境色调、边缘轮廓光与受击闪白着色器的 <see cref="ShaderMaterial" />。
     /// </summary>
     /// <returns>新的 <see cref="ShaderMaterial" /> 实例（调用方可在 Godot 节点上覆写各项 uniform）。</returns>
@@ -139,6 +272,33 @@ public static class GodotVisualShaders
     public static ShaderMaterial CreatePaletteMaskMaterial()
     {
         return CreateMaterialFromCode(PaletteMaskSwapShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好阶梯漫反射法线与 Blinn-Phong 金属高光着色器的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreateSteppedNormalMetallicMaterial()
+    {
+        return CreateMaterialFromCode(SteppedNormalMetallicShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好双缓冲亮度调色板重映射与附加辉光特效着色器的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreateDualBufferPaletteFxMaterial()
+    {
+        return CreateMaterialFromCode(DualBufferPaletteFxShaderCode);
+    }
+
+    /// <summary>
+    ///     创建配置好立绘斜向高光扫光着色器的 <see cref="ShaderMaterial" />。
+    /// </summary>
+    /// <returns>新的 <see cref="ShaderMaterial" /> 实例。</returns>
+    public static ShaderMaterial CreatePortraitGlintMaterial()
+    {
+        return CreateMaterialFromCode(PortraitGlintShaderCode);
     }
 
     private static ShaderMaterial CreateMaterialFromCode(string code)
