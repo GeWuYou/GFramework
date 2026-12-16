@@ -27,7 +27,19 @@ public sealed class ActTimingAndTargetDummyTests
             WindupSeconds = 0.25d,
             RecoverySeconds = 0.35d,
         };
-        Assert.DoesNotThrow(() => validExactBoundary.Validate());
+        var validDecimalRoundingBoundary = new ActChoreography
+        {
+            ActId = "quick_slash",
+            DurationSeconds = 0.3d,
+            WindupSeconds = 0.1d,
+            RecoverySeconds = 0.2d,
+        };
+        Assert.Multiple(() =>
+        {
+            Assert.DoesNotThrow(() => validExactBoundary.Validate());
+            Assert.DoesNotThrow(() => validDecimalRoundingBoundary.Validate());
+            Assert.That(validDecimalRoundingBoundary.GetTimingSummary().DurationSeconds, Is.EqualTo(0.3d).Within(1e-9d));
+        });
 
         var negativeWindup = new ActChoreography
         {

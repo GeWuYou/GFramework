@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -275,16 +276,16 @@ public static class LayeredMeshDeformer
 
     /// <summary>
     ///     对图层在完整循环的多个相位上执行网格拓扑与拉伸审计，检测三角形翻转与超限拉伸；
-    ///     自动依据图层最高谐波倍频扩增采样点数以避免高频形变周期混叠漏检。
+    ///     自动依据图层最高活跃谐波倍频扩增采样点数以避免高频形变周期混叠漏检，并在进入循环前拒绝超过 <c>512</c> 采样上限的请求。
     /// </summary>
-    /// <param name="layer">待审计图层规范。</param>
-    /// <param name="phases">基础均匀采样相位数（必须 <c>&gt;= 1</c>，默认 <c>12</c>）。</param>
+    /// <param name="layer">待审计图层规范；其活跃形变最高谐波倍频对应的所需采样数（<c>maxHarmonicMultiplier * 8</c>）不得超过 <c>512</c>。</param>
+    /// <param name="phases">基础均匀采样相位数（范围 <c>[1, 512]</c>，默认 <c>12</c>）。</param>
     /// <param name="cols">审计网格列数（范围 <c>[2, 32]</c>，默认 <c>12</c>）。</param>
     /// <param name="rows">审计网格行数（范围 <c>[2, 32]</c>，默认 <c>12</c>）。</param>
     /// <param name="aspectRatio">画布宽高比（<c>CanvasWidth / CanvasHeight</c>，默认 <c>1.0</c>）。</param>
     /// <returns>包含翻转计数、最小/最大边长拉伸比与综合合法结论的 <see cref="PortraitMeshAuditResult" />。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="layer" /> 为空时抛出。</exception>
-    /// <exception cref="ArgumentOutOfRangeException">相位数、网格行列数或宽高比越界时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">相位数超出 <c>[1, 512]</c>、图层活跃谐波所需采样数超过 <c>512</c>、网格行列数或宽高比越界时抛出。</exception>
     public static PortraitMeshAuditResult AuditMeshIntegrity(
         PortraitLayerSpec layer,
         int phases = 12,
@@ -297,7 +298,7 @@ public static class LayeredMeshDeformer
         {
             throw new ArgumentOutOfRangeException(
                 nameof(phases),
-                $"Audit phases count must lie within [1, {MaxSupportedAuditPhases}].");
+                string.Create(CultureInfo.InvariantCulture, $"Audit phases count must lie within [1, {MaxSupportedAuditPhases}]."));
         }
 
         if (!float.IsFinite(aspectRatio) || aspectRatio <= 0f)
@@ -310,7 +311,9 @@ public static class LayeredMeshDeformer
         {
             throw new ArgumentOutOfRangeException(
                 nameof(layer),
-                $"Layer harmonic frequency requires {requiredPhases} audit phases, exceeding the maximum supported limit of {MaxSupportedAuditPhases}.");
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Layer harmonic frequency requires {requiredPhases} audit phases, exceeding the maximum supported limit of {MaxSupportedAuditPhases}."));
         }
 
         var restGrid = BuildRestGrid(layer.Bounds, cols, rows);

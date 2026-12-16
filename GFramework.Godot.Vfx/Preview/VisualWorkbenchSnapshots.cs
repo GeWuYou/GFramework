@@ -216,7 +216,7 @@ public sealed class VisualWorkbenchSnapshots
 
     /// <summary>
     ///     导出所有当前值相对已登记默认值偏差超过 <c>1e-6</c>（以及无默认值的自定义键）的参数行，
-    ///     按序数排序并以 <see cref="CultureInfo.InvariantCulture" /> 格式化为 <c>key = value</c>。
+    ///     按序数排序并以 <see cref="CultureInfo.InvariantCulture" /> 格式化为单行 <c>key = value</c>（转义键中的回车与换行符，保留字面反斜杠）。
     /// </summary>
     /// <returns>按序数排序的差异参数行只读列表。</returns>
     public IReadOnlyList<string> ExportDiffLines()

@@ -116,6 +116,39 @@ public sealed class VisualWorkbenchSnapshotsTests
     }
 
     /// <summary>
+    ///     验证 <see cref="VisualWorkbenchSnapshots.ExportDiffLines" /> 转义键中的回车与换行符并保留字面反斜杠，确保每条差异输出严格单行。
+    /// </summary>
+    [Test]
+    public void ExportDiffLines_Should_EscapeCarriageReturnsAndNewlinesWhilePreservingBackslashes()
+    {
+        var snapshots = new VisualWorkbenchSnapshots();
+        snapshots.SetValue("both\r\nline", 1.5d);
+        snapshots.SetValue("col\rrow", 2.0d);
+        snapshots.SetValue("path\\key", 3.25d);
+        snapshots.SetValue("rim\nflash", 0.5d);
+
+        var diffLines = snapshots.ExportDiffLines();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                diffLines,
+                Is.EqualTo(
+                [
+                    "both\\r\\nline = 1.5",
+                    "col\\rrow = 2",
+                    "path\\key = 3.25",
+                    "rim\\nflash = 0.5",
+                ]));
+            foreach (var line in diffLines)
+            {
+                Assert.That(line, Does.Not.Contain("\r"));
+                Assert.That(line, Does.Not.Contain("\n"));
+            }
+        });
+    }
+
+    /// <summary>
     ///     验证空白键、未登记键、非有限浮点值以及空槽位切换均被拒绝。
     /// </summary>
     [Test]
