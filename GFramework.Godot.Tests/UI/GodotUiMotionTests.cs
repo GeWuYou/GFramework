@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using GFramework.Godot.UI;
 using Godot;
 
@@ -142,5 +143,57 @@ public sealed class GodotUiMotionTests
             Assert.That(state.RestingPosition, Is.Null);
             Assert.That(state.RestingScale, Is.Null);
         });
+    }
+
+    /// <summary>
+    ///     验证按代次完成回调仅清理匹配的当前活动动效，忽略过期代次且不会强持有弱引用令牌目标。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_GenerationCompletion_Should_IgnoreStaleAndAllowWeakTargetCollection()
+    {
+        var state = new GodotUiMotionTrackState();
+        var canceled = new List<object>();
+
+        var (weakTarget, gen1) = AttachWeakTarget(state, canceled);
+        var gen2 = state.NextGeneration();
+        state.BeginPulse(Colors.White, canceled.Add);
+        state.AttachActive(new object(), gen2);
+
+        // 过期代次不应影响当前活动动效。
+        state.CompleteIfCurrent(gen1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(state.ActiveGeneration, Is.EqualTo(gen2));
+            Assert.That(state.ActiveToken, Is.Not.Null);
+            Assert.That(canceled, Has.Count.EqualTo(1));
+        });
+
+        // 触发 GC 验证首个弱引用目标在取消后可被回收（不存在强引用滞留）。
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.That(weakTarget.TryGetTarget(out _), Is.False);
+
+        // 匹配当前代次时应彻底重置状态。
+        state.CompleteIfCurrent(gen2);
+        Assert.Multiple(() =>
+        {
+            Assert.That(state.ActiveGeneration, Is.Zero);
+            Assert.That(state.ActiveToken, Is.Null);
+            Assert.That(state.RestingModulate, Is.Null);
+        });
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (WeakReference<object> WeakTarget, long Generation) AttachWeakTarget(
+        GodotUiMotionTrackState state,
+        List<object> canceled)
+    {
+        var target = new object();
+        var weakRef = new WeakReference<object>(target);
+        state.BeginPulse(Colors.White, canceled.Add);
+        var gen = state.NextGeneration();
+        state.AttachActive(weakRef, gen);
+        return (weakRef, gen);
     }
 }

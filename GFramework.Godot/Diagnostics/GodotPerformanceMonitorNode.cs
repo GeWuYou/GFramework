@@ -286,17 +286,37 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
-    ///     立即从 Godot <see cref="Performance" /> 拉取标准引擎指标。
+    ///     立即从 Godot <see cref="Performance" /> 与 .NET 运行时拉取标准引擎、对象及内存指标。
     /// </summary>
+    /// <remarks>
+    ///     <c>memory.static_bytes</c> 仅在 Godot 调试构建下返回有效值（Release 导出中引擎返回 <c>0</c>）；
+    ///     跨构建内存观测请结合 <c>memory.managed_bytes</c>、<c>memory.working_set_bytes</c> 与
+    ///     <c>render.video_mem_bytes</c> 使用。
+    /// </remarks>
     public void SampleEngineGauges()
     {
         _monitor.SetGauge("time.process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
         _monitor.SetGauge("time.physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
         _monitor.SetGauge("render.draw_calls", Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame));
         _monitor.SetGauge("render.primitives", Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame));
+        _monitor.SetGauge("render.video_mem_bytes", Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed));
         _monitor.SetGauge("godot.objects", Performance.GetMonitor(Performance.Monitor.ObjectCount));
         _monitor.SetGauge("godot.nodes", Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
+        _monitor.SetGauge("godot.resources", Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
+        _monitor.SetGauge("godot.orphan_nodes", Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount));
         _monitor.SetGauge("memory.static_bytes", Performance.GetMonitor(Performance.Monitor.MemoryStatic));
+        RecordManagedMemoryGauges(_monitor);
+    }
+
+    /// <summary>
+    ///     记录在 Debug 与 Release 构建下均始终有效的 .NET 托管堆与进程工作集内存指标。
+    /// </summary>
+    /// <param name="monitor">目标性能监控器。</param>
+    internal static void RecordManagedMemoryGauges(IRuntimePerformanceMonitor monitor)
+    {
+        ArgumentNullException.ThrowIfNull(monitor);
+        monitor.SetGauge("memory.managed_bytes", GC.GetTotalMemory(forceFullCollection: false));
+        monitor.SetGauge("memory.working_set_bytes", System.Environment.WorkingSet);
     }
 
     private void AttachAlertSubscription()

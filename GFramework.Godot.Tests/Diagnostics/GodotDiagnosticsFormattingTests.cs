@@ -73,4 +73,23 @@ public sealed class GodotDiagnosticsFormattingTests
         Assert.That(summary, Does.Contain("Test GPU  Adapter"));
         Assert.That(summary, Does.Contain("Performance Summary"));
     }
+
+    /// <summary>
+    ///     验证 <see cref="GodotPerformanceMonitorNode.RecordManagedMemoryGauges" /> 写入始终有效的托管堆与进程工作集内存指标。
+    /// </summary>
+    [Test]
+    public void RecordManagedMemoryGauges_ShouldPopulateManagedAndWorkingSetMemoryGauges()
+    {
+        var monitor = new RuntimePerformanceMonitor();
+        GodotPerformanceMonitorNode.RecordManagedMemoryGauges(monitor);
+        var snapshot = monitor.CaptureSnapshot();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshot.Gauges.ContainsKey("memory.managed_bytes"), Is.True);
+            Assert.That(snapshot.Gauges.ContainsKey("memory.working_set_bytes"), Is.True);
+            Assert.That(snapshot.Gauges["memory.managed_bytes"], Is.GreaterThan(0.0));
+            Assert.That(snapshot.Gauges["memory.working_set_bytes"], Is.GreaterThan(0.0));
+        });
+    }
 }

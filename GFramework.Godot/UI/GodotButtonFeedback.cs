@@ -15,7 +15,9 @@ public sealed class GodotButtonFeedback : IDisposable
     private readonly float _hoverScale;
     private readonly float _pressedScale;
     private Vector2? _resting;
-    private Tween? _tween;
+    private WeakReference<Tween>? _tweenRef;
+    private Callable? _tweenFinishedCallable;
+    private long _tweenGeneration;
     private Vector2 _pivot;
     private bool _disabled;
     private bool _down;
@@ -129,18 +131,35 @@ public sealed class GodotButtonFeedback : IDisposable
 
         StopTween();
         var factor = _down ? _pressedScale : hovered || focused ? _hoverScale : 1f;
+        StartScaleTween(factor);
+    }
+
+    private void StartScaleTween(float factor)
+    {
         var tween = _button.CreateTween().SetEase(Tween.EaseType.Out).SetTrans(Tween.TransitionType.Quad);
-        _tween = tween;
-        tween.TweenProperty(_button, "scale", _resting.Value * factor, _down ? 0.06 : 0.11);
-        tween.Finished += () =>
+        var generation = ++_tweenGeneration;
+        var selfRef = new WeakReference<GodotButtonFeedback>(this);
+        var finishedCallable = Callable.From(() => OnScaleTweenFinished(selfRef, generation, factor));
+        _tweenRef = new WeakReference<Tween>(tween);
+        _tweenFinishedCallable = finishedCallable;
+        tween.TweenProperty(_button, "scale", _resting!.Value * factor, _down ? 0.06 : 0.11);
+        tween.Connect(Tween.SignalName.Finished, finishedCallable, (uint)GodotObject.ConnectFlags.OneShot);
+    }
+
+    private static void OnScaleTweenFinished(WeakReference<GodotButtonFeedback> selfRef, long generation, float factor)
+    {
+        if (!selfRef.TryGetTarget(out var self) || self._disposed || self._tweenGeneration != generation)
         {
-            if (_tween == tween && factor == 1f)
-            {
-                SetPivot(_pivot);
-                _resting = null;
-                _tween = null;
-            }
-        };
+            return;
+        }
+
+        self._tweenRef = null;
+        self._tweenFinishedCallable = null;
+        if (factor == 1f && GodotObject.IsInstanceValid(self._button))
+        {
+            self.SetPivot(self._pivot);
+            self._resting = null;
+        }
     }
 
     private void SetPivot(Vector2 pivot)
@@ -153,12 +172,22 @@ public sealed class GodotButtonFeedback : IDisposable
 
     private void StopTween()
     {
-        if (_tween is not null && GodotObject.IsInstanceValid(_tween))
+        _tweenGeneration++;
+        if (_tweenRef is not null &&
+            _tweenRef.TryGetTarget(out var tween) &&
+            GodotObject.IsInstanceValid(tween))
         {
-            _tween.Kill();
+            if (_tweenFinishedCallable is { } callable &&
+                tween.IsConnected(Tween.SignalName.Finished, callable))
+            {
+                tween.Disconnect(Tween.SignalName.Finished, callable);
+            }
+
+            tween.Kill();
         }
 
-        _tween = null;
+        _tweenRef = null;
+        _tweenFinishedCallable = null;
     }
 
     /// <summary>立即取消按压反馈，可在切换减少动态选项时调用。</summary>
