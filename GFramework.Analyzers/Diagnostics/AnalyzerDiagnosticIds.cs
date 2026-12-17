@@ -34,6 +34,11 @@ public static class AnalyzerDiagnosticIds
     public const string GodotCategory = "GFramework.Godot";
 
     /// <summary>
+    ///     Diagnostic category for compile-time reflection and dynamic-code restriction rules.
+    /// </summary>
+    public const string ReflectionCategory = "GFramework.Reflection";
+
+    /// <summary>
     ///     Single source file exceeds the configured maximum line count.
     /// </summary>
     public const string FileExceedsMaxLines = "GF_Size_001";
@@ -87,4 +92,9 @@ public static class AnalyzerDiagnosticIds
     ///     Code passes a hardcoded input action string literal instead of generated <c>InputActions</c>.
     /// </summary>
     public const string HardcodedInputAction = "GF_Godot_002";
+
+    /// <summary>
+    ///     Code uses forbidden runtime reflection, dynamic dispatch, expression compilation, or reflection-based JSON APIs.
+    /// </summary>
+    public const string ForbiddenReflectionUsage = "GF_Reflect_001";
 }

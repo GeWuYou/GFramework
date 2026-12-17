@@ -5,6 +5,7 @@ using System.Linq;
 using GFramework.Analyzers.Architecture;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Lifecycle;
+using GFramework.Analyzers.Reflection;
 using GFramework.Analyzers.Size;
 using GFramework.Analyzers.Tests.Helpers;
 
@@ -157,5 +158,29 @@ public sealed class AnalyzerOptionsTests
 
         Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo([AnalyzerDiagnosticIds.InvalidConfigurationOption]));
         Assert.That(diagnostics[0].GetMessage(), Does.Contain("Godot..Broken"));
+    }
+
+    /// <summary>
+    ///     Verifies invalid <c>gframework_reflection.*</c> options report <c>GF_Config_001</c> once per option per
+    ///     syntax tree even in a plain file without reflection calls.
+    /// </summary>
+    [Test]
+    public async Task InvalidReflectionOptions_InPlainFile_ReportGFConfig001()
+    {
+        const string config = """
+            root = true
+            [src/**.cs]
+            gframework_reflection.forbid_reflection = yes
+            gframework_reflection.allow_embedded_resources = maybe
+            gframework_reflection.forbid_reflection_json = 1
+            gframework_reflection.forbid_dynamic = nah
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<ReflectionUsageAnalyzer>(
+            [("src/Plain.cs", "namespace Demo; public sealed class Plain { }\n")],
+            config).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(4));
+        Assert.That(diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.InvalidConfigurationOption, StringComparison.Ordinal)), Is.True);
     }
 }

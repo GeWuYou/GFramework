@@ -11,6 +11,7 @@ key_apis:
   - "GF_Life_001"
   - "GF_Life_002"
   - "GF_Life_003"
+  - "GF_Reflect_001"
 difficulty: "intermediate"
 ---
 
@@ -25,6 +26,7 @@ flowchart TD
     ANA --> SZ["Size Discipline (GF_Size_001..003)"]
     ANA --> AR["Layer & DI Boundaries (GF_Arch_001..002)"]
     ANA --> LF["Resource, Event & Context Safety (GF_Life_001..003)"]
+    ANA --> RF["Reflection Gate (GF_Reflect_001)"]
     ANA --> CF["Config Validation (GF_Config_001)"]
 ```
 
@@ -61,7 +63,8 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | Inside `Godot.Node`, `SceneBehaviorBase<T>`, `IGodotUiLifecycle`, `GodotUiView`, `IAsyncArchitectureHost`, or configured files | Flags `ConfigureAwait(false)` where continuations must preserve the host `SynchronizationContext` |
 | `GF_Godot_001` | `GFramework.Godot` | `Warning` | Active when `Godot.Control` exists in compilation | Flags bare `Control.SetAnchorsPreset` calls and recommends `SetAnchorsAndOffsetsPreset` |
 | `GF_Godot_002` | `GFramework.Godot` | `Warning` | Active when generated `GFramework.Godot.Generated.InputActions` exists in compilation | Flags hardcoded input action string literals in Godot `Input`/`InputEvent`/`InputMap` APIs (including `GetAxis`/`GetVector`) and configured helper methods |
-| `GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*` or `gframework_arch.*` `.editorconfig` values |
+| `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | Active when `gframework_reflection.forbid_reflection = true` | Forbids runtime reflection (`System.Reflection`, `System.Reflection.Emit`, `Type.Get*`, `Activator.CreateInstance`, `Delegate.DynamicInvoke`/`CreateDelegate`, `LambdaExpression.Compile`), C# `dynamic`, and reflection-based `System.Text.Json` while allowing basic type identity checks and optional embedded manifest resources |
+| `GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*`, `gframework_arch.*`, `gframework_godot.*`, or `gframework_reflection.*` `.editorconfig` values |
 
 ## `.editorconfig` options {#options}
 
@@ -78,6 +81,10 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `gframework_arch.enforce_composition_root` | `true` \| `false` | Auto | Explicitly enables or disables `GF_Arch_002` |
 | `gframework_arch.require_synchronization_context` | `true` \| `false` | Auto | Explicitly enables or disables `GF_Life_003` |
 | `gframework_godot.input_action_methods` | Comma- or semicolon-separated method names | Empty | Additional project helper method names accepting input action names checked by `GF_Godot_002` (for example `GetActionKeyLabel`) |
+| `gframework_reflection.forbid_reflection` | `true` \| `false` | `false` | Opt-in master switch activating `GF_Reflect_001` for matching files |
+| `gframework_reflection.allow_embedded_resources` | `true` \| `false` | `true` | Allows `Assembly.GetManifestResourceStream` / `GetManifestResourceNames` / `GetManifestResourceInfo` and `Type.Assembly` when `forbid_reflection = true` |
+| `gframework_reflection.forbid_reflection_json` | `true` \| `false` | `true` | Flags reflection-based `System.Text.Json.JsonSerializer` overloads (without `JsonTypeInfo`/`JsonSerializerContext`), non-generic `JsonStringEnumConverter`, and `DefaultJsonTypeInfoResolver` when `forbid_reflection = true` |
+| `gframework_reflection.forbid_dynamic` | `true` \| `false` | `true` | Flags C# `dynamic` declarations and dynamic operations when `forbid_reflection = true` |
 
 ## Quick-adoption presets {#presets}
 
@@ -105,14 +112,17 @@ dotnet_diagnostic.GF_Arch_002.severity = error
 dotnet_diagnostic.GF_Life_001.severity = error
 dotnet_diagnostic.GF_Life_002.severity = error
 dotnet_diagnostic.GF_Life_003.severity = error
+dotnet_diagnostic.GF_Reflect_001.severity = error
 dotnet_diagnostic.GF_Config_001.severity = error
 
 [src/**.cs]
 gframework_size.max_file_lines = 500
 gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
+gframework_reflection.forbid_reflection = true
 
 [game/**.cs]
 gframework_size.max_file_lines = 500
+gframework_reflection.forbid_reflection = true
 
 [game/presentation/**.cs]
 gframework_arch.forbidden_namespaces = System.IO.*, *.Net.*
@@ -121,6 +131,7 @@ gframework_arch.allowed_namespaces = *.Net.Contracts
 [tests/**.cs]
 gframework_size.max_file_lines = 800
 gframework_arch.composition_root = true
+gframework_reflection.forbid_reflection = false
 
 [game/acceptance/**.cs]
 gframework_size.max_file_lines = 800
