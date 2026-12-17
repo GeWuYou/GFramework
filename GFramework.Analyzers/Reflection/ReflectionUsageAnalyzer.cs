@@ -53,6 +53,11 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
 
         var symbols = new ReflectionKnownSymbols(startContext.Compilation);
+
+        // Scoped to a single Roslyn compilation so cached policies never outlive this analysis pass.
+        // Concurrent analysis callbacks share this dictionary safely; simultaneous misses on the same
+        // SyntaxTree may redundantly compute an identical pure ReflectionPolicy before TryAdd wins,
+        // with no side effects and bounded memory proportional to the compilation's syntax-tree count.
         var policyCache = new ConcurrentDictionary<SyntaxTree, ReflectionPolicy>();
 
         startContext.RegisterOperationAction(
