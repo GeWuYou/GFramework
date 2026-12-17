@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Threading;
 using GFramework.Analyzers.Configuration;
@@ -52,40 +53,48 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
 
         var symbols = new ReflectionKnownSymbols(startContext.Compilation);
+        var policyCache = new ConcurrentDictionary<SyntaxTree, ReflectionPolicy>();
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, symbols),
+            ctx => AnalyzeInvocation(ctx, symbols, policyCache),
             OperationKind.Invocation);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeMethodReference(ctx, symbols),
+            ctx => AnalyzeMethodReference(ctx, symbols, policyCache),
             OperationKind.MethodReference);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzePropertyReference(ctx, symbols),
+            ctx => AnalyzePropertyReference(ctx, symbols, policyCache),
             OperationKind.PropertyReference);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeObjectCreation(ctx, symbols),
+            ctx => AnalyzeObjectCreation(ctx, symbols, policyCache),
             OperationKind.ObjectCreation);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeTypeOf(ctx, symbols),
+            ctx => AnalyzeTypeOf(ctx, symbols, policyCache),
             OperationKind.TypeOf);
 
         startContext.RegisterOperationAction(
-            AnalyzeDynamicOperation,
+            ctx => AnalyzeDynamicOperation(ctx, policyCache),
             OperationKind.DynamicInvocation,
             OperationKind.DynamicMemberReference,
             OperationKind.DynamicIndexerAccess,
             OperationKind.DynamicObjectCreation);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeVariableDeclarator(ctx, symbols),
+            ctx => AnalyzeDynamicOperatorOrConversion(ctx, policyCache),
+            OperationKind.Conversion,
+            OperationKind.Binary,
+            OperationKind.Unary,
+            OperationKind.CompoundAssignment);
+
+        startContext.RegisterOperationAction(
+            ctx => AnalyzeVariableDeclarator(ctx, symbols, policyCache),
             OperationKind.VariableDeclarator);
 
         startContext.RegisterSymbolAction(
-            ctx => AnalyzeSymbol(ctx, symbols),
+            ctx => AnalyzeSymbol(ctx, symbols, policyCache),
             SymbolKind.NamedType,
             SymbolKind.Field,
             SymbolKind.Property,
@@ -123,14 +132,22 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic);
     }
 
-    private static void AnalyzeInvocation(OperationAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzeInvocation(
+        OperationAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
             return;
         }
 
-        if (!TryGetActivePolicy(invocation.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
+        if (!TryGetActivePolicy(
+                invocation.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy))
         {
             return;
         }
@@ -141,14 +158,22 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeMethodReference(OperationAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzeMethodReference(
+        OperationAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         if (context.Operation is not IMethodReferenceOperation methodRef || methodRef.IsImplicit)
         {
             return;
         }
 
-        if (!TryGetActivePolicy(methodRef.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
+        if (!TryGetActivePolicy(
+                methodRef.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy))
         {
             return;
         }
@@ -159,14 +184,22 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzePropertyReference(OperationAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzePropertyReference(
+        OperationAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         if (context.Operation is not IPropertyReferenceOperation propertyRef || propertyRef.IsImplicit)
         {
             return;
         }
 
-        if (!TryGetActivePolicy(propertyRef.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
+        if (!TryGetActivePolicy(
+                propertyRef.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy))
         {
             return;
         }
@@ -177,14 +210,22 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeObjectCreation(OperationAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzeObjectCreation(
+        OperationAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         if (context.Operation is not IObjectCreationOperation creation || creation.IsImplicit)
         {
             return;
         }
 
-        if (!TryGetActivePolicy(creation.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
+        if (!TryGetActivePolicy(
+                creation.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy))
         {
             return;
         }
@@ -195,7 +236,10 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeTypeOf(OperationAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzeTypeOf(
+        OperationAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         if (context.Operation is not ITypeOfOperation typeOfOp || typeOfOp.IsImplicit)
         {
@@ -207,7 +251,12 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!TryGetActivePolicy(typeOfOp.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
+        if (!TryGetActivePolicy(
+                typeOfOp.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy))
         {
             return;
         }
@@ -218,7 +267,9 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeDynamicOperation(OperationAnalysisContext context)
+    private static void AnalyzeDynamicOperation(
+        OperationAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         var operation = context.Operation;
         if (operation.IsImplicit)
@@ -226,7 +277,12 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        if (!TryGetActivePolicy(operation.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy)
+        if (!TryGetActivePolicy(
+                operation.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy)
             || !policy.ForbidDynamic)
         {
             return;
@@ -235,14 +291,64 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         ReportForbiddenReflection(context.ReportDiagnostic, operation.Syntax.GetLocation(), "dynamic", DynamicAlternative);
     }
 
-    private static void AnalyzeVariableDeclarator(OperationAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzeDynamicOperatorOrConversion(
+        OperationAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
+    {
+        var operation = context.Operation;
+        if (operation.IsImplicit || !UsesDynamicDispatch(operation))
+        {
+            return;
+        }
+
+        if (!TryGetActivePolicy(
+                operation.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy)
+            || !policy.ForbidDynamic)
+        {
+            return;
+        }
+
+        ReportForbiddenReflection(context.ReportDiagnostic, operation.Syntax.GetLocation(), "dynamic", DynamicAlternative);
+    }
+
+    private static bool UsesDynamicDispatch(IOperation operation)
+    {
+        return operation switch
+        {
+            IConversionOperation conversion => conversion.Type?.TypeKind == TypeKind.Dynamic
+                                               || conversion.Operand.Type?.TypeKind == TypeKind.Dynamic,
+            IBinaryOperation binary => binary.Type?.TypeKind == TypeKind.Dynamic
+                                       || binary.LeftOperand.Type?.TypeKind == TypeKind.Dynamic
+                                       || binary.RightOperand.Type?.TypeKind == TypeKind.Dynamic,
+            IUnaryOperation unary => unary.Type?.TypeKind == TypeKind.Dynamic
+                                     || unary.Operand.Type?.TypeKind == TypeKind.Dynamic,
+            ICompoundAssignmentOperation compound => compound.Type?.TypeKind == TypeKind.Dynamic
+                                                     || compound.Target.Type?.TypeKind == TypeKind.Dynamic
+                                                     || compound.Value.Type?.TypeKind == TypeKind.Dynamic,
+            _ => false,
+        };
+    }
+
+    private static void AnalyzeVariableDeclarator(
+        OperationAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         if (context.Operation is not IVariableDeclaratorOperation declarator || declarator.IsImplicit)
         {
             return;
         }
 
-        if (!TryGetActivePolicy(declarator.Syntax.SyntaxTree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
+        if (!TryGetActivePolicy(
+                declarator.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                policyCache,
+                context.CancellationToken,
+                out var policy))
         {
             return;
         }
@@ -260,7 +366,10 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void AnalyzeSymbol(SymbolAnalysisContext context, ReflectionKnownSymbols symbols)
+    private static void AnalyzeSymbol(
+        SymbolAnalysisContext context,
+        ReflectionKnownSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache)
     {
         var symbol = context.Symbol;
         if (symbol.IsImplicitlyDeclared || symbol.Locations.IsDefaultOrEmpty)
@@ -278,26 +387,40 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var tree = symbol.Locations[0].SourceTree;
-        if (tree is null
-            || !TryGetActivePolicy(tree, context.Options.AnalyzerConfigOptionsProvider, context.CancellationToken, out var policy))
-        {
-            return;
-        }
+        AnalyzeAttributes(
+            symbol,
+            context.Options.AnalyzerConfigOptionsProvider,
+            policyCache,
+            symbols,
+            context.ReportDiagnostic,
+            context.CancellationToken);
 
-        AnalyzeAttributes(symbol, policy, symbols, context.ReportDiagnostic, context.CancellationToken);
-        AnalyzeSymbolTypes(symbol, policy, symbols, context.ReportDiagnostic);
+        AnalyzeSymbolTypes(
+            symbol,
+            context.Options.AnalyzerConfigOptionsProvider,
+            policyCache,
+            symbols,
+            context.ReportDiagnostic,
+            context.CancellationToken);
     }
 
     private static void AnalyzeAttributes(
         ISymbol symbol,
-        ReflectionPolicy policy,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache,
         ReflectionKnownSymbols symbols,
         Action<Diagnostic> reportDiagnostic,
         CancellationToken cancellationToken)
     {
         foreach (var attribute in symbol.GetAttributes())
         {
+            var attributeTree = attribute.ApplicationSyntaxReference?.SyntaxTree ?? symbol.Locations[0].SourceTree;
+            if (attributeTree is null
+                || !TryGetActivePolicy(attributeTree, optionsProvider, policyCache, cancellationToken, out var policy))
+            {
+                continue;
+            }
+
             InspectAttributeArguments(attribute, policy, symbols, reportDiagnostic, cancellationToken, symbol.Locations[0]);
         }
     }
@@ -356,35 +479,62 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeSymbolTypes(
         ISymbol symbol,
-        ReflectionPolicy policy,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache,
         ReflectionKnownSymbols symbols,
-        Action<Diagnostic> reportDiagnostic)
+        Action<Diagnostic> reportDiagnostic,
+        CancellationToken cancellationToken)
     {
+        var primaryLocation = symbol.Locations[0];
+        var primaryTree = primaryLocation.SourceTree;
+
         switch (symbol)
         {
-            case IFieldSymbol declaredField:
-                ReportIfForbiddenDeclaredType(declaredField.Type, declaredField.Locations[0], policy, symbols, reportDiagnostic);
+            case IFieldSymbol declaredField when primaryTree is not null
+                                                 && TryGetActivePolicy(primaryTree, optionsProvider, policyCache, cancellationToken, out var fieldPolicy):
+                ReportIfForbiddenDeclaredType(declaredField.Type, primaryLocation, fieldPolicy, symbols, reportDiagnostic);
                 break;
 
-            case IPropertySymbol declaredProperty:
-                ReportIfForbiddenDeclaredType(declaredProperty.Type, declaredProperty.Locations[0], policy, symbols, reportDiagnostic);
+            case IPropertySymbol declaredProperty when primaryTree is not null
+                                                       && TryGetActivePolicy(primaryTree, optionsProvider, policyCache, cancellationToken, out var propPolicy):
+                ReportIfForbiddenDeclaredType(declaredProperty.Type, primaryLocation, propPolicy, symbols, reportDiagnostic);
                 break;
 
             case IMethodSymbol declaredMethod:
-                if (!declaredMethod.ReturnsVoid)
-                {
-                    ReportIfForbiddenDeclaredType(declaredMethod.ReturnType, declaredMethod.Locations[0], policy, symbols, reportDiagnostic);
-                }
-
-                foreach (var parameter in declaredMethod.Parameters)
-                {
-                    if (!parameter.Locations.IsDefaultOrEmpty)
-                    {
-                        ReportIfForbiddenDeclaredType(parameter.Type, parameter.Locations[0], policy, symbols, reportDiagnostic);
-                    }
-                }
-
+                AnalyzeMethodSignatureTypes(declaredMethod, optionsProvider, policyCache, symbols, reportDiagnostic, cancellationToken);
                 break;
+        }
+    }
+
+    private static void AnalyzeMethodSignatureTypes(
+        IMethodSymbol declaredMethod,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache,
+        ReflectionKnownSymbols symbols,
+        Action<Diagnostic> reportDiagnostic,
+        CancellationToken cancellationToken)
+    {
+        var methodLocation = declaredMethod.Locations[0];
+        if (!declaredMethod.ReturnsVoid
+            && methodLocation.SourceTree is not null
+            && TryGetActivePolicy(methodLocation.SourceTree, optionsProvider, policyCache, cancellationToken, out var returnPolicy))
+        {
+            ReportIfForbiddenDeclaredType(declaredMethod.ReturnType, methodLocation, returnPolicy, symbols, reportDiagnostic);
+        }
+
+        foreach (var parameter in declaredMethod.Parameters)
+        {
+            if (parameter.Locations.IsDefaultOrEmpty)
+            {
+                continue;
+            }
+
+            var paramLocation = parameter.Locations[0];
+            if (paramLocation.SourceTree is not null
+                && TryGetActivePolicy(paramLocation.SourceTree, optionsProvider, policyCache, cancellationToken, out var paramPolicy))
+            {
+                ReportIfForbiddenDeclaredType(parameter.Type, paramLocation, paramPolicy, symbols, reportDiagnostic);
+            }
         }
     }
 
@@ -404,16 +554,26 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
     private static bool TryGetActivePolicy(
         SyntaxTree tree,
         AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ReflectionPolicy> policyCache,
         CancellationToken cancellationToken,
         out ReflectionPolicy policy)
     {
-        var options = optionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, cancellationToken))
+        if (policyCache.TryGetValue(tree, out policy))
         {
-            policy = default;
-            return false;
+            return policy.ForbidReflection;
         }
 
+        policy = ComputePolicy(tree, optionsProvider, cancellationToken);
+        policyCache.TryAdd(tree, policy);
+        return policy.ForbidReflection;
+    }
+
+    private static ReflectionPolicy ComputePolicy(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        CancellationToken cancellationToken)
+    {
+        var options = optionsProvider.GetOptions(tree);
         var forbidReflection = AnalyzerOptionsReader.ReadBoolean(
             options,
             AnalyzerOptionKeys.ForbidReflection,
@@ -421,10 +581,9 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
             tree,
             reportDiagnostic: null);
 
-        if (!forbidReflection)
+        if (!forbidReflection || GeneratedCodeHelper.IsGeneratedCode(tree, options, cancellationToken))
         {
-            policy = default;
-            return false;
+            return default;
         }
 
         var allowEmbeddedResources = AnalyzerOptionsReader.ReadBoolean(
@@ -448,12 +607,11 @@ public sealed class ReflectionUsageAnalyzer : DiagnosticAnalyzer
             tree,
             reportDiagnostic: null);
 
-        policy = new ReflectionPolicy(
+        return new ReflectionPolicy(
             ForbidReflection: true,
             AllowEmbeddedResources: allowEmbeddedResources,
             ForbidReflectionJson: forbidReflectionJson,
             ForbidDynamic: forbidDynamic);
-        return true;
     }
 
     private static bool IsInsideAttributeOperation(IOperation operation)

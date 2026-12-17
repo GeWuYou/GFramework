@@ -390,4 +390,99 @@ public sealed class ReflectionUsageAnalyzerTests
         Assert.That(diagnostics[0].Id, Is.EqualTo(AnalyzerDiagnosticIds.ForbiddenReflectionUsage));
         Assert.That(diagnostics[0].Location.SourceTree?.FilePath, Is.EqualTo("src/Enforced.cs"));
     }
+
+    /// <summary>
+    ///     Verifies dynamic casts, unary/binary operators, and compound assignments on statically typed variables
+    ///     are flagged when <c>forbid_dynamic</c> is enabled and allowed when disabled.
+    /// </summary>
+    [Test]
+    public async Task DynamicOperatorsAndConversions_RespectForbidDynamicOption()
+    {
+        const string source = """
+            namespace Demo;
+
+            public static class DynamicMath
+            {
+                public static int Add(object x) => (int)((dynamic)x + 1);
+
+                public static int Negate(object x) => (int)(-(dynamic)x);
+            }
+            """;
+
+        var flagged = await AnalyzerTestRunner.AnalyzeAsync<ReflectionUsageAnalyzer>(
+            [("src/DynamicMath.cs", source)],
+            EnabledConfig).ConfigureAwait(false);
+        Assert.That(flagged.Length, Is.GreaterThanOrEqualTo(2));
+        Assert.That(flagged.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ForbiddenReflectionUsage, StringComparison.Ordinal)), Is.True);
+
+        const string allowDynamicConfig = """
+            root = true
+            [src/**.cs]
+            gframework_reflection.forbid_reflection = true
+            gframework_reflection.forbid_dynamic = false
+            """;
+        var allowed = await AnalyzerTestRunner.AnalyzeAsync<ReflectionUsageAnalyzer>(
+            [("src/DynamicMath.cs", source)],
+            allowDynamicConfig).ConfigureAwait(false);
+        Assert.That(allowed, Is.Empty);
+    }
+
+    /// <summary>
+    ///     Verifies partial type attributes resolve <c>.editorconfig</c> policies from each attribute's declaring
+    ///     file rather than sharing <c>Locations[0]</c>, regardless of source file ordering.
+    /// </summary>
+    [Test]
+    public async Task PartialTypeAttributes_ResolvePolicyPerDeclaringFile()
+    {
+        const string exemptPart = """
+            using System.Text.Json.Serialization;
+
+            namespace Demo;
+
+            [JsonConverter(typeof(JsonStringEnumConverter))]
+            public partial class SplitModel
+            {
+                public int First { get; set; }
+            }
+            """;
+
+        const string enforcedPart = """
+            using System.Text.Json.Serialization;
+
+            namespace Demo;
+
+            [JsonConverter(typeof(JsonStringEnumConverter))]
+            public partial class SplitModel
+            {
+                public int Second { get; set; }
+            }
+            """;
+
+        const string config = """
+            root = true
+            [src/**.cs]
+            gframework_reflection.forbid_reflection = true
+
+            [src/SplitModel.Exempt.cs]
+            gframework_reflection.forbid_reflection = false
+            """;
+
+        var exemptFirst = await AnalyzerTestRunner.AnalyzeAsync<ReflectionUsageAnalyzer>(
+            [
+                ("src/SplitModel.Exempt.cs", exemptPart),
+                ("src/SplitModel.Enforced.cs", enforcedPart),
+            ],
+            config).ConfigureAwait(false);
+        Assert.That(exemptFirst.Length, Is.EqualTo(1));
+        Assert.That(exemptFirst[0].Location.SourceTree?.FilePath, Is.EqualTo("src/SplitModel.Enforced.cs"));
+
+        var enforcedFirst = await AnalyzerTestRunner.AnalyzeAsync<ReflectionUsageAnalyzer>(
+            [
+                ("src/SplitModel.Enforced.cs", enforcedPart),
+                ("src/SplitModel.Exempt.cs", exemptPart),
+            ],
+            config).ConfigureAwait(false);
+        Assert.That(enforcedFirst.Length, Is.EqualTo(1));
+        Assert.That(enforcedFirst[0].Location.SourceTree?.FilePath, Is.EqualTo("src/SplitModel.Enforced.cs"));
+    }
 }
