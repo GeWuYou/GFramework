@@ -63,4 +63,27 @@ public static class AnalyzerOptionKeys
     ///     should be checked against generated <c>InputActions</c> (<c>GF_Godot_002</c>).
     /// </summary>
     public const string InputActionMethods = "gframework_godot.input_action_methods";
+
+    /// <summary>
+    ///     Enables or disables the compile-time reflection gate (<c>GF_Reflect_001</c>) for matching files.
+    /// </summary>
+    public const string ForbidReflection = "gframework_reflection.forbid_reflection";
+
+    /// <summary>
+    ///     Allows reading embedded manifest resources via <c>System.Reflection.Assembly</c> when
+    ///     <see cref="ForbidReflection" /> is enabled (default <see langword="true" />).
+    /// </summary>
+    public const string AllowEmbeddedResources = "gframework_reflection.allow_embedded_resources";
+
+    /// <summary>
+    ///     Forbids reflection-based <c>System.Text.Json</c> serialization APIs and non-generic
+    ///     <c>JsonStringEnumConverter</c> when <see cref="ForbidReflection" /> is enabled (default <see langword="true" />).
+    /// </summary>
+    public const string ForbidReflectionJson = "gframework_reflection.forbid_reflection_json";
+
+    /// <summary>
+    ///     Forbids C# <see langword="dynamic" /> declarations and dynamic operations when
+    ///     <see cref="ForbidReflection" /> is enabled (default <see langword="true" />).
+    /// </summary>
+    public const string ForbidDynamic = "gframework_reflection.forbid_dynamic";
 }

@@ -16,3 +16,4 @@
  GF_Config_001 | GFramework.Configuration | Warning  | AnalyzerOptionsReader
  GF_Godot_001  | GFramework.Godot         | Warning  | GodotControlAnchorAnalyzer
  GF_Godot_002  | GFramework.Godot         | Warning  | GodotHardcodedInputActionAnalyzer
+ GF_Reflect_001 | GFramework.Reflection   | Warning  | ReflectionUsageAnalyzer

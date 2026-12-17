@@ -11,6 +11,7 @@ key_apis:
   - "GF_Life_001"
   - "GF_Life_002"
   - "GF_Life_003"
+  - "GF_Reflect_001"
 difficulty: "intermediate"
 ---
 
@@ -25,6 +26,7 @@ flowchart TD
     ANA --> SZ["文件与分部规模约束 (GF_Size_001..003)"]
     ANA --> AR["分层依赖与组合根边界 (GF_Arch_001..002)"]
     ANA --> LF["资源租约、事件与上下文安全 (GF_Life_001..003)"]
+    ANA --> RF["编译期反射门禁 (GF_Reflect_001)"]
     ANA --> CF["配置项合法性检查 (GF_Config_001)"]
 ```
 
@@ -61,7 +63,8 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
 | `GF_Godot_001` | `GFramework.Godot` | `Warning` | 编译存在 `Godot.Control` 时启用 | 禁止直接调用 `Control.SetAnchorsPreset`，推荐使用 `SetAnchorsAndOffsetsPreset` 同步更新偏移量 |
 | `GF_Godot_002` | `GFramework.Godot` | `Warning` | 编译存在生成的 `GFramework.Godot.Generated.InputActions` 时启用 | 在 Godot `Input`/`InputEvent`/`InputMap`（含 `GetAxis`/`GetVector`）及自定义辅助方法中禁止硬编码输入动作字符串字面量 |
-| `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` 值 |
+| `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 配置 `gframework_reflection.forbid_reflection = true` 时启用 | 禁止运行时反射（`System.Reflection`、`System.Reflection.Emit`、`Type.Get*`、`Activator.CreateInstance`、`Delegate.DynamicInvoke`/`CreateDelegate`、`LambdaExpression.Compile`）、C# `dynamic` 与反射式 `System.Text.Json`，默认放行基础类型标识检查与可选嵌入式清单资源读取 |
+| `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` / `gframework_godot.*` / `gframework_reflection.*` 值 |
 
 ## `.editorconfig` 配置键 {#options}
 
@@ -78,6 +81,10 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `gframework_arch.enforce_composition_root` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Arch_002` |
 | `gframework_arch.require_synchronization_context` | `true` \| `false` | 自动 | 显式开启或关闭 `GF_Life_003` |
 | `gframework_godot.input_action_methods` | 逗号或分号分隔的方法名列表 | 空 | 为 `GF_Godot_002` 额外指定接受输入动作名的项目自定义包装方法名（如 `GetActionKeyLabel`） |
+| `gframework_reflection.forbid_reflection` | `true` \| `false` | `false` | 是否为匹配文件开启 `GF_Reflect_001` 编译期反射门禁（默认关闭以保持平滑升级） |
+| `gframework_reflection.allow_embedded_resources` | `true` \| `false` | `true` | 开启反射门禁时是否放行 `Assembly.GetManifestResourceStream` / `GetManifestResourceNames` / `GetManifestResourceInfo` 与 `Type.Assembly` |
+| `gframework_reflection.forbid_reflection_json` | `true` \| `false` | `true` | 开启反射门禁时是否禁止未传入 `JsonTypeInfo`/`JsonSerializerContext` 的 `JsonSerializer` 调用、非泛型 `JsonStringEnumConverter` 与 `DefaultJsonTypeInfoResolver` |
+| `gframework_reflection.forbid_dynamic` | `true` \| `false` | `true` | 开启反射门禁时是否禁止 C# `dynamic` 声明与动态调度操作 |
 
 ## 快速接入预设 {#presets}
 
@@ -105,25 +112,29 @@ dotnet_diagnostic.GF_Arch_002.severity = error
 dotnet_diagnostic.GF_Life_001.severity = error
 dotnet_diagnostic.GF_Life_002.severity = error
 dotnet_diagnostic.GF_Life_003.severity = error
+dotnet_diagnostic.GF_Reflect_001.severity = error
 dotnet_diagnostic.GF_Config_001.severity = error
 
-# 纯领域核心层：限制单文件规模并隔离引擎与 DI 容器
+# 纯领域核心层：限制单文件规模、隔离引擎与 DI 容器并启用反射门禁
 [src/**.cs]
 gframework_size.max_file_lines = 500
 gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
+gframework_reflection.forbid_reflection = true
 
-# 客户端宿主层：限制单文件规模并隔离表现层直接访问网络实现
+# 客户端宿主层：限制单文件规模、隔离表现层直接访问网络实现并启用反射门禁
 [game/**.cs]
 gframework_size.max_file_lines = 500
+gframework_reflection.forbid_reflection = true
 
 [game/presentation/**.cs]
 gframework_arch.forbidden_namespaces = System.IO.*, *.Net.*
 gframework_arch.allowed_namespaces = *.Net.Contracts
 
-# 测试与验收层：放宽行数上限并允许测试夹具直接解析容器
+# 测试与验收层：放宽行数上限并允许测试夹具直接解析容器与按需使用反射
 [tests/**.cs]
 gframework_size.max_file_lines = 800
 gframework_arch.composition_root = true
+gframework_reflection.forbid_reflection = false
 
 [game/acceptance/**.cs]
 gframework_size.max_file_lines = 800

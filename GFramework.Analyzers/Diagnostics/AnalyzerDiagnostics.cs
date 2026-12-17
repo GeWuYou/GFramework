@@ -126,7 +126,7 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.ConfigurationCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Fix invalid gframework_size.* or gframework_arch.* .editorconfig option values so rules do not silently fail to apply.",
+        description: "Fix invalid gframework_size.*, gframework_arch.*, gframework_godot.*, or gframework_reflection.* .editorconfig option values so rules do not silently fail to apply.",
         helpLinkUri: HelpLinkBase);
 
     /// <summary>
@@ -153,5 +153,19 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "When GFramework.Godot.Generated.InputActions is available, reference its compile-time constants to prevent typo drift.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Diagnostic reported when code uses runtime reflection, dynamic dispatch, expression compilation,
+    ///     or reflection-based JSON serialization in a file governed by <c>gframework_reflection.forbid_reflection</c>.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ForbiddenReflectionUsage = new(
+        id: AnalyzerDiagnosticIds.ForbiddenReflectionUsage,
+        title: "Avoid runtime reflection and dynamic code generation",
+        messageFormat: "Avoid runtime reflection via '{0}'; {1}",
+        category: AnalyzerDiagnosticIds.ReflectionCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "Runtime reflection, dynamic dispatch, expression compilation, and reflection-based JSON serialization harm startup performance, refactor safety, and AOT compatibility. Prefer compile-time source generation, generic contracts, or explicit typed alternatives; exempt specific files via .editorconfig only when strictly necessary.",
         helpLinkUri: HelpLinkBase);
 }

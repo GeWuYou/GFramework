@@ -22,7 +22,8 @@
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | 在 `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或启用同步上下文约束的文件中调用 `ConfigureAwait(false)` |
 | `GF_Godot_001` | `GFramework.Godot` | `Warning` | 在 `Godot.Control` 上直接调用 `SetAnchorsPreset`（推荐改用 `SetAnchorsAndOffsetsPreset`） |
 | `GF_Godot_002` | `GFramework.Godot` | `Warning` | 已生成 `InputActions` 时在 Godot 输入 API 或已配置辅助方法中硬编码输入动作字符串字面量 |
-| `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*` 或 `gframework_arch.*` 取值非法 |
+| `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 在启用 `gframework_reflection.forbid_reflection = true` 的文件中禁止运行时反射、`dynamic`、表达式树编译与反射式 `System.Text.Json` |
+| `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*`、`gframework_arch.*`、`gframework_godot.*` 或 `gframework_reflection.*` 取值非法 |
 
 ### 最小配置示例（`.editorconfig`）
 
@@ -30,11 +31,14 @@
 [src/**.cs]
 gframework_size.max_file_lines = 500
 gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
+gframework_reflection.forbid_reflection = true
 dotnet_diagnostic.GF_Size_001.severity = error
+dotnet_diagnostic.GF_Reflect_001.severity = error
 
 [tests/**.cs]
 gframework_size.max_file_lines = 800
 gframework_arch.composition_root = true
+gframework_reflection.forbid_reflection = false
 ```
 
 [查看完整文档](https://gewuyou.github.io/GFramework/zh-CN/analyzers/)
