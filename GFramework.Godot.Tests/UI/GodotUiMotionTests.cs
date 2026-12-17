@@ -146,7 +146,8 @@ public sealed class GodotUiMotionTests
     }
 
     /// <summary>
-    ///     验证按代次完成回调仅清理匹配的当前活动动效，忽略过期代次且不会强持有弱引用令牌目标。
+    ///     验证 <see cref="GodotUiMotion.CreateCompletionCallback" /> 生成的生产完成回调在被信号表强持有期间不会阻止弱引用目标回收，
+    ///     且过期代次回调不会误清后续活动动效状态。
     /// </summary>
     [Test]
     public void MotionTrackState_GenerationCompletion_Should_IgnoreStaleAndAllowWeakTargetCollection()
@@ -154,28 +155,31 @@ public sealed class GodotUiMotionTests
         var state = new GodotUiMotionTrackState();
         var canceled = new List<object>();
 
-        var (weakTarget, gen1) = AttachWeakTarget(state, canceled);
+        var (weakTarget, heldCallback1, gen1) = AttachWeakTargetWithProductionCallback(state, canceled);
         var gen2 = state.NextGeneration();
         state.BeginPulse(Colors.White, canceled.Add);
+        var heldCallback2 = GodotUiMotion.CreateCompletionCallback(state, gen2);
         state.AttachActive(new object(), gen2);
 
-        // 过期代次不应影响当前活动动效。
-        state.CompleteIfCurrent(gen1);
+        // 即使模拟原生信号表仍强持有前一次动效的完成回调，触发该过期回调也不应影响当前活动动效。
+        heldCallback1();
         Assert.Multiple(() =>
         {
             Assert.That(state.ActiveGeneration, Is.EqualTo(gen2));
             Assert.That(state.ActiveToken, Is.Not.Null);
             Assert.That(canceled, Has.Count.EqualTo(1));
+            Assert.That(gen2, Is.GreaterThan(gen1));
         });
 
-        // 触发 GC 验证首个弱引用目标在取消后可被回收（不存在强引用滞留）。
+        // 在 heldCallback1 仍存活的条件下触发 GC，验证弱引用目标可被回收（证明回调闭包未形成强引用环）。
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         Assert.That(weakTarget.TryGetTarget(out _), Is.False);
+        GC.KeepAlive(heldCallback1);
 
-        // 匹配当前代次时应彻底重置状态。
-        state.CompleteIfCurrent(gen2);
+        // 触发当前代次的生产完成回调时应彻底重置状态。
+        heldCallback2();
         Assert.Multiple(() =>
         {
             Assert.That(state.ActiveGeneration, Is.Zero);
@@ -185,15 +189,17 @@ public sealed class GodotUiMotionTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static (WeakReference<object> WeakTarget, long Generation) AttachWeakTarget(
-        GodotUiMotionTrackState state,
-        List<object> canceled)
+    private static (WeakReference<object> WeakTarget, Action HeldCallback, long Generation)
+        AttachWeakTargetWithProductionCallback(
+            GodotUiMotionTrackState state,
+            List<object> canceled)
     {
         var target = new object();
         var weakRef = new WeakReference<object>(target);
         state.BeginPulse(Colors.White, canceled.Add);
         var gen = state.NextGeneration();
+        var callback = GodotUiMotion.CreateCompletionCallback(state, gen);
         state.AttachActive(weakRef, gen);
-        return (weakRef, gen);
+        return (weakRef, callback, gen);
     }
 }

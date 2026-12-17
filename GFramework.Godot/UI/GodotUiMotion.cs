@@ -817,13 +817,25 @@ public static class GodotUiMotion
     /// <param name="TweenRef">指向活动补间的弱引用（活动期由 Godot 场景树持有原生引用）。</param>
     /// <param name="FinishedCallable">已连接到 <see cref="Tween.SignalName.Finished" /> 的一次性回调。</param>
     /// <param name="Generation">本次动效对应的单调递增代次编号。</param>
-    private sealed record ActiveTweenHandle(WeakReference<Tween> TweenRef, Callable FinishedCallable, long Generation);
+    internal sealed record ActiveTweenHandle(WeakReference<Tween> TweenRef, Callable FinishedCallable, long Generation);
+
+    /// <summary>
+    ///     创建仅捕获追踪状态与值类型代次编号的完成回调，确保原生信号表持有该委托时不会强引用任何补间实例。
+    /// </summary>
+    /// <param name="state">控件对应的动效追踪状态。</param>
+    /// <param name="generation">本次动效的单调递增代次编号。</param>
+    /// <returns>用于绑定到 <see cref="Tween.SignalName.Finished" /> 的无环完成委托。</returns>
+    internal static Action CreateCompletionCallback(GodotUiMotionTrackState state, long generation)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return () => state.CompleteIfCurrent(generation);
+    }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
     private static void TrackTween(GodotUiMotionTrackState state, Tween tween)
     {
         var generation = state.NextGeneration();
-        var finishedCallable = Callable.From(() => state.CompleteIfCurrent(generation));
+        var finishedCallable = Callable.From(CreateCompletionCallback(state, generation));
         var handle = new ActiveTweenHandle(new WeakReference<Tween>(tween), finishedCallable, generation);
         state.AttachActive(handle, generation);
         tween.Connect(Tween.SignalName.Finished, finishedCallable, (uint)GodotObject.ConnectFlags.OneShot);
