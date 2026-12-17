@@ -11,11 +11,18 @@ namespace GFramework.Godot.UI;
 internal sealed class GodotUiMotionTrackState
 {
     private object? _activeToken;
+    private long _generation;
+    private long _activeGeneration;
 
     /// <summary>
-    ///     获取当前正在执行的动效令牌（运行期为 <see cref="Tween" />）。
+    ///     获取当前正在执行的动效令牌（运行期为内部弱引用补间句柄）。
     /// </summary>
     internal object? ActiveToken => _activeToken;
+
+    /// <summary>
+    ///     获取当前活动动效对应的单调递增代次编号；无活动动效时为 <c>0</c>。
+    /// </summary>
+    internal long ActiveGeneration => _activeGeneration;
 
     /// <summary>
     ///     获取当前记录的原始静止调制色。
@@ -106,12 +113,32 @@ internal sealed class GodotUiMotionTrackState
     }
 
     /// <summary>
-    ///     绑定当前启动的动效令牌。
+    ///     分配下一次动效追踪的单调递增代次编号，供完成回调以值类型代次校验避免闭包捕获补间对象。
+    /// </summary>
+    /// <returns>新的正整数代次编号。</returns>
+    internal long NextGeneration()
+    {
+        return ++_generation;
+    }
+
+    /// <summary>
+    ///     绑定当前启动的动效令牌并自动分配新代次编号。
     /// </summary>
     /// <param name="token">活动动效令牌。</param>
     internal void AttachActive(object token)
     {
+        AttachActive(token, NextGeneration());
+    }
+
+    /// <summary>
+    ///     使用指定代次编号绑定当前启动的动效令牌。
+    /// </summary>
+    /// <param name="token">活动动效令牌。</param>
+    /// <param name="generation">由 <see cref="NextGeneration" /> 分配的代次编号。</param>
+    internal void AttachActive(object token, long generation)
+    {
         _activeToken = token ?? throw new ArgumentNullException(nameof(token));
+        _activeGeneration = generation;
     }
 
     /// <summary>
@@ -127,11 +154,24 @@ internal sealed class GodotUiMotionTrackState
     }
 
     /// <summary>
+    ///     仅当指定代次编号仍匹配当前活动动效时清空状态，避免过期回调误清后续新动效的终态记录。
+    /// </summary>
+    /// <param name="generation">刚刚完成的动效代次编号。</param>
+    internal void CompleteIfCurrent(long generation)
+    {
+        if (_activeToken is not null && _activeGeneration == generation)
+        {
+            Reset();
+        }
+    }
+
+    /// <summary>
     ///     清空活动动效与原始静止终态记录（用于减少动态立即落位或动效正常完成）。
     /// </summary>
     internal void Reset()
     {
         _activeToken = null;
+        _activeGeneration = 0;
         RestingModulate = null;
         RestingPosition = null;
         RestingScale = null;
@@ -141,6 +181,7 @@ internal sealed class GodotUiMotionTrackState
     {
         var previous = _activeToken;
         _activeToken = null;
+        _activeGeneration = 0;
         if (previous is not null)
         {
             cancelActive?.Invoke(previous);

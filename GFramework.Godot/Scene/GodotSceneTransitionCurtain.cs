@@ -178,9 +178,10 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         setter(from);
         var tween = CreateTween().SetEase(Tween.EaseType.InOut).SetTrans(Tween.TransitionType.Cubic);
+        var finishedCallable = Callable.From(() => done.TrySetResult());
         try
         {
-            tween.Finished += () => done.TrySetResult();
+            tween.Connect(Tween.SignalName.Finished, finishedCallable, (uint)GodotObject.ConnectFlags.OneShot);
             tween.TweenMethod(Callable.From(setter), from, to, seconds);
             await done.Task.WaitAsync(linked.Token).ConfigureAwait(true);
         }
@@ -188,6 +189,11 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         {
             if (GodotObject.IsInstanceValid(tween))
             {
+                if (tween.IsConnected(Tween.SignalName.Finished, finishedCallable))
+                {
+                    tween.Disconnect(Tween.SignalName.Finished, finishedCallable);
+                }
+
                 tween.Kill();
             }
         }

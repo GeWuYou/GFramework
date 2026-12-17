@@ -811,16 +811,54 @@ public static class GodotUiMotion
         return ActiveMotionStates.GetOrCreateValue(control);
     }
 
+    /// <summary>
+    ///     追踪运行期补间的弱引用句柄与完成信号回调，避免原生 <see cref="Tween" /> 信号表与托管状态形成强引用环。
+    /// </summary>
+    /// <param name="TweenRef">指向活动补间的弱引用（活动期由 Godot 场景树持有原生引用）。</param>
+    /// <param name="FinishedCallable">已连接到 <see cref="Tween.SignalName.Finished" /> 的一次性回调。</param>
+    /// <param name="Generation">本次动效对应的单调递增代次编号。</param>
+    internal sealed record ActiveTweenHandle(WeakReference<Tween> TweenRef, Callable FinishedCallable, long Generation);
+
+    /// <summary>
+    ///     创建仅捕获追踪状态与值类型代次编号的完成回调，确保原生信号表持有该委托时不会强引用任何补间实例。
+    /// </summary>
+    /// <param name="state">控件对应的动效追踪状态。</param>
+    /// <param name="generation">本次动效的单调递增代次编号。</param>
+    /// <returns>用于绑定到 <see cref="Tween.SignalName.Finished" /> 的无环完成委托。</returns>
+    internal static Action CreateCompletionCallback(GodotUiMotionTrackState state, long generation)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        return () => state.CompleteIfCurrent(generation);
+    }
+
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
     private static void TrackTween(GodotUiMotionTrackState state, Tween tween)
     {
-        state.AttachActive(tween);
-        tween.Finished += () => state.CompleteIfCurrent(tween);
+        var generation = state.NextGeneration();
+        var finishedCallable = Callable.From(CreateCompletionCallback(state, generation));
+        var handle = new ActiveTweenHandle(new WeakReference<Tween>(tween), finishedCallable, generation);
+        state.AttachActive(handle, generation);
+        tween.Connect(Tween.SignalName.Finished, finishedCallable, (uint)GodotObject.ConnectFlags.OneShot);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Tween APIs.")]
     private static void KillTrackedTween(object token)
     {
+        if (token is ActiveTweenHandle handle)
+        {
+            if (handle.TweenRef.TryGetTarget(out var tracked) && GodotObject.IsInstanceValid(tracked))
+            {
+                if (tracked.IsConnected(Tween.SignalName.Finished, handle.FinishedCallable))
+                {
+                    tracked.Disconnect(Tween.SignalName.Finished, handle.FinishedCallable);
+                }
+
+                tracked.Kill();
+            }
+
+            return;
+        }
+
         if (token is Tween active && GodotObject.IsInstanceValid(active))
         {
             active.Kill();

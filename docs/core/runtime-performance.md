@@ -48,6 +48,6 @@ monitor.RecordFrame(deltaSeconds);
 
 ## Godot Adapter
 
-1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` gauges (`render.draw_calls`, `render.primitives`, `godot.objects`, `godot.nodes`, `memory.static_bytes`) every `0.5s`, auto-suppress alerts on focus loss, and emit warnings via `GD.PushWarning` plus an optional rotating log directory.
+1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` and .NET runtime gauges (`render.draw_calls`, `render.primitives`, `render.video_mem_bytes`, `godot.objects`, `godot.nodes`, `godot.resources`, `godot.orphan_nodes`, `memory.static_bytes`, `memory.managed_bytes`, `memory.working_set_bytes`) every `0.5s`, auto-suppress alerts on focus loss, and emit warnings via `GD.PushWarning` plus an optional rotating log directory.
 2. Optionally attach the monitor to `GodotFpsOverlay` via `AttachPerformanceMonitor(monitor, showDetailedMetrics: true)` without changing default pure-FPS behavior.
 3. Assemble and export a sanitized `.zip` diagnostic bundle with `GodotDiagnosticEnvironmentCollector.CollectCurrent()`, `BuildBundleEntries(...)`, and `IDiagnosticBundleWriter.WriteZip(...)`.
