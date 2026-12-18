@@ -22,10 +22,11 @@ internal static class AnalyzerTestRunner
     /// <typeparam name="TAnalyzer">The analyzer type under test.</typeparam>
     /// <param name="sources">Pairs of virtual file path and C# source text.</param>
     /// <param name="editorConfig">Optional root <c>.editorconfig</c> content.</param>
+    /// <param name="additionalFiles">Optional manifests passed to the analyzer.</param>
     /// <returns>All diagnostics reported by <typeparamref name="TAnalyzer" /> sorted deterministically.</returns>
     public static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync<TAnalyzer>(
         IReadOnlyList<(string FilePath, string Source)> sources,
-        string? editorConfig = null)
+        string? editorConfig = null, ImmutableArray<AdditionalText> additionalFiles = default)
         where TAnalyzer : DiagnosticAnalyzer, new()
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Preview);
@@ -40,7 +41,7 @@ internal static class AnalyzerTestRunner
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var configProvider = new InMemoryAnalyzerConfigOptionsProvider(editorConfig);
-        var analyzerOptions = new AnalyzerOptions([], configProvider);
+        var analyzerOptions = new AnalyzerOptions(additionalFiles.IsDefault ? [] : additionalFiles, configProvider);
         var analyzer = new TAnalyzer();
         var compilationWithAnalyzers = compilation.WithAnalyzers(
             [analyzer],

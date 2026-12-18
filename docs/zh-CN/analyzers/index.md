@@ -23,7 +23,7 @@ difficulty: "intermediate"
 flowchart TD
     EC[".editorconfig 规则与分层范围"] --> ANA["GeWuYou.GFramework.Analyzers (编译期 Roslyn)"]
     SRC["C# 编译单元"] --> ANA
-    ANA --> SZ["文件与分部规模约束 (GF_Size_001..003)"]
+    ANA --> SZ["文件与分部规模约束 (GF_Size_001..004)"]
     ANA --> AR["分层依赖与组合根边界 (GF_Arch_001..002)"]
     ANA --> LF["资源租约、事件与上下文安全 (GF_Life_001..003)"]
     ANA --> RF["编译期反射门禁 (GF_Reflect_001)"]
@@ -56,6 +56,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `GF_Size_001` | `GFramework.Size` | `Warning` | 配置 `gframework_size.max_file_lines > 0` | 检查非生成 C# 单文件行数上限（默认物理行数，与 `wc -l` 对齐） |
 | `GF_Size_002` | `GFramework.Size` | `Warning` | 配置 `max_partial_type_lines > 0` 或 `max_partial_files > 0` | 按 Roslyn 类型符号汇总跨文件 `partial` 类型的总行数与文件数 |
 | `GF_Size_003` | `GFramework.Size` | `Warning` | 默认启用 | 禁止无语义机械编号拆分文件名（如 `Foo.Part1.cs`、`Foo_part2.cs`） |
+| `GF_Size_004` | `GFramework.Size` | `Warning` | 在 ItemGroup 中加入 `<AdditionalFiles Include="GFramework.Partials.txt" />` | 每行填写类型元数据名和相对清单的源文件路径，如 `Demo.Run\|Logic/Run.cs`。逐项核对非生成代码的声明文件。 |
 | `GF_Arch_001` | `GFramework.Architecture` | `Error` | 配置非空 `gframework_arch.forbidden_namespaces` | 语义级检查 `using`、类型签名、泛型实参与成员调用中的禁用命名空间 |
 | `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 编译引用 `GFramework.Core.Abstractions` 时默认启用 | 禁止在组合根外访问 `IArchitecture.Services` 或注入/解析 `IServiceProvider` 等容器接口 |
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 编译存在 `IResourceManager` / `IResourceHandle<T>` 时启用 | 禁止丢弃 `Acquire`/`AcquireAsync`/`Retain` 租约句柄或未捕获直接读取 `.Resource` |

@@ -4,12 +4,14 @@
 """Project-independent restore profiles, command arguments and silent capture."""
 from __future__ import annotations
 
+from contextlib import contextmanager
+from typing import Any
 import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from .toolchain import ToolError
 
 RESOLUTION_RE = re.compile(r"^(?P<w>[1-9][0-9]{2,4})x(?P<h>[1-9][0-9]{2,4})$")
@@ -67,31 +69,12 @@ def run_isolated_capture(
     *, game: Path, execute: Callable,
 ) -> None:
     """Render and capture inside an isolated Linux Xvfb display without touching WSLg/desktop windows or audio."""
-    xvfb = shutil.which("xvfb-run")
-    if not xvfb:
-        raise ToolError(
-            "xvfb-run is required for non-intrusive Linux captures so no desktop/WSLg window pops up. "
-            "Install xvfb or pass --desktop only with explicit user approval."
-        )
     width, height = parse_resolution(resolution)
     screen = f"{max(width, 1920)}x{max(height, 1080)}x24"
-    with tempfile.TemporaryDirectory(prefix="game-xvfb-") as runtime_dir:
-        runtime_path = Path(runtime_dir)
-        data_dir = runtime_path / "data"
-        config_dir = runtime_path / "config"
-        data_dir.mkdir(parents=True, exist_ok=True)
-        config_dir.mkdir(parents=True, exist_ok=True)
-
-        isolated = dict(env)
-        for key in DESKTOP_ENV_KEYS:
-            isolated.pop(key, None)
-        isolated.update(
-            XDG_RUNTIME_DIR=str(runtime_path),
-            XDG_DATA_HOME=str(data_dir),
-            XDG_CONFIG_HOME=str(config_dir),
-            APPDATA=str(data_dir),
-            PULSE_SERVER=f"unix:{runtime_path / 'no-pulse'}",
-        )
+    with isolated_xvfb_env(env, error_message=(
+        "xvfb-run is required for non-intrusive Linux captures so no desktop/WSLg window pops up. "
+        "Install xvfb or pass --desktop only with explicit user approval."
+    )) as (xvfb, isolated):
         cmd = [
             xvfb, "-a", "-s", f"-screen 0 {screen} -nolisten tcp",
             str(binary), "--display-driver", "x11", "--audio-driver", "Dummy",
@@ -134,3 +117,101 @@ def restore_profile(dotnet: str, environment: dict[str, str], configuration: str
                   ["--locked-mode", "-p:RestoreLockedMode=true"])
     label = "restore-" + configuration.lower() + ("-" + runtime_id if runtime_id else "")
     execute(arguments, environment, label, timeout)
+
+
+MONO_IMPORT_TEARDOWN_MARKER = "_instance_binding_reference_callback (modules/mono/csharp_script.cpp:1258)"
+
+
+class NativeProcessError(ToolError):
+    """Bind an unsuccessful exit to its captured output, even during concurrent imports."""
+
+    def __init__(self, message: str, returncode: int, output: str):
+        super().__init__(message)
+        self.returncode = returncode
+        self.output = output
+
+
+def run_godot_import(
+    binary: Path,
+    environment: dict[str, str],
+    timeout: int,
+    *,
+    native_args_fn: Callable,
+    execute_fn: Callable,
+    ignore_error_patterns: tuple[re.Pattern[str], ...] = (),
+    **metadata,
+) -> str:
+    """Run headless Godot `--editor --import` with a single retry on the Mono `-6` teardown race."""
+    argv = [*native_args_fn(binary, True), "--editor", "--import"]
+    kw: dict[str, Any] = dict(native=True, **metadata)
+    if ignore_error_patterns:
+        kw["ignore_error_patterns"] = ignore_error_patterns
+    try:
+        return execute_fn(argv, environment, "godot-import", timeout, **kw)
+    except NativeProcessError as error:
+        if (error.returncode != -6 or "loading_editor_layout" not in error.output
+                or MONO_IMPORT_TEARDOWN_MARKER not in error.output):
+            raise
+        return execute_fn(argv, environment, "godot-import", timeout, **kw)
+
+
+@contextmanager
+def isolated_xvfb_env(
+    environment: dict[str, str],
+    *,
+    prefix: str = "game-xvfb-",
+    error_message: str = "xvfb-run is required for isolated Linux rendering.",
+) -> Iterator[tuple[str, dict[str, str]]]:
+    """Prepare a desktop-isolated Xvfb runtime environment and yield `(xvfb_path, isolated_env)`."""
+    xvfb = shutil.which("xvfb-run")
+    if not xvfb:
+        raise ToolError(error_message)
+    with tempfile.TemporaryDirectory(prefix=prefix) as runtime_dir:
+        runtime_path = Path(runtime_dir)
+        data_dir = runtime_path / "data"
+        config_dir = runtime_path / "config"
+        data_dir.mkdir(parents=True, exist_ok=True)
+        config_dir.mkdir(parents=True, exist_ok=True)
+        isolated = dict(environment)
+        for key in DESKTOP_ENV_KEYS:
+            isolated.pop(key, None)
+        isolated.update(
+            XDG_RUNTIME_DIR=str(runtime_path),
+            XDG_DATA_HOME=str(data_dir),
+            XDG_CONFIG_HOME=str(config_dir),
+            APPDATA=str(data_dir),
+            PULSE_SERVER=f"unix:{runtime_path / 'no-pulse'}",
+        )
+        yield xvfb, isolated
+
+
+def verify_invalid_launch(
+    binary: Path,
+    environment: dict[str, str],
+    timeout: int,
+    *,
+    native_args_fn: Callable,
+    execute_fn: Callable,
+    cases: tuple[tuple[str, ...], ...],
+    rejection_marker: str,
+    success_marker: str,
+    expected_exit: int = 2,
+) -> None:
+    """Exercise malformed launches in real, silent Godot before any successful smoke."""
+    with tempfile.TemporaryDirectory(prefix="game-invalid-") as scratch:
+        isolated = dict(environment, HOME=scratch, USERPROFILE=scratch, XDG_DATA_HOME=scratch,
+                        XDG_CONFIG_HOME=scratch, APPDATA=scratch, LOCALAPPDATA=scratch)
+        for index, args in enumerate(cases):
+            output = execute_fn(
+                [*native_args_fn(binary, True), "--", *args],
+                isolated,
+                f"launch-invalid-{index}",
+                min(20, timeout),
+                native=True,
+                mode="smoke",
+                expected_exit=expected_exit,
+            )
+            if rejection_marker not in output or success_marker in output:
+                raise ToolError(f"Expected launch rejection for {args}")
+            if any(Path(scratch).rglob("*.json")):
+                raise ToolError(f"Invalid launch wrote user data for {args}")

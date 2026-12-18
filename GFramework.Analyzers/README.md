@@ -14,6 +14,7 @@
 | --- | --- | --- | --- |
 | `GF_Size_001` | `GFramework.Size` | `Warning` | 单文件超过 `gframework_size.max_file_lines` 限制 |
 | `GF_Size_002` | `GFramework.Size` | `Warning` | 多文件 `partial` 类型超过 `max_partial_type_lines` / `max_partial_files` 限制 |
+| `GF_Size_004` | `GFramework.Size` | `Warning` | 按类型核对源文件清单 |
 | `GF_Size_003` | `GFramework.Size` | `Warning` | 禁止无语义机械编号拆分文件名（如 `*.Part1.cs`、`*_part2.cs`） |
 | `GF_Arch_001` | `GFramework.Architecture` | `Error` | 源码引用了当前层 `gframework_arch.forbidden_namespaces` 禁止的命名空间 |
 | `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 组合根之外访问 `IArchitecture.Services` 或注入/解析服务容器 |
@@ -56,3 +57,23 @@ Configurable compile-time Roslyn analyzers for C# and Godot projects covering si
 ```bash
 dotnet add package GeWuYou.GFramework.Analyzers
 ```
+
+## 按类型冻结文件清单
+
+在项目目录创建 `GFramework.Partials.txt`，在项目文件中添加
+`<ItemGroup><AdditionalFiles Include="GFramework.Partials.txt" /></ItemGroup>`。
+每行用 CLR 元数据名和相对清单目录的源文件路径登记一个声明文件，例如
+
+```text
+Example.Session|Session.cs
+Example.Session|Logic/Session.Input.cs
+```
+
+路径区分大小写，接受两种斜杠，禁止上级目录。空行和以 # 开头的注释行会跳过。
+规则忽略生成代码，检查新增、删除、替换、重复及空清单。删除某个部分后同步删除对应行。
+在项目文件中将 GF_Size_004 加入 WarningsAsErrors 可阻断构建。
+CI 应对比主线清单，防止在新增文件时同步放宽限制。未提供清单时不检查。
+
+生成文件沿用规模规则的识别方式，包括 `.g.cs`、自动生成文件头和 `generated_code = true`。
+若第三方生成器输出普通文件名且没有生成标记，请为对应输出目录配置
+`generated_code = true`，避免把生成声明计入清单。不要将手写源文件目录标为生成目录。

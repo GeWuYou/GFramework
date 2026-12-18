@@ -8,6 +8,7 @@
  GF_Size_001   | GFramework.Size          | Warning  | FileSizeAnalyzer
  GF_Size_002   | GFramework.Size          | Warning  | PartialTypeSizeAnalyzer
  GF_Size_003   | GFramework.Size          | Warning  | FileSizeAnalyzer
+ GF_Size_004   | GFramework.Size          | Warning  | PartialFileBaselineAnalyzer
  GF_Arch_001   | GFramework.Architecture  | Error    | LayerDependencyAnalyzer
  GF_Arch_002   | GFramework.Architecture  | Warning  | CompositionRootAnalyzer
  GF_Life_001   | GFramework.Lifecycle     | Error    | ResourceLeaseAnalyzer

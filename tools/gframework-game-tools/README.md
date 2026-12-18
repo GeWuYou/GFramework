@@ -3,11 +3,11 @@
 Python 3.11+, standard library only. The game owns `dev.py`, export presets, process permissions,
 smoke scenarios, success markers, and pinned lockfiles. Use the standalone snapshot without a network
 or source checkout at run time. From this directory, install in a clean game task branch with
-`python3 vendor.py /path/to/game/scripts --version 1.3.0` and repeat with `--check` to compare the
+`python3 vendor.py /path/to/game/scripts --version 1.4.0` and repeat with `--check` to compare the
 versioned source and SHA-256 manifest. Review the diff before committing. Change shared code here
 and update the version for subsequent distributions.
 
-## Included Modules (`1.3.0`)
+## Included Modules (`1.4.0`)
 
 - `toolchain`: Pinned .NET/Godot binary & export template resolution with SHA-512 verification. Set
   `toolchain.CACHE_NAMESPACE` at the game entrypoint before resolving tools.
@@ -30,3 +30,11 @@ and update the version for subsequent distributions.
 - `localization_ref_check`: Config-driven static C#/JSON localization key reference, format-arity, interpolated-template, enum-family, and UI readability probe prefix-sync checker.
 
 Run `python3 -m unittest discover` locally to verify all modules and vendoring integrity.
+
+### Native execution helpers
+
+In development.py, run_godot_import retries once only for the Mono import teardown
+signature and exit -6. On process failure raise development.NativeProcessError(message, returncode, output)
+using the captured output of that attempt. Ordinary ToolError failures are never retried. isolated_xvfb_env scopes display and user data to temporary storage.
+Pass game-specific cases, rejection_marker, success_marker and expected_exit to
+verify_invalid_launch. The caller owns process supervision and timeout enforcement.
