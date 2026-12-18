@@ -84,33 +84,57 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         }
 
         SortDeterministically(declarations, namedType.Name);
-        var primaryTree = declarations[0].SyntaxTree;
-        var primaryOptions = context.Options.AnalyzerConfigOptionsProvider.GetOptions(primaryTree);
-        var maxLines = AnalyzerOptionsReader.ReadOptionalLimit(
-            primaryOptions, AnalyzerOptionKeys.MaxPartialTypeLines, primaryTree, reportDiagnostic: null);
-        var maxFiles = AnalyzerOptionsReader.ReadOptionalLimit(
-            primaryOptions, AnalyzerOptionKeys.MaxPartialFiles, primaryTree, reportDiagnostic: null);
-        var mode = AnalyzerOptionsReader.ReadLineCountMode(primaryOptions, primaryTree, reportDiagnostic: null);
-
-        if (!maxLines.HasValue && !maxFiles.HasValue)
+        // Every hand-written part can have its own directory policy. Anchor each violation in
+        // its own scope so a permissive or suppressed primary file cannot mask a stricter part.
+        var seen = new HashSet<(int? Lines, int? Files, LineCountMode Mode, ReportDiagnostic Severity)>();
+        var totals = new Dictionary<LineCountMode, int>();
+        foreach (var declaration in declarations)
         {
-            return;
-        }
+            var tree = declaration.SyntaxTree;
+            var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
+            var (maxLines, maxFiles) = ReadLimits(options, tree);
+            if (!maxLines.HasValue && !maxFiles.HasValue)
+                continue;
 
-        var totalLines = CountTotalLines(declarations, mode, context.CancellationToken);
-        var exceedsLines = maxLines.HasValue && totalLines > maxLines.Value;
-        var exceedsFiles = maxFiles.HasValue && distinctTrees > maxFiles.Value;
-        if (exceedsLines || exceedsFiles)
-        {
-            ReportExceedingLimit(
-                context.ReportDiagnostic,
-                namedType,
-                declarations,
-                distinctTrees,
-                totalLines,
-                mode,
-                BuildLimitSummary(maxLines, maxFiles, exceedsLines, exceedsFiles));
+            var mode = AnalyzerOptionsReader.ReadLineCountMode(options, tree, reportDiagnostic: null);
+            var severity = ReportDiagnostic.Default;
+            context.Compilation.Options.SyntaxTreeOptionsProvider?.TryGetDiagnosticValue(
+                tree, AnalyzerDiagnosticIds.PartialTypeExceedsLimit, context.CancellationToken, out severity);
+            if (severity == ReportDiagnostic.Suppress || !seen.Add((maxLines, maxFiles, mode, severity)))
+                continue;
+
+            if (!totals.TryGetValue(mode, out var totalLines))
+            {
+                totalLines = CountTotalLines(declarations, mode, context.CancellationToken);
+                totals.Add(mode, totalLines);
+            }
+
+            var exceedsLines = maxLines.HasValue && totalLines > maxLines.Value;
+            var exceedsFiles = maxFiles.HasValue && distinctTrees > maxFiles.Value;
+            if (exceedsLines || exceedsFiles)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    AnalyzerDiagnostics.PartialTypeExceedsLimit,
+                    GetTypeIdentifierLocation(declaration),
+                    BuildAdditionalLocations(declarations, declaration),
+                    namedType.Name,
+                    distinctTrees,
+                    totalLines,
+                    SourceLineCounter.GetModeDisplayName(mode),
+                    BuildLimitSummary(maxLines, maxFiles, exceedsLines, exceedsFiles)));
+            }
         }
+    }
+
+    /// <summary>Reuse the file ceiling only when neither aggregate setting is explicitly configured.</summary>
+    private static (int? Lines, int? Files) ReadLimits(AnalyzerConfigOptions options, SyntaxTree tree)
+    {
+        // Explicit zero, none, or a files-only policy preserves a consumer's chosen scope.
+        var useFileLimit = !options.TryGetValue(AnalyzerOptionKeys.MaxPartialTypeLines, out _) &&
+                           !options.TryGetValue(AnalyzerOptionKeys.MaxPartialFiles, out _);
+        var lineKey = useFileLimit ? AnalyzerOptionKeys.MaxFileLines : AnalyzerOptionKeys.MaxPartialTypeLines;
+        return (AnalyzerOptionsReader.ReadOptionalLimit(options, lineKey, tree, reportDiagnostic: null),
+            AnalyzerOptionsReader.ReadOptionalLimit(options, AnalyzerOptionKeys.MaxPartialFiles, tree, reportDiagnostic: null));
     }
 
     private static int CountTotalLines(
@@ -125,26 +149,6 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         }
 
         return totalLines;
-    }
-
-    private static void ReportExceedingLimit(
-        Action<Diagnostic> reportDiagnostic,
-        INamedTypeSymbol namedType,
-        List<TypeDeclarationSyntax> declarations,
-        int distinctTrees,
-        int totalLines,
-        LineCountMode mode,
-        string limitSummary)
-    {
-        reportDiagnostic(Diagnostic.Create(
-            AnalyzerDiagnostics.PartialTypeExceedsLimit,
-            GetTypeIdentifierLocation(declarations[0]),
-            BuildAdditionalLocations(declarations),
-            namedType.Name,
-            distinctTrees,
-            totalLines,
-            SourceLineCounter.GetModeDisplayName(mode),
-            limitSummary));
     }
 
     private static List<TypeDeclarationSyntax> CollectNonGeneratedDeclarations(
@@ -213,12 +217,14 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         return declaration.Identifier.GetLocation();
     }
 
-    private static ImmutableArray<Location> BuildAdditionalLocations(List<TypeDeclarationSyntax> declarations)
+    private static ImmutableArray<Location> BuildAdditionalLocations(
+        List<TypeDeclarationSyntax> declarations, TypeDeclarationSyntax primary)
     {
         var builder = ImmutableArray.CreateBuilder<Location>(declarations.Count - 1);
-        for (var i = 1; i < declarations.Count; i++)
+        foreach (var part in declarations)
         {
-            builder.Add(GetTypeIdentifierLocation(declarations[i]));
+            if (!ReferenceEquals(part, primary))
+                builder.Add(GetTypeIdentifierLocation(part));
         }
 
         return builder.MoveToImmutable();

@@ -149,4 +149,71 @@ public sealed class PartialTypeSizeAnalyzerTests
         Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo([AnalyzerDiagnosticIds.PartialTypeExceedsLimit]));
         Assert.That(diagnostics[0].GetMessage(), Does.Contain("max 2 files"));
     }
+
+    /// <summary>Moving the preferred declaration cannot hide a stricter policy in another directory.</summary>
+    [TestCase("none", "1", "max 1 files")]
+    [TestCase("3", "none", "max 3 lines")]
+    public async Task SecondaryPolicyAppliesToTheEntireSymbol(string lines, string files, string reason)
+    {
+        var config = $$"""
+            root = true
+            [loose/**.cs]
+            gframework_size.max_partial_type_lines = 100
+            gframework_size.max_partial_files = 8
+            [strict/**.cs]
+            gframework_size.max_partial_type_lines = {{lines}}
+            gframework_size.max_partial_files = {{files}}
+            """;
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("loose/Session.cs", "partial class Session { }"),
+             ("strict/Actions.cs", "partial class Session\n{\n}"),
+             ("strict/Generated.g.cs", "partial class Session { }")], config).ConfigureAwait(false);
+
+        var result = diagnostics.Single();
+        Assert.That(result.Id, Is.EqualTo(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(result.AdditionalLocations.Single().SourceTree?.FilePath, Is.EqualTo("loose/Session.cs"));
+        Assert.That(result.GetMessage(), Does.Contain(reason));
+    }
+
+    /// <summary>Check the default for split files while preserving deliberate aggregate settings.</summary>
+    [TestCase("", 1)]
+    [TestCase("gframework_size.max_partial_type_lines = 6", 0)]
+    [TestCase("gframework_size.max_partial_type_lines = none", 0)]
+    [TestCase("gframework_size.max_partial_type_lines = 0", 0)]
+    [TestCase("gframework_size.max_partial_files = 2", 0)]
+    public async Task FileCeilingAloneAlsoCoversManualSplits(string overrideSetting, int expected)
+    {
+        var config = $"""
+            root = true
+            [src/**.cs]
+            gframework_size.max_file_lines = 4
+            {overrideSetting}
+            """;
+        const string source = "partial class Split\n{\n}";
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("src/Split.cs", source), ("src/Other.cs", source)], config).ConfigureAwait(false);
+        Assert.That(diagnostics.Length, Is.EqualTo(expected));
+        Assert.That(diagnostics, Has.All.Property("Id").EqualTo(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
+    }
+
+    /// <summary>Count a shared file once and respect each declaration's line-count mode.</summary>
+    [Test]
+    public async Task DistinctCountModesUseTheirOwnTotals()
+    {
+        const string config = """
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 2
+            gframework_size.max_partial_type_lines = 4
+            [A.cs]
+            gframework_size.count_mode = non_blank
+            """;
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("A.cs", "partial class A {}\npartial class A {}"),
+             ("B.cs", "partial class A {\n\n}")], config).ConfigureAwait(false);
+        var result = diagnostics.Single();
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("B.cs"));
+        Assert.That(result.GetMessage(), Does.Contain("2 files with 5 physical lines"));
+    }
 }

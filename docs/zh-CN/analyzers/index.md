@@ -54,7 +54,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | 诊断 ID | 分类 | 默认级别 | 激活条件 | 说明 |
 | --- | --- | --- | --- | --- |
 | `GF_Size_001` | `GFramework.Size` | `Warning` | 配置 `gframework_size.max_file_lines > 0` | 检查非生成 C# 单文件行数上限（默认物理行数，与 `wc -l` 对齐） |
-| `GF_Size_002` | `GFramework.Size` | `Warning` | 配置 `max_partial_type_lines > 0` 或 `max_partial_files > 0` | 按 Roslyn 类型符号汇总跨文件 `partial` 类型的总行数与文件数 |
+| `GF_Size_002` | `GFramework.Size` | `Warning` | 显式分部上限或继承单文件行数限制 | 按 Roslyn 类型符号汇总跨文件 `partial` 类型的总行数与文件数 |
 | `GF_Size_003` | `GFramework.Size` | `Warning` | 默认启用 | 禁止无语义机械编号拆分文件名（如 `Foo.Part1.cs`、`Foo_part2.cs`） |
 | `GF_Size_004` | `GFramework.Size` | `Warning` | 在 ItemGroup 中加入 `<AdditionalFiles Include="GFramework.Partials.txt" />` | 每行填写类型元数据名和相对清单的源文件路径，如 `Demo.Run\|Logic/Run.cs`。逐项核对非生成代码的声明文件。 |
 | `GF_Arch_001` | `GFramework.Architecture` | `Error` | 配置非空 `gframework_arch.forbidden_namespaces` | 语义级检查 `using`、类型签名、泛型实参与成员调用中的禁用命名空间 |
@@ -73,7 +73,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | --- | --- | --- | --- |
 | `gframework_size.max_file_lines` | 非负整数或 `none` | 未启用 | 单文件行数上限；`0` 或 `none` 关闭 |
 | `gframework_size.count_mode` | `physical` \| `non_blank` | `physical` | 文件与 `partial` 类型行数统计口径 |
-| `gframework_size.max_partial_type_lines` | 非负整数或 `none` | 未启用 | 跨文件 `partial` 类型聚合行数上限 |
+| `gframework_size.max_partial_type_lines` | 非负整数或 `none` | 两项分部设置均省略时继承单文件上限 | 跨文件 `partial` 类型聚合行数上限 |
 | `gframework_size.max_partial_files` | 非负整数或 `none` | 未启用 | 单个 `partial` 类型允许跨越的非生成文件数上限 |
 | `gframework_size.forbid_numbered_split_names` | `true` \| `false` | `true` | 是否禁止机械编号拆分文件名 |
 | `gframework_arch.forbidden_namespaces` | 逗号或分号分隔的模式列表 | 空 | 当前文件禁止引用的命名空间模式（支持 `Godot`、`Godot.*`、`*.Net.*`） |
@@ -86,6 +86,10 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `gframework_reflection.allow_embedded_resources` | `true` \| `false` | `true` | 开启反射门禁时是否放行 `Assembly.GetManifestResourceStream` / `GetManifestResourceNames` / `GetManifestResourceInfo` 与 `Type.Assembly` |
 | `gframework_reflection.forbid_reflection_json` | `true` \| `false` | `true` | 开启反射门禁时是否禁止未传入 `JsonTypeInfo`/`JsonSerializerContext` 的 `JsonSerializer` 调用、非泛型 `JsonStringEnumConverter` 与 `DefaultJsonTypeInfoResolver` |
 | `gframework_reflection.forbid_dynamic` | `true` \| `false` | `true` | 开启反射门禁时是否禁止 C# `dynamic` 声明与动态调度操作 |
+
+`GF_Size_001` 检查单个文件，`GF_Size_002` 检查同一类型的全部手写声明。要在构建中阻止超限，请分别将两项设为 `error`。只配置 `max_file_lines` 时，聚合行数沿用这个值。升级后原来通过的多文件类型可能收到新诊断。显式设置任一分部选项后按该组设置执行，例如仅设 `max_partial_files = 1` 可以限制每个类型只有一份手写源文件，仍允许生成器添加代码。显式的 `0` 或 `none` 关闭对应限制。
+
+跨目录声明会分别应用各目录的限制与计数方式，宽松目录中的同名主文件不能覆盖其他目录的约束。生成代码不参与计数。文件和行数上限只是保护措施。代码有独立的状态、更新或重置周期时，应提取独立类型，让调用者通过明确的操作修改状态。
 
 ## 快速接入预设 {#presets}
 
@@ -107,6 +111,7 @@ root = true
 
 [*.cs]
 dotnet_diagnostic.GF_Size_001.severity = error
+dotnet_diagnostic.GF_Size_002.severity = error
 dotnet_diagnostic.GF_Size_003.severity = error
 dotnet_diagnostic.GF_Arch_001.severity = error
 dotnet_diagnostic.GF_Arch_002.severity = error
@@ -119,12 +124,16 @@ dotnet_diagnostic.GF_Config_001.severity = error
 # 纯领域核心层：限制单文件规模、隔离引擎与 DI 容器并启用反射门禁
 [src/**.cs]
 gframework_size.max_file_lines = 500
+gframework_size.max_partial_type_lines = 1500
+gframework_size.max_partial_files = 8
 gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
 gframework_reflection.forbid_reflection = true
 
 # 客户端宿主层：限制单文件规模、隔离表现层直接访问网络实现并启用反射门禁
 [game/**.cs]
 gframework_size.max_file_lines = 500
+gframework_size.max_partial_type_lines = 1500
+gframework_size.max_partial_files = 8
 gframework_reflection.forbid_reflection = true
 
 [game/presentation/**.cs]
