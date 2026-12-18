@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Linq;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -54,7 +55,7 @@ public sealed class PartialFileBaselineAnalyzer : DiagnosticAnalyzer
                         parts[1].Contains(":") || parts[1].Split('/').Any(p =>
                             string.IsNullOrWhiteSpace(p) || p is "." or ".."))
                     {
-                        Report(context, $"invalid entry in {path} at line {line.LineNumber + 1}");
+                        Report(context, $"invalid entry in {path} at line {(line.LineNumber + 1).ToString(CultureInfo.InvariantCulture)}");
                         continue;
                     }
 
@@ -62,7 +63,7 @@ public sealed class PartialFileBaselineAnalyzer : DiagnosticAnalyzer
                         entries.Add(parts[0], paths = new HashSet<string>(StringComparer.Ordinal));
 
                     if (!paths.Add(root + parts[1]))
-                        Report(context, $"duplicate entry in {path} at line {line.LineNumber + 1}");
+                        Report(context, $"duplicate entry in {path} at line {(line.LineNumber + 1).ToString(CultureInfo.InvariantCulture)}");
                 }
             }
 

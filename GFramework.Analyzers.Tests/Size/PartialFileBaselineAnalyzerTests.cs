@@ -11,9 +11,15 @@ namespace GFramework.Analyzers.Tests.Size;
 [TestFixture]
 public sealed class PartialFileBaselineAnalyzerTests
 {
+    /// <summary>Supplies a virtual source inventory without requiring a physical project.</summary>
     private sealed class Inventory(string content) : AdditionalText
     {
+        /// <summary>Places the manifest beside the root source file to test relative resolution.</summary>
         public override string Path => "src/GFramework.Partials.txt";
+
+        /// <summary>Returns the exact manifest text for the current test case.</summary>
+        /// <param name="cancellationToken">Unused because the manifest is already in memory.</param>
+        /// <returns>The source text passed to the analyzer.</returns>
         public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(content);
     }
 
