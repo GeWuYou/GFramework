@@ -48,6 +48,9 @@ public static class AnalyzerDiagnosticIds
     /// </summary>
     public const string PartialTypeExceedsLimit = "GF_Size_002";
 
+    /// <summary>Exact per-type source file inventory.</summary>
+    public const string PartialFileBaseline = "GF_Size_004";
+
     /// <summary>
     ///     Source file uses a mechanical numbered split suffix such as <c>.Part1.cs</c> or <c>_part2.cs</c>.
     /// </summary>

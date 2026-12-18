@@ -23,7 +23,7 @@ difficulty: "intermediate"
 flowchart TD
     EC[".editorconfig Rules & Layer Scopes"] --> ANA["GeWuYou.GFramework.Analyzers (Build-Time Roslyn)"]
     SRC["C# Compilation Units"] --> ANA
-    ANA --> SZ["Size Discipline (GF_Size_001..003)"]
+    ANA --> SZ["Size Discipline (GF_Size_001..004)"]
     ANA --> AR["Layer & DI Boundaries (GF_Arch_001..002)"]
     ANA --> LF["Resource, Event & Context Safety (GF_Life_001..003)"]
     ANA --> RF["Reflection Gate (GF_Reflect_001)"]
@@ -56,6 +56,7 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `GF_Size_001` | `GFramework.Size` | `Warning` | Active when `gframework_size.max_file_lines > 0` | Enforces per-file line count ceilings for non-generated C# files (physical lines matching `wc -l` by default) |
 | `GF_Size_002` | `GFramework.Size` | `Warning` | Active when `max_partial_type_lines > 0` or `max_partial_files > 0` | Aggregates symbol-level lines and file count across multi-file `partial` types |
 | `GF_Size_003` | `GFramework.Size` | `Warning` | Enabled by default | Rejects mechanical numbered split filenames such as `Foo.Part1.cs` or `Foo_part2.cs` |
+| `GF_Size_004` | `GFramework.Size` | `Warning` | Add `<AdditionalFiles Include="GFramework.Partials.txt" />` to an ItemGroup | List one metadata name and relative source path per line, e.g. `Demo.Run\|Logic/Run.cs`. The analyzer checks exact non-generated declaration paths relative to the manifest. |
 | `GF_Arch_001` | `GFramework.Architecture` | `Error` | Active when `gframework_arch.forbidden_namespaces` is non-empty | Checks `using` directives, signatures, generic type arguments, and operations against forbidden namespace patterns |
 | `GF_Arch_002` | `GFramework.Architecture` | `Warning` | Enabled automatically when `GFramework.Core.Abstractions` is referenced | Forbids accessing `IArchitecture.Services` or injecting/resolving container interfaces outside composition roots |
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | Active when `IResourceManager` / `IResourceHandle<T>` exist in compilation | Rejects discarded `Acquire`/`AcquireAsync`/`Retain` leases and inline `.Resource` dereferences |

@@ -12,6 +12,13 @@ public static class AnalyzerDiagnostics
 {
     private const string HelpLinkBase = "https://gewuyou.github.io/GFramework/analyzers/";
 
+    /// <summary>Reports a malformed or outdated opt-in source inventory.</summary>
+    public static readonly DiagnosticDescriptor PartialFileBaseline = new(
+        AnalyzerDiagnosticIds.PartialFileBaseline, "Check partial type file inventory",
+        "Partial file baseline: {0}", AnalyzerDiagnosticIds.SizeCategory,
+        DiagnosticSeverity.Warning, isEnabledByDefault: true, helpLinkUri: HelpLinkBase,
+        customTags: [WellKnownDiagnosticTags.CompilationEnd]);
+
     /// <summary>
     ///     Diagnostic reported when a non-generated C# source file exceeds <c>gframework_size.max_file_lines</c>.
     /// </summary>
