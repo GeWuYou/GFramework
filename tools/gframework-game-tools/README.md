@@ -34,7 +34,7 @@ Run `python3 -m unittest discover` locally to verify all modules and vendoring i
 ### Native execution helpers
 
 In development.py, run_godot_import retries once only for the Mono import teardown
-signature and exit -6. The executor must write a fresh artifacts/logs/godot-import.log
-on each attempt. isolated_xvfb_env scopes display and user data to temporary storage.
+signature and exit -6. On process failure raise development.NativeProcessError(message, returncode, output)
+using the captured output of that attempt. Ordinary ToolError failures are never retried. isolated_xvfb_env scopes display and user data to temporary storage.
 Pass game-specific cases, rejection_marker, success_marker and expected_exit to
 verify_invalid_launch. The caller owns process supervision and timeout enforcement.

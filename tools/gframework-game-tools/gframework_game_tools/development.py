@@ -122,17 +122,16 @@ def restore_profile(dotnet: str, environment: dict[str, str], configuration: str
 MONO_IMPORT_TEARDOWN_MARKER = "_instance_binding_reference_callback (modules/mono/csharp_script.cpp:1258)"
 
 
-def is_mono_import_teardown_crash(root: Path, error: ToolError) -> bool:
-    """Return True when Godot `--editor --import` hit the known Mono SIGABRT teardown race."""
-    log_path = root / "artifacts" / "logs" / "godot-import.log"
-    if not re.search(r"godot-import failed with exit -6\b", str(error)) or not log_path.is_file():
-        return False
-    text = log_path.read_text(encoding="utf-8", errors="replace")
-    return "loading_editor_layout" in text and MONO_IMPORT_TEARDOWN_MARKER in text
+class NativeProcessError(ToolError):
+    """Bind an unsuccessful exit to its captured output, even during concurrent imports."""
+
+    def __init__(self, message: str, returncode: int, output: str):
+        super().__init__(message)
+        self.returncode = returncode
+        self.output = output
 
 
 def run_godot_import(
-    root: Path,
     binary: Path,
     environment: dict[str, str],
     timeout: int,
@@ -149,8 +148,9 @@ def run_godot_import(
         kw["ignore_error_patterns"] = ignore_error_patterns
     try:
         return execute_fn(argv, environment, "godot-import", timeout, **kw)
-    except ToolError as error:
-        if not is_mono_import_teardown_crash(root, error):
+    except NativeProcessError as error:
+        if (error.returncode != -6 or "loading_editor_layout" not in error.output
+                or MONO_IMPORT_TEARDOWN_MARKER not in error.output):
             raise
         return execute_fn(argv, environment, "godot-import", timeout, **kw)
 
@@ -199,7 +199,8 @@ def verify_invalid_launch(
 ) -> None:
     """Exercise malformed launches in real, silent Godot before any successful smoke."""
     with tempfile.TemporaryDirectory(prefix="game-invalid-") as scratch:
-        isolated = dict(environment, XDG_DATA_HOME=scratch, APPDATA=scratch)
+        isolated = dict(environment, HOME=scratch, USERPROFILE=scratch, XDG_DATA_HOME=scratch,
+                        XDG_CONFIG_HOME=scratch, APPDATA=scratch, LOCALAPPDATA=scratch)
         for index, args in enumerate(cases):
             output = execute_fn(
                 [*native_args_fn(binary, True), "--", *args],

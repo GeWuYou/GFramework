@@ -27,6 +27,7 @@ public sealed class PartialFileBaselineAnalyzerTests
     [TestCase("Demo.Run|A.cs\nDemo.Run|parts/B.cs", 0)]
     [TestCase("Demo.Run|A.cs\nDemo.Run|parts/C.cs", 2)]
     [TestCase("Demo.Run|A.cs", 1)]
+    [TestCase("Demo.Run|A.cs\nDemo.Run|parts\\B.cs", 0)]
     [TestCase("Demo.Run|A.cs\nDemo.Run|A.cs\nDemo.Run|parts/B.cs", 1)]
     [TestCase("Removed|A.cs", 1)]
     [TestCase("Demo.Run|../B.cs", 2)]
@@ -37,7 +38,9 @@ public sealed class PartialFileBaselineAnalyzerTests
             [("src/A.cs", "namespace Demo; partial class Run {}"),
              ("src/parts/B.cs", "namespace Demo; partial class Run {}"),
              ("src/C.g.cs", "namespace Demo; partial class Run {}"),
+             ("src/Generator/RunExtra.cs", "namespace Demo; partial class Run {}"),
              ("src/D.cs", "namespace Other; class Run {}")],
+            editorConfig: "root = true\n[src/Generator/*.cs]\ngenerated_code = true",
             additionalFiles: [new Inventory(manifest)]).ConfigureAwait(false);
         Assert.That(results, Has.Length.EqualTo(count));
         Assert.That(results, Has.All.Property("Id").EqualTo("GF_Size_004"));
