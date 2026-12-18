@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
@@ -84,9 +85,17 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         }
 
         SortDeterministically(declarations, namedType.Name);
+        CheckDeclarationPolicies(context, namedType, declarations, distinctTrees);
+    }
+
+    /// <summary>Evaluate each distinct policy once per symbol and cache line counts by mode.</summary>
+    private static void CheckDeclarationPolicies(
+        SymbolAnalysisContext context, INamedTypeSymbol namedType,
+        List<TypeDeclarationSyntax> declarations, int distinctTrees)
+    {
         // Every hand-written part can have its own directory policy. Anchor each violation in
         // its own scope so a permissive or suppressed primary file cannot mask a stricter part.
-        var seen = new HashSet<(int? Lines, int? Files, LineCountMode Mode, ReportDiagnostic Severity)>();
+        var seen = new HashSet<(int? Lines, int? Files, LineCountMode Mode, ReportDiagnostic Severity, string? Bulk)>();
         var totals = new Dictionary<LineCountMode, int>();
         foreach (var declaration in declarations)
         {
@@ -97,10 +106,9 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
                 continue;
 
             var mode = AnalyzerOptionsReader.ReadLineCountMode(options, tree, reportDiagnostic: null);
-            var severity = ReportDiagnostic.Default;
-            context.Compilation.Options.SyntaxTreeOptionsProvider?.TryGetDiagnosticValue(
-                tree, AnalyzerDiagnosticIds.PartialTypeExceedsLimit, context.CancellationToken, out severity);
-            if (severity == ReportDiagnostic.Suppress || !seen.Add((maxLines, maxFiles, mode, severity)))
+            var (severity, bulk) = GetSeverityScope(context, tree, options);
+            var policy = (maxLines, maxFiles, mode, severity, bulk);
+            if (severity == ReportDiagnostic.Suppress || seen.Contains(policy))
                 continue;
 
             if (!totals.TryGetValue(mode, out var totalLines))
@@ -113,7 +121,7 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
             var exceedsFiles = maxFiles.HasValue && distinctTrees > maxFiles.Value;
             if (exceedsLines || exceedsFiles)
             {
-                context.ReportDiagnostic(Diagnostic.Create(
+                var diagnostic = Diagnostic.Create(
                     AnalyzerDiagnostics.PartialTypeExceedsLimit,
                     GetTypeIdentifierLocation(declaration),
                     BuildAdditionalLocations(declarations, declaration),
@@ -121,9 +129,36 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
                     distinctTrees,
                     totalLines,
                     SourceLineCounter.GetModeDisplayName(mode),
-                    BuildLimitSummary(maxLines, maxFiles, exceedsLines, exceedsFiles)));
+                    BuildLimitSummary(maxLines, maxFiles, exceedsLines, exceedsFiles));
+
+                // A pragma applies at the identifier. Only consume the shared reporting slot
+                // after Roslyn confirms this location can represent the other declarations.
+                if (tree.GetRoot(context.CancellationToken).ContainsDirectives &&
+                    !CompilationWithAnalyzers.GetEffectiveDiagnostics([diagnostic], context.Compilation)
+                        .Any(static item => !item.IsSuppressed))
+                    continue;
+
+                context.ReportDiagnostic(diagnostic);
             }
+
+            seen.Add(policy);
         }
+    }
+
+    /// <summary>Group equivalent scopes without overriding Roslyn's own severity filtering.</summary>
+    private static (ReportDiagnostic Severity, string? Bulk) GetSeverityScope(
+        SymbolAnalysisContext context, SyntaxTree tree, AnalyzerConfigOptions options)
+    {
+        var provider = context.Compilation.Options.SyntaxTreeOptionsProvider;
+        if (provider != null && provider.TryGetDiagnosticValue(tree,
+                AnalyzerDiagnosticIds.PartialTypeExceedsLimit, context.CancellationToken, out var severity))
+            return (severity, null);
+
+        // Bulk settings are analyzer options rather than diagnostic-ID entries.
+        if (!options.TryGetValue("dotnet_analyzer_diagnostic.category-" + AnalyzerDiagnosticIds.SizeCategory +
+                ".severity", out var bulk))
+            options.TryGetValue("dotnet_analyzer_diagnostic.severity", out bulk);
+        return (ReportDiagnostic.Default, bulk);
     }
 
     /// <summary>Reuse the file ceiling only when neither aggregate setting is explicitly configured.</summary>

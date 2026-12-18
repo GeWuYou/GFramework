@@ -34,13 +34,14 @@ internal static class AnalyzerTestRunner
             .Select(item => CSharpSyntaxTree.ParseText(item.Source, parseOptions, item.FilePath))
             .ToArray();
 
+        var configProvider = new InMemoryAnalyzerConfigOptionsProvider(editorConfig);
         var compilation = CSharpCompilation.Create(
             assemblyName: "AnalyzerTestAssembly",
             syntaxTrees: syntaxTrees,
             references: TrustedReferences.Value,
-            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                .WithSyntaxTreeOptionsProvider(configProvider.Severities));
 
-        var configProvider = new InMemoryAnalyzerConfigOptionsProvider(editorConfig);
         var analyzerOptions = new AnalyzerOptions(additionalFiles.IsDefault ? [] : additionalFiles, configProvider);
         var analyzer = new TAnalyzer();
         var compilationWithAnalyzers = compilation.WithAnalyzers(
@@ -89,6 +90,32 @@ internal static class AnalyzerTestRunner
             {
                 var config = AnalyzerConfig.Parse(editorConfig, "/.editorconfig");
                 _configSet = AnalyzerConfigSet.Create(ImmutableArray.Create(config));
+            }
+        }
+
+        /// <summary>Expose per-file diagnostic severities through the compiler's separate options channel.</summary>
+        public SyntaxTreeOptionsProvider? Severities =>
+            _configSet is null ? null : new TreeSeverities(_configSet);
+
+        /// <summary>Mirror compiler severity lookups using the same virtual paths as the analyzer options.</summary>
+        private sealed class TreeSeverities(AnalyzerConfigSet config) : SyntaxTreeOptionsProvider
+        {
+            /// <inheritdoc />
+            public override GeneratedKind IsGenerated(SyntaxTree tree, CancellationToken cancellationToken) =>
+                GeneratedKind.Unknown;
+
+            /// <inheritdoc />
+            public override bool TryGetDiagnosticValue(SyntaxTree tree, string diagnosticId,
+                CancellationToken cancellationToken, out ReportDiagnostic severity) =>
+                config.GetOptionsForSourcePath(NormalizePath(tree.FilePath)).TreeOptions
+                    .TryGetValue(diagnosticId, out severity);
+
+            /// <inheritdoc />
+            public override bool TryGetGlobalDiagnosticValue(string diagnosticId,
+                CancellationToken cancellationToken, out ReportDiagnostic severity)
+            {
+                severity = ReportDiagnostic.Default;
+                return false;
             }
         }
 

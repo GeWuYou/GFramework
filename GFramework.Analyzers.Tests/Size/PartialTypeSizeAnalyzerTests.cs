@@ -216,4 +216,81 @@ public sealed class PartialTypeSizeAnalyzerTests
         Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("B.cs"));
         Assert.That(result.GetMessage(), Does.Contain("2 files with 5 physical lines"));
     }
+
+    /// <summary>Equal budgets in different severity scopes must not suppress a build error.</summary>
+    [TestCase("none", 1)]
+    [TestCase("warning", 2)]
+    public async Task StrictSecondaryPartReportsEvenWhenPrimaryIsLessSevere(string severity, int count)
+    {
+        var config = $"""
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 1
+            dotnet_diagnostic.GF_Size_002.severity = {severity}
+            [strict/*.cs]
+            dotnet_diagnostic.GF_Size_002.severity = error
+            """;
+        const string source = "partial class Session {}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", source), ("strict/Actions.cs", source)], config).ConfigureAwait(false);
+
+        Assert.That(results.Length, Is.EqualTo(count));
+        var error = results.Single(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.That(error.Id, Is.EqualTo(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
+        Assert.That(error.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(error.AdditionalLocations.Single().SourceTree?.FilePath, Is.EqualTo("Session.cs"));
+    }
+
+    /// <summary>A suppression in one file cannot silence an unsuppressed declaration elsewhere.</summary>
+    [TestCase("dotnet_analyzer_diagnostic.category-GFramework.Size.severity")]
+    [TestCase("dotnet_analyzer_diagnostic.severity")]
+    public async Task BulkSeverityDoesNotMaskSecondaryPart(string key)
+    {
+        var config = $"""
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 1
+            {key} = none
+            [strict/*.cs]
+            {key} = error
+            """;
+        const string source = "partial class Session {}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", source), ("strict/Actions.cs", source)], config).ConfigureAwait(false);
+        var result = results.Single();
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(result.Severity, Is.EqualTo(DiagnosticSeverity.Error));
+    }
+
+    /// <summary>A file-local pragma cannot reserve the diagnostic for the whole symbol.</summary>
+    [Test]
+    public async Task SuppressedPrimaryDoesNotHideUnsuppressedSecondary()
+    {
+        const string config = "root = true\n[*.cs]\ngframework_size.max_file_lines = 4";
+        const string source = "partial class Session\n{\n}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", "#pragma warning disable GF_Size_002\n" + source),
+             ("Actions.cs", source)], config).ConfigureAwait(false);
+        Assert.That(results.Single().Location.SourceTree?.FilePath, Is.EqualTo("Actions.cs"));
+    }
+
+    /// <summary>Explicit diagnostic severity has priority over a category suppression.</summary>
+    [Test]
+    public async Task DiagnosticIdOverridesCategorySuppression()
+    {
+        const string config = """
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 1
+            dotnet_analyzer_diagnostic.category-GFramework.Size.severity = none
+            [strict/*.cs]
+            dotnet_diagnostic.GF_Size_002.severity = error
+            """;
+        const string source = "partial class Session {}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", source), ("strict/Actions.cs", source)], config).ConfigureAwait(false);
+        var result = results.Single();
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(result.Severity, Is.EqualTo(DiagnosticSeverity.Error));
+    }
 }
