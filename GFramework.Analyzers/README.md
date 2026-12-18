@@ -26,14 +26,21 @@
 | `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 在启用 `gframework_reflection.forbid_reflection = true` 的文件中禁止运行时反射、`dynamic`、表达式树编译与反射式 `System.Text.Json` |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*`、`gframework_arch.*`、`gframework_godot.*` 或 `gframework_reflection.*` 取值非法 |
 
+`GF_Size_001` 检查单个文件，`GF_Size_002` 检查同一类型的全部手写声明。要在构建中阻止超限，请分别将两项设为 `error`。只配置 `max_file_lines` 时，聚合行数沿用这个值。升级后原来通过的多文件类型可能收到新诊断。显式设置任一分部选项后按该组设置执行，例如仅设 `max_partial_files = 1` 可以限制每个类型只有一份手写源文件，仍允许生成器添加代码。显式的 `0` 或 `none` 关闭对应限制。
+
+跨目录声明会分别应用各目录的限制与计数方式，宽松目录中的同名主文件不能覆盖其他目录的约束。生成代码不参与计数。文件和行数上限只是保护措施。代码有独立的状态、更新或重置周期时，应提取独立类型，让调用者通过明确的操作修改状态。
+
 ### 最小配置示例（`.editorconfig`）
 
 ```ini
 [src/**.cs]
 gframework_size.max_file_lines = 500
+gframework_size.max_partial_type_lines = 1500
+gframework_size.max_partial_files = 8
 gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
 gframework_reflection.forbid_reflection = true
 dotnet_diagnostic.GF_Size_001.severity = error
+dotnet_diagnostic.GF_Size_002.severity = error
 dotnet_diagnostic.GF_Reflect_001.severity = error
 
 [tests/**.cs]
@@ -49,6 +56,10 @@ gframework_reflection.forbid_reflection = false
 Configurable compile-time Roslyn analyzers for C# and Godot projects covering single-file and multi-file `partial` type size budgets, namespace layer boundaries, composition-root discipline, and GFramework lifecycle/synchronization-context safety.
 
 `GeWuYou.GFramework.Analyzers` is a pure build-time analyzer package (`PrivateAssets="all"`) with no runtime payload and no transitive runtime dependencies. Framework and engine symbols are discovered dynamically from the compilation, so it can be adopted independently across GFramework 1.2.x, 1.3.x, 1.4.x, or standalone C# projects.
+
+`GF_Size_001` checks each file. `GF_Size_002` checks the combined handwritten declarations of a type. Set both severities to `error` to block builds. When only `max_file_lines` is configured, the aggregate line limit inherits that value. Existing multi-file types may therefore receive new diagnostics on upgrade. Setting either partial option selects the explicit aggregate policy. For example, setting only `max_partial_files = 1` allows one handwritten file plus generated code. An explicit `0` or `none` disables the corresponding limit.
+
+Each directory's limits and counting mode apply to the whole type. A permissive primary file cannot hide violations in another directory. Generated code is excluded. Treat these limits as safeguards. When a feature owns separate state or has its own update or reset cycle, extract a focused type with explicit operations.
 
 [Read the guide](https://gewuyou.github.io/GFramework/analyzers/)
 

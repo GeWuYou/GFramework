@@ -149,4 +149,148 @@ public sealed class PartialTypeSizeAnalyzerTests
         Assert.That(diagnostics.Select(d => d.Id), Is.EqualTo([AnalyzerDiagnosticIds.PartialTypeExceedsLimit]));
         Assert.That(diagnostics[0].GetMessage(), Does.Contain("max 2 files"));
     }
+
+    /// <summary>Moving the preferred declaration cannot hide a stricter policy in another directory.</summary>
+    [TestCase("none", "1", "max 1 files")]
+    [TestCase("3", "none", "max 3 lines")]
+    public async Task SecondaryPolicyAppliesToTheEntireSymbol(string lines, string files, string reason)
+    {
+        var config = $$"""
+            root = true
+            [loose/**.cs]
+            gframework_size.max_partial_type_lines = 100
+            gframework_size.max_partial_files = 8
+            [strict/**.cs]
+            gframework_size.max_partial_type_lines = {{lines}}
+            gframework_size.max_partial_files = {{files}}
+            """;
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("loose/Session.cs", "partial class Session { }"),
+             ("strict/Actions.cs", "partial class Session\n{\n}"),
+             ("strict/Generated.g.cs", "partial class Session { }")], config).ConfigureAwait(false);
+
+        var result = diagnostics.Single();
+        Assert.That(result.Id, Is.EqualTo(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(result.AdditionalLocations.Single().SourceTree?.FilePath, Is.EqualTo("loose/Session.cs"));
+        Assert.That(result.GetMessage(), Does.Contain(reason));
+    }
+
+    /// <summary>Check the default for split files while preserving deliberate aggregate settings.</summary>
+    [TestCase("", 1)]
+    [TestCase("gframework_size.max_partial_type_lines = 6", 0)]
+    [TestCase("gframework_size.max_partial_type_lines = none", 0)]
+    [TestCase("gframework_size.max_partial_type_lines = 0", 0)]
+    [TestCase("gframework_size.max_partial_files = 2", 0)]
+    public async Task FileCeilingAloneAlsoCoversManualSplits(string overrideSetting, int expected)
+    {
+        var config = $"""
+            root = true
+            [src/**.cs]
+            gframework_size.max_file_lines = 4
+            {overrideSetting}
+            """;
+        const string source = "partial class Split\n{\n}";
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("src/Split.cs", source), ("src/Other.cs", source)], config).ConfigureAwait(false);
+        Assert.That(diagnostics.Length, Is.EqualTo(expected));
+        Assert.That(diagnostics, Has.All.Property("Id").EqualTo(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
+    }
+
+    /// <summary>Count a shared file once and respect each declaration's line-count mode.</summary>
+    [Test]
+    public async Task DistinctCountModesUseTheirOwnTotals()
+    {
+        const string config = """
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 2
+            gframework_size.max_partial_type_lines = 4
+            [A.cs]
+            gframework_size.count_mode = non_blank
+            """;
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("A.cs", "partial class A {}\npartial class A {}"),
+             ("B.cs", "partial class A {\n\n}")], config).ConfigureAwait(false);
+        var result = diagnostics.Single();
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("B.cs"));
+        Assert.That(result.GetMessage(), Does.Contain("2 files with 5 physical lines"));
+    }
+
+    /// <summary>Equal budgets in different severity scopes must not suppress a build error.</summary>
+    [TestCase("none", 1)]
+    [TestCase("warning", 2)]
+    public async Task StrictSecondaryPartReportsEvenWhenPrimaryIsLessSevere(string severity, int count)
+    {
+        var config = $"""
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 1
+            dotnet_diagnostic.GF_Size_002.severity = {severity}
+            [strict/*.cs]
+            dotnet_diagnostic.GF_Size_002.severity = error
+            """;
+        const string source = "partial class Session {}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", source), ("strict/Actions.cs", source)], config).ConfigureAwait(false);
+
+        Assert.That(results.Length, Is.EqualTo(count));
+        var error = results.Single(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.That(error.Id, Is.EqualTo(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
+        Assert.That(error.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(error.AdditionalLocations.Single().SourceTree?.FilePath, Is.EqualTo("Session.cs"));
+    }
+
+    /// <summary>A suppression in one file cannot silence an unsuppressed declaration elsewhere.</summary>
+    [TestCase("dotnet_analyzer_diagnostic.category-GFramework.Size.severity")]
+    [TestCase("dotnet_analyzer_diagnostic.severity")]
+    public async Task BulkSeverityDoesNotMaskSecondaryPart(string key)
+    {
+        var config = $"""
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 1
+            {key} = none
+            [strict/*.cs]
+            {key} = error
+            """;
+        const string source = "partial class Session {}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", source), ("strict/Actions.cs", source)], config).ConfigureAwait(false);
+        var result = results.Single();
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(result.Severity, Is.EqualTo(DiagnosticSeverity.Error));
+    }
+
+    /// <summary>A file-local pragma cannot reserve the diagnostic for the whole symbol.</summary>
+    [Test]
+    public async Task SuppressedPrimaryDoesNotHideUnsuppressedSecondary()
+    {
+        const string config = "root = true\n[*.cs]\ngframework_size.max_file_lines = 4";
+        const string source = "partial class Session\n{\n}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", "#pragma warning disable GF_Size_002\n" + source),
+             ("Actions.cs", source)], config).ConfigureAwait(false);
+        Assert.That(results.Single().Location.SourceTree?.FilePath, Is.EqualTo("Actions.cs"));
+    }
+
+    /// <summary>Explicit diagnostic severity has priority over a category suppression.</summary>
+    [Test]
+    public async Task DiagnosticIdOverridesCategorySuppression()
+    {
+        const string config = """
+            root = true
+            [*.cs]
+            gframework_size.max_partial_files = 1
+            dotnet_analyzer_diagnostic.category-GFramework.Size.severity = none
+            [strict/*.cs]
+            dotnet_diagnostic.GF_Size_002.severity = error
+            """;
+        const string source = "partial class Session {}";
+        var results = await AnalyzerTestRunner.AnalyzeAsync<PartialTypeSizeAnalyzer>(
+            [("Session.cs", source), ("strict/Actions.cs", source)], config).ConfigureAwait(false);
+        var result = results.Single();
+        Assert.That(result.Location.SourceTree?.FilePath, Is.EqualTo("strict/Actions.cs"));
+        Assert.That(result.Severity, Is.EqualTo(DiagnosticSeverity.Error));
+    }
 }

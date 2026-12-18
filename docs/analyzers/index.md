@@ -54,7 +54,7 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | Rule ID | Category | Default severity | Activation | Summary |
 | --- | --- | --- | --- | --- |
 | `GF_Size_001` | `GFramework.Size` | `Warning` | Active when `gframework_size.max_file_lines > 0` | Enforces per-file line count ceilings for non-generated C# files (physical lines matching `wc -l` by default) |
-| `GF_Size_002` | `GFramework.Size` | `Warning` | Active when `max_partial_type_lines > 0` or `max_partial_files > 0` | Aggregates symbol-level lines and file count across multi-file `partial` types |
+| `GF_Size_002` | `GFramework.Size` | `Warning` | Explicit aggregate limits or inherited file ceiling | Aggregates symbol-level lines and file count across multi-file `partial` types |
 | `GF_Size_003` | `GFramework.Size` | `Warning` | Enabled by default | Rejects mechanical numbered split filenames such as `Foo.Part1.cs` or `Foo_part2.cs` |
 | `GF_Size_004` | `GFramework.Size` | `Warning` | Add `<AdditionalFiles Include="GFramework.Partials.txt" />` to an ItemGroup | List one metadata name and relative source path per line, e.g. `Demo.Run\|Logic/Run.cs`. The analyzer checks exact non-generated declaration paths relative to the manifest. |
 | `GF_Arch_001` | `GFramework.Architecture` | `Error` | Active when `gframework_arch.forbidden_namespaces` is non-empty | Checks `using` directives, signatures, generic type arguments, and operations against forbidden namespace patterns |
@@ -73,7 +73,7 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | --- | --- | --- | --- |
 | `gframework_size.max_file_lines` | Non-negative integer or `none` | Disabled | Single-file line ceiling (`0` or `none` disables) |
 | `gframework_size.count_mode` | `physical` \| `non_blank` | `physical` | Line counting mode for size rules |
-| `gframework_size.max_partial_type_lines` | Non-negative integer or `none` | Disabled | Aggregate line ceiling across multi-file `partial` types |
+| `gframework_size.max_partial_type_lines` | Non-negative integer or `none` | Inherits file ceiling if both partial options are absent | Aggregate line ceiling across multi-file `partial` types |
 | `gframework_size.max_partial_files` | Non-negative integer or `none` | Disabled | Maximum non-generated files spanned by one `partial` type |
 | `gframework_size.forbid_numbered_split_names` | `true` \| `false` | `true` | Enables or disables `GF_Size_003` |
 | `gframework_arch.forbidden_namespaces` | Comma- or semicolon-separated patterns | Empty | Forbidden namespace patterns (`Godot`, `Godot.*`, `*.Net.*`) |
@@ -86,6 +86,10 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `gframework_reflection.allow_embedded_resources` | `true` \| `false` | `true` | Allows `Assembly.GetManifestResourceStream` / `GetManifestResourceNames` / `GetManifestResourceInfo` and `Type.Assembly` when `forbid_reflection = true` |
 | `gframework_reflection.forbid_reflection_json` | `true` \| `false` | `true` | Flags reflection-based `System.Text.Json.JsonSerializer` overloads (without `JsonTypeInfo`/`JsonSerializerContext`), non-generic `JsonStringEnumConverter`, and `DefaultJsonTypeInfoResolver` when `forbid_reflection = true` |
 | `gframework_reflection.forbid_dynamic` | `true` \| `false` | `true` | Flags C# `dynamic` declarations and dynamic operations when `forbid_reflection = true` |
+
+`GF_Size_001` checks each file. `GF_Size_002` checks the combined handwritten declarations of a type. Set both severities to `error` to block builds. When only `max_file_lines` is configured, the aggregate line limit inherits that value. Existing multi-file types may therefore receive new diagnostics on upgrade. Setting either partial option selects the explicit aggregate policy. For example, setting only `max_partial_files = 1` allows one handwritten file plus generated code. An explicit `0` or `none` disables the corresponding limit.
+
+Each directory's limits and counting mode apply to the whole type. A permissive primary file cannot hide violations in another directory. Generated code is excluded. Treat these limits as safeguards. When a feature owns separate state or has its own update or reset cycle, extract a focused type with explicit operations.
 
 ## Quick-adoption presets {#presets}
 
@@ -107,6 +111,7 @@ root = true
 
 [*.cs]
 dotnet_diagnostic.GF_Size_001.severity = error
+dotnet_diagnostic.GF_Size_002.severity = error
 dotnet_diagnostic.GF_Size_003.severity = error
 dotnet_diagnostic.GF_Arch_001.severity = error
 dotnet_diagnostic.GF_Arch_002.severity = error
@@ -118,11 +123,15 @@ dotnet_diagnostic.GF_Config_001.severity = error
 
 [src/**.cs]
 gframework_size.max_file_lines = 500
+gframework_size.max_partial_type_lines = 1500
+gframework_size.max_partial_files = 8
 gframework_arch.forbidden_namespaces = Godot.*, GFramework.Godot.*, Microsoft.Extensions.DependencyInjection.*
 gframework_reflection.forbid_reflection = true
 
 [game/**.cs]
 gframework_size.max_file_lines = 500
+gframework_size.max_partial_type_lines = 1500
+gframework_size.max_partial_files = 8
 gframework_reflection.forbid_reflection = true
 
 [game/presentation/**.cs]
