@@ -120,6 +120,18 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
 在调用 `GodotUiReadabilityProbe.InspectScreen` 前，建议启用 `ReducedMotion = true` 并等待 `GodotAcceptance.WaitFramesAsync`（或 `RenderingServer.FramePostDraw`），避免入场淡入尚未完成导致误报空屏或对比度不足。
 :::
 
+### 嵌入式视口分辨率 {#subviewport-resolution}
+
+当 `TextureRect` 展示嵌入式 `SubViewport` 的渲染纹理时，可在宿主布局完成后以及宿主或窗口缩放变化时，在主线程同步分辨率：
+
+```csharp
+using GFramework.Godot.Rendering;
+
+GodotSubViewportResolution.Sync(hostControl, subViewport, minPixels: 64, maxPixels: 4096);
+```
+
+该方法为渲染像素应用宿主视口的拉伸比例和指定上下限，同时以控件的布局尺寸维持逻辑坐标。若 `SubViewportContainer.Stretch` 已启用，由容器管理像素尺寸。应用继续负责节点、布局事件订阅、纹理及抗锯齿。
+
 ## 核心 API 与契约
 
 | 类型 | 命名空间 | 线程要求 | 所有权与释放 |
