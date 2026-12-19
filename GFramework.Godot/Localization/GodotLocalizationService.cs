@@ -143,14 +143,9 @@ public sealed class GodotLocalizationService : ILocalizationService
     /// <inheritdoc />
     public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)
     {
-        if (string.IsNullOrEmpty(singularKey) && string.IsNullOrEmpty(pluralKey))
-        {
-            return string.Empty;
-        }
-
-        var clampedCount = (int)Math.Clamp(count, int.MinValue, int.MaxValue);
         if (!string.IsNullOrEmpty(singularKey) && !string.IsNullOrEmpty(pluralKey))
         {
+            var clampedCount = (int)Math.Clamp(count, int.MinValue, int.MaxValue);
             var nativePlural = _backend.TranslatePlural(singularKey, pluralKey, clampedCount);
             if (!string.IsNullOrEmpty(nativePlural)
                 && !string.Equals(nativePlural, singularKey, StringComparison.Ordinal)
@@ -161,6 +156,23 @@ public sealed class GodotLocalizationService : ILocalizationService
             }
         }
 
+        return GetPluralFromKeys(singularKey, pluralKey, count, arguments);
+    }
+
+    /// <summary>
+    ///     从两个独立的翻译键中选取单数或复数形式，再按当前区域文化解析并格式化文本。
+    /// </summary>
+    /// <param name="singularKey">单数形式的翻译键。</param>
+    /// <param name="pluralKey">复数形式的翻译键。</param>
+    /// <param name="count">用于选择形式的数量。需要显示数量时，应将它同时传入格式化参数。</param>
+    /// <param name="arguments">传给所选翻译模板的复合格式化参数。</param>
+    /// <returns>所选键的翻译结果。只有一个非空键时使用该键，两个键均为空时返回空字符串。</returns>
+    /// <remarks>
+    ///     用于单数和复数各有一个独立词条的目录。调用使用普通键查询，支持同一服务继续通过
+    ///     <see cref="GetPlural" /> 解析由原生复数后端处理的词条。
+    /// </remarks>
+    public string GetPluralFromKeys(string singularKey, string pluralKey, long count, params object?[] arguments)
+    {
         var selectedKey = string.IsNullOrEmpty(singularKey)
             ? pluralKey
             : string.IsNullOrEmpty(pluralKey)

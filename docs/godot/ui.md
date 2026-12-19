@@ -120,6 +120,18 @@ Call `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `Pulse
 Run `GodotUiReadabilityProbe.InspectScreen` after awaiting `GodotAcceptance.WaitFramesAsync` (or `RenderingServer.FramePostDraw`) with `ReducedMotion = true` so mid-animation fade-ins do not cause false low-contrast or blank-frame errors.
 :::
 
+### Embedded viewport resolution {#subviewport-resolution}
+
+When a `TextureRect` displays the render texture of an embedded `SubViewport`, synchronize the resolution on the main thread after layout and whenever the host or window scale changes:
+
+```csharp
+using GFramework.Godot.Rendering;
+
+GodotSubViewportResolution.Sync(hostControl, subViewport, minPixels: 64, maxPixels: 4096);
+```
+
+The helper applies the host viewport's stretch scale and pixel bounds to the render target while keeping logical coordinates in the host control's layout units. When `SubViewportContainer.Stretch` is enabled, the container manages the pixel size. The application owns the nodes, layout subscriptions, texture, and antialiasing.
+
 ## Key APIs & Contracts
 
 | Type | Namespace | Threading | Ownership / Disposal |

@@ -116,6 +116,76 @@ public sealed class GodotLocalizationServiceTests
         });
     }
 
+    /// <summary>验证独立词条按区域文化和数量选择，并只使用普通翻译查询。</summary>
+    [TestCase("en", 1L, "one")]
+    [TestCase("en", -1L, "one")]
+    [TestCase("en", 0L, "many")]
+    [TestCase("en", 2L, "many")]
+    [TestCase("en", long.MinValue, "many")]
+    [TestCase("zh_CN", 1L, "many")]
+    [TestCase("zh_CN", 2L, "many")]
+    public void GetPluralFromKeys_Should_SelectAndFormatWithoutNativePlural(string locale, long count, string form)
+    {
+        var backend = new FakeTranslationBackend(locale)
+        {
+            Entries =
+            {
+                ["l10n.unit.one"] = "one {0}",
+                ["l10n.unit.many"] = "many {0}",
+            },
+            NativePluralTemplate = "native {0}",
+        };
+        var service = new GodotLocalizationService(new GodotLocalizationOptions { DefaultLocale = locale }, backend);
+
+        var result = service.GetPluralFromKeys("l10n.unit.one", "l10n.unit.many", count, "item");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result, Is.EqualTo($"{form} item"));
+            Assert.That(backend.NativePluralCalls, Is.Zero);
+        });
+    }
+
+    /// <summary>验证独立词条可以只提供一个键，并复用普通查询的缺失键回退。</summary>
+    [Test]
+    public void GetPluralFromKeys_Should_UseTheOnlyProvidedKeyAndStandardMissingKeyFallback()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            Entries =
+            {
+                ["l10n.unit.one"] = "{0} unit",
+                ["l10n.fallback"] = "[Missing]",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { AuthoredKeyPrefix = "l10n.", MissingKeyFallbackKey = "l10n.fallback" },
+            backend);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(service.GetPluralFromKeys("l10n.unit.one", "", 2, 2), Is.EqualTo("2 unit"));
+            Assert.That(service.GetPluralFromKeys("", "l10n.unit.one", 1, 1), Is.EqualTo("1 unit"));
+            Assert.That(service.GetPluralFromKeys("", "", 2), Is.Empty);
+            Assert.That(service.GetPluralFromKeys("l10n.unit.one", "l10n.unit.many", 2, 2), Is.EqualTo("[Missing]"));
+            Assert.That(backend.NativePluralCalls, Is.Zero);
+        });
+    }
+
+    /// <summary>验证现有复数入口继续优先使用原生后端提供的模板。</summary>
+    [Test]
+    public void GetPlural_Should_PreferNativePluralTemplate()
+    {
+        var backend = new FakeTranslationBackend("en") { NativePluralTemplate = "native {0}" };
+        var service = new GodotLocalizationService(backend: backend);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(service.GetPlural("l10n.unit.one", "l10n.unit.many", 2, 2), Is.EqualTo("native 2"));
+            Assert.That(backend.NativePluralCalls, Is.EqualTo(1));
+        });
+    }
+
     /// <summary>
     ///     验证 <see cref="GodotLocalizationSettings" /> 通过统一 <see cref="ILocalizationService" /> 同步语言并触发变更事件。
     /// </summary>
@@ -195,7 +265,24 @@ public sealed class GodotLocalizationServiceTests
 
         public string Translate(string key) => Entries.TryGetValue(key, out var value) ? value : key;
 
-        public string TranslatePlural(string singularKey, string pluralKey, int count) =>
-            count == 1 ? singularKey : pluralKey;
+        /// <summary>模拟原生复数查询返回的模板。</summary>
+        public string? NativePluralTemplate
+        {
+            get;
+            init;
+        }
+
+        /// <summary>记录原生复数查询次数，以区分两种复数入口。</summary>
+        public int NativePluralCalls
+        {
+            get;
+            private set;
+        }
+
+        public string TranslatePlural(string singularKey, string pluralKey, int count)
+        {
+            NativePluralCalls++;
+            return NativePluralTemplate ?? (count == 1 ? singularKey : pluralKey);
+        }
     }
 }
