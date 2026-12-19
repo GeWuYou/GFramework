@@ -8,6 +8,8 @@
 
 `GFramework.Networking.Steam` 仅依赖 `GFramework.Networking.Abstractions` 与 `Steamworks.NET.AnyCPU`（SDK v1.62 兼容线），不依赖 `GodotSharp`，也不会向 `GFramework.Core`、`GFramework.Game`、`GFramework.Godot` 或 `GFramework.Networking` 引入任何 Steam 依赖。
 
+Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广播中各原生连接的本地提交结果。
+
 ### 主要目录
 
 - `Native/`：`SteamworksNativeResolver`，负责跨平台预加载 `steam_api` 原生库、按安全顺序初始化内置解析器，并提供 `VerifyNativeBindingsLoadable()` 供 CI 烟测。
@@ -33,6 +35,8 @@
 Provides an engine-independent Steamworks peer transport (`SteamPeerTransport<TEnvelope>`), generic lobby platform (`ISteamPlatform` / `SteamworksPlatform`), cross-platform native library resolver and binding self-check (`SteamworksNativeResolver`), and pure .NET local loopback test runtime (`LoopbackSteamPlatform` / `LoopbackSteamSocketsBackend`) for GFramework.
 
 `GFramework.Networking.Steam` depends only on `GFramework.Networking.Abstractions` and `Steamworks.NET.AnyCPU` (SDK v1.62 compatibility baseline). It takes no `GodotSharp` dependency and keeps `GFramework.Core`, `GFramework.Game`, `GFramework.Godot`, and `GFramework.Networking` free of Steam dependencies.
+
+The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` capability to report the local submission outcome on each attempted native connection.
 
 ### Main Subdirectories
 

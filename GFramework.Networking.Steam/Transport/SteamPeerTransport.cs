@@ -27,7 +27,8 @@ namespace GFramework.Networking.Steam.Transport;
 ///         <see cref="Dispose" /> 负责永久销毁传输、触发一次退房回调并释放底层后端。
 ///     </para>
 /// </remarks>
-public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, IPeerConnectionStatus
+public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
+      IPeerConnectionStatus, IPeerBroadcastReport<TEnvelope>
 {
     /// <summary>Steam 对等监听与拨号的默认虚拟端口索引。</summary>
     public const int DefaultVirtualPort = 0;
@@ -339,17 +340,20 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     public PeerSendResult TrySend(
         TEnvelope envelope,
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
-        bool reliable = true)
+        bool reliable = true) =>
+        TrySendCore(envelope, targetPeerId, reliable, outcomes: null);
+
+    /// <inheritdoc />
+    public PeerSendResult TryBroadcast(TEnvelope envelope, ICollection<PeerSendOutcome> outcomes, bool reliable = true)
     {
-        ArgumentNullException.ThrowIfNull(envelope);
-        if (_disposed || !IsActive)
+        ArgumentNullException.ThrowIfNull(outcomes);
+        if (outcomes.IsReadOnly)
         {
-            return PeerSendResult.NotSent("transport_inactive");
+            throw new ArgumentException("Broadcast outcomes must be writable.", nameof(outcomes));
         }
 
-        return _isHost
-            ? SendFromHost(envelope, targetPeerId, reliable)
-            : SendFromClient(envelope, reliable);
+        outcomes.Clear();
+        return TrySendCore(envelope, NetworkingConstants.BroadcastPeerId, reliable, outcomes);
     }
 
     /// <inheritdoc />
@@ -359,6 +363,28 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         bool reliable = true)
     {
         _ = TrySend(envelope, targetPeerId, reliable);
+    }
+
+    private PeerSendResult TrySendCore(
+        TEnvelope envelope,
+        int targetPeerId,
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        if (_disposed || !IsActive)
+        {
+            return PeerSendResult.NotSent("transport_inactive");
+        }
+
+        if (_isHost)
+        {
+            return SendFromHost(envelope, targetPeerId, reliable, outcomes);
+        }
+
+        return outcomes is null
+            ? SendFromClient(envelope, reliable)
+            : PeerSendResult.NotSent("not_host");
     }
 
     private PeerSendResult SendFromClient(TEnvelope envelope, bool reliable)
@@ -398,7 +424,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         return new PeerSendResult(Succeeded: true, clientBytes.Length, 1, 0);
     }
 
-    private PeerSendResult SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
+    private PeerSendResult SendFromHost(
+        TEnvelope envelope,
+        int targetPeerId,
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
     {
         if (_connectedPeers.Count == 0)
         {
@@ -426,7 +456,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var hostReliable = reliable || hostBytes.Length > _options.ReliableUpgradeThresholdBytes;
         return targetPeerId > 0
             ? SendFromHostToPeer(targetPeerId, hostBytes, hostReliable)
-            : BroadcastFromHost(hostBytes, hostReliable);
+            : BroadcastFromHost(hostBytes, hostReliable, outcomes);
     }
 
     private PeerSendResult SendFromHostToPeer(int targetPeerId, byte[] hostBytes, bool hostReliable)
@@ -452,7 +482,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         return new PeerSendResult(Succeeded: true, hostBytes.Length, 1, 0);
     }
 
-    private PeerSendResult BroadcastFromHost(byte[] hostBytes, bool hostReliable)
+    private PeerSendResult BroadcastFromHost(
+        byte[] hostBytes,
+        bool hostReliable,
+        ICollection<PeerSendOutcome>? outcomes)
     {
         var sentCount = 0;
         var failedCount = 0;
@@ -487,6 +520,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
                     var err = sendError ?? "send_rejected";
                     failedCount++;
                     firstError ??= err;
+                    outcomes?.Add(new PeerSendOutcome(peerId, Succeeded: false, err));
                     PacketSendFailed?.Invoke(
                         this,
                         new PeerPacketSendFailedEventArgs(
@@ -498,6 +532,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
                 else
                 {
                     sentCount++;
+                    outcomes?.Add(new PeerSendOutcome(peerId, Succeeded: true, Error: null));
                 }
             }
         }

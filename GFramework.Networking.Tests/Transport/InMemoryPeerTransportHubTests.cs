@@ -131,8 +131,10 @@ public sealed class InMemoryPeerTransportHubTests
         Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
     }
 
-    [Test]
-    public void SendReportsPacketSendFailedWhenHubRejectsDeliveryBeforePoll()
+    /// <summary>验证逐目标报告保留混合送达与失败事件契约。</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void SendReportsPacketSendFailedWhenHubRejectsDeliveryBeforePoll(bool detailed)
     {
         var codec = new JsonPacketCodec<TestPacketEnvelope>(TestPacketJsonContext.Default.TestPacketEnvelope);
         var hub = new InMemoryPeerTransportHub<TestPacketEnvelope>(codec);
@@ -155,7 +157,23 @@ public sealed class InMemoryPeerTransportHubTests
 
         // 在主机调用 Poll() 之前，主机仍认为 clientA 在线，定向发送与广播都应为 clientA 上报拒发。
         host.Send(new TestPacketEnvelope("unicast-closed", 1), targetPeerId: peerAId, reliable: true);
-        host.Send(new TestPacketEnvelope("broadcast-mixed", 2), targetPeerId: NetworkingConstants.BroadcastPeerId, reliable: false);
+        var broadcast = new TestPacketEnvelope("broadcast-mixed", 2);
+        if (detailed)
+        {
+            List<PeerSendOutcome> outcomes = [new(99, Succeeded: true, Error: null)];
+            var result = host.TryBroadcast(broadcast, outcomes, reliable: false);
+            Assert.That((result.Succeeded, result.SentPeerCount, result.FailedPeerCount, result.Error),
+                Is.EqualTo((false, 1, 1, "transport_send_rejected")));
+            Assert.That(outcomes, Is.EquivalentTo(
+            [
+                new PeerSendOutcome(peerAId, Succeeded: false, "transport_send_rejected"),
+                new PeerSendOutcome(clientB.AssignedPeerId!.Value, Succeeded: true, Error: null),
+            ]));
+        }
+        else
+        {
+            host.Send(broadcast, targetPeerId: NetworkingConstants.BroadcastPeerId, reliable: false);
+        }
 
         Assert.That(hostFailures, Has.Count.EqualTo(2));
         Assert.That(hostFailures[0].TargetPeerId, Is.EqualTo(peerAId));
@@ -176,5 +194,68 @@ public sealed class InMemoryPeerTransportHubTests
         Assert.That(clientBFailures, Has.Count.EqualTo(1));
         Assert.That(clientBFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
         Assert.That(clientBFailures[0].ErrorCode, Is.EqualTo("transport_send_rejected"));
+    }
+
+    /// <summary>验证失败回调内的广播不会截断内存传输的外层广播。</summary>
+    [Test]
+    public void NestedBroadcastReportsKeepSeparateInMemoryOutcomes()
+    {
+        var codec = new JsonPacketCodec<TestPacketEnvelope>(TestPacketJsonContext.Default.TestPacketEnvelope);
+        var hub = new InMemoryPeerTransportHub<TestPacketEnvelope>(codec);
+        using var host = hub.CreateHost();
+        using var first = hub.CreateClient();
+        using var second = hub.CreateClient();
+        host.Poll();
+        first.Poll();
+        second.Poll();
+
+        var firstId = first.AssignedPeerId!.Value;
+        var secondId = second.AssignedPeerId!.Value;
+        first.Close();
+
+        var outerOutcomes = new List<PeerSendOutcome>();
+        var nestedOutcomes = new List<PeerSendOutcome>();
+        host.PacketSendFailed += (_, _) =>
+        {
+            host.Poll();
+            host.TryBroadcast(new TestPacketEnvelope("nested", 2), nestedOutcomes);
+        };
+
+        var result = host.TryBroadcast(new TestPacketEnvelope("outer", 1), outerOutcomes);
+
+        Assert.That(result.SentPeerCount, Is.EqualTo(1));
+        Assert.That(result.FailedPeerCount, Is.EqualTo(1));
+        Assert.That(outerOutcomes, Is.EquivalentTo(
+        [
+            new PeerSendOutcome(firstId, Succeeded: false, "transport_send_rejected"),
+            new PeerSendOutcome(secondId, Succeeded: true, Error: null),
+        ]));
+        Assert.That(nestedOutcomes, Is.EqualTo([new PeerSendOutcome(secondId, Succeeded: true, Error: null)]));
+    }
+
+    /// <summary>验证没有主机广播目标时，旧报告会被清除且传输不提交报文。</summary>
+    [Test]
+    public void BroadcastReportClearsOutcomesWhenNoSendCanBeAttempted()
+    {
+        var codec = new JsonPacketCodec<TestPacketEnvelope>(TestPacketJsonContext.Default.TestPacketEnvelope);
+        var hub = new InMemoryPeerTransportHub<TestPacketEnvelope>(codec);
+        using var host = hub.CreateHost();
+        var envelope = new TestPacketEnvelope("no-send", 1);
+        List<PeerSendOutcome> outcomes = [new(99, Succeeded: true, Error: null)];
+
+        Assert.That(host.TryBroadcast(envelope, outcomes), Is.EqualTo(PeerSendResult.NotSent("no_connected_peers")));
+        Assert.That(outcomes, Is.Empty);
+
+        using var client = hub.CreateClient();
+        host.Poll();
+        client.Poll();
+        outcomes.Add(new PeerSendOutcome(99, Succeeded: true, Error: null));
+        Assert.That(client.TryBroadcast(envelope, outcomes), Is.EqualTo(PeerSendResult.NotSent("not_host")));
+        Assert.That(outcomes, Is.Empty);
+
+        host.Close();
+        outcomes.Add(new PeerSendOutcome(99, Succeeded: true, Error: null));
+        Assert.That(host.TryBroadcast(envelope, outcomes), Is.EqualTo(PeerSendResult.NotSent("transport_inactive")));
+        Assert.That(outcomes, Is.Empty);
     }
 }
