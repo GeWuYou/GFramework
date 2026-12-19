@@ -29,7 +29,8 @@ namespace GFramework.Godot.Networking.Enet;
 ///         <see cref="Close" />，则不再补发重复的通用断连事件。
 ///     </para>
 /// </remarks>
-public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, IPeerConnectionStatus
+public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
+      IPeerConnectionStatus, IPeerBroadcastReport<TEnvelope>
 {
     private const int MinPort = 1;
     private const int MaxPort = 65535;
@@ -43,6 +44,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
     private IGodotEnetPeerBackend? _backend;
     private bool _disposed;
+    private bool _broadcastScratchInUse;
     private bool _isHost;
     private int _maxClients = 1;
     private bool _wasConnected;
@@ -294,18 +296,20 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     public PeerSendResult TrySend(
         TEnvelope envelope,
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
-        bool reliable = true)
+        bool reliable = true) =>
+        TrySendCore(envelope, targetPeerId, reliable, outcomes: null);
+
+    /// <inheritdoc />
+    public PeerSendResult TryBroadcast(TEnvelope envelope, ICollection<PeerSendOutcome> outcomes, bool reliable = true)
     {
-        ArgumentNullException.ThrowIfNull(envelope);
-        var backend = _backend;
-        if (backend is null)
+        ArgumentNullException.ThrowIfNull(outcomes);
+        if (outcomes.IsReadOnly)
         {
-            return PeerSendResult.NotSent("transport_inactive");
+            throw new ArgumentException("Broadcast outcomes must be writable.", nameof(outcomes));
         }
 
-        return _isHost
-            ? SendFromHost(backend, envelope, targetPeerId, reliable)
-            : SendFromClient(backend, envelope, reliable);
+        outcomes.Clear();
+        return TrySendCore(envelope, NetworkingConstants.BroadcastPeerId, reliable, outcomes);
     }
 
     /// <inheritdoc />
@@ -315,6 +319,29 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         bool reliable = true)
     {
         _ = TrySend(envelope, targetPeerId, reliable);
+    }
+
+    private PeerSendResult TrySendCore(
+        TEnvelope envelope,
+        int targetPeerId,
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        var backend = _backend;
+        if (backend is null)
+        {
+            return PeerSendResult.NotSent("transport_inactive");
+        }
+
+        if (_isHost)
+        {
+            return SendFromHost(backend, envelope, targetPeerId, reliable, outcomes);
+        }
+
+        return outcomes is null
+            ? SendFromClient(backend, envelope, reliable)
+            : PeerSendResult.NotSent("not_host");
     }
 
     /// <inheritdoc />
@@ -540,7 +567,8 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         IGodotEnetPeerBackend backend,
         TEnvelope envelope,
         int targetPeerId,
-        bool reliable)
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
     {
         if (targetPeerId < 0)
         {
@@ -557,7 +585,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return SendFromHostToSinglePeer(backend, envelope, targetPeerId, reliable);
         }
 
-        return BroadcastFromHost(backend, envelope, reliable);
+        return BroadcastFromHost(backend, envelope, reliable, outcomes);
     }
 
     private PeerSendResult SendFromHostToSinglePeer(
@@ -585,7 +613,8 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     private PeerSendResult BroadcastFromHost(
         IGodotEnetPeerBackend backend,
         TEnvelope envelope,
-        bool reliable)
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
     {
         if (!TryEncodeOrReportFailure(NetworkingConstants.BroadcastPeerId, envelope, reliable, out var broadcastPayload, out var broadcastEncodeError))
         {
@@ -593,16 +622,23 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         }
 
         var useReliable = ShouldUseReliable(reliable, broadcastPayload.Length);
-        _broadcastScratch.Clear();
-        _broadcastScratch.AddRange(_connectedPeers);
+        // 失败事件可能触发嵌套广播，外层调用需保留自己的目标快照。
+        var usingSharedScratch = !_broadcastScratchInUse;
+        var snapshot = usingSharedScratch ? _broadcastScratch : new List<int>(_connectedPeers.Count);
+        if (usingSharedScratch)
+        {
+            _broadcastScratchInUse = true;
+        }
+
+        snapshot.AddRange(_connectedPeers);
         var sentCount = 0;
         var failedCount = 0;
         string? firstError = null;
         try
         {
-            for (var i = 0; i < _broadcastScratch.Count; i++)
+            for (var i = 0; i < snapshot.Count; i++)
             {
-                var destinationPeerId = _broadcastScratch[i];
+                var destinationPeerId = snapshot[i];
                 if (!ReferenceEquals(_backend, backend))
                 {
                     break;
@@ -617,17 +653,23 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
                 if (sendError is null)
                 {
                     sentCount++;
+                    outcomes?.Add(new PeerSendOutcome(destinationPeerId, Succeeded: true, Error: null));
                 }
                 else
                 {
                     failedCount++;
                     firstError ??= sendError;
+                    outcomes?.Add(new PeerSendOutcome(destinationPeerId, Succeeded: false, sendError));
                 }
             }
         }
         finally
         {
-            _broadcastScratch.Clear();
+            if (usingSharedScratch)
+            {
+                snapshot.Clear();
+                _broadcastScratchInUse = false;
+            }
         }
 
         return new PeerSendResult(failedCount == 0 && sentCount > 0, broadcastPayload.Length, sentCount, failedCount, firstError);

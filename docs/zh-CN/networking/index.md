@@ -3,7 +3,7 @@ title: "网络"
 description: "按需组合独立可选的主机席位权威、零反射报文编解码、客户端重连协调、Godot ENet 与局域网发现以及 Steamworks 对等传输。"
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
-key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
+key_apis: ["IPeerTransport<TEnvelope>", "IPeerBroadcastReport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
 difficulty: "advanced"
 ---
 
@@ -32,7 +32,7 @@ flowchart TD
 
 | NuGet 包 | 目标框架 | 职责 |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IPeerConnectionStatus`、`IHostSeatAuthority`、断连原因与事件参数 |
+| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`、`IPeerBroadcastReport<TEnvelope>`、`IPacketCodec<TEnvelope>`、`IPeerConnectionStatus`、`IHostSeatAuthority`、断连原因与事件参数 |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`JsonPacketCodec<TEnvelope>`、`DelegatePacketCodec<TEnvelope>`、`CompressedPacketCodec<TEnvelope>`、`InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend` 与局域网 UDP 发现 `GodotLanDiscovery<TBeacon>` |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`、`ISteamPlatform`、`SteamworksPlatform`、`SteamworksNativeResolver` 与纯 .NET 本机回环测试运行时 `LoopbackSteamPlatform` |
@@ -96,6 +96,33 @@ host.PacketSendFailed += (_, e) => Console.WriteLine($"Send failed: peer={e.Targ
 host.Poll();
 client.Poll();
 ```
+
+## 主机广播的逐目标结果 {#broadcast-outcomes}
+
+内存环回、Godot ENet 和 Steam 传输均实现可选的 `IPeerBroadcastReport<TEnvelope>`。主机一次编码，逐个向已连接的对等体提交报文。需要根据提交结果更新每个对等体的发送状态时，可复用列表接收逐目标结果。
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Networking.Abstractions.Transport;
+
+// 在主机创建时分配一次。
+var outcomes = new List<PeerSendOutcome>();
+if (transport is IPeerBroadcastReport<MyEnvelope> reporter)
+{
+    reporter.TryBroadcast(envelope, outcomes, reliable: true);
+    foreach (var outcome in outcomes)
+    {
+        if (outcome.Succeeded)
+        {
+            RecordLocalSubmission(outcome.PeerId);
+        }
+    }
+}
+```
+
+每次调用先清空列表，再写入实际提交过的对等体及其结果。编码失败、没有目标或传输未激活时，汇总结果记录原因，列表为空。广播途中被跳过的对等体不会出现在列表中。提交成功只表示本地传输接受报文，应用层仍需用自己的协议判断远端确认。
+
+调用方负责持有结果列表。若在 `PacketSendFailed` 回调中再次发起广播，请为嵌套调用提供独立列表。只需汇总结果或使用未提供逐目标能力的自定义传输时，可继续使用 `IPeerTransport<TEnvelope>.TrySend`。既有失败事件仍可用于诊断。
 
 ## Godot ENet 传输适配 {#godot-enet}
 

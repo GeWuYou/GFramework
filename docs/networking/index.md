@@ -3,7 +3,7 @@ title: "Networking"
 description: "Compose optional host seat authority, source-generated packet codecs, client reconnect coordination, Godot ENet + LAN discovery, and Steamworks peer transport."
 packages: ["GeWuYou.GFramework.Networking.Abstractions", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Godot.Networking", "GeWuYou.GFramework.Networking.Steam"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
-key_apis: ["IPeerTransport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
+key_apis: ["IPeerTransport<TEnvelope>", "IPeerBroadcastReport<TEnvelope>", "IPacketCodec<TEnvelope>", "IPeerConnectionStatus", "HostSeatAuthority", "PeerSeatRateLimiter", "SeatCommandSequenceGuard<TVerdict>", "JsonPacketCodec<TEnvelope>", "CompressedPacketCodec<TEnvelope>", "InMemoryPeerTransportHub<TEnvelope>", "PeerReconnectCoordinator", "ReconnectGraceWindow", "GodotEnetPeerTransport<TEnvelope>", "GodotLanDiscovery<TBeacon>", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksPlatform", "SteamworksNativeResolver", "LoopbackSteamPlatform"]
 difficulty: "advanced"
 ---
 
@@ -32,7 +32,7 @@ flowchart TD
 
 | Package | Target | Responsibility |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IPeerConnectionStatus`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
+| `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | `IPeerTransport<TEnvelope>`, `IPeerBroadcastReport<TEnvelope>`, `IPacketCodec<TEnvelope>`, `IPeerConnectionStatus`, `IHostSeatAuthority`, disconnect reasons, and event arguments |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `HostSeatAuthority`, `PeerSeatRateLimiter`, `SeatCommandSequenceGuard<TVerdict>`, `ReconnectGraceWindow`, `PeerReconnectCoordinator`, `JsonPacketCodec<TEnvelope>`, `DelegatePacketCodec<TEnvelope>`, `CompressedPacketCodec<TEnvelope>`, `InMemoryPeerTransportHub<TEnvelope>` |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, `IGodotEnetPeerBackend`, and UDP LAN discovery `GodotLanDiscovery<TBeacon>` |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `SteamPeerTransport<TEnvelope>`, `ISteamPlatform`, `SteamworksPlatform`, `SteamworksNativeResolver`, and pure .NET loopback runtime `LoopbackSteamPlatform` |
@@ -96,6 +96,33 @@ host.PacketSendFailed += (_, e) => Console.WriteLine($"Send failed: peer={e.Targ
 host.Poll();
 client.Poll();
 ```
+
+## Host broadcast outcomes per peer {#broadcast-outcomes}
+
+In-memory, Godot ENet, and Steam transports expose the optional `IPeerBroadcastReport<TEnvelope>` capability. The host encodes once and submits the broadcast to individual peers. Use a reusable list to track which peers accepted a local submission.
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Networking.Abstractions.Transport;
+
+// Allocate once for the host.
+var outcomes = new List<PeerSendOutcome>();
+if (transport is IPeerBroadcastReport<MyEnvelope> reporter)
+{
+    reporter.TryBroadcast(envelope, outcomes, reliable: true);
+    foreach (var outcome in outcomes)
+    {
+        if (outcome.Succeeded)
+        {
+            RecordLocalSubmission(outcome.PeerId);
+        }
+    }
+}
+```
+
+Each call clears the list and reports the peers for which it attempted a submission. A skipped peer has no entry. When encoding fails, the transport is inactive, or there are no targets, the aggregate result reports the cause and the list is empty. A successful submission indicates local transport acceptance. Use application-level acknowledgments when you need to confirm remote receipt.
+
+The caller owns the list. Use a separate list for nested broadcasts started in a `PacketSendFailed` callback. Keep using `IPeerTransport<TEnvelope>.TrySend` for aggregate results or custom transports that lack this capability. Send failure events remain available for diagnostics.
 
 ## Godot ENet transport {#godot-enet}
 

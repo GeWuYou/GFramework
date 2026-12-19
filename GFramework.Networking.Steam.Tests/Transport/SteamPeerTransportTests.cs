@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
@@ -700,8 +701,9 @@ public sealed class SteamPeerTransportTests
     ///     验证主机广播在 <see cref="SteamPeerTransport{TEnvelope}.PacketSendFailed" /> 回调内触发嵌套广播时，
     ///     外层广播不会清空或破坏对等体快照而静默跳过剩余在线对等体。
     /// </summary>
-    [Test]
-    public void NestedBroadcastInsidePacketSendFailedShouldDeliverToRemainingPeers()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void NestedBroadcastInsidePacketSendFailedShouldDeliverToRemainingPeers(bool detailed)
     {
         var backendHost = new FakeSteamSocketsBackend();
         using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
@@ -714,6 +716,8 @@ public sealed class SteamPeerTransportTests
         host.Poll();
 
         backendHost.RejectedConnections.Add(10);
+        List<PeerSendOutcome> outerOutcomes = [new(99, Succeeded: true, Error: null)];
+        var nestedOutcomes = new List<PeerSendOutcome>();
         var nestedSent = false;
         host.PacketSendFailed += (_, _) =>
         {
@@ -724,23 +728,39 @@ public sealed class SteamPeerTransportTests
 
             nestedSent = true;
             backendHost.RejectedConnections.Clear();
-            host.Send("nested-alert", NetworkingConstants.BroadcastPeerId, reliable: true);
+            if (detailed)
+            {
+                host.TryBroadcast("nested-alert", nestedOutcomes);
+            }
+            else
+            {
+                host.Send("nested-alert", NetworkingConstants.BroadcastPeerId, reliable: true);
+            }
         };
 
-        var result = host.TrySend("outer-frame", NetworkingConstants.BroadcastPeerId, reliable: true);
+        var result = detailed
+            ? host.TryBroadcast("outer-frame", outerOutcomes)
+            : host.TrySend("outer-frame", NetworkingConstants.BroadcastPeerId, reliable: true);
 
         Assert.That(nestedSent, Is.True);
-        Assert.That(result.SentPeerCount, Is.EqualTo(1));
-        Assert.That(result.FailedPeerCount, Is.EqualTo(1));
-
-        var peer11Payloads = new List<string>();
-        foreach (var (connection, payload, _) in backendHost.SentMessages)
+        Assert.That(result, Is.EqualTo(new PeerSendResult(Succeeded: false, 11, 1, 1, "send_rejected")));
+        if (detailed)
         {
-            if (connection == 11)
-            {
-                peer11Payloads.Add(Encoding.UTF8.GetString(payload));
-            }
+            Assert.That(outerOutcomes, Is.EquivalentTo(
+            [
+                new PeerSendOutcome(2, Succeeded: false, "send_rejected"),
+                new PeerSendOutcome(3, Succeeded: true, Error: null),
+            ]));
+            Assert.That(nestedOutcomes, Is.EquivalentTo(
+            [
+                new PeerSendOutcome(2, Succeeded: true, Error: null),
+                new PeerSendOutcome(3, Succeeded: true, Error: null),
+            ]));
         }
+
+        var peer11Payloads = backendHost.SentMessages
+            .Where(static sent => sent.Connection == 11)
+            .Select(static sent => Encoding.UTF8.GetString(sent.Payload));
 
         Assert.That(peer11Payloads, Does.Contain("nested-alert"));
         Assert.That(peer11Payloads, Does.Contain("outer-frame"));

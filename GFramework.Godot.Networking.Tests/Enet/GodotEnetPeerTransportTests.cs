@@ -301,11 +301,21 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(disconnectedPeers.Count, Is.EqualTo(1));
     }
 
-    [Test]
-    public void HostDisconnectReentrancyDuplicateConnectAndBroadcastStalePeerAreGuarded()
+    /// <summary>验证旧广播与详细广播均跳过回调期间已断开的对等体。</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void HostDisconnectReentrancyDuplicateConnectAndBroadcastStalePeerAreGuarded(bool detailed)
     {
         var backend = new FakeGodotEnetPeerBackend();
-        using var transport = new GodotEnetPeerTransport<string>(CreateCodec(), () => backend);
+        var encodeCount = 0;
+        var codec = new DelegatePacketCodec<string>(
+            payload =>
+            {
+                encodeCount++;
+                return Encoding.UTF8.GetBytes(payload);
+            },
+            DecodePacket);
+        using var transport = new GodotEnetPeerTransport<string>(codec, () => backend);
 
         var connectedPeers = new List<int>();
         var disconnectedEvents = new List<TransportDisconnectedEventArgs>();
@@ -329,13 +339,63 @@ public sealed class GodotEnetPeerTransportTests
                 transport.DisconnectPeer(3, force: true);
             }
         };
-        transport.Send("broadcast", NetworkingConstants.BroadcastPeerId, reliable: true);
+        if (detailed)
+        {
+            List<PeerSendOutcome> outcomes = [new(99, Succeeded: true, Error: null)];
+            Assert.That(transport, Is.InstanceOf<IPeerBroadcastReport<string>>());
+            Assert.That(() => transport.TryBroadcast("read-only", new PeerSendOutcome[1]), Throws.ArgumentException);
+            Assert.That(encodeCount, Is.Zero);
+            Assert.That(backend.SentPackets, Is.Empty);
+            var result = transport.TryBroadcast("broadcast", outcomes);
+            Assert.That(result, Is.EqualTo(new PeerSendResult(Succeeded: false, 9, 0, 1, nameof(Error.Busy))));
+            Assert.That(outcomes, Is.EqualTo([new PeerSendOutcome(2, Succeeded: false, nameof(Error.Busy))]));
+        }
+        else
+        {
+            transport.Send("broadcast", NetworkingConstants.BroadcastPeerId, reliable: true);
+        }
+
+        Assert.That(encodeCount, Is.EqualTo(1));
         Assert.That(backend.SentPackets.Select(static p => p.TargetPeerId), Is.EqualTo([2]));
 
         // 若 PeerDisconnected 订阅方在回调内主动关闭传输，则不应再补发后续的通用 Disconnected 事件。
         transport.PeerDisconnected += (_, _) => transport.Close();
         backend.RaisePeerDisconnected(2);
         Assert.That(disconnectedEvents, Is.Empty);
+    }
+
+    /// <summary>验证嵌套广播的目标快照和结果列表与外层调用相互独立。</summary>
+    [Test]
+    public void NestedBroadcastReportsKeepSeparateEnetOutcomes()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        using var host = new GodotEnetPeerTransport<string>(CreateCodec(), () => backend);
+        Assert.That(host.StartHost(7788, maxClients: 2), Is.EqualTo(Error.Ok));
+        backend.RaisePeerConnected(2);
+        backend.RaisePeerConnected(3);
+
+        var outerOutcomes = new List<PeerSendOutcome>();
+        var nestedOutcomes = new List<PeerSendOutcome>();
+        backend.NextPutPacketError = Error.Busy;
+        host.PacketSendFailed += (_, _) =>
+        {
+            backend.NextPutPacketError = Error.Ok;
+            host.TryBroadcast("nested", nestedOutcomes);
+        };
+
+        var result = host.TryBroadcast("outer", outerOutcomes);
+
+        Assert.That(result, Is.EqualTo(new PeerSendResult(Succeeded: false, 5, 1, 1, nameof(Error.Busy))));
+        Assert.That(outerOutcomes, Is.EquivalentTo(
+        [
+            new PeerSendOutcome(2, Succeeded: false, nameof(Error.Busy)),
+            new PeerSendOutcome(3, Succeeded: true, Error: null),
+        ]));
+        Assert.That(nestedOutcomes, Is.EquivalentTo(
+        [
+            new PeerSendOutcome(2, Succeeded: true, Error: null),
+            new PeerSendOutcome(3, Succeeded: true, Error: null),
+        ]));
     }
 
     [Test]
@@ -506,6 +566,14 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(hostFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
         Assert.That(hostFailures[1].TargetPeerId, Is.EqualTo(2));
         Assert.That(hostFailures[1].ErrorCode, Is.EqualTo("payload_too_large"));
+
+        List<PeerSendOutcome> outcomes = [new(2, Succeeded: true, Error: null)];
+        var result = host.TryBroadcast("oversized-with-report", outcomes);
+        Assert.That(result, Is.EqualTo(PeerSendResult.EncodeFailed("payload_too_large")));
+        Assert.That(outcomes, Is.Empty);
+        Assert.That(hostBackend.SentPackets, Is.Empty);
+        Assert.That(hostFailures, Has.Count.EqualTo(3));
+        Assert.That(hostFailures[2].TargetPeerId, Is.EqualTo(NetworkingConstants.BroadcastPeerId));
 
         var clientBackend = new FakeGodotEnetPeerBackend();
         using var client = new GodotEnetPeerTransport<string>(limitedCodec, () => clientBackend);

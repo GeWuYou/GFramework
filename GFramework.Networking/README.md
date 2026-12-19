@@ -8,6 +8,8 @@
 
 `GFramework.Networking` 仅依赖 `GFramework.Networking.Abstractions`，不引入任何第三方 NuGet 包，也不会把网络依赖带入 `GFramework.Core`、`GFramework.Game` 或 `GFramework.Godot`。
 
+内存环回传输也实现可选的 `IPeerBroadcastReport<TEnvelope>`，便于在纯 C# 测试中检查广播的逐目标提交结果。
+
 ### 主要目录
 
 - `Authority/`：`HostSeatAuthority`、`HostSeatAuthorityOptions`、`PeerSeatRateLimiter`、`SeatCommandSequenceGuard<TVerdict>`。
@@ -21,6 +23,8 @@
 Provides an engine-independent host seat authority (`HostSeatAuthority`), per-seat rate limiting and monotonic command sequence guards, zero-reflection `System.Text.Json` packet codecs (`JsonPacketCodec<TEnvelope>`), and an in-memory loopback transport hub (`InMemoryPeerTransportHub<TEnvelope>`) for pure C# tests.
 
 `GFramework.Networking` depends only on `GFramework.Networking.Abstractions`, adds no third-party packages, and keeps `GFramework.Core`, `GFramework.Game`, and `GFramework.Godot` free of networking dependencies.
+
+The in-memory transport also implements the optional `IPeerBroadcastReport<TEnvelope>` capability for testing broadcast submission outcomes per peer in pure C#.
 
 ### Main Subdirectories
 

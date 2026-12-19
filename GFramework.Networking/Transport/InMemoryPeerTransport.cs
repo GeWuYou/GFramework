@@ -13,7 +13,8 @@ namespace GFramework.Networking.Transport;
 ///     由 <see cref="InMemoryPeerTransportHub{TEnvelope}" /> 创建的单个进程内环回对等传输端。
 /// </summary>
 /// <typeparam name="TEnvelope">协议顶层信封类型。</typeparam>
-public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, IPeerConnectionStatus
+public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
+      IPeerConnectionStatus, IPeerBroadcastReport<TEnvelope>
 {
     private readonly InMemoryPeerTransportHub<TEnvelope> _hub;
     private readonly HashSet<int> _connectedPeers = [];
@@ -25,6 +26,7 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     private readonly int _endpointPort;
 
     private bool _disposed;
+    private bool _broadcastScratchInUse;
     private bool _isActive;
     private bool _wasConnected;
     private bool _pendingConnected;
@@ -177,17 +179,20 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
     public PeerSendResult TrySend(
         TEnvelope envelope,
         int targetPeerId = NetworkingConstants.BroadcastPeerId,
-        bool reliable = true)
+        bool reliable = true) =>
+        TrySendCore(envelope, targetPeerId, reliable, outcomes: null);
+
+    /// <inheritdoc />
+    public PeerSendResult TryBroadcast(TEnvelope envelope, ICollection<PeerSendOutcome> outcomes, bool reliable = true)
     {
-        ArgumentNullException.ThrowIfNull(envelope);
-        if (!IsActive)
+        ArgumentNullException.ThrowIfNull(outcomes);
+        if (outcomes.IsReadOnly)
         {
-            return PeerSendResult.NotSent("transport_inactive");
+            throw new ArgumentException("Broadcast outcomes must be writable.", nameof(outcomes));
         }
 
-        return IsHost
-            ? SendFromHost(envelope, targetPeerId, reliable)
-            : SendFromClient(envelope, reliable);
+        outcomes.Clear();
+        return TrySendCore(envelope, NetworkingConstants.BroadcastPeerId, reliable, outcomes);
     }
 
     /// <inheritdoc />
@@ -197,6 +202,28 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         bool reliable = true)
     {
         _ = TrySend(envelope, targetPeerId, reliable);
+    }
+
+    private PeerSendResult TrySendCore(
+        TEnvelope envelope,
+        int targetPeerId,
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        if (!IsActive)
+        {
+            return PeerSendResult.NotSent("transport_inactive");
+        }
+
+        if (IsHost)
+        {
+            return SendFromHost(envelope, targetPeerId, reliable, outcomes);
+        }
+
+        return outcomes is null
+            ? SendFromClient(envelope, reliable)
+            : PeerSendResult.NotSent("not_host");
     }
 
     private PeerSendResult SendFromClient(TEnvelope envelope, bool reliable)
@@ -235,7 +262,11 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         return new PeerSendResult(Succeeded: true, clientBytes.Length, 1, 0);
     }
 
-    private PeerSendResult SendFromHost(TEnvelope envelope, int targetPeerId, bool reliable)
+    private PeerSendResult SendFromHost(
+        TEnvelope envelope,
+        int targetPeerId,
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
     {
         if (targetPeerId < 0)
         {
@@ -270,7 +301,7 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
             return SendFromHostToPeer(targetPeerId, hostBytes, reliable);
         }
 
-        return BroadcastFromHost(hostBytes, reliable);
+        return BroadcastFromHost(hostBytes, reliable, outcomes);
     }
 
     private PeerSendResult SendFromHostToPeer(int targetPeerId, byte[] hostBytes, bool reliable)
@@ -291,39 +322,56 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
         return new PeerSendResult(Succeeded: true, hostBytes.Length, 1, 0);
     }
 
-    private PeerSendResult BroadcastFromHost(byte[] hostBytes, bool reliable)
+    private PeerSendResult BroadcastFromHost(
+        byte[] hostBytes,
+        bool reliable,
+        ICollection<PeerSendOutcome>? outcomes)
     {
-        _broadcastScratch.Clear();
-        _broadcastScratch.AddRange(_connectedPeers);
+        // 失败事件可能触发嵌套广播，外层调用需保留自己的目标快照。
+        var usingSharedScratch = !_broadcastScratchInUse;
+        var snapshot = usingSharedScratch ? _broadcastScratch : new List<int>(_connectedPeers.Count);
+        if (usingSharedScratch)
+        {
+            _broadcastScratchInUse = true;
+        }
+
+        snapshot.AddRange(_connectedPeers);
         var sentCount = 0;
         var failedCount = 0;
         string? firstError = null;
         try
         {
-            for (var i = 0; i < _broadcastScratch.Count; i++)
+            for (var i = 0; i < snapshot.Count; i++)
             {
-                var peerId = _broadcastScratch[i];
+                var peerId = snapshot[i];
                 if (!_hub.TrySendFromHostToPeer(peerId, hostBytes))
                 {
                     failedCount++;
-                    firstError ??= "transport_send_rejected";
+                    const string error = "transport_send_rejected";
+                    firstError ??= error;
+                    outcomes?.Add(new PeerSendOutcome(peerId, Succeeded: false, error));
                     PacketSendFailed?.Invoke(
                         this,
                         new PeerPacketSendFailedEventArgs(
                             peerId,
                             hostBytes.Length,
                             reliable,
-                            "transport_send_rejected"));
+                            error));
                 }
                 else
                 {
                     sentCount++;
+                    outcomes?.Add(new PeerSendOutcome(peerId, Succeeded: true, Error: null));
                 }
             }
         }
         finally
         {
-            _broadcastScratch.Clear();
+            if (usingSharedScratch)
+            {
+                snapshot.Clear();
+                _broadcastScratchInUse = false;
+            }
         }
 
         return new PeerSendResult(failedCount == 0 && sentCount > 0, hostBytes.Length, sentCount, failedCount, firstError);
