@@ -48,6 +48,39 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     }
 
     /// <inheritdoc />
+    public bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)
+    {
+        if (connection == 0 || _disposed)
+        {
+            diagnostics = default;
+            return false;
+        }
+
+        var status = default(SteamNetConnectionRealTimeStatus_t);
+        var laneStatus = default(SteamNetConnectionRealTimeLaneStatus_t);
+        var result = SteamNetworkingSockets.GetConnectionRealTimeStatus(
+            new HSteamNetConnection(connection),
+            ref status,
+            0,
+            ref laneStatus);
+        if (result != EResult.k_EResultOK)
+        {
+            diagnostics = default;
+            return false;
+        }
+
+        diagnostics = new SteamConnectionDiagnostics(
+            status.m_nPing,
+            status.m_cbPendingReliable,
+            status.m_cbPendingUnreliable,
+            status.m_flOutBytesPerSec,
+            status.m_flInBytesPerSec,
+            status.m_flConnectionQualityLocal,
+            status.m_flConnectionQualityRemote);
+        return true;
+    }
+
+    /// <inheritdoc />
     public uint CreateListenSocket(int virtualPort)
     {
         var nativeOptions = BuildNativeSocketConfig();

@@ -641,5 +641,73 @@ public sealed class SteamPeerTransportTests
         {
             Disposed = true;
         }
+
+        public bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)
+        {
+            if (ConnectionDiagnostics.TryGetValue(connection, out diagnostics))
+            {
+                return true;
+            }
+
+            diagnostics = default;
+            return false;
+        }
+
+        internal Dictionary<uint, SteamConnectionDiagnostics> ConnectionDiagnostics { get; } = [];
+    }
+
+    [Test]
+    public void TryGetPeerDiagnosticsShouldReturnBackendDiagnosticsForHostAndClientPeers()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000011UL, 76561198000000012UL);
+
+        var expectedHost = new SteamConnectionDiagnostics(34, 16384, 0, 128_000f, 8_192f, 0.99f, 0.98f);
+        var expectedClient = new SteamConnectionDiagnostics(36, 512, 0, 4_096f, 128_000f, 0.98f, 0.99f);
+        backendHost.ConnectionDiagnostics[10] = expectedHost;
+        backendClient.ConnectionDiagnostics[1] = expectedClient;
+
+        Assert.That(host.TryGetPeerDiagnostics(2, out var hostDiag), Is.True);
+        Assert.That(hostDiag, Is.EqualTo(expectedHost));
+        Assert.That(host.TryGetPeerDiagnostics(99, out _), Is.False);
+
+        Assert.That(client.TryGetPeerDiagnostics(NetworkingConstants.HostPeerId, out var clientDiag), Is.True);
+        Assert.That(clientDiag, Is.EqualTo(expectedClient));
+        Assert.That(client.TryGetPeerDiagnostics(2, out _), Is.False);
+
+        host.Close();
+        Assert.That(host.TryGetPeerDiagnostics(2, out _), Is.False);
+    }
+
+    [Test]
+    [Category("PerformanceContract")]
+    [NonParallelizable]
+    public void HostPollSteadyStateShouldNotAllocatePeerSnapshotArrays()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000021UL, 76561198000000022UL);
+
+        // 预热复用缓冲，随后校验稳态轮询零分配。
+        for (var i = 0; i < 10; i++)
+        {
+            host.Poll(0.016);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+        {
+            host.Poll(0.016);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero);
     }
 }

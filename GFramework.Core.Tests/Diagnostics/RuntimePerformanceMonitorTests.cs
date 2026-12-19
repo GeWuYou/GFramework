@@ -204,6 +204,53 @@ public sealed class RuntimePerformanceMonitorTests
         Assert.That(alerts[0].Message, Does.Not.Contain("\r"));
     }
 
+    /// <summary>
+    ///     验证 GC 分配尖峰告警在消息与格式化告警行中输出托管分配字节，并在快照指标与摘要中累计记录峰值、总计与分类告警计数。
+    /// </summary>
+    [Test]
+    public void GcSpike_ShouldIncludeAllocationDetailsCumulativeGaugesAndResetCleanly()
+    {
+        var alerts = new List<PerformanceAlert>();
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            GcTrackingEnabled = true,
+            GcAllocAlertBytesPerFrame = 32 * 1024,
+            SpikeFrameMs = 100.0,
+            SevereSpikeFrameMs = 200.0,
+            SpikeAlertCooldownSeconds = 0.2,
+        });
+        monitor.AlertRaised += (_, e) => alerts.Add(e.Alert);
+
+        monitor.RecordFrame(0.016);
+        var burst = new byte[96 * 1024];
+        GC.KeepAlive(burst);
+        monitor.RecordFrame(0.016);
+
+        Assert.That(alerts, Has.Count.EqualTo(1));
+        Assert.That(alerts[0].Kind, Is.EqualTo(PerformanceAlertKind.GcSpike));
+        Assert.That(alerts[0].Message, Does.Contain("gc="));
+        Assert.That(alerts[0].Message, Does.Contain("alloc="));
+
+        var snapshot = monitor.CaptureSnapshot();
+        var formattedLine = RuntimePerformanceMonitor.FormatAlertLine(alerts[0], snapshot);
+        Assert.That(formattedLine, Does.Contain("alloc="));
+        Assert.That(snapshot.Gauges["gc.peak_alloc_bytes"], Is.GreaterThanOrEqualTo(96 * 1024));
+        Assert.That(snapshot.Gauges["gc.total_alloc_bytes"], Is.GreaterThanOrEqualTo(96 * 1024));
+        Assert.That(snapshot.Gauges["alerts.gc_spike"], Is.EqualTo(1.0));
+
+        var summary = RuntimePerformanceMonitor.FormatSummary(snapshot);
+        Assert.That(summary, Does.Contain("alloc_peak="));
+        Assert.That(summary, Does.Contain("Alerts"));
+        Assert.That(summary, Does.Contain("gc=1"));
+
+        monitor.Reset();
+        var afterReset = monitor.CaptureSnapshot();
+        Assert.That(afterReset.Gauges["gc.peak_alloc_bytes"], Is.Zero);
+        Assert.That(afterReset.Gauges["gc.total_alloc_bytes"], Is.Zero);
+        Assert.That(afterReset.Gauges["alerts.gc_spike"], Is.Zero);
+    }
+
     private sealed class RecordingLogger : ILogger
     {
         public int WarningCount
