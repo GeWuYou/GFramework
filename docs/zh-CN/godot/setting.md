@@ -109,6 +109,14 @@ model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, l
 
 `GodotLocalizationService` 委托给 Godot 原生 `TranslationServer`，对单语加载 1 个还是多个 `.po` 文件透明。当词条规模增长到数百条以上或需要多人/多分支并行维护时，建议按「语言目录 + 业务域文件」拆分（例如 `res://localization/zh_CN/system.po`、`res://localization/zh_CN/gameplay.po`，每域保持约 100–600 条键），保留每个 `.po` 文件独立的 `Language: <locale>\n` 头部并在 `project.godot` 的 `locale/translations` 中显式注册全部文件。
 
+当单数与复数各是一个独立 `msgid` 时，调用 `GetPluralFromKeys` 先按当前 `CultureInfo` 选键，再执行普通翻译与格式化：
+
+```csharp
+var label = localization.GetPluralFromKeys("inventory.item.one", "inventory.item.many", count, count);
+```
+
+使用 `msgid_plural` 的条目可继续调用 `GetPlural`，由 Godot 原生复数后端优先解析。
+
 ::: warning 防止同语种重复 `msgid` 静默覆盖
 Godot 在同语种多个 `.po` 文件存在重复 `msgid` 时会按注册顺序静默覆盖。采用多域拆分结构时，建议配合 `gframework-game-tools` 中的 `localization` 模块在 CI 中守卫词库唯一性与双语对等性。
 :::

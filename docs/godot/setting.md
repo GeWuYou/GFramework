@@ -109,6 +109,14 @@ model.RegisterApplicator(new GodotLocalizationSettings(model, localizationMap, l
 
 `GodotLocalizationService` delegates to Godot's native `TranslationServer` and works identically whether each locale loads one `.po` file or multiple domain-split `.po` files. Once a project grows past several hundred strings or uses parallel feature branches, split catalogs by locale directory and functional domain (for example `res://localization/en/system.po` and `res://localization/en/gameplay.po`, targeting roughly 100–600 entries per domain), keep a complete `Language: <locale>\n` header in every `.po` file, and register all `.po` files in `project.godot` under `locale/translations`.
 
+For catalogs with separate `msgid` entries for singular and plural, call `GetPluralFromKeys` to choose a key using the current `CultureInfo` and then look up and format it normally:
+
+```csharp
+var label = localization.GetPluralFromKeys("inventory.item.one", "inventory.item.many", count, count);
+```
+
+Entries that use `msgid_plural` can continue using `GetPlural`, which prefers the native Godot plural backend.
+
 ::: warning Avoid Silent Duplicate `msgid` Shadowing
 Godot silently shadows duplicate `msgid` entries across `.po` files of the same locale according to registration order. Pair a multi-domain `.po` layout with the `localization` module in `gframework-game-tools` to enforce uniqueness and parity in CI.
 :::
