@@ -72,8 +72,8 @@ public static class GodotSubViewportResolution
         }
 
         var logical = new Vector2I(
-            (int)Math.Min((double)MathF.Round(logicalSize.X), int.MaxValue),
-            (int)Math.Min((double)MathF.Round(logicalSize.Y), int.MaxValue));
+            (int)Math.Min((double)MathF.Round(logicalSize.X, MidpointRounding.ToEven), int.MaxValue),
+            (int)Math.Min((double)MathF.Round(logicalSize.Y, MidpointRounding.ToEven), int.MaxValue));
         var physical = new Vector2I(
             CalculatePhysicalAxis(logicalSize.X, stretchScale.X, minPixels, maxPixels),
             CalculatePhysicalAxis(logicalSize.Y, stretchScale.Y, minPixels, maxPixels));
@@ -83,7 +83,7 @@ public static class GodotSubViewportResolution
     private static int CalculatePhysicalAxis(float logicalSize, float scale, int minPixels, int maxPixels)
     {
         // 用拉伸比例的幅度决定像素密度，同时避免低比例窗口分配过小的渲染目标。
-        var pixelSize = MathF.Round(logicalSize * MathF.Max(0.5f, MathF.Abs(scale)));
+        var pixelSize = MathF.Round(logicalSize * MathF.Max(0.5f, MathF.Abs(scale)), MidpointRounding.ToEven);
         return (int)Math.Clamp((double)pixelSize, minPixels, maxPixels);
     }
 }

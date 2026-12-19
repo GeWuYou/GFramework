@@ -52,7 +52,7 @@ public sealed class GodotSubViewportResolutionTests
     [TestCase(64, 63, "maxPixels")]
     public void Sync_Should_RejectInvalidPixelBounds(int minPixels, int maxPixels, string parameter)
     {
-        Assert.That(() => GodotSubViewportResolution.Sync(null!, null, minPixels, maxPixels),
+        Assert.That(() => GodotSubViewportResolution.Sync(host: null!, viewport: null, minPixels, maxPixels),
             Throws.TypeOf<ArgumentOutOfRangeException>().With.Property(nameof(ArgumentOutOfRangeException.ParamName))
                 .EqualTo(parameter));
     }
@@ -61,6 +61,6 @@ public sealed class GodotSubViewportResolutionTests
     [Test]
     public void Sync_Should_IgnoreMissingViewport()
     {
-        Assert.That(() => GodotSubViewportResolution.Sync(null!, null), Throws.Nothing);
+        Assert.That(() => GodotSubViewportResolution.Sync(host: null!, viewport: null), Throws.Nothing);
     }
 }

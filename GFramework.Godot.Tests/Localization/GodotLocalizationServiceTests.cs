@@ -266,10 +266,18 @@ public sealed class GodotLocalizationServiceTests
         public string Translate(string key) => Entries.TryGetValue(key, out var value) ? value : key;
 
         /// <summary>模拟原生复数查询返回的模板。</summary>
-        public string? NativePluralTemplate { get; init; }
+        public string? NativePluralTemplate
+        {
+            get;
+            init;
+        }
 
         /// <summary>记录原生复数查询次数，以区分两种复数入口。</summary>
-        public int NativePluralCalls { get; private set; }
+        public int NativePluralCalls
+        {
+            get;
+            private set;
+        }
 
         public string TranslatePlural(string singularKey, string pluralKey, int count)
         {
