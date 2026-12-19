@@ -81,6 +81,16 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private int _gc1Delta;
     private int _gc2Delta;
     private long _allocatedBytesLastFrame;
+    private long _totalGc0;
+    private long _totalGc1;
+    private long _totalGc2;
+    private long _peakAllocatedBytesPerFrame;
+    private long _totalAllocatedBytes;
+    private long _frameSpikeAlertCount;
+    private long _severeFrameSpikeAlertCount;
+    private long _sustainedDegradationAlertCount;
+    private long _scopeBudgetAlertCount;
+    private long _gcSpikeAlertCount;
 
     /// <summary>
     ///     使用指定配置与可选标准日志器初始化运行时性能监控器。
@@ -374,6 +384,16 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             _gc1Delta = 0;
             _gc2Delta = 0;
             _allocatedBytesLastFrame = 0;
+            _totalGc0 = 0;
+            _totalGc1 = 0;
+            _totalGc2 = 0;
+            _peakAllocatedBytesPerFrame = 0;
+            _totalAllocatedBytes = 0;
+            _frameSpikeAlertCount = 0;
+            _severeFrameSpikeAlertCount = 0;
+            _sustainedDegradationAlertCount = 0;
+            _scopeBudgetAlertCount = 0;
+            _gcSpikeAlertCount = 0;
             _alertHistory.Clear();
             for (var i = 0; i < _scopeCount; i++)
             {
@@ -394,11 +414,13 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             var (avgMs, p95Ms, maxMs) = ComputeWindowStatsLocked();
             var fps = avgMs > 0.001 ? 1000.0 / avgMs : 0.0;
             var scopes = BuildScopeStatsLocked();
-            var gauges = new Dictionary<string, double>(_gaugeCount, StringComparer.Ordinal);
+            var gauges = new Dictionary<string, double>(_gaugeCount + 11, StringComparer.Ordinal);
             for (var i = 0; i < _gaugeCount; i++)
             {
                 gauges[_gaugeSlots[i].Key] = _gaugeSlots[i].Value;
             }
+
+            PopulateBuiltInDiagnosticGaugesLocked(gauges);
 
             return new RuntimePerformanceSnapshot(
                 DateTime.UtcNow,
@@ -433,12 +455,8 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             CultureInfo.InvariantCulture,
             $"Performance Summary | frames={snapshot.TotalFrames} (window={snapshot.SampledFrames}) avg={snapshot.AverageFrameMs:0.00}ms p95={snapshot.P95FrameMs:0.00}ms max={snapshot.MaxFrameMs:0.00}ms fps={snapshot.EstimatedFps:0.0} alerts={snapshot.TotalAlertCount}"));
 
-        if (snapshot.GcGen0Delta > 0 || snapshot.GcGen1Delta > 0 || snapshot.GcGen2Delta > 0 || snapshot.AllocatedBytesLastFrame > 0)
-        {
-            sb.AppendLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"GC                  | delta={snapshot.GcGen0Delta}/{snapshot.GcGen1Delta}/{snapshot.GcGen2Delta} alloc_last={snapshot.AllocatedBytesLastFrame / 1024.0:0.0}KB"));
-        }
+        AppendGcSummary(sb, snapshot);
+        AppendAlertBreakdown(sb, snapshot);
 
         if (snapshot.Scopes.Count > 0)
         {
@@ -468,7 +486,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         snapshot.Gauges.TryGetValue("render.draw_calls", out var drawCalls);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{alert.TimestampUtc:HH:mm:ss.fff}Z {alert.Message} dc={drawCalls:0} gc={snapshot.GcGen0Delta}/{snapshot.GcGen1Delta}/{snapshot.GcGen2Delta}");
+            $"{alert.TimestampUtc:HH:mm:ss.fff}Z {alert.Message} dc={drawCalls:0} gc={snapshot.GcGen0Delta}/{snapshot.GcGen1Delta}/{snapshot.GcGen2Delta} alloc={snapshot.AllocatedBytesLastFrame / 1024.0:0.0}KB");
     }
 
     private int RegisterScopeSlotLocked(string scopeName)
@@ -587,6 +605,15 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         _gc1Delta = Math.Max(0, g1 - _lastGc1);
         _gc2Delta = Math.Max(0, g2 - _lastGc2);
         _allocatedBytesLastFrame = Math.Max(0L, alloc - _lastAllocatedBytes);
+        _totalGc0 += _gc0Delta;
+        _totalGc1 += _gc1Delta;
+        _totalGc2 += _gc2Delta;
+        _totalAllocatedBytes += _allocatedBytesLastFrame;
+        if (_allocatedBytesLastFrame > _peakAllocatedBytesPerFrame)
+        {
+            _peakAllocatedBytesPerFrame = _allocatedBytesLastFrame;
+        }
+
         _lastGc0 = g0;
         _lastGc1 = g1;
         _lastGc2 = g2;
@@ -663,13 +690,19 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         var scopePart = string.IsNullOrEmpty(safeScopeName)
             ? "top=none"
             : string.Create(CultureInfo.InvariantCulture, $"top={safeScopeName}:{topScopeMs:0.00}ms");
+        var gcPart = kind == PerformanceAlertKind.GcSpike
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $" gc={_gc0Delta}/{_gc1Delta}/{_gc2Delta} alloc={_allocatedBytesLastFrame / 1024.0:0.0}KB")
+            : string.Empty;
         var msg = string.Create(
             CultureInfo.InvariantCulture,
-            $"[PerfWatchdog] {kind} frame={frameMs:0.0}ms avg={avgMs:0.0}ms p95={p95Ms:0.0}ms fps={fps:0.0} {scopePart}");
+            $"[PerfWatchdog] {kind} frame={frameMs:0.0}ms avg={avgMs:0.0}ms p95={p95Ms:0.0}ms fps={fps:0.0} {scopePart}{gcPart}");
 
         var alert = new PerformanceAlert(
             DateTime.UtcNow, kind, frameMs, avgMs, p95Ms, fps, topScopeName, topScopeMs, msg);
         _totalAlerts++;
+        IncrementAlertKindCountLocked(kind);
         if (_alertHistory.Count >= _options.MaxAlertHistory)
         {
             _alertHistory.Dequeue();
@@ -714,5 +747,83 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 
         list.Sort(static (a, b) => b.AverageMs.CompareTo(a.AverageMs));
         return [.. list];
+    }
+
+    private void PopulateBuiltInDiagnosticGaugesLocked(Dictionary<string, double> gauges)
+    {
+        gauges["gc.total_gen0"] = _totalGc0;
+        gauges["gc.total_gen1"] = _totalGc1;
+        gauges["gc.total_gen2"] = _totalGc2;
+        gauges["gc.peak_alloc_bytes"] = _peakAllocatedBytesPerFrame;
+        gauges["gc.total_alloc_bytes"] = _totalAllocatedBytes;
+        gauges["gc.alloc_bytes_last_frame"] = _allocatedBytesLastFrame;
+        gauges["alerts.frame_spike"] = _frameSpikeAlertCount;
+        gauges["alerts.severe_frame_spike"] = _severeFrameSpikeAlertCount;
+        gauges["alerts.sustained_degradation"] = _sustainedDegradationAlertCount;
+        gauges["alerts.scope_budget_exceeded"] = _scopeBudgetAlertCount;
+        gauges["alerts.gc_spike"] = _gcSpikeAlertCount;
+    }
+
+    private void IncrementAlertKindCountLocked(PerformanceAlertKind kind)
+    {
+        switch (kind)
+        {
+            case PerformanceAlertKind.FrameSpike:
+                _frameSpikeAlertCount++;
+                break;
+            case PerformanceAlertKind.SevereFrameSpike:
+                _severeFrameSpikeAlertCount++;
+                break;
+            case PerformanceAlertKind.SustainedDegradation:
+                _sustainedDegradationAlertCount++;
+                break;
+            case PerformanceAlertKind.ScopeBudgetExceeded:
+                _scopeBudgetAlertCount++;
+                break;
+            case PerformanceAlertKind.GcSpike:
+                _gcSpikeAlertCount++;
+                break;
+        }
+    }
+
+    private static void AppendGcSummary(StringBuilder sb, RuntimePerformanceSnapshot snapshot)
+    {
+        snapshot.Gauges.TryGetValue("gc.total_gen0", out var totalG0);
+        snapshot.Gauges.TryGetValue("gc.total_gen1", out var totalG1);
+        snapshot.Gauges.TryGetValue("gc.total_gen2", out var totalG2);
+        snapshot.Gauges.TryGetValue("gc.peak_alloc_bytes", out var peakAlloc);
+        snapshot.Gauges.TryGetValue("gc.total_alloc_bytes", out var totalAlloc);
+        var hasLast = snapshot.GcGen0Delta > 0 || snapshot.GcGen1Delta > 0 || snapshot.GcGen2Delta > 0 || snapshot.AllocatedBytesLastFrame > 0;
+        var hasTotals = totalG0 > 0 || totalG1 > 0 || totalG2 > 0 || peakAlloc > 0 || totalAlloc > 0;
+        if (!hasLast && !hasTotals)
+        {
+            return;
+        }
+
+        sb.AppendLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"GC                  | delta={snapshot.GcGen0Delta}/{snapshot.GcGen1Delta}/{snapshot.GcGen2Delta} total={totalG0:0}/{totalG1:0}/{totalG2:0} alloc_last={snapshot.AllocatedBytesLastFrame / 1024.0:0.0}KB alloc_peak={peakAlloc / 1024.0:0.0}KB alloc_total={totalAlloc / 1024.0:0.0}KB"));
+    }
+
+    private static void AppendAlertBreakdown(StringBuilder sb, RuntimePerformanceSnapshot snapshot)
+    {
+        if (snapshot.TotalAlertCount <= 0)
+        {
+            return;
+        }
+
+        snapshot.Gauges.TryGetValue("alerts.frame_spike", out var spike);
+        snapshot.Gauges.TryGetValue("alerts.severe_frame_spike", out var severe);
+        snapshot.Gauges.TryGetValue("alerts.sustained_degradation", out var sustained);
+        snapshot.Gauges.TryGetValue("alerts.scope_budget_exceeded", out var scope);
+        snapshot.Gauges.TryGetValue("alerts.gc_spike", out var gc);
+        if (spike <= 0 && severe <= 0 && sustained <= 0 && scope <= 0 && gc <= 0)
+        {
+            return;
+        }
+
+        sb.AppendLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Alerts              | spike={spike:0} severe={severe:0} sustained={sustained:0} scope={scope:0} gc={gc:0}"));
     }
 }

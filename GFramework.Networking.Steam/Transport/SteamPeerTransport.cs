@@ -41,6 +41,16 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
     private readonly HashSet<uint> _pendingConnections = [];
     private readonly HashSet<int> _connectedPeers = [];
+    private readonly List<KeyValuePair<int, uint>> _broadcastScratch = [];
+    private readonly List<KeyValuePair<uint, int>> _pollScratch = [];
+    private readonly Action<SteamSocketEvent> _handleSocketEventCallback;
+    private readonly Action<byte[]> _receivePayloadCallback;
+    private bool _broadcastScratchInUse;
+    private bool _pollScratchInUse;
+    private uint _activeDrainConnection;
+    private int _activeDrainSenderPeerId;
+    private int _activeDrainBudget;
+    private bool _activeDrainEnforceBudget;
 
     private bool _disposed;
     private bool _disposedCallbackFired;
@@ -81,6 +91,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         _backend = backend;
         _options = resolvedOptions;
         _onDisposed = onDisposed;
+        _handleSocketEventCallback = HandleSocketEvent;
+        _receivePayloadCallback = OnInboundPayloadReceived;
         _backend.ConfigureSocketOptions(resolvedOptions.ToSocketConfigOptions());
     }
 
@@ -142,6 +154,42 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     ///     获取当前允许接入的最大远程客机数量。
     /// </summary>
     public int MaxClients => _maxClients;
+
+    /// <summary>
+    ///     尝试获取指定对等体底层 SDR 连接的实时发送队列积压、延迟与吞吐诊断快照。
+    /// </summary>
+    /// <param name="peerId">
+    ///     目标对等体标识；主机模式传入已连入的远程客机标识，客机模式传入 <see cref="NetworkingConstants.HostPeerId" />。
+    /// </param>
+    /// <param name="diagnostics">查询成功时输出的实时连接诊断快照；未连接、已释放或后端不支持时为默认值。</param>
+    /// <returns>成功获取实时诊断信息返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    public bool TryGetPeerDiagnostics(int peerId, out SteamConnectionDiagnostics diagnostics)
+    {
+        if (_disposed || !IsActive)
+        {
+            diagnostics = default;
+            return false;
+        }
+
+        if (_isHost)
+        {
+            if (!_peerToConn.TryGetValue(peerId, out var conn))
+            {
+                diagnostics = default;
+                return false;
+            }
+
+            return _backend.TryGetConnectionDiagnostics(conn, out diagnostics);
+        }
+
+        if (peerId != NetworkingConstants.HostPeerId || !_wasConnected || _clientConnection == 0)
+        {
+            diagnostics = default;
+            return false;
+        }
+
+        return _backend.TryGetConnectionDiagnostics(_clientConnection, out diagnostics);
+    }
 
     /// <inheritdoc />
     public event EventHandler<PeerConnectedEventArgs>? PeerConnected;
@@ -273,7 +321,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             return;
         }
 
-        _backend.DrainEvents(HandleSocketEvent);
+        _backend.DrainEvents(_handleSocketEventCallback);
         if (_disposed || !IsActive)
         {
             return;
@@ -409,24 +457,56 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var sentCount = 0;
         var failedCount = 0;
         string? firstError = null;
-        foreach (var (peerId, conn) in _peerToConn.ToArray())
+        var usingSharedScratch = !_broadcastScratchInUse;
+        var snapshot = usingSharedScratch
+            ? _broadcastScratch
+            : new List<KeyValuePair<int, uint>>(_peerToConn.Count);
+        if (usingSharedScratch)
         {
-            if (!_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
+            _broadcastScratchInUse = true;
+            snapshot.Clear();
+        }
+
+        foreach (var pair in _peerToConn)
+        {
+            snapshot.Add(pair);
+        }
+
+        try
+        {
+            for (var index = 0; index < snapshot.Count; index++)
             {
-                var err = sendError ?? "send_rejected";
-                failedCount++;
-                firstError ??= err;
-                PacketSendFailed?.Invoke(
-                    this,
-                    new PeerPacketSendFailedEventArgs(
-                        peerId,
-                        hostBytes.Length,
-                        hostReliable,
-                        err));
+                var (peerId, conn) = snapshot[index];
+                if (!_peerToConn.TryGetValue(peerId, out var activeConn) || activeConn != conn)
+                {
+                    continue;
+                }
+
+                if (!_backend.TrySendMessage(conn, hostBytes, hostReliable, out var sendError))
+                {
+                    var err = sendError ?? "send_rejected";
+                    failedCount++;
+                    firstError ??= err;
+                    PacketSendFailed?.Invoke(
+                        this,
+                        new PeerPacketSendFailedEventArgs(
+                            peerId,
+                            hostBytes.Length,
+                            hostReliable,
+                            err));
+                }
+                else
+                {
+                    sentCount++;
+                }
             }
-            else
+        }
+        finally
+        {
+            if (usingSharedScratch)
             {
-                sentCount++;
+                snapshot.Clear();
+                _broadcastScratchInUse = false;
             }
         }
 
@@ -512,24 +592,49 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var remainingBudget = _options.MaxPacketsPerPoll > 0 ? _options.MaxPacketsPerPoll : int.MaxValue;
         if (_isHost)
         {
-            var peers = _connToPeer.ToArray();
-            if (peers.Length == 0)
+            if (_connToPeer.Count == 0)
             {
                 return;
             }
 
-            // 轮询起始游标按帧轮转，避免高吞吐单对等体在 MaxPacketsPerPoll 限额下饿死其余对等体。
-            var start = _hostPollStartIndex % peers.Length;
-            _hostPollStartIndex = (start + 1) % peers.Length;
-            for (var offset = 0; offset < peers.Length && remainingBudget > 0; offset++)
+            var usingSharedScratch = !_pollScratchInUse;
+            var snapshot = usingSharedScratch
+                ? _pollScratch
+                : new List<KeyValuePair<uint, int>>(_connToPeer.Count);
+            if (usingSharedScratch)
             {
-                var (conn, peerId) = peers[(start + offset) % peers.Length];
-                if (_disposed || !_connToPeer.ContainsKey(conn))
-                {
-                    continue;
-                }
+                _pollScratchInUse = true;
+                snapshot.Clear();
+            }
 
-                DrainConnectionMessages(conn, peerId, ref remainingBudget);
+            foreach (var pair in _connToPeer)
+            {
+                snapshot.Add(pair);
+            }
+
+            try
+            {
+                // 轮询起始游标按帧轮转，避免高吞吐单对等体在 MaxPacketsPerPoll 限额下饿死其余对等体。
+                var start = _hostPollStartIndex % snapshot.Count;
+                _hostPollStartIndex = (start + 1) % snapshot.Count;
+                for (var offset = 0; offset < snapshot.Count && remainingBudget > 0; offset++)
+                {
+                    var (conn, peerId) = snapshot[(start + offset) % snapshot.Count];
+                    if (_disposed || !_connToPeer.ContainsKey(conn))
+                    {
+                        continue;
+                    }
+
+                    DrainConnectionMessages(conn, peerId, ref remainingBudget);
+                }
+            }
+            finally
+            {
+                if (usingSharedScratch)
+                {
+                    snapshot.Clear();
+                    _pollScratchInUse = false;
+                }
             }
 
             return;
@@ -577,25 +682,27 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             return;
         }
 
-        _backend.ReceiveMessages(
-            connection,
-            payload =>
-            {
-                if (!IsConnectionStillActive(connection))
-                {
-                    return;
-                }
+        var prevConnection = _activeDrainConnection;
+        var prevSenderPeerId = _activeDrainSenderPeerId;
+        var prevBudget = _activeDrainBudget;
+        var prevEnforceBudget = _activeDrainEnforceBudget;
+        _activeDrainConnection = connection;
+        _activeDrainSenderPeerId = senderPeerId;
+        _activeDrainBudget = budget;
+        _activeDrainEnforceBudget = true;
+        try
+        {
+            _backend.ReceiveMessages(connection, _receivePayloadCallback);
+        }
+        finally
+        {
+            budget = _activeDrainBudget;
+            _activeDrainConnection = prevConnection;
+            _activeDrainSenderPeerId = prevSenderPeerId;
+            _activeDrainBudget = prevBudget;
+            _activeDrainEnforceBudget = prevEnforceBudget;
+        }
 
-                if (budget > 0)
-                {
-                    budget--;
-                    DeliverPacket(senderPeerId, payload);
-                }
-                else if (payload is { Length: > 0 })
-                {
-                    EnqueueDeferredInbound(connection, payload);
-                }
-            });
         remainingBudget = budget;
     }
 
@@ -609,15 +716,50 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             }
         }
 
-        _backend.ReceiveMessages(
-            connection,
-            payload =>
-            {
-                if (IsConnectionStillActive(connection))
-                {
-                    DeliverPacket(senderPeerId, payload);
-                }
-            });
+        var prevConnection = _activeDrainConnection;
+        var prevSenderPeerId = _activeDrainSenderPeerId;
+        var prevBudget = _activeDrainBudget;
+        var prevEnforceBudget = _activeDrainEnforceBudget;
+        _activeDrainConnection = connection;
+        _activeDrainSenderPeerId = senderPeerId;
+        _activeDrainBudget = 0;
+        _activeDrainEnforceBudget = false;
+        try
+        {
+            _backend.ReceiveMessages(connection, _receivePayloadCallback);
+        }
+        finally
+        {
+            _activeDrainConnection = prevConnection;
+            _activeDrainSenderPeerId = prevSenderPeerId;
+            _activeDrainBudget = prevBudget;
+            _activeDrainEnforceBudget = prevEnforceBudget;
+        }
+    }
+
+    private void OnInboundPayloadReceived(byte[] payload)
+    {
+        var connection = _activeDrainConnection;
+        if (!IsConnectionStillActive(connection))
+        {
+            return;
+        }
+
+        if (!_activeDrainEnforceBudget)
+        {
+            DeliverPacket(_activeDrainSenderPeerId, payload);
+            return;
+        }
+
+        if (_activeDrainBudget > 0)
+        {
+            _activeDrainBudget--;
+            DeliverPacket(_activeDrainSenderPeerId, payload);
+        }
+        else if (payload is { Length: > 0 })
+        {
+            EnqueueDeferredInbound(connection, payload);
+        }
     }
 
     private void EnqueueDeferredInbound(uint connection, byte[] payload)
@@ -878,6 +1020,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         _deferredInbound.Clear();
         _pendingConnections.Clear();
         _connectedPeers.Clear();
+        _broadcastScratch.Clear();
+        _pollScratch.Clear();
 
         if (_listenSocket != 0)
         {

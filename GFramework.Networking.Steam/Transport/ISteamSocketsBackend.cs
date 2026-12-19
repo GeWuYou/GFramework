@@ -86,6 +86,18 @@ public interface ISteamSocketsBackend : IDisposable
     }
 
     /// <summary>
+    ///     尝试读取指定连接句柄的实时队列积压、吞吐速率与链路质量诊断指标。
+    /// </summary>
+    /// <param name="connection">目标连接句柄。</param>
+    /// <param name="diagnostics">查询成功时输出的实时诊断快照；失败或后端不支持时为默认值。</param>
+    /// <returns>成功获取实时诊断信息返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)
+    {
+        diagnostics = default;
+        return false;
+    }
+
+    /// <summary>
     ///     立即冲刷指定连接上缓冲的出站报文。
     /// </summary>
     /// <param name="connection">目标连接句柄。</param>

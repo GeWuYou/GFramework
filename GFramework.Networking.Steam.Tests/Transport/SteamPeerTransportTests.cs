@@ -600,7 +600,7 @@ public sealed class SteamPeerTransportTests
 
         public bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)
         {
-            if (RejectSends)
+            if (RejectSends || RejectedConnections.Contains(connection))
             {
                 errorCode = SendRejectErrorCode ?? "send_rejected";
                 return false;
@@ -641,5 +641,139 @@ public sealed class SteamPeerTransportTests
         {
             Disposed = true;
         }
+
+        /// <inheritdoc />
+        public bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)
+        {
+            if (ConnectionDiagnostics.TryGetValue(connection, out diagnostics))
+            {
+                return true;
+            }
+
+            diagnostics = default;
+            return false;
+        }
+
+        /// <summary>
+        ///     按连接句柄注入模拟的底层 SDR 实时诊断快照，供单元测试校验查询透传行为。
+        /// </summary>
+        internal Dictionary<uint, SteamConnectionDiagnostics> ConnectionDiagnostics { get; } = [];
+
+        /// <summary>
+        ///     按连接句柄配置定向发送失败集合，用于测试部分对等体发送失败及回调重入场景。
+        /// </summary>
+        internal HashSet<uint> RejectedConnections { get; } = [];
+    }
+
+    /// <summary>
+    ///     验证主机与客机模式下 <see cref="SteamPeerTransport{TEnvelope}.TryGetPeerDiagnostics" /> 均正确透传底层连接诊断，
+    ///     并在未知对等体或关闭传输后返回 <see langword="false" />。
+    /// </summary>
+    [Test]
+    public void TryGetPeerDiagnosticsShouldReturnBackendDiagnosticsForHostAndClientPeers()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000011UL, 76561198000000012UL);
+
+        var expectedHost = new SteamConnectionDiagnostics(34, 16384, 0, 128_000f, 8_192f, 0.99f, 0.98f);
+        var expectedClient = new SteamConnectionDiagnostics(36, 512, 0, 4_096f, 128_000f, 0.98f, 0.99f);
+        backendHost.ConnectionDiagnostics[10] = expectedHost;
+        backendClient.ConnectionDiagnostics[1] = expectedClient;
+
+        Assert.That(host.TryGetPeerDiagnostics(2, out var hostDiag), Is.True);
+        Assert.That(hostDiag, Is.EqualTo(expectedHost));
+        Assert.That(host.TryGetPeerDiagnostics(99, out _), Is.False);
+
+        Assert.That(client.TryGetPeerDiagnostics(NetworkingConstants.HostPeerId, out var clientDiag), Is.True);
+        Assert.That(clientDiag, Is.EqualTo(expectedClient));
+        Assert.That(client.TryGetPeerDiagnostics(2, out _), Is.False);
+
+        host.Close();
+        Assert.That(host.TryGetPeerDiagnostics(2, out _), Is.False);
+    }
+
+    /// <summary>
+    ///     验证主机广播在 <see cref="SteamPeerTransport{TEnvelope}.PacketSendFailed" /> 回调内触发嵌套广播时，
+    ///     外层广播不会清空或破坏对等体快照而静默跳过剩余在线对等体。
+    /// </summary>
+    [Test]
+    public void NestedBroadcastInsidePacketSendFailedShouldDeliverToRemainingPeers()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        Assert.That(host.StartHost(76561198000000031UL, maxClients: 3), Is.True);
+
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000032UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, 76561198000000032UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        backendHost.EnqueueEvent(new SteamSocketEvent(11, 1, 76561198000000033UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backendHost.EnqueueEvent(new SteamSocketEvent(11, 1, 76561198000000033UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        backendHost.RejectedConnections.Add(10);
+        var nestedSent = false;
+        host.PacketSendFailed += (_, _) =>
+        {
+            if (nestedSent)
+            {
+                return;
+            }
+
+            nestedSent = true;
+            backendHost.RejectedConnections.Clear();
+            host.Send("nested-alert", NetworkingConstants.BroadcastPeerId, reliable: true);
+        };
+
+        var result = host.TrySend("outer-frame", NetworkingConstants.BroadcastPeerId, reliable: true);
+
+        Assert.That(nestedSent, Is.True);
+        Assert.That(result.SentPeerCount, Is.EqualTo(1));
+        Assert.That(result.FailedPeerCount, Is.EqualTo(1));
+
+        var peer11Payloads = new List<string>();
+        foreach (var (connection, payload, _) in backendHost.SentMessages)
+        {
+            if (connection == 11)
+            {
+                peer11Payloads.Add(Encoding.UTF8.GetString(payload));
+            }
+        }
+
+        Assert.That(peer11Payloads, Does.Contain("nested-alert"));
+        Assert.That(peer11Payloads, Does.Contain("outer-frame"));
+    }
+
+    /// <summary>
+    ///     验证主机在稳态无入站报文期间连续调用 <see cref="SteamPeerTransport{TEnvelope}.Poll" /> 保持零托管堆分配。
+    /// </summary>
+    [Test]
+    [Category("PerformanceContract")]
+    [NonParallelizable]
+    public void HostPollSteadyStateShouldNotAllocatePeerSnapshotArrays()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000021UL, 76561198000000022UL);
+
+        // 预热复用缓冲，随后校验稳态轮询零分配。
+        for (var i = 0; i < 10; i++)
+        {
+            host.Poll(0.016);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+        {
+            host.Poll(0.016);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero);
     }
 }

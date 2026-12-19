@@ -344,6 +344,8 @@ public partial class GodotPerformanceMonitorNode : Node
     private void OnAlertRaised(object? sender, PerformanceAlertEventArgs e)
     {
         var alert = e.Alert;
+        // 告警按冷却间隔低频触发，在此先拉取一次引擎指标，确保 draw_calls 与内存计数与告警帧对齐而非滞后 0.5 秒。
+        SampleEngineGauges();
         var snapshot = _monitor.CaptureSnapshot();
         var line = (AlertFormatter ?? RuntimePerformanceMonitor.FormatAlertLine)(alert, snapshot);
 

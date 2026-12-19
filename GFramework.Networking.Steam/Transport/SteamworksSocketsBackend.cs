@@ -26,6 +26,7 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     private readonly Action<SteamworksSocketsBackend>? _onDisposed = onDisposed;
     private readonly ConcurrentQueue<SteamSocketEvent> _events = new();
     private readonly IntPtr[] _receiveBuffer = new IntPtr[64];
+    private bool _receiveBufferInUse;
     private SteamSocketConfigOptions _socketConfig;
     private bool _disposed;
 
@@ -45,6 +46,39 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
     public void ConfigureSocketOptions(SteamSocketConfigOptions options)
     {
         _socketConfig = options;
+    }
+
+    /// <inheritdoc />
+    public bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)
+    {
+        if (connection == 0 || _disposed)
+        {
+            diagnostics = default;
+            return false;
+        }
+
+        var status = default(SteamNetConnectionRealTimeStatus_t);
+        var laneStatus = default(SteamNetConnectionRealTimeLaneStatus_t);
+        var result = SteamNetworkingSockets.GetConnectionRealTimeStatus(
+            new HSteamNetConnection(connection),
+            ref status,
+            0,
+            ref laneStatus);
+        if (result != EResult.k_EResultOK)
+        {
+            diagnostics = default;
+            return false;
+        }
+
+        diagnostics = new SteamConnectionDiagnostics(
+            status.m_nPing,
+            status.m_cbPendingReliable,
+            status.m_cbPendingUnreliable,
+            status.m_flOutBytesPerSec,
+            status.m_flInBytesPerSec,
+            status.m_flConnectionQualityLocal,
+            status.m_flConnectionQualityRemote);
+        return true;
     }
 
     /// <inheritdoc />
@@ -229,40 +263,57 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
         }
 
         var handle = new HSteamNetConnection(connection);
-        while (true)
+        var usingSharedBuffer = !_receiveBufferInUse;
+        var buffer = usingSharedBuffer ? _receiveBuffer : new IntPtr[_receiveBuffer.Length];
+        if (usingSharedBuffer)
         {
-            var count = SteamNetworkingSockets.ReceiveMessagesOnConnection(handle, _receiveBuffer, _receiveBuffer.Length);
-            if (count <= 0)
-            {
-                break;
-            }
+            _receiveBufferInUse = true;
+        }
 
-            try
+        try
+        {
+            while (true)
             {
-                for (var index = 0; index < count; index++)
+                var count = SteamNetworkingSockets.ReceiveMessagesOnConnection(handle, buffer, buffer.Length);
+                if (count <= 0)
                 {
-                    var data = CopyAndReleaseNativeMessage(index);
-                    if (data is not null)
+                    break;
+                }
+
+                try
+                {
+                    for (var index = 0; index < count; index++)
                     {
-                        onPayload(data);
+                        var data = CopyAndReleaseNativeMessage(buffer, index);
+                        if (data is not null)
+                        {
+                            onPayload(data);
+                        }
                     }
                 }
-            }
-            finally
-            {
-                ReleaseRemainingNativeMessages(count);
-            }
+                finally
+                {
+                    ReleaseRemainingNativeMessages(buffer, count);
+                }
 
-            if (count < _receiveBuffer.Length)
+                if (count < buffer.Length)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            if (usingSharedBuffer)
             {
-                break;
+                _receiveBufferInUse = false;
             }
         }
     }
 
-    private byte[]? CopyAndReleaseNativeMessage(int index)
+    private static byte[]? CopyAndReleaseNativeMessage(IntPtr[] buffer, int index)
     {
-        var msgPtr = _receiveBuffer[index];
+        var msgPtr = buffer[index];
         if (msgPtr == IntPtr.Zero)
         {
             return null;
@@ -284,19 +335,19 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
         {
             // 先释放并清零原生消息句柄，再返回给业务回调，确保回调抛异常时不会泄漏任何消息。
             SteamNetworkingMessage_t.Release(msgPtr);
-            _receiveBuffer[index] = IntPtr.Zero;
+            buffer[index] = IntPtr.Zero;
         }
     }
 
-    private void ReleaseRemainingNativeMessages(int count)
+    private static void ReleaseRemainingNativeMessages(IntPtr[] buffer, int count)
     {
         for (var index = 0; index < count; index++)
         {
-            var remainingPtr = _receiveBuffer[index];
+            var remainingPtr = buffer[index];
             if (remainingPtr != IntPtr.Zero)
             {
                 SteamNetworkingMessage_t.Release(remainingPtr);
-                _receiveBuffer[index] = IntPtr.Zero;
+                buffer[index] = IntPtr.Zero;
             }
         }
     }

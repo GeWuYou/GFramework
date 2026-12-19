@@ -15,7 +15,7 @@ difficulty: "intermediate"
 
 - **Low-Overhead Default Monitoring**: Uses a fixed-size ring buffer and pre-indexed scope/gauge slots to keep steady-state frame recording at **0 bytes allocated**, making it safe to enable by default in Release builds and toggle off in game settings.
 - **Opt-In Detailed Profiling**: Enable `DetailedScopesEnabled` for per-stage `BeginScope(...)` breakdowns and `GcTrackingEnabled` for GC collection / managed allocation tracking.
-- **Rate-Limited Watchdog & Suppressions**: Detects frame spikes, severe stalls, sustained frame-time degradation, scope budget overruns, and GC spikes with per-category cooldowns and named suppressions (`Suppress("focus_loss")`, `Suppress("scene_transition")`).
+- **Rate-Limited Watchdog & Suppressions**: Detects frame spikes, severe stalls, sustained frame-time degradation, scope budget overruns, and GC spikes with per-category cooldowns and named suppressions (`Suppress("focus_loss")`, `Suppress("scene_transition")`). `GcSpike` alerts and `FormatAlertLine` include per-frame GC generation deltas and managed allocation size (`alloc=...KB`), while snapshot gauges and `FormatSummary` retain cumulative GC counts (`gc.total_gen0/1/2`), peak per-frame allocation (`gc.peak_alloc_bytes`), and per-kind alert counters (`alerts.*`).
 - **One-Click Diagnostic Bundle Export**: `ZipDiagnosticBundleWriter` (`IDiagnosticBundleWriter`) validates relative entry paths against traversal and atomically writes UTF-8 diagnostic entries into a `.zip` archive.
 
 ## Core Setup
@@ -48,6 +48,6 @@ monitor.RecordFrame(deltaSeconds);
 
 ## Godot Adapter
 
-1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` and .NET runtime gauges (`render.draw_calls`, `render.primitives`, `render.video_mem_bytes`, `godot.objects`, `godot.nodes`, `godot.resources`, `godot.orphan_nodes`, `memory.static_bytes`, `memory.managed_bytes`, `memory.working_set_bytes`) every `0.5s`, auto-suppress alerts on focus loss, and emit warnings via `GD.PushWarning` plus an optional rotating log directory.
+1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` and .NET runtime gauges (`render.draw_calls`, `render.primitives`, `render.video_mem_bytes`, `godot.objects`, `godot.nodes`, `godot.resources`, `godot.orphan_nodes`, `memory.static_bytes`, `memory.managed_bytes`, `memory.working_set_bytes`) every `0.5s` (and immediately refresh them on watchdog alerts so draw-call and memory metrics align with the spike frame), auto-suppress alerts on focus loss, and emit warnings via `GD.PushWarning` plus an optional rotating log directory.
 2. Optionally attach the monitor to `GodotFpsOverlay` via `AttachPerformanceMonitor(monitor, showDetailedMetrics: true)` without changing default pure-FPS behavior.
 3. Assemble and export a sanitized `.zip` diagnostic bundle with `GodotDiagnosticEnvironmentCollector.CollectCurrent()`, `BuildBundleEntries(...)`, and `IDiagnosticBundleWriter.WriteZip(...)`.

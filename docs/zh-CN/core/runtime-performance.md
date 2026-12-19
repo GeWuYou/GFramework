@@ -15,7 +15,7 @@ difficulty: "intermediate"
 
 - **默认低消耗帧监控**：使用固定长度环形缓冲与预索引阶段槽位，在不触发告警的稳态帧循环中保持 **0 字节托管堆分配**，适合在 Release 构建中默认开启并由游戏设置页按需关闭。
 - **可选详细追踪**：通过 `RuntimePerformanceOptions.DetailedScopesEnabled` 与 `GcTrackingEnabled` 按需开启分阶段计时拆解（`BeginScope`）和 GC/托管分配追踪。
-- **冷却限流与抑制源**：对单帧尖峰、严重卡顿、持续劣化、阶段预算超标和 GC 突增进行冷却限流，并支持 `Suppress("focus_loss")` / `Suppress("scene_transition")` 抑制切换期误报。
+- **冷却限流与抑制源**：对单帧尖峰、严重卡顿、持续劣化、阶段预算超标和 GC 突增进行冷却限流，并支持 `Suppress("focus_loss")` / `Suppress("scene_transition")` 抑制切换期误报。`GcSpike` 告警消息与 `FormatAlertLine` 同步携带当帧 GC 代际增量与托管分配字节数（`alloc=...KB`）；快照指标与 `FormatSummary` 额外保留会话累计 GC 次数（`gc.total_gen0/1/2`）、峰值单帧分配（`gc.peak_alloc_bytes`）与分类告警计数（`alerts.*`）。
 - **一键诊断包导出**：通过 `IDiagnosticBundleWriter`（默认实现 `ZipDiagnosticBundleWriter`）将性能快照、告警日志、脱敏运行环境及自定义配置安全原子打包为 `.zip`。
 
 ## 快速接入（Core）
@@ -48,7 +48,7 @@ monitor.RecordFrame(deltaSeconds);
 
 ## Godot 集成
 
-1. 挂载 `GodotPerformanceMonitorNode`，自动每 `0.5s` 采集 Draw Calls、图元数、对象/节点数与静态内存，并在窗口失焦时自动抑制告警：
+1. 挂载 `GodotPerformanceMonitorNode`，自动每 `0.5s` 采集 Draw Calls、图元数、对象/节点数与静态内存（告警触发瞬间也会即时刷新一次引擎指标，避免 `dc=` 计数滞后），并在窗口失焦时自动抑制告警：
 
 ```csharp
 var perfNode = new GodotPerformanceMonitorNode
