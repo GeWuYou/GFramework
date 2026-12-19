@@ -241,6 +241,7 @@ public sealed class RuntimePerformanceMonitorTests
 
         var summary = RuntimePerformanceMonitor.FormatSummary(snapshot);
         Assert.That(summary, Does.Contain("alloc_peak="));
+        Assert.That(summary, Does.Contain("alloc_total="));
         Assert.That(summary, Does.Contain("Alerts"));
         Assert.That(summary, Does.Contain("gc=1"));
 

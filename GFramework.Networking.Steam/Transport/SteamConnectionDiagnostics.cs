@@ -9,7 +9,7 @@ namespace GFramework.Networking.Steam.Transport;
 ///     封装单条 Steamworks SDR 连接的实时队列与链路质量诊断快照。
 /// </summary>
 /// <param name="PingMs">底层 SDR 测得的当前往返延迟（毫秒）。</param>
-/// <param name="PendingReliableBytes">尚未发送或等待确认的可靠队列积压字节数。</param>
+/// <param name="PendingReliableBytes">尚未发送或已排队等待重传的可靠数据字节数（不含已发送仅待确认的字节）。</param>
 /// <param name="PendingUnreliableBytes">尚未发送的不可靠队列积压字节数。</param>
 /// <param name="OutBytesPerSecond">当前出站吞吐速率（字节/秒）。</param>
 /// <param name="InBytesPerSecond">当前入站吞吐速率（字节/秒）。</param>

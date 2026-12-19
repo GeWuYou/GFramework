@@ -792,8 +792,9 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         snapshot.Gauges.TryGetValue("gc.total_gen1", out var totalG1);
         snapshot.Gauges.TryGetValue("gc.total_gen2", out var totalG2);
         snapshot.Gauges.TryGetValue("gc.peak_alloc_bytes", out var peakAlloc);
+        snapshot.Gauges.TryGetValue("gc.total_alloc_bytes", out var totalAlloc);
         var hasLast = snapshot.GcGen0Delta > 0 || snapshot.GcGen1Delta > 0 || snapshot.GcGen2Delta > 0 || snapshot.AllocatedBytesLastFrame > 0;
-        var hasTotals = totalG0 > 0 || totalG1 > 0 || totalG2 > 0 || peakAlloc > 0;
+        var hasTotals = totalG0 > 0 || totalG1 > 0 || totalG2 > 0 || peakAlloc > 0 || totalAlloc > 0;
         if (!hasLast && !hasTotals)
         {
             return;
@@ -801,7 +802,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 
         sb.AppendLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"GC                  | delta={snapshot.GcGen0Delta}/{snapshot.GcGen1Delta}/{snapshot.GcGen2Delta} total={totalG0:0}/{totalG1:0}/{totalG2:0} alloc_last={snapshot.AllocatedBytesLastFrame / 1024.0:0.0}KB alloc_peak={peakAlloc / 1024.0:0.0}KB"));
+            $"GC                  | delta={snapshot.GcGen0Delta}/{snapshot.GcGen1Delta}/{snapshot.GcGen2Delta} total={totalG0:0}/{totalG1:0}/{totalG2:0} alloc_last={snapshot.AllocatedBytesLastFrame / 1024.0:0.0}KB alloc_peak={peakAlloc / 1024.0:0.0}KB alloc_total={totalAlloc / 1024.0:0.0}KB"));
     }
 
     private static void AppendAlertBreakdown(StringBuilder sb, RuntimePerformanceSnapshot snapshot)
