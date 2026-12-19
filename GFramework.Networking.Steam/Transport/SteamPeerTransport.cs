@@ -45,6 +45,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
     private readonly List<KeyValuePair<uint, int>> _pollScratch = [];
     private readonly Action<SteamSocketEvent> _handleSocketEventCallback;
     private readonly Action<byte[]> _receivePayloadCallback;
+    private bool _broadcastScratchInUse;
+    private bool _pollScratchInUse;
     private uint _activeDrainConnection;
     private int _activeDrainSenderPeerId;
     private int _activeDrainBudget;
@@ -455,17 +457,26 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         var sentCount = 0;
         var failedCount = 0;
         string? firstError = null;
-        _broadcastScratch.Clear();
+        var usingSharedScratch = !_broadcastScratchInUse;
+        var snapshot = usingSharedScratch
+            ? _broadcastScratch
+            : new List<KeyValuePair<int, uint>>(_peerToConn.Count);
+        if (usingSharedScratch)
+        {
+            _broadcastScratchInUse = true;
+            snapshot.Clear();
+        }
+
         foreach (var pair in _peerToConn)
         {
-            _broadcastScratch.Add(pair);
+            snapshot.Add(pair);
         }
 
         try
         {
-            for (var index = 0; index < _broadcastScratch.Count; index++)
+            for (var index = 0; index < snapshot.Count; index++)
             {
-                var (peerId, conn) = _broadcastScratch[index];
+                var (peerId, conn) = snapshot[index];
                 if (!_peerToConn.TryGetValue(peerId, out var activeConn) || activeConn != conn)
                 {
                     continue;
@@ -492,7 +503,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         }
         finally
         {
-            _broadcastScratch.Clear();
+            if (usingSharedScratch)
+            {
+                snapshot.Clear();
+                _broadcastScratchInUse = false;
+            }
         }
 
         return new PeerSendResult(failedCount == 0 && sentCount > 0, hostBytes.Length, sentCount, failedCount, firstError);
@@ -582,20 +597,29 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
                 return;
             }
 
-            _pollScratch.Clear();
+            var usingSharedScratch = !_pollScratchInUse;
+            var snapshot = usingSharedScratch
+                ? _pollScratch
+                : new List<KeyValuePair<uint, int>>(_connToPeer.Count);
+            if (usingSharedScratch)
+            {
+                _pollScratchInUse = true;
+                snapshot.Clear();
+            }
+
             foreach (var pair in _connToPeer)
             {
-                _pollScratch.Add(pair);
+                snapshot.Add(pair);
             }
 
             try
             {
                 // 轮询起始游标按帧轮转，避免高吞吐单对等体在 MaxPacketsPerPoll 限额下饿死其余对等体。
-                var start = _hostPollStartIndex % _pollScratch.Count;
-                _hostPollStartIndex = (start + 1) % _pollScratch.Count;
-                for (var offset = 0; offset < _pollScratch.Count && remainingBudget > 0; offset++)
+                var start = _hostPollStartIndex % snapshot.Count;
+                _hostPollStartIndex = (start + 1) % snapshot.Count;
+                for (var offset = 0; offset < snapshot.Count && remainingBudget > 0; offset++)
                 {
-                    var (conn, peerId) = _pollScratch[(start + offset) % _pollScratch.Count];
+                    var (conn, peerId) = snapshot[(start + offset) % snapshot.Count];
                     if (_disposed || !_connToPeer.ContainsKey(conn))
                     {
                         continue;
@@ -606,7 +630,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             }
             finally
             {
-                _pollScratch.Clear();
+                if (usingSharedScratch)
+                {
+                    snapshot.Clear();
+                    _pollScratchInUse = false;
+                }
             }
 
             return;
@@ -654,6 +682,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             return;
         }
 
+        var prevConnection = _activeDrainConnection;
+        var prevSenderPeerId = _activeDrainSenderPeerId;
+        var prevBudget = _activeDrainBudget;
+        var prevEnforceBudget = _activeDrainEnforceBudget;
         _activeDrainConnection = connection;
         _activeDrainSenderPeerId = senderPeerId;
         _activeDrainBudget = budget;
@@ -665,10 +697,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         finally
         {
             budget = _activeDrainBudget;
-            _activeDrainConnection = 0;
-            _activeDrainSenderPeerId = 0;
-            _activeDrainBudget = 0;
-            _activeDrainEnforceBudget = false;
+            _activeDrainConnection = prevConnection;
+            _activeDrainSenderPeerId = prevSenderPeerId;
+            _activeDrainBudget = prevBudget;
+            _activeDrainEnforceBudget = prevEnforceBudget;
         }
 
         remainingBudget = budget;
@@ -684,6 +716,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
             }
         }
 
+        var prevConnection = _activeDrainConnection;
+        var prevSenderPeerId = _activeDrainSenderPeerId;
+        var prevBudget = _activeDrainBudget;
+        var prevEnforceBudget = _activeDrainEnforceBudget;
         _activeDrainConnection = connection;
         _activeDrainSenderPeerId = senderPeerId;
         _activeDrainBudget = 0;
@@ -694,8 +730,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>, I
         }
         finally
         {
-            _activeDrainConnection = 0;
-            _activeDrainSenderPeerId = 0;
+            _activeDrainConnection = prevConnection;
+            _activeDrainSenderPeerId = prevSenderPeerId;
+            _activeDrainBudget = prevBudget;
+            _activeDrainEnforceBudget = prevEnforceBudget;
         }
     }
 
