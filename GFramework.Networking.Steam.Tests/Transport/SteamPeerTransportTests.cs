@@ -697,6 +697,100 @@ public sealed class SteamPeerTransportTests
         Assert.That(host.TryGetPeerDiagnostics(2, out _), Is.False);
     }
 
+    /// <summary>验证无效广播参数在已连接的主机上也不会提交报文。</summary>
+    [Test]
+    public void BroadcastReportShouldRejectNullAndReadOnlyArguments()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000031UL, 76561198000000032UL);
+        backendHost.SentMessages.Clear();
+
+        var stale = new PeerSendOutcome(99, Succeeded: true, Error: null);
+        List<PeerSendOutcome> writable = [stale];
+        PeerSendOutcome[] readOnly = [stale];
+
+        Assert.That(() => host.TryBroadcast(null!, writable),
+            Throws.ArgumentNullException.With.Property(nameof(ArgumentException.ParamName)).EqualTo("envelope"));
+        Assert.That(() => host.TryBroadcast("message", null!),
+            Throws.ArgumentNullException.With.Property(nameof(ArgumentException.ParamName)).EqualTo("outcomes"));
+        Assert.That(() => host.TryBroadcast("message", readOnly),
+            Throws.ArgumentException.With.Property(nameof(ArgumentException.ParamName)).EqualTo("outcomes"));
+        Assert.That(readOnly, Is.EqualTo([stale]));
+        Assert.That(backendHost.SentMessages, Is.Empty);
+    }
+
+    /// <summary>验证未启动或尚无对等体的主机清空旧报告，且不会提交报文。</summary>
+    [TestCase(false, "transport_inactive")]
+    [TestCase(true, "no_connected_peers")]
+    public void BroadcastReportShouldClearOutcomesWhenHostHasNoTargets(bool startHost, string error)
+    {
+        var backend = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend);
+        if (startHost)
+        {
+            Assert.That(host.StartHost(76561198000000031UL, maxClients: 2), Is.True);
+        }
+
+        List<PeerSendOutcome> outcomes = [new(99, Succeeded: true, Error: null)];
+
+        var result = host.TryBroadcast("message", outcomes);
+
+        Assert.That(result, Is.EqualTo(PeerSendResult.NotSent(error)));
+        Assert.That(outcomes, Is.Empty);
+        Assert.That(backend.SentMessages, Is.Empty);
+    }
+
+    /// <summary>验证已连接的客机拒绝主机广播请求，不会将请求转发给主机。</summary>
+    [Test]
+    public void BroadcastReportShouldClearOutcomesAndRejectActiveClient()
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000031UL, 76561198000000032UL);
+        Assert.That(client.IsConnected, Is.True);
+        backendClient.SentMessages.Clear();
+        List<PeerSendOutcome> outcomes = [new(99, Succeeded: true, Error: null)];
+
+        var result = client.TryBroadcast("message", outcomes);
+
+        Assert.That(result, Is.EqualTo(PeerSendResult.NotSent("not_host")));
+        Assert.That(outcomes, Is.Empty);
+        Assert.That(backendClient.SentMessages, Is.Empty);
+    }
+
+    /// <summary>验证编码拒绝作为广播级失败报告，不生成虚假的逐目标结果。</summary>
+    [Test]
+    public void BroadcastReportShouldClearOutcomesAndReportEncodingRejection()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            TryDecodeUtf8,
+            maxPayloadBytes: 4);
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000031UL, 76561198000000032UL);
+        backendHost.SentMessages.Clear();
+        var failures = new List<PeerPacketSendFailedEventArgs>();
+        host.PacketSendFailed += (_, args) => failures.Add(args);
+        List<PeerSendOutcome> outcomes = [new(99, Succeeded: true, Error: null)];
+
+        var result = host.TryBroadcast("oversized", outcomes);
+
+        Assert.That(result, Is.EqualTo(PeerSendResult.EncodeFailed("payload_too_large")));
+        Assert.That(outcomes, Is.Empty);
+        Assert.That(backendHost.SentMessages, Is.Empty);
+        Assert.That(failures, Has.Count.EqualTo(1));
+        Assert.That(failures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.BroadcastPeerId));
+        Assert.That(failures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+    }
+
     /// <summary>
     ///     验证主机广播在 <see cref="SteamPeerTransport{TEnvelope}.PacketSendFailed" /> 回调内触发嵌套广播时，
     ///     外层广播不会清空或破坏对等体快照而静默跳过剩余在线对等体。
