@@ -399,10 +399,18 @@ public sealed class SteamPeerTransportTests
             256 * 1024,
             2 * 1024 * 1024)));
         var (legacyBuffer, legacyMin, legacyMax) = backendHost.ConfiguredSocketOptions;
-        Assert.That((legacyBuffer, legacyMin, legacyMax), Is.EqualTo((
-            (int?)(2 * 1024 * 1024),
-            (int?)(256 * 1024),
-            (int?)(2 * 1024 * 1024))));
+        backendHost.ConfiguredSocketOptions.Deconstruct(
+            SendBufferSizeBytes: out var namedBuffer,
+            SendRateMinBytesPerSecond: out var namedMin,
+            SendRateMaxBytesPerSecond: out var namedMax);
+        Assert.Multiple(() =>
+        {
+            Assert.That((legacyBuffer, legacyMin, legacyMax), Is.EqualTo((
+                (int?)(2 * 1024 * 1024),
+                (int?)(256 * 1024),
+                (int?)(2 * 1024 * 1024))));
+            Assert.That((namedBuffer, namedMin, namedMax), Is.EqualTo((legacyBuffer, legacyMin, legacyMax)));
+        });
 
         ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
 

@@ -247,26 +247,9 @@ static bool Reconnect<T>(
 - `LoopbackSteamPlatform` 与 `LoopbackSteamSocketsBackend` 基于本机 TCP 回环与共享目录协调文件，支持在无真实 Steam 客户端环境下运行单进程或双进程联机验收。
 
 ```csharp
-using GFramework.Networking.Steam.Transport;
-
-var transportOptions = new SteamPeerTransportOptions
-{
-    // 放宽底层 SDR 初始握手超时时，需同步提高客机侧 ConnectTimeoutSeconds（默认 12 秒）。
-    ConnectTimeoutSeconds = 20.0,
-    TimeoutInitialMs = 20_000,
-    TimeoutConnectedMs = 30_000
-};
-
-// 订阅 Disconnected（客机与主机均触发）或 PeerDisconnected（仅主机）读取底层诊断信息：
-transport.Disconnected += (_, args) =>
-{
-    Console.WriteLine($"reason={args.Reason} code={args.TransportErrorCode} diag={args.DiagnosticReason}");
-};
-```
-
-```csharp
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Native;
+using GFramework.Networking.Steam.Transport;
 
 SteamworksNativeResolver.VerifyNativeBindingsLoadable();
 
@@ -298,7 +281,25 @@ if (platform.IsAvailable)
     var created = await createTask;
     if (created.Success && created.Lobby is { } lobby)
     {
-        using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
+        var transportOptions = new SteamPeerTransportOptions
+        {
+            // 放宽底层 SDR 初始握手超时时，需同步提高客机侧 ConnectTimeoutSeconds（默认 12 秒）。
+            ConnectTimeoutSeconds = 20.0,
+            TimeoutInitialMs = 20_000,
+            TimeoutConnectedMs = 30_000
+        };
+
+        using var transport = platform.CreateHostTransport(
+            codec,
+            lobby.LobbyId,
+            maxClients: 3,
+            options: transportOptions);
+        // 在 Disconnected（客机与主机均触发）或 PeerDisconnected（仅主机）中读取可选的底层诊断信息。
+        transport.Disconnected += (_, args) =>
+        {
+            Console.WriteLine($"reason={args.Reason} code={args.TransportErrorCode} diag={args.DiagnosticReason}");
+        };
+
         while (running)
         {
             platform.RunCallbacks();

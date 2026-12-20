@@ -51,18 +51,18 @@ public readonly record struct SteamSocketConfigOptions(
         TimeoutConnectedMs.HasValue;
 
     /// <summary>
-    ///     解构缓冲区与发送速率三项配置（保留既有三元组解构签名）。
+    ///     解构缓冲区与发送速率三项配置（保留既有三元组解构签名与命名参数）。
     /// </summary>
-    /// <param name="sendBufferSizeBytes">单个连接发送缓冲区字节上限。</param>
-    /// <param name="sendRateMinBytesPerSecond">最小发送速率（字节/秒）。</param>
-    /// <param name="sendRateMaxBytesPerSecond">最大发送速率（字节/秒）。</param>
+    /// <param name="SendBufferSizeBytes">单个连接发送缓冲区字节上限。</param>
+    /// <param name="SendRateMinBytesPerSecond">最小发送速率（字节/秒）。</param>
+    /// <param name="SendRateMaxBytesPerSecond">最大发送速率（字节/秒）。</param>
     public void Deconstruct(
-        out int? sendBufferSizeBytes,
-        out int? sendRateMinBytesPerSecond,
-        out int? sendRateMaxBytesPerSecond)
+        out int? SendBufferSizeBytes,
+        out int? SendRateMinBytesPerSecond,
+        out int? SendRateMaxBytesPerSecond)
     {
-        sendBufferSizeBytes = SendBufferSizeBytes;
-        sendRateMinBytesPerSecond = SendRateMinBytesPerSecond;
-        sendRateMaxBytesPerSecond = SendRateMaxBytesPerSecond;
+        SendBufferSizeBytes = this.SendBufferSizeBytes;
+        SendRateMinBytesPerSecond = this.SendRateMinBytesPerSecond;
+        SendRateMaxBytesPerSecond = this.SendRateMaxBytesPerSecond;
     }
 }

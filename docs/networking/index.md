@@ -247,26 +247,9 @@ On the host, hold a `GFramework.Networking.Authority.ReconnectGraceWindow` per s
 - `LoopbackSteamPlatform` and `LoopbackSteamSocketsBackend` provide a pure .NET TCP loopback runtime coordinated via a temp/shared directory so you can run single-process or multi-process automated Steam multiplayer tests without a running Steam client.
 
 ```csharp
-using GFramework.Networking.Steam.Transport;
-
-var transportOptions = new SteamPeerTransportOptions
-{
-    // When raising TimeoutInitialMs, also raise ConnectTimeoutSeconds (default 12s) on the client.
-    ConnectTimeoutSeconds = 20.0,
-    TimeoutInitialMs = 20_000,
-    TimeoutConnectedMs = 30_000
-};
-
-// Read optional low-level diagnostics on Disconnected (host and client) or PeerDisconnected (host):
-transport.Disconnected += (_, args) =>
-{
-    Console.WriteLine($"reason={args.Reason} code={args.TransportErrorCode} diag={args.DiagnosticReason}");
-};
-```
-
-```csharp
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Native;
+using GFramework.Networking.Steam.Transport;
 
 SteamworksNativeResolver.VerifyNativeBindingsLoadable();
 
@@ -298,7 +281,25 @@ if (platform.IsAvailable)
     var created = await createTask;
     if (created.Success && created.Lobby is { } lobby)
     {
-        using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
+        var transportOptions = new SteamPeerTransportOptions
+        {
+            // When raising TimeoutInitialMs, also raise ConnectTimeoutSeconds (default 12s) on the client.
+            ConnectTimeoutSeconds = 20.0,
+            TimeoutInitialMs = 20_000,
+            TimeoutConnectedMs = 30_000
+        };
+
+        using var transport = platform.CreateHostTransport(
+            codec,
+            lobby.LobbyId,
+            maxClients: 3,
+            options: transportOptions);
+        // Read optional low-level diagnostics on Disconnected (host and client) or PeerDisconnected (host).
+        transport.Disconnected += (_, args) =>
+        {
+            Console.WriteLine($"reason={args.Reason} code={args.TransportErrorCode} diag={args.DiagnosticReason}");
+        };
+
         while (running)
         {
             platform.RunCallbacks();

@@ -50,25 +50,40 @@ public sealed class TransportDisconnectedEventArgs : EventArgs
     /// <summary>
     ///     获取标准断连原因分类。
     /// </summary>
-    public PeerDisconnectReason Reason { get; }
+    public PeerDisconnectReason Reason
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取规范化后的结构化本地化说明消息。
     /// </summary>
-    public LocalizedMessage Detail { get; }
+    public LocalizedMessage Detail
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取关联的对等体标识。
     /// </summary>
-    public int? PeerId { get; }
+    public int? PeerId
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取可选的底层传输断开原因码。
     /// </summary>
-    public int? TransportErrorCode { get; }
+    public int? TransportErrorCode
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取可选的底层传输诊断说明文本。
     /// </summary>
-    public string? DiagnosticReason { get; }
+    public string? DiagnosticReason
+    {
+        get;
+    }
 }
