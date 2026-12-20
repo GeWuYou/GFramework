@@ -129,6 +129,7 @@ public sealed class NetworkingV3ContractTests
         var defaultTransportArgs = new TransportDisconnectedEventArgs(PeerDisconnectReason.HostDisconnected);
         var detailedTransportArgs = new TransportDisconnectedEventArgs(
             PeerDisconnectReason.ConnectFailed,
+            detail: null,
             peerId: null,
             transportErrorCode: 5003,
             diagnosticReason: "SDR timeout");
@@ -136,6 +137,7 @@ public sealed class NetworkingV3ContractTests
         var detailedPeerArgs = new PeerDisconnectedEventArgs(
             3,
             PeerDisconnectReason.PeerDisconnected,
+            detail: null,
             transportErrorCode: 4002,
             diagnosticReason: "Remote closed");
 

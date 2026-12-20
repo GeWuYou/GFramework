@@ -398,6 +398,11 @@ public sealed class SteamPeerTransportTests
             2 * 1024 * 1024,
             256 * 1024,
             2 * 1024 * 1024)));
+        var (legacyBuffer, legacyMin, legacyMax) = backendHost.ConfiguredSocketOptions;
+        Assert.That((legacyBuffer, legacyMin, legacyMax), Is.EqualTo((
+            (int?)(2 * 1024 * 1024),
+            (int?)(256 * 1024),
+            (int?)(2 * 1024 * 1024))));
 
         ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
 

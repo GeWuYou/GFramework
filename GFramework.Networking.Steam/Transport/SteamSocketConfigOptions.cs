@@ -22,6 +22,25 @@ public readonly record struct SteamSocketConfigOptions(
     int? TimeoutConnectedMs = null)
 {
     /// <summary>
+    ///     仅指定缓冲区与发送速率参数创建配置（保留既有三参数构造函数签名）。
+    /// </summary>
+    /// <param name="sendBufferSizeBytes">可选的单个连接发送缓冲区字节上限。</param>
+    /// <param name="sendRateMinBytesPerSecond">可选的最小发送速率（字节/秒）。</param>
+    /// <param name="sendRateMaxBytesPerSecond">可选的最大发送速率（字节/秒）。</param>
+    public SteamSocketConfigOptions(
+        int? sendBufferSizeBytes,
+        int? sendRateMinBytesPerSecond,
+        int? sendRateMaxBytesPerSecond)
+        : this(
+            sendBufferSizeBytes,
+            sendRateMinBytesPerSecond,
+            sendRateMaxBytesPerSecond,
+            TimeoutInitialMs: null,
+            TimeoutConnectedMs: null)
+    {
+    }
+
+    /// <summary>
     ///     获取当前配置是否至少启用了一项底层套接字调优参数。
     /// </summary>
     public bool HasAnyOption =>
@@ -30,4 +49,20 @@ public readonly record struct SteamSocketConfigOptions(
         SendRateMaxBytesPerSecond.HasValue ||
         TimeoutInitialMs.HasValue ||
         TimeoutConnectedMs.HasValue;
+
+    /// <summary>
+    ///     解构缓冲区与发送速率三项配置（保留既有三元组解构签名）。
+    /// </summary>
+    /// <param name="sendBufferSizeBytes">单个连接发送缓冲区字节上限。</param>
+    /// <param name="sendRateMinBytesPerSecond">最小发送速率（字节/秒）。</param>
+    /// <param name="sendRateMaxBytesPerSecond">最大发送速率（字节/秒）。</param>
+    public void Deconstruct(
+        out int? sendBufferSizeBytes,
+        out int? sendRateMinBytesPerSecond,
+        out int? sendRateMaxBytesPerSecond)
+    {
+        sendBufferSizeBytes = SendBufferSizeBytes;
+        sendRateMinBytesPerSecond = SendRateMinBytesPerSecond;
+        sendRateMaxBytesPerSecond = SendRateMaxBytesPerSecond;
+    }
 }
