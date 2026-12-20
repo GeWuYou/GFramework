@@ -174,6 +174,21 @@
     </Target>
 
 
+    <!--
+    所有可打包项目统一使用品牌图标作为 NuGet 包图标（nuget.org 与 IDE 包列表会显示），
+    避免逐项目重复声明。图标源文件为 packaging/icon.png（256x256 PNG，远低于 1 MB 上限）。
+    -->
+    <PropertyGroup Condition="'$(IsPackable)' != 'false' and '$(IsTestProject)' != 'true'">
+        <PackageIcon>icon.png</PackageIcon>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(PackageIcon)' == 'icon.png'">
+        <None Include="$(MSBuildThisFileDirectory)packaging/icon.png"
+              Pack="true"
+              PackagePath=""
+              Visible="false"/>
+    </ItemGroup>
+
     <!-- 为所有测试项目统一接入 Coverlet 覆盖率采集器，避免逐项目漂移。 -->
     <ItemGroup Condition="'$(IsTestProject)' == 'true'">
         <PackageReference Include="coverlet.collector">
