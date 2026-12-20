@@ -121,4 +121,36 @@ public sealed class NetworkingV3ContractTests
             Assert.That(state.TotalBytesSent, Is.EqualTo(512));
         });
     }
+
+    /// <summary>验证断连事件载荷的底层错误码与诊断文本默认为 null 且显式传入时原样透传。</summary>
+    [Test]
+    public void DisconnectEventArgs_Should_ExposeOptionalTransportDiagnostics()
+    {
+        var defaultTransportArgs = new TransportDisconnectedEventArgs(PeerDisconnectReason.HostDisconnected);
+        var detailedTransportArgs = new TransportDisconnectedEventArgs(
+            PeerDisconnectReason.ConnectFailed,
+            detail: null,
+            peerId: null,
+            transportErrorCode: 5003,
+            diagnosticReason: "SDR timeout");
+        var defaultPeerArgs = new PeerDisconnectedEventArgs(2, PeerDisconnectReason.PeerDisconnected);
+        var detailedPeerArgs = new PeerDisconnectedEventArgs(
+            3,
+            PeerDisconnectReason.PeerDisconnected,
+            detail: null,
+            transportErrorCode: 4002,
+            diagnosticReason: "Remote closed");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(defaultTransportArgs.TransportErrorCode, Is.Null);
+            Assert.That(defaultTransportArgs.DiagnosticReason, Is.Null);
+            Assert.That(detailedTransportArgs.TransportErrorCode, Is.EqualTo(5003));
+            Assert.That(detailedTransportArgs.DiagnosticReason, Is.EqualTo("SDR timeout"));
+            Assert.That(defaultPeerArgs.TransportErrorCode, Is.Null);
+            Assert.That(defaultPeerArgs.DiagnosticReason, Is.Null);
+            Assert.That(detailedPeerArgs.TransportErrorCode, Is.EqualTo(4002));
+            Assert.That(detailedPeerArgs.DiagnosticReason, Is.EqualTo("Remote closed"));
+        });
+    }
 }

@@ -62,6 +62,24 @@ public sealed class SteamPeerTransportOptions
     }
 
     /// <summary>
+    ///     获取或初始化可选的底层 Valve SDR 建连握手初始超时（毫秒；默认 <see langword="null" /> 表示保留 Steamworks 默认值，
+    ///     高 RTT 中继路由场景可按需放宽）。
+    /// </summary>
+    public int? TimeoutInitialMs
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或初始化可选的底层 Valve SDR 已建立连接超时（毫秒；默认 <see langword="null" /> 表示保留 Steamworks 默认值，
+    ///     高 RTT 或易抖动的跨区域对等会话可按需放宽以避免误判失联）。
+    /// </summary>
+    public int? TimeoutConnectedMs
+    {
+        get; init;
+    }
+
+    /// <summary>
     ///     获取或初始化客户端建连失败时的默认结构化本地化说明。
     /// </summary>
     public LocalizedMessage ConnectFailedDetail
@@ -151,7 +169,9 @@ public sealed class SteamPeerTransportOptions
         return new SteamSocketConfigOptions(
             SendBufferSizeBytes,
             SendRateMinBytesPerSecond,
-            SendRateMaxBytesPerSecond);
+            SendRateMaxBytesPerSecond,
+            TimeoutInitialMs,
+            TimeoutConnectedMs);
     }
 
     private static void ValidateSocketConfigOptions(SteamPeerTransportOptions options)
@@ -188,6 +208,22 @@ public sealed class SteamPeerTransportOptions
                 nameof(options),
                 options.SendRateMinBytesPerSecond,
                 "SendRateMinBytesPerSecond must be less than or equal to SendRateMaxBytesPerSecond.");
+        }
+
+        if (options.TimeoutInitialMs is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.TimeoutInitialMs,
+                "TimeoutInitialMs must be positive when specified.");
+        }
+
+        if (options.TimeoutConnectedMs is <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.TimeoutConnectedMs,
+                "TimeoutConnectedMs must be positive when specified.");
         }
     }
 }

@@ -398,6 +398,19 @@ public sealed class SteamPeerTransportTests
             2 * 1024 * 1024,
             256 * 1024,
             2 * 1024 * 1024)));
+        var (legacyBuffer, legacyMin, legacyMax) = backendHost.ConfiguredSocketOptions;
+        backendHost.ConfiguredSocketOptions.Deconstruct(
+            SendBufferSizeBytes: out var namedBuffer,
+            SendRateMinBytesPerSecond: out var namedMin,
+            SendRateMaxBytesPerSecond: out var namedMax);
+        Assert.Multiple(() =>
+        {
+            Assert.That((legacyBuffer, legacyMin, legacyMax), Is.EqualTo((
+                (int?)(2 * 1024 * 1024),
+                (int?)(256 * 1024),
+                (int?)(2 * 1024 * 1024))));
+            Assert.That((namedBuffer, namedMin, namedMax), Is.EqualTo((legacyBuffer, legacyMin, legacyMax)));
+        });
 
         ConnectPair(host, backendHost, client, backendClient, 76561198000000001UL, 76561198000000002UL);
 
@@ -437,6 +450,14 @@ public sealed class SteamPeerTransportTests
                 SendRateMinBytesPerSecond = 1024 * 1024,
                 SendRateMaxBytesPerSecond = 512 * 1024,
             }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { TimeoutInitialMs = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { TimeoutInitialMs = -100 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { TimeoutConnectedMs = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(Utf8Codec, backend, new SteamPeerTransportOptions { TimeoutConnectedMs = -100 }));
     }
 
     [Test]
@@ -499,6 +520,131 @@ public sealed class SteamPeerTransportTests
             Assert.That(equalRateBackend.ConfiguredSocketOptions.SendRateMinBytesPerSecond, Is.EqualTo(512 * 1024));
             Assert.That(equalRateBackend.ConfiguredSocketOptions.SendRateMaxBytesPerSecond, Is.EqualTo(512 * 1024));
         }
+    }
+
+    /// <summary>
+    ///     验证超时配置字段支持单独设置并正确投影至 <see cref="SteamSocketConfigOptions" />。
+    /// </summary>
+    [Test]
+    public void OptionsShouldAcceptSingleFieldTimeoutSocketConfigVariants()
+    {
+        var timeoutInitialOnlyBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(
+            Utf8Codec,
+            timeoutInitialOnlyBackend,
+            new SteamPeerTransportOptions { TimeoutInitialMs = 15_000 }))
+        {
+            Assert.That(timeoutInitialOnlyBackend.ConfiguredSocketOptions.HasAnyOption, Is.True);
+            Assert.That(timeoutInitialOnlyBackend.ConfiguredSocketOptions.TimeoutInitialMs, Is.EqualTo(15_000));
+            Assert.That(timeoutInitialOnlyBackend.ConfiguredSocketOptions.TimeoutConnectedMs, Is.Null);
+        }
+
+        var timeoutConnectedOnlyBackend = new FakeSteamSocketsBackend();
+        using (var _ = new SteamPeerTransport<string>(
+            Utf8Codec,
+            timeoutConnectedOnlyBackend,
+            new SteamPeerTransportOptions { TimeoutConnectedMs = 30_000 }))
+        {
+            Assert.That(timeoutConnectedOnlyBackend.ConfiguredSocketOptions.HasAnyOption, Is.True);
+            Assert.That(timeoutConnectedOnlyBackend.ConfiguredSocketOptions.TimeoutInitialMs, Is.Null);
+            Assert.That(timeoutConnectedOnlyBackend.ConfiguredSocketOptions.TimeoutConnectedMs, Is.EqualTo(30_000));
+        }
+    }
+
+    /// <summary>
+    ///     验证主机与客机断连事件均透传底层 SDR 原因码与诊断文本，并将 0 / 空白字符串规范化为 <see langword="null" />。
+    /// </summary>
+    [TestCase(5003, "Timeout connecting to remote host", 5003, "Timeout connecting to remote host")]
+    [TestCase(0, "", null, null)]
+    [TestCase(0, "   ", null, null)]
+    public void DisconnectShouldPropagateTransportDiagnosticsAndNormalizeEmptyValues(
+        int endReason,
+        string debugReason,
+        int? expectedErrorCode,
+        string? expectedDiagnosticReason)
+    {
+        var backendHost = new FakeSteamSocketsBackend();
+        var backendClient = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+
+        ConnectPair(host, backendHost, client, backendClient, 76561198000000041UL, 76561198000000042UL);
+
+        PeerDisconnectedEventArgs? hostPeerDisconnected = null;
+        TransportDisconnectedEventArgs? hostDisconnected = null;
+        TransportDisconnectedEventArgs? clientDisconnected = null;
+        host.PeerDisconnected += (_, args) => hostPeerDisconnected = args;
+        host.Disconnected += (_, args) => hostDisconnected = args;
+        client.Disconnected += (_, args) => clientDisconnected = args;
+
+        backendHost.EnqueueEvent(new SteamSocketEvent(
+            10,
+            1,
+            76561198000000042UL,
+            SteamConnectionState.Connected,
+            SteamConnectionState.ProblemDetectedLocally,
+            endReason,
+            debugReason));
+        host.Poll();
+
+        backendClient.EnqueueEvent(new SteamSocketEvent(
+            1,
+            0,
+            76561198000000041UL,
+            SteamConnectionState.Connected,
+            SteamConnectionState.ProblemDetectedLocally,
+            endReason,
+            debugReason));
+        client.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostPeerDisconnected, Is.Not.Null);
+            Assert.That(hostPeerDisconnected!.TransportErrorCode, Is.EqualTo(expectedErrorCode));
+            Assert.That(hostPeerDisconnected.DiagnosticReason, Is.EqualTo(expectedDiagnosticReason));
+
+            Assert.That(hostDisconnected, Is.Not.Null);
+            Assert.That(hostDisconnected!.TransportErrorCode, Is.EqualTo(expectedErrorCode));
+            Assert.That(hostDisconnected.DiagnosticReason, Is.EqualTo(expectedDiagnosticReason));
+
+            Assert.That(clientDisconnected, Is.Not.Null);
+            Assert.That(clientDisconnected!.Reason, Is.EqualTo(PeerDisconnectReason.HostDisconnected));
+            Assert.That(clientDisconnected.TransportErrorCode, Is.EqualTo(expectedErrorCode));
+            Assert.That(clientDisconnected.DiagnosticReason, Is.EqualTo(expectedDiagnosticReason));
+        });
+    }
+
+    /// <summary>
+    ///     验证客机在建连阶段失败时同样透传底层原因码与诊断文本。
+    /// </summary>
+    [Test]
+    public void ClientConnectFailureShouldPropagateTransportDiagnostics()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backend);
+
+        TransportDisconnectedEventArgs? disconnected = null;
+        client.Disconnected += (_, args) => disconnected = args;
+
+        Assert.That(client.JoinHost(76561198000000051UL), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(
+            1,
+            0,
+            76561198000000051UL,
+            SteamConnectionState.Connecting,
+            SteamConnectionState.ProblemDetectedLocally,
+            4001,
+            "No relay path available"));
+        client.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(disconnected, Is.Not.Null);
+            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.ConnectFailed));
+            Assert.That(disconnected.PeerId, Is.Null);
+            Assert.That(disconnected.TransportErrorCode, Is.EqualTo(4001));
+            Assert.That(disconnected.DiagnosticReason, Is.EqualTo("No relay path available"));
+        });
     }
 
     private static void ConnectPair(

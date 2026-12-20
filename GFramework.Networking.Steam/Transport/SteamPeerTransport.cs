@@ -956,8 +956,24 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         }
 
         var detail = _options.PeerDisconnectedDetail;
-        PeerDisconnected?.Invoke(this, new PeerDisconnectedEventArgs(removedPeerId, PeerDisconnectReason.PeerDisconnected, detail));
-        Disconnected?.Invoke(this, new TransportDisconnectedEventArgs(PeerDisconnectReason.PeerDisconnected, detail, removedPeerId));
+        var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
+        var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
+        PeerDisconnected?.Invoke(
+            this,
+            new PeerDisconnectedEventArgs(
+                removedPeerId,
+                PeerDisconnectReason.PeerDisconnected,
+                detail,
+                transportErrorCode,
+                diagnosticReason));
+        Disconnected?.Invoke(
+            this,
+            new TransportDisconnectedEventArgs(
+                PeerDisconnectReason.PeerDisconnected,
+                detail,
+                removedPeerId,
+                transportErrorCode,
+                diagnosticReason));
     }
 
     private void HandleClientEvent(SteamSocketEvent socketEvent)
@@ -1023,9 +1039,16 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
         var disconnectReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
         var detail = wasConnected ? _options.HostDisconnectedDetail : _options.ConnectFailedDetail;
+        var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
+        var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
         Disconnected?.Invoke(
             this,
-            new TransportDisconnectedEventArgs(disconnectReason, detail, wasConnected ? NetworkingConstants.HostPeerId : null));
+            new TransportDisconnectedEventArgs(
+                disconnectReason,
+                detail,
+                wasConnected ? NetworkingConstants.HostPeerId : null,
+                transportErrorCode,
+                diagnosticReason));
     }
 
     private int AllocatePeerId()

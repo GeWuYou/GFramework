@@ -241,7 +241,7 @@ On the host, hold a `GFramework.Networking.Authority.ReconnectGraceWindow` per s
 
 `GeWuYou.GFramework.Networking.Steam` provides an engine-independent Steamworks transport and lobby lifecycle layer with zero `GodotSharp` dependency:
 
-- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes active sockets only while preserving the client reconnect target and lobby membership (supporting reconnect grace windows); `Dispose()` permanently tears down the transport, leaves the associated lobby, and disposes the backend. Optional Valve SDR tuning (`SendBufferSizeBytes`, `SendRateMinBytesPerSecond`, `SendRateMaxBytesPerSecond`) can be configured on `SteamPeerTransportOptions`, live SDR queue backlog, RTT, throughput, and connection quality can be inspected via `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics)`, and send rejections report mapped error codes (such as `steam_limit_exceeded`) through `PacketSendFailed`.
+- `SteamPeerTransport<TEnvelope>` implements `IPeerTransport<TEnvelope>` and `IPeerConnectionStatus` over `IPacketCodec<TEnvelope>`. `Close()` closes active sockets only while preserving the client reconnect target and lobby membership (supporting reconnect grace windows); `Dispose()` permanently tears down the transport, leaves the associated lobby, and disposes the backend. Optional Valve SDR tuning (`SendBufferSizeBytes`, `SendRateMinBytesPerSecond`, `SendRateMaxBytesPerSecond`, `TimeoutInitialMs`, `TimeoutConnectedMs`) can be configured on `SteamPeerTransportOptions`; live SDR queue backlog, RTT, throughput, and connection quality can be inspected via `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics)`, and send rejections report mapped error codes (such as `steam_limit_exceeded`) through `PacketSendFailed`. Increasing `TimeoutInitialMs` alone does not extend the client's default 12-second `ConnectTimeoutSeconds` limit—adjust both when tuning slow relay handshakes. On disconnect or connect failure, read the optional `TransportErrorCode` and `DiagnosticReason` properties on `Disconnected` and `PeerDisconnected` event arguments for diagnostic logging.
 - `SteamworksPlatform` surfaces structured `SteamInitFailureKind` diagnostics (`None`, `NotRunning`, `VersionMismatch`, `RestartRequired`, `NativeLoadFailed`, `Failed`), subscribes to both `GameLobbyJoinRequested_t` and `GameRichPresenceJoinRequested_t`, manages `FriendsOnly` and `Public` lobbies with metadata and filtered discovery, and provides Rich Presence and achievement helpers.
 - `SteamworksNativeResolver` preloads cross-platform native `steam_api` binaries in safe static-constructor order (preventing `Steamworks.NET.AnyCPU` resolver collisions) and exposes `VerifyNativeBindingsLoadable(...)` for headless CI smoke verification.
 - `LoopbackSteamPlatform` and `LoopbackSteamSocketsBackend` provide a pure .NET TCP loopback runtime coordinated via a temp/shared directory so you can run single-process or multi-process automated Steam multiplayer tests without a running Steam client.
@@ -249,6 +249,7 @@ On the host, hold a `GFramework.Networking.Authority.ReconnectGraceWindow` per s
 ```csharp
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Native;
+using GFramework.Networking.Steam.Transport;
 
 SteamworksNativeResolver.VerifyNativeBindingsLoadable();
 
@@ -280,7 +281,25 @@ if (platform.IsAvailable)
     var created = await createTask;
     if (created.Success && created.Lobby is { } lobby)
     {
-        using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
+        var transportOptions = new SteamPeerTransportOptions
+        {
+            // When raising TimeoutInitialMs, also raise ConnectTimeoutSeconds (default 12s) on the client.
+            ConnectTimeoutSeconds = 20.0,
+            TimeoutInitialMs = 20_000,
+            TimeoutConnectedMs = 30_000
+        };
+
+        using var transport = platform.CreateHostTransport(
+            codec,
+            lobby.LobbyId,
+            maxClients: 3,
+            options: transportOptions);
+        // Read optional low-level diagnostics on Disconnected (host and client) or PeerDisconnected (host).
+        transport.Disconnected += (_, args) =>
+        {
+            Console.WriteLine($"reason={args.Reason} code={args.TransportErrorCode} diag={args.DiagnosticReason}");
+        };
+
         while (running)
         {
             platform.RunCallbacks();

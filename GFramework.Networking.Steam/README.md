@@ -8,7 +8,7 @@
 
 `GFramework.Networking.Steam` 仅依赖 `GFramework.Networking.Abstractions` 与 `Steamworks.NET.AnyCPU`（SDK v1.62 兼容线），不依赖 `GodotSharp`，也不会向 `GFramework.Core`、`GFramework.Game`、`GFramework.Godot` 或 `GFramework.Networking` 引入任何 Steam 依赖。
 
-Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广播中各原生连接的本地提交结果。
+Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广播中各原生连接的本地提交结果；可通过 `SteamPeerTransportOptions.TimeoutInitialMs` / `TimeoutConnectedMs` 按需放宽 Valve SDR 超时（放宽 `TimeoutInitialMs` 时需同步调整 `ConnectTimeoutSeconds`，默认 12 秒），并在 `Disconnected` / `PeerDisconnected` 事件中读取可选的 `TransportErrorCode` 与 `DiagnosticReason` 辅助排障。
 
 ### 主要目录
 
@@ -36,7 +36,7 @@ Provides an engine-independent Steamworks peer transport (`SteamPeerTransport<TE
 
 `GFramework.Networking.Steam` depends only on `GFramework.Networking.Abstractions` and `Steamworks.NET.AnyCPU` (SDK v1.62 compatibility baseline). It takes no `GodotSharp` dependency and keeps `GFramework.Core`, `GFramework.Game`, `GFramework.Godot`, and `GFramework.Networking` free of Steam dependencies.
 
-The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` capability to report the local submission outcome on each attempted native connection.
+The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` capability to report the local submission outcome on each attempted native connection. It also supports optional Valve SDR timeout overrides (`TimeoutInitialMs` and `TimeoutConnectedMs` on `SteamPeerTransportOptions`—note that extending `TimeoutInitialMs` does not raise the default 12-second `ConnectTimeoutSeconds` guard) and exposes optional `TransportErrorCode` and `DiagnosticReason` fields on `Disconnected` and `PeerDisconnected` event arguments for diagnostics.
 
 ### Main Subdirectories
 

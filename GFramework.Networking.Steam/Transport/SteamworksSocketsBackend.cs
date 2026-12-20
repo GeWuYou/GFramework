@@ -191,7 +191,7 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
             return null;
         }
 
-        var options = new List<SteamNetworkingConfigValue_t>(3);
+        var options = new List<SteamNetworkingConfigValue_t>(5);
         if (_socketConfig.SendBufferSizeBytes is { } sendBufferSize)
         {
             options.Add(CreateInt32Option(
@@ -211,6 +211,20 @@ public sealed class SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? o
             options.Add(CreateInt32Option(
                 ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_SendRateMax,
                 sendRateMax));
+        }
+
+        if (_socketConfig.TimeoutInitialMs is { } timeoutInitial)
+        {
+            options.Add(CreateInt32Option(
+                ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutInitial,
+                timeoutInitial));
+        }
+
+        if (_socketConfig.TimeoutConnectedMs is { } timeoutConnected)
+        {
+            options.Add(CreateInt32Option(
+                ESteamNetworkingConfigValue.k_ESteamNetworkingConfig_TimeoutConnected,
+                timeoutConnected));
         }
 
         return [.. options];

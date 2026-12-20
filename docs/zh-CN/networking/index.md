@@ -241,7 +241,7 @@ static bool Reconnect<T>(
 
 `GeWuYou.GFramework.Networking.Steam` 提供引擎无关的 Steamworks 联机传输与大厅管理实现，不依赖 `GodotSharp`：
 
-- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，保留客机重连目标与大厅归属；`Dispose()` 才触发关联大厅退房并释放底层后端。可通过 `SteamPeerTransportOptions` 配置可选的 Valve SDR 发送缓冲区与速率上限（`SendBufferSizeBytes`、`SendRateMinBytesPerSecond`、`SendRateMaxBytesPerSecond`），通过 `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics)` 查询底层 SDR 实时可靠队列积压、延迟、吞吐与链路质量，并在发送失败时通过 `PacketSendFailed` 获取精准错误码（如 `steam_limit_exceeded`）。
+- `SteamPeerTransport<TEnvelope>` 实现 `IPeerTransport<TEnvelope>` 与 `IPeerConnectionStatus`，通过 `IPacketCodec<TEnvelope>` 复用同一套业务协议编解码。`Close()` 仅关闭活跃套接字以支持断线重连宽限窗口，保留客机重连目标与大厅归属；`Dispose()` 才触发关联大厅退房并释放底层后端。可通过 `SteamPeerTransportOptions` 配置可选的 Valve SDR 发送缓冲区、速率上限与连接超时（`SendBufferSizeBytes`、`SendRateMinBytesPerSecond`、`SendRateMaxBytesPerSecond`、`TimeoutInitialMs`、`TimeoutConnectedMs`），通过 `TryGetPeerDiagnostics(peerId, out SteamConnectionDiagnostics)` 查询底层 SDR 实时可靠队列积压、延迟、吞吐与链路质量，并在发送失败时通过 `PacketSendFailed` 获取精准错误码（如 `steam_limit_exceeded`）。高 RTT 中继路由场景中，仅增大 `TimeoutInitialMs` 不会自动延长客机默认的 12 秒 `ConnectTimeoutSeconds` 建连上限，需按需同步调高；断连与建连失败时可在 `Disconnected` / `PeerDisconnected` 事件载荷中读取可选的 `TransportErrorCode` 与 `DiagnosticReason` 用于排障日志。
 - `SteamworksPlatform` 统一处理 `SteamAPI.InitEx` 结构化失败分类（`SteamInitFailureKind`：`None`、`NotRunning`、`VersionMismatch`、`RestartRequired`、`NativeLoadFailed`、`Failed`）、`GameLobbyJoinRequested_t` 与 `GameRichPresenceJoinRequested_t` 好友邀请回调、`FriendsOnly` / `Public` 大厅建房与按字符串条件过滤的公开房间检索、Rich Presence 及成就同步。
 - `SteamworksNativeResolver` 按安全静态构造顺序预加载跨平台原生 `steam_api` 动态库（避免与 `Steamworks.NET.AnyCPU` 解析器冲突），并提供 `VerifyNativeBindingsLoadable(...)` 用于自动化无头 CI 回归守卫。
 - `LoopbackSteamPlatform` 与 `LoopbackSteamSocketsBackend` 基于本机 TCP 回环与共享目录协调文件，支持在无真实 Steam 客户端环境下运行单进程或双进程联机验收。
@@ -249,6 +249,7 @@ static bool Reconnect<T>(
 ```csharp
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Native;
+using GFramework.Networking.Steam.Transport;
 
 SteamworksNativeResolver.VerifyNativeBindingsLoadable();
 
@@ -280,7 +281,25 @@ if (platform.IsAvailable)
     var created = await createTask;
     if (created.Success && created.Lobby is { } lobby)
     {
-        using var transport = platform.CreateHostTransport(codec, lobby.LobbyId, maxClients: 3);
+        var transportOptions = new SteamPeerTransportOptions
+        {
+            // 放宽底层 SDR 初始握手超时时，需同步提高客机侧 ConnectTimeoutSeconds（默认 12 秒）。
+            ConnectTimeoutSeconds = 20.0,
+            TimeoutInitialMs = 20_000,
+            TimeoutConnectedMs = 30_000
+        };
+
+        using var transport = platform.CreateHostTransport(
+            codec,
+            lobby.LobbyId,
+            maxClients: 3,
+            options: transportOptions);
+        // 在 Disconnected（客机与主机均触发）或 PeerDisconnected（仅主机）中读取可选的底层诊断信息。
+        transport.Disconnected += (_, args) =>
+        {
+            Console.WriteLine($"reason={args.Reason} code={args.TransportErrorCode} diag={args.DiagnosticReason}");
+        };
+
         while (running)
         {
             platform.RunCallbacks();
