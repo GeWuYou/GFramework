@@ -30,6 +30,15 @@ public sealed class Delay(double seconds) : IYieldInstruction
     }
 
     /// <summary>
+    ///     由调度器在定时器从最小堆退回活跃队列时写回精确剩余秒数。
+    /// </summary>
+    /// <param name="remaining">剩余等待秒数；负值会被钳制为 <c>0</c>。</param>
+    internal void SetRemainingSeconds(double remaining)
+    {
+        _remaining = Math.Max(0, remaining);
+    }
+
+    /// <summary>
     ///     更新延迟计时器
     /// </summary>
     /// <param name="deltaTime">时间增量</param>

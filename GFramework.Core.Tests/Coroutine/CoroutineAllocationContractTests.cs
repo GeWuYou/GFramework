@@ -107,6 +107,116 @@ public sealed class CoroutineAllocationContractTests
         Assert.That(allocated, Is.Zero, $"Expected zero steady-state allocation for pooled ValueTask waiters, got {allocated} bytes.");
     }
 
+    /// <summary>验证在 <c>Update</c> 期间创建的 <c>DelayAsync(0)</c> 复用延迟重入队缓冲，在稳态循环下零托管分配。</summary>
+    [Test]
+    [SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly",
+        Justification = "Deterministic single-driver synchronous consumption verifies buffer reuse without an async state machine.")]
+    public void Update_SameTickDelayAsyncZero_Should_Allocate_Zero_Bytes_In_Steady_State()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        ValueTask pending = default;
+        var hasPending = false;
+
+        IEnumerator<IYieldInstruction> Loop()
+        {
+            while (true)
+            {
+                if (hasPending)
+                {
+                    pending.GetAwaiter().GetResult();
+                    hasPending = false;
+                }
+
+                pending = scheduler.DelayAsync(0.0);
+                hasPending = true;
+                yield return CoroutineYield.NextFrame;
+            }
+        }
+
+        scheduler.Run(Loop());
+
+        // 预热延迟重入队缓冲与池化等待源。
+        for (var i = 0; i < 4; i++)
+        {
+            scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+        {
+            scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero, $"Expected zero steady-state allocation for same-tick DelayAsync(0), got {allocated} bytes.");
+
+        // 消耗最后一个尚未读取的池化等待源。
+        if (hasPending)
+        {
+            scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+            pending.GetAwaiter().GetResult();
+        }
+    }
+
+    /// <summary>验证 <see cref="CoroutineScheduler.PauseGroup" /> 与 <see cref="CoroutineScheduler.ResumeGroup" /> 在稳态下零托管分配。</summary>
+    [Test]
+    public void PauseGroup_And_ResumeGroup_Should_Allocate_Zero_Bytes_In_Steady_State()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource(), initialCapacity: 64);
+        for (var i = 0; i < 16; i++)
+        {
+            scheduler.Run(WaitDelay(), group: "fx");
+        }
+
+        static IEnumerator<IYieldInstruction> WaitDelay()
+        {
+            yield return new Delay(10.0);
+        }
+
+        // 预热 ArrayPool 与栈遍历缓冲。
+        scheduler.PauseGroup("fx");
+        scheduler.ResumeGroup("fx");
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 32; i++)
+        {
+            scheduler.PauseGroup("fx");
+            scheduler.ResumeGroup("fx");
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero, $"Expected zero steady-state allocation for group pause/resume, got {allocated} bytes.");
+    }
+
+    /// <summary>验证 <see cref="WaitForAllCoroutines.IsDone" /> 在稳态轮询下零托管分配。</summary>
+    [Test]
+    public void WaitForAllCoroutines_IsDone_Should_Allocate_Zero_Bytes_In_Steady_State()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        var handles = new CoroutineHandle[8];
+        for (var i = 0; i < handles.Length; i++)
+        {
+            handles[i] = scheduler.Run(WaitDelay());
+        }
+
+        var wait = new WaitForAllCoroutines(scheduler, handles);
+        Assert.That(wait.IsDone, Is.False);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 64; i++)
+        {
+            _ = wait.IsDone;
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero, $"Expected zero steady-state allocation for WaitForAllCoroutines.IsDone, got {allocated} bytes.");
+
+        static IEnumerator<IYieldInstruction> WaitDelay()
+        {
+            yield return new Delay(10.0);
+        }
+    }
+
     /// <summary>验证短生命周期嵌套协程批次反复启动与排空时槽位容量稳定不膨胀。</summary>
     [Test]
     public void Churn_ShortLivedNestedBatch_Should_Keep_Slot_Capacity_Bounded()

@@ -33,6 +33,20 @@ public sealed class WaitForAllCoroutines(
     ///     获取一个值，指示所有协程是否已完成执行
     /// </summary>
     /// <returns>当所有协程都已完成时返回true，否则返回false</returns>
-    // 检查所有协程句柄是否都不在调度器中存活
-    public bool IsDone => _handles.All(handle => !_scheduler.IsCoroutineAlive(handle));
+    public bool IsDone
+    {
+        get
+        {
+            // 使用索引循环避免每次轮询产生 LINQ 迭代器与委托开销。
+            for (var i = 0; i < _handles.Count; i++)
+            {
+                if (_scheduler.IsCoroutineAlive(_handles[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
 }

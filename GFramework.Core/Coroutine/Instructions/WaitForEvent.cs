@@ -14,7 +14,7 @@ namespace GFramework.Core.Coroutine.Instructions;
 ///     事件回调允许来自其他线程，仅发布数据；它不操作调度器或注销事件总线。
 ///     Dispose 与事件竞争时，由先取得锁的一方决定是否接收数据。
 /// </remarks>
-public sealed class WaitForEvent<TEvent> : IYieldInstruction, IDisposable
+public sealed class WaitForEvent<TEvent> : IPushWakeYieldInstruction, IDisposable
 {
 #if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _sync = new();
@@ -25,6 +25,8 @@ public sealed class WaitForEvent<TEvent> : IYieldInstruction, IDisposable
     private volatile bool _done;
     private TEvent? _eventData;
     private IDisposable? _unRegister;
+    private Action<object?>? _wakeCallback;
+    private object? _wakeState;
 
     /// <summary>
     ///     订阅事件。指令从创建起拥有订阅，调用方须交给调度器或主动释放。
@@ -62,9 +64,7 @@ public sealed class WaitForEvent<TEvent> : IYieldInstruction, IDisposable
         }
     }
 
-    /// <summary>
-    ///     释放订阅并阻止后续数据写入；多次调用只注销一次。
-    /// </summary>
+    /// <inheritdoc />
     public void Dispose()
     {
         IDisposable? registration;
@@ -78,10 +78,39 @@ public sealed class WaitForEvent<TEvent> : IYieldInstruction, IDisposable
             _disposed = true;
             registration = _unRegister;
             _unRegister = null;
+            _wakeCallback = null;
+            _wakeState = null;
         }
 
         // 不在状态锁内调用外部总线，避免注销回调重入形成死锁。
         registration?.Dispose();
+    }
+
+    /// <inheritdoc />
+    bool IPushWakeYieldInstruction.TryRegisterWake(Action<object?> callback, object? state)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        lock (_sync)
+        {
+            if (_disposed || _done || _wakeCallback != null)
+            {
+                return false;
+            }
+
+            _wakeCallback = callback;
+            _wakeState = state;
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
+    void IPushWakeYieldInstruction.ClearWake()
+    {
+        lock (_sync)
+        {
+            _wakeCallback = null;
+            _wakeState = null;
+        }
     }
 
     /// <summary>
@@ -99,6 +128,8 @@ public sealed class WaitForEvent<TEvent> : IYieldInstruction, IDisposable
     /// </summary>
     private void OnEventTriggered(TEvent eventData)
     {
+        Action<object?>? callback;
+        object? state;
         lock (_sync)
         {
             if (_disposed || _done)
@@ -108,6 +139,13 @@ public sealed class WaitForEvent<TEvent> : IYieldInstruction, IDisposable
 
             _eventData = eventData;
             _done = true;
+            callback = _wakeCallback;
+            state = _wakeState;
+            _wakeCallback = null;
+            _wakeState = null;
         }
+
+        // 在锁外触发唤醒回调，避免持有内部状态锁调用外部代码。
+        callback?.Invoke(state);
     }
 }

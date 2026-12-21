@@ -131,6 +131,44 @@ public sealed class TimingOptimizationTests
         await delay;
     }
 
+    /// <summary>验证 <see cref="Timing" /> 的分组时间倍率实例门面可冻结与恢复对应分组协程。</summary>
+    [Test]
+    public void Timing_GroupTimeScale_InstanceFacade_Should_Freeze_And_Resume_Group()
+    {
+        var scheduler = _timing.GetSchedulerForTests(Segment.Process);
+        var completions = 0;
+        _timing.SetGroupTimeScaleOnInstance("ui-fx", 0.0);
+        Assert.That(_timing.GetGroupTimeScaleOnInstance("ui-fx"), Is.Zero);
+
+        using var scope = scheduler.CreateScope();
+        var handle = scope.Run(WaitOneTenth(), group: "ui-fx");
+
+        for (var i = 0; i < 10; i++)
+        {
+            _timing.AdvanceProcessFrameForTests(paused: false);
+        }
+
+        Assert.That(completions, Is.Zero);
+        Assert.That(scheduler.IsCoroutineAlive(handle), Is.True);
+
+        _timing.ResetGroupTimeScaleOnInstance("ui-fx");
+        Assert.That(_timing.GetGroupTimeScaleOnInstance("ui-fx"), Is.EqualTo(1.0));
+
+        for (var i = 0; i < 10; i++)
+        {
+            _timing.AdvanceProcessFrameForTests(paused: false);
+        }
+
+        Assert.That(completions, Is.EqualTo(1));
+        Assert.That(scheduler.IsCoroutineAlive(handle), Is.False);
+
+        IEnumerator<IYieldInstruction> WaitOneTenth()
+        {
+            yield return new Delay(0.1);
+            completions++;
+        }
+    }
+
     private static Timing CreateHost()
     {
         var host = (Timing)RuntimeHelpers.GetUninitializedObject(typeof(Timing));

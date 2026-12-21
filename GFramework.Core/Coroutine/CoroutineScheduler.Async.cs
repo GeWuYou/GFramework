@@ -27,6 +27,7 @@ public sealed partial class CoroutineScheduler
     private readonly List<PooledFrameValueTaskSource> _asyncReadySnapshot = [];
     private readonly List<PooledFrameValueTaskSource> _asyncCanceledSnapshot = [];
     private List<(AsyncTimerEntry Entry, double WakeTime)>? _asyncTimerCompactionBuffer;
+    private List<(AsyncTimerEntry Entry, double WakeTime)>? _asyncTimerDeferredBuffer;
 
     /// <summary>
     ///     异步等待当前或指定宿主阶段的下一帧，稳态复用池化 <see cref="System.Threading.Tasks.Sources.IValueTaskSource" />。
@@ -322,7 +323,6 @@ public sealed partial class CoroutineScheduler
     private void DrainAsyncTimerHeap(int stageIndex, int clockIndex, double now)
     {
         var heap = _asyncTimerQueues[stageIndex, clockIndex];
-        List<(AsyncTimerEntry Entry, double WakeTime)>? deferred = null;
         while (heap.TryPeek(out var entry, out var wakeTime) && wakeTime <= now)
         {
             heap.Dequeue();
@@ -335,7 +335,7 @@ public sealed partial class CoroutineScheduler
             if (IsEnrolledInCurrentTick(waiter))
             {
                 // Preserve waiters created during this same update tick so DelayAsync(0) does not complete on enrollment tick.
-                (deferred ??= []).Add((entry, wakeTime));
+                (_asyncTimerDeferredBuffer ??= []).Add((entry, wakeTime));
                 continue;
             }
 
@@ -356,9 +356,16 @@ public sealed partial class CoroutineScheduler
             }
         }
 
-        if (deferred != null)
+        if (_asyncTimerDeferredBuffer is { Count: > 0 } deferred)
         {
-            heap.EnqueueRange(deferred);
+            try
+            {
+                heap.EnqueueRange(deferred);
+            }
+            finally
+            {
+                deferred.Clear();
+            }
         }
 
         CompactAsyncTimerHeapIfNeeded(stageIndex, clockIndex);
@@ -538,6 +545,8 @@ public sealed partial class CoroutineScheduler
         {
         }
 
+        _asyncTimerDeferredBuffer?.Clear();
+        _asyncTimerCompactionBuffer?.Clear();
         _asyncWaiterPool.Clear();
     }
 

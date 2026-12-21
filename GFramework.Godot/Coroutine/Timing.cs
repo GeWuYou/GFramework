@@ -295,6 +295,52 @@ public partial class Timing : Node
     /// <returns>The number of active tasks before cancellation.</returns>
     public static int KillAllCoroutines() => EnumerateActiveInstances().Sum(timing => timing.Scheduler.Clear());
 
+    /// <summary>
+    ///     在默认宿主上设置指定协程分组的时间缩放倍率。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <param name="timeScale">有限且非负的时间倍率。</param>
+    public static void SetGroupTimeScale(string group, double timeScale)
+        => Instance.SetGroupTimeScaleOnInstance(group, timeScale);
+
+    /// <summary>
+    ///     获取默认宿主上指定协程分组当前的时间缩放倍率。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <returns>分组时间缩放倍率；未配置时返回 <c>1.0</c>。</returns>
+    public static double GetGroupTimeScale(string group)
+        => Instance.GetGroupTimeScaleOnInstance(group);
+
+    /// <summary>
+    ///     将默认宿主上指定协程分组的时间缩放倍率重置为 <c>1.0</c>。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    public static void ResetGroupTimeScale(string group)
+        => Instance.ResetGroupTimeScaleOnInstance(group);
+
+    /// <summary>
+    ///     在当前宿主实例上设置指定协程分组的时间缩放倍率。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <param name="timeScale">有限且非负的时间倍率。</param>
+    public void SetGroupTimeScaleOnInstance(string group, double timeScale)
+        => Scheduler.SetGroupTimeScale(group, timeScale);
+
+    /// <summary>
+    ///     在当前宿主实例上获取指定协程分组当前的时间缩放倍率。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <returns>分组时间缩放倍率；未配置时返回 <c>1.0</c>。</returns>
+    public double GetGroupTimeScaleOnInstance(string group)
+        => Scheduler.GetGroupTimeScale(group);
+
+    /// <summary>
+    ///     在当前宿主实例上将指定协程分组的时间缩放倍率重置为 <c>1.0</c>。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    public void ResetGroupTimeScaleOnInstance(string group)
+        => Scheduler.ResetGroupTimeScale(group);
+
     /// <summary>Queries a running task after any number of stage changes.</summary>
     /// <param name="handle">The scheduler-qualified handle.</param>
     /// <param name="snapshot">The current snapshot if found.</param>
