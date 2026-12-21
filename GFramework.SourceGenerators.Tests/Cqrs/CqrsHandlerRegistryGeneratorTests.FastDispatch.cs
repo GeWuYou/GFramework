@@ -301,4 +301,54 @@ public partial class CqrsHandlerRegistryGeneratorTests
                 Is.LessThan(generated.IndexOf("AddTransient(", StringComparison.Ordinal)));
         });
     }
+
+    /// <summary>Verifies nested types under a generic container with non-public type arguments are omitted from public mediator overloads.</summary>
+    [Test]
+    public void MediatorSkipsNestedNotificationWithNonPublicContainingTypeArgument()
+    {
+        var source = FullContractsUsings + "\n\n" + """
+            [assembly: GFramework.Cqrs.Abstractions.Cqrs.GenerateCqrsMediator]
+            """ + "\n\n" + FullContractsPrefix + """
+
+            namespace TestApp
+            {
+                using System.Threading;
+                using System.Threading.Tasks;
+                using GFramework.Cqrs.Abstractions.Cqrs;
+
+                public sealed class Outer<T>
+                {
+                    public sealed record Notice() : INotification;
+                }
+
+                internal sealed class HiddenArg { }
+
+                public sealed record PublicReq() : IRequest<int>;
+
+                public sealed class PublicReqHandler : IRequestHandler<PublicReq, int>
+                {
+                    public ValueTask<int> Handle(PublicReq request, CancellationToken cancellationToken) => ValueTask.FromResult(1);
+                }
+
+                internal sealed class HiddenArgNoticeHandler : INotificationHandler<Outer<HiddenArg>.Notice>
+                {
+                    public ValueTask Handle(Outer<HiddenArg>.Notice notification, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+                }
+            }
+            """;
+
+        var execution = ExecuteGenerator(source);
+        Assert.Multiple(() =>
+        {
+            Assert.That(execution.GeneratorDiagnostics, Is.Empty);
+            Assert.That(execution.CompilationDiagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+            Assert.That(execution.GeneratedSources.Select(static s => s.filename),
+                Is.EqualTo(["CqrsHandlerRegistry.g.cs", "CqrsMediator.g.cs"]));
+
+            var mediator = execution.GeneratedSources[1].content;
+            Assert.That(mediator, Does.Contain("SendAsync(global::TestApp.PublicReq request"));
+            Assert.That(mediator, Does.Not.Contain("HiddenArg"));
+            Assert.That(mediator, Does.Not.Contain("Outer<"));
+        });
+    }
 }

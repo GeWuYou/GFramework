@@ -534,9 +534,16 @@ internal sealed partial class CqrsDispatcher
                 registry.CanCacheEnumerableService(binding.BehaviorType, typeof(IPipelineBehavior<,>), dispatcherLifetime))
             {
                 var factory = PrewiredRequestFactoryMethodDefinition.MakeGenericMethod(requestType, typeof(TResponse));
-                cachedInvoker = (Func<object, CancellationToken, ValueTask<TResponse>>?)factory.Invoke(
-                    this,
-                    [binding, hasBehaviorRegistration]);
+                try
+                {
+                    cachedInvoker = (Func<object, CancellationToken, ValueTask<TResponse>>?)factory.Invoke(
+                        this,
+                        [binding, hasBehaviorRegistration]);
+                }
+                catch (TargetInvocationException exception) when (exception.InnerException is not null)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+                }
             }
         }
 
@@ -602,9 +609,16 @@ internal sealed partial class CqrsDispatcher
                 registry.CanCacheEnumerableService(binding.BehaviorType, typeof(IStreamPipelineBehavior<,>), dispatcherLifetime))
             {
                 var factory = PrewiredStreamFactoryMethodDefinition.MakeGenericMethod(requestType, typeof(TResponse));
-                cachedInvoker = (Func<object, CancellationToken, IAsyncEnumerable<TResponse>>?)factory.Invoke(
-                    this,
-                    [binding, hasBehaviorRegistration]);
+                try
+                {
+                    cachedInvoker = (Func<object, CancellationToken, IAsyncEnumerable<TResponse>>?)factory.Invoke(
+                        this,
+                        [binding, hasBehaviorRegistration]);
+                }
+                catch (TargetInvocationException exception) when (exception.InnerException is not null)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+                }
             }
         }
 

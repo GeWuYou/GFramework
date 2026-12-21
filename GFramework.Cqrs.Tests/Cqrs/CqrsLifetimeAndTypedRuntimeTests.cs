@@ -357,6 +357,136 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         Assert.That(items, Is.EqualTo([1, 2]));
     }
 
+    /// <summary>Collectible plugin registering a notification invoker for a shared non-collectible notification unloads cleanly.</summary>
+    [Test]
+    [NonParallelizable]
+    public void GeneratedNotificationInvoker_CollectiblePluginForSharedNotification_UnloadsCleanly()
+    {
+        var probe = RegisterCollectibleNotificationInvokerAndUnload();
+        for (var i = 0; i < 20 && probe.IsAlive; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(probe.IsAlive, Is.False);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference RegisterCollectibleNotificationInvokerAndUnload()
+    {
+        var context = new AssemblyLoadContext("cqrs-notif-invoker-unload-test", isCollectible: true);
+        var assembly = context.LoadFromAssemblyPath(typeof(CachedRequest).Assembly.Location);
+        var registryType = assembly.GetType(typeof(CollectibleSharedNotificationRegistry).FullName!, throwOnError: true)!;
+        var registry = (ICqrsHandlerRegistry)Activator.CreateInstance(registryType)!;
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddCqrsHandlers(registry);
+        using (var provider = services.BuildServiceProvider())
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            runtime.PublishAsync(new SharedCrossAlcNotification("ok")).GetAwaiter().GetResult();
+        }
+
+        var reference = new WeakReference(context);
+        context.Unload();
+        return reference;
+    }
+
+    /// <summary>Explicit IEnumerable&lt;INotificationHandler&lt;T&gt;&gt; registrations are invoked rather than skipped as empty.</summary>
+    [Test]
+    public async Task ExplicitEnumerableNotificationHandlerRegistration_IsNotSkipped()
+    {
+        var calls = 0;
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<IEnumerable<INotificationHandler<ExplicitEnumerableNotice>>>(
+            _ => [new CountingNoticeHandler(() => calls++)]);
+
+        var provider = services.BuildServiceProvider();
+        await using var providerLease = provider.ConfigureAwait(false);
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+
+        await runtime.PublishAsync(new ExplicitEnumerableNotice()).ConfigureAwait(false);
+        await runtime.PublishAsync(new ExplicitEnumerableNotice()).ConfigureAwait(false);
+
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    /// <summary>Rebuilding a second ServiceProvider after replacing a Singleton with a Transient uses a fresh lifetime snapshot.</summary>
+    [Test]
+    public async Task RebuiltServiceProvider_UsesFreshLifetimeSnapshot()
+    {
+        var firstInstances = 0;
+        var secondInstances = 0;
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            firstInstances++;
+            return new ConstantRequestHandler(1);
+        });
+
+        var firstProvider = services.BuildServiceProvider();
+        await using (firstProvider.ConfigureAwait(false))
+        {
+            var firstRuntime = firstProvider.GetRequiredService<ICqrsRuntime>();
+            Assert.That(await firstRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
+            Assert.That(await firstRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
+            Assert.That(firstInstances, Is.EqualTo(1));
+        }
+
+        // Replace Singleton descriptor with Transient and build a second provider from the same collection.
+        for (var i = services.Count - 1; i >= 0; i--)
+        {
+            if (services[i].ServiceType == typeof(IRequestHandler<CachedRequest, int>))
+                services.RemoveAt(i);
+        }
+
+        services.AddTransient<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            secondInstances++;
+            return new ConstantRequestHandler(2);
+        });
+
+        var secondProvider = services.BuildServiceProvider();
+        await using (secondProvider.ConfigureAwait(false))
+        {
+            var secondRuntime = secondProvider.GetRequiredService<ICqrsRuntime>();
+            Assert.That(await secondRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
+            Assert.That(await secondRuntime.SendAsync(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
+            Assert.That(secondInstances, Is.EqualTo(2));
+        }
+    }
+
+    /// <summary>Polymorphic SendAsync unwraps TargetInvocationException when a cached singleton factory throws OperationCanceledException.</summary>
+    [Test]
+    public async Task PolymorphicSendAsync_UnwrapsTargetInvocationExceptionWhenSingletonFactoryCancels()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<IRequestHandler<FactoryCancelRequest, int>>(_ =>
+        {
+            cts.Token.ThrowIfCancellationRequested();
+            return new FactoryCancelRequestHandler();
+        });
+
+        var provider = services.BuildServiceProvider();
+        await using var providerLease = provider.ConfigureAwait(false);
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+
+        var task = runtime.SendAsync<int>(new FactoryCancelRequest(), cts.Token);
+        Assert.Multiple(() =>
+        {
+            Assert.That(task.IsCanceled, Is.True);
+            Assert.That(task.IsFaulted, Is.False);
+        });
+    }
+
     private static async Task<List<T>> DrainAsync<T>(IAsyncEnumerable<T> source)
     {
         var results = new List<T>();
@@ -379,6 +509,78 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     private sealed record SyncCancelRequest : IRequest<int>;
 
     private sealed record DualResponseRequest(int Value) : IRequest<int>, IRequest<string>;
+
+    private sealed record ExplicitEnumerableNotice : INotification;
+
+    private sealed record FactoryCancelRequest : IRequest<int>;
+
+    /// <summary>Shared notification used to verify collectible plugin invokers never pin their ALC.</summary>
+    public sealed record SharedCrossAlcNotification(string Tag) : INotification;
+
+    /// <summary>Plugin registry loaded in a collectible ALC that registers an invoker for a shared notification.</summary>
+    public sealed class CollectibleSharedNotificationRegistry :
+        ICqrsHandlerRegistry,
+        ICqrsNotificationInvokerProvider,
+        IEnumeratesCqrsNotificationInvokerDescriptors
+    {
+        private static readonly CqrsNotificationInvokerDescriptor Descriptor =
+            CqrsNotificationInvokerDescriptor.Create(
+                typeof(INotificationHandler<SharedCrossAlcNotification>),
+                InvokeShared);
+
+        private static readonly CqrsNotificationInvokerDescriptorEntry[] Entries =
+        [
+            new(typeof(SharedCrossAlcNotification), Descriptor),
+        ];
+
+        /// <inheritdoc />
+        public void Register(IServiceCollection services, ILogger logger)
+        {
+            services.AddTransient<INotificationHandler<SharedCrossAlcNotification>, CollectibleSharedNotificationHandler>();
+        }
+
+        /// <inheritdoc />
+        public IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> GetDescriptors() => Entries;
+
+        /// <inheritdoc />
+        public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)
+        {
+            if (notificationType == typeof(SharedCrossAlcNotification))
+            {
+                descriptor = Descriptor;
+                return true;
+            }
+
+            descriptor = null;
+            return false;
+        }
+
+        private static ValueTask InvokeShared(object handler, object notification, CancellationToken cancellationToken) =>
+            ((INotificationHandler<SharedCrossAlcNotification>)handler).Handle(
+                (SharedCrossAlcNotification)notification,
+                cancellationToken);
+    }
+
+    private sealed class CollectibleSharedNotificationHandler : INotificationHandler<SharedCrossAlcNotification>
+    {
+        public ValueTask Handle(SharedCrossAlcNotification notification, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+    }
+
+    private sealed class CountingNoticeHandler(Action onHandle) : INotificationHandler<ExplicitEnumerableNotice>
+    {
+        public ValueTask Handle(ExplicitEnumerableNotice notification, CancellationToken cancellationToken)
+        {
+            onHandle();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class FactoryCancelRequestHandler : IRequestHandler<FactoryCancelRequest, int>
+    {
+        public ValueTask<int> Handle(FactoryCancelRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(0);
+    }
 
     /// <summary>Public request used to exercise collectible ALC dispatch and unload safety.</summary>
     public sealed record CollectibleProbeRequest(int Value) : IRequest<int>;

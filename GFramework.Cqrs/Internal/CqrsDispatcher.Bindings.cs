@@ -584,6 +584,9 @@ internal sealed partial class CqrsDispatcher
         ArgumentNullException.ThrowIfNull(responseType);
         ArgumentNullException.ThrowIfNull(descriptor);
 
+        if (IsCollectibleInvoker(descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker))
+            return;
+
         _ = GeneratedRequestInvokers.GetOrAdd(
             requestType,
             responseType,
@@ -608,6 +611,9 @@ internal sealed partial class CqrsDispatcher
         ArgumentNullException.ThrowIfNull(responseType);
         ArgumentNullException.ThrowIfNull(descriptor);
 
+        if (IsCollectibleInvoker(descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker))
+            return;
+
         _ = GeneratedStreamInvokers.GetOrAdd(
             requestType,
             responseType,
@@ -629,6 +635,14 @@ internal sealed partial class CqrsDispatcher
         ArgumentNullException.ThrowIfNull(notificationType);
         ArgumentNullException.ThrowIfNull(descriptor);
 
+        // Skip global caching when the invoker originates from a collectible assembly so a
+        // shared non-collectible notification type key never pins a plugin AssemblyLoadContext.
+        if (IsCollectibleType(notificationType) ||
+            IsCollectibleInvoker(descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker))
+        {
+            return;
+        }
+
         _ = GeneratedNotificationInvokers.GetOrAdd(
             notificationType,
             state: (descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker),
@@ -636,5 +650,19 @@ internal sealed partial class CqrsDispatcher
                 metadata.HandlerType,
                 metadata.InvokerMethod,
                 metadata.Invoker));
+    }
+
+    private static bool IsCollectibleInvoker(Type handlerType, MethodInfo invokerMethod, Delegate? invoker)
+    {
+        if (IsCollectibleType(handlerType))
+            return true;
+
+        if (invokerMethod.DeclaringType is { } declaringType && IsCollectibleType(declaringType))
+            return true;
+
+        if (invoker?.Target is { } target && IsCollectibleType(target.GetType()))
+            return true;
+
+        return false;
     }
 }

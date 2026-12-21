@@ -122,12 +122,12 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 {
                     if (current.DeclaredAccessibility != Accessibility.Public)
                         return false;
-                }
 
-                foreach (var typeArgument in namedType.TypeArguments)
-                {
-                    if (!IsPubliclyAccessibleType(typeArgument))
-                        return false;
+                    foreach (var typeArgument in current.TypeArguments)
+                    {
+                        if (!IsPubliclyAccessibleType(typeArgument))
+                            return false;
+                    }
                 }
 
                 return true;

@@ -5,18 +5,16 @@ namespace GFramework.Cqrs.Internal;
 
 /// <summary>
 ///     Captures an immutable snapshot of DI service lifetimes from the composition root's
-///     <see cref="IServiceCollection" /> on first query after the provider has been built.
+///     <see cref="IServiceCollection" /> when the owning <see cref="IServiceProvider" /> resolves this service.
 /// </summary>
 /// <remarks>
 ///     <para>
-///         Snapshotting lazily on first read ensures handlers and pipeline behaviors registered
-///         <em>after</em> <c>AddCqrsRuntime()</c> / <c>AddScopedCqrsRuntime()</c> are accurately captured.
-///         Once captured, the <see cref="IServiceCollection" /> reference is cleared so runtime state
-///         never retains mutable registration builders.
+///         Registered via a singleton factory so each <see cref="IServiceProvider" /> built from the same
+///         <see cref="IServiceCollection" /> gets its own independent snapshot covering handlers and behaviors
+///         registered before or after <c>AddCqrsRuntime()</c> / <c>AddScopedCqrsRuntime()</c>.
+///         The <see cref="IServiceCollection" /> reference is never retained by this instance.
 ///     </para>
 ///     <para>
-///         Thread-safety: snapshot initialization is serialized under <see cref="_sync" />; subsequent
-///         reads access the immutable <see cref="_snapshot" /> dictionary lock-free.
 ///         When no <see cref="CqrsLifetimeRegistry" /> is registered (e.g., direct
 ///         <c>CqrsRuntimeFactory.CreateRuntime(provider)</c>), callers must fail closed and avoid
 ///         caching handler or behavior instances.
@@ -24,30 +22,27 @@ namespace GFramework.Cqrs.Internal;
 /// </remarks>
 internal sealed class CqrsLifetimeRegistry
 {
-#if NET9_0_OR_GREATER
-    private readonly System.Threading.Lock _sync = new();
-#else
-    private readonly object _sync = new();
-#endif
-    private IServiceCollection? _services;
-    private volatile Snapshot? _snapshot;
+    private readonly Snapshot _snapshot;
 
     /// <summary>
-    ///     Initializes a lazy lifetime registry bound to the composition root's service collection.
+    ///     Initializes an immutable lifetime snapshot for the owning service provider.
     /// </summary>
-    /// <param name="services">The service collection whose descriptors will be snapshotted after build.</param>
+    /// <param name="services">The service collection whose descriptors are snapshotted when the provider resolves this registry.</param>
     /// <param name="dispatcherLifetime">The DI lifetime of the owning CQRS dispatcher.</param>
     public CqrsLifetimeRegistry(IServiceCollection services, ServiceLifetime dispatcherLifetime)
     {
         ArgumentNullException.ThrowIfNull(services);
-        _services = services;
+        _snapshot = Snapshot.Build(services);
         DispatcherLifetime = dispatcherLifetime;
     }
 
     /// <summary>
     ///     Gets the DI lifetime configured for the owning CQRS dispatcher.
     /// </summary>
-    public ServiceLifetime DispatcherLifetime { get; }
+    public ServiceLifetime DispatcherLifetime
+    {
+        get;
+    }
 
     /// <summary>
     ///     Determines whether a single-service lookup (<see cref="IServiceProvider.GetService(Type)" />)
@@ -106,6 +101,11 @@ internal sealed class CqrsLifetimeRegistry
         ArgumentNullException.ThrowIfNull(closedServiceType);
 
         var snapshot = GetSnapshot();
+        // Explicit IEnumerable<T> registrations (e.g., factory delegates) bypass individual element
+        // descriptors and may carry their own lifetime or return arbitrary instances.
+        if (snapshot.Contains(typeof(IEnumerable<>).MakeGenericType(closedServiceType)))
+            return false;
+
         if (snapshot.TryGet(closedServiceType, out var closedSummary) &&
             !AreAllLifetimesCacheable(closedSummary, dispatcherLifetime))
         {
@@ -139,26 +139,7 @@ internal sealed class CqrsLifetimeRegistry
         return openGenericServiceType is not null && snapshot.Contains(openGenericServiceType);
     }
 
-    private Snapshot GetSnapshot()
-    {
-        var snapshot = _snapshot;
-        if (snapshot is not null)
-            return snapshot;
-
-        lock (_sync)
-        {
-            snapshot = _snapshot;
-            if (snapshot is not null)
-                return snapshot;
-
-            var services = _services;
-            snapshot = Snapshot.Build(services);
-            _snapshot = snapshot;
-            // Release the mutable registration collection once snapshotted.
-            _services = null;
-            return snapshot;
-        }
-    }
+    private Snapshot GetSnapshot() => _snapshot;
 
     private static bool IsLifetimeCacheable(ServiceLifetime serviceLifetime, ServiceLifetime dispatcherLifetime)
     {
