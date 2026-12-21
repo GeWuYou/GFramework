@@ -17,11 +17,11 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
     private readonly IEnumerator<IYieldInstruction>?[] _pending;
     private readonly List<CoroutineHandle> _handles = [];
     private readonly List<Task<CoroutineResult>> _retainedResults = [];
+    private CoroutineRaceGroup? _raceGroup;
     private WaitForAnyCoroutine? _waitAny;
     private IYieldInstruction? _current;
     private int _winnerIndex = -1;
     private bool _started;
-    private bool _completed;
     private bool _disposed;
     private CoroutineCompletionStatus _terminalStatus;
 
@@ -112,15 +112,22 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
     private int StartChildren()
     {
         var context = _context!;
+        _raceGroup = new CoroutineRaceGroup(context.Scheduler);
         for (var index = 0; index < _pending.Length; index++)
         {
-            var handle = context.RunChildObserved(_pending[index]!, out var result);
+            var handle = context.RunChildObserved(_pending[index]!, _raceGroup, out var result);
             _pending[index] = null;
             _handles.Add(handle);
             _retainedResults.Add(result);
+            if (_raceGroup.IsSettled)
+            {
+                // 若工厂或取消绑定阶段已同步终结并锁定胜者，停止启动其余枚举器，交由 DisposeAll 释放。
+                return _raceGroup.WinnerIndex;
+            }
+
             if (result.IsCompleted)
             {
-                // 若子协程在预热阶段已同步终结，则立即判定胜出，未启动枚举器交由 DisposeAll 释放。
+                _raceGroup.NotifyChildCompleted(handle, result.GetAwaiter().GetResult());
                 return index;
             }
         }
@@ -130,6 +137,11 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
 
     private int ResolveWinnerIndex()
     {
+        if (_raceGroup is { IsSettled: true })
+        {
+            return _raceGroup.WinnerIndex;
+        }
+
         if (_waitAny is { CompletedIndex: >= 0 })
         {
             return _waitAny.CompletedIndex;
@@ -149,15 +161,17 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
     private void FinishWinner(int winnerIndex)
     {
         _winnerIndex = winnerIndex;
-        var winnerResult = _retainedResults[winnerIndex].GetAwaiter().GetResult();
+        var winnerResult = _raceGroup is { IsSettled: true } && _raceGroup.WinnerIndex == winnerIndex
+            ? _raceGroup.WinnerResult
+            : _retainedResults[winnerIndex].GetAwaiter().GetResult();
         switch (winnerResult.Status)
         {
             case CoroutineCompletionStatus.Completed:
-                _completed = true;
                 _terminalStatus = CoroutineCompletionStatus.Completed;
                 var cleanupError = DisposeAll();
                 if (cleanupError != null)
                 {
+                    _terminalStatus = CoroutineCompletionStatus.Faulted;
                     ExceptionDispatchInfo.Capture(cleanupError).Throw();
                 }
 
@@ -178,7 +192,13 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
 
             default:
                 _terminalStatus = winnerResult.Status;
-                DisposeAll();
+                var defaultCleanupError = DisposeAll();
+                if (defaultCleanupError != null)
+                {
+                    _terminalStatus = CoroutineCompletionStatus.Faulted;
+                    ExceptionDispatchInfo.Capture(defaultCleanupError).Throw();
+                }
+
                 break;
         }
     }
@@ -212,6 +232,7 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
         CancelRemainingChildren(ref failures);
         _retainedResults.Clear();
         _handles.Clear();
+        _raceGroup = null;
         _context = null;
         return failures switch
         {
@@ -224,26 +245,41 @@ internal sealed class CoroutineRaceEnumerator : IEnumerator<IYieldInstruction>, 
     private void CancelRemainingChildren(ref List<Exception>? failures)
     {
         var context = _context!;
+        var raceGroup = _raceGroup;
         for (var index = 0; index < _handles.Count; index++)
         {
-            if (_completed && index == _winnerIndex)
+            if (index == _winnerIndex)
             {
                 continue;
             }
 
             var handle = _handles[index];
-            if (!context.Scheduler.IsCoroutineAlive(handle))
+            var killedByRace = raceGroup?.WasKilledByRace(index) == true;
+            if (context.Scheduler.IsCoroutineAlive(handle))
             {
-                continue;
+                context.Scheduler.Kill(handle);
+                CollectRetainedFailure(index, ref failures);
             }
+            else if (killedByRace)
+            {
+                // 胜者终结回调已提前取消该败者；从不受 1024 条历史淘汰影响的保留结果中读取清理异常。
+                CollectRetainedFailure(index, ref failures);
+            }
+        }
+    }
 
-            // 仅收集本次取消败者所新产生的清理异常，避免重复传播已由胜者路径上报的故障。
-            context.Scheduler.Kill(handle);
-            if (context.Scheduler.TryGetResult(handle, out var result) && result.Exception != null)
-            {
-                _terminalStatus = CoroutineCompletionStatus.Faulted;
-                (failures ??= []).Add(result.Exception);
-            }
+    private void CollectRetainedFailure(int index, ref List<Exception>? failures)
+    {
+        if (index >= _retainedResults.Count)
+        {
+            return;
+        }
+
+        var retained = _retainedResults[index];
+        if (retained.IsCompleted && retained.GetAwaiter().GetResult().Exception is { } cleanupException)
+        {
+            _terminalStatus = CoroutineCompletionStatus.Faulted;
+            (failures ??= []).Add(cleanupException);
         }
     }
 }

@@ -92,7 +92,7 @@ public sealed class WaitForEvent<TEvent> : IPushWakeYieldInstruction, IDisposabl
         ArgumentNullException.ThrowIfNull(callback);
         lock (_sync)
         {
-            if (_disposed || _done)
+            if (_disposed || _done || _wakeCallback != null)
             {
                 return false;
             }

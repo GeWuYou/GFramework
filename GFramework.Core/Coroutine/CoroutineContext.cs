@@ -91,11 +91,25 @@ public sealed class CoroutineContext
     /// <param name="result">The retained outcome, independent of bounded diagnostic history.</param>
     /// <returns>The child identity, using the same default options as an ordinary child start.</returns>
     internal CoroutineHandle RunChildObserved(IEnumerator<IYieldInstruction> coroutine, out Task<CoroutineResult> result)
+        => RunChildObserved(coroutine, raceGroup: null, out result);
+
+    /// <summary>
+    ///     启动显式观察结果的受管子协程，并可选绑定竞速组以在终结瞬间取消兄弟句柄。
+    /// </summary>
+    /// <param name="coroutine">所有权转移给父流程的子协程枚举器。</param>
+    /// <param name="raceGroup">可选竞速组观察者。</param>
+    /// <param name="result">不受有界诊断历史淘汰影响的终态结果任务。</param>
+    /// <returns>子协程句柄。</returns>
+    internal CoroutineHandle RunChildObserved(
+        IEnumerator<IYieldInstruction> coroutine,
+        CoroutineRaceGroup? raceGroup,
+        out Task<CoroutineResult> result)
     {
         var source = new TaskCompletionSource<CoroutineResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         result = source.Task;
         return Scheduler.StartChild(Handle, coroutine, factory: null, tag: null, CoroutinePriority.Normal, group: null,
-stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancellationToken: CancellationToken);
+            stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancellationToken: CancellationToken,
+            raceGroup: raceGroup);
     }
 
     /// <summary>Runs children concurrently, joining all results and propagating any failure after cleanup.</summary>
@@ -209,9 +223,11 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
     {
         private CoroutineContext? _context = context;
         private IEnumerator<IYieldInstruction>? _target = target;
+        private CoroutineRaceGroup? _raceGroup;
         private CoroutineHandle _targetHandle;
         private Task<CoroutineResult>? _targetResult;
         private CoroutineHandle _timerHandle;
+        private Task<CoroutineResult>? _timerResult;
         private WaitForAnyCoroutine? _waitAny;
         private IYieldInstruction? _current;
         private bool _started;
@@ -269,17 +285,22 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
         private bool StartRace()
         {
             var owner = _context!;
-            _targetHandle = owner.RunChildObserved(_target!, out _targetResult);
+            _raceGroup = new CoroutineRaceGroup(owner.Scheduler);
+            _targetHandle = owner.RunChildObserved(_target!, _raceGroup, out _targetResult);
             _target = null;
-            if (_targetResult.IsCompleted)
+            if (_raceGroup.IsSettled || _targetResult.IsCompleted)
             {
-                // 若目标在启动预热期间已完成，则优先按目标结果收尾，不再启动多余定时器。
+                // 若目标在启动阶段已同步终结，则优先按目标结果收尾，不再启动超时协程。
                 HandleTargetCompleted();
                 return false;
             }
 
-            var timer = realtime ? WaitRealtime(timeoutSeconds) : WaitScaled(timeoutSeconds);
-            _timerHandle = owner.RunChildObserved(timer, out _);
+            var timer = timeoutSeconds == 0
+                ? ImmediateTimeout()
+                : realtime
+                    ? WaitRealtime(timeoutSeconds)
+                    : WaitScaled(timeoutSeconds);
+            _timerHandle = owner.RunChildObserved(timer, _raceGroup, out _timerResult);
             _waitAny = new WaitForAnyCoroutine(owner.Scheduler, [_targetHandle, _timerHandle]);
             _current = _waitAny;
             return true;
@@ -287,7 +308,17 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
 
         private bool FinishRace()
         {
-            var targetWon = _waitAny is { CompletedIndex: 0 } || _targetResult is { IsCompleted: true };
+            bool targetWon;
+            if (_raceGroup is { IsSettled: true })
+            {
+                // 以竞速组记录的首个真实终结索引为准，避免 timeout == 0 预热取消目标后误判索引 0 胜出。
+                targetWon = _raceGroup.WinnerIndex == 0;
+            }
+            else
+            {
+                targetWon = _waitAny is { CompletedIndex: 0 } || _targetResult is { IsCompleted: true };
+            }
+
             if (targetWon)
             {
                 HandleTargetCompleted();
@@ -300,7 +331,9 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
 
         private void HandleTargetCompleted()
         {
-            var result = _targetResult!.GetAwaiter().GetResult();
+            var result = _raceGroup is { IsSettled: true, WinnerIndex: 0 }
+                ? _raceGroup.WinnerResult
+                : _targetResult!.GetAwaiter().GetResult();
             switch (result.Status)
             {
                 case CoroutineCompletionStatus.Completed:
@@ -309,6 +342,7 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
                     var cleanupError = DisposeAll();
                     if (cleanupError != null)
                     {
+                        _terminalStatus = CoroutineCompletionStatus.Faulted;
                         ExceptionDispatchInfo.Capture(cleanupError).Throw();
                     }
 
@@ -329,7 +363,13 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
 
                 default:
                     _terminalStatus = result.Status;
-                    DisposeAll();
+                    var defaultCleanupError = DisposeAll();
+                    if (defaultCleanupError != null)
+                    {
+                        _terminalStatus = CoroutineCompletionStatus.Faulted;
+                        ExceptionDispatchInfo.Capture(defaultCleanupError).Throw();
+                    }
+
                     break;
             }
         }
@@ -340,19 +380,24 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
                 ? new TimeoutException(
                     string.Create(CultureInfo.InvariantCulture, $"Coroutine timed out after {timeoutSeconds} seconds."))
                 : null;
-            if (timeoutException != null)
-            {
-                _terminalStatus = CoroutineCompletionStatus.Faulted;
-            }
-            else
-            {
-                _terminalStatus = CoroutineCompletionStatus.Completed;
-            }
+            _terminalStatus = timeoutException != null
+                ? CoroutineCompletionStatus.Faulted
+                : CoroutineCompletionStatus.Completed;
 
             var error = DisposeAll(timeoutException);
-            if (!throwOnTimeout)
+            if (!throwOnTimeout && onTimeout != null)
             {
-                onTimeout?.Invoke();
+                try
+                {
+                    onTimeout();
+                }
+                catch (Exception callbackException)
+                {
+                    _terminalStatus = CoroutineCompletionStatus.Faulted;
+                    error = error == null
+                        ? callbackException
+                        : new AggregateException(error, callbackException);
+                }
             }
 
             if (error != null)
@@ -385,15 +430,19 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
             }
 
             var scheduler = _context!.Scheduler;
+            var targetKilledByRace = _raceGroup?.WasKilledByRace(0) == true;
+            var timerKilledByRace = _raceGroup?.WasKilledByRace(1) == true;
             if (!_completed)
             {
-                KillAndCollect(scheduler, _targetHandle, ref failures);
+                KillAndCollect(scheduler, _targetHandle, _targetResult, targetKilledByRace, ref failures);
             }
 
-            KillAndCollect(scheduler, _timerHandle, ref failures);
+            KillAndCollect(scheduler, _timerHandle, _timerResult, timerKilledByRace, ref failures);
             _targetHandle = default;
             _timerHandle = default;
             _targetResult = null;
+            _timerResult = null;
+            _raceGroup = null;
             _context = null;
             return failures switch
             {
@@ -406,19 +455,40 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
         private void KillAndCollect(
             CoroutineScheduler scheduler,
             CoroutineHandle handle,
+            Task<CoroutineResult>? retainedResult,
+            bool killedByRace,
             ref List<Exception>? failures)
         {
-            if (!handle.IsValid || !scheduler.IsCoroutineAlive(handle))
+            if (!handle.IsValid)
             {
                 return;
             }
 
-            scheduler.Kill(handle);
-            if (scheduler.TryGetResult(handle, out var result) && result.Exception != null)
+            if (scheduler.IsCoroutineAlive(handle))
+            {
+                scheduler.Kill(handle);
+                CollectRetainedFailure(retainedResult, ref failures);
+            }
+            else if (killedByRace)
+            {
+                CollectRetainedFailure(retainedResult, ref failures);
+            }
+        }
+
+        private void CollectRetainedFailure(Task<CoroutineResult>? retainedResult, ref List<Exception>? failures)
+        {
+            if (retainedResult is { IsCompleted: true }
+                && retainedResult.GetAwaiter().GetResult().Exception is { } cleanupException)
             {
                 _terminalStatus = CoroutineCompletionStatus.Faulted;
-                (failures ??= []).Add(result.Exception);
+                (failures ??= []).Add(cleanupException);
             }
+        }
+
+        private static IEnumerator<IYieldInstruction> ImmediateTimeout()
+        {
+            // timeoutSeconds == 0 时在预热队列紧跟目标之后同步完成：目标同步完成则成功，目标挂起则立即超时。
+            yield break;
         }
 
         private static IEnumerator<IYieldInstruction> WaitScaled(double seconds)

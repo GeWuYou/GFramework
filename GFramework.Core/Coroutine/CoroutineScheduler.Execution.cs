@@ -118,7 +118,7 @@ public sealed partial class CoroutineScheduler
 
     private void AdvanceHandleIfRunnable(CoroutineHandle handle, CoroutineExecutionStage stage, bool isPaused)
     {
-        if (!TryGetSlot(handle, out var slot) || slot.Stage != stage || IsPaused(slot)
+        if (!TryGetSlot(handle, out var slot) || !slot.InActiveQueue || slot.Stage != stage || IsPaused(slot)
             || (isPaused && !slot.IgnorePause) || slot.LastAdvancedTickId == _updateTickId)
         {
             return;
@@ -133,7 +133,8 @@ public sealed partial class CoroutineScheduler
         IEnumerator<IYieldInstruction>? coroutine, Func<CoroutineContext, IEnumerator<IYieldInstruction>>? factory,
         string? tag, CoroutinePriority priority, string? group,
         CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy,
-        TaskCompletionSource<CoroutineResult>? resultSource = null, CancellationToken cancellationToken = default)
+        TaskCompletionSource<CoroutineResult>? resultSource = null, CoroutineRaceGroup? raceGroup = null,
+        CancellationToken cancellationToken = default)
     {
         AssertDriverThread();
         if (IsDisposed || _clearing || scope.IsDisposed)
@@ -150,6 +151,7 @@ public sealed partial class CoroutineScheduler
         var handle = new CoroutineHandle(SchedulerId, index, _generations[index]);
         var slot = RentSlot(handle, scope, parent, coroutine, actualStage, priority, ignorePause, tag, group,
             childFailurePolicy, cancellationToken);
+        slot.RaceGroup = raceGroup;
         try
         {
             scope.Register(handle);
@@ -161,6 +163,8 @@ public sealed partial class CoroutineScheduler
             throw;
         }
         RegisterActiveSlot(slot, resultSource);
+        // 在任何工厂、取消绑定或预热逻辑执行前登记到竞速组，保证同步终结可立即定位索引。
+        raceGroup?.Register(handle);
         if (cancellationToken.CanBeCanceled)
         {
             slot.CancellationRegistration = cancellationToken.Register(
@@ -331,7 +335,7 @@ public sealed partial class CoroutineScheduler
         Func<CoroutineContext, IEnumerator<IYieldInstruction>>? factory, string? tag, CoroutinePriority priority,
         string? group, CoroutineExecutionStage? stage, bool? ignorePause,
         CoroutineFailurePolicy childFailurePolicy, TaskCompletionSource<CoroutineResult>? resultSource = null,
-        CancellationToken cancellationToken = default)
+        CoroutineRaceGroup? raceGroup = null, CancellationToken cancellationToken = default)
     {
         AssertDriverThread();
         if (!TryGetSlot(parent, out var slot) || slot.PendingResult != null || slot.BodyCompleted)
@@ -339,7 +343,8 @@ public sealed partial class CoroutineScheduler
             throw new InvalidOperationException("The parent flow no longer accepts child tasks.");
         }
         return Start(slot.Scope, parent, coroutine, factory, tag, priority, group,
-            stage ?? slot.Stage, ignorePause ?? slot.IgnorePause, childFailurePolicy, resultSource, cancellationToken);
+            stage ?? slot.Stage, ignorePause ?? slot.IgnorePause, childFailurePolicy, resultSource, raceGroup,
+            cancellationToken);
     }
 
     /// <summary>Creates cancellation infrastructure only when user code requests a token for an asynchronous operation.</summary>

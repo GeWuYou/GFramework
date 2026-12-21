@@ -300,7 +300,8 @@ public sealed partial class CoroutineScheduler : IDisposable
             }
         }
 
-        if (_liveParkedTimerCounts[stageIndex] > 0 || !_pendingPushWakes.IsEmpty)
+        if (_liveParkedTimerCounts[stageIndex] > 0
+            || (_liveParkedPushWaitCounts[stageIndex] > 0 && !_pendingPushWakes.IsEmpty))
         {
             return true;
         }
@@ -699,6 +700,7 @@ public sealed partial class CoroutineScheduler : IDisposable
         {
             if (!TryGetSlot(handle, out var slot)
                 || slot.Executing
+                || slot.PendingResult != null
                 || slot.HasParkedTimer
                 || slot.ParkedOnWaiter
                 || slot.ParkedOnPushWait)

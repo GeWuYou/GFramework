@@ -142,10 +142,13 @@ public sealed partial class CoroutineScheduler
             slot.CancellationSource = null;
             result = TryDisposeSource(result, cancellationSource);
         }
+        var raceGroup = slot.RaceGroup;
+        slot.RaceGroup = null;
         // Freed only after disposal: cleanup code starting a new task cannot occupy the slot being disposed.
         _freeSlots.Push(handle.SlotIndex);
         RecordOutcome(slot, result);
         DeliverWaiters(slot, result);
+        raceGroup?.NotifyChildCompleted(handle, result);
         CompleteParent(slot, result);
         if (result.Status == CoroutineCompletionStatus.Faulted && !slot.Parent.IsValid)
         {

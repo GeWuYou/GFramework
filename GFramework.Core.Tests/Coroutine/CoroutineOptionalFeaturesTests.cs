@@ -315,7 +315,6 @@ public sealed class CoroutineOptionalFeaturesTests
             Assert.Throws<ArgumentNullException>(() => ctx.WhenAny((IEnumerable<IEnumerator<IYieldInstruction>>)null!));
             Assert.Throws<ArgumentNullException>(() => ctx.WhenAny((IEnumerator<IYieldInstruction>[])null!));
             Assert.Throws<ArgumentException>(() => ctx.WhenAny());
-            Assert.Throws<ArgumentNullException>(() => ctx.WhenAny((IEnumerator<IYieldInstruction>[])null!));
             Assert.Throws<ArgumentException>(() => ctx.WhenAny([null!]));
 
             // 未推进直接 Dispose 也必须释放所有传入枚举器。
@@ -330,23 +329,23 @@ public sealed class CoroutineOptionalFeaturesTests
 
         scheduler.Update(CoroutineExecutionStage.Update, 0.1, 0.1);
         Assert.That(winnerDone, Is.True);
-        // 轮询型 WaitForAnyCoroutine 在胜者于同一帧稍后完成时，于下一拍观察到终态并取消败者。
-        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
         Assert.That(loserDisposed, Is.True);
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
         Assert.That(scheduler.TryGetCompletionStatus(parent, out var status), Is.True);
         Assert.That(status, Is.EqualTo(CoroutineCompletionStatus.Completed));
 
-        // 预热即完成的子协程在下一拍立即胜出，并取消仍存活的败者。
+        // 预热即完成的子协程立即取消尚未推进的后续兄弟（MoveNext 永不执行）以及已启动败者。
         var startedLoserDisposed = false;
-        var immediateChild = new TrackingEnumerator();
+        var unstartedAfterSyncWin = new TrackingEnumerator();
         var syncParent = scheduler.Run(ctx => ctx.WhenAny(
             LongWaitWithFinally(() => startedLoserDisposed = true),
             ImmediateComplete(),
-            immediateChild));
+            unstartedAfterSyncWin));
 
-        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
         Assert.That(startedLoserDisposed, Is.True);
-        Assert.That(immediateChild.Disposed, Is.True);
+        Assert.That(unstartedAfterSyncWin.MoveNextCalled, Is.False);
+        Assert.That(unstartedAfterSyncWin.Disposed, Is.True);
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
         Assert.That(scheduler.TryGetCompletionStatus(syncParent, out var syncStatus), Is.True);
         Assert.That(syncStatus, Is.EqualTo(CoroutineCompletionStatus.Completed));
     }
@@ -388,11 +387,21 @@ public sealed class CoroutineOptionalFeaturesTests
         });
         Assert.That(unstarted.Disposed, Is.True);
 
-        // 1. 预热即完成的目标优先于超时（即使 timeoutSeconds = 0）。
+        // 1. 预热即完成的目标优先于超时（即使 timeoutSeconds = 0），而挂起目标在 timeoutSeconds = 0 时立即超时。
         var syncParent = scheduler.Run(ctx => ctx.WithTimeout(ImmediateComplete(), 0.0));
         scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
         Assert.That(scheduler.TryGetCompletionStatus(syncParent, out var syncStatus), Is.True);
         Assert.That(syncStatus, Is.EqualTo(CoroutineCompletionStatus.Completed));
+
+        var waitOneFrameCanceled = false;
+        var zeroTimeoutParent = scheduler.Run(ctx => ctx.WithTimeout(
+            WaitOneFrameWithFinally(() => waitOneFrameCanceled = true),
+            0.0));
+        Assert.That(waitOneFrameCanceled, Is.True);
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
+        Assert.That(scheduler.TryGetResult(zeroTimeoutParent, out var zeroTimeoutResult), Is.True);
+        Assert.That(zeroTimeoutResult.Status, Is.EqualTo(CoroutineCompletionStatus.Faulted));
+        Assert.That(zeroTimeoutResult.Exception, Is.InstanceOf<TimeoutException>());
 
         // 2. WithTimeout 超时：取消目标并抛出 TimeoutException。
         var targetDisposed = false;
@@ -454,6 +463,165 @@ public sealed class CoroutineOptionalFeaturesTests
         Assert.That(trace, Is.EqualTo(["fixed", "deferred", "update"]));
     }
 
+    /// <summary>验证高优先级协程在帧内调用 <see cref="CoroutineScheduler.ResetGroupTimeScale" /> 不会导致同组协程死锁或双扣时间。</summary>
+    [Test]
+    public void ResetGroupTimeScale_During_Update_Should_Not_Deadlock_Or_Double_Decrement()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        scheduler.SetGroupTimeScale("grp", 0.5);
+        var stage = 0;
+
+        IEnumerator<IYieldInstruction> TargetFlow()
+        {
+            yield return new Delay(1.0);
+            stage = 1;
+            yield return CoroutineYield.NextFrame;
+            stage = 2;
+        }
+
+        IEnumerator<IYieldInstruction> ScaledTargetFlow()
+        {
+            yield return new WaitForSecondsScaled(1.0);
+        }
+
+        IEnumerator<IYieldInstruction> Resetter()
+        {
+            yield return CoroutineYield.NextFrame;
+            scheduler.ResetGroupTimeScale("grp");
+        }
+
+        var delayHandle = scheduler.Run(TargetFlow(), priority: CoroutinePriority.Normal, group: "grp");
+        var scaledHandle = scheduler.Run(ScaledTargetFlow(), priority: CoroutinePriority.Normal, group: "grp");
+        scheduler.Run(Resetter(), priority: CoroutinePriority.Highest);
+
+        // 第 1 帧（0.2s）：高优先级先将倍率重置为 1.0，同组两个停泊回堆的协程不得在本帧被推进或双扣时间。
+        scheduler.Update(CoroutineExecutionStage.Update, 0.2, 0.2);
+        Assert.Multiple(() =>
+        {
+            Assert.That(stage, Is.Zero);
+            Assert.That(scheduler.IsCoroutineAlive(delayHandle), Is.True);
+            Assert.That(scheduler.IsCoroutineAlive(scaledHandle), Is.True);
+        });
+
+        // 再推进 0.9s（此时已入堆等待 1.0s）：尚未到期。
+        scheduler.Update(CoroutineExecutionStage.Update, 0.9, 0.9);
+        Assert.That(stage, Is.Zero);
+
+        // 再推进 0.1s：Delay 与 WaitForSecondsScaled 精确到期；Delay 让出 NextFrame 后不得死锁。
+        scheduler.Update(CoroutineExecutionStage.Update, 0.1, 0.1);
+        Assert.That(stage, Is.EqualTo(1));
+        Assert.That(scheduler.IsCoroutineAlive(scaledHandle), Is.False);
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        Assert.That(stage, Is.EqualTo(2));
+        Assert.That(scheduler.IsCoroutineAlive(delayHandle), Is.False);
+    }
+
+    /// <summary>验证胜者完成瞬间即取消同拍后续将要故障的败者，避免 FailFast 与 Supervisor 下反杀父流程。</summary>
+    [TestCase(CoroutineFailurePolicy.FailFast)]
+    [TestCase(CoroutineFailurePolicy.Supervisor)]
+    public void WhenAny_Winner_Completes_Should_Cancel_SameTick_Faulting_Loser(CoroutineFailurePolicy policy)
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        var loserFaulted = false;
+        var loserDisposed = false;
+
+        IEnumerator<IYieldInstruction> FaultingLoser()
+        {
+            try
+            {
+                yield return new Delay(0.1);
+                loserFaulted = true;
+                throw new InvalidOperationException("loser should have been cancelled");
+            }
+            finally
+            {
+                loserDisposed = true;
+            }
+        }
+
+        var parent = scheduler.Run(
+            ctx => ctx.WhenAny(
+                WaitDelay(0.1, static () => { }),
+                FaultingLoser()),
+            childFailurePolicy: policy);
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.1, 0.1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(loserFaulted, Is.False);
+            Assert.That(loserDisposed, Is.True);
+        });
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
+        Assert.That(scheduler.TryGetCompletionStatus(parent, out var status), Is.True);
+        Assert.That(status, Is.EqualTo(CoroutineCompletionStatus.Completed));
+    }
+
+    /// <summary>验证 <see cref="CoroutineContext.TryWithTimeout" /> 同时发生目标清理异常与超时回调异常时合并为 <see cref="AggregateException" />。</summary>
+    [Test]
+    public void TryWithTimeout_Cleanup_And_Callback_Exceptions_Should_Aggregate()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+
+        var parent = scheduler.Run(
+            ctx => ctx.TryWithTimeout(
+                new DisposeThrowingEnumerator("cleanup boom"),
+                0.1,
+                onTimeout: static () => throw new InvalidOperationException("callback boom")),
+            childFailurePolicy: CoroutineFailurePolicy.Supervisor);
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.1, 0.1);
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
+        Assert.That(scheduler.TryGetResult(parent, out var result), Is.True);
+        Assert.That(result.Status, Is.EqualTo(CoroutineCompletionStatus.Faulted));
+        Assert.That(result.Exception, Is.InstanceOf<AggregateException>());
+        var aggregate = (AggregateException)result.Exception!;
+        Assert.That(aggregate.InnerExceptions.Select(e => e.Message), Is.EquivalentTo(["cleanup boom", "callback boom"]));
+    }
+
+    /// <summary>验证 <see cref="WaitForEvent{TEvent}" /> 拒绝重复挂载第二个唤醒回调，且 <see cref="CoroutineScheduler.HasStageWork" /> 按阶段精确报告。</summary>
+    [Test]
+    public void WaitForEvent_Should_Reject_Duplicate_Registration_And_Isolate_StageWork()
+    {
+        var bus = new ManualEventBus();
+        using var scheduler = new CoroutineScheduler(
+            new FakeTimeSource(),
+            supportedStages: [CoroutineExecutionStage.Update, CoroutineExecutionStage.Deferred]);
+        var wait = new WaitForEvent<string>(bus);
+        var wakeInterface = (IPushWakeYieldInstruction)wait;
+        Assert.That(wakeInterface.TryRegisterWake(static _ => { }, state: null), Is.True);
+        Assert.That(wakeInterface.TryRegisterWake(static _ => { }, state: null), Is.False);
+        wakeInterface.ClearWake();
+
+        IEnumerator<IYieldInstruction> DeferredWaiter()
+        {
+            yield return CoroutineYield.SwitchToDeferred;
+            yield return wait;
+        }
+
+        scheduler.Run(DeferredWaiter());
+        scheduler.Update(CoroutineExecutionStage.Deferred, 0.016, 0.016);
+        Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Update), Is.False);
+        Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Deferred), Is.False);
+
+        bus.Publish("ping");
+        Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Update), Is.False);
+        Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Deferred), Is.True);
+    }
+
+    private static IEnumerator<IYieldInstruction> WaitOneFrameWithFinally(Action onDispose)
+    {
+        try
+        {
+            yield return new WaitOneFrame();
+        }
+        finally
+        {
+            onDispose();
+        }
+    }
+
     private static IEnumerator<IYieldInstruction> ImmediateComplete()
     {
         yield break;
@@ -495,8 +663,39 @@ public sealed class CoroutineOptionalFeaturesTests
         throw new InvalidOperationException("race winner fault");
     }
 
+    private sealed class DisposeThrowingEnumerator(string message) : IEnumerator<IYieldInstruction>
+    {
+        private bool _yielded;
+
+        public IYieldInstruction Current => new Delay(10.0);
+
+        object IEnumerator.Current => Current;
+
+        public bool MoveNext()
+        {
+            if (_yielded)
+            {
+                return false;
+            }
+
+            _yielded = true;
+            return true;
+        }
+
+        public void Reset()
+        {
+        }
+
+        public void Dispose() => throw new InvalidOperationException(message);
+    }
+
     private sealed class TrackingEnumerator : IEnumerator<IYieldInstruction>
     {
+        public bool MoveNextCalled
+        {
+            get; private set;
+        }
+
         public bool Disposed
         {
             get; private set;
@@ -506,7 +705,11 @@ public sealed class CoroutineOptionalFeaturesTests
 
         object IEnumerator.Current => Current;
 
-        public bool MoveNext() => false;
+        public bool MoveNext()
+        {
+            MoveNextCalled = true;
+            return false;
+        }
 
         public void Reset()
         {

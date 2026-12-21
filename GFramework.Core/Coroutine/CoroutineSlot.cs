@@ -60,6 +60,8 @@ internal sealed class CoroutineSlot
     internal int PushWakeVersion;
     /// <summary>The stage counter that owns the current parked push wait.</summary>
     internal CoroutineExecutionStage PushWaitStage;
+    /// <summary>Optional race group notified immediately upon child finalization to cancel siblings.</summary>
+    internal CoroutineRaceGroup? RaceGroup;
     /// <summary>Termination deferred until executing code unwinds.</summary>
     internal CoroutineResult? PendingResult;
     /// <summary>Child failure behavior, independent of the container's peer policy.</summary>
@@ -198,6 +200,7 @@ internal sealed class CoroutineSlot
         TimerRemainingSeconds = 0;
         PushWakeVersion = unchecked(PushWakeVersion + 1);
         PushWaitStage = default;
+        RaceGroup = null;
         PendingResult = null;
         ChildFailurePolicy = CoroutineFailurePolicy.FailFast;
         Tag = null;
