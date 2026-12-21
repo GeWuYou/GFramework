@@ -51,6 +51,22 @@ internal sealed class CoroutineRaceGroup(CoroutineScheduler scheduler)
         => _killedByRace != null && index >= 0 && index < _killedByRace.Count && _killedByRace[index];
 
     /// <summary>
+    ///     查询指定句柄是否由本竞速组在胜者终结时主动取消。
+    /// </summary>
+    /// <param name="handle">要检查的子协程句柄。</param>
+    /// <returns>若曾由本竞速组调用 <c>Kill</c> 则返回 <see langword="true" />。</returns>
+    internal bool WasKilledByRace(CoroutineHandle handle)
+    {
+        if (_killedByRace == null)
+        {
+            return false;
+        }
+
+        var index = _handles.IndexOf(handle);
+        return index >= 0 && index < _killedByRace.Count && _killedByRace[index];
+    }
+
+    /// <summary>
     ///     由调度器在子协程终结时调用；首个到达者锁定胜者并立即取消其余仍存活的兄弟句柄。
     /// </summary>
     /// <param name="handle">刚刚终结的子协程句柄。</param>

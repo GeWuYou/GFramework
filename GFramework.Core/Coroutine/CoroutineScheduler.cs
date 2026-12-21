@@ -301,7 +301,9 @@ public sealed partial class CoroutineScheduler : IDisposable
         }
 
         if (_liveParkedTimerCounts[stageIndex] > 0
-            || (_liveParkedPushWaitCounts[stageIndex] > 0 && !_pendingPushWakes.IsEmpty))
+            || (_liveParkedPushWaitCounts[stageIndex] > 0 && !_pendingPushWakes.IsEmpty)
+            || !_pendingKills.IsEmpty
+            || !_pendingAsyncCancels.IsEmpty)
         {
             return true;
         }

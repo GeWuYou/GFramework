@@ -80,14 +80,21 @@ public sealed class TimeProviderTimeSourceTests
         }
     }
 
+    /// <summary>可手工推进或回拨的单调时钟桩实现。</summary>
+    /// <param name="frequency">时间戳每秒刻度数。</param>
+    /// <param name="initialTimestamp">初始时间戳值。</param>
     private sealed class StubTimeProvider(long frequency, long initialTimestamp) : TimeProvider
     {
         private long _timestamp = initialTimestamp;
 
+        /// <inheritdoc />
         public override long TimestampFrequency => frequency;
 
+        /// <inheritdoc />
         public override long GetTimestamp() => _timestamp;
 
+        /// <summary>将当前时间戳前进或回拨指定刻度数。</summary>
+        /// <param name="ticks">增量刻度数（可为负以模拟时钟回拨）。</param>
         public void Advance(long ticks) => _timestamp += ticks;
     }
 }

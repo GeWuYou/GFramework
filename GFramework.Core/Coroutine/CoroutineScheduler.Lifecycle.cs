@@ -149,7 +149,9 @@ public sealed partial class CoroutineScheduler
         RecordOutcome(slot, result);
         DeliverWaiters(slot, result);
         raceGroup?.NotifyChildCompleted(handle, result);
-        CompleteParent(slot, result);
+        // 已被竞速组主动取消的败者清理异常交由竞速/超时枚举器按契约合并，避免 FailFast 跳过 onTimeout 或丢失 TimeoutException。
+        var deferRaceCleanupFailure = raceGroup?.WasKilledByRace(handle) == true;
+        CompleteParent(slot, result, deferRaceCleanupFailure);
         if (result.Status == CoroutineCompletionStatus.Faulted && !slot.Parent.IsValid)
         {
             slot.Scope.OnFailure();
@@ -373,7 +375,7 @@ public sealed partial class CoroutineScheduler
         waiters.Clear();
     }
 
-    private void CompleteParent(CoroutineSlot child, CoroutineResult result)
+    private void CompleteParent(CoroutineSlot child, CoroutineResult result, bool deferRaceCleanupFailure = false)
     {
         if (!TryGetSlot(child.Parent, out var parent))
         {
@@ -384,7 +386,9 @@ public sealed partial class CoroutineScheduler
         {
             RequestTermination(parent, result.Status == CoroutineCompletionStatus.Faulted ? result : terminating);
         }
-        else if (result.Status == CoroutineCompletionStatus.Faulted && parent.ChildFailurePolicy == CoroutineFailurePolicy.FailFast)
+        else if (result.Status == CoroutineCompletionStatus.Faulted
+            && parent.ChildFailurePolicy == CoroutineFailurePolicy.FailFast
+            && !deferRaceCleanupFailure)
         {
             RequestTermination(parent, result);
         }

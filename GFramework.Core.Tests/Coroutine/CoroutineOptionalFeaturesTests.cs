@@ -663,14 +663,96 @@ public sealed class CoroutineOptionalFeaturesTests
         throw new InvalidOperationException("race winner fault");
     }
 
+    /// <summary>验证默认 <c>FailFast</c> 策略下超时取消目标抛出清理异常时，<c>TryWithTimeout</c> 仍调用回调且 <c>WithTimeout</c> 保留 <see cref="TimeoutException" />。</summary>
+    [Test]
+    public void Timeout_With_DisposeThrowingTarget_Under_FailFast_Should_Invoke_Callback_And_Preserve_TimeoutException()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        var callbackInvoked = false;
+
+        var tryParent = scheduler.Run(ctx => ctx.TryWithTimeout(
+            new DisposeThrowingEnumerator("try cleanup boom"),
+            0.01,
+            onTimeout: () => callbackInvoked = true));
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.01, 0.01);
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(callbackInvoked, Is.True);
+            Assert.That(scheduler.TryGetResult(tryParent, out var tryResult), Is.True);
+            Assert.That(tryResult.Status, Is.EqualTo(CoroutineCompletionStatus.Faulted));
+            Assert.That(tryResult.Exception, Is.InstanceOf<InvalidOperationException>());
+            Assert.That(tryResult.Exception!.Message, Is.EqualTo("try cleanup boom"));
+        });
+
+        var withParent = scheduler.Run(ctx => ctx.WithTimeout(
+            new DisposeThrowingEnumerator("with cleanup boom"),
+            0.01));
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.01, 0.01);
+        scheduler.Update(CoroutineExecutionStage.Update, 0.0, 0.0);
+        Assert.That(scheduler.TryGetResult(withParent, out var withResult), Is.True);
+        Assert.That(withResult.Status, Is.EqualTo(CoroutineCompletionStatus.Faulted));
+        Assert.That(withResult.Exception, Is.InstanceOf<AggregateException>());
+        var aggregate = (AggregateException)withResult.Exception!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(aggregate.InnerExceptions.Any(e => e is TimeoutException), Is.True);
+            Assert.That(aggregate.InnerExceptions.Any(e => e is InvalidOperationException && string.Equals(e.Message, "with cleanup boom", StringComparison.Ordinal)), Is.True);
+        });
+    }
+
+    /// <summary>验证在 <c>Deferred</c> 阶段停泊于 <see cref="WaitForEvent{TEvent}" /> 的协程收到跨线程取消后，<see cref="CoroutineScheduler.HasStageWork" /> 返回 <see langword="true" /> 并在推进后释放订阅。</summary>
+    [Test]
+    public void WaitForEvent_CrossThreadCancel_On_Deferred_Stage_Should_Report_StageWork_And_Release_Subscription()
+    {
+        var bus = new ManualEventBus();
+        using var cts = new CancellationTokenSource();
+        using var scheduler = new CoroutineScheduler(
+            new FakeTimeSource(),
+            supportedStages: [CoroutineExecutionStage.Update, CoroutineExecutionStage.Deferred]);
+
+        IEnumerator<IYieldInstruction> DeferredWaiter()
+        {
+            yield return CoroutineYield.SwitchToDeferred;
+            yield return new WaitForEvent<string>(bus);
+        }
+
+        var handle = scheduler.Run(DeferredWaiter(), cancellationToken: cts.Token);
+        scheduler.Update(CoroutineExecutionStage.Deferred, 0.016, 0.016);
+        Assert.Multiple(() =>
+        {
+            Assert.That(scheduler.IsCoroutineAlive(handle), Is.True);
+            Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Deferred), Is.False);
+            Assert.That(bus.SubscriberCount, Is.EqualTo(1));
+        });
+
+        Task.Run(() => cts.CancelAsync(), CancellationToken.None).GetAwaiter().GetResult();
+        Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Deferred), Is.True);
+
+        scheduler.Update(CoroutineExecutionStage.Deferred, 0.016, 0.016);
+        Assert.Multiple(() =>
+        {
+            Assert.That(scheduler.IsCoroutineAlive(handle), Is.False);
+            Assert.That(bus.SubscriberCount, Is.Zero);
+            Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Deferred), Is.False);
+        });
+    }
+
+    /// <summary>在首次 <see cref="MoveNext" /> 让出长延迟，并在 <see cref="Dispose" /> 时抛出异常的测试枚举器。</summary>
+    /// <param name="message">释放时抛出异常的消息文本。</param>
     private sealed class DisposeThrowingEnumerator(string message) : IEnumerator<IYieldInstruction>
     {
         private bool _yielded;
 
+        /// <inheritdoc />
         public IYieldInstruction Current => new Delay(10.0);
 
+        /// <inheritdoc />
         object IEnumerator.Current => Current;
 
+        /// <inheritdoc />
         public bool MoveNext()
         {
             if (_yielded)
@@ -682,42 +764,53 @@ public sealed class CoroutineOptionalFeaturesTests
             return true;
         }
 
+        /// <inheritdoc />
         public void Reset()
         {
         }
 
+        /// <inheritdoc />
         public void Dispose() => throw new InvalidOperationException(message);
     }
 
+    /// <summary>记录 <see cref="MoveNext" /> 与 <see cref="Dispose" /> 调用情况的立即结束测试枚举器。</summary>
     private sealed class TrackingEnumerator : IEnumerator<IYieldInstruction>
     {
+        /// <summary>获取是否曾调用过 <see cref="MoveNext" />。</summary>
         public bool MoveNextCalled
         {
             get; private set;
         }
 
+        /// <summary>获取是否曾调用过 <see cref="Dispose" />。</summary>
         public bool Disposed
         {
             get; private set;
         }
 
+        /// <inheritdoc />
         public IYieldInstruction Current => null!;
 
+        /// <inheritdoc />
         object IEnumerator.Current => Current;
 
+        /// <inheritdoc />
         public bool MoveNext()
         {
             MoveNextCalled = true;
             return false;
         }
 
+        /// <inheritdoc />
         public void Reset()
         {
         }
 
+        /// <inheritdoc />
         public void Dispose() => Disposed = true;
     }
 
+    /// <summary>用于单测推模式唤醒与取消清理的最小同步事件总线实现。</summary>
     private sealed class ManualEventBus : IEventBus
     {
 #if NET9_0_OR_GREATER
@@ -727,6 +820,7 @@ public sealed class CoroutineOptionalFeaturesTests
 #endif
         private readonly List<Delegate> _handlers = [];
 
+        /// <summary>获取当前活跃订阅者数量。</summary>
         public int SubscriberCount
         {
             get
@@ -738,6 +832,7 @@ public sealed class CoroutineOptionalFeaturesTests
             }
         }
 
+        /// <inheritdoc />
         public void Publish<T>(T value, EventPropagation propagation = EventPropagation.All)
         {
             Delegate[] snapshot;
@@ -755,6 +850,7 @@ public sealed class CoroutineOptionalFeaturesTests
             }
         }
 
+        /// <inheritdoc />
         public IDisposable Subscribe<T>(Action<T> handler, int priority = 0)
         {
             lock (_sync)
@@ -771,13 +867,17 @@ public sealed class CoroutineOptionalFeaturesTests
             });
         }
 
+        /// <inheritdoc />
         public IDisposable SubscribeWithContext<T>(Action<EventContext<T>> handler, int priority = 0)
             => throw new NotSupportedException();
 
+        /// <summary>幂等的订阅注销令牌。</summary>
+        /// <param name="dispose">首次释放时执行的注销回调。</param>
         private sealed class Unregister(Action dispose) : IDisposable
         {
             private Action? _dispose = dispose;
 
+            /// <inheritdoc />
             public void Dispose() => Interlocked.Exchange(ref _dispose, value: null)?.Invoke();
         }
     }
