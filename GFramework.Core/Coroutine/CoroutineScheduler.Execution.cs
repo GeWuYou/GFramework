@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine.Instructions;
@@ -9,6 +10,11 @@ namespace GFramework.Core.Coroutine;
 
 public sealed partial class CoroutineScheduler
 {
+    private static readonly Action<object?> PendingKillCallback = static state =>
+    {
+        var pending = (PendingKillState)state!;
+        pending.Queue.Enqueue(pending.Handle);
+    };
     /// <summary>Advances the configured default time sources and default phase.</summary>
     public void Update()
     {
@@ -50,31 +56,20 @@ public sealed partial class CoroutineScheduler
         {
             DeltaTime = deltaTime;
             RealtimeDeltaTime = realtimeDeltaTime;
+            _clocks[(int)stage].Advance(deltaTime, realtimeDeltaTime, isPaused);
             while (_pendingKills.TryDequeue(out var handle))
             {
                 Kill(handle);
             }
-            // Snapshot identities rather than list nodes: callbacks can remove/reuse slots or move phases.
-            _updateSnapshot.Clear();
-            for (var priority = 4; priority >= 0; priority--)
-            {
-                for (var node = _queues[(int)stage, priority].First; node != null; node = node.Next)
-                {
-                    _updateSnapshot.Add(node.Value.Handle);
-                }
-            }
-            foreach (var handle in _updateSnapshot)
-            {
-                if (!TryGetSlot(handle, out var slot) || slot.Stage != stage || IsPaused(slot)
-                    || (isPaused && !slot.IgnorePause))
-                {
-                    continue;
-                }
-                AdvanceSlot(slot, initial: false);
-            }
+            DrainPendingAsyncCancels();
+            DrainExpiredTimers(stage, isPaused);
+            AdvanceScheduledSnapshot(stage, isPaused);
+            AdvanceAsyncWaiters(stage, isPaused);
         }
         finally
         {
+            _wokenWaiters.Clear();
+            _inUpdateLoop = false;
             _updateSnapshot.Clear();
             _updating = false;
             if (_statistics is { } statistics)
@@ -83,6 +78,47 @@ public sealed partial class CoroutineScheduler
             }
             RefreshStatistics();
         }
+    }
+
+    private void AdvanceScheduledSnapshot(CoroutineExecutionStage stage, bool isPaused)
+    {
+        // Snapshot identities rather than intrusive nodes: callbacks can remove/reuse slots or move phases.
+        _updateSnapshot.Clear();
+        var stageIndex = (int)stage;
+        for (var priority = 4; priority >= 0; priority--)
+        {
+            for (var node = _queues[stageIndex, priority].Head; node != null; node = node.Next)
+            {
+                _updateSnapshot.Add(node.Handle);
+            }
+        }
+
+        _currentUpdateStage = stage;
+        _wokenWaiters.Clear();
+        _inUpdateLoop = true;
+        foreach (var handle in _updateSnapshot)
+        {
+            AdvanceHandleIfRunnable(handle, stage, isPaused);
+        }
+
+        for (var i = 0; i < _wokenWaiters.Count; i++)
+        {
+            AdvanceHandleIfRunnable(_wokenWaiters[i], stage, isPaused);
+        }
+
+        _wokenWaiters.Clear();
+        _inUpdateLoop = false;
+    }
+
+    private void AdvanceHandleIfRunnable(CoroutineHandle handle, CoroutineExecutionStage stage, bool isPaused)
+    {
+        if (!TryGetSlot(handle, out var slot) || slot.Stage != stage || IsPaused(slot)
+            || (isPaused && !slot.IgnorePause))
+        {
+            return;
+        }
+
+        AdvanceSlot(slot, initial: false);
     }
 
     /// <summary>Creates and registers a generation before running factory or iterator code.</summary>
@@ -105,34 +141,24 @@ public sealed partial class CoroutineScheduler
         var actualStage = ValidateStartOptions(priority, stage, childFailurePolicy);
         var index = AllocateSlot();
         var handle = new CoroutineHandle(SchedulerId, index, _generations[index]);
-        var slot = new CoroutineSlot
-        {
-            Handle = handle,
-            Scope = scope,
-            Parent = parent,
-            Enumerator = coroutine,
-            Stage = actualStage,
-            Priority = priority,
-            IgnorePause = ignorePause,
-            Tag = tag,
-            Group = group,
-            CancellationToken = cancellationToken,
-            StartedTimestamp = Stopwatch.GetTimestamp(),
-            ChildFailurePolicy = childFailurePolicy,
-        };
+        var slot = RentSlot(handle, scope, parent, coroutine, actualStage, priority, ignorePause, tag, group,
+            cancellationToken, childFailurePolicy);
         try
         {
             scope.Register(handle);
         }
         catch
         {
+            ReturnSlotToPool(slot);
             _freeSlots.Push(index);
             throw;
         }
         RegisterActiveSlot(slot, resultSource);
         if (cancellationToken.CanBeCanceled)
         {
-            slot.CancellationRegistration = cancellationToken.Register(() => _pendingKills.Enqueue(handle));
+            slot.CancellationRegistration = cancellationToken.Register(
+                PendingKillCallback,
+                new PendingKillState(_pendingKills, handle));
         }
         InitializeFactory(slot, factory);
         BindCoroutineCancellation(slot);
@@ -147,6 +173,36 @@ public sealed partial class CoroutineScheduler
         }
         RefreshStatistics();
         return handle;
+    }
+
+    private CoroutineSlot RentSlot(CoroutineHandle handle, CoroutineScope scope, CoroutineHandle parent,
+        IEnumerator<IYieldInstruction>? coroutine, CoroutineExecutionStage stage, CoroutinePriority priority,
+        bool ignorePause, string? tag, string? group, CancellationToken cancellationToken,
+        CoroutineFailurePolicy childFailurePolicy)
+    {
+        var slot = _slotPool.TryPop(out var pooled) ? pooled : new CoroutineSlot();
+        slot.Handle = handle;
+        slot.Scope = scope;
+        slot.Parent = parent;
+        slot.Enumerator = coroutine;
+        slot.Stage = stage;
+        slot.Priority = priority;
+        slot.IgnorePause = ignorePause;
+        slot.Tag = tag;
+        slot.Group = group;
+        slot.CancellationToken = cancellationToken;
+        slot.StartedTimestamp = Stopwatch.GetTimestamp();
+        slot.ChildFailurePolicy = childFailurePolicy;
+        return slot;
+    }
+
+    private void ReturnSlotToPool(CoroutineSlot slot)
+    {
+        slot.Reset();
+        if (_slotPool.Count < SlotPoolLimit)
+        {
+            _slotPool.Push(slot);
+        }
     }
 
     /// <summary>Validates launch options before reserving any task identity or ownership.</summary>
@@ -174,9 +230,14 @@ public sealed partial class CoroutineScheduler
         }
         if (TryGetSlot(slot.Parent, out var parentSlot))
         {
-            parentSlot.Children.Add(slot.Handle);
+            (parentSlot.Children ??= []).Add(slot.Handle);
         }
-        slot.QueueNode = _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot);
+        var stageIndex = (int)slot.Stage;
+        _stageCounts[stageIndex]++;
+        _stagePauseCounts[stageIndex, slot.IgnorePause ? 1 : 0]++;
+        AddToIndex(ref _tagIndex, slot.Tag, slot.Handle);
+        AddToIndex(ref _groupIndex, slot.Group, slot.Handle);
+        _queues[stageIndex, (int)slot.Priority].AddLast(slot);
         _statistics?.RecordStart(slot.Priority, slot.Tag);
     }
 
@@ -300,7 +361,9 @@ public sealed partial class CoroutineScheduler
         {
             return;
         }
-        var registration = cancellationToken.Register(() => _pendingKills.Enqueue(handle));
+        var registration = cancellationToken.Register(
+            PendingKillCallback,
+            new PendingKillState(_pendingKills, handle));
         (slot.AdditionalCancellationRegistrations ??= []).Add(registration);
         (slot.AdditionalCancellationTokens ??= []).Add(cancellationToken);
         if (cancellationToken.IsCancellationRequested)
@@ -389,7 +452,7 @@ public sealed partial class CoroutineScheduler
         {
             CancelIfRequested(slot);
             slot.BodyCompleted = true;
-            if (slot.Children.Count == 0 && slot.PendingResult == null)
+            if ((slot.Children == null || slot.Children.Count == 0) && slot.PendingResult == null)
             {
                 slot.PendingResult = new CoroutineResult(CoroutineCompletionStatus.Completed);
             }
@@ -438,7 +501,7 @@ public sealed partial class CoroutineScheduler
         if (instruction is WaitForCoroutine child)
         {
             // 该子枚举器从未启动，仍须履行已经交出的资源所有权。
-            slot.PendingResult = CleanupResource(slot.PendingResult.Value, child.Coroutine.Dispose);
+            slot.PendingResult = TryDisposeEnumerator(slot.PendingResult.Value, child.Coroutine);
         }
     }
 
@@ -495,10 +558,23 @@ public sealed partial class CoroutineScheduler
                 EnsureSupportedStage(phase.Stage);
                 if (slot.Stage != phase.Stage)
                 {
-                    _queues[(int)slot.Stage, (int)slot.Priority].Remove(slot.QueueNode!);
+                    var oldStage = (int)slot.Stage;
+                    var newStage = (int)phase.Stage;
+                    var pauseIndex = slot.IgnorePause ? 1 : 0;
+                    _queues[oldStage, (int)slot.Priority].Remove(slot);
+                    _stageCounts[oldStage]--;
+                    _stagePauseCounts[oldStage, pauseIndex]--;
                     slot.Stage = phase.Stage;
-                    _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot.QueueNode!);
+                    _stageCounts[newStage]++;
+                    _stagePauseCounts[newStage, pauseIndex]++;
+                    _queues[newStage, (int)slot.Priority].AddLast(slot);
                 }
+                break;
+            case Delay delay:
+                ParkTimer(slot, delay.RemainingSeconds, realtime: false);
+                break;
+            case WaitForSecondsRealtime realtimeWait:
+                ParkTimer(slot, realtimeWait.RemainingSeconds, realtime: true);
                 break;
             case WaitForCoroutine child:
                 // The parent owns the child before child prewarming, including immediate completion/failure.
@@ -507,7 +583,9 @@ public sealed partial class CoroutineScheduler
                 if (TryGetSlot(handle, out var target))
                 {
                     slot.WaitTarget = handle;
-                    target.Waiters.Add(slot.Handle);
+                    (target.Waiters ??= []).Add(slot.Handle);
+                    slot.ParkedOnWaiter = true;
+                    _queues[(int)slot.Stage, (int)slot.Priority].Remove(slot);
                 }
                 else
                 {
@@ -520,6 +598,177 @@ public sealed partial class CoroutineScheduler
         }
     }
 
+    private void ParkTimer(CoroutineSlot slot, double remainingSeconds, bool realtime)
+    {
+        var remaining = Math.Max(0, remainingSeconds);
+        var stage = slot.Stage;
+        var ignorePause = slot.IgnorePause;
+        slot.TimerVersion = unchecked(slot.TimerVersion + 1);
+        slot.HasParkedTimer = true;
+        slot.TimerStage = stage;
+        slot.TimerRealtime = realtime;
+        slot.TimerIgnorePause = ignorePause;
+        slot.TimerRemainingSeconds = remaining;
+        _queues[(int)stage, (int)slot.Priority].Remove(slot);
+
+        if (IsPaused(slot))
+        {
+            slot.TimerSuspended = true;
+            slot.TimerWakeTime = 0;
+            return;
+        }
+
+        slot.TimerSuspended = false;
+        slot.TimerQueued = true;
+        var stageIndex = (int)stage;
+        var clockIndex = GetClockIndex(realtime, ignorePause);
+        var wakeTime = _clocks[stageIndex].GetClock(realtime, ignorePause) + remaining;
+        slot.TimerWakeTime = wakeTime;
+        _liveParkedTimerCounts[stageIndex]++;
+        _timerQueues[stageIndex, clockIndex].Enqueue(new TimerEntry(slot.Handle, slot.TimerVersion), wakeTime);
+    }
+
+    private void DrainExpiredTimers(CoroutineExecutionStage stage, bool isPaused)
+    {
+        var stageIndex = (int)stage;
+        var clocks = _clocks[stageIndex];
+        DrainTimerHeap(stage, stageIndex, clockIndex: 1, clocks.ScaledIgnorePauseTime, isPaused);
+        DrainTimerHeap(stage, stageIndex, clockIndex: 3, clocks.RealtimeIgnorePauseTime, isPaused);
+        if (!isPaused)
+        {
+            DrainTimerHeap(stage, stageIndex, clockIndex: 0, clocks.ScaledGameTime, isPaused: false);
+            DrainTimerHeap(stage, stageIndex, clockIndex: 2, clocks.RealtimeGameTime, isPaused: false);
+        }
+    }
+
+    private void DrainTimerHeap(CoroutineExecutionStage stage, int stageIndex, int clockIndex, double now, bool isPaused)
+    {
+        var heap = _timerQueues[stageIndex, clockIndex];
+        while (heap.TryPeek(out var entry, out var wakeTime) && wakeTime <= now)
+        {
+            heap.Dequeue();
+            if (!TryGetSlot(entry.Handle, out var slot)
+                || !slot.HasParkedTimer
+                || slot.TimerSuspended
+                || slot.TimerVersion != entry.TimerVersion
+                || slot.Stage != stage
+                || IsPaused(slot)
+                || (isPaused && !slot.IgnorePause))
+            {
+                continue;
+            }
+
+            if (slot.TimerQueued)
+            {
+                slot.TimerQueued = false;
+                _liveParkedTimerCounts[stageIndex]--;
+            }
+            slot.HasParkedTimer = false;
+            slot.TimerVersion = unchecked(slot.TimerVersion + 1);
+            switch (slot.Waiting)
+            {
+                case Delay delay:
+                    delay.CompleteTimer();
+                    break;
+                case WaitForSecondsRealtime realtimeWait:
+                    realtimeWait.CompleteTimer();
+                    break;
+            }
+
+            _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot);
+        }
+    }
+
+    private void SuspendDescendantTimers(CoroutineSlot root)
+    {
+        SuspendSingleTimer(root);
+        if (root.Children is not { Count: > 0 })
+        {
+            return;
+        }
+
+        var stack = new Stack<CoroutineHandle>(root.Children);
+        while (stack.TryPop(out var handle))
+        {
+            if (!TryGetSlot(handle, out var descendant))
+            {
+                continue;
+            }
+
+            SuspendSingleTimer(descendant);
+            if (descendant.Children is { Count: > 0 } children)
+            {
+                foreach (var child in children)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+    }
+
+    private void SuspendSingleTimer(CoroutineSlot slot)
+    {
+        if (!slot.HasParkedTimer || slot.TimerSuspended)
+        {
+            return;
+        }
+
+        var now = _clocks[(int)slot.TimerStage].GetClock(slot.TimerRealtime, slot.TimerIgnorePause);
+        slot.TimerRemainingSeconds = Math.Max(0, slot.TimerWakeTime - now);
+        if (slot.TimerQueued)
+        {
+            slot.TimerQueued = false;
+            _liveParkedTimerCounts[(int)slot.TimerStage]--;
+        }
+        slot.TimerSuspended = true;
+        slot.TimerVersion = unchecked(slot.TimerVersion + 1);
+    }
+
+    private void ResumeDescendantTimers(CoroutineSlot root)
+    {
+        ResumeSingleTimer(root);
+        if (root.Children is not { Count: > 0 })
+        {
+            return;
+        }
+
+        var stack = new Stack<CoroutineHandle>(root.Children);
+        while (stack.TryPop(out var handle))
+        {
+            if (!TryGetSlot(handle, out var descendant) || descendant.Paused)
+            {
+                continue;
+            }
+
+            ResumeSingleTimer(descendant);
+            if (descendant.Children is { Count: > 0 } children)
+            {
+                foreach (var child in children)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+    }
+
+    private void ResumeSingleTimer(CoroutineSlot slot)
+    {
+        if (!slot.HasParkedTimer || !slot.TimerSuspended || IsPaused(slot))
+        {
+            return;
+        }
+
+        var stageIndex = (int)slot.TimerStage;
+        var clockIndex = GetClockIndex(slot.TimerRealtime, slot.TimerIgnorePause);
+        var wakeTime = _clocks[stageIndex].GetClock(slot.TimerRealtime, slot.TimerIgnorePause) + slot.TimerRemainingSeconds;
+        slot.TimerWakeTime = wakeTime;
+        slot.TimerSuspended = false;
+        slot.TimerQueued = true;
+        slot.TimerVersion = unchecked(slot.TimerVersion + 1);
+        _liveParkedTimerCounts[stageIndex]++;
+        _timerQueues[stageIndex, clockIndex].Enqueue(new TimerEntry(slot.Handle, slot.TimerVersion), wakeTime);
+    }
+
     private void InstallJoin(CoroutineSlot slot, JoinCoroutine join)
     {
         ValidateJoin(slot, join);
@@ -530,12 +779,20 @@ public sealed partial class CoroutineScheduler
         if (TryGetSlot(join.Handle, out var target))
         {
             slot.WaitTarget = join.Handle;
-            target.Waiters.Add(slot.Handle);
+            (target.Waiters ??= []).Add(slot.Handle);
+            slot.ParkedOnWaiter = true;
+            _queues[(int)slot.Stage, (int)slot.Priority].Remove(slot);
         }
         else
         {
             join.Complete(_results.GetValueOrDefault(join.Handle));
         }
+    }
+
+    private sealed class PendingKillState(ConcurrentQueue<CoroutineHandle> queue, CoroutineHandle handle)
+    {
+        internal readonly ConcurrentQueue<CoroutineHandle> Queue = queue;
+        internal readonly CoroutineHandle Handle = handle;
     }
 
     private void ValidateJoin(CoroutineSlot slot, JoinCoroutine join)
@@ -568,11 +825,14 @@ public sealed partial class CoroutineScheduler
         {
             return true;
         }
-        foreach (var child in slot.Children)
+        if (slot.Children != null)
         {
-            if (DependsOn(child, sought, visited))
+            foreach (var child in slot.Children)
             {
-                return true;
+                if (DependsOn(child, sought, visited))
+                {
+                    return true;
+                }
             }
         }
         return false;

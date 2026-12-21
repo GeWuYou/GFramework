@@ -17,6 +17,19 @@ public sealed class Delay(double seconds) : IYieldInstruction
     private double _remaining = Math.Max(0, seconds);
 
     /// <summary>
+    ///     获取当前剩余等待秒数，供调度器将定时器压入最小堆。
+    /// </summary>
+    internal double RemainingSeconds => _remaining;
+
+    /// <summary>
+    ///     由调度器在最小堆定时到期时直接标记完成。
+    /// </summary>
+    internal void CompleteTimer()
+    {
+        _remaining = 0;
+    }
+
+    /// <summary>
     ///     更新延迟计时器
     /// </summary>
     /// <param name="deltaTime">时间增量</param>

@@ -17,6 +17,8 @@ namespace GFramework.Godot.Coroutine;
 public partial class Timing : Node
 {
     private static readonly Dictionary<long, WeakReference<Timing>> ActiveInstances = [];
+    // Lazily constructed on the first live _Process tick because unit tests load Timing without the Godot native runtime.
+    private static StringName? _processDeferredMethodName;
     private static readonly CoroutineExecutionStage[] SupportedStages =
         [CoroutineExecutionStage.Update, CoroutineExecutionStage.FixedUpdate, CoroutineExecutionStage.Deferred];
     private static Timing? _instance;
@@ -93,10 +95,10 @@ public partial class Timing : Node
     {
         _processDelta = delta;
         AdvanceStage(CoroutineExecutionStage.Update, delta, _processRealtime, GetTree().Paused);
-        if (!_deferredPending)
+        if (!_deferredPending && _scheduler is { } scheduler && scheduler.HasStageWork(CoroutineExecutionStage.Deferred))
         {
             _deferredPending = true;
-            CallDeferred(nameof(ProcessDeferred));
+            CallDeferred(_processDeferredMethodName ??= new StringName(nameof(ProcessDeferred)));
         }
     }
 
@@ -115,6 +117,68 @@ public partial class Timing : Node
 
     /// <summary>Initializes the default host before its first business operation.</summary>
     public static void Prewarm() => _ = Instance;
+
+    /// <summary>
+    ///     异步等待默认宿主指定阶段的下一帧，稳态复用池化等待源而不分配协程枚举器。
+    /// </summary>
+    /// <param name="segment">目标引擎阶段与暂停策略。</param>
+    /// <param name="ct">可选取消令牌。</param>
+    /// <returns>在目标阶段下一帧完成的 <see cref="ValueTask" />。</returns>
+    public static ValueTask WaitNextFrameAsync(Segment segment = Segment.Process, CancellationToken ct = default)
+        => Instance.WaitNextFrameOnInstanceAsync(segment, ct);
+
+    /// <summary>
+    ///     异步等待默认宿主指定阶段经过给定帧数。
+    /// </summary>
+    /// <param name="frames">需要等待的帧数；为 0 时立即完成。</param>
+    /// <param name="segment">目标引擎阶段与暂停策略。</param>
+    /// <param name="ct">可选取消令牌。</param>
+    /// <returns>在指定帧数推进完成后完成的 <see cref="ValueTask" />。</returns>
+    public static ValueTask WaitFramesAsync(int frames, Segment segment = Segment.Process, CancellationToken ct = default)
+        => Instance.WaitFramesOnInstanceAsync(frames, segment, ct);
+
+    /// <summary>
+    ///     异步等待默认宿主指定阶段的缩放或真实时间延迟。
+    /// </summary>
+    /// <param name="seconds">需要等待的秒数。</param>
+    /// <param name="segment">目标引擎阶段与暂停策略。</param>
+    /// <param name="realtime">为 <see langword="true" /> 时使用真实经过时间。</param>
+    /// <param name="ct">可选取消令牌。</param>
+    /// <returns>在目标单调时钟到达后完成的 <see cref="ValueTask" />。</returns>
+    public static ValueTask DelayAsync(double seconds, Segment segment = Segment.Process, bool realtime = false,
+        CancellationToken ct = default)
+        => Instance.DelayOnInstanceAsync(seconds, segment, realtime, ct);
+
+    /// <summary>
+    ///     在当前宿主实例上异步等待指定阶段的下一帧。
+    /// </summary>
+    /// <param name="segment">目标引擎阶段与暂停策略。</param>
+    /// <param name="ct">可选取消令牌。</param>
+    /// <returns>在目标阶段下一帧完成的 <see cref="ValueTask" />。</returns>
+    public ValueTask WaitNextFrameOnInstanceAsync(Segment segment = Segment.Process, CancellationToken ct = default)
+        => Scheduler.WaitNextFrameAsync(GetStage(segment), segment == Segment.ProcessIgnorePause, ct);
+
+    /// <summary>
+    ///     在当前宿主实例上异步等待指定阶段经过给定帧数。
+    /// </summary>
+    /// <param name="frames">需要等待的帧数。</param>
+    /// <param name="segment">目标引擎阶段与暂停策略。</param>
+    /// <param name="ct">可选取消令牌。</param>
+    /// <returns>在指定帧数推进完成后完成的 <see cref="ValueTask" />。</returns>
+    public ValueTask WaitFramesOnInstanceAsync(int frames, Segment segment = Segment.Process, CancellationToken ct = default)
+        => Scheduler.WaitFramesAsync(frames, GetStage(segment), segment == Segment.ProcessIgnorePause, ct);
+
+    /// <summary>
+    ///     在当前宿主实例上异步等待指定阶段的缩放或真实时间延迟。
+    /// </summary>
+    /// <param name="seconds">需要等待的秒数。</param>
+    /// <param name="segment">目标引擎阶段与暂停策略。</param>
+    /// <param name="realtime">为 <see langword="true" /> 时使用真实经过时间。</param>
+    /// <param name="ct">可选取消令牌。</param>
+    /// <returns>在目标单调时钟到达后完成的 <see cref="ValueTask" />。</returns>
+    public ValueTask DelayOnInstanceAsync(double seconds, Segment segment = Segment.Process, bool realtime = false,
+        CancellationToken ct = default)
+        => Scheduler.DelayAsync(seconds, GetStage(segment), segment == Segment.ProcessIgnorePause, realtime, ct);
 
     /// <summary>Runs an independent game task that freezes during scene pause.</summary>
     /// <param name="coroutine">The iterator transferred to the scheduler.</param>
@@ -379,13 +443,12 @@ public partial class Timing : Node
         .Select(reference => reference.TryGetTarget(out var timing) ? timing : null)
         .Where(timing => timing?._scheduler != null).Cast<Timing>()];
 
-    /// <summary>Counts snapshots for diagnostics; it is deliberately outside the frame hot path.</summary>
+    /// <summary>Counts active tasks in O(1) without allocating diagnostic snapshots.</summary>
     /// <param name="stage">The current stage to count.</param>
     /// <param name="ignorePause">An optional pause-policy filter.</param>
     /// <returns>The matching active task count.</returns>
     private int CountCoroutines(CoroutineExecutionStage stage, bool? ignorePause = null) =>
-        _scheduler?.GetActiveSnapshots().Count(snapshot => snapshot.ExecutionStage == stage &&
-            (!ignorePause.HasValue || snapshot.IgnorePause == ignorePause.Value)) ?? 0;
+        _scheduler?.CountCoroutines(stage, ignorePause) ?? 0;
 
     /// <summary>Maps convenience segments to one scheduler's stages.</summary>
     /// <param name="segment">The starting segment.</param>

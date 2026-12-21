@@ -74,6 +74,8 @@ public partial class AbilityRunner : Node2D
 - **延迟单次回调**：节点绑定的延迟调用使用 `Timing.CallDelayed(seconds, action, cancelWith: this, Segment.Process)`；暂停期间仍需运行的独立 UI 流程使用 `Timing.RunUiCoroutine(...)`。
 - **控制与结果观测**：提供 `Timing.PauseCoroutine(handle)`、`Timing.ResumeCoroutine(handle)`、`Timing.KillCoroutine(handle)`、`Timing.KillCoroutines(tag)`、`Timing.TryGetCoroutineSnapshot(handle, out var snapshot)` 与 `await Timing.WaitForResultAsync(handle)`（若需在宿主卸载后仍读取结果，请在宿主退出前获取该任务）。
 - **启动预热**：在宿主初始化阶段调用 `Timing.Prewarm()`，提前挂载默认 `Timing` 节点。
+- **零分配 `ValueTask` 帧与信号等待**：使用 `Timing.WaitNextFrameAsync(segment, ct)`、`Timing.WaitFramesAsync(frames, segment, ct)` 与 `Timing.DelayAsync(seconds, segment, realtime, ct)` 在主线程复用池化等待源；使用 `node.GetTreeExitCancellationToken()` 获取随节点离树自动取消并释放的缓存令牌，或使用 `await node.WaitForSignalAsync(signal, ct)` 以一次性连接与自动断开语义异步等待 Godot 信号。
+- **惰性延迟派发与 O(1) 计数**：`Timing._Process` 仅在 `CoroutineExecutionStage.Deferred` 实际存在活跃、定时或异步等待工作时才调用缓存的 `CallDeferred(ProcessDeferredMethodName)`；`ProcessCoroutines`、`PhysicsCoroutines`、`DeferredCoroutines` 直接读取调度器的 `O(1)` 计数而不再分配快照。
 
 ::: warning 主线程控制约束
 `Timing` 与 `CoroutineNodeExtensions` 的所有控制方法均须在 Godot 主线程调用。传入 `RunCoroutine` 的外部 `CancellationToken` 会在宿主线程推进 tick 时安全消费。
@@ -86,6 +88,7 @@ public partial class AbilityRunner : Node2D
 | `Timing` | `GFramework.Godot.Coroutine` | Godot 主线程（`ProcessMode.Always`） | 默认单例自动挂入 `SceneTree.Root`；`_ExitTree` 时销毁调度器与全部节点作用域。 |
 | `Segment` | `GFramework.Godot.Coroutine` | 值枚举 | 指定初始阶段与暂停策略（`Process`、`ProcessIgnorePause`、`PhysicsProcess`、`DeferredProcess`）。 |
 | `CoroutineNodeExtensions` | `GFramework.Godot.Coroutine` | Godot 主线程 | 将协程与作用域绑定到节点生命周期（`RunCoroutine`、`CreateCoroutineScope`、`CancelWith`）。 |
+| `GodotCoroutineAsyncExtensions` | `GFramework.Godot.Coroutine` | Godot 主线程 | 提供节点离树取消令牌（`GetTreeExitCancellationToken`）与自动断开的池化一次性信号等待（`WaitForSignalAsync`）。 |
 
 ## 下一步
 

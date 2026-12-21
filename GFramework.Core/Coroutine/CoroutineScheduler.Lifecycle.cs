@@ -75,7 +75,7 @@ public sealed partial class CoroutineScheduler
                 {
                     CancelOwnedWork(slot);
                 }
-                if (slot.Children.Count == 0)
+                if (slot.Children == null || slot.Children.Count == 0)
                 {
                     FinalizeSlot(slot, slot.PendingResult.Value);
                 }
@@ -92,13 +92,17 @@ public sealed partial class CoroutineScheduler
         if (!slot.CancellationRequested)
         {
             slot.CancellationRequested = true;
-            slot.PendingResult = CleanupResource(slot.PendingResult!.Value, () => slot.CancellationSource?.Cancel());
+            slot.PendingResult = TryCancelSource(slot.PendingResult!.Value, slot.CancellationSource);
         }
         if (slot.ChildrenCancellationRequested)
         {
             return;
         }
         slot.ChildrenCancellationRequested = true;
+        if (slot.Children == null)
+        {
+            return;
+        }
         foreach (var child in slot.Children)
         {
             if (TryGetSlot(child, out var childSlot))
@@ -111,20 +115,28 @@ public sealed partial class CoroutineScheduler
     private void FinalizeSlot(CoroutineSlot slot, CoroutineResult result)
     {
         var handle = slot.Handle;
+        var stageIndex = (int)slot.Stage;
         // Detach first: user Dispose/cancellation/notification callbacks may recursively control this runtime.
         _slots[handle.SlotIndex] = null;
         _active.Remove(handle);
-        _queues[(int)slot.Stage, (int)slot.Priority].Remove(slot.QueueNode!);
+        _queues[stageIndex, (int)slot.Priority].Remove(slot);
+        _stageCounts[stageIndex]--;
+        _stagePauseCounts[stageIndex, slot.IgnorePause ? 1 : 0]--;
+        RemoveFromIndex(_tagIndex, slot.Tag, handle);
+        RemoveFromIndex(_groupIndex, slot.Group, handle);
+        CancelParkedTimer(slot);
+        slot.ParkedOnWaiter = false;
         slot.Scope.Unregister(handle);
         RemoveDependency(slot);
 
-        result = CleanupResource(result, () => ReleaseWait(slot));
-        result = CleanupResource(result, slot.CancellationRegistration.Dispose);
+        result = TryReleaseWait(result, slot);
+        result = TryDisposeRegistration(result, slot.CancellationRegistration);
+        slot.CancellationRegistration = default;
         if (slot.AdditionalCancellationRegistrations != null)
         {
             foreach (var registration in slot.AdditionalCancellationRegistrations)
             {
-                result = CleanupResource(result, registration.Dispose);
+                result = TryDisposeRegistration(result, registration);
             }
             slot.AdditionalCancellationRegistrations.Clear();
         }
@@ -133,12 +145,13 @@ public sealed partial class CoroutineScheduler
         slot.Enumerator = null;
         if (enumerator != null)
         {
-            result = CleanupResource(result, enumerator.Dispose);
+            result = TryDisposeEnumerator(result, enumerator);
         }
         if (slot.CancellationSource != null)
         {
-            result = CleanupResource(result, slot.CancellationSource.Dispose);
+            var cancellationSource = slot.CancellationSource;
             slot.CancellationSource = null;
+            result = TryDisposeSource(result, cancellationSource);
         }
         // Freed only after disposal: cleanup code starting a new task cannot occupy the slot being disposed.
         _freeSlots.Push(handle.SlotIndex);
@@ -149,26 +162,111 @@ public sealed partial class CoroutineScheduler
         {
             slot.Scope.OnFailure();
         }
+        slot.Reset();
+        if (_slotPool.Count < SlotPoolLimit)
+        {
+            _slotPool.Push(slot);
+        }
         RefreshStatistics();
-        NotifyOutcome(slot.Handle, result);
+        NotifyOutcome(handle, result);
     }
 
-    private static CoroutineResult CleanupResource(CoroutineResult result, Action cleanup)
+    private void CancelParkedTimer(CoroutineSlot slot)
+    {
+        if (slot.TimerQueued)
+        {
+            slot.TimerQueued = false;
+            _liveParkedTimerCounts[(int)slot.TimerStage]--;
+        }
+
+        if (!slot.HasParkedTimer)
+        {
+            return;
+        }
+
+        slot.HasParkedTimer = false;
+        slot.TimerSuspended = false;
+        slot.TimerVersion = unchecked(slot.TimerVersion + 1);
+    }
+
+    private CoroutineResult TryReleaseWait(CoroutineResult result, CoroutineSlot slot)
     {
         try
         {
-            cleanup();
+            ReleaseWait(slot);
             return result;
         }
         catch (Exception exception)
         {
-            // Cleanup failures must remain observable even when cancellation initiated termination.
-            return CombineResults(result, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
+            return CombineCleanupFailure(result, exception);
         }
     }
 
+    private static CoroutineResult TryCancelSource(CoroutineResult result, CancellationTokenSource? source)
+    {
+        if (source == null)
+        {
+            return result;
+        }
+
+        try
+        {
+            source.Cancel();
+            return result;
+        }
+        catch (Exception exception)
+        {
+            return CombineCleanupFailure(result, exception);
+        }
+    }
+
+    private static CoroutineResult TryDisposeSource(CoroutineResult result, CancellationTokenSource source)
+    {
+        try
+        {
+            source.Dispose();
+            return result;
+        }
+        catch (Exception exception)
+        {
+            return CombineCleanupFailure(result, exception);
+        }
+    }
+
+    private static CoroutineResult TryDisposeRegistration(CoroutineResult result, CancellationTokenRegistration registration)
+    {
+        try
+        {
+            registration.Dispose();
+            return result;
+        }
+        catch (Exception exception)
+        {
+            return CombineCleanupFailure(result, exception);
+        }
+    }
+
+    private static CoroutineResult TryDisposeEnumerator(CoroutineResult result, IEnumerator<IYieldInstruction> enumerator)
+    {
+        try
+        {
+            enumerator.Dispose();
+            return result;
+        }
+        catch (Exception exception)
+        {
+            return CombineCleanupFailure(result, exception);
+        }
+    }
+
+    private static CoroutineResult CombineCleanupFailure(CoroutineResult result, Exception exception)
+        // Cleanup failures must remain observable even when cancellation initiated termination.
+        => CombineResults(result, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
+
     private void ReleaseWait(CoroutineSlot slot)
     {
+        CancelParkedTimer(slot);
+        slot.ParkedOnWaiter = false;
         RemoveDependency(slot);
         var waiting = slot.Waiting;
         slot.Waiting = null;
@@ -182,7 +280,7 @@ public sealed partial class CoroutineScheduler
     {
         if (TryGetSlot(slot.WaitTarget, out var target))
         {
-            target.Waiters.Remove(slot.Handle);
+            target.Waiters?.Remove(slot.Handle);
         }
         slot.WaitTarget = default;
     }
@@ -209,7 +307,12 @@ public sealed partial class CoroutineScheduler
 
     private void DeliverWaiters(CoroutineSlot slot, CoroutineResult result)
     {
-        foreach (var handle in slot.Waiters)
+        if (slot.Waiters is not { Count: > 0 } waiters)
+        {
+            return;
+        }
+
+        foreach (var handle in waiters)
         {
             if (!TryGetSlot(handle, out var waiter) || waiter.WaitTarget != slot.Handle)
             {
@@ -225,8 +328,18 @@ public sealed partial class CoroutineScheduler
                     join.Complete(result);
                     break;
             }
+
+            if (waiter.ParkedOnWaiter)
+            {
+                waiter.ParkedOnWaiter = false;
+                _queues[(int)waiter.Stage, (int)waiter.Priority].AddLast(waiter);
+                if (_inUpdateLoop && waiter.Stage == _currentUpdateStage)
+                {
+                    _wokenWaiters.Add(waiter.Handle);
+                }
+            }
         }
-        slot.Waiters.Clear();
+        waiters.Clear();
     }
 
     private void CompleteParent(CoroutineSlot child, CoroutineResult result)
@@ -235,7 +348,7 @@ public sealed partial class CoroutineScheduler
         {
             return;
         }
-        parent.Children.Remove(child.Handle);
+        parent.Children?.Remove(child.Handle);
         if (parent.PendingResult is { } terminating)
         {
             RequestTermination(parent, result.Status == CoroutineCompletionStatus.Faulted ? result : terminating);
@@ -244,7 +357,7 @@ public sealed partial class CoroutineScheduler
         {
             RequestTermination(parent, result);
         }
-        else if (parent.BodyCompleted && parent.Children.Count == 0)
+        else if (parent.BodyCompleted && (parent.Children == null || parent.Children.Count == 0))
         {
             RequestTermination(parent, new CoroutineResult(CoroutineCompletionStatus.Completed));
         }
