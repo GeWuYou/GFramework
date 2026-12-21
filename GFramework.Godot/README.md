@@ -14,6 +14,8 @@
 
 独立单复数词条可调用 `GodotLocalizationService.GetPluralFromKeys`，手动管理的嵌入式子视口可通过 `GodotSubViewportResolution.Sync` 保持渲染像素尺寸与逻辑坐标同步。
 
+协程宿主 `Timing` 提供单次消费的池化异步等待入口 `WaitNextFrameAsync`、`WaitFramesAsync`、`DelayAsync`；`GodotCoroutineAsyncExtensions` 提供 `Node.GetTreeExitCancellationToken` 与自动断开连接的 `Node.WaitForSignalAsync`（均遵循 Godot 主线程亲和性，返回的 `ValueTask` 仅可消费一次）。
+
 [Godot 接入](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [玩家文件与 JSON](https://gewuyou.github.io/GFramework/zh-CN/godot/storage) · [场景 UI 与节点归属](https://gewuyou.github.io/GFramework/zh-CN/godot/ui) · [从 Godot 4.7 / 1.x 升级](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html#migration-godot-4-8)（Godot 4.7 或 `net8.0` / `net9.0` 项目请固定 `1.5.x`）
 
 ## English
@@ -27,6 +29,8 @@ Use `GodotSceneFactory` (including its parameterless constructor and `Create<TNo
 Runtime host and utility services include `GodotGameHost`, `GodotHostLifecycle`, and `GodotThemeSync` (for observed startup, serialized actions, graceful shutdown, and `ThemeDB` fallback font synchronization), `GodotAudioService` (implementing `IAudioCuePlayer`) and `GodotUiAudioBinder` (for grouped SFX voice pools with `MaxConcurrentSameCue` and `VolumeJitterDb`, manifest-driven multi-variant catalogs via `AudioCueCatalog` / `LoadAudioManifest`, pure-managed layered DSP via `ProceduralPcmSynth`, 2D spatial attenuation via `AudioSpatialCalculator` / `PlayCueAt`, equal-power dual-voice BGM crossfades, ambient beds with `TryLoadAmbient`, and idempotent UI button audio wiring), `GodotAudioSettings` (with optional `Ui`/`Ambient` bus targets, `MasterMuted`, `MuteWhenUnfocused`, and `SetWindowFocused`), `GodotLocalizationService` (wired directly to `GodotLocalizationSettings` with `LocalizedMessage` formatting and `LocaleChanged` events), `GodotAssetCache` (lazy `res://` loading with negative caching and derived variant caches), runtime performance monitoring and diagnostic bundle helpers (`GodotPerformanceMonitorNode` / `GodotDiagnosticEnvironmentCollector`), `GodotFpsOverlay` (with optional diagnostic metrics attachment), `GodotKeyFormatting`, shader/preview-capable `GodotSceneTransitionCurtain`, multi-slide startup intro sequencer `GodotSplashOverlay` / `SplashSequenceController`, the automated UI readability probe `GodotUiReadabilityProbe`, and the non-interactive dev script probe runner `GodotDevScriptRunner`.
 
 Use `GodotLocalizationService.GetPluralFromKeys` for independent singular and plural entries. Use `GodotSubViewportResolution.Sync` to keep a manually sized embedded viewport's render target and logical coordinates in sync.
+
+`Timing` also exposes single-consumption pooled `ValueTask` waits (`WaitNextFrameAsync`, `WaitFramesAsync`, and `DelayAsync`), and `GodotCoroutineAsyncExtensions` provides `Node.GetTreeExitCancellationToken` and auto-disconnecting `Node.WaitForSignalAsync` (Godot main-thread affinity; consume each returned `ValueTask` once).
 
 [Godot integration](https://gewuyou.github.io/GFramework/godot/) · [Player files and JSON](https://gewuyou.github.io/GFramework/godot/storage) · [Scene UI and node ownership](https://gewuyou.github.io/GFramework/godot/ui) · [Upgrading from Godot 4.7 / 1.x](https://gewuyou.github.io/GFramework/getting-started/installation.html#migration-godot-4-8) (pin `1.5.x` on Godot 4.7 or `net8.0` / `net9.0`)
 

@@ -37,6 +37,26 @@ public partial class Timing
         AdvanceStageForTests(CoroutineExecutionStage.Deferred, _testDeferredDelta, paused);
     }
 
+    /// <summary>
+    ///     模拟生产 <see cref="Timing._Process" /> 的空闲分派逻辑：无 Deferred 工作时仅采样 Deferred 实时时钟而不推进 Deferred 阶段。
+    /// </summary>
+    /// <param name="realtimeSource">用于观察采样行为的受控 Deferred 真实时间源。</param>
+    /// <param name="paused">当前场景暂停状态。</param>
+    internal void AdvanceProcessWithDeferredIdleSamplingForTests(GodotTimeSource realtimeSource, bool paused)
+    {
+        AdvanceStageForTests(CoroutineExecutionStage.Update, _testProcessDelta, paused);
+        if (Scheduler.HasStageWork(CoroutineExecutionStage.Deferred))
+        {
+            realtimeSource.Update();
+            var delta = (_testDeferredDelta ?? DefaultDeltaProvider)();
+            Scheduler.Update(CoroutineExecutionStage.Deferred, delta, realtimeSource.DeltaTime, paused);
+        }
+        else
+        {
+            realtimeSource.Update();
+        }
+    }
+
     /// <summary>Advances a controlled physics tick with the same pause rule as production.</summary>
     /// <param name="paused">Whether game physics tasks are frozen.</param>
     internal void AdvancePhysicsFrameForTests(bool paused = false) =>

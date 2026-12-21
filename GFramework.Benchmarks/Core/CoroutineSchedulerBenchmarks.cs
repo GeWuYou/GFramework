@@ -19,6 +19,7 @@ public class CoroutineSchedulerBenchmarks
     private static readonly IYieldInstruction WaitingInstruction = new ProbeInstruction(done: false);
 
     private CoroutineScheduler _waitingScheduler = null!;
+    private CoroutineScheduler _delayWaitingScheduler = null!;
     private CoroutineScheduler _readyScheduler = null!;
     private CoroutineScheduler _churnScheduler = null!;
 
@@ -38,6 +39,7 @@ public class CoroutineSchedulerBenchmarks
     public void Setup()
     {
         _waitingScheduler = new CoroutineScheduler(new ProbeTimeSource(), initialCapacity: ActiveCoroutines);
+        _delayWaitingScheduler = new CoroutineScheduler(new ProbeTimeSource(), initialCapacity: ActiveCoroutines);
         _readyScheduler = new CoroutineScheduler(new ProbeTimeSource(), initialCapacity: ActiveCoroutines);
         _churnScheduler = new CoroutineScheduler(new ProbeTimeSource(), initialCapacity: 256);
 
@@ -45,10 +47,12 @@ public class CoroutineSchedulerBenchmarks
         {
             var priority = (CoroutinePriority)(i % 5);
             _waitingScheduler.Run(Repeat(WaitingInstruction), priority: priority);
+            _delayWaitingScheduler.Run(RepeatDelay(), priority: priority);
             _readyScheduler.Run(Repeat(ReadyInstruction), priority: priority);
         }
 
         _waitingScheduler.Update();
+        _delayWaitingScheduler.Update();
         _readyScheduler.Update();
     }
 
@@ -59,6 +63,7 @@ public class CoroutineSchedulerBenchmarks
     public void Cleanup()
     {
         _waitingScheduler.Dispose();
+        _delayWaitingScheduler.Dispose();
         _readyScheduler.Dispose();
         _churnScheduler.Dispose();
     }
@@ -72,6 +77,17 @@ public class CoroutineSchedulerBenchmarks
     {
         _waitingScheduler.Update();
         return _waitingScheduler.ActiveCoroutineCount;
+    }
+
+    /// <summary>
+    ///     测量处于 <see cref="Delay" /> 定时停泊队列中的协程单帧推进开销（仅在最小堆到期时出队）。
+    /// </summary>
+    /// <returns>当前活跃协程数。</returns>
+    [Benchmark]
+    public int Update_DelayWaiting()
+    {
+        _delayWaitingScheduler.Update();
+        return _delayWaitingScheduler.ActiveCoroutineCount;
     }
 
     /// <summary>
@@ -111,6 +127,14 @@ public class CoroutineSchedulerBenchmarks
         while (true)
         {
             yield return instruction;
+        }
+    }
+
+    private static IEnumerator<IYieldInstruction> RepeatDelay()
+    {
+        while (true)
+        {
+            yield return new Delay(10.0);
         }
     }
 
