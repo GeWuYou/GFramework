@@ -95,6 +95,24 @@ public sealed class FlatAStarAndFlowFieldTests
         Assert.That(workspace.GetDistance(2, 1), Is.EqualTo(6));
     }
 
+    /// <summary>验证 ComputeWeighted 在末格距离接近 Int32 上限时不会因候选松弛值溢出而误抛异常。</summary>
+    [Test]
+    public void FlowFieldWorkspace_ComputeWeighted_Should_NotOverflowAtMaxBoundaryDistance()
+    {
+        const int maxCost = 1_048_576;
+        const int width = 2_048;
+        var workspace = new FlowFieldWorkspace(width, 1);
+
+        Assert.DoesNotThrow(() =>
+            workspace.ComputeWeighted(
+                [new GridPoint(0, 0)],
+                static (_, _) => true,
+                static (_, _) => maxCost,
+                maxStepCost: maxCost));
+
+        Assert.That(workspace.GetDistance(width - 1, 0), Is.EqualTo((width - 1) * maxCost));
+    }
+
     /// <summary>验证双目标加权流场在反向松弛下选择进入代价更低的目标方向。</summary>
     [Test]
     public void FlowFieldWorkspace_ComputeWeighted_Should_SteerTowardLowerEntryCostGoal()

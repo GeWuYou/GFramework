@@ -670,7 +670,8 @@ public sealed class FlowFieldWorkspace
             }
 
             _cellEntryCosts![index] = entryCost;
-            var nextDist = checked(_distances[index] + entryCost);
+            // 先用 long 累加，避免边界格的候选距离在没有任何可改善邻格时误触 Int32 溢出。
+            var nextDist = (long)_distances[index] + entryCost;
             queuedCount = RelaxDialNeighbors(x, y, nextDist, bounds, isPassable, bucketCount, queuedCount);
         }
     }
@@ -678,7 +679,7 @@ public sealed class FlowFieldWorkspace
     private int RelaxDialNeighbors(
         int x,
         int y,
-        int nextDist,
+        long nextDist,
         GridRect bounds,
         Func<int, int, bool> isPassable,
         int bucketCount,
@@ -699,7 +700,7 @@ public sealed class FlowFieldWorkspace
             }
 
             var nIdx = (ny * Width) + nx;
-            if (_distances[nIdx] <= nextDist || !isPassable(nx, ny))
+            if (nextDist >= _distances[nIdx] || !isPassable(nx, ny))
             {
                 continue;
             }
@@ -710,8 +711,10 @@ public sealed class FlowFieldWorkspace
                 queuedCount--;
             }
 
-            _distances[nIdx] = nextDist;
-            DialPush(nIdx, nextDist, bucketCount);
+            // _distances[nIdx] <= UnreachableDistance == int.MaxValue，因此此处 nextDist 严格落在 [0, int.MaxValue)。
+            var distInt = (int)nextDist;
+            _distances[nIdx] = distInt;
+            DialPush(nIdx, distInt, bucketCount);
             queuedCount++;
         }
 
