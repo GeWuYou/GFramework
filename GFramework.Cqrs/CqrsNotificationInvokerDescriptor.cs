@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.ComponentModel;
 using System.Reflection;
 
 namespace GFramework.Cqrs;
@@ -28,7 +29,10 @@ public sealed class CqrsNotificationInvokerDescriptor
     }
 
     /// <summary>Captures a single stateless delegate; process-wide metadata must never retain scoped services.</summary>
-    private CqrsNotificationInvokerDescriptor(Type handlerType, Delegate invoker)
+    private CqrsNotificationInvokerDescriptor(
+        Type handlerType,
+        Delegate invoker,
+        bool isDirectHandlerInvocation = false)
     {
         ArgumentNullException.ThrowIfNull(handlerType);
         ArgumentNullException.ThrowIfNull(invoker);
@@ -36,6 +40,7 @@ public sealed class CqrsNotificationInvokerDescriptor
             throw new ArgumentException("CQRS generated invokers require a single static method group.", nameof(invoker));
         HandlerType = handlerType;
         Invoker = invoker;
+        IsDirectHandlerInvocation = isDirectHandlerInvocation;
         // Retain the delegate's existing metadata without performing reflective lookup or dynamic activation.
         InvokerMethod = invoker.Method;
     }
@@ -58,6 +63,15 @@ public sealed class CqrsNotificationInvokerDescriptor
         get;
     }
 
+    /// <summary>
+    ///     Gets a value indicating whether <see cref="Invoker" /> is a generated pass-through forwarding directly to
+    ///     <c>INotificationHandler&lt;TNotification&gt;.Handle</c> without custom behavior.
+    /// </summary>
+    internal bool IsDirectHandlerInvocation
+    {
+        get;
+    }
+
     /// <summary>Creates generated metadata from a typed static method group without reflective binding.</summary>
     /// <param name="handlerType">The canonical notification handler service type.</param>
     /// <param name="invoker">A static method group; it must not capture application services.</param>
@@ -65,4 +79,17 @@ public sealed class CqrsNotificationInvokerDescriptor
     public static CqrsNotificationInvokerDescriptor Create(
         Type handlerType,
         Func<object, object, CancellationToken, ValueTask> invoker) => new(handlerType, invoker);
+
+    /// <summary>
+    ///     Creates generated metadata marked as a pure direct <c>INotificationHandler&lt;TNotification&gt;.Handle</c>
+    ///     forwarding stub so runtime and mediator fast paths can bypass delegate indirection without bypassing custom invokers.
+    /// </summary>
+    /// <param name="handlerType">The canonical notification handler service type.</param>
+    /// <param name="invoker">A static method group that directly invokes <c>Handle</c> without side effects.</param>
+    /// <returns>Immutable invocation metadata flagged for direct handler invocation.</returns>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static CqrsNotificationInvokerDescriptor CreateDirect(
+        Type handlerType,
+        Func<object, object, CancellationToken, ValueTask> invoker) =>
+        new(handlerType, invoker, isDirectHandlerInvocation: true);
 }

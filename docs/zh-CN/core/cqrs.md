@@ -62,7 +62,7 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 ### 强类型分发与可选生成器 Mediator
 
 - 注入 `ICqrsTypedRuntime`（或使用 `CqrsRuntimeExtensions` 的 `runtime.SendAsync<TRequest, TResponse>(request, ct)` / `runtime.CreateStream<TRequest, TResponse>(request, ct)`）可在编译期已知具体消息类型时跳过运行时 `GetType()` 与字典查找，直接命中静态泛型槽位。
-- 在处理器程序集上声明 `[assembly: GenerateCqrsMediator]`（可选 `TypeName`、`Namespace`）后，源码生成器会额外发射公开的强类型单态化 `CqrsMediator`（实现 `ICqrsTypedRuntime`），为可公开访问的请求、通知与流提供零查找具体重载。
+- 在处理器程序集上声明 `[assembly: GenerateCqrsMediator]`（可选 `TypeName`、`Namespace`）后，源码生成器会额外发射公开的强类型单态化 `CqrsMediator`（实现 `ICqrsTypedRuntime`），为可公开访问的请求、通知与流提供具体重载。在支持 `ICqrsDirectDispatchRuntime` 的运行时上，生成的 mediator 会按具体消息类型缓存生命周期安全的直连委托或处理器数组（并跳过 `sealed` / 值类型消息的多余类型与空值检查）；在 `Dispose()`、Transient、自定义发布策略、自定义通知 invoker、collectible 程序集或非 `sealed` 派生消息场景下会自动回退到 `ICqrsTypedRuntime` / `ICqrsRuntime`。
 - 使用 `[CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton | Scoped | Transient)]` 可在程序集或处理器类级别声明注册生命周期；类级别覆盖程序集级别，未标注时默认保持 `Transient`。
 
 ### 注册处理器：源码生成注册表 vs 程序集发现
@@ -87,7 +87,7 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 默认情况下，`PublishAsync` 使用 `SequentialNotificationPublisher`：按注册顺序逐个执行处理器，遇到首个异常立即停止，并在所有处理器同步完成时走零额外分配快速路径。
 
-若希望并行执行全部通知处理器并等待全部完成（多个失败聚合为 `AggregateException`），在构建容器前注册 `TaskWhenAllNotificationPublisher`（命名空间 `GFramework.Cqrs.Extensions`）：
+若希望并行执行全部通知处理器并等待全部完成（多个失败聚合为 `AggregateException`），在构建容器前注册 `TaskWhenAllNotificationPublisher`（命名空间 `GFramework.Cqrs.Extensions`）。当全部处理器同步成功完成时，`TaskWhenAllNotificationPublisher` 与运行时缓存槽位均走零额外分配快路径；出现任一同步异常或异步挂起时仍会启动并等待全部处理器结束，单异常原样重抛、多异常聚合为 `AggregateException`：
 
 ```csharp
 using GFramework.Cqrs.Extensions;
@@ -125,6 +125,7 @@ dotnet run --project Samples/CqrsPipelineDemo -c Release
 | API | 命名空间 | 职责 | 生命周期与线程契约 |
 | --- | --- | --- | --- |
 | `ICqrsRuntime` / `ICqrsTypedRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | 分发 `SendAsync`、`PublishAsync`、`CreateStream`（及静态泛型零查表重载） | 当处理器与行为无共享可变状态或正确隔离作用域时支持并发调用 |
+| `ICqrsDirectDispatchRuntime` / `CqrsDirectNotificationMode` | `GFramework.Cqrs.Abstractions.Cqrs` | 供源生成 `CqrsMediator` 使用的底层直连缓存探测契约（`EditorBrowsable(Never)`） | 仅在非释放、非 collectible、生命周期可缓存且无自定义 invoker/发布器时返回句柄 |
 | `CqrsHandlerLifetimeAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | 在程序集或处理器类级别声明 DI 生命周期 | 类级别覆盖程序集级别，默认 `Transient` |
 | `GenerateCqrsMediatorAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | 显式启用单态化 `CqrsMediator` 代码生成 | 仅在程序集级标注时生效；默认 `GFramework.Generated.Cqrs.CqrsMediator` |
 | `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | 以 Singleton 或 Scoped 注册 `ICqrsRuntime`、`ICqrsTypedRuntime` 与生命周期快照 | 互斥；同一容器重复注册抛出 `InvalidOperationException` |

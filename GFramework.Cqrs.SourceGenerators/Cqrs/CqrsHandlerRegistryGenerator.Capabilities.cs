@@ -60,7 +60,17 @@ public sealed partial class CqrsHandlerRegistryGenerator
     }
 
     /// <summary>Verifies the notification descriptor exposes the exact static Create factory signature.</summary>
-    private static bool HasNotificationInvokerFactory(Compilation compilation, string descriptorMetadataName)
+    private static bool HasNotificationInvokerFactory(Compilation compilation, string descriptorMetadataName) =>
+        HasNotificationInvokerFactoryMethod(compilation, descriptorMetadataName, "Create");
+
+    /// <summary>Verifies the notification descriptor exposes the exact static CreateDirect factory signature.</summary>
+    private static bool HasNotificationInvokerDirectFactory(Compilation compilation, string descriptorMetadataName) =>
+        HasNotificationInvokerFactoryMethod(compilation, descriptorMetadataName, "CreateDirect");
+
+    private static bool HasNotificationInvokerFactoryMethod(
+        Compilation compilation,
+        string descriptorMetadataName,
+        string methodName)
     {
         var descriptor = compilation.GetTypeByMetadataName(descriptorMetadataName);
         var type = compilation.GetTypeByMetadataName("System.Type");
@@ -72,7 +82,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
         var objectType = compilation.GetSpecialType(SpecialType.System_Object);
         var expectedDelegate = func.Construct(objectType, objectType, token, result);
-        foreach (var method in descriptor.GetMembers("Create").OfType<IMethodSymbol>())
+        foreach (var method in descriptor.GetMembers(methodName).OfType<IMethodSymbol>())
         {
             if (!method.IsStatic || method.DeclaredAccessibility != Accessibility.Public ||
                 method.Arity != 0 || method.Parameters.Length != 2 ||
