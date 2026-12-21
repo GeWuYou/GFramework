@@ -134,6 +134,17 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
             await direct.PublishAsync(new CustomInvokerNotice()).ConfigureAwait(false);
             Assert.That(CustomInvokerNoticeRegistry.Calls, Is.EqualTo(1));
         }
+
+        // Zero-handler notifications decline direct array exposure to preserve debug logging.
+        var emptyNoticeServices = new ServiceCollection();
+        emptyNoticeServices.AddCqrsRuntime();
+        var emptyNoticeProvider = emptyNoticeServices.BuildServiceProvider();
+        await using (emptyNoticeProvider.ConfigureAwait(false))
+        {
+            var direct = (ICqrsDirectDispatchRuntime)emptyNoticeProvider.GetRequiredService<ICqrsRuntime>();
+            Assert.That(direct.TryGetDirectNotificationHandlers<EmptyDirectNotice>(out _, out var emptyMode), Is.False);
+            Assert.That(emptyMode, Is.EqualTo(CqrsDirectNotificationMode.None));
+        }
     }
 
     /// <summary>Synchronous TaskWhenAll notifications allocate zero bytes both directly and through the cached dispatcher slot.</summary>
@@ -235,6 +246,124 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
             Assert.That(cancelTask.IsFaulted, Is.False);
             Assert.That(executed, Is.EqualTo(["cancel", "after-cancel"]));
         });
+    }
+
+    /// <summary>TaskWhenAll matches Task.WhenAll precedence across multi-cancel, single-fault+cancel, and multi-fault+cancel outcomes.</summary>
+    [Test]
+    public async Task TaskWhenAll_MatchesTaskWhenAllCancellationPrecedence()
+    {
+        var publisher = new TaskWhenAllNotificationPublisher();
+        var notice = new DirectNotice();
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        await AssertPublisherCancellationPrecedenceAsync(publisher, notice, cts.Token).ConfigureAwait(false);
+        await AssertSlotCancellationPrecedenceAsync(notice, cts.Token).ConfigureAwait(false);
+    }
+
+    private static async Task AssertPublisherCancellationPrecedenceAsync(
+        TaskWhenAllNotificationPublisher publisher,
+        DirectNotice notice,
+        CancellationToken canceledToken)
+    {
+        // 1. Multiple cancellations (sync + async) -> Canceled ValueTask, not AggregateException.
+        var executed = new List<string>();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var multiCancelTask = publisher.PublishAsync(
+            new DirectPublishContext(
+                notice,
+                [
+                    new SyncCancelHandler("c1", executed),
+                    new AsyncCancelAfterGateHandler("c2", gate.Task, executed, canceledToken),
+                ]),
+            canceledToken);
+        gate.SetResult();
+        var canceledEx = await Assert.ThrowsAsync<OperationCanceledException>(async () => await multiCancelTask.ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(canceledEx, Is.Not.Null);
+            Assert.That(canceledEx!.CancellationToken, Is.EqualTo(canceledToken));
+            Assert.That(executed, Is.EqualTo(["c1", "c2:start"]));
+        });
+
+        // 2. One fault + cancellation (sync) -> exact single fault, not AggregateException.
+        executed.Clear();
+        var singleFaultAndCancel = publisher.PublishAsync(
+            new DirectPublishContext(
+                notice,
+                [new SyncCancelHandler("c", executed), new SyncThrowHandler("biz", executed)]),
+            canceledToken);
+        Assert.Multiple(() =>
+        {
+            Assert.That(singleFaultAndCancel.IsFaulted, Is.True);
+            Assert.That(singleFaultAndCancel.IsCanceled, Is.False);
+            Assert.That(executed, Is.EqualTo(["c", "biz"]));
+        });
+        var singleEx = await Assert.ThrowsAsync<InvalidOperationException>(async () => await singleFaultAndCancel.ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.That(singleEx!.Message, Is.EqualTo("biz"));
+
+        // 3. Multiple faults + cancellation (sync) -> AggregateException containing only faults.
+        executed.Clear();
+        var multiFaultAndCancel = publisher.PublishAsync(
+            new DirectPublishContext(
+                notice,
+                [
+                    new SyncThrowHandler("biz1", executed),
+                    new SyncCancelHandler("c", executed),
+                    new SyncThrowHandler("biz2", executed),
+                ]),
+            canceledToken);
+        var aggregate = await Assert.ThrowsAsync<AggregateException>(async () => await multiFaultAndCancel.ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(executed, Is.EqualTo(["biz1", "c", "biz2"]));
+            Assert.That(aggregate!.InnerExceptions.Select(static e => e.Message), Is.EquivalentTo(["biz1", "biz2"]));
+        });
+    }
+
+    private static async Task AssertSlotCancellationPrecedenceAsync(DirectNotice notice, CancellationToken canceledToken)
+    {
+        var executed = new List<string>();
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.UseTaskWhenAllNotificationPublisher();
+        services.AddSingleton<INotificationHandler<DirectNotice>>(new SyncCancelHandler("sc1", executed));
+        services.AddSingleton<INotificationHandler<DirectNotice>>(new SyncCancelHandler("sc2", executed));
+
+        var multiCancelProvider = services.BuildServiceProvider();
+        await using (multiCancelProvider.ConfigureAwait(false))
+        {
+            var runtime = multiCancelProvider.GetRequiredService<ICqrsRuntime>();
+            var task = runtime.PublishAsync(notice, canceledToken);
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.IsCanceled, Is.True);
+                Assert.That(task.IsFaulted, Is.False);
+                Assert.That(executed, Is.EqualTo(["sc1", "sc2"]));
+            });
+        }
+
+        executed.Clear();
+        var mixedServices = new ServiceCollection();
+        mixedServices.AddCqrsRuntime();
+        mixedServices.UseTaskWhenAllNotificationPublisher();
+        mixedServices.AddSingleton<INotificationHandler<DirectNotice>>(new SyncThrowHandler("slot-biz", executed));
+        mixedServices.AddSingleton<INotificationHandler<DirectNotice>>(new SyncCancelHandler("slot-c", executed));
+
+        var mixedProvider = mixedServices.BuildServiceProvider();
+        await using (mixedProvider.ConfigureAwait(false))
+        {
+            var runtime = mixedProvider.GetRequiredService<ICqrsRuntime>();
+            var task = runtime.PublishAsync(notice, canceledToken);
+            Assert.Multiple(() =>
+            {
+                Assert.That(task.IsFaulted, Is.True);
+                Assert.That(task.IsCanceled, Is.False);
+                Assert.That(executed, Is.EqualTo(["slot-biz", "slot-c"]));
+            });
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(async () => await task.ConfigureAwait(false)).ConfigureAwait(false);
+            Assert.That(ex!.Message, Is.EqualTo("slot-biz"));
+        }
     }
 
     /// <summary>Cached TaskWhenAll dispatcher slot preserves mixed sync/async exception aggregation.</summary>
@@ -383,6 +512,8 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
 
     private sealed record DirectNotice : INotification;
 
+    private sealed record EmptyDirectNotice : INotification;
+
     private sealed record CustomInvokerNotice : INotification;
 
     private sealed record DirectStream(int Count) : IStreamRequest<int>;
@@ -522,6 +653,21 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
             executed.Add(label);
             cancellationToken.ThrowIfCancellationRequested();
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class AsyncCancelAfterGateHandler(
+        string label,
+        Task gate,
+        List<string> executed,
+        CancellationToken token) : INotificationHandler<DirectNotice>
+    {
+        /// <inheritdoc />
+        public async ValueTask Handle(DirectNotice notification, CancellationToken cancellationToken)
+        {
+            executed.Add(label + ":start");
+            await gate.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
         }
     }
 

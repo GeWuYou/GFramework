@@ -304,9 +304,11 @@ public sealed partial class CqrsHandlerRegistryGenerator
             }
         }
 
+        var emitDirect = environment.SupportsDirectDispatchRuntime &&
+                         (requests.Count > 0 || notifications.Count > 0 || streams.Count > 0);
         var builder = new StringBuilder();
-        AppendMediatorHeader(builder, environment);
-        if (environment.SupportsDirectDispatchRuntime)
+        AppendMediatorHeader(builder, environment, emitDirect);
+        if (emitDirect)
         {
             AppendMediatorDirectRequestOverloads(builder, requests);
             AppendMediatorDirectNotificationOverloads(builder, notifications);
@@ -326,12 +328,12 @@ public sealed partial class CqrsHandlerRegistryGenerator
         return builder.ToString();
     }
 
-    private static void AppendMediatorHeader(StringBuilder builder, GenerationEnvironment environment)
+    private static void AppendMediatorHeader(StringBuilder builder, GenerationEnvironment environment, bool emitDirect)
     {
-        var directField = environment.SupportsDirectDispatchRuntime
+        var directField = emitDirect
             ? $"\n    private readonly global::{CqrsContractsNamespace}.ICqrsDirectDispatchRuntime? _direct;"
             : string.Empty;
-        var directAssign = environment.SupportsDirectDispatchRuntime
+        var directAssign = emitDirect
             ? $"\n        _direct = runtime as global::{CqrsContractsNamespace}.ICqrsDirectDispatchRuntime;"
             : string.Empty;
 
@@ -453,10 +455,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
                 /// <summary>Dispatches this concrete request directly through the cached direct delegate fast path.</summary>
                 public global::System.Threading.Tasks.ValueTask<{{spec.ResponseTypeDisplayName}}> SendAsync({{spec.RequestTypeDisplayName}} request, global::System.Threading.CancellationToken cancellationToken = default)
-                {{{guards}}
+                {
                     var direct = _direct;
                     if (direct is not null && !direct.IsDisposed)
-                    {
+                    {{{guards}}
                         var invoker = {{fieldName}};
                         if (invoker is not null)
                         {
@@ -488,10 +490,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
         if (spec.IsValueType)
             return string.Empty;
 
-        var nullGuard = $"\n        if (request is null)\n            return global::System.Threading.Tasks.ValueTask.FromException<{spec.ResponseTypeDisplayName}>(new global::System.ArgumentNullException(nameof(request)));";
+        var nullGuard = $"\n            if (request is null)\n                return global::System.Threading.Tasks.ValueTask.FromException<{spec.ResponseTypeDisplayName}>(new global::System.ArgumentNullException(nameof(request)));";
         var typeGuard = spec.IsSealed
             ? string.Empty
-            : $"\n        if (request.GetType() != typeof({spec.RequestTypeDisplayName}))\n            return _runtime.SendAsync<{spec.ResponseTypeDisplayName}>(request, cancellationToken);";
+            : $"\n            if (request.GetType() != typeof({spec.RequestTypeDisplayName}))\n                return _runtime.SendAsync<{spec.ResponseTypeDisplayName}>(request, cancellationToken);";
         return nullGuard + typeGuard + "\n";
     }
 
@@ -526,10 +528,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
                 /// <summary>Publishes this concrete notification directly through cached handler references when available.</summary>
                 public global::System.Threading.Tasks.ValueTask PublishAsync({{spec.NotificationTypeDisplayName}} notification, global::System.Threading.CancellationToken cancellationToken = default)
-                {{{guards}}
+                {
                     var direct = _direct;
                     if (direct is not null && !direct.IsDisposed)
-                    {
+                    {{{guards}}
                         var single = {{singleField}};
                         if (single is not null)
                         {
@@ -567,10 +569,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
         if (spec.IsValueType)
             return string.Empty;
 
-        var nullGuard = "\n        if (notification is null)\n            return global::System.Threading.Tasks.ValueTask.FromException(new global::System.ArgumentNullException(nameof(notification)));";
+        var nullGuard = "\n            if (notification is null)\n                return global::System.Threading.Tasks.ValueTask.FromException(new global::System.ArgumentNullException(nameof(notification)));";
         var typeGuard = spec.IsSealed
             ? string.Empty
-            : $"\n        if (notification.GetType() != typeof({spec.NotificationTypeDisplayName}))\n            return _runtime.PublishAsync<{spec.NotificationTypeDisplayName}>(notification, cancellationToken);";
+            : $"\n            if (notification.GetType() != typeof({spec.NotificationTypeDisplayName}))\n                return _runtime.PublishAsync<{spec.NotificationTypeDisplayName}>(notification, cancellationToken);";
         return nullGuard + typeGuard + "\n";
     }
 
@@ -598,10 +600,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
                 /// <summary>Creates a response stream directly through the cached direct delegate fast path.</summary>
                 public global::System.Collections.Generic.IAsyncEnumerable<{{spec.ResponseTypeDisplayName}}> CreateStream({{spec.RequestTypeDisplayName}} request, global::System.Threading.CancellationToken cancellationToken = default)
-                {{{guards}}
+                {
                     var direct = _direct;
                     if (direct is not null && !direct.IsDisposed)
-                    {
+                    {{{guards}}
                         var invoker = {{fieldName}};
                         if (invoker is not null)
                             return invoker(request, cancellationToken);
@@ -624,10 +626,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
         if (spec.IsValueType)
             return string.Empty;
 
-        var nullGuard = "\n        if (request is null)\n            throw new global::System.ArgumentNullException(nameof(request));";
+        var nullGuard = "\n            if (request is null)\n                throw new global::System.ArgumentNullException(nameof(request));";
         var typeGuard = spec.IsSealed
             ? string.Empty
-            : $"\n        if (request.GetType() != typeof({spec.RequestTypeDisplayName}))\n            return _runtime.CreateStream<{spec.ResponseTypeDisplayName}>(request, cancellationToken);";
+            : $"\n            if (request.GetType() != typeof({spec.RequestTypeDisplayName}))\n                return _runtime.CreateStream<{spec.ResponseTypeDisplayName}>(request, cancellationToken);";
         return nullGuard + typeGuard + "\n";
     }
 
@@ -722,7 +724,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 {
                     try
                     {
-                        if (direct.TryGetDirectNotificationHandlers<TNotification>(out var handlers, out var mode) && handlers is not null && !direct.IsDisposed)
+                        if (direct.TryGetDirectNotificationHandlers<TNotification>(out var handlers, out var mode) &&
+                            handlers is not null && !direct.IsDisposed &&
+                            (mode == global::{{CqrsContractsNamespace}}.CqrsDirectNotificationMode.Sequential ||
+                             mode == global::{{CqrsContractsNamespace}}.CqrsDirectNotificationMode.TaskWhenAll))
                         {
                             if (handlers.Length == 0)
                             {
@@ -849,6 +854,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 {
                     global::System.Exception? firstException = null;
                     global::System.Collections.Generic.List<global::System.Exception>? exceptions = null;
+                    global::System.OperationCanceledException? firstCancellation = null;
 
                     for (var i = 0; i < handlers.Length; i++)
                     {
@@ -859,7 +865,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                         }
                         catch (global::System.Exception exception)
                         {
-                            RecordException(exception, ref firstException, ref exceptions);
+                            RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                             continue;
                         }
 
@@ -877,17 +883,17 @@ public sealed partial class CqrsHandlerRegistryGenerator
                             }
                             catch (global::System.Exception exception)
                             {
-                                RecordException(exception, ref firstException, ref exceptions);
+                                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                             }
 
                             continue;
                         }
 
-                        var pendingTasks = StartRemainingHandlers(notification, handlers, i + 1, ref firstException, ref exceptions, cancellationToken);
-                        return AwaitPendingHandlersAsync(task, pendingTasks, exceptions, firstException);
+                        var pendingTasks = StartRemainingHandlers(notification, handlers, i + 1, ref firstException, ref exceptions, ref firstCancellation, cancellationToken);
+                        return AwaitPendingHandlersAsync(task, pendingTasks, exceptions, firstException, firstCancellation);
                     }
 
-                    return CompleteSynchronousWhenAll(firstException, exceptions, cancellationToken);
+                    return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation, cancellationToken);
                 }
             """);
     }
@@ -902,6 +908,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     int nextIndex,
                     ref global::System.Exception? firstException,
                     ref global::System.Collections.Generic.List<global::System.Exception>? exceptions,
+                    ref global::System.OperationCanceledException? firstCancellation,
                     global::System.Threading.CancellationToken cancellationToken)
                     where TNotification : global::{{CqrsContractsNamespace}}.INotification
                 {
@@ -916,7 +923,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                         }
                         catch (global::System.Exception exception)
                         {
-                            RecordException(exception, ref firstException, ref exceptions);
+                            RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                             continue;
                         }
 
@@ -934,7 +941,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                             }
                             catch (global::System.Exception exception)
                             {
-                                RecordException(exception, ref firstException, ref exceptions);
+                                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                             }
 
                             continue;
@@ -958,7 +965,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     global::System.Threading.Tasks.ValueTask firstPending,
                     global::System.Collections.Generic.List<global::System.Threading.Tasks.ValueTask>? pendingTasks,
                     global::System.Collections.Generic.List<global::System.Exception>? exceptions,
-                    global::System.Exception? firstException)
+                    global::System.Exception? firstException,
+                    global::System.OperationCanceledException? firstCancellation)
                 {
                     try
                     {
@@ -966,7 +974,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     }
                     catch (global::System.Exception exception)
                     {
-                        RecordException(exception, ref firstException, ref exceptions);
+                        RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                     }
 
                     if (pendingTasks is not null)
@@ -979,7 +987,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                             }
                             catch (global::System.Exception exception)
                             {
-                                RecordException(exception, ref firstException, ref exceptions);
+                                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                             }
                         }
                     }
@@ -989,6 +997,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
                     if (firstException is not null)
                         global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstException).Throw();
+
+                    if (firstCancellation is not null)
+                        global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstCancellation).Throw();
                 }
             """);
     }
@@ -1000,25 +1011,34 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 private static global::System.Threading.Tasks.ValueTask CompleteSynchronousWhenAll(
                     global::System.Exception? firstException,
                     global::System.Collections.Generic.List<global::System.Exception>? exceptions,
+                    global::System.OperationCanceledException? firstCancellation,
                     global::System.Threading.CancellationToken cancellationToken)
                 {
                     if (exceptions is not null)
                         return global::System.Threading.Tasks.ValueTask.FromException(new global::System.AggregateException(exceptions));
 
-                    if (firstException is null)
-                        return global::System.Threading.Tasks.ValueTask.CompletedTask;
+                    if (firstException is not null)
+                        return global::System.Threading.Tasks.ValueTask.FromException(firstException);
 
-                    if (firstException is global::System.OperationCanceledException canceledException)
-                        return global::System.Threading.Tasks.ValueTask.FromCanceled(ResolveCanceledToken(canceledException, cancellationToken));
+                    if (firstCancellation is not null)
+                        return global::System.Threading.Tasks.ValueTask.FromCanceled(ResolveCanceledToken(firstCancellation, cancellationToken));
 
-                    return global::System.Threading.Tasks.ValueTask.FromException(firstException);
+                    return global::System.Threading.Tasks.ValueTask.CompletedTask;
                 }
 
-                private static void RecordException(
+                private static void RecordOutcome(
                     global::System.Exception exception,
                     ref global::System.Exception? firstException,
-                    ref global::System.Collections.Generic.List<global::System.Exception>? exceptions)
+                    ref global::System.Collections.Generic.List<global::System.Exception>? exceptions,
+                    ref global::System.OperationCanceledException? firstCancellation)
                 {
+                    if (exception is global::System.OperationCanceledException canceledException)
+                    {
+                        if (firstCancellation is null)
+                            firstCancellation = canceledException;
+                        return;
+                    }
+
                     if (exceptions is not null)
                     {
                         exceptions.Add(exception);

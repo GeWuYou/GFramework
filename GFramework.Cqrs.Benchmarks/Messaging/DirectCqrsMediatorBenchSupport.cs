@@ -109,6 +109,7 @@ internal static class DirectCqrsMediatorBenchSupport
     {
         Exception? firstException = null;
         List<Exception>? exceptions = null;
+        OperationCanceledException? firstCancellation = null;
 
         for (var i = 0; i < handlers.Length; i++)
         {
@@ -119,7 +120,7 @@ internal static class DirectCqrsMediatorBenchSupport
             }
             catch (Exception exception)
             {
-                RecordException(exception, ref firstException, ref exceptions);
+                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -141,17 +142,17 @@ internal static class DirectCqrsMediatorBenchSupport
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
             }
 
-            var pendingTasks = StartRemainingHandlers(notification, handlers, i + 1, ref firstException, ref exceptions, cancellationToken);
-            return AwaitPendingHandlersAsync(task, pendingTasks, exceptions, firstException);
+            var pendingTasks = StartRemainingHandlers(notification, handlers, i + 1, ref firstException, ref exceptions, ref firstCancellation, cancellationToken);
+            return AwaitPendingHandlersAsync(task, pendingTasks, exceptions, firstException, firstCancellation);
         }
 
-        return CompleteSynchronousWhenAll(firstException, exceptions, cancellationToken);
+        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation, cancellationToken);
     }
 
     private static List<ValueTask>? StartRemainingHandlers<TNotification>(
@@ -160,6 +161,7 @@ internal static class DirectCqrsMediatorBenchSupport
         int nextIndex,
         ref Exception? firstException,
         ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
@@ -174,7 +176,7 @@ internal static class DirectCqrsMediatorBenchSupport
             }
             catch (Exception exception)
             {
-                RecordException(exception, ref firstException, ref exceptions);
+                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -196,7 +198,7 @@ internal static class DirectCqrsMediatorBenchSupport
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
@@ -212,7 +214,8 @@ internal static class DirectCqrsMediatorBenchSupport
         ValueTask firstPending,
         List<ValueTask>? pendingTasks,
         List<Exception>? exceptions,
-        Exception? firstException)
+        Exception? firstException,
+        OperationCanceledException? firstCancellation)
     {
         try
         {
@@ -220,7 +223,7 @@ internal static class DirectCqrsMediatorBenchSupport
         }
         catch (Exception exception)
         {
-            RecordException(exception, ref firstException, ref exceptions);
+            RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
         }
 
         if (pendingTasks is not null)
@@ -233,7 +236,7 @@ internal static class DirectCqrsMediatorBenchSupport
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
             }
         }
@@ -243,30 +246,41 @@ internal static class DirectCqrsMediatorBenchSupport
 
         if (firstException is not null)
             ExceptionDispatchInfo.Capture(firstException).Throw();
+
+        if (firstCancellation is not null)
+            ExceptionDispatchInfo.Capture(firstCancellation).Throw();
     }
 
     private static ValueTask CompleteSynchronousWhenAll(
         Exception? firstException,
         List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
     {
         if (exceptions is not null)
             return ValueTask.FromException(new AggregateException(exceptions));
 
-        if (firstException is null)
-            return ValueTask.CompletedTask;
+        if (firstException is not null)
+            return ValueTask.FromException(firstException);
 
-        if (firstException is OperationCanceledException canceledException)
-            return ValueTask.FromCanceled(ResolveCanceledToken(canceledException, cancellationToken));
+        if (firstCancellation is not null)
+            return ValueTask.FromCanceled(ResolveCanceledToken(firstCancellation, cancellationToken));
 
-        return ValueTask.FromException(firstException);
+        return ValueTask.CompletedTask;
     }
 
-    private static void RecordException(
+    private static void RecordOutcome(
         Exception exception,
         ref Exception? firstException,
-        ref List<Exception>? exceptions)
+        ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation)
     {
+        if (exception is OperationCanceledException canceledException)
+        {
+            firstCancellation ??= canceledException;
+            return;
+        }
+
         if (exceptions is not null)
         {
             exceptions.Add(exception);

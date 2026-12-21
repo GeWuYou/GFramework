@@ -223,6 +223,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
                     public bool ThrowSyncCancel { get; set; }
                     public List<string> NoticeLog { get; } = new();
                     public bool ThrowMultiErrors { get; set; }
+                    public bool ThrowSingleErrorAndCancel { get; set; }
 
                     public bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>>? invoker)
                         where TRequest : IRequest<TResponse>
@@ -336,6 +337,8 @@ public partial class CqrsHandlerRegistryGeneratorTests
                         public ValueTask Handle(TNotification notification, CancellationToken cancellationToken)
                         {
                             owner.NoticeLog.Add(name);
+                            if (owner.ThrowSingleErrorAndCancel)
+                                throw name == "h1" ? new OperationCanceledException(cancellationToken) : new InvalidOperationException("err:" + name);
                             if (owner.ThrowMultiErrors)
                                 throw new InvalidOperationException("err:" + name);
                             if (owner.ThrowSyncCancel)
@@ -390,14 +393,17 @@ public partial class CqrsHandlerRegistryGeneratorTests
                         if (runtime.StreamProbeCount != 1) throw new Exception("stream probe count");
                         if (runtime.DirectStreamCalls != 2) throw new Exception("direct stream calls");
 
-                        // Dispose invalidates cached handles
+                        // Dispose invalidates cached handles and takes precedence over null argument checks
                         runtime.IsDisposed = true;
                         _ = mediator.SendAsync(new SealedReq(1)).Result;
+                        _ = mediator.SendAsync((SealedReq)null!).Result;
                         mediator.PublishAsync(new SingleNotice()).AsTask().GetAwaiter().GetResult();
+                        mediator.PublishAsync((SingleNotice)null!).AsTask().GetAwaiter().GetResult();
                         _ = mediator.CreateStream(new SealedStream(1));
-                        if (runtime.FallbackRequestCalls != 2) throw new Exception("disposed req fallback");
-                        if (runtime.FallbackNoticeCalls != 1) throw new Exception("disposed notif fallback");
-                        if (runtime.FallbackStreamCalls != 1) throw new Exception("disposed stream fallback");
+                        _ = mediator.CreateStream((SealedStream)null!);
+                        if (runtime.FallbackRequestCalls != 3) throw new Exception("disposed req fallback");
+                        if (runtime.FallbackNoticeCalls != 2) throw new Exception("disposed notif fallback");
+                        if (runtime.FallbackStreamCalls != 2) throw new Exception("disposed stream fallback");
 
                         // 2. Transient fallback
                         var transientRuntime = new StubRuntime { AllowDirect = false };
@@ -406,7 +412,13 @@ public partial class CqrsHandlerRegistryGeneratorTests
                         if (transientMediator.SendAsync(new SealedReq(6)).Result != 106) throw new Exception("transient req 2");
                         if (transientRuntime.FallbackRequestCalls != 2) throw new Exception("transient fallback count");
 
-                        // 3. Multi-handler TaskWhenAll exception aggregation
+                        // 3. Invalid mode (None) falls back to _runtime.PublishAsync
+                        var invalidModeRuntime = new StubRuntime { NoticeMode = CqrsDirectNotificationMode.None };
+                        var invalidModeMediator = new TestApp.Dispatch.DirectMediator(invalidModeRuntime);
+                        invalidModeMediator.PublishAsync(new MultiNotice()).AsTask().GetAwaiter().GetResult();
+                        if (invalidModeRuntime.FallbackNoticeCalls != 1) throw new Exception("invalid mode fallback");
+
+                        // 4. Multi-handler TaskWhenAll exception aggregation & cancellation precedence
                         var whenAllRuntime = new StubRuntime { NoticeMode = CqrsDirectNotificationMode.TaskWhenAll, ThrowMultiErrors = true };
                         var whenAllMediator = new TestApp.Dispatch.DirectMediator(whenAllRuntime);
                         var multiTask = whenAllMediator.PublishAsync(new MultiNotice());
@@ -421,6 +433,24 @@ public partial class CqrsHandlerRegistryGeneratorTests
                             if (aggregate.InnerExceptions.Count != 2) throw new Exception("whenAll aggregate count");
                         }
                         if (whenAllRuntime.NoticeLog.Count != 2) throw new Exception("whenAll all handlers invoked");
+
+                        var multiCancelRuntime = new StubRuntime { NoticeMode = CqrsDirectNotificationMode.TaskWhenAll, ThrowSyncCancel = true };
+                        var multiCancelMediator = new TestApp.Dispatch.DirectMediator(multiCancelRuntime);
+                        var multiCancelTask = multiCancelMediator.PublishAsync(new MultiNotice(), cts.Token);
+                        if (!multiCancelTask.IsCanceled || multiCancelTask.IsFaulted) throw new Exception("whenAll multi cancel should be canceled");
+
+                        var faultAndCancelRuntime = new StubRuntime { NoticeMode = CqrsDirectNotificationMode.TaskWhenAll, ThrowSingleErrorAndCancel = true };
+                        var faultAndCancelMediator = new TestApp.Dispatch.DirectMediator(faultAndCancelRuntime);
+                        var faultAndCancelTask = faultAndCancelMediator.PublishAsync(new MultiNotice(), cts.Token);
+                        if (!faultAndCancelTask.IsFaulted || faultAndCancelTask.IsCanceled) throw new Exception("whenAll fault+cancel should be faulted");
+                        try
+                        {
+                            faultAndCancelTask.AsTask().GetAwaiter().GetResult();
+                            throw new Exception("whenAll fault+cancel should have thrown");
+                        }
+                        catch (InvalidOperationException)
+                        {
+                        }
                     }
                 }
             }
@@ -466,6 +496,42 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(mediatorSource, Does.Not.Contain("SendDirectSlow"));
             Assert.That(mediatorSource, Does.Not.Contain("PublishDirectSlow"));
             Assert.That(mediatorSource, Does.Not.Contain("ResolveCanceledToken"));
+        });
+    }
+
+    /// <summary>Verifies an assembly with only non-public messages omits the unused _direct field.</summary>
+    [Test]
+    public void GeneratedDirectMediator_NonPublicOnlyAssemblyOmitsDirectField()
+    {
+        var source = FullContractsUsings + "\n\n" + """
+            [assembly: GFramework.Cqrs.Abstractions.Cqrs.GenerateCqrsMediator]
+            """ + "\n\n" + DirectContractsPrefix + """
+
+            namespace TestApp
+            {
+                using System.Threading;
+                using System.Threading.Tasks;
+                using GFramework.Cqrs.Abstractions.Cqrs;
+
+                internal sealed record HiddenReq() : IRequest<int>;
+                internal sealed class HiddenReqHandler : IRequestHandler<HiddenReq, int>
+                {
+                    public ValueTask<int> Handle(HiddenReq request, CancellationToken cancellationToken) => ValueTask.FromResult(1);
+                }
+            }
+            """;
+
+        var execution = ExecuteGenerator(source);
+        Assert.Multiple(() =>
+        {
+            Assert.That(execution.GeneratorDiagnostics, Is.Empty);
+            Assert.That(
+                execution.CompilationDiagnostics.Where(static d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning),
+                Is.Empty);
+            var mediatorSource = execution.GeneratedSources[1].content;
+            Assert.That(mediatorSource, Does.Not.Contain("_direct"));
+            Assert.That(mediatorSource, Does.Not.Contain("SendDirectSlow"));
+            Assert.That(mediatorSource, Does.Not.Contain("PublishDirectSlow"));
         });
     }
 

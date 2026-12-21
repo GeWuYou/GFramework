@@ -54,6 +54,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
     {
         Exception? firstException = null;
         List<Exception>? exceptions = null;
+        OperationCanceledException? firstCancellation = null;
 
         for (var index = 0; index < handlers.Length; index++)
         {
@@ -64,7 +65,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
             }
             catch (Exception exception)
             {
-                RecordException(exception, ref firstException, ref exceptions);
+                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -86,7 +87,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
@@ -99,10 +100,11 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 task,
                 firstException,
                 exceptions,
+                firstCancellation,
                 cancellationToken);
         }
 
-        return CompleteSynchronous(firstException, exceptions, cancellationToken);
+        return CompleteSynchronous(firstException, exceptions, firstCancellation, cancellationToken);
     }
 
     /// <summary>
@@ -116,6 +118,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
     {
         Exception? firstException = null;
         List<Exception>? exceptions = null;
+        OperationCanceledException? firstCancellation = null;
 
         for (var index = 0; index < handlers.Count; index++)
         {
@@ -126,7 +129,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
             }
             catch (Exception exception)
             {
-                RecordException(exception, ref firstException, ref exceptions);
+                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -148,7 +151,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
@@ -161,22 +164,24 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 task,
                 firstException,
                 exceptions,
+                firstCancellation,
                 cancellationToken);
         }
 
-        return CompleteSynchronous(firstException, exceptions, cancellationToken);
+        return CompleteSynchronous(firstException, exceptions, firstCancellation, cancellationToken);
     }
 
     /// <summary>
     ///     先并发启动全部剩余处理器，再等待首个及后续挂起任务并按原契约聚合异常。
     /// </summary>
-    private static async ValueTask ContinuePublishAsync<TNotification>(
+    private static ValueTask ContinuePublishAsync<TNotification>(
         NotificationPublishContext<TNotification> context,
         IReadOnlyList<object> handlers,
         int nextIndex,
         ValueTask firstPending,
         Exception? firstException,
         List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
@@ -186,9 +191,10 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
             nextIndex,
             ref firstException,
             ref exceptions,
+            ref firstCancellation,
             cancellationToken);
 
-        await AwaitPendingHandlersAsync(firstPending, pendingTasks, exceptions, firstException).ConfigureAwait(false);
+        return AwaitPendingHandlersAsync(firstPending, pendingTasks, exceptions, firstException, firstCancellation);
     }
 
     private static List<ValueTask>? StartRemainingHandlers<TNotification>(
@@ -197,6 +203,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
         int nextIndex,
         ref Exception? firstException,
         ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
@@ -211,7 +218,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
             }
             catch (Exception exception)
             {
-                RecordException(exception, ref firstException, ref exceptions);
+                RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -233,7 +240,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
@@ -249,7 +256,8 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
         ValueTask firstPending,
         List<ValueTask>? pendingTasks,
         List<Exception>? exceptions,
-        Exception? firstException)
+        Exception? firstException,
+        OperationCanceledException? firstCancellation)
     {
         try
         {
@@ -257,7 +265,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
         }
         catch (Exception exception)
         {
-            RecordException(exception, ref firstException, ref exceptions);
+            RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
         }
 
         if (pendingTasks is not null)
@@ -270,7 +278,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 }
                 catch (Exception exception)
                 {
-                    RecordException(exception, ref firstException, ref exceptions);
+                    RecordOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
             }
         }
@@ -284,11 +292,17 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
         {
             ExceptionDispatchInfo.Capture(firstException).Throw();
         }
+
+        if (firstCancellation is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstCancellation).Throw();
+        }
     }
 
     private static ValueTask CompleteSynchronous(
         Exception? firstException,
         List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
     {
         if (exceptions is not null)
@@ -296,29 +310,36 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
             return ValueTask.FromException(new AggregateException(exceptions));
         }
 
-        if (firstException is null)
+        if (firstException is not null)
         {
-            return ValueTask.CompletedTask;
+            return ValueTask.FromException(firstException);
         }
 
-        if (firstException is OperationCanceledException canceledException)
+        if (firstCancellation is not null)
         {
-            var token = canceledException.CancellationToken.IsCancellationRequested
-                ? canceledException.CancellationToken
+            var token = firstCancellation.CancellationToken.IsCancellationRequested
+                ? firstCancellation.CancellationToken
                 : cancellationToken.IsCancellationRequested
                     ? cancellationToken
                     : new CancellationToken(canceled: true);
             return ValueTask.FromCanceled(token);
         }
 
-        return ValueTask.FromException(firstException);
+        return ValueTask.CompletedTask;
     }
 
-    private static void RecordException(
+    private static void RecordOutcome(
         Exception exception,
         ref Exception? firstException,
-        ref List<Exception>? exceptions)
+        ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation)
     {
+        if (exception is OperationCanceledException canceledException)
+        {
+            firstCancellation ??= canceledException;
+            return;
+        }
+
         if (exceptions is not null)
         {
             exceptions.Add(exception);

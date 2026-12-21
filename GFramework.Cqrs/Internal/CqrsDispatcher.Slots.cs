@@ -241,6 +241,12 @@ internal sealed partial class CqrsDispatcher
         if ((uint)slotId < (uint)slots.Length &&
             slots[slotId] is Func<TRequest, CancellationToken, ValueTask<TResponse>> fastDelegate)
         {
+            if (_disposed)
+            {
+                invoker = null;
+                return false;
+            }
+
             invoker = fastDelegate;
             return true;
         }
@@ -292,8 +298,8 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
-        // Preserve custom/registered notification invokers and custom publishers by declining direct array exposure.
-        if (_disposed || entry.Invoker is not null ||
+        // Preserve custom/registered notification invokers, custom publishers, and zero-handler debug logging.
+        if (_disposed || entry.Invoker is not null || entry.Handlers.Length == 0 ||
             entry.Mode is not (CqrsDirectNotificationMode.Sequential or CqrsDirectNotificationMode.TaskWhenAll))
         {
             handlers = null;
@@ -328,6 +334,12 @@ internal sealed partial class CqrsDispatcher
         if ((uint)slotId < (uint)slots.Length &&
             slots[slotId] is Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> fastDelegate)
         {
+            if (_disposed)
+            {
+                invoker = null;
+                return false;
+            }
+
             invoker = fastDelegate;
             return true;
         }
@@ -672,6 +684,7 @@ internal sealed partial class CqrsDispatcher
 
         Exception? firstException = null;
         List<Exception>? exceptions = null;
+        OperationCanceledException? firstCancellation = null;
 
         for (var i = 0; i < handlers.Length; i++)
         {
@@ -682,7 +695,7 @@ internal sealed partial class CqrsDispatcher
             }
             catch (Exception exception)
             {
-                RecordNotificationException(exception, ref firstException, ref exceptions);
+                RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -704,7 +717,7 @@ internal sealed partial class CqrsDispatcher
                 }
                 catch (Exception exception)
                 {
-                    RecordNotificationException(exception, ref firstException, ref exceptions);
+                    RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
@@ -717,10 +730,11 @@ internal sealed partial class CqrsDispatcher
                 task,
                 firstException,
                 exceptions,
+                firstCancellation,
                 cancellationToken);
         }
 
-        return CompleteSynchronousWhenAll(firstException, exceptions, cancellationToken);
+        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation, cancellationToken);
     }
 
     private static ValueTask ContinuePublishTypedTaskWhenAllAsync<TNotification>(
@@ -730,6 +744,7 @@ internal sealed partial class CqrsDispatcher
         ValueTask firstPending,
         Exception? firstException,
         List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
@@ -739,9 +754,10 @@ internal sealed partial class CqrsDispatcher
             nextIndex,
             ref firstException,
             ref exceptions,
+            ref firstCancellation,
             cancellationToken);
 
-        return AwaitPendingTypedHandlersAsync(firstPending, pendingTasks, exceptions, firstException);
+        return AwaitPendingTypedHandlersAsync(firstPending, pendingTasks, exceptions, firstException, firstCancellation);
     }
 
     private static List<ValueTask>? StartRemainingTypedHandlers<TNotification>(
@@ -750,6 +766,7 @@ internal sealed partial class CqrsDispatcher
         int nextIndex,
         ref Exception? firstException,
         ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
@@ -764,7 +781,7 @@ internal sealed partial class CqrsDispatcher
             }
             catch (Exception exception)
             {
-                RecordNotificationException(exception, ref firstException, ref exceptions);
+                RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 continue;
             }
 
@@ -786,7 +803,7 @@ internal sealed partial class CqrsDispatcher
                 }
                 catch (Exception exception)
                 {
-                    RecordNotificationException(exception, ref firstException, ref exceptions);
+                    RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
 
                 continue;
@@ -802,7 +819,8 @@ internal sealed partial class CqrsDispatcher
         ValueTask firstPending,
         List<ValueTask>? pendingTasks,
         List<Exception>? exceptions,
-        Exception? firstException)
+        Exception? firstException,
+        OperationCanceledException? firstCancellation)
     {
         try
         {
@@ -810,7 +828,7 @@ internal sealed partial class CqrsDispatcher
         }
         catch (Exception exception)
         {
-            RecordNotificationException(exception, ref firstException, ref exceptions);
+            RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
         }
 
         if (pendingTasks is not null)
@@ -823,7 +841,7 @@ internal sealed partial class CqrsDispatcher
                 }
                 catch (Exception exception)
                 {
-                    RecordNotificationException(exception, ref firstException, ref exceptions);
+                    RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
                 }
             }
         }
@@ -837,11 +855,17 @@ internal sealed partial class CqrsDispatcher
         {
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstException).Throw();
         }
+
+        if (firstCancellation is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstCancellation).Throw();
+        }
     }
 
     private static ValueTask CompleteSynchronousWhenAll(
         Exception? firstException,
         List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation,
         CancellationToken cancellationToken)
     {
         if (exceptions is not null)
@@ -849,24 +873,31 @@ internal sealed partial class CqrsDispatcher
             return ValueTask.FromException(new AggregateException(exceptions));
         }
 
-        if (firstException is null)
+        if (firstException is not null)
         {
-            return ValueTask.CompletedTask;
+            return ValueTask.FromException(firstException);
         }
 
-        if (firstException is OperationCanceledException canceledException)
+        if (firstCancellation is not null)
         {
-            return ValueTask.FromCanceled(ResolveCanceledToken(canceledException, cancellationToken));
+            return ValueTask.FromCanceled(ResolveCanceledToken(firstCancellation, cancellationToken));
         }
 
-        return ValueTask.FromException(firstException);
+        return ValueTask.CompletedTask;
     }
 
-    private static void RecordNotificationException(
+    private static void RecordNotificationOutcome(
         Exception exception,
         ref Exception? firstException,
-        ref List<Exception>? exceptions)
+        ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation)
     {
+        if (exception is OperationCanceledException canceledException)
+        {
+            firstCancellation ??= canceledException;
+            return;
+        }
+
         if (exceptions is not null)
         {
             exceptions.Add(exception);
