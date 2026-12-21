@@ -59,6 +59,7 @@ All built-in instructions live in `GFramework.Core.Coroutine.Instructions`:
 | `Delay(double seconds)` / `WaitForSecondsScaled(double seconds)` | Waits in scaled game seconds. | `deltaTime` (scaled) |
 | `WaitForSecondsRealtime(double seconds)` | Waits in unscaled wall-clock seconds (suitable for UI or pause-spanning waits). | `realtimeDeltaTime` |
 | `WaitOneFrame()` / `WaitForFrames(int frames)` | Waits one or `N` updates of the current stage. | Stage ticks |
+| `CoroutineYield.NextFrame` | Stateless reusable next-frame singleton for allocation-free hot loops. | Next tick of current stage |
 | `WaitUntil(Func<bool>)` / `WaitWhile(Func<bool>)` | Polls a predicate each tick until `true` / `false`. | Current stage |
 | `SwitchTo(CoroutineExecutionStage)` | Moves the coroutine to a supported stage (`Update`, `FixedUpdate`, or `Deferred`) and stays there until switched again. | Target stage |
 | `WaitForTask(Task)` / `WaitForTask<T>(Task<T>)` | Observes an external `Task` on the driver thread without blocking or owning/canceling it. | Current stage |
@@ -169,7 +170,15 @@ For a complete compiled sample showing host loop wiring and `WaitForResultAsync`
 | `Update()` / `Update(stage, deltaTime, realtimeDeltaTime, isPaused)` | `GFramework.Core.Coroutine` | Advances active coroutines for a declared host stage; drains pending cancellations even when `isPaused` is `true`. | Non-reentrant; throws `InvalidOperationException` if called recursively from inside an advancing coroutine. |
 | `CoroutineScope` | `GFramework.Core.Coroutine` | Owns a group of coroutines and their descendants with `Cancel()` (reusable) and `Dispose()` (permanent close). | Driver thread only; disposing closes the scope before canceling so cleanup cannot launch replacement work. |
 | `CoroutineContext` | `GFramework.Core.Coroutine` | Passed to factory coroutines for spawning owned children (`RunChild`, `WhenAll`) and attaching external tokens (`CancelWhen`). | Do not retain beyond the owning coroutine's lifetime. |
-| `Kill` / `Pause` / `Resume` / `*Group` / `KillByTag` | `GFramework.Core.Coroutine` | Cancels or pauses individual handles, groups, or tags. | Generation check prevents stale handles from affecting a newer coroutine reusing the same slot. |
+| `Kill` / `Pause` / `Resume` / `*Group` / `KillByTag` | `GFramework.Core.Coroutine` | Cancels or pauses individual handles, groups, or tags using lazy `O(K)` indexes. | Generation check prevents stale handles from affecting a newer coroutine reusing the same slot. |
+| `HasStageWork` / `CountCoroutines` | `GFramework.Core.Coroutine` | Allocation-free `O(1)` checks for stage work and active coroutine counts (with optional `ignorePause` filter). | Driver thread only; avoids snapshot allocation for idle checks and counters. |
+| `WaitNextFrameAsync` / `WaitFramesAsync` / `DelayAsync` / `WaitUntilAsync` | `GFramework.Core.Coroutine` | Returns pooled `ValueTask` waits backed by `ManualResetValueTaskSourceCore` without allocating iterator state machines or `TaskCompletionSource`. | Supports `stage`, `ignorePause`, `realtime`, and `cancellationToken`; cross-thread cancellation drains on the next `Update`. |
+
+## Pooling & Active-Only Scheduling
+
+- **Slot pooling & intrusive queues**: Active `(stage, priority)` queues use intrusive doubly-linked lists directly on pooled slots (capped at `1024`), resetting all reference fields on finalization. Child and waiter sets are allocated lazily only when used.
+- **Four-clock min-heap timers & parked waits**: `Delay` and `WaitForSecondsRealtime` park out of active queues in per-stage four-clock min-heaps (scaled/realtime × game/ignore-pause), suspending and resuming remaining time across direct or ancestor pauses. `WaitForCoroutine` and `JoinCoroutine` waiters park until target completion.
+- **Closure-free cleanup & generation-safe cancellation**: Finalization uses direct `try/catch` helpers without `Action` closures, and cross-thread cancellation registers a static callback with a generation-bearing handle only when `CanBeCanceled` is `true`.
 
 ## Pitfalls & Best Practices
 

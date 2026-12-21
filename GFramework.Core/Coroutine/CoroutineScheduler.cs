@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine.Instructions;
 using Microsoft.Extensions.Logging;
@@ -19,6 +20,7 @@ namespace GFramework.Core.Coroutine;
 public sealed partial class CoroutineScheduler : IDisposable
 {
     private const int CompletionHistoryLimit = 1024;
+    private const int SlotPoolLimit = 1024;
     private static long _nextSchedulerId;
     private readonly ITimeSource _timeSource;
     private readonly ITimeSource _realtimeTimeSource;
@@ -28,9 +30,18 @@ public sealed partial class CoroutineScheduler : IDisposable
     private readonly List<CoroutineSlot?> _slots;
     private readonly List<ulong> _generations;
     private readonly Stack<int> _freeSlots = new();
+    private readonly Stack<CoroutineSlot> _slotPool = new();
     private readonly Dictionary<CoroutineHandle, CoroutineSlot> _active = [];
-    private readonly LinkedList<CoroutineSlot>[,] _queues = new LinkedList<CoroutineSlot>[3, 5];
+    private readonly CoroutineSlotQueue[,] _queues = new CoroutineSlotQueue[3, 5];
+    private readonly PriorityQueue<TimerEntry, double>[,] _timerQueues = new PriorityQueue<TimerEntry, double>[3, 4];
+    private readonly StageClocks[] _clocks = new StageClocks[3];
+    private readonly int[] _stageCounts = new int[3];
+    private readonly int[,] _stagePauseCounts = new int[3, 2];
+    private readonly int[] _liveParkedTimerCounts = new int[3];
+    private readonly int[,] _liveParkedTimerHeapCounts = new int[3, 4];
+    private List<(TimerEntry Entry, double WakeTime)>? _timerCompactionBuffer;
     private readonly List<CoroutineHandle> _updateSnapshot;
+    private readonly List<CoroutineHandle> _wokenWaiters = [];
     private readonly Queue<CoroutineHandle> _prewarm = new();
     private readonly Queue<CoroutineHandle> _terminations = new();
     private readonly ConcurrentQueue<CoroutineHandle> _pendingKills = new();
@@ -39,7 +50,13 @@ public sealed partial class CoroutineScheduler : IDisposable
     private readonly Dictionary<CoroutineHandle, TaskCompletionSource<CoroutineResult>> _resultSources = [];
     private readonly Dictionary<CoroutineHandle, TaskCompletionSource<CoroutineCompletionStatus>> _statusSources = [];
     private readonly CoroutineStatistics? _statistics;
+    private Dictionary<string, HashSet<CoroutineHandle>>? _tagIndex;
+    private Dictionary<string, HashSet<CoroutineHandle>>? _groupIndex;
     private bool _updating;
+    private bool _inUpdateLoop;
+    private CoroutineExecutionStage _currentUpdateStage;
+    private ulong _updateTickId;
+    private Stack<CoroutineHandle>? _pauseTraversalStack;
     private bool _prewarming;
     private bool _clearing;
     private int _executingCount;
@@ -79,11 +96,12 @@ public sealed partial class CoroutineScheduler : IDisposable
         _updateSnapshot = new List<CoroutineHandle>(initialCapacity);
         for (var phase = 0; phase < 3; phase++)
         {
-            for (var priority = 0; priority < 5; priority++)
+            for (var clock = 0; clock < 4; clock++)
             {
-                _queues[phase, priority] = new LinkedList<CoroutineSlot>();
+                _timerQueues[phase, clock] = new PriorityQueue<TimerEntry, double>();
             }
         }
+        InitializeAsyncTimerQueues();
         SchedulerId = Interlocked.Increment(ref _nextSchedulerId);
         _statistics = enableStatistics ? new CoroutineStatistics() : null;
         RootScope = new CoroutineScope(this, CoroutineFailurePolicy.Supervisor);
@@ -256,6 +274,49 @@ public sealed partial class CoroutineScheduler : IDisposable
     /// <summary>Returns an allocating diagnostic snapshot of all active tasks.</summary>
     public IReadOnlyList<CoroutineSnapshot> GetActiveSnapshots() => [.. _active.Values.Select(CreateSnapshot)];
 
+    /// <summary>
+    ///     以零分配方式判断指定宿主阶段当前是否存在待推进的活跃协程、定时等待或异步帧等待。
+    /// </summary>
+    /// <param name="stage">要检查的宿主阶段。</param>
+    /// <returns>若该阶段至少存在一项活跃、定时或异步等待工作则返回 <see langword="true" />。</returns>
+    public bool HasStageWork(CoroutineExecutionStage stage)
+    {
+        ValidateStage(stage);
+        var stageIndex = (int)stage;
+        for (var priority = 0; priority < 5; priority++)
+        {
+            if (_queues[stageIndex, priority].Count > 0)
+            {
+                return true;
+            }
+        }
+
+        if (_liveParkedTimerCounts[stageIndex] > 0)
+        {
+            return true;
+        }
+
+        return HasAsyncStageWork(stageIndex);
+    }
+
+    /// <summary>
+    ///     以零分配 O(1) 方式统计指定宿主阶段中的活跃协程数量。
+    /// </summary>
+    /// <param name="stage">要统计的宿主阶段。</param>
+    /// <param name="ignorePause">可选暂停策略过滤条件；为 <see langword="null" /> 时统计全部协程。</param>
+    /// <returns>匹配的活跃协程数量。</returns>
+    public int CountCoroutines(CoroutineExecutionStage stage, bool? ignorePause = null)
+    {
+        ValidateStage(stage);
+        var stageIndex = (int)stage;
+        return ignorePause switch
+        {
+            null => _stageCounts[stageIndex],
+            false => _stagePauseCounts[stageIndex, 0],
+            true => _stagePauseCounts[stageIndex, 1],
+        };
+    }
+
     /// <summary>Reads an exact live generation's current phase, ownership and wait state.</summary>
     public bool TryGetSnapshot(CoroutineHandle handle, out CoroutineSnapshot snapshot)
     {
@@ -287,15 +348,23 @@ public sealed partial class CoroutineScheduler : IDisposable
     }
 
     /// <summary>Pauses independently labelled group members.</summary>
-    public int PauseGroup(string group) => ChangeMatching(slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Pause);
+    public int PauseGroup(string group) => ChangeIndexed(_groupIndex, group, slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Pause);
     /// <summary>Resumes independently labelled group members.</summary>
-    public int ResumeGroup(string group) => ChangeMatching(slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Resume);
+    public int ResumeGroup(string group) => ChangeIndexed(_groupIndex, group, slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Resume);
     /// <summary>Cancels group members and their descendants.</summary>
-    public int KillGroup(string group) => ChangeMatching(slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Kill);
+    public int KillGroup(string group) => ChangeIndexed(_groupIndex, group, slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Kill);
     /// <summary>Counts live group members without assigning ownership semantics to the label.</summary>
-    public int GetGroupCount(string group) => _active.Values.Count(slot => string.Equals(slot.Group, group, StringComparison.Ordinal));
+    public int GetGroupCount(string group)
+    {
+        if (group == null)
+        {
+            return _active.Values.Count(slot => slot.Group == null);
+        }
+
+        return _groupIndex != null && _groupIndex.TryGetValue(group, out var handles) ? handles.Count : 0;
+    }
     /// <summary>Cancels tagged tasks and their descendants.</summary>
-    public int KillByTag(string tag) => ChangeMatching(slot => string.Equals(slot.Tag, tag, StringComparison.Ordinal), Kill);
+    public int KillByTag(string tag) => ChangeIndexed(_tagIndex, tag, slot => string.Equals(slot.Tag, tag, StringComparison.Ordinal), Kill);
 
     /// <summary>Installs a real non-owning dependency. Self, cyclic and cross-runtime dependencies are rejected.</summary>
     public void WaitForCoroutine(CoroutineHandle current, CoroutineHandle target)
@@ -316,15 +385,23 @@ public sealed partial class CoroutineScheduler : IDisposable
             try
             {
                 ReleaseWait(slot);
-                if (IsCoroutineAlive(current))
+                if (TryGetSlot(current, out var liveSlot))
                 {
-                    slot.Waiting = join;
-                    InstallJoin(slot, join);
+                    liveSlot.Waiting = join;
+                    InstallJoin(liveSlot, join);
+                    if (!liveSlot.ParkedOnWaiter && !liveSlot.HasParkedTimer)
+                    {
+                        _queues[(int)liveSlot.Stage, (int)liveSlot.Priority].AddLast(liveSlot);
+                    }
                 }
             }
             catch (Exception exception)
             {
-                RequestTermination(slot, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
+                // Re-resolve by handle: a custom wait's Dispose may have killed and recycled this slot before throwing.
+                if (TryGetSlot(current, out var liveSlot))
+                {
+                    RequestTermination(liveSlot, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
+                }
                 throw;
             }
         }
@@ -366,6 +443,7 @@ public sealed partial class CoroutineScheduler : IDisposable
         IsDisposed = true;
         RootScope.Dispose();
         Clear();
+        CancelAllAsyncWaiters();
     }
 
     /// <summary>Enforces the single-driver contract before state-changing operations.</summary>
@@ -405,8 +483,103 @@ public sealed partial class CoroutineScheduler : IDisposable
             return false;
         }
         slot.Paused = paused;
+        if (paused)
+        {
+            SuspendDescendantTimers(slot);
+        }
+        else
+        {
+            ResumeDescendantTimers(slot);
+        }
         RefreshStatistics();
         return true;
+    }
+
+    private int ChangeIndexed(Dictionary<string, HashSet<CoroutineHandle>>? index, string? key,
+        Func<CoroutineSlot, bool> fallbackPredicate, Func<CoroutineHandle, bool> change)
+    {
+        AssertDriverThread();
+        if (key == null)
+        {
+            return ChangeMatching(fallbackPredicate, change);
+        }
+
+        if (index == null || !index.TryGetValue(key, out var set) || set.Count == 0)
+        {
+            return 0;
+        }
+
+        var handles = set.ToArray();
+        var changed = 0;
+        for (var i = 0; i < handles.Length; i++)
+        {
+            if (change(handles[i]))
+            {
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    private static void AddToIndex(ref Dictionary<string, HashSet<CoroutineHandle>>? index, string? key, CoroutineHandle handle)
+    {
+        if (key == null)
+        {
+            return;
+        }
+
+        index ??= new Dictionary<string, HashSet<CoroutineHandle>>(StringComparer.Ordinal);
+        if (!index.TryGetValue(key, out var set))
+        {
+            set = [];
+            index.Add(key, set);
+        }
+
+        set.Add(handle);
+    }
+
+    private static void RemoveFromIndex(Dictionary<string, HashSet<CoroutineHandle>>? index, string? key, CoroutineHandle handle)
+    {
+        if (key == null || index == null || !index.TryGetValue(key, out var set))
+        {
+            return;
+        }
+
+        set.Remove(handle);
+        if (set.Count == 0)
+        {
+            index.Remove(key);
+        }
+    }
+
+    private static int GetClockIndex(bool realtime, bool ignorePause) => (realtime ? 2 : 0) | (ignorePause ? 1 : 0);
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct TimerEntry(CoroutineHandle Handle, int TimerVersion);
+
+    [StructLayout(LayoutKind.Auto)]
+    private struct StageClocks
+    {
+        internal double ScaledGameTime;
+        internal double ScaledIgnorePauseTime;
+        internal double RealtimeGameTime;
+        internal double RealtimeIgnorePauseTime;
+
+        internal readonly double GetClock(bool realtime, bool ignorePause) => realtime
+            ? (ignorePause ? RealtimeIgnorePauseTime : RealtimeGameTime)
+            : (ignorePause ? ScaledIgnorePauseTime : ScaledGameTime);
+
+        internal void Advance(double deltaTime, double realtimeDeltaTime, bool isPaused)
+        {
+            ScaledIgnorePauseTime += deltaTime;
+            RealtimeIgnorePauseTime += realtimeDeltaTime;
+            if (!isPaused)
+            {
+                ScaledGameTime += deltaTime;
+                RealtimeGameTime += realtimeDeltaTime;
+            }
+        }
     }
 
     private int ChangeMatching(Func<CoroutineSlot, bool> predicate, Func<CoroutineHandle, bool> change)

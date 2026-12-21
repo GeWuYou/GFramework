@@ -64,6 +64,46 @@ public partial class Timing
         {
             get; set;
         }
+
+        /// <summary>Lazily allocated cancellation source cancelled on TreeExiting and disposed on TreeExited.</summary>
+        internal CancellationTokenSource? ExitCancellationSource
+        {
+            get; set;
+        }
+    }
+
+    /// <summary>
+    ///     获取与节点场景树退出绑定的缓存取消令牌；节点不在树内或已排队删除时返回已取消令牌。
+    /// </summary>
+    /// <param name="owner">目标节点。</param>
+    /// <returns>节点离树时自动取消的令牌。</returns>
+    public static CancellationToken GetTreeExitCancellationToken(Node owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (!IsNodeAlive(owner))
+        {
+            return new CancellationToken(canceled: true);
+        }
+
+        return Instance.GetTreeExitCancellationTokenOnInstance(owner);
+    }
+
+    /// <summary>
+    ///     在当前宿主实例上获取或创建节点绑定的离树取消令牌。
+    /// </summary>
+    /// <param name="owner">目标节点。</param>
+    /// <returns>节点离树时自动取消的令牌。</returns>
+    public CancellationToken GetTreeExitCancellationTokenOnInstance(Node owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        if (!IsNodeAlive(owner))
+        {
+            return new CancellationToken(canceled: true);
+        }
+
+        var registration = GetOrCreateOwnedScope(owner);
+        registration.ExitCancellationSource ??= new CancellationTokenSource();
+        return registration.ExitCancellationSource.Token;
     }
 
     /// <summary>Creates an independent node-owned scope with an explicit, immutable failure policy.</summary>
@@ -199,8 +239,16 @@ public partial class Timing
         if (!_ownerScopes.TryGetValue(ownerId, out var registration))
             return;
         registration.IsExiting = true;
+        List<Exception>? failures = null;
+        if (registration.ExitCancellationSource is { } exitSource)
+        {
+            TryCleanup(exitSource.Cancel, ref failures);
+        }
+
         foreach (var scope in registration.Scopes.ToArray())
-            scope.Dispose();
+            TryCleanup(scope.Dispose, ref failures);
+        if (failures != null)
+            throw new AggregateException("Owned coroutine exit cleanup failed.", failures);
     }
 
     /// <summary>Releases native event subscriptions after all pre-exit callbacks have run.</summary>
@@ -208,7 +256,14 @@ public partial class Timing
     private void HandleOwnerExited(ulong ownerId)
     {
         if (_ownerScopes.Remove(ownerId, out var registration))
+        {
             DetachOwnerCallbacks(registration);
+            if (registration.ExitCancellationSource is { } exitSource)
+            {
+                registration.ExitCancellationSource = null;
+                exitSource.Dispose();
+            }
+        }
     }
 
     /// <summary>Detaches all native registrations before host shutdown completes.</summary>
@@ -220,6 +275,13 @@ public partial class Timing
         foreach (var registration in registrations)
         {
             TryCleanup(() => DetachOwnerCallbacks(registration), ref failures);
+            if (registration.ExitCancellationSource is { } exitSource)
+            {
+                registration.ExitCancellationSource = null;
+                TryCleanup(exitSource.Cancel, ref failures);
+                TryCleanup(exitSource.Dispose, ref failures);
+            }
+
             foreach (var scope in registration.Scopes)
                 TryCleanup(scope.Dispose, ref failures);
         }

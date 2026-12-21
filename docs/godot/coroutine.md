@@ -74,6 +74,8 @@ public partial class AbilityRunner : Node2D
 - **Delayed one-shot actions**: Use `Timing.CallDelayed(seconds, action, cancelWith: this, Segment.Process)` for node-bound delayed callbacks, or `Timing.RunUiCoroutine(...)` for pause-immune UI flows.
 - **Control & observation**: Use `Timing.PauseCoroutine(handle)`, `Timing.ResumeCoroutine(handle)`, `Timing.KillCoroutine(handle)`, `Timing.KillCoroutines(tag)`, `Timing.TryGetCoroutineSnapshot(handle, out var snapshot)`, and `await Timing.WaitForResultAsync(handle)` (acquire the task before host exit if you need the result after teardown).
 - **Prewarming**: Call `Timing.Prewarm()` during host startup to mount the default `Timing` node eagerly before gameplay begins.
+- **Pooled `ValueTask` frame & signal waits**: Await `Timing.WaitNextFrameAsync(segment, ct)`, `Timing.WaitFramesAsync(frames, segment, ct)`, and `Timing.DelayAsync(seconds, segment, realtime, ct)` on the main thread using pooled wait sources. Use `node.GetTreeExitCancellationToken()` for a cached tree-exit token cancelled on `TreeExiting` and disposed on `TreeExited`, and `await node.WaitForSignalAsync(signal, ct)` for one-shot signal awaiting with automatic disconnect on cancellation or tree exit.
+- **Conditional deferred dispatch & `O(1)` counts**: `Timing._Process` caches `ProcessDeferred` as a `StringName` and invokes `CallDeferred` only when `CoroutineExecutionStage.Deferred` has active, timer, or async wait work; `ProcessCoroutines`, `PhysicsCoroutines`, and `DeferredCoroutines` query `O(1)` scheduler counters instead of allocating snapshots.
 
 ::: warning Main-Thread Control APIs
 All `Timing` and `CoroutineNodeExtensions` control methods must be called on the Godot main thread. External `CancellationToken`s passed to `RunCoroutine` are safely drained on the host thread during tick updates.
@@ -86,6 +88,7 @@ All `Timing` and `CoroutineNodeExtensions` control methods must be called on the
 | `Timing` | `GFramework.Godot.Coroutine` | Godot main thread (`ProcessMode.Always`) | Singleton auto-mounted under `SceneTree.Root`; `_ExitTree` disposes its scheduler and owned scopes. |
 | `Segment` | `GFramework.Godot.Coroutine` | Value enum | Selects initial stage (`Process`, `ProcessIgnorePause`, `PhysicsProcess`, `DeferredProcess`). |
 | `CoroutineNodeExtensions` | `GFramework.Godot.Coroutine` | Godot main thread | Binds coroutines/scopes to node lifetimes (`RunCoroutine`, `CreateCoroutineScope`, `CancelWith`). |
+| `GodotCoroutineAsyncExtensions` | `GFramework.Godot.Coroutine` | Godot main thread | Provides cached node tree-exit tokens (`GetTreeExitCancellationToken`) and auto-disconnecting pooled one-shot signal awaiting (`WaitForSignalAsync`). |
 
 ## Next Steps
 
