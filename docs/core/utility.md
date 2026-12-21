@@ -3,7 +3,7 @@ title: "Utilities"
 description: "Standalone formatting, deterministic fixed-timestep simulation clocks, embedded rules, event buffers, deterministic randomness, and grid coordinate helpers."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Grid"]
 host: ".NET 8/9/10"
-key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "FlowFieldWorkspace", "FlatAStarWorkspace", "NumericDisplayFormatter"]
+key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "FlowFieldWorkspace", "FlatAStarWorkspace", "HierarchicalGridPathfinder", "HierarchicalPathQueryWorkspace", "NumericDisplayFormatter"]
 difficulty: "intermediate"
 ---
 
@@ -19,7 +19,7 @@ Write stateless calculations as plain C# functions, and pass clocks, loaders, an
 | Deterministic fixed-step simulation clock | `FixedTimestepClock` (`GFramework.Core.Time`) | `GeWuYou.GFramework.Gameplay.Timing` (forwarded by `GeWuYou.GFramework.Core`) |
 | Embedded JSON/binary rule assets & event buffers | `EmbeddedRules`, `EventBuffer` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
 | Cross-platform deterministic seeds, PRNG, and shuffle bags | `DeterministicSeed`, `DeterministicRandom`, `ShuffleBag<T>` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
-| Integer grid coordinates, flow fields, and zero-allocation A* pathfinding | `GridPoint`, `FlowFieldWorkspace`, `FlatAStarWorkspace` (`GFramework.Gameplay.Grid`) | `GeWuYou.GFramework.Gameplay.Grid` |
+| Integer grid coordinates, flow fields, flat A*, and hierarchical HPA* pathfinding | `GridPoint`, `FlowFieldWorkspace`, `FlatAStarWorkspace`, `HierarchicalGridPathfinder` (`GFramework.Gameplay.Grid`) | `GeWuYou.GFramework.Gameplay.Grid` |
 | Localized text tables & deferred messages | [Game Text Localization](./localization.md) | `GeWuYou.GFramework.Core` |
 | Explicit absence or failure values | [Option and Result](./functional.md) | `GeWuYou.GFramework.Core` |
 | Reusable objects or shared assets | [Object Pools](./pool.md) · [Resource Leases](./resource.md) | `GeWuYou.GFramework.Core` |
@@ -142,11 +142,19 @@ origin.WriteNeighbors(neighbors); // (4,4), (2,4), (3,5), (3,3)
 Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[0]}");
 ```
 
-### Flow Fields and Flat A*
+### Flow Fields, Flat A*, and Hierarchical Pathfinding
 
 `FlowFieldWorkspace` reuses flat buffers for multi-source orthogonal distance fields with optional `activeBounds` clipping, reverse Dial weighted fields (`ComputeWeighted`, paying the destination cell's entry cost when stepping toward a goal so `GetDistance` returns minimum remaining to-goal cost), incremental relaxation (`OpenRegion` / `OpenRegions`, intended for unweighted full-grid distance fields), and optional cached direction baking (`BakeDirections` / `TryGetBakedDirection`).
 
 `FlatAStarWorkspace` uses generation-stamped resets and a 64-bit packed binary min-heap for 4/8-way movement, corner-cutting prevention, integer step-cost multipliers, node evaluation budgets, `activeBounds` clipping, and zero steady-state allocation output into `List<GridPoint>` or `Span<GridPoint>`.
+
+`HierarchicalGridPathfinder` provides pure C#, AOT-compatible HPA* (Hierarchical A*) pathfinding on 4-way weighted grids (`byte` cost: `0` = blocked, `1..255` = step cost). It partitions large maps into fixed-size clusters, extracts optimal shared-border entrances into an immutable CSR snapshot, supports incremental updates via `SetCellCost` + `RebuildDirtyClusters()`, and serves lock-free concurrent read-only queries with zero steady-state heap allocations per caller-owned `HierarchicalPathQueryWorkspace`.
+
+| Scenario | Recommended Type | Key Characteristics |
+| --- | --- | --- |
+| Many units sharing a few goals | `FlowFieldWorkspace` | Single distance field sampled by all units; supports reverse weighted fields and direction baking. |
+| Small-to-medium grids, exact global optimality, or 8-way movement | `FlatAStarWorkspace` | Generation-stamped resets, 64-bit packed min-heap, corner-cutting control, and `activeBounds` clipping. |
+| High-frequency, long-distance point-to-point queries on large 4-way weighted grids | `HierarchicalGridPathfinder` | Hierarchical CSR abstract graph, dirty-cluster incremental rebuilds, and lock-free zero-allocation workspaces. |
 
 ```csharp
 using System;
@@ -176,7 +184,16 @@ bool found = astar.TryFindPath(
     maxEvaluatedNodes: 256,
     activeBounds: new GridRect(0, 0, 8, 8));
 
-Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found={found}, Steps={path.Count}");
+var hpa = new HierarchicalGridPathfinder(128, 128, clusterSize: 32, maxEntranceWidth: 16);
+hpa.LoadPassability(static (x, y) => !(x == 64 && y is >= 10 and <= 90));
+hpa.Build();
+var hpaWorkspace = hpa.CreateQueryWorkspace();
+var hpaPath = new List<GridPoint>(256);
+bool hpaFound = hpa.TryFindPath(new GridPoint(4, 20), new GridPoint(120, 80), hpaWorkspace, hpaPath);
+hpa.SetCellCost(64, 50, 1);
+int rebuiltClusters = hpa.RebuildDirtyClusters();
+
+Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found={found}, Steps={path.Count}, Hpa={hpaFound} ({hpaPath.Count}), Rebuilt={rebuiltClusters}");
 ```
 
 ## Key API & Contract
@@ -189,6 +206,7 @@ Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found
 | `GridPoint` | `GFramework.Gameplay.Grid` | Immutable 2D integer coordinate with checked distance calculations and `WriteNeighbors`. | Pure value type; throws `OverflowException` on `Int32` overflow and `ArgumentException` if `output.Length < 4`. |
 | `FlowFieldWorkspace` | `GFramework.Gameplay.Grid` | Reusable multi-source orthogonal flow field: `Compute` (optional `activeBounds`), `ComputeWeighted`, `OpenRegion`/`OpenRegions` (unweighted full-grid), `BakeDirections`. | Not thread-safe; use one instance per thread or worker. |
 | `FlatAStarWorkspace` | `GFramework.Gameplay.Grid` | Reusable flat-array A* pathfinder with 4/8-way movement, corner cutting, cost multipliers, budgets, bounds, and `List`/`Span` output. | Not thread-safe; zero steady-state heap allocation with pre-sized buffers and non-capturing delegates. |
+| `HierarchicalGridPathfinder` / `HierarchicalPathQueryWorkspace` | `GFramework.Gameplay.Grid` | 4-way weighted HPA* hierarchical pathfinding, dirty-cluster incremental rebuilds, and abstract waypoint queries (`TryFindAbstractPath`). | Immutable snapshots enable lock-free concurrent read-only queries with zero steady-state allocations per workspace; synchronize writers externally. |
 | `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | Formats `INumber<T>` values with suffix rules (`NumericSuffixFormatRule.InternationalCompact` by default). | Stateless once constructed; safe for concurrent formatting. |
 
 ## Pitfalls & Best Practices
