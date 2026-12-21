@@ -589,13 +589,16 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             new(typeof(SharedCrossAlcNotification), descriptor),
         ];
 
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddTransient(typeof(INotificationHandler<SharedCrossAlcNotification>), handlerType);
         }
 
+        /// <inheritdoc />
         public IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> GetDescriptors() => _entries;
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? result)
         {
             if (notificationType == typeof(SharedCrossAlcNotification))
