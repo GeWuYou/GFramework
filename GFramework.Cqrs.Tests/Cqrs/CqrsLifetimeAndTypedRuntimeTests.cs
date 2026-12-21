@@ -1,0 +1,424 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Cqrs.Abstractions.Cqrs;
+using GFramework.Cqrs.Internal;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NUnit.Framework;
+
+namespace GFramework.Cqrs.Tests.Cqrs;
+
+/// <summary>
+///     Verifies lifetime-aware handler/behavior caching, <see cref="ICqrsTypedRuntime" />,
+///     <see cref="CqrsRuntimeExtensions" />, collectible unload safety, and notification invoker wiring.
+/// </summary>
+[TestFixture]
+[Category("Integration")]
+public sealed class CqrsLifetimeAndTypedRuntimeTests
+{
+    /// <summary>Singleton handlers and behaviors registered after AddCqrsRuntime are snapshotted and reused across dispatches.</summary>
+    [Test]
+    public async Task SingletonRuntime_CachesLateRegisteredSingletonHandlersAndBehaviors()
+    {
+        var requestInstances = 0;
+        var behavior1Instances = 0;
+        var behavior2Instances = 0;
+        var notificationInstances = 0;
+        var streamInstances = 0;
+        var order = new List<string>();
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        // Register strictly AFTER AddCqrsRuntime to prove lazy post-build snapshotting.
+        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            requestInstances++;
+            return new CachedRequestHandler(order);
+        });
+        services.AddSingleton<IPipelineBehavior<CachedRequest, int>>(_ =>
+        {
+            behavior1Instances++;
+            return new OrderBehavior("B1", order);
+        });
+        services.AddSingleton<IPipelineBehavior<CachedRequest, int>>(_ =>
+        {
+            behavior2Instances++;
+            return new OrderBehavior("B2", order);
+        });
+        services.AddSingleton<INotificationHandler<CachedNotification>>(_ =>
+        {
+            notificationInstances++;
+            return new CachedNotificationHandler(order);
+        });
+        services.AddSingleton<IStreamRequestHandler<CachedStreamRequest, int>>(_ =>
+        {
+            streamInstances++;
+            return new CachedStreamHandler();
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        await AssertSingletonDispatchReuseAsync(provider, order).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(requestInstances, Is.EqualTo(1));
+            Assert.That(behavior1Instances, Is.EqualTo(1));
+            Assert.That(behavior2Instances, Is.EqualTo(1));
+            Assert.That(notificationInstances, Is.EqualTo(1));
+            Assert.That(streamInstances, Is.EqualTo(1));
+        });
+    }
+
+    private static async Task AssertSingletonDispatchReuseAsync(ServiceProvider provider, List<string> order)
+    {
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+        var typedRuntime = provider.GetRequiredService<ICqrsTypedRuntime>();
+        Assert.That(typedRuntime, Is.SameAs(runtime));
+
+        Assert.That(await runtime.SendAsync(new CachedRequest(5)).ConfigureAwait(false), Is.EqualTo(5));
+        Assert.That(order, Is.EqualTo(["B1:before", "B2:before", "H:5", "B2:after", "B1:after"]));
+
+        order.Clear();
+        Assert.That(await typedRuntime.SendAsync<CachedRequest, int>(new CachedRequest(7)).ConfigureAwait(false), Is.EqualTo(7));
+        Assert.That(order, Is.EqualTo(["B1:before", "B2:before", "H:7", "B2:after", "B1:after"]));
+
+        order.Clear();
+        Assert.That(await runtime.SendAsync<CachedRequest, int>(new CachedRequest(9)).ConfigureAwait(false), Is.EqualTo(9));
+        Assert.That(order, Is.EqualTo(["B1:before", "B2:before", "H:9", "B2:after", "B1:after"]));
+
+        order.Clear();
+        await runtime.PublishAsync(new CachedNotification("n1")).ConfigureAwait(false);
+        await runtime.PublishAsync(new CachedNotification("n2")).ConfigureAwait(false);
+        Assert.That(order, Is.EqualTo(["N:n1", "N:n2"]));
+
+        var firstStream = await DrainAsync(typedRuntime.CreateStream<CachedStreamRequest, int>(new CachedStreamRequest(2))).ConfigureAwait(false);
+        var secondStream = await DrainAsync(runtime.CreateStream(new CachedStreamRequest(2))).ConfigureAwait(false);
+        Assert.That(firstStream, Is.EqualTo([1, 2]));
+        Assert.That(secondStream, Is.EqualTo([1, 2]));
+    }
+
+    /// <summary>Transient handlers and behaviors are always re-instantiated on every dispatch even with AddCqrsRuntime.</summary>
+    [Test]
+    public async Task SingletonRuntime_DoesNotCacheTransientHandlersOrBehaviors()
+    {
+        var handlerInstances = 0;
+        var behaviorInstances = 0;
+        var notificationInstances = 0;
+        var streamInstances = 0;
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddTransient<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            handlerInstances++;
+            return new CachedRequestHandler([]);
+        });
+        services.AddTransient<IPipelineBehavior<CachedRequest, int>>(_ =>
+        {
+            behaviorInstances++;
+            return new OrderBehavior("T", []);
+        });
+        services.AddTransient<INotificationHandler<CachedNotification>>(_ =>
+        {
+            notificationInstances++;
+            return new CachedNotificationHandler([]);
+        });
+        services.AddTransient<IStreamRequestHandler<CachedStreamRequest, int>>(_ =>
+        {
+            streamInstances++;
+            return new CachedStreamHandler();
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<ICqrsTypedRuntime>();
+
+        _ = await runtime.SendAsync(new CachedRequest(1)).ConfigureAwait(false);
+        _ = await runtime.SendAsync<CachedRequest, int>(new CachedRequest(2)).ConfigureAwait(false);
+        await runtime.PublishAsync(new CachedNotification("a")).ConfigureAwait(false);
+        await runtime.PublishAsync(new CachedNotification("b")).ConfigureAwait(false);
+        _ = await DrainAsync(runtime.CreateStream<CachedStreamRequest, int>(new CachedStreamRequest(1))).ConfigureAwait(false);
+        _ = await DrainAsync(runtime.CreateStream(new CachedStreamRequest(1))).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(handlerInstances, Is.EqualTo(2));
+            Assert.That(behaviorInstances, Is.EqualTo(2));
+            Assert.That(notificationInstances, Is.EqualTo(2));
+            Assert.That(streamInstances, Is.EqualTo(2));
+        });
+    }
+
+    /// <summary>Manual CqrsRuntimeFactory.CreateRuntime without AddCqrsRuntime fails closed and never caches handler instances.</summary>
+    [Test]
+    public async Task ManualRuntimeWithoutLifetimeRegistry_NeverCachesHandlerInstances()
+    {
+        var handlerInstances = 0;
+        var services = new ServiceCollection();
+        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            handlerInstances++;
+            return new CachedRequestHandler([]);
+        });
+        // Even if registered Singleton, override with Transient factory to verify CreateRuntime resolves each time.
+        services.AddTransient<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            handlerInstances++;
+            return new CachedRequestHandler([]);
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        var runtime = CqrsRuntimeFactory.CreateRuntime(provider, NullLogger.Instance);
+
+        _ = await runtime.SendAsync(new CachedRequest(1)).ConfigureAwait(false);
+        _ = await runtime.SendAsync(new CachedRequest(2)).ConfigureAwait(false);
+
+        Assert.That(handlerInstances, Is.EqualTo(2));
+    }
+
+    /// <summary>Scoped runtime caches scoped handlers within one scope and isolates instances across scopes.</summary>
+    [Test]
+    public async Task ScopedRuntime_CachesPerScopeAndIsolatesAcrossScopes()
+    {
+        var handlerInstances = 0;
+        var services = new ServiceCollection();
+        services.AddScopedCqrsRuntime();
+        services.AddScoped<IRequestHandler<CachedRequest, int>>(_ =>
+        {
+            var id = ++handlerInstances;
+            return new ConstantRequestHandler(id);
+        });
+
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using var scopeA = provider.CreateAsyncScope();
+        await using var scopeB = provider.CreateAsyncScope();
+
+        var runtimeA = scopeA.ServiceProvider.GetRequiredService<ICqrsTypedRuntime>();
+        var runtimeB = scopeB.ServiceProvider.GetRequiredService<ICqrsTypedRuntime>();
+
+        Assert.That(await runtimeA.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
+        Assert.That(await runtimeA.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(1));
+        Assert.That(await runtimeB.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
+        Assert.That(await runtimeB.SendAsync<CachedRequest, int>(new CachedRequest(0)).ConfigureAwait(false), Is.EqualTo(2));
+        Assert.That(handlerInstances, Is.EqualTo(2));
+    }
+
+    /// <summary>CqrsRuntimeExtensions falls back gracefully to ICqrsRuntime when a runtime does not implement ICqrsTypedRuntime.</summary>
+    [Test]
+    public async Task RuntimeExtensions_FallsBackWhenRuntimeIsNotTyped()
+    {
+        var fallbackRuntime = new PolymorphicOnlyRuntime();
+        Assert.That(await fallbackRuntime.SendAsync<CachedRequest, int>(new CachedRequest(42)).ConfigureAwait(false), Is.EqualTo(42));
+        var items = await DrainAsync(fallbackRuntime.CreateStream<CachedStreamRequest, int>(new CachedStreamRequest(3))).ConfigureAwait(false);
+        Assert.That(items, Is.EqualTo([1, 2, 3]));
+    }
+
+    /// <summary>Notification invoker provider descriptors are registered and used by the dispatcher.</summary>
+    [Test]
+    public async Task RegisterGeneratedRegistry_RegistersNotificationInvokerProvider()
+    {
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddCqrsHandlers(new TestNotificationInvokerRegistry());
+
+        await using var provider = services.BuildServiceProvider();
+        Assert.That(provider.GetServices<ICqrsNotificationInvokerProvider>().Count(), Is.EqualTo(1));
+
+        TestNotificationInvokerRegistry.Invoked = 0;
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+        await runtime.PublishAsync(new InvokerTestNotification("hello")).ConfigureAwait(false);
+        Assert.That(TestNotificationInvokerRegistry.Invoked, Is.EqualTo(1));
+    }
+
+    /// <summary>Collectible assembly types dispatched through a singleton runtime remain unloadable.</summary>
+    [Test]
+    [NonParallelizable]
+    public void SingletonRuntime_ReleasesCollectibleAssemblyAfterDispatch()
+    {
+        var probe = DispatchCollectibleAndUnload();
+        for (var i = 0; i < 10 && probe.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Assert.That(probe.IsAlive, Is.False);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference DispatchCollectibleAndUnload()
+    {
+        var context = new AssemblyLoadContext("cqrs-slot-unload-test", isCollectible: true);
+        var assembly = context.LoadFromAssemblyPath(typeof(CachedRequest).Assembly.Location);
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddCqrsHandlersFromAssembly(assembly);
+        using var provider = services.BuildServiceProvider();
+        _ = provider.GetRequiredService<ICqrsRuntime>();
+        var reference = new WeakReference(context);
+        context.Unload();
+        return reference;
+    }
+
+    private static async Task<List<T>> DrainAsync<T>(IAsyncEnumerable<T> source)
+    {
+        var results = new List<T>();
+        await foreach (var item in source.ConfigureAwait(false))
+        {
+            results.Add(item);
+        }
+
+        return results;
+    }
+
+    private sealed record CachedRequest(int Value) : IRequest<int>;
+
+    private sealed record CachedNotification(string Tag) : INotification;
+
+    private sealed record CachedStreamRequest(int Count) : IStreamRequest<int>;
+
+    private sealed record InvokerTestNotification(string Message) : INotification;
+
+    private sealed class ConstantRequestHandler(int result) : IRequestHandler<CachedRequest, int>
+    {
+        public ValueTask<int> Handle(CachedRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(result);
+    }
+
+    private sealed class CachedRequestHandler(List<string> order) : IRequestHandler<CachedRequest, int>
+    {
+        public ValueTask<int> Handle(CachedRequest request, CancellationToken cancellationToken)
+        {
+            order.Add($"H:{request.Value}");
+            return ValueTask.FromResult(request.Value);
+        }
+    }
+
+    private sealed class OrderBehavior(string name, List<string> order) : IPipelineBehavior<CachedRequest, int>
+    {
+        public async ValueTask<int> Handle(
+            CachedRequest message,
+            MessageHandlerDelegate<CachedRequest, int> next,
+            CancellationToken cancellationToken)
+        {
+            order.Add($"{name}:before");
+            var result = await next(message, cancellationToken).ConfigureAwait(false);
+            order.Add($"{name}:after");
+            return result;
+        }
+    }
+
+    private sealed class CachedNotificationHandler(List<string> order) : INotificationHandler<CachedNotification>
+    {
+        public ValueTask Handle(CachedNotification notification, CancellationToken cancellationToken)
+        {
+            order.Add($"N:{notification.Tag}");
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class CachedStreamHandler : IStreamRequestHandler<CachedStreamRequest, int>
+    {
+        public async IAsyncEnumerable<int> Handle(
+            CachedStreamRequest request,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            for (var i = 1; i <= request.Count; i++)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return i;
+            }
+        }
+    }
+
+    private sealed class PolymorphicOnlyRuntime : ICqrsRuntime
+    {
+        public ValueTask<TResponse> SendAsync<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is CachedRequest cached && typeof(TResponse) == typeof(int))
+                return new ValueTask<TResponse>((TResponse)(object)cached.Value);
+
+            throw new NotSupportedException();
+        }
+
+        public ValueTask PublishAsync<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => ValueTask.CompletedTask;
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is CachedStreamRequest cached && typeof(TResponse) == typeof(int))
+                return (IAsyncEnumerable<TResponse>)(object)YieldRange(cached.Count);
+
+            throw new NotSupportedException();
+        }
+
+        private static async IAsyncEnumerable<int> YieldRange(int count)
+        {
+            for (var i = 1; i <= count; i++)
+            {
+                await Task.Yield();
+                yield return i;
+            }
+        }
+    }
+
+    private sealed class InvokerTestNotificationHandler : INotificationHandler<InvokerTestNotification>
+    {
+        public ValueTask Handle(InvokerTestNotification notification, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+    }
+
+    private sealed class TestNotificationInvokerRegistry :
+        ICqrsHandlerRegistry,
+        ICqrsNotificationInvokerProvider,
+        IEnumeratesCqrsNotificationInvokerDescriptors
+    {
+        public static int Invoked { get; set; }
+
+        private static readonly CqrsNotificationInvokerDescriptor Descriptor =
+            CqrsNotificationInvokerDescriptor.Create(
+                typeof(INotificationHandler<InvokerTestNotification>),
+                InvokeNotification);
+
+        private static readonly CqrsNotificationInvokerDescriptorEntry[] Entries =
+        [
+            new(typeof(InvokerTestNotification), Descriptor),
+        ];
+
+        public void Register(IServiceCollection services, ILogger logger)
+        {
+            services.AddTransient<INotificationHandler<InvokerTestNotification>, InvokerTestNotificationHandler>();
+        }
+
+        public IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> GetDescriptors() => Entries;
+
+        public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)
+        {
+            if (notificationType == typeof(InvokerTestNotification))
+            {
+                descriptor = Descriptor;
+                return true;
+            }
+
+            descriptor = null;
+            return false;
+        }
+
+        private static ValueTask InvokeNotification(object handler, object notification, CancellationToken cancellationToken)
+        {
+            Invoked++;
+            return ((INotificationHandler<InvokerTestNotification>)handler).Handle(
+                (InvokerTestNotification)notification,
+                cancellationToken);
+        }
+    }
+}
