@@ -411,29 +411,51 @@ internal sealed partial class CqrsDispatcher
         CancellationToken cancellationToken)
         where TRequest : IRequest<TResponse>
     {
-        if (behaviors.Count == 0)
+        switch (behaviors.Count)
         {
-            return requestInvoker(handler, request, cancellationToken);
-        }
+            case 0:
+                return requestInvoker(handler, request, cancellationToken);
+            case 1:
+                var singleTerminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
+                return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, singleTerminal.InvokeAsync, cancellationToken);
+            case 2:
+                var chain2 = new RequestPipelineChain2<TRequest, TResponse>(
+                    handler,
+                    requestInvoker,
+                    (IPipelineBehavior<TRequest, TResponse>)behaviors[1]);
+                return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, chain2.Invoke1, cancellationToken);
+            case 3:
+                var chain3 = new RequestPipelineChain3<TRequest, TResponse>(
+                    handler,
+                    requestInvoker,
+                    (IPipelineBehavior<TRequest, TResponse>)behaviors[1],
+                    (IPipelineBehavior<TRequest, TResponse>)behaviors[2]);
+                return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, chain3.Invoke1, cancellationToken);
+            case 4:
+                var chain4 = new RequestPipelineChain4<TRequest, TResponse>(
+                    handler,
+                    requestInvoker,
+                    (IPipelineBehavior<TRequest, TResponse>)behaviors[1],
+                    (IPipelineBehavior<TRequest, TResponse>)behaviors[2],
+                    (IPipelineBehavior<TRequest, TResponse>)behaviors[3]);
+                return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, chain4.Invoke1, cancellationToken);
+            default:
+                var terminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
+                MessageHandlerDelegate<TRequest, TResponse> next = terminal.InvokeAsync;
+                for (var i = behaviors.Count - 1; i >= 1; i--)
+                {
+                    next = new RequestPipelineStep<TRequest, TResponse>(
+                        (IPipelineBehavior<TRequest, TResponse>)behaviors[i],
+                        next).InvokeAsync;
+                }
 
-        if (behaviors.Count == 1)
-        {
-            var singleTerminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
-            return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
-                .Handle((TRequest)request, singleTerminal.InvokeAsync, cancellationToken);
+                return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, next, cancellationToken);
         }
-
-        var terminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
-        MessageHandlerDelegate<TRequest, TResponse> next = terminal.InvokeAsync;
-        for (var i = behaviors.Count - 1; i >= 1; i--)
-        {
-            next = new RequestPipelineStep<TRequest, TResponse>(
-                (IPipelineBehavior<TRequest, TResponse>)behaviors[i],
-                next).InvokeAsync;
-        }
-
-        return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
-            .Handle((TRequest)request, next, cancellationToken);
     }
 
     /// <summary>
@@ -476,22 +498,51 @@ internal sealed partial class CqrsDispatcher
         CancellationToken cancellationToken)
         where TRequest : IStreamRequest<TResponse>
     {
-        if (behaviors.Count == 0)
+        switch (behaviors.Count)
         {
-            return streamInvoker(handler, request, cancellationToken);
-        }
+            case 0:
+                return streamInvoker(handler, request, cancellationToken);
+            case 1:
+                var singleTerminal = new TerminalStreamStep<TRequest, TResponse>(handler, streamInvoker);
+                return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, singleTerminal.Invoke, cancellationToken);
+            case 2:
+                var chain2 = new StreamPipelineChain2<TRequest, TResponse>(
+                    handler,
+                    streamInvoker,
+                    (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[1]);
+                return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, chain2.Invoke1, cancellationToken);
+            case 3:
+                var chain3 = new StreamPipelineChain3<TRequest, TResponse>(
+                    handler,
+                    streamInvoker,
+                    (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[1],
+                    (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[2]);
+                return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, chain3.Invoke1, cancellationToken);
+            case 4:
+                var chain4 = new StreamPipelineChain4<TRequest, TResponse>(
+                    handler,
+                    streamInvoker,
+                    (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[1],
+                    (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[2],
+                    (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[3]);
+                return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, chain4.Invoke1, cancellationToken);
+            default:
+                var terminal = new TerminalStreamStep<TRequest, TResponse>(handler, streamInvoker);
+                StreamMessageHandlerDelegate<TRequest, TResponse> next = terminal.Invoke;
+                for (var i = behaviors.Count - 1; i >= 1; i--)
+                {
+                    next = new StreamPipelineStep<TRequest, TResponse>(
+                        (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[i],
+                        next).Invoke;
+                }
 
-        var terminal = new TerminalStreamStep<TRequest, TResponse>(handler, streamInvoker);
-        StreamMessageHandlerDelegate<TRequest, TResponse> next = terminal.Invoke;
-        for (var i = behaviors.Count - 1; i >= 1; i--)
-        {
-            next = new StreamPipelineStep<TRequest, TResponse>(
-                (IStreamPipelineBehavior<TRequest, TResponse>)behaviors[i],
-                next).Invoke;
+                return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                    .Handle((TRequest)request, next, cancellationToken);
         }
-
-        return ((IStreamPipelineBehavior<TRequest, TResponse>)behaviors[0])
-            .Handle((TRequest)request, next, cancellationToken);
     }
 
     private delegate ValueTask<TResponse> RequestInvoker<TResponse>(

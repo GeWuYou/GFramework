@@ -24,6 +24,7 @@ public class RequestPipelineBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
     private ICqrsRuntime _runtime = null!;
+    private DirectRequestMediatorBenchHelper<BenchmarkRequest, BenchmarkResponse> _directMediator = null!;
     private ServiceProvider _serviceProvider = null!;
     private IMediator _mediatr = null!;
     private BenchmarkRequestHandler _baselineHandler = null!;
@@ -69,6 +70,7 @@ public class RequestPipelineBenchmarks
             RegisterGFrameworkPipelineBehaviors(container, PipelineCount);
         });
         _runtime = _container.GetRequired<ICqrsRuntime>();
+        _directMediator = new DirectRequestMediatorBenchHelper<BenchmarkRequest, BenchmarkResponse>(_runtime);
 
         _serviceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             services =>
@@ -122,6 +124,26 @@ public class RequestPipelineBenchmarks
     public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrs()
     {
         return _runtime.SendAsync(_request, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     通过 <see cref="ICqrsTypedRuntime" /> 静态泛型快速路径发送 request，并按当前矩阵配置执行 pipeline。
+    /// </summary>
+    /// <returns>代表当前强类型 GFramework.CQRS request pipeline dispatch 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrsTyped()
+    {
+        return ((ICqrsTypedRuntime)_runtime).SendAsync<BenchmarkRequest, BenchmarkResponse>(_request, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     通过等价于源生成单态化 mediator 的直接委托缓存路径发送 request，并按当前矩阵配置执行 pipeline。
+    /// </summary>
+    /// <returns>代表当前 direct mediator GFramework.CQRS request pipeline dispatch 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrsDirectMediator()
+    {
+        return _directMediator.SendAsync(_request, CancellationToken.None);
     }
 
     /// <summary>

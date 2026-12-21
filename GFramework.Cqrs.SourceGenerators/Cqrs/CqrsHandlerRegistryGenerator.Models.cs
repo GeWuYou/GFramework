@@ -13,16 +13,22 @@ public sealed partial class CqrsHandlerRegistryGenerator
     private readonly record struct RequestInvokerRegistrationSpec(
         string RequestTypeDisplayName,
         string ResponseTypeDisplayName,
-        bool IsPubliclyAccessible = false);
+        bool IsPubliclyAccessible = false,
+        bool IsSealed = false,
+        bool IsValueType = false);
 
     private readonly record struct StreamInvokerRegistrationSpec(
         string RequestTypeDisplayName,
         string ResponseTypeDisplayName,
-        bool IsPubliclyAccessible = false);
+        bool IsPubliclyAccessible = false,
+        bool IsSealed = false,
+        bool IsValueType = false);
 
     private readonly record struct NotificationInvokerRegistrationSpec(
         string NotificationTypeDisplayName,
-        bool IsPubliclyAccessible = false);
+        bool IsPubliclyAccessible = false,
+        bool IsSealed = false,
+        bool IsValueType = false);
 
     private readonly record struct HandlerRegistrationSpec(
         string HandlerInterfaceDisplayName,
@@ -369,5 +375,6 @@ ArrayElementTypeReference: null,
         int AssemblyHandlerLifetime,
         bool GenerateMediator,
         string MediatorTypeName,
-        string MediatorNamespace);
+        string MediatorNamespace,
+        bool SupportsDirectDispatchRuntime = false);
 }

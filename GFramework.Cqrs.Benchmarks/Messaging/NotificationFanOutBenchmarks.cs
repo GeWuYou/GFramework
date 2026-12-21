@@ -26,8 +26,11 @@ namespace GFramework.Cqrs.Benchmarks.Messaging;
 public class NotificationFanOutBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
+    private BenchmarkServiceHost _taskWhenAllContainer = null!;
     private ICqrsRuntime _sequentialRuntime = null!;
     private ICqrsRuntime _taskWhenAllRuntime = null!;
+    private DirectNotificationMediatorBenchHelper<BenchmarkNotification> _sequentialDirectMediator = null!;
+    private DirectNotificationMediatorBenchHelper<BenchmarkNotification> _taskWhenAllDirectMediator = null!;
     private ServiceProvider _mediatrServiceProvider = null!;
     private ServiceProvider _mediatorServiceProvider = null!;
     private IPublisher _mediatrPublisher = null!;
@@ -74,10 +77,24 @@ public class NotificationFanOutBenchmarks
             container.RegisterSingleton<GFramework.Cqrs.Abstractions.Cqrs.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler4>();
         });
         _sequentialRuntime = _container.GetRequired<ICqrsRuntime>();
+        _sequentialDirectMediator = new DirectNotificationMediatorBenchHelper<BenchmarkNotification>(_sequentialRuntime);
         _taskWhenAllRuntime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
             _container,
             BenchmarkLogging.CreateLogger($"{nameof(NotificationFanOutBenchmarks)}.{nameof(TaskWhenAllNotificationPublisher)}"),
             new TaskWhenAllNotificationPublisher());
+        _taskWhenAllContainer = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
+        {
+            container.Services.AddCqrsRuntime(
+                BenchmarkLogging.CreateLogger($"{nameof(NotificationFanOutBenchmarks)}.{nameof(TaskWhenAllNotificationPublisher)}.Direct"));
+            container.RegisterSingleton<GFramework.Cqrs.Notification.INotificationPublisher>(
+                new TaskWhenAllNotificationPublisher());
+            container.RegisterSingleton<GFramework.Cqrs.Abstractions.Cqrs.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler1>();
+            container.RegisterSingleton<GFramework.Cqrs.Abstractions.Cqrs.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler2>();
+            container.RegisterSingleton<GFramework.Cqrs.Abstractions.Cqrs.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler3>();
+            container.RegisterSingleton<GFramework.Cqrs.Abstractions.Cqrs.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler4>();
+        });
+        _taskWhenAllDirectMediator = new DirectNotificationMediatorBenchHelper<BenchmarkNotification>(
+            _taskWhenAllContainer.GetRequired<ICqrsRuntime>());
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             services =>
@@ -108,7 +125,7 @@ public class NotificationFanOutBenchmarks
     [GlobalCleanup]
     public void Cleanup()
     {
-        BenchmarkCleanupHelper.DisposeAll(_container, _mediatrServiceProvider, _mediatorServiceProvider);
+        BenchmarkCleanupHelper.DisposeAll(_container, _taskWhenAllContainer, _mediatrServiceProvider, _mediatorServiceProvider);
     }
 
     /// <summary>
@@ -135,6 +152,16 @@ public class NotificationFanOutBenchmarks
     }
 
     /// <summary>
+    ///     通过等价于源生成单态化 mediator 的直接顺序处理器缓存路径发布固定 4 处理器的 notification。
+    /// </summary>
+    /// <returns>代表当前顺序 direct mediator publish 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask PublishNotification_GFrameworkCqrsSequentialDirectMediator()
+    {
+        return _sequentialDirectMediator.PublishAsync(_notification, CancellationToken.None);
+    }
+
+    /// <summary>
     ///     通过内置 <c>Task.WhenAll(...)</c> 发布器的 GFramework.CQRS runtime 发布固定 4 处理器的 notification。
     /// </summary>
     /// <returns>代表当前 <c>Task.WhenAll(...)</c> 发布器 publish 完成的值任务。</returns>
@@ -142,6 +169,16 @@ public class NotificationFanOutBenchmarks
     public ValueTask PublishNotification_GFrameworkCqrsTaskWhenAll()
     {
         return _taskWhenAllRuntime.PublishAsync(_notification, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     通过等价于源生成单态化 mediator 的直接 <c>TaskWhenAll</c> 处理器缓存路径发布固定 4 处理器的 notification。
+    /// </summary>
+    /// <returns>代表当前 <c>TaskWhenAll</c> direct mediator publish 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask PublishNotification_GFrameworkCqrsTaskWhenAllDirectMediator()
+    {
+        return _taskWhenAllDirectMediator.PublishAsync(_notification, CancellationToken.None);
     }
 
     /// <summary>

@@ -34,6 +34,7 @@ public class StreamingBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
     private ICqrsRuntime _runtime = null!;
+    private DirectStreamMediatorBenchHelper<BenchmarkStreamRequest, BenchmarkResponse> _directMediator = null!;
     private ServiceProvider _mediatrServiceProvider = null!;
     private ServiceProvider _mediatorServiceProvider = null!;
     private IMediator _mediatr = null!;
@@ -96,6 +97,7 @@ public class StreamingBenchmarks
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedDefaultStreamingBenchmarkRegistry>(container);
         });
         _runtime = _container.GetRequired<ICqrsRuntime>();
+        _directMediator = new DirectStreamMediatorBenchHelper<BenchmarkStreamRequest, BenchmarkResponse>(_runtime);
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             configure: null,
@@ -145,6 +147,20 @@ public class StreamingBenchmarks
     {
         return ObserveAsync(
             _runtime.CreateStream(
+                _request,
+                CancellationToken.None),
+            Observation);
+    }
+
+    /// <summary>
+    ///     通过等价于源生成单态化 mediator 的直接委托缓存路径创建 stream，并按当前观测模式消费。
+    /// </summary>
+    /// <returns>按当前观测模式完成 stream 消费后的等待句柄。</returns>
+    [Benchmark]
+    public ValueTask Stream_GFrameworkCqrsDirectMediator()
+    {
+        return ObserveAsync(
+            _directMediator.CreateStream(
                 _request,
                 CancellationToken.None),
             Observation);

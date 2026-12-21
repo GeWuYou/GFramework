@@ -456,6 +456,75 @@ internal sealed partial class CqrsDispatcher
     }
 
     /// <summary>
+    ///     将 2 层 Transient request pipeline 的下游行为与终结调用收敛到单个不可变对象中，避免逐层分配节点。
+    /// </summary>
+    private sealed class RequestPipelineChain2<TRequest, TResponse>(
+        object handler,
+        RequestInvoker<TResponse> requestInvoker,
+        IPipelineBehavior<TRequest, TResponse> behavior1)
+        where TRequest : IRequest<TResponse>
+    {
+        /// <summary>执行第 2 层行为并将终端处理器作为 <c>next</c> 传入。</summary>
+        public ValueTask<TResponse> Invoke1(TRequest request, CancellationToken cancellationToken) =>
+            behavior1.Handle(request, InvokeTerminal, cancellationToken);
+
+        /// <summary>调用最终请求处理器。</summary>
+        public ValueTask<TResponse> InvokeTerminal(TRequest request, CancellationToken cancellationToken) =>
+            requestInvoker(handler, request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     将 3 层 Transient request pipeline 的下游行为与终结调用收敛到单个不可变对象中，避免逐层分配节点。
+    /// </summary>
+    private sealed class RequestPipelineChain3<TRequest, TResponse>(
+        object handler,
+        RequestInvoker<TResponse> requestInvoker,
+        IPipelineBehavior<TRequest, TResponse> behavior1,
+        IPipelineBehavior<TRequest, TResponse> behavior2)
+        where TRequest : IRequest<TResponse>
+    {
+        /// <summary>执行第 2 层行为并推进到第 3 层。</summary>
+        public ValueTask<TResponse> Invoke1(TRequest request, CancellationToken cancellationToken) =>
+            behavior1.Handle(request, Invoke2, cancellationToken);
+
+        /// <summary>执行第 3 层行为并推进到终端处理器。</summary>
+        public ValueTask<TResponse> Invoke2(TRequest request, CancellationToken cancellationToken) =>
+            behavior2.Handle(request, InvokeTerminal, cancellationToken);
+
+        /// <summary>调用最终请求处理器。</summary>
+        public ValueTask<TResponse> InvokeTerminal(TRequest request, CancellationToken cancellationToken) =>
+            requestInvoker(handler, request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     将 4 层 Transient request pipeline 的下游行为与终结调用收敛到单个不可变对象中，避免逐层分配节点。
+    /// </summary>
+    private sealed class RequestPipelineChain4<TRequest, TResponse>(
+        object handler,
+        RequestInvoker<TResponse> requestInvoker,
+        IPipelineBehavior<TRequest, TResponse> behavior1,
+        IPipelineBehavior<TRequest, TResponse> behavior2,
+        IPipelineBehavior<TRequest, TResponse> behavior3)
+        where TRequest : IRequest<TResponse>
+    {
+        /// <summary>执行第 2 层行为并推进到第 3 层。</summary>
+        public ValueTask<TResponse> Invoke1(TRequest request, CancellationToken cancellationToken) =>
+            behavior1.Handle(request, Invoke2, cancellationToken);
+
+        /// <summary>执行第 3 层行为并推进到第 4 层。</summary>
+        public ValueTask<TResponse> Invoke2(TRequest request, CancellationToken cancellationToken) =>
+            behavior2.Handle(request, Invoke3, cancellationToken);
+
+        /// <summary>执行第 4 层行为并推进到终端处理器。</summary>
+        public ValueTask<TResponse> Invoke3(TRequest request, CancellationToken cancellationToken) =>
+            behavior3.Handle(request, InvokeTerminal, cancellationToken);
+
+        /// <summary>调用最终请求处理器。</summary>
+        public ValueTask<TResponse> InvokeTerminal(TRequest request, CancellationToken cancellationToken) =>
+            requestInvoker(handler, request, cancellationToken);
+    }
+
+    /// <summary>
     ///     承载 stream pipeline 末端调用的不可变节点，继续复用当前 binding 缓存的 <see cref="StreamInvoker{TResponse}" />。
     /// </summary>
     private sealed class TerminalStreamStep<TRequest, TResponse>(
@@ -487,5 +556,74 @@ internal sealed partial class CqrsDispatcher
         {
             return behavior.Handle(request, next, cancellationToken);
         }
+    }
+
+    /// <summary>
+    ///     将 2 层 Transient stream pipeline 的下游行为与终结调用收敛到单个不可变对象中，避免逐层分配节点。
+    /// </summary>
+    private sealed class StreamPipelineChain2<TRequest, TResponse>(
+        object handler,
+        StreamInvoker<TResponse> streamInvoker,
+        IStreamPipelineBehavior<TRequest, TResponse> behavior1)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        /// <summary>执行第 2 层流式行为并将终端处理器作为 <c>next</c> 传入。</summary>
+        public IAsyncEnumerable<TResponse> Invoke1(TRequest request, CancellationToken cancellationToken) =>
+            behavior1.Handle(request, InvokeTerminal, cancellationToken);
+
+        /// <summary>调用最终流式请求处理器。</summary>
+        public IAsyncEnumerable<TResponse> InvokeTerminal(TRequest request, CancellationToken cancellationToken) =>
+            streamInvoker(handler, request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     将 3 层 Transient stream pipeline 的下游行为与终结调用收敛到单个不可变对象中，避免逐层分配节点。
+    /// </summary>
+    private sealed class StreamPipelineChain3<TRequest, TResponse>(
+        object handler,
+        StreamInvoker<TResponse> streamInvoker,
+        IStreamPipelineBehavior<TRequest, TResponse> behavior1,
+        IStreamPipelineBehavior<TRequest, TResponse> behavior2)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        /// <summary>执行第 2 层流式行为并推进到第 3 层。</summary>
+        public IAsyncEnumerable<TResponse> Invoke1(TRequest request, CancellationToken cancellationToken) =>
+            behavior1.Handle(request, Invoke2, cancellationToken);
+
+        /// <summary>执行第 3 层流式行为并推进到终端处理器。</summary>
+        public IAsyncEnumerable<TResponse> Invoke2(TRequest request, CancellationToken cancellationToken) =>
+            behavior2.Handle(request, InvokeTerminal, cancellationToken);
+
+        /// <summary>调用最终流式请求处理器。</summary>
+        public IAsyncEnumerable<TResponse> InvokeTerminal(TRequest request, CancellationToken cancellationToken) =>
+            streamInvoker(handler, request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     将 4 层 Transient stream pipeline 的下游行为与终结调用收敛到单个不可变对象中，避免逐层分配节点。
+    /// </summary>
+    private sealed class StreamPipelineChain4<TRequest, TResponse>(
+        object handler,
+        StreamInvoker<TResponse> streamInvoker,
+        IStreamPipelineBehavior<TRequest, TResponse> behavior1,
+        IStreamPipelineBehavior<TRequest, TResponse> behavior2,
+        IStreamPipelineBehavior<TRequest, TResponse> behavior3)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        /// <summary>执行第 2 层流式行为并推进到第 3 层。</summary>
+        public IAsyncEnumerable<TResponse> Invoke1(TRequest request, CancellationToken cancellationToken) =>
+            behavior1.Handle(request, Invoke2, cancellationToken);
+
+        /// <summary>执行第 3 层流式行为并推进到第 4 层。</summary>
+        public IAsyncEnumerable<TResponse> Invoke2(TRequest request, CancellationToken cancellationToken) =>
+            behavior2.Handle(request, Invoke3, cancellationToken);
+
+        /// <summary>执行第 4 层流式行为并推进到终端处理器。</summary>
+        public IAsyncEnumerable<TResponse> Invoke3(TRequest request, CancellationToken cancellationToken) =>
+            behavior3.Handle(request, InvokeTerminal, cancellationToken);
+
+        /// <summary>调用最终流式请求处理器。</summary>
+        public IAsyncEnumerable<TResponse> InvokeTerminal(TRequest request, CancellationToken cancellationToken) =>
+            streamInvoker(handler, request, cancellationToken);
     }
 }

@@ -23,7 +23,7 @@ namespace GFramework.Cqrs.Internal;
 internal sealed partial class CqrsDispatcher(
     IServiceProvider provider,
     ILogger logger,
-    INotificationPublisher? notificationPublisher) : ICqrsTypedRuntime, IDisposable
+    INotificationPublisher? notificationPublisher) : ICqrsDirectDispatchRuntime, IDisposable
 {
     // 实例级生命周期快照：仅通过 AddCqrsRuntime / AddScopedCqrsRuntime 安装时存在；
     // 手工调用 CqrsRuntimeFactory.CreateRuntime(provider) 时为 null，严格禁止缓存 handler/behavior 实例。

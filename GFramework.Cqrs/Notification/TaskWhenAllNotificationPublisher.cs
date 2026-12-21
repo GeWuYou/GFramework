@@ -32,54 +32,306 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return context.Handlers.Count switch
+        var handlers = context.Handlers;
+        return handlers.Count switch
         {
             0 => ValueTask.CompletedTask,
-            1 => context.InvokeHandlerAsync(context.Handlers[0], cancellationToken),
-            _ => PublishCoreAsync(context, cancellationToken),
+            1 => context.InvokeHandlerAsync(handlers[0], cancellationToken),
+            _ => handlers is object[] handlerArray
+                ? PublishArrayAsync(context, handlerArray, cancellationToken)
+                : PublishListAsync(context, handlers, cancellationToken),
         };
     }
 
     /// <summary>
-    ///     为多处理器场景建立并行等待，确保单个处理器的同步异常也会被收敛到返回任务中。
+    ///     针对数组存储的处理器集合执行零分配同步快路径；出现异步挂起时再切换至并发续传状态机。
     /// </summary>
-    private static async ValueTask PublishCoreAsync<TNotification>(
+    private static ValueTask PublishArrayAsync<TNotification>(
         NotificationPublishContext<TNotification> context,
+        object[] handlers,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
-        var tasks = new Task[context.Handlers.Count];
+        Exception? firstException = null;
+        List<Exception>? exceptions = null;
 
-        for (var index = 0; index < context.Handlers.Count; index++)
+        for (var index = 0; index < handlers.Length; index++)
         {
-            tasks[index] = InvokeHandlerSafelyAsync(context, context.Handlers[index], cancellationToken).AsTask();
-        }
-
-        var whenAllTask = Task.WhenAll(tasks);
-        try
-        {
-            await whenAllTask.ConfigureAwait(false);
-        }
-        catch
-        {
-            if (whenAllTask.Exception is { InnerExceptions.Count: > 1 } aggregate)
+            ValueTask task;
+            try
             {
-                ExceptionDispatchInfo.Capture(aggregate).Throw();
+                task = context.InvokeHandlerAsync(handlers[index], cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                RecordException(exception, ref firstException, ref exceptions);
+                continue;
             }
 
-            throw;
+            if (task.IsCompletedSuccessfully)
+            {
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                continue;
+            }
+
+            if (task.IsCompleted)
+            {
+                try
+                {
+#pragma warning disable MA0042 // Verified IsCompleted above; consumes faulted/canceled IValueTaskSource synchronously without async state machine.
+                    task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                }
+                catch (Exception exception)
+                {
+                    RecordException(exception, ref firstException, ref exceptions);
+                }
+
+                continue;
+            }
+
+            return ContinuePublishAsync(
+                context,
+                handlers,
+                index + 1,
+                task,
+                firstException,
+                exceptions,
+                cancellationToken);
         }
+
+        return CompleteSynchronous(firstException, exceptions, cancellationToken);
     }
 
     /// <summary>
-    ///     通过异步包装把同步抛出的处理器异常也转换成可聚合的任务结果。
+    ///     针对一般只读列表执行零分配同步快路径；出现异步挂起时再切换至并发续传状态机。
     /// </summary>
-    private static async ValueTask InvokeHandlerSafelyAsync<TNotification>(
+    private static ValueTask PublishListAsync<TNotification>(
         NotificationPublishContext<TNotification> context,
-        object handler,
+        IReadOnlyList<object> handlers,
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
-        await context.InvokeHandlerAsync(handler, cancellationToken).ConfigureAwait(false);
+        Exception? firstException = null;
+        List<Exception>? exceptions = null;
+
+        for (var index = 0; index < handlers.Count; index++)
+        {
+            ValueTask task;
+            try
+            {
+                task = context.InvokeHandlerAsync(handlers[index], cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                RecordException(exception, ref firstException, ref exceptions);
+                continue;
+            }
+
+            if (task.IsCompletedSuccessfully)
+            {
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                continue;
+            }
+
+            if (task.IsCompleted)
+            {
+                try
+                {
+#pragma warning disable MA0042 // Verified IsCompleted above; consumes faulted/canceled IValueTaskSource synchronously without async state machine.
+                    task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                }
+                catch (Exception exception)
+                {
+                    RecordException(exception, ref firstException, ref exceptions);
+                }
+
+                continue;
+            }
+
+            return ContinuePublishAsync(
+                context,
+                handlers,
+                index + 1,
+                task,
+                firstException,
+                exceptions,
+                cancellationToken);
+        }
+
+        return CompleteSynchronous(firstException, exceptions, cancellationToken);
+    }
+
+    /// <summary>
+    ///     先并发启动全部剩余处理器，再等待首个及后续挂起任务并按原契约聚合异常。
+    /// </summary>
+    private static async ValueTask ContinuePublishAsync<TNotification>(
+        NotificationPublishContext<TNotification> context,
+        IReadOnlyList<object> handlers,
+        int nextIndex,
+        ValueTask firstPending,
+        Exception? firstException,
+        List<Exception>? exceptions,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        var pendingTasks = StartRemainingHandlers(
+            context,
+            handlers,
+            nextIndex,
+            ref firstException,
+            ref exceptions,
+            cancellationToken);
+
+        await AwaitPendingHandlersAsync(firstPending, pendingTasks, exceptions, firstException).ConfigureAwait(false);
+    }
+
+    private static List<ValueTask>? StartRemainingHandlers<TNotification>(
+        NotificationPublishContext<TNotification> context,
+        IReadOnlyList<object> handlers,
+        int nextIndex,
+        ref Exception? firstException,
+        ref List<Exception>? exceptions,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        List<ValueTask>? pendingTasks = null;
+
+        for (var index = nextIndex; index < handlers.Count; index++)
+        {
+            ValueTask task;
+            try
+            {
+                task = context.InvokeHandlerAsync(handlers[index], cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                RecordException(exception, ref firstException, ref exceptions);
+                continue;
+            }
+
+            if (task.IsCompletedSuccessfully)
+            {
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without blocking.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                continue;
+            }
+
+            if (task.IsCompleted)
+            {
+                try
+                {
+#pragma warning disable MA0042 // Verified IsCompleted above; consumes faulted/canceled IValueTaskSource without blocking.
+                    task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                }
+                catch (Exception exception)
+                {
+                    RecordException(exception, ref firstException, ref exceptions);
+                }
+
+                continue;
+            }
+
+            (pendingTasks ??= []).Add(task);
+        }
+
+        return pendingTasks;
+    }
+
+    private static async ValueTask AwaitPendingHandlersAsync(
+        ValueTask firstPending,
+        List<ValueTask>? pendingTasks,
+        List<Exception>? exceptions,
+        Exception? firstException)
+    {
+        try
+        {
+            await firstPending.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            RecordException(exception, ref firstException, ref exceptions);
+        }
+
+        if (pendingTasks is not null)
+        {
+            for (var index = 0; index < pendingTasks.Count; index++)
+            {
+                try
+                {
+                    await pendingTasks[index].ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    RecordException(exception, ref firstException, ref exceptions);
+                }
+            }
+        }
+
+        if (exceptions is not null)
+        {
+            throw new AggregateException(exceptions);
+        }
+
+        if (firstException is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstException).Throw();
+        }
+    }
+
+    private static ValueTask CompleteSynchronous(
+        Exception? firstException,
+        List<Exception>? exceptions,
+        CancellationToken cancellationToken)
+    {
+        if (exceptions is not null)
+        {
+            return ValueTask.FromException(new AggregateException(exceptions));
+        }
+
+        if (firstException is null)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        if (firstException is OperationCanceledException canceledException)
+        {
+            var token = canceledException.CancellationToken.IsCancellationRequested
+                ? canceledException.CancellationToken
+                : cancellationToken.IsCancellationRequested
+                    ? cancellationToken
+                    : new CancellationToken(canceled: true);
+            return ValueTask.FromCanceled(token);
+        }
+
+        return ValueTask.FromException(firstException);
+    }
+
+    private static void RecordException(
+        Exception exception,
+        ref Exception? firstException,
+        ref List<Exception>? exceptions)
+    {
+        if (exceptions is not null)
+        {
+            exceptions.Add(exception);
+            return;
+        }
+
+        if (firstException is null)
+        {
+            firstException = exception;
+            return;
+        }
+
+        exceptions = [firstException, exception];
+        firstException = null;
     }
 }

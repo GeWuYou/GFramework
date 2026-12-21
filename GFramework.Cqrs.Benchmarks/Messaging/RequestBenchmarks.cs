@@ -25,6 +25,7 @@ public class RequestBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
     private ICqrsRuntime _runtime = null!;
+    private DirectRequestMediatorBenchHelper<BenchmarkRequest, BenchmarkResponse> _directMediator = null!;
     private ServiceProvider _mediatrServiceProvider = null!;
     private ServiceProvider _mediatorServiceProvider = null!;
     private IMediator _mediatr = null!;
@@ -62,6 +63,7 @@ public class RequestBenchmarks
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedDefaultRequestBenchmarkRegistry>(container);
         });
         _runtime = _container.GetRequired<ICqrsRuntime>();
+        _directMediator = new DirectRequestMediatorBenchHelper<BenchmarkRequest, BenchmarkResponse>(_runtime);
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             configure: null,
@@ -120,6 +122,16 @@ public class RequestBenchmarks
     public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrsTyped()
     {
         return ((ICqrsTypedRuntime)_runtime).SendAsync<BenchmarkRequest, BenchmarkResponse>(_request, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     通过等价于源生成单态化 mediator 的直接委托缓存路径发送 request。
+    /// </summary>
+    /// <returns>代表当前 direct mediator GFramework.CQRS request dispatch 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrsDirectMediator()
+    {
+        return _directMediator.SendAsync(_request, CancellationToken.None);
     }
 
     /// <summary>
