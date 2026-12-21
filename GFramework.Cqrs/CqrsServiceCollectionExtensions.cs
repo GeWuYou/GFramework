@@ -146,10 +146,17 @@ public static class CqrsServiceCollectionExtensions
                 $"{nameof(AddCqrsRuntime)} call before building the provider.");
         }
 
+        // Register as a factory so each ServiceProvider built from the same IServiceCollection
+        // captures its own immutable snapshot instead of sharing state across builds.
+        services.AddSingleton(_ => new CqrsLifetimeRegistry(services, lifetime));
         Func<IServiceProvider, object> create = dispatcherLogger == null
             ? static provider => CqrsRuntimeFactory.CreateRuntime(provider, notificationPublisher: null)
             : provider => CqrsRuntimeFactory.CreateRuntime(provider, dispatcherLogger);
         services.Add(ServiceDescriptor.Describe(typeof(ICqrsRuntime), create, lifetime));
+        services.Add(ServiceDescriptor.Describe(
+            typeof(ICqrsTypedRuntime),
+            static provider => (ICqrsTypedRuntime)provider.GetRequiredService<ICqrsRuntime>(),
+            lifetime));
         return services;
     }
 

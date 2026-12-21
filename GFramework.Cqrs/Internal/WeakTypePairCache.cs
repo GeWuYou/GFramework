@@ -17,7 +17,8 @@ namespace GFramework.Cqrs.Internal;
 internal sealed class WeakTypePairCache<TValue>
     where TValue : class
 {
-    private readonly WeakKeyCache<Type, WeakKeyCache<Type, TValue>> _entries = new();
+    private readonly WeakKeyCache<Type, SecondaryCache> _entries = new();
+    private readonly WeakKeyCache<Type, SecondaryCache> _reversedEntries = new();
 
     /// <summary>
     ///     获取指定类型对对应的缓存值；若未命中则创建并写入。
@@ -37,13 +38,23 @@ internal sealed class WeakTypePairCache<TValue>
         ArgumentNullException.ThrowIfNull(secondaryType);
         ArgumentNullException.ThrowIfNull(valueFactory);
 
-        // 第一层按 primaryType 定位或创建二级缓存，避免每次命中都重新分配容器。
-        var secondaryEntries = _entries.GetOrAdd(primaryType, static _ => new WeakKeyCache<Type, TValue>());
+        // Route (non-collectible, collectible) pairs through _reversedEntries so the collectible type
+        // is always the outer ConditionalWeakTable key. When the inner key is non-collectible,
+        // SecondaryCache stores it in a Dictionary to avoid cross-level ephemeron pinning in CoreCLR.
+        if (ShouldReverse(primaryType, secondaryType))
+        {
+            var reversedSecondary = _reversedEntries.GetOrAdd(secondaryType, static _ => new SecondaryCache());
+            return reversedSecondary.GetOrAdd(
+                primaryType,
+                (PrimaryType: primaryType, SecondaryType: secondaryType, Factory: valueFactory),
+                static (_, state) => state.Factory(state.PrimaryType, state.SecondaryType));
+        }
+
+        var secondaryEntries = _entries.GetOrAdd(primaryType, static _ => new SecondaryCache());
         return secondaryEntries.GetOrAdd(
             secondaryType,
-            (PrimaryType: primaryType, Factory: valueFactory),
-            // 使用 static lambda + state 传参，避免热路径上的闭包捕获与额外分配。
-            static (cachedSecondaryType, state) => state.Factory(state.PrimaryType, cachedSecondaryType));
+            (PrimaryType: primaryType, SecondaryType: secondaryType, Factory: valueFactory),
+            static (_, state) => state.Factory(state.PrimaryType, state.SecondaryType));
     }
 
     /// <summary>
@@ -61,9 +72,23 @@ internal sealed class WeakTypePairCache<TValue>
         ArgumentNullException.ThrowIfNull(primaryType);
         ArgumentNullException.ThrowIfNull(secondaryType);
 
+        if (ShouldReverse(primaryType, secondaryType))
+        {
+            if (_reversedEntries.TryGetValue(secondaryType, out var reversedSecondary) &&
+                reversedSecondary is not null)
+            {
+                return reversedSecondary.TryGetValue(primaryType, out value);
+            }
+
+            value = null;
+            return false;
+        }
+
         if (_entries.TryGetValue(primaryType, out var secondaryEntries) &&
             secondaryEntries is not null)
+        {
             return secondaryEntries.TryGetValue(secondaryType, out value);
+        }
 
         value = null;
         return false;
@@ -78,6 +103,7 @@ internal sealed class WeakTypePairCache<TValue>
     public void Clear()
     {
         _entries.Clear();
+        _reversedEntries.Clear();
     }
 
     /// <summary>
@@ -95,5 +121,77 @@ internal sealed class WeakTypePairCache<TValue>
     public TValue? GetValueOrDefaultForTesting(Type primaryType, Type secondaryType)
     {
         return TryGetValue(primaryType, secondaryType, out var value) ? value : null;
+    }
+
+    private static bool ShouldReverse(Type primaryType, Type secondaryType) =>
+        !primaryType.Assembly.IsCollectible && secondaryType.Assembly.IsCollectible;
+
+    private sealed class SecondaryCache
+    {
+#if NET9_0_OR_GREATER
+        private readonly System.Threading.Lock _gate = new();
+#else
+        private readonly object _gate = new();
+#endif
+        private Dictionary<Type, TValue>? _nonCollectible;
+        private WeakKeyCache<Type, TValue>? _collectible;
+
+        public TValue GetOrAdd<TState>(Type key, TState state, Func<Type, TState, TValue> valueFactory)
+        {
+            if (key.Assembly.IsCollectible)
+            {
+                var weak = Volatile.Read(ref _collectible);
+                if (weak is null)
+                {
+                    lock (_gate)
+                    {
+                        weak = _collectible ??= new WeakKeyCache<Type, TValue>();
+                    }
+                }
+
+                return weak.GetOrAdd(key, state, valueFactory);
+            }
+
+            var map = Volatile.Read(ref _nonCollectible);
+            if (map is not null && map.TryGetValue(key, out var existing))
+                return existing;
+
+            lock (_gate)
+            {
+                map = _nonCollectible;
+                if (map is not null && map.TryGetValue(key, out existing))
+                    return existing;
+
+                var created = valueFactory(key, state) ??
+                              throw new InvalidOperationException("The value factory returned null.");
+                // Copy-on-write so lock-free readers always observe an immutable snapshot.
+                var next = map is null
+                    ? new Dictionary<Type, TValue>(capacity: 1)
+                    : new Dictionary<Type, TValue>(map);
+                next[key] = created;
+                Volatile.Write(ref _nonCollectible, next);
+                return created;
+            }
+        }
+
+        public bool TryGetValue(Type key, out TValue? value)
+        {
+            if (key.Assembly.IsCollectible)
+            {
+                var weak = Volatile.Read(ref _collectible);
+                if (weak is not null)
+                    return weak.TryGetValue(key, out value);
+
+                value = null;
+                return false;
+            }
+
+            var map = Volatile.Read(ref _nonCollectible);
+            if (map is not null)
+                return map.TryGetValue(key, out value);
+
+            value = null;
+            return false;
+        }
     }
 }

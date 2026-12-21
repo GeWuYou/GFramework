@@ -92,11 +92,10 @@ public class StreamingBenchmarks
         _baselineHandler = new BenchmarkStreamHandler();
         _container = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
         {
+            container.Services.AddCqrsRuntime(BenchmarkLogging.CreateLogger(nameof(StreamingBenchmarks)));
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedDefaultStreamingBenchmarkRegistry>(container);
         });
-        _runtime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
-            _container,
-            BenchmarkLogging.CreateLogger(nameof(StreamingBenchmarks)));
+        _runtime = _container.GetRequired<ICqrsRuntime>();
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             configure: null,

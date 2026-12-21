@@ -54,9 +54,16 @@ Shared message-only assemblies (records implementing `IRequest<TResponse>`, `INo
 
 Register **one** runtime mode before building the `ServiceProvider` (calling both or registering twice throws `InvalidOperationException`):
 
-- `services.AddCqrsRuntime(ILoggerFactory? loggerFactory = null)` — registers `ICqrsRuntime` as a **Singleton** resolved from the root provider. Suitable when handlers and behaviors depend only on `Singleton` or `Transient` services.
-- `services.AddScopedCqrsRuntime(ILoggerFactory? loggerFactory = null)` — registers `ICqrsRuntime` as **Scoped**. Required when any handler or pipeline behavior depends on `Scoped` services (such as per-request database contexts or transaction scopes). Resolve `ICqrsRuntime` from each caller scope, never from the root provider.
+- `services.AddCqrsRuntime(ILoggerFactory? loggerFactory = null)` — registers `ICqrsRuntime` (and forwards `ICqrsTypedRuntime`) as a **Singleton** resolved from the root provider. Suitable when handlers and behaviors depend only on `Singleton` or `Transient` services.
+- `services.AddScopedCqrsRuntime(ILoggerFactory? loggerFactory = null)` — registers `ICqrsRuntime` (and forwards `ICqrsTypedRuntime`) as **Scoped**. Required when any handler or pipeline behavior depends on `Scoped` services (such as per-request database contexts or transaction scopes). Resolve `ICqrsRuntime` from each caller scope, never from the root provider.
+- Both install a lazy lifetime snapshot (`CqrsLifetimeRegistry`) captured on first dispatch after `BuildServiceProvider()`, covering handlers and behaviors registered before *or after* `AddCqrsRuntime()`. A `Singleton` dispatcher caches only `Singleton` instances; a `Scoped` dispatcher caches `Singleton`/`Scoped` instances within that scope; `Transient` registrations always resolve fresh instances. Direct `CqrsRuntimeFactory.CreateRuntime(provider)` calls without these extensions fail closed and never cache handler or behavior instances.
 - Inside `Architecture`, you can call the same `IServiceCollection` extensions directly in `ConfigureServices`, or call `services.AddModule(new CqrsRuntimeModule(assemblies))` for the default singleton runtime.
+
+### Typed dispatch and opt-in generated mediator
+
+- Inject `ICqrsTypedRuntime` (or call `CqrsRuntimeExtensions` `runtime.SendAsync<TRequest, TResponse>(request, ct)` / `runtime.CreateStream<TRequest, TResponse>(request, ct)`) to bypass runtime `GetType()` and dictionary lookups when the concrete message type is known at compile time.
+- Add `[assembly: GenerateCqrsMediator]` (optional `TypeName` and `Namespace`) to emit a public monomorphized `CqrsMediator` implementing `ICqrsTypedRuntime` with concrete overloads for publicly accessible requests, notifications, and streams.
+- Use `[CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton | Scoped | Transient)]` on an assembly or handler class to control DI lifetime; class-level overrides assembly-level, defaulting to `Transient`.
 
 ### Register handlers: generated registry vs assembly discovery
 
@@ -117,8 +124,10 @@ dotnet run --project Samples/CqrsPipelineDemo -c Release
 
 | API | Namespace | Responsibility | Lifetime / Threading contract |
 | --- | --- | --- | --- |
-| `ICqrsRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | Dispatches `SendAsync`, `PublishAsync`, `CreateStream` | Thread-safe for concurrent dispatch when handlers/behaviors are stateless or properly scoped |
-| `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | Registers `ICqrsRuntime` as Singleton or Scoped | Mutually exclusive; duplicate registration throws `InvalidOperationException` |
+| `ICqrsRuntime` / `ICqrsTypedRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | Dispatches `SendAsync`, `PublishAsync`, `CreateStream`, plus statically typed zero-lookup overloads | Thread-safe for concurrent dispatch when handlers/behaviors are stateless or properly scoped |
+| `CqrsHandlerLifetimeAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | Configures handler DI lifetime at assembly or class level | Class overrides assembly; defaults to `Transient` |
+| `GenerateCqrsMediatorAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | Opts into generating a concrete monomorphized `CqrsMediator` | Assembly-level only; defaults to `GFramework.Generated.Cqrs.CqrsMediator` |
+| `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | Registers `ICqrsRuntime`, `ICqrsTypedRuntime`, and the lifetime snapshot | Mutually exclusive; duplicate registration throws `InvalidOperationException` |
 | `AddCqrsHandlers(ICqrsHandlerRegistry)` | `GFramework.Cqrs` | Registers source-generated handler registry without assembly scan | Idempotent per registry type per `IServiceCollection`; rolls back descriptors on error |
 | `AddCqrsHandlersFromAssembly(Assembly)` | `GFramework.Cqrs` | Discovers generated registry or falls back to reflection scan | Deduplicates assemblies per collection; registers handlers as `Transient` |
 | `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` | `GFramework.Cqrs` | Registers closed or open generic behaviors | Executed outermost to innermost; open generics must preserve `<TRequest, TResponse>` order |

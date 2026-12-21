@@ -64,12 +64,11 @@ public class RequestPipelineBenchmarks
         _baselineHandler = new BenchmarkRequestHandler();
         _container = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
         {
+            container.Services.AddCqrsRuntime(BenchmarkLogging.CreateLogger(nameof(RequestPipelineBenchmarks)));
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedRequestPipelineBenchmarkRegistry>(container);
             RegisterGFrameworkPipelineBehaviors(container, PipelineCount);
         });
-        _runtime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
-            _container,
-            BenchmarkLogging.CreateLogger(nameof(RequestPipelineBenchmarks)));
+        _runtime = _container.GetRequired<ICqrsRuntime>();
 
         _serviceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             services =>
@@ -150,13 +149,13 @@ public class RequestPipelineBenchmarks
             case 0:
                 return;
             case 1:
-                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior1>();
+                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior1>(ServiceLifetime.Singleton);
                 return;
             case 4:
-                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior1>();
-                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior2>();
-                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior3>();
-                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior4>();
+                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior1>(ServiceLifetime.Singleton);
+                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior2>(ServiceLifetime.Singleton);
+                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior3>(ServiceLifetime.Singleton);
+                container.Services.AddCqrsPipelineBehavior<BenchmarkPipelineBehavior4>(ServiceLifetime.Singleton);
                 return;
             default:
                 throw new ArgumentOutOfRangeException(nameof(pipelineCount), pipelineCount,

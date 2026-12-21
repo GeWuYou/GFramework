@@ -88,8 +88,10 @@ MyGame.Handlers.HandlerRegistration.AddHandlers(services);
 当程序集包含至少一个实现 `IRequestHandler<,>`、`INotificationHandler<>` 或 `IStreamRequestHandler<,>` 的具体封闭类型时，生成器会发射 `CqrsHandlerRegistry.g.cs`：
 
 - 程序集级 `[assembly: CqrsHandlerRegistryAttribute(typeof(GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]`，使 `AddCqrsHandlersFromAssembly(...)` 也能优先命中生成注册表。
-- `internal sealed class __GFrameworkGeneratedCqrsHandlerRegistry`，实现 `ICqrsHandlerRegistry`、`ICqrsRequestInvokerProvider`、`IEnumeratesCqrsRequestInvokerDescriptors`、`ICqrsStreamInvokerProvider` 与 `IEnumeratesCqrsStreamInvokerDescriptors`。
-- 静态强类型桥接方法（`InvokeRequestHandler0`、`InvokeStreamHandler0` 等），在分发阶段直接强转并调用处理器，无需运行时反射编译。
+- `internal sealed class __GFrameworkGeneratedCqrsHandlerRegistry`，实现 `ICqrsHandlerRegistry`、`ICqrsRequestInvokerProvider`、`IEnumeratesCqrsRequestInvokerDescriptors`、`ICqrsStreamInvokerProvider`、`IEnumeratesCqrsStreamInvokerDescriptors`；当运行时提供通知调用契约时，还会实现 `ICqrsNotificationInvokerProvider` 与 `IEnumeratesCqrsNotificationInvokerDescriptors`。
+- 静态强类型桥接方法（`InvokeRequestHandler0`、`InvokeStreamHandler0`、`InvokeNotificationHandler0` 等），在分发阶段直接强转并调用处理器，无需运行时反射编译。
+- 支持 `[CqrsHandlerLifetime]`：在处理器类或程序集级别声明 `Transient`、`Scoped` 或 `Singleton`（类级别覆盖程序集级别，未标注默认 `AddTransient`）。
+- 可选单态化 Mediator：在程序集上标注 `[assembly: GenerateCqrsMediator]`（可选 `TypeName`、`Namespace`）后，额外生成 `CqrsMediator.g.cs`，暴露实现 `ICqrsTypedRuntime` 的公开 `CqrsMediator` 及其具体消息重载（自动跳过非 `public` 消息类型）。
 - `internal static class CqrsRegistration` 及其 `CreateRegistry()` 工厂方法。
 - 当遇到不可直接引用或特殊形态的处理器时，按需附带程序集级 `[assembly: CqrsReflectionFallbackAttribute(...)]` 元数据以供运行时定向补全。
 

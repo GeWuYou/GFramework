@@ -37,7 +37,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         var sourceShape = CreateGeneratedRegistrySourceShape(generationEnvironment, registrations);
         var builder = new StringBuilder();
         AppendGeneratedSourcePreamble(builder, reflectionFallbackEmission);
-        AppendGeneratedRegistryType(builder, registrations, sourceShape);
+        AppendGeneratedRegistryType(builder, generationEnvironment, registrations, sourceShape);
         AppendDirectRegistryFactory(builder, reflectionFallbackEmission.HasFallbackHandlers);
         return builder.ToString();
     }
@@ -66,6 +66,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
         var streamInvokerEmissions = CreateStreamInvokerEmissions(
             generationEnvironment.SupportsStreamInvokerProvider,
             registrations);
+        var notificationInvokerEmissions = CreateNotificationInvokerEmissions(
+            generationEnvironment.SupportsNotificationInvokerProvider,
+            registrations);
 
         return new GeneratedRegistrySourceShape(
             hasReflectedImplementationRegistrations,
@@ -75,7 +78,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
             generationEnvironment.SupportsRequestInvokerProvider,
             requestInvokerEmissions,
             generationEnvironment.SupportsStreamInvokerProvider,
-            streamInvokerEmissions);
+            streamInvokerEmissions,
+            generationEnvironment.SupportsNotificationInvokerProvider,
+            notificationInvokerEmissions);
     }
 
     /// <summary>
@@ -276,8 +281,42 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <param name="sourceShape">当前输出需要启用的结构分支。</param>
     private static void AppendGeneratedRegistryType(
         StringBuilder builder,
+        GenerationEnvironment generationEnvironment,
         IReadOnlyList<ImplementationRegistrationSpec> registrations,
         GeneratedRegistrySourceShape sourceShape)
+    {
+        AppendGeneratedRegistryHeader(builder, sourceShape);
+        builder.AppendLine("{");
+        AppendRegisterMethod(builder, generationEnvironment, registrations, sourceShape);
+
+        if (sourceShape.HasRequestInvokerProvider)
+        {
+            builder.AppendLine();
+            AppendRequestInvokerProviderMembers(builder, sourceShape.RequestInvokerEmissions);
+        }
+
+        if (sourceShape.HasStreamInvokerProvider)
+        {
+            builder.AppendLine();
+            AppendStreamInvokerProviderMembers(builder, sourceShape.StreamInvokerEmissions);
+        }
+
+        if (sourceShape.HasNotificationInvokerProvider)
+        {
+            builder.AppendLine();
+            AppendNotificationInvokerProviderMembers(builder, sourceShape.NotificationInvokerEmissions);
+        }
+
+        if (sourceShape.HasExternalAssemblyTypeLookups)
+        {
+            builder.AppendLine();
+            AppendReflectionHelpers(builder);
+        }
+
+        builder.AppendLine("}");
+    }
+
+    private static void AppendGeneratedRegistryHeader(StringBuilder builder, GeneratedRegistrySourceShape sourceShape)
     {
         builder.AppendLine();
         builder.Append("namespace ");
@@ -307,39 +346,24 @@ public sealed partial class CqrsHandlerRegistryGenerator
             builder.Append(".IEnumeratesCqrsStreamInvokerDescriptors");
         }
 
+        if (sourceShape.HasNotificationInvokerProvider)
+        {
+            builder.Append(", global::");
+            builder.Append(CqrsRuntimeNamespace);
+            builder.Append(".ICqrsNotificationInvokerProvider, global::");
+            builder.Append(CqrsRuntimeNamespace);
+            builder.Append(".IEnumeratesCqrsNotificationInvokerDescriptors");
+        }
+
         builder.AppendLine();
-        builder.AppendLine("{");
-        AppendRegisterMethod(builder, registrations, sourceShape);
-
-        if (sourceShape.HasRequestInvokerProvider)
-        {
-            builder.AppendLine();
-            AppendRequestInvokerProviderMembers(builder, sourceShape.RequestInvokerEmissions);
-        }
-
-        if (sourceShape.HasStreamInvokerProvider)
-        {
-            builder.AppendLine();
-            AppendStreamInvokerProviderMembers(builder, sourceShape.StreamInvokerEmissions);
-        }
-
-        if (sourceShape.HasExternalAssemblyTypeLookups)
-        {
-            builder.AppendLine();
-            AppendReflectionHelpers(builder);
-        }
-
-        builder.AppendLine("}");
     }
 
     /// <summary>
     ///     发射注册器的 <c>Register</c> 方法，保持直接注册和反射注册之间的原始稳定排序。
     /// </summary>
-    /// <param name="builder">生成源码构造器。</param>
-    /// <param name="registrations">已排序的 handler 注册描述。</param>
-    /// <param name="sourceShape">当前输出需要启用的结构分支。</param>
     private static void AppendRegisterMethod(
         StringBuilder builder,
+        GenerationEnvironment generationEnvironment,
         IReadOnlyList<ImplementationRegistrationSpec> registrations,
         GeneratedRegistrySourceShape sourceShape)
     {
@@ -371,11 +395,18 @@ public sealed partial class CqrsHandlerRegistryGenerator
             if (!registration.ReflectedImplementationRegistrations.IsDefaultOrEmpty ||
                 !registration.PreciseReflectedRegistrations.IsDefaultOrEmpty)
             {
-                AppendOrderedImplementationRegistrations(builder, registration, registrationIndex);
+                AppendOrderedImplementationRegistrations(
+                    builder,
+                    registration,
+                    registrationIndex,
+                    generationEnvironment.AssemblyHandlerLifetime);
             }
             else if (!registration.DirectRegistrations.IsDefaultOrEmpty)
             {
-                AppendDirectRegistrations(builder, registration);
+                AppendDirectRegistrations(
+                    builder,
+                    registration,
+                    generationEnvironment.AssemblyHandlerLifetime);
             }
         }
 
