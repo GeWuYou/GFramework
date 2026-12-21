@@ -3,7 +3,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Threading;
@@ -362,7 +364,10 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     [NonParallelizable]
     public void GeneratedNotificationInvoker_CollectiblePluginForSharedNotification_UnloadsCleanly()
     {
-        var probe = RegisterCollectibleNotificationInvokerAndUnload();
+        var observed = new List<string>();
+        var probe = RegisterCollectibleNotificationInvokerAndUnload(observed);
+        Assert.That(observed, Is.EqualTo(["plugin"]));
+
         for (var i = 0; i < 20 && probe.IsAlive; i++)
         {
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
@@ -373,24 +378,79 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference RegisterCollectibleNotificationInvokerAndUnload()
+    private static WeakReference RegisterCollectibleNotificationInvokerAndUnload(List<string> observed)
     {
-        var context = new AssemblyLoadContext("cqrs-notif-invoker-unload-test", isCollectible: true);
-        var assembly = context.LoadFromAssemblyPath(typeof(CachedRequest).Assembly.Location);
-        var registryType = assembly.GetType(typeof(CollectibleSharedNotificationRegistry).FullName!, throwOnError: true)!;
-        var registry = (ICqrsHandlerRegistry)Activator.CreateInstance(registryType)!;
+        var dynamicAssembly = AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("CqrsCollectiblePluginProbe"),
+            AssemblyBuilderAccess.RunAndCollect);
+        var module = dynamicAssembly.DefineDynamicModule("CqrsCollectiblePluginProbe");
+        var (handlerType, invokerMethod) = EmitCollectibleNotificationPlugin(module);
+
+        Assert.That(dynamicAssembly.IsCollectible, Is.True);
+        Assert.That(typeof(SharedCrossAlcNotification).Assembly.IsCollectible, Is.False);
+
+        var invokerDelegate = invokerMethod.CreateDelegate<Func<object, object, CancellationToken, ValueTask>>();
+        var descriptor = CqrsNotificationInvokerDescriptor.Create(
+            typeof(INotificationHandler<SharedCrossAlcNotification>),
+            invokerDelegate);
+        var registry = new CollectibleSharedNotificationRegistry(handlerType, descriptor);
+
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
         services.AddCqrsHandlers(registry);
         using (var provider = services.BuildServiceProvider())
         {
             var runtime = provider.GetRequiredService<ICqrsRuntime>();
-            runtime.PublishAsync(new SharedCrossAlcNotification("ok")).GetAwaiter().GetResult();
+            runtime.PublishAsync(new SharedCrossAlcNotification(observed)).AsTask().GetAwaiter().GetResult();
         }
 
-        var reference = new WeakReference(context);
-        context.Unload();
-        return reference;
+        return new WeakReference(dynamicAssembly);
+    }
+
+    private static (Type HandlerType, MethodInfo InvokerMethod) EmitCollectibleNotificationPlugin(ModuleBuilder module)
+    {
+        var notificationType = typeof(SharedCrossAlcNotification);
+        var handlerInterface = typeof(INotificationHandler<SharedCrossAlcNotification>);
+        var handleInterfaceMethod = handlerInterface.GetMethod(nameof(INotificationHandler<>.Handle))!;
+        var observedGetter = notificationType.GetProperty(nameof(SharedCrossAlcNotification.Observed))!.GetMethod!;
+        var collectionAddMethod = typeof(ICollection<string>).GetMethod(nameof(ICollection<>.Add))!;
+        var completedTaskGetter = typeof(ValueTask).GetProperty(nameof(ValueTask.CompletedTask))!.GetMethod!;
+
+        var typeBuilder = module.DefineType(
+            "CollectiblePlugin.SharedNotificationHandler",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class);
+        typeBuilder.AddInterfaceImplementation(handlerInterface);
+
+        var handleMethod = typeBuilder.DefineMethod(
+            nameof(INotificationHandler<>.Handle),
+            MethodAttributes.Public | MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.HideBySig | MethodAttributes.NewSlot,
+            typeof(ValueTask),
+            [notificationType, typeof(CancellationToken)]);
+        var handleIl = handleMethod.GetILGenerator();
+        handleIl.Emit(OpCodes.Ldarg_1);
+        handleIl.Emit(OpCodes.Callvirt, observedGetter);
+        handleIl.Emit(OpCodes.Ldstr, "plugin");
+        handleIl.Emit(OpCodes.Callvirt, collectionAddMethod);
+        handleIl.Emit(OpCodes.Call, completedTaskGetter);
+        handleIl.Emit(OpCodes.Ret);
+        typeBuilder.DefineMethodOverride(handleMethod, handleInterfaceMethod);
+
+        var invokeMethod = typeBuilder.DefineMethod(
+            "InvokeShared",
+            MethodAttributes.Public | MethodAttributes.Static,
+            typeof(ValueTask),
+            [typeof(object), typeof(object), typeof(CancellationToken)]);
+        var invokeIl = invokeMethod.GetILGenerator();
+        invokeIl.Emit(OpCodes.Ldarg_0);
+        invokeIl.Emit(OpCodes.Castclass, handlerInterface);
+        invokeIl.Emit(OpCodes.Ldarg_1);
+        invokeIl.Emit(OpCodes.Castclass, notificationType);
+        invokeIl.Emit(OpCodes.Ldarg_2);
+        invokeIl.Emit(OpCodes.Callvirt, handleInterfaceMethod);
+        invokeIl.Emit(OpCodes.Ret);
+
+        var createdType = typeBuilder.CreateType()!;
+        return (createdType, createdType.GetMethod("InvokeShared", BindingFlags.Public | BindingFlags.Static)!);
     }
 
     /// <summary>Explicit IEnumerable&lt;INotificationHandler&lt;T&gt;&gt; registrations are invoked rather than skipped as empty.</summary>
@@ -514,57 +574,39 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
     private sealed record FactoryCancelRequest : IRequest<int>;
 
-    /// <summary>Shared notification used to verify collectible plugin invokers never pin their ALC.</summary>
-    public sealed record SharedCrossAlcNotification(string Tag) : INotification;
+    /// <summary>Shared notification used to verify collectible plugin invokers never pin their dynamic assembly.</summary>
+    public sealed record SharedCrossAlcNotification(ICollection<string> Observed) : INotification;
 
-    /// <summary>Plugin registry loaded in a collectible ALC that registers an invoker for a shared notification.</summary>
-    public sealed class CollectibleSharedNotificationRegistry :
+    private sealed class CollectibleSharedNotificationRegistry(
+        Type handlerType,
+        CqrsNotificationInvokerDescriptor descriptor) :
         ICqrsHandlerRegistry,
         ICqrsNotificationInvokerProvider,
         IEnumeratesCqrsNotificationInvokerDescriptors
     {
-        private static readonly CqrsNotificationInvokerDescriptor Descriptor =
-            CqrsNotificationInvokerDescriptor.Create(
-                typeof(INotificationHandler<SharedCrossAlcNotification>),
-                InvokeShared);
-
-        private static readonly CqrsNotificationInvokerDescriptorEntry[] Entries =
+        private readonly CqrsNotificationInvokerDescriptorEntry[] _entries =
         [
-            new(typeof(SharedCrossAlcNotification), Descriptor),
+            new(typeof(SharedCrossAlcNotification), descriptor),
         ];
 
-        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
-            services.AddTransient<INotificationHandler<SharedCrossAlcNotification>, CollectibleSharedNotificationHandler>();
+            services.AddTransient(typeof(INotificationHandler<SharedCrossAlcNotification>), handlerType);
         }
 
-        /// <inheritdoc />
-        public IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> GetDescriptors() => Entries;
+        public IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> GetDescriptors() => _entries;
 
-        /// <inheritdoc />
-        public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)
+        public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? result)
         {
             if (notificationType == typeof(SharedCrossAlcNotification))
             {
-                descriptor = Descriptor;
+                result = descriptor;
                 return true;
             }
 
-            descriptor = null;
+            result = null;
             return false;
         }
-
-        private static ValueTask InvokeShared(object handler, object notification, CancellationToken cancellationToken) =>
-            ((INotificationHandler<SharedCrossAlcNotification>)handler).Handle(
-                (SharedCrossAlcNotification)notification,
-                cancellationToken);
-    }
-
-    private sealed class CollectibleSharedNotificationHandler : INotificationHandler<SharedCrossAlcNotification>
-    {
-        public ValueTask Handle(SharedCrossAlcNotification notification, CancellationToken cancellationToken) =>
-            ValueTask.CompletedTask;
     }
 
     private sealed class CountingNoticeHandler(Action onHandle) : INotificationHandler<ExplicitEnumerableNotice>
@@ -591,23 +633,29 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     /// <summary>Public stream request used to exercise collectible ALC dispatch and unload safety.</summary>
     public sealed record CollectibleProbeStreamRequest(int Count) : IStreamRequest<int>;
 
+    /// <summary>Public request handler used to exercise collectible ALC dispatch and unload safety.</summary>
     [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
-    private sealed class CollectibleProbeRequestHandler : IRequestHandler<CollectibleProbeRequest, int>
+    public sealed class CollectibleProbeRequestHandler : IRequestHandler<CollectibleProbeRequest, int>
     {
+        /// <inheritdoc />
         public ValueTask<int> Handle(CollectibleProbeRequest request, CancellationToken cancellationToken) =>
             ValueTask.FromResult(request.Value);
     }
 
+    /// <summary>Public notification handler used to exercise collectible ALC dispatch and unload safety.</summary>
     [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
-    private sealed class CollectibleProbeNotificationHandler : INotificationHandler<CollectibleProbeNotification>
+    public sealed class CollectibleProbeNotificationHandler : INotificationHandler<CollectibleProbeNotification>
     {
+        /// <inheritdoc />
         public ValueTask Handle(CollectibleProbeNotification notification, CancellationToken cancellationToken) =>
             ValueTask.CompletedTask;
     }
 
+    /// <summary>Public stream handler used to exercise collectible ALC dispatch and unload safety.</summary>
     [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
-    private sealed class CollectibleProbeStreamHandler : IStreamRequestHandler<CollectibleProbeStreamRequest, int>
+    public sealed class CollectibleProbeStreamHandler : IStreamRequestHandler<CollectibleProbeStreamRequest, int>
     {
+        /// <inheritdoc />
         public async IAsyncEnumerable<int> Handle(
             CollectibleProbeStreamRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -639,7 +687,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     private sealed class DualResponseStringHandler : IRequestHandler<DualResponseRequest, string>
     {
         public ValueTask<string> Handle(DualResponseRequest request, CancellationToken cancellationToken) =>
-            ValueTask.FromResult($"v:{request.Value}");
+            ValueTask.FromResult(string.Create(CultureInfo.InvariantCulture, $"v:{request.Value}"));
     }
 
     private sealed class ConstantRequestHandler(int result) : IRequestHandler<CachedRequest, int>
@@ -652,7 +700,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     {
         public ValueTask<int> Handle(CachedRequest request, CancellationToken cancellationToken)
         {
-            order.Add($"H:{request.Value}");
+            order.Add(string.Create(CultureInfo.InvariantCulture, $"H:{request.Value}"));
             return ValueTask.FromResult(request.Value);
         }
     }
@@ -737,7 +785,10 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         ICqrsNotificationInvokerProvider,
         IEnumeratesCqrsNotificationInvokerDescriptors
     {
-        public static int Invoked { get; set; }
+        public static int Invoked
+        {
+            get; set;
+        }
 
         private static readonly CqrsNotificationInvokerDescriptor Descriptor =
             CqrsNotificationInvokerDescriptor.Create(

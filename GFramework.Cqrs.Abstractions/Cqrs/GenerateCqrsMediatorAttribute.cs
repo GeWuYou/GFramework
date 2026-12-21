@@ -13,8 +13,14 @@ namespace GFramework.Cqrs.Abstractions.Cqrs;
 public sealed class GenerateCqrsMediatorAttribute : Attribute
 {
     /// <summary>Gets or sets the generated mediator type name. Defaults to <c>CqrsMediator</c>.</summary>
-    public string? TypeName { get; set; }
+    public string? TypeName
+    {
+        get; set;
+    }
 
     /// <summary>Gets or sets the generated mediator namespace. Defaults to <c>GFramework.Generated.Cqrs</c>.</summary>
-    public string? Namespace { get; set; }
+    public string? Namespace
+    {
+        get; set;
+    }
 }

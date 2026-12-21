@@ -27,10 +27,16 @@ public sealed record CqrsNotificationInvokerDescriptorEntry
     /// <summary>
     ///     获取通知运行时类型。
     /// </summary>
-    public Type NotificationType { get; }
+    public Type NotificationType
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取对应的 generated notification invoker 描述符。
     /// </summary>
-    public CqrsNotificationInvokerDescriptor Descriptor { get; }
+    public CqrsNotificationInvokerDescriptor Descriptor
+    {
+        get;
+    }
 }

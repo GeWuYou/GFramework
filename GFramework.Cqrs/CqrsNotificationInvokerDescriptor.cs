@@ -41,13 +41,22 @@ public sealed class CqrsNotificationInvokerDescriptor
     }
 
     /// <summary>The notification handler service type resolved from the current provider.</summary>
-    public Type HandlerType { get; }
+    public Type HandlerType
+    {
+        get;
+    }
 
     /// <summary>The original static method metadata, retained for explicit dynamic consumers and diagnostics.</summary>
-    public MethodInfo InvokerMethod { get; }
+    public MethodInfo InvokerMethod
+    {
+        get;
+    }
 
     /// <summary>The compiled invocation delegate, or null for explicitly reflected metadata.</summary>
-    public Delegate? Invoker { get; }
+    public Delegate? Invoker
+    {
+        get;
+    }
 
     /// <summary>Creates generated metadata from a typed static method group without reflective binding.</summary>
     /// <param name="handlerType">The canonical notification handler service type.</param>
