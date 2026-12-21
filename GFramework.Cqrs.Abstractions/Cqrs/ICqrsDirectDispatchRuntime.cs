@@ -48,6 +48,7 @@ public interface ICqrsDirectDispatchRuntime : ICqrsTypedRuntime
     /// <param name="handlers">
     ///     Receives the cached non-null handler array when caching is permitted, no custom notification invoker is registered,
     ///     and the configured publisher uses a supported built-in strategy; otherwise <see langword="null" />.
+    ///     Callers MUST NOT mutate the returned array because it is shared across concurrent dispatches.
     /// </param>
     /// <param name="mode">
     ///     Receives the built-in dispatch mode corresponding to <paramref name="handlers" />, or

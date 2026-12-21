@@ -54,6 +54,18 @@ internal static class DirectCqrsMediatorBenchSupport
             : DispatchSequential(notification, handlers, cancellationToken);
     }
 
+    /// <summary>
+    ///     Executes cached notification handlers sequentially in registration order, stopping at the first failure
+    ///     while staying allocation-free when every handler completes synchronously.
+    /// </summary>
+    /// <typeparam name="TNotification">The notification type.</typeparam>
+    /// <param name="notification">The notification instance.</param>
+    /// <param name="handlers">The cached non-empty handler snapshot.</param>
+    /// <param name="cancellationToken">The operation cancellation token.</param>
+    /// <returns>
+    ///     <see cref="ValueTask.CompletedTask" /> when all handlers succeed synchronously; otherwise a continuation,
+    ///     canceled, or faulted <see cref="ValueTask" /> matching <c>CqrsDispatcher</c> sequential semantics.
+    /// </returns>
     private static ValueTask DispatchSequential<TNotification>(
         TNotification notification,
         INotificationHandler<TNotification>[] handlers,
@@ -85,6 +97,10 @@ internal static class DirectCqrsMediatorBenchSupport
         }
     }
 
+    /// <summary>
+    ///     Resumes sequential notification dispatch after a handler yields asynchronously, invoking remaining
+    ///     handlers strictly in registration order and stopping on the first failure.
+    /// </summary>
     private static async ValueTask ContinueSequentialAsync<TNotification>(
         ValueTask pendingTask,
         TNotification notification,
@@ -101,6 +117,18 @@ internal static class DirectCqrsMediatorBenchSupport
         }
     }
 
+    /// <summary>
+    ///     Dispatches cached notification handlers using <c>Task.WhenAll</c>-equivalent semantics while keeping
+    ///     the all-synchronous happy path strictly zero-allocation.
+    /// </summary>
+    /// <remarks>
+    ///     Core design:
+    ///     <list type="bullet">
+    ///         <item>Runs handlers in order on the calling thread and consumes completed <see cref="ValueTask" /> instances immediately.</item>
+    ///         <item>Splits cancellation (<see cref="OperationCanceledException" />) from non-cancellation faults so outcome precedence matches <c>Task.WhenAll</c>.</item>
+    ///         <item>As soon as one handler remains genuinely pending, delegates to <see cref="StartRemainingHandlers{TNotification}" /> so every remaining handler starts before any <see langword="await" />, preserving concurrent execution.</item>
+    ///     </list>
+    /// </remarks>
     private static ValueTask DispatchTaskWhenAll<TNotification>(
         TNotification notification,
         INotificationHandler<TNotification>[] handlers,
@@ -148,13 +176,22 @@ internal static class DirectCqrsMediatorBenchSupport
                 continue;
             }
 
+            // Transition to concurrent start+await only once an actually incomplete handler is observed.
             var pendingTasks = StartRemainingHandlers(notification, handlers, i + 1, ref firstException, ref exceptions, ref firstCancellation, cancellationToken);
             return AwaitPendingHandlersAsync(task, pendingTasks, exceptions, firstException, firstCancellation);
         }
 
-        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation, cancellationToken);
+        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation);
     }
 
+    /// <summary>
+    ///     Starts every handler starting at <paramref name="nextIndex" /> without awaiting, recording synchronous
+    ///     or already-completed failures/cancellations and collecting only genuinely incomplete tasks.
+    /// </summary>
+    /// <remarks>
+    ///     Separating this eager start loop from <see cref="AwaitPendingHandlersAsync" /> ensures sibling handlers
+    ///     still execute concurrently even after an earlier handler yields or fails.
+    /// </remarks>
     private static List<ValueTask>? StartRemainingHandlers<TNotification>(
         TNotification notification,
         INotificationHandler<TNotification>[] handlers,
@@ -210,6 +247,11 @@ internal static class DirectCqrsMediatorBenchSupport
         return pendingTasks;
     }
 
+    /// <summary>
+    ///     Awaits the first and any additional pending handlers after all handlers have been started, then
+    ///     completes with <c>Task.WhenAll</c> precedence: multiple faults (<see cref="AggregateException" /> excluding
+    ///     cancellations), then single fault, then first cancellation, otherwise normal completion.
+    /// </summary>
     private static async ValueTask AwaitPendingHandlersAsync(
         ValueTask firstPending,
         List<ValueTask>? pendingTasks,
@@ -241,6 +283,7 @@ internal static class DirectCqrsMediatorBenchSupport
             }
         }
 
+        // Match Task.WhenAll precedence: faults dominate cancellations, and AggregateException excludes cancellations.
         if (exceptions is not null)
             throw new AggregateException(exceptions);
 
@@ -251,11 +294,15 @@ internal static class DirectCqrsMediatorBenchSupport
             ExceptionDispatchInfo.Capture(firstCancellation).Throw();
     }
 
+    /// <summary>
+    ///     Produces the final <see cref="ValueTask" /> when every handler completed synchronously, matching
+    ///     <c>Task.WhenAll</c> outcome precedence while returning <see cref="ValueTask.CompletedTask" /> with zero allocation
+    ///     when no failures or cancellations occurred.
+    /// </summary>
     private static ValueTask CompleteSynchronousWhenAll(
         Exception? firstException,
         List<Exception>? exceptions,
-        OperationCanceledException? firstCancellation,
-        CancellationToken cancellationToken)
+        OperationCanceledException? firstCancellation)
     {
         if (exceptions is not null)
             return ValueTask.FromException(new AggregateException(exceptions));
@@ -264,11 +311,29 @@ internal static class DirectCqrsMediatorBenchSupport
             return ValueTask.FromException(firstException);
 
         if (firstCancellation is not null)
-            return ValueTask.FromCanceled(ResolveCanceledToken(firstCancellation, cancellationToken));
+            return ThrowCanceledAsync(firstCancellation);
 
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    ///     Preserves the exact <see cref="OperationCanceledException" /> instance and original token
+    ///     (even when uncanceled) while yielding a canceled <see cref="ValueTask" /> consistent with the async continuation path.
+    /// </summary>
+    private static async ValueTask ThrowCanceledAsync(OperationCanceledException exception)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        ExceptionDispatchInfo.Capture(exception).Throw();
+    }
+
+    /// <summary>
+    ///     Records a handler failure or cancellation without allocating a <see cref="List{T}" /> unless two or more
+    ///     non-cancellation faults are observed.
+    /// </summary>
+    /// <remarks>
+    ///     Cancellations are stored only in <paramref name="firstCancellation" /> so they never pollute
+    ///     <see cref="AggregateException" /> or override a non-cancellation business fault.
+    /// </remarks>
     private static void RecordOutcome(
         Exception exception,
         ref Exception? firstException,

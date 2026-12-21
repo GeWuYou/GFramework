@@ -410,6 +410,64 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         }
     }
 
+    /// <summary>Synchronous TaskWhenAll cancellation preserves the exact exception and original uncanceled token.</summary>
+    [Test]
+    public async Task TaskWhenAll_SynchronousUncanceledTokenCancellation_PreservesOriginalExceptionAndToken()
+    {
+        using var uncanceledSource = new CancellationTokenSource();
+        var uncanceledToken = uncanceledSource.Token;
+        var original = new OperationCanceledException("custom-cancel", uncanceledToken);
+        var publisher = new TaskWhenAllNotificationPublisher();
+        var notice = new DirectNotice();
+        var executed = new List<string>();
+
+        var publisherTask = publisher.PublishAsync(
+            new DirectPublishContext(
+                notice,
+                [new ThrowingSpecificExceptionHandler(original, "c1", executed), new RecordingHandler("ok", executed)]),
+            CancellationToken.None);
+        Assert.Multiple(() =>
+        {
+            Assert.That(publisherTask.IsCanceled, Is.True);
+            Assert.That(publisherTask.IsFaulted, Is.False);
+            Assert.That(executed, Is.EqualTo(["c1", "ok"]));
+        });
+        var caughtFromPublisher = await Assert.ThrowsAsync<OperationCanceledException>(
+            async () => await publisherTask.ConfigureAwait(false)).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(caughtFromPublisher, Is.SameAs(original));
+            Assert.That(caughtFromPublisher!.CancellationToken, Is.EqualTo(uncanceledToken));
+        });
+
+        executed.Clear();
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.UseTaskWhenAllNotificationPublisher();
+        services.AddSingleton<INotificationHandler<DirectNotice>>(new ThrowingSpecificExceptionHandler(original, "slot-c1", executed));
+        services.AddSingleton<INotificationHandler<DirectNotice>>(new RecordingHandler("slot-ok", executed));
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            var slotTask = runtime.PublishAsync(notice, CancellationToken.None);
+            Assert.Multiple(() =>
+            {
+                Assert.That(slotTask.IsCanceled, Is.True);
+                Assert.That(slotTask.IsFaulted, Is.False);
+                Assert.That(executed, Is.EqualTo(["slot-c1", "slot-ok"]));
+            });
+            var caughtFromSlot = await Assert.ThrowsAsync<OperationCanceledException>(
+                async () => await slotTask.ConfigureAwait(false)).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(caughtFromSlot, Is.SameAs(original));
+                Assert.That(caughtFromSlot!.CancellationToken, Is.EqualTo(uncanceledToken));
+            });
+        }
+    }
+
     /// <summary>Cached TaskWhenAll dispatcher slot preserves mixed sync/async exception aggregation.</summary>
     [Test]
     public async Task TaskWhenAllSlot_AggregatesMixedSyncAndAsyncExceptions()
@@ -824,6 +882,17 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         {
             executed.Add(message);
             throw new InvalidOperationException(message);
+        }
+    }
+
+    private sealed class ThrowingSpecificExceptionHandler(Exception toThrow, string label, List<string> executed)
+        : INotificationHandler<DirectNotice>
+    {
+        /// <inheritdoc />
+        public ValueTask Handle(DirectNotice notification, CancellationToken cancellationToken)
+        {
+            executed.Add(label);
+            throw toThrow;
         }
     }
 

@@ -898,7 +898,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                         return AwaitPendingHandlersAsync(task, pendingTasks, exceptions, firstException, firstCancellation);
                     }
 
-                    return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation, cancellationToken);
+                    return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation);
                 }
             """);
     }
@@ -1016,8 +1016,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 private static global::System.Threading.Tasks.ValueTask CompleteSynchronousWhenAll(
                     global::System.Exception? firstException,
                     global::System.Collections.Generic.List<global::System.Exception>? exceptions,
-                    global::System.OperationCanceledException? firstCancellation,
-                    global::System.Threading.CancellationToken cancellationToken)
+                    global::System.OperationCanceledException? firstCancellation)
                 {
                     if (exceptions is not null)
                         return global::System.Threading.Tasks.ValueTask.FromException(new global::System.AggregateException(exceptions));
@@ -1026,9 +1025,16 @@ public sealed partial class CqrsHandlerRegistryGenerator
                         return global::System.Threading.Tasks.ValueTask.FromException(firstException);
 
                     if (firstCancellation is not null)
-                        return global::System.Threading.Tasks.ValueTask.FromCanceled(ResolveCanceledToken(firstCancellation, cancellationToken));
+                        return ThrowCanceledAsync(firstCancellation);
 
                     return global::System.Threading.Tasks.ValueTask.CompletedTask;
+                }
+
+                private static async global::System.Threading.Tasks.ValueTask ThrowCanceledAsync(
+                    global::System.OperationCanceledException exception)
+                {
+                    await global::System.Threading.Tasks.Task.CompletedTask.ConfigureAwait(false);
+                    global::System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
                 }
 
                 private static void RecordOutcome(

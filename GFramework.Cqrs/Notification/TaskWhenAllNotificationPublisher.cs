@@ -104,7 +104,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 cancellationToken);
         }
 
-        return CompleteSynchronous(firstException, exceptions, firstCancellation, cancellationToken);
+        return CompleteSynchronous(firstException, exceptions, firstCancellation);
     }
 
     /// <summary>
@@ -168,7 +168,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
                 cancellationToken);
         }
 
-        return CompleteSynchronous(firstException, exceptions, firstCancellation, cancellationToken);
+        return CompleteSynchronous(firstException, exceptions, firstCancellation);
     }
 
     /// <summary>
@@ -302,8 +302,7 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
     private static ValueTask CompleteSynchronous(
         Exception? firstException,
         List<Exception>? exceptions,
-        OperationCanceledException? firstCancellation,
-        CancellationToken cancellationToken)
+        OperationCanceledException? firstCancellation)
     {
         if (exceptions is not null)
         {
@@ -317,15 +316,20 @@ public sealed class TaskWhenAllNotificationPublisher : INotificationPublisher
 
         if (firstCancellation is not null)
         {
-            var token = firstCancellation.CancellationToken.IsCancellationRequested
-                ? firstCancellation.CancellationToken
-                : cancellationToken.IsCancellationRequested
-                    ? cancellationToken
-                    : new CancellationToken(canceled: true);
-            return ValueTask.FromCanceled(token);
+            return ThrowCanceledAsync(firstCancellation);
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    ///     Preserves the exact <see cref="OperationCanceledException" /> instance and original
+    ///     <see cref="OperationCanceledException.CancellationToken" /> (even when uncanceled) while yielding a canceled <see cref="ValueTask" />.
+    /// </summary>
+    private static async ValueTask ThrowCanceledAsync(OperationCanceledException exception)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        ExceptionDispatchInfo.Capture(exception).Throw();
     }
 
     private static void RecordOutcome(

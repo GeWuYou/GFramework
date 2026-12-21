@@ -736,7 +736,7 @@ internal sealed partial class CqrsDispatcher
                 cancellationToken);
         }
 
-        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation, cancellationToken);
+        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation);
     }
 
     private static ValueTask ContinuePublishTypedTaskWhenAllAsync<TNotification>(
@@ -867,8 +867,7 @@ internal sealed partial class CqrsDispatcher
     private static ValueTask CompleteSynchronousWhenAll(
         Exception? firstException,
         List<Exception>? exceptions,
-        OperationCanceledException? firstCancellation,
-        CancellationToken cancellationToken)
+        OperationCanceledException? firstCancellation)
     {
         if (exceptions is not null)
         {
@@ -882,10 +881,20 @@ internal sealed partial class CqrsDispatcher
 
         if (firstCancellation is not null)
         {
-            return ValueTask.FromCanceled(ResolveCanceledToken(firstCancellation, cancellationToken));
+            return ThrowCanceledAsync(firstCancellation);
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    ///     Preserves the exact <see cref="OperationCanceledException" /> instance and original token
+    ///     (including uncanceled tokens) while transitioning the returned <see cref="ValueTask" /> to canceled.
+    /// </summary>
+    private static async ValueTask ThrowCanceledAsync(OperationCanceledException exception)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
     }
 
     private static void RecordNotificationOutcome(
