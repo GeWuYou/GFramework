@@ -83,6 +83,8 @@ public sealed class FlatAStarAndFlowFieldTests
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 workspace.ComputeWeighted(goals, static (_, _) => true, static (_, _) => 1, maxStepCost: 0));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
+                workspace.ComputeWeighted(goals, static (_, _) => true, static (_, _) => 1, maxStepCost: int.MaxValue));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
                 workspace.ComputeWeighted(goals, static (_, _) => true, static (_, _) => 0, maxStepCost: 10));
             Assert.Throws<ArgumentOutOfRangeException>(() =>
                 workspace.ComputeWeighted(goals, static (_, _) => true, static (_, _) => 11, maxStepCost: 10));
@@ -91,6 +93,66 @@ public sealed class FlatAStarAndFlowFieldTests
         // 确认前次异常未污染 Dial 桶状态。
         workspace.ComputeWeighted(goals, static (_, _) => true, static (_, _) => 2, maxStepCost: 10);
         Assert.That(workspace.GetDistance(2, 1), Is.EqualTo(6));
+    }
+
+    /// <summary>验证双目标加权流场在反向松弛下选择进入代价更低的目标方向。</summary>
+    [Test]
+    public void FlowFieldWorkspace_ComputeWeighted_Should_SteerTowardLowerEntryCostGoal()
+    {
+        int[] entryCosts = [1, 1, 100];
+        var workspace = new FlowFieldWorkspace(3, 1);
+        workspace.ComputeWeighted(
+            [new GridPoint(0, 0), new GridPoint(2, 0)],
+            static (_, _) => true,
+            (x, _) => entryCosts[x],
+            maxStepCost: 100);
+
+        var (dx, dy) = workspace.GetCellDirection(1, 0);
+        workspace.BakeDirections();
+        var hasBaked = workspace.TryGetBakedDirection(1, 0, out var bakedDx, out var bakedDy);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(workspace.GetDistance(0, 0), Is.Zero);
+            Assert.That(workspace.GetDistance(2, 0), Is.Zero);
+            Assert.That(workspace.GetDistance(1, 0), Is.EqualTo(1));
+            Assert.That((dx, dy), Is.EqualTo((-1f, 0f)));
+            Assert.That(hasBaked, Is.True);
+            Assert.That((bakedDx, bakedDy), Is.EqualTo((-1f, 0f)));
+        });
+    }
+
+    /// <summary>验证 OpenRegions 在回调中途抛异常时不会保留过期的烘焙方向缓存。</summary>
+    [Test]
+    public void FlowFieldWorkspace_OpenRegions_WhenPredicateThrowsAfterUpdate_Should_InvalidateBakedDirections()
+    {
+        var blocked = new bool[4, 1];
+        blocked[2, 0] = true;
+        var workspace = new FlowFieldWorkspace(4, 1);
+        workspace.Compute([new GridPoint(0, 0)], (x, y) => !blocked[x, y]);
+        workspace.BakeDirections();
+
+        blocked[2, 0] = false;
+        var calls = 0;
+        Assert.Throws<InvalidOperationException>(() =>
+            workspace.OpenRegions(
+                [new GridRect(2, 0, 1, 1)],
+                (x, y) =>
+                {
+                    calls++;
+                    if (calls > 1)
+                    {
+                        throw new InvalidOperationException("Simulated predicate failure.");
+                    }
+
+                    return !blocked[x, y];
+                }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(workspace.HasBakedDirections, Is.False);
+            Assert.That(workspace.TryGetBakedDirection(2, 0, out _, out _), Is.False);
+        });
     }
 
     /// <summary>验证 OpenRegions 对多个重叠开放区域的批量增量松弛与全量重算完全一致。</summary>
@@ -327,6 +389,45 @@ public sealed class FlatAStarAndFlowFieldTests
         });
     }
 
+    /// <summary>验证 FlatAStarWorkspace 在 List 与 Span 重载下均拒绝小于 1 的步进代价倍率，且异常后可正常复用。</summary>
+    [Test]
+    public void FlatAStarWorkspace_InvalidStepCost_Should_ThrowAndAllowSubsequentSearch()
+    {
+        var astar = new FlatAStarWorkspace(4, 4);
+        var path = new List<GridPoint>();
+        var spanStorage = new GridPoint[16];
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                astar.TryFindPath(
+                    new GridPoint(0, 0),
+                    new GridPoint(2, 0),
+                    static (_, _) => true,
+                    path,
+                    getStepCost: static (_, _) => 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                astar.TryFindPath(
+                    new GridPoint(0, 0),
+                    new GridPoint(2, 0),
+                    static (_, _) => true,
+                    spanStorage.AsSpan(),
+                    out _,
+                    getStepCost: static (_, _) => -1));
+        });
+
+        var listOk = astar.TryFindPath(new GridPoint(0, 0), new GridPoint(2, 0), static (_, _) => true, path);
+        var spanOk = astar.TryFindPath(new GridPoint(0, 0), new GridPoint(2, 0), static (_, _) => true, spanStorage, out var spanLen);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(listOk, Is.True);
+            Assert.That(path.Count, Is.EqualTo(3));
+            Assert.That(spanOk, Is.True);
+            Assert.That(spanLen, Is.EqualTo(3));
+        });
+    }
+
     private static int[,] ComputeReferenceDijkstra(
         int width,
         int height,
@@ -373,7 +474,8 @@ public sealed class FlatAStarAndFlowFieldTests
                     continue;
                 }
 
-                var nextDist = currentDist + costs[nx, ny];
+                // 反向松弛边 (neighbor -> current)，累计从邻格前往目标需支付的 current 格进入代价。
+                var nextDist = currentDist + costs[current.X, current.Y];
                 if (nextDist < dist[nx, ny])
                 {
                     dist[nx, ny] = nextDist;

@@ -3,7 +3,7 @@ title: "通用工具"
 description: "独立的数值格式化、确定性固定步长模拟时钟、内嵌规则读取、事件缓冲、确定性随机与网格坐标工具。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Grid"]
 host: ".NET 8/9/10"
-key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "NumericDisplayFormatter"]
+key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "FlowFieldWorkspace", "FlatAStarWorkspace", "NumericDisplayFormatter"]
 difficulty: "intermediate"
 ---
 
@@ -19,7 +19,7 @@ difficulty: "intermediate"
 | 确定性固定步长模拟时钟 | `FixedTimestepClock`（`GFramework.Core.Time`） | `GeWuYou.GFramework.Gameplay.Timing`（`GeWuYou.GFramework.Core` 类型转发） |
 | 内嵌 JSON/二进制规则读取与事件缓冲 | `EmbeddedRules`、`EventBuffer`（`GFramework.Gameplay.Common`） | `GeWuYou.GFramework.Gameplay.Common` |
 | 跨平台确定性种子、伪随机数与抽签袋 | `DeterministicSeed`、`DeterministicRandom`、`ShuffleBag<T>`（`GFramework.Gameplay.Common`） | `GeWuYou.GFramework.Gameplay.Common` |
-| 整数网格坐标、距离计算与四方向邻居 | `GridPoint`（`GFramework.Gameplay.Grid`） | `GeWuYou.GFramework.Gameplay.Grid` |
+| 整数网格坐标、流场与零分配 A* 寻路 | `GridPoint`、`FlowFieldWorkspace`、`FlatAStarWorkspace`（`GFramework.Gameplay.Grid`） | `GeWuYou.GFramework.Gameplay.Grid` |
 | 本地化文本表与延迟结构化消息 | [游戏文本本地化](./localization.md) | `GeWuYou.GFramework.Core` |
 | 显式表达缺席或失败 | [Option 与 Result](./functional.md) | `GeWuYou.GFramework.Core` |
 | 复用对象或共享资源 | [对象池](./pool.md) · [资源租约](./resource.md) | `GeWuYou.GFramework.Core` |
@@ -142,6 +142,43 @@ origin.WriteNeighbors(neighbors); // (4,4), (2,4), (3,5), (3,3)
 Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[0]}");
 ```
 
+### 流场与零分配扁平 A*
+
+`FlowFieldWorkspace` 复用扁平数组计算多源正交距离场，支持活动矩形裁剪（`activeBounds`）、带正整数进入代价的反向 Dial 距离场（`ComputeWeighted`，从邻格迈向目标格时支付目标邻格的进入代价，因此 `GetDistance` 返回到最近目标的最小剩余代价）、无权全网格增量松弛（`OpenRegion` / `OpenRegions`）以及可选的方向向量缓存烘焙（`BakeDirections` / `TryGetBakedDirection`）。
+
+`FlatAStarWorkspace` 使用代际时间戳重置与 64 位打包最小二叉堆，支持 4/8 方向移动、防穿角、整数代价倍率、节点评估预算、`activeBounds` 裁剪，以及 `List<GridPoint>` / `Span<GridPoint>` 零稳态分配输出。
+
+```csharp
+using System;
+using System.Collections.Generic;
+using GFramework.Gameplay.Grid;
+
+var flow = new FlowFieldWorkspace(8, 8);
+GridPoint[] goals = [new(0, 0), new(7, 7)];
+flow.Compute(goals, static (_, _) => true, new GridRect(0, 0, 8, 8));
+flow.OpenRegions([new GridRect(3, 3, 2, 2)], static (_, _) => true); // 仅适用于无权全网格场
+flow.BakeDirections();
+bool hasDir = flow.TryGetBakedDirection(2, 2, out float dx, out float dy);
+
+flow.ComputeWeighted(goals, static (_, _) => true, static (x, y) => x == 4 ? 10 : 1, maxStepCost: 31);
+var weightedDir = flow.GetCellDirection(3, 0);
+
+var astar = new FlatAStarWorkspace(8, 8);
+var path = new List<GridPoint>(32);
+bool found = astar.TryFindPath(
+    new GridPoint(0, 0),
+    new GridPoint(7, 7),
+    static (_, _) => true,
+    path,
+    allowDiagonal: true,
+    preventCornerCutting: true,
+    getStepCost: static (x, y) => x == 4 ? 5 : 1,
+    maxEvaluatedNodes: 256,
+    activeBounds: new GridRect(0, 0, 8, 8));
+
+Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found={found}, Steps={path.Count}");
+```
+
 ## 核心 API 与契约
 
 | API | 命名空间 | 职责 | 线程模型与所有权 |
@@ -150,6 +187,8 @@ Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[
 | `EmbeddedRules` / `EventBuffer` | `GFramework.Gameplay.Common` | 无状态内嵌资源读取器与调用方列表批次抽取器。 | 若事件列表存在并发读写，`EventBuffer.Drain` 需在外部锁内调用。 |
 | `DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>` | `GFramework.Gameplay.Common` | 跨平台确定性种子派生、SplitMix64 伪随机数发生器与防连重抽签袋。 | 非加密安全；`DeterministicRandom` 与 `ShuffleBag<T>` 持有可变状态，非线程安全。 |
 | `GridPoint` | `GFramework.Gameplay.Grid` | 不可变二维整数坐标，带溢出检查的距离计算与 `WriteNeighbors`。 | 纯值类型；`Int32` 溢出抛出 `OverflowException`，目标缓冲区长度不足 4 抛出 `ArgumentException`。 |
+| `FlowFieldWorkspace` | `GFramework.Gameplay.Grid` | 可复用多源正交流场：`Compute`（可选 `activeBounds`）、`ComputeWeighted`、`OpenRegion`/`OpenRegions`（无权全网格）、`BakeDirections`。 | 非线程安全；每个线程或工作单元应持有独立实例。 |
+| `FlatAStarWorkspace` | `GFramework.Gameplay.Grid` | 可复用扁平数组 A* 寻路，支持 4/8 方向、防穿角、代价倍率、评估预算、活动边界与 `List`/`Span` 输出。 | 非线程安全；预热后配合非捕获委托实现零稳态堆分配。 |
 | `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | 按后缀规则（默认 `NumericSuffixFormatRule.InternationalCompact`）格式化 `INumber<T>`。 | 构造后无状态，可安全并发调用。 |
 
 ## 常见陷阱与最佳实践

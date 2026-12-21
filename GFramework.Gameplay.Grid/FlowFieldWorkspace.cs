@@ -20,6 +20,9 @@ public sealed class FlowFieldWorkspace
     /// <summary>表示不可达单元格的哨兵距离值。</summary>
     public const int UnreachableDistance = int.MaxValue;
 
+    /// <summary>Dial 环形桶支持的最大单步代价上限。</summary>
+    private const int MaxSupportedStepCost = 1_048_576;
+
     private static readonly int[] NeighborDx = [1, -1, 0, 0];
     private static readonly int[] NeighborDy = [0, 0, 1, -1];
 
@@ -35,6 +38,8 @@ public sealed class FlowFieldWorkspace
     private int[]? _dialCellBucket;
     private int[]? _dialNext;
     private int[]? _dialPrev;
+    private int[]? _cellEntryCosts;
+    private bool _isWeightedField;
 
     private float[]? _bakedDirX;
     private float[]? _bakedDirY;
@@ -117,6 +122,7 @@ public sealed class FlowFieldWorkspace
 
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
+        _isWeightedField = false;
         _queueHead = 0;
         _queueTail = 0;
 
@@ -146,6 +152,7 @@ public sealed class FlowFieldWorkspace
 
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
+        _isWeightedField = false;
         _queueHead = 0;
         _queueTail = 0;
 
@@ -159,13 +166,15 @@ public sealed class FlowFieldWorkspace
     }
 
     /// <summary>
-    ///     使用 Dial 环形桶算法计算带正整数步进代价的多源正交最短距离场。
+    ///     使用 Dial 环形桶算法计算带正整数步进代价的多源正交最小剩余代价距离场（向目标反向传播）。
+    ///     对于非目标格 <c>u</c>，经过邻居 <c>v</c> 朝目标移动需支付目标邻格的进入代价 <c>getStepCost(v)</c>，
+    ///     因此目标格距离恒为 <c>0</c>，且 <see cref="GetDistance(int, int)" /> 返回从该格抵达最近目标的最小剩余代价。
     ///     预热后稳态调用（配合非捕获委托）不产生托管堆分配。
     /// </summary>
     /// <param name="goals">目标源单元格列表（距离为 0）。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的谓词。</param>
     /// <param name="getStepCost">返回进入单元格 <c>(x, y)</c> 所需整数代价的回调，返回值必须位于 <c>[1, maxStepCost]</c>。</param>
-    /// <param name="maxStepCost">允许的最大单步代价（至少为 1，默认 31）。</param>
+    /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
     /// <param name="activeBounds">可选活动矩形边界；未指定时覆盖整张网格。</param>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="getStepCost" /> 为空时抛出。</exception>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -180,13 +189,17 @@ public sealed class FlowFieldWorkspace
     {
         ArgumentNullException.ThrowIfNull(isPassable);
         ArgumentNullException.ThrowIfNull(getStepCost);
-        if (maxStepCost < 1 || maxStepCost == int.MaxValue)
+        if (maxStepCost < 1 || maxStepCost > MaxSupportedStepCost)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxStepCost), maxStepCost, "maxStepCost must be between 1 and int.MaxValue - 1.");
+            throw new ArgumentOutOfRangeException(
+                nameof(maxStepCost),
+                maxStepCost,
+                $"maxStepCost must be between 1 and {MaxSupportedStepCost}.");
         }
 
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
+        _isWeightedField = true;
 
         var fullBounds = new GridRect(0, 0, Width, Height);
         var clipped = activeBounds.HasValue ? activeBounds.Value.Intersect(fullBounds) : fullBounds;
@@ -223,7 +236,9 @@ public sealed class FlowFieldWorkspace
 
     /// <summary>
     ///     当某个矩形区域内的障碍被移除、通行性单调放宽时，从该区域外围已有可达边界向内增量松弛距离场，
-    ///     无需全图重算。预热后稳态调用（配合非捕获委托）不产生托管堆分配。
+    ///     无需全图重算。仅适用于通过 <see cref="Compute(ReadOnlySpan{GridPoint}, Func{int, int, bool})" />
+    ///     或 <see cref="Compute(IEnumerable{GridPoint}, Func{int, int, bool})" /> 生成的无权全网格距离场。
+    ///     预热后稳态调用（配合非捕获委托）不产生托管堆分配。
     /// </summary>
     /// <param name="openedRegion">新开放的矩形区域。</param>
     /// <param name="isPassable">最新的通行性谓词。</param>
@@ -235,7 +250,7 @@ public sealed class FlowFieldWorkspace
 
     /// <summary>
     ///     批量处理多个新开放的矩形区域，通过代际去重合并重叠边界种子后一次性执行增量松弛。
-    ///     预热后稳态调用（配合非捕获委托）不产生托管堆分配。
+    ///     仅适用于无权全网格距离场。预热后稳态调用（配合非捕获委托）不产生托管堆分配。
     /// </summary>
     /// <param name="openedRegions">新开放的矩形区域列表。</param>
     /// <param name="isPassable">最新的通行性谓词。</param>
@@ -280,13 +295,7 @@ public sealed class FlowFieldWorkspace
             _queue[i] = (int)(_seedBuffer[i] & 0xFFFFFFFFUL);
         }
 
-        var updated = RunRelaxation(isPassable, gen);
-        if (updated > 0)
-        {
-            InvalidateBakedDirections();
-        }
-
-        return updated;
+        return RunRelaxation(isPassable, gen);
     }
 
     /// <summary>
@@ -401,6 +410,11 @@ public sealed class FlowFieldWorkspace
             return (0f, 0f);
         }
 
+        if (_isWeightedField)
+        {
+            return ComputeWeightedCellDirection(x, y);
+        }
+
         var bestDist = current;
         var bestDx = 0;
         var bestDy = 0;
@@ -412,6 +426,40 @@ public sealed class FlowFieldWorkspace
             if (nd < bestDist)
             {
                 bestDist = nd;
+                bestDx = NeighborDx[dir];
+                bestDy = NeighborDy[dir];
+            }
+        }
+
+        return (bestDx, bestDy);
+    }
+
+    private (float DirX, float DirY) ComputeWeightedCellDirection(int x, int y)
+    {
+        // 加权场中从当前格迈向邻格需支付邻格进入代价，因此比较 entryCost(n) + distance(n)。
+        var bestCost = long.MaxValue;
+        var bestDx = 0;
+        var bestDy = 0;
+        for (var dir = 0; dir < 4; dir++)
+        {
+            var nx = x + NeighborDx[dir];
+            var ny = y + NeighborDy[dir];
+            if ((uint)nx >= (uint)Width || (uint)ny >= (uint)Height)
+            {
+                continue;
+            }
+
+            var nIdx = (ny * Width) + nx;
+            var nd = _distances[nIdx];
+            if (nd == UnreachableDistance)
+            {
+                continue;
+            }
+
+            var totalCost = (long)_cellEntryCosts![nIdx] + nd;
+            if (totalCost < bestCost)
+            {
+                bestCost = totalCost;
                 bestDx = NeighborDx[dir];
                 bestDy = NeighborDy[dir];
             }
@@ -547,6 +595,12 @@ public sealed class FlowFieldWorkspace
                     continue;
                 }
 
+                if (updated == 0)
+                {
+                    // 在首次改写距离前即失效方向缓存，避免后续回调抛异常时残留过期方向。
+                    InvalidateBakedDirections();
+                }
+
                 _distances[nIdx] = nextDist;
                 updated++;
                 if (_seedVisited[nIdx] != inQueueGen)
@@ -573,6 +627,7 @@ public sealed class FlowFieldWorkspace
         _dialNext ??= new int[total];
         _dialPrev ??= new int[total];
         _dialCellBucket ??= new int[total];
+        _cellEntryCosts ??= new int[total];
 
         // 每次计算前重置桶头与单元所属桶，保证用户回调抛异常后也不会残留脏链表状态。
         Array.Fill(_dialBucketHeads, -1, 0, bucketCount);
@@ -602,23 +657,30 @@ public sealed class FlowFieldWorkspace
 
             var index = DialPop(cursor);
             queuedCount--;
-            queuedCount = RelaxDialNeighbors(
-                index,
-                bounds,
-                isPassable,
-                getStepCost,
-                maxStepCost,
-                bucketCount,
-                queuedCount);
+            var x = index % Width;
+            var y = index / Width;
+            // 从目标反向松弛 edge (neighbor -> current)，需支付被松弛邻格即将进入的 current 格代价。
+            var entryCost = getStepCost(x, y);
+            if (entryCost < 1 || entryCost > maxStepCost)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(getStepCost),
+                    entryCost,
+                    $"Step cost must be between 1 and {maxStepCost}.");
+            }
+
+            _cellEntryCosts![index] = entryCost;
+            var nextDist = checked(_distances[index] + entryCost);
+            queuedCount = RelaxDialNeighbors(x, y, nextDist, bounds, isPassable, bucketCount, queuedCount);
         }
     }
 
     private int RelaxDialNeighbors(
-        int index,
+        int x,
+        int y,
+        int nextDist,
         GridRect bounds,
         Func<int, int, bool> isPassable,
-        Func<int, int, int> getStepCost,
-        int maxStepCost,
         int bucketCount,
         int queuedCount)
     {
@@ -626,9 +688,6 @@ public sealed class FlowFieldWorkspace
         var minY = bounds.Y;
         var boundsWidth = (uint)bounds.Width;
         var boundsHeight = (uint)bounds.Height;
-        var x = index % Width;
-        var y = index / Width;
-        var currentDist = _distances[index];
 
         for (var dir = 0; dir < 4; dir++)
         {
@@ -640,22 +699,7 @@ public sealed class FlowFieldWorkspace
             }
 
             var nIdx = (ny * Width) + nx;
-            if (_distances[nIdx] <= currentDist + 1 || !isPassable(nx, ny))
-            {
-                continue;
-            }
-
-            var stepCost = getStepCost(nx, ny);
-            if (stepCost < 1 || stepCost > maxStepCost)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(getStepCost),
-                    stepCost,
-                    $"Step cost must be between 1 and {maxStepCost}.");
-            }
-
-            var nextDist = checked(currentDist + stepCost);
-            if (nextDist >= _distances[nIdx])
+            if (_distances[nIdx] <= nextDist || !isPassable(nx, ny))
             {
                 continue;
             }
