@@ -42,6 +42,10 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
     private const string CqrsNotificationInvokerDescriptorEntryMetadataName =
         $"{CqrsRuntimeNamespace}.CqrsNotificationInvokerDescriptorEntry";
     private const string ICqrsTypedRuntimeMetadataName = $"{CqrsContractsNamespace}.ICqrsTypedRuntime";
+    private const string ICqrsDirectDispatchRuntimeMetadataName =
+        $"{CqrsContractsNamespace}.ICqrsDirectDispatchRuntime";
+    private const string CqrsDirectNotificationModeMetadataName =
+        $"{CqrsContractsNamespace}.CqrsDirectNotificationMode";
 
     private const string CqrsHandlerRegistryAttributeMetadataName =
         $"{CqrsRuntimeNamespace}.CqrsHandlerRegistryAttribute";
@@ -132,11 +136,20 @@ isEnabledByDefault: true);
             (!supportsRequestInvokerProvider || HasTypedInvokerFactory(compilation, CqrsRequestInvokerDescriptorMetadataName, stream: false)) &&
             (!supportsStreamInvokerProvider || HasTypedInvokerFactory(compilation, CqrsStreamInvokerDescriptorMetadataName, stream: true));
 
+        var supportsDirectDispatchRuntime =
+            compilation.GetTypeByMetadataName(ICqrsDirectDispatchRuntimeMetadataName) is not null &&
+            compilation.GetTypeByMetadataName(CqrsDirectNotificationModeMetadataName) is not null;
+
+        var supportsDirectNotificationInvokerFactory =
+            supportsNotificationInvokerProvider &&
+            HasNotificationInvokerDirectFactory(compilation, CqrsNotificationInvokerDescriptorMetadataName);
+
         return new GenerationEnvironment(
             generationEnabled, supportsNamedReflectionFallbackTypes, supportsDirectReflectionFallbackTypes,
             supportsMultipleReflectionFallbackAttributes, supportsRequestInvokerProvider, supportsStreamInvokerProvider,
             supportsNotificationInvokerProvider, typedInvokerFactoriesAvailable, assemblyHandlerLifetime,
-            generateMediator, mediatorTypeName, mediatorNamespace);
+            generateMediator, mediatorTypeName, mediatorNamespace, supportsDirectDispatchRuntime,
+            supportsDirectNotificationInvokerFactory);
     }
 
     private static bool IsGenerationEnabled(Compilation compilation)
@@ -380,11 +393,14 @@ isEnabledByDefault: true);
             return false;
         }
 
+        var requestType = handlerInterface.TypeArguments[0];
         requestInvokerRegistration = new RequestInvokerRegistrationSpec(
-            handlerInterface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            requestType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             handlerInterface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            IsPubliclyAccessibleType(handlerInterface.TypeArguments[0]) &&
-            IsPubliclyAccessibleType(handlerInterface.TypeArguments[1]));
+            IsPubliclyAccessibleType(requestType) &&
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[1]),
+            requestType.IsSealed,
+            requestType.IsValueType);
         return true;
     }
 
@@ -405,11 +421,14 @@ isEnabledByDefault: true);
             return false;
         }
 
+        var streamRequestType = handlerInterface.TypeArguments[0];
         streamInvokerRegistration = new StreamInvokerRegistrationSpec(
-            handlerInterface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            streamRequestType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             handlerInterface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            IsPubliclyAccessibleType(handlerInterface.TypeArguments[0]) &&
-            IsPubliclyAccessibleType(handlerInterface.TypeArguments[1]));
+            IsPubliclyAccessibleType(streamRequestType) &&
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[1]),
+            streamRequestType.IsSealed,
+            streamRequestType.IsValueType);
         return true;
     }
 
@@ -430,9 +449,12 @@ isEnabledByDefault: true);
             return false;
         }
 
+        var notificationType = handlerInterface.TypeArguments[0];
         notificationInvokerRegistration = new NotificationInvokerRegistrationSpec(
-            handlerInterface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            IsPubliclyAccessibleType(handlerInterface.TypeArguments[0]));
+            notificationType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            IsPubliclyAccessibleType(notificationType),
+            notificationType.IsSealed,
+            notificationType.IsValueType);
         return true;
     }
 

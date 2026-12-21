@@ -25,6 +25,7 @@ public class NotificationBenchmarks
 {
     private BenchmarkServiceHost _container = null!;
     private ICqrsRuntime _runtime = null!;
+    private DirectNotificationMediatorBenchHelper<BenchmarkNotification> _directMediator = null!;
     private ServiceProvider _mediatrServiceProvider = null!;
     private ServiceProvider _mediatorServiceProvider = null!;
     private IPublisher _mediatrPublisher = null!;
@@ -60,6 +61,7 @@ public class NotificationBenchmarks
                 new BenchmarkNotificationHandler());
         });
         _runtime = _container.GetRequired<ICqrsRuntime>();
+        _directMediator = new DirectNotificationMediatorBenchHelper<BenchmarkNotification>(_runtime);
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             services => services.AddSingleton<MediatR.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler>(),
@@ -91,6 +93,16 @@ public class NotificationBenchmarks
     public ValueTask PublishNotification_GFrameworkCqrs()
     {
         return _runtime.PublishAsync(_notification, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     通过等价于源生成单态化 mediator 的直接处理器缓存路径发布 notification。
+    /// </summary>
+    /// <returns>代表当前 direct mediator GFramework.CQRS publish 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask PublishNotification_GFrameworkCqrsDirectMediator()
+    {
+        return _directMediator.PublishAsync(_notification, CancellationToken.None);
     }
 
     /// <summary>

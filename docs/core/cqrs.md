@@ -62,7 +62,7 @@ Register **one** runtime mode before building the `ServiceProvider` (calling bot
 ### Typed dispatch and opt-in generated mediator
 
 - Inject `ICqrsTypedRuntime` (or call `CqrsRuntimeExtensions` `runtime.SendAsync<TRequest, TResponse>(request, ct)` / `runtime.CreateStream<TRequest, TResponse>(request, ct)`) to bypass runtime `GetType()` and dictionary lookups when the concrete message type is known at compile time.
-- Add `[assembly: GenerateCqrsMediator]` (optional `TypeName` and `Namespace`) to emit a public monomorphized `CqrsMediator` implementing `ICqrsTypedRuntime` with concrete overloads for publicly accessible requests, notifications, and streams.
+- Add `[assembly: GenerateCqrsMediator]` (optional `TypeName` and `Namespace`) to emit a public monomorphized `CqrsMediator` implementing `ICqrsTypedRuntime` with concrete overloads for publicly accessible requests, notifications, and streams. When targeting a runtime that implements `ICqrsDirectDispatchRuntime`, the generated mediator caches lifetime-safe direct delegates or handler arrays per concrete message type (omitting redundant type/null checks for `sealed` and value-type messages) and falls back to `ICqrsTypedRuntime` / `ICqrsRuntime` after `Dispose()` or for transient, custom-publisher, custom-invoker, collectible, or derived polymorphic messages.
 - Use `[CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton | Scoped | Transient)]` on an assembly or handler class to control DI lifetime; class-level overrides assembly-level, defaulting to `Transient`.
 
 ### Register handlers: generated registry vs assembly discovery
@@ -87,7 +87,7 @@ Before invoking a batch of generated registries, `CqrsHandlerRegistrar` snapshot
 
 By default, `PublishAsync` uses `SequentialNotificationPublisher`, which invokes notification handlers in registration order, stops at the first exception, and takes a zero-allocation fast path when all handlers complete synchronously.
 
-To run all notification handlers concurrently and wait for every handler (aggregating multiple failures into `AggregateException`), register `TaskWhenAllNotificationPublisher` before building the provider (`GFramework.Cqrs.Extensions`):
+To run all notification handlers concurrently and wait for every handler (aggregating multiple failures into `AggregateException`), register `TaskWhenAllNotificationPublisher` before building the provider (`GFramework.Cqrs.Extensions`). When every handler completes synchronously without error, both `TaskWhenAllNotificationPublisher` and the dispatcher's cached notification slot take a zero-allocation fast path; when any handler throws synchronously or yields asynchronously, all remaining handlers still run, a single failure is preserved as-is, and multiple failures are aggregated into `AggregateException`:
 
 ```csharp
 using GFramework.Cqrs.Extensions;
@@ -125,6 +125,7 @@ dotnet run --project Samples/CqrsPipelineDemo -c Release
 | API | Namespace | Responsibility | Lifetime / Threading contract |
 | --- | --- | --- | --- |
 | `ICqrsRuntime` / `ICqrsTypedRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | Dispatches `SendAsync`, `PublishAsync`, `CreateStream`, plus statically typed zero-lookup overloads | Thread-safe for concurrent dispatch when handlers/behaviors are stateless or properly scoped |
+| `ICqrsDirectDispatchRuntime` / `CqrsDirectNotificationMode` | `GFramework.Cqrs.Abstractions.Cqrs` | Low-level direct dispatch cache probe contract consumed by generated `CqrsMediator` (`EditorBrowsable(Never)`) | Exposes handles only when undisposed, non-collectible, cacheable by lifetime, and without custom invokers/publishers |
 | `CqrsHandlerLifetimeAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | Configures handler DI lifetime at assembly or class level | Class overrides assembly; defaults to `Transient` |
 | `GenerateCqrsMediatorAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | Opts into generating a concrete monomorphized `CqrsMediator` | Assembly-level only; defaults to `GFramework.Generated.Cqrs.CqrsMediator` |
 | `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | Registers `ICqrsRuntime`, `ICqrsTypedRuntime`, and the lifetime snapshot | Mutually exclusive; duplicate registration throws `InvalidOperationException` |

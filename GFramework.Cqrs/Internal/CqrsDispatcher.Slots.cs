@@ -113,19 +113,19 @@ internal sealed partial class CqrsDispatcher
 
     /// <summary>Caches resolved notification handlers, publisher metadata, and optional custom invoker for a slot.</summary>
     private sealed class NotificationSlotEntry<TNotification>(
-        bool isSequential,
+        CqrsDirectNotificationMode mode,
         INotificationHandler<TNotification>[] handlers,
         INotificationPublisher? publisher,
         NotificationInvoker? invoker = null)
         where TNotification : INotification
     {
-        /// <summary>Gets whether the configured publisher uses sequential execution.</summary>
-        public bool IsSequential { get; } = isSequential;
+        /// <summary>Gets the built-in dispatch mode for the configured publisher, or <see cref="CqrsDirectNotificationMode.None" /> for custom strategies.</summary>
+        public CqrsDirectNotificationMode Mode { get; } = mode;
 
         /// <summary>Gets the cached non-null notification handler instances.</summary>
         public INotificationHandler<TNotification>[] Handlers { get; } = handlers;
 
-        /// <summary>Gets the cached non-sequential publisher instance, or <see langword="null" /> for sequential dispatch.</summary>
+        /// <summary>Gets the cached publisher instance when required for custom strategies or custom invokers, or <see langword="null" /> for built-in sequential dispatch.</summary>
         public INotificationPublisher? Publisher { get; } = publisher;
 
         /// <summary>Gets the registered custom notification invoker delegate, or <see langword="null" /> to call handlers directly.</summary>
@@ -214,6 +214,146 @@ internal sealed partial class CqrsDispatcher
         /// <returns>The response sequence.</returns>
         public IAsyncEnumerable<TResponse> Invoke(TRequest request, CancellationToken cancellationToken) =>
             handler.Handle(request, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public bool IsDisposed => _disposed;
+
+    /// <inheritdoc />
+    public bool TryGetDirectRequestDelegate<TRequest, TResponse>(
+        out Func<TRequest, CancellationToken, ValueTask<TResponse>>? invoker)
+        where TRequest : IRequest<TResponse>
+    {
+        if (_disposed || _lifetimeRegistry is null)
+        {
+            invoker = null;
+            return false;
+        }
+
+        var slotId = TypedRequestSlot<TRequest, TResponse>.SlotId;
+        if (slotId < 0)
+        {
+            invoker = null;
+            return false;
+        }
+
+        var slots = Volatile.Read(ref _requestSlots);
+        if ((uint)slotId < (uint)slots.Length &&
+            slots[slotId] is Func<TRequest, CancellationToken, ValueTask<TResponse>> fastDelegate)
+        {
+            if (_disposed)
+            {
+                invoker = null;
+                return false;
+            }
+
+            invoker = fastDelegate;
+            return true;
+        }
+
+        if (!TryPopulateTypedRequestSlot<TRequest, TResponse>(slotId, out invoker))
+            return false;
+
+        if (_disposed)
+        {
+            invoker = null;
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TryGetDirectNotificationHandlers<TNotification>(
+        out INotificationHandler<TNotification>[]? handlers,
+        out CqrsDirectNotificationMode mode)
+        where TNotification : INotification
+    {
+        if (_disposed || _lifetimeRegistry is null)
+        {
+            handlers = null;
+            mode = CqrsDirectNotificationMode.None;
+            return false;
+        }
+
+        var slotId = TypedNotificationSlot<TNotification>.SlotId;
+        if (slotId < 0)
+        {
+            handlers = null;
+            mode = CqrsDirectNotificationMode.None;
+            return false;
+        }
+
+        var slots = Volatile.Read(ref _notificationSlots);
+        NotificationSlotEntry<TNotification>? entry;
+        if ((uint)slotId < (uint)slots.Length &&
+            slots[slotId] is NotificationSlotEntry<TNotification> cachedEntry)
+        {
+            entry = cachedEntry;
+        }
+        else if (!TryPopulateNotificationSlot<TNotification>(slotId, out entry))
+        {
+            handlers = null;
+            mode = CqrsDirectNotificationMode.None;
+            return false;
+        }
+
+        // Preserve custom/registered notification invokers, custom publishers, and zero-handler debug logging.
+        if (_disposed || entry.Invoker is not null || entry.Handlers.Length == 0 ||
+            entry.Mode is not (CqrsDirectNotificationMode.Sequential or CqrsDirectNotificationMode.TaskWhenAll))
+        {
+            handlers = null;
+            mode = CqrsDirectNotificationMode.None;
+            return false;
+        }
+
+        handlers = entry.Handlers;
+        mode = entry.Mode;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool TryGetDirectStreamDelegate<TRequest, TResponse>(
+        out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>>? invoker)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        if (_disposed || _lifetimeRegistry is null)
+        {
+            invoker = null;
+            return false;
+        }
+
+        var slotId = TypedStreamSlot<TRequest, TResponse>.SlotId;
+        if (slotId < 0)
+        {
+            invoker = null;
+            return false;
+        }
+
+        var slots = Volatile.Read(ref _streamSlots);
+        if ((uint)slotId < (uint)slots.Length &&
+            slots[slotId] is Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> fastDelegate)
+        {
+            if (_disposed)
+            {
+                invoker = null;
+                return false;
+            }
+
+            invoker = fastDelegate;
+            return true;
+        }
+
+        if (!TryPopulateTypedStreamSlot<TRequest, TResponse>(slotId, out invoker))
+            return false;
+
+        if (_disposed)
+        {
+            invoker = null;
+            return false;
+        }
+
+        return true;
     }
 
     /// <inheritdoc />
@@ -450,20 +590,27 @@ internal sealed partial class CqrsDispatcher
         }
 
         var publisher = ResolveNotificationPublisher();
-        var isSequential = publisher is SequentialNotificationPublisher;
+        var mode = publisher switch
+        {
+            SequentialNotificationPublisher => CqrsDirectNotificationMode.Sequential,
+            TaskWhenAllNotificationPublisher => CqrsDirectNotificationMode.TaskWhenAll,
+            _ => CqrsDirectNotificationMode.None,
+        };
         // Never pin a custom notification publisher loaded from a collectible assembly in a slot array.
-        if (!isSequential && IsCollectibleType(publisher.GetType()))
+        if (mode == CqrsDirectNotificationMode.None && IsCollectibleType(publisher.GetType()))
         {
             entry = null;
             return false;
         }
 
+        var storedPublisher = mode == CqrsDirectNotificationMode.Sequential ? null : publisher;
+
         if (!registry.HasAnyRegistration(handlerType, typeof(INotificationHandler<>)))
         {
             entry = new NotificationSlotEntry<TNotification>(
-                isSequential,
+                mode,
                 [],
-                isSequential ? null : publisher);
+                storedPublisher);
             StoreSlot(ref _notificationSlots, slotId, entry);
             return true;
         }
@@ -476,16 +623,18 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
-        var generatedDescriptor = TryGetGeneratedNotificationInvokerDescriptor(typeof(TNotification));
-        var customInvoker = generatedDescriptor?.Invoker;
-
-        entry = new NotificationSlotEntry<TNotification>(
-            isSequential,
-            handlers,
-            isSequential ? null : publisher,
-            customInvoker);
+        var customInvoker = ResolveCustomNotificationInvoker(typeof(TNotification));
+        entry = new NotificationSlotEntry<TNotification>(mode, handlers, storedPublisher, customInvoker);
         StoreSlot(ref _notificationSlots, slotId, entry);
         return true;
+    }
+
+    private static NotificationInvoker? ResolveCustomNotificationInvoker(Type notificationType)
+    {
+        var descriptor = TryGetGeneratedNotificationInvokerDescriptor(notificationType);
+        return descriptor is { IsDirectHandlerInvocation: false } customDescriptor
+            ? customDescriptor.Invoker
+            : null;
     }
 
     private ValueTask PublishFromNotificationSlot<TNotification>(
@@ -507,7 +656,7 @@ internal sealed partial class CqrsDispatcher
 
         if (entry.Invoker is { } customInvoker)
         {
-            if (entry.IsSequential)
+            if (entry.Mode == CqrsDirectNotificationMode.Sequential)
             {
                 return PublishSequentialAsync(notification, handlers, customInvoker, cancellationToken);
             }
@@ -516,13 +665,264 @@ internal sealed partial class CqrsDispatcher
             return entry.Publisher!.PublishAsync(customContext, cancellationToken);
         }
 
-        if (entry.IsSequential)
+        return entry.Mode switch
         {
-            return PublishTypedSequentialAsync(notification, handlers, cancellationToken);
+            CqrsDirectNotificationMode.Sequential => PublishTypedSequentialAsync(notification, handlers, cancellationToken),
+            CqrsDirectNotificationMode.TaskWhenAll => PublishTypedTaskWhenAllAsync(notification, handlers, cancellationToken),
+            _ => entry.Publisher!.PublishAsync(CreateTypedNotificationPublishContext(notification, handlers), cancellationToken),
+        };
+    }
+
+    private static ValueTask PublishTypedTaskWhenAllAsync<TNotification>(
+        TNotification notification,
+        INotificationHandler<TNotification>[] handlers,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        if (handlers.Length == 1)
+        {
+            return handlers[0].Handle(notification, cancellationToken);
         }
 
-        var publishContext = CreateTypedNotificationPublishContext(notification, handlers);
-        return entry.Publisher!.PublishAsync(publishContext, cancellationToken);
+        Exception? firstException = null;
+        List<Exception>? exceptions = null;
+        OperationCanceledException? firstCancellation = null;
+
+        for (var i = 0; i < handlers.Length; i++)
+        {
+            ValueTask task;
+            try
+            {
+                task = handlers[i].Handle(notification, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
+                continue;
+            }
+
+            if (task.IsCompletedSuccessfully)
+            {
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without async state machine.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                continue;
+            }
+
+            if (task.IsCompleted)
+            {
+                try
+                {
+#pragma warning disable MA0042 // Verified IsCompleted above; consumes faulted/canceled IValueTaskSource synchronously without async state machine.
+                    task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                }
+                catch (Exception exception)
+                {
+                    RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
+                }
+
+                continue;
+            }
+
+            return ContinuePublishTypedTaskWhenAllAsync(
+                notification,
+                handlers,
+                i + 1,
+                task,
+                firstException,
+                exceptions,
+                firstCancellation,
+                cancellationToken);
+        }
+
+        return CompleteSynchronousWhenAll(firstException, exceptions, firstCancellation);
+    }
+
+    private static ValueTask ContinuePublishTypedTaskWhenAllAsync<TNotification>(
+        TNotification notification,
+        INotificationHandler<TNotification>[] handlers,
+        int nextIndex,
+        ValueTask firstPending,
+        Exception? firstException,
+        List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        var pendingTasks = StartRemainingTypedHandlers(
+            notification,
+            handlers,
+            nextIndex,
+            ref firstException,
+            ref exceptions,
+            ref firstCancellation,
+            cancellationToken);
+
+        return AwaitPendingTypedHandlersAsync(firstPending, pendingTasks, exceptions, firstException, firstCancellation);
+    }
+
+    private static List<ValueTask>? StartRemainingTypedHandlers<TNotification>(
+        TNotification notification,
+        INotificationHandler<TNotification>[] handlers,
+        int nextIndex,
+        ref Exception? firstException,
+        ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        List<ValueTask>? pendingTasks = null;
+
+        for (var i = nextIndex; i < handlers.Length; i++)
+        {
+            ValueTask task;
+            try
+            {
+                task = handlers[i].Handle(notification, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
+                continue;
+            }
+
+            if (task.IsCompletedSuccessfully)
+            {
+#pragma warning disable MA0042 // Verified IsCompletedSuccessfully above; consumes synchronous IValueTaskSource without blocking.
+                task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                continue;
+            }
+
+            if (task.IsCompleted)
+            {
+                try
+                {
+#pragma warning disable MA0042 // Verified IsCompleted above; consumes faulted/canceled IValueTaskSource without blocking.
+                    task.GetAwaiter().GetResult();
+#pragma warning restore MA0042
+                }
+                catch (Exception exception)
+                {
+                    RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
+                }
+
+                continue;
+            }
+
+            (pendingTasks ??= []).Add(task);
+        }
+
+        return pendingTasks;
+    }
+
+    private static async ValueTask AwaitPendingTypedHandlersAsync(
+        ValueTask firstPending,
+        List<ValueTask>? pendingTasks,
+        List<Exception>? exceptions,
+        Exception? firstException,
+        OperationCanceledException? firstCancellation)
+    {
+        try
+        {
+            await firstPending.ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
+        }
+
+        if (pendingTasks is not null)
+        {
+            for (var i = 0; i < pendingTasks.Count; i++)
+            {
+                try
+                {
+                    await pendingTasks[i].ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    RecordNotificationOutcome(exception, ref firstException, ref exceptions, ref firstCancellation);
+                }
+            }
+        }
+
+        if (exceptions is not null)
+        {
+            throw new AggregateException(exceptions);
+        }
+
+        if (firstException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstException).Throw();
+        }
+
+        if (firstCancellation is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(firstCancellation).Throw();
+        }
+    }
+
+    private static ValueTask CompleteSynchronousWhenAll(
+        Exception? firstException,
+        List<Exception>? exceptions,
+        OperationCanceledException? firstCancellation)
+    {
+        if (exceptions is not null)
+        {
+            return ValueTask.FromException(new AggregateException(exceptions));
+        }
+
+        if (firstException is not null)
+        {
+            return ValueTask.FromException(firstException);
+        }
+
+        if (firstCancellation is not null)
+        {
+            return ThrowCanceledAsync(firstCancellation);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    ///     Preserves the exact <see cref="OperationCanceledException" /> instance and original token
+    ///     (including uncanceled tokens) while transitioning the returned <see cref="ValueTask" /> to canceled.
+    /// </summary>
+    private static async ValueTask ThrowCanceledAsync(OperationCanceledException exception)
+    {
+        await Task.CompletedTask.ConfigureAwait(false);
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception).Throw();
+    }
+
+    private static void RecordNotificationOutcome(
+        Exception exception,
+        ref Exception? firstException,
+        ref List<Exception>? exceptions,
+        ref OperationCanceledException? firstCancellation)
+    {
+        if (exception is OperationCanceledException canceledException)
+        {
+            firstCancellation ??= canceledException;
+            return;
+        }
+
+        if (exceptions is not null)
+        {
+            exceptions.Add(exception);
+            return;
+        }
+
+        if (firstException is null)
+        {
+            firstException = exception;
+            return;
+        }
+
+        exceptions = [firstException, exception];
+        firstException = null;
     }
 
     private static ValueTask PublishTypedSequentialAsync<TNotification>(

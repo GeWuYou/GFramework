@@ -80,7 +80,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
             generationEnvironment.SupportsStreamInvokerProvider,
             streamInvokerEmissions,
             generationEnvironment.SupportsNotificationInvokerProvider,
-            notificationInvokerEmissions);
+            notificationInvokerEmissions,
+            generationEnvironment.SupportsDirectNotificationInvokerFactory);
     }
 
     /// <summary>
@@ -304,7 +305,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
         if (sourceShape.HasNotificationInvokerProvider)
         {
             builder.AppendLine();
-            AppendNotificationInvokerProviderMembers(builder, sourceShape.NotificationInvokerEmissions);
+            AppendNotificationInvokerProviderMembers(
+                builder,
+                sourceShape.NotificationInvokerEmissions,
+                sourceShape.SupportsDirectNotificationInvokerFactory);
         }
 
         if (sourceShape.HasExternalAssemblyTypeLookups)
