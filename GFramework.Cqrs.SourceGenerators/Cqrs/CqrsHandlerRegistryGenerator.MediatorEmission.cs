@@ -24,10 +24,11 @@ public sealed partial class CqrsHandlerRegistryGenerator
             }
 
             if (attribute.ConstructorArguments.Length == 1 &&
-                attribute.ConstructorArguments[0].Value is int value &&
-                value is 0 or 1 or 2)
+                attribute.ConstructorArguments[0].Value is int value)
             {
-                lifetime = value;
+                // Match runtime reflection fallback (CqrsHandlerRegistrar.ResolveHandlerLifetime):
+                // unrecognized enum casts explicitly fall back to Transient (0) rather than inheriting assembly lifetime.
+                lifetime = value is 1 or 2 ? value : 0;
                 return true;
             }
         }

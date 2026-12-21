@@ -258,4 +258,47 @@ public partial class CqrsHandlerRegistryGeneratorTests
             Assert.That(mediator, Does.Not.Contain("InternalReq"));
         });
     }
+
+    /// <summary>Verifies an invalid class-level [CqrsHandlerLifetime] enum cast falls back to Transient, matching runtime reflection.</summary>
+    [Test]
+    public void InvalidLifetimeEnumCastFallsBackToTransientOverridingAssemblySingleton()
+    {
+        var source = FullContractsUsings + "\n\n" + """
+            [assembly: GFramework.Cqrs.Abstractions.Cqrs.CqrsHandlerLifetime(GFramework.Cqrs.Abstractions.Cqrs.CqrsHandlerLifetime.Singleton)]
+            """ + "\n\n" + FullContractsPrefix + """
+
+            namespace TestApp
+            {
+                using System.Threading;
+                using System.Threading.Tasks;
+                using GFramework.Cqrs.Abstractions.Cqrs;
+
+                public sealed record InheritedReq() : IRequest<int>;
+                public sealed record InvalidOverrideReq() : IRequest<int>;
+
+                public sealed class InheritedHandler : IRequestHandler<InheritedReq, int>
+                {
+                    public ValueTask<int> Handle(InheritedReq request, CancellationToken cancellationToken) => ValueTask.FromResult(1);
+                }
+
+                [CqrsHandlerLifetime((CqrsHandlerLifetime)99)]
+                public sealed class InvalidOverrideHandler : IRequestHandler<InvalidOverrideReq, int>
+                {
+                    public ValueTask<int> Handle(InvalidOverrideReq request, CancellationToken cancellationToken) => ValueTask.FromResult(2);
+                }
+            }
+            """;
+
+        var execution = ExecuteGenerator(source);
+        Assert.Multiple(() =>
+        {
+            Assert.That(execution.GeneratorDiagnostics, Is.Empty);
+            Assert.That(execution.CompilationDiagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+            var generated = execution.GeneratedSources[0].content;
+            Assert.That(generated, Does.Contain("AddSingleton("));
+            Assert.That(generated, Does.Contain("AddTransient("));
+            Assert.That(generated.IndexOf("AddSingleton(", StringComparison.Ordinal),
+                Is.LessThan(generated.IndexOf("AddTransient(", StringComparison.Ordinal)));
+        });
+    }
 }

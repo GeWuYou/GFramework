@@ -183,6 +183,17 @@ internal sealed partial class CqrsDispatcher
         _polymorphicStreamSlots.Clear();
     }
 
+    private static CancellationToken ResolveCanceledToken(
+        OperationCanceledException exception,
+        CancellationToken cancellationToken)
+    {
+        return exception.CancellationToken.IsCancellationRequested
+            ? exception.CancellationToken
+            : cancellationToken.IsCancellationRequested
+                ? cancellationToken
+                : new CancellationToken(canceled: true);
+    }
+
     /// <inheritdoc />
     public ValueTask<TResponse> SendAsync<TRequest, TResponse>(
         TRequest request,
@@ -201,7 +212,7 @@ internal sealed partial class CqrsDispatcher
             var slotId = TypedRequestSlot<TRequest, TResponse>.SlotId;
             if (slotId >= 0)
             {
-                var slots = _requestSlots;
+                var slots = Volatile.Read(ref _requestSlots);
                 if ((uint)slotId < (uint)slots.Length &&
                     slots[slotId] is Func<TRequest, CancellationToken, ValueTask<TResponse>> fastDelegate)
                 {
@@ -216,6 +227,11 @@ internal sealed partial class CqrsDispatcher
             }
 
             return SendAsync<TResponse>(request, cancellationToken);
+        }
+        catch (OperationCanceledException exception)
+        {
+            // Keep canceled-ValueTask semantics consistent with PublishAsync when a handler throws synchronously.
+            return ValueTask.FromCanceled<TResponse>(ResolveCanceledToken(exception, cancellationToken));
         }
         catch (Exception exception)
         {
@@ -239,7 +255,7 @@ internal sealed partial class CqrsDispatcher
         var slotId = TypedStreamSlot<TRequest, TResponse>.SlotId;
         if (slotId >= 0)
         {
-            var slots = _streamSlots;
+            var slots = Volatile.Read(ref _streamSlots);
             if ((uint)slotId < (uint)slots.Length &&
                 slots[slotId] is Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> fastDelegate)
             {
@@ -384,6 +400,12 @@ internal sealed partial class CqrsDispatcher
 
         var publisher = ResolveNotificationPublisher();
         var isSequential = publisher is SequentialNotificationPublisher;
+        // Never pin a custom notification publisher loaded from a collectible assembly in a slot array.
+        if (!isSequential && IsCollectibleType(publisher.GetType()))
+        {
+            entry = null;
+            return false;
+        }
 
         if (!registry.HasAnyRegistration(handlerType, typeof(INotificationHandler<>)))
         {
@@ -490,7 +512,8 @@ internal sealed partial class CqrsDispatcher
 
     private ResolvedRequestSlot<TResponse>? ResolvePolymorphicRequestSlot<TResponse>(Type requestType)
     {
-        if (_polymorphicRequestSlots.TryGetValue(requestType, out var rawSlot) &&
+        var key = new MessageTypePair(requestType, typeof(TResponse));
+        if (_polymorphicRequestSlots.TryGetValue(key, out var rawSlot) &&
             rawSlot is ResolvedRequestSlot<TResponse> existing)
         {
             return existing;
@@ -518,7 +541,7 @@ internal sealed partial class CqrsDispatcher
         }
 
         var slot = new ResolvedRequestSlot<TResponse>(binding, hasBehaviorRegistration, cachedInvoker);
-        _polymorphicRequestSlots.TryAdd(requestType, slot);
+        _polymorphicRequestSlots.TryAdd(key, slot);
         return slot;
     }
 
@@ -557,7 +580,8 @@ internal sealed partial class CqrsDispatcher
 
     private ResolvedStreamSlot<TResponse>? ResolvePolymorphicStreamSlot<TResponse>(Type requestType)
     {
-        if (_polymorphicStreamSlots.TryGetValue(requestType, out var rawSlot) &&
+        var key = new MessageTypePair(requestType, typeof(TResponse));
+        if (_polymorphicStreamSlots.TryGetValue(key, out var rawSlot) &&
             rawSlot is ResolvedStreamSlot<TResponse> existing)
         {
             return existing;
@@ -585,7 +609,7 @@ internal sealed partial class CqrsDispatcher
         }
 
         var slot = new ResolvedStreamSlot<TResponse>(binding, hasBehaviorRegistration, cachedInvoker);
-        _polymorphicStreamSlots.TryAdd(requestType, slot);
+        _polymorphicStreamSlots.TryAdd(key, slot);
         return slot;
     }
 

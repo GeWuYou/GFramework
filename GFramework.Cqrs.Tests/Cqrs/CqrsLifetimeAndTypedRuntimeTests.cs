@@ -238,15 +238,78 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         Assert.That(TestNotificationInvokerRegistry.Invoked, Is.EqualTo(1));
     }
 
+    /// <summary>Synchronous OperationCanceledException in SendAsync produces a canceled ValueTask rather than a faulted one.</summary>
+    [Test]
+    public async Task SendAsync_ReturnsCanceledValueTask_WhenHandlerThrowsOperationCanceledExceptionSynchronously()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<IRequestHandler<SyncCancelRequest, int>, SyncCancelRequestHandler>();
+
+        var provider = services.BuildServiceProvider();
+        await using var providerLease = provider.ConfigureAwait(false);
+        var runtime = provider.GetRequiredService<ICqrsTypedRuntime>();
+
+        var polymorphicTask = runtime.SendAsync<int>(new SyncCancelRequest(), cts.Token);
+        var typedTask = runtime.SendAsync<SyncCancelRequest, int>(new SyncCancelRequest(), cts.Token);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(polymorphicTask.IsCanceled, Is.True);
+            Assert.That(polymorphicTask.IsFaulted, Is.False);
+            Assert.That(typedTask.IsCanceled, Is.True);
+            Assert.That(typedTask.IsFaulted, Is.False);
+        });
+    }
+
+    /// <summary>Dual-interface requests cache separate polymorphic slots per (requestType, responseType) pair.</summary>
+    [Test]
+    public async Task PolymorphicRequestSlots_CacheSeparatelyForDualResponseRequest()
+    {
+        var intInstances = 0;
+        var stringInstances = 0;
+
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<IRequestHandler<DualResponseRequest, int>>(_ =>
+        {
+            intInstances++;
+            return new DualResponseIntHandler();
+        });
+        services.AddSingleton<IRequestHandler<DualResponseRequest, string>>(_ =>
+        {
+            stringInstances++;
+            return new DualResponseStringHandler();
+        });
+
+        await using var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+        var request = new DualResponseRequest(21);
+
+        Assert.That(await runtime.SendAsync<int>(request).ConfigureAwait(false), Is.EqualTo(42));
+        Assert.That(await runtime.SendAsync<string>(request).ConfigureAwait(false), Is.EqualTo("v:21"));
+        Assert.That(await runtime.SendAsync<int>(request).ConfigureAwait(false), Is.EqualTo(42));
+        Assert.That(await runtime.SendAsync<string>(request).ConfigureAwait(false), Is.EqualTo("v:21"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(intInstances, Is.EqualTo(1));
+            Assert.That(stringInstances, Is.EqualTo(1));
+        });
+    }
+
     /// <summary>Collectible assembly types dispatched through a singleton runtime remain unloadable.</summary>
     [Test]
     [NonParallelizable]
     public void SingletonRuntime_ReleasesCollectibleAssemblyAfterDispatch()
     {
         var probe = DispatchCollectibleAndUnload();
-        for (var i = 0; i < 10 && probe.IsAlive; i++)
+        for (var i = 0; i < 20 && probe.IsAlive; i++)
         {
-            GC.Collect();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
             GC.WaitForPendingFinalizers();
         }
 
@@ -261,11 +324,37 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
         services.AddCqrsHandlersFromAssembly(assembly);
-        using var provider = services.BuildServiceProvider();
-        _ = provider.GetRequiredService<ICqrsRuntime>();
+        using (var provider = services.BuildServiceProvider())
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            DispatchCollectibleMessagesAsync(runtime, assembly).GetAwaiter().GetResult();
+        }
+
         var reference = new WeakReference(context);
         context.Unload();
         return reference;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static async Task DispatchCollectibleMessagesAsync(ICqrsRuntime runtime, Assembly collectibleAssembly)
+    {
+        var requestType = collectibleAssembly.GetType(typeof(CollectibleProbeRequest).FullName!, throwOnError: true)!;
+        var notificationType = collectibleAssembly.GetType(typeof(CollectibleProbeNotification).FullName!, throwOnError: true)!;
+        var streamType = collectibleAssembly.GetType(typeof(CollectibleProbeStreamRequest).FullName!, throwOnError: true)!;
+
+        var request = (IRequest<int>)Activator.CreateInstance(requestType, 19)!;
+        var result = await runtime.SendAsync(request).ConfigureAwait(false);
+        Assert.That(result, Is.EqualTo(19));
+
+        var notification = Activator.CreateInstance(notificationType, "ping")!;
+        var publishMethod = typeof(ICqrsRuntime)
+            .GetMethod(nameof(ICqrsRuntime.PublishAsync))!
+            .MakeGenericMethod(notificationType);
+        await ((ValueTask)publishMethod.Invoke(runtime, [notification, CancellationToken.None])!).ConfigureAwait(false);
+
+        var streamRequest = (IStreamRequest<int>)Activator.CreateInstance(streamType, 2)!;
+        var items = await DrainAsync(runtime.CreateStream(streamRequest)).ConfigureAwait(false);
+        Assert.That(items, Is.EqualTo([1, 2]));
     }
 
     private static async Task<List<T>> DrainAsync<T>(IAsyncEnumerable<T> source)
@@ -286,6 +375,70 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     private sealed record CachedStreamRequest(int Count) : IStreamRequest<int>;
 
     private sealed record InvokerTestNotification(string Message) : INotification;
+
+    private sealed record SyncCancelRequest : IRequest<int>;
+
+    private sealed record DualResponseRequest(int Value) : IRequest<int>, IRequest<string>;
+
+    /// <summary>Public request used to exercise collectible ALC dispatch and unload safety.</summary>
+    public sealed record CollectibleProbeRequest(int Value) : IRequest<int>;
+
+    /// <summary>Public notification used to exercise collectible ALC dispatch and unload safety.</summary>
+    public sealed record CollectibleProbeNotification(string Tag) : INotification;
+
+    /// <summary>Public stream request used to exercise collectible ALC dispatch and unload safety.</summary>
+    public sealed record CollectibleProbeStreamRequest(int Count) : IStreamRequest<int>;
+
+    [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
+    private sealed class CollectibleProbeRequestHandler : IRequestHandler<CollectibleProbeRequest, int>
+    {
+        public ValueTask<int> Handle(CollectibleProbeRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(request.Value);
+    }
+
+    [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
+    private sealed class CollectibleProbeNotificationHandler : INotificationHandler<CollectibleProbeNotification>
+    {
+        public ValueTask Handle(CollectibleProbeNotification notification, CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+    }
+
+    [CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton)]
+    private sealed class CollectibleProbeStreamHandler : IStreamRequestHandler<CollectibleProbeStreamRequest, int>
+    {
+        public async IAsyncEnumerable<int> Handle(
+            CollectibleProbeStreamRequest request,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            for (var i = 1; i <= request.Count; i++)
+            {
+                await Task.Yield();
+                cancellationToken.ThrowIfCancellationRequested();
+                yield return i;
+            }
+        }
+    }
+
+    private sealed class SyncCancelRequestHandler : IRequestHandler<SyncCancelRequest, int>
+    {
+        public ValueTask<int> Handle(SyncCancelRequest request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(0);
+        }
+    }
+
+    private sealed class DualResponseIntHandler : IRequestHandler<DualResponseRequest, int>
+    {
+        public ValueTask<int> Handle(DualResponseRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult(request.Value * 2);
+    }
+
+    private sealed class DualResponseStringHandler : IRequestHandler<DualResponseRequest, string>
+    {
+        public ValueTask<string> Handle(DualResponseRequest request, CancellationToken cancellationToken) =>
+            ValueTask.FromResult($"v:{request.Value}");
+    }
 
     private sealed class ConstantRequestHandler(int result) : IRequestHandler<CachedRequest, int>
     {

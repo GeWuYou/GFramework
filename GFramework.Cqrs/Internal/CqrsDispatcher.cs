@@ -41,8 +41,11 @@ internal sealed partial class CqrsDispatcher(
     private volatile bool _disposed;
 
     // 多态 SendAsync / CreateStream 的实例级单次查表缓存：合并绑定、行为存在性与预接线委托。
-    private readonly ConcurrentDictionary<Type, object> _polymorphicRequestSlots = new();
-    private readonly ConcurrentDictionary<Type, object> _polymorphicStreamSlots = new();
+    // 以 (RequestType, ResponseType) 为键，避免同时实现多个 IRequest<T> / IStreamRequest<T> 的类型相互覆盖或反复未命中。
+    private readonly ConcurrentDictionary<MessageTypePair, object> _polymorphicRequestSlots = new();
+    private readonly ConcurrentDictionary<MessageTypePair, object> _polymorphicStreamSlots = new();
+
+    private readonly record struct MessageTypePair(Type RequestType, Type ResponseType);
 
     // 实例级热路径缓存：默认 runtime 在 provider 构建后才解析，行为注册此后保持稳定。
     // 因此这里按 behavior service type 记住“当前 dispatcher 对应 provider 里是否存在该行为”，避免 0-pipeline steady-state
@@ -152,12 +155,7 @@ internal sealed partial class CqrsDispatcher(
         catch (OperationCanceledException exception)
         {
             // 保留旧 async 实现对同步抛出取消异常的 canceled-ValueTask 语义，而不是退化为 faulted。
-            var token = exception.CancellationToken.IsCancellationRequested
-                ? exception.CancellationToken
-                : cancellationToken.IsCancellationRequested
-                    ? cancellationToken
-                    : new CancellationToken(canceled: true);
-            return ValueTask.FromCanceled(token);
+            return ValueTask.FromCanceled(ResolveCanceledToken(exception, cancellationToken));
         }
         catch (Exception exception)
         {
@@ -293,52 +291,64 @@ internal sealed partial class CqrsDispatcher(
             var slot = ResolvePolymorphicRequestSlot<TResponse>(requestType);
             if (slot is not null)
             {
-                if (slot.CachedInvoker is { } cachedInvoker)
-                {
-                    return cachedInvoker(request, cancellationToken);
-                }
-
-                var slotHandler = provider.GetService(slot.Binding.HandlerType)
-                                  ?? throw new InvalidOperationException(
-                                      $"No CQRS request handler registered for {requestType.FullName}.");
-                if (!slot.HasBehaviorRegistration)
-                {
-                    return slot.Binding.RequestInvoker(slotHandler, request, cancellationToken);
-                }
-
-                var slotBehaviors = ResolveServices(slot.Binding.EnumerableBehaviorType);
-                if (slotBehaviors.Count == 0)
-                {
-                    return slot.Binding.RequestInvoker(slotHandler, request, cancellationToken);
-                }
-
-                return slot.Binding.GetPipelineExecutor(slotBehaviors.Count)
-                    .Invoke(slotHandler, slotBehaviors, slot.Binding.RequestInvoker, request, cancellationToken);
+                return SendWithPolymorphicSlot(slot, request, requestType, cancellationToken);
             }
 
-            var dispatchBinding = GetRequestDispatchBinding<TResponse>(requestType);
-            var handler = provider.GetService(dispatchBinding.HandlerType)
-                          ?? throw new InvalidOperationException(
-                              $"No CQRS request handler registered for {requestType.FullName}.");
-            if (!HasRequestBehaviorRegistration(dispatchBinding.BehaviorType))
-            {
-                return dispatchBinding.RequestInvoker(handler, request, cancellationToken);
-            }
-
-            var behaviors = ResolveServices(dispatchBinding.EnumerableBehaviorType);
-            if (behaviors.Count == 0)
-            {
-                return dispatchBinding.RequestInvoker(handler, request, cancellationToken);
-            }
-
-            return dispatchBinding.GetPipelineExecutor(behaviors.Count)
-                .Invoke(handler, behaviors, dispatchBinding.RequestInvoker, request, cancellationToken);
+            return SendDynamic(request, requestType, cancellationToken);
+        }
+        catch (OperationCanceledException exception)
+        {
+            // Keep canceled-ValueTask semantics consistent with PublishAsync when a handler throws synchronously.
+            return ValueTask.FromCanceled<TResponse>(ResolveCanceledToken(exception, cancellationToken));
         }
         catch (Exception exception)
         {
             // 保留旧 async 实现的 faulted-ValueTask 失败语义，同时继续复用 direct-return 的热路径。
             return ValueTask.FromException<TResponse>(exception);
         }
+    }
+
+    private ValueTask<TResponse> SendWithPolymorphicSlot<TResponse>(
+        ResolvedRequestSlot<TResponse> slot,
+        IRequest<TResponse> request,
+        Type requestType,
+        CancellationToken cancellationToken)
+    {
+        if (slot.CachedInvoker is { } cachedInvoker)
+            return cachedInvoker(request, cancellationToken);
+
+        var slotHandler = provider.GetService(slot.Binding.HandlerType)
+                          ?? throw new InvalidOperationException(
+                              $"No CQRS request handler registered for {requestType.FullName}.");
+        if (!slot.HasBehaviorRegistration)
+            return slot.Binding.RequestInvoker(slotHandler, request, cancellationToken);
+
+        var slotBehaviors = ResolveServices(slot.Binding.EnumerableBehaviorType);
+        if (slotBehaviors.Count == 0)
+            return slot.Binding.RequestInvoker(slotHandler, request, cancellationToken);
+
+        return slot.Binding.GetPipelineExecutor(slotBehaviors.Count)
+            .Invoke(slotHandler, slotBehaviors, slot.Binding.RequestInvoker, request, cancellationToken);
+    }
+
+    private ValueTask<TResponse> SendDynamic<TResponse>(
+        IRequest<TResponse> request,
+        Type requestType,
+        CancellationToken cancellationToken)
+    {
+        var dispatchBinding = GetRequestDispatchBinding<TResponse>(requestType);
+        var handler = provider.GetService(dispatchBinding.HandlerType)
+                      ?? throw new InvalidOperationException(
+                          $"No CQRS request handler registered for {requestType.FullName}.");
+        if (!HasRequestBehaviorRegistration(dispatchBinding.BehaviorType))
+            return dispatchBinding.RequestInvoker(handler, request, cancellationToken);
+
+        var behaviors = ResolveServices(dispatchBinding.EnumerableBehaviorType);
+        if (behaviors.Count == 0)
+            return dispatchBinding.RequestInvoker(handler, request, cancellationToken);
+
+        return dispatchBinding.GetPipelineExecutor(behaviors.Count)
+            .Invoke(handler, behaviors, dispatchBinding.RequestInvoker, request, cancellationToken);
     }
 
     /// <summary>
