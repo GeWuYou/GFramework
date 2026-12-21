@@ -104,6 +104,33 @@ public sealed class TimingOptimizationTests
         await physicsWait;
     }
 
+    /// <summary>验证 Deferred 空闲期间持续采样真实时钟基准，避免新调度的实时延迟在首帧吞入整段空闲时间而提前完成。</summary>
+    [Test]
+    public async Task Deferred_IdleGap_Should_Keep_Realtime_Clock_Current_So_New_Delay_Does_Not_Finish_Early()
+    {
+        var now = 0.0;
+        var deferredRealtime = new GodotTimeSource(() => now, useAbsoluteTime: true);
+        deferredRealtime.Update();
+
+        // 模拟长时间空闲期间的 _Process 帧：无 Deferred 工作，但实时时钟基准保持刷新。
+        for (var i = 0; i < 10; i++)
+        {
+            now += 1.0;
+            _timing.AdvanceProcessWithDeferredIdleSamplingForTests(deferredRealtime, paused: false);
+        }
+
+        // 空闲 10 秒后调度一个 1 秒实时延迟；下一个帧仅过去 0.016 秒，不得立即完成。
+        var delay = _timing.DelayOnInstanceAsync(1.0, Segment.DeferredProcess, realtime: true);
+        now += 0.016;
+        _timing.AdvanceProcessWithDeferredIdleSamplingForTests(deferredRealtime, paused: false);
+        Assert.That(delay.IsCompleted, Is.False);
+
+        now += 1.0;
+        _timing.AdvanceProcessWithDeferredIdleSamplingForTests(deferredRealtime, paused: false);
+        Assert.That(delay.IsCompletedSuccessfully, Is.True);
+        await delay;
+    }
+
     private static Timing CreateHost()
     {
         var host = (Timing)RuntimeHelpers.GetUninitializedObject(typeof(Timing));

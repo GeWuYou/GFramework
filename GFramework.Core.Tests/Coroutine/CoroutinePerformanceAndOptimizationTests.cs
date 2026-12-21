@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine;
 using GFramework.Core.Coroutine.Instructions;
@@ -177,8 +178,8 @@ public sealed class CoroutinePerformanceAndOptimizationTests
 
         IEnumerator<IYieldInstruction> Parent(CoroutineContext context)
         {
-            childA = context.RunChild(Child(() => childADone = true));
-            childB = context.RunChild(Child(() => childBDone = true));
+            childA = context.RunChild(Child(() => childADone = true), cancellationToken: CancellationToken.None);
+            childB = context.RunChild(Child(() => childBDone = true), cancellationToken: CancellationToken.None);
             yield return new Delay(10.0);
         }
 
@@ -437,7 +438,7 @@ public sealed class CoroutinePerformanceAndOptimizationTests
 
         var frameWait = scheduler.WaitNextFrameAsync(cancellationToken: cts.Token);
         var delayWait = scheduler.DelayAsync(5.0, cancellationToken: cts.Token);
-        var disposedWait = scheduler.WaitFramesAsync(10);
+        var disposedWait = scheduler.WaitFramesAsync(10, cancellationToken: CancellationToken.None);
 
         cts.Cancel();
         scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016, isPaused: true);
@@ -480,6 +481,8 @@ public sealed class CoroutinePerformanceAndOptimizationTests
 
     /// <summary>验证异步帧等待 API 的非法参数校验。</summary>
     [Test]
+    [SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly",
+        Justification = "Assertions verify synchronous argument/stage validation before any pooled waiter is created.")]
     public void AsyncWaiters_Should_Validate_Arguments()
     {
         using var scheduler = new CoroutineScheduler(new FakeTimeSource());
@@ -529,6 +532,8 @@ public sealed class CoroutinePerformanceAndOptimizationTests
 
     /// <summary>验证在 Pending 状态或使用过期令牌调用 <see cref="ValueTask" /> 结果读取会抛出异常且不破坏池化等待器。</summary>
     [Test]
+    [SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly",
+        Justification = "Intentionally invokes GetResult while Pending and with a stale token to verify pool-corruption guards.")]
     public void PooledFrameValueTaskSource_StaleToken_And_PendingGetResult_Should_Throw_Without_Corrupting_Pool()
     {
         using var scheduler = new CoroutineScheduler(new FakeTimeSource());
@@ -549,5 +554,165 @@ public sealed class CoroutinePerformanceAndOptimizationTests
         scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
         Assert.That(second.IsCompletedSuccessfully, Is.True);
         second.GetAwaiter().GetResult();
+    }
+
+    /// <summary>验证在当前阶段 Update 推进期间注册的异步帧/零延迟等待必须等到后续帧才完成。</summary>
+    [Test]
+    public async Task WaitNextFrameAsync_Created_During_Update_Should_Wait_For_Next_Tick()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        ValueTask nextFrame = default;
+        ValueTask twoFrames = default;
+        ValueTask zeroDelay = default;
+        var registered = false;
+
+        IEnumerator<IYieldInstruction> Enroller()
+        {
+            yield return CoroutineYield.NextFrame;
+            registered = true;
+            nextFrame = scheduler.WaitNextFrameAsync();
+            twoFrames = scheduler.WaitFramesAsync(2);
+            zeroDelay = scheduler.DelayAsync(0.0);
+        }
+
+        scheduler.Run(Enroller());
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        Assert.That(registered, Is.True);
+        Assert.That(nextFrame.IsCompleted, Is.False);
+        Assert.That(twoFrames.IsCompleted, Is.False);
+        Assert.That(zeroDelay.IsCompleted, Is.False);
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        Assert.That(nextFrame.IsCompletedSuccessfully, Is.True);
+        Assert.That(zeroDelay.IsCompletedSuccessfully, Is.True);
+        Assert.That(twoFrames.IsCompleted, Is.False);
+        await nextFrame;
+        await zeroDelay;
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        Assert.That(twoFrames.IsCompletedSuccessfully, Is.True);
+        await twoFrames;
+    }
+
+    /// <summary>验证外部 <see cref="CoroutineScheduler.WaitForCoroutine" /> 清理旧等待时发生杀掉并复用槽位再抛异常，不得污染新协程。</summary>
+    [Test]
+    public void WaitForCoroutine_CustomWaitDispose_KillAndReplace_Then_Throw_Should_Not_Fault_Replacement()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+        CoroutineHandle original = default;
+        CoroutineHandle replacement = default;
+        CoroutineHandle target = default;
+
+        var customWait = new KillingThrowingWait(() =>
+        {
+            scheduler.Kill(original);
+            replacement = scheduler.Run(LongDelay());
+            throw new InvalidOperationException("cleanup boom");
+        });
+
+        IEnumerator<IYieldInstruction> OriginalFlow()
+        {
+            yield return customWait;
+        }
+
+        static IEnumerator<IYieldInstruction> LongDelay()
+        {
+            yield return new Delay(10.0);
+        }
+
+        original = scheduler.Run(OriginalFlow());
+        target = scheduler.Run(LongDelay());
+
+        Assert.Throws<InvalidOperationException>(() => scheduler.WaitForCoroutine(original, target));
+        Assert.That(scheduler.IsCoroutineAlive(original), Is.False);
+        Assert.That(replacement.IsValid, Is.True);
+        Assert.That(scheduler.IsCoroutineAlive(replacement), Is.True);
+        Assert.That(scheduler.TryGetResult(replacement, out _), Is.False);
+    }
+
+    /// <summary>验证 <c>Delay(double.NaN)</c> 仅使自身故障而不会堵塞同堆中的其他有限定时协程。</summary>
+    [Test]
+    public void Delay_NaN_Should_Fault_Offending_Coroutine_Without_Blocking_Finite_Timers()
+    {
+        var time = new FakeTimeSource();
+        using var scheduler = new CoroutineScheduler(time);
+        var finiteCompleted = false;
+
+        static IEnumerator<IYieldInstruction> NaNFlow()
+        {
+            yield return new Delay(double.NaN);
+        }
+
+        IEnumerator<IYieldInstruction> FiniteFlow()
+        {
+            yield return new Delay(0.5);
+            finiteCompleted = true;
+        }
+
+        var bad = scheduler.Run(NaNFlow());
+        var good = scheduler.Run(FiniteFlow());
+
+        Assert.That(scheduler.TryGetCompletionStatus(bad, out var badStatus), Is.True);
+        Assert.That(badStatus, Is.EqualTo(CoroutineCompletionStatus.Faulted));
+        Assert.That(scheduler.IsCoroutineAlive(good), Is.True);
+
+        time.Advance(0.5);
+        scheduler.Update();
+        Assert.That(finiteCompleted, Is.True);
+        Assert.That(scheduler.IsCoroutineAlive(good), Is.False);
+    }
+
+    /// <summary>验证大量取消或挂起定时协程后最小堆能正常压缩清理，且剩余定时器仍准时触发。</summary>
+    [Test]
+    public void TimerHeap_Should_Compact_Stale_Entries_When_Many_Timers_Are_Cancelled()
+    {
+        var time = new FakeTimeSource();
+        using var scheduler = new CoroutineScheduler(time);
+        var survivorWoken = 0;
+
+        IEnumerator<IYieldInstruction> ShortSurvivor()
+        {
+            yield return new Delay(0.5);
+            survivorWoken++;
+        }
+
+        IEnumerator<IYieldInstruction> LongCancelled()
+        {
+            yield return new Delay(100.0);
+        }
+
+        var toCancel = new List<CoroutineHandle>(195);
+        for (var i = 0; i < 195; i++)
+        {
+            toCancel.Add(scheduler.Run(LongCancelled()));
+        }
+
+        for (var i = 0; i < 5; i++)
+        {
+            scheduler.Run(ShortSurvivor());
+        }
+
+        foreach (var handle in toCancel)
+        {
+            Assert.That(scheduler.Kill(handle), Is.True);
+        }
+
+        time.Advance(0.5);
+        scheduler.Update();
+        Assert.That(survivorWoken, Is.EqualTo(5));
+        Assert.That(scheduler.ActiveCoroutineCount, Is.Zero);
+        Assert.That(scheduler.HasStageWork(CoroutineExecutionStage.Update), Is.False);
+    }
+
+    private sealed class KillingThrowingWait(Action onDispose) : IYieldInstruction, IDisposable
+    {
+        public bool IsDone => false;
+
+        public void Update(double deltaTime)
+        {
+        }
+
+        public void Dispose() => onDispose();
     }
 }

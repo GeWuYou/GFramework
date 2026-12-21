@@ -54,6 +54,12 @@ public sealed partial class CoroutineScheduler
         var started = _statistics == null ? 0 : Stopwatch.GetTimestamp();
         try
         {
+            _currentUpdateStage = stage;
+            _updateTickId = unchecked(_updateTickId + 1);
+            if (_updateTickId == 0)
+            {
+                _updateTickId = 1;
+            }
             DeltaTime = deltaTime;
             RealtimeDeltaTime = realtimeDeltaTime;
             _clocks[(int)stage].Advance(deltaTime, realtimeDeltaTime, isPaused);
@@ -93,13 +99,6 @@ public sealed partial class CoroutineScheduler
             }
         }
 
-        _updateTickId = unchecked(_updateTickId + 1);
-        if (_updateTickId == 0)
-        {
-            _updateTickId = 1;
-        }
-
-        _currentUpdateStage = stage;
         _wokenWaiters.Clear();
         _inUpdateLoop = true;
         foreach (var handle in _updateSnapshot)
@@ -149,7 +148,7 @@ public sealed partial class CoroutineScheduler
         var index = AllocateSlot();
         var handle = new CoroutineHandle(SchedulerId, index, _generations[index]);
         var slot = RentSlot(handle, scope, parent, coroutine, actualStage, priority, ignorePause, tag, group,
-            cancellationToken, childFailurePolicy);
+            childFailurePolicy, cancellationToken);
         try
         {
             scope.Register(handle);
@@ -184,8 +183,8 @@ public sealed partial class CoroutineScheduler
 
     private CoroutineSlot RentSlot(CoroutineHandle handle, CoroutineScope scope, CoroutineHandle parent,
         IEnumerator<IYieldInstruction>? coroutine, CoroutineExecutionStage stage, CoroutinePriority priority,
-        bool ignorePause, string? tag, string? group, CancellationToken cancellationToken,
-        CoroutineFailurePolicy childFailurePolicy)
+        bool ignorePause, string? tag, string? group, CoroutineFailurePolicy childFailurePolicy,
+        CancellationToken cancellationToken)
     {
         var slot = _slotPool.TryPop(out var pooled) ? pooled : new CoroutineSlot();
         slot.Handle = handle;
@@ -607,6 +606,11 @@ public sealed partial class CoroutineScheduler
 
     private void ParkTimer(CoroutineSlot slot, double remainingSeconds, bool realtime)
     {
+        if (double.IsNaN(remainingSeconds))
+        {
+            throw new ArgumentOutOfRangeException(nameof(remainingSeconds), "Delay duration cannot be NaN.");
+        }
+
         var remaining = Math.Max(0, remainingSeconds);
         var stage = slot.Stage;
         var ignorePause = slot.IgnorePause;
@@ -625,6 +629,15 @@ public sealed partial class CoroutineScheduler
             return;
         }
 
+        if (double.IsPositiveInfinity(remaining))
+        {
+            // Infinite waits stay parked without polluting the min-heap until cancelled or replaced.
+            slot.TimerSuspended = false;
+            slot.TimerQueued = false;
+            slot.TimerWakeTime = double.PositiveInfinity;
+            return;
+        }
+
         slot.TimerSuspended = false;
         slot.TimerQueued = true;
         var stageIndex = (int)stage;
@@ -632,6 +645,7 @@ public sealed partial class CoroutineScheduler
         var wakeTime = _clocks[stageIndex].GetClock(realtime, ignorePause) + remaining;
         slot.TimerWakeTime = wakeTime;
         _liveParkedTimerCounts[stageIndex]++;
+        _liveParkedTimerHeapCounts[stageIndex, clockIndex]++;
         _timerQueues[stageIndex, clockIndex].Enqueue(new TimerEntry(slot.Handle, slot.TimerVersion), wakeTime);
     }
 
@@ -669,6 +683,7 @@ public sealed partial class CoroutineScheduler
             {
                 slot.TimerQueued = false;
                 _liveParkedTimerCounts[stageIndex]--;
+                _liveParkedTimerHeapCounts[stageIndex, clockIndex]--;
             }
             slot.HasParkedTimer = false;
             slot.TimerVersion = unchecked(slot.TimerVersion + 1);
@@ -684,6 +699,47 @@ public sealed partial class CoroutineScheduler
 
             _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot);
         }
+
+        CompactTimerHeapIfNeeded(stageIndex, clockIndex);
+    }
+
+    private void CompactTimerHeapIfNeeded(int stageIndex, int clockIndex)
+    {
+        var heap = _timerQueues[stageIndex, clockIndex];
+        var liveCount = _liveParkedTimerHeapCounts[stageIndex, clockIndex];
+        if (liveCount == 0)
+        {
+            if (heap.Count > 0)
+            {
+                heap.Clear();
+            }
+
+            return;
+        }
+
+        if (heap.Count < TimerHeapCompactionThreshold || heap.Count <= liveCount * 4)
+        {
+            return;
+        }
+
+        var compacted = _timerCompactionBuffer ??= [];
+        compacted.Clear();
+        while (heap.TryDequeue(out var entry, out var wakeTime))
+        {
+            if (TryGetSlot(entry.Handle, out var slot)
+                && slot.HasParkedTimer
+                && !slot.TimerSuspended
+                && slot.TimerQueued
+                && slot.TimerVersion == entry.TimerVersion
+                && (int)slot.TimerStage == stageIndex
+                && GetClockIndex(slot.TimerRealtime, slot.TimerIgnorePause) == clockIndex)
+            {
+                compacted.Add((entry, wakeTime));
+            }
+        }
+
+        heap.EnqueueRange(compacted);
+        compacted.Clear();
     }
 
     private void SuspendDescendantTimers(CoroutineSlot root)
@@ -737,8 +793,12 @@ public sealed partial class CoroutineScheduler
         slot.TimerRemainingSeconds = Math.Max(0, slot.TimerWakeTime - now);
         if (slot.TimerQueued)
         {
+            var stageIndex = (int)slot.TimerStage;
+            var clockIndex = GetClockIndex(slot.TimerRealtime, slot.TimerIgnorePause);
             slot.TimerQueued = false;
-            _liveParkedTimerCounts[(int)slot.TimerStage]--;
+            _liveParkedTimerCounts[stageIndex]--;
+            _liveParkedTimerHeapCounts[stageIndex, clockIndex]--;
+            CompactTimerHeapIfNeeded(stageIndex, clockIndex);
         }
         slot.TimerSuspended = true;
         slot.TimerVersion = unchecked(slot.TimerVersion + 1);
@@ -791,6 +851,15 @@ public sealed partial class CoroutineScheduler
             return;
         }
 
+        if (double.IsPositiveInfinity(slot.TimerRemainingSeconds))
+        {
+            slot.TimerWakeTime = double.PositiveInfinity;
+            slot.TimerSuspended = false;
+            slot.TimerQueued = false;
+            slot.TimerVersion = unchecked(slot.TimerVersion + 1);
+            return;
+        }
+
         var stageIndex = (int)slot.TimerStage;
         var clockIndex = GetClockIndex(slot.TimerRealtime, slot.TimerIgnorePause);
         var wakeTime = _clocks[stageIndex].GetClock(slot.TimerRealtime, slot.TimerIgnorePause) + slot.TimerRemainingSeconds;
@@ -799,6 +868,7 @@ public sealed partial class CoroutineScheduler
         slot.TimerQueued = true;
         slot.TimerVersion = unchecked(slot.TimerVersion + 1);
         _liveParkedTimerCounts[stageIndex]++;
+        _liveParkedTimerHeapCounts[stageIndex, clockIndex]++;
         _timerQueues[stageIndex, clockIndex].Enqueue(new TimerEntry(slot.Handle, slot.TimerVersion), wakeTime);
     }
 
@@ -822,9 +892,17 @@ public sealed partial class CoroutineScheduler
         }
     }
 
+    /// <summary>
+    ///     不可变的跨线程取消回调状态，携带代际句柄以确保旧令牌不会误取消已复用的槽位。
+    /// </summary>
+    /// <param name="queue">调度器的跨线程待取消队列。</param>
+    /// <param name="handle">注册时的代际协程句柄。</param>
     private sealed class PendingKillState(ConcurrentQueue<CoroutineHandle> queue, CoroutineHandle handle)
     {
+        /// <summary>接收跨线程取消请求的调度器队列。</summary>
         internal readonly ConcurrentQueue<CoroutineHandle> Queue = queue;
+
+        /// <summary>带代际标识的目标协程句柄，由驱动线程在下一次 <c>Update</c> 中校验并终止。</summary>
         internal readonly CoroutineHandle Handle = handle;
     }
 

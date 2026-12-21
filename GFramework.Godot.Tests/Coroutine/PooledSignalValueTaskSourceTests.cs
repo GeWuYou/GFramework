@@ -89,7 +89,7 @@ public sealed class PooledSignalValueTaskSourceTests
         cancelThread.Start();
         cancelThread.Join();
 
-        Assert.That(continuationDone.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        Assert.That(continuationDone.Wait(TimeSpan.FromSeconds(5), CancellationToken.None), Is.True);
         Assert.That(continuationThreadId, Is.Not.EqualTo(0));
         Assert.That(continuationThreadId, Is.Not.EqualTo(cancelThreadId));
         Assert.That(observedException, Is.InstanceOf<OperationCanceledException>());

@@ -95,10 +95,19 @@ public partial class Timing : Node
     {
         _processDelta = delta;
         AdvanceStage(CoroutineExecutionStage.Update, delta, _processRealtime, GetTree().Paused);
-        if (!_deferredPending && _scheduler is { } scheduler && scheduler.HasStageWork(CoroutineExecutionStage.Deferred))
+        if (_scheduler is { } scheduler && scheduler.HasStageWork(CoroutineExecutionStage.Deferred))
         {
-            _deferredPending = true;
-            CallDeferred(_processDeferredMethodName ??= new StringName(nameof(ProcessDeferred)));
+            if (!_deferredPending)
+            {
+                _deferredPending = true;
+                CallDeferred(_processDeferredMethodName ??= new StringName(nameof(ProcessDeferred)));
+            }
+        }
+        else
+        {
+            // Keep the deferred realtime clock base current while idle so a newly scheduled
+            // realtime delay after an idle gap does not absorb the entire gap as its first delta.
+            _deferredRealtime?.Update();
         }
     }
 

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine;
 using GFramework.Core.Coroutine.Instructions;
@@ -74,24 +75,28 @@ public sealed class CoroutineAllocationContractTests
 
     /// <summary>验证池化 <see cref="ValueTask" /> 帧与延迟等待在稳态循环消费下实现零托管分配。</summary>
     [Test]
+    [SuppressMessage("Reliability", "CA2012:Use ValueTasks correctly",
+        Justification = "Deterministic single-driver synchronous consumption verifies zero steady-state allocation without introducing an async state machine.")]
     public void AsyncFrameAndDelayWaiters_Should_Allocate_Zero_Bytes_In_Steady_State()
     {
         using var scheduler = new CoroutineScheduler(new FakeTimeSource());
-        Func<bool> alwaysTrue = static () => true;
+        static bool AlwaysTrue() => true;
 
-        // 预热池化等待源。
+        // 预热池化等待源与静态本地函数委托缓存。
         var warmupFrame = scheduler.WaitNextFrameAsync();
         var warmupDelay = scheduler.DelayAsync(0.01);
+        var warmupUntil = scheduler.WaitUntilAsync(AlwaysTrue);
         scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
         warmupFrame.GetAwaiter().GetResult();
         warmupDelay.GetAwaiter().GetResult();
+        warmupUntil.GetAwaiter().GetResult();
 
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 64; i++)
         {
             var frameTask = scheduler.WaitNextFrameAsync();
             var delayTask = scheduler.DelayAsync(0.01);
-            var untilTask = scheduler.WaitUntilAsync(alwaysTrue);
+            var untilTask = scheduler.WaitUntilAsync(AlwaysTrue);
             scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
             frameTask.GetAwaiter().GetResult();
             delayTask.GetAwaiter().GetResult();

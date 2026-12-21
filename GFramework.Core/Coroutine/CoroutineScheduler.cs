@@ -38,6 +38,8 @@ public sealed partial class CoroutineScheduler : IDisposable
     private readonly int[] _stageCounts = new int[3];
     private readonly int[,] _stagePauseCounts = new int[3, 2];
     private readonly int[] _liveParkedTimerCounts = new int[3];
+    private readonly int[,] _liveParkedTimerHeapCounts = new int[3, 4];
+    private List<(TimerEntry Entry, double WakeTime)>? _timerCompactionBuffer;
     private readonly List<CoroutineHandle> _updateSnapshot;
     private readonly List<CoroutineHandle> _wokenWaiters = [];
     private readonly Queue<CoroutineHandle> _prewarm = new();
@@ -383,19 +385,23 @@ public sealed partial class CoroutineScheduler : IDisposable
             try
             {
                 ReleaseWait(slot);
-                if (IsCoroutineAlive(current))
+                if (TryGetSlot(current, out var liveSlot))
                 {
-                    slot.Waiting = join;
-                    InstallJoin(slot, join);
-                    if (!slot.ParkedOnWaiter && !slot.HasParkedTimer)
+                    liveSlot.Waiting = join;
+                    InstallJoin(liveSlot, join);
+                    if (!liveSlot.ParkedOnWaiter && !liveSlot.HasParkedTimer)
                     {
-                        _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot);
+                        _queues[(int)liveSlot.Stage, (int)liveSlot.Priority].AddLast(liveSlot);
                     }
                 }
             }
             catch (Exception exception)
             {
-                RequestTermination(slot, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
+                // Re-resolve by handle: a custom wait's Dispose may have killed and recycled this slot before throwing.
+                if (TryGetSlot(current, out var liveSlot))
+                {
+                    RequestTermination(liveSlot, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
+                }
                 throw;
             }
         }

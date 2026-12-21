@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Threading.Tasks.Sources;
 using Godot;
 
@@ -272,7 +273,8 @@ internal sealed class PooledSignalValueTaskSource : IValueTaskSource<Variant[]>
         7 => Callable.From<Variant, Variant, Variant, Variant, Variant, Variant, Variant>((a, b, c, d, e, f, g) => CompleteSignal([a, b, c, d, e, f, g])),
         8 => Callable.From<Variant, Variant, Variant, Variant, Variant, Variant, Variant, Variant>((a, b, c, d, e, f, g, h) => CompleteSignal([a, b, c, d, e, f, g, h])),
         9 => Callable.From<Variant, Variant, Variant, Variant, Variant, Variant, Variant, Variant, Variant>((a, b, c, d, e, f, g, h, i) => CompleteSignal([a, b, c, d, e, f, g, h, i])),
-        _ => throw new NotSupportedException($"Signals with {arity} arguments exceed the maximum supported arity of 9."),
+        _ => throw new NotSupportedException(
+            string.Create(CultureInfo.InvariantCulture, $"Signals with {arity} arguments exceed the maximum supported arity of 9.")),
     };
 
     private sealed class CancelState(PooledSignalValueTaskSource source, CancellationToken token)

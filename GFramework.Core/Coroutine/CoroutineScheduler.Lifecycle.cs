@@ -175,8 +175,12 @@ public sealed partial class CoroutineScheduler
     {
         if (slot.TimerQueued)
         {
+            var stageIndex = (int)slot.TimerStage;
+            var clockIndex = GetClockIndex(slot.TimerRealtime, slot.TimerIgnorePause);
             slot.TimerQueued = false;
-            _liveParkedTimerCounts[(int)slot.TimerStage]--;
+            _liveParkedTimerCounts[stageIndex]--;
+            _liveParkedTimerHeapCounts[stageIndex, clockIndex]--;
+            CompactTimerHeapIfNeeded(stageIndex, clockIndex);
         }
 
         if (!slot.HasParkedTimer)

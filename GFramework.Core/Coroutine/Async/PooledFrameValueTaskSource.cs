@@ -67,6 +67,9 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
     /// <summary>当前等待器的代际编号，用于隔离过期取消与堆墓碑。</summary>
     internal int Generation;
 
+    /// <summary>在驱动线程推进中创建该等待器时的 tick 编号，防止同帧被提前消费。</summary>
+    internal ulong EnrolledTickId;
+
     /// <summary>用于 <see cref="WaitKind.Predicate" /> 的轮询条件。</summary>
     internal Func<bool>? Predicate;
 
@@ -123,6 +126,7 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
         Completed = false;
         Detached = false;
         _returnedToPool = 0;
+        EnrolledTickId = 0;
         Generation = unchecked(Generation + 1);
         if (Generation == 0)
         {
@@ -242,5 +246,6 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
         Realtime = false;
         Completed = false;
         Detached = true;
+        EnrolledTickId = 0;
     }
 }

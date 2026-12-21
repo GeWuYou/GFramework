@@ -10,6 +10,7 @@ namespace GFramework.Core.Coroutine;
 public sealed partial class CoroutineScheduler
 {
     private const int AsyncWaiterPoolLimit = 512;
+    private const int TimerHeapCompactionThreshold = 64;
     private static readonly Action<object?> PendingAsyncCancelCallback = static state =>
     {
         var pending = (PendingAsyncCancelState)state!;
@@ -21,9 +22,11 @@ public sealed partial class CoroutineScheduler
     private readonly AsyncWaiterQueue[] _asyncPredicateQueues = new AsyncWaiterQueue[3];
     private readonly PriorityQueue<AsyncTimerEntry, double>[,] _asyncTimerQueues = new PriorityQueue<AsyncTimerEntry, double>[3, 4];
     private readonly int[] _liveAsyncTimerCounts = new int[3];
+    private readonly int[,] _liveAsyncTimerHeapCounts = new int[3, 4];
     private readonly ConcurrentQueue<PendingAsyncCancel> _pendingAsyncCancels = new();
     private readonly List<PooledFrameValueTaskSource> _asyncReadySnapshot = [];
     private readonly List<PooledFrameValueTaskSource> _asyncCanceledSnapshot = [];
+    private List<(AsyncTimerEntry Entry, double WakeTime)>? _asyncTimerCompactionBuffer;
 
     /// <summary>
     ///     异步等待当前或指定宿主阶段的下一帧，稳态复用池化 <see cref="System.Threading.Tasks.Sources.IValueTaskSource" />。
@@ -79,6 +82,7 @@ public sealed partial class CoroutineScheduler
             wakeTime: 0,
             predicate: null,
             cancellationToken);
+        waiter.EnrolledTickId = GetEnrollmentTickId(actualStage);
         RegisterAsyncCancellation(waiter, cancellationToken);
         _asyncFrameQueues[(int)actualStage].AddLast(waiter);
         return new ValueTask(waiter, waiter.Token);
@@ -131,9 +135,11 @@ public sealed partial class CoroutineScheduler
             wakeTime,
             predicate: null,
             cancellationToken);
+        waiter.EnrolledTickId = GetEnrollmentTickId(actualStage);
         RegisterAsyncCancellation(waiter, cancellationToken);
         waiter.TimerQueued = true;
         _liveAsyncTimerCounts[stageIndex]++;
+        _liveAsyncTimerHeapCounts[stageIndex, clockIndex]++;
         _asyncTimerQueues[stageIndex, clockIndex].Enqueue(new AsyncTimerEntry(waiter, waiter.Generation), wakeTime);
         return new ValueTask(waiter, waiter.Token);
     }
@@ -185,6 +191,7 @@ public sealed partial class CoroutineScheduler
             wakeTime: 0,
             predicate,
             cancellationToken);
+        waiter.EnrolledTickId = GetEnrollmentTickId(actualStage);
         RegisterAsyncCancellation(waiter, cancellationToken);
         _asyncPredicateQueues[(int)actualStage].AddLast(waiter);
         return new ValueTask(waiter, waiter.Token);
@@ -306,9 +313,16 @@ public sealed partial class CoroutineScheduler
         }
     }
 
+    private ulong GetEnrollmentTickId(CoroutineExecutionStage stage)
+        => _updating && stage == _currentUpdateStage ? _updateTickId : 0;
+
+    private bool IsEnrolledInCurrentTick(PooledFrameValueTaskSource waiter)
+        => _updating && waiter.Stage == _currentUpdateStage && waiter.EnrolledTickId == _updateTickId;
+
     private void DrainAsyncTimerHeap(int stageIndex, int clockIndex, double now)
     {
         var heap = _asyncTimerQueues[stageIndex, clockIndex];
+        List<(AsyncTimerEntry Entry, double WakeTime)>? deferred = null;
         while (heap.TryPeek(out var entry, out var wakeTime) && wakeTime <= now)
         {
             heap.Dequeue();
@@ -318,11 +332,19 @@ public sealed partial class CoroutineScheduler
                 continue;
             }
 
+            if (IsEnrolledInCurrentTick(waiter))
+            {
+                // Preserve waiters created during this same update tick so DelayAsync(0) does not complete on enrollment tick.
+                (deferred ??= []).Add((entry, wakeTime));
+                continue;
+            }
+
             waiter.Detached = true;
             if (waiter.TimerQueued)
             {
                 waiter.TimerQueued = false;
                 _liveAsyncTimerCounts[stageIndex]--;
+                _liveAsyncTimerHeapCounts[stageIndex, clockIndex]--;
             }
             if (waiter.CancellationToken.IsCancellationRequested)
             {
@@ -333,6 +355,13 @@ public sealed partial class CoroutineScheduler
                 _asyncReadySnapshot.Add(waiter);
             }
         }
+
+        if (deferred != null)
+        {
+            heap.EnqueueRange(deferred);
+        }
+
+        CompactAsyncTimerHeapIfNeeded(stageIndex, clockIndex);
     }
 
     private void CollectReadyAsyncFrames(int stageIndex, bool isPaused)
@@ -342,6 +371,12 @@ public sealed partial class CoroutineScheduler
         while (node != null)
         {
             var next = node.Next;
+            if (IsEnrolledInCurrentTick(node))
+            {
+                node = next;
+                continue;
+            }
+
             if (node.CancellationToken.IsCancellationRequested)
             {
                 queue.Remove(node);
@@ -370,6 +405,12 @@ public sealed partial class CoroutineScheduler
         while (node != null)
         {
             var next = node.Next;
+            if (IsEnrolledInCurrentTick(node))
+            {
+                node = next;
+                continue;
+            }
+
             if (node.CancellationToken.IsCancellationRequested)
             {
                 queue.Remove(node);
@@ -422,11 +463,48 @@ public sealed partial class CoroutineScheduler
         }
         else if (waiter.TimerQueued)
         {
+            var clockIndex = GetClockIndex(waiter.Realtime, waiter.IgnorePause);
             waiter.TimerQueued = false;
             _liveAsyncTimerCounts[stageIndex]--;
+            _liveAsyncTimerHeapCounts[stageIndex, clockIndex]--;
+            CompactAsyncTimerHeapIfNeeded(stageIndex, clockIndex);
         }
 
         waiter.Detached = true;
+    }
+
+    private void CompactAsyncTimerHeapIfNeeded(int stageIndex, int clockIndex)
+    {
+        var heap = _asyncTimerQueues[stageIndex, clockIndex];
+        var liveCount = _liveAsyncTimerHeapCounts[stageIndex, clockIndex];
+        if (liveCount == 0)
+        {
+            if (heap.Count > 0)
+            {
+                heap.Clear();
+            }
+
+            return;
+        }
+
+        if (heap.Count < TimerHeapCompactionThreshold || heap.Count <= liveCount * 4)
+        {
+            return;
+        }
+
+        var compacted = _asyncTimerCompactionBuffer ??= [];
+        compacted.Clear();
+        while (heap.TryDequeue(out var entry, out var wakeTime))
+        {
+            var waiter = entry.Source;
+            if (!waiter.Completed && !waiter.Detached && waiter.TimerQueued && waiter.Generation == entry.Generation)
+            {
+                compacted.Add((entry, wakeTime));
+            }
+        }
+
+        heap.EnqueueRange(compacted);
+        compacted.Clear();
     }
 
     private void CancelAllAsyncWaiters()
@@ -448,6 +526,7 @@ public sealed partial class CoroutineScheduler
                         {
                             waiter.TimerQueued = false;
                             _liveAsyncTimerCounts[stage]--;
+                            _liveAsyncTimerHeapCounts[stage, clock]--;
                         }
                         waiter.TrySetCanceled(waiter.CancellationToken);
                     }
@@ -475,26 +554,55 @@ public sealed partial class CoroutineScheduler
         }
     }
 
+    /// <summary>异步定时器最小堆条目，以代际隔离已取消或已复用的等待源。</summary>
+    /// <param name="Source">关联的池化等待源。</param>
+    /// <param name="Generation">入堆时的等待源代际编号。</param>
     private readonly record struct AsyncTimerEntry(PooledFrameValueTaskSource Source, int Generation);
 
+    /// <summary>跨线程排队至驱动线程的异步等待取消请求。</summary>
+    /// <param name="Source">目标池化等待源。</param>
+    /// <param name="Generation">注册取消回调时的代际编号。</param>
     private readonly record struct PendingAsyncCancel(PooledFrameValueTaskSource Source, int Generation);
 
+    /// <summary>
+    ///     不可变的跨线程异步取消回调状态，避免为每次 <c>CancellationToken.Register</c> 分配闭包。
+    /// </summary>
+    /// <param name="queue">目标驱动线程取消队列。</param>
+    /// <param name="source">目标池化等待源。</param>
+    /// <param name="generation">注册时的等待源代际。</param>
     private sealed class PendingAsyncCancelState(
         ConcurrentQueue<PendingAsyncCancel> queue,
         PooledFrameValueTaskSource source,
         int generation)
     {
+        /// <summary>接收跨线程取消请求的调度器队列。</summary>
         internal readonly ConcurrentQueue<PendingAsyncCancel> Queue = queue;
+
+        /// <summary>关联的池化等待源实例；在驱动线程消费前须校验 <see cref="Generation" />。</summary>
         internal readonly PooledFrameValueTaskSource Source = source;
+
+        /// <summary>防止回调误取消已回池复用等待源的代际编号。</summary>
         internal readonly int Generation = generation;
     }
 
+    /// <summary>
+    ///     面向异步帧与谓词等待源的侵入式双向链表队列；仅允许在调度器驱动线程访问。
+    /// </summary>
     private struct AsyncWaiterQueue
     {
+        /// <summary>获取队列头节点。</summary>
         internal PooledFrameValueTaskSource? Head;
+
+        /// <summary>获取队列尾节点。</summary>
         internal PooledFrameValueTaskSource? Tail;
+
+        /// <summary>获取当前位于队列中的等待源数量。</summary>
         internal int Count;
 
+        /// <summary>
+        ///     幂等地将等待源追加至队尾。
+        /// </summary>
+        /// <param name="waiter">要加入队列的等待源。</param>
         internal void AddLast(PooledFrameValueTaskSource waiter)
         {
             if (waiter.InQueue)
@@ -518,6 +626,10 @@ public sealed partial class CoroutineScheduler
             Count++;
         }
 
+        /// <summary>
+        ///     幂等地将等待源从队列中移除。
+        /// </summary>
+        /// <param name="waiter">要移除的等待源。</param>
         internal void Remove(PooledFrameValueTaskSource waiter)
         {
             if (!waiter.InQueue)
