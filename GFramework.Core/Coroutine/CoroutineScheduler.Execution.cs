@@ -68,6 +68,7 @@ public sealed partial class CoroutineScheduler
                 Kill(handle);
             }
             DrainPendingAsyncCancels();
+            DrainPendingPushWakes();
             DrainExpiredTimers(stage, isPaused);
             AdvanceScheduledSnapshot(stage, isPaused);
             AdvanceAsyncWaiters(stage, isPaused);
@@ -518,7 +519,10 @@ public sealed partial class CoroutineScheduler
         {
             return true;
         }
-        waiting.Update(waiting is WaitForSecondsRealtime ? RealtimeDeltaTime : DeltaTime);
+        var delta = waiting is WaitForSecondsRealtime
+            ? RealtimeDeltaTime
+            : DeltaTime * GetEffectiveTimeScale(slot);
+        waiting.Update(delta);
         if (slot.PendingResult != null || CancelIfRequested(slot))
         {
             return false;
@@ -579,8 +583,14 @@ public sealed partial class CoroutineScheduler
             case Delay delay:
                 ParkTimer(slot, delay.RemainingSeconds, realtime: false);
                 break;
+            case WaitForSecondsScaled scaledWait:
+                ParkTimer(slot, scaledWait.RemainingSeconds, realtime: false);
+                break;
             case WaitForSecondsRealtime realtimeWait:
                 ParkTimer(slot, realtimeWait.RemainingSeconds, realtime: true);
+                break;
+            case IPushWakeYieldInstruction pushWait when !pushWait.IsDone:
+                ParkPushWait(slot, pushWait);
                 break;
             case WaitForCoroutine child:
                 // The parent owns the child before child prewarming, including immediate completion/failure.
@@ -609,6 +619,12 @@ public sealed partial class CoroutineScheduler
         if (double.IsNaN(remainingSeconds))
         {
             throw new ArgumentOutOfRangeException(nameof(remainingSeconds), "Delay duration cannot be NaN.");
+        }
+
+        if (!realtime && HasCustomGroupTimeScale(slot))
+        {
+            // 非默认分组时间倍率下不入最小堆，保留在活跃队列按组倍率推进。
+            return;
         }
 
         var remaining = Math.Max(0, remainingSeconds);
@@ -692,6 +708,9 @@ public sealed partial class CoroutineScheduler
                 case Delay delay:
                     delay.CompleteTimer();
                     break;
+                case WaitForSecondsScaled scaledWait:
+                    scaledWait.CompleteTimer();
+                    break;
                 case WaitForSecondsRealtime realtimeWait:
                     realtimeWait.CompleteTimer();
                     break;
@@ -701,6 +720,41 @@ public sealed partial class CoroutineScheduler
         }
 
         CompactTimerHeapIfNeeded(stageIndex, clockIndex);
+    }
+
+    private void ParkPushWait(CoroutineSlot slot, IPushWakeYieldInstruction pushWait)
+    {
+        slot.PushWakeVersion = unchecked(slot.PushWakeVersion + 1);
+        var state = new PendingPushWakeState(_pendingPushWakes, slot.Handle, slot.PushWakeVersion);
+        if (!pushWait.TryRegisterWake(PendingPushWakeCallback, state))
+        {
+            // 若事件已完成或已释放，保留在活跃队列由下一帧收尾。
+            return;
+        }
+
+        slot.ParkedOnPushWait = true;
+        slot.PushWaitStage = slot.Stage;
+        _liveParkedPushWaitCounts[(int)slot.Stage]++;
+        _queues[(int)slot.Stage, (int)slot.Priority].Remove(slot);
+    }
+
+    private void DrainPendingPushWakes()
+    {
+        while (_pendingPushWakes.TryDequeue(out var pending))
+        {
+            if (!TryGetSlot(pending.Handle, out var slot)
+                || !slot.ParkedOnPushWait
+                || slot.PushWakeVersion != pending.PushWakeVersion)
+            {
+                continue;
+            }
+
+            slot.ParkedOnPushWait = false;
+            slot.PushWakeVersion = unchecked(slot.PushWakeVersion + 1);
+            _liveParkedPushWaitCounts[(int)slot.PushWaitStage]--;
+            // 即使槽位当前处于暂停态仍放回活跃队列，待恢复后即可立刻消费已完成事件而不丢失唤醒。
+            _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot);
+        }
     }
 
     private void CompactTimerHeapIfNeeded(int stageIndex, int clockIndex)

@@ -115,19 +115,8 @@ public sealed partial class CoroutineScheduler
     private void FinalizeSlot(CoroutineSlot slot, CoroutineResult result)
     {
         var handle = slot.Handle;
-        var stageIndex = (int)slot.Stage;
         // Detach first: user Dispose/cancellation/notification callbacks may recursively control this runtime.
-        _slots[handle.SlotIndex] = null;
-        _active.Remove(handle);
-        _queues[stageIndex, (int)slot.Priority].Remove(slot);
-        _stageCounts[stageIndex]--;
-        _stagePauseCounts[stageIndex, slot.IgnorePause ? 1 : 0]--;
-        RemoveFromIndex(_tagIndex, slot.Tag, handle);
-        RemoveFromIndex(_groupIndex, slot.Group, handle);
-        CancelParkedTimer(slot);
-        slot.ParkedOnWaiter = false;
-        slot.Scope.Unregister(handle);
-        RemoveDependency(slot);
+        DetachSlot(slot);
 
         result = TryReleaseWait(result, slot);
         result = TryDisposeRegistration(result, slot.CancellationRegistration);
@@ -169,6 +158,24 @@ public sealed partial class CoroutineScheduler
         }
         RefreshStatistics();
         NotifyOutcome(handle, result);
+    }
+
+    private void DetachSlot(CoroutineSlot slot)
+    {
+        var handle = slot.Handle;
+        var stageIndex = (int)slot.Stage;
+        _slots[handle.SlotIndex] = null;
+        _active.Remove(handle);
+        _queues[stageIndex, (int)slot.Priority].Remove(slot);
+        _stageCounts[stageIndex]--;
+        _stagePauseCounts[stageIndex, slot.IgnorePause ? 1 : 0]--;
+        RemoveFromIndex(_tagIndex, slot.Tag, handle);
+        RemoveFromIndex(_groupIndex, slot.Group, handle);
+        CancelParkedTimer(slot);
+        CancelParkedPushWait(slot);
+        slot.ParkedOnWaiter = false;
+        slot.Scope.Unregister(handle);
+        RemoveDependency(slot);
     }
 
     private void CancelParkedTimer(CoroutineSlot slot)
@@ -267,9 +274,26 @@ public sealed partial class CoroutineScheduler
         // Cleanup failures must remain observable even when cancellation initiated termination.
         => CombineResults(result, new CoroutineResult(CoroutineCompletionStatus.Faulted, exception));
 
+    private void CancelParkedPushWait(CoroutineSlot slot)
+    {
+        if (!slot.ParkedOnPushWait)
+        {
+            return;
+        }
+
+        slot.ParkedOnPushWait = false;
+        slot.PushWakeVersion = unchecked(slot.PushWakeVersion + 1);
+        _liveParkedPushWaitCounts[(int)slot.PushWaitStage]--;
+        if (slot.Waiting is IPushWakeYieldInstruction pushWait)
+        {
+            pushWait.ClearWake();
+        }
+    }
+
     private void ReleaseWait(CoroutineSlot slot)
     {
         CancelParkedTimer(slot);
+        CancelParkedPushWait(slot);
         slot.ParkedOnWaiter = false;
         RemoveDependency(slot);
         var waiting = slot.Waiting;

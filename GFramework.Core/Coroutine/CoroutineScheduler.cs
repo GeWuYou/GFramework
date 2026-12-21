@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -37,14 +38,21 @@ public sealed partial class CoroutineScheduler : IDisposable
     private readonly StageClocks[] _clocks = new StageClocks[3];
     private readonly int[] _stageCounts = new int[3];
     private readonly int[,] _stagePauseCounts = new int[3, 2];
+    private static readonly Action<object?> PendingPushWakeCallback = static state =>
+    {
+        var pending = (PendingPushWakeState)state!;
+        pending.Queue.Enqueue(new PendingPushWake(pending.Handle, pending.PushWakeVersion));
+    };
     private readonly int[] _liveParkedTimerCounts = new int[3];
     private readonly int[,] _liveParkedTimerHeapCounts = new int[3, 4];
+    private readonly int[] _liveParkedPushWaitCounts = new int[3];
     private List<(TimerEntry Entry, double WakeTime)>? _timerCompactionBuffer;
     private readonly List<CoroutineHandle> _updateSnapshot;
     private readonly List<CoroutineHandle> _wokenWaiters = [];
     private readonly Queue<CoroutineHandle> _prewarm = new();
     private readonly Queue<CoroutineHandle> _terminations = new();
     private readonly ConcurrentQueue<CoroutineHandle> _pendingKills = new();
+    private readonly ConcurrentQueue<PendingPushWake> _pendingPushWakes = new();
     private readonly Dictionary<CoroutineHandle, CoroutineResult> _results = [];
     private readonly Queue<CoroutineHandle> _resultOrder = new();
     private readonly Dictionary<CoroutineHandle, TaskCompletionSource<CoroutineResult>> _resultSources = [];
@@ -52,6 +60,7 @@ public sealed partial class CoroutineScheduler : IDisposable
     private readonly CoroutineStatistics? _statistics;
     private Dictionary<string, HashSet<CoroutineHandle>>? _tagIndex;
     private Dictionary<string, HashSet<CoroutineHandle>>? _groupIndex;
+    private Dictionary<string, double>? _groupTimeScales;
     private bool _updating;
     private bool _inUpdateLoop;
     private CoroutineExecutionStage _currentUpdateStage;
@@ -291,7 +300,7 @@ public sealed partial class CoroutineScheduler : IDisposable
             }
         }
 
-        if (_liveParkedTimerCounts[stageIndex] > 0)
+        if (_liveParkedTimerCounts[stageIndex] > 0 || !_pendingPushWakes.IsEmpty)
         {
             return true;
         }
@@ -348,23 +357,99 @@ public sealed partial class CoroutineScheduler : IDisposable
     }
 
     /// <summary>Pauses independently labelled group members.</summary>
-    public int PauseGroup(string group) => ChangeIndexed(_groupIndex, group, slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Pause);
+    public int PauseGroup(string group) => ChangeIndexed(_groupIndex, group, isGroup: true, BulkSlotAction.Pause);
     /// <summary>Resumes independently labelled group members.</summary>
-    public int ResumeGroup(string group) => ChangeIndexed(_groupIndex, group, slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Resume);
+    public int ResumeGroup(string group) => ChangeIndexed(_groupIndex, group, isGroup: true, BulkSlotAction.Resume);
     /// <summary>Cancels group members and their descendants.</summary>
-    public int KillGroup(string group) => ChangeIndexed(_groupIndex, group, slot => string.Equals(slot.Group, group, StringComparison.Ordinal), Kill);
+    public int KillGroup(string group) => ChangeIndexed(_groupIndex, group, isGroup: true, BulkSlotAction.Kill);
     /// <summary>Counts live group members without assigning ownership semantics to the label.</summary>
     public int GetGroupCount(string group)
     {
         if (group == null)
         {
-            return _active.Values.Count(slot => slot.Group == null);
+            var count = 0;
+            foreach (var slot in _active.Values)
+            {
+                if (slot.Group == null)
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         return _groupIndex != null && _groupIndex.TryGetValue(group, out var handles) ? handles.Count : 0;
     }
     /// <summary>Cancels tagged tasks and their descendants.</summary>
-    public int KillByTag(string tag) => ChangeIndexed(_tagIndex, tag, slot => string.Equals(slot.Tag, tag, StringComparison.Ordinal), Kill);
+    public int KillByTag(string tag) => ChangeIndexed(_tagIndex, tag, isGroup: false, BulkSlotAction.Kill);
+
+    /// <summary>
+    ///     设置指定分组的时间缩放倍率；倍率为 <c>1.0</c> 时恢复默认最小堆定时停泊，非 <c>1.0</c> 时将缩放定时等待迁出最小堆按组倍率推进。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <param name="timeScale">有限且非负的时间倍率。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="group" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="timeScale" /> 为负数、无穷大或 <see cref="double.NaN" />。</exception>
+    /// <remarks>仅影响非 <see cref="WaitForSecondsRealtime" /> 的等待指令；必须在调度器驱动线程调用。</remarks>
+    public void SetGroupTimeScale(string group, double timeScale)
+    {
+        AssertDriverThread();
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        ArgumentNullException.ThrowIfNull(group);
+        if (!double.IsFinite(timeScale) || timeScale < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeScale),
+                "Group time scale must be finite and nonnegative.");
+        }
+
+        var previousScale = GetGroupTimeScaleCore(group);
+        if (timeScale == 1.0)
+        {
+            if (_groupTimeScales != null)
+            {
+                _groupTimeScales.Remove(group);
+                if (_groupTimeScales.Count == 0)
+                {
+                    _groupTimeScales = null;
+                }
+            }
+        }
+        else
+        {
+            (_groupTimeScales ??= new Dictionary<string, double>(StringComparer.Ordinal))[group] = timeScale;
+        }
+
+        if (previousScale == 1.0 && timeScale != 1.0)
+        {
+            TransitionGroupTimersToActive(group);
+        }
+        else if (previousScale != 1.0 && timeScale == 1.0)
+        {
+            TransitionGroupTimersToHeap(group);
+        }
+    }
+
+    /// <summary>
+    ///     获取指定分组当前配置的时间缩放倍率；未单独配置时返回 <c>1.0</c>。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <returns>分组时间缩放倍率。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="group" /> 为 <see langword="null" />。</exception>
+    public double GetGroupTimeScale(string group)
+    {
+        AssertDriverThread();
+        ArgumentNullException.ThrowIfNull(group);
+        return GetGroupTimeScaleCore(group);
+    }
+
+    /// <summary>
+    ///     将指定分组的时间缩放倍率重置为默认 <c>1.0</c>，并将该分组下受缩放影响的活动定时等待重新停泊回最小堆。
+    /// </summary>
+    /// <param name="group">非空分组名称。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="group" /> 为 <see langword="null" />。</exception>
+    public void ResetGroupTimeScale(string group) => SetGroupTimeScale(group, 1.0);
 
     /// <summary>Installs a real non-owning dependency. Self, cyclic and cross-runtime dependencies are rejected.</summary>
     public void WaitForCoroutine(CoroutineHandle current, CoroutineHandle target)
@@ -389,7 +474,7 @@ public sealed partial class CoroutineScheduler : IDisposable
                 {
                     liveSlot.Waiting = join;
                     InstallJoin(liveSlot, join);
-                    if (!liveSlot.ParkedOnWaiter && !liveSlot.HasParkedTimer)
+                    if (!liveSlot.ParkedOnWaiter && !liveSlot.HasParkedTimer && !liveSlot.ParkedOnPushWait)
                     {
                         _queues[(int)liveSlot.Stage, (int)liveSlot.Priority].AddLast(liveSlot);
                     }
@@ -415,21 +500,36 @@ public sealed partial class CoroutineScheduler : IDisposable
         {
             return 0;
         }
-        var handles = _active.Keys.ToArray();
+
+        var count = _active.Count;
+        if (count == 0)
+        {
+            return 0;
+        }
+
+        var handles = ArrayPool<CoroutineHandle>.Shared.Rent(count);
         _clearing = true;
         try
         {
-            foreach (var handle in handles)
+            var index = 0;
+            foreach (var handle in _active.Keys)
             {
-                Kill(handle);
+                handles[index++] = handle;
+            }
+
+            for (var i = 0; i < count; i++)
+            {
+                Kill(handles[i]);
             }
         }
         finally
         {
             _clearing = false;
+            ArrayPool<CoroutineHandle>.Shared.Return(handles);
         }
+
         RefreshStatistics();
-        return handles.Length;
+        return count;
     }
 
     /// <summary>Closes the runtime before cancelling tasks, preventing cleanup callbacks from launching replacement work in any scope.</summary>
@@ -444,6 +544,9 @@ public sealed partial class CoroutineScheduler : IDisposable
         RootScope.Dispose();
         Clear();
         CancelAllAsyncWaiters();
+        while (_pendingPushWakes.TryDequeue(out _))
+        {
+        }
     }
 
     /// <summary>Enforces the single-driver contract before state-changing operations.</summary>
@@ -496,12 +599,12 @@ public sealed partial class CoroutineScheduler : IDisposable
     }
 
     private int ChangeIndexed(Dictionary<string, HashSet<CoroutineHandle>>? index, string? key,
-        Func<CoroutineSlot, bool> fallbackPredicate, Func<CoroutineHandle, bool> change)
+        bool isGroup, BulkSlotAction action)
     {
         AssertDriverThread();
         if (key == null)
         {
-            return ChangeMatching(fallbackPredicate, change);
+            return ChangeMatching(isGroup, action);
         }
 
         if (index == null || !index.TryGetValue(key, out var set) || set.Count == 0)
@@ -509,17 +612,110 @@ public sealed partial class CoroutineScheduler : IDisposable
             return 0;
         }
 
-        var handles = set.ToArray();
-        var changed = 0;
-        for (var i = 0; i < handles.Length; i++)
+        var count = set.Count;
+        var handles = ArrayPool<CoroutineHandle>.Shared.Rent(count);
+        try
         {
-            if (change(handles[i]))
+            set.CopyTo(handles);
+            var changed = 0;
+            for (var i = 0; i < count; i++)
             {
-                changed++;
+                if (ApplyBulkAction(handles[i], action))
+                {
+                    changed++;
+                }
             }
+
+            return changed;
+        }
+        finally
+        {
+            ArrayPool<CoroutineHandle>.Shared.Return(handles);
+        }
+    }
+
+    private bool ApplyBulkAction(CoroutineHandle handle, BulkSlotAction action) => action switch
+    {
+        BulkSlotAction.Pause => Pause(handle),
+        BulkSlotAction.Resume => Resume(handle),
+        BulkSlotAction.Kill => Kill(handle),
+        _ => false,
+    };
+
+    private bool HasCustomGroupTimeScale(CoroutineSlot slot)
+        => _groupTimeScales != null && slot.Group != null && _groupTimeScales.ContainsKey(slot.Group);
+
+    private double GetEffectiveTimeScale(CoroutineSlot slot)
+        => _groupTimeScales != null && slot.Group != null && _groupTimeScales.TryGetValue(slot.Group, out var scale)
+            ? scale
+            : 1.0;
+
+    private double GetGroupTimeScaleCore(string group)
+        => _groupTimeScales != null && _groupTimeScales.TryGetValue(group, out var scale) ? scale : 1.0;
+
+    private void TransitionGroupTimersToActive(string group)
+    {
+        if (_groupIndex == null || !_groupIndex.TryGetValue(group, out var set))
+        {
+            return;
         }
 
-        return changed;
+        foreach (var handle in set)
+        {
+            if (!TryGetSlot(handle, out var slot) || !slot.HasParkedTimer || slot.TimerRealtime || slot.Executing)
+            {
+                continue;
+            }
+
+            var remaining = slot.TimerSuspended
+                ? slot.TimerRemainingSeconds
+                : Math.Max(0, slot.TimerWakeTime - _clocks[(int)slot.TimerStage].GetClock(realtime: false, slot.TimerIgnorePause));
+            CancelParkedTimer(slot);
+            switch (slot.Waiting)
+            {
+                case Delay delay:
+                    delay.SetRemainingSeconds(remaining);
+                    break;
+                case WaitForSecondsScaled scaledWait:
+                    scaledWait.SetRemainingSeconds(remaining);
+                    break;
+            }
+
+            if (!slot.ParkedOnWaiter && !slot.ParkedOnPushWait)
+            {
+                _queues[(int)slot.Stage, (int)slot.Priority].AddLast(slot);
+            }
+        }
+    }
+
+    private void TransitionGroupTimersToHeap(string group)
+    {
+        if (_groupIndex == null || !_groupIndex.TryGetValue(group, out var set))
+        {
+            return;
+        }
+
+        foreach (var handle in set)
+        {
+            if (!TryGetSlot(handle, out var slot)
+                || slot.Executing
+                || slot.HasParkedTimer
+                || slot.ParkedOnWaiter
+                || slot.ParkedOnPushWait)
+            {
+                continue;
+            }
+
+            switch (slot.Waiting)
+            {
+                case Delay delay:
+                    ParkTimer(slot, delay.RemainingSeconds, realtime: false);
+                    break;
+                case WaitForSecondsScaled scaledWait:
+                    ParkTimer(slot, scaledWait.RemainingSeconds, realtime: false);
+                    break;
+            }
+        }
     }
 
     private static void AddToIndex(ref Dictionary<string, HashSet<CoroutineHandle>>? index, string? key, CoroutineHandle handle)
@@ -582,10 +778,79 @@ public sealed partial class CoroutineScheduler : IDisposable
         }
     }
 
-    private int ChangeMatching(Func<CoroutineSlot, bool> predicate, Func<CoroutineHandle, bool> change)
+    /// <summary>分组与标签批量操作类型，避免为每次批量操作分配委托闭包。</summary>
+    private enum BulkSlotAction
+    {
+        /// <summary>暂停匹配槽位。</summary>
+        Pause,
+        /// <summary>恢复匹配槽位。</summary>
+        Resume,
+        /// <summary>终止匹配槽位。</summary>
+        Kill,
+    }
+
+    /// <summary>跨线程排队至驱动线程的推模式等待唤醒请求。</summary>
+    /// <param name="Handle">注册时的代际协程句柄。</param>
+    /// <param name="PushWakeVersion">注册时的推模式等待版本号。</param>
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct PendingPushWake(CoroutineHandle Handle, int PushWakeVersion);
+
+    /// <summary>不可变的推模式唤醒回调状态，避免为事件唤醒分配闭包。</summary>
+    /// <param name="queue">目标驱动线程唤醒队列。</param>
+    /// <param name="handle">注册时的代际协程句柄。</param>
+    /// <param name="pushWakeVersion">注册时的推模式等待版本号。</param>
+    private sealed class PendingPushWakeState(
+        ConcurrentQueue<PendingPushWake> queue,
+        CoroutineHandle handle,
+        int pushWakeVersion)
+    {
+        /// <summary>接收推模式唤醒请求的调度器队列。</summary>
+        internal readonly ConcurrentQueue<PendingPushWake> Queue = queue;
+
+        /// <summary>目标代际协程句柄。</summary>
+        internal readonly CoroutineHandle Handle = handle;
+
+        /// <summary>防止旧回调误唤醒已替换或已复用等待槽位的版本号。</summary>
+        internal readonly int PushWakeVersion = pushWakeVersion;
+    }
+
+    private int ChangeMatching(bool isGroup, BulkSlotAction action)
     {
         AssertDriverThread();
-        return _active.Values.Where(predicate).Select(slot => slot.Handle).ToArray().Count(change);
+        var total = _active.Count;
+        if (total == 0)
+        {
+            return 0;
+        }
+
+        var handles = ArrayPool<CoroutineHandle>.Shared.Rent(total);
+        try
+        {
+            var count = 0;
+            foreach (var slot in _active.Values)
+            {
+                var matched = isGroup ? slot.Group == null : slot.Tag == null;
+                if (matched)
+                {
+                    handles[count++] = slot.Handle;
+                }
+            }
+
+            var changed = 0;
+            for (var i = 0; i < count; i++)
+            {
+                if (ApplyBulkAction(handles[i], action))
+                {
+                    changed++;
+                }
+            }
+
+            return changed;
+        }
+        finally
+        {
+            ArrayPool<CoroutineHandle>.Shared.Return(handles);
+        }
     }
 
     private bool IsPaused(CoroutineSlot slot)

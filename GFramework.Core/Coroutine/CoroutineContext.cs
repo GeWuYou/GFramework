@@ -1,7 +1,10 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Runtime.ExceptionServices;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine.Instructions;
 
@@ -102,5 +105,330 @@ stage: null, ignorePause: null, CoroutineFailurePolicy.FailFast, source, cancell
     {
         ArgumentNullException.ThrowIfNull(coroutines);
         return new CoroutineChildrenEnumerator(this, [.. coroutines]);
+    }
+
+    /// <summary>
+    ///     并发竞速多个子协程；首个完成后立即取消其余败者，并传播胜者故障/取消及败者清理异常。
+    /// </summary>
+    /// <param name="coroutines">所有权转移给父流程的非空子协程枚举器集合。</param>
+    /// <returns>可在父流程中让出或组合的竞速枚举器。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="coroutines" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentException"><paramref name="coroutines" /> 为空或包含 <see langword="null" /> 项。</exception>
+    public IEnumerator<IYieldInstruction> WhenAny(IEnumerable<IEnumerator<IYieldInstruction>> coroutines)
+    {
+        ArgumentNullException.ThrowIfNull(coroutines);
+        return new CoroutineRaceEnumerator(this, [.. coroutines]);
+    }
+
+    /// <summary>
+    ///     并发竞速多个子协程；首个完成后立即取消其余败者，并传播胜者故障/取消及败者清理异常。
+    /// </summary>
+    /// <param name="coroutines">所有权转移给父流程的非空子协程枚举器数组。</param>
+    /// <returns>可在父流程中让出或组合的竞速枚举器。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="coroutines" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentException"><paramref name="coroutines" /> 为空或包含 <see langword="null" /> 项。</exception>
+    public IEnumerator<IYieldInstruction> WhenAny(params IEnumerator<IYieldInstruction>[] coroutines)
+    {
+        ArgumentNullException.ThrowIfNull(coroutines);
+        return new CoroutineRaceEnumerator(this, coroutines);
+    }
+
+    /// <summary>
+    ///     在指定超时窗口内运行子协程；若目标在启动阶段同步完成则优先判定成功，超时后取消目标并抛出 <see cref="TimeoutException" />。
+    /// </summary>
+    /// <param name="coroutine">要限制时长的子协程枚举器。</param>
+    /// <param name="timeoutSeconds">有限且非负的超时秒数。</param>
+    /// <param name="realtime">为 <see langword="true" /> 时使用真实时间计时，否则使用缩放时间计时。</param>
+    /// <returns>受超时边界约束的枚举器。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="coroutine" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="timeoutSeconds" /> 为负数、无穷大或 <see cref="double.NaN" />。</exception>
+    public IEnumerator<IYieldInstruction> WithTimeout(
+        IEnumerator<IYieldInstruction> coroutine,
+        double timeoutSeconds,
+        bool realtime = false)
+    {
+        ArgumentNullException.ThrowIfNull(coroutine);
+        ValidateTimeout(timeoutSeconds);
+        return new CoroutineTimeoutEnumerator(
+            this,
+            coroutine,
+            timeoutSeconds,
+            realtime,
+            throwOnTimeout: true,
+            onTimeout: null);
+    }
+
+    /// <summary>
+    ///     在指定超时窗口内尝试运行子协程；超时后取消目标并调用可选回调，不会使父流程因超时而故障。
+    /// </summary>
+    /// <param name="coroutine">要限制时长的子协程枚举器。</param>
+    /// <param name="timeoutSeconds">有限且非负的超时秒数。</param>
+    /// <param name="onTimeout">超时取消目标后执行的可选回调。</param>
+    /// <param name="realtime">为 <see langword="true" /> 时使用真实时间计时，否则使用缩放时间计时。</param>
+    /// <returns>受超时边界约束的枚举器。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="coroutine" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="timeoutSeconds" /> 为负数、无穷大或 <see cref="double.NaN" />。</exception>
+    public IEnumerator<IYieldInstruction> TryWithTimeout(
+        IEnumerator<IYieldInstruction> coroutine,
+        double timeoutSeconds,
+        Action? onTimeout = null,
+        bool realtime = false)
+    {
+        ArgumentNullException.ThrowIfNull(coroutine);
+        ValidateTimeout(timeoutSeconds);
+        return new CoroutineTimeoutEnumerator(
+            this,
+            coroutine,
+            timeoutSeconds,
+            realtime,
+            throwOnTimeout: false,
+            onTimeout);
+    }
+
+    private static void ValidateTimeout(double timeoutSeconds)
+    {
+        if (!double.IsFinite(timeoutSeconds) || timeoutSeconds < 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(timeoutSeconds),
+                "Timeout duration must be finite and nonnegative.");
+        }
+    }
+
+    /// <summary>
+    ///     将单个目标子协程与定时子协程组合为结构化超时边界，并保证未推进即释放时仍回收目标枚举器。
+    /// </summary>
+    private sealed class CoroutineTimeoutEnumerator(
+        CoroutineContext context,
+        IEnumerator<IYieldInstruction> target,
+        double timeoutSeconds,
+        bool realtime,
+        bool throwOnTimeout,
+        Action? onTimeout)
+        : IEnumerator<IYieldInstruction>, ICoroutineCompletionStatusSource
+    {
+        private CoroutineContext? _context = context;
+        private IEnumerator<IYieldInstruction>? _target = target;
+        private CoroutineHandle _targetHandle;
+        private Task<CoroutineResult>? _targetResult;
+        private CoroutineHandle _timerHandle;
+        private WaitForAnyCoroutine? _waitAny;
+        private IYieldInstruction? _current;
+        private bool _started;
+        private bool _completed;
+        private bool _disposed;
+        private CoroutineCompletionStatus _terminalStatus;
+
+        /// <inheritdoc />
+        public IYieldInstruction Current => _current!;
+
+        /// <inheritdoc />
+        object IEnumerator.Current => Current;
+
+        /// <inheritdoc />
+        CoroutineCompletionStatus ICoroutineCompletionStatusSource.CompletionStatus => _terminalStatus;
+
+        /// <inheritdoc />
+        public bool MoveNext()
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            try
+            {
+                if (!_started)
+                {
+                    _started = true;
+                    return StartRace();
+                }
+
+                return FinishRace();
+            }
+            catch (Exception exception)
+            {
+                ExceptionDispatchInfo.Capture(DisposeAll(exception)!).Throw();
+                return false;
+            }
+        }
+
+        /// <inheritdoc />
+        public void Reset() => throw new NotSupportedException("Owned timeout operations cannot be reset.");
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            var exception = DisposeAll();
+            if (exception != null)
+            {
+                ExceptionDispatchInfo.Capture(exception).Throw();
+            }
+        }
+
+        private bool StartRace()
+        {
+            var owner = _context!;
+            _targetHandle = owner.RunChildObserved(_target!, out _targetResult);
+            _target = null;
+            if (_targetResult.IsCompleted)
+            {
+                // 若目标在启动预热期间已完成，则优先按目标结果收尾，不再启动多余定时器。
+                HandleTargetCompleted();
+                return false;
+            }
+
+            var timer = realtime ? WaitRealtime(timeoutSeconds) : WaitScaled(timeoutSeconds);
+            _timerHandle = owner.RunChildObserved(timer, out _);
+            _waitAny = new WaitForAnyCoroutine(owner.Scheduler, [_targetHandle, _timerHandle]);
+            _current = _waitAny;
+            return true;
+        }
+
+        private bool FinishRace()
+        {
+            var targetWon = _waitAny is { CompletedIndex: 0 } || _targetResult is { IsCompleted: true };
+            if (targetWon)
+            {
+                HandleTargetCompleted();
+                return false;
+            }
+
+            HandleTimeout();
+            return false;
+        }
+
+        private void HandleTargetCompleted()
+        {
+            var result = _targetResult!.GetAwaiter().GetResult();
+            switch (result.Status)
+            {
+                case CoroutineCompletionStatus.Completed:
+                    _completed = true;
+                    _terminalStatus = CoroutineCompletionStatus.Completed;
+                    var cleanupError = DisposeAll();
+                    if (cleanupError != null)
+                    {
+                        ExceptionDispatchInfo.Capture(cleanupError).Throw();
+                    }
+
+                    break;
+
+                case CoroutineCompletionStatus.Faulted:
+                    _terminalStatus = CoroutineCompletionStatus.Faulted;
+                    var fault = result.Exception
+                        ?? new InvalidOperationException("A timed coroutine failed without retaining an exception.");
+                    ExceptionDispatchInfo.Capture(DisposeAll(fault)!).Throw();
+                    break;
+
+                case CoroutineCompletionStatus.Cancelled:
+                    _terminalStatus = CoroutineCompletionStatus.Cancelled;
+                    ExceptionDispatchInfo.Capture(
+                        DisposeAll(new OperationCanceledException("The timed coroutine was cancelled."))!).Throw();
+                    break;
+
+                default:
+                    _terminalStatus = result.Status;
+                    DisposeAll();
+                    break;
+            }
+        }
+
+        private void HandleTimeout()
+        {
+            var timeoutException = throwOnTimeout
+                ? new TimeoutException(
+                    string.Create(CultureInfo.InvariantCulture, $"Coroutine timed out after {timeoutSeconds} seconds."))
+                : null;
+            if (timeoutException != null)
+            {
+                _terminalStatus = CoroutineCompletionStatus.Faulted;
+            }
+            else
+            {
+                _terminalStatus = CoroutineCompletionStatus.Completed;
+            }
+
+            var error = DisposeAll(timeoutException);
+            if (!throwOnTimeout)
+            {
+                onTimeout?.Invoke();
+            }
+
+            if (error != null)
+            {
+                ExceptionDispatchInfo.Capture(error).Throw();
+            }
+        }
+
+        private Exception? DisposeAll(Exception? primaryException = null)
+        {
+            if (_disposed)
+            {
+                return primaryException;
+            }
+
+            _disposed = true;
+            _current = null;
+            _waitAny = null;
+            List<Exception>? failures = primaryException == null ? null : [primaryException];
+            var pending = _target;
+            _target = null;
+            try
+            {
+                pending?.Dispose();
+            }
+            catch (Exception exception)
+            {
+                _terminalStatus = CoroutineCompletionStatus.Faulted;
+                (failures ??= []).Add(exception);
+            }
+
+            var scheduler = _context!.Scheduler;
+            if (!_completed)
+            {
+                KillAndCollect(scheduler, _targetHandle, ref failures);
+            }
+
+            KillAndCollect(scheduler, _timerHandle, ref failures);
+            _targetHandle = default;
+            _timerHandle = default;
+            _targetResult = null;
+            _context = null;
+            return failures switch
+            {
+                null => null,
+                { Count: 1 } => failures[0],
+                _ => new AggregateException(failures),
+            };
+        }
+
+        private void KillAndCollect(
+            CoroutineScheduler scheduler,
+            CoroutineHandle handle,
+            ref List<Exception>? failures)
+        {
+            if (!handle.IsValid || !scheduler.IsCoroutineAlive(handle))
+            {
+                return;
+            }
+
+            scheduler.Kill(handle);
+            if (scheduler.TryGetResult(handle, out var result) && result.Exception != null)
+            {
+                _terminalStatus = CoroutineCompletionStatus.Faulted;
+                (failures ??= []).Add(result.Exception);
+            }
+        }
+
+        private static IEnumerator<IYieldInstruction> WaitScaled(double seconds)
+        {
+            yield return new Delay(seconds);
+        }
+
+        private static IEnumerator<IYieldInstruction> WaitRealtime(double seconds)
+        {
+            yield return new WaitForSecondsRealtime(seconds);
+        }
     }
 }
