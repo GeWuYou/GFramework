@@ -1,0 +1,245 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Cqrs.Internal;
+
+/// <summary>
+///     Captures an immutable snapshot of DI service lifetimes from the composition root's
+///     <see cref="IServiceCollection" /> on first query after the provider has been built.
+/// </summary>
+/// <remarks>
+///     <para>
+///         Snapshotting lazily on first read ensures handlers and pipeline behaviors registered
+///         <em>after</em> <c>AddCqrsRuntime()</c> / <c>AddScopedCqrsRuntime()</c> are accurately captured.
+///         Once captured, the <see cref="IServiceCollection" /> reference is cleared so runtime state
+///         never retains mutable registration builders.
+///     </para>
+///     <para>
+///         Thread-safety: snapshot initialization is serialized under <see cref="_sync" />; subsequent
+///         reads access the immutable <see cref="_snapshot" /> dictionary lock-free.
+///         When no <see cref="CqrsLifetimeRegistry" /> is registered (e.g., direct
+///         <c>CqrsRuntimeFactory.CreateRuntime(provider)</c>), callers must fail closed and avoid
+///         caching handler or behavior instances.
+///     </para>
+/// </remarks>
+internal sealed class CqrsLifetimeRegistry
+{
+#if NET9_0_OR_GREATER
+    private readonly System.Threading.Lock _sync = new();
+#else
+    private readonly object _sync = new();
+#endif
+    private IServiceCollection? _services;
+    private volatile Snapshot? _snapshot;
+
+    /// <summary>
+    ///     Initializes a lazy lifetime registry bound to the composition root's service collection.
+    /// </summary>
+    /// <param name="services">The service collection whose descriptors will be snapshotted after build.</param>
+    /// <param name="dispatcherLifetime">The DI lifetime of the owning CQRS dispatcher.</param>
+    public CqrsLifetimeRegistry(IServiceCollection services, ServiceLifetime dispatcherLifetime)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        _services = services;
+        DispatcherLifetime = dispatcherLifetime;
+    }
+
+    /// <summary>
+    ///     Gets the DI lifetime configured for the owning CQRS dispatcher.
+    /// </summary>
+    public ServiceLifetime DispatcherLifetime { get; }
+
+    /// <summary>
+    ///     Determines whether a single-service lookup (<see cref="IServiceProvider.GetService(Type)" />)
+    ///     can be safely cached for the lifetime of the dispatcher.
+    /// </summary>
+    /// <param name="closedServiceType">The closed handler service type being resolved.</param>
+    /// <param name="openGenericServiceType">Optional open-generic definition that may also satisfy the lookup.</param>
+    /// <param name="dispatcherLifetime">The lifetime of the dispatcher that would hold the cached instance.</param>
+    /// <returns><see langword="true" /> only when the resolved instance cannot outlive its DI lifetime.</returns>
+    public bool CanCacheSingleService(
+        Type closedServiceType,
+        Type? openGenericServiceType,
+        ServiceLifetime dispatcherLifetime)
+    {
+        ArgumentNullException.ThrowIfNull(closedServiceType);
+
+        var snapshot = GetSnapshot();
+        var hasClosed = snapshot.TryGet(closedServiceType, out var closedSummary);
+        ServiceLifetimeSummary openSummary = default;
+        var hasOpen = openGenericServiceType is not null &&
+                      snapshot.TryGet(openGenericServiceType, out openSummary);
+
+        if (!hasClosed && !hasOpen)
+            return false;
+
+        if (hasClosed && !hasOpen)
+            return IsLifetimeCacheable(closedSummary.LastLifetime, dispatcherLifetime);
+
+        if (!hasClosed)
+            return IsLifetimeCacheable(openSummary.LastLifetime, dispatcherLifetime);
+
+        // If an open generic descriptor was registered after the closed descriptor, we cannot evaluate
+        // generic type constraints from descriptors alone, so require both candidates to be cacheable.
+        if (openSummary.LastIndex > closedSummary.LastIndex)
+        {
+            return IsLifetimeCacheable(closedSummary.LastLifetime, dispatcherLifetime) &&
+                   IsLifetimeCacheable(openSummary.LastLifetime, dispatcherLifetime);
+        }
+
+        return IsLifetimeCacheable(closedSummary.LastLifetime, dispatcherLifetime);
+    }
+
+    /// <summary>
+    ///     Determines whether an <see cref="IEnumerable{T}" /> resolution (all matching registrations,
+    ///     including open generics) can be safely cached as an instance array for the dispatcher's lifetime.
+    /// </summary>
+    /// <param name="closedServiceType">The closed service element type (not <see cref="IEnumerable{T}" />).</param>
+    /// <param name="openGenericServiceType">Optional open-generic definition (e.g., <c>typeof(IPipelineBehavior&lt;,&gt;)</c>).</param>
+    /// <param name="dispatcherLifetime">The lifetime of the dispatcher that would hold the cached array.</param>
+    /// <returns><see langword="true" /> when every matching descriptor is cacheable (or zero registrations exist).</returns>
+    public bool CanCacheEnumerableService(
+        Type closedServiceType,
+        Type? openGenericServiceType,
+        ServiceLifetime dispatcherLifetime)
+    {
+        ArgumentNullException.ThrowIfNull(closedServiceType);
+
+        var snapshot = GetSnapshot();
+        if (snapshot.TryGet(closedServiceType, out var closedSummary) &&
+            !AreAllLifetimesCacheable(closedSummary, dispatcherLifetime))
+        {
+            return false;
+        }
+
+        if (openGenericServiceType is not null &&
+            snapshot.TryGet(openGenericServiceType, out var openSummary) &&
+            !AreAllLifetimesCacheable(openSummary, dispatcherLifetime))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    ///     Checks whether any non-keyed descriptor exists for the closed service type or its open-generic definition.
+    /// </summary>
+    /// <param name="closedServiceType">The closed service element type.</param>
+    /// <param name="openGenericServiceType">Optional open-generic definition.</param>
+    /// <returns><see langword="true" /> if at least one matching descriptor was registered.</returns>
+    public bool HasAnyRegistration(Type closedServiceType, Type? openGenericServiceType)
+    {
+        ArgumentNullException.ThrowIfNull(closedServiceType);
+
+        var snapshot = GetSnapshot();
+        if (snapshot.Contains(closedServiceType))
+            return true;
+
+        return openGenericServiceType is not null && snapshot.Contains(openGenericServiceType);
+    }
+
+    private Snapshot GetSnapshot()
+    {
+        var snapshot = _snapshot;
+        if (snapshot is not null)
+            return snapshot;
+
+        lock (_sync)
+        {
+            snapshot = _snapshot;
+            if (snapshot is not null)
+                return snapshot;
+
+            var services = _services;
+            snapshot = Snapshot.Build(services);
+            _snapshot = snapshot;
+            // Release the mutable registration collection once snapshotted.
+            _services = null;
+            return snapshot;
+        }
+    }
+
+    private static bool IsLifetimeCacheable(ServiceLifetime serviceLifetime, ServiceLifetime dispatcherLifetime)
+    {
+        return dispatcherLifetime switch
+        {
+            ServiceLifetime.Singleton => serviceLifetime == ServiceLifetime.Singleton,
+            ServiceLifetime.Scoped => serviceLifetime is ServiceLifetime.Singleton or ServiceLifetime.Scoped,
+            _ => false,
+        };
+    }
+
+    private static bool AreAllLifetimesCacheable(ServiceLifetimeSummary summary, ServiceLifetime dispatcherLifetime)
+    {
+        return dispatcherLifetime switch
+        {
+            ServiceLifetime.Singleton => !summary.HasTransient && !summary.HasScoped,
+            ServiceLifetime.Scoped => !summary.HasTransient,
+            _ => false,
+        };
+    }
+
+    private readonly struct ServiceLifetimeSummary(
+        ServiceLifetime lastLifetime,
+        int lastIndex,
+        bool hasTransient,
+        bool hasScoped)
+    {
+        public ServiceLifetime LastLifetime { get; } = lastLifetime;
+
+        public int LastIndex { get; } = lastIndex;
+
+        public bool HasTransient { get; } = hasTransient;
+
+        public bool HasScoped { get; } = hasScoped;
+
+        public ServiceLifetimeSummary With(ServiceLifetime lifetime, int index)
+        {
+            return new ServiceLifetimeSummary(
+                lifetime,
+                index,
+                HasTransient || lifetime == ServiceLifetime.Transient,
+                HasScoped || lifetime == ServiceLifetime.Scoped);
+        }
+    }
+
+    private sealed class Snapshot(Dictionary<Type, ServiceLifetimeSummary> entries)
+    {
+        public bool Contains(Type serviceType) => entries.ContainsKey(serviceType);
+
+        public bool TryGet(Type serviceType, out ServiceLifetimeSummary summary) =>
+            entries.TryGetValue(serviceType, out summary);
+
+        public static Snapshot Build(IServiceCollection? services)
+        {
+            if (services is null || services.Count == 0)
+                return new Snapshot([]);
+
+            var map = new Dictionary<Type, ServiceLifetimeSummary>(services.Count);
+            for (var i = 0; i < services.Count; i++)
+            {
+                var descriptor = services[i];
+                if (descriptor.IsKeyedService)
+                    continue;
+
+                var serviceType = descriptor.ServiceType;
+                var lifetime = descriptor.Lifetime;
+                if (map.TryGetValue(serviceType, out var existing))
+                {
+                    map[serviceType] = existing.With(lifetime, i);
+                }
+                else
+                {
+                    map[serviceType] = new ServiceLifetimeSummary(
+                        lifetime,
+                        i,
+                        lifetime == ServiceLifetime.Transient,
+                        lifetime == ServiceLifetime.Scoped);
+                }
+            }
+
+            return new Snapshot(map);
+        }
+    }
+}

@@ -58,11 +58,10 @@ public class RequestBenchmarks
         _baselineHandler = new BenchmarkRequestHandler();
         _container = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
         {
+            container.Services.AddCqrsRuntime(BenchmarkLogging.CreateLogger(nameof(RequestBenchmarks)));
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedDefaultRequestBenchmarkRegistry>(container);
         });
-        _runtime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
-            _container,
-            BenchmarkLogging.CreateLogger(nameof(RequestBenchmarks)));
+        _runtime = _container.GetRequired<ICqrsRuntime>();
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             configure: null,
@@ -111,6 +110,16 @@ public class RequestBenchmarks
     public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrs()
     {
         return _runtime.SendAsync(_request, CancellationToken.None);
+    }
+
+    /// <summary>
+    ///     通过 <see cref="ICqrsTypedRuntime" /> 静态泛型快速路径发送 request。
+    /// </summary>
+    /// <returns>代表当前强类型 GFramework.CQRS request dispatch 完成的值任务。</returns>
+    [Benchmark]
+    public ValueTask<BenchmarkResponse> SendRequest_GFrameworkCqrsTyped()
+    {
+        return ((ICqrsTypedRuntime)_runtime).SendAsync<BenchmarkRequest, BenchmarkResponse>(_request, CancellationToken.None);
     }
 
     /// <summary>

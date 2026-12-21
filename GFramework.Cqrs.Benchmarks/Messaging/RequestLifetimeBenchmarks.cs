@@ -102,16 +102,19 @@ public class RequestLifetimeBenchmarks
 
         _container = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
         {
+            if (Lifetime != HandlerLifetime.Scoped)
+            {
+                container.Services.AddCqrsRuntime(_runtimeLogger);
+            }
+
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedRequestLifetimeBenchmarkRegistry>(container);
             RegisterGFrameworkHandler(container, Lifetime);
         });
-        // runtime 在 provider 构建后按当前矩阵惰性解析；
-        // 这里显式创建带生命周期后缀的 runtime，只是为了区分不同 benchmark 矩阵的 dispatcher 日志。
+        // Singleton/Transient 使用标准 AddCqrsRuntime 以启用 CqrsLifetimeRegistry；
+        // Scoped 复用 ScopedBenchmarkContainer 并在每次调用切换底层作用域，因此不注册 CqrsLifetimeRegistry 以避免跨作用域缓存。
         if (Lifetime != HandlerLifetime.Scoped)
         {
-            _runtime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
-                _container,
-                _runtimeLogger);
+            _runtime = _container.GetRequired<ICqrsRuntime>();
         }
         else
         {

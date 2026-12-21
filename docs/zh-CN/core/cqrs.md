@@ -54,9 +54,16 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 在构建 `ServiceProvider` 前只能选择**一种**运行时模式（重复调用或混用会抛出 `InvalidOperationException`）：
 
-- `services.AddCqrsRuntime(ILoggerFactory? loggerFactory = null)`：以 **Singleton** 注册 `ICqrsRuntime`，从根容器解析，适合处理器与行为只依赖 `Singleton` 或 `Transient` 服务的场景。
-- `services.AddScopedCqrsRuntime(ILoggerFactory? loggerFactory = null)`：以 **Scoped** 注册 `ICqrsRuntime`，当处理器或管道行为依赖 `Scoped` 服务（例如单次请求的工作单元、数据库上下文）时必须使用该模式，并从每个调用方作用域解析 `ICqrsRuntime`，切勿从根容器解析。
+- `services.AddCqrsRuntime(ILoggerFactory? loggerFactory = null)`：以 **Singleton** 注册 `ICqrsRuntime`（同时转发 `ICqrsTypedRuntime`），从根容器解析，适合处理器与行为只依赖 `Singleton` 或 `Transient` 服务的场景。
+- `services.AddScopedCqrsRuntime(ILoggerFactory? loggerFactory = null)`：以 **Scoped** 注册 `ICqrsRuntime`（同时转发 `ICqrsTypedRuntime`），当处理器或管道行为依赖 `Scoped` 服务（例如单次请求的工作单元、数据库上下文）时必须使用该模式，并从每个调用方作用域解析 `ICqrsRuntime`，切勿从根容器解析。
+- 两者都会安装内部生命周期快照（`CqrsLifetimeRegistry`），在容器构建后的首次分发时读取所有已注册服务（包括在 `AddCqrsRuntime` 之后注册的处理器与行为）的生命周期：`Singleton` 调度器仅缓存 `Singleton` 实例，`Scoped` 调度器仅缓存 `Singleton`/`Scoped` 实例，`Transient` 始终每次解析新建实例。直接调用 `CqrsRuntimeFactory.CreateRuntime(provider)` 且未经过上述扩展时默认不缓存处理器/行为实例。
 - 在 `Architecture` 中，既可在 `ConfigureServices` 直接调用上述扩展方法，也可以通过 `services.AddModule(new CqrsRuntimeModule(assemblies))` 安装默认单例运行时。
+
+### 强类型分发与可选生成器 Mediator
+
+- 注入 `ICqrsTypedRuntime`（或使用 `CqrsRuntimeExtensions` 的 `runtime.SendAsync<TRequest, TResponse>(request, ct)` / `runtime.CreateStream<TRequest, TResponse>(request, ct)`）可在编译期已知具体消息类型时跳过运行时 `GetType()` 与字典查找，直接命中静态泛型槽位。
+- 在处理器程序集上声明 `[assembly: GenerateCqrsMediator]`（可选 `TypeName`、`Namespace`）后，源码生成器会额外发射公开的强类型单态化 `CqrsMediator`（实现 `ICqrsTypedRuntime`），为可公开访问的请求、通知与流提供零查找具体重载。
+- 使用 `[CqrsHandlerLifetime(CqrsHandlerLifetime.Singleton | Scoped | Transient)]` 可在程序集或处理器类级别声明注册生命周期；类级别覆盖程序集级别，未标注时默认保持 `Transient`。
 
 ### 注册处理器：源码生成注册表 vs 程序集发现
 
@@ -117,8 +124,10 @@ dotnet run --project Samples/CqrsPipelineDemo -c Release
 
 | API | 命名空间 | 职责 | 生命周期与线程契约 |
 | --- | --- | --- | --- |
-| `ICqrsRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | 分发 `SendAsync`、`PublishAsync`、`CreateStream` | 当处理器与行为无共享可变状态或正确隔离作用域时支持并发调用 |
-| `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | 以 Singleton 或 Scoped 注册 `ICqrsRuntime` | 互斥；同一容器重复注册抛出 `InvalidOperationException` |
+| `ICqrsRuntime` / `ICqrsTypedRuntime` | `GFramework.Cqrs.Abstractions.Cqrs` | 分发 `SendAsync`、`PublishAsync`、`CreateStream`（及静态泛型零查表重载） | 当处理器与行为无共享可变状态或正确隔离作用域时支持并发调用 |
+| `CqrsHandlerLifetimeAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | 在程序集或处理器类级别声明 DI 生命周期 | 类级别覆盖程序集级别，默认 `Transient` |
+| `GenerateCqrsMediatorAttribute` | `GFramework.Cqrs.Abstractions.Cqrs` | 显式启用单态化 `CqrsMediator` 代码生成 | 仅在程序集级标注时生效；默认 `GFramework.Generated.Cqrs.CqrsMediator` |
+| `AddCqrsRuntime` / `AddScopedCqrsRuntime` | `GFramework.Cqrs` | 以 Singleton 或 Scoped 注册 `ICqrsRuntime`、`ICqrsTypedRuntime` 与生命周期快照 | 互斥；同一容器重复注册抛出 `InvalidOperationException` |
 | `AddCqrsHandlers(ICqrsHandlerRegistry)` | `GFramework.Cqrs` | 直接注册源码生成注册表，不扫描程序集 | 同一 `IServiceCollection` 下按注册表类型幂等；失败自动回滚描述符 |
 | `AddCqrsHandlersFromAssembly(Assembly)` | `GFramework.Cqrs` | 优先启用生成注册表，必要时回退反射扫描 | 同容器内按程序集去重；处理器按 `Transient` 注册 |
 | `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` | `GFramework.Cqrs` | 注册闭合或开放泛型管道行为 | 按注册顺序由外向内执行；开放泛型必须保持 `<TRequest, TResponse>` 顺序 |

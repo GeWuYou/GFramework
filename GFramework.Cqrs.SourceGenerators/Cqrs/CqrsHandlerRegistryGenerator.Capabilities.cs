@@ -58,4 +58,38 @@ public sealed partial class CqrsHandlerRegistryGenerator
         // The caller reports GF_Cqrs_002 and emits no partial registry for this mismatch.
         return false;
     }
+
+    /// <summary>Verifies the notification descriptor exposes the exact static Create factory signature.</summary>
+    private static bool HasNotificationInvokerFactory(Compilation compilation, string descriptorMetadataName)
+    {
+        var descriptor = compilation.GetTypeByMetadataName(descriptorMetadataName);
+        var type = compilation.GetTypeByMetadataName("System.Type");
+        var token = compilation.GetTypeByMetadataName("System.Threading.CancellationToken");
+        var func = compilation.GetTypeByMetadataName("System.Func`4");
+        var result = compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask");
+        if (descriptor is null || type is null || token is null || func is null || result is null)
+            return false;
+
+        var objectType = compilation.GetSpecialType(SpecialType.System_Object);
+        var expectedDelegate = func.Construct(objectType, objectType, token, result);
+        foreach (var method in descriptor.GetMembers("Create").OfType<IMethodSymbol>())
+        {
+            if (!method.IsStatic || method.DeclaredAccessibility != Accessibility.Public ||
+                method.Arity != 0 || method.Parameters.Length != 2 ||
+                method.ReturnsByRef || method.ReturnsByRefReadonly ||
+                !SymbolEqualityComparer.Default.Equals(method.ReturnType, descriptor))
+            {
+                continue;
+            }
+
+            if (method.Parameters.All(static parameter => parameter.RefKind == RefKind.None) &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, type) &&
+                SymbolEqualityComparer.Default.Equals(method.Parameters[1].Type, expectedDelegate))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

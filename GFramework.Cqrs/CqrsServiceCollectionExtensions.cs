@@ -146,10 +146,15 @@ public static class CqrsServiceCollectionExtensions
                 $"{nameof(AddCqrsRuntime)} call before building the provider.");
         }
 
+        services.AddSingleton(new CqrsLifetimeRegistry(services, lifetime));
         Func<IServiceProvider, object> create = dispatcherLogger == null
             ? static provider => CqrsRuntimeFactory.CreateRuntime(provider, notificationPublisher: null)
             : provider => CqrsRuntimeFactory.CreateRuntime(provider, dispatcherLogger);
         services.Add(ServiceDescriptor.Describe(typeof(ICqrsRuntime), create, lifetime));
+        services.Add(ServiceDescriptor.Describe(
+            typeof(ICqrsTypedRuntime),
+            static provider => (ICqrsTypedRuntime)provider.GetRequiredService<ICqrsRuntime>(),
+            lifetime));
         return services;
     }
 

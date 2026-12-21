@@ -33,6 +33,15 @@ public sealed partial class CqrsHandlerRegistryGenerator : IIncrementalGenerator
         $"{CqrsRuntimeNamespace}.CqrsStreamInvokerDescriptor";
     private const string CqrsStreamInvokerDescriptorEntryMetadataName =
         $"{CqrsRuntimeNamespace}.CqrsStreamInvokerDescriptorEntry";
+    private const string ICqrsNotificationInvokerProviderMetadataName =
+        $"{CqrsRuntimeNamespace}.ICqrsNotificationInvokerProvider";
+    private const string IEnumeratesCqrsNotificationInvokerDescriptorsMetadataName =
+        $"{CqrsRuntimeNamespace}.IEnumeratesCqrsNotificationInvokerDescriptors";
+    private const string CqrsNotificationInvokerDescriptorMetadataName =
+        $"{CqrsRuntimeNamespace}.CqrsNotificationInvokerDescriptor";
+    private const string CqrsNotificationInvokerDescriptorEntryMetadataName =
+        $"{CqrsRuntimeNamespace}.CqrsNotificationInvokerDescriptorEntry";
+    private const string ICqrsTypedRuntimeMetadataName = $"{CqrsContractsNamespace}.ICqrsTypedRuntime";
 
     private const string CqrsHandlerRegistryAttributeMetadataName =
         $"{CqrsRuntimeNamespace}.CqrsHandlerRegistryAttribute";
@@ -97,50 +106,61 @@ isEnabledByDefault: true);
     {
         var reflectionFallbackAttributeType =
             compilation.GetTypeByMetadataName(CqrsReflectionFallbackAttributeMetadataName);
-        var generationEnabled = compilation.GetTypeByMetadataName(IRequestHandlerMetadataName) is not null &&
-                                compilation.GetTypeByMetadataName(INotificationHandlerMetadataName) is not null &&
-                                compilation.GetTypeByMetadataName(IStreamRequestHandlerMetadataName) is not null &&
-                                compilation.GetTypeByMetadataName(ICqrsHandlerRegistryMetadataName) is not null &&
-                                compilation.GetTypeByMetadataName(
-                                    CqrsHandlerRegistryAttributeMetadataName) is not null &&
-                                compilation.GetTypeByMetadataName(ILoggerMetadataName) is not null &&
-                                compilation.GetTypeByMetadataName(IServiceCollectionMetadataName) is not null;
-        var supportsRequestInvokerProvider =
-            compilation.GetTypeByMetadataName(ICqrsRequestInvokerProviderMetadataName) is not null &&
-            compilation.GetTypeByMetadataName(IEnumeratesCqrsRequestInvokerDescriptorsMetadataName) is not null &&
-            compilation.GetTypeByMetadataName(CqrsRequestInvokerDescriptorMetadataName) is not null &&
-            compilation.GetTypeByMetadataName(CqrsRequestInvokerDescriptorEntryMetadataName) is not null;
-        var supportsStreamInvokerProvider =
-            compilation.GetTypeByMetadataName(ICqrsStreamInvokerProviderMetadataName) is not null &&
-            compilation.GetTypeByMetadataName(IEnumeratesCqrsStreamInvokerDescriptorsMetadataName) is not null &&
-            compilation.GetTypeByMetadataName(CqrsStreamInvokerDescriptorMetadataName) is not null &&
-            compilation.GetTypeByMetadataName(CqrsStreamInvokerDescriptorEntryMetadataName) is not null;
+        var generationEnabled = IsGenerationEnabled(compilation);
+        var supportsRequestInvokerProvider = HasInvokerProviderContracts(compilation,
+            ICqrsRequestInvokerProviderMetadataName, IEnumeratesCqrsRequestInvokerDescriptorsMetadataName,
+            CqrsRequestInvokerDescriptorMetadataName, CqrsRequestInvokerDescriptorEntryMetadataName);
+        var supportsStreamInvokerProvider = HasInvokerProviderContracts(compilation,
+            ICqrsStreamInvokerProviderMetadataName, IEnumeratesCqrsStreamInvokerDescriptorsMetadataName,
+            CqrsStreamInvokerDescriptorMetadataName, CqrsStreamInvokerDescriptorEntryMetadataName);
+        var supportsNotificationInvokerProvider = HasInvokerProviderContracts(compilation,
+                ICqrsNotificationInvokerProviderMetadataName, IEnumeratesCqrsNotificationInvokerDescriptorsMetadataName,
+                CqrsNotificationInvokerDescriptorMetadataName, CqrsNotificationInvokerDescriptorEntryMetadataName) &&
+            HasNotificationInvokerFactory(compilation, CqrsNotificationInvokerDescriptorMetadataName);
+        var assemblyHandlerLifetime = TryReadHandlerLifetimeAttribute(
+            compilation.Assembly.GetAttributes(), out var configuredLifetime) ? configuredLifetime : 0;
+        TryReadGenerateMediatorAttribute(compilation, out var generateMediator, out var mediatorTypeName, out var mediatorNamespace);
         var stringType = compilation.GetSpecialType(SpecialType.System_String);
         var typeType = compilation.GetTypeByMetadataName("System.Type");
         var supportsNamedReflectionFallbackTypes = reflectionFallbackAttributeType is not null &&
-                                                   HasParamsArrayConstructor(
-                                                       reflectionFallbackAttributeType,
-                                                       stringType);
+            HasParamsArrayConstructor(reflectionFallbackAttributeType, stringType);
         var supportsDirectReflectionFallbackTypes = reflectionFallbackAttributeType is not null &&
-                                                    typeType is not null &&
-                                                    HasParamsArrayConstructor(
-                                                        reflectionFallbackAttributeType,
-                                                        typeType);
+            typeType is not null && HasParamsArrayConstructor(reflectionFallbackAttributeType, typeType);
         var supportsMultipleReflectionFallbackAttributes = reflectionFallbackAttributeType is not null &&
-                                                           SupportsMultipleAttributeInstances(
-                                                               reflectionFallbackAttributeType);
+            SupportsMultipleAttributeInstances(reflectionFallbackAttributeType);
+        var typedInvokerFactoriesAvailable =
+            (!supportsRequestInvokerProvider || HasTypedInvokerFactory(compilation, CqrsRequestInvokerDescriptorMetadataName, stream: false)) &&
+            (!supportsStreamInvokerProvider || HasTypedInvokerFactory(compilation, CqrsStreamInvokerDescriptorMetadataName, stream: true));
 
         return new GenerationEnvironment(
-            generationEnabled,
-            supportsNamedReflectionFallbackTypes,
-            supportsDirectReflectionFallbackTypes,
-            supportsMultipleReflectionFallbackAttributes,
-            supportsRequestInvokerProvider,
-            supportsStreamInvokerProvider,
-            (!supportsRequestInvokerProvider ||
-             HasTypedInvokerFactory(compilation, CqrsRequestInvokerDescriptorMetadataName, stream: false)) &&
-            (!supportsStreamInvokerProvider ||
-             HasTypedInvokerFactory(compilation, CqrsStreamInvokerDescriptorMetadataName, stream: true)));
+            generationEnabled, supportsNamedReflectionFallbackTypes, supportsDirectReflectionFallbackTypes,
+            supportsMultipleReflectionFallbackAttributes, supportsRequestInvokerProvider, supportsStreamInvokerProvider,
+            supportsNotificationInvokerProvider, typedInvokerFactoriesAvailable, assemblyHandlerLifetime,
+            generateMediator, mediatorTypeName, mediatorNamespace);
+    }
+
+    private static bool IsGenerationEnabled(Compilation compilation)
+    {
+        return compilation.GetTypeByMetadataName(IRequestHandlerMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(INotificationHandlerMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(IStreamRequestHandlerMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(ICqrsHandlerRegistryMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(CqrsHandlerRegistryAttributeMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(ILoggerMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(IServiceCollectionMetadataName) is not null;
+    }
+
+    private static bool HasInvokerProviderContracts(
+        Compilation compilation,
+        string providerMetadataName,
+        string enumeratorMetadataName,
+        string descriptorMetadataName,
+        string entryMetadataName)
+    {
+        return compilation.GetTypeByMetadataName(providerMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(enumeratorMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(descriptorMetadataName) is not null &&
+               compilation.GetTypeByMetadataName(entryMetadataName) is not null;
     }
 
     private static bool IsHandlerCandidate(SyntaxNode node)
@@ -260,6 +280,9 @@ isEnabledByDefault: true);
             reflectionFallbackHandlerTypeMetadataName ??= GetReflectionTypeMetadataName(type);
         }
 
+        int? explicitLifetime = TryReadHandlerLifetimeAttribute(type.GetAttributes(), out var classLifetime)
+            ? classLifetime
+            : null;
         return new HandlerCandidateAnalysis(
             implementationTypeDisplayName,
             implementationLogName,
@@ -268,7 +291,8 @@ isEnabledByDefault: true);
             preciseReflectedRegistrations.ToImmutable(),
             canReferenceImplementation ? null : GetReflectionTypeMetadataName(type),
             reflectionFallbackHandlerTypeDisplayName,
-            reflectionFallbackHandlerTypeMetadataName);
+            reflectionFallbackHandlerTypeMetadataName,
+            explicitLifetime);
     }
 
     /// <summary>
@@ -308,6 +332,9 @@ isEnabledByDefault: true);
                     : null,
                 TryCreateStreamInvokerRegistrationSpec(handlerInterface, out var streamInvokerRegistration)
                     ? streamInvokerRegistration
+                    : null,
+                TryCreateNotificationInvokerRegistrationSpec(handlerInterface, out var notificationInvokerRegistration)
+                    ? notificationInvokerRegistration
                     : null));
             return true;
         }
@@ -322,6 +349,9 @@ isEnabledByDefault: true);
                     : null,
                 TryCreateStreamInvokerRegistrationSpec(handlerInterface, out var streamInvokerRegistration)
                     ? streamInvokerRegistration
+                    : null,
+                TryCreateNotificationInvokerRegistrationSpec(handlerInterface, out var notificationInvokerRegistration)
+                    ? notificationInvokerRegistration
                     : null));
             return true;
         }
@@ -352,7 +382,9 @@ isEnabledByDefault: true);
 
         requestInvokerRegistration = new RequestInvokerRegistrationSpec(
             handlerInterface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            handlerInterface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            handlerInterface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[0]) &&
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[1]));
         return true;
     }
 
@@ -375,7 +407,32 @@ isEnabledByDefault: true);
 
         streamInvokerRegistration = new StreamInvokerRegistrationSpec(
             handlerInterface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-            handlerInterface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            handlerInterface.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[0]) &&
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[1]));
+        return true;
+    }
+
+    /// <summary>
+    ///     当当前直接注册项属于通知处理器时，提取 notification invoker provider 所需的通知类型显示名。
+    /// </summary>
+    private static bool TryCreateNotificationInvokerRegistrationSpec(
+        INamedTypeSymbol handlerInterface,
+        out NotificationInvokerRegistrationSpec notificationInvokerRegistration)
+    {
+        var original = handlerInterface.OriginalDefinition;
+        if (handlerInterface.TypeArguments.Length != 1 ||
+            !string.Equals(original.Name, "INotificationHandler", StringComparison.Ordinal) ||
+            original.ContainingType is not null ||
+            !IsCqrsContractsNamespace(original.ContainingNamespace))
+        {
+            notificationInvokerRegistration = default;
+            return false;
+        }
+
+        notificationInvokerRegistration = new NotificationInvokerRegistrationSpec(
+            handlerInterface.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            IsPubliclyAccessibleType(handlerInterface.TypeArguments[0]));
         return true;
     }
 
@@ -447,6 +504,13 @@ isEnabledByDefault: true);
         context.AddSource(
             HintName,
             GenerateSource(generationEnvironment, registrations, reflectionFallbackEmission));
+
+        if (generationEnvironment.GenerateMediator)
+        {
+            context.AddSource(
+                MediatorHintName,
+                GenerateMediatorSource(generationEnvironment, registrations));
+        }
     }
 
     /// <summary>
@@ -531,7 +595,8 @@ isEnabledByDefault: true);
                 candidate.PreciseReflectedRegistrations,
                 candidate.ReflectionTypeMetadataName,
                 candidate.ReflectionFallbackHandlerTypeDisplayName,
-                candidate.ReflectionFallbackHandlerTypeMetadataName));
+                candidate.ReflectionFallbackHandlerTypeMetadataName,
+                candidate.ExplicitLifetime));
         }
 
         registrations.Sort(static (left, right) =>

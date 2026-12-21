@@ -49,6 +49,7 @@ internal static partial class CqrsHandlerRegistrar
         // reject the batch and force interface-only reflection fallback.
         var requests = new List<CqrsRequestInvokerDescriptorEntry>();
         var streams = new List<CqrsStreamInvokerDescriptorEntry>();
+        var notifications = new List<CqrsNotificationInvokerDescriptorEntry>();
         foreach (var registry in registries)
         {
             var registryType = registry.GetType();
@@ -67,6 +68,7 @@ internal static partial class CqrsHandlerRegistrar
             registry.Register(services, logger);
             RegisterGeneratedRequestInvokerProvider(services, registry, assemblyName, logger, requests);
             RegisterGeneratedStreamInvokerProvider(services, registry, assemblyName, logger, streams);
+            RegisterGeneratedNotificationInvokerProvider(services, registry, assemblyName, logger, notifications);
             services.AddSingleton(new RegisteredRegistry(registryType));
         }
 
@@ -74,6 +76,8 @@ internal static partial class CqrsHandlerRegistrar
             CqrsDispatcher.RegisterGeneratedRequestInvokerDescriptor(entry.RequestType, entry.ResponseType, entry.Descriptor);
         foreach (var entry in streams)
             CqrsDispatcher.RegisterGeneratedStreamInvokerDescriptor(entry.RequestType, entry.ResponseType, entry.Descriptor);
+        foreach (var entry in notifications)
+            CqrsDispatcher.RegisterGeneratedNotificationInvokerDescriptor(entry.NotificationType, entry.Descriptor);
     }
 
 }

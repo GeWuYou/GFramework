@@ -336,6 +336,24 @@ internal sealed partial class CqrsDispatcher
         Delegate? Invoker);
 
     /// <summary>
+    ///     记录 registrar 写入的 generated notification invoker 元数据。
+    /// </summary>
+    /// <param name="HandlerType">通知处理器在容器中的服务类型。</param>
+    /// <param name="InvokerMethod">执行通知处理器的开放静态方法。</param>
+    /// <param name="Invoker">Compiled generated delegate; null only for explicit runtime reflection metadata.</param>
+    private sealed record GeneratedNotificationInvokerMetadata(
+        Type HandlerType,
+        MethodInfo InvokerMethod,
+        Delegate? Invoker);
+
+    /// <summary>
+    ///     保存 provider 返回的通知处理器服务类型与强类型 notification invoker。
+    /// </summary>
+    private readonly record struct NotificationInvokerDescriptor(
+        Type HandlerType,
+        NotificationInvoker Invoker);
+
+    /// <summary>
     ///     保存 provider 返回的请求处理器服务类型与强类型 request invoker。
     /// </summary>
     /// <typeparam name="TResponse">当前请求响应类型。</typeparam>

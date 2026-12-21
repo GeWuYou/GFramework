@@ -128,9 +128,65 @@ internal sealed partial class CqrsDispatcher
     /// </summary>
     private static NotificationDispatchBinding CreateNotificationDispatchBinding(Type notificationType)
     {
+        var generatedDescriptor = TryGetGeneratedNotificationInvokerDescriptor(notificationType);
+        if (generatedDescriptor is not null)
+        {
+            return new NotificationDispatchBinding(
+                generatedDescriptor.Value.HandlerType,
+                generatedDescriptor.Value.Invoker);
+        }
+
         return new NotificationDispatchBinding(
             typeof(INotificationHandler<>).MakeGenericType(notificationType),
             CreateNotificationInvoker(notificationType));
+    }
+
+    private static NotificationInvokerDescriptor? TryGetGeneratedNotificationInvokerDescriptor(Type notificationType)
+    {
+        return GeneratedNotificationInvokers.TryGetValue(notificationType, out var metadata) &&
+               metadata is not null
+            ? CreateNotificationInvokerDescriptor(notificationType, metadata)
+            : null;
+    }
+
+    private static NotificationInvokerDescriptor CreateNotificationInvokerDescriptor(
+        Type notificationType,
+        GeneratedNotificationInvokerMetadata descriptor)
+    {
+        if (descriptor.Invoker is { } compiled)
+        {
+            if (compiled is not Func<object, object, CancellationToken, ValueTask> typedInvoker)
+            {
+                throw new InvalidOperationException(
+                    $"Generated CQRS notification invoker has an incompatible signature for {notificationType.FullName}.");
+            }
+
+            return new NotificationInvokerDescriptor(descriptor.HandlerType, typedInvoker.Invoke);
+        }
+
+        if (!descriptor.InvokerMethod.IsStatic)
+        {
+            throw new InvalidOperationException(
+                $"Generated CQRS notification invoker provider returned a non-static invoker method for notification type {notificationType.FullName}.");
+        }
+
+        try
+        {
+            if (Delegate.CreateDelegate(typeof(NotificationInvoker), descriptor.InvokerMethod) is not
+                NotificationInvoker invoker)
+            {
+                throw new InvalidOperationException(
+                    $"Generated CQRS notification invoker provider returned an incompatible invoker for notification type {notificationType.FullName}.");
+            }
+
+            return new NotificationInvokerDescriptor(descriptor.HandlerType, invoker);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException(
+                $"Generated CQRS notification invoker provider returned an incompatible invoker for notification type {notificationType.FullName}.",
+                exception);
+        }
     }
 
     /// <summary>
@@ -358,6 +414,13 @@ internal sealed partial class CqrsDispatcher
             return requestInvoker(handler, request, cancellationToken);
         }
 
+        if (behaviors.Count == 1)
+        {
+            var singleTerminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
+            return ((IPipelineBehavior<TRequest, TResponse>)behaviors[0])
+                .Handle((TRequest)request, singleTerminal.InvokeAsync, cancellationToken);
+        }
+
         var terminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
         MessageHandlerDelegate<TRequest, TResponse> next = terminal.InvokeAsync;
         for (var i = behaviors.Count - 1; i >= 1; i--)
@@ -552,5 +615,26 @@ internal sealed partial class CqrsDispatcher
                 descriptor.HandlerType,
                 descriptor.InvokerMethod,
                 descriptor.Invoker));
+    }
+
+    /// <summary>
+    ///     供 registrar 在 generated registry 激活后登记 notification invoker 元数据。
+    /// </summary>
+    /// <param name="notificationType">通知运行时类型。</param>
+    /// <param name="descriptor">要登记的 generated notification invoker 描述符。</param>
+    internal static void RegisterGeneratedNotificationInvokerDescriptor(
+        Type notificationType,
+        CqrsNotificationInvokerDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(notificationType);
+        ArgumentNullException.ThrowIfNull(descriptor);
+
+        _ = GeneratedNotificationInvokers.GetOrAdd(
+            notificationType,
+            state: (descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker),
+            static (_, metadata) => new GeneratedNotificationInvokerMetadata(
+                metadata.HandlerType,
+                metadata.InvokerMethod,
+                metadata.Invoker));
     }
 }
