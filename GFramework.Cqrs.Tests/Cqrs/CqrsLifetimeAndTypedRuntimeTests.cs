@@ -628,18 +628,21 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
     private sealed class CustomInvokerRequestHandler : IRequestHandler<CustomInvokerRequest, string>
     {
+        /// <inheritdoc />
         public ValueTask<string> Handle(CustomInvokerRequest request, CancellationToken cancellationToken) =>
             ValueTask.FromResult("handler:" + request.Value);
     }
 
     private sealed class CustomInvokerPipelineRequestHandler : IRequestHandler<CustomInvokerPipelineRequest, string>
     {
+        /// <inheritdoc />
         public ValueTask<string> Handle(CustomInvokerPipelineRequest request, CancellationToken cancellationToken) =>
             ValueTask.FromResult("handler:" + request.Value);
     }
 
     private sealed class CustomInvokerStreamHandler : IStreamRequestHandler<CustomInvokerStreamRequest, string>
     {
+        /// <inheritdoc />
         public async IAsyncEnumerable<string> Handle(
             CustomInvokerStreamRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -652,6 +655,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
     private sealed class CustomInvokerPipelineStreamHandler : IStreamRequestHandler<CustomInvokerPipelineStreamRequest, string>
     {
+        /// <inheritdoc />
         public async IAsyncEnumerable<string> Handle(
             CustomInvokerPipelineStreamRequest request,
             [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -664,12 +668,14 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
     private sealed class CustomInvokerNotificationHandler : INotificationHandler<CustomInvokerNotification>
     {
+        /// <inheritdoc />
         public ValueTask Handle(CustomInvokerNotification notification, CancellationToken cancellationToken) =>
             ValueTask.CompletedTask;
     }
 
     private sealed class PrefixPipelineBehavior : IPipelineBehavior<CustomInvokerPipelineRequest, string>
     {
+        /// <inheritdoc />
         public async ValueTask<string> Handle(
             CustomInvokerPipelineRequest message,
             MessageHandlerDelegate<CustomInvokerPipelineRequest, string> next,
@@ -681,6 +687,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
 
     private sealed class PrefixStreamPipelineBehavior : IStreamPipelineBehavior<CustomInvokerPipelineStreamRequest, string>
     {
+        /// <inheritdoc />
         public async IAsyncEnumerable<string> Handle(
             CustomInvokerPipelineStreamRequest message,
             StreamMessageHandlerDelegate<CustomInvokerPipelineStreamRequest, string> next,
@@ -693,6 +700,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         }
     }
 
+    /// <summary>Test registry providing custom invokers for request, stream, and notification fast-path checks.</summary>
     private sealed class CustomInvokerProbeRegistry :
         ICqrsHandlerRegistry,
         ICqrsRequestInvokerProvider,
@@ -702,31 +710,37 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         ICqrsNotificationInvokerProvider,
         IEnumeratesCqrsNotificationInvokerDescriptors
     {
+        /// <summary>Gets the number of direct request custom invoker calls.</summary>
         public static int RequestInvokerCalls
         {
             get; private set;
         }
 
+        /// <summary>Gets the number of pipelined request custom invoker calls.</summary>
         public static int PipelineRequestInvokerCalls
         {
             get; private set;
         }
 
+        /// <summary>Gets the number of direct stream custom invoker calls.</summary>
         public static int StreamInvokerCalls
         {
             get; private set;
         }
 
+        /// <summary>Gets the number of pipelined stream custom invoker calls.</summary>
         public static int PipelineStreamInvokerCalls
         {
             get; private set;
         }
 
+        /// <summary>Gets the number of notification custom invoker calls.</summary>
         public static int NotificationInvokerCalls
         {
             get; private set;
         }
 
+        /// <summary>Resets all custom invoker call counters.</summary>
         public static void Reset()
         {
             RequestInvokerCalls = 0;
@@ -768,6 +782,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             new(typeof(CustomInvokerNotification), NotificationDescriptor),
         ];
 
+        /// <inheritdoc />
         public void Register(IServiceCollection services, ILogger logger)
         {
             services.AddSingleton<IRequestHandler<CustomInvokerRequest, string>, CustomInvokerRequestHandler>();
@@ -777,12 +792,16 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             services.AddSingleton<INotificationHandler<CustomInvokerNotification>, CustomInvokerNotificationHandler>();
         }
 
+        /// <inheritdoc />
         IReadOnlyList<CqrsRequestInvokerDescriptorEntry> IEnumeratesCqrsRequestInvokerDescriptors.GetDescriptors() => RequestEntries;
 
+        /// <inheritdoc />
         IReadOnlyList<CqrsStreamInvokerDescriptorEntry> IEnumeratesCqrsStreamInvokerDescriptors.GetDescriptors() => StreamEntries;
 
+        /// <inheritdoc />
         IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> IEnumeratesCqrsNotificationInvokerDescriptors.GetDescriptors() => NotificationEntries;
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)
         {
             if (requestType == typeof(CustomInvokerRequest) && responseType == typeof(string))
@@ -801,6 +820,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             return false;
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor? descriptor)
         {
             if (requestType == typeof(CustomInvokerStreamRequest) && responseType == typeof(string))
@@ -819,6 +839,7 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             return false;
         }
 
+        /// <inheritdoc />
         public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)
         {
             if (notificationType == typeof(CustomInvokerNotification))
