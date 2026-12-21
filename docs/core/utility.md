@@ -3,7 +3,7 @@ title: "Utilities"
 description: "Standalone formatting, deterministic fixed-timestep simulation clocks, embedded rules, event buffers, deterministic randomness, and grid coordinate helpers."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Grid"]
 host: ".NET 8/9/10"
-key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "NumericDisplayFormatter"]
+key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "FlowFieldWorkspace", "FlatAStarWorkspace", "NumericDisplayFormatter"]
 difficulty: "intermediate"
 ---
 
@@ -19,7 +19,7 @@ Write stateless calculations as plain C# functions, and pass clocks, loaders, an
 | Deterministic fixed-step simulation clock | `FixedTimestepClock` (`GFramework.Core.Time`) | `GeWuYou.GFramework.Gameplay.Timing` (forwarded by `GeWuYou.GFramework.Core`) |
 | Embedded JSON/binary rule assets & event buffers | `EmbeddedRules`, `EventBuffer` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
 | Cross-platform deterministic seeds, PRNG, and shuffle bags | `DeterministicSeed`, `DeterministicRandom`, `ShuffleBag<T>` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
-| Integer grid coordinates, distances, and orthogonal neighbors | `GridPoint` (`GFramework.Gameplay.Grid`) | `GeWuYou.GFramework.Gameplay.Grid` |
+| Integer grid coordinates, flow fields, and zero-allocation A* pathfinding | `GridPoint`, `FlowFieldWorkspace`, `FlatAStarWorkspace` (`GFramework.Gameplay.Grid`) | `GeWuYou.GFramework.Gameplay.Grid` |
 | Localized text tables & deferred messages | [Game Text Localization](./localization.md) | `GeWuYou.GFramework.Core` |
 | Explicit absence or failure values | [Option and Result](./functional.md) | `GeWuYou.GFramework.Core` |
 | Reusable objects or shared assets | [Object Pools](./pool.md) · [Resource Leases](./resource.md) | `GeWuYou.GFramework.Core` |
@@ -142,6 +142,43 @@ origin.WriteNeighbors(neighbors); // (4,4), (2,4), (3,5), (3,3)
 Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[0]}");
 ```
 
+### Flow Fields and Flat A*
+
+`FlowFieldWorkspace` reuses flat buffers for multi-source orthogonal distance fields with optional `activeBounds` clipping, reverse Dial weighted fields (`ComputeWeighted`, paying the destination cell's entry cost when stepping toward a goal so `GetDistance` returns minimum remaining to-goal cost), incremental relaxation (`OpenRegion` / `OpenRegions`, intended for unweighted full-grid distance fields), and optional cached direction baking (`BakeDirections` / `TryGetBakedDirection`).
+
+`FlatAStarWorkspace` uses generation-stamped resets and a 64-bit packed binary min-heap for 4/8-way movement, corner-cutting prevention, integer step-cost multipliers, node evaluation budgets, `activeBounds` clipping, and zero steady-state allocation output into `List<GridPoint>` or `Span<GridPoint>`.
+
+```csharp
+using System;
+using System.Collections.Generic;
+using GFramework.Gameplay.Grid;
+
+var flow = new FlowFieldWorkspace(8, 8);
+GridPoint[] goals = [new(0, 0), new(7, 7)];
+flow.Compute(goals, static (_, _) => true, new GridRect(0, 0, 8, 8));
+flow.OpenRegions([new GridRect(3, 3, 2, 2)], static (_, _) => true); // Unweighted full-grid fields only
+flow.BakeDirections();
+bool hasDir = flow.TryGetBakedDirection(2, 2, out float dx, out float dy);
+
+flow.ComputeWeighted(goals, static (_, _) => true, static (x, y) => x == 4 ? 10 : 1, maxStepCost: 31);
+var weightedDir = flow.GetCellDirection(3, 0);
+
+var astar = new FlatAStarWorkspace(8, 8);
+var path = new List<GridPoint>(32);
+bool found = astar.TryFindPath(
+    new GridPoint(0, 0),
+    new GridPoint(7, 7),
+    static (_, _) => true,
+    path,
+    allowDiagonal: true,
+    preventCornerCutting: true,
+    getStepCost: static (x, y) => x == 4 ? 5 : 1,
+    maxEvaluatedNodes: 256,
+    activeBounds: new GridRect(0, 0, 8, 8));
+
+Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found={found}, Steps={path.Count}");
+```
+
 ## Key API & Contract
 
 | API | Namespace | Responsibility | Threading & Ownership |
@@ -150,6 +187,8 @@ Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[
 | `EmbeddedRules` / `EventBuffer` | `GFramework.Gameplay.Common` | Stateless embedded resource reader and caller-owned list drainer. | `EventBuffer.Drain` requires external synchronization if lists are accessed concurrently. |
 | `DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>` | `GFramework.Gameplay.Common` | Cross-platform deterministic seed derivation, SplitMix64 PRNG, and no-repeat shuffle bag. | Non-cryptographic; `DeterministicRandom` and `ShuffleBag<T>` are stateful and not thread-safe. |
 | `GridPoint` | `GFramework.Gameplay.Grid` | Immutable 2D integer coordinate with checked distance calculations and `WriteNeighbors`. | Pure value type; throws `OverflowException` on `Int32` overflow and `ArgumentException` if `output.Length < 4`. |
+| `FlowFieldWorkspace` | `GFramework.Gameplay.Grid` | Reusable multi-source orthogonal flow field: `Compute` (optional `activeBounds`), `ComputeWeighted`, `OpenRegion`/`OpenRegions` (unweighted full-grid), `BakeDirections`. | Not thread-safe; use one instance per thread or worker. |
+| `FlatAStarWorkspace` | `GFramework.Gameplay.Grid` | Reusable flat-array A* pathfinder with 4/8-way movement, corner cutting, cost multipliers, budgets, bounds, and `List`/`Span` output. | Not thread-safe; zero steady-state heap allocation with pre-sized buffers and non-capturing delegates. |
 | `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | Formats `INumber<T>` values with suffix rules (`NumericSuffixFormatRule.InternationalCompact` by default). | Stateless once constructed; safe for concurrent formatting. |
 
 ## Pitfalls & Best Practices
