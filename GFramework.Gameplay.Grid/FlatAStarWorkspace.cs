@@ -1,0 +1,481 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+
+namespace GFramework.Gameplay.Grid;
+
+/// <summary>
+///     零稳态分配的扁平数组 A* 网格寻路工作区：使用一维数组、代际时间戳重置以及 64 位打包最小二叉堆，
+///     支持 4/8 方向移动、防穿角检测、自定义整数步进代价、节点评估预算与活动矩形裁剪。
+/// </summary>
+/// <remarks>
+///     本类型仅依赖纯 C# 且无反射或动态代码生成，适用于 AOT 运行时。
+///     实例不是线程安全的；并发寻路请为每个线程或工作单元保留独立工作区。
+/// </remarks>
+public sealed class FlatAStarWorkspace
+{
+    /// <summary>正交单步的基础代价缩放值。</summary>
+    public const int StraightCost = 10;
+
+    /// <summary>对角单步的基础代价缩放值。</summary>
+    public const int DiagonalCost = 14;
+
+    private static readonly int[] NeighborDx = [1, -1, 0, 0, 1, 1, -1, -1];
+    private static readonly int[] NeighborDy = [0, 0, 1, -1, 1, -1, 1, -1];
+
+    private readonly int[] _gScore;
+    private readonly int[] _parent;
+    private readonly uint[] _seenGen;
+    private readonly uint[] _closedGen;
+    private ulong[] _heap;
+    private int _heapCount;
+    private uint _generation;
+
+    /// <summary>
+    ///     为给定尺寸的二维网格分配扁平 A* 寻路工作区。
+    /// </summary>
+    /// <param name="width">网格宽度（至少为 1）。</param>
+    /// <param name="height">网格高度（至少为 1）。</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="width" /> 或 <paramref name="height" /> 小于 1 时抛出。</exception>
+    public FlatAStarWorkspace(int width, int height)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+
+        Width = width;
+        Height = height;
+        var total = checked(width * height);
+        _gScore = new int[total];
+        _parent = new int[total];
+        _seenGen = new uint[total];
+        _closedGen = new uint[total];
+        _heap = new ulong[Math.Max(64, total)];
+    }
+
+    /// <summary>获取网格宽度。</summary>
+    public int Width
+    {
+        get;
+    }
+
+    /// <summary>获取网格高度。</summary>
+    public int Height
+    {
+        get;
+    }
+
+    /// <summary>获取最近一次寻路实际弹出并评估的未闭合节点数量。</summary>
+    public int LastEvaluatedNodeCount
+    {
+        get;
+        private set;
+    }
+
+    /// <summary>
+    ///     查找从 <paramref name="start" /> 到 <paramref name="goal" /> 的最短路径并写入调用方列表。
+    ///     当 <paramref name="path" /> 容量充足且委托为非捕获委托时，稳态查询不产生托管堆分配。
+    /// </summary>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goal">终点坐标。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的谓词。</param>
+    /// <param name="path">接收路径结果（包含起点与终点）的调用方列表；每次调用开始时会先清空。</param>
+    /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
+    /// <param name="preventCornerCutting">允许对角移动时，若相邻两个正交格任一不可通行则禁止斜穿。</param>
+    /// <param name="getStepCost">
+    ///     可选的单元代价倍率回调（返回进入目标格的整数倍率，必须 <c>&gt;= 1</c>）。
+    ///     实际边代价为正交 <c>10 * cost</c>、对角 <c>14 * cost</c>；为 <see langword="null" /> 时视为 1。
+    /// </param>
+    /// <param name="maxEvaluatedNodes">最大允许评估节点数；为 0 表示不限制。</param>
+    /// <param name="activeBounds">可选活动矩形范围；未指定时覆盖整张网格。</param>
+    /// <returns>若找到合法路径则返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="path" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxEvaluatedNodes" /> 小于 0，或 <paramref name="getStepCost" /> 返回值小于 1 时抛出。
+    /// </exception>
+#pragma warning disable MA0016 // Concrete List<GridPoint> avoids interface dispatch and enables zero-allocation in-place Reverse().
+    public bool TryFindPath(
+        GridPoint start,
+        GridPoint goal,
+        Func<int, int, bool> isPassable,
+        List<GridPoint> path,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+#pragma warning restore MA0016
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEvaluatedNodes, 0);
+
+        path.Clear();
+        LastEvaluatedNodeCount = 0;
+
+        if (!TryValidateEndpoints(start, goal, isPassable, activeBounds, out var bounds))
+        {
+            return false;
+        }
+
+        if (start == goal)
+        {
+            path.Add(start);
+            return true;
+        }
+
+        if (!SearchCore(start, goal, isPassable, bounds, allowDiagonal, preventCornerCutting, getStepCost, maxEvaluatedNodes))
+        {
+            return false;
+        }
+
+        ReconstructPath(ToIndex(goal), path);
+        return true;
+    }
+
+    /// <summary>
+    ///     查找从 <paramref name="start" /> 到 <paramref name="goal" /> 的最短路径并写入调用方 <see cref="Span{T}" /> 缓冲区。
+    ///     若路径长度超出 <paramref name="buffer" /> 容量，返回 <see langword="false" /> 并将 <paramref name="pathLength" /> 置为 0。
+    /// </summary>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goal">终点坐标。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的谓词。</param>
+    /// <param name="buffer">接收路径结果（包含起点与终点）的目标缓冲区。</param>
+    /// <param name="pathLength">成功时输出写入的坐标数量；失败时为 0。</param>
+    /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
+    /// <param name="preventCornerCutting">允许对角移动时，若相邻两个正交格任一不可通行则禁止斜穿。</param>
+    /// <param name="getStepCost">可选的单元代价倍率回调（返回值必须 <c>&gt;= 1</c>）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许评估节点数；为 0 表示不限制。</param>
+    /// <param name="activeBounds">可选活动矩形范围；未指定时覆盖整张网格。</param>
+    /// <returns>若找到合法路径且缓冲区足以容纳则返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxEvaluatedNodes" /> 小于 0，或 <paramref name="getStepCost" /> 返回值小于 1 时抛出。
+    /// </exception>
+    public bool TryFindPath(
+        GridPoint start,
+        GridPoint goal,
+        Func<int, int, bool> isPassable,
+        Span<GridPoint> buffer,
+        out int pathLength,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEvaluatedNodes, 0);
+
+        pathLength = 0;
+        LastEvaluatedNodeCount = 0;
+
+        if (!TryValidateEndpoints(start, goal, isPassable, activeBounds, out var bounds))
+        {
+            return false;
+        }
+
+        if (start == goal)
+        {
+            if (buffer.IsEmpty)
+            {
+                return false;
+            }
+
+            buffer[0] = start;
+            pathLength = 1;
+            return true;
+        }
+
+        if (!SearchCore(start, goal, isPassable, bounds, allowDiagonal, preventCornerCutting, getStepCost, maxEvaluatedNodes))
+        {
+            return false;
+        }
+
+        return TryReconstructPath(ToIndex(goal), buffer, out pathLength);
+    }
+
+    private bool TryValidateEndpoints(
+        GridPoint start,
+        GridPoint goal,
+        Func<int, int, bool> isPassable,
+        GridRect? activeBounds,
+        out GridRect bounds)
+    {
+        var fullBounds = new GridRect(0, 0, Width, Height);
+        bounds = activeBounds.HasValue ? activeBounds.Value.Intersect(fullBounds) : fullBounds;
+        if (bounds.IsEmpty || !bounds.Contains(start) || !bounds.Contains(goal))
+        {
+            return false;
+        }
+
+        return isPassable(start.X, start.Y) && isPassable(goal.X, goal.Y);
+    }
+
+    private bool SearchCore(
+        GridPoint start,
+        GridPoint goal,
+        Func<int, int, bool> isPassable,
+        GridRect bounds,
+        bool allowDiagonal,
+        bool preventCornerCutting,
+        Func<int, int, int>? getStepCost,
+        int maxEvaluatedNodes)
+    {
+        var gen = NextGeneration();
+        _heapCount = 0;
+
+        var startIdx = ToIndex(start);
+        var goalIdx = ToIndex(goal);
+        var dirCount = allowDiagonal ? 8 : 4;
+
+        _seenGen[startIdx] = gen;
+        _gScore[startIdx] = 0;
+        _parent[startIdx] = -1;
+        HeapPush(ComputeHeuristic(start.X, start.Y, goal.X, goal.Y, allowDiagonal), startIdx);
+
+        while (_heapCount > 0)
+        {
+            var current = HeapPop();
+            if (_closedGen[current] == gen)
+            {
+                continue;
+            }
+
+            _closedGen[current] = gen;
+            LastEvaluatedNodeCount++;
+            if (current == goalIdx)
+            {
+                return true;
+            }
+
+            if (maxEvaluatedNodes > 0 && LastEvaluatedNodeCount >= maxEvaluatedNodes)
+            {
+                return false;
+            }
+
+            ExpandNeighbors(
+                current,
+                goal,
+                isPassable,
+                bounds,
+                dirCount,
+                allowDiagonal,
+                preventCornerCutting,
+                getStepCost,
+                gen);
+        }
+
+        return false;
+    }
+
+    private void ExpandNeighbors(
+        int current,
+        GridPoint goal,
+        Func<int, int, bool> isPassable,
+        GridRect bounds,
+        int dirCount,
+        bool allowDiagonal,
+        bool preventCornerCutting,
+        Func<int, int, int>? getStepCost,
+        uint gen)
+    {
+        var x = current % Width;
+        var y = current / Width;
+        var currentG = _gScore[current];
+        var minX = bounds.X;
+        var minY = bounds.Y;
+        var boundsWidth = (uint)bounds.Width;
+        var boundsHeight = (uint)bounds.Height;
+
+        for (var dir = 0; dir < dirCount; dir++)
+        {
+            var dx = NeighborDx[dir];
+            var dy = NeighborDy[dir];
+            var nx = x + dx;
+            var ny = y + dy;
+            if ((uint)(nx - minX) >= boundsWidth || (uint)(ny - minY) >= boundsHeight)
+            {
+                continue;
+            }
+
+            var nIdx = (ny * Width) + nx;
+            if (_closedGen[nIdx] == gen || !isPassable(nx, ny))
+            {
+                continue;
+            }
+
+            // 防穿角：对角移动前检查两侧正交邻格，避免实体穿过对角墙缝。
+            if (dir >= 4 && preventCornerCutting && (!isPassable(x + dx, y) || !isPassable(x, y + dy)))
+            {
+                continue;
+            }
+
+            var stepCost = ComputeStepCost(dir, nx, ny, getStepCost);
+            var tentativeG = checked(currentG + stepCost);
+            if (_seenGen[nIdx] == gen && tentativeG >= _gScore[nIdx])
+            {
+                continue;
+            }
+
+            _seenGen[nIdx] = gen;
+            _gScore[nIdx] = tentativeG;
+            _parent[nIdx] = current;
+
+            var fScore = checked(tentativeG + ComputeHeuristic(nx, ny, goal.X, goal.Y, allowDiagonal));
+            HeapPush(fScore, nIdx);
+        }
+    }
+
+    private static int ComputeStepCost(int dir, int nx, int ny, Func<int, int, int>? getStepCost)
+    {
+        var baseCost = dir >= 4 ? DiagonalCost : StraightCost;
+        if (getStepCost is null)
+        {
+            return baseCost;
+        }
+
+        var multiplier = getStepCost(nx, ny);
+        if (multiplier < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(getStepCost),
+                multiplier,
+                "Step cost multiplier must be at least 1.");
+        }
+
+        return checked(baseCost * multiplier);
+    }
+
+    private void ReconstructPath(int goalIdx, List<GridPoint> path)
+    {
+        var current = goalIdx;
+        while (current != -1)
+        {
+            path.Add(new GridPoint(current % Width, current / Width));
+            current = _parent[current];
+        }
+
+        path.Reverse();
+    }
+
+    private bool TryReconstructPath(int goalIdx, Span<GridPoint> buffer, out int pathLength)
+    {
+        var length = 0;
+        var current = goalIdx;
+        while (current != -1)
+        {
+            length++;
+            current = _parent[current];
+        }
+
+        if (length > buffer.Length)
+        {
+            pathLength = 0;
+            return false;
+        }
+
+        current = goalIdx;
+        for (var i = length - 1; i >= 0; i--)
+        {
+            buffer[i] = new GridPoint(current % Width, current / Width);
+            current = _parent[current];
+        }
+
+        pathLength = length;
+        return true;
+    }
+
+    private uint NextGeneration()
+    {
+        var next = unchecked(_generation + 1);
+        if (next == 0)
+        {
+            Array.Clear(_seenGen);
+            Array.Clear(_closedGen);
+            next = 1;
+        }
+
+        _generation = next;
+        return next;
+    }
+
+    private int ToIndex(GridPoint point) => (point.Y * Width) + point.X;
+
+    private static int ComputeHeuristic(int x, int y, int goalX, int goalY, bool allowDiagonal)
+    {
+        var dx = Math.Abs(x - goalX);
+        var dy = Math.Abs(y - goalY);
+        if (!allowDiagonal)
+        {
+            return checked(StraightCost * (dx + dy));
+        }
+
+        var minDelta = dx < dy ? dx : dy;
+        return checked((StraightCost * (dx + dy)) + ((DiagonalCost - (2 * StraightCost)) * minDelta));
+    }
+
+    private void HeapPush(int fScore, int cellIndex)
+    {
+        if (_heapCount == _heap.Length)
+        {
+            Array.Resize(ref _heap, checked(_heap.Length * 2));
+        }
+
+        // 高 32 位存 fScore，低 32 位存单元索引；无符号整数比较即可保持最小堆序且零装箱。
+        var entry = ((ulong)(uint)fScore << 32) | (uint)cellIndex;
+        var child = _heapCount++;
+        while (child > 0)
+        {
+            var parent = (child - 1) >> 1;
+            var parentEntry = _heap[parent];
+            if (parentEntry <= entry)
+            {
+                break;
+            }
+
+            _heap[child] = parentEntry;
+            child = parent;
+        }
+
+        _heap[child] = entry;
+    }
+
+    private int HeapPop()
+    {
+        var result = (int)(_heap[0] & 0xFFFFFFFFUL);
+        var last = _heap[--_heapCount];
+        if (_heapCount == 0)
+        {
+            return result;
+        }
+
+        var parent = 0;
+        var half = _heapCount >> 1;
+        while (parent < half)
+        {
+            var left = (parent << 1) + 1;
+            var smallest = left;
+            var smallestEntry = _heap[left];
+
+            var right = left + 1;
+            if (right < _heapCount && _heap[right] < smallestEntry)
+            {
+                smallest = right;
+                smallestEntry = _heap[right];
+            }
+
+            if (last <= smallestEntry)
+            {
+                break;
+            }
+
+            _heap[parent] = smallestEntry;
+            parent = smallest;
+        }
+
+        _heap[parent] = last;
+        return result;
+    }
+}
