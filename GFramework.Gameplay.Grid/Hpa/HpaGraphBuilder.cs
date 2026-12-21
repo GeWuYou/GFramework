@@ -123,6 +123,9 @@ internal sealed class HpaGraphBuilder
     /// <param name="getCost">可选代价回调（仅在可通行格上调用；返回值 0 会被视为阻挡）。</param>
     public void LoadPassability(Func<int, int, bool> isPassable, Func<int, int, byte>? getCost)
     {
+        // 在首次写入前先全量标脏，确保回调中途抛异常时不会出现已改代价但脏计数仍为 0 的不一致状态。
+        MarkAllDirty();
+
         for (var y = 0; y < _height; y++)
         {
             var rowOffset = y * _width;
@@ -133,8 +136,6 @@ internal sealed class HpaGraphBuilder
                     : (byte)0;
             }
         }
-
-        MarkAllDirty();
     }
 
     /// <summary>

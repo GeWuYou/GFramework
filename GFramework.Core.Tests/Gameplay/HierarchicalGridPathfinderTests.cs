@@ -122,7 +122,7 @@ public sealed class HierarchicalGridPathfinderTests
         var path = new List<GridPoint> { new(9, 9) };
         Span<GridPoint> emptySpan = [];
         Span<GridPoint> tooSmallSpan = stackalloc GridPoint[2];
-        Span<GridPoint> exactSpan = stackalloc GridPoint[16];
+        Span<GridPoint> exactSpan = stackalloc GridPoint[14];
 
         var sameOk = hpa.TryFindPath(new GridPoint(1, 1), new GridPoint(1, 1), ws, path);
         var sameList = path.ToArray();
@@ -409,6 +409,93 @@ public sealed class HierarchicalGridPathfinderTests
         });
 
         Assert.That(mismatches, Is.Zero);
+    }
+
+    /// <summary>验证 LoadPassability 回调中途抛异常后所有簇均已标脏，且后续 RebuildDirtyClusters 全量重建。</summary>
+    [Test]
+    public void LoadPassability_WhenCallbackThrowsMidway_Should_MarkAllClustersDirty()
+    {
+        var hpa = new HierarchicalGridPathfinder(16, 16, clusterSize: 8);
+        hpa.Build();
+        Assert.That(hpa.DirtyClusterCount, Is.Zero);
+
+        var calls = 0;
+        Assert.Throws<InvalidOperationException>(() =>
+            hpa.LoadPassability((x, y) =>
+            {
+                calls++;
+                if (calls == 10)
+                {
+                    throw new InvalidOperationException("Simulated callback failure.");
+                }
+
+                return (x + y) % 2 == 0;
+            }));
+
+        Assert.That(hpa.DirtyClusterCount, Is.EqualTo(hpa.ClusterColumns * hpa.ClusterRows));
+        var rebuilt = hpa.RebuildDirtyClusters();
+        Assert.That(rebuilt, Is.EqualTo(hpa.ClusterColumns * hpa.ClusterRows));
+        Assert.That(hpa.DirtyClusterCount, Is.Zero);
+    }
+
+    /// <summary>验证 maxEntranceWidth 为 int.MaxValue 时不会发生整数溢出并能正常建图寻路。</summary>
+    [Test]
+    public void BuildAndQuery_WithIntMaxEntranceWidth_Should_SucceedWithoutOverflow()
+    {
+        var hpa = new HierarchicalGridPathfinder(8, 8, clusterSize: 4, maxEntranceWidth: int.MaxValue);
+        hpa.Build();
+        var ws = hpa.CreateQueryWorkspace();
+        var path = new List<GridPoint>();
+
+        var found = hpa.TryFindPath(new GridPoint(0, 0), new GridPoint(7, 7), ws, path);
+        Assert.Multiple(() =>
+        {
+            Assert.That(found, Is.True);
+            AssertValidPath(path, new GridPoint(0, 0), new GridPoint(7, 7), ExtractCosts(hpa), 8, 8);
+        });
+    }
+
+    /// <summary>验证 LoadCosts、LoadPassability 及全部查询重载的非法参数拒绝契约。</summary>
+    [Test]
+    public void PublicApi_InvalidArguments_Should_ThrowExpectedExceptions()
+    {
+        var hpa = new HierarchicalGridPathfinder(8, 8, clusterSize: 4);
+        hpa.Build();
+        var ws = hpa.CreateQueryWorkspace();
+        var wrongSizeWs = new HierarchicalGridPathfinder(12, 8, clusterSize: 4).CreateQueryWorkspace();
+        var wrongClusterWs = new HierarchicalGridPathfinder(8, 8, clusterSize: 8).CreateQueryWorkspace();
+        var path = new List<GridPoint>();
+        var spanBuf = new GridPoint[16];
+        var start = new GridPoint(0, 0);
+        var goal = new GridPoint(7, 7);
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentException>(() => hpa.LoadCosts([]));
+            Assert.Throws<ArgumentException>(() => hpa.LoadCosts(new byte[63]));
+            Assert.Throws<ArgumentException>(() => hpa.LoadCosts(new byte[65]));
+            Assert.Throws<ArgumentNullException>(() => hpa.LoadPassability(null!));
+
+            Assert.Throws<ArgumentNullException>(() => hpa.TryFindPath(start, goal, null!, path));
+            Assert.Throws<ArgumentNullException>(() => hpa.TryFindPath(start, goal, ws, null!));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hpa.TryFindPath(start, goal, ws, path, maxAbstractNodes: 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hpa.TryFindPath(start, goal, ws, path, maxAbstractNodes: -1));
+            Assert.Throws<ArgumentException>(() => hpa.TryFindPath(start, goal, wrongSizeWs, path));
+            Assert.Throws<ArgumentException>(() => hpa.TryFindPath(start, goal, wrongClusterWs, path));
+
+            Assert.Throws<ArgumentNullException>(() => hpa.TryFindPath(start, goal, null!, spanBuf, out _));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hpa.TryFindPath(start, goal, ws, spanBuf, out _, maxAbstractNodes: 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hpa.TryFindPath(start, goal, ws, spanBuf, out _, maxAbstractNodes: -1));
+            Assert.Throws<ArgumentException>(() => hpa.TryFindPath(start, goal, wrongSizeWs, spanBuf, out _));
+            Assert.Throws<ArgumentException>(() => hpa.TryFindPath(start, goal, wrongClusterWs, spanBuf, out _));
+
+            Assert.Throws<ArgumentNullException>(() => hpa.TryFindAbstractPath(start, goal, null!, path));
+            Assert.Throws<ArgumentNullException>(() => hpa.TryFindAbstractPath(start, goal, ws, null!));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hpa.TryFindAbstractPath(start, goal, ws, path, maxAbstractNodes: 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => hpa.TryFindAbstractPath(start, goal, ws, path, maxAbstractNodes: -1));
+            Assert.Throws<ArgumentException>(() => hpa.TryFindAbstractPath(start, goal, wrongSizeWs, path));
+            Assert.Throws<ArgumentException>(() => hpa.TryFindAbstractPath(start, goal, wrongClusterWs, path));
+        });
     }
 
     /// <summary>在 512×512 障碍加权图上对比 HPA* 与 FlatAStarWorkspace 的合法性、代价偏差与耗时。</summary>

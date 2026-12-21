@@ -144,7 +144,8 @@ internal static class HpaBorderPortalExtractor
         var segStart = runStart;
         while (segStart <= runEnd)
         {
-            var segEnd = Math.Min(segStart + maxEntranceWidth - 1, runEnd);
+            // 先按剩余区段长度限幅再相加，防止 maxEntranceWidth == int.MaxValue 时发生整数溢出。
+            var segEnd = segStart + Math.Min(maxEntranceWidth, runEnd - segStart + 1) - 1;
             var bestPos = SelectBestPortalPosition(costs, width, fixedA, fixedB, isVertical, segStart, segEnd);
 
             if (isVertical)

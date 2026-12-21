@@ -186,16 +186,24 @@ internal sealed class HpaPathRefiner
         var localGoal = new GridPoint(toWorld.X - rect.X, toWorld.Y - rect.Y);
         var localBounds = new GridRect(0, 0, rect.Width, rect.Height);
 
-        return _localAStar.TryFindPath(
-            localStart,
-            localGoal,
-            _localIsPassable,
-            _localSegmentPath,
-            allowDiagonal: false,
-            preventCornerCutting: true,
-            getStepCost: _localGetStepCost,
-            maxEvaluatedNodes: 0,
-            activeBounds: localBounds);
+        try
+        {
+            return _localAStar.TryFindPath(
+                localStart,
+                localGoal,
+                _localIsPassable,
+                _localSegmentPath,
+                allowDiagonal: false,
+                preventCornerCutting: true,
+                getStepCost: _localGetStepCost,
+                maxEvaluatedNodes: 0,
+                activeBounds: localBounds);
+        }
+        finally
+        {
+            // 查询结束后立即释放对代价快照数组的引用，避免空闲工作区钉住旧版地图内存。
+            _currentCosts = null;
+        }
     }
 
     private bool IsLocalCellPassable(int lx, int ly)
