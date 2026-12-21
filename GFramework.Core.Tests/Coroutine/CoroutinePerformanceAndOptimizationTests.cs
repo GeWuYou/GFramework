@@ -489,4 +489,65 @@ public sealed class CoroutinePerformanceAndOptimizationTests
         Assert.Throws<ArgumentNullException>(() => _ = scheduler.WaitUntilAsync(null!));
         Assert.Throws<InvalidOperationException>(() => _ = scheduler.WaitNextFrameAsync(CoroutineExecutionStage.FixedUpdate));
     }
+
+    /// <summary>验证循环让出立即完成子协程的父协程每帧仅推进一次，不会在单次 Update 中陷入死循环或 OOM。</summary>
+    [Test]
+    public void InfiniteLoop_WaitForCoroutine_EmptyChild_Should_Advance_Once_Per_Tick()
+    {
+        var time = new FakeTimeSource();
+        using var scheduler = new CoroutineScheduler(time);
+        var iterations = 0;
+
+        IEnumerator<IYieldInstruction> Parent()
+        {
+            while (true)
+            {
+                iterations++;
+                yield return new WaitForCoroutine(EmptyChild());
+            }
+        }
+
+        static IEnumerator<IYieldInstruction> EmptyChild()
+        {
+            yield break;
+        }
+
+        var handle = scheduler.Run(Parent());
+        Assert.That(iterations, Is.EqualTo(1));
+
+        for (var tick = 2; tick <= 5; tick++)
+        {
+            time.Advance(0.016);
+            scheduler.Update();
+            Assert.That(iterations, Is.EqualTo(tick));
+            Assert.That(scheduler.IsCoroutineAlive(handle), Is.True);
+        }
+
+        Assert.That(scheduler.Kill(handle), Is.True);
+        Assert.That(scheduler.ActiveCoroutineCount, Is.Zero);
+    }
+
+    /// <summary>验证在 Pending 状态或使用过期令牌调用 <see cref="ValueTask" /> 结果读取会抛出异常且不破坏池化等待器。</summary>
+    [Test]
+    public void PooledFrameValueTaskSource_StaleToken_And_PendingGetResult_Should_Throw_Without_Corrupting_Pool()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource());
+
+        var first = scheduler.WaitNextFrameAsync();
+        // 在仍为 Pending 时错误读取结果，不得重置或回收正在等待的实例。
+        Assert.Throws<InvalidOperationException>(() => first.GetAwaiter().GetResult());
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        Assert.That(first.IsCompletedSuccessfully, Is.True);
+        first.GetAwaiter().GetResult();
+
+        // 已消费并回池后再次读取旧 ValueTask，不得再次入池或损坏新借出的等待器。
+        var second = scheduler.WaitNextFrameAsync();
+        Assert.Throws<InvalidOperationException>(() => first.GetAwaiter().GetResult());
+        Assert.That(second.IsCompleted, Is.False);
+
+        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        Assert.That(second.IsCompletedSuccessfully, Is.True);
+        second.GetAwaiter().GetResult();
+    }
 }

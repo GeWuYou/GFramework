@@ -333,7 +333,7 @@ public sealed partial class CoroutineScheduler
             {
                 waiter.ParkedOnWaiter = false;
                 _queues[(int)waiter.Stage, (int)waiter.Priority].AddLast(waiter);
-                if (_inUpdateLoop && waiter.Stage == _currentUpdateStage)
+                if (_inUpdateLoop && waiter.Stage == _currentUpdateStage && waiter.LastAdvancedTickId != _updateTickId)
                 {
                     _wokenWaiters.Add(waiter.Handle);
                 }

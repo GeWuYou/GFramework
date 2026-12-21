@@ -32,6 +32,7 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
 
     private ManualResetValueTaskSourceCore<bool> _core;
     private CoroutineScheduler? _owner;
+    private int _returnedToPool;
 
     /// <summary>获取或设置侵入式等待队列的前驱指针。</summary>
     internal PooledFrameValueTaskSource? Prev;
@@ -121,6 +122,7 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
         CancellationToken = cancellationToken;
         Completed = false;
         Detached = false;
+        _returnedToPool = 0;
         Generation = unchecked(Generation + 1);
         if (Generation == 0)
         {
@@ -190,6 +192,14 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
     /// <inheritdoc />
     public void GetResult(short token)
     {
+        // Only reset and recycle after a valid terminal consumption.
+        // Calling GetResult with a stale/mismatched token or while Pending must fail without touching live/pooled state.
+        if (token != _core.Version || _core.GetStatus(token) == ValueTaskSourceStatus.Pending)
+        {
+            _ = _core.GetResult(token);
+            return;
+        }
+
         var owner = _owner;
         try
         {
@@ -197,8 +207,11 @@ internal sealed class PooledFrameValueTaskSource : IValueTaskSource
         }
         finally
         {
-            ResetForPool();
-            owner?.ReturnAsyncWaiter(this);
+            if (Interlocked.Exchange(ref _returnedToPool, 1) == 0)
+            {
+                ResetForPool();
+                owner?.ReturnAsyncWaiter(this);
+            }
         }
     }
 

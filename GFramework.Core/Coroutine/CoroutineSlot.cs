@@ -8,8 +8,6 @@ namespace GFramework.Core.Coroutine;
 /// <summary>One live generation; detached from indexes before user cleanup executes and recycled through a bounded pool.</summary>
 internal sealed class CoroutineSlot
 {
-    private const int RetainedHashSetCapacityLimit = 64;
-
     /// <summary>The identity checked after callbacks and snapshot traversal.</summary>
     internal CoroutineHandle Handle;
     /// <summary>The owned iterator, released exactly once.</summary>
@@ -44,6 +42,8 @@ internal sealed class CoroutineSlot
     internal bool InActiveQueue;
     /// <summary>Whether this slot is currently parked on a live coroutine wait target instead of sitting in an active queue.</summary>
     internal bool ParkedOnWaiter;
+    /// <summary>The scheduler update tick during which this slot was last advanced, preventing unbounded same-tick re-entry.</summary>
+    internal ulong LastAdvancedTickId;
     /// <summary>Monotonic token invalidated whenever a parked timer is suspended, cancelled, or woken.</summary>
     internal int TimerVersion;
     /// <summary>Whether this slot owns a parked timer wait (either scheduled in a heap or suspended while paused).</summary>
@@ -110,6 +110,7 @@ internal sealed class CoroutineSlot
         Next = null;
         InActiveQueue = false;
         ParkedOnWaiter = false;
+        LastAdvancedTickId = 0;
         TimerVersion = unchecked(TimerVersion + 1);
         HasParkedTimer = false;
         TimerSuspended = false;
@@ -137,30 +138,10 @@ internal sealed class CoroutineSlot
 
     private void ResetCollections()
     {
-        if (Children is { } children)
-        {
-            if (children.Count > RetainedHashSetCapacityLimit)
-            {
-                Children = null;
-            }
-            else
-            {
-                children.Clear();
-            }
-        }
-
-        if (Waiters is { } waiters)
-        {
-            if (waiters.Count > RetainedHashSetCapacityLimit)
-            {
-                Waiters = null;
-            }
-            else
-            {
-                waiters.Clear();
-            }
-        }
-
+        // Both sets store CoroutineHandle value types (no managed references) and are empty after finalization;
+        // clearing preserves small allocations across pooled reuse for nested coroutines.
+        Children?.Clear();
+        Waiters?.Clear();
         AdditionalCancellationRegistrations = null;
         AdditionalCancellationTokens = null;
     }

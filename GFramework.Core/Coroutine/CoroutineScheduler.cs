@@ -53,6 +53,8 @@ public sealed partial class CoroutineScheduler : IDisposable
     private bool _updating;
     private bool _inUpdateLoop;
     private CoroutineExecutionStage _currentUpdateStage;
+    private ulong _updateTickId;
+    private Stack<CoroutineHandle>? _pauseTraversalStack;
     private bool _prewarming;
     private bool _clearing;
     private int _executingCount;

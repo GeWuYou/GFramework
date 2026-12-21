@@ -29,7 +29,8 @@ internal sealed class PooledSignalValueTaskSource : IValueTaskSource<Variant[]>
     private Callable _callable;
     private int _ownerThreadId;
     private int _completed;
-    private bool _canRecycle;
+    private volatile bool _canRecycle;
+    private int _returnedToPool;
     private CancellationTokenRegistration _cancelRegistration;
     private CancellationTokenRegistration _exitRegistration;
 
@@ -68,50 +69,58 @@ internal sealed class PooledSignalValueTaskSource : IValueTaskSource<Variant[]>
         CancellationToken cancellationToken,
         CancellationToken treeExitToken)
     {
-        _core.RunContinuationsAsynchronously = false;
+        // Schedule continuations asynchronously so off-thread cancellation never runs user continuations inline on the cancelling thread.
+        _core.RunContinuationsAsynchronously = true;
         _target = target;
         _signal = signal;
         _ownerThreadId = System.Environment.CurrentManagedThreadId;
         _completed = 0;
         _canRecycle = true;
+        _returnedToPool = 0;
         _callable = CreateCallable(arity);
 
         var error = target.Connect(signal, _callable, (uint)GodotObject.ConnectFlags.OneShot);
         if (error != Error.Ok)
         {
-            ResetForPool();
-            ReturnIfAllowed(this);
+            if (Interlocked.Exchange(ref _returnedToPool, 1) == 0)
+            {
+                ResetForPool();
+                ReturnIfAllowed(this);
+            }
             return error;
         }
 
-        if (cancellationToken.CanBeCanceled)
-        {
-            _cancelRegistration = cancellationToken.Register(
-                static state =>
-                {
-                    var pair = (CancelState)state!;
-                    pair.Source.CancelFromToken(pair.Token);
-                },
-                new CancelState(this, cancellationToken));
-        }
-
-        if (treeExitToken.CanBeCanceled)
-        {
-            _exitRegistration = treeExitToken.Register(
-                static state =>
-                {
-                    var pair = (CancelState)state!;
-                    pair.Source.CancelFromToken(pair.Token);
-                },
-                new CancelState(this, treeExitToken));
-        }
-
+        RegisterCancellationTokens(cancellationToken, treeExitToken);
         return Error.Ok;
+    }
+
+    /// <summary>
+    ///     仅用于无原生引擎环境的单元测试，初始化受管状态与取消令牌监听。
+    /// </summary>
+    /// <param name="cancellationToken">可选外部取消令牌。</param>
+    /// <param name="treeExitToken">可选离树取消令牌。</param>
+    internal void BeginManagedWaitForTests(
+        CancellationToken cancellationToken = default,
+        CancellationToken treeExitToken = default)
+    {
+        _core.RunContinuationsAsynchronously = true;
+        _ownerThreadId = System.Environment.CurrentManagedThreadId;
+        _completed = 0;
+        _canRecycle = true;
+        _returnedToPool = 0;
+        RegisterCancellationTokens(cancellationToken, treeExitToken);
     }
 
     /// <inheritdoc />
     public Variant[] GetResult(short token)
     {
+        // Only reset and recycle after a valid terminal consumption.
+        // Calling GetResult with a stale/mismatched token or while Pending must fail without touching live/pooled state.
+        if (token != _core.Version || _core.GetStatus(token) == ValueTaskSourceStatus.Pending)
+        {
+            return _core.GetResult(token);
+        }
+
         var recycle = _canRecycle;
         try
         {
@@ -119,9 +128,10 @@ internal sealed class PooledSignalValueTaskSource : IValueTaskSource<Variant[]>
         }
         finally
         {
-            ResetForPool();
-            if (recycle)
+            // When off-thread cancellation left a one-shot Callable connected, keep _completed == 1 and skip recycling.
+            if (recycle && Interlocked.Exchange(ref _returnedToPool, 1) == 0)
             {
+                ResetForPool();
                 ReturnIfAllowed(this);
             }
         }
@@ -145,7 +155,11 @@ internal sealed class PooledSignalValueTaskSource : IValueTaskSource<Variant[]>
         Interlocked.Decrement(ref _poolCount);
     }
 
-    private void CompleteSignal(Variant[] args)
+    /// <summary>
+    ///     完成一次信号触发；仅第一个到达的终态会交付给 <see cref="_core" />。
+    /// </summary>
+    /// <param name="args">信号携带的参数数组。</param>
+    internal void CompleteSignal(Variant[] args)
     {
         if (Interlocked.CompareExchange(ref _completed, 1, 0) != 0)
         {
@@ -191,6 +205,36 @@ internal sealed class PooledSignalValueTaskSource : IValueTaskSource<Variant[]>
         _core.SetException(token.CanBeCanceled
             ? new OperationCanceledException(token)
             : new OperationCanceledException("Signal wait was cancelled."));
+    }
+
+    private void RegisterCancellationTokens(CancellationToken cancellationToken, CancellationToken treeExitToken)
+    {
+        if (cancellationToken.CanBeCanceled)
+        {
+            _cancelRegistration = cancellationToken.Register(
+                static state =>
+                {
+                    var pair = (CancelState)state!;
+                    pair.Source.CancelFromToken(pair.Token);
+                },
+                new CancelState(this, cancellationToken));
+        }
+
+        if (treeExitToken.CanBeCanceled && Volatile.Read(ref _completed) == 0)
+        {
+            _exitRegistration = treeExitToken.Register(
+                static state =>
+                {
+                    var pair = (CancelState)state!;
+                    pair.Source.CancelFromToken(pair.Token);
+                },
+                new CancelState(this, treeExitToken));
+        }
+
+        if (Volatile.Read(ref _completed) != 0)
+        {
+            DisposeRegistrations();
+        }
     }
 
     private void DisposeRegistrations()

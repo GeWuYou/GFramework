@@ -93,6 +93,12 @@ public sealed partial class CoroutineScheduler
             }
         }
 
+        _updateTickId = unchecked(_updateTickId + 1);
+        if (_updateTickId == 0)
+        {
+            _updateTickId = 1;
+        }
+
         _currentUpdateStage = stage;
         _wokenWaiters.Clear();
         _inUpdateLoop = true;
@@ -113,11 +119,12 @@ public sealed partial class CoroutineScheduler
     private void AdvanceHandleIfRunnable(CoroutineHandle handle, CoroutineExecutionStage stage, bool isPaused)
     {
         if (!TryGetSlot(handle, out var slot) || slot.Stage != stage || IsPaused(slot)
-            || (isPaused && !slot.IgnorePause))
+            || (isPaused && !slot.IgnorePause) || slot.LastAdvancedTickId == _updateTickId)
         {
             return;
         }
 
+        slot.LastAdvancedTickId = _updateTickId;
         AdvanceSlot(slot, initial: false);
     }
 
@@ -687,22 +694,35 @@ public sealed partial class CoroutineScheduler
             return;
         }
 
-        var stack = new Stack<CoroutineHandle>(root.Children);
-        while (stack.TryPop(out var handle))
+        var stack = _pauseTraversalStack ??= new Stack<CoroutineHandle>();
+        stack.Clear();
+        foreach (var child in root.Children)
         {
-            if (!TryGetSlot(handle, out var descendant))
-            {
-                continue;
-            }
+            stack.Push(child);
+        }
 
-            SuspendSingleTimer(descendant);
-            if (descendant.Children is { Count: > 0 } children)
+        try
+        {
+            while (stack.TryPop(out var handle))
             {
-                foreach (var child in children)
+                if (!TryGetSlot(handle, out var descendant))
                 {
-                    stack.Push(child);
+                    continue;
+                }
+
+                SuspendSingleTimer(descendant);
+                if (descendant.Children is { Count: > 0 } children)
+                {
+                    foreach (var child in children)
+                    {
+                        stack.Push(child);
+                    }
                 }
             }
+        }
+        finally
+        {
+            stack.Clear();
         }
     }
 
@@ -732,22 +752,35 @@ public sealed partial class CoroutineScheduler
             return;
         }
 
-        var stack = new Stack<CoroutineHandle>(root.Children);
-        while (stack.TryPop(out var handle))
+        var stack = _pauseTraversalStack ??= new Stack<CoroutineHandle>();
+        stack.Clear();
+        foreach (var child in root.Children)
         {
-            if (!TryGetSlot(handle, out var descendant) || descendant.Paused)
-            {
-                continue;
-            }
+            stack.Push(child);
+        }
 
-            ResumeSingleTimer(descendant);
-            if (descendant.Children is { Count: > 0 } children)
+        try
+        {
+            while (stack.TryPop(out var handle))
             {
-                foreach (var child in children)
+                if (!TryGetSlot(handle, out var descendant) || descendant.Paused)
                 {
-                    stack.Push(child);
+                    continue;
+                }
+
+                ResumeSingleTimer(descendant);
+                if (descendant.Children is { Count: > 0 } children)
+                {
+                    foreach (var child in children)
+                    {
+                        stack.Push(child);
+                    }
                 }
             }
+        }
+        finally
+        {
+            stack.Clear();
         }
     }
 
