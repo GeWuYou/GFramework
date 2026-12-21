@@ -339,7 +339,7 @@ public sealed class FlatAStarAndFlowFieldTests
         Assert.Multiple(() =>
         {
             Assert.That(found, Is.True);
-            Assert.That(path.Any(static p => p.Y == 1 && p.X is >= 1 and <= 3), Is.False);
+            Assert.That(path.Exists(static p => p.Y == 1 && p.X is >= 1 and <= 3), Is.False);
             Assert.That(path[0], Is.EqualTo(new GridPoint(0, 1)));
             Assert.That(path[^1], Is.EqualTo(new GridPoint(4, 1)));
         });

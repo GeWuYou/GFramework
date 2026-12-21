@@ -666,7 +666,7 @@ public sealed class FlowFieldWorkspace
                 throw new ArgumentOutOfRangeException(
                     nameof(getStepCost),
                     entryCost,
-                    $"Step cost must be between 1 and {maxStepCost}.");
+                    $"Step cost must be between 1 and {maxStepCost.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
             }
 
             _cellEntryCosts![index] = entryCost;
