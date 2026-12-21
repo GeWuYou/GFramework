@@ -162,7 +162,8 @@ internal sealed partial class CqrsDispatcher
         Type handlerType,
         Type behaviorType,
         Type requestType,
-        StreamInvoker<TResponse> streamInvoker)
+        StreamInvoker<TResponse> streamInvoker,
+        bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 stream pipeline executor 形状，缓存项只保存委托与数量信息，
         // 不会跨建流缓存 handler 或 behavior 实例。若不同请求持续出现新的行为数量组合，字典会随之增长。
@@ -188,6 +189,11 @@ internal sealed partial class CqrsDispatcher
         ///     获取执行流式请求处理器的调用委托。
         /// </summary>
         public StreamInvoker<TResponse> StreamInvoker { get; } = streamInvoker;
+
+        /// <summary>
+        ///     指示该绑定是否来自显式注册的 generated stream invoker 描述符。
+        /// </summary>
+        public bool HasGeneratedInvoker { get; } = hasGeneratedInvoker;
 
         /// <summary>
         ///     获取指定行为数量对应的 stream pipeline executor。
@@ -221,7 +227,8 @@ internal sealed partial class CqrsDispatcher
         Type handlerType,
         Type behaviorType,
         RequestInvoker<TResponse> requestInvoker,
-        Type requestType)
+        Type requestType,
+        bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 pipeline executor 形状，GetPipelineExecutor 通过 ConcurrentDictionary
         // 的 GetOrAdd 支持并发读写。缓存项只保存委托形状，不保留 handler/behavior 实例；若行为数量组合持续增长，
@@ -248,6 +255,11 @@ internal sealed partial class CqrsDispatcher
         ///     获取直接调用请求处理器的强类型委托。
         /// </summary>
         public RequestInvoker<TResponse> RequestInvoker { get; } = requestInvoker;
+
+        /// <summary>
+        ///     指示该绑定是否来自显式注册的 generated request invoker 描述符。
+        /// </summary>
+        public bool HasGeneratedInvoker { get; } = hasGeneratedInvoker;
 
         /// <summary>
         ///     获取指定行为数量对应的 pipeline executor。
@@ -334,6 +346,24 @@ internal sealed partial class CqrsDispatcher
         Type HandlerType,
         MethodInfo InvokerMethod,
         Delegate? Invoker);
+
+    /// <summary>
+    ///     记录 registrar 写入的 generated notification invoker 元数据。
+    /// </summary>
+    /// <param name="HandlerType">通知处理器在容器中的服务类型。</param>
+    /// <param name="InvokerMethod">执行通知处理器的开放静态方法。</param>
+    /// <param name="Invoker">Compiled generated delegate; null only for explicit runtime reflection metadata.</param>
+    private sealed record GeneratedNotificationInvokerMetadata(
+        Type HandlerType,
+        MethodInfo InvokerMethod,
+        Delegate? Invoker);
+
+    /// <summary>
+    ///     保存 provider 返回的通知处理器服务类型与强类型 notification invoker。
+    /// </summary>
+    private readonly record struct NotificationInvokerDescriptor(
+        Type HandlerType,
+        NotificationInvoker Invoker);
 
     /// <summary>
     ///     保存 provider 返回的请求处理器服务类型与强类型 request invoker。

@@ -101,12 +101,11 @@ public class StreamPipelineBenchmarks
         _baselineHandler = new BenchmarkStreamHandler();
         _container = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
         {
+            container.Services.AddCqrsRuntime(BenchmarkLogging.CreateLogger(nameof(StreamPipelineBenchmarks)));
             BenchmarkHostFactory.RegisterGeneratedBenchmarkRegistry<GeneratedStreamPipelineBenchmarkRegistry>(container);
             RegisterGFrameworkPipelineBehaviors(container, PipelineCount);
         });
-        _runtime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
-            _container,
-            BenchmarkLogging.CreateLogger(nameof(StreamPipelineBenchmarks)));
+        _runtime = _container.GetRequired<ICqrsRuntime>();
 
         _serviceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             services =>
@@ -191,13 +190,13 @@ public class StreamPipelineBenchmarks
             case 0:
                 return;
             case 1:
-                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior1>();
+                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior1>(ServiceLifetime.Singleton);
                 return;
             case 4:
-                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior1>();
-                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior2>();
-                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior3>();
-                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior4>();
+                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior1>(ServiceLifetime.Singleton);
+                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior2>(ServiceLifetime.Singleton);
+                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior3>(ServiceLifetime.Singleton);
+                container.Services.AddCqrsStreamPipelineBehavior<BenchmarkStreamPipelineBehavior4>(ServiceLifetime.Singleton);
                 return;
             default:
                 throw new ArgumentOutOfRangeException(nameof(pipelineCount), pipelineCount,

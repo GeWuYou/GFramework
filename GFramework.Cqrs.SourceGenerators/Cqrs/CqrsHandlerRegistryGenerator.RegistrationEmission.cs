@@ -12,14 +12,17 @@ public sealed partial class CqrsHandlerRegistryGenerator
 {
     private static void AppendDirectRegistrations(
         StringBuilder builder,
-        ImplementationRegistrationSpec registration)
+        ImplementationRegistrationSpec registration,
+        int assemblyHandlerLifetime)
     {
+        var lifetime = registration.ExplicitLifetime ?? assemblyHandlerLifetime;
         foreach (var directRegistration in registration.DirectRegistrations)
         {
             AppendServiceRegistration(
                 builder,
                 $"typeof({directRegistration.HandlerInterfaceDisplayName})",
                 $"typeof({directRegistration.ImplementationTypeDisplayName})",
+                lifetime,
                 "        ");
             AppendRegistrationLog(
                 builder,
@@ -30,20 +33,25 @@ public sealed partial class CqrsHandlerRegistryGenerator
     }
 
     /// <summary>
-    ///     发射 <c>AddTransient</c> 调用，调用方负责传入已经按当前分支解析好的 service 和 implementation 表达式。
+    ///     发射 <c>AddTransient</c> / <c>AddScoped</c> / <c>AddSingleton</c> 调用，调用方负责传入已经按当前分支解析好的 service 和 implementation 表达式。
     /// </summary>
-    /// <param name="builder">生成源码构造器。</param>
-    /// <param name="serviceTypeExpression">生成代码中的服务类型表达式。</param>
-    /// <param name="implementationTypeExpression">生成代码中的实现类型表达式。</param>
-    /// <param name="indent">当前生成语句的缩进。</param>
     private static void AppendServiceRegistration(
         StringBuilder builder,
         string serviceTypeExpression,
         string implementationTypeExpression,
+        int lifetime,
         string indent)
     {
+        var methodName = lifetime switch
+        {
+            1 => "AddScoped",
+            2 => "AddSingleton",
+            _ => "AddTransient",
+        };
         builder.Append(indent);
-        builder.AppendLine("global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddTransient(");
+        builder.Append("global::Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.");
+        builder.Append(methodName);
+        builder.AppendLine("(");
         builder.Append(indent);
         builder.AppendLine("    services,");
         builder.Append(indent);
@@ -80,10 +88,12 @@ public sealed partial class CqrsHandlerRegistryGenerator
     private static void AppendOrderedImplementationRegistrations(
         StringBuilder builder,
         ImplementationRegistrationSpec registration,
-        int registrationIndex)
+        int registrationIndex,
+        int assemblyHandlerLifetime)
     {
         var orderedRegistrations = CreateOrderedRegistrations(registration);
         var implementationVariableName = global::System.FormattableString.Invariant($"implementationType{registrationIndex}");
+        var lifetime = registration.ExplicitLifetime ?? assemblyHandlerLifetime;
         AppendImplementationTypeVariable(builder, registration, implementationVariableName);
 
         builder.Append("        if (");
@@ -98,7 +108,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
                 registration,
                 orderedRegistration,
                 registrationIndex,
-                implementationVariableName);
+                implementationVariableName,
+                lifetime);
         }
 
         builder.AppendLine("        }");
@@ -190,7 +201,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
         ImplementationRegistrationSpec registration,
         OrderedRegistrationSpec orderedRegistration,
         int registrationIndex,
-        string implementationVariableName)
+        string implementationVariableName,
+        int lifetime)
     {
         switch (orderedRegistration.Kind)
         {
@@ -199,14 +211,16 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     builder,
                     registration,
                     registration.DirectRegistrations[orderedRegistration.Index],
-                    implementationVariableName);
+                    implementationVariableName,
+                    lifetime);
                 break;
             case OrderedRegistrationKind.ReflectedImplementation:
                 AppendOrderedReflectedImplementationRegistration(
                     builder,
                     registration,
                     registration.ReflectedImplementationRegistrations[orderedRegistration.Index],
-                    implementationVariableName);
+                    implementationVariableName,
+                    lifetime);
                 break;
             case OrderedRegistrationKind.PreciseReflected:
                 AppendOrderedPreciseReflectedRegistration(
@@ -215,7 +229,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
                     registration.PreciseReflectedRegistrations[orderedRegistration.Index],
                     registrationIndex,
                     orderedRegistration.Index,
-                    implementationVariableName);
+                    implementationVariableName,
+                    lifetime);
                 break;
             default:
                 throw new InvalidOperationException(
@@ -226,20 +241,18 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <summary>
     ///     发射实现类型已通过变量解析、handler 接口可直接引用的直接注册语句。
     /// </summary>
-    /// <param name="builder">生成源码构造器。</param>
-    /// <param name="registration">单个实现类型聚合后的注册描述。</param>
-    /// <param name="directRegistration">当前直接注册项。</param>
-    /// <param name="implementationVariableName">生成代码中的实现类型变量名。</param>
     private static void AppendOrderedDirectRegistration(
         StringBuilder builder,
         ImplementationRegistrationSpec registration,
         HandlerRegistrationSpec directRegistration,
-        string implementationVariableName)
+        string implementationVariableName,
+        int lifetime)
     {
         AppendServiceRegistration(
             builder,
             $"typeof({directRegistration.HandlerInterfaceDisplayName})",
             implementationVariableName,
+            lifetime,
             "            ");
         AppendRegistrationLog(
             builder,
@@ -251,20 +264,18 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <summary>
     ///     发射实现类型需要反射解析、handler 接口可直接引用的注册语句。
     /// </summary>
-    /// <param name="builder">生成源码构造器。</param>
-    /// <param name="registration">单个实现类型聚合后的注册描述。</param>
-    /// <param name="reflectedRegistration">当前实现类型反射注册项。</param>
-    /// <param name="implementationVariableName">生成代码中的实现类型变量名。</param>
     private static void AppendOrderedReflectedImplementationRegistration(
         StringBuilder builder,
         ImplementationRegistrationSpec registration,
         ReflectedImplementationRegistrationSpec reflectedRegistration,
-        string implementationVariableName)
+        string implementationVariableName,
+        int lifetime)
     {
         AppendServiceRegistration(
             builder,
             $"typeof({reflectedRegistration.HandlerInterfaceDisplayName})",
             implementationVariableName,
+            lifetime,
             "            ");
         AppendRegistrationLog(
             builder,
@@ -276,19 +287,14 @@ public sealed partial class CqrsHandlerRegistryGenerator
     /// <summary>
     ///     发射 handler 接口需要运行时精确构造的注册语句。
     /// </summary>
-    /// <param name="builder">生成源码构造器。</param>
-    /// <param name="registration">单个实现类型聚合后的注册描述。</param>
-    /// <param name="preciseRegistration">当前精确反射注册项。</param>
-    /// <param name="registrationIndex">实现类型在整体注册列表中的索引。</param>
-    /// <param name="orderedRegistrationIndex">当前注册项在原始精确反射注册集合中的索引。</param>
-    /// <param name="implementationVariableName">生成代码中的实现类型变量名。</param>
     private static void AppendOrderedPreciseReflectedRegistration(
         StringBuilder builder,
         ImplementationRegistrationSpec registration,
         PreciseReflectedRegistrationSpec preciseRegistration,
         int registrationIndex,
         int orderedRegistrationIndex,
-        string implementationVariableName)
+        string implementationVariableName,
+        int lifetime)
     {
         var registrationVariablePrefix = global::System.FormattableString.Invariant($"serviceType{registrationIndex}_{orderedRegistrationIndex}");
         AppendPreciseReflectedTypeResolution(
@@ -299,6 +305,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
             preciseRegistration.OpenHandlerTypeDisplayName,
             registration.ImplementationLogName,
             preciseRegistration.HandlerInterfaceLogName,
+            lifetime,
             3);
     }
 
@@ -310,6 +317,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
         string openHandlerTypeDisplayName,
         string implementationLogName,
         string handlerInterfaceLogName,
+        int lifetime,
         int indentLevel)
     {
         var indent = new string(' ', indentLevel * 4);
@@ -330,7 +338,7 @@ public sealed partial class CqrsHandlerRegistryGenerator
             openHandlerTypeDisplayName,
             resolvedArgumentNames,
             indent);
-        AppendServiceRegistration(builder, registrationVariablePrefix, implementationVariableName, indent);
+        AppendServiceRegistration(builder, registrationVariablePrefix, implementationVariableName, lifetime, indent);
         AppendRegistrationLog(builder, implementationLogName, handlerInterfaceLogName, indent);
 
         if (reflectedArgumentNames.Count > 0)

@@ -173,6 +173,10 @@ internal static partial class CqrsHandlerRegistrar
         ReflectionFallbackMetadata? reflectionFallbackMetadata)
     {
         var registeredMappings = CreateRegisteredHandlerMappings(services);
+        var assemblyLifetime = ResolveHandlerLifetime(
+            assembly.GetCustomAttributes(typeof(CqrsHandlerLifetimeAttribute), inherit: false)
+                .OfType<CqrsHandlerLifetimeAttribute>()
+                .FirstOrDefault());
         foreach (var implementationType in GetCandidateHandlerTypes(assembly, logger, reflectionFallbackMetadata)
                      .Where(IsConcreteHandlerType))
         {
@@ -180,6 +184,10 @@ internal static partial class CqrsHandlerRegistrar
 
             if (handlerInterfaces.Count == 0)
                 continue;
+
+            var implementationLifetime = ResolveHandlerLifetime(
+                implementationType.GetCustomAttribute<CqrsHandlerLifetimeAttribute>(inherit: false),
+                assemblyLifetime);
 
             foreach (var handlerInterface in handlerInterfaces)
             {
@@ -192,15 +200,30 @@ internal static partial class CqrsHandlerRegistrar
                     continue;
                 }
 
-                // Request/notification handlers receive context injection before every dispatch.
-                // Transient registration avoids sharing mutable Context across concurrent requests.
-                services.AddTransient(handlerInterface, implementationType);
+                // Class-level [CqrsHandlerLifetime] overrides assembly-level; default remains Transient
+                // to preserve historical isolation semantics for handlers with mutable state.
+                services.Add(ServiceDescriptor.Describe(handlerInterface, implementationType, implementationLifetime));
                 if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
                 {
                     logger.LogDebug("Registered CQRS handler {ImplementationType} as {HandlerInterface}.", implementationType.FullName, handlerInterface.FullName);
                 }
             }
         }
+    }
+
+    private static ServiceLifetime ResolveHandlerLifetime(
+        CqrsHandlerLifetimeAttribute? attribute,
+        ServiceLifetime fallback = ServiceLifetime.Transient)
+    {
+        if (attribute is null)
+            return fallback;
+
+        return attribute.Lifetime switch
+        {
+            CqrsHandlerLifetime.Scoped => ServiceLifetime.Scoped,
+            CqrsHandlerLifetime.Singleton => ServiceLifetime.Singleton,
+            _ => ServiceLifetime.Transient,
+        };
     }
 
     /// <summary>
@@ -630,6 +653,139 @@ internal static partial class CqrsHandlerRegistrar
             if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
             {
                 logger.LogWarning("Ignoring generated CQRS stream invoker descriptor for {RequestType} -> {ResponseType} from provider {ProviderType} in assembly {AssemblyName} because TryGetDescriptor threw: {ErrorMessage}", descriptorEntry.RequestType.FullName, descriptorEntry.ResponseType.FullName, provider.GetType().FullName, assemblyName, exception.Message);
+            }
+            return false;
+        }
+    }
+
+    /// <summary>
+    ///     当 generated registry 同时提供 notification invoker 元数据时，把该 provider 注册到当前容器中。
+    /// </summary>
+    private static void RegisterGeneratedNotificationInvokerProvider(
+        IServiceCollection services,
+        ICqrsHandlerRegistry registry,
+        string assemblyName,
+        ILogger logger,
+        List<CqrsNotificationInvokerDescriptorEntry> pending)
+    {
+        if (registry is not ICqrsNotificationInvokerProvider provider)
+            return;
+
+        RegisterGeneratedNotificationInvokerDescriptors(provider, assemblyName, logger, pending);
+        services.AddSingleton(provider);
+        if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+        {
+            logger.LogDebug("Registered CQRS notification invoker provider {ProviderType} for assembly {AssemblyName}.", provider.GetType().FullName, assemblyName);
+        }
+    }
+
+    private static void RegisterGeneratedNotificationInvokerDescriptors(
+        ICqrsNotificationInvokerProvider provider,
+        string assemblyName,
+        ILogger logger,
+        List<CqrsNotificationInvokerDescriptorEntry> pending)
+    {
+        if (provider is not IEnumeratesCqrsNotificationInvokerDescriptors descriptorSource)
+            return;
+
+        var descriptors = ReadGeneratedNotificationDescriptors(descriptorSource, assemblyName, logger);
+        if (descriptors is null)
+            return;
+
+        var registeredTypes = new HashSet<Type>();
+        foreach (var descriptorEntry in descriptors)
+        {
+            if (descriptorEntry is null)
+            {
+                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+                {
+                    logger.LogWarning("Ignoring null generated CQRS notification invoker descriptor entry from provider {ProviderType} in assembly {AssemblyName}.", provider.GetType().FullName, assemblyName);
+                }
+                continue;
+            }
+
+            if (!TryValidateEnumeratedNotificationInvokerDescriptor(provider, descriptorEntry, assemblyName, logger))
+                continue;
+
+            if (!registeredTypes.Add(descriptorEntry.NotificationType))
+            {
+                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+                {
+                    logger.LogWarning("Ignoring duplicate generated CQRS notification invoker descriptor for {NotificationType} from provider {ProviderType} in assembly {AssemblyName}.", descriptorEntry.NotificationType.FullName, provider.GetType().FullName, assemblyName);
+                }
+                continue;
+            }
+
+            pending.Add(descriptorEntry);
+        }
+    }
+
+    private static IReadOnlyList<CqrsNotificationInvokerDescriptorEntry>? ReadGeneratedNotificationDescriptors(
+        IEnumeratesCqrsNotificationInvokerDescriptors descriptorSource,
+        string assemblyName,
+        ILogger logger)
+    {
+        IReadOnlyList<CqrsNotificationInvokerDescriptorEntry>? descriptors;
+        try
+        {
+            descriptors = descriptorSource.GetDescriptors();
+        }
+        catch (Exception exception)
+        {
+            if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+            {
+                logger.LogWarning("Failed to enumerate generated CQRS notification invoker descriptors from provider {ProviderType} in assembly {AssemblyName}. Falling back to runtime reflection for notification invokers: {ErrorMessage}", descriptorSource.GetType().FullName, assemblyName, exception.Message);
+            }
+            return null;
+        }
+
+        if (descriptors is null)
+        {
+            if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+            {
+                logger.LogWarning("Ignoring generated CQRS notification invoker descriptors from provider {ProviderType} in assembly {AssemblyName} because GetDescriptors() returned null.", descriptorSource.GetType().FullName, assemblyName);
+            }
+            return null;
+        }
+
+        return descriptors;
+    }
+
+    private static bool TryValidateEnumeratedNotificationInvokerDescriptor(
+        ICqrsNotificationInvokerProvider provider,
+        CqrsNotificationInvokerDescriptorEntry descriptorEntry,
+        string assemblyName,
+        ILogger logger)
+    {
+        try
+        {
+            if (!provider.TryGetDescriptor(descriptorEntry.NotificationType, out var resolvedDescriptor) ||
+                resolvedDescriptor is null)
+            {
+                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+                {
+                    logger.LogWarning("Ignoring generated CQRS notification invoker descriptor for {NotificationType} from provider {ProviderType} in assembly {AssemblyName} because TryGetDescriptor did not return a matching descriptor.", descriptorEntry.NotificationType.FullName, provider.GetType().FullName, assemblyName);
+                }
+                return false;
+            }
+
+            if (!resolvedDescriptor.InvokerMethod.Equals(descriptorEntry.Descriptor.InvokerMethod) ||
+                resolvedDescriptor.HandlerType != descriptorEntry.Descriptor.HandlerType)
+            {
+                if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+                {
+                    logger.LogWarning("Ignoring generated CQRS notification invoker descriptor for {NotificationType} from provider {ProviderType} in assembly {AssemblyName} because the enumerated descriptor does not match TryGetDescriptor.", descriptorEntry.NotificationType.FullName, provider.GetType().FullName, assemblyName);
+                }
+                return false;
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+            {
+                logger.LogWarning("Ignoring generated CQRS notification invoker descriptor for {NotificationType} from provider {ProviderType} in assembly {AssemblyName} because TryGetDescriptor threw: {ErrorMessage}", descriptorEntry.NotificationType.FullName, provider.GetType().FullName, assemblyName, exception.Message);
             }
             return false;
         }

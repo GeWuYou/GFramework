@@ -55,12 +55,11 @@ public class NotificationBenchmarks
 
         _container = BenchmarkHostFactory.CreateFrozenGFrameworkContainer(container =>
         {
+            container.Services.AddCqrsRuntime(BenchmarkLogging.CreateLogger(nameof(NotificationBenchmarks)));
             container.RegisterSingleton<GFramework.Cqrs.Abstractions.Cqrs.INotificationHandler<BenchmarkNotification>>(
                 new BenchmarkNotificationHandler());
         });
-        _runtime = GFramework.Cqrs.CqrsRuntimeFactory.CreateRuntime(
-            _container,
-            BenchmarkLogging.CreateLogger(nameof(NotificationBenchmarks)));
+        _runtime = _container.GetRequired<ICqrsRuntime>();
 
         _mediatrServiceProvider = BenchmarkHostFactory.CreateMediatRServiceProvider(
             services => services.AddSingleton<MediatR.INotificationHandler<BenchmarkNotification>, BenchmarkNotificationHandler>(),

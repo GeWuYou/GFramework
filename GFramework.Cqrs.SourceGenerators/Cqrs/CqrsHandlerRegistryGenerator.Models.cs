@@ -12,11 +12,17 @@ public sealed partial class CqrsHandlerRegistryGenerator
 {
     private readonly record struct RequestInvokerRegistrationSpec(
         string RequestTypeDisplayName,
-        string ResponseTypeDisplayName);
+        string ResponseTypeDisplayName,
+        bool IsPubliclyAccessible = false);
 
     private readonly record struct StreamInvokerRegistrationSpec(
         string RequestTypeDisplayName,
-        string ResponseTypeDisplayName);
+        string ResponseTypeDisplayName,
+        bool IsPubliclyAccessible = false);
+
+    private readonly record struct NotificationInvokerRegistrationSpec(
+        string NotificationTypeDisplayName,
+        bool IsPubliclyAccessible = false);
 
     private readonly record struct HandlerRegistrationSpec(
         string HandlerInterfaceDisplayName,
@@ -24,13 +30,15 @@ public sealed partial class CqrsHandlerRegistryGenerator
         string HandlerInterfaceLogName,
         string ImplementationLogName,
         RequestInvokerRegistrationSpec? RequestInvokerRegistration,
-        StreamInvokerRegistrationSpec? StreamInvokerRegistration);
+        StreamInvokerRegistrationSpec? StreamInvokerRegistration,
+        NotificationInvokerRegistrationSpec? NotificationInvokerRegistration = null);
 
     private readonly record struct ReflectedImplementationRegistrationSpec(
         string HandlerInterfaceDisplayName,
         string HandlerInterfaceLogName,
         RequestInvokerRegistrationSpec? RequestInvokerRegistration,
-        StreamInvokerRegistrationSpec? StreamInvokerRegistration);
+        StreamInvokerRegistrationSpec? StreamInvokerRegistration,
+        NotificationInvokerRegistrationSpec? NotificationInvokerRegistration = null);
 
     private readonly record struct OrderedRegistrationSpec(
         string HandlerInterfaceLogName,
@@ -45,7 +53,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
         bool SupportsRequestInvokerProvider,
         ImmutableArray<RequestInvokerEmissionSpec> RequestInvokerEmissions,
         bool SupportsStreamInvokerProvider,
-        ImmutableArray<StreamInvokerEmissionSpec> StreamInvokerEmissions)
+        ImmutableArray<StreamInvokerEmissionSpec> StreamInvokerEmissions,
+        bool SupportsNotificationInvokerProvider,
+        ImmutableArray<NotificationInvokerEmissionSpec> NotificationInvokerEmissions)
     {
         public bool RequiresRegistryAssemblyVariable =>
             HasReflectedImplementationRegistrations ||
@@ -55,6 +65,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
         public bool HasRequestInvokerProvider => SupportsRequestInvokerProvider && !RequestInvokerEmissions.IsDefaultOrEmpty;
 
         public bool HasStreamInvokerProvider => SupportsStreamInvokerProvider && !StreamInvokerEmissions.IsDefaultOrEmpty;
+
+        public bool HasNotificationInvokerProvider =>
+            SupportsNotificationInvokerProvider && !NotificationInvokerEmissions.IsDefaultOrEmpty;
     }
 
     private readonly record struct RequestInvokerEmissionSpec(
@@ -66,6 +79,11 @@ public sealed partial class CqrsHandlerRegistryGenerator
     private readonly record struct StreamInvokerEmissionSpec(
         string RequestTypeDisplayName,
         string ResponseTypeDisplayName,
+        string HandlerInterfaceDisplayName,
+        int MethodIndex);
+
+    private readonly record struct NotificationInvokerEmissionSpec(
+        string NotificationTypeDisplayName,
         string HandlerInterfaceDisplayName,
         int MethodIndex);
 
@@ -216,7 +234,8 @@ ArrayElementTypeReference: null,
         ImmutableArray<PreciseReflectedRegistrationSpec> PreciseReflectedRegistrations,
         string? ReflectionTypeMetadataName,
         string? ReflectionFallbackHandlerTypeDisplayName,
-        string? ReflectionFallbackHandlerTypeMetadataName);
+        string? ReflectionFallbackHandlerTypeMetadataName,
+        int? ExplicitLifetime);
 
     private readonly struct HandlerCandidateAnalysis(
         string implementationTypeDisplayName,
@@ -226,7 +245,8 @@ ArrayElementTypeReference: null,
         ImmutableArray<CqrsHandlerRegistryGenerator.PreciseReflectedRegistrationSpec> preciseReflectedRegistrations,
         string? reflectionTypeMetadataName,
         string? reflectionFallbackHandlerTypeDisplayName,
-        string? reflectionFallbackHandlerTypeMetadataName) : IEquatable<HandlerCandidateAnalysis>
+        string? reflectionFallbackHandlerTypeMetadataName,
+        int? explicitLifetime) : IEquatable<HandlerCandidateAnalysis>
     {
         public string ImplementationTypeDisplayName { get; } = implementationTypeDisplayName;
 
@@ -244,9 +264,12 @@ ArrayElementTypeReference: null,
 
         public string? ReflectionFallbackHandlerTypeMetadataName { get; } = reflectionFallbackHandlerTypeMetadataName;
 
+        public int? ExplicitLifetime { get; } = explicitLifetime;
+
         public bool Equals(HandlerCandidateAnalysis other)
         {
-            if (!string.Equals(ImplementationTypeDisplayName, other.ImplementationTypeDisplayName,
+            if (ExplicitLifetime != other.ExplicitLifetime ||
+                !string.Equals(ImplementationTypeDisplayName, other.ImplementationTypeDisplayName,
                     StringComparison.Ordinal) ||
                 !string.Equals(ImplementationLogName, other.ImplementationLogName, StringComparison.Ordinal) ||
                 !string.Equals(ReflectionTypeMetadataName, other.ReflectionTypeMetadataName,
@@ -309,6 +332,7 @@ ArrayElementTypeReference: null,
                            (ReflectionFallbackHandlerTypeDisplayName is null
                                ? 0
                                : StringComparer.Ordinal.GetHashCode(ReflectionFallbackHandlerTypeDisplayName));
+                hashCode = (hashCode * 397) ^ (ExplicitLifetime ?? -1);
                 hashCode = (hashCode * 397) ^
                            (ReflectionFallbackHandlerTypeMetadataName is null
                                ? 0
@@ -340,5 +364,10 @@ ArrayElementTypeReference: null,
         bool SupportsMultipleReflectionFallbackAttributes,
         bool SupportsRequestInvokerProvider,
         bool SupportsStreamInvokerProvider,
-        bool TypedInvokerFactoriesAvailable);
+        bool SupportsNotificationInvokerProvider,
+        bool TypedInvokerFactoriesAvailable,
+        int AssemblyHandlerLifetime,
+        bool GenerateMediator,
+        string MediatorTypeName,
+        string MediatorNamespace);
 }
