@@ -61,7 +61,8 @@ public sealed partial class CqrsHandlerRegistryGenerator
         bool SupportsStreamInvokerProvider,
         ImmutableArray<StreamInvokerEmissionSpec> StreamInvokerEmissions,
         bool SupportsNotificationInvokerProvider,
-        ImmutableArray<NotificationInvokerEmissionSpec> NotificationInvokerEmissions)
+        ImmutableArray<NotificationInvokerEmissionSpec> NotificationInvokerEmissions,
+        bool SupportsDirectNotificationInvokerFactory = false)
     {
         public bool RequiresRegistryAssemblyVariable =>
             HasReflectedImplementationRegistrations ||
@@ -376,5 +377,6 @@ ArrayElementTypeReference: null,
         bool GenerateMediator,
         string MediatorTypeName,
         string MediatorNamespace,
-        bool SupportsDirectDispatchRuntime = false);
+        bool SupportsDirectDispatchRuntime = false,
+        bool SupportsDirectNotificationInvokerFactory = false);
 }

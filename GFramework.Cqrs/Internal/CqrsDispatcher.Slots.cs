@@ -623,16 +623,18 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
-        var generatedDescriptor = TryGetGeneratedNotificationInvokerDescriptor(typeof(TNotification));
-        var customInvoker = generatedDescriptor?.Invoker;
-
-        entry = new NotificationSlotEntry<TNotification>(
-            mode,
-            handlers,
-            storedPublisher,
-            customInvoker);
+        var customInvoker = ResolveCustomNotificationInvoker(typeof(TNotification));
+        entry = new NotificationSlotEntry<TNotification>(mode, handlers, storedPublisher, customInvoker);
         StoreSlot(ref _notificationSlots, slotId, entry);
         return true;
+    }
+
+    private static NotificationInvoker? ResolveCustomNotificationInvoker(Type notificationType)
+    {
+        var descriptor = TryGetGeneratedNotificationInvokerDescriptor(notificationType);
+        return descriptor is { IsDirectHandlerInvocation: false } customDescriptor
+            ? customDescriptor.Invoker
+            : null;
     }
 
     private ValueTask PublishFromNotificationSlot<TNotification>(

@@ -147,6 +147,50 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         }
     }
 
+    /// <summary>Generated CreateDirect descriptors preserve zero-allocation direct notification caching in both built-in modes.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task DirectNotificationInvokerDescriptor_AllowsDirectCachingAndZeroAllocation(bool useTaskWhenAll)
+    {
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        if (useTaskWhenAll)
+        {
+            services.UseTaskWhenAllNotificationPublisher();
+        }
+
+        services.AddCqrsHandlers(new DirectInvokerNoticeRegistry());
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            var direct = (ICqrsDirectDispatchRuntime)runtime;
+            var expectedMode = useTaskWhenAll
+                ? CqrsDirectNotificationMode.TaskWhenAll
+                : CqrsDirectNotificationMode.Sequential;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(direct.TryGetDirectNotificationHandlers<DirectInvokerNotice>(out var handlers, out var mode), Is.True);
+                Assert.That(handlers, Has.Length.EqualTo(2));
+                Assert.That(mode, Is.EqualTo(expectedMode));
+            });
+
+            var notice = new DirectInvokerNotice();
+            await runtime.PublishAsync(notice).ConfigureAwait(false);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var completedSync = CompletedSynchronously(runtime.PublishAsync(notice));
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(completedSync, Is.True);
+                Assert.That(allocated, Is.Zero);
+            });
+        }
+    }
+
     /// <summary>Synchronous TaskWhenAll notifications allocate zero bytes both directly and through the cached dispatcher slot.</summary>
     [Test]
     public async Task TaskWhenAll_SynchronousHandlers_AllocateZeroBytesInSteadyState()
@@ -495,6 +539,90 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         Assert.That(trace, Is.EqualTo(expected));
     }
 
+    /// <summary>Compact 2, 3, and 4 layer Transient request pipeline chains reuse downstream delegates across retries.</summary>
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public async Task TransientRequestPipelineCompactChains_ReuseDownstreamDelegatesOnRetry(int count)
+    {
+        var observedDelegates = new Dictionary<string, List<Delegate>>(StringComparer.Ordinal);
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddTransient<IRequestHandler<ChainReq, int>>(_ => new ChainReqHandler(static () => 1));
+
+        for (var i = 0; i < count; i++)
+        {
+            var label = "B" + i.ToString(CultureInfo.InvariantCulture);
+            if (i == 0)
+            {
+                services.AddTransient<IPipelineBehavior<ChainReq, int>>(_ => new RetryOuterRequestBehavior(label, [], attempts: 2));
+            }
+            else
+            {
+                observedDelegates[label] = [];
+                services.AddTransient<IPipelineBehavior<ChainReq, int>>(_ => new DelegateCapturingRequestBehavior(observedDelegates[label]));
+            }
+        }
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            _ = await runtime.SendAsync(new ChainReq()).ConfigureAwait(false);
+        }
+
+        Assert.Multiple(() =>
+        {
+            foreach (var entry in observedDelegates)
+            {
+                Assert.That(entry.Value, Has.Count.EqualTo(2));
+                Assert.That(entry.Value[1], Is.SameAs(entry.Value[0]), entry.Key);
+            }
+        });
+    }
+
+    /// <summary>Compact 2, 3, and 4 layer Transient stream pipeline chains reuse downstream delegates across retries.</summary>
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    public async Task TransientStreamPipelineCompactChains_ReuseDownstreamDelegatesOnRetry(int count)
+    {
+        var observedDelegates = new Dictionary<string, List<Delegate>>(StringComparer.Ordinal);
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddTransient<IStreamRequestHandler<ChainStream, int>>(_ => new ChainStreamHandler(static () => 1));
+
+        for (var i = 0; i < count; i++)
+        {
+            var label = "S" + i.ToString(CultureInfo.InvariantCulture);
+            if (i == 0)
+            {
+                services.AddTransient<IStreamPipelineBehavior<ChainStream, int>>(_ => new RetryOuterStreamBehavior(label, [], attempts: 2));
+            }
+            else
+            {
+                observedDelegates[label] = [];
+                services.AddTransient<IStreamPipelineBehavior<ChainStream, int>>(_ => new DelegateCapturingStreamBehavior(observedDelegates[label]));
+            }
+        }
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            _ = await DrainAsync(runtime.CreateStream(new ChainStream())).ConfigureAwait(false);
+        }
+
+        Assert.Multiple(() =>
+        {
+            foreach (var entry in observedDelegates)
+            {
+                Assert.That(entry.Value, Has.Count.EqualTo(2));
+                Assert.That(entry.Value[1], Is.SameAs(entry.Value[0]), entry.Key);
+            }
+        });
+    }
+
     private static bool CompletedSynchronously(ValueTask task) => task.IsCompletedSuccessfully;
 
     private static async Task<List<T>> DrainAsync<T>(IAsyncEnumerable<T> source)
@@ -515,6 +643,8 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
     private sealed record EmptyDirectNotice : INotification;
 
     private sealed record CustomInvokerNotice : INotification;
+
+    private sealed record DirectInvokerNotice : INotification;
 
     private sealed record DirectStream(int Count) : IStreamRequest<int>;
 
@@ -545,6 +675,18 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
     {
         /// <inheritdoc />
         public ValueTask Handle(CustomInvokerNotice notification, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+
+    private sealed class DirectInvokerNoticeHandler1 : INotificationHandler<DirectInvokerNotice>
+    {
+        /// <inheritdoc />
+        public ValueTask Handle(DirectInvokerNotice notification, CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    }
+
+    private sealed class DirectInvokerNoticeHandler2 : INotificationHandler<DirectInvokerNotice>
+    {
+        /// <inheritdoc />
+        public ValueTask Handle(DirectInvokerNotice notification, CancellationToken cancellationToken) => ValueTask.CompletedTask;
     }
 
     private sealed class DirectStreamHandler : IStreamRequestHandler<DirectStream, int>
@@ -617,6 +759,46 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
         }
     }
 
+    private sealed class DirectInvokerNoticeRegistry :
+        ICqrsHandlerRegistry,
+        ICqrsNotificationInvokerProvider,
+        IEnumeratesCqrsNotificationInvokerDescriptors
+    {
+        private static readonly CqrsNotificationInvokerDescriptor Descriptor =
+            CqrsNotificationInvokerDescriptor.CreateDirect(typeof(INotificationHandler<DirectInvokerNotice>), Invoke);
+
+        private static readonly CqrsNotificationInvokerDescriptorEntry[] Entries =
+        [
+            new(typeof(DirectInvokerNotice), Descriptor),
+        ];
+
+        /// <inheritdoc />
+        public void Register(IServiceCollection services, Microsoft.Extensions.Logging.ILogger logger)
+        {
+            services.AddSingleton<INotificationHandler<DirectInvokerNotice>, DirectInvokerNoticeHandler1>();
+            services.AddSingleton<INotificationHandler<DirectInvokerNotice>, DirectInvokerNoticeHandler2>();
+        }
+
+        /// <inheritdoc />
+        public bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)
+        {
+            if (notificationType == typeof(DirectInvokerNotice))
+            {
+                descriptor = Descriptor;
+                return true;
+            }
+
+            descriptor = null;
+            return false;
+        }
+
+        /// <inheritdoc />
+        IReadOnlyList<CqrsNotificationInvokerDescriptorEntry> IEnumeratesCqrsNotificationInvokerDescriptors.GetDescriptors() => Entries;
+
+        private static ValueTask Invoke(object handler, object notification, CancellationToken cancellationToken) =>
+            ((INotificationHandler<DirectInvokerNotice>)handler).Handle((DirectInvokerNotice)notification, cancellationToken);
+    }
+
     private sealed class DirectPublishContext(DirectNotice notification, IReadOnlyList<object> handlers)
         : NotificationPublishContext<DirectNotice>(notification, handlers)
     {
@@ -686,6 +868,32 @@ public sealed class CqrsDirectDispatchAndWhenAllTests
     {
         /// <inheritdoc />
         public ValueTask<int> Handle(ChainReq request, CancellationToken cancellationToken) => ValueTask.FromResult(onCall());
+    }
+
+    private sealed class DelegateCapturingRequestBehavior(List<Delegate> observed) : IPipelineBehavior<ChainReq, int>
+    {
+        /// <inheritdoc />
+        public ValueTask<int> Handle(
+            ChainReq message,
+            MessageHandlerDelegate<ChainReq, int> next,
+            CancellationToken cancellationToken)
+        {
+            observed.Add(next);
+            return next(message, cancellationToken);
+        }
+    }
+
+    private sealed class DelegateCapturingStreamBehavior(List<Delegate> observed) : IStreamPipelineBehavior<ChainStream, int>
+    {
+        /// <inheritdoc />
+        public IAsyncEnumerable<int> Handle(
+            ChainStream message,
+            StreamMessageHandlerDelegate<ChainStream, int> next,
+            CancellationToken cancellationToken)
+        {
+            observed.Add(next);
+            return next(message, cancellationToken);
+        }
     }
 
     private sealed class TraceRequestBehavior(string name, List<string> trace) : IPipelineBehavior<ChainReq, int>

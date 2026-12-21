@@ -162,7 +162,10 @@ internal sealed partial class CqrsDispatcher
                     $"Generated CQRS notification invoker has an incompatible signature for {notificationType.FullName}.");
             }
 
-            return new NotificationInvokerDescriptor(descriptor.HandlerType, typedInvoker.Invoke);
+            return new NotificationInvokerDescriptor(
+                descriptor.HandlerType,
+                typedInvoker.Invoke,
+                descriptor.IsDirectHandlerInvocation);
         }
 
         if (!descriptor.InvokerMethod.IsStatic)
@@ -180,7 +183,10 @@ internal sealed partial class CqrsDispatcher
                     $"Generated CQRS notification invoker provider returned an incompatible invoker for notification type {notificationType.FullName}.");
             }
 
-            return new NotificationInvokerDescriptor(descriptor.HandlerType, invoker);
+            return new NotificationInvokerDescriptor(
+                descriptor.HandlerType,
+                invoker,
+                descriptor.IsDirectHandlerInvocation);
         }
         catch (ArgumentException exception)
         {
@@ -698,11 +704,12 @@ internal sealed partial class CqrsDispatcher
 
         _ = GeneratedNotificationInvokers.GetOrAdd(
             notificationType,
-            state: (descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker),
+            state: (descriptor.HandlerType, descriptor.InvokerMethod, descriptor.Invoker, descriptor.IsDirectHandlerInvocation),
             static (_, metadata) => new GeneratedNotificationInvokerMetadata(
                 metadata.HandlerType,
                 metadata.InvokerMethod,
-                metadata.Invoker));
+                metadata.Invoker,
+                metadata.IsDirectHandlerInvocation));
     }
 
     private static bool IsCollectibleInvoker(Type handlerType, MethodInfo invokerMethod, Delegate? invoker)

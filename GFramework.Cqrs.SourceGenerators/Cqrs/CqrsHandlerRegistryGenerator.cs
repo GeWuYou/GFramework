@@ -140,11 +140,16 @@ isEnabledByDefault: true);
             compilation.GetTypeByMetadataName(ICqrsDirectDispatchRuntimeMetadataName) is not null &&
             compilation.GetTypeByMetadataName(CqrsDirectNotificationModeMetadataName) is not null;
 
+        var supportsDirectNotificationInvokerFactory =
+            supportsNotificationInvokerProvider &&
+            HasNotificationInvokerDirectFactory(compilation, CqrsNotificationInvokerDescriptorMetadataName);
+
         return new GenerationEnvironment(
             generationEnabled, supportsNamedReflectionFallbackTypes, supportsDirectReflectionFallbackTypes,
             supportsMultipleReflectionFallbackAttributes, supportsRequestInvokerProvider, supportsStreamInvokerProvider,
             supportsNotificationInvokerProvider, typedInvokerFactoriesAvailable, assemblyHandlerLifetime,
-            generateMediator, mediatorTypeName, mediatorNamespace, supportsDirectDispatchRuntime);
+            generateMediator, mediatorTypeName, mediatorNamespace, supportsDirectDispatchRuntime,
+            supportsDirectNotificationInvokerFactory);
     }
 
     private static bool IsGenerationEnabled(Compilation compilation)

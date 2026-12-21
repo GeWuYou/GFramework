@@ -187,9 +187,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
     private static void AppendNotificationInvokerProviderMembers(
         StringBuilder builder,
-        ImmutableArray<NotificationInvokerEmissionSpec> emissions)
+        ImmutableArray<NotificationInvokerEmissionSpec> emissions,
+        bool supportsDirectFactory)
     {
-        AppendNotificationInvokerDescriptorArray(builder, emissions);
+        AppendNotificationInvokerDescriptorArray(builder, emissions, supportsDirectFactory);
         builder.AppendLine();
         AppendNotificationInvokerProviderMethods(builder);
 
@@ -202,8 +203,10 @@ public sealed partial class CqrsHandlerRegistryGenerator
 
     private static void AppendNotificationInvokerDescriptorArray(
         StringBuilder builder,
-        ImmutableArray<NotificationInvokerEmissionSpec> emissions)
+        ImmutableArray<NotificationInvokerEmissionSpec> emissions,
+        bool supportsDirectFactory)
     {
+        var factoryMethod = supportsDirectFactory ? "CreateDirect" : "Create";
         builder.AppendLine("    private static readonly global::GFramework.Cqrs.CqrsNotificationInvokerDescriptorEntry[] NotificationInvokerDescriptors =");
         builder.AppendLine("    [");
         for (var index = 0; index < emissions.Length; index++)
@@ -211,7 +214,9 @@ public sealed partial class CqrsHandlerRegistryGenerator
             var emission = emissions[index];
             builder.Append("        new global::GFramework.Cqrs.CqrsNotificationInvokerDescriptorEntry(typeof(");
             builder.Append(emission.NotificationTypeDisplayName);
-            builder.Append("), global::GFramework.Cqrs.CqrsNotificationInvokerDescriptor.Create(typeof(");
+            builder.Append("), global::GFramework.Cqrs.CqrsNotificationInvokerDescriptor.");
+            builder.Append(factoryMethod);
+            builder.Append("(typeof(");
             builder.Append(emission.HandlerInterfaceDisplayName);
             builder.Append("), InvokeNotificationHandler");
             builder.Append(emission.MethodIndex);
