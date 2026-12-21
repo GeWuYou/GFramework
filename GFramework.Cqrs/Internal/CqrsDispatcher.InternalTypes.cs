@@ -162,7 +162,8 @@ internal sealed partial class CqrsDispatcher
         Type handlerType,
         Type behaviorType,
         Type requestType,
-        StreamInvoker<TResponse> streamInvoker)
+        StreamInvoker<TResponse> streamInvoker,
+        bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 stream pipeline executor 形状，缓存项只保存委托与数量信息，
         // 不会跨建流缓存 handler 或 behavior 实例。若不同请求持续出现新的行为数量组合，字典会随之增长。
@@ -188,6 +189,11 @@ internal sealed partial class CqrsDispatcher
         ///     获取执行流式请求处理器的调用委托。
         /// </summary>
         public StreamInvoker<TResponse> StreamInvoker { get; } = streamInvoker;
+
+        /// <summary>
+        ///     指示该绑定是否来自显式注册的 generated stream invoker 描述符。
+        /// </summary>
+        public bool HasGeneratedInvoker { get; } = hasGeneratedInvoker;
 
         /// <summary>
         ///     获取指定行为数量对应的 stream pipeline executor。
@@ -221,7 +227,8 @@ internal sealed partial class CqrsDispatcher
         Type handlerType,
         Type behaviorType,
         RequestInvoker<TResponse> requestInvoker,
-        Type requestType)
+        Type requestType,
+        bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 pipeline executor 形状，GetPipelineExecutor 通过 ConcurrentDictionary
         // 的 GetOrAdd 支持并发读写。缓存项只保存委托形状，不保留 handler/behavior 实例；若行为数量组合持续增长，
@@ -248,6 +255,11 @@ internal sealed partial class CqrsDispatcher
         ///     获取直接调用请求处理器的强类型委托。
         /// </summary>
         public RequestInvoker<TResponse> RequestInvoker { get; } = requestInvoker;
+
+        /// <summary>
+        ///     指示该绑定是否来自显式注册的 generated request invoker 描述符。
+        /// </summary>
+        public bool HasGeneratedInvoker { get; } = hasGeneratedInvoker;
 
         /// <summary>
         ///     获取指定行为数量对应的 pipeline executor。

@@ -48,119 +48,170 @@ internal sealed partial class CqrsDispatcher
         return false;
     }
 
+    /// <summary>Allocates dense slot indices for non-collectible typed request dispatches.</summary>
     private static class RequestSlotAllocator
     {
         private static int _nextId = -1;
 
+        /// <summary>Allocates the next unique zero-based request slot index.</summary>
+        /// <returns>A monotonically increasing slot index.</returns>
         public static int Allocate() => Interlocked.Increment(ref _nextId);
     }
 
+    /// <summary>Allocates dense slot indices for non-collectible typed notification dispatches.</summary>
     private static class NotificationSlotAllocator
     {
         private static int _nextId = -1;
 
+        /// <summary>Allocates the next unique zero-based notification slot index.</summary>
+        /// <returns>A monotonically increasing slot index.</returns>
         public static int Allocate() => Interlocked.Increment(ref _nextId);
     }
 
+    /// <summary>Allocates dense slot indices for non-collectible typed stream dispatches.</summary>
     private static class StreamSlotAllocator
     {
         private static int _nextId = -1;
 
+        /// <summary>Allocates the next unique zero-based stream slot index.</summary>
+        /// <returns>A monotonically increasing slot index.</returns>
         public static int Allocate() => Interlocked.Increment(ref _nextId);
     }
 
+    /// <summary>Holds the static dense slot identifier for a request/response type pair.</summary>
     private static class TypedRequestSlot<TRequest, TResponse>
         where TRequest : IRequest<TResponse>
     {
+        /// <summary>The assigned slot index, or <c>-1</c> when either type is collectible.</summary>
         public static readonly int SlotId =
             IsCollectibleType(typeof(TRequest)) || IsCollectibleType(typeof(TResponse))
                 ? -1
                 : RequestSlotAllocator.Allocate();
     }
 
+    /// <summary>Holds the static dense slot identifier for a notification type.</summary>
     private static class TypedNotificationSlot<TNotification>
         where TNotification : INotification
     {
+        /// <summary>The assigned slot index, or <c>-1</c> when the notification type is collectible.</summary>
         public static readonly int SlotId =
             IsCollectibleType(typeof(TNotification))
                 ? -1
                 : NotificationSlotAllocator.Allocate();
     }
 
+    /// <summary>Holds the static dense slot identifier for a stream request/response type pair.</summary>
     private static class TypedStreamSlot<TRequest, TResponse>
         where TRequest : IStreamRequest<TResponse>
     {
+        /// <summary>The assigned slot index, or <c>-1</c> when either type is collectible.</summary>
         public static readonly int SlotId =
             IsCollectibleType(typeof(TRequest)) || IsCollectibleType(typeof(TResponse))
                 ? -1
                 : StreamSlotAllocator.Allocate();
     }
 
+    /// <summary>Caches resolved notification handlers, publisher metadata, and optional custom invoker for a slot.</summary>
     private sealed class NotificationSlotEntry<TNotification>(
         bool isSequential,
         INotificationHandler<TNotification>[] handlers,
-        INotificationPublisher? publisher)
+        INotificationPublisher? publisher,
+        NotificationInvoker? invoker = null)
         where TNotification : INotification
     {
+        /// <summary>Gets whether the configured publisher uses sequential execution.</summary>
         public bool IsSequential { get; } = isSequential;
 
+        /// <summary>Gets the cached non-null notification handler instances.</summary>
         public INotificationHandler<TNotification>[] Handlers { get; } = handlers;
 
+        /// <summary>Gets the cached non-sequential publisher instance, or <see langword="null" /> for sequential dispatch.</summary>
         public INotificationPublisher? Publisher { get; } = publisher;
+
+        /// <summary>Gets the registered custom notification invoker delegate, or <see langword="null" /> to call handlers directly.</summary>
+        public NotificationInvoker? Invoker { get; } = invoker;
     }
 
+    /// <summary>Caches binding metadata, behavior presence, and optional pre-wired delegate for polymorphic requests.</summary>
     private sealed class ResolvedRequestSlot<TResponse>(
         RequestDispatchBinding<TResponse> binding,
         bool hasBehaviorRegistration,
         Func<object, CancellationToken, ValueTask<TResponse>>? cachedInvoker)
     {
+        /// <summary>Gets the request dispatch binding associated with the message type pair.</summary>
         public RequestDispatchBinding<TResponse> Binding { get; } = binding;
 
+        /// <summary>Gets whether any pipeline behavior descriptor exists for this request/response pair.</summary>
         public bool HasBehaviorRegistration { get; } = hasBehaviorRegistration;
 
+        /// <summary>Gets the pre-wired execution delegate when handler and behaviors are cacheable.</summary>
         public Func<object, CancellationToken, ValueTask<TResponse>>? CachedInvoker { get; } = cachedInvoker;
     }
 
+    /// <summary>Caches binding metadata, behavior presence, and optional pre-wired delegate for polymorphic streams.</summary>
     private sealed class ResolvedStreamSlot<TResponse>(
         StreamDispatchBinding<TResponse> binding,
         bool hasBehaviorRegistration,
         Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? cachedInvoker)
     {
+        /// <summary>Gets the stream dispatch binding associated with the message type pair.</summary>
         public StreamDispatchBinding<TResponse> Binding { get; } = binding;
 
+        /// <summary>Gets whether any stream pipeline behavior descriptor exists for this request/response pair.</summary>
         public bool HasBehaviorRegistration { get; } = hasBehaviorRegistration;
 
+        /// <summary>Gets the pre-wired execution delegate when handler and behaviors are cacheable.</summary>
         public Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? CachedInvoker { get; } = cachedInvoker;
     }
 
+    /// <summary>Adapts a strongly typed pre-wired request delegate for polymorphic <see cref="object" /> dispatch.</summary>
     private sealed class PrewiredRequestEntry<TRequest, TResponse>(
         Func<TRequest, CancellationToken, ValueTask<TResponse>> typedInvoker)
         where TRequest : IRequest<TResponse>
     {
+        /// <summary>Casts the incoming request object and invokes the pre-wired delegate.</summary>
+        /// <param name="request">The boxed or reference request instance.</param>
+        /// <param name="cancellationToken">The operation cancellation token.</param>
+        /// <returns>The handler response.</returns>
         public ValueTask<TResponse> InvokeObject(object request, CancellationToken cancellationToken) =>
             typedInvoker((TRequest)request, cancellationToken);
     }
 
+    /// <summary>Adapts a strongly typed pre-wired stream delegate for polymorphic <see cref="object" /> dispatch.</summary>
     private sealed class PrewiredStreamEntry<TRequest, TResponse>(
         Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> typedInvoker)
         where TRequest : IStreamRequest<TResponse>
     {
+        /// <summary>Casts the incoming stream request object and invokes the pre-wired delegate.</summary>
+        /// <param name="request">The boxed or reference stream request instance.</param>
+        /// <param name="cancellationToken">The enumeration cancellation token.</param>
+        /// <returns>The response sequence.</returns>
         public IAsyncEnumerable<TResponse> InvokeObject(object request, CancellationToken cancellationToken) =>
             typedInvoker((TRequest)request, cancellationToken);
     }
 
+    /// <summary>Terminal request pipeline node bound to a cached handler instance.</summary>
     private sealed class CachedTerminalRequestStep<TRequest, TResponse>(
         IRequestHandler<TRequest, TResponse> handler)
         where TRequest : IRequest<TResponse>
     {
+        /// <summary>Invokes the cached request handler directly.</summary>
+        /// <param name="request">The typed request instance.</param>
+        /// <param name="cancellationToken">The operation cancellation token.</param>
+        /// <returns>The handler response.</returns>
         public ValueTask<TResponse> InvokeAsync(TRequest request, CancellationToken cancellationToken) =>
             handler.Handle(request, cancellationToken);
     }
 
+    /// <summary>Terminal stream pipeline node bound to a cached handler instance.</summary>
     private sealed class CachedTerminalStreamStep<TRequest, TResponse>(
         IStreamRequestHandler<TRequest, TResponse> handler)
         where TRequest : IStreamRequest<TResponse>
     {
+        /// <summary>Invokes the cached stream handler directly.</summary>
+        /// <param name="request">The typed stream request instance.</param>
+        /// <param name="cancellationToken">The enumeration cancellation token.</param>
+        /// <returns>The response sequence.</returns>
         public IAsyncEnumerable<TResponse> Invoke(TRequest request, CancellationToken cancellationToken) =>
             handler.Handle(request, cancellationToken);
     }
@@ -303,12 +354,12 @@ internal sealed partial class CqrsDispatcher
         }
 
         // Also keep the binding/presence caches populated for existing introspection contracts.
-        _ = GetRequestDispatchBinding<TResponse>(typeof(TRequest));
+        var binding = GetRequestDispatchBinding<TResponse>(typeof(TRequest));
         _ = HasRequestBehaviorRegistration(behaviorType);
 
         if (!registry.HasAnyRegistration(behaviorType, typeof(IPipelineBehavior<,>)))
         {
-            fastDelegate = handler.Handle;
+            fastDelegate = BuildTypedRequestDelegate(handler, binding, []);
             StoreSlot(ref _requestSlots, slotId, fastDelegate);
             return true;
         }
@@ -321,7 +372,7 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
-        fastDelegate = BuildTypedRequestDelegate(handler, behaviors);
+        fastDelegate = BuildTypedRequestDelegate(handler, binding, behaviors);
         StoreSlot(ref _requestSlots, slotId, fastDelegate);
         return true;
     }
@@ -356,12 +407,12 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
-        _ = GetStreamDispatchBinding<TResponse>(typeof(TRequest));
+        var binding = GetStreamDispatchBinding<TResponse>(typeof(TRequest));
         _ = HasStreamBehaviorRegistration(behaviorType);
 
         if (!registry.HasAnyRegistration(behaviorType, typeof(IStreamPipelineBehavior<,>)))
         {
-            fastDelegate = handler.Handle;
+            fastDelegate = BuildTypedStreamDelegate(handler, binding, []);
             StoreSlot(ref _streamSlots, slotId, fastDelegate);
             return true;
         }
@@ -374,7 +425,7 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
-        fastDelegate = BuildTypedStreamDelegate(handler, behaviors);
+        fastDelegate = BuildTypedStreamDelegate(handler, binding, behaviors);
         StoreSlot(ref _streamSlots, slotId, fastDelegate);
         return true;
     }
@@ -425,10 +476,14 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
+        var generatedDescriptor = TryGetGeneratedNotificationInvokerDescriptor(typeof(TNotification));
+        var customInvoker = generatedDescriptor?.Invoker;
+
         entry = new NotificationSlotEntry<TNotification>(
             isSequential,
             handlers,
-            isSequential ? null : publisher);
+            isSequential ? null : publisher,
+            customInvoker);
         StoreSlot(ref _notificationSlots, slotId, entry);
         return true;
     }
@@ -448,6 +503,17 @@ internal sealed partial class CqrsDispatcher
             }
 
             return ValueTask.CompletedTask;
+        }
+
+        if (entry.Invoker is { } customInvoker)
+        {
+            if (entry.IsSequential)
+            {
+                return PublishSequentialAsync(notification, handlers, customInvoker, cancellationToken);
+            }
+
+            var customContext = CreateNotificationPublishContext(notification, handlers, customInvoker);
+            return entry.Publisher!.PublishAsync(customContext, cancellationToken);
         }
 
         if (entry.IsSequential)
@@ -557,7 +623,6 @@ internal sealed partial class CqrsDispatcher
         bool hasBehaviorRegistration)
         where TRequest : IRequest<TResponse>
     {
-        _ = binding;
         var handler = provider.GetService<IRequestHandler<TRequest, TResponse>>();
         if (handler is null || IsCollectibleType(handler.GetType()))
             return null;
@@ -565,7 +630,7 @@ internal sealed partial class CqrsDispatcher
         Func<TRequest, CancellationToken, ValueTask<TResponse>> typedInvoker;
         if (!hasBehaviorRegistration)
         {
-            typedInvoker = handler.Handle;
+            typedInvoker = BuildTypedRequestDelegate(handler, binding, []);
         }
         else
         {
@@ -574,7 +639,7 @@ internal sealed partial class CqrsDispatcher
             if (HasCollectibleItem(behaviors))
                 return null;
 
-            typedInvoker = BuildTypedRequestDelegate(handler, behaviors);
+            typedInvoker = BuildTypedRequestDelegate(handler, binding, behaviors);
         }
 
         // Populate the typed dense slot too so subsequent typed calls hit immediately.
@@ -632,7 +697,6 @@ internal sealed partial class CqrsDispatcher
         bool hasBehaviorRegistration)
         where TRequest : IStreamRequest<TResponse>
     {
-        _ = binding;
         var handler = provider.GetService<IStreamRequestHandler<TRequest, TResponse>>();
         if (handler is null || IsCollectibleType(handler.GetType()))
             return null;
@@ -640,7 +704,7 @@ internal sealed partial class CqrsDispatcher
         Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> typedInvoker;
         if (!hasBehaviorRegistration)
         {
-            typedInvoker = handler.Handle;
+            typedInvoker = BuildTypedStreamDelegate(handler, binding, []);
         }
         else
         {
@@ -649,7 +713,7 @@ internal sealed partial class CqrsDispatcher
             if (HasCollectibleItem(behaviors))
                 return null;
 
-            typedInvoker = BuildTypedStreamDelegate(handler, behaviors);
+            typedInvoker = BuildTypedStreamDelegate(handler, binding, behaviors);
         }
 
         var slotId = TypedStreamSlot<TRequest, TResponse>.SlotId;
@@ -661,14 +725,23 @@ internal sealed partial class CqrsDispatcher
 
     private static Func<TRequest, CancellationToken, ValueTask<TResponse>> BuildTypedRequestDelegate<TRequest, TResponse>(
         IRequestHandler<TRequest, TResponse> handler,
+        RequestDispatchBinding<TResponse> binding,
         IPipelineBehavior<TRequest, TResponse>[] behaviors)
         where TRequest : IRequest<TResponse>
     {
-        if (behaviors.Length == 0)
-            return handler.Handle;
+        // Preserve any registered custom/generated invoker even when caching the terminal step.
+        MessageHandlerDelegate<TRequest, TResponse> terminalDelegate = binding.HasGeneratedInvoker
+            ? new TerminalRequestStep<TRequest, TResponse>(handler, binding.RequestInvoker).InvokeAsync
+            : new CachedTerminalRequestStep<TRequest, TResponse>(handler).InvokeAsync;
 
-        var terminal = new CachedTerminalRequestStep<TRequest, TResponse>(handler);
-        MessageHandlerDelegate<TRequest, TResponse> next = terminal.InvokeAsync;
+        if (behaviors.Length == 0)
+        {
+            return binding.HasGeneratedInvoker
+                ? terminalDelegate.Invoke
+                : handler.Handle;
+        }
+
+        var next = terminalDelegate;
         for (var i = behaviors.Length - 1; i >= 1; i--)
         {
             next = new RequestPipelineStep<TRequest, TResponse>(behaviors[i], next).InvokeAsync;
@@ -680,14 +753,23 @@ internal sealed partial class CqrsDispatcher
 
     private static Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> BuildTypedStreamDelegate<TRequest, TResponse>(
         IStreamRequestHandler<TRequest, TResponse> handler,
+        StreamDispatchBinding<TResponse> binding,
         IStreamPipelineBehavior<TRequest, TResponse>[] behaviors)
         where TRequest : IStreamRequest<TResponse>
     {
-        if (behaviors.Length == 0)
-            return handler.Handle;
+        // Preserve any registered custom/generated invoker even when caching the terminal step.
+        StreamMessageHandlerDelegate<TRequest, TResponse> terminalDelegate = binding.HasGeneratedInvoker
+            ? new TerminalStreamStep<TRequest, TResponse>(handler, binding.StreamInvoker).Invoke
+            : new CachedTerminalStreamStep<TRequest, TResponse>(handler).Invoke;
 
-        var terminal = new CachedTerminalStreamStep<TRequest, TResponse>(handler);
-        StreamMessageHandlerDelegate<TRequest, TResponse> next = terminal.Invoke;
+        if (behaviors.Length == 0)
+        {
+            return binding.HasGeneratedInvoker
+                ? terminalDelegate.Invoke
+                : handler.Handle;
+        }
+
+        var next = terminalDelegate;
         for (var i = behaviors.Length - 1; i >= 1; i--)
         {
             next = new StreamPipelineStep<TRequest, TResponse>(behaviors[i], next).Invoke;

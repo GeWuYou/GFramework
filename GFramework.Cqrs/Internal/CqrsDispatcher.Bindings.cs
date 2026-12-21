@@ -27,7 +27,8 @@ internal sealed partial class CqrsDispatcher
                 resolvedGeneratedDescriptor.HandlerType,
                 typeof(IPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse)),
                 resolvedGeneratedDescriptor.Invoker,
-                requestType);
+                requestType,
+                hasGeneratedInvoker: true);
         }
 
         return new RequestDispatchBinding<TResponse>(
@@ -202,7 +203,8 @@ internal sealed partial class CqrsDispatcher
                 resolvedGeneratedDescriptor.HandlerType,
                 typeof(IStreamPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse)),
                 requestType,
-                resolvedGeneratedDescriptor.Invoker);
+                resolvedGeneratedDescriptor.Invoker,
+                hasGeneratedInvoker: true);
         }
 
         return new StreamDispatchBinding<TResponse>(

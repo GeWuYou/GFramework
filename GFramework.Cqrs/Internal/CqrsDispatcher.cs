@@ -45,6 +45,7 @@ internal sealed partial class CqrsDispatcher(
     private readonly ConcurrentDictionary<MessageTypePair, object> _polymorphicRequestSlots = new();
     private readonly ConcurrentDictionary<MessageTypePair, object> _polymorphicStreamSlots = new();
 
+    /// <summary>Composite dictionary key separating polymorphic slots by request and response type.</summary>
     private readonly record struct MessageTypePair(Type RequestType, Type ResponseType);
 
     // 实例级热路径缓存：默认 runtime 在 provider 构建后才解析，行为注册此后保持稳定。
