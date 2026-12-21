@@ -59,7 +59,9 @@ All built-in instructions live in `GFramework.Core.Coroutine.Instructions`:
 | `Delay(double seconds)` / `WaitForSecondsScaled(double seconds)` | Waits in scaled game seconds. | `deltaTime` (scaled) |
 | `WaitForSecondsRealtime(double seconds)` | Waits in unscaled wall-clock seconds (suitable for UI or pause-spanning waits). | `realtimeDeltaTime` |
 | `WaitOneFrame()` / `WaitForFrames(int frames)` | Waits one or `N` updates of the current stage. | Stage ticks |
-| `CoroutineYield.NextFrame` | Stateless reusable next-frame singleton for allocation-free hot loops. | Next tick of current stage |
+| `CoroutineYield.NextFrame` / `SwitchToUpdate` / `SwitchToFixedUpdate` / `SwitchToDeferred` | Stateless reusable wait singletons (plus `CoroutineYield.SwitchTo(stage)`) for allocation-free hot loops. | Current / target stage |
+| `WaitForEvent<TEvent>` | Push-mode event wait that parks out of active queues until the event fires (`WaitForEventWithTimeout` stays active to track timeouts). | Event bus callback |
+| `WaitForAnyCoroutine` | Allocation-free index loop waiting for the first completed handle, exposing `CompletedIndex` and `CompletedHandle`. | Scheduler |
 | `WaitUntil(Func<bool>)` / `WaitWhile(Func<bool>)` | Polls a predicate each tick until `true` / `false`. | Current stage |
 | `SwitchTo(CoroutineExecutionStage)` | Moves the coroutine to a supported stage (`Update`, `FixedUpdate`, or `Deferred`) and stays there until switched again. | Target stage |
 | `WaitForTask(Task)` / `WaitForTask<T>(Task<T>)` | Observes an external `Task` on the driver thread without blocking or owning/canceling it. | Current stage |
@@ -169,16 +171,18 @@ For a complete compiled sample showing host loop wiring and `WaitForResultAsync`
 | `Run(...)` | `GFramework.Core.Coroutine` | Starts a coroutine on `RootScope`, executing synchronously to the first wait. | Returns a generation-bearing `CoroutineHandle` (or `default` if input is null or already canceled). |
 | `Update()` / `Update(stage, deltaTime, realtimeDeltaTime, isPaused)` | `GFramework.Core.Coroutine` | Advances active coroutines for a declared host stage; drains pending cancellations even when `isPaused` is `true`. | Non-reentrant; throws `InvalidOperationException` if called recursively from inside an advancing coroutine. |
 | `CoroutineScope` | `GFramework.Core.Coroutine` | Owns a group of coroutines and their descendants with `Cancel()` (reusable) and `Dispose()` (permanent close). | Driver thread only; disposing closes the scope before canceling so cleanup cannot launch replacement work. |
-| `CoroutineContext` | `GFramework.Core.Coroutine` | Passed to factory coroutines for spawning owned children (`RunChild`, `WhenAll`) and attaching external tokens (`CancelWhen`). | Do not retain beyond the owning coroutine's lifetime. |
-| `Kill` / `Pause` / `Resume` / `*Group` / `KillByTag` | `GFramework.Core.Coroutine` | Cancels or pauses individual handles, groups, or tags using lazy `O(K)` indexes. | Generation check prevents stale handles from affecting a newer coroutine reusing the same slot. |
+| `CoroutineContext` | `GFramework.Core.Coroutine` | Passed to factory coroutines for spawning owned children (`RunChild`, `WhenAll`, `WhenAny`, `WithTimeout`, `TryWithTimeout`) and attaching external tokens (`CancelWhen`). | Do not retain beyond the owning coroutine's lifetime. |
+| `Kill` / `Pause` / `Resume` / `*Group` / `KillByTag` | `GFramework.Core.Coroutine` | Cancels or pauses individual handles, groups, or tags using lazy `O(K)` indexes backed by `ArrayPool` scratch buffers. | Generation check prevents stale handles from affecting a newer coroutine reusing the same slot. |
+| `SetGroupTimeScale` / `GetGroupTimeScale` / `ResetGroupTimeScale` | `GFramework.Core.Coroutine` | Dynamically sets or queries per-group time scales (`1.0` restores min-heap parking; non-`1.0` advances scaled waits in active queues by `DeltaTime * scale`; `WaitForSecondsRealtime` is unaffected). | Driver thread only; group must be non-null and scale must be finite and nonnegative. |
 | `HasStageWork` / `CountCoroutines` | `GFramework.Core.Coroutine` | Allocation-free `O(1)` checks for stage work and active coroutine counts (with optional `ignorePause` filter). | Driver thread only; avoids snapshot allocation for idle checks and counters. |
 | `WaitNextFrameAsync` / `WaitFramesAsync` / `DelayAsync` / `WaitUntilAsync` | `GFramework.Core.Coroutine` | Returns pooled `ValueTask` waits backed by `ManualResetValueTaskSourceCore` without allocating iterator state machines or `TaskCompletionSource`. | Supports `stage`, `ignorePause`, `realtime`, and `cancellationToken`; cross-thread cancellation drains on the next `Update`. |
 
 ## Pooling & Active-Only Scheduling
 
-- **Slot pooling & intrusive queues**: Active `(stage, priority)` queues use intrusive doubly-linked lists directly on pooled slots (capped at `1024`), resetting all reference fields on finalization. Child and waiter sets are allocated lazily only when used.
-- **Four-clock min-heap timers & parked waits**: `Delay` and `WaitForSecondsRealtime` park out of active queues in per-stage four-clock min-heaps (scaled/realtime × game/ignore-pause), suspending and resuming remaining time across direct or ancestor pauses. `WaitForCoroutine` and `JoinCoroutine` waiters park until target completion.
-- **Closure-free cleanup & generation-safe cancellation**: Finalization uses direct `try/catch` helpers without `Action` closures, and cross-thread cancellation registers a static callback with a generation-bearing handle only when `CanBeCanceled` is `true`.
+- **Compact slot pooling & intrusive queues**: `CoroutineSlot` packs boolean flags into a single `ushort` bitmask with hot-path fields ordered at the front; active queues use intrusive doubly-linked lists on pooled slots (capped at `1024`), resetting all reference fields on finalization. Child and waiter sets are allocated lazily only when used.
+- **Four-clock min-heap timers & push-mode parking**: `Delay`, `WaitForSecondsScaled`, and `WaitForSecondsRealtime` park out of active queues in per-stage four-clock min-heaps (scaled/realtime × game/ignore-pause), preserving remaining time across direct or ancestor pauses and `1.0 ↔ != 1.0` group time-scale transitions. `WaitForCoroutine`, `JoinCoroutine`, and `WaitForEvent<TEvent>` park until target completion or event arrival.
+- **Closure-free cleanup & buffer reuse**: Finalization uses direct `try/catch` helpers without `Action` closures; same-tick deferred async timers reuse a scheduler-owned buffer; bulk group/tag operations and `Clear()` rent from `ArrayPool<CoroutineHandle>`; cross-thread cancellation registers a static callback with a generation-bearing handle only when `CanBeCanceled` is `true`.
+- **Engine-free time source**: For non-engine hosts, pass `TimeProviderTimeSource` (backed by monotonic `System.TimeProvider` timestamps) directly to `CoroutineScheduler`.
 
 ## Pitfalls & Best Practices
 

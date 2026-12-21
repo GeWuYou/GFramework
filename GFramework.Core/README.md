@@ -8,7 +8,7 @@
 
 `GFramework.Core` 会安装提供生命周期、事件、资源和结构化本地化契约的 `GFramework.Core.Abstractions`。只需要共享接口的项目可以直接引用契约包。需要枚举扩展或优先级生成时，在声明对应类型的项目中另装 `GFramework.Core.SourceGenerators`。
 
-协程子系统还提供无状态单帧单例 `CoroutineYield.NextFrame`、`O(1)` 查询 `HasStageWork` / `CountCoroutines`，以及基于池化 `IValueTaskSource` 的单次消费异步等待 API（`WaitNextFrameAsync`、`WaitFramesAsync`、`DelayAsync`、`WaitUntilAsync`，均须在调度器驱动线程调用且返回的 `ValueTask` 仅可消费一次）。
+协程子系统还提供无状态等待单例（`CoroutineYield.NextFrame`、`SwitchToUpdate` / `SwitchToFixedUpdate` / `SwitchToDeferred`）、`O(1)` 查询 `HasStageWork` / `CountCoroutines`、`SetGroupTimeScale` 分组时间倍率控制、`WaitForEvent<TEvent>` 推模式停泊、结构化 `WhenAny` / `WithTimeout` / `TryWithTimeout`、`WaitForAnyCoroutine`、无引擎依赖的 `TimeProviderTimeSource`，以及基于池化 `IValueTaskSource` 的单次消费异步等待 API（`WaitNextFrameAsync`、`WaitFramesAsync`、`DelayAsync`、`WaitUntilAsync`，均须在调度器驱动线程调用且返回的 `ValueTask` 仅可消费一次）。
 
 [查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/core/)
 
@@ -18,7 +18,7 @@ Lifecycle coordination, synchronous events, state, resources, pools, fixed-times
 
 `GFramework.Core` brings in `GFramework.Core.Abstractions` for lifecycle, event, resource, and localization contracts. Reference the contract package directly from a project that only shares interfaces. For enum extensions or generated priorities, add `GFramework.Core.SourceGenerators` to the project that declares the types.
 
-The coroutine subsystem also provides the stateless `CoroutineYield.NextFrame` singleton, `O(1)` `HasStageWork` / `CountCoroutines` queries, and pooled single-consumption `ValueTask` waits (`WaitNextFrameAsync`, `WaitFramesAsync`, `DelayAsync`, and `WaitUntilAsync`; driver-thread only).
+The coroutine subsystem also provides stateless yield singletons (`CoroutineYield.NextFrame`, `SwitchToUpdate` / `SwitchToFixedUpdate` / `SwitchToDeferred`), `O(1)` `HasStageWork` / `CountCoroutines` queries, per-group `SetGroupTimeScale` control, push-mode parking for `WaitForEvent<TEvent>`, structured `WhenAny` / `WithTimeout` / `TryWithTimeout`, `WaitForAnyCoroutine`, the engine-free `TimeProviderTimeSource`, and pooled single-consumption `ValueTask` waits (`WaitNextFrameAsync`, `WaitFramesAsync`, `DelayAsync`, and `WaitUntilAsync`; driver-thread only).
 
 [Read the guide](https://gewuyou.github.io/GFramework/core/)
 

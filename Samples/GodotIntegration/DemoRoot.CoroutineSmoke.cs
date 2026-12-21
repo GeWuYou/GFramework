@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -97,6 +99,16 @@ public partial class DemoRoot
         }
     }
 
+    /// <summary>Exposes a typed custom signal for exercising pooled signal ValueTask waits in native Godot.</summary>
+    private sealed partial class SignalSmokeProbeNode : Node
+    {
+        /// <summary>Emitted with an integer status code and string payload label.</summary>
+        /// <param name="code">Numeric payload value.</param>
+        /// <param name="label">Text payload value.</param>
+        [Signal]
+        public delegate void PayloadEmittedEventHandler(int code, string label);
+    }
+
     /// <summary>Checks native stage transitions, paused physics, nested ownership and iterator cleanup.</summary>
     private async Task VerifyCoroutineRuntimeAsync()
     {
@@ -112,6 +124,7 @@ public partial class DemoRoot
             StartCoroutineIntrinsicLifetimeProbe(probe);
             await VerifyPausedCoroutineCleanupAsync(probe).ConfigureAwait(true);
             await VerifyCoroutineOwnerExitAsync(probe).ConfigureAwait(true);
+            await VerifyCoroutineAsyncAndSignalRuntimeAsync().ConfigureAwait(true);
             GD.Print("GFRAMEWORK_SMOKE_CHECKS coroutine-stages,pause,ownership,finally: PASS");
         }
         finally
@@ -119,6 +132,175 @@ public partial class DemoRoot
             GetTree().Paused = wasPaused;
             CleanupCoroutineProbe(probe);
         }
+    }
+
+    /// <summary>Exercises pooled ValueTask frame/delay waits, deferred idle sampling, pooled signals, cancellations, tree exit, and group time scale in live Godot.</summary>
+    private async Task VerifyCoroutineAsyncAndSignalRuntimeAsync()
+    {
+        var button = new Button { Name = "SignalSmokeButton" };
+        var signalProbe = new SignalSmokeProbeNode { Name = "SignalSmokeProbe" };
+        AddChild(button);
+        AddChild(signalProbe);
+        var wasPaused = GetTree().Paused;
+        try
+        {
+            // VerifyCoroutineOwnerExitAsync runs while paused; start this probe in unpaused gameplay state.
+            GetTree().Paused = false;
+            await VerifyAsyncFrameAndDelayWaitersAsync().ConfigureAwait(true);
+            await VerifyPooledSignalsAndCancellationsAsync(button, signalProbe).ConfigureAwait(true);
+            await VerifyGroupTimeScaleInGodotAsync(button).ConfigureAwait(true);
+            await VerifySignalTreeExitCancellationAsync(signalProbe).ConfigureAwait(true);
+            GD.Print("GFRAMEWORK_SMOKE_CHECKS coroutine-async-signal-valuetask: PASS");
+        }
+        finally
+        {
+            GetTree().Paused = wasPaused;
+            if (GodotObject.IsInstanceValid(button) && !button.IsQueuedForDeletion())
+                button.QueueFree();
+            if (GodotObject.IsInstanceValid(signalProbe) && !signalProbe.IsQueuedForDeletion())
+                signalProbe.QueueFree();
+        }
+    }
+
+    /// <summary>Checks pooled ValueTask frame/delay waits, pause isolation, and idle Deferred realtime sampling.</summary>
+    private async Task VerifyAsyncFrameAndDelayWaitersAsync()
+    {
+        var none = global::System.Threading.CancellationToken.None;
+        await Timing.WaitNextFrameAsync(Segment.Process, none).ConfigureAwait(true);
+        await Timing.WaitFramesAsync(2, Segment.Process, none).ConfigureAwait(true);
+        await Timing.DelayAsync(0.05, Segment.Process, realtime: false, none).ConfigureAwait(true);
+
+        GetTree().Paused = true;
+        var pausedProcessFrame = Timing.WaitNextFrameAsync(Segment.Process, none);
+        await Timing.DelayAsync(0.04, Segment.ProcessIgnorePause, realtime: true, none).ConfigureAwait(true);
+        Require(!pausedProcessFrame.IsCompleted, "game Process WaitNextFrameAsync completed while scene-paused");
+        GetTree().Paused = false;
+        await pausedProcessFrame.ConfigureAwait(true);
+
+        await WaitSecondsAsync(0.12).ConfigureAwait(true);
+        var deferredStart = Stopwatch.GetTimestamp();
+        await Timing.DelayAsync(0.08, Segment.DeferredProcess, realtime: true, none).ConfigureAwait(true);
+        var deferredElapsed = Stopwatch.GetElapsedTime(deferredStart).TotalSeconds;
+        Require(deferredElapsed >= 0.06,
+            string.Create(CultureInfo.InvariantCulture, $"deferred realtime delay finished too early after idle gap ({deferredElapsed:F4}s)"));
+    }
+
+    /// <summary>Checks 0-arg native and 2-arg custom signal pooling, main-thread cancellation, and background-thread cancellation.</summary>
+    /// <param name="button">Native button emitting 0-arg <see cref="BaseButton.SignalName.Pressed" />.</param>
+    /// <param name="signalProbe">Probe node emitting custom 2-arg <see cref="SignalSmokeProbeNode.SignalName.PayloadEmitted" />.</param>
+    private static async Task VerifyPooledSignalsAndCancellationsAsync(Button button, SignalSmokeProbeNode signalProbe)
+    {
+        var none = global::System.Threading.CancellationToken.None;
+        for (var round = 0; round < 3; round++)
+        {
+            var pressedTask = button.WaitForSignalAsync(BaseButton.SignalName.Pressed, none);
+            button.EmitSignal(BaseButton.SignalName.Pressed);
+            var pressedArgs = await pressedTask.ConfigureAwait(true);
+            Require(pressedArgs.Length == 0, "0-arg native Button.Pressed signal returned unexpected arguments");
+
+            var payloadTask = signalProbe.WaitForSignalAsync(SignalSmokeProbeNode.SignalName.PayloadEmitted, none);
+            signalProbe.EmitSignal(SignalSmokeProbeNode.SignalName.PayloadEmitted, 42 + round, "ok");
+            var payloadArgs = await payloadTask.ConfigureAwait(true);
+            Require(payloadArgs.Length == 2
+                    && payloadArgs[0].AsInt32() == 42 + round
+                    && string.Equals(payloadArgs[1].AsString(), "ok", StringComparison.Ordinal),
+                "custom PayloadEmitted signal returned unexpected payload");
+        }
+
+        using (var mainCts = new CancellationTokenSource())
+        {
+            var canceledWait = signalProbe.WaitForSignalAsync(SignalSmokeProbeNode.SignalName.PayloadEmitted, mainCts.Token);
+            await mainCts.CancelAsync().ConfigureAwait(true);
+            await ExpectCanceledAsync(canceledWait, "main-thread signal wait was not cancelled").ConfigureAwait(true);
+            signalProbe.EmitSignal(SignalSmokeProbeNode.SignalName.PayloadEmitted, 99, "after-main-cancel");
+
+            var recovered = signalProbe.WaitForSignalAsync(SignalSmokeProbeNode.SignalName.PayloadEmitted, none);
+            signalProbe.EmitSignal(SignalSmokeProbeNode.SignalName.PayloadEmitted, 7, "recovered");
+            var recoveredArgs = await recovered.ConfigureAwait(true);
+            Require(recoveredArgs.Length == 2 && recoveredArgs[0].AsInt32() == 7,
+                "pooled signal wait failed to recover after main-thread cancellation");
+        }
+
+        using var bgCts = new CancellationTokenSource();
+        var bgWait = signalProbe.WaitForSignalAsync(SignalSmokeProbeNode.SignalName.PayloadEmitted, bgCts.Token);
+        await Task.Run(() => bgCts.CancelAsync(), none).ConfigureAwait(true);
+        await ExpectCanceledAsync(bgWait, "background-thread signal wait was not cancelled").ConfigureAwait(true);
+        signalProbe.EmitSignal(SignalSmokeProbeNode.SignalName.PayloadEmitted, 100, "after-bg-cancel");
+
+        var afterBg = signalProbe.WaitForSignalAsync(SignalSmokeProbeNode.SignalName.PayloadEmitted, none);
+        signalProbe.EmitSignal(SignalSmokeProbeNode.SignalName.PayloadEmitted, 8, "clean");
+        var afterBgArgs = await afterBg.ConfigureAwait(true);
+        Require(afterBgArgs.Length == 2 && afterBgArgs[0].AsInt32() == 8,
+            "signal wait failed after background-thread cancellation");
+    }
+
+    /// <summary>Checks live group time-scale freezing (<c>0.0</c>) and restoration (<c>1.0</c>).</summary>
+    /// <param name="scopeOwner">Live node owning the scoped grouped coroutine.</param>
+    private async Task VerifyGroupTimeScaleInGodotAsync(Node scopeOwner)
+    {
+        const string smokeGroup = "smoke-group-timescale";
+        var groupDone = false;
+        using var groupScope = scopeOwner.CreateCoroutineScope();
+        Timing.SetGroupTimeScale(smokeGroup, 0.0);
+        try
+        {
+            var groupedHandle = groupScope.Run(
+                DelayedFlag(0.05, () => groupDone = true),
+                group: smokeGroup,
+                cancellationToken: global::System.Threading.CancellationToken.None);
+            await WaitSecondsAsync(0.1).ConfigureAwait(true);
+            Require(!groupDone && Timing.TryGetCoroutineSnapshot(groupedHandle, out _),
+                "group timeScale 0.0 did not freeze delayed coroutine");
+            Timing.ResetGroupTimeScale(smokeGroup);
+            await WaitSecondsAsync(0.12).ConfigureAwait(true);
+            Require(groupDone && !Timing.TryGetCoroutineSnapshot(groupedHandle, out _),
+                "resetting group timeScale to 1.0 did not resume delayed coroutine");
+        }
+        finally
+        {
+            Timing.ResetGroupTimeScale(smokeGroup);
+        }
+    }
+
+    /// <summary>Checks that freeing a node cancels both its tree-exit token and any pending signal wait.</summary>
+    /// <param name="signalProbe">Probe node freed to trigger tree exit.</param>
+    private async Task VerifySignalTreeExitCancellationAsync(SignalSmokeProbeNode signalProbe)
+    {
+        var exitToken = signalProbe.GetTreeExitCancellationToken();
+        var exitWait = signalProbe.WaitForSignalAsync(
+            SignalSmokeProbeNode.SignalName.PayloadEmitted,
+            global::System.Threading.CancellationToken.None);
+        signalProbe.QueueFree();
+        await WaitFramesAsync(3).ConfigureAwait(true);
+        Require(exitToken.IsCancellationRequested, "GetTreeExitCancellationToken was not cancelled on QueueFree");
+        await ExpectCanceledAsync(exitWait, "WaitForSignalAsync was not cancelled on QueueFree").ConfigureAwait(true);
+    }
+
+    /// <summary>Asserts that awaiting a signal wait raises <see cref="OperationCanceledException" />.</summary>
+    /// <param name="wait">The pending signal wait expected to cancel.</param>
+    /// <param name="message">Failure message if the wait completes without cancelling.</param>
+    private static async Task ExpectCanceledAsync(ValueTask<Variant[]> wait, string message)
+    {
+        try
+        {
+            _ = await wait.ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        throw new InvalidOperationException(message);
+    }
+
+    /// <summary>Delays for the specified scaled duration and invokes a completion flag callback.</summary>
+    /// <param name="seconds">Scaled delay duration in seconds.</param>
+    /// <param name="onDone">Callback executed when the delay expires.</param>
+    /// <returns>The delayed coroutine enumerator.</returns>
+    private static IEnumerator<IYieldInstruction> DelayedFlag(double seconds, Action onDone)
+    {
+        yield return new Delay(seconds);
+        onDone();
     }
 
     /// <summary>Uses actual engine callbacks to cross physics, idle dispatch and process in sequence.</summary>
