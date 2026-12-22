@@ -137,8 +137,18 @@ def receipt_path(root: Path) -> Path:
     return root / ".local" / "runtime.json"
 
 
-def task_identity() -> str:
-    return os.environ.get("PREVIEW_TASK_ID") or "standalone"
+def task_identity(*, require_explicit: bool = False) -> str:
+    """Resolve the active task identity from PREVIEW_TASK_ID."""
+    raw = os.environ.get("PREVIEW_TASK_ID")
+    if raw is None:
+        if require_explicit:
+            raise OwnershipError("PREVIEW_TASK_ID is required to bind a managed checkout; pass a non-empty task identity.")
+        return "standalone"
+    if not raw.strip() or raw != raw.strip():
+        raise OwnershipError("PREVIEW_TASK_ID must be non-empty without leading or trailing whitespace; unset it for standalone mode.")
+    if require_explicit and raw == "standalone":
+        raise OwnershipError("PREVIEW_TASK_ID cannot be 'standalone' when binding a managed checkout.")
+    return raw
 
 
 def read_receipt(root: Path) -> dict | None:
@@ -150,12 +160,22 @@ def read_receipt(root: Path) -> dict | None:
         raise OwnershipError("Runtime receipt has an unsupported or incomplete identity.")
     if data.get("checkout") != str(root.resolve()):
         raise OwnershipError("Runtime belongs to another checkout; preserve its receipt.")
-    if data.get("task") != task_identity():
+    current_task = task_identity()
+    recorded_task = data.get("task")
+    if recorded_task != current_task:
         # Pool slots retain ignored files. A proved, resource-free tombstone cannot
         # own the next lease; do not rewrite it during a read-only status query.
         if data.get("status") == "destroyed" and data.get("resources_created") is False:
             return None
-        raise OwnershipError("Runtime belongs to another task; use its original task identity.")
+        if current_task == "standalone":
+            raise OwnershipError(
+                f"Runtime checkout is owned by task {recorded_task!r}, but PREVIEW_TASK_ID is not set "
+                "(standalone mode); run with matching PREVIEW_TASK_ID."
+            )
+        raise OwnershipError(
+            f"Runtime belongs to another task (recorded={recorded_task!r}, current={current_task!r}); "
+            "use its original task identity."
+        )
     return data
 
 
@@ -303,16 +323,30 @@ def status(root: Path) -> dict:
     """Read-only report, including proved descendants after an editor exits."""
     data = read_receipt(root)
     if data is None:
-        identity = hashlib.sha256((str(root.resolve()) + "|" + task_identity()).encode()).hexdigest()[:24]
-        return {"schema": 1, "checkout": str(root.resolve()), "task": task_identity(),
+        task = task_identity()
+        identity = hashlib.sha256((str(root.resolve()) + "|" + task).encode()).hexdigest()[:24]
+        return {"schema": 1, "checkout": str(root.resolve()), "task": task,
                 "instance": identity, "status": "stopped", "resources_created": False}
-    if data.get("status") == "destroyed":
+    if data.get("status") in ("destroyed", "bound"):
         return data
     if data.get("status") == "stopped" and not data.get("children"):
         return data
     if not isinstance(data.get("pid"), int) or not data.get("process_identity"):
         raise OwnershipError("Running receipt has no verifiable process identity.")
     return {**data, "status": "running" if live_processes(data) else "stopped"}
+
+
+def bind(root: Path) -> dict:
+    """Pre-bind a checkout to PREVIEW_TASK_ID so later mismatched launches fail fast."""
+    task = task_identity(require_explicit=True)
+    with state_lock(root):
+        current = read_receipt(root)
+        if current is not None and current.get("status") != "destroyed":
+            return status(root)
+        data = {"schema": 1, "checkout": str(root.resolve()), "task": task,
+                "instance": uuid.uuid4().hex, "status": "bound", "resources_created": False}
+        _write_receipt(root, data)
+        return data
 
 
 def started(root: Path, process: subprocess.Popen, **metadata) -> dict:
@@ -352,7 +386,7 @@ def refresh(root: Path, data: dict) -> dict:
     """Capture descendants while their parent creation remains verifiable."""
     with state_lock(root):
         current = read_receipt(root)
-        if not current or current["instance"] != data["instance"] or current["status"] in ("destroyed", "stopped"):
+        if not current or current["instance"] != data["instance"] or current["status"] in ("destroyed", "stopped", "bound"):
             return current or data
         # Merge against authoritative current state under the lock, never a
         # stale polling snapshot that could drop children or revive a stop.
@@ -400,7 +434,7 @@ def finished(root: Path, data: dict) -> None:
     """Never declare a dead parent stopped while recorded children are alive."""
     with state_lock(root):
         current = read_receipt(root)
-        if current and current.get("instance") == data["instance"] and current.get("status") != "destroyed":
+        if current and current.get("instance") == data["instance"] and current.get("status") not in ("destroyed", "bound"):
             _write_receipt(root, {**current, "status": "running" if live_processes(current) else "stopped"})
 
 
@@ -453,7 +487,8 @@ def stop(root: Path, confirm: str | None, dry_run: bool = False, *, destroy: boo
             return current
         if live_processes(current):
             raise OwnershipError("Owned processes did not stop; preserve the receipt for inspection.")
-        result = {**current, "status": "destroyed" if destroy else "stopped",
+        next_status = "destroyed" if destroy else ("bound" if current.get("status") == "bound" else "stopped")
+        result = {**current, "status": next_status,
                   "resources_created": False if destroy else current.get("resources_created", False)}
         _write_receipt(root, result)
     return result
