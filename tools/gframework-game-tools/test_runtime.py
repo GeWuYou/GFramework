@@ -121,3 +121,86 @@ class RuntimeTests(unittest.TestCase):
             self.table.return_value = {os.getpid(): (1, "98"), 44: (os.getpid(), "107")}
             self.assertEqual(runtime.status(self.root)["status"], "running")
             self.assertEqual(runtime.refresh(self.root, receipt)["children"], [{"pid": 44, "identity": "107"}])
+
+    def test_task_identity_validation_and_standalone_fallback(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(runtime.task_identity(), "standalone")
+            with self.assertRaises(runtime.OwnershipError):
+                runtime.task_identity(require_explicit=True)
+        for bad in ("", "   ", " task-a", "task-a ", "\ttask-a"):
+            with self.subTest(bad=bad), patch.dict(os.environ, {"PREVIEW_TASK_ID": bad}):
+                with self.assertRaises(runtime.OwnershipError):
+                    runtime.task_identity()
+                with self.assertRaises(runtime.OwnershipError):
+                    runtime.task_identity(require_explicit=True)
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "standalone"}):
+            self.assertEqual(runtime.task_identity(), "standalone")
+            with self.assertRaises(runtime.OwnershipError):
+                runtime.task_identity(require_explicit=True)
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "task-valid"}):
+            self.assertEqual(runtime.task_identity(require_explicit=True), "task-valid")
+
+    def test_bind_rejects_mismatched_and_standalone_callers(self):
+        bound_root = self.root / "managed"
+        bound_root.mkdir()
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "task-a"}):
+            first = runtime.bind(bound_root)
+            self.assertEqual(first["status"], "bound")
+            self.assertFalse(first["resources_created"])
+            self.assertEqual(first["task"], "task-a")
+            self.assertEqual(runtime.bind(bound_root), first)
+            self.assertEqual(runtime.status(bound_root), first)
+
+        with patch.dict(os.environ, {}, clear=True):
+            for call_fn in (
+                lambda: runtime.status(bound_root),
+                lambda: runtime.started(bound_root, Mock(pid=11)),
+                lambda: runtime.stop(bound_root, first["instance"]),
+                lambda: runtime.destroy(bound_root, first["instance"], False),
+            ):
+                with self.assertRaisesRegex(runtime.OwnershipError, "task-a.*standalone"):
+                    call_fn()
+            with self.assertRaisesRegex(runtime.OwnershipError, "PREVIEW_TASK_ID is required"):
+                runtime.bind(bound_root)
+
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "task-b"}):
+            with self.assertRaisesRegex(runtime.OwnershipError, "recorded='task-a'.*current='task-b'"):
+                runtime.status(bound_root)
+            with self.assertRaisesRegex(runtime.OwnershipError, "recorded='task-a'.*current='task-b'"):
+                runtime.bind(bound_root)
+
+    def test_bind_lifecycle_with_and_without_process_launch(self):
+        # Case 1: bind -> started -> stop -> destroy -> re-bind by next task
+        managed = self.root / "with-proc"
+        managed.mkdir()
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "task-a"}):
+            bound = runtime.bind(managed)
+            self.assertEqual(bound["status"], "bound")
+            launched = runtime.started(managed, Mock(pid=11), session_id=11)
+            self.assertEqual(launched["status"], "running")
+            self.assertEqual(runtime.bind(managed)["status"], "running")
+            with patch.object(runtime, "_terminate_owned", side_effect=lambda pid, _: self.identities.pop(pid)):
+                stopped = runtime.stop(managed, launched["instance"])
+                self.assertEqual(stopped["status"], "stopped")
+            destroyed = runtime.destroy(managed, launched["instance"], False)
+            self.assertEqual(destroyed["status"], "destroyed")
+            self.assertFalse(destroyed["resources_created"])
+            rebound_same = runtime.bind(managed)
+            self.assertEqual(rebound_same["status"], "bound")
+            self.assertNotEqual(rebound_same["instance"], destroyed["instance"])
+            runtime.destroy(managed, rebound_same["instance"], False)
+
+        # Case 2: bind -> dry-run -> no-op stop preserves bound -> destroy -> re-bind by next task
+        idle = self.root / "no-proc"
+        idle.mkdir()
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "task-a"}):
+            bound = runtime.bind(idle)
+            self.assertEqual(runtime.stop(idle, bound["instance"], dry_run=True)["status"], "planned")
+            self.assertEqual(runtime.stop(idle, bound["instance"], destroy=False)["status"], "bound")
+            destroyed = runtime.destroy(idle, bound["instance"], False)
+            self.assertEqual(destroyed["status"], "destroyed")
+            self.assertFalse(destroyed["resources_created"])
+        with patch.dict(os.environ, {"PREVIEW_TASK_ID": "task-b"}):
+            rebound = runtime.bind(idle)
+            self.assertEqual(rebound["status"], "bound")
+            self.assertEqual(rebound["task"], "task-b")

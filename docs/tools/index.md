@@ -1,6 +1,6 @@
 ---
 title: "Developer tools"
-description: "Use gframework-game-tools 1.4.0 (Python 3.11+ stdlib CLI toolkit) and the VS Code configuration extension."
+description: "Use gframework-game-tools 1.5.0 (Python 3.11+ stdlib CLI toolkit) and the VS Code configuration extension."
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
@@ -18,10 +18,10 @@ difficulty: "intermediate"
 
 GFramework provides two companion developer tools that remain completely decoupled from your runtime C# dependencies:
 
-1. **`tools/gframework-game-tools` (`1.4.0`)** — A Python 3.11+ standard-library-only toolkit vendored into game repositories to automate toolchain pinning, isolated Linux Xvfb UI audits, dev probes, export stamping, multi-domain gettext `.po` localization/font/reference checks, and snapshot releases.
+1. **`tools/gframework-game-tools` (`1.5.0`)** — A Python 3.11+ standard-library-only toolkit vendored into game repositories to automate toolchain pinning, isolated Linux Xvfb UI audits, dev probes, export stamping, multi-domain gettext `.po` localization/font/reference checks, and snapshot releases.
 2. **`tools/gframework-config-tool`** — A VS Code extension for browsing, validating, and visually editing YAML + JSON Schema game configuration files.
 
-## GFramework Game Tools (`1.4.0`) {#game-tools}
+## GFramework Game Tools (`1.5.0`) {#game-tools}
 
 `tools/gframework-game-tools` uses **Python 3.11+ with the standard library only**—no `pip`, virtual environments, or runtime network access required. Your game repository retains ownership of its `dev.py` entrypoint, export presets, smoke scenarios, success markers, and pinned lockfiles, while sharing battle-tested operational modules via explicit versioned vendoring.
 
@@ -29,7 +29,7 @@ GFramework provides two companion developer tools that remain completely decoupl
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.4.0)"] -->|"vendor.py /path/to/game/scripts --version 1.4.0"| GAME["Game Repo scripts/gframework_game_tools"]
+    UP["tools/gframework-game-tools (v1.5.0)"] -->|"vendor.py /path/to/game/scripts --version 1.5.0"| GAME["Game Repo scripts/gframework_game_tools"]
     GAME -->|"SHA-256 Manifest"| CHK["vendor.py ... --check (Drift Verification)"]
     GAME --> DEV["Game-Owned dev.py Entrypoint"]
 ```
@@ -38,10 +38,10 @@ Run from `tools/gframework-game-tools` inside a clean game task branch:
 
 ```bash
 # Install or update the vendored snapshot
-python3 vendor.py /path/to/game/scripts --version 1.4.0
+python3 vendor.py /path/to/game/scripts --version 1.5.0
 
 # Verify vendored files against the versioned source and SHA-256 manifest
-python3 vendor.py /path/to/game/scripts --version 1.4.0 --check
+python3 vendor.py /path/to/game/scripts --version 1.5.0 --check
 ```
 
 Review the generated diff before committing to your game repository. When modifying shared code inside `tools/gframework-game-tools`, run its unit test suite before bumping the version:
@@ -55,13 +55,13 @@ python3 -m unittest discover
 Never patch vendored files directly in a game repository without mirroring the change upstream; `--check` computes SHA-256 checksums across every vendored module and fails on local drift.
 :::
 
-### Included modules (`1.4.0`) {#modules}
+### Included modules (`1.5.0`) {#modules}
 
 | Module | Responsibility | Key usage notes |
 | --- | --- | --- |
 | `toolchain` | Pinned .NET / Godot binary and export template resolution with SHA-512 verification | Set `toolchain.CACHE_NAMESPACE` in your game entrypoint before resolving binaries so caches stay isolated per project. |
 | `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch` · Locked NuGet restore profiles, build/test commands, log marker checks, and isolated Linux Xvfb capture | Use `run_isolated_capture` for reproducible headless screenshot and verification runs on Linux CI. |
-| `runtime` | Checkout-scoped native process receipt, subreaper supervision, status inspection, and safe stop/destroy | Prevents orphaned game processes across concurrent worktrees or cancelled test runs. |
+| `runtime` | Checkout-scoped native process receipt, explicit task binding (`bind`), subreaper supervision, status inspection, and safe stop/destroy | Prevents orphaned game processes and fails fast when a task-managed checkout is accessed with a missing or mismatched `PREVIEW_TASK_ID`. |
 | `export` | Temporary PE version stamping for `export_presets.cfg` and export opening smoke runner | Stamps release/snapshot versions cleanly during export without leaving dirty tracked diffs in `export_presets.cfg`. |
 | `quality` | File-size governance scanning, baseline monotonicity checks, and exemption parsing | Complements `GeWuYou.GFramework.Analyzers` for non-C# assets or repository-wide baseline tracking. |
 | `release` | Pre-1.0 / SemVer stable release tag and deterministic development snapshot version calculator | Produces reproducible version strings for CI tags and export stamping. |

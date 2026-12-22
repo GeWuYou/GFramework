@@ -3,17 +3,17 @@
 Python 3.11+, standard library only. The game owns `dev.py`, export presets, process permissions,
 smoke scenarios, success markers, and pinned lockfiles. Use the standalone snapshot without a network
 or source checkout at run time. From this directory, install in a clean game task branch with
-`python3 vendor.py /path/to/game/scripts --version 1.4.0` and repeat with `--check` to compare the
+`python3 vendor.py /path/to/game/scripts --version 1.5.0` and repeat with `--check` to compare the
 versioned source and SHA-256 manifest. Review the diff before committing. Change shared code here
 and update the version for subsequent distributions.
 
-## Included Modules (`1.4.0`)
+## Included Modules (`1.5.0`)
 
 - `toolchain`: Pinned .NET/Godot binary & export template resolution with SHA-512 verification. Set
   `toolchain.CACHE_NAMESPACE` at the game entrypoint before resolving tools.
 - `development`: Locked NuGet restore profiles, build/test commands, marker checks, and isolated Linux
   Xvfb capture (`run_isolated_capture`).
-- `runtime`: Checkout-scoped native process receipt, subreaper supervision, status, and safe stop/destroy.
+- `runtime`: Checkout-scoped native process receipt, explicit task binding (`bind`), subreaper supervision, status, and safe stop/destroy.
 - `export`: Temporary PE version stamping for `export_presets.cfg` and export opening smoke runner.
 - `quality`: File-size governance scanning, baseline monotonicity checks, and exemption parsing.
 - `release`: Pre-1.0 / SemVer stable release tag and deterministic development snapshot version calculator.

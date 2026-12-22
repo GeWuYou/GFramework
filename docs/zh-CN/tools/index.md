@@ -1,6 +1,6 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 1.4.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
+description: "使用 gframework-game-tools 1.5.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
@@ -18,10 +18,10 @@ difficulty: "intermediate"
 
 GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
-1. **`tools/gframework-game-tools`（`1.4.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式引入游戏仓库，覆盖工具链锁定、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入、多域 gettext `.po` / 字体字形 / 静态引用校验以及产物快照发布。
+1. **`tools/gframework-game-tools`（`1.5.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式引入游戏仓库，覆盖工具链锁定、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入、多域 gettext `.po` / 字体字形 / 静态引用校验以及产物快照发布。
 2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
 
-## GFramework 游戏开发工具箱（`1.4.0`） {#game-tools}
+## GFramework 游戏开发工具箱（`1.5.0`） {#game-tools}
 
 `tools/gframework-game-tools` 仅依赖 **Python 3.11+ 标准库**——无需 `pip`、虚拟环境或运行时网络访问。游戏仓库保留对自身 `dev.py` 入口、导出预设、冒烟场景、成功标记与锁文件的完全控制权，同时通过可校验的 vendor 快照复用公共工程基础设施。
 
@@ -29,7 +29,7 @@ GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.4.0)"] -->|"vendor.py /path/to/game/scripts --version 1.4.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
+    UP["tools/gframework-game-tools (v1.5.0)"] -->|"vendor.py /path/to/game/scripts --version 1.5.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
     GAME -->|"SHA-256 清单"| CHK["vendor.py ... --check (漂移校验)"]
     GAME --> DEV["游戏自有 dev.py 入口"]
 ```
@@ -38,10 +38,10 @@ flowchart LR
 
 ```bash
 # 安装或升级到指定版本的 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 1.4.0
+python3 vendor.py /path/to/game/scripts --version 1.5.0
 
 # 对比已引入文件与上游源码及 SHA-256 清单
-python3 vendor.py /path/to/game/scripts --version 1.4.0 --check
+python3 vendor.py /path/to/game/scripts --version 1.5.0 --check
 ```
 
 在提交到游戏仓库前请先审阅变更 diff。若修改了 `tools/gframework-game-tools` 中的共享模块，请在升级版本号前运行其单元测试：
@@ -55,13 +55,13 @@ python3 -m unittest discover
 不要直接在游戏仓库中魔改已 vendor 的文件；`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的 15 组模块（`1.4.0`） {#modules}
+### 包含的 15 组模块（`1.5.0`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
 | `toolchain` | 固定版本的 .NET / Godot 二进制与导出模板解析，并执行 SHA-512 校验 | 在游戏入口脚本解析工具前先设置 `toolchain.CACHE_NAMESPACE`，按项目隔离本地缓存。 |
 | `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch` · 锁文件 NuGet 还原配置、构建/测试命令、日志标记检查与 Linux 隔离 Xvfb 采集 | 使用 `run_isolated_capture` 在 Linux CI 中执行可复现的无头截图与运行验证。 |
-| `runtime` | 绑定到工作树的本地进程回执、subreaper 托管、状态检查与安全停止/销毁 | 防止多工作树并行运行或任务中断后残留孤儿游戏进程。 |
+| `runtime` | 绑定到工作树的本地进程回执、显式任务绑定（`bind`）、subreaper 托管、状态检查与安全停止/销毁 | 防止多工作树并行运行残留孤儿进程，并在任务工作树漏传或错传 `PREVIEW_TASK_ID` 时立即报错拦截。 |
 | `export` | 为 `export_presets.cfg` 临时注入 PE 版本号并运行导出包启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号。 |
 | `quality` | 文件规模治理扫描、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，支持非 C# 资产或仓库级基线治理。 |
 | `release` | 1.0 前 / SemVer 稳定发布标签与确定性开发快照版本号计算 | 为 CI 标签与导出版本号注入生成一致的版本字符串。 |
