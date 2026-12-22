@@ -351,6 +351,37 @@ public sealed class RuntimePerformanceMonitorTests
         Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.EqualTo(2));
     }
 
+    /// <summary>
+    ///     验证预热开始后调低 <see cref="RuntimePerformanceOptions.StartupWarmupFrames" /> 会正确扣减已跳过的预热帧数。
+    /// </summary>
+    [Test]
+    public void StartupWarmupFrames_DecreaseMidWarmup_ShouldSubtractAlreadySkippedFrames()
+    {
+        var endedEarly = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            StartupWarmupFrames = 5,
+        });
+        endedEarly.RecordFrame(0.100);
+        endedEarly.RecordFrame(0.100);
+        endedEarly.Configure(o => o.StartupWarmupFrames = 2);
+        endedEarly.RecordFrame(0.016);
+        Assert.That(endedEarly.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+
+        var partialDecrease = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            StartupWarmupFrames = 5,
+        });
+        partialDecrease.RecordFrame(0.100);
+        partialDecrease.RecordFrame(0.100);
+        partialDecrease.Configure(o => o.StartupWarmupFrames = 4);
+        partialDecrease.RecordFrame(0.100);
+        partialDecrease.RecordFrame(0.100);
+        Assert.That(partialDecrease.CaptureSnapshot().TotalFrames, Is.Zero);
+
+        partialDecrease.RecordFrame(0.016);
+        Assert.That(partialDecrease.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+    }
+
     private sealed class RecordingLogger : ILogger
     {
         public int WarningCount

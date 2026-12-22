@@ -3,6 +3,7 @@
 
 using System.IO;
 using System.Text;
+using System.Threading;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 using GFramework.Godot.Diagnostics;
@@ -134,9 +135,9 @@ public sealed class GodotDiagnosticsFormattingTests
                 Assert.That(previousLog.Content, Is.EqualTo("prev-log from <USER_DIR>/game/err.log"));
             });
 
-            var missing = GodotEngineLogCollector.CollectFromDirectory(Path.Combine(tempDir, "missing"));
-            Assert.That(missing.CurrentLog, Is.Null);
-            Assert.That(missing.PreviousLog, Is.Null);
+            var (missingCurrent, missingPrevious) = GodotEngineLogCollector.CollectFromDirectory(Path.Combine(tempDir, "missing"));
+            Assert.That(missingCurrent, Is.Null);
+            Assert.That(missingPrevious, Is.Null);
         }
         finally
         {
@@ -200,6 +201,118 @@ public sealed class GodotDiagnosticsFormattingTests
             {
                 Directory.Delete(tempDir, recursive: true);
             }
+        }
+    }
+
+    /// <summary>
+    ///     验证自定义非时间序 <c>SessionId</c> 场景下，日志轮转按文件时间而非文件名字典序淘汰最旧日志。
+    /// </summary>
+    [Test]
+    [Category("Integration")]
+    public void AppendSessionLogLineToDirectory_ShouldPruneOldestByTimestampRegardlessOfSessionIdOrder()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"gframework_perf_prune_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var startUtc = new DateTime(2026, 4, 2, 12, 0, 0, DateTimeKind.Utc);
+            var oldestPath = GodotPerformanceMonitorNode.AppendSessionLogLineToDirectory(
+                tempDir,
+                existingFilePath: null,
+                sessionId: "z_old",
+                processStartUtc: startUtc,
+                headerProvider: null,
+                maxRetainedLogFiles: 2,
+                line: "old-line");
+            var recentPath = GodotPerformanceMonitorNode.AppendSessionLogLineToDirectory(
+                tempDir,
+                existingFilePath: null,
+                sessionId: "a_recent",
+                processStartUtc: startUtc.AddMinutes(1),
+                headerProvider: null,
+                maxRetainedLogFiles: 2,
+                line: "recent-line");
+
+            File.SetLastWriteTimeUtc(oldestPath, startUtc);
+            File.SetLastWriteTimeUtc(recentPath, startUtc.AddMinutes(1));
+
+            var newestPath = GodotPerformanceMonitorNode.AppendSessionLogLineToDirectory(
+                tempDir,
+                existingFilePath: null,
+                sessionId: "m_newest",
+                processStartUtc: startUtc.AddMinutes(2),
+                headerProvider: null,
+                maxRetainedLogFiles: 2,
+                line: "newest-line");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(File.Exists(oldestPath), Is.False);
+                Assert.That(File.Exists(recentPath), Is.True);
+                Assert.That(File.Exists(newestPath), Is.True);
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="AsyncSessionLogWriter.Flush" /> 不会淘汰满载队列中的日志行，且刷盘后后台写入器仍可持续接收新日志。
+    /// </summary>
+    [Test]
+    [Category("Unit")]
+    public void AsyncSessionLogWriter_FlushOnFullQueue_ShouldNotDropQueuedLinesAndRemainUsable()
+    {
+        var written = new List<string>();
+        using var gate = new ManualResetEventSlim(initialState: false);
+        using var firstStarted = new ManualResetEventSlim(initialState: false);
+        var writer = new AsyncSessionLogWriter(
+            (_, line) =>
+            {
+                if (string.Equals(line, "line-1", StringComparison.Ordinal))
+                {
+                    firstStarted.Set();
+                    gate.Wait(TimeSpan.FromSeconds(5));
+                }
+
+                lock (written)
+                {
+                    written.Add(line);
+                }
+            },
+            capacity: 2);
+
+        try
+        {
+            writer.Enqueue("dir", "line-1");
+            Assert.That(firstStarted.Wait(TimeSpan.FromSeconds(5)), Is.True);
+
+            // 此时队列容量为 2，继续写入 2 条使其满载；随后调用 Flush 不应向数据通道塞入屏障而淘汰 line-2。
+            writer.Enqueue("dir", "line-2");
+            writer.Enqueue("dir", "line-3");
+
+            var flushTask = Task.Run(() => writer.Flush(timeoutMs: 5000));
+            Thread.Sleep(50);
+            gate.Set();
+
+            Assert.That(flushTask.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(flushTask.Result, Is.True);
+            Assert.That(written, Is.EqualTo(["line-1", "line-2", "line-3"]));
+
+            // 验证刷盘后写入器仍然保持打开并可继续落盘。
+            writer.Enqueue("dir", "line-4");
+            Assert.That(writer.Flush(timeoutMs: 5000), Is.True);
+            Assert.That(written, Is.EqualTo(["line-1", "line-2", "line-3", "line-4"]));
+        }
+        finally
+        {
+            gate.Set();
+            writer.FlushAndStop();
         }
     }
 }

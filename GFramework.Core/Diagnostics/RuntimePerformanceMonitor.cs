@@ -71,7 +71,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private double _lastScopeAlertAt = double.NegativeInfinity;
     private double _lastGcAlertAt = double.NegativeInfinity;
     private int _graceFramesRemaining;
-    private int _startupWarmupFramesRemaining;
+    private int _startupWarmupFramesConsumed;
 
     private int _lastGc0;
     private int _lastGc1;
@@ -105,7 +105,6 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         _frameMsRing = new double[_options.RollingWindowFrames];
         _sortedScratch = new double[_options.RollingWindowFrames];
         _alertHistory = new Queue<PerformanceAlert>(_options.MaxAlertHistory);
-        _startupWarmupFramesRemaining = _options.StartupWarmupFrames;
     }
 
     /// <inheritdoc />
@@ -161,12 +160,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             }
 
             var wasEnabled = _options.Enabled;
-            var previousWarmup = _options.StartupWarmupFrames;
             _options = next;
-            if (next.StartupWarmupFrames != previousWarmup)
-            {
-                AdjustStartupWarmupFramesLocked(previousWarmup, next.StartupWarmupFrames);
-            }
 
             if (!_options.GcTrackingEnabled || wasEnabled != _options.Enabled)
             {
@@ -248,22 +242,6 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             MaxAlertHistory = Math.Clamp(source.MaxAlertHistory, 16, 1000),
             StartupWarmupFrames = Math.Clamp(source.StartupWarmupFrames, 0, 600),
         };
-    }
-
-    private void AdjustStartupWarmupFramesLocked(int previousWarmup, int nextWarmup)
-    {
-        if (nextWarmup < _startupWarmupFramesRemaining)
-        {
-            _startupWarmupFramesRemaining = nextWarmup;
-            return;
-        }
-
-        if (_totalFrames == 0 && nextWarmup > previousWarmup)
-        {
-            _startupWarmupFramesRemaining = Math.Min(
-                nextWarmup,
-                _startupWarmupFramesRemaining + (nextWarmup - previousWarmup));
-        }
     }
 
     private static double NormalizePositive(double value, double fallback, double minimum) =>
@@ -353,13 +331,14 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         bool shouldAutoLog;
         lock (_sync)
         {
-            if (_suppressions.Count > 0 || _startupWarmupFramesRemaining > 0 || _graceFramesRemaining > 0)
+            var inStartupWarmup = _totalFrames == 0 && _startupWarmupFramesConsumed < _options.StartupWarmupFrames;
+            if (_suppressions.Count > 0 || inStartupWarmup || _graceFramesRemaining > 0)
             {
                 if (_suppressions.Count == 0)
                 {
-                    if (_startupWarmupFramesRemaining > 0)
+                    if (inStartupWarmup)
                     {
-                        _startupWarmupFramesRemaining--;
+                        _startupWarmupFramesConsumed++;
                     }
                     else if (_graceFramesRemaining > 0)
                     {
@@ -411,7 +390,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             _lastSustainedAlertAt = double.NegativeInfinity;
             _lastScopeAlertAt = double.NegativeInfinity;
             _lastGcAlertAt = double.NegativeInfinity;
-            _startupWarmupFramesRemaining = _options.StartupWarmupFrames;
+            _startupWarmupFramesConsumed = 0;
             _gcBaselineInitialized = false;
             _gc0Delta = 0;
             _gc1Delta = 0;

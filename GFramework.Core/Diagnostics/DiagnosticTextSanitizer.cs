@@ -83,9 +83,12 @@ public static partial class DiagnosticTextSanitizer
 
         var truncated = fileLength > maxBytes;
         var bytesToRead = truncated ? maxBytes : (int)fileLength;
+        var startsAtLineBoundary = false;
         if (truncated)
         {
-            stream.Seek(-bytesToRead, SeekOrigin.End);
+            // 回退多 1 字节探测前导字符是否为换行符，避免恰好落在行首时误丢完整首行。
+            stream.Seek(-(bytesToRead + 1L), SeekOrigin.End);
+            startsAtLineBoundary = stream.ReadByte() == '\n';
         }
 
         var buffer = new byte[bytesToRead];
@@ -104,10 +107,13 @@ public static partial class DiagnosticTextSanitizer
         var content = StripUtf8Bom(Utf8NoBom.GetString(buffer, 0, totalRead));
         if (truncated)
         {
-            var firstNewline = content.IndexOf('\n');
-            if (firstNewline >= 0)
+            if (!startsAtLineBoundary)
             {
-                content = content[(firstNewline + 1)..];
+                var firstNewline = content.IndexOf('\n', StringComparison.Ordinal);
+                if (firstNewline >= 0)
+                {
+                    content = content[(firstNewline + 1)..];
+                }
             }
 
             var fileName = Path.GetFileName(filePath);
@@ -123,16 +129,16 @@ public static partial class DiagnosticTextSanitizer
     // Partial properties require C# 13; the same source must compile for the net8 C# 12 target.
     [SuppressMessage("Style", "MA0190",
         Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
-    [GeneratedRegex(@"[A-Za-z]:[\\/]Users[\\/][^\\/\s""']+", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"[A-Za-z]:[\\/]Users[\\/](?:[^\\/:*?""'<>|\r\n=;,()\[\]{}]+(?=[\\/""'])|[^\\/\s""']+)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex WindowsUserHomeRegex();
 
     [SuppressMessage("Style", "MA0190",
         Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
-    [GeneratedRegex(@"/home/[^/\s""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"/home/(?:[^/\\:*?""'<>|\r\n=;,()\[\]{}]+(?=[/""'])|[^/\s""']+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LinuxUserHomeRegex();
 
     [SuppressMessage("Style", "MA0190",
         Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
-    [GeneratedRegex(@"/Users/[^/\s""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"/Users/(?:[^/\\:*?""'<>|\r\n=;,()\[\]{}]+(?=[/""'])|[^/\s""']+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex MacOsUserHomeRegex();
 }

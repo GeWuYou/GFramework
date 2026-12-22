@@ -3,11 +3,9 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
-using System.Threading.Channels;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 
@@ -27,13 +25,13 @@ public partial class GodotPerformanceMonitorNode : Node
     private const int DefaultLogChannelCapacity = 512;
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
-    private readonly record struct LogWorkItem(string? Directory, string? Line, TaskCompletionSource? FlushBarrier);
-
     private readonly Lock _logSync = new();
     private readonly List<string> _warningLines = new(64);
+    private readonly AsyncSessionLogWriter _asyncLogWriter;
     private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
     private string _sessionId;
     private int _startupWarmupFrames;
+    private bool _hasPendingStartupWarmup;
     private bool _subscribed;
     private bool _suppressOnFocusLoss = true;
     private bool _applicationFocused = true;
@@ -41,9 +39,8 @@ public partial class GodotPerformanceMonitorNode : Node
     private long _lastProcessTimestamp;
     private double _gaugeAccumulator;
     private string? _sessionLogFilePath;
-    private Channel<LogWorkItem>? _logChannel;
-    private CancellationTokenSource? _logWriterCts;
-    private Task? _logWriterTask;
+    private bool _sessionHeaderCaptured;
+    private string? _capturedSessionHeader;
 
     /// <summary>
     ///     初始化 Godot 运行时性能监控节点，并生成默认的进程级会话标识符与启动时间戳。
@@ -52,12 +49,16 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         ProcessStartUtc = DateTime.UtcNow;
         _sessionId = DiagnosticSessionJournal.GenerateSessionId(ProcessStartUtc);
+        _asyncLogWriter = new AsyncSessionLogWriter(AppendSessionLogLine, DefaultLogChannelCapacity);
     }
 
     /// <summary>
     ///     获取当前性能监控节点的启动 UTC 时间戳。
     /// </summary>
-    public DateTime ProcessStartUtc { get; }
+    public DateTime ProcessStartUtc
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取或设置当前会话标识符（默认按 <c>yyyyMMdd_HHmmss_&lt;4hex&gt;</c> 自动生成）；
@@ -70,6 +71,14 @@ public partial class GodotPerformanceMonitorNode : Node
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(value);
             Volatile.Write(ref _sessionId, SanitizeSessionId(value));
+            lock (_logSync)
+            {
+                if (SessionLogFilePath is null)
+                {
+                    _sessionHeaderCaptured = false;
+                    _capturedSessionHeader = null;
+                }
+            }
         }
     }
 
@@ -85,6 +94,11 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <summary>
     ///     获取或设置可选的会话日志头信息提供器；首次创建会话日志文件时追加写入于标准会话头之后。
     /// </summary>
+    /// <remarks>
+    ///     线程安全契约：该回调在首次入队会话告警日志时于触发告警的调用线程（通常为 Godot 主线程）上至多求值一次，
+    ///     求值结果会被缓存后再交由后台日志线程落盘，因此可安全读取主线程上下文信息；若回调抛出异常会被静默忽略以保障日志正文继续写入，
+    ///     建议保持实现轻量、无副作用且不执行阻塞 I/O。
+    /// </remarks>
     public Func<string>? SessionLogHeaderProvider
     {
         get; set;
@@ -96,7 +110,13 @@ public partial class GodotPerformanceMonitorNode : Node
     public int StartupWarmupFrames
     {
         get => _startupWarmupFrames;
-        set => _startupWarmupFrames = Math.Clamp(value, 0, 600);
+        set
+        {
+            var clamped = Math.Clamp(value, 0, 600);
+            _startupWarmupFrames = clamped;
+            _hasPendingStartupWarmup = clamped > 0;
+            _monitor.Configure(options => options.StartupWarmupFrames = clamped);
+        }
     }
 
     /// <summary>
@@ -192,7 +212,6 @@ public partial class GodotPerformanceMonitorNode : Node
     public override void _Ready()
     {
         ProcessMode = ProcessModeEnum.Always;
-        ApplyStartupWarmupFramesIfConfigured();
         AttachAlertSubscription();
         if (_suppressOnFocusLoss && !_applicationFocused)
         {
@@ -208,7 +227,7 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         ReleaseFocusSuppression();
         DetachAlertSubscription();
-        FlushAndStopLogWriter();
+        _asyncLogWriter.FlushAndStop();
     }
 
     /// <inheritdoc />
@@ -265,15 +284,15 @@ public partial class GodotPerformanceMonitorNode : Node
     public void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)
     {
         ArgumentNullException.ThrowIfNull(configure);
-        _monitor.Configure(options =>
+        var beforeWarmup = _monitor.Options.StartupWarmupFrames;
+        _monitor.Configure(configure);
+        var afterWarmup = _monitor.Options.StartupWarmupFrames;
+        if (afterWarmup != beforeWarmup)
         {
-            if (_startupWarmupFrames > 0 && options.StartupWarmupFrames == 0)
-            {
-                options.StartupWarmupFrames = _startupWarmupFrames;
-            }
+            _startupWarmupFrames = afterWarmup;
+            _hasPendingStartupWarmup = afterWarmup > 0;
+        }
 
-            configure(options);
-        });
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         if (IsInsideTree())
         {
@@ -335,38 +354,17 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <summary>
-    ///     在指定超时时间内安全刷盘当前已入队的会话告警日志，且保持后台写入通道持续可用（后续告警仍可正常落盘）。
+    ///     在指定超时时间内安全刷盘当前已入队的会话告警日志，且保持后台写入通道持续可用（后续告警仍可正常落盘，且不会淘汰队列中的告警日志）。
     /// </summary>
     /// <param name="timeoutMs">最多等待后台刷盘完成的毫秒数（默认 1000 毫秒）。</param>
     public void FlushLogWriter(int timeoutMs = 1000)
     {
-        Channel<LogWorkItem>? channel;
-        Task? writerTask;
-        lock (_logSync)
-        {
-            channel = _logChannel;
-            writerTask = _logWriterTask;
-        }
-
-        if (channel is null || writerTask is null || writerTask.IsCompleted)
-        {
-            return;
-        }
-
-        var boundedTimeout = Math.Max(0, timeoutMs);
-        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!channel.Writer.TryWrite(new LogWorkItem(Directory: null, Line: null, FlushBarrier: barrier)))
-        {
-            WaitQuietly(writerTask, boundedTimeout);
-            return;
-        }
-
-        WaitQuietly(Task.WhenAny(barrier.Task, writerTask), boundedTimeout);
+        _ = _asyncLogWriter.Flush(timeoutMs);
     }
 
     private void ApplyStartupWarmupFramesIfConfigured()
     {
-        if (_startupWarmupFrames > 0)
+        if (_hasPendingStartupWarmup)
         {
             var warmupFrames = _startupWarmupFrames;
             _monitor.Configure(options => options.StartupWarmupFrames = warmupFrames);
@@ -488,118 +486,32 @@ public partial class GodotPerformanceMonitorNode : Node
 
     private void EnqueueSessionLogLine(string directory, string line)
     {
-        Channel<LogWorkItem> channel;
+        EnsureSessionHeaderCapturedOnCallerThread();
+        _asyncLogWriter.Enqueue(directory, line);
+    }
+
+    private void EnsureSessionHeaderCapturedOnCallerThread()
+    {
+        bool needsCapture;
         lock (_logSync)
         {
-            if (_logChannel is null)
-            {
-                _logChannel = Channel.CreateBounded<LogWorkItem>(
-                    new BoundedChannelOptions(DefaultLogChannelCapacity)
-                    {
-                        SingleReader = true,
-                        SingleWriter = false,
-                        FullMode = BoundedChannelFullMode.DropOldest,
-                    });
-                _logWriterCts = new CancellationTokenSource();
-                var reader = _logChannel.Reader;
-                var token = _logWriterCts.Token;
-                _logWriterTask = Task.Run(() => DrainLogChannelAsync(reader, token), CancellationToken.None);
-            }
-
-            channel = _logChannel;
+            needsCapture = !_sessionHeaderCaptured;
         }
 
-        _ = channel.Writer.TryWrite(new LogWorkItem(directory, line, FlushBarrier: null));
-    }
-
-    private async Task DrainLogChannelAsync(
-        ChannelReader<LogWorkItem> reader,
-        CancellationToken cancellationToken)
-    {
-        try
+        if (!needsCapture)
         {
-            while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                while (reader.TryRead(out var entry))
-                {
-                    if (entry.FlushBarrier is { } barrier)
-                    {
-                        barrier.TrySetResult();
-                        continue;
-                    }
+            return;
+        }
 
-                    if (!string.IsNullOrEmpty(entry.Directory) && entry.Line is not null)
-                    {
-                        AppendSessionLogLine(entry.Directory, entry.Line);
-                    }
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // 节点退出时按预期中止后台写日志循环。
-        }
-        finally
-        {
-            // 释放通道中残留的刷盘屏障，避免退出竞态导致外部 FlushLogWriter 阻塞至超时。
-            while (reader.TryRead(out var remaining))
-            {
-                remaining.FlushBarrier?.TrySetResult();
-            }
-        }
-    }
-
-    private void FlushAndStopLogWriter()
-    {
-        Channel<LogWorkItem>? channel;
-        CancellationTokenSource? cts;
-        Task? writerTask;
+        // 在触发告警的调用线程（通常为 Godot 主线程）上求值一次日志头提供器，避免后台线程访问主线程专属 API。
+        var captured = InvokeHeaderProviderSafely(SessionLogHeaderProvider);
         lock (_logSync)
         {
-            channel = _logChannel;
-            cts = _logWriterCts;
-            writerTask = _logWriterTask;
-            _logChannel = null;
-            _logWriterCts = null;
-            _logWriterTask = null;
-        }
-
-        channel?.Writer.TryComplete();
-        if (writerTask is not null)
-        {
-            try
+            if (!_sessionHeaderCaptured)
             {
-                if (!writerTask.Wait(500, cts?.Token ?? CancellationToken.None))
-                {
-                    cts?.Cancel();
-                }
+                _capturedSessionHeader = captured;
+                _sessionHeaderCaptured = true;
             }
-            catch (AggregateException)
-            {
-                // 忽略退出刷盘阶段的非致命异常。
-            }
-            catch (OperationCanceledException)
-            {
-                // 忽略退出刷盘阶段的取消异常。
-            }
-        }
-
-        cts?.Dispose();
-    }
-
-    private static void WaitQuietly(Task task, int timeoutMs)
-    {
-        try
-        {
-            _ = task.Wait(timeoutMs);
-        }
-        catch (AggregateException)
-        {
-            // 刷盘等待期间忽略非致命后台异常。
-        }
-        catch (OperationCanceledException)
-        {
-            // 刷盘等待期间忽略取消异常。
         }
     }
 
@@ -608,12 +520,18 @@ public partial class GodotPerformanceMonitorNode : Node
         try
         {
             var currentPath = SessionLogFilePath;
-            var updatedPath = AppendSessionLogLineToDirectory(
+            string? capturedHeader;
+            lock (_logSync)
+            {
+                capturedHeader = _capturedSessionHeader;
+            }
+
+            var updatedPath = AppendSessionLogLineWithHeader(
                 directory,
                 currentPath,
                 SessionId,
                 ProcessStartUtc,
-                SessionLogHeaderProvider,
+                capturedHeader,
                 Math.Max(1, MaxRetainedLogFiles),
                 line);
             if (!string.Equals(currentPath, updatedPath, StringComparison.Ordinal))
@@ -647,22 +565,39 @@ public partial class GodotPerformanceMonitorNode : Node
         int maxRetainedLogFiles,
         string line)
     {
+        var customHeader = string.IsNullOrEmpty(existingFilePath)
+            ? InvokeHeaderProviderSafely(headerProvider)
+            : null;
+        return AppendSessionLogLineWithHeader(
+            directory,
+            existingFilePath,
+            sessionId,
+            processStartUtc,
+            customHeader,
+            maxRetainedLogFiles,
+            line);
+    }
+
+    private static string AppendSessionLogLineWithHeader(
+        string directory,
+        string? existingFilePath,
+        string sessionId,
+        DateTime processStartUtc,
+        string? customHeader,
+        int maxRetainedLogFiles,
+        string line)
+    {
         var targetPath = existingFilePath;
         if (string.IsNullOrEmpty(targetPath))
         {
             Directory.CreateDirectory(directory);
             PruneOldLogs(directory, Math.Max(1, maxRetainedLogFiles));
             var safeSessionId = SanitizeSessionId(sessionId);
-            targetPath = Path.Combine(
-                directory,
-                string.Create(CultureInfo.InvariantCulture, $"perf_session_{safeSessionId}.log"));
+            targetPath = Path.Combine(directory, $"perf_session_{safeSessionId}.log");
 
             var headerBuilder = new StringBuilder(256);
-            headerBuilder.AppendLine(string.Create(
-                CultureInfo.InvariantCulture,
-                $"# SessionId={safeSessionId} StartedUtc={processStartUtc.ToUniversalTime():O}"));
+            headerBuilder.AppendLine($"# SessionId={safeSessionId} StartedUtc={processStartUtc.ToUniversalTime():O}");
 
-            var customHeader = InvokeHeaderProviderSafely(headerProvider);
             if (!string.IsNullOrWhiteSpace(customHeader))
             {
                 var cleanedHeader = DiagnosticTextSanitizer.StripUtf8Bom(customHeader).TrimEnd('\r', '\n');
@@ -730,16 +665,42 @@ public partial class GodotPerformanceMonitorNode : Node
                 return;
             }
 
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
-            var removeCount = files.Length - maxFiles + 1;
+            var datedFiles = new (string Path, DateTime LastWriteUtc, string FileName)[files.Length];
+            for (var i = 0; i < files.Length; i++)
+            {
+                datedFiles[i] = (files[i], GetLastWriteTimeUtcSafe(files[i]), Path.GetFileName(files[i]));
+            }
+
+            // 按文件最后写入时间从旧到新排序（并保留确定性文件名次级序），避免自定义 SessionId 字典序与时间顺序不一致导致误删新日志。
+            Array.Sort(datedFiles, static (left, right) =>
+            {
+                var timeCmp = left.LastWriteUtc.CompareTo(right.LastWriteUtc);
+                return timeCmp != 0
+                    ? timeCmp
+                    : StringComparer.OrdinalIgnoreCase.Compare(left.FileName, right.FileName);
+            });
+
+            var removeCount = datedFiles.Length - maxFiles + 1;
             for (var i = 0; i < removeCount; i++)
             {
-                File.Delete(files[i]);
+                File.Delete(datedFiles[i].Path);
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 忽略轮转清理与权限异常。
+        }
+    }
+
+    private static DateTime GetLastWriteTimeUtcSafe(string filePath)
+    {
+        try
+        {
+            return File.GetLastWriteTimeUtc(filePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return DateTime.MinValue;
         }
     }
 }

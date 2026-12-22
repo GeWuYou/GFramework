@@ -40,7 +40,7 @@ services.AddDiagnosticBundleWriter();
 如需跨运行会话记录崩溃与异常退出状态，可在启动阶段初始化 `DiagnosticSessionJournal`：
 
 ```csharp
-var journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
+using var journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
 var previousUnclean = journal.StartSession(appVersion);
 if (previousUnclean is not null)
 {
@@ -50,7 +50,7 @@ if (previousUnclean is not null)
 // 发生未处理异常时线程安全写入脱敏崩溃报告（永不抛出异常）：
 journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
 
-// 正常退出前标记会话已干净结束：
+// 正常退出前标记会话已干净结束（Dispose 会释放活动会话锁）：
 journal.MarkCleanShutdown();
 ```
 
@@ -106,6 +106,17 @@ if (currentLog is not null)
 if (previousLog is not null)
 {
     extraEntries.Add(new DiagnosticBundleEntry($"engine_logs/{previousLog.FileName}", previousLog.Content));
+}
+
+foreach (var session in journal.EnumerateRecentSessions(maxCount: 2, excludeCurrent: true))
+{
+    foreach (var (artifactName, artifactContent) in session.Artifacts)
+    {
+        var safeContent = DiagnosticTextSanitizer.SanitizePathAndSecrets(artifactContent);
+        extraEntries.Add(new DiagnosticBundleEntry(
+            $"recent_sessions/{session.Metadata.SessionId}/{artifactName}",
+            safeContent));
+    }
 }
 
 var entries = GodotDiagnosticEnvironmentCollector.BuildBundleEntries(

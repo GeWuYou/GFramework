@@ -17,16 +17,25 @@ namespace GFramework.Core.Tests.Diagnostics;
 [Category("Integration")]
 public sealed class DiagnosticSessionJournalTests
 {
+    private static readonly string[] ExpectedRetainedSessionIds =
+    [
+        "20260401_100003_0003",
+        "20260401_100004_0004",
+        "20260401_100005_0005",
+        "20260401_100006_0006",
+        "20260401_100007_0007",
+    ];
+
     /// <summary>
     ///     验证 <see cref="DiagnosticTextSanitizer.StripUtf8Bom" /> 与 <see cref="DiagnosticTextSanitizer.SanitizePathAndSecrets" />
-    ///     可剥离 UTF-8 BOM 并将多平台用户主目录前缀脱敏为 <c>&lt;USER_DIR&gt;</c> 同时保留相对子路径。
+    ///     可剥离 UTF-8 BOM 并将多平台用户主目录前缀（含空格用户名）脱敏为 <c>&lt;USER_DIR&gt;</c> 同时保留相对子路径。
     /// </summary>
     [Test]
     public void Sanitizer_ShouldStripBomAndRedactCrossPlatformUserDirectories()
     {
         Assert.Multiple(() =>
         {
-            Assert.That(DiagnosticTextSanitizer.StripUtf8Bom(null), Is.EqualTo(string.Empty));
+            Assert.That(DiagnosticTextSanitizer.StripUtf8Bom(text: null), Is.EqualTo(string.Empty));
             Assert.That(DiagnosticTextSanitizer.StripUtf8Bom(string.Empty), Is.EqualTo(string.Empty));
             Assert.That(DiagnosticTextSanitizer.StripUtf8Bom("plain"), Is.EqualTo("plain"));
             Assert.That(DiagnosticTextSanitizer.StripUtf8Bom("\uFEFF\uFEFFhello"), Is.EqualTo("hello"));
@@ -34,22 +43,37 @@ public sealed class DiagnosticSessionJournalTests
 
         const string raw =
             "\uFEFFwin=C:\\Users\\Alice\\AppData\\Local\\app.log " +
-            "winSlash=D:/Users/Bob/save.json " +
+            "winSpaced=C:\\Users\\Alice Smith\\AppData\\Local\\save.log " +
+            "winSlash=D:/Users/Bob Ross/save.json " +
             "linux=/home/charlie/project/src/Main.cs:42 " +
-            "mac=/Users/dana/Library/Logs/runtime.log";
+            "linuxSpaced=/home/Eve Adams/game/crash.log " +
+            "mac=/Users/dana/Library/Logs/runtime.log " +
+            "macSpaced=/Users/Frank Castle/Library/Logs/err.log " +
+            "bare=C:\\Users\\Grace next=ok";
 
         var sanitized = DiagnosticTextSanitizer.SanitizePathAndSecrets(raw);
         Assert.Multiple(() =>
         {
             Assert.That(sanitized.StartsWith('\uFEFF'), Is.False);
             Assert.That(sanitized, Does.Contain("win=<USER_DIR>\\AppData\\Local\\app.log"));
+            Assert.That(sanitized, Does.Contain("winSpaced=<USER_DIR>\\AppData\\Local\\save.log"));
             Assert.That(sanitized, Does.Contain("winSlash=<USER_DIR>/save.json"));
             Assert.That(sanitized, Does.Contain("linux=<USER_DIR>/project/src/Main.cs:42"));
+            Assert.That(sanitized, Does.Contain("linuxSpaced=<USER_DIR>/game/crash.log"));
             Assert.That(sanitized, Does.Contain("mac=<USER_DIR>/Library/Logs/runtime.log"));
+            Assert.That(sanitized, Does.Contain("macSpaced=<USER_DIR>/Library/Logs/err.log"));
+            Assert.That(sanitized, Does.Contain("bare=<USER_DIR> next=ok"));
             Assert.That(sanitized, Does.Not.Contain("Alice"));
+            Assert.That(sanitized, Does.Not.Contain("Smith"));
             Assert.That(sanitized, Does.Not.Contain("Bob"));
+            Assert.That(sanitized, Does.Not.Contain("Ross"));
             Assert.That(sanitized, Does.Not.Contain("charlie"));
+            Assert.That(sanitized, Does.Not.Contain("Eve"));
+            Assert.That(sanitized, Does.Not.Contain("Adams"));
             Assert.That(sanitized, Does.Not.Contain("dana"));
+            Assert.That(sanitized, Does.Not.Contain("Frank"));
+            Assert.That(sanitized, Does.Not.Contain("Castle"));
+            Assert.That(sanitized, Does.Not.Contain("Grace"));
         });
     }
 
@@ -93,6 +117,11 @@ public sealed class DiagnosticSessionJournalTests
                 var lines = tailRead.Split('\n', StringSplitOptions.RemoveEmptyEntries);
                 Assert.That(lines[1], Does.StartWith("line-"));
             });
+
+            var boundaryPath = Path.Combine(tempDir, "boundary.log");
+            File.WriteAllText(boundaryPath, "old\nlast\n", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            var boundaryTail = DiagnosticTextSanitizer.ReadUtf8Tail(boundaryPath, maxBytes: 5, sanitize: false);
+            Assert.That(boundaryTail, Is.EqualTo("... (truncated to last 0 KB of boundary.log) ...\nlast\n"));
         }
         finally
         {
@@ -114,20 +143,11 @@ public sealed class DiagnosticSessionJournalTests
 
             var retainedNames = Directory.GetDirectories(Path.Combine(tempDir, "sessions"))
                 .Select(Path.GetFileName)
-                .OrderBy(static n => n, StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
                 .ToArray();
-            Assert.That(
-                retainedNames,
-                Is.EqualTo(new[]
-                {
-                    "20260401_100003_0003",
-                    "20260401_100004_0004",
-                    "20260401_100005_0005",
-                    "20260401_100006_0006",
-                    "20260401_100007_0007",
-                }));
+            Assert.That(retainedNames, Is.EqualTo(ExpectedRetainedSessionIds));
 
-            var latestJournal = new DiagnosticSessionJournal(
+            using var latestJournal = new DiagnosticSessionJournal(
                 tempDir,
                 maxRetainedSessions: 5,
                 sessionId: "20260401_100008_0008",
@@ -160,35 +180,38 @@ public sealed class DiagnosticSessionJournalTests
         try
         {
             const string sharedSessionId = "20260402_120000_abcd";
-            var journal = new DiagnosticSessionJournal(
-                tempDir,
-                maxRetainedSessions: 5,
-                sessionId: sharedSessionId,
-                startedUtc: new DateTime(2026, 4, 2, 12, 0, 0, DateTimeKind.Utc));
-            Assert.That(journal.StartSession("2.1.0"), Is.Null);
-
-            var captured = CaptureSampleException();
-            Assert.That(journal.WriteCrashReport(captured, "scene=/home/alice/scenes/boot.tscn"), Is.True);
-            Assert.That(journal.WriteCrashReport(null), Is.False);
-
-            var crashPath = Path.Combine(journal.SessionDirectory, DiagnosticSessionJournal.CrashReportFileName);
-            AssertNoUtf8Bom(crashPath);
-            AssertNoUtf8Bom(Path.Combine(journal.SessionDirectory, DiagnosticSessionJournal.MetadataFileName));
-
-            var crashReport = JsonSerializer.Deserialize<DiagnosticCrashReport>(File.ReadAllText(crashPath, Encoding.UTF8));
-            Assert.That(crashReport, Is.Not.Null);
-            Assert.Multiple(() =>
+            using (var journal = new DiagnosticSessionJournal(
+                       tempDir,
+                       maxRetainedSessions: 5,
+                       sessionId: sharedSessionId,
+                       startedUtc: new DateTime(2026, 4, 2, 12, 0, 0, DateTimeKind.Utc)))
             {
-                Assert.That(crashReport!.SessionId, Is.EqualTo(sharedSessionId));
-                Assert.That(crashReport.ExceptionType, Is.EqualTo("System.InvalidOperationException"));
-                Assert.That(crashReport.Message, Does.Contain("<USER_DIR>\\save\\slot1.dat"));
-                Assert.That(crashReport.Message, Does.Not.Contain("Alice"));
-                Assert.That(crashReport.ContextSummary, Is.EqualTo("scene=<USER_DIR>/scenes/boot.tscn"));
-                Assert.That(journal.CurrentMetadata?.CrashDetected, Is.True);
-                Assert.That(journal.CurrentMetadata?.CrashSummary, Does.Contain("<USER_DIR>\\save\\slot1.dat"));
-            });
+                Assert.That(journal.StartSession("2.1.0"), Is.Null);
 
-            var nextJournal = new DiagnosticSessionJournal(
+                var captured = CaptureSampleException();
+                Assert.That(journal.WriteCrashReport(captured, "scene=/home/alice/scenes/boot.tscn"), Is.True);
+                Assert.That(journal.WriteCrashReport(exception: null), Is.False);
+                Assert.That(journal.WriteCrashReport(new ThrowingFormattingException()), Is.False);
+
+                var crashPath = Path.Combine(journal.SessionDirectory, DiagnosticSessionJournal.CrashReportFileName);
+                AssertNoUtf8Bom(crashPath);
+                AssertNoUtf8Bom(Path.Combine(journal.SessionDirectory, DiagnosticSessionJournal.MetadataFileName));
+
+                var crashReport = JsonSerializer.Deserialize<DiagnosticCrashReport>(File.ReadAllText(crashPath, Encoding.UTF8));
+                Assert.That(crashReport, Is.Not.Null);
+                Assert.Multiple(() =>
+                {
+                    Assert.That(crashReport!.SessionId, Is.EqualTo(sharedSessionId));
+                    Assert.That(crashReport.ExceptionType, Is.EqualTo("System.InvalidOperationException"));
+                    Assert.That(crashReport.Message, Does.Contain("<USER_DIR>\\save\\slot1.dat"));
+                    Assert.That(crashReport.Message, Does.Not.Contain("Alice"));
+                    Assert.That(crashReport.ContextSummary, Is.EqualTo("scene=<USER_DIR>/scenes/boot.tscn"));
+                    Assert.That(journal.CurrentMetadata?.CrashDetected, Is.True);
+                    Assert.That(journal.CurrentMetadata?.CrashSummary, Does.Contain("<USER_DIR>\\save\\slot1.dat"));
+                });
+            }
+
+            using var nextJournal = new DiagnosticSessionJournal(
                 tempDir,
                 startedUtc: new DateTime(2026, 4, 2, 12, 5, 0, DateTimeKind.Utc));
             var unclean = nextJournal.StartSession("2.1.0");
@@ -206,6 +229,58 @@ public sealed class DiagnosticSessionJournalTests
     }
 
     /// <summary>
+    ///     验证多个实例共享诊断根目录时，活动会话不会被并发启动的新实例误判为异常退出或因保留上限裁剪而删除。
+    /// </summary>
+    [Test]
+    public void SessionJournal_ConcurrentLiveSession_ShouldNotBeFlaggedUncleanOrPruned()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var t0 = new DateTime(2026, 4, 3, 8, 0, 0, DateTimeKind.Utc);
+            var liveA = new DiagnosticSessionJournal(
+                tempDir,
+                maxRetainedSessions: 1,
+                sessionId: "20260403_080000_aaaa",
+                startedUtc: t0);
+            try
+            {
+                Assert.That(liveA.StartSession("3.0.0"), Is.Null);
+
+                using var liveB = new DiagnosticSessionJournal(
+                    tempDir,
+                    maxRetainedSessions: 1,
+                    sessionId: "20260403_080100_bbbb",
+                    startedUtc: t0.AddMinutes(1));
+                var uncleanSeenByB = liveB.StartSession("3.0.0");
+                Assert.Multiple(() =>
+                {
+                    Assert.That(uncleanSeenByB, Is.Null);
+                    Assert.That(Directory.Exists(liveA.SessionDirectory), Is.True);
+                });
+                liveB.MarkCleanShutdown();
+            }
+            finally
+            {
+                // 仅释放活动锁而不调用 MarkCleanShutdown，模拟进程异常退出。
+                liveA.Dispose();
+            }
+
+            using var afterExit = new DiagnosticSessionJournal(
+                tempDir,
+                maxRetainedSessions: 5,
+                sessionId: "20260403_080200_cccc",
+                startedUtc: t0.AddMinutes(2));
+            var detectedUnclean = afterExit.StartSession("3.0.0");
+            Assert.That(detectedUnclean?.SessionId, Is.EqualTo("20260403_080000_aaaa"));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    /// <summary>
     ///     验证同会话产物原子写入、BOM 剥离读取及路径穿越与非法 SessionId 拒绝契约。
     /// </summary>
     [Test]
@@ -214,7 +289,7 @@ public sealed class DiagnosticSessionJournalTests
         var tempDir = CreateTempDir();
         try
         {
-            var journal = new DiagnosticSessionJournal(
+            using var journal = new DiagnosticSessionJournal(
                 tempDir,
                 maxRetainedSessions: 5,
                 sessionId: "20260402_120000_beef",
@@ -236,6 +311,7 @@ public sealed class DiagnosticSessionJournalTests
                 Assert.That(snapshots, Has.Count.EqualTo(1));
                 Assert.That(snapshots[0].Artifacts["notes/summary.txt"], Is.EqualTo("session-ok"));
                 Assert.That(snapshots[0].Artifacts["bom_artifact.txt"], Is.EqualTo("payload-without-bom"));
+                Assert.That(snapshots[0].Artifacts.ContainsKey(".active.lock"), Is.False);
                 Assert.That(snapshots[0].TryReadArtifact("bom_artifact.txt"), Is.EqualTo("payload-without-bom"));
                 Assert.That(snapshots[0].TryReadArtifact("../escape.txt"), Is.Null);
             });
@@ -244,8 +320,14 @@ public sealed class DiagnosticSessionJournalTests
             Assert.Throws<ArgumentException>(() => journal.WriteArtifact("/abs.txt", "bad"));
             Assert.Throws<ArgumentException>(() => journal.WriteArtifact("C:\\abs.txt", "bad"));
             Assert.Throws<ArgumentException>(() => journal.WriteArtifact(string.Empty, "bad"));
-            Assert.Throws<ArgumentException>(() => _ = new DiagnosticSessionJournal(tempDir, sessionId: "../evil"));
-            Assert.Throws<ArgumentException>(() => _ = new DiagnosticSessionJournal(tempDir, sessionId: "a/b"));
+            Assert.Throws<ArgumentException>(() =>
+            {
+                using var _ = new DiagnosticSessionJournal(tempDir, sessionId: "../evil");
+            });
+            Assert.Throws<ArgumentException>(() =>
+            {
+                using var _ = new DiagnosticSessionJournal(tempDir, sessionId: "a/b");
+            });
         }
         finally
         {
@@ -258,7 +340,7 @@ public sealed class DiagnosticSessionJournalTests
         for (var i = 1; i <= 7; i++)
         {
             var sessionId = string.Create(CultureInfo.InvariantCulture, $"20260401_10000{i}_000{i}");
-            var journal = new DiagnosticSessionJournal(
+            using var journal = new DiagnosticSessionJournal(
                 tempDir,
                 maxRetainedSessions: 5,
                 sessionId: sessionId,
@@ -282,7 +364,7 @@ public sealed class DiagnosticSessionJournalTests
         }
     }
 
-    private static Exception CaptureSampleException()
+    private static InvalidOperationException CaptureSampleException()
     {
         try
         {
@@ -292,6 +374,13 @@ public sealed class DiagnosticSessionJournalTests
         {
             return ex;
         }
+    }
+
+    private sealed class ThrowingFormattingException : Exception
+    {
+        public override string Message => throw new InvalidOperationException("Message threw.");
+
+        public override string ToString() => throw new InvalidOperationException("ToString threw.");
     }
 
     private static void AssertNoUtf8Bom(string path)

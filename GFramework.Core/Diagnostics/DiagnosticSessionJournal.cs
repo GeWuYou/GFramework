@@ -15,10 +15,13 @@ namespace GFramework.Core.Diagnostics;
 ///     崩溃报告、滚动保留策略与上次异常退出检测，所有文件统一以无 BOM 的 UTF-8 编码落盘。
 /// </summary>
 /// <remarks>
-///     线程安全契约：所有公开方法均可跨线程安全调用（内部通过互斥锁保护元数据更新与原子替换写入）；
-///     <see cref="WriteCrashReport" /> 保证永不抛出异常，适合在未处理异常处理器或退出钩子中直接调用。
+///     线程安全与多实例契约：所有公开方法均可跨线程安全调用（内部通过互斥锁保护元数据更新与原子替换写入）；
+///     每个活动会话在调用 <see cref="StartSession" /> 时持有专属锁文件（<c>.active.lock</c>），
+///     因此共享同一诊断根目录的多个并发实例不会将彼此的活动会话误判为异常退出或提前清理。
+///     正常退出前应调用 <see cref="MarkCleanShutdown" />，并在实例生命周期结束时调用 <see cref="Dispose" /> 释放活动锁；
+///     <see cref="WriteCrashReport" /> 捕获格式化、脱敏、序列化与文件系统等非致命异常，保证永不向外抛出，适合在未处理异常处理器或退出钩子中直接调用。
 /// </remarks>
-public sealed class DiagnosticSessionJournal
+public sealed class DiagnosticSessionJournal : IDisposable
 {
     /// <summary>
     ///     默认保留的最近会话目录数量上限。
@@ -35,6 +38,7 @@ public sealed class DiagnosticSessionJournal
     /// </summary>
     public const string CrashReportFileName = "crash_report.json";
 
+    private const string ActiveLockFileName = ".active.lock";
     private const int MaxCrashSummaryLength = 512;
     private const int DefaultArtifactReadLimitBytes = 256 * 1024;
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -47,6 +51,7 @@ public sealed class DiagnosticSessionJournal
 
     private DiagnosticSessionMetadata? _metadata;
     private DiagnosticSessionMetadata? _previousUncleanSession;
+    private FileStream? _activeLockStream;
 
     /// <summary>
     ///     初始化跨会话诊断日志器。
@@ -75,32 +80,50 @@ public sealed class DiagnosticSessionJournal
     /// <summary>
     ///     获取诊断根目录的完整规范路径。
     /// </summary>
-    public string RootDirectory { get; }
+    public string RootDirectory
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取所有会话目录所在的 <c>sessions</c> 目录完整路径。
     /// </summary>
-    public string SessionsRootDirectory { get; }
+    public string SessionsRootDirectory
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取当前会话标识符。
     /// </summary>
-    public string SessionId { get; }
+    public string SessionId
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取当前会话目录的完整路径。
     /// </summary>
-    public string SessionDirectory { get; }
+    public string SessionDirectory
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取当前会话启动 UTC 时间。
     /// </summary>
-    public DateTime StartedUtc { get; }
+    public DateTime StartedUtc
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取最多保留的会话目录数量上限。
     /// </summary>
-    public int MaxRetainedSessions { get; }
+    public int MaxRetainedSessions
+    {
+        get;
+    }
 
     /// <summary>
     ///     获取启动当前会话时检测到的最近一次异常退出会话元数据；若所有历史会话均正常退出则为 <see langword="null" />。
@@ -146,24 +169,25 @@ public sealed class DiagnosticSessionJournal
     }
 
     /// <summary>
-    ///     启动当前诊断会话：创建会话目录、按保留上限裁剪最旧会话、原子写入初始 <c>meta.json</c>，
-    ///     并返回最近一次未正常退出的历史会话元数据。
+    ///     启动当前诊断会话：创建会话目录并持有活动锁、按保留上限裁剪最旧非活动会话、原子写入初始 <c>meta.json</c>，
+    ///     并返回最近一次未正常退出的历史非活动会话元数据。
     /// </summary>
     /// <param name="appVersion">当前应用版本号文本。</param>
-    /// <returns>最近一次 <see cref="DiagnosticSessionMetadata.CleanShutdown" /> 为 <see langword="false" /> 的历史会话元数据；若无则返回 <see langword="null" />。</returns>
+    /// <returns>最近一次 <see cref="DiagnosticSessionMetadata.CleanShutdown" /> 为 <see langword="false" /> 且当前未处于活动状态的历史会话元数据；若无则返回 <see langword="null" />。</returns>
     public DiagnosticSessionMetadata? StartSession(string appVersion)
     {
         lock (_sync)
         {
             Directory.CreateDirectory(SessionsRootDirectory);
+            Directory.CreateDirectory(SessionDirectory);
+            AcquireActiveLockLocked();
 
             var priorSessions = ScanPriorSessionsLocked();
-            _previousUncleanSession = FindMostRecentUncleanSession(priorSessions);
+            var previousUnclean = FindMostRecentUncleanSession(priorSessions);
             PruneOldSessionsLocked(priorSessions);
 
-            Directory.CreateDirectory(SessionDirectory);
             var safeVersion = SanitizeSingleLineVersion(appVersion);
-            _metadata = new DiagnosticSessionMetadata(
+            var candidate = new DiagnosticSessionMetadata(
                 SessionId,
                 safeVersion,
                 StartedUtc,
@@ -172,7 +196,9 @@ public sealed class DiagnosticSessionJournal
                 CrashDetected: false,
                 CrashSummary: null);
 
-            WriteMetadataLocked(_metadata);
+            WriteMetadataLocked(candidate);
+            _metadata = candidate;
+            _previousUncleanSession = previousUnclean;
             return _previousUncleanSession;
         }
     }
@@ -197,7 +223,7 @@ public sealed class DiagnosticSessionJournal
 
     /// <summary>
     ///     线程安全地将异常详情脱敏后原子写入 <c>crash_report.json</c>，并同步更新 <c>meta.json</c> 的崩溃标记；
-    ///     该方法捕获所有 I/O 与序列化异常，永不向外抛出。
+    ///     该方法捕获格式化、脱敏、序列化与 I/O 等所有非致命异常，永不向外抛出。
     /// </summary>
     /// <param name="exception">捕获到的异常实例。</param>
     /// <param name="contextSummary">可选的上下文摘要文本，落盘前会自动脱敏。</param>
@@ -237,7 +263,7 @@ public sealed class DiagnosticSessionJournal
                     DiagnosticSessionJournalJsonContext.Default.DiagnosticCrashReport);
                 WriteTextAtomically(Path.Combine(SessionDirectory, CrashReportFileName), reportJson);
 
-                _metadata = _metadata is null
+                var nextMetadata = _metadata is null
                     ? new DiagnosticSessionMetadata(
                         SessionId,
                         "unknown",
@@ -252,18 +278,19 @@ public sealed class DiagnosticSessionJournal
                         CrashSummary = crashSummary,
                     };
 
-                WriteMetadataLocked(_metadata);
+                WriteMetadataLocked(nextMetadata);
+                _metadata = nextMetadata;
                 return true;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or JsonException)
+        catch (Exception)
         {
             return false;
         }
     }
 
     /// <summary>
-    ///     线程安全地将当前会话标记为正常退出，并原子更新 <c>meta.json</c> 的退出时间与状态。
+    ///     线程安全地将当前会话标记为正常退出，原子更新 <c>meta.json</c> 的退出时间与状态，并释放当前会话活动锁。
     /// </summary>
     public void MarkCleanShutdown()
     {
@@ -272,7 +299,7 @@ public sealed class DiagnosticSessionJournal
             lock (_sync)
             {
                 var endedUtc = DateTime.UtcNow;
-                _metadata = _metadata is null
+                var nextMetadata = _metadata is null
                     ? new DiagnosticSessionMetadata(
                         SessionId,
                         "unknown",
@@ -288,12 +315,25 @@ public sealed class DiagnosticSessionJournal
                     };
 
                 Directory.CreateDirectory(SessionDirectory);
-                WriteMetadataLocked(_metadata);
+                WriteMetadataLocked(nextMetadata);
+                _metadata = nextMetadata;
+                ReleaseActiveLockLocked();
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 退出落盘阶段忽略非致命文件系统异常，避免阻断进程优雅关闭。
+        }
+    }
+
+    /// <summary>
+    ///     释放当前会话持有的活动锁文件句柄（幂等）。不会主动将未调用 <see cref="MarkCleanShutdown" /> 的会话标记为正常退出。
+    /// </summary>
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            ReleaseActiveLockLocked();
         }
     }
 
@@ -347,9 +387,9 @@ public sealed class DiagnosticSessionJournal
         }
     }
 
-    private List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc)> ScanPriorSessionsLocked()
+    private List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc, bool IsActive)> ScanPriorSessionsLocked()
     {
-        var prior = new List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc)>();
+        var prior = new List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc, bool IsActive)>();
         if (!Directory.Exists(SessionsRootDirectory))
         {
             return prior;
@@ -363,20 +403,26 @@ public sealed class DiagnosticSessionJournal
                 continue;
             }
 
+            var isActive = IsSessionActive(dir);
             var metadata = TryReadMetadata(dir);
             var sortUtc = metadata?.StartedUtc ?? GetDirectoryTimestampUtc(dir);
-            prior.Add((dir, metadata, sortUtc));
+            prior.Add((dir, metadata, sortUtc, isActive));
         }
 
         return prior;
     }
 
     private static DiagnosticSessionMetadata? FindMostRecentUncleanSession(
-        List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc)> priorSessions)
+        List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc, bool IsActive)> priorSessions)
     {
         DiagnosticSessionMetadata? latestUnclean = null;
         for (var i = 0; i < priorSessions.Count; i++)
         {
+            if (priorSessions[i].IsActive)
+            {
+                continue;
+            }
+
             var metadata = priorSessions[i].Metadata;
             if (metadata is null || metadata.CleanShutdown)
             {
@@ -393,7 +439,7 @@ public sealed class DiagnosticSessionJournal
     }
 
     private void PruneOldSessionsLocked(
-        List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc)> priorSessions)
+        List<(string Directory, DiagnosticSessionMetadata? Metadata, DateTime SortUtc, bool IsActive)> priorSessions)
     {
         var maxPriorToKeep = Math.Max(0, MaxRetainedSessions - 1);
         if (priorSessions.Count <= maxPriorToKeep)
@@ -401,7 +447,7 @@ public sealed class DiagnosticSessionJournal
             return;
         }
 
-        // 按时间从旧到新排序，优先淘汰最早的历史会话目录。
+        // 按时间从旧到新排序，优先淘汰最早的非活动历史会话目录，绝不删除其他并发实例持有的活动会话。
         priorSessions.Sort(static (left, right) =>
         {
             var timeCmp = left.SortUtc.CompareTo(right.SortUtc);
@@ -410,17 +456,102 @@ public sealed class DiagnosticSessionJournal
                 : StringComparer.Ordinal.Compare(Path.GetFileName(left.Directory), Path.GetFileName(right.Directory));
         });
 
-        var removeCount = priorSessions.Count - maxPriorToKeep;
-        for (var i = 0; i < removeCount; i++)
+        var remainingToRemove = priorSessions.Count - maxPriorToKeep;
+        for (var i = 0; i < priorSessions.Count && remainingToRemove > 0; i++)
         {
+            if (priorSessions[i].IsActive)
+            {
+                continue;
+            }
+
             try
             {
                 Directory.Delete(priorSessions[i].Directory, recursive: true);
+                remainingToRemove--;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // 忽略个别被占用历史目录的清理失败，避免阻断新会话启动。
             }
+        }
+    }
+
+    private void AcquireActiveLockLocked()
+    {
+        if (_activeLockStream is not null)
+        {
+            return;
+        }
+
+        var lockPath = Path.Combine(SessionDirectory, ActiveLockFileName);
+        try
+        {
+            _activeLockStream = new FileStream(
+                lockPath,
+                FileMode.OpenOrCreate,
+                FileAccess.ReadWrite,
+                FileShare.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 极端权限受限场景下回退为无锁模式，不阻断主会话创建。
+        }
+    }
+
+    private void ReleaseActiveLockLocked()
+    {
+        if (_activeLockStream is null)
+        {
+            return;
+        }
+
+        var lockPath = _activeLockStream.Name;
+        try
+        {
+            _activeLockStream.Dispose();
+        }
+        catch (IOException)
+        {
+            // 忽略关闭锁文件句柄时的非致命异常。
+        }
+        finally
+        {
+            _activeLockStream = null;
+        }
+
+        try
+        {
+            if (File.Exists(lockPath))
+            {
+                File.Delete(lockPath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 忽略锁文件清理异常，后续启动仍可通过独占探测识别已释放锁。
+        }
+    }
+
+    private static bool IsSessionActive(string sessionDirectory)
+    {
+        var lockPath = Path.Combine(sessionDirectory, ActiveLockFileName);
+        if (!File.Exists(lockPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var probe = new FileStream(
+                lockPath,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None);
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 
@@ -507,7 +638,8 @@ public sealed class DiagnosticSessionJournal
             foreach (var file in files)
             {
                 var fileName = Path.GetFileName(file);
-                if (fileName.Contains(".tmp_", StringComparison.Ordinal))
+                if (fileName.Contains(".tmp_", StringComparison.Ordinal) ||
+                    string.Equals(fileName, ActiveLockFileName, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
