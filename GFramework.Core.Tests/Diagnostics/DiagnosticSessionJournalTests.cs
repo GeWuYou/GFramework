@@ -49,6 +49,7 @@ public sealed class DiagnosticSessionJournalTests
             "linuxSpaced=/home/Eve Adams/game/crash.log " +
             "mac=/Users/dana/Library/Logs/runtime.log " +
             "macSpaced=/Users/Frank Castle/Library/Logs/err.log " +
+            "quoted=\"C:\\Users\\Alice Mary Jane Smith\\save.dat\" " +
             "bare=C:\\Users\\Grace next=ok";
 
         var sanitized = DiagnosticTextSanitizer.SanitizePathAndSecrets(raw);
@@ -62,6 +63,7 @@ public sealed class DiagnosticSessionJournalTests
             Assert.That(sanitized, Does.Contain("linuxSpaced=<USER_DIR>/game/crash.log"));
             Assert.That(sanitized, Does.Contain("mac=<USER_DIR>/Library/Logs/runtime.log"));
             Assert.That(sanitized, Does.Contain("macSpaced=<USER_DIR>/Library/Logs/err.log"));
+            Assert.That(sanitized, Does.Contain("quoted=\"<USER_DIR>\\save.dat\""));
             Assert.That(sanitized, Does.Contain("bare=<USER_DIR> next=ok"));
             Assert.That(sanitized, Does.Not.Contain("Alice"));
             Assert.That(sanitized, Does.Not.Contain("Smith"));
@@ -74,6 +76,32 @@ public sealed class DiagnosticSessionJournalTests
             Assert.That(sanitized, Does.Not.Contain("Frank"));
             Assert.That(sanitized, Does.Not.Contain("Castle"));
             Assert.That(sanitized, Does.Not.Contain("Grace"));
+        });
+    }
+
+    /// <summary>
+    ///     验证裸用户主目录路径后紧跟错误说明与其他根路径时，脱敏仅替换主目录段而不会吞噬后续错误说明。
+    /// </summary>
+    [Test]
+    public void Sanitizer_ShouldPreserveErrorProseFollowingBareHomeDirectory()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                DiagnosticTextSanitizer.SanitizePathAndSecrets("/home/alice failed to open /tmp/config"),
+                Is.EqualTo("<USER_DIR> failed to open /tmp/config"));
+            Assert.That(
+                DiagnosticTextSanitizer.SanitizePathAndSecrets("\"/home/alice failed to open /tmp/config\""),
+                Is.EqualTo("\"<USER_DIR> failed to open /tmp/config\""));
+            Assert.That(
+                DiagnosticTextSanitizer.SanitizePathAndSecrets("C:\\Users\\alice failed to open /tmp/config"),
+                Is.EqualTo("<USER_DIR> failed to open /tmp/config"));
+            Assert.That(
+                DiagnosticTextSanitizer.SanitizePathAndSecrets("C:\\Users\\alice failed to open C:\\tmp\\config"),
+                Is.EqualTo("<USER_DIR> failed to open C:\\tmp\\config"));
+            Assert.That(
+                DiagnosticTextSanitizer.SanitizePathAndSecrets("/Users/dana failed to open /var/log/app.log"),
+                Is.EqualTo("<USER_DIR> failed to open /var/log/app.log"));
         });
     }
 

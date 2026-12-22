@@ -19,6 +19,7 @@ public static partial class DiagnosticTextSanitizer
     private const string RedactedUserDirectory = "<USER_DIR>";
     private const int DefaultTailMaxBytes = 256 * 1024;
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly string[] LocalUserProfilePrefixes = BuildLocalUserProfilePrefixes();
 
     /// <summary>
     ///     移除字符串开头的 UTF-8 字节顺序标记（<c>\uFEFF</c>）。
@@ -48,6 +49,7 @@ public static partial class DiagnosticTextSanitizer
             return string.Empty;
         }
 
+        cleaned = ReplaceLocalUserProfiles(cleaned);
         cleaned = WindowsUserHomeRegex().Replace(cleaned, RedactedUserDirectory);
         cleaned = LinuxUserHomeRegex().Replace(cleaned, RedactedUserDirectory);
         cleaned = MacOsUserHomeRegex().Replace(cleaned, RedactedUserDirectory);
@@ -126,19 +128,109 @@ public static partial class DiagnosticTextSanitizer
         return sanitize ? SanitizePathAndSecrets(content) : content;
     }
 
+    private static string[] BuildLocalUserProfilePrefixes()
+    {
+        string raw;
+        try
+        {
+            raw = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+        catch (PlatformNotSupportedException)
+        {
+            return [];
+        }
+
+        var trimmed = raw.Trim().TrimEnd('/', '\\');
+        if (trimmed.Length < 4 || (trimmed.Length == 2 && trimmed[1] == ':'))
+        {
+            return [];
+        }
+
+        var variants = new HashSet<string>(StringComparer.Ordinal)
+        {
+            trimmed,
+            trimmed.Replace('\\', '/'),
+            trimmed.Replace('/', '\\'),
+        };
+
+        var result = new string[variants.Count];
+        variants.CopyTo(result);
+        Array.Sort(result, static (left, right) => right.Length.CompareTo(left.Length));
+        return result;
+    }
+
+    private static string ReplaceLocalUserProfiles(string text)
+    {
+        var current = text;
+        for (var i = 0; i < LocalUserProfilePrefixes.Length; i++)
+        {
+            var prefix = LocalUserProfilePrefixes[i];
+            var comparison = prefix.Length >= 2 && prefix[1] == ':'
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            current = ReplacePrefixAtBoundaries(current, prefix, comparison);
+        }
+
+        return current;
+    }
+
+    private static string ReplacePrefixAtBoundaries(string text, string prefix, StringComparison comparison)
+    {
+        var searchStart = 0;
+        StringBuilder? builder = null;
+        while (searchStart < text.Length)
+        {
+            var matchIndex = text.IndexOf(prefix, searchStart, comparison);
+            if (matchIndex < 0)
+            {
+                break;
+            }
+
+            var endIndex = matchIndex + prefix.Length;
+            var leadingOk = matchIndex == 0 || IsLeadingBoundary(text[matchIndex - 1]);
+            var trailingOk = endIndex == text.Length || IsTrailingBoundary(text[endIndex]);
+            if (leadingOk && trailingOk)
+            {
+                builder ??= new StringBuilder(text.Length);
+                builder.Append(text, searchStart, matchIndex - searchStart);
+                builder.Append(RedactedUserDirectory);
+                searchStart = endIndex;
+                continue;
+            }
+
+            builder?.Append(text, searchStart, matchIndex + 1 - searchStart);
+
+            searchStart = matchIndex + 1;
+        }
+
+        if (builder is null)
+        {
+            return text;
+        }
+
+        builder.Append(text, searchStart, text.Length - searchStart);
+        return builder.ToString();
+    }
+
+    private static bool IsLeadingBoundary(char ch) =>
+        char.IsWhiteSpace(ch) || ch is '"' or '\'' or '=' or ':' or '(' or '[' or '{' or '<' or ',' or ';';
+
+    private static bool IsTrailingBoundary(char ch) =>
+        char.IsWhiteSpace(ch) || ch is '\\' or '/' or '"' or '\'' or ',' or ';' or ':' or ')' or ']' or '}' or '>';
+
     // Partial properties require C# 13; the same source must compile for the net8 C# 12 target.
     [SuppressMessage("Style", "MA0190",
         Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
-    [GeneratedRegex(@"[A-Za-z]:[\\/]Users[\\/](?:[^\\/:*?""'<>|\r\n=;,()\[\]{}]+(?=[\\/""'])|[^\\/\s""']+)", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<=[""'])[A-Za-z]:[\\/]Users[\\/][^\s\\/:*?""'<>|\r\n]+(?: [^\s\\/:*?""'<>|\r\n]+)*(?=[\\/""'])|[A-Za-z]:\\Users\\[^\s\\/:*?""'<>|\r\n=;,()\[\]{}]+(?: [^\s\\/:*?""'<>|\r\n=;,()\[\]{}]+){0,2}(?=\\)|[A-Za-z]:/Users/[^\s\\/:*?""'<>|\r\n=;,()\[\]{}]+(?: [^\s\\/:*?""'<>|\r\n=;,()\[\]{}]+){0,2}(?=/)|[A-Za-z]:[\\/]Users[\\/][^\\/\s""']+", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex WindowsUserHomeRegex();
 
     [SuppressMessage("Style", "MA0190",
         Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
-    [GeneratedRegex(@"/home/(?:[^/\\:*?""'<>|\r\n=;,()\[\]{}]+(?=[/""'])|[^/\s""']+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<=[""'])/home/[^\s/\\:*?""'<>|\r\n]+(?: [^\s/\\:*?""'<>|\r\n]+)*(?=[/""'])|/home/[^\s/\\:*?""'<>|\r\n=;,()\[\]{}]+(?: [^\s/\\:*?""'<>|\r\n=;,()\[\]{}]+){0,2}(?=/)|/home/[^/\s""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex LinuxUserHomeRegex();
 
     [SuppressMessage("Style", "MA0190",
         Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
-    [GeneratedRegex(@"/Users/(?:[^/\\:*?""'<>|\r\n=;,()\[\]{}]+(?=[/""'])|[^/\s""']+)", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"(?<=[""'])/Users/[^\s/\\:*?""'<>|\r\n]+(?: [^\s/\\:*?""'<>|\r\n]+)*(?=[/""'])|/Users/[^\s/\\:*?""'<>|\r\n=;,()\[\]{}]+(?: [^\s/\\:*?""'<>|\r\n=;,()\[\]{}]+){0,2}(?=/)|/Users/[^/\s""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
     private static partial Regex MacOsUserHomeRegex();
 }

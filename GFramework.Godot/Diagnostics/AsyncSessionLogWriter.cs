@@ -9,22 +9,50 @@ namespace GFramework.Godot.Diagnostics;
 /// <summary>
 ///     异步会话日志后台写入器：
 ///     通过有界 <see cref="BoundedChannelFullMode.DropOldest" /> 队列承载高突发告警写入，
-///     并以独立于数据通道的单调序号屏障支持无丢弃 <see cref="Flush" />，确保刷盘调用不会淘汰已入队日志或被后续日志淘汰。
+///     并以独立于数据通道的单调序号屏障支持无丢弃 <see cref="Flush" />，同时按写入器代次隔离刷盘等待列表，
+///     确保重启后的新写入器不会被旧写入器退出时的收尾逻辑提前唤醒。
 /// </summary>
 internal sealed class AsyncSessionLogWriter
 {
     private readonly record struct LogWorkItem(string Directory, string Line, long Sequence);
 
+    private sealed class WriterState(Channel<LogWorkItem> channel, CancellationTokenSource cts)
+    {
+        public Channel<LogWorkItem> Channel
+        {
+            get;
+        } = channel;
+
+        public CancellationTokenSource Cts
+        {
+            get;
+        } = cts;
+
+        public Task WriterTask
+        {
+            get; set;
+        } = Task.CompletedTask;
+
+        public long EnqueuedSequence
+        {
+            get; set;
+        }
+
+        public long ProcessedSequence
+        {
+            get; set;
+        }
+
+        public List<(long TargetSequence, TaskCompletionSource Signal)> FlushWaiters
+        {
+            get;
+        } = [];
+    }
+
     private readonly Lock _sync = new();
     private readonly Action<string, string> _writeAction;
     private readonly int _capacity;
-    private readonly List<(long TargetSequence, TaskCompletionSource Signal)> _flushWaiters = [];
-
-    private Channel<LogWorkItem>? _channel;
-    private CancellationTokenSource? _cts;
-    private Task? _writerTask;
-    private long _enqueuedSequence;
-    private long _processedSequence;
+    private WriterState? _activeWriter;
 
     /// <summary>
     ///     初始化异步会话日志后台写入器。
@@ -40,7 +68,7 @@ internal sealed class AsyncSessionLogWriter
     }
 
     /// <summary>
-    ///     将一条待落盘的会话日志写入后台队列，必要时按需启动单消费者后台写线程。
+    ///     将一条待落盘的会话日志写入后台队列，必要时按需启动新一轮单消费者后台写线程。
     /// </summary>
     /// <param name="directory">目标日志目录。</param>
     /// <param name="line">待写入日志行。</param>
@@ -48,56 +76,57 @@ internal sealed class AsyncSessionLogWriter
     {
         lock (_sync)
         {
-            if (_channel is null)
+            if (_activeWriter is null)
             {
-                _channel = Channel.CreateBounded<LogWorkItem>(
+                var channel = Channel.CreateBounded<LogWorkItem>(
                     new BoundedChannelOptions(_capacity)
                     {
                         SingleReader = true,
                         SingleWriter = false,
                         FullMode = BoundedChannelFullMode.DropOldest,
                     });
-                _cts = new CancellationTokenSource();
-                var reader = _channel.Reader;
-                var token = _cts.Token;
-                _writerTask = Task.Run(() => DrainAsync(reader, token), CancellationToken.None);
+                var cts = new CancellationTokenSource();
+                var state = new WriterState(channel, cts);
+                state.WriterTask = Task.Run(() => DrainAsync(state), CancellationToken.None);
+                _activeWriter = state;
             }
 
-            var nextSequence = _enqueuedSequence + 1;
-            if (_channel.Writer.TryWrite(new LogWorkItem(directory, line, nextSequence)))
+            var nextSequence = _activeWriter.EnqueuedSequence + 1;
+            if (_activeWriter.Channel.Writer.TryWrite(new LogWorkItem(directory, line, nextSequence)))
             {
-                _enqueuedSequence = nextSequence;
+                _activeWriter.EnqueuedSequence = nextSequence;
             }
         }
     }
 
     /// <summary>
-    ///     在指定超时时间内等待当前已入队的全部日志完成落盘，同时保持后台写入通道持续开启且不向数据通道注入可淘汰项。
+    ///     在指定超时时间内等待当前活动写入器已入队的全部日志完成落盘，同时保持后台写入通道持续开启且不向数据通道注入可淘汰项。
     /// </summary>
     /// <param name="timeoutMs">最多等待毫秒数。</param>
     /// <returns>在超时前完成刷盘或队列本就空闲时返回 <see langword="true" />；超时返回 <see langword="false" />。</returns>
     public bool Flush(int timeoutMs = 1000)
     {
-        Task? writerTask;
-        long targetSequence;
+        WriterState? state;
+        Task writerTask;
+        TaskCompletionSource signal;
 
-        TaskCompletionSource? signal;
         lock (_sync)
         {
-            writerTask = _writerTask;
-            if (_channel is null || writerTask is null || writerTask.IsCompleted)
+            state = _activeWriter;
+            if (state is null || state.WriterTask.IsCompleted)
             {
                 return true;
             }
 
-            targetSequence = _enqueuedSequence;
-            if (_processedSequence >= targetSequence)
+            var targetSequence = state.EnqueuedSequence;
+            if (state.ProcessedSequence >= targetSequence)
             {
                 return true;
             }
 
+            writerTask = state.WriterTask;
             signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _flushWaiters.Add((targetSequence, signal));
+            state.FlushWaiters.Add((targetSequence, signal));
         }
 
         var boundedTimeout = Math.Max(0, timeoutMs);
@@ -112,11 +141,11 @@ internal sealed class AsyncSessionLogWriter
             {
                 lock (_sync)
                 {
-                    for (var i = _flushWaiters.Count - 1; i >= 0; i--)
+                    for (var i = state.FlushWaiters.Count - 1; i >= 0; i--)
                     {
-                        if (ReferenceEquals(_flushWaiters[i].Signal, signal))
+                        if (ReferenceEquals(state.FlushWaiters[i].Signal, signal))
                         {
-                            _flushWaiters.RemoveAt(i);
+                            state.FlushWaiters.RemoveAt(i);
                             break;
                         }
                     }
@@ -126,51 +155,49 @@ internal sealed class AsyncSessionLogWriter
     }
 
     /// <summary>
-    ///     关闭通道并在限定时间内等待后台写入器排空剩余日志后停止。
+    ///     关闭当前活动写入器通道并在限定时间内等待其排空剩余日志后停止；旧写入器若超时仍在收尾，其生命周期与后续新启动的写入器完全隔离。
     /// </summary>
     /// <param name="timeoutMs">退出阶段最多等待刷盘的毫秒数。</param>
     public void FlushAndStop(int timeoutMs = 500)
     {
-        Channel<LogWorkItem>? channel;
-        CancellationTokenSource? cts;
-        Task? writerTask;
+        WriterState? state;
         lock (_sync)
         {
-            channel = _channel;
-            cts = _cts;
-            writerTask = _writerTask;
-            _channel = null;
-            _cts = null;
-            _writerTask = null;
+            state = _activeWriter;
+            _activeWriter = null;
         }
 
-        channel?.Writer.TryComplete();
-        if (writerTask is not null)
+        if (state is null)
         {
-            try
-            {
-                if (!writerTask.Wait(Math.Max(0, timeoutMs), cts?.Token ?? CancellationToken.None))
-                {
-                    cts?.Cancel();
-                }
-            }
-            catch (AggregateException)
-            {
-                // 忽略退出刷盘阶段的非致命异常。
-            }
-            catch (OperationCanceledException)
-            {
-                // 忽略退出刷盘阶段的取消异常。
-            }
+            return;
         }
 
-        cts?.Dispose();
+        state.Channel.Writer.TryComplete();
+        try
+        {
+            if (!state.WriterTask.Wait(Math.Max(0, timeoutMs), state.Cts.Token))
+            {
+                state.Cts.Cancel();
+            }
+        }
+        catch (AggregateException)
+        {
+            // 忽略退出刷盘阶段的非致命异常。
+        }
+        catch (OperationCanceledException)
+        {
+            // 忽略退出刷盘阶段的取消异常。
+        }
+        catch (ObjectDisposedException)
+        {
+            // 后台线程已先一步完成退出并释放取消令牌源。
+        }
     }
 
-    private async Task DrainAsync(
-        ChannelReader<LogWorkItem> reader,
-        CancellationToken cancellationToken)
+    private async Task DrainAsync(WriterState state)
     {
+        var reader = state.Channel.Reader;
+        var cancellationToken = state.Cts.Token;
         try
         {
             while (await reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false))
@@ -183,7 +210,7 @@ internal sealed class AsyncSessionLogWriter
                     }
                     finally
                     {
-                        CompleteWaitersUpTo(entry.Sequence);
+                        CompleteWaitersUpTo(state, entry.Sequence);
                     }
                 }
             }
@@ -194,27 +221,28 @@ internal sealed class AsyncSessionLogWriter
         }
         finally
         {
-            CompleteAllWaiters();
+            CompleteAllWaiters(state);
+            state.Cts.Dispose();
         }
     }
 
-    private void CompleteWaitersUpTo(long sequence)
+    private void CompleteWaitersUpTo(WriterState state, long sequence)
     {
         List<TaskCompletionSource>? completed = null;
         lock (_sync)
         {
-            if (sequence > _processedSequence)
+            if (sequence > state.ProcessedSequence)
             {
-                _processedSequence = sequence;
+                state.ProcessedSequence = sequence;
             }
 
-            for (var i = _flushWaiters.Count - 1; i >= 0; i--)
+            for (var i = state.FlushWaiters.Count - 1; i >= 0; i--)
             {
-                if (_flushWaiters[i].TargetSequence <= _processedSequence)
+                if (state.FlushWaiters[i].TargetSequence <= state.ProcessedSequence)
                 {
                     completed ??= [];
-                    completed.Add(_flushWaiters[i].Signal);
-                    _flushWaiters.RemoveAt(i);
+                    completed.Add(state.FlushWaiters[i].Signal);
+                    state.FlushWaiters.RemoveAt(i);
                 }
             }
         }
@@ -230,20 +258,20 @@ internal sealed class AsyncSessionLogWriter
         }
     }
 
-    private void CompleteAllWaiters()
+    private void CompleteAllWaiters(WriterState state)
     {
         List<TaskCompletionSource>? remaining = null;
         lock (_sync)
         {
-            if (_flushWaiters.Count > 0)
+            if (state.FlushWaiters.Count > 0)
             {
-                remaining = new List<TaskCompletionSource>(_flushWaiters.Count);
-                for (var i = 0; i < _flushWaiters.Count; i++)
+                remaining = new List<TaskCompletionSource>(state.FlushWaiters.Count);
+                for (var i = 0; i < state.FlushWaiters.Count; i++)
                 {
-                    remaining.Add(_flushWaiters[i].Signal);
+                    remaining.Add(state.FlushWaiters[i].Signal);
                 }
 
-                _flushWaiters.Clear();
+                state.FlushWaiters.Clear();
             }
         }
 

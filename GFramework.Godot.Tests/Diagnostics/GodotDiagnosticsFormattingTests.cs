@@ -315,4 +315,66 @@ public sealed class GodotDiagnosticsFormattingTests
             writer.FlushAndStop();
         }
     }
+
+    /// <summary>
+    ///     验证慢写入超出 <see cref="AsyncSessionLogWriter.FlushAndStop" /> 等待时间且写入器被重启后，
+    ///     旧写入器退出时不会提前完成新写入器的刷盘等待请求。
+    /// </summary>
+    [Test]
+    [Category("Unit")]
+    public void AsyncSessionLogWriter_SlowOldWriterExitAfterRestart_ShouldNotCompleteNewWriterFlush()
+    {
+        var written = new List<string>();
+        using var gate1 = new ManualResetEventSlim(initialState: false);
+        using var gate2 = new ManualResetEventSlim(initialState: false);
+        using var started1 = new ManualResetEventSlim(initialState: false);
+        using var started2 = new ManualResetEventSlim(initialState: false);
+        var writer = new AsyncSessionLogWriter(
+            (_, line) =>
+            {
+                if (string.Equals(line, "old-slow", StringComparison.Ordinal))
+                {
+                    started1.Set();
+                    gate1.Wait(TimeSpan.FromSeconds(5));
+                }
+                else if (string.Equals(line, "new-slow", StringComparison.Ordinal))
+                {
+                    started2.Set();
+                    gate2.Wait(TimeSpan.FromSeconds(5));
+                }
+
+                lock (written)
+                {
+                    written.Add(line);
+                }
+            },
+            capacity: 4);
+
+        try
+        {
+            writer.Enqueue("dir", "old-slow");
+            Assert.That(started1.Wait(TimeSpan.FromSeconds(5)), Is.True);
+
+            // 超时返回后旧写入器仍在阻塞执行，随后立即重启新一轮写入器。
+            writer.FlushAndStop(timeoutMs: 20);
+            writer.Enqueue("dir", "new-slow");
+            Assert.That(started2.Wait(TimeSpan.FromSeconds(5)), Is.True);
+
+            var newFlushTask = Task.Run(() => writer.Flush(timeoutMs: 5000));
+            gate1.Set();
+            Thread.Sleep(100);
+            Assert.That(newFlushTask.IsCompleted, Is.False);
+
+            gate2.Set();
+            Assert.That(newFlushTask.Wait(TimeSpan.FromSeconds(5)), Is.True);
+            Assert.That(newFlushTask.Result, Is.True);
+            Assert.That(written, Does.Contain("new-slow"));
+        }
+        finally
+        {
+            gate1.Set();
+            gate2.Set();
+            writer.FlushAndStop();
+        }
+    }
 }
