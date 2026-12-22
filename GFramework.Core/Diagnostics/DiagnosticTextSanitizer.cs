@@ -1,0 +1,138 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace GFramework.Core.Diagnostics;
+
+/// <summary>
+///     诊断文本与日志读取清洗工具：
+///     使用编译期生成正则对 Windows、Linux 与 macOS 用户目录前缀执行零反射脱敏，
+///     并提供带 UTF-8 BOM 剥离与并发共享读取支持的尾部日志读取能力。
+/// </summary>
+public static partial class DiagnosticTextSanitizer
+{
+    private const string RedactedUserDirectory = "<USER_DIR>";
+    private const int DefaultTailMaxBytes = 256 * 1024;
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    /// <summary>
+    ///     移除字符串开头的 UTF-8 字节顺序标记（<c>\uFEFF</c>）。
+    /// </summary>
+    /// <param name="text">待处理的原始文本；为 <see langword="null" /> 或空串时返回空字符串。</param>
+    /// <returns>移除前导 BOM 后的文本。</returns>
+    public static string StripUtf8Bom(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        return text[0] == '\uFEFF' ? text.TrimStart('\uFEFF') : text;
+    }
+
+    /// <summary>
+    ///     移除前导 UTF-8 BOM 并将本机用户主目录前缀脱敏为 <c>&lt;USER_DIR&gt;</c>，同时保留相对子路径以便问题定位。
+    /// </summary>
+    /// <param name="text">待脱敏的原始日志、路径或异常文本。</param>
+    /// <returns>完成 BOM 清理与用户目录脱敏后的文本。</returns>
+    public static string SanitizePathAndSecrets(string? text)
+    {
+        var cleaned = StripUtf8Bom(text);
+        if (cleaned.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        cleaned = WindowsUserHomeRegex().Replace(cleaned, RedactedUserDirectory);
+        cleaned = LinuxUserHomeRegex().Replace(cleaned, RedactedUserDirectory);
+        cleaned = MacOsUserHomeRegex().Replace(cleaned, RedactedUserDirectory);
+        return cleaned;
+    }
+
+    /// <summary>
+    ///     以 <see cref="FileShare.ReadWrite" /> 并发共享模式读取 UTF-8 文本文件的尾部内容，
+    ///     在超出字节上限时自动对齐到首个换行符之后并前置截断提示，同时剥离 UTF-8 BOM 并按需执行路径脱敏。
+    /// </summary>
+    /// <param name="filePath">目标日志或诊断文件路径。</param>
+    /// <param name="maxBytes">最多读取的尾部字节数上限（默认 256 KiB）。</param>
+    /// <param name="sanitize">是否对读取结果执行 <see cref="SanitizePathAndSecrets" />（默认开启）。</param>
+    /// <returns>读取并清洗后的 UTF-8 文本内容。</returns>
+    /// <exception cref="ArgumentException">当 <paramref name="filePath" /> 为空或仅包含空白字符时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">当 <paramref name="maxBytes" /> 小于或等于 0 时抛出。</exception>
+    public static string ReadUtf8Tail(string filePath, int maxBytes = DefaultTailMaxBytes, bool sanitize = true)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+
+        using var stream = new FileStream(
+            filePath,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+
+        var fileLength = stream.Length;
+        if (fileLength == 0)
+        {
+            return string.Empty;
+        }
+
+        var truncated = fileLength > maxBytes;
+        var bytesToRead = truncated ? maxBytes : (int)fileLength;
+        if (truncated)
+        {
+            stream.Seek(-bytesToRead, SeekOrigin.End);
+        }
+
+        var buffer = new byte[bytesToRead];
+        var totalRead = 0;
+        while (totalRead < bytesToRead)
+        {
+            var read = stream.Read(buffer, totalRead, bytesToRead - totalRead);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            totalRead += read;
+        }
+
+        var content = StripUtf8Bom(Utf8NoBom.GetString(buffer, 0, totalRead));
+        if (truncated)
+        {
+            var firstNewline = content.IndexOf('\n');
+            if (firstNewline >= 0)
+            {
+                content = content[(firstNewline + 1)..];
+            }
+
+            var fileName = Path.GetFileName(filePath);
+            var header = string.Create(
+                CultureInfo.InvariantCulture,
+                $"... (truncated to last {maxBytes / 1024} KB of {fileName}) ...\n");
+            content = header + content;
+        }
+
+        return sanitize ? SanitizePathAndSecrets(content) : content;
+    }
+
+    // Partial properties require C# 13; the same source must compile for the net8 C# 12 target.
+    [SuppressMessage("Style", "MA0190",
+        Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
+    [GeneratedRegex(@"[A-Za-z]:[\\/]Users[\\/][^\\/\s""']+", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex WindowsUserHomeRegex();
+
+    [SuppressMessage("Style", "MA0190",
+        Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
+    [GeneratedRegex(@"/home/[^/\s""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex LinuxUserHomeRegex();
+
+    [SuppressMessage("Style", "MA0190",
+        Justification = "A partial method keeps GeneratedRegex compatible with every supported target compiler, including C# 12.")]
+    [GeneratedRegex(@"/Users/[^/\s""']+", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex MacOsUserHomeRegex();
+}

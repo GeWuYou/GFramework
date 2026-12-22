@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Channels;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
@@ -24,10 +25,15 @@ public partial class GodotPerformanceMonitorNode : Node
     private const int DefaultMaxAlertBuffer = 400;
     private const int DefaultMaxRetainedLogFiles = 10;
     private const int DefaultLogChannelCapacity = 512;
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private readonly record struct LogWorkItem(string? Directory, string? Line, TaskCompletionSource? FlushBarrier);
 
     private readonly Lock _logSync = new();
     private readonly List<string> _warningLines = new(64);
     private IRuntimePerformanceMonitor _monitor = new RuntimePerformanceMonitor();
+    private string _sessionId;
+    private int _startupWarmupFrames;
     private bool _subscribed;
     private bool _suppressOnFocusLoss = true;
     private bool _applicationFocused = true;
@@ -35,9 +41,63 @@ public partial class GodotPerformanceMonitorNode : Node
     private long _lastProcessTimestamp;
     private double _gaugeAccumulator;
     private string? _sessionLogFilePath;
-    private Channel<(string Directory, string Line)>? _logChannel;
+    private Channel<LogWorkItem>? _logChannel;
     private CancellationTokenSource? _logWriterCts;
     private Task? _logWriterTask;
+
+    /// <summary>
+    ///     初始化 Godot 运行时性能监控节点，并生成默认的进程级会话标识符与启动时间戳。
+    /// </summary>
+    public GodotPerformanceMonitorNode()
+    {
+        ProcessStartUtc = DateTime.UtcNow;
+        _sessionId = DiagnosticSessionJournal.GenerateSessionId(ProcessStartUtc);
+    }
+
+    /// <summary>
+    ///     获取当前性能监控节点的启动 UTC 时间戳。
+    /// </summary>
+    public DateTime ProcessStartUtc { get; }
+
+    /// <summary>
+    ///     获取或设置当前会话标识符（默认按 <c>yyyyMMdd_HHmmss_&lt;4hex&gt;</c> 自动生成）；
+    ///     建议在首次写入告警日志前设置为与 <see cref="DiagnosticSessionJournal.SessionId" /> 一致的值。
+    /// </summary>
+    public string SessionId
+    {
+        get => Volatile.Read(ref _sessionId);
+        set
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(value);
+            Volatile.Write(ref _sessionId, SanitizeSessionId(value));
+        }
+    }
+
+    /// <summary>
+    ///     获取当前会话告警日志文件的完整物理路径；在首次成功落盘前为 <see langword="null" />。
+    /// </summary>
+    public string? SessionLogFilePath
+    {
+        get => Volatile.Read(ref _sessionLogFilePath);
+        private set => Volatile.Write(ref _sessionLogFilePath, value);
+    }
+
+    /// <summary>
+    ///     获取或设置可选的会话日志头信息提供器；首次创建会话日志文件时追加写入于标准会话头之后。
+    /// </summary>
+    public Func<string>? SessionLogHeaderProvider
+    {
+        get; set;
+    }
+
+    /// <summary>
+    ///     获取或设置节点挂载与配置监控器时自动应用的启动预热帧数（默认 0，范围 0..600）。
+    /// </summary>
+    public int StartupWarmupFrames
+    {
+        get => _startupWarmupFrames;
+        set => _startupWarmupFrames = Math.Clamp(value, 0, 600);
+    }
 
     /// <summary>
     ///     获取或设置底层运行时性能监控器。
@@ -56,6 +116,7 @@ public partial class GodotPerformanceMonitorNode : Node
             ReleaseFocusSuppression();
             DetachAlertSubscription();
             _monitor = value;
+            ApplyStartupWarmupFramesIfConfigured();
             _lastProcessTimestamp = 0;
             if (IsInsideTree())
             {
@@ -131,6 +192,7 @@ public partial class GodotPerformanceMonitorNode : Node
     public override void _Ready()
     {
         ProcessMode = ProcessModeEnum.Always;
+        ApplyStartupWarmupFramesIfConfigured();
         AttachAlertSubscription();
         if (_suppressOnFocusLoss && !_applicationFocused)
         {
@@ -202,7 +264,16 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <param name="configure">配置修改回调。</param>
     public void ConfigureMonitor(Action<RuntimePerformanceOptions> configure)
     {
-        _monitor.Configure(configure);
+        ArgumentNullException.ThrowIfNull(configure);
+        _monitor.Configure(options =>
+        {
+            if (_startupWarmupFrames > 0 && options.StartupWarmupFrames == 0)
+            {
+                options.StartupWarmupFrames = _startupWarmupFrames;
+            }
+
+            configure(options);
+        });
         _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
         if (IsInsideTree())
         {
@@ -260,6 +331,45 @@ public partial class GodotPerformanceMonitorNode : Node
         lock (_logSync)
         {
             return [.. _warningLines];
+        }
+    }
+
+    /// <summary>
+    ///     在指定超时时间内安全刷盘当前已入队的会话告警日志，且保持后台写入通道持续可用（后续告警仍可正常落盘）。
+    /// </summary>
+    /// <param name="timeoutMs">最多等待后台刷盘完成的毫秒数（默认 1000 毫秒）。</param>
+    public void FlushLogWriter(int timeoutMs = 1000)
+    {
+        Channel<LogWorkItem>? channel;
+        Task? writerTask;
+        lock (_logSync)
+        {
+            channel = _logChannel;
+            writerTask = _logWriterTask;
+        }
+
+        if (channel is null || writerTask is null || writerTask.IsCompleted)
+        {
+            return;
+        }
+
+        var boundedTimeout = Math.Max(0, timeoutMs);
+        var barrier = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!channel.Writer.TryWrite(new LogWorkItem(Directory: null, Line: null, FlushBarrier: barrier)))
+        {
+            WaitQuietly(writerTask, boundedTimeout);
+            return;
+        }
+
+        WaitQuietly(Task.WhenAny(barrier.Task, writerTask), boundedTimeout);
+    }
+
+    private void ApplyStartupWarmupFramesIfConfigured()
+    {
+        if (_startupWarmupFrames > 0)
+        {
+            var warmupFrames = _startupWarmupFrames;
+            _monitor.Configure(options => options.StartupWarmupFrames = warmupFrames);
         }
     }
 
@@ -378,12 +488,12 @@ public partial class GodotPerformanceMonitorNode : Node
 
     private void EnqueueSessionLogLine(string directory, string line)
     {
-        Channel<(string Directory, string Line)> channel;
+        Channel<LogWorkItem> channel;
         lock (_logSync)
         {
             if (_logChannel is null)
             {
-                _logChannel = Channel.CreateBounded<(string Directory, string Line)>(
+                _logChannel = Channel.CreateBounded<LogWorkItem>(
                     new BoundedChannelOptions(DefaultLogChannelCapacity)
                     {
                         SingleReader = true,
@@ -399,11 +509,11 @@ public partial class GodotPerformanceMonitorNode : Node
             channel = _logChannel;
         }
 
-        _ = channel.Writer.TryWrite((directory, line));
+        _ = channel.Writer.TryWrite(new LogWorkItem(directory, line, FlushBarrier: null));
     }
 
     private async Task DrainLogChannelAsync(
-        ChannelReader<(string Directory, string Line)> reader,
+        ChannelReader<LogWorkItem> reader,
         CancellationToken cancellationToken)
     {
         try
@@ -412,7 +522,16 @@ public partial class GodotPerformanceMonitorNode : Node
             {
                 while (reader.TryRead(out var entry))
                 {
-                    AppendSessionLogLine(entry.Directory, entry.Line);
+                    if (entry.FlushBarrier is { } barrier)
+                    {
+                        barrier.TrySetResult();
+                        continue;
+                    }
+
+                    if (!string.IsNullOrEmpty(entry.Directory) && entry.Line is not null)
+                    {
+                        AppendSessionLogLine(entry.Directory, entry.Line);
+                    }
                 }
             }
         }
@@ -420,11 +539,19 @@ public partial class GodotPerformanceMonitorNode : Node
         {
             // 节点退出时按预期中止后台写日志循环。
         }
+        finally
+        {
+            // 释放通道中残留的刷盘屏障，避免退出竞态导致外部 FlushLogWriter 阻塞至超时。
+            while (reader.TryRead(out var remaining))
+            {
+                remaining.FlushBarrier?.TrySetResult();
+            }
+        }
     }
 
     private void FlushAndStopLogWriter()
     {
-        Channel<(string Directory, string Line)>? channel;
+        Channel<LogWorkItem>? channel;
         CancellationTokenSource? cts;
         Task? writerTask;
         lock (_logSync)
@@ -460,24 +587,136 @@ public partial class GodotPerformanceMonitorNode : Node
         cts?.Dispose();
     }
 
+    private static void WaitQuietly(Task task, int timeoutMs)
+    {
+        try
+        {
+            _ = task.Wait(timeoutMs);
+        }
+        catch (AggregateException)
+        {
+            // 刷盘等待期间忽略非致命后台异常。
+        }
+        catch (OperationCanceledException)
+        {
+            // 刷盘等待期间忽略取消异常。
+        }
+    }
+
     private void AppendSessionLogLine(string directory, string line)
     {
         try
         {
-            if (string.IsNullOrEmpty(_sessionLogFilePath))
+            var currentPath = SessionLogFilePath;
+            var updatedPath = AppendSessionLogLineToDirectory(
+                directory,
+                currentPath,
+                SessionId,
+                ProcessStartUtc,
+                SessionLogHeaderProvider,
+                Math.Max(1, MaxRetainedLogFiles),
+                line);
+            if (!string.Equals(currentPath, updatedPath, StringComparison.Ordinal))
             {
-                Directory.CreateDirectory(directory);
-                PruneOldLogs(directory, Math.Max(1, MaxRetainedLogFiles));
-                _sessionLogFilePath = Path.Combine(
-                    directory,
-                    string.Create(CultureInfo.InvariantCulture, $"perf_session_{DateTime.UtcNow:yyyyMMdd_HHmmss}.log"));
+                SessionLogFilePath = updatedPath;
             }
-
-            File.AppendAllText(_sessionLogFilePath, line + System.Environment.NewLine, Encoding.UTF8);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 文件落盘或目录权限异常不中断游戏主循环。
+        }
+    }
+
+    /// <summary>
+    ///     将单条告警行以无 BOM 的 UTF-8 编码写入会话日志文件，并在首次创建文件时写入标准会话头与可选自定义头信息。
+    /// </summary>
+    /// <param name="directory">日志输出目录。</param>
+    /// <param name="existingFilePath">当前会话已创建的日志文件路径；首次写入时为空。</param>
+    /// <param name="sessionId">会话标识符。</param>
+    /// <param name="processStartUtc">进程/节点启动 UTC 时间。</param>
+    /// <param name="headerProvider">可选的附加头信息提供器。</param>
+    /// <param name="maxRetainedLogFiles">目录内最多保留的会话日志文件数量。</param>
+    /// <param name="line">要追加写入的告警日志行。</param>
+    /// <returns>本次写入对应的会话日志完整路径。</returns>
+    internal static string AppendSessionLogLineToDirectory(
+        string directory,
+        string? existingFilePath,
+        string sessionId,
+        DateTime processStartUtc,
+        Func<string>? headerProvider,
+        int maxRetainedLogFiles,
+        string line)
+    {
+        var targetPath = existingFilePath;
+        if (string.IsNullOrEmpty(targetPath))
+        {
+            Directory.CreateDirectory(directory);
+            PruneOldLogs(directory, Math.Max(1, maxRetainedLogFiles));
+            var safeSessionId = SanitizeSessionId(sessionId);
+            targetPath = Path.Combine(
+                directory,
+                string.Create(CultureInfo.InvariantCulture, $"perf_session_{safeSessionId}.log"));
+
+            var headerBuilder = new StringBuilder(256);
+            headerBuilder.AppendLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"# SessionId={safeSessionId} StartedUtc={processStartUtc.ToUniversalTime():O}"));
+
+            var customHeader = InvokeHeaderProviderSafely(headerProvider);
+            if (!string.IsNullOrWhiteSpace(customHeader))
+            {
+                var cleanedHeader = DiagnosticTextSanitizer.StripUtf8Bom(customHeader).TrimEnd('\r', '\n');
+                headerBuilder.AppendLine(cleanedHeader);
+            }
+
+            File.AppendAllText(targetPath, headerBuilder.ToString(), Utf8NoBom);
+        }
+
+        File.AppendAllText(targetPath, line + System.Environment.NewLine, Utf8NoBom);
+        return targetPath;
+    }
+
+    /// <summary>
+    ///     清洗会话标识符中的非安全文件名字符，保证生成的日志文件名始终安全有效。
+    /// </summary>
+    /// <param name="sessionId">原始会话标识符。</param>
+    /// <returns>仅包含字母、数字与 <c>_</c>、<c>-</c>、<c>.</c> 的安全标识符。</returns>
+    internal static string SanitizeSessionId(string? sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return DiagnosticSessionJournal.GenerateSessionId();
+        }
+
+        var trimmed = sessionId.Trim();
+        var sb = new StringBuilder(trimmed.Length);
+        for (var i = 0; i < trimmed.Length; i++)
+        {
+            var ch = trimmed[i];
+            sb.Append(char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-' or '.' ? ch : '_');
+        }
+
+        var sanitized = sb.ToString().Trim('.');
+        return string.IsNullOrEmpty(sanitized)
+            ? DiagnosticSessionJournal.GenerateSessionId()
+            : sanitized;
+    }
+
+    private static string? InvokeHeaderProviderSafely(Func<string>? headerProvider)
+    {
+        if (headerProvider is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return headerProvider();
+        }
+        catch (Exception)
+        {
+            // 忽略自定义日志头回调异常，确保告警正文依然落盘。
+            return null;
         }
     }
 

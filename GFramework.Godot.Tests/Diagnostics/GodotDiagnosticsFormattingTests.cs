@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.IO;
+using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 using GFramework.Godot.Diagnostics;
@@ -91,5 +93,113 @@ public sealed class GodotDiagnosticsFormattingTests
             Assert.That(snapshot.Gauges["memory.managed_bytes"], Is.GreaterThan(0.0));
             Assert.That(snapshot.Gauges["memory.working_set_bytes"], Is.GreaterThan(0.0));
         });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotEngineLogCollector.CollectFromDirectory" /> 能定位当前 <c>godot.log</c> 与最新轮转日志，
+    ///     并执行 UTF-8 BOM 剥离与用户目录脱敏。
+    /// </summary>
+    [Test]
+    [Category("Integration")]
+    public void CollectFromDirectory_ShouldCollectCurrentAndMostRecentRotatedLogsWithSanitization()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"gframework_godot_logs_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var utf8WithBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+            var currentPath = Path.Combine(tempDir, "godot.log");
+            var olderRotatedPath = Path.Combine(tempDir, "godot2026-04-01T09.00.00.log");
+            var newerRotatedPath = Path.Combine(tempDir, "godot2026-04-02T10.00.00.log");
+
+            File.WriteAllText(olderRotatedPath, "old-log-entry", utf8WithBom);
+            File.WriteAllText(newerRotatedPath, "prev-log from /home/player/game/err.log", utf8WithBom);
+            File.WriteAllText(currentPath, "curr-log from C:\\Users\\Player\\AppData\\log.txt", utf8WithBom);
+
+            File.SetLastWriteTimeUtc(olderRotatedPath, new DateTime(2026, 4, 1, 9, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(newerRotatedPath, new DateTime(2026, 4, 2, 10, 0, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(currentPath, new DateTime(2026, 4, 2, 11, 0, 0, DateTimeKind.Utc));
+
+            var (currentLog, previousLog) = GodotEngineLogCollector.CollectFromDirectory(tempDir);
+            Assert.Multiple(() =>
+            {
+                Assert.That(currentLog, Is.Not.Null);
+                Assert.That(currentLog!.FileName, Is.EqualTo("godot.log"));
+                Assert.That(currentLog.Content.StartsWith('\uFEFF'), Is.False);
+                Assert.That(currentLog.Content, Is.EqualTo("curr-log from <USER_DIR>\\AppData\\log.txt"));
+
+                Assert.That(previousLog, Is.Not.Null);
+                Assert.That(previousLog!.FileName, Is.EqualTo("godot2026-04-02T10.00.00.log"));
+                Assert.That(previousLog.Content.StartsWith('\uFEFF'), Is.False);
+                Assert.That(previousLog.Content, Is.EqualTo("prev-log from <USER_DIR>/game/err.log"));
+            });
+
+            var missing = GodotEngineLogCollector.CollectFromDirectory(Path.Combine(tempDir, "missing"));
+            Assert.That(missing.CurrentLog, Is.Null);
+            Assert.That(missing.PreviousLog, Is.Null);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotPerformanceMonitorNode.AppendSessionLogLineToDirectory" /> 以无 BOM UTF-8 落盘，
+    ///     并在首次创建会话日志文件时写入 <c>SessionId</c>、启动时间与自定义日志头。
+    /// </summary>
+    [Test]
+    [Category("Integration")]
+    public void AppendSessionLogLineToDirectory_ShouldWriteBomFreeUtf8WithSessionHeaders()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"gframework_perf_log_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var startUtc = new DateTime(2026, 4, 2, 12, 30, 0, DateTimeKind.Utc);
+            var logPath = GodotPerformanceMonitorNode.AppendSessionLogLineToDirectory(
+                tempDir,
+                existingFilePath: null,
+                sessionId: "20260402_123000_cafe",
+                processStartUtc: startUtc,
+                headerProvider: static () => "# Build=Release Renderer=gl_compatibility",
+                maxRetainedLogFiles: 5,
+                line: "[PerfWatchdog] FrameSpike frame=42.0ms");
+
+            var secondPath = GodotPerformanceMonitorNode.AppendSessionLogLineToDirectory(
+                tempDir,
+                existingFilePath: logPath,
+                sessionId: "20260402_123000_cafe",
+                processStartUtc: startUtc,
+                headerProvider: static () => "# Build=Release Renderer=gl_compatibility",
+                maxRetainedLogFiles: 5,
+                line: "[PerfWatchdog] SevereFrameSpike frame=61.0ms");
+
+            Assert.That(secondPath, Is.EqualTo(logPath));
+            Assert.That(Path.GetFileName(logPath), Is.EqualTo("perf_session_20260402_123000_cafe.log"));
+
+            var rawBytes = File.ReadAllBytes(logPath);
+            var hasUtf8Bom = rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF;
+            Assert.That(hasUtf8Bom, Is.False, "Performance session log must be written without UTF-8 BOM.");
+
+            var content = Encoding.UTF8.GetString(rawBytes);
+            Assert.Multiple(() =>
+            {
+                Assert.That(content, Does.StartWith("# SessionId=20260402_123000_cafe StartedUtc=2026-04-02T12:30:00.0000000Z"));
+                Assert.That(content, Does.Contain("# Build=Release Renderer=gl_compatibility"));
+                Assert.That(content, Does.Contain("[PerfWatchdog] FrameSpike frame=42.0ms"));
+                Assert.That(content, Does.Contain("[PerfWatchdog] SevereFrameSpike frame=61.0ms"));
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 }
