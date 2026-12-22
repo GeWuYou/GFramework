@@ -106,6 +106,36 @@ public sealed class DiagnosticSessionJournalTests
     }
 
     /// <summary>
+    ///     验证 <see cref="DiagnosticTextSanitizer.ReplacePrefixAtBoundaries" /> 在无效边界匹配位于合法匹配之前或之间时，
+    ///     仍完整保留所有前导与中间文本。
+    /// </summary>
+    [Test]
+    public void Sanitizer_ReplacePrefixAtBoundaries_ShouldPreserveTextAcrossRejectedAndValidMatches()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                DiagnosticTextSanitizer.ReplacePrefixAtBoundaries(
+                    "copy /home/alice_old -> /home/alice/file",
+                    "/home/alice",
+                    StringComparison.Ordinal),
+                Is.EqualTo("copy /home/alice_old -> <USER_DIR>/file"));
+            Assert.That(
+                DiagnosticTextSanitizer.ReplacePrefixAtBoundaries(
+                    "/home/alice/a -> /home/alice_old -> /home/alice/b",
+                    "/home/alice",
+                    StringComparison.Ordinal),
+                Is.EqualTo("<USER_DIR>/a -> /home/alice_old -> <USER_DIR>/b"));
+            Assert.That(
+                DiagnosticTextSanitizer.ReplacePrefixAtBoundaries(
+                    "/mnt/home/alice/x and /home/alice/y",
+                    "/home/alice",
+                    StringComparison.Ordinal),
+                Is.EqualTo("/mnt/home/alice/x and <USER_DIR>/y"));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="DiagnosticTextSanitizer.ReadUtf8Tail" /> 的并发共享读取、BOM 剥离、尾部截断行对齐及脱敏开关。
     /// </summary>
     [Test]

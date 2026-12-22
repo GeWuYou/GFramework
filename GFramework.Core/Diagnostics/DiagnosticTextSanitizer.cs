@@ -174,13 +174,22 @@ public static partial class DiagnosticTextSanitizer
         return current;
     }
 
-    private static string ReplacePrefixAtBoundaries(string text, string prefix, StringComparison comparison)
+    /// <summary>
+    ///     仅在满足前后路径/词法边界的位置将指定前缀替换为 <c>&lt;USER_DIR&gt;</c>，
+    ///     并在跳过无效部分匹配时完整保留前导与中间原文。
+    /// </summary>
+    /// <param name="text">待脱敏的原始文本。</param>
+    /// <param name="prefix">待匹配的用户目录前缀。</param>
+    /// <param name="comparison">字符串比较模式。</param>
+    /// <returns>替换后的文本；若不存在合法边界匹配则返回原文。</returns>
+    internal static string ReplacePrefixAtBoundaries(string text, string prefix, StringComparison comparison)
     {
-        var searchStart = 0;
+        var copyStart = 0;
+        var searchIndex = 0;
         StringBuilder? builder = null;
-        while (searchStart < text.Length)
+        while (searchIndex < text.Length)
         {
-            var matchIndex = text.IndexOf(prefix, searchStart, comparison);
+            var matchIndex = text.IndexOf(prefix, searchIndex, comparison);
             if (matchIndex < 0)
             {
                 break;
@@ -192,15 +201,14 @@ public static partial class DiagnosticTextSanitizer
             if (leadingOk && trailingOk)
             {
                 builder ??= new StringBuilder(text.Length);
-                builder.Append(text, searchStart, matchIndex - searchStart);
+                builder.Append(text, copyStart, matchIndex - copyStart);
                 builder.Append(RedactedUserDirectory);
-                searchStart = endIndex;
+                copyStart = endIndex;
+                searchIndex = endIndex;
                 continue;
             }
 
-            builder?.Append(text, searchStart, matchIndex + 1 - searchStart);
-
-            searchStart = matchIndex + 1;
+            searchIndex = matchIndex + 1;
         }
 
         if (builder is null)
@@ -208,7 +216,7 @@ public static partial class DiagnosticTextSanitizer
             return text;
         }
 
-        builder.Append(text, searchStart, text.Length - searchStart);
+        builder.Append(text, copyStart, text.Length - copyStart);
         return builder.ToString();
     }
 
