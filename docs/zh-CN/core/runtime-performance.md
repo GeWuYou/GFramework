@@ -3,7 +3,7 @@ title: "运行时性能监控与诊断包导出"
 description: "面向生产环境与玩家反馈排查的低消耗运行时帧性能监控、看门狗告警与自包含 ZIP 诊断包导出。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
 host: "any-dotnet"
-key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "GodotPerformanceMonitorNode", "GodotDiagnosticEnvironmentCollector"]
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "DiagnosticSessionJournal", "DiagnosticTextSanitizer", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "GodotPerformanceMonitorNode", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
 difficulty: "intermediate"
 ---
 
@@ -13,10 +13,11 @@ difficulty: "intermediate"
 
 ## 核心设计目标
 
-- **默认低消耗帧监控**：使用固定长度环形缓冲与预索引阶段槽位，在不触发告警的稳态帧循环中保持 **0 字节托管堆分配**，适合在 Release 构建中默认开启并由游戏设置页按需关闭。
+- **默认低消耗帧监控**：使用固定长度环形缓冲与预索引阶段槽位，在不触发告警的稳态帧循环中保持 **0 字节托管堆分配**，适合在 Release 构建中默认开启并由游戏设置页按需关闭；可通过 `RuntimePerformanceOptions.StartupWarmupFrames`（范围 `0..600`）跳过冷启动着色器编译与资源预热帧，避免冷启动误报严重卡顿。
 - **可选详细追踪**：通过 `RuntimePerformanceOptions.DetailedScopesEnabled` 与 `GcTrackingEnabled` 按需开启分阶段计时拆解（`BeginScope`）和 GC/托管分配追踪。
 - **冷却限流与抑制源**：对单帧尖峰、严重卡顿、持续劣化、阶段预算超标和 GC 突增进行冷却限流，并支持 `Suppress("focus_loss")` / `Suppress("scene_transition")` 抑制切换期误报。`GcSpike` 告警消息与 `FormatAlertLine` 同步携带当帧 GC 代际增量与托管分配字节数（`alloc=...KB`）；快照指标与 `FormatSummary` 额外保留会话累计 GC 次数（`gc.total_gen0/1/2`）、峰值单帧分配（`gc.peak_alloc_bytes`）与分类告警计数（`alerts.*`）。
-- **一键诊断包导出**：通过 `IDiagnosticBundleWriter`（默认实现 `ZipDiagnosticBundleWriter`）将性能快照、告警日志、脱敏运行环境及自定义配置安全原子打包为 `.zip`。
+- **跨会话诊断留痕与文本脱敏**：通过 `DiagnosticSessionJournal` 在 `<rootDir>/sessions/<SessionId>/` 下原子持久化会话元数据（`meta.json`）、崩溃报告（`crash_report.json`）与自定义产物，支持按保留上限滚动清理历史会话及启动时检测上次异常退出（`PreviousUncleanSession`）；配合 `DiagnosticTextSanitizer` 剥离 UTF-8 BOM、脱敏多平台用户主目录前缀并安全读取尾部日志。
+- **一键诊断包导出**：通过 `IDiagnosticBundleWriter`（默认实现 `ZipDiagnosticBundleWriter`）将性能快照、告警日志、脱敏运行环境、引擎日志与历史会话产物安全原子打包为 `.zip`。
 
 ## 快速接入（Core）
 
@@ -31,8 +32,26 @@ services.AddRuntimePerformanceMonitor(options =>
     options.DetailedScopesEnabled = false;
     options.GcTrackingEnabled = false;
     options.AutoLogWarnings = true;
+    options.StartupWarmupFrames = 60;
 });
 services.AddDiagnosticBundleWriter();
+```
+
+如需跨运行会话记录崩溃与异常退出状态，可在启动阶段初始化 `DiagnosticSessionJournal`：
+
+```csharp
+using var journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
+var previousUnclean = journal.StartSession(appVersion);
+if (previousUnclean is not null)
+{
+    // 上一次运行未正常退出，可提示用户导出诊断包或自动归档。
+}
+
+// 发生未处理异常时线程安全写入脱敏崩溃报告（永不抛出异常）：
+journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
+
+// 正常退出前标记会话已干净结束（Dispose 会释放活动会话锁）：
+journal.MarkCleanShutdown();
 ```
 
 在游戏主循环中记录帧耗时与可选阶段作用域：
@@ -48,13 +67,16 @@ monitor.RecordFrame(deltaSeconds);
 
 ## Godot 集成
 
-1. 挂载 `GodotPerformanceMonitorNode`，自动每 `0.5s` 采集 Draw Calls、图元数、对象/节点数与静态内存（告警触发瞬间也会即时刷新一次引擎指标，避免 `dc=` 计数滞后），并在窗口失焦时自动抑制告警：
+1. 挂载 `GodotPerformanceMonitorNode`，自动每 `0.5s` 采集 Draw Calls、图元数、对象/节点数与静态内存（告警触发瞬间也会即时刷新一次引擎指标，避免 `dc=` 计数滞后），并在窗口失焦时自动抑制告警；可将 `SessionId` 与 `DiagnosticSessionJournal.SessionId` 对齐，并通过 `SessionLogHeaderProvider` 追加环境头信息，导出或退出前可调用 `FlushLogWriter()` 安全刷盘且不关闭后台日志通道：
 
 ```csharp
 var perfNode = new GodotPerformanceMonitorNode
 {
     Monitor = monitor,
-    LogDirectoryPath = ProjectSettings.GlobalizePath("user://perf_logs")
+    SessionId = journal.SessionId,
+    StartupWarmupFrames = 60,
+    LogDirectoryPath = ProjectSettings.GlobalizePath("user://perf_logs"),
+    SessionLogHeaderProvider = () => $"# Version={appVersion}"
 };
 AddChild(perfNode);
 ```
@@ -65,16 +87,43 @@ AddChild(perfNode);
 fpsOverlay.AttachPerformanceMonitor(monitor, showDetailedMetrics: true);
 ```
 
-3. 一键导出自包含 `.zip` 诊断包：
+3. 采集 Godot 当前与上一次轮转引擎日志（`godot.log` / `godot*.log`），并与历史会话产物一同打包导出自包含 `.zip` 诊断包：
 
 ```csharp
+perfNode.FlushLogWriter();
 var env = GodotDiagnosticEnvironmentCollector.CollectCurrent();
 var snapshot = perfNode.CaptureSnapshotWithEngineGauges();
+var (currentLog, previousLog) = GodotEngineLogCollector.CollectCurrent();
+
+var extraEntries = new List<DiagnosticBundleEntry>
+{
+    new("settings_sanitized.json", sanitizedSettingsJson)
+};
+if (currentLog is not null)
+{
+    extraEntries.Add(new DiagnosticBundleEntry($"engine_logs/{currentLog.FileName}", currentLog.Content));
+}
+if (previousLog is not null)
+{
+    extraEntries.Add(new DiagnosticBundleEntry($"engine_logs/{previousLog.FileName}", previousLog.Content));
+}
+
+foreach (var session in journal.EnumerateRecentSessions(maxCount: 2, excludeCurrent: true))
+{
+    foreach (var (artifactName, artifactContent) in session.Artifacts)
+    {
+        var safeContent = DiagnosticTextSanitizer.SanitizePathAndSecrets(artifactContent);
+        extraEntries.Add(new DiagnosticBundleEntry(
+            $"recent_sessions/{session.Metadata.SessionId}/{artifactName}",
+            safeContent));
+    }
+}
+
 var entries = GodotDiagnosticEnvironmentCollector.BuildBundleEntries(
     env,
     snapshot,
     perfNode.GetBufferedWarningLines(),
-    extraEntries: [new DiagnosticBundleEntry("settings_sanitized.json", sanitizedSettingsJson)]);
+    extraEntries: extraEntries);
 
 bundleWriter.WriteZip(outputZipPath, entries);
 ```

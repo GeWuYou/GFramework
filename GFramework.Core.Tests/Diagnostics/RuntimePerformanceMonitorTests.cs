@@ -252,6 +252,136 @@ public sealed class RuntimePerformanceMonitorTests
         Assert.That(afterReset.Gauges["alerts.gc_spike"], Is.Zero);
     }
 
+    /// <summary>
+    ///     验证 <see cref="RuntimePerformanceOptions.StartupWarmupFrames" /> 在预热期内忽略卡顿样本与阶段耗时，
+    ///     并在预热结束后恢复采样且在 <see cref="RuntimePerformanceMonitor.Reset" /> 后重新进入预热。
+    /// </summary>
+    [Test]
+    public void StartupWarmupFrames_ShouldIgnoreWarmupFramesAndRearmOnReset()
+    {
+        var alerts = new List<PerformanceAlert>();
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            StartupWarmupFrames = 5,
+            SpikeFrameMs = 30.0,
+            SevereSpikeFrameMs = 50.0,
+            SpikeAlertCooldownSeconds = 0.2,
+        });
+        monitor.AlertRaised += (_, e) => alerts.Add(e.Alert);
+
+        for (var i = 0; i < 5; i++)
+        {
+            monitor.RecordScope("cold.boot", Stopwatch.Frequency / 10);
+            monitor.RecordFrame(0.120);
+        }
+
+        var duringWarmup = monitor.CaptureSnapshot();
+        Assert.Multiple(() =>
+        {
+            Assert.That(duringWarmup.TotalFrames, Is.Zero);
+            Assert.That(duringWarmup.SampledFrames, Is.Zero);
+            Assert.That(duringWarmup.Scopes, Is.Empty);
+            Assert.That(alerts, Is.Empty);
+        });
+
+        monitor.RecordFrame(0.120);
+        Assert.Multiple(() =>
+        {
+            Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+            Assert.That(alerts, Has.Count.EqualTo(1));
+            Assert.That(alerts[0].Kind, Is.EqualTo(PerformanceAlertKind.SevereFrameSpike));
+        });
+
+        monitor.Reset();
+        alerts.Clear();
+        for (var i = 0; i < 5; i++)
+        {
+            monitor.RecordFrame(0.120);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.Zero);
+            Assert.That(alerts, Is.Empty);
+        });
+
+        monitor.RecordFrame(0.016);
+        Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="RuntimePerformanceOptions.StartupWarmupFrames" /> 的范围钳制与
+    ///     <see cref="RuntimePerformanceMonitor.Configure" /> 热调整语义（启动前可延展或缩减，已有采样帧后不再重新预热）。
+    /// </summary>
+    [Test]
+    public void StartupWarmupFrames_ConfigureAdjustmentAndClamping_ShouldFollowContract()
+    {
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            StartupWarmupFrames = -25,
+        });
+        Assert.That(monitor.Options.StartupWarmupFrames, Is.Zero);
+
+        monitor.Configure(o => o.StartupWarmupFrames = 9999);
+        Assert.That(monitor.Options.StartupWarmupFrames, Is.EqualTo(600));
+
+        // 缩减剩余预热帧数到 3 帧。
+        monitor.Configure(o => o.StartupWarmupFrames = 3);
+        monitor.RecordFrame(0.100);
+        Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.Zero);
+
+        // 尚未产生正式帧时提高预热帧数（3 -> 5），应继续预热 4 帧（总计 5 帧）。
+        monitor.Configure(o => o.StartupWarmupFrames = 5);
+        for (var i = 0; i < 4; i++)
+        {
+            monitor.RecordFrame(0.100);
+        }
+
+        Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.Zero);
+
+        // 第 6 帧开始计入正式采样。
+        monitor.RecordFrame(0.016);
+        Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+
+        // 已有正式采样帧后调高预热帧数，不应中断当前稳态监控。
+        monitor.Configure(o => o.StartupWarmupFrames = 20);
+        monitor.RecordFrame(0.016);
+        Assert.That(monitor.CaptureSnapshot().TotalFrames, Is.EqualTo(2));
+    }
+
+    /// <summary>
+    ///     验证预热开始后调低 <see cref="RuntimePerformanceOptions.StartupWarmupFrames" /> 会正确扣减已跳过的预热帧数。
+    /// </summary>
+    [Test]
+    public void StartupWarmupFrames_DecreaseMidWarmup_ShouldSubtractAlreadySkippedFrames()
+    {
+        var endedEarly = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            StartupWarmupFrames = 5,
+        });
+        endedEarly.RecordFrame(0.100);
+        endedEarly.RecordFrame(0.100);
+        endedEarly.Configure(o => o.StartupWarmupFrames = 2);
+        endedEarly.RecordFrame(0.016);
+        Assert.That(endedEarly.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+
+        var partialDecrease = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            StartupWarmupFrames = 5,
+        });
+        partialDecrease.RecordFrame(0.100);
+        partialDecrease.RecordFrame(0.100);
+        partialDecrease.Configure(o => o.StartupWarmupFrames = 4);
+        partialDecrease.RecordFrame(0.100);
+        partialDecrease.RecordFrame(0.100);
+        Assert.That(partialDecrease.CaptureSnapshot().TotalFrames, Is.Zero);
+
+        partialDecrease.RecordFrame(0.016);
+        Assert.That(partialDecrease.CaptureSnapshot().TotalFrames, Is.EqualTo(1));
+    }
+
     private sealed class RecordingLogger : ILogger
     {
         public int WarningCount

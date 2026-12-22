@@ -83,4 +83,12 @@ public sealed class RuntimePerformanceOptions
     ///     获取或设置告警历史环形缓冲区保留上限（默认 200 条）。
     /// </summary>
     public int MaxAlertHistory { get; set; } = 200;
+
+    /// <summary>
+    ///     获取或设置启动预热帧数（默认 0，范围 0..600）；预热期间忽略帧样本与告警，避免冷启动阶段触发误报。
+    /// </summary>
+    public int StartupWarmupFrames
+    {
+        get; set;
+    }
 }

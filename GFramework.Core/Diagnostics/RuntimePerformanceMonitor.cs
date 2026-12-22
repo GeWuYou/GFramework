@@ -71,6 +71,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private double _lastScopeAlertAt = double.NegativeInfinity;
     private double _lastGcAlertAt = double.NegativeInfinity;
     private int _graceFramesRemaining;
+    private int _startupWarmupFramesConsumed;
 
     private int _lastGc0;
     private int _lastGc1;
@@ -160,6 +161,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 
             var wasEnabled = _options.Enabled;
             _options = next;
+
             if (!_options.GcTrackingEnabled || wasEnabled != _options.Enabled)
             {
                 _gcBaselineInitialized = false;
@@ -238,6 +240,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             ScopeBudgetMs = NormalizePositive(source.ScopeBudgetMs, 12.0, 1.0),
             GcAllocAlertBytesPerFrame = NormalizePositive(source.GcAllocAlertBytesPerFrame, 512 * 1024, 16 * 1024),
             MaxAlertHistory = Math.Clamp(source.MaxAlertHistory, 16, 1000),
+            StartupWarmupFrames = Math.Clamp(source.StartupWarmupFrames, 0, 600),
         };
     }
 
@@ -328,11 +331,19 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         bool shouldAutoLog;
         lock (_sync)
         {
-            if (_suppressions.Count > 0 || _graceFramesRemaining > 0)
+            var inStartupWarmup = _totalFrames == 0 && _startupWarmupFramesConsumed < _options.StartupWarmupFrames;
+            if (_suppressions.Count > 0 || inStartupWarmup || _graceFramesRemaining > 0)
             {
                 if (_suppressions.Count == 0)
                 {
-                    _graceFramesRemaining--;
+                    if (inStartupWarmup)
+                    {
+                        _startupWarmupFramesConsumed++;
+                    }
+                    else if (_graceFramesRemaining > 0)
+                    {
+                        _graceFramesRemaining--;
+                    }
                 }
 
                 ClearCurrentFrameScopesLocked();
@@ -379,6 +390,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             _lastSustainedAlertAt = double.NegativeInfinity;
             _lastScopeAlertAt = double.NegativeInfinity;
             _lastGcAlertAt = double.NegativeInfinity;
+            _startupWarmupFramesConsumed = 0;
             _gcBaselineInitialized = false;
             _gc0Delta = 0;
             _gc1Delta = 0;
