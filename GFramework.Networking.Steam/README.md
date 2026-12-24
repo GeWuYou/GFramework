@@ -8,7 +8,7 @@
 
 `GFramework.Networking.Steam` 仅依赖 `GFramework.Networking.Abstractions` 与 `Steamworks.NET.AnyCPU`（SDK v1.62 兼容线），不依赖 `GodotSharp`，也不会向 `GFramework.Core`、`GFramework.Game`、`GFramework.Godot` 或 `GFramework.Networking` 引入任何 Steam 依赖。
 
-Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广播中各原生连接的本地提交结果；可通过 `SteamPeerTransportOptions.TimeoutInitialMs` / `TimeoutConnectedMs` 按需放宽 Valve SDR 超时（放宽 `TimeoutInitialMs` 时需同步调整 `ConnectTimeoutSeconds`，默认 12 秒），并在 `Disconnected` / `PeerDisconnected` 事件中读取可选的 `TransportErrorCode` 与 `DiagnosticReason` 辅助排障。
+Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广播中各原生连接的本地提交结果；可通过 `SteamPeerTransportOptions.TimeoutInitialMs` / `TimeoutConnectedMs` 按需放宽 Valve SDR 超时（放宽 `TimeoutInitialMs` 时需同步调整 `ConnectTimeoutSeconds`，默认 12 秒），并在 `Disconnected` / `PeerDisconnected` 事件中读取可选的 `TransportErrorCode` 与 `DiagnosticReason` 辅助排障。主机侧还支持通过 `SteamPeerTransport<TEnvelope>.TryGetPeerSteamId(int peerId, out ulong steamId)` 查询已连接对等体的非零 64 位 SteamID（客机模式传入 `NetworkingConstants.HostPeerId` 查询目标主机；待握手、断连、已驱逐、已释放或未知对等体均返回 `false` 与 `0`）；当同一远端 SteamID 在主机感知旧句柄超时前发起重连时，主机会在 `maxClients` 上限校验之前先驱逐陈旧的待握手或已连接句柄（原因码 `1004` / `superseded_by_reconnect`，已连接句柄先触发断连事件），避免满房会话因旧句柄占坑而误报 `1001` / `room_full`。
 
 ### 主要目录
 
@@ -36,7 +36,7 @@ Provides an engine-independent Steamworks peer transport (`SteamPeerTransport<TE
 
 `GFramework.Networking.Steam` depends only on `GFramework.Networking.Abstractions` and `Steamworks.NET.AnyCPU` (SDK v1.62 compatibility baseline). It takes no `GodotSharp` dependency and keeps `GFramework.Core`, `GFramework.Game`, `GFramework.Godot`, and `GFramework.Networking` free of Steam dependencies.
 
-The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` capability to report the local submission outcome on each attempted native connection. It also supports optional Valve SDR timeout overrides (`TimeoutInitialMs` and `TimeoutConnectedMs` on `SteamPeerTransportOptions`—note that extending `TimeoutInitialMs` does not raise the default 12-second `ConnectTimeoutSeconds` guard) and exposes optional `TransportErrorCode` and `DiagnosticReason` fields on `Disconnected` and `PeerDisconnected` event arguments for diagnostics.
+The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` capability to report the local submission outcome on each attempted native connection. It also supports optional Valve SDR timeout overrides (`TimeoutInitialMs` and `TimeoutConnectedMs` on `SteamPeerTransportOptions`—note that extending `TimeoutInitialMs` does not raise the default 12-second `ConnectTimeoutSeconds` guard) and exposes optional `TransportErrorCode` and `DiagnosticReason` fields on `Disconnected` and `PeerDisconnected` event arguments for diagnostics. Callers can query the non-zero 64-bit SteamID of any currently connected peer via `SteamPeerTransport<TEnvelope>.TryGetPeerSteamId(int peerId, out ulong steamId)` (using `NetworkingConstants.HostPeerId` on clients; returns `false` and `0` for pending, disconnected, evicted, disposed, or unknown peers). When the same remote SteamID reconnects before the host observes timeout on the previous handle, the host evicts the stale pending or connected handle (`1004` / `superseded_by_reconnect`, raising disconnect events for an evicted connected peer first) before checking the `maxClients` capacity limit so full-room reconnects are not rejected as `1001` / `room_full`.
 
 ### Main Subdirectories
 
