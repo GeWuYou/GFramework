@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using GFramework.Core.Abstractions.Localization;
@@ -1086,14 +1087,15 @@ public sealed class SteamPeerTransportTests
         host.PeerDisconnected += (_, args) =>
         {
             peerDisconnected.Add(args);
-            timeline.Add($"peer_disconnected:{args.PeerId}:{args.TransportErrorCode}:{args.DiagnosticReason}");
+            timeline.Add(FormatDisconnectTimeline("peer_disconnected", args.PeerId, args.TransportErrorCode, args.DiagnosticReason));
         };
         host.Disconnected += (_, args) =>
         {
             disconnected.Add(args);
-            timeline.Add($"disconnected:{args.PeerId}:{args.TransportErrorCode}:{args.DiagnosticReason}");
+            timeline.Add(FormatDisconnectTimeline("disconnected", args.PeerId, args.TransportErrorCode, args.DiagnosticReason));
         };
-        host.PeerConnected += (_, args) => timeline.Add($"peer_connected:{args.PeerId}");
+        host.PeerConnected += (_, args) =>
+            timeline.Add(string.Create(CultureInfo.InvariantCulture, $"peer_connected:{args.PeerId}"));
 
         EnqueueHostPeerHandshake(backend, 20, reconnectingSteamId);
         host.Poll();
@@ -1122,6 +1124,11 @@ public sealed class SteamPeerTransportTests
     {
         backend.EnqueueEvent(new SteamSocketEvent(handle, 1, remoteSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
         backend.EnqueueEvent(new SteamSocketEvent(handle, 1, remoteSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+    }
+
+    private static string FormatDisconnectTimeline(string prefix, int? peerId, int? errorCode, string? reason)
+    {
+        return string.Create(CultureInfo.InvariantCulture, $"{prefix}:{peerId}:{errorCode}:{reason}");
     }
 
     private static void AssertStaleEvictionSucceeded(
@@ -1154,7 +1161,7 @@ public sealed class SteamPeerTransportTests
                     "peer_disconnected:2:1004:superseded_by_reconnect",
                     "disconnected:2:1004:superseded_by_reconnect",
                     "accept:20",
-                    $"peer_connected:{expectedNewPeerId}",
+                    string.Create(CultureInfo.InvariantCulture, $"peer_connected:{expectedNewPeerId}"),
                 ]));
             Assert.That(backend.ClosedConnectionDetails, Does.Contain((10u, 1004, "superseded_by_reconnect")));
             Assert.That(backend.ClosedConnectionDetails, Does.Not.Contain((20u, 1001, "room_full")));
@@ -1505,8 +1512,9 @@ public sealed class SteamPeerTransportTests
 
         var timeline = new List<string>();
         host.PeerDisconnected += (_, args) =>
-            timeline.Add($"peer_disconnected:{args.PeerId}:{args.TransportErrorCode}:{args.DiagnosticReason}");
-        host.PeerConnected += (_, args) => timeline.Add($"peer_connected:{args.PeerId}");
+            timeline.Add(FormatDisconnectTimeline("peer_disconnected", args.PeerId, args.TransportErrorCode, args.DiagnosticReason));
+        host.PeerConnected += (_, args) =>
+            timeline.Add(string.Create(CultureInfo.InvariantCulture, $"peer_connected:{args.PeerId}"));
 
         backend.EnqueueEvent(new SteamSocketEvent(20, 1, 0UL, SteamConnectionState.None, SteamConnectionState.Connecting));
         backend.EnqueueEvent(new SteamSocketEvent(20, 1, clientSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
