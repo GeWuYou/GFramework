@@ -675,8 +675,13 @@ public sealed class SteamPeerTransportTests
 
         internal List<uint> AcceptedConnections { get; } = [];
         internal List<(uint Connection, string Reason)> ClosedConnections { get; } = [];
+        internal List<(uint Connection, int ReasonCode, string Reason)> ClosedConnectionDetails { get; } = [];
         internal List<uint> FlushedConnections { get; } = [];
         internal List<(uint Connection, byte[] Payload, bool Reliable)> SentMessages { get; } = [];
+        internal Action<uint>? OnAcceptConnection
+        {
+            get; set;
+        }
         internal bool RejectSends
         {
             get; set;
@@ -727,12 +732,14 @@ public sealed class SteamPeerTransportTests
         public bool AcceptConnection(uint connection)
         {
             AcceptedConnections.Add(connection);
+            OnAcceptConnection?.Invoke(connection);
             return true;
         }
 
         public void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)
         {
             ClosedConnections.Add((connection, debugReason));
+            ClosedConnectionDetails.Add((connection, reason, debugReason));
         }
 
         public void ConfigureSocketOptions(SteamSocketConfigOptions options)
@@ -1035,5 +1042,396 @@ public sealed class SteamPeerTransportTests
 
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.That(allocated, Is.Zero);
+    }
+
+    /// <summary>
+    ///     验证满房主机在旧句柄尚未超时前收到同一远端 SteamID 的重连请求时，先驱逐陈旧已连接对等体并触发
+    ///     <c>1004 / superseded_by_reconnect</c> 断连事件，再接受新连接并分配新对等体标识。
+    /// </summary>
+    /// <param name="maxClients">主机允许接入的最大客机数量（覆盖单客机与多客机满房场景）。</param>
+    [TestCase(1)]
+    [TestCase(2)]
+    public void HostShouldEvictStaleConnectedPeerWhenSameSteamIdReconnectsAtCapacity(int maxClients)
+    {
+        const ulong hostSteamId = 76561198000000101UL;
+        const ulong reconnectingSteamId = 76561198000000102UL;
+        const ulong otherSteamId = 76561198000000103UL;
+
+        var backend = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend);
+        Assert.That(host.StartHost(hostSteamId, maxClients), Is.True);
+
+        EnqueueHostPeerHandshake(backend, 10, reconnectingSteamId);
+        if (maxClients == 2)
+        {
+            EnqueueHostPeerHandshake(backend, 11, otherSteamId);
+        }
+
+        host.Poll();
+        Assert.That(host.ConnectedPeers.Count, Is.EqualTo(maxClients));
+
+        var timeline = new List<string>();
+        var peerDisconnected = new List<PeerDisconnectedEventArgs>();
+        var disconnected = new List<TransportDisconnectedEventArgs>();
+        backend.OnAcceptConnection = handle => timeline.Add($"accept:{handle}");
+        host.PeerDisconnected += (_, args) =>
+        {
+            peerDisconnected.Add(args);
+            timeline.Add($"peer_disconnected:{args.PeerId}:{args.TransportErrorCode}:{args.DiagnosticReason}");
+        };
+        host.Disconnected += (_, args) =>
+        {
+            disconnected.Add(args);
+            timeline.Add($"disconnected:{args.PeerId}:{args.TransportErrorCode}:{args.DiagnosticReason}");
+        };
+        host.PeerConnected += (_, args) => timeline.Add($"peer_connected:{args.PeerId}");
+
+        EnqueueHostPeerHandshake(backend, 20, reconnectingSteamId);
+        host.Poll();
+
+        var expectedNewPeerId = maxClients == 1 ? 3 : 4;
+        AssertStaleEvictionSucceeded(
+            host,
+            backend,
+            peerDisconnected,
+            disconnected,
+            timeline,
+            expectedNewPeerId,
+            reconnectingSteamId);
+
+        // 随后到达的陈旧句柄断连通知不得重复上报断连，也不得清除新句柄的 SteamID 映射。
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, reconnectingSteamId, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer, 5003, "stale_timeout"));
+        host.Poll();
+
+        Assert.That(peerDisconnected, Has.Count.EqualTo(1));
+        Assert.That(disconnected, Has.Count.EqualTo(1));
+        Assert.That(host.TryGetPeerSteamId(expectedNewPeerId, out var preservedSteamId), Is.True);
+        Assert.That(preservedSteamId, Is.EqualTo(reconnectingSteamId));
+    }
+
+    private static void EnqueueHostPeerHandshake(FakeSteamSocketsBackend backend, uint handle, ulong remoteSteamId)
+    {
+        backend.EnqueueEvent(new SteamSocketEvent(handle, 1, remoteSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(handle, 1, remoteSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+    }
+
+    private static void AssertStaleEvictionSucceeded(
+        SteamPeerTransport<string> host,
+        FakeSteamSocketsBackend backend,
+        List<PeerDisconnectedEventArgs> peerDisconnected,
+        List<TransportDisconnectedEventArgs> disconnected,
+        List<string> timeline,
+        int expectedNewPeerId,
+        ulong expectedSteamId)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(peerDisconnected, Has.Count.EqualTo(1));
+            Assert.That(peerDisconnected[0].PeerId, Is.EqualTo(2));
+            Assert.That(peerDisconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.PeerDisconnected));
+            Assert.That(peerDisconnected[0].TransportErrorCode, Is.EqualTo(1004));
+            Assert.That(peerDisconnected[0].DiagnosticReason, Is.EqualTo("superseded_by_reconnect"));
+
+            Assert.That(disconnected, Has.Count.EqualTo(1));
+            Assert.That(disconnected[0].PeerId, Is.EqualTo(2));
+            Assert.That(disconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.PeerDisconnected));
+            Assert.That(disconnected[0].TransportErrorCode, Is.EqualTo(1004));
+            Assert.That(disconnected[0].DiagnosticReason, Is.EqualTo("superseded_by_reconnect"));
+
+            Assert.That(
+                timeline,
+                Is.EqualTo(
+                [
+                    "peer_disconnected:2:1004:superseded_by_reconnect",
+                    "disconnected:2:1004:superseded_by_reconnect",
+                    "accept:20",
+                    $"peer_connected:{expectedNewPeerId}",
+                ]));
+            Assert.That(backend.ClosedConnectionDetails, Does.Contain((10u, 1004, "superseded_by_reconnect")));
+            Assert.That(backend.ClosedConnectionDetails, Does.Not.Contain((20u, 1001, "room_full")));
+            Assert.That(backend.AcceptedConnections, Does.Contain(20u));
+            Assert.That(host.ConnectedPeers, Does.Contain(expectedNewPeerId));
+            Assert.That(host.ConnectedPeers, Does.Not.Contain(2));
+            Assert.That(host.TryGetPeerSteamId(2, out var evictedSteamId), Is.False);
+            Assert.That(evictedSteamId, Is.EqualTo(0UL));
+            Assert.That(host.TryGetPeerSteamId(expectedNewPeerId, out var newSteamId), Is.True);
+            Assert.That(newSteamId, Is.EqualTo(expectedSteamId));
+        });
+    }
+
+    /// <summary>
+    ///     验证满房主机在待握手队列已满且同一远端 SteamID 重连时，先关闭陈旧待握手连接句柄并接受新连接。
+    /// </summary>
+    [Test]
+    public void HostShouldEvictStalePendingConnectionWhenSameSteamIdReconnectsAtCapacity()
+    {
+        const ulong hostSteamId = 76561198000000111UL;
+        const ulong clientSteamId = 76561198000000112UL;
+
+        var backend = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend);
+        Assert.That(host.StartHost(hostSteamId, maxClients: 1), Is.True);
+
+        var peerDisconnectedCount = 0;
+        var disconnectedCount = 0;
+        host.PeerDisconnected += (_, _) => peerDisconnectedCount++;
+        host.Disconnected += (_, _) => disconnectedCount++;
+
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll();
+        Assert.That(backend.AcceptedConnections, Is.EqualTo([10u]));
+        Assert.That(host.ConnectedPeers, Is.Empty);
+
+        backend.EnqueueEvent(new SteamSocketEvent(20, 1, clientSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(20, 1, clientSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(peerDisconnectedCount, Is.EqualTo(0));
+            Assert.That(disconnectedCount, Is.EqualTo(0));
+            Assert.That(backend.ClosedConnectionDetails, Does.Contain((10u, 1004, "superseded_by_reconnect")));
+            Assert.That(backend.ClosedConnectionDetails, Does.Not.Contain((20u, 1001, "room_full")));
+            Assert.That(backend.AcceptedConnections, Is.EqualTo([10u, 20u]));
+            Assert.That(host.ConnectedPeers, Is.EqualTo([2]));
+            Assert.That(host.TryGetPeerSteamId(2, out var resolvedSteamId), Is.True);
+            Assert.That(resolvedSteamId, Is.EqualTo(clientSteamId));
+        });
+    }
+
+    /// <summary>
+    ///     验证满房主机在收到不同远端 SteamID 的入站连接时，仍以 <c>1001 / room_full</c> 拒绝且不影响现有对等体。
+    /// </summary>
+    [Test]
+    public void HostAtCapacityShouldRejectDifferentSteamIdWithRoomFull()
+    {
+        const ulong hostSteamId = 76561198000000121UL;
+        const ulong existingSteamId = 76561198000000122UL;
+        const ulong intruderSteamId = 76561198000000123UL;
+
+        var backend = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend);
+        Assert.That(host.StartHost(hostSteamId, maxClients: 1), Is.True);
+
+        var peerDisconnectedCount = 0;
+        host.PeerDisconnected += (_, _) => peerDisconnectedCount++;
+
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, existingSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, existingSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, intruderSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(peerDisconnectedCount, Is.EqualTo(0));
+            Assert.That(backend.AcceptedConnections, Is.EqualTo([10u]));
+            Assert.That(backend.ClosedConnectionDetails, Does.Contain((11u, 1001, "room_full")));
+            Assert.That(host.ConnectedPeers, Is.EqualTo([2]));
+            Assert.That(host.TryGetPeerSteamId(2, out var resolvedSteamId), Is.True);
+            Assert.That(resolvedSteamId, Is.EqualTo(existingSteamId));
+        });
+    }
+
+    /// <summary>
+    ///     验证主机模式下 <see cref="SteamPeerTransport{TEnvelope}.TryGetPeerSteamId" /> 在待握手、已连接、
+    ///     主动断开与冲刷断开生命周期中的返回值契约。
+    /// </summary>
+    [Test]
+    public void TryGetPeerSteamIdShouldReflectHostPeerLifecycle()
+    {
+        const ulong hostSteamId = 76561198000000131UL;
+        const ulong clientSteamIdA = 76561198000000132UL;
+        const ulong clientSteamIdB = 76561198000000133UL;
+
+        var backendHost = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backendHost);
+        Assert.That(host.StartHost(hostSteamId, maxClients: 3), Is.True);
+
+        // 待握手阶段尚未分配已连接对等体，查询应返回 false。
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamIdA, SteamConnectionState.None, SteamConnectionState.Connecting));
+        host.Poll();
+        Assert.That(host.TryGetPeerSteamId(2, out _), Is.False);
+
+        backendHost.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamIdA, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        EnqueueHostPeerHandshake(backendHost, 11, clientSteamIdB);
+        host.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(host.TryGetPeerSteamId(2, out var resolvedA), Is.True);
+            Assert.That(resolvedA, Is.EqualTo(clientSteamIdA));
+            Assert.That(host.TryGetPeerSteamId(3, out var resolvedB), Is.True);
+            Assert.That(resolvedB, Is.EqualTo(clientSteamIdB));
+            Assert.That(host.TryGetPeerSteamId(NetworkingConstants.HostPeerId, out var hostSelf), Is.False);
+            Assert.That(hostSelf, Is.EqualTo(0UL));
+            Assert.That(host.TryGetPeerSteamId(99, out var unknownPeer), Is.False);
+            Assert.That(unknownPeer, Is.EqualTo(0UL));
+        });
+
+        host.DisconnectPeer(2);
+        Assert.That(host.TryGetPeerSteamId(2, out var afterDisconnectA), Is.False);
+        Assert.That(afterDisconnectA, Is.EqualTo(0UL));
+        Assert.That(host.TryGetPeerSteamId(3, out _), Is.True);
+
+        host.DisconnectPeerAfterFlush(3);
+        Assert.That(host.TryGetPeerSteamId(3, out var afterFlushB), Is.False);
+        Assert.That(afterFlushB, Is.EqualTo(0UL));
+    }
+
+    /// <summary>
+    ///     验证客机模式下 <see cref="SteamPeerTransport{TEnvelope}.TryGetPeerSteamId" /> 在握手前后及关闭传输后的返回值契约。
+    /// </summary>
+    [Test]
+    public void TryGetPeerSteamIdShouldReflectClientHostLifecycle()
+    {
+        const ulong hostSteamId = 76561198000000134UL;
+
+        var backendClient = new FakeSteamSocketsBackend();
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backendClient);
+        Assert.That(client.JoinHost(hostSteamId), Is.True);
+        Assert.That(client.TryGetPeerSteamId(NetworkingConstants.HostPeerId, out _), Is.False);
+
+        backendClient.EnqueueEvent(new SteamSocketEvent(1, 0, hostSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        client.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(client.TryGetPeerSteamId(NetworkingConstants.HostPeerId, out var resolvedHost), Is.True);
+            Assert.That(resolvedHost, Is.EqualTo(hostSteamId));
+            Assert.That(client.TryGetPeerSteamId(2, out var invalidClientPeer), Is.False);
+            Assert.That(invalidClientPeer, Is.EqualTo(0UL));
+        });
+
+        client.Close();
+        Assert.That(client.TryGetPeerSteamId(NetworkingConstants.HostPeerId, out var afterClientClose), Is.False);
+        Assert.That(afterClientClose, Is.EqualTo(0UL));
+    }
+
+    /// <summary>
+    ///     验证 Connecting 阶段未携带远端 SteamID 而 Connected 阶段补齐时，
+    ///     <see cref="SteamPeerTransport{TEnvelope}.TryGetPeerSteamId" /> 在 <see cref="SteamPeerTransport{TEnvelope}.PeerConnected" />
+    ///     回调及后续查询中均可返回补填的 SteamID。
+    /// </summary>
+    [Test]
+    public void TryGetPeerSteamIdShouldBackfillSteamIdArrivingOnConnectedEvent()
+    {
+        const ulong hostSteamId = 76561198000000135UL;
+        const ulong clientSteamId = 76561198000000136UL;
+
+        var backend = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend);
+        Assert.That(host.StartHost(hostSteamId, maxClients: 2), Is.True);
+
+        ulong observedInCallback = 0;
+        host.PeerConnected += (_, args) =>
+        {
+            if (host.TryGetPeerSteamId(args.PeerId, out var resolved))
+            {
+                observedInCallback = resolved;
+            }
+        };
+
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, 0UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, clientSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(observedInCallback, Is.EqualTo(clientSteamId));
+            Assert.That(host.TryGetPeerSteamId(2, out var resolvedSteamId), Is.True);
+            Assert.That(resolvedSteamId, Is.EqualTo(clientSteamId));
+        });
+
+        backend.EnqueueEvent(new SteamSocketEvent(11, 1, clientSteamId, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+        host.Poll();
+        Assert.That(host.TryGetPeerSteamId(2, out var afterRemoteClose), Is.False);
+        Assert.That(afterRemoteClose, Is.EqualTo(0UL));
+    }
+
+    /// <summary>
+    ///     验证客机建连被主机以 <c>1001 / room_full</c> 拒绝时，断连事件完整透传底层错误码与诊断原因。
+    /// </summary>
+    [Test]
+    public void ClientDisconnectShouldPropagateRoomFullErrorCodeAndDiagnosticReason()
+    {
+        var backend = new FakeSteamSocketsBackend();
+        using var client = new SteamPeerTransport<string>(Utf8Codec, backend);
+
+        TransportDisconnectedEventArgs? disconnected = null;
+        client.Disconnected += (_, args) => disconnected = args;
+
+        Assert.That(client.JoinHost(76561198000000141UL), Is.True);
+        backend.EnqueueEvent(new SteamSocketEvent(
+            1,
+            0,
+            76561198000000141UL,
+            SteamConnectionState.Connecting,
+            SteamConnectionState.ClosedByPeer,
+            1001,
+            "room_full"));
+        client.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(disconnected, Is.Not.Null);
+            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.ConnectFailed));
+            Assert.That(disconnected.PeerId, Is.Null);
+            Assert.That(disconnected.TransportErrorCode, Is.EqualTo(1001));
+            Assert.That(disconnected.DiagnosticReason, Is.EqualTo("room_full"));
+            Assert.That(client.IsActive, Is.False);
+            Assert.That(client.IsConnected, Is.False);
+            Assert.That(client.CanReconnect, Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证驱逐陈旧连接触发断连回调时若订阅方重入调用 <see cref="SteamPeerTransport{TEnvelope}.Close" /> 或
+    ///     <see cref="SteamPeerTransport{TEnvelope}.Dispose" />，传输不会抛出异常且不会接受新的入站连接。
+    /// </summary>
+    /// <param name="disposeInHandler">为 <see langword="true" /> 时在回调中释放传输，否则仅关闭套接字。</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void HostShouldNotAcceptReconnectWhenEvictionHandlerClosesOrDisposesTransport(bool disposeInHandler)
+    {
+        const ulong hostSteamId = 76561198000000151UL;
+        const ulong clientSteamId = 76561198000000152UL;
+
+        var backend = new FakeSteamSocketsBackend();
+        using var host = new SteamPeerTransport<string>(Utf8Codec, backend);
+        Assert.That(host.StartHost(hostSteamId, maxClients: 1), Is.True);
+
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.EnqueueEvent(new SteamSocketEvent(10, 1, clientSteamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        var evictionObserved = false;
+        host.PeerDisconnected += (_, args) =>
+        {
+            evictionObserved = args.TransportErrorCode == 1004 &&
+                               string.Equals(args.DiagnosticReason, "superseded_by_reconnect", StringComparison.Ordinal);
+            if (disposeInHandler)
+            {
+                host.Dispose();
+            }
+            else
+            {
+                host.Close();
+            }
+        };
+
+        backend.EnqueueEvent(new SteamSocketEvent(20, 1, clientSteamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+        Assert.That(() => host.Poll(), Throws.Nothing);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(evictionObserved, Is.True);
+            Assert.That(backend.ClosedConnectionDetails, Does.Contain((10u, 1004, "superseded_by_reconnect")));
+            Assert.That(backend.AcceptedConnections, Is.EqualTo([10u]));
+            Assert.That(host.IsActive, Is.False);
+            Assert.That(host.ConnectedPeers, Is.Empty);
+            Assert.That(host.TryGetPeerSteamId(2, out _), Is.False);
+        });
     }
 }
