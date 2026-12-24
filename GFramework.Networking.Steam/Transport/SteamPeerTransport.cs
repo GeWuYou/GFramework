@@ -46,6 +46,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     private readonly Dictionary<ulong, uint> _steamIdToConn = [];
     private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
     private readonly HashSet<uint> _pendingConnections = [];
+    private readonly HashSet<uint> _evictedConnections = [];
     private readonly HashSet<int> _connectedPeers = [];
     private readonly List<KeyValuePair<int, uint>> _broadcastScratch = [];
     private readonly List<KeyValuePair<uint, int>> _pollScratch = [];
@@ -903,7 +904,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
         if (socketEvent.ListenSocketHandle == 0 &&
             !_pendingConnections.Contains(socketEvent.ConnectionHandle) &&
-            !_connToPeer.ContainsKey(socketEvent.ConnectionHandle))
+            !_connToPeer.ContainsKey(socketEvent.ConnectionHandle) &&
+            !_evictedConnections.Contains(socketEvent.ConnectionHandle))
         {
             return;
         }
@@ -931,18 +933,14 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             return;
         }
 
+        // 若后端复用了曾被驱逐的连接句柄，新的 Connecting 事件代表全新的入站连接生命周期。
+        _evictedConnections.Remove(connectionHandle);
+
         // 当同一远端 SteamID 在主机感知旧句柄超时前发起重连时，必须先驱逐旧连接再校验名额上限，
         // 避免满房主机因陈旧句柄占坑而以 room_full 拒绝原对等体重连。
-        if (socketEvent.RemoteSteamId != 0 &&
-            _steamIdToConn.TryGetValue(socketEvent.RemoteSteamId, out var staleHandle) &&
-            staleHandle != connectionHandle)
+        if (!TryEvictStaleConnectionForSteamId(socketEvent))
         {
-            EvictStaleHostConnection(staleHandle);
-            if (_disposed || !_isHost || _listenSocket == 0 ||
-                (socketEvent.ListenSocketHandle != 0 && socketEvent.ListenSocketHandle != _listenSocket))
-            {
-                return;
-            }
+            return;
         }
 
         if (_connectedPeers.Count + _pendingConnections.Count >= _maxClients)
@@ -961,8 +959,28 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         TrackConnectionSteamId(connectionHandle, socketEvent.RemoteSteamId);
     }
 
+    private bool TryEvictStaleConnectionForSteamId(SteamSocketEvent socketEvent)
+    {
+        var connectionHandle = socketEvent.ConnectionHandle;
+        if (socketEvent.RemoteSteamId == 0 ||
+            !_steamIdToConn.TryGetValue(socketEvent.RemoteSteamId, out var staleHandle) ||
+            staleHandle == connectionHandle)
+        {
+            return true;
+        }
+
+        EvictStaleHostConnection(staleHandle);
+        return !_disposed &&
+               _isHost &&
+               _listenSocket != 0 &&
+               !_evictedConnections.Contains(connectionHandle) &&
+               (socketEvent.ListenSocketHandle == 0 || socketEvent.ListenSocketHandle == _listenSocket);
+    }
+
     private void EvictStaleHostConnection(uint staleHandle)
     {
+        // 记录已驱逐句柄，防止事件队列中尚未消费的滞后 Connected 事件将已关闭句柄复活为在线对等体。
+        _evictedConnections.Add(staleHandle);
         if (_pendingConnections.Remove(staleHandle))
         {
             UntrackConnectionSteamId(staleHandle);
@@ -991,29 +1009,23 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             SupersededByReconnectReason,
             enableLinger: false);
 
-        var detail = _options.PeerDisconnectedDetail;
-        PeerDisconnected?.Invoke(
-            this,
-            new PeerDisconnectedEventArgs(
-                removedPeerId,
-                PeerDisconnectReason.PeerDisconnected,
-                detail,
-                SupersededByReconnectReasonCode,
-                SupersededByReconnectReason));
-        Disconnected?.Invoke(
-            this,
-            new TransportDisconnectedEventArgs(
-                PeerDisconnectReason.PeerDisconnected,
-                detail,
-                removedPeerId,
-                SupersededByReconnectReasonCode,
-                SupersededByReconnectReason));
+        RaiseHostPeerDisconnected(removedPeerId, SupersededByReconnectReasonCode, SupersededByReconnectReason);
     }
 
     private void HandleHostConnected(SteamSocketEvent socketEvent)
     {
         var connectionHandle = socketEvent.ConnectionHandle;
+        if (_evictedConnections.Contains(connectionHandle))
+        {
+            return;
+        }
+
         _pendingConnections.Remove(connectionHandle);
+        if (!TryEvictStaleConnectionForSteamId(socketEvent))
+        {
+            return;
+        }
+
         if (_connToPeer.ContainsKey(connectionHandle))
         {
             if (socketEvent.RemoteSteamId != 0 && !_connToSteamId.ContainsKey(connectionHandle))
@@ -1046,6 +1058,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private void HandleHostDisconnected(SteamSocketEvent socketEvent)
     {
+        if (_evictedConnections.Remove(socketEvent.ConnectionHandle))
+        {
+            return;
+        }
+
         _pendingConnections.Remove(socketEvent.ConnectionHandle);
         var hadPeer = _connToPeer.TryGetValue(socketEvent.ConnectionHandle, out var existingPeerId);
         var removedPeerId = 0;
@@ -1083,13 +1100,18 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             return;
         }
 
-        var detail = _options.PeerDisconnectedDetail;
         var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
         var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
+        RaiseHostPeerDisconnected(removedPeerId, transportErrorCode, diagnosticReason);
+    }
+
+    private void RaiseHostPeerDisconnected(int peerId, int? transportErrorCode, string? diagnosticReason)
+    {
+        var detail = _options.PeerDisconnectedDetail;
         PeerDisconnected?.Invoke(
             this,
             new PeerDisconnectedEventArgs(
-                removedPeerId,
+                peerId,
                 PeerDisconnectReason.PeerDisconnected,
                 detail,
                 transportErrorCode,
@@ -1099,7 +1121,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             new TransportDisconnectedEventArgs(
                 PeerDisconnectReason.PeerDisconnected,
                 detail,
-                removedPeerId,
+                peerId,
                 transportErrorCode,
                 diagnosticReason));
     }
@@ -1228,6 +1250,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _steamIdToConn.Clear();
         _deferredInbound.Clear();
         _pendingConnections.Clear();
+        _evictedConnections.Clear();
         _connectedPeers.Clear();
         _broadcastScratch.Clear();
         _pollScratch.Clear();
