@@ -1,0 +1,276 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+
+namespace GFramework.Core.Time;
+
+/// <summary>
+///     纯 C# 确定性定时状态效果追踪器：支持叠加策略、最大层数钳制、周期性 DoT/HoT 触发回调、过期通知与无损快照恢复。
+/// </summary>
+/// <typeparam name="TKey">状态效果键类型。</typeparam>
+/// <param name="comparer">可选键比较器。</param>
+public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer = null)
+    where TKey : notnull
+{
+    private readonly Dictionary<TKey, int> _indexByKey = new(comparer);
+    private readonly List<EffectEntry> _entries = [];
+
+    private struct EffectEntry
+    {
+        public TKey Key;
+        public int Stacks;
+        public int MaxStacks;
+        public double Remaining;
+        public double Interval;
+        public double IntervalAccumulator;
+    }
+
+    /// <summary>获取当前生效中的状态效果数量。</summary>
+    public int ActiveCount => _entries.Count;
+
+    /// <summary>施加或刷新指定状态效果。</summary>
+    /// <param name="key">效果键。</param>
+    /// <param name="durationSeconds">持续秒数（必须大于 0）。</param>
+    /// <param name="policy">重复施加时的叠加/续期策略。</param>
+    /// <param name="stacks">本次施加层数（至少为 1）。</param>
+    /// <param name="maxStacks">允许的最大层数（至少为 1）。</param>
+    /// <param name="intervalSeconds">可选周期触发间隔秒数（0 表示非周期效果）。</param>
+    public void Apply(
+        TKey key,
+        double durationSeconds,
+        TimedEffectStackPolicy policy = TimedEffectStackPolicy.RefreshDuration,
+        int stacks = 1,
+        int maxStacks = 1,
+        double intervalSeconds = 0.0)
+    {
+        ValidatePositiveFinite(durationSeconds, nameof(durationSeconds));
+        ValidateNonNegativeFinite(intervalSeconds, nameof(intervalSeconds));
+        ArgumentOutOfRangeException.ThrowIfLessThan(stacks, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxStacks, 1);
+
+        var clampedStacks = Math.Min(stacks, maxStacks);
+        if (!_indexByKey.TryGetValue(key, out var idx))
+        {
+            _indexByKey[key] = _entries.Count;
+            _entries.Add(new EffectEntry
+            {
+                Key = key,
+                Stacks = clampedStacks,
+                MaxStacks = maxStacks,
+                Remaining = durationSeconds,
+                Interval = intervalSeconds,
+                IntervalAccumulator = 0.0,
+            });
+            return;
+        }
+
+        var entry = _entries[idx];
+        entry.MaxStacks = Math.Max(entry.MaxStacks, maxStacks);
+        switch (policy)
+        {
+            case TimedEffectStackPolicy.RefreshDuration:
+                entry.Remaining = Math.Max(entry.Remaining, durationSeconds);
+                entry.Stacks = Math.Min(Math.Max(entry.Stacks, clampedStacks), entry.MaxStacks);
+                break;
+            case TimedEffectStackPolicy.ExtendDuration:
+                entry.Remaining += durationSeconds;
+                entry.Stacks = Math.Min(Math.Max(entry.Stacks, clampedStacks), entry.MaxStacks);
+                break;
+            case TimedEffectStackPolicy.AddStackAndRefresh:
+                entry.Stacks = Math.Min(entry.Stacks + stacks, entry.MaxStacks);
+                entry.Remaining = Math.Max(entry.Remaining, durationSeconds);
+                break;
+            case TimedEffectStackPolicy.Replace:
+                entry.Stacks = clampedStacks;
+                entry.MaxStacks = maxStacks;
+                entry.Remaining = durationSeconds;
+                entry.Interval = intervalSeconds;
+                entry.IntervalAccumulator = 0.0;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown stack policy.");
+        }
+
+        if (intervalSeconds > 0.0 && entry.Interval <= 0.0)
+        {
+            entry.Interval = intervalSeconds;
+        }
+
+        _entries[idx] = entry;
+    }
+
+    /// <summary>主动移除指定状态效果。</summary>
+    /// <param name="key">效果键。</param>
+    /// <returns>原本存在并成功移除返回 <see langword="true" />。</returns>
+    public bool Remove(TKey key)
+    {
+        if (!_indexByKey.TryGetValue(key, out var idx))
+        {
+            return false;
+        }
+
+        RemoveAtSwapBack(idx);
+        return true;
+    }
+
+    /// <summary>清空全部状态效果。</summary>
+    public void Clear()
+    {
+        _entries.Clear();
+        _indexByKey.Clear();
+    }
+
+    /// <summary>推进全部活动状态效果，并在适当时机派发周期触发与过期回调。</summary>
+    /// <param name="deltaSeconds">推进的非负有限秒数。</param>
+    /// <param name="onPeriodicTick">可选周期触发回调，参数为 <c>(效果键, 当前层数)</c>。</param>
+    /// <param name="onExpired">可选过期回调，参数为到期效果键。</param>
+    /// <returns>本次步进中过期的效果数量。</returns>
+    public int Tick(
+        double deltaSeconds,
+        Action<TKey, int>? onPeriodicTick = null,
+        Action<TKey>? onExpired = null)
+    {
+        ValidateNonNegativeFinite(deltaSeconds, nameof(deltaSeconds));
+        if (deltaSeconds == 0.0 || _entries.Count == 0)
+        {
+            return 0;
+        }
+
+        var expiredCount = 0;
+        for (var i = _entries.Count - 1; i >= 0; i--)
+        {
+            var entry = _entries[i];
+            var effectiveDelta = Math.Min(deltaSeconds, entry.Remaining);
+            entry.Remaining -= deltaSeconds;
+
+            if (entry.Interval > 0.0)
+            {
+                entry.IntervalAccumulator += effectiveDelta;
+                while (entry.IntervalAccumulator + 1e-12 >= entry.Interval)
+                {
+                    entry.IntervalAccumulator = Math.Max(0.0, entry.IntervalAccumulator - entry.Interval);
+                    onPeriodicTick?.Invoke(entry.Key, entry.Stacks);
+                }
+            }
+
+            if (entry.Remaining <= 0.0)
+            {
+                var expiredKey = entry.Key;
+                RemoveAtSwapBack(i);
+                onExpired?.Invoke(expiredKey);
+                expiredCount++;
+            }
+            else
+            {
+                _entries[i] = entry;
+            }
+        }
+
+        return expiredCount;
+    }
+
+    /// <summary>判断指定状态效果当前是否处于激活状态。</summary>
+    /// <param name="key">效果键。</param>
+    /// <returns>处于激活状态返回 <see langword="true" />。</returns>
+    public bool HasEffect(TKey key) => _indexByKey.ContainsKey(key);
+
+    /// <summary>获取指定状态效果的当前叠加层数；不存在时返回 <c>0</c>。</summary>
+    /// <param name="key">效果键。</param>
+    /// <returns>当前层数。</returns>
+    public int GetStacks(TKey key) => _indexByKey.TryGetValue(key, out var idx) ? _entries[idx].Stacks : 0;
+
+    /// <summary>获取指定状态效果的剩余持续秒数；不存在时返回 <c>0</c>。</summary>
+    /// <param name="key">效果键。</param>
+    /// <returns>剩余秒数。</returns>
+    public double GetRemaining(TKey key) => _indexByKey.TryGetValue(key, out var idx) ? _entries[idx].Remaining : 0.0;
+
+    /// <summary>导出当前全部活动状态效果的可序列化快照。</summary>
+    /// <returns>状态效果快照数组。</returns>
+    public TimedEffectSnapshot<TKey>[] CaptureState()
+    {
+        if (_entries.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new TimedEffectSnapshot<TKey>[_entries.Count];
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var e = _entries[i];
+            result[i] = new TimedEffectSnapshot<TKey>(
+                e.Key,
+                e.Stacks,
+                e.MaxStacks,
+                e.Remaining,
+                e.Interval,
+                e.IntervalAccumulator);
+        }
+
+        return result;
+    }
+
+    /// <summary>从快照恢复全部活动状态效果。</summary>
+    /// <param name="snapshots">待恢复的状态快照集合。</param>
+    public void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey>> snapshots)
+    {
+        Clear();
+        for (var i = 0; i < snapshots.Length; i++)
+        {
+            var s = snapshots[i];
+            if (!double.IsFinite(s.RemainingSeconds) || s.RemainingSeconds <= 0.0)
+            {
+                continue;
+            }
+
+            var maxStacks = Math.Max(1, s.MaxStacks);
+            var stacks = Math.Clamp(s.Stacks, 1, maxStacks);
+            var interval = double.IsFinite(s.IntervalSeconds) && s.IntervalSeconds > 0.0 ? s.IntervalSeconds : 0.0;
+            var acc = double.IsFinite(s.IntervalAccumulatorSeconds) && s.IntervalAccumulatorSeconds > 0.0
+                ? s.IntervalAccumulatorSeconds
+                : 0.0;
+            _indexByKey[s.Key] = _entries.Count;
+            _entries.Add(new EffectEntry
+            {
+                Key = s.Key,
+                Stacks = stacks,
+                MaxStacks = maxStacks,
+                Remaining = s.RemainingSeconds,
+                Interval = interval,
+                IntervalAccumulator = acc,
+            });
+        }
+    }
+
+    private void RemoveAtSwapBack(int index)
+    {
+        var removedKey = _entries[index].Key;
+        var lastIndex = _entries.Count - 1;
+        if (index != lastIndex)
+        {
+            var moved = _entries[lastIndex];
+            _entries[index] = moved;
+            _indexByKey[moved.Key] = index;
+        }
+
+        _entries.RemoveAt(lastIndex);
+        _indexByKey.Remove(removedKey);
+    }
+
+    private static void ValidatePositiveFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value) || value <= 0.0)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be finite and positive.");
+        }
+    }
+
+    private static void ValidateNonNegativeFinite(double value, string paramName)
+    {
+        if (!double.IsFinite(value) || value < 0.0)
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Value must be finite and non-negative.");
+        }
+    }
+}

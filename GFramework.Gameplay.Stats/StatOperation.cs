@@ -30,4 +30,17 @@ public readonly record struct StatOperation(StatOperationKind Kind, float Operan
     /// <param name="operand">The lower bound.</param>
     /// <returns>A maximum-clamping <see cref="StatOperation" />.</returns>
     public static StatOperation Max(float operand) => new(StatOperationKind.Maximum, operand);
+
+    /// <summary>
+    ///     Creates an additive percentage operation (e.g. <c>0.25f</c> for <c>+25%</c>) that stacks additively
+    ///     across consecutive <see cref="StatOperationKind.PercentAdd" /> entries.
+    /// </summary>
+    /// <param name="operand">The fractional percentage delta (e.g., <c>0.2f</c> for +20%).</param>
+    /// <returns>An additive-percentage <see cref="StatOperation" />.</returns>
+    public static StatOperation PercentAdd(float operand) => new(StatOperationKind.PercentAdd, operand);
+
+    /// <summary>Creates an override operation that replaces the running value with <paramref name="operand" />.</summary>
+    /// <param name="operand">The replacement value.</param>
+    /// <returns>An override <see cref="StatOperation" />.</returns>
+    public static StatOperation Override(float operand) => new(StatOperationKind.Override, operand);
 }

@@ -3,7 +3,7 @@ title: "Standalone Gameplay Packages"
 description: "Adopt zero-engine, zero-container C# gameplay rule libraries for ordered stats, fixed-step timing, integer grids, and deterministic helpers."
 packages: ["GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
 host: ".NET 8/9/10"
-key_apis: ["StatEvaluator", "FixedTimestepClock", "FixedTimestepOptions", "GridPoint", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>"]
+key_apis: ["StatEvaluator", "FixedTimestepClock", "FixedTimestepOptions", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry"]
 difficulty: "beginner"
 ---
 
@@ -13,10 +13,10 @@ The `GFramework.Gameplay.*` packages have **zero dependencies** on any game engi
 
 | Package | Namespace | Responsibility |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | Ordered, zero-allocation numeric modifier evaluation and optional trace breakdowns ([Gameplay Stat Evaluation](./gameplay-stats.md)) |
-| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | Deterministic fixed-step accumulator (`FixedTimestepClock`) with overflow policy, time scaling, pause, and state snapshots |
-| `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | Value-type `GridPoint` coordinates, checked Manhattan/Chebyshev/squared Euclidean distances, and allocation-free orthogonal neighbors |
-| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom`, and `ShuffleBag<T>` |
+| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | Ordered, zero-allocation numeric modifier evaluation (`PercentAdd` additive runs, `Override`, structured `StatOperationSource` trace, Native AOT compatible; see [Gameplay Stat Evaluation](./gameplay-stats.md)) |
+| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | Deterministic fixed-step accumulator (`FixedTimestepClock`), `CooldownSet<TKey>`, `TimedEffectTracker<TKey>`, and turn/ATB `ActionClock<TActorId>` (Native AOT compatible) |
+| `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | `GridPoint`, continuous `GridFootprint` geometry/separation, `CircleSpanCache`, `UniformSpatialHashGrid<TItem>`, `SparseRowGrid<T>`, `GridLineOfSight` + `GridVisibilityMask`, multi-goal `FlatAStarWorkspace`, and weighted incremental `FlowFieldWorkspace` |
+| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | AOT `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom` (`NextRange`/`NextChance`/`Pick`/`Shuffle`/`PickWeightedIndex`), snapshot-capable `ShuffleBag<T>`, `FrameBudgetOptions.ForRefreshRate`, `BoundedExpressionEvaluator`, and `SlashCommandRegistry` |
 
 ::: tip Namespace note for `Gameplay.Timing`
 `GeWuYou.GFramework.Gameplay.Timing` intentionally preserves the `GFramework.Core.Time` namespace for `FixedTimestepClock`, `FixedTimestepOptions`, `FixedTimestepOverflow`, and `FixedTimestepState` to maintain compatibility across core and standalone consumers.
@@ -56,7 +56,11 @@ clock.RestoreState(snapshot);
   - `DropOverflow` (default): Retains sub-step remainder; drops excess backlog beyond `MaxStepsPerAdvance`.
   - `KeepOneStep`: Retains up to one full step of backlog after hitting `MaxStepsPerAdvance`.
   - `ClampBeforeAdvance`: Clamps available time to `MaxStepsPerAdvance * StepSeconds` before stepping.
-- **Threading**: `FixedTimestepClock` has no internal locks; drive it from the simulation's owning thread or outer synchronization boundary.
+- **Threading**: `FixedTimestepClock` has no internal locks; drive it from the simulation's owning thread or outer synchronization boundary. Per-call `maxStepsOverride` overloads let callers override the step cap for specific ticks.
+- **Cooldowns, Timed Effects & Action Clocks (`GFramework.Core.Time`)**:
+  - `CooldownSet<TKey>` (`CooldownSnapshot<TKey>`): deterministic cooldown start, extend, reduce, tick, and snapshot restore.
+  - `TimedEffectTracker<TKey>` (`TimedEffectStackPolicy`, `TimedEffectSnapshot<TKey>`): stack policies, max-stack clamping, periodic DoT/HoT tick callbacks, expiry callbacks, and lossless snapshots.
+  - `ActionClock<TActorId>` (`ActionClockActorState<TActorId>`): deterministic turn-based/ATB energy gauge scheduler with turn order prediction and snapshot persistence.
 
 ## Integer grids (`GeWuYou.GFramework.Gameplay.Grid`)
 
@@ -79,6 +83,12 @@ origin.WriteNeighbors(neighbors); // Right (4,4), Left (2,4), Down (3,5), Up (3,
 
 `WriteNeighbors(Span<GridPoint>)` writes the four orthogonal neighbors in deterministic order (Right, Left, Down, Up) without allocating an array.
 
+Advanced spatial indexing, visibility, and pathfinding helpers:
+- **Continuous geometry & disk span cache**: `GridFootprint` adds `ContainsContinuous`, `EuclideanDistanceToContinuous`, and `TryResolveOverlapSeparation`; `CircleSpanCache.GetRowSpans(radius)` caches symmetric `CircleRowSpan` horizontal spans per integer radius.
+- **Spatial hashing & sparse storage**: `UniformSpatialHashGrid<TItem>` provides generation-cleared zero-steady-state-allocation spatial hashing; `SparseRowGrid<T>` lazily allocates rows for sparse layers; `CopyOnWriteColumnGrid<T>.SharesColumnWith` checks column sharing.
+- **Line-of-sight & visibility mask**: `GridLineOfSight` provides Bresenham/Supercover line-of-sight and symmetric recursive shadowcasting FOV paired with reusable tri-state `GridVisibilityMask` (`VisibilityCellState`: `Unexplored`, `Explored`, `Visible`).
+- **Multi-goal A* & weighted incremental flow fields**: `FlatAStarWorkspace.TryFindPathToAny` searches to the nearest target in one pass; `FlowFieldWorkspace` supports centered-difference direction baking (`BakeDirections(bool)` and partial `BakeDirections(GridRect, bool)`) and weighted incremental relaxation (`OpenRegionWeighted` / `OpenRegionsWeighted`).
+
 ## Deterministic simulation helpers (`GeWuYou.GFramework.Gameplay.Common`)
 
 `GeWuYou.GFramework.Gameplay.Common` bundles lightweight, allocation-conscious utilities commonly needed across pure C# simulation sessions:
@@ -86,10 +96,13 @@ origin.WriteNeighbors(neighbors); // Right (4,4), Left (2,4), Down (3,5), Up (3,
 | Type | Purpose | Key contracts |
 | --- | --- | --- |
 | `DeterministicSeed` | Cross-process, cross-architecture stable seed hashing (`FNV-1a` + `Murmur3`/`SplitMix64` finalizers) | Unlike `string.GetHashCode()`, `FromString`, `FromString64`, `Combine`, and `Combine64` produce identical seeds across restarts and platforms |
-| `DeterministicRandom` | Lightweight SplitMix64 PRNG with lossless `CaptureState()` / `RestoreState(DeterministicRandomState)` | Zero-allocation `NextUInt64`, unbiased `NextInt`, `NextSingle`, `NextDouble`; **not** cryptographically secure |
-| `ShuffleBag<T>` | Fisher-Yates draw-without-replacement bag backed by `DeterministicRandom` | Supports `avoidConsecutiveRepeat: true` across refills and `Reset(ulong? seed)` |
+| `DeterministicRandom` | Lightweight SplitMix64 PRNG with lossless `CaptureState()` / `RestoreState(DeterministicRandomState)` | Zero-allocation `NextUInt64`, unbiased `NextInt`, `NextSingle`, `NextDouble`, plus `NextRange`, `NextChance`, `Pick`, `Shuffle`, and `PickWeightedIndex`; **not** cryptographically secure |
+| `ShuffleBag<T>` | Fisher-Yates draw-without-replacement bag backed by `DeterministicRandom` | Supports `avoidConsecutiveRepeat: true` across refills, `Reset(ulong? seed)`, and lossless `CaptureState()` / `RestoreState(ShuffleBagState)` |
 | `EventBuffer` | `EventBuffer.Drain<T>(IList<T>)` snapshots an ordered event list into an independent `T[]` and clears the list while preserving its capacity | Caller owns list synchronization |
-| `EmbeddedRules` | Loads embedded assembly manifest resources via `ReadBytes` and `ReadJson<T>(assembly, name, options, validate)` | Holds no streams or global state; throws `InvalidDataException` if missing or empty |
+| `EmbeddedRules` | Loads embedded assembly manifest resources via `ReadBytes` and `ReadJson<T>` (including AOT source-generated `JsonTypeInfo<T>` overloads) | Holds no streams or global state; throws `InvalidDataException` if missing or empty |
+| `FrameBudgetOptions` | `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` derives refresh-rate-proportional degrade/recover thresholds | Pairs with `FrameBudgetGovernor` for 30/60/120/144 Hz targets |
+| `BoundedExpressionEvaluator` | Pure C#, AOT-compatible math/comparison/boolean expression evaluator with depth and token limits | Guards against pathological formulas exhausting stack or CPU |
+| `SlashCommandRegistry` | Slash command parser and completion registry (`SlashCommandDefinition` supports `IsHidden` and `ArgumentCompleter`) | Exposes `GetVisibleDefinitions`, `Complete`, and `CompleteArguments` |
 
 ```csharp
 using System.Collections.Generic;

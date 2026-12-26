@@ -3,7 +3,7 @@ title: "独立玩法规则包总览"
 description: "在纯 C# 领域工程或无头模拟中独立使用 Stats、Timing、Grid 与 Common 规则包，零引擎与容器依赖。"
 packages: ["GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
 host: ".NET 8/9/10"
-key_apis: ["StatEvaluator", "FixedTimestepClock", "FixedTimestepOptions", "GridPoint", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>"]
+key_apis: ["StatEvaluator", "FixedTimestepClock", "FixedTimestepOptions", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry"]
 difficulty: "beginner"
 ---
 
@@ -13,10 +13,10 @@ difficulty: "beginner"
 
 | NuGet 包 | 命名空间 | 职责 |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | 有序、零堆分配的数值修饰求值与可选明细追踪（见[游戏属性求值](./gameplay-stats.md)） |
-| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | 确定性固定步长模拟时钟累加器（`FixedTimestepClock`），支持积压策略、时间倍率、暂停与状态快照 |
-| `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | 值类型整数坐标 `GridPoint`、带溢出检查的曼哈顿/切比雪夫/欧氏平方距离与零分配四邻域写入 |
-| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | `EmbeddedRules`、`EventBuffer`、`DeterministicSeed`、`DeterministicRandom` 与 `ShuffleBag<T>` |
+| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | 有序、零堆分配的数值修饰求值（含 `PercentAdd` 连续叠加、`Override` 与 `StatOperationSource` 结构化追踪，支持 Native AOT；见[游戏属性求值](./gameplay-stats.md)） |
+| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | 确定性固定步长时钟（`FixedTimestepClock`）、冷却集合（`CooldownSet<TKey>`）、定时状态效果追踪（`TimedEffectTracker<TKey>`）与回合/ATB 行动时钟（`ActionClock<TActorId>`），支持 Native AOT |
+| `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | 整数坐标 `GridPoint`、连续几何/分离 `GridFootprint`、圆盘行跨度缓存 `CircleSpanCache`、均匀空间哈希 `UniformSpatialHashGrid<TItem>`、惰性稀疏行网格 `SparseRowGrid<T>`、视线/视野 `GridLineOfSight` + `GridVisibilityMask`、多目标 A* `FlatAStarWorkspace` 与加权增量流场 `FlowFieldWorkspace` |
+| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | AOT 源生成 `EmbeddedRules`、`EventBuffer`、`DeterministicSeed`、`DeterministicRandom`（含 `NextRange`/`NextChance`/`Pick`/`Shuffle`/`PickWeightedIndex`）、可快照 `ShuffleBag<T>`、`FrameBudgetOptions.ForRefreshRate`、有界表达式求值 `BoundedExpressionEvaluator` 与带隐藏/参数补全的 `SlashCommandRegistry` |
 
 ::: tip `Gameplay.Timing` 的命名空间约定
 `GeWuYou.GFramework.Gameplay.Timing` 有意保留 `GFramework.Core.Time` 作为 `FixedTimestepClock`、`FixedTimestepOptions`、`FixedTimestepOverflow` 与 `FixedTimestepState` 的公开命名空间，以兼容核心层与独立消费方。
@@ -56,7 +56,11 @@ clock.RestoreState(snapshot);
   - `DropOverflow`（默认）：余量不足一步时保留，超出 `MaxStepsPerAdvance` 的多余积压丢弃。
   - `KeepOneStep`：触及追帧上限后最多保留一个完整步长的余量。
   - `ClampBeforeAdvance`：在推进前就将可用时长限制为 `MaxStepsPerAdvance * StepSeconds`。
-- **线程约束**：`FixedTimestepClock` 不含内部锁，应由模拟会话在单一线程或外层同步边界内驱动。
+- **线程约束**：`FixedTimestepClock` 不含内部锁，应由模拟会话在单一线程或外层同步边界内驱动；亦可通过带 `maxStepsOverride` 的重载在特定帧临时覆盖最大步数。
+- **冷却、状态效果与行动条（`GFramework.Core.Time`）**：
+  - `CooldownSet<TKey>`（`CooldownSnapshot<TKey>`）：确定性管理技能/交互冷却的启动、延长、缩减、步进与快照恢复。
+  - `TimedEffectTracker<TKey>`（`TimedEffectStackPolicy` / `TimedEffectSnapshot<TKey>`）：支持叠加策略、最大层数钳制、周期性 DoT/HoT 触发回调、过期通知与无损快照恢复。
+  - `ActionClock<TActorId>`（`ActionClockActorState<TActorId>`）：确定性回合制/ATB 能量条调度器，支持速度、行动顺序预测与快照持久化。
 
 ## 正交网格坐标（`GeWuYou.GFramework.Gameplay.Grid`）
 
@@ -79,6 +83,12 @@ origin.WriteNeighbors(neighbors); // 按右(4,4)、左(2,4)、下(3,5)、上(3,3
 
 `WriteNeighbors(Span<GridPoint>)` 按固定顺序（右、左、下、上）直接写入调用方提供的缓冲区，不产生数组分配。
 
+进阶空间索引、视野与寻路能力：
+- **连续几何与预计算圆盘**：`GridFootprint` 提供连续点包含（`ContainsContinuous`）、欧氏距离（`EuclideanDistanceToContinuous`）与重叠分离向量（`TryResolveOverlapSeparation`）；`CircleSpanCache.GetRowSpans(radius)` 按整数半径缓存对称 `CircleRowSpan` 行跨度。
+- **稀疏网格与均匀空间哈希**：`UniformSpatialHashGrid<TItem>` 采用代际清空的桶头数组与扁平节点池实现零稳态分配半径/矩形查询；`SparseRowGrid<T>` 按行惰性分配稀疏覆盖层；`CopyOnWriteColumnGrid<T>.SharesColumnWith` 支持快速检测列共享状态。
+- **视线与三态视野迷雾**：`GridLineOfSight` 提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（FOV），配合 `GridVisibilityMask`（`VisibilityCellState`：`Unexplored` / `Explored` / `Visible`）实现零分配帧级视野刷新。
+- **多目标寻路与加权增量流场**：`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到最近目标点；`FlowFieldWorkspace` 支持中心差分方向烘焙（`BakeDirections(bool)` 与局部 `BakeDirections(GridRect, bool)`）以及加权区域开放增量松弛（`OpenRegionWeighted` / `OpenRegionsWeighted`）。
+
 ## 确定性模拟工具（`GeWuYou.GFramework.Gameplay.Common`）
 
 `GeWuYou.GFramework.Gameplay.Common` 提供纯 C# 领域模拟常用的轻量工具集：
@@ -86,10 +96,13 @@ origin.WriteNeighbors(neighbors); // 按右(4,4)、左(2,4)、下(3,5)、上(3,3
 | 类型 | 用途 | 核心契约 |
 | --- | --- | --- |
 | `DeterministicSeed` | 跨进程、跨平台稳定的种子派生与哈希混合（`FNV-1a` + `Murmur3`/`SplitMix64`） | 与 `string.GetHashCode()` 不同，`FromString`、`FromString64`、`Combine` 与 `Combine64` 在重启与不同架构间输出完全一致 |
-| `DeterministicRandom` | 基于 SplitMix64 的轻量 PRNG，支持 `CaptureState()` / `RestoreState(DeterministicRandomState)` 无损恢复 | 零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`；**非**加密安全 |
-| `ShuffleBag<T>` | 基于 Fisher-Yates 与 `DeterministicRandom` 的无放回随机抽取袋 | 支持跨轮防连续重复（`avoidConsecutiveRepeat: true`）与 `Reset(ulong? seed)` |
+| `DeterministicRandom` | 基于 SplitMix64 的轻量 PRNG，支持 `CaptureState()` / `RestoreState(DeterministicRandomState)` 无损恢复 | 零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`，并提供 `NextRange`、`NextChance`、`Pick`、`Shuffle` 与 `PickWeightedIndex`；**非**加密安全 |
+| `ShuffleBag<T>` | 基于 Fisher-Yates 与 `DeterministicRandom` 的无放回随机抽取袋 | 支持跨轮防连续重复（`avoidConsecutiveRepeat: true`）、`Reset(ulong? seed)` 与 `CaptureState()` / `RestoreState(ShuffleBagState)` 无损快照恢复 |
 | `EventBuffer` | `EventBuffer.Drain<T>(IList<T>)` 将有序事件列表提取为独立 `T[]` 并清空原列表（复用容量） | 由会话外层负责同步 |
-| `EmbeddedRules` | 通过 `ReadBytes` 与 `ReadJson<T>(assembly, name, options, validate)` 读取程序集内嵌规则资源 | 不持有流或全局状态；资源缺失或为空时抛 `InvalidDataException` |
+| `EmbeddedRules` | 通过 `ReadBytes` 与 `ReadJson<T>`（支持 AOT 源生成 `JsonTypeInfo<T>` 重载）读取程序集内嵌规则资源 | 不持有流或全局状态；资源缺失或为空时抛 `InvalidDataException` |
+| `FrameBudgetOptions` | `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按刷新率自动推导帧预算降级/恢复阈值 | 配合 `FrameBudgetGovernor` 适配 30/60/120/144 Hz 屏幕 |
+| `BoundedExpressionEvaluator` | 纯 C#、AOT 兼容且带语法深度与词元上限的数学/比较/布尔表达式求值器 | 防止恶意或畸形公式耗尽栈空间或 CPU |
+| `SlashCommandRegistry` | 斜杠命令解析与自动补全注册表（`SlashCommandDefinition` 支持 `IsHidden` 与 `ArgumentCompleter`） | 提供 `GetVisibleDefinitions`、`Complete` 与 `CompleteArguments` |
 
 ```csharp
 using System.Collections.Generic;

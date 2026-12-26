@@ -399,10 +399,132 @@ public sealed class FlowFieldWorkspace
     }
 
     /// <summary>
+    ///     对加权流场执行单个新开放区域的增量距离松弛（当障碍物移除或局部通行代价单调降低时无需全图重算）。
+    /// </summary>
+    /// <param name="openedRegion">新开放或代价降低的矩形区域。</param>
+    /// <param name="isPassable">最新通行性谓词。</param>
+    /// <param name="getStepCost">最新单元进入代价回调。</param>
+    /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
+    /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    /// <exception cref="InvalidOperationException">当前距离场为无权流场时抛出。</exception>
+    public int OpenRegionWeighted(
+        GridRect openedRegion,
+        Func<int, int, bool> isPassable,
+        Func<int, int, int> getStepCost,
+        int maxStepCost = 31)
+    {
+        return OpenRegionsWeighted(MemoryMarshal.CreateReadOnlySpan(ref openedRegion, 1), isPassable, getStepCost, maxStepCost);
+    }
+
+    /// <summary>
+    ///     对加权流场批量执行多个新开放区域的增量距离松弛，按边界可达种子通过最小堆精确松弛距离场。
+    /// </summary>
+    /// <param name="openedRegions">新开放或代价降低的矩形区域集合。</param>
+    /// <param name="isPassable">最新通行性谓词。</param>
+    /// <param name="getStepCost">最新单元进入代价回调。</param>
+    /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
+    /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    public int OpenRegionsWeighted(
+        ReadOnlySpan<GridRect> openedRegions,
+        Func<int, int, bool> isPassable,
+        Func<int, int, int> getStepCost,
+        int maxStepCost = 31)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentNullException.ThrowIfNull(getStepCost);
+        return OpenRegionsWeighted(
+            openedRegions,
+            InvokeWeightedPassable,
+            InvokeWeightedStepCost,
+            new WeightedDelegates(isPassable, getStepCost),
+            maxStepCost);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文对加权流场批量执行新开放区域的增量距离松弛，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="openedRegions">新开放或代价降低的矩形区域集合。</param>
+    /// <param name="isPassable">最新无状态通行性回调。</param>
+    /// <param name="getStepCost">最新无状态进入代价回调。</param>
+    /// <param name="state">透传给回调的状态上下文。</param>
+    /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
+    /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    public int OpenRegionsWeighted<TState>(
+        ReadOnlySpan<GridRect> openedRegions,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        TState state,
+        int maxStepCost = 31)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentNullException.ThrowIfNull(getStepCost);
+        if (!_isWeightedField)
+        {
+            throw new InvalidOperationException("OpenRegionWeighted/OpenRegionsWeighted is only supported for weighted flow fields.");
+        }
+
+        if (maxStepCost < 1 || maxStepCost > MaxSupportedStepCost)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(maxStepCost),
+                maxStepCost,
+                string.Create(CultureInfo.InvariantCulture, $"maxStepCost must be between 1 and {MaxSupportedStepCost}."));
+        }
+
+        if (openedRegions.IsEmpty || _activeBounds.IsEmpty)
+        {
+            return 0;
+        }
+
+        var gen = NextSeedGeneration();
+        var bounds = _activeBounds;
+        var seedCount = 0;
+        for (var i = 0; i < openedRegions.Length; i++)
+        {
+            var clipped = openedRegions[i].Intersect(bounds);
+            if (clipped.IsEmpty)
+            {
+                continue;
+            }
+
+            var border = clipped.Inflate(1).Intersect(bounds);
+            seedCount = CollectRegionSeeds(border, gen, seedCount);
+        }
+
+        if (seedCount == 0)
+        {
+            return 0;
+        }
+
+        var total = _distances.Length;
+        _cellEntryCosts ??= new int[total];
+        _dijkstraHeap ??= new ulong[Math.Max(64, total)];
+        var heapCount = 0;
+        for (var i = 0; i < seedCount; i++)
+        {
+            var packed = _seedBuffer[i];
+            var dist = (int)(packed >> 32);
+            var cellIdx = (int)(packed & 0xFFFFFFFFUL);
+            HpaMinHeap.Push(ref _dijkstraHeap, ref heapCount, dist, cellIdx);
+        }
+
+        return RunWeightedRelaxation(bounds, state, isPassable, getStepCost, maxStepCost, heapCount);
+    }
+
+    /// <summary>
     ///     为整张网格预计算并缓存离散单位方向向量，供后续 O(1) 查表访问。
     ///     向量缓存会在下次距离场重算或发生有效增量更新时自动失效。
     /// </summary>
-    public void BakeDirections()
+    public void BakeDirections() => BakeDirections(useCenteredDifference: false);
+
+    /// <summary>
+    ///     为整张网格预计算并缓存单位方向向量；支持选择四邻最优离散方向或中心差分平滑梯度方向。
+    /// </summary>
+    /// <param name="useCenteredDifference">
+    ///     为 <see langword="true" /> 时使用四邻中心差分平滑梯度（减少锯齿折线）；为 <see langword="false" /> 时使用离散四向梯度。
+    /// </param>
+    public void BakeDirections(bool useCenteredDifference)
     {
         var total = _distances.Length;
         _bakedDirX ??= new float[total];
@@ -410,19 +532,149 @@ public sealed class FlowFieldWorkspace
 
         // 必须先标记为未烘焙，确保计算过程中始终读取最新距离场而非旧缓存。
         _hasBakedDirections = false;
-        for (var y = 0; y < Height; y++)
+        BakeRegionCore(new GridRect(0, 0, Width, Height), useCenteredDifference);
+        _hasBakedDirections = true;
+    }
+
+    /// <summary>
+    ///     仅对指定矩形区域执行局部方向场烘焙更新，避免小范围地形变更后重算整张网格的方向缓存；
+    ///     若尚未存在完整方向缓存，则先烘焙整张网格。
+    /// </summary>
+    /// <param name="region">需要刷新方向向量的矩形区域（将与网格边界求交）。</param>
+    /// <param name="useCenteredDifference">是否使用中心差分平滑梯度。</param>
+    public void BakeDirections(GridRect region, bool useCenteredDifference = false)
+    {
+        var fullBounds = new GridRect(0, 0, Width, Height);
+        if (!_hasBakedDirections || _bakedDirX is null || _bakedDirY is null)
+        {
+            BakeDirections(useCenteredDifference);
+            return;
+        }
+
+        var clipped = region.Intersect(fullBounds);
+        if (clipped.IsEmpty)
+        {
+            return;
+        }
+
+        BakeRegionCore(clipped, useCenteredDifference);
+    }
+
+    private void BakeRegionCore(GridRect region, bool useCenteredDifference)
+    {
+        for (var y = region.Y; y < region.Bottom; y++)
         {
             var rowOffset = y * Width;
-            for (var x = 0; x < Width; x++)
+            for (var x = region.X; x < region.Right; x++)
             {
-                var (dx, dy) = ComputeCellDirection(x, y);
+                var (dx, dy) = useCenteredDifference
+                    ? ComputeCenteredDifferenceDirection(x, y)
+                    : ComputeCellDirection(x, y);
                 var idx = rowOffset + x;
-                _bakedDirX[idx] = dx;
-                _bakedDirY[idx] = dy;
+                _bakedDirX![idx] = dx;
+                _bakedDirY![idx] = dy;
+            }
+        }
+    }
+
+    private (float DirX, float DirY) ComputeCenteredDifferenceDirection(int x, int y)
+    {
+        var current = GetDistance(x, y);
+        if (current is 0 or UnreachableDistance)
+        {
+            return (0f, 0f);
+        }
+
+        var left = GetEffectiveNeighborDistance(x - 1, y, current);
+        var right = GetEffectiveNeighborDistance(x + 1, y, current);
+        var up = GetEffectiveNeighborDistance(x, y - 1, current);
+        var down = GetEffectiveNeighborDistance(x, y + 1, current);
+
+        var gx = (float)(left - right);
+        var gy = (float)(up - down);
+        var lenSq = (gx * gx) + (gy * gy);
+        if (lenSq <= 1e-6f)
+        {
+            return ComputeCellDirection(x, y);
+        }
+
+        var invLen = 1f / MathF.Sqrt(lenSq);
+        return (gx * invLen, gy * invLen);
+    }
+
+    private long GetEffectiveNeighborDistance(int nx, int ny, int fallbackDistance)
+    {
+        if ((uint)nx >= (uint)Width || (uint)ny >= (uint)Height)
+        {
+            return fallbackDistance;
+        }
+
+        var nIdx = (ny * Width) + nx;
+        var nd = _distances[nIdx];
+        if (nd == UnreachableDistance)
+        {
+            return fallbackDistance;
+        }
+
+        return _isWeightedField ? (long)_cellEntryCosts![nIdx] + nd : nd;
+    }
+
+    private int RunWeightedRelaxation<TState>(
+        GridRect bounds,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        int maxStepCost,
+        int heapCount)
+    {
+        var updated = 0;
+        var minX = bounds.X;
+        var minY = bounds.Y;
+        var boundsWidth = (uint)bounds.Width;
+        var boundsHeight = (uint)bounds.Height;
+
+        while (heapCount > 0)
+        {
+            var poppedDist = (int)(_dijkstraHeap![0] >> 32);
+            var index = HpaMinHeap.Pop(_dijkstraHeap, ref heapCount);
+            if (poppedDist != _distances[index])
+            {
+                continue;
+            }
+
+            var x = index % Width;
+            var y = index / Width;
+            var entryCost = ValidateAndStoreEntryCost(index, x, y, state, getStepCost, maxStepCost);
+            var nextDist = (long)poppedDist + entryCost;
+
+            for (var dir = 0; dir < 4; dir++)
+            {
+                var nx = x + NeighborDx[dir];
+                var ny = y + NeighborDy[dir];
+                if ((uint)(nx - minX) >= boundsWidth || (uint)(ny - minY) >= boundsHeight)
+                {
+                    continue;
+                }
+
+                var nIdx = (ny * Width) + nx;
+                if (nextDist >= _distances[nIdx] || !isPassable(nx, ny, state))
+                {
+                    continue;
+                }
+
+                if (updated == 0)
+                {
+                    InvalidateBakedDirections();
+                }
+
+                var distInt = (int)nextDist;
+                _distances[nIdx] = distInt;
+                updated++;
+                HpaMinHeap.Push(ref _dijkstraHeap, ref heapCount, distInt, nIdx);
             }
         }
 
-        _hasBakedDirections = true;
+        return updated;
     }
 
     /// <summary>

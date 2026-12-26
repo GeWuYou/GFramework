@@ -18,4 +18,16 @@ public readonly record struct StatTraceEntry(
 {
     /// <summary>Gets the net change introduced by this step (<c>OutputValue - InputValue</c>).</summary>
     public float Delta => OutputValue - InputValue;
+
+    /// <summary>Gets the optional stable identifier of the modifier source.</summary>
+    public string? SourceId
+    {
+        get; init;
+    }
+
+    /// <summary>Gets the optional grouping category of the modifier source.</summary>
+    public string? Category
+    {
+        get; init;
+    }
 }

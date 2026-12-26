@@ -27,4 +27,46 @@ public sealed class FrameBudgetOptions
 
     /// <summary>获取或设置最低质量档位（0 表示最高画质，数值越大降级越激进），默认 <c>2</c>。</summary>
     public int MaxDegradationTier { get; init; } = 2;
+
+    /// <summary>
+    ///     按目标刷新率（如 30/60/120/144 Hz）推导比例一致的帧预算降级与恢复参数。
+    /// </summary>
+    /// <param name="targetFps">目标帧率（必须为有限正数）。</param>
+    /// <param name="degradeRatio">触发降级阈值占目标帧时间的倍率（默认 1.2，必须大于 <paramref name="recoverRatio" />）。</param>
+    /// <param name="recoverRatio">允许恢复阈值占目标帧时间的倍率（默认 0.85，必须为正数）。</param>
+    /// <param name="maxDegradationTier">最低质量档位（至少为 1，默认 2）。</param>
+    /// <returns>与目标刷新率匹配的 <see cref="FrameBudgetOptions" />。</returns>
+    public static FrameBudgetOptions ForRefreshRate(
+        double targetFps,
+        double degradeRatio = 1.2,
+        double recoverRatio = 0.85,
+        int maxDegradationTier = 2)
+    {
+        if (!double.IsFinite(targetFps) || targetFps <= 0.0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(targetFps), targetFps, "Target FPS must be a finite positive number.");
+        }
+
+        if (!double.IsFinite(recoverRatio) || recoverRatio <= 0.0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(recoverRatio), recoverRatio, "Recover ratio must be a finite positive number.");
+        }
+
+        if (!double.IsFinite(degradeRatio) || degradeRatio <= recoverRatio)
+        {
+            throw new ArgumentOutOfRangeException(nameof(degradeRatio), degradeRatio, "Degrade ratio must be finite and greater than recover ratio.");
+        }
+
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDegradationTier, 1);
+
+        var frameMs = 1000.0 / targetFps;
+        return new FrameBudgetOptions
+        {
+            DegradeThresholdMs = frameMs * degradeRatio,
+            RecoverThresholdMs = frameMs * recoverRatio,
+            DegradeConsecutiveFrames = Math.Max(4, (int)Math.Round(targetFps / 3.0, MidpointRounding.AwayFromZero)),
+            RecoverConsecutiveFrames = Math.Max(15, (int)Math.Round(targetFps * 2.0, MidpointRounding.AwayFromZero)),
+            MaxDegradationTier = maxDegradationTier,
+        };
+    }
 }

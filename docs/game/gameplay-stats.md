@@ -3,7 +3,7 @@ title: "Gameplay Stat Evaluation"
 description: "Compose ordered numeric modifiers cleanly with zero-allocation StatEvaluator.Evaluate and optional tooltip traces via EvaluateWithTrace."
 packages: ["GeWuYou.GFramework.Gameplay.Stats"]
 host: ".NET 8/9/10"
-key_apis: ["StatEvaluator", "StatOperation", "StatOperationKind", "StatEvaluationTrace", "StatTraceEntry"]
+key_apis: ["StatEvaluator", "StatOperation", "StatOperationKind", "StatOperationSource", "StatEvaluationTrace", "StatTraceEntry"]
 difficulty: "beginner"
 ---
 
@@ -43,7 +43,9 @@ Operations execute strictly in input order (`ReadOnlySpan<StatOperation>`). An e
 | Factory helper | `StatOperationKind` | Formula | Common gameplay use |
 | --- | --- | --- | --- |
 | `StatOperation.Add(operand)` | `Add` | `value + operand` | Flat bonuses and penalties (`+4` sword, `-2` chill) |
-| `StatOperation.Multiply(operand)` | `Multiply` | `value * operand` | Percentage buffs and debuffs (`1.5x` aura, `0.8x` slow) |
+| `StatOperation.PercentAdd(operand)` | `PercentAdd` | Consecutive `PercentAdd` runs sum first, then apply `value * (1 + sum)` | Additive percentage stacking (`+20%` + `+30%` = `1.5x` rather than `1.56x`) |
+| `StatOperation.Multiply(operand)` | `Multiply` | `value * operand` | Multiplicative buffs and debuffs (`1.5x` aura, `0.8x` slow) |
+| `StatOperation.Override(operand)` | `Override` | `operand` | Hard override (e.g., root setting movement speed to `0`) |
 | `StatOperation.Min(operand)` | `Minimum` | `MathF.Min(value, operand)` | Upper-bound cap (e.g., max crit chance `0.75f` or max speed) |
 | `StatOperation.Max(operand)` | `Maximum` | `MathF.Max(value, operand)` | Lower-bound floor (e.g., min damage `1f`) or selecting the strongest non-stacking buff |
 
@@ -56,7 +58,7 @@ When multiple buffs or potions in the same category do not stack (for example, "
 | Method | Allocation behavior | Intended call site |
 | --- | --- | --- |
 | `StatEvaluator.Evaluate(baseValue, ReadOnlySpan<StatOperation>)` | **Zero heap allocations** on the successful path (pair with `stackalloc` or reused scratch buffers) | Combat ticks, AI scoring, physics/movement loops |
-| `StatEvaluator.EvaluateWithTrace(baseValue, ReadOnlySpan<StatOperation>, ReadOnlySpan<string?> labels = default)` | Allocates an immutable `StatEvaluationTrace` and `StatTraceEntry[]` (throws `ArgumentException` if non-empty `labels` length differs from `operations` length) | Character sheets, stat tooltips, debug inspectors |
+| `StatEvaluator.EvaluateWithTrace(baseValue, ReadOnlySpan<StatOperation>, ReadOnlySpan<string?> labels = default)` / `ReadOnlySpan<StatOperationSource> sources` | Allocates an immutable `StatEvaluationTrace` and `StatTraceEntry[]` (throws `ArgumentException` if non-empty `labels`/`sources` length differs from `operations`; `StatOperationSource` also populates `SourceId` and `Category`) | Character sheets, stat tooltips, debug inspectors |
 
 ## Runnable sample: Turn-based equipment and potions
 
@@ -77,9 +79,10 @@ See the [TurnBasedStats sample guide](../../Samples/TurnBasedStats/README.md) fo
 | Type | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
 | `StatEvaluator` | `GFramework.Gameplay.Stats` | Stateless `Evaluate` and `EvaluateWithTrace` | Pure static methods; completely thread-safe |
-| `StatOperation` | `GFramework.Gameplay.Stats` | `readonly record struct` (`Kind`, `Operand`) with `Add`, `Multiply`, `Min`, `Max` helpers | Value type (`Sequential` layout) |
+| `StatOperation` | `GFramework.Gameplay.Stats` | `readonly record struct` (`Kind`, `Operand`) with `Add`, `PercentAdd`, `Multiply`, `Override`, `Min`, `Max` helpers | Value type (`Sequential` layout) |
+| `StatOperationSource` | `GFramework.Gameplay.Stats` | `readonly record struct` providing structured `Label`, `SourceId`, and `Category` for `EvaluateWithTrace` | Value type |
 | `StatEvaluationTrace` | `GFramework.Gameplay.Stats` | Immutable `BaseValue`, `FinalValue`, and `IReadOnlyList<StatTraceEntry> Steps` | Safe to cache or share across threads |
-| `StatTraceEntry` | `GFramework.Gameplay.Stats` | `readonly record struct` recording `Index`, `Operation`, `InputValue`, `OutputValue`, `Delta`, and optional `Label` | Value type |
+| `StatTraceEntry` | `GFramework.Gameplay.Stats` | `readonly record struct` recording `Index`, `Operation`, `InputValue`, `OutputValue`, `Delta`, and optional `Label`, `SourceId`, `Category` | Value type |
 
 ## Next steps
 

@@ -1,0 +1,552 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+namespace GFramework.Gameplay.Common;
+
+/// <summary>
+///     纯 C#、AOT 兼容且带语法深度与词元数量上限的轻量数学/比较/布尔表达式求值器。
+///     支持数值字面量、命名变量、四则与取模运算（<c>+ - * / %</c>）、一元 <c>+ - !</c>、
+///     比较运算（<c>== != &lt; &lt;= &gt; &gt;=</c>）、逻辑运算（<c>&amp;&amp; ||</c>）、
+///     三元条件（<c>?:</c>）以及内置函数（<c>min</c>、<c>max</c>、<c>clamp</c>、<c>abs</c>、<c>floor</c>、<c>ceil</c>、<c>round</c>）。
+/// </summary>
+public static class BoundedExpressionEvaluator
+{
+    /// <summary>默认最大递归求值深度。</summary>
+    public const int DefaultMaxDepth = 32;
+
+    /// <summary>默认最大词元数。</summary>
+    public const int DefaultMaxTokens = 256;
+
+    /// <summary>
+    ///     使用字典变量表对表达式求值。
+    /// </summary>
+    /// <param name="expression">待求值的表达式文本。</param>
+    /// <param name="variables">可选变量字典。</param>
+    /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
+    /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
+    /// <returns>求值结果。</returns>
+    public static double Evaluate(
+        string expression,
+        IReadOnlyDictionary<string, double>? variables = null,
+        int maxDepth = DefaultMaxDepth,
+        int maxTokens = DefaultMaxTokens)
+    {
+        return Evaluate(
+            expression,
+            variables is null
+                ? null
+                : name => variables.TryGetValue(name, out var val) ? val : null,
+            maxDepth,
+            maxTokens);
+    }
+
+    /// <summary>
+    ///     使用自定义变量解析委托对表达式求值。
+    /// </summary>
+    /// <param name="expression">待求值的表达式文本。</param>
+    /// <param name="variableResolver">变量解析回调；返回 <see langword="null" /> 表示未定义变量。</param>
+    /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
+    /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
+    /// <returns>求值结果。</returns>
+    public static double Evaluate(
+        string expression,
+        Func<string, double?>? variableResolver,
+        int maxDepth = DefaultMaxDepth,
+        int maxTokens = DefaultMaxTokens)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxDepth, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxTokens, 1);
+
+        var tokens = Tokenize(expression, maxTokens);
+        var parser = new Parser(tokens, variableResolver, maxDepth);
+        var value = parser.ParseRoot();
+        if (!double.IsFinite(value))
+        {
+            throw new FormatException("Expression evaluated to a non-finite value.");
+        }
+
+        return value;
+    }
+
+    /// <summary>
+    ///     尝试对表达式求值，捕获语法错误、未知变量、除零或超限异常并返回 <see langword="false" />。
+    /// </summary>
+    /// <param name="expression">待求值的表达式文本。</param>
+    /// <param name="value">成功时输出结果值；失败时为 <c>0</c>。</param>
+    /// <param name="error">失败时输出错误描述；成功时为 <see langword="null" />。</param>
+    /// <param name="variables">可选变量字典。</param>
+    /// <param name="maxDepth">最大允许嵌套深度（默认 32）。</param>
+    /// <param name="maxTokens">最大允许词元数量（默认 256）。</param>
+    /// <returns>求值成功返回 <see langword="true" />。</returns>
+    public static bool TryEvaluate(
+        string expression,
+        out double value,
+        out string? error,
+        IReadOnlyDictionary<string, double>? variables = null,
+        int maxDepth = DefaultMaxDepth,
+        int maxTokens = DefaultMaxTokens)
+    {
+        try
+        {
+            value = Evaluate(expression, variables, maxDepth, maxTokens);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or ArgumentException)
+        {
+            value = 0.0;
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static List<Token> Tokenize(string text, int maxTokens)
+    {
+        var tokens = new List<Token>(16);
+        var i = 0;
+        while (i < text.Length)
+        {
+            if (char.IsWhiteSpace(text[i]))
+            {
+                i++;
+                continue;
+            }
+
+            if (tokens.Count >= maxTokens)
+            {
+                throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"Expression exceeded maximum token budget ({maxTokens})."));
+            }
+
+            tokens.Add(ReadNextToken(text, ref i));
+        }
+
+        tokens.Add(new Token(TokenKind.End, string.Empty, 0.0));
+        return tokens;
+    }
+
+    private static Token ReadNextToken(string text, ref int index)
+    {
+        var ch = text[index];
+        if (char.IsDigit(ch) || (ch == '.' && index + 1 < text.Length && char.IsDigit(text[index + 1])))
+        {
+            return ReadNumber(text, ref index);
+        }
+
+        if (char.IsLetter(ch) || ch == '_')
+        {
+            return ReadIdentifier(text, ref index);
+        }
+
+        return ReadOperator(text, ref index);
+    }
+
+    private static Token ReadNumber(string text, ref int index)
+    {
+        var start = index;
+        var hasDot = false;
+        while (index < text.Length && (char.IsDigit(text[index]) || (!hasDot && text[index] == '.')))
+        {
+            if (text[index] == '.')
+            {
+                hasDot = true;
+            }
+
+            index++;
+        }
+
+        var raw = text[start..index];
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) || !double.IsFinite(parsed))
+        {
+            throw new FormatException($"Invalid numeric literal '{raw}'.");
+        }
+
+        return new Token(TokenKind.Number, raw, parsed);
+    }
+
+    private static Token ReadIdentifier(string text, ref int index)
+    {
+        var start = index;
+        while (index < text.Length && (char.IsLetterOrDigit(text[index]) || text[index] is '_' or '.'))
+        {
+            index++;
+        }
+
+        var raw = text[start..index];
+        if (string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Token(TokenKind.Number, raw, 1.0);
+        }
+
+        if (string.Equals(raw, "false", StringComparison.OrdinalIgnoreCase))
+        {
+            return new Token(TokenKind.Number, raw, 0.0);
+        }
+
+        return new Token(TokenKind.Identifier, raw, 0.0);
+    }
+
+    private static Token ReadOperator(string text, ref int index)
+    {
+        if (index + 1 < text.Length)
+        {
+            var two = text.Substring(index, 2);
+            var twoKind = two switch
+            {
+                "==" => TokenKind.Equal,
+                "!=" => TokenKind.NotEqual,
+                "<=" => TokenKind.LessOrEqual,
+                ">=" => TokenKind.GreaterOrEqual,
+                "&&" => TokenKind.And,
+                "||" => TokenKind.Or,
+                _ => TokenKind.End,
+            };
+            if (twoKind != TokenKind.End)
+            {
+                index += 2;
+                return new Token(twoKind, two, 0.0);
+            }
+        }
+
+        var ch = text[index++];
+        var kind = ch switch
+        {
+            '+' => TokenKind.Plus,
+            '-' => TokenKind.Minus,
+            '*' => TokenKind.Star,
+            '/' => TokenKind.Slash,
+            '%' => TokenKind.Percent,
+            '!' => TokenKind.Bang,
+            '<' => TokenKind.Less,
+            '>' => TokenKind.Greater,
+            '?' => TokenKind.Question,
+            ':' => TokenKind.Colon,
+            '(' => TokenKind.LParen,
+            ')' => TokenKind.RParen,
+            ',' => TokenKind.Comma,
+            _ => throw new FormatException($"Unexpected character '{ch}' in expression."),
+        };
+        return new Token(kind, ch.ToString(), 0.0);
+    }
+
+    private enum TokenKind
+    {
+        End,
+        Number,
+        Identifier,
+        Plus,
+        Minus,
+        Star,
+        Slash,
+        Percent,
+        Bang,
+        Equal,
+        NotEqual,
+        Less,
+        LessOrEqual,
+        Greater,
+        GreaterOrEqual,
+        And,
+        Or,
+        Question,
+        Colon,
+        LParen,
+        RParen,
+        Comma,
+    }
+
+    private readonly record struct Token(TokenKind Kind, string Text, double NumberValue);
+
+    private sealed class Parser(List<Token> tokens, Func<string, double?>? resolver, int maxDepth)
+    {
+        private int _pos;
+        private int _depth;
+
+        private Token Current => tokens[_pos];
+
+        public double ParseRoot()
+        {
+            var result = ParseTernary();
+            if (Current.Kind != TokenKind.End)
+            {
+                throw new FormatException($"Unexpected token '{Current.Text}'.");
+            }
+
+            return result;
+        }
+
+        private double ParseTernary()
+        {
+            EnterDepth();
+            try
+            {
+                var cond = ParseOr();
+                if (!Match(TokenKind.Question))
+                {
+                    return cond;
+                }
+
+                var whenTrue = ParseTernary();
+                Expect(TokenKind.Colon, "Expected ':' in ternary expression.");
+                var whenFalse = ParseTernary();
+                return Math.Abs(cond) > 0.0 ? whenTrue : whenFalse;
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        private double ParseOr()
+        {
+            var left = ParseAnd();
+            while (Match(TokenKind.Or))
+            {
+                var right = ParseAnd();
+                left = (Math.Abs(left) > 0.0 || Math.Abs(right) > 0.0) ? 1.0 : 0.0;
+            }
+
+            return left;
+        }
+
+        private double ParseAnd()
+        {
+            var left = ParseEquality();
+            while (Match(TokenKind.And))
+            {
+                var right = ParseEquality();
+                left = (Math.Abs(left) > 0.0 && Math.Abs(right) > 0.0) ? 1.0 : 0.0;
+            }
+
+            return left;
+        }
+
+        private double ParseEquality()
+        {
+            var left = ParseComparison();
+            while (Current.Kind is TokenKind.Equal or TokenKind.NotEqual)
+            {
+                var op = Current.Kind;
+                _pos++;
+                var right = ParseComparison();
+                var eq = Math.Abs(left - right) <= 1e-9;
+                left = (op == TokenKind.Equal ? eq : !eq) ? 1.0 : 0.0;
+            }
+
+            return left;
+        }
+
+        private double ParseComparison()
+        {
+            var left = ParseAdditive();
+            while (Current.Kind is TokenKind.Less or TokenKind.LessOrEqual or TokenKind.Greater or TokenKind.GreaterOrEqual)
+            {
+                var op = Current.Kind;
+                _pos++;
+                var right = ParseAdditive();
+                left = op switch
+                {
+                    TokenKind.Less => left < right ? 1.0 : 0.0,
+                    TokenKind.LessOrEqual => left <= right ? 1.0 : 0.0,
+                    TokenKind.Greater => left > right ? 1.0 : 0.0,
+                    _ => left >= right ? 1.0 : 0.0,
+                };
+            }
+
+            return left;
+        }
+
+        private double ParseAdditive()
+        {
+            var left = ParseMultiplicative();
+            while (Current.Kind is TokenKind.Plus or TokenKind.Minus)
+            {
+                var op = Current.Kind;
+                _pos++;
+                var right = ParseMultiplicative();
+                left = op == TokenKind.Plus ? left + right : left - right;
+            }
+
+            return left;
+        }
+
+        private double ParseMultiplicative()
+        {
+            var left = ParseUnary();
+            while (Current.Kind is TokenKind.Star or TokenKind.Slash or TokenKind.Percent)
+            {
+                var op = Current.Kind;
+                _pos++;
+                var right = ParseUnary();
+                if (op == TokenKind.Star)
+                {
+                    left *= right;
+                    continue;
+                }
+
+                if (Math.Abs(right) <= double.Epsilon)
+                {
+                    throw new FormatException("Division or modulo by zero in expression.");
+                }
+
+                left = op == TokenKind.Slash ? left / right : left % right;
+            }
+
+            return left;
+        }
+
+        private double ParseUnary()
+        {
+            EnterDepth();
+            try
+            {
+                if (Match(TokenKind.Plus))
+                {
+                    return ParseUnary();
+                }
+
+                if (Match(TokenKind.Minus))
+                {
+                    return -ParseUnary();
+                }
+
+                if (Match(TokenKind.Bang))
+                {
+                    return Math.Abs(ParseUnary()) > 0.0 ? 0.0 : 1.0;
+                }
+
+                return ParsePrimary();
+            }
+            finally
+            {
+                _depth--;
+            }
+        }
+
+        private double ParsePrimary()
+        {
+            if (Current.Kind == TokenKind.Number)
+            {
+                var val = Current.NumberValue;
+                _pos++;
+                return val;
+            }
+
+            if (Match(TokenKind.LParen))
+            {
+                var inner = ParseTernary();
+                Expect(TokenKind.RParen, "Expected ')' after sub-expression.");
+                return inner;
+            }
+
+            if (Current.Kind == TokenKind.Identifier)
+            {
+                var name = Current.Text;
+                _pos++;
+                if (Match(TokenKind.LParen))
+                {
+                    return ParseFunctionCall(name);
+                }
+
+                var resolved = resolver?.Invoke(name);
+                if (!resolved.HasValue || !double.IsFinite(resolved.Value))
+                {
+                    throw new FormatException($"Unknown or non-finite variable '{name}'.");
+                }
+
+                return resolved.Value;
+            }
+
+            throw new FormatException($"Unexpected token '{Current.Text}'.");
+        }
+
+        private double ParseFunctionCall(string name)
+        {
+            var args = new List<double>(3);
+            if (!Match(TokenKind.RParen))
+            {
+                do
+                {
+                    args.Add(ParseTernary());
+                }
+                while (Match(TokenKind.Comma));
+
+                Expect(TokenKind.RParen, $"Expected ')' after arguments to '{name}'.");
+            }
+
+            return EvaluateFunction(name, args);
+        }
+
+        private static double EvaluateFunction(string name, List<double> args)
+        {
+            if (string.Equals(name, "abs", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
+            {
+                return Math.Abs(args[0]);
+            }
+
+            if (string.Equals(name, "floor", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
+            {
+                return Math.Floor(args[0]);
+            }
+
+            if (string.Equals(name, "ceil", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
+            {
+                return Math.Ceiling(args[0]);
+            }
+
+            if (string.Equals(name, "round", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
+            {
+                return Math.Round(args[0], MidpointRounding.AwayFromZero);
+            }
+
+            if (string.Equals(name, "min", StringComparison.OrdinalIgnoreCase) && args.Count == 2)
+            {
+                return Math.Min(args[0], args[1]);
+            }
+
+            if (string.Equals(name, "max", StringComparison.OrdinalIgnoreCase) && args.Count == 2)
+            {
+                return Math.Max(args[0], args[1]);
+            }
+
+            if (string.Equals(name, "clamp", StringComparison.OrdinalIgnoreCase) && args.Count == 3)
+            {
+                return Math.Clamp(args[0], args[1], args[2]);
+            }
+
+            throw new FormatException($"Unsupported function '{name}' with {args.Count} argument(s).");
+        }
+
+        private void EnterDepth()
+        {
+            _depth++;
+            if (_depth > maxDepth)
+            {
+                throw new FormatException(string.Create(CultureInfo.InvariantCulture, $"Expression exceeded maximum nesting depth ({maxDepth})."));
+            }
+        }
+
+        private bool Match(TokenKind kind)
+        {
+            if (Current.Kind != kind)
+            {
+                return false;
+            }
+
+            _pos++;
+            return true;
+        }
+
+        private void Expect(TokenKind kind, string message)
+        {
+            if (!Match(kind))
+            {
+                throw new FormatException(message);
+            }
+        }
+    }
+}
