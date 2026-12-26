@@ -8,8 +8,11 @@ namespace GFramework.SourceGenerators.Common.Generator;
 /// <summary>
 ///     基于类型特性的类生成器基类
 /// </summary>
+[Obsolete("Implement IIncrementalGenerator directly with value-equatable models instead of legacy syntax-bound base classes.")]
+#pragma warning disable CS0618
 public abstract class TypeAttributeClassGeneratorBase
     : AttributeClassGeneratorBase
+#pragma warning restore CS0618
 {
     /// <summary>
     ///     获取要处理的特性类型

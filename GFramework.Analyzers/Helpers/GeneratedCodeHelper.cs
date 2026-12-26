@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -25,6 +26,31 @@ internal static class GeneratedCodeHelper
         ".generated.cs",
         "assemblyattributes.cs",
     ];
+
+    /// <summary>
+    ///     Determines whether the specified syntax tree represents generated code, caching the classification per
+    ///     compilation to avoid repeated <see cref="AnalyzerConfigOptions" /> lookups and header scans on hot operation paths.
+    /// </summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <param name="optionsProvider">The compilation's analyzer config options provider.</param>
+    /// <param name="cache">A per-compilation cache mapping syntax trees to their generated-code classification.</param>
+    /// <param name="cancellationToken">Token used to cancel source text retrieval.</param>
+    /// <returns><see langword="true" /> when the tree should be treated as generated code.</returns>
+    public static bool IsGeneratedCode(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, bool> cache,
+        CancellationToken cancellationToken)
+    {
+        if (cache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var isGenerated = IsGeneratedCode(tree, optionsProvider.GetOptions(tree), cancellationToken);
+        cache.TryAdd(tree, isGenerated);
+        return isGenerated;
+    }
 
     /// <summary>
     ///     Determines whether the specified syntax tree represents generated code that should be skipped.

@@ -30,13 +30,13 @@ public sealed partial class SchemaConfigGenerator
 
         if (!TryGetArrayItemSchema(filePath, property, context.DisplayPath, out var itemsElement, out var itemType, out var diagnostic))
         {
-            return ParsedPropertyResult.FromDiagnostic(diagnostic!);
+            return ParsedPropertyResult.FromDiagnostic(diagnostic!.Value);
         }
 
         if (!TryValidateStringFormatMetadata(filePath, $"{context.DisplayPath}[]", itemsElement, itemType,
                 out var formatDiagnostic))
         {
-            return ParsedPropertyResult.FromDiagnostic(formatDiagnostic!);
+            return ParsedPropertyResult.FromDiagnostic(formatDiagnostic!.Value);
         }
 
         return itemType switch
@@ -67,7 +67,7 @@ public sealed partial class SchemaConfigGenerator
         string displayPath,
         out JsonElement itemsElement,
         out string itemType,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         if (property.Value.TryGetProperty("items", out itemsElement) &&
             itemsElement.ValueKind == JsonValueKind.Object &&
@@ -172,7 +172,7 @@ ItemTypeSpec: null))));
             $"{context.PropertyName}ItemConfig");
         if (objectResult.Diagnostic is not null)
         {
-            return ParsedPropertyResult.FromDiagnostic(objectResult.Diagnostic);
+            return ParsedPropertyResult.FromDiagnostic(objectResult.Diagnostic.Value);
         }
 
         return ParsedPropertyResult.FromProperty(CreateObjectArrayPropertySpec(
@@ -233,14 +233,14 @@ ItemTypeSpec: null)));
     /// <param name="displayPath">Logical schema path.</param>
     /// <param name="itemDescription">Unsupported item declaration text.</param>
     /// <returns>Unsupported property type diagnostic.</returns>
-    private static Diagnostic CreateUnsupportedArrayItemDiagnostic(
+    private static DiagnosticInfo CreateUnsupportedArrayItemDiagnostic(
         string filePath,
         string displayPath,
         string itemDescription)
     {
-        return Diagnostic.Create(
+        return DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.UnsupportedPropertyType,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             itemDescription);

@@ -636,7 +636,7 @@ public sealed partial class SchemaConfigGenerator
         SchemaObjectSpec objectSpec,
         int indentationLevel)
     {
-        for (var index = 0; index < objectSpec.Properties.Count; index++)
+        for (var index = 0; index < objectSpec.Properties.Length; index++)
         {
             var property = objectSpec.Properties[index];
             AppendPropertyDocumentation(builder, property, indentationLevel + 1);

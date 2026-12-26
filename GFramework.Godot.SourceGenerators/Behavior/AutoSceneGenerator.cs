@@ -83,6 +83,7 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
 
         return new AutoSceneModel(
             typeSymbol.Name,
+            typeSymbol.TypeParameters.Length,
             ns,
             GetTypeDeclarationKeyword(typeSymbol),
             GetTypeDeclarationName(typeSymbol),
@@ -203,9 +204,12 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
 
     private static string GetHintName(AutoSceneModel model)
     {
+        var typeSegment = model.TypeArity > 0
+            ? $"{model.TypeName}_{model.TypeArity.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            : model.TypeName;
         var prefix = model.NamespaceName is null
-            ? model.TypeName
-            : $"{model.NamespaceName}.{model.TypeName}";
+            ? typeSegment
+            : $"{model.NamespaceName}.{typeSegment}";
         return prefix.Replace('.', '_') + ".AutoScene.g.cs";
     }
 
@@ -308,6 +312,7 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
 
     private readonly record struct AutoSceneModel(
         string TypeName,
+        int TypeArity,
         string? NamespaceName,
         string DeclarationKeyword,
         string DeclarationName,
@@ -319,6 +324,7 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
         {
             return new AutoSceneModel(
                 string.Empty,
+                TypeArity: 0,
                 NamespaceName: null,
                 string.Empty,
                 string.Empty,

@@ -25,7 +25,7 @@ public sealed partial class SchemaConfigGenerator
         string displayPath,
         string schemaName,
         out string propertyName,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         propertyName = ToPascalCase(schemaName);
         if (SyntaxFacts.IsValidIdentifier(propertyName))
@@ -34,9 +34,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.InvalidGeneratedIdentifier,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             schemaName,
@@ -61,7 +61,7 @@ public sealed partial class SchemaConfigGenerator
         string schemaName,
         string propertyName,
         IDictionary<string, string> schemaKeyByGeneratedPropertyName,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         if (!schemaKeyByGeneratedPropertyName.TryGetValue(propertyName, out var existingSchemaName))
         {
@@ -70,9 +70,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.DuplicateGeneratedIdentifier,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             schemaName,
@@ -96,7 +96,7 @@ public sealed partial class SchemaConfigGenerator
         string schemaBaseName,
         out string entityName,
         out string rootClassName,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         entityName = ToPascalCase(schemaBaseName);
         rootClassName = $"{entityName}Config";
@@ -106,9 +106,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.InvalidGeneratedIdentifier,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             "<root>",
             schemaBaseName,
@@ -217,13 +217,13 @@ public sealed partial class SchemaConfigGenerator
     }
 
     /// <summary>
-    ///     为 AdditionalFiles 诊断创建文件位置。
+    ///     为 AdditionalFiles 诊断创建值相等文件位置。
     /// </summary>
     /// <param name="path">文件路径。</param>
-    /// <returns>指向文件开头的位置。</returns>
-    private static Location CreateFileLocation(string path)
+    /// <returns>指向文件开头的值相等位置。</returns>
+    private static LocationInfo CreateFileLocationInfo(string path)
     {
-        return Location.Create(
+        return new LocationInfo(
             path,
             TextSpan.FromBounds(0, 0),
             new LinePositionSpan(new LinePosition(0, 0), new LinePosition(0, 0)));
@@ -254,14 +254,14 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="displayPath">逻辑字段路径。</param>
     /// <param name="reason">具体失败原因。</param>
     /// <returns>稳定的查询索引诊断。</returns>
-    private static Diagnostic CreateInvalidLookupIndexDiagnostic(
+    private static DiagnosticInfo CreateInvalidLookupIndexDiagnostic(
         string filePath,
         string displayPath,
         string reason)
     {
-        return Diagnostic.Create(
+        return DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.InvalidLookupIndexMetadata,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             LookupIndexMetadataKey,
@@ -317,7 +317,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 顶层节点。</param>
     /// <param name="defaultRelativePath">默认配置目录。</param>
     /// <returns>最终使用的配置目录或诊断。</returns>
-    private static (string? Path, Diagnostic? Diagnostic) ResolveConfigRelativePath(
+    private static (string? Path, DiagnosticInfo? Diagnostic) ResolveConfigRelativePath(
         string filePath,
         JsonElement element,
         string defaultRelativePath)
@@ -331,9 +331,9 @@ public sealed partial class SchemaConfigGenerator
         {
             return (
                 null,
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConfigRelativePathMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     ConfigPathMetadataKey,
                     $"Expected a JSON string but found '{configPathElement.ValueKind}'."));
@@ -344,9 +344,9 @@ public sealed partial class SchemaConfigGenerator
         {
             return (
                 null,
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConfigRelativePathMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     ConfigPathMetadataKey,
                     "Path cannot be null, empty, or whitespace."));
@@ -357,9 +357,9 @@ public sealed partial class SchemaConfigGenerator
         {
             return (
                 null,
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConfigRelativePathMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     ConfigPathMetadataKey,
                     "Path must be relative and cannot contain '..' segments."));

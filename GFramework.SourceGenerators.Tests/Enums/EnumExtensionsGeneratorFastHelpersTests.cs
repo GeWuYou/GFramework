@@ -155,6 +155,54 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         Assert.That(result, Is.EqualTo("default,True,True,True,True,True,True,3"));
     }
 
+    /// <summary>
+    ///     验证不同命名空间下的同名枚举不会发生 HintName 冲突，且 <see langword="internal" /> 枚举生成匹配可见性的扩展类并零错误编译。
+    /// </summary>
+    [Test]
+    public void SameShortNameAcrossNamespacesAndInternalEnum_ShouldCompileWithoutCollisionOrAccessibilityError()
+    {
+        const string source = """
+            using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+            namespace SampleAlpha
+            {
+                [GenerateEnumExtensions]
+                public enum Status
+                {
+                    Ready,
+                }
+            }
+
+            namespace SampleBeta
+            {
+                [GenerateEnumExtensions]
+                internal enum Status
+                {
+                    Busy,
+                }
+            }
+
+            namespace SampleApp
+            {
+                using SampleAlpha;
+                using SampleBeta;
+
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        var a = SampleAlpha.Status.Ready.IsReady();
+                        var b = SampleBeta.Status.Busy.IsBusy();
+                        return $"{a},{b}";
+                    }
+                }
+            }
+            """;
+
+        var result = CompileAndRunProbe(source);
+        Assert.That(result, Is.EqualTo("True,True"));
+    }
+
     private static string CompileAndRunProbe(string source)
     {
         _ = CreateDriver(source, out var outputCompilation, out var generatorDiagnostics);
