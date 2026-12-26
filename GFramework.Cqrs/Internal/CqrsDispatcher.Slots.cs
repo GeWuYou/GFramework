@@ -368,10 +368,12 @@ internal sealed partial class CqrsDispatcher
             _requestSlots = [];
             _notificationSlots = [];
             _streamSlots = [];
+            _polymorphicRequestSlots.Clear();
+            _polymorphicStreamSlots.Clear();
+            _requestBehaviorPresenceCache.Clear();
+            _streamBehaviorPresenceCache.Clear();
+            Volatile.Write(ref _resolvedNotificationPublisher, null);
         }
-
-        _polymorphicRequestSlots.Clear();
-        _polymorphicStreamSlots.Clear();
     }
 
     private static CancellationToken ResolveCanceledToken(
@@ -583,7 +585,8 @@ internal sealed partial class CqrsDispatcher
         }
 
         var handlerType = typeof(INotificationHandler<TNotification>);
-        if (!registry.CanCacheEnumerableService(handlerType, typeof(INotificationHandler<>), registry.DispatcherLifetime))
+        if (!registry.CanCacheEnumerableService(handlerType, typeof(INotificationHandler<>), registry.DispatcherLifetime) ||
+            !CanCacheNotificationPublisher())
         {
             entry = null;
             return false;
@@ -1014,7 +1017,7 @@ internal sealed partial class CqrsDispatcher
         }
 
         var slot = new ResolvedRequestSlot<TResponse>(binding, hasBehaviorRegistration, cachedInvoker);
-        _polymorphicRequestSlots.TryAdd(key, slot);
+        StorePolymorphicSlot(_polymorphicRequestSlots, key, slot);
         return slot;
     }
 
@@ -1088,7 +1091,7 @@ internal sealed partial class CqrsDispatcher
         }
 
         var slot = new ResolvedStreamSlot<TResponse>(binding, hasBehaviorRegistration, cachedInvoker);
-        _polymorphicStreamSlots.TryAdd(key, slot);
+        StorePolymorphicSlot(_polymorphicStreamSlots, key, slot);
         return slot;
     }
 
@@ -1230,6 +1233,29 @@ internal sealed partial class CqrsDispatcher
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     在未释放前提下向多态槽位缓存插入条目，确保与 <see cref="Dispose" /> 并发时不会残留已释放实例引用。
+    /// </summary>
+    /// <param name="target">目标多态槽位字典。</param>
+    /// <param name="key">请求与响应类型组合键。</param>
+    /// <param name="slot">要缓存的槽位实例。</param>
+    private void StorePolymorphicSlot(
+        ConcurrentDictionary<MessageTypePair, object> target,
+        MessageTypePair key,
+        object slot)
+    {
+        if (_disposed)
+            return;
+
+        lock (_slotSync)
+        {
+            if (_disposed)
+                return;
+
+            target.TryAdd(key, slot);
+        }
     }
 
     private void StoreSlot(ref object?[] slots, int slotId, object value)

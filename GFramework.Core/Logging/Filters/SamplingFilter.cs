@@ -133,8 +133,8 @@ public sealed class SamplingFilter : ILogFilter
 
                 _count++;
 
-                // 每 N 条保留 1 条
-                return _count % sampleRate == 1;
+                // 每 N 条保留 1 条（当 sampleRate == 1 时保留全部日志）
+                return (_count - 1) % sampleRate == 0;
             }
         }
 

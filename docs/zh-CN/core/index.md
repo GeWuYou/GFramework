@@ -101,6 +101,7 @@ flowchart TD
 | 可复用对象生命周期池 | [对象池](./pool.md) | `IObjectPoolSystem`、`IPoolableObject` |
 | 多表格式化文本本地化 | [游戏文本本地化](./localization.md) | `ILocalizationService`、`ITableLocalizationService`、`ILocalizationTable` |
 | 标准结构化日志接入 | [应用日志](./logging.md) | `ILogger<T>`、`ILoggerFactory`、`LoggerProperties` |
+| 运行时帧性能监控与诊断包导出 | [运行时性能监控与诊断包导出](./runtime-performance.md) | `IRuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`ZipDiagnosticBundleWriter`、`GodotDiagnosticsCoordinator` |
 | 应用配置加载 | [应用配置](./configuration.md) | 配置工具 |
 | 宿主与运行环境信息 | [宿主环境](./environment.md) | 环境工具 |
 

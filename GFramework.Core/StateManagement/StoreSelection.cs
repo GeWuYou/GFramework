@@ -123,6 +123,7 @@ public sealed class StoreSelection<TState, TSelected>(
 
     /// <summary>
     ///     注册选择结果变化监听器，并立即回放当前值。
+    ///     在同步锁内原子读取当前值并登记挂起订阅，随后按序排空并发更新再切换为正式订阅，防止漏报或乱序回放。
     /// </summary>
     /// <param name="action">选择结果变化时的回调。</param>
     /// <returns>用于取消订阅的句柄。</returns>
@@ -135,12 +136,11 @@ public sealed class StoreSelection<TState, TSelected>(
         {
             IsActive = false,
         };
-        var currentValue = Value;
-        TSelected? pendingValue = default;
-        var hasPendingValue = false;
+        TSelected currentValue;
 
         lock (_lock)
         {
+            currentValue = Value;
             if (_listeners.Count == 0)
             {
                 _currentValue = currentValue;
@@ -160,26 +160,45 @@ public sealed class StoreSelection<TState, TSelected>(
             throw;
         }
 
-        lock (_lock)
-        {
-            if (!subscription.IsSubscribed)
-            {
-                return new Subscription(() => { });
-            }
+        return DrainPendingAndActivate(subscription, action, currentValue);
+    }
 
-            subscription.IsActive = true;
-            if (subscription.HasPendingValue)
+    private Subscription DrainPendingAndActivate(
+        SelectionListenerSubscription subscription,
+        Action<TSelected> action,
+        TSelected initialValue)
+    {
+        var lastDelivered = initialValue;
+
+        // 保持非激活状态直到所有并发更新按序排空，随后在同一锁内原子切换为正式订阅，防止较早的重放值晚于新实时通知到达。
+        while (true)
+        {
+            TSelected pendingValue;
+            lock (_lock)
             {
+                if (!subscription.IsSubscribed)
+                {
+                    return new Subscription(() => { });
+                }
+
+                if (!subscription.HasPendingValue)
+                {
+                    subscription.IsActive = true;
+                    break;
+                }
+
                 pendingValue = subscription.PendingValue;
-                hasPendingValue = true;
                 subscription.PendingValue = default!;
                 subscription.HasPendingValue = false;
             }
-        }
 
-        if (hasPendingValue)
-        {
-            ReplayPendingValueOrUnregister(subscription, action, pendingValue!);
+            if (_comparer.Equals(lastDelivered, pendingValue))
+            {
+                continue;
+            }
+
+            ReplayPendingValueOrUnregister(subscription, action, pendingValue);
+            lastDelivered = pendingValue;
         }
 
         return new Subscription(() => UnRegister(subscription));
@@ -276,7 +295,7 @@ public sealed class StoreSelection<TState, TSelected>(
     {
         var subscription = _store.Subscribe(OnStoreChanged);
         Action<TSelected>[] listenersSnapshot = [];
-        var latestValue = Value;
+        TSelected latestValue = default!;
         var shouldNotify = false;
 
         lock (_lock)
@@ -296,6 +315,7 @@ public sealed class StoreSelection<TState, TSelected>(
             }
 
             _storeSubscription = subscription;
+            latestValue = Value;
             if (!_comparer.Equals(_currentValue, latestValue))
             {
                 _currentValue = latestValue;

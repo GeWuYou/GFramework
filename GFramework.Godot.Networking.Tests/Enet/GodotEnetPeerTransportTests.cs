@@ -11,6 +11,7 @@ using GFramework.Godot.Networking.Enet;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
 using NUnit.Framework;
+using System.Globalization;
 
 namespace GFramework.Godot.Networking.Tests.Enet;
 
@@ -423,6 +424,48 @@ public sealed class GodotEnetPeerTransportTests
 
         transport.Poll();
         Assert.That(received, Is.EqualTo(["pkt-1", "pkt-2", "pkt-3"]));
+    }
+
+    /// <summary>
+    ///     验证默认配置在单次 <see cref="GodotEnetPeerTransport{TEnvelope}.Poll" /> 中最多排空 256 条报文，
+    ///     同时显式配置 <c>MaxPacketsPerPoll = 0</c> 仍可在单次轮询中全部排空。
+    /// </summary>
+    [Test]
+    public void DefaultMaxPacketsPerPollCapsAt256WhileExplicitZeroDrainsAll()
+    {
+        var boundedBackend = new FakeGodotEnetPeerBackend();
+        using var boundedTransport = new GodotEnetPeerTransport<string>(CreateCodec(), () => boundedBackend);
+        var boundedReceived = new List<string>();
+        boundedTransport.MessageReceived += (_, e) => boundedReceived.Add(e.Envelope);
+
+        Assert.That(boundedTransport.StartHost(7788, maxClients: 2), Is.EqualTo(Error.Ok));
+        for (var i = 0; i < 300; i++)
+        {
+            boundedBackend.EnqueueIncoming(2, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"p-{i}")));
+        }
+
+        boundedTransport.Poll();
+        Assert.That(boundedReceived, Has.Count.EqualTo(256));
+
+        boundedTransport.Poll();
+        Assert.That(boundedReceived, Has.Count.EqualTo(300));
+
+        var unlimitedBackend = new FakeGodotEnetPeerBackend();
+        using var unlimitedTransport = new GodotEnetPeerTransport<string>(
+            CreateCodec(),
+            () => unlimitedBackend,
+            new GodotEnetTransportOptions { MaxPacketsPerPoll = 0 });
+        var unlimitedReceived = new List<string>();
+        unlimitedTransport.MessageReceived += (_, e) => unlimitedReceived.Add(e.Envelope);
+
+        Assert.That(unlimitedTransport.StartHost(7789, maxClients: 2), Is.EqualTo(Error.Ok));
+        for (var i = 0; i < 300; i++)
+        {
+            unlimitedBackend.EnqueueIncoming(2, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"u-{i}")));
+        }
+
+        unlimitedTransport.Poll();
+        Assert.That(unlimitedReceived, Has.Count.EqualTo(300));
     }
 
     private sealed class FakeGodotEnetPeerBackend : IGodotEnetPeerBackend

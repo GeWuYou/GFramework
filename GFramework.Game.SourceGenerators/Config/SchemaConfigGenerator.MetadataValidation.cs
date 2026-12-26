@@ -83,7 +83,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateStringFormatMetadata(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         string schemaType,
         out DiagnosticInfo? diagnostic)
     {
@@ -104,7 +104,7 @@ public sealed partial class SchemaConfigGenerator
             return false;
         }
 
-        if (formatElement.ValueKind != JsonValueKind.String)
+        if (formatElement.ValueKind != SimpleJsonValueKind.String)
         {
             diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidStringFormatMetadata,
@@ -143,7 +143,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateStringFormatMetadataRecursively(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
@@ -181,7 +181,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateUnsupportedCombinatorKeywordsRecursively(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
@@ -216,7 +216,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateUnsupportedOpenObjectKeywordsRecursively(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
@@ -250,7 +250,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateUnsupportedArrayShapeKeywordsRecursively(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
@@ -281,7 +281,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateUnsupportedCombinatorKeywords(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
@@ -311,7 +311,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateUnsupportedOpenObjectKeywords(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
@@ -341,7 +341,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateUnsupportedArrayShapeKeywords(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
@@ -365,7 +365,7 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">当前 schema 节点。</param>
     /// <returns>命中的关键字名称；未声明时返回空。</returns>
-    private static string? TryGetUnsupportedCombinatorKeywordName(JsonElement element)
+    private static string? TryGetUnsupportedCombinatorKeywordName(SimpleJsonElement element)
     {
         return element.TryGetProperty("oneOf", out _) ? "oneOf" :
             element.TryGetProperty("anyOf", out _) ? "anyOf" :
@@ -377,10 +377,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">当前 schema 节点。</param>
     /// <returns>命中的关键字名称；未声明时返回空。</returns>
-    private static string? TryGetUnsupportedOpenObjectKeywordName(JsonElement element)
+    private static string? TryGetUnsupportedOpenObjectKeywordName(SimpleJsonElement element)
     {
         if (element.TryGetProperty("additionalProperties", out var additionalPropertiesElement) &&
-            additionalPropertiesElement.ValueKind != JsonValueKind.False)
+            additionalPropertiesElement.ValueKind != SimpleJsonValueKind.False)
         {
             return "additionalProperties";
         }
@@ -396,7 +396,7 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">当前 schema 节点。</param>
     /// <returns>命中的关键字名称；未声明时返回空。</returns>
-    private static string? TryGetUnsupportedArrayShapeKeywordName(JsonElement element)
+    private static string? TryGetUnsupportedArrayShapeKeywordName(SimpleJsonElement element)
     {
         return element.TryGetProperty("prefixItems", out _) ? "prefixItems" :
             element.TryGetProperty("additionalItems", out _) ? "additionalItems" :
@@ -420,19 +420,19 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseSchemaRecursively(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
-        if (element.ValueKind != JsonValueKind.Object)
+        if (element.ValueKind != SimpleJsonValueKind.Object)
         {
             return true;
         }
 
         var schemaType = string.Empty;
         if (element.TryGetProperty("type", out var typeElement) &&
-            typeElement.ValueKind == JsonValueKind.String)
+            typeElement.ValueKind == SimpleJsonValueKind.String)
         {
             schemaType = typeElement.GetString() ?? string.Empty;
         }
@@ -471,8 +471,8 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseObjectChildren(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         if (!TryTraverseObjectProperties(filePath, displayPath, element, nodeValidator, out diagnostic))
@@ -501,13 +501,13 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseObjectProperties(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("properties", out var propertiesElement) ||
-            propertiesElement.ValueKind != JsonValueKind.Object)
+            propertiesElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return true;
         }
@@ -540,20 +540,20 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseDependentSchemas(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("dependentSchemas", out var dependentSchemasElement) ||
-            dependentSchemasElement.ValueKind != JsonValueKind.Object)
+            dependentSchemasElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return true;
         }
 
         foreach (var dependentSchema in dependentSchemasElement.EnumerateObject())
         {
-            if (dependentSchema.Value.ValueKind != JsonValueKind.Object)
+            if (dependentSchema.Value.ValueKind != SimpleJsonValueKind.Object)
             {
                 continue;
             }
@@ -584,13 +584,13 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseAllOfEntries(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("allOf", out var allOfElement) ||
-            allOfElement.ValueKind != JsonValueKind.Array)
+            allOfElement.ValueKind != SimpleJsonValueKind.Array)
         {
             return true;
         }
@@ -598,7 +598,7 @@ public sealed partial class SchemaConfigGenerator
         var allOfIndex = 0;
         foreach (var allOfSchema in allOfElement.EnumerateArray())
         {
-            if (allOfSchema.ValueKind != JsonValueKind.Object)
+            if (allOfSchema.ValueKind != SimpleJsonValueKind.Object)
             {
                 allOfIndex++;
                 continue;
@@ -632,8 +632,8 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseObjectSchemaBranches(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSingleSchemaProperty(
@@ -672,14 +672,14 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseSingleSchemaProperty(
         string filePath,
         string childDisplayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         string propertyName,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         return !element.TryGetProperty(propertyName, out var childElement) ||
-            childElement.ValueKind != JsonValueKind.Object ||
+            childElement.ValueKind != SimpleJsonValueKind.Object ||
             TryTraverseSchemaRecursively(filePath, childDisplayPath, childElement, nodeValidator, out diagnostic);
     }
 
@@ -695,8 +695,8 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryTraverseArrayChildren(
         string filePath,
         string displayPath,
-        JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        SimpleJsonElement element,
+        Func<string, string, SimpleJsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSingleSchemaProperty(filePath, $"{displayPath}[]", element, "items", nodeValidator, out diagnostic) &&

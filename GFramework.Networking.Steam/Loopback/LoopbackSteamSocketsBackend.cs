@@ -243,6 +243,12 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
     /// <inheritdoc />
     public void ReceiveMessages(uint connection, Action<byte[]> onPayload)
     {
+        ReceiveMessages(connection, maxMessages: 0, onPayload);
+    }
+
+    /// <inheritdoc />
+    public void ReceiveMessages(uint connection, int maxMessages, Action<byte[]> onPayload)
+    {
         ArgumentNullException.ThrowIfNull(onPayload);
         if (connection == 0)
         {
@@ -259,10 +265,18 @@ public sealed class LoopbackSteamSocketsBackend : ISteamSocketsBackend
             return;
         }
 
-        while (queue.Count > 0)
+        var remaining = maxMessages > 0 ? maxMessages : int.MaxValue;
+        while (remaining > 0 && queue.Count > 0)
         {
+            remaining--;
             onPayload(queue.Dequeue());
         }
+    }
+
+    /// <inheritdoc />
+    public void ReceiveAllPendingMessages(uint connection, Action<byte[]> onPayload)
+    {
+        ReceiveMessages(connection, maxMessages: 0, onPayload);
     }
 
     /// <inheritdoc />

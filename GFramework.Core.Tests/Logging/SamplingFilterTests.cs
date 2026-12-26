@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using GFramework.Core.Abstractions.Logging;
 using GFramework.Core.Logging.Filters;
 using GFramework.Core.Tests.Time;
@@ -36,6 +37,32 @@ Properties: null
         Assert.That(filter.ShouldLog(entry), Is.True); // 4th
         Assert.That(filter.ShouldLog(entry), Is.False); // 5th
         Assert.That(filter.ShouldLog(entry), Is.False); // 6th
+        Assert.That(filter.ShouldLog(entry), Is.True); // 7th
+    }
+
+    /// <summary>
+    ///     验证采样率为 1 时应放行 100% 日志条目，而不是因为取模恒为 0 而全部丢弃。
+    /// </summary>
+    [Test]
+    public void SamplingFilter_WithSampleRateOne_Should_Accept_All_Logs()
+    {
+        var timeProvider = new FakeTimeProvider();
+        var filter = new SamplingFilter(sampleRate: 1, timeWindow: TimeSpan.FromMinutes(1), timeProvider: timeProvider);
+        var entry = new LogEntry(
+            timeProvider.UtcNow,
+            LogLevel.Information,
+            "TestLogger",
+            "Test message",
+            Exception: null,
+            Properties: null);
+
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.That(
+                filter.ShouldLog(entry),
+                Is.True,
+                string.Create(CultureInfo.InvariantCulture, $"sampleRate == 1 时第 {i + 1} 条日志应通过"));
+        }
     }
 
     [Test]

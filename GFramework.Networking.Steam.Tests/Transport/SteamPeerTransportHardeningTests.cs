@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
@@ -213,43 +214,214 @@ public sealed class SteamPeerTransportHardeningTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="SteamPeerTransportOptions" /> 默认启用有界单帧轮询与延迟队列上限，并校验非法边界。
+    /// </summary>
+    [Test]
+    public void OptionsDefaults_ShouldEnableBoundedPollAndDeferredQueueLimits()
+    {
+        var defaults = new SteamPeerTransportOptions();
+        Assert.Multiple(() =>
+        {
+            Assert.That(defaults.MaxPacketsPerPoll, Is.EqualTo(256));
+            Assert.That(defaults.MaxDeferredInboundPacketsPerPeer, Is.EqualTo(512));
+        });
+
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new MinimalSocketsBackend();
+
+        Assert.DoesNotThrow(() =>
+        {
+            using var unlimited = new SteamPeerTransport<string>(
+                codec,
+                backend,
+                new SteamPeerTransportOptions { MaxPacketsPerPoll = 0 });
+        });
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(
+                codec,
+                backend,
+                new SteamPeerTransportOptions { MaxDeferredInboundPacketsPerPeer = 0 }));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            _ = new SteamPeerTransport<string>(
+                codec,
+                backend,
+                new SteamPeerTransportOptions { MaxDeferredInboundPacketsPerPeer = -5 }));
+    }
+
+    /// <summary>
+    ///     验证主机侧单个对等体延迟入站队列超过 <see cref="SteamPeerTransportOptions.MaxDeferredInboundPacketsPerPeer" /> 时，
+    ///     立即以 <c>1005 / inbound_queue_overflow</c> 断开该洪泛对等体且不影响同房其他对等体。
+    /// </summary>
+    [Test]
+    public void Host_DeferredInboundOverflow_ShouldDisconnectFloodingPeerWithDiagnosticsAndIsolateOthers()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new MinimalSocketsBackend();
+        using var host = new SteamPeerTransport<string>(
+            codec,
+            backend,
+            new SteamPeerTransportOptions
+            {
+                MaxPacketsPerPoll = 2,
+                MaxDeferredInboundPacketsPerPeer = 3,
+            });
+
+        var disconnected = new List<PeerDisconnectedEventArgs>();
+        var received = new List<(int PeerId, string Payload)>();
+        host.PeerDisconnected += (_, e) => disconnected.Add(e);
+        host.MessageReceived += (_, e) => received.Add((e.SenderPeerId, e.Envelope));
+
+        Assert.That(host.StartHost(76561198000000911UL, maxClients: 2), Is.True);
+        backend.Events.Enqueue(new SteamSocketEvent(10u, 1u, 76561198000000912UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.Events.Enqueue(new SteamSocketEvent(10u, 1u, 76561198000000912UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        backend.Events.Enqueue(new SteamSocketEvent(11u, 1u, 76561198000000913UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        backend.Events.Enqueue(new SteamSocketEvent(11u, 1u, 76561198000000913UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        // 连接 10 连续涌入 7 条报文：最多派发 2 条 + 暂存 3 条，第 6 条触发溢出断连。
+        for (var i = 0; i < 7; i++)
+        {
+            backend.EnqueueInbound(10u, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"flood-{i}")));
+        }
+
+        backend.EnqueueInbound(11u, Encoding.UTF8.GetBytes("healthy-peer"));
+
+        host.Poll();
+        host.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(disconnected, Has.Count.EqualTo(1));
+            Assert.That(disconnected[0].PeerId, Is.EqualTo(2));
+            Assert.That(disconnected[0].TransportErrorCode, Is.EqualTo(1005));
+            Assert.That(disconnected[0].DiagnosticReason, Is.EqualTo("inbound_queue_overflow"));
+            Assert.That(backend.ClosedConnections, Does.Contain((10u, 1005, "inbound_queue_overflow")));
+            Assert.That(host.ConnectedPeers, Is.EqualTo((int[])[3]));
+            Assert.That(received, Does.Contain((3, "healthy-peer")));
+        });
+    }
+
+    /// <summary>
+    ///     验证客机侧延迟入站队列溢出时主动关闭连接并携带 <c>1005 / inbound_queue_overflow</c> 诊断信息。
+    /// </summary>
+    [Test]
+    public void Client_DeferredInboundOverflow_ShouldDisconnectWithDiagnostics()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new MinimalSocketsBackend();
+        using var client = new SteamPeerTransport<string>(
+            codec,
+            backend,
+            new SteamPeerTransportOptions
+            {
+                MaxPacketsPerPoll = 1,
+                MaxDeferredInboundPacketsPerPeer = 2,
+            });
+
+        TransportDisconnectedEventArgs? disconnected = null;
+        client.Disconnected += (_, e) => disconnected = e;
+
+        Assert.That(client.JoinHost(76561198000000921UL), Is.True);
+        backend.Events.Enqueue(new SteamSocketEvent(2u, 0u, 76561198000000921UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        client.Poll();
+
+        // 1 条立即派发 + 2 条暂存，第 4 条触发溢出。
+        for (var i = 0; i < 5; i++)
+        {
+            backend.EnqueueInbound(2u, Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"host-flood-{i}")));
+        }
+
+        client.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(disconnected, Is.Not.Null);
+            Assert.That(disconnected!.Reason, Is.EqualTo(PeerDisconnectReason.HostDisconnected));
+            Assert.That(disconnected.TransportErrorCode, Is.EqualTo(1005));
+            Assert.That(disconnected.DiagnosticReason, Is.EqualTo("inbound_queue_overflow"));
+            Assert.That(backend.ClosedConnections, Does.Contain((2u, 1005, "inbound_queue_overflow")));
+            Assert.That(client.IsConnected, Is.False);
+            Assert.That(client.IsActive, Is.False);
+        });
+    }
+
     private sealed class MinimalSocketsBackend : ISteamSocketsBackend
     {
+        /// <summary>获取待排空的模拟套接字事件队列。</summary>
         public Queue<SteamSocketEvent> Events
         {
             get;
         } = new();
 
+        /// <summary>获取通用模拟入站报文队列。</summary>
         public Queue<(uint Conn, byte[] Payload)> Inbound
         {
             get;
         } = new();
 
+        private readonly Dictionary<uint, Queue<byte[]>> _inboundByConnection = [];
+
+        /// <summary>获取已尝试发送消息的连接句柄列表。</summary>
         public List<uint> SentConnections
         {
             get;
         } = [];
 
+        /// <summary>获取已关闭连接及原因记录列表。</summary>
+        public List<(uint Connection, int ReasonCode, string DebugReason)> ClosedConnections
+        {
+            get;
+        } = [];
+
+        /// <summary>向指定连接的专属模拟队列入队一条入站报文。</summary>
+        public void EnqueueInbound(uint connection, byte[] payload)
+        {
+            if (!_inboundByConnection.TryGetValue(connection, out var queue))
+            {
+                queue = new Queue<byte[]>();
+                _inboundByConnection[connection] = queue;
+            }
+
+            queue.Enqueue(payload);
+        }
+
+        /// <inheritdoc />
         public void ConfigureSocketOptions(SteamSocketConfigOptions options)
         {
         }
 
+        /// <inheritdoc />
         public uint CreateListenSocket(int virtualPort) => 1;
 
+        /// <inheritdoc />
         public void CloseListenSocket(uint listenSocketHandle)
         {
         }
 
+        /// <inheritdoc />
         public uint Connect(ulong hostSteamId, int virtualPort) => 2;
 
+        /// <inheritdoc />
         public bool AcceptConnection(uint connectionHandle) => true;
 
+        /// <inheritdoc />
         public void CloseConnection(uint connectionHandle, int reasonCode, string debugReason, bool enableLinger)
         {
+            ClosedConnections.Add((connectionHandle, reasonCode, debugReason));
         }
 
+        /// <inheritdoc />
         public bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable) => true;
 
+        /// <inheritdoc />
         public bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? error)
         {
             SentConnections.Add(connection);
@@ -257,18 +429,29 @@ public sealed class SteamPeerTransportHardeningTests
             return true;
         }
 
+        /// <inheritdoc />
         public void FlushMessages(uint connectionHandle)
         {
         }
 
+        /// <inheritdoc />
         public void ReceiveMessages(uint connectionHandle, Action<byte[]> onPayload)
         {
             while (Inbound.Count > 0 && Inbound.Peek().Conn == connectionHandle)
             {
                 onPayload(Inbound.Dequeue().Payload);
             }
+
+            if (_inboundByConnection.TryGetValue(connectionHandle, out var queue))
+            {
+                while (queue.Count > 0)
+                {
+                    onPayload(queue.Dequeue());
+                }
+            }
         }
 
+        /// <inheritdoc />
         public void DrainEvents(Action<SteamSocketEvent> onEvent)
         {
             while (Events.Count > 0)
@@ -277,12 +460,14 @@ public sealed class SteamPeerTransportHardeningTests
             }
         }
 
+        /// <inheritdoc />
         public bool TryGetConnectionDiagnostics(uint connectionHandle, out SteamConnectionDiagnostics diagnostics)
         {
             diagnostics = default;
             return false;
         }
 
+        /// <inheritdoc />
         public void Dispose()
         {
         }

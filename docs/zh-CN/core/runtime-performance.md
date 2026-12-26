@@ -37,21 +37,29 @@ services.AddRuntimePerformanceMonitor(options =>
 services.AddDiagnosticBundleWriter();
 ```
 
-如需跨运行会话记录崩溃与异常退出状态，可在启动阶段初始化 `DiagnosticSessionJournal`：
+如需跨运行会话记录崩溃与异常退出状态，请在应用宿主根节点持有 `DiagnosticSessionJournal` 贯穿整个进程生命周期，并在异常与正常退出回调中分别记录：
 
 ```csharp
-using var journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
-var previousUnclean = journal.StartSession(appVersion);
+// 在应用/宿主根节点上持有 _journal，直到进程退出再释放活动会话锁：
+_journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
+var previousUnclean = _journal.StartSession(appVersion);
 if (previousUnclean is not null)
 {
     // 上一次运行未正常退出，可提示用户导出诊断包或自动归档。
 }
 
-// 发生未处理异常时线程安全写入脱敏崩溃报告（永不抛出异常）：
-journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
+// 在未处理异常回调中线程安全写入脱敏崩溃报告（永不抛出异常）：
+void OnUnhandledException(Exception exception)
+{
+    _journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
+}
 
-// 正常退出前标记会话已干净结束（Dispose 会释放活动会话锁）：
-journal.MarkCleanShutdown();
+// 在正常退出回调中标记干净关闭并释放锁：
+void OnApplicationExiting()
+{
+    _journal.MarkCleanShutdown();
+    _journal.Dispose();
+}
 ```
 
 在游戏主循环中记录帧耗时与可选阶段作用域：

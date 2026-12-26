@@ -56,7 +56,11 @@ public sealed partial class SteamworksPlatform
             callResult.Set(SteamMatchmaking.CreateLobby(MapLobbyType(visibility), clampedMembers));
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.LobbyOperationTimeout);
-            return await completion.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            // 保留调用方同步上下文，使超时取消与 CallResult 释放优先在 Steam 主线程恢复执行。
+#pragma warning disable MA0004
+            return await completion.Task.WaitAsync(timeoutCts.Token);
+#pragma warning restore MA0004
         }
         catch (OperationCanceledException)
         {
@@ -102,7 +106,11 @@ public sealed partial class SteamworksPlatform
             callResult.Set(SteamMatchmaking.JoinLobby(new CSteamID(lobbyId)));
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.LobbyOperationTimeout);
-            return await completion.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            // 保留调用方同步上下文，使超时取消与 CallResult 释放优先在 Steam 主线程恢复执行。
+#pragma warning disable MA0004
+            return await completion.Task.WaitAsync(timeoutCts.Token);
+#pragma warning restore MA0004
         }
         catch (OperationCanceledException)
         {
@@ -148,7 +156,10 @@ public sealed partial class SteamworksPlatform
                 return new SteamLobbyListResult(Success: false, [], StatusNotice);
             }
 
-            return await ExecutePublicLobbyQueryAsync(resolvedQuery, timeoutCts.Token).ConfigureAwait(false);
+            // 保留调用方同步上下文，确保内部查询超时清理与 CallResult 释放不主动切离主线程。
+#pragma warning disable MA0004
+            return await ExecutePublicLobbyQueryAsync(resolvedQuery, timeoutCts.Token);
+#pragma warning restore MA0004
         }
         catch (OperationCanceledException)
         {
@@ -180,11 +191,15 @@ public sealed partial class SteamworksPlatform
         {
             SteamworksPlatform.ApplyLobbyQueryFilters(resolvedQuery);
             callResult.Set(SteamMatchmaking.RequestLobbyList());
-            return await completion.Task.WaitAsync(timeoutToken).ConfigureAwait(false);
+
+            // 保留调用方同步上下文，并在无同步上下文时由 CancelCallResult / ReleaseCallResult 封送回主线程。
+#pragma warning disable MA0004
+            return await completion.Task.WaitAsync(timeoutToken);
+#pragma warning restore MA0004
         }
         catch
         {
-            callResult.Cancel();
+            CancelCallResult(callResult);
             throw;
         }
         finally
@@ -418,20 +433,36 @@ public sealed partial class SteamworksPlatform
     private void CancelTimedOutLobbyOperation<TCallResult>(LobbyOperationToken operationToken, CallResult<TCallResult> callResult)
         where TCallResult : struct
     {
+        var shouldRestoreRichPresence = false;
         var ownedLateLobbyId = _lobbyOwnership.CancelOperation(
             operationToken,
-            () =>
-            {
-                if (IsAvailable)
-                {
-                    RestoreRichPresenceWithoutLobby();
-                }
-            });
-        callResult.Cancel();
-        if (ownedLateLobbyId != 0 && IsAvailable)
+            () => shouldRestoreRichPresence = true);
+        CancelCallResult(callResult);
+
+        if (ownedLateLobbyId == 0 && !shouldRestoreRichPresence)
         {
-            SteamMatchmaking.LeaveLobby(new CSteamID(ownedLateLobbyId));
+            return;
         }
+
+        // 无同步上下文环境下超时可能恢复在线程池上，所有原生退房与 Rich Presence 恢复必须封送回 Steam 主线程。
+        _mainThreadDispatcher.InvokeOrEnqueue(() =>
+        {
+            if (!IsAvailable)
+            {
+                return;
+            }
+
+            if (ownedLateLobbyId != 0)
+            {
+                SteamMatchmaking.LeaveLobby(new CSteamID(ownedLateLobbyId));
+            }
+
+            // 仅在仍无新活跃大厅时恢复 Rich Presence，防止延迟清理误清空并发加入的新大厅 connect 字段。
+            if (shouldRestoreRichPresence && ActiveLobbyId == 0)
+            {
+                RestoreRichPresenceWithoutLobby();
+            }
+        });
     }
 
     private static void SetLobbyConnectRichPresence(ulong lobbyId)

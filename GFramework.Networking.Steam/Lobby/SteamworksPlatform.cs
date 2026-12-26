@@ -21,10 +21,12 @@ namespace GFramework.Networking.Steam.Lobby;
 public sealed partial class SteamworksPlatform : ISteamPlatform
 {
     private readonly SteamPlatformOptions _options;
+    private readonly Action _shutdownSteamApi;
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
     private readonly ConcurrentDictionary<IDisposable, byte> _activeCallResults = new();
     private readonly SemaphoreSlim _lobbyListGate = new(1, 1);
     private readonly LobbyOwnershipCoordinator _lobbyOwnership = new();
+    private readonly SteamMainThreadDispatcher _mainThreadDispatcher = new();
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
@@ -39,9 +41,20 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     /// </summary>
     /// <param name="options">可选平台配置项。</param>
     public SteamworksPlatform(SteamPlatformOptions? options = null)
+        : this(options, static () => SteamAPI.Shutdown())
+    {
+    }
+
+    /// <summary>
+    ///     使用可替换的原生关闭委托创建平台实例，供纯内存单元测试验证关闭顺序与后端失效语义。
+    /// </summary>
+    /// <param name="options">可选平台配置项。</param>
+    /// <param name="shutdownSteamApi">在资源清理完成后调用的底层关闭动作。</param>
+    internal SteamworksPlatform(SteamPlatformOptions? options, Action shutdownSteamApi)
     {
         _options = options ?? new SteamPlatformOptions();
         SteamPlatformOptions.Validate(_options);
+        _shutdownSteamApi = shutdownSteamApi ?? throw new ArgumentNullException(nameof(shutdownSteamApi));
         StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
     }
 
@@ -122,6 +135,8 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             _connectionStatusChangedCallback = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(OnConnectionStatusChanged);
             _overlayActivatedCallback = Callback<GameOverlayActivated_t>.Create(OnGameOverlayActivated);
 
+            // 绑定初始化所在主线程，确保后续异步大厅超时/释放清理始终回到主线程执行原生 Steamworks 调用。
+            _mainThreadDispatcher.BindCurrentThread();
             _initialized = true;
             InitFailureKind = SteamInitFailureKind.None;
             InitFailureDetail = string.Empty;
@@ -152,6 +167,8 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             return;
         }
 
+        // 先在主线程排空可能由后台超时恢复入队的原生清理动作，再泵取新的 Steamworks 回调。
+        DrainMainThreadActions();
         SteamAPI.RunCallbacks();
     }
 
@@ -372,12 +389,13 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             throw new InvalidOperationException("Steamworks is not initialized.");
         }
 
-        var backend = new SteamworksSocketsBackend(OnBackendDisposed);
+        var resolvedOptions = options ?? _options.TransportOptions;
+        var backend = CreateSocketsBackend(resolvedOptions);
         _activeBackends.Add(backend);
         var transport = new SteamPeerTransport<TEnvelope>(
             codec,
             backend,
-            options ?? _options.TransportOptions,
+            resolvedOptions,
             () => LeaveLobby(lobbyId));
         if (!transport.StartHost(LocalSteamId, maxClients))
         {
@@ -401,12 +419,13 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             throw new InvalidOperationException("Steamworks is not initialized.");
         }
 
-        var backend = new SteamworksSocketsBackend(OnBackendDisposed);
+        var resolvedOptions = options ?? _options.TransportOptions;
+        var backend = CreateSocketsBackend(resolvedOptions);
         _activeBackends.Add(backend);
         var transport = new SteamPeerTransport<TEnvelope>(
             codec,
             backend,
-            options ?? _options.TransportOptions,
+            resolvedOptions,
             () => LeaveLobby(lobbyId));
         if (!transport.JoinHost(hostSteamId))
         {
@@ -426,12 +445,14 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         }
 
         LeaveCurrentLobby();
+        DrainMainThreadActions();
+        DisposeActiveBackends();
         DisposePendingCallsAndCallbacks();
-        _activeBackends.Clear();
         _initialized = false;
+        _mainThreadDispatcher.Reset();
         try
         {
-            SteamAPI.Shutdown();
+            _shutdownSteamApi();
         }
         catch (Exception ex)
         {
@@ -465,17 +486,95 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _options.Log?.Invoke(message);
     }
 
-    private void TrackCallResult(IDisposable callResult)
+    /// <summary>
+    ///     获取当前仍在追踪中的活跃原生套接字后端数量（供单元测试验证关闭清理契约）。
+    /// </summary>
+    internal int ActiveBackendCount => _activeBackends.Count;
+
+    /// <summary>
+    ///     获取当前等待主线程排空的原生清理动作数量（供单元测试验证线程亲和性调度）。
+    /// </summary>
+    internal int PendingMainThreadActionCount => _mainThreadDispatcher.PendingActionCount;
+
+    /// <summary>
+    ///     在无需原生 Steam 客户端的单元测试中将平台标记为已初始化并绑定当前线程为主线程。
+    /// </summary>
+    /// <param name="activeBackend">可选注册到活跃列表中的套接字后端实例。</param>
+    internal void MarkInitializedForTesting(SteamworksSocketsBackend? activeBackend = null)
+    {
+        _mainThreadDispatcher.BindCurrentThread();
+        _initialized = true;
+        if (activeBackend is not null)
+        {
+            _activeBackends.Add(activeBackend);
+        }
+    }
+
+    /// <summary>
+    ///     在单元测试中手动排空主线程调度队列，模拟 <see cref="RunCallbacks" /> 泵取阶段。
+    /// </summary>
+    internal void DrainMainThreadActions()
+    {
+        _mainThreadDispatcher.Drain(ex => Log($"[Steam] Deferred main-thread cleanup ignored error: {ex.Message}"));
+    }
+
+    /// <summary>
+    ///     在单元测试中追踪一个待释放的异步调用句柄。
+    /// </summary>
+    /// <param name="callResult">待追踪的句柄对象。</param>
+    internal void TrackCallResult(IDisposable callResult)
     {
         _activeCallResults.TryAdd(callResult, 0);
     }
 
-    private void ReleaseCallResult(IDisposable callResult)
+    /// <summary>
+    ///     以主线程亲和方式释放已追踪的异步调用句柄：若在后台线程调用则转入主线程队列，
+    ///     避免在线程池上触发原生 Steamworks 析构。
+    /// </summary>
+    /// <param name="callResult">待释放的句柄对象。</param>
+    internal void ReleaseCallResult(IDisposable callResult)
     {
-        if (_activeCallResults.TryRemove(callResult, out _))
+        _mainThreadDispatcher.InvokeOrEnqueue(() =>
         {
-            callResult.Dispose();
+            if (_activeCallResults.TryRemove(callResult, out _))
+            {
+                callResult.Dispose();
+            }
+        });
+    }
+
+    private void CancelCallResult<TCallResult>(CallResult<TCallResult> callResult)
+        where TCallResult : struct
+    {
+        _mainThreadDispatcher.InvokeOrEnqueue(() =>
+        {
+            if (IsAvailable && _activeCallResults.ContainsKey(callResult))
+            {
+                callResult.Cancel();
+            }
+        });
+    }
+
+    private SteamworksSocketsBackend CreateSocketsBackend(SteamPeerTransportOptions? options)
+    {
+        var maxMessagesPerReceive = options is { MaxPacketsPerPoll: > 0 }
+            ? Math.Max(options.MaxPacketsPerPoll, SteamworksSocketsBackend.DefaultMaxMessagesPerReceive)
+            : SteamworksSocketsBackend.DefaultMaxMessagesPerReceive;
+        return new SteamworksSocketsBackend(
+            OnBackendDisposed,
+            maxMessagesPerReceive,
+            SteamworksSocketsBackend.DefaultMaxMessageSizeBytes);
+    }
+
+    private void DisposeActiveBackends()
+    {
+        // 在 SteamAPI.Shutdown 之前主动关闭并失效全部活跃后端，确保后续 transport.Dispose() 不再触碰原生接口。
+        foreach (var backend in _activeBackends.ToArray())
+        {
+            backend.Dispose();
         }
+
+        _activeBackends.Clear();
     }
 
     private void DisposePendingCallsAndCallbacks()

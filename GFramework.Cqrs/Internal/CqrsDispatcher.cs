@@ -361,10 +361,14 @@ internal sealed partial class CqrsDispatcher(
     {
         ArgumentNullException.ThrowIfNull(behaviorType);
 
-        return _requestBehaviorPresenceCache.GetOrAdd(
-            behaviorType,
-            static (cachedBehaviorType, currentProvider) => HasRegistration(currentProvider, cachedBehaviorType),
-            provider);
+        if (_requestBehaviorPresenceCache.TryGetValue(behaviorType, out var cached))
+        {
+            return cached;
+        }
+
+        var hasRegistration = HasRegistration(provider, behaviorType);
+        StoreBehaviorPresence(_requestBehaviorPresenceCache, behaviorType, hasRegistration);
+        return hasRegistration;
     }
 
     /// <summary>
@@ -436,10 +440,38 @@ internal sealed partial class CqrsDispatcher(
     {
         ArgumentNullException.ThrowIfNull(behaviorType);
 
-        return _streamBehaviorPresenceCache.GetOrAdd(
-            behaviorType,
-            static (cachedBehaviorType, currentProvider) => HasRegistration(currentProvider, cachedBehaviorType),
-            provider);
+        if (_streamBehaviorPresenceCache.TryGetValue(behaviorType, out var cached))
+        {
+            return cached;
+        }
+
+        var hasRegistration = HasRegistration(provider, behaviorType);
+        StoreBehaviorPresence(_streamBehaviorPresenceCache, behaviorType, hasRegistration);
+        return hasRegistration;
+    }
+
+    /// <summary>
+    ///     在未释放前提下写入行为存在性缓存，防止与 <see cref="Dispose" /> 并发时残留条目。
+    /// </summary>
+    /// <param name="cache">目标行为存在性缓存字典。</param>
+    /// <param name="behaviorType">行为服务类型。</param>
+    /// <param name="hasRegistration">是否存在注册。</param>
+    private void StoreBehaviorPresence(ConcurrentDictionary<Type, bool> cache, Type behaviorType, bool hasRegistration)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        lock (_slotSync)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            cache.TryAdd(behaviorType, hasRegistration);
+        }
     }
 
     /// <summary>
@@ -550,11 +582,33 @@ internal sealed partial class CqrsDispatcher(
     }
 
     /// <summary>
+    ///     判断当前容器中的 <see cref="INotificationPublisher" /> 注册是否允许在 dispatcher 生命周期内缓存。
+    ///     仅显式传入实例，或 <see cref="CqrsLifetimeRegistry" /> 明确确认未注册策略（内置默认发布器）或全部为
+    ///     <see cref="ServiceLifetime.Singleton" /> 时允许缓存；缺少生命周期元数据时（例如直接经由
+    ///     <see cref="CqrsRuntimeFactory.CreateRuntime(IServiceProvider, INotificationPublisher?)" /> 构造）默认按次解析，防止错误复用 Transient 发布器。
+    /// </summary>
+    /// <returns>允许缓存返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    private bool CanCacheNotificationPublisher()
+    {
+        if (_notificationPublisher is not null)
+        {
+            return true;
+        }
+
+        return _lifetimeRegistry is not null &&
+               _lifetimeRegistry.CanCacheEnumerableService(
+                   typeof(INotificationPublisher),
+                   openGenericServiceType: null,
+                   ServiceLifetime.Singleton);
+    }
+
+    /// <summary>
     ///     解析当前 publish 调用应使用的 notification publisher。
     /// </summary>
     /// <remarks>
     ///     显式传入实例的路径优先；若调用方只在组合根里声明了 <see cref="INotificationPublisher" /> 类型映射，
-    ///     则在容器冻结后的首次 publish 才能拿到底层 provider 构造出来的实例。
+    ///     则按 <see cref="CqrsLifetimeRegistry" /> 记录的生命周期决定是否缓存：
+    ///     仅 Singleton 或默认回退发布器会被缓存，Transient / Scoped 发布器每次调用都会从容器重新解析。
     ///     若容器中仍未声明任何策略，则回退到默认顺序发布器。
     /// </remarks>
     private INotificationPublisher ResolveNotificationPublisher()
@@ -564,14 +618,17 @@ internal sealed partial class CqrsDispatcher(
             return _notificationPublisher;
         }
 
-        var resolvedNotificationPublisher = _resolvedNotificationPublisher;
-        if (resolvedNotificationPublisher is not null)
+        // 仅当发布器已被确认为 Singleton，或容器未注册任何发布器而回退到内置默认发布器时才会写入缓存；
+        // 因此命中缓存即可安全复用，无需再次探测容器。
+        var cachedPublisher = Volatile.Read(ref _resolvedNotificationPublisher);
+        if (cachedPublisher is not null)
         {
-            return resolvedNotificationPublisher;
+            return cachedPublisher;
         }
 
         var registeredPublishers = ResolveServices(EnumerableNotificationPublisherType);
-        resolvedNotificationPublisher = registeredPublishers.Count switch
+        var isFallbackDefault = registeredPublishers.Count == 0;
+        var resolvedNotificationPublisher = registeredPublishers.Count switch
         {
             0 => new SequentialNotificationPublisher(),
             1 => (INotificationPublisher)registeredPublishers[0],
@@ -579,8 +636,19 @@ internal sealed partial class CqrsDispatcher(
                 $"Multiple {typeof(INotificationPublisher).FullName} instances are registered. Remove duplicate notification publisher strategies before publishing notifications."),
         };
 
-        LazyInitializer.EnsureInitialized(ref _resolvedNotificationPublisher, () => resolvedNotificationPublisher);
+        if (!isFallbackDefault && !CanCacheNotificationPublisher())
+        {
+            return resolvedNotificationPublisher;
+        }
 
-        return _resolvedNotificationPublisher;
+        lock (_slotSync)
+        {
+            if (_disposed)
+            {
+                return resolvedNotificationPublisher;
+            }
+
+            return _resolvedNotificationPublisher ??= resolvedNotificationPublisher;
+        }
     }
 }

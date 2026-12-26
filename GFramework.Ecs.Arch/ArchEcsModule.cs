@@ -29,7 +29,11 @@ public sealed class ArchEcsModule(ArchOptions? options = null, bool enabled = tr
             descriptor.ServiceType == typeof(IArchRuntime)))
             throw new InvalidOperationException("This composition already contains an Arch World or runtime.");
         var captured = CaptureOptions(options);
-        services.AddSingleton(_ => World.Create(captured.WorldCapacity));
+        services.AddSingleton(_ => World.Create(
+            chunkSizeInBytes: captured.ChunkSizeInBytes,
+            minimumAmountOfEntitiesPerChunk: captured.MinimumEntitiesPerChunk,
+            archetypeCapacity: captured.WorldCapacity,
+            entityCapacity: captured.EntityCapacity));
         services.AddSingleton<IArchRuntime>(provider => new ArchRuntime(
             provider.GetRequiredService<World>(), provider.GetServices<ArchSystem>(), captured));
         if (hostContext is null)
@@ -42,17 +46,29 @@ public sealed class ArchEcsModule(ArchOptions? options = null, bool enabled = tr
     /// <summary>Copies and validates caller options before adding any service descriptions.</summary>
     /// <param name="options">Caller-owned options, or defaults.</param>
     /// <returns>The validated composition-local snapshot.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">World capacity is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     Any of <see cref="ArchOptions.WorldCapacity" />, <see cref="ArchOptions.ChunkSizeInBytes" />,
+    ///     <see cref="ArchOptions.MinimumEntitiesPerChunk" />, or <see cref="ArchOptions.EntityCapacity" /> is not positive.
+    /// </exception>
     private static ArchOptions CaptureOptions(ArchOptions? options)
     {
         var captured = new ArchOptions
         {
             WorldCapacity = options?.WorldCapacity ?? 1000,
+            ChunkSizeInBytes = options?.ChunkSizeInBytes ?? 16384,
+            MinimumEntitiesPerChunk = options?.MinimumEntitiesPerChunk ?? 100,
+            EntityCapacity = options?.EntityCapacity ?? 64,
             EnableStatistics = options?.EnableStatistics ?? false,
             Priority = options?.Priority ?? 50,
         };
         if (captured.WorldCapacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(options), "World capacity must be positive.");
+        if (captured.ChunkSizeInBytes <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "Chunk size in bytes must be positive.");
+        if (captured.MinimumEntitiesPerChunk <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "Minimum entities per chunk must be positive.");
+        if (captured.EntityCapacity <= 0)
+            throw new ArgumentOutOfRangeException(nameof(options), "Entity capacity must be positive.");
         return captured;
     }
 

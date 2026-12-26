@@ -135,7 +135,7 @@ const copy = computed(() =>
           ['Godot', '挂载强类型页面与对话框', '在主线程注册 Control 视图、传参获取结果并自动清理订阅。', '/godot/ui.html'],
           ['Networking', '接入 ENet / Steam 联机', '组合主机席位权威、零反射编解码、断线重连与局域网发现。', '/networking/'],
           ['Analyzers', '在编译期守卫架构边界', '用 .editorconfig 启用分层命名空间隔离与资源租约静态检查。', '/analyzers/'],
-          ['Tools', '使用开发与本地化校验工具', '集成 VS Code 配置编辑器与 gframework-game-tools 1.2.0 工具箱。', '/tools/']
+          ['Tools', '使用开发与本地化校验工具', '集成 VS Code 配置编辑器与 gframework-game-tools 1.6.0 工具箱。', '/tools/']
         ]
       }
     : {
@@ -260,7 +260,7 @@ const copy = computed(() =>
           ['Godot', 'Mount Typed UI & Dialogs', 'Bind Control scenes on the main thread and clean up subscriptions safely.', '/godot/ui.html'],
           ['Networking', 'Integrate ENet & Steam', 'Combine host seat authority, zero-reflection codecs, and reconnect guards.', '/networking/'],
           ['Analyzers', 'Enforce Architecture Rules', 'Guard namespace layering, file size, and resource leases at compile time.', '/analyzers/'],
-          ['Tools', 'Use Dev & Localization Tools', 'Adopt the VS Code config tool and gframework-game-tools 1.2.0.', '/tools/']
+          ['Tools', 'Use Dev & Localization Tools', 'Adopt the VS Code config tool and gframework-game-tools 1.6.0.', '/tools/']
         ]
       }
 )

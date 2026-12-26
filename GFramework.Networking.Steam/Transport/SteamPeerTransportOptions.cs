@@ -29,12 +29,15 @@ public sealed class SteamPeerTransportOptions
 
     /// <summary>
     ///     获取或初始化单次 <see cref="SteamPeerTransport{TEnvelope}.Poll" /> 最多排空并派发的入站报文数
-    ///     （0 表示不限制，小于 0 时校验失败；默认 0）。
+    ///     （0 表示不限制，小于 0 时校验失败；默认 256）。
     /// </summary>
-    public int MaxPacketsPerPoll
-    {
-        get; init;
-    }
+    public int MaxPacketsPerPoll { get; init; } = 256;
+
+    /// <summary>
+    ///     获取或初始化单个对等连接在超出 <see cref="MaxPacketsPerPoll" /> 预算后最多允许暂存的延迟入站报文数
+    ///     （必须为正数，默认 512；超出上限时断开对应连接并上报诊断原因，防止恶意洪泛导致无界内存增长）。
+    /// </summary>
+    public int MaxDeferredInboundPacketsPerPeer { get; init; } = 512;
 
     /// <summary>
     ///     获取或初始化可选的底层 Valve SDR 单连接发送缓冲区字节上限（默认 <see langword="null" /> 表示保留 Steamworks 默认值；
@@ -155,6 +158,14 @@ public sealed class SteamPeerTransportOptions
                 nameof(options),
                 options.MaxPacketsPerPoll,
                 "MaxPacketsPerPoll must be non-negative.");
+        }
+
+        if (options.MaxDeferredInboundPacketsPerPeer < 1)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(options),
+                options.MaxDeferredInboundPacketsPerPeer,
+                "MaxDeferredInboundPacketsPerPeer must be at least 1.");
         }
 
         ValidateSocketConfigOptions(options);

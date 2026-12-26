@@ -129,7 +129,7 @@ The caller owns the list. Use a separate list for nested broadcasts started in a
 `GodotEnetPeerTransport<TEnvelope>` owns an isolated `ENetMultiplayerPeer` without mutating `SceneTree.Multiplayer`:
 
 - Unreliable payloads exceeding `ReliableUpgradeThresholdBytes` (default `1200` bytes) automatically upgrade to reliable delivery.
-- `MaxPacketsPerPoll` (default `0`, unlimited) caps inbound packets dispatched per `Poll` frame to prevent frame spikes.
+- `MaxPacketsPerPoll` (default `256`; set to `0` to disable the per-poll cap) limits inbound packets dispatched per `Poll` frame to prevent frame spikes and packet floods.
 - Client disconnects drain queued packets before raising `Disconnected` so final reliable termination notices from the host are delivered first.
 - `GodotEnetPeerTransport<TEnvelope>` implements `IPeerConnectionStatus`; `IsConnecting` remains true until polling observes connection or failure.
 

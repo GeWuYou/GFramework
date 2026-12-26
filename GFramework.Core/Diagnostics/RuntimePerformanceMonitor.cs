@@ -37,7 +37,6 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 #endif
         public readonly ScopeStackFrame[] Frames = new ScopeStackFrame[MaxScopeStackDepth];
         public int Depth;
-        public int OverflowDepth;
         public readonly WeakReference<RuntimePerformanceMonitor> RegisteredMonitor = new(null!);
     }
 
@@ -81,7 +80,11 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private readonly Dictionary<string, int> _scopeIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _gaugeIndex = new(StringComparer.Ordinal);
     private readonly Queue<PerformanceAlert> _alertHistory;
-    private readonly List<ThreadScopeStack> _registeredThreadStacks = [];
+    private readonly List<WeakReference<ThreadScopeStack>> _registeredThreadStacks = [];
+    // 仅在线程栈存在归属当前监控器的未释放活动帧时短暂强引用该栈，防止工作线程退出后在跨线程 Dispose 前被 GC 回收；
+    // 当该栈不再持有当前监控器帧时立即移出集合，保留已退出空闲线程栈可被 GC 回收的能力。
+    // 锁顺序不变量：同时需要 monitor._sync 与 stack.Sync 时，始终严格先锁 monitor._sync 再锁 stack.Sync，且不同时持有两个监控器的 _sync。
+    private readonly HashSet<ThreadScopeStack> _activeThreadStacks = [];
 
     private ScopeSlot[] _scopeSlots = new ScopeSlot[InitialSlotCapacity];
     private int _scopeCount;
@@ -304,8 +307,12 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             RegisterThreadStack(stack);
         }
 
+        bool needTrackThis;
+        RuntimePerformanceMonitor? evictedMonitor = null;
+        var needCheckEvicted = false;
         lock (stack.Sync)
         {
+            var hadThisMonitorBefore = HasMonitorFrameLocked(stack, this);
             if (stack.Depth < stack.Frames.Length)
             {
                 stack.Frames[stack.Depth++] = new ScopeStackFrame
@@ -318,8 +325,33 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             }
             else
             {
-                stack.OverflowDepth++;
+                // 栈满时淘汰最旧帧以腾出栈顶空间，防止重复遗弃内层作用域导致当前线程永久停留在溢出分支。
+                evictedMonitor = stack.Frames[0].Monitor;
+                Array.Copy(stack.Frames, 1, stack.Frames, 0, stack.Frames.Length - 1);
+                stack.Frames[^1] = new ScopeStackFrame
+                {
+                    Monitor = this,
+                    ScopeName = scopeName,
+                    StartTimestamp = startTimestamp,
+                    ChildTicks = 0L,
+                };
+                if (evictedMonitor is not null && !ReferenceEquals(evictedMonitor, this))
+                {
+                    needCheckEvicted = !HasMonitorFrameLocked(stack, evictedMonitor);
+                }
             }
+
+            needTrackThis = !hadThisMonitorBefore;
+        }
+
+        if (needTrackThis)
+        {
+            ReconcileActiveThreadStack(this, stack);
+        }
+
+        if (needCheckEvicted && evictedMonitor is not null)
+        {
+            ReconcileActiveThreadStack(evictedMonitor, stack);
         }
     }
 
@@ -327,12 +359,38 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         lock (_sync)
         {
-            if (!_registeredThreadStacks.Contains(stack))
+            var alreadyRegistered = false;
+            for (var i = _registeredThreadStacks.Count - 1; i >= 0; i--)
             {
-                _registeredThreadStacks.Add(stack);
+                if (!_registeredThreadStacks[i].TryGetTarget(out var existing))
+                {
+                    _registeredThreadStacks.RemoveAt(i);
+                    continue;
+                }
+
+                if (ReferenceEquals(existing, stack))
+                {
+                    alreadyRegistered = true;
+                }
+            }
+
+            if (!alreadyRegistered)
+            {
+                _registeredThreadStacks.Add(new WeakReference<ThreadScopeStack>(stack));
             }
 
             stack.RegisteredMonitor.SetTarget(this);
+        }
+    }
+
+    private void PruneDeadThreadStacksLocked()
+    {
+        for (var i = _registeredThreadStacks.Count - 1; i >= 0; i--)
+        {
+            if (!_registeredThreadStacks[i].TryGetTarget(out _))
+            {
+                _registeredThreadStacks.RemoveAt(i);
+            }
         }
     }
 
@@ -340,8 +398,21 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         var currentStack = _currentThreadScopeStack;
         if (currentStack is not null &&
-            TryPopFromStack(currentStack, scopeName, startTimestamp, matchTimestamp, allowOverflowPop: true, elapsed, out var exclusive))
+            TryPopFromStack(
+                currentStack,
+                scopeName,
+                startTimestamp,
+                matchTimestamp,
+                holdingMonitorSync: false,
+                elapsed,
+                out var exclusive,
+                out var maybeMonitorEmpty))
         {
+            if (maybeMonitorEmpty)
+            {
+                ReconcileActiveThreadStack(this, currentStack);
+            }
+
             return exclusive;
         }
 
@@ -350,18 +421,31 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             return elapsed;
         }
 
-        // 跨线程释放（如跨越 await 在另一线程池线程 Dispose）时，在已登记线程栈中定位原帧并安全清理。
+        // 跨线程释放（如跨越 await 在另一线程池线程 Dispose）时，按 _sync -> stack.Sync 固定锁顺序定位原帧并安全清理。
         lock (_sync)
         {
-            for (var i = 0; i < _registeredThreadStacks.Count; i++)
+            for (var i = _registeredThreadStacks.Count - 1; i >= 0; i--)
             {
-                var candidate = _registeredThreadStacks[i];
+                if (!_registeredThreadStacks[i].TryGetTarget(out var candidate))
+                {
+                    _registeredThreadStacks.RemoveAt(i);
+                    continue;
+                }
+
                 if (ReferenceEquals(candidate, currentStack))
                 {
                     continue;
                 }
 
-                if (TryPopFromStack(candidate, scopeName, startTimestamp, matchTimestamp: true, allowOverflowPop: false, elapsed, out var remoteExclusive))
+                if (TryPopFromStack(
+                    candidate,
+                    scopeName,
+                    startTimestamp,
+                    matchTimestamp: true,
+                    holdingMonitorSync: true,
+                    elapsed,
+                    out var remoteExclusive,
+                    out _))
                 {
                     return remoteExclusive;
                 }
@@ -376,49 +460,86 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         string scopeName,
         long startTimestamp,
         bool matchTimestamp,
-        bool allowOverflowPop,
+        bool holdingMonitorSync,
         long elapsed,
-        out long exclusive)
+        out long exclusive,
+        out bool maybeMonitorEmpty)
     {
         lock (stack.Sync)
         {
-            if (allowOverflowPop && stack.OverflowDepth > 0)
-            {
-                stack.OverflowDepth--;
-                if (stack.OverflowDepth == 0 && stack.Depth > 0 && elapsed > 0)
-                {
-                    ref var lastTracked = ref stack.Frames[stack.Depth - 1];
-                    if (ReferenceEquals(lastTracked.Monitor, this))
-                    {
-                        lastTracked.ChildTicks += elapsed;
-                    }
-                }
-
-                exclusive = elapsed;
-                return true;
-            }
-
             var matchIndex = FindMatchingFrameIndex(stack, scopeName, startTimestamp, matchTimestamp);
             if (matchIndex < 0)
             {
                 exclusive = elapsed;
+                maybeMonitorEmpty = false;
                 return false;
             }
 
             var childTicks = stack.Frames[matchIndex].ChildTicks;
-            for (var i = matchIndex; i < stack.Depth; i++)
+
+            // 仅移除匹配帧本身并前移其上方的内层活跃帧，避免乱序释放时误清空无关内层作用域。
+            var remainingTail = stack.Depth - 1 - matchIndex;
+            if (remainingTail > 0)
             {
-                stack.Frames[i] = default;
+                Array.Copy(stack.Frames, matchIndex + 1, stack.Frames, matchIndex, remainingTail);
             }
 
-            stack.Depth = matchIndex;
+            stack.Depth--;
+            stack.Frames[stack.Depth] = default;
+
             if (matchIndex > 0 && ReferenceEquals(stack.Frames[matchIndex - 1].Monitor, this) && elapsed > 0)
             {
                 stack.Frames[matchIndex - 1].ChildTicks += elapsed;
             }
 
+            var monitorEmpty = !HasMonitorFrameLocked(stack, this);
             exclusive = Math.Max(0L, elapsed - childTicks);
+            if (holdingMonitorSync)
+            {
+                if (monitorEmpty)
+                {
+                    _activeThreadStacks.Remove(stack);
+                }
+
+                maybeMonitorEmpty = false;
+            }
+            else
+            {
+                maybeMonitorEmpty = monitorEmpty;
+            }
+
             return true;
+        }
+    }
+
+    private static bool HasMonitorFrameLocked(ThreadScopeStack stack, RuntimePerformanceMonitor monitor)
+    {
+        for (var i = 0; i < stack.Depth; i++)
+        {
+            if (ReferenceEquals(stack.Frames[i].Monitor, monitor))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ReconcileActiveThreadStack(RuntimePerformanceMonitor monitor, ThreadScopeStack stack)
+    {
+        lock (monitor._sync)
+        {
+            lock (stack.Sync)
+            {
+                if (HasMonitorFrameLocked(stack, monitor))
+                {
+                    monitor._activeThreadStacks.Add(stack);
+                }
+                else
+                {
+                    monitor._activeThreadStacks.Remove(stack);
+                }
+            }
         }
     }
 
@@ -708,6 +829,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         lock (_sync)
         {
+            PruneDeadThreadStacksLocked();
             var (avgMs, p95Ms, maxMs) = ComputeWindowStatsLocked();
             var fps = avgMs > 0.001 ? 1000.0 / avgMs : 0.0;
             var scopes = BuildScopeStatsLocked();

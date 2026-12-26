@@ -17,7 +17,7 @@ GFramework 在 `GeWuYou.GFramework.*` 命名空间下发布细粒度 NuGet 包�
 flowchart TD
     Start["你正在构建什么项目？"] --> Q1{"需要 Godot 4.8 .NET 引擎集成吗？"}
     Q1 -- "是 (net10.0)" --> Godot["安装 GeWuYou.GFramework.Godot"]
-    Godot --> GodotOpt["可选：Godot.SourceGenerators + Analyzers"]
+    Godot --> GodotOpt["可选：Godot.Yaml / Godot.Vfx / Godot.SourceGenerators / Analyzers"]
     Godot --> GodotNet{"需要多人联机吗？"}
     GodotNet -- "ENet" --> AddEnet["增加 GeWuYou.GFramework.Networking + Godot.Networking"]
     GodotNet -- "Steam" --> AddSteam["增加 GeWuYou.GFramework.Networking + Networking.Steam"]
@@ -37,16 +37,19 @@ flowchart TD
 
 | 包 ID | 目标框架 | 直接依赖 | 职责说明 |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game` | 聚合包，一次性引入常用的引擎无关运行时组合（`Core` + `Cqrs` + `Game`） |
+| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game`、`Game.Yaml` | 聚合包，一次性引入常用的引擎无关运行时组合（`Core` + `Cqrs` + `Game` + `Game.Yaml`） |
 | `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `Core.Abstractions`、`Gameplay.Timing` | `Architecture` 生命周期与 DI 编排、`IEventBus`、`StateMachine`、`BindableProperty<T>`、`Store<TState>`、协程、资源租约、暂停栈、对象池、本地化、`Option`/`Result` |
 | `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `Cqrs.Abstractions`、`Core.Abstractions` | `ICqrsRuntime`、命令、查询、通知、流式处理（`IAsyncEnumerable<T>`）与标准 DI 管道行为 |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions` | 类型化 YAML/Schema 配置、内容包、代码模组、版本化存档（`VersionedDocumentStore<T>`、`SaveRepository<TSaveData>`、`DataRepository`、`IStorageBackup`）、玩家设置、UI/场景/输入路由 |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`、`Game.Abstractions` | `ConfigRegistry`、内容包发现与解析、代码模组、版本化存档（`VersionedDocumentStore<T>`、`SaveRepository<TSaveData>`、`DataRepository`、`IStorageBackup`）、玩家设置、UI/场景/输入路由（不依赖 `YamlDotNet`） |
+| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`、`Core`、`Game.Abstractions`、`Core.Abstractions` | 可选 YAML 配置加载（`YamlConfigLoader`、`GameConfigBootstrap`、`GameConfigModule`）、JSON Schema 与跨表引用校验、热重载及多内容包 YAML 补丁加载（`ContentCatalogLoader`） |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game` | 面向运行时代码模组的 Harmony 方法补丁桥接 |
 | `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | 无（完全独立） | 引擎无关的有序游戏属性求值引擎 |
 | `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | 无（完全独立） | 固定步长与确定性模拟时钟 |
 | `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | 无（完全独立） | 网格坐标与距离计算 |
 | `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | 无（完全独立） | 内嵌 JSON 数据读取与轻量事件缓冲 |
 | `GeWuYou.GFramework.Godot` | `net10.0` | `Game`、`Game.Abstractions`、`Core.Abstractions` | Godot 4.8 `.NET` 宿主（`GodotGameHost`）、主线程 `IGameDispatcher`、场景/UI/开屏挂载、InputMap、信号绑定、节点池、Godot 存储/设置/日志 |
+| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `Godot`、`Game.Yaml` | 可选 Godot `res://` / `user://` YAML 配置加载适配器（`GodotYamlConfigLoader`），支持编辑器直读热重载与导出构建缓存同步 |
+| `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `Godot`、`Gameplay.Common` | 可选 Godot 4.8 视觉特效、图集清单与帧动画、动作演出编排、局部顿帧/镜头震动、世界飘字、预算化特效池、`gl_compatibility` 着色器与零 SDK 分层立绘 |
 | `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `Core`、`Ecs.Arch.Abstractions` | Arch ECS 运行时（`ArchEcsModule`、`ArchRuntime`、`AddArch`），支持三阶段更新与确定性关闭 |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `Networking.Abstractions` | 引擎无关的主机席位权威、零反射 JSON 封包编解码与内存环回传输 |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `Networking.Abstractions` | 独立的 Godot 4.8 ENet 对等传输适配器，不修改 `SceneTree` 多人状态 |
@@ -76,7 +79,7 @@ flowchart TD
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | 编译期 CQRS 处理器注册表生成（消除启动期程序集扫描） |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `netstandard2.0` | 由 JSON Schema 生成强类型 C# 配置加载器 |
 | `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot 项目元数据、强类型节点查找、信号绑定、场景包装器与导出集合自动注册 |
-| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | 零运行时依赖的 Roslyn 静态分析器（`GF_Size_*`、`GF_Arch_*`、`GF_Life_*`、`GF_Config_*`），通过 `.editorconfig` 配置 |
+| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | 零运行时依赖的 Roslyn 静态分析器（`GF_Size_*`、`GF_Arch_*`、`GF_Life_*`、`GF_Godot_*`、`GF_Reflect_001`、`GF_Det_001`、`GF_Config_001`），通过 `.editorconfig` 配置 |
 
 ### 命令行安装示例
 
@@ -93,14 +96,14 @@ dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 dotnet add package GeWuYou.GFramework.Analyzers
 ```
 
-`Game` 会传递带入 `Core`，`Godot` 会传递带入 `Game`（以及 `Core`）。`Cqrs`、`Ecs.Arch`、`Networking`、`Godot.Networking` 与 `Networking.Steam` 均需按需显式安装。
+`Game` 会传递带入 `Core`，`Godot` 会传递带入 `Game`（以及 `Core`）。`Cqrs`、`Game.Yaml`、`Godot.Yaml`、`Godot.Vfx`、`Ecs.Arch`、`Networking`、`Godot.Networking` 与 `Networking.Steam` 均需按需显式安装（聚合包 `GeWuYou.GFramework` 聚合了 `Core`、`Cqrs`、`Game` 与 `Game.Yaml`）。
 
 ## 环境要求 {#requirements}
 
 | 场景 | 要求 | 说明 |
 | --- | --- | --- |
-| 非 Godot 运行时包 | `net8.0`、`net9.0` 或 `net10.0` | 涵盖 `Core`、`Cqrs`、`Game`、`Game.Harmony`、`Gameplay.*`、`Ecs.Arch`、`Networking`、`Networking.Steam` 与 `GeWuYou.GFramework` |
-| Godot 集成包 | `net10.0` + **Godot .NET 4.8** | 适用于 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` |
+| 非 Godot 运行时包 | `net8.0`、`net9.0` 或 `net10.0` | 涵盖 `Core`、`Cqrs`、`Game`、`Game.Yaml`、`Game.Harmony`、`Gameplay.*`、`Ecs.Arch`、`Networking`、`Networking.Steam` 与 `GeWuYou.GFramework` |
+| Godot 集成包 | `net10.0` + **Godot .NET 4.8** | 适用于 `GeWuYou.GFramework.Godot`、`GeWuYou.GFramework.Godot.Yaml`、`GeWuYou.GFramework.Godot.Vfx` 与 `GeWuYou.GFramework.Godot.Networking` |
 | 构建本仓库或运行 `Samples/` | .NET SDK `10.0.403`（或 `10.0.4xx` 功能带内较新补丁） | 由仓库根目录 `global.json` 规定（`rollForward: "latestPatch"`） |
 | 独立 Python 开发工具（`tools/gframework-game-tools`） | Python 3.11+（仅标准库） | 可选；详见[开发工具集](../tools/index.md) |
 

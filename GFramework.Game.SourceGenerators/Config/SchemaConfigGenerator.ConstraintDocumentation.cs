@@ -16,10 +16,10 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 节点。</param>
     /// <param name="schemaType">当前 schema 类型。</param>
     /// <returns>格式化后的枚举说明。</returns>
-    private static string? TryBuildEnumDocumentation(JsonElement element, string schemaType)
+    private static string? TryBuildEnumDocumentation(SimpleJsonElement element, string schemaType)
     {
         if (!element.TryGetProperty("enum", out var enumElement) ||
-            enumElement.ValueKind != JsonValueKind.Array)
+            enumElement.ValueKind != SimpleJsonValueKind.Array)
         {
             return null;
         }
@@ -29,15 +29,15 @@ public sealed partial class SchemaConfigGenerator
         {
             var displayValue = schemaType switch
             {
-                "integer" when item.ValueKind == JsonValueKind.Number && item.TryGetInt64(out var intValue) =>
+                "integer" when item.ValueKind == SimpleJsonValueKind.Number && item.TryGetInt64(out var intValue) =>
                     intValue.ToString(CultureInfo.InvariantCulture),
-                "number" when item.ValueKind == JsonValueKind.Number =>
+                "number" when item.ValueKind == SimpleJsonValueKind.Number =>
                     item.GetDouble().ToString(CultureInfo.InvariantCulture),
-                "boolean" when item.ValueKind == JsonValueKind.True => "true",
-                "boolean" when item.ValueKind == JsonValueKind.False => "false",
-                "string" when item.ValueKind == JsonValueKind.String => item.GetString(),
-                "array" when item.ValueKind == JsonValueKind.Array => item.GetRawText(),
-                "object" when item.ValueKind == JsonValueKind.Object => item.GetRawText(),
+                "boolean" when item.ValueKind == SimpleJsonValueKind.True => "true",
+                "boolean" when item.ValueKind == SimpleJsonValueKind.False => "false",
+                "string" when item.ValueKind == SimpleJsonValueKind.String => item.GetString(),
+                "array" when item.ValueKind == SimpleJsonValueKind.Array => item.GetRawText(),
+                "object" when item.ValueKind == SimpleJsonValueKind.Object => item.GetRawText(),
                 _ => null,
             };
 
@@ -57,7 +57,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 节点。</param>
     /// <param name="schemaType">标量类型。</param>
     /// <returns>格式化后的约束说明。</returns>
-    private static string? TryBuildConstraintDocumentation(JsonElement element, string schemaType)
+    private static string? TryBuildConstraintDocumentation(SimpleJsonElement element, string schemaType)
     {
         var parts = new List<string>();
         AddConstDocumentationPart(element, schemaType, parts);
@@ -75,7 +75,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema node.</param>
     /// <param name="schemaType">Current schema type.</param>
     /// <param name="parts">Mutable documentation parts.</param>
-    private static void AddConstDocumentationPart(JsonElement element, string schemaType, List<string> parts)
+    private static void AddConstDocumentationPart(SimpleJsonElement element, string schemaType, List<string> parts)
     {
         var constDocumentation = TryBuildConstDocumentation(element, schemaType);
         if (constDocumentation is not null)
@@ -90,7 +90,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema node.</param>
     /// <param name="schemaType">Current schema type.</param>
     /// <param name="parts">Mutable documentation parts.</param>
-    private static void AddNumericConstraintDocumentationParts(JsonElement element, string schemaType, List<string> parts)
+    private static void AddNumericConstraintDocumentationParts(SimpleJsonElement element, string schemaType, List<string> parts)
     {
         if (IsNumericSchemaType(schemaType) &&
             TryGetFiniteNumber(element, "minimum", out var minimum))
@@ -130,7 +130,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema node.</param>
     /// <param name="schemaType">Current schema type.</param>
     /// <param name="parts">Mutable documentation parts.</param>
-    private static void AddStringConstraintDocumentationParts(JsonElement element, string schemaType, List<string> parts)
+    private static void AddStringConstraintDocumentationParts(SimpleJsonElement element, string schemaType, List<string> parts)
     {
         if (IsSchemaType(schemaType, "string") &&
             TryGetNonNegativeInt32(element, "minLength", out var minLength))
@@ -146,14 +146,14 @@ public sealed partial class SchemaConfigGenerator
 
         if (IsSchemaType(schemaType, "string") &&
             element.TryGetProperty("pattern", out var patternElement) &&
-            patternElement.ValueKind == JsonValueKind.String)
+            patternElement.ValueKind == SimpleJsonValueKind.String)
         {
             parts.Add($"pattern = '{patternElement.GetString() ?? string.Empty}'");
         }
 
         if (IsSchemaType(schemaType, "string") &&
             element.TryGetProperty("format", out var formatElement) &&
-            formatElement.ValueKind == JsonValueKind.String)
+            formatElement.ValueKind == SimpleJsonValueKind.String)
         {
             var formatName = formatElement.GetString() ?? string.Empty;
             if (IsSupportedStringFormat(formatName))
@@ -169,7 +169,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema node.</param>
     /// <param name="schemaType">Current schema type.</param>
     /// <param name="parts">Mutable documentation parts.</param>
-    private static void AddArrayConstraintDocumentationParts(JsonElement element, string schemaType, List<string> parts)
+    private static void AddArrayConstraintDocumentationParts(SimpleJsonElement element, string schemaType, List<string> parts)
     {
         if (IsSchemaType(schemaType, "array") &&
             TryGetNonNegativeInt32(element, "minItems", out var minItems))
@@ -185,7 +185,7 @@ public sealed partial class SchemaConfigGenerator
 
         if (IsSchemaType(schemaType, "array") &&
             element.TryGetProperty("uniqueItems", out var uniqueItemsElement) &&
-            uniqueItemsElement.ValueKind == JsonValueKind.True)
+            uniqueItemsElement.ValueKind == SimpleJsonValueKind.True)
         {
             parts.Add("uniqueItems = true");
         }
@@ -224,7 +224,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema node.</param>
     /// <param name="schemaType">Current schema type.</param>
     /// <param name="parts">Mutable documentation parts.</param>
-    private static void AddObjectConstraintDocumentationParts(JsonElement element, string schemaType, List<string> parts)
+    private static void AddObjectConstraintDocumentationParts(SimpleJsonElement element, string schemaType, List<string> parts)
     {
         if (IsSchemaType(schemaType, "object") &&
             TryGetNonNegativeInt32(element, "minProperties", out var minProperties))
@@ -271,10 +271,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">对象 schema 节点。</param>
     /// <returns>格式化后的 dependentRequired 说明。</returns>
-    private static string? TryBuildDependentRequiredDocumentation(JsonElement element)
+    private static string? TryBuildDependentRequiredDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("dependentRequired", out var dependentRequiredElement) ||
-            dependentRequiredElement.ValueKind != JsonValueKind.Object)
+            dependentRequiredElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return null;
         }
@@ -282,7 +282,7 @@ public sealed partial class SchemaConfigGenerator
         var parts = new List<string>();
         foreach (var dependency in dependentRequiredElement.EnumerateObject())
         {
-            if (dependency.Value.ValueKind != JsonValueKind.Array)
+            if (dependency.Value.ValueKind != SimpleJsonValueKind.Array)
             {
                 continue;
             }
@@ -290,7 +290,7 @@ public sealed partial class SchemaConfigGenerator
             var targets = dependency.Value
                 .EnumerateArray()
                 .Where(static item =>
-                    item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                    item.ValueKind == SimpleJsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
                 .Select(static item => item.GetString()!)
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
@@ -312,10 +312,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">对象 schema 节点。</param>
     /// <returns>格式化后的 dependentSchemas 说明。</returns>
-    private static string? TryBuildDependentSchemasDocumentation(JsonElement element)
+    private static string? TryBuildDependentSchemasDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("dependentSchemas", out var dependentSchemasElement) ||
-            dependentSchemasElement.ValueKind != JsonValueKind.Object)
+            dependentSchemasElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return null;
         }
@@ -323,7 +323,7 @@ public sealed partial class SchemaConfigGenerator
         var parts = new List<string>();
         foreach (var dependency in dependentSchemasElement.EnumerateObject())
         {
-            if (dependency.Value.ValueKind != JsonValueKind.Object)
+            if (dependency.Value.ValueKind != SimpleJsonValueKind.Object)
             {
                 continue;
             }
@@ -347,10 +347,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">对象 schema 节点。</param>
     /// <returns>格式化后的 allOf 说明。</returns>
-    private static string? TryBuildAllOfDocumentation(JsonElement element)
+    private static string? TryBuildAllOfDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("allOf", out var allOfElement) ||
-            allOfElement.ValueKind != JsonValueKind.Array)
+            allOfElement.ValueKind != SimpleJsonValueKind.Array)
         {
             return null;
         }
@@ -358,7 +358,7 @@ public sealed partial class SchemaConfigGenerator
         var parts = new List<string>();
         foreach (var allOfSchema in allOfElement.EnumerateArray())
         {
-            if (allOfSchema.ValueKind != JsonValueKind.Object)
+            if (allOfSchema.ValueKind != SimpleJsonValueKind.Object)
             {
                 continue;
             }
@@ -380,10 +380,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">对象 schema 节点。</param>
     /// <returns>格式化后的条件约束说明。</returns>
-    private static string? TryBuildConditionalDocumentation(JsonElement element)
+    private static string? TryBuildConditionalDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("if", out var ifElement) ||
-            ifElement.ValueKind != JsonValueKind.Object)
+            ifElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return null;
         }
@@ -396,7 +396,7 @@ public sealed partial class SchemaConfigGenerator
 
         var parts = new List<string> { $"if {ifSummary}" };
         if (element.TryGetProperty("then", out var thenElement) &&
-            thenElement.ValueKind == JsonValueKind.Object)
+            thenElement.ValueKind == SimpleJsonValueKind.Object)
         {
             var thenSummary = TryBuildConditionalBranchSummary(thenElement);
             if (thenSummary is not null)
@@ -406,7 +406,7 @@ public sealed partial class SchemaConfigGenerator
         }
 
         if (element.TryGetProperty("else", out var elseElement) &&
-            elseElement.ValueKind == JsonValueKind.Object)
+            elseElement.ValueKind == SimpleJsonValueKind.Object)
         {
             var elseSummary = TryBuildConditionalBranchSummary(elseElement);
             if (elseSummary is not null)
@@ -425,7 +425,7 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="branchElement">条件分支 schema。</param>
     /// <returns>格式化后的条件分支摘要。</returns>
-    private static string? TryBuildConditionalBranchSummary(JsonElement branchElement)
+    private static string? TryBuildConditionalBranchSummary(SimpleJsonElement branchElement)
     {
         var branchSummary = TryBuildInlineSchemaSummary(branchElement, includeRequiredProperties: true);
         if (branchSummary is null)
@@ -444,10 +444,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="schemaElement">对象 schema 节点。</param>
     /// <returns>格式化后的子属性约束摘要。</returns>
-    private static string? TryBuildInlineObjectPropertiesSummary(JsonElement schemaElement)
+    private static string? TryBuildInlineObjectPropertiesSummary(SimpleJsonElement schemaElement)
     {
         if (!schemaElement.TryGetProperty("properties", out var propertiesElement) ||
-            propertiesElement.ValueKind != JsonValueKind.Object)
+            propertiesElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return null;
         }
@@ -455,7 +455,7 @@ public sealed partial class SchemaConfigGenerator
         var parts = new List<string>();
         foreach (var property in propertiesElement.EnumerateObject())
         {
-            if (property.Value.ValueKind != JsonValueKind.Object)
+            if (property.Value.ValueKind != SimpleJsonValueKind.Object)
             {
                 continue;
             }
@@ -478,10 +478,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">数组 schema 节点。</param>
     /// <returns>格式化后的 contains 说明。</returns>
-    private static string? TryBuildContainsDocumentation(JsonElement element)
+    private static string? TryBuildContainsDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("contains", out var containsElement) ||
-            containsElement.ValueKind != JsonValueKind.Object)
+            containsElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return null;
         }
@@ -494,10 +494,10 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">Schema 节点。</param>
     /// <returns>格式化后的 not 说明。</returns>
-    private static string? TryBuildNotDocumentation(JsonElement element)
+    private static string? TryBuildNotDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("not", out var notElement) ||
-            notElement.ValueKind != JsonValueKind.Object)
+            notElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return null;
         }
@@ -515,11 +515,11 @@ public sealed partial class SchemaConfigGenerator
     /// </param>
     /// <returns>格式化后的摘要字符串。</returns>
     private static string? TryBuildInlineSchemaSummary(
-        JsonElement schemaElement,
+        SimpleJsonElement schemaElement,
         bool includeRequiredProperties = false)
     {
         if (!schemaElement.TryGetProperty("type", out var typeElement) ||
-            typeElement.ValueKind != JsonValueKind.String)
+            typeElement.ValueKind != SimpleJsonValueKind.String)
         {
             return null;
         }
@@ -569,17 +569,17 @@ public sealed partial class SchemaConfigGenerator
     /// </summary>
     /// <param name="element">对象 schema 节点。</param>
     /// <returns>格式化后的 required 说明。</returns>
-    private static string? TryBuildRequiredPropertiesDocumentation(JsonElement element)
+    private static string? TryBuildRequiredPropertiesDocumentation(SimpleJsonElement element)
     {
         if (!element.TryGetProperty("required", out var requiredElement) ||
-            requiredElement.ValueKind != JsonValueKind.Array)
+            requiredElement.ValueKind != SimpleJsonValueKind.Array)
         {
             return null;
         }
 
         var requiredProperties = requiredElement
             .EnumerateArray()
-            .Where(static item => item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+            .Where(static item => item.ValueKind == SimpleJsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
             .Select(static item => item.GetString()!)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
@@ -594,7 +594,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 节点。</param>
     /// <param name="schemaType">当前 schema 类型。</param>
     /// <returns>格式化后的常量说明。</returns>
-    private static string? TryBuildConstDocumentation(JsonElement element, string schemaType)
+    private static string? TryBuildConstDocumentation(SimpleJsonElement element, string schemaType)
     {
         if (!element.TryGetProperty("const", out var constElement))
         {
@@ -603,18 +603,18 @@ public sealed partial class SchemaConfigGenerator
 
         return schemaType switch
         {
-            "integer" when constElement.ValueKind == JsonValueKind.Number &&
+            "integer" when constElement.ValueKind == SimpleJsonValueKind.Number &&
                            constElement.TryGetInt64(out var intValue) =>
                 intValue.ToString(CultureInfo.InvariantCulture),
-            "number" when constElement.ValueKind == JsonValueKind.Number =>
+            "number" when constElement.ValueKind == SimpleJsonValueKind.Number =>
                 constElement.GetDouble().ToString(CultureInfo.InvariantCulture),
-            "boolean" when constElement.ValueKind == JsonValueKind.True => "true",
-            "boolean" when constElement.ValueKind == JsonValueKind.False => "false",
+            "boolean" when constElement.ValueKind == SimpleJsonValueKind.True => "true",
+            "boolean" when constElement.ValueKind == SimpleJsonValueKind.False => "false",
             // Preserve the exact JSON literal so empty strings and other string-shaped constants
             // remain unambiguous in generated XML documentation.
-            "string" when constElement.ValueKind == JsonValueKind.String => constElement.GetRawText(),
-            "array" when constElement.ValueKind == JsonValueKind.Array => constElement.GetRawText(),
-            "object" when constElement.ValueKind == JsonValueKind.Object => constElement.GetRawText(),
+            "string" when constElement.ValueKind == SimpleJsonValueKind.String => constElement.GetRawText(),
+            "array" when constElement.ValueKind == SimpleJsonValueKind.Array => constElement.GetRawText(),
+            "object" when constElement.ValueKind == SimpleJsonValueKind.Object => constElement.GetRawText(),
             _ => null,
         };
     }
@@ -627,13 +627,13 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="value">读取到的数值。</param>
     /// <returns>是否读取成功。</returns>
     private static bool TryGetFiniteNumber(
-        JsonElement element,
+        SimpleJsonElement element,
         string propertyName,
         out double value)
     {
         value = default;
         return element.TryGetProperty(propertyName, out var metadataElement) &&
-               metadataElement.ValueKind == JsonValueKind.Number &&
+               metadataElement.ValueKind == SimpleJsonValueKind.Number &&
                metadataElement.TryGetDouble(out value) &&
                !double.IsNaN(value) &&
                !double.IsInfinity(value);
@@ -647,13 +647,13 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="value">读取到的整数值。</param>
     /// <returns>是否读取成功。</returns>
     private static bool TryGetNonNegativeInt32(
-        JsonElement element,
+        SimpleJsonElement element,
         string propertyName,
         out int value)
     {
         value = default;
         return element.TryGetProperty(propertyName, out var metadataElement) &&
-               metadataElement.ValueKind == JsonValueKind.Number &&
+               metadataElement.ValueKind == SimpleJsonValueKind.Number &&
                metadataElement.TryGetInt32(out value) &&
                value >= 0;
     }

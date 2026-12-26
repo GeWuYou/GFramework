@@ -1,7 +1,7 @@
 ---
 title: "类型化游戏配置"
 description: "通过 YAML 与 JSON Schema 定义、源码生成、校验、加载并热重载静态游戏配置表。"
-packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Godot"]
+packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Yaml"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
 key_apis: ["ConfigRegistry", "IConfigRegistry", "YamlConfigLoader", "GameConfigBootstrap", "GameConfigBootstrapOptions", "ConfigLoadException", "GodotYamlConfigLoader"]
 difficulty: "beginner"
@@ -25,7 +25,7 @@ flowchart LR
 
 ## 目录与项目接线 {#project}
 
-1. 安装 `GeWuYou.GFramework.Game` 与 `GeWuYou.GFramework.Game.SourceGenerators`。
+1. 安装 `GeWuYou.GFramework.Game`、`GeWuYou.GFramework.Game.Yaml`（提供 `YamlConfigLoader`、`GameConfigBootstrap` 与 `GameConfigModule`）以及 `GeWuYou.GFramework.Game.SourceGenerators`。若在 Godot 4.8 项目中从 `res://` 加载 YAML 配置，还需安装 `GeWuYou.GFramework.Godot.Yaml`。
 2. 将 JSON Schema 放在 `schemas/` 目录下（以 `*.schema.json` 命名）；按 schema 中 `x-gframework-config-path` 指定的目录存放 YAML 数据文件，每个 YAML 文件定义一条记录。
 3. 通过 NuGet 引用生成器时，`schemas/**/*.schema.json` 会自动加入编译输入；若使用本地 `<ProjectReference>`，需在消费项目的 `.csproj` 中显式配置 `AdditionalFiles`：
 
@@ -106,7 +106,7 @@ var registry = bootstrap.Registry;
 
 在 Godot 4.8 项目中，导出后的游戏资源会打包进 `res://` PCK 归档，而非松散的操作系统目录：
 
-- 使用 `GeWuYou.GFramework.Godot` 中的 `GodotYamlConfigLoader` 从 `res://` 读取 schema 与 YAML 文件。
+- 安装 `GeWuYou.GFramework.Godot.Yaml`，并使用其中的 `GodotYamlConfigLoader`（`GFramework.Godot.Config`）从 `res://` 读取 schema 与 YAML 文件（`GeWuYou.GFramework.Godot` 核心包默认不依赖 `YamlDotNet`）。
 - 在 Godot 导出预设的非资源文件过滤列表中添加 `*.yaml` 和 `*.schema.json`，确保原始文本打入导出包。
 - 本地开发时，对可访问的操作系统文件路径启用热重载；当编辑后的 YAML 校验失败时，记录诊断信息并保留上一份有效配置表。
 - 游戏会话结束时释放热重载句柄（或释放 `GameConfigBootstrap`）。
@@ -120,10 +120,10 @@ var registry = bootstrap.Registry;
 | 类型 | 命名空间 | 职责 | 线程与所有权 |
 | --- | --- | --- | --- |
 | `ConfigRegistry` | `GFramework.Game.Config` | 按表名保存已加载的 `IConfigTable` 实例 | 加载完成后可并发只读；以单例 `IConfigRegistry` 注入 |
-| `YamlConfigLoader` | `GFramework.Game.Config` | 从磁盘读取 YAML 与 schema、校验记录并填充注册表 | 在 `LoadAsync` 前完成注册；由调用方持有 |
-| `GameConfigBootstrap` | `GFramework.Game.Config` | 统一管理首载、`Registry` 与开发期热重载监听句柄 | 生命周期转换串行化；退出时由调用方释放 |
+| `YamlConfigLoader` | `GFramework.Game.Config` | 从磁盘读取 YAML 与 schema、校验记录并填充注册表（`GeWuYou.GFramework.Game.Yaml`） | 在 `LoadAsync` 前完成注册；由调用方持有 |
+| `GameConfigBootstrap` | `GFramework.Game.Config` | 统一管理首载、`Registry` 与开发期热重载监听句柄（`GeWuYou.GFramework.Game.Yaml`） | 生命周期转换串行化；退出时由调用方释放 |
 | `ConfigLoadException` | `GFramework.Game.Abstractions.Config` | 携带结构化 `ConfigLoadDiagnostic` 与 `ConfigLoadFailureKind` 报告错误 | 解析、Schema 或跨表引用失败时抛出 |
-| `GodotYamlConfigLoader` | `GFramework.Godot.Config` | 通过 Godot 虚拟文件系统（`res://`）读取 schema 与 YAML | 兼容 Godot `FileAccess` 与导出归档 |
+| `GodotYamlConfigLoader` | `GFramework.Godot.Config` | 通过 Godot 虚拟文件系统（`res://`）读取 schema 与 YAML（`GeWuYou.GFramework.Godot.Yaml`） | 兼容 Godot `FileAccess` 与导出归档 |
 
 ## 下一步
 

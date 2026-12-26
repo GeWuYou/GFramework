@@ -3,7 +3,7 @@ title: "Runtime Performance Monitoring & Diagnostic Bundles"
 description: "Low-overhead runtime frame monitoring, watchdog alerting, and self-contained ZIP diagnostic bundle export for GFramework.Core and GFramework.Godot."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
 host: "any-dotnet"
-key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "DiagnosticBundleBudgetOptions", "DiagnosticEventRingBuffer", "HitchRingBuffer<TSample>", "FrameTimeHistogram", "NamedLatencyTracker", "DiagnosticExportWatermark", "GodotPerformanceMonitorNode", "GodotDiagnosticsCoordinator", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "DiagnosticSessionJournal", "DiagnosticTextSanitizer", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "DiagnosticBundleBudgetOptions", "DiagnosticEventRingBuffer", "HitchRingBuffer<TSample>", "FrameTimeHistogram", "NamedLatencyTracker", "DiagnosticExportWatermark", "GodotPerformanceMonitorNode", "GodotDiagnosticsCoordinator", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
 difficulty: "intermediate"
 ---
 
@@ -13,10 +13,11 @@ difficulty: "intermediate"
 
 ## Key Capabilities
 
-- **Low-Overhead Default Monitoring**: Uses a fixed-size ring buffer and pre-indexed scope/gauge slots to keep steady-state frame recording at **0 bytes allocated**, making it safe to enable by default in Release builds and toggle off in game settings.
+- **Low-Overhead Default Monitoring**: Uses a fixed-size ring buffer and pre-indexed scope/gauge slots to keep steady-state frame recording at **0 bytes allocated**, making it safe to enable by default in Release builds and toggle off in game settings. Configure `RuntimePerformanceOptions.StartupWarmupFrames` (range `0..600`) to skip cold-start shader compilation and asset warmup frames without triggering false severe-stall alerts.
 - **Opt-In Detailed Profiling**: Enable `DetailedScopesEnabled` for per-stage `BeginScope(...)` breakdowns and `GcTrackingEnabled` for GC collection / managed allocation tracking.
 - **Rate-Limited Watchdog & Suppressions**: Detects frame spikes, severe stalls, sustained frame-time degradation, scope budget overruns, and GC spikes with per-category cooldowns and named suppressions (`Suppress("focus_loss")`, `Suppress("scene_transition")`). `GcSpike` alerts and `FormatAlertLine` include per-frame GC generation deltas and managed allocation size (`alloc=...KB`), while snapshot gauges and `FormatSummary` retain cumulative GC counts (`gc.total_gen0/1/2`), peak per-frame allocation (`gc.peak_alloc_bytes`), and per-kind alert counters (`alerts.*`).
-- **One-Click Diagnostic Bundle Export**: `ZipDiagnosticBundleWriter` (`IDiagnosticBundleWriter`) validates relative entry paths against traversal and atomically writes UTF-8 diagnostic entries into a `.zip` archive.
+- **Cross-Session Diagnostic Journaling & Text Sanitization**: `DiagnosticSessionJournal` atomically persists session metadata (`meta.json`), crash reports (`crash_report.json`), and custom artifacts under `<rootDir>/sessions/<SessionId>/`, handles rolling retention cleanup, and detects prior abnormal exits at startup (`PreviousUncleanSession`). Pair it with `DiagnosticTextSanitizer` to strip UTF-8 BOMs, redact cross-platform user home directory prefixes, and safely read log tails.
+- **One-Click Diagnostic Bundle Export**: `ZipDiagnosticBundleWriter` (`IDiagnosticBundleWriter`) validates relative entry paths against traversal and atomically writes performance snapshots, warning logs, sanitized environment info, engine logs, and recent session artifacts into a `.zip` archive.
 
 ## Core Setup
 
@@ -31,8 +32,34 @@ services.AddRuntimePerformanceMonitor(options =>
     options.DetailedScopesEnabled = false;
     options.GcTrackingEnabled = false;
     options.AutoLogWarnings = true;
+    options.StartupWarmupFrames = 60;
 });
 services.AddDiagnosticBundleWriter();
+```
+
+To record crashes and abnormal exits across sessions, keep `DiagnosticSessionJournal` alive for the full application lifetime and update it from your exception and shutdown handlers:
+
+```csharp
+// Keep _journal alive on your application/host root until the process exits:
+_journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
+var previousUnclean = _journal.StartSession(appVersion);
+if (previousUnclean is not null)
+{
+    // The previous run exited abnormally; prompt the player to export a diagnostic bundle or archive it automatically.
+}
+
+// In your unhandled exception handler (thread-safe, never throws):
+void OnUnhandledException(Exception exception)
+{
+    _journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
+}
+
+// In your clean shutdown handler (Dispose releases the active session lock):
+void OnApplicationExiting()
+{
+    _journal.MarkCleanShutdown();
+    _journal.Dispose();
+}
 ```
 
 Record frame deltas and optional scopes inside the main loop:
@@ -48,9 +75,66 @@ monitor.RecordFrame(deltaSeconds);
 
 ## Godot Adapter
 
-1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` and .NET runtime gauges (`render.draw_calls`, `render.primitives`, `render.video_mem_bytes`, `godot.objects`, `godot.nodes`, `godot.resources`, `godot.orphan_nodes`, `memory.static_bytes`, `memory.managed_bytes`, `memory.working_set_bytes`) every `0.5s` (and immediately refresh them on watchdog alerts so draw-call and memory metrics align with the spike frame), auto-suppress alerts on focus loss, and emit warnings via `GD.PushWarning` plus an optional rotating log directory.
-2. Optionally attach the monitor to `GodotFpsOverlay` via `AttachPerformanceMonitor(monitor, showDetailedMetrics: true)` without changing default pure-FPS behavior.
-3. Assemble and export a sanitized `.zip` diagnostic bundle with `GodotDiagnosticEnvironmentCollector.CollectCurrent()`, `BuildBundleEntries(...)`, and `IDiagnosticBundleWriter.WriteZip(...)`.
+1. Mount `GodotPerformanceMonitorNode` to sample Godot `Performance` and .NET runtime gauges (`render.draw_calls`, `render.primitives`, `render.video_mem_bytes`, `godot.objects`, `godot.nodes`, `godot.resources`, `godot.orphan_nodes`, `memory.static_bytes`, `memory.managed_bytes`, `memory.working_set_bytes`) every `0.5s` (and immediately refresh them on watchdog alerts so draw-call and memory metrics align with the spike frame), and auto-suppress alerts on focus loss. Align `SessionId` with `DiagnosticSessionJournal.SessionId`, append environment headers via `SessionLogHeaderProvider`, and call `FlushLogWriter()` before export or shutdown to flush safely without closing the background log channel:
+
+```csharp
+var perfNode = new GodotPerformanceMonitorNode
+{
+    Monitor = monitor,
+    SessionId = journal.SessionId,
+    StartupWarmupFrames = 60,
+    LogDirectoryPath = ProjectSettings.GlobalizePath("user://perf_logs"),
+    SessionLogHeaderProvider = () => $"# Version={appVersion}"
+};
+AddChild(perfNode);
+```
+
+2. Optionally attach the monitor to `GodotFpsOverlay` via `AttachPerformanceMonitor(monitor, showDetailedMetrics: true)` to show average/P95 frame time and alert counts alongside FPS without changing default pure-FPS behavior:
+
+```csharp
+fpsOverlay.AttachPerformanceMonitor(monitor, showDetailedMetrics: true);
+```
+
+3. Collect the current and previous rotated Godot engine logs (`godot.log` / `godot*.log`) via `GodotEngineLogCollector`, combine them with sanitized historical session artifacts, and export a self-contained `.zip` diagnostic bundle:
+
+```csharp
+perfNode.FlushLogWriter();
+var env = GodotDiagnosticEnvironmentCollector.CollectCurrent();
+var snapshot = perfNode.CaptureSnapshotWithEngineGauges();
+var (currentLog, previousLog) = GodotEngineLogCollector.CollectCurrent();
+
+var extraEntries = new List<DiagnosticBundleEntry>
+{
+    new("settings_sanitized.json", sanitizedSettingsJson)
+};
+if (currentLog is not null)
+{
+    extraEntries.Add(new DiagnosticBundleEntry($"engine_logs/{currentLog.FileName}", currentLog.Content));
+}
+if (previousLog is not null)
+{
+    extraEntries.Add(new DiagnosticBundleEntry($"engine_logs/{previousLog.FileName}", previousLog.Content));
+}
+
+foreach (var session in journal.EnumerateRecentSessions(maxCount: 2, excludeCurrent: true))
+{
+    foreach (var (artifactName, artifactContent) in session.Artifacts)
+    {
+        var safeContent = DiagnosticTextSanitizer.SanitizePathAndSecrets(artifactContent);
+        extraEntries.Add(new DiagnosticBundleEntry(
+            $"recent_sessions/{session.Metadata.SessionId}/{artifactName}",
+            safeContent));
+    }
+}
+
+var entries = GodotDiagnosticEnvironmentCollector.BuildBundleEntries(
+    env,
+    snapshot,
+    perfNode.GetBufferedWarningLines(),
+    extraEntries: extraEntries);
+
+bundleWriter.WriteZip(outputZipPath, entries);
+```
 
 ## Structured Telemetry Primitives, Exclusive Scope Timing & Budgeted Export {#telemetry-and-budget}
 

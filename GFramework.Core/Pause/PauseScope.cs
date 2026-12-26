@@ -36,7 +36,7 @@ public class PauseScope : IDisposable
     }
 
     /// <summary>
-    /// 释放资源
+    /// 释放资源；在管理器已销毁的情况下静默跳过弹出，避免退出 <see langword="using"/> 块时从 <see cref="Dispose()" /> 抛出异常。
     /// </summary>
     /// <param name="disposing">是否正在显式释放</param>
     protected virtual void Dispose(bool disposing)
@@ -44,11 +44,24 @@ public class PauseScope : IDisposable
         if (_disposed)
             return;
 
-        if (disposing)
+        _disposed = true;
+
+        if (!disposing)
+            return;
+
+        if (_manager is PauseStackManager stackManager)
+        {
+            stackManager.TryPopIfNotDisposed(_token);
+            return;
+        }
+
+        try
         {
             _manager.Pop(_token);
         }
-
-        _disposed = true;
+        catch (ObjectDisposedException)
+        {
+            // 管理器已销毁时，所有暂停状态均已在销毁流程中清理；忽略该异常以保证 Dispose 不抛异常。
+        }
     }
 }

@@ -129,7 +129,7 @@ if (transport is IPeerBroadcastReport<MyEnvelope> reporter)
 `GodotEnetPeerTransport<TEnvelope>` 自主管理独立的 `ENetMultiplayerPeer`，绝不篡改 `SceneTree.Multiplayer`：
 
 - 超过 `ReliableUpgradeThresholdBytes`（默认 `1200` 字节）的不可靠报文会自动升级为可靠有序信道。
-- 可通过 `MaxPacketsPerPoll`（默认 `0`，不限制）限制单次 `Poll` 最多派发的入站报文数，防止单帧尖峰卡顿。
+- 可通过 `MaxPacketsPerPoll`（默认 `256`，显式设为 `0` 时不限制）限制单次 `Poll` 最多派发的入站报文数，防止单帧尖峰卡顿与洪泛攻击。
 - 客户端在断连帧会先排空已到达报文再触发 `Disconnected`，确保主机最后发出的可靠终止通知不被吞掉。
 - 实现 `IPeerConnectionStatus`，在轮询观察到连通或失败前 `IsConnecting` 保持为真。
 

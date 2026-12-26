@@ -106,4 +106,24 @@ public sealed class GodotEnetTransportOptionsTests
                 }),
             Throws.TypeOf<ArgumentOutOfRangeException>());
     }
+
+    /// <summary>
+    ///     验证 <see cref="GodotEnetTransportOptions.MaxPacketsPerPoll" /> 默认启用 256 上限且仍允许显式配置为 0（不限制）。
+    /// </summary>
+    [Test]
+    public void DefaultMaxPacketsPerPollShouldBeBoundedAndExplicitZeroRemainsAllowed()
+    {
+        var defaults = new GodotEnetTransportOptions();
+        Assert.That(defaults.MaxPacketsPerPoll, Is.EqualTo(256));
+
+        Assert.DoesNotThrow(() =>
+        {
+            using var unlimited = new GodotEnetPeerTransport<string>(
+                StringCodec,
+                new GodotEnetTransportOptions
+                {
+                    MaxPacketsPerPoll = 0,
+                });
+        });
+    }
 }

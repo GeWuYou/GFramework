@@ -6,7 +6,7 @@
 
 为 C# 与 Godot 游戏项目提供可配置的编译期 Roslyn 静态分析器，覆盖单文件/多文件 `partial` 类型规模、分层命名空间依赖边界、组合根依赖注入约束以及资源租约/订阅/同步上下文安全检查。
 
-`GeWuYou.GFramework.Analyzers` 是纯编译期分析器包（`PrivateAssets="all"`），不包含运行时程序集，也不引入额外的运行时传递依赖。所有框架与引擎符号均在编译期动态探测，因此可独立接入不同版本的 GFramework（如 1.2.x / 1.3.x / 1.4.x）或纯 C# 项目。
+`GeWuYou.GFramework.Analyzers` 是纯编译期分析器包（`PrivateAssets="all"`），不包含运行时程序集，也不引入额外的运行时传递依赖。所有框架与引擎符号均在编译期动态探测，因此可独立接入不同版本的 GFramework 或纯 C# 项目。
 
 ### 规则速查
 
@@ -58,7 +58,7 @@ gframework_reflection.forbid_reflection = false
 
 Configurable compile-time Roslyn analyzers for C# and Godot projects covering single-file and multi-file `partial` type size budgets, namespace layer boundaries, composition-root discipline, and GFramework lifecycle/synchronization-context safety.
 
-`GeWuYou.GFramework.Analyzers` is a pure build-time analyzer package (`PrivateAssets="all"`) with no runtime payload and no transitive runtime dependencies. Framework and engine symbols are discovered dynamically from the compilation, so it can be adopted independently across GFramework 1.2.x, 1.3.x, 1.4.x, or standalone C# projects.
+`GeWuYou.GFramework.Analyzers` is a pure build-time analyzer package (`PrivateAssets="all"`) with no runtime payload and no transitive runtime dependencies. Framework and engine symbols are discovered dynamically from the compilation, so it can be adopted independently across GFramework versions or standalone C# projects.
 
 `GF_Size_001` checks each file. `GF_Size_002` checks the combined handwritten declarations of a type. Set both severities to `error` to block builds. When only `max_file_lines` is configured, the aggregate line limit inherits that value. Existing multi-file types may therefore receive new diagnostics on upgrade. Setting either partial option selects the explicit aggregate policy. For example, setting only `max_partial_files = 1` allows one handwritten file plus generated code. An explicit `0` or `none` disables the corresponding limit.
 

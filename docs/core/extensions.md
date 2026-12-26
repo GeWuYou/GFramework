@@ -96,8 +96,8 @@ public static class ExtensionsDemo
 `ToCompactString()` and `ToDisplayString()` round and abbreviate numbers for human display. Always store exact numeric values in models, simulation logic, and save files, formatting only at the UI boundary.
 :::
 
-::: warning `WithFallbackAsync` Catches All Exceptions
-`Task<T>.WithFallbackAsync(Func<Exception, T>)` catches any `Exception`, including `OperationCanceledException`. If you need cancellation to propagate, rethrow when `ex is OperationCanceledException` inside the fallback or handle cancellation before calling `WithFallbackAsync`.
+::: tip `WithFallbackAsync` Preserves Cancellation
+`Task<T>.WithFallbackAsync(Func<Exception, T>)` propagates `OperationCanceledException` directly instead of invoking the fallback delegate. When you also need to cancel waiting via an external token, use the `WithFallbackAsync(Func<Exception, T>, CancellationToken)` overload.
 :::
 
 ::: tip Zero-Allocation Grid Neighbors

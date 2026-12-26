@@ -235,10 +235,10 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 节点。</param>
     /// <param name="propertyName">元数据字段名。</param>
     /// <returns>非空字符串值；不存在时返回空。</returns>
-    private static string? TryGetMetadataString(JsonElement element, string propertyName)
+    private static string? TryGetMetadataString(SimpleJsonElement element, string propertyName)
     {
         if (!element.TryGetProperty(propertyName, out var metadataElement) ||
-            metadataElement.ValueKind != JsonValueKind.String)
+            metadataElement.ValueKind != SimpleJsonValueKind.String)
         {
             return null;
         }
@@ -274,15 +274,15 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 节点。</param>
     /// <param name="propertyName">元数据字段名。</param>
     /// <returns>布尔元数据值；不存在时返回空。</returns>
-    private static (bool? Value, string? Diagnostic) TryGetMetadataBoolean(JsonElement element, string propertyName)
+    private static (bool? Value, string? Diagnostic) TryGetMetadataBoolean(SimpleJsonElement element, string propertyName)
     {
         if (!element.TryGetProperty(propertyName, out var metadataElement))
         {
             return (null, null);
         }
 
-        if (metadataElement.ValueKind != JsonValueKind.True &&
-            metadataElement.ValueKind != JsonValueKind.False)
+        if (metadataElement.ValueKind != SimpleJsonValueKind.True &&
+            metadataElement.ValueKind != SimpleJsonValueKind.False)
         {
             return (null, $"Expected a JSON boolean but found '{metadataElement.ValueKind}'.");
         }
@@ -319,7 +319,7 @@ public sealed partial class SchemaConfigGenerator
     /// <returns>最终使用的配置目录或诊断。</returns>
     private static (string? Path, DiagnosticInfo? Diagnostic) ResolveConfigRelativePath(
         string filePath,
-        JsonElement element,
+        SimpleJsonElement element,
         string defaultRelativePath)
     {
         if (!element.TryGetProperty(ConfigPathMetadataKey, out var configPathElement))
@@ -327,7 +327,7 @@ public sealed partial class SchemaConfigGenerator
             return (defaultRelativePath, null);
         }
 
-        if (configPathElement.ValueKind != JsonValueKind.String)
+        if (configPathElement.ValueKind != SimpleJsonValueKind.String)
         {
             return (
                 null,
@@ -408,7 +408,7 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="element">Schema 节点。</param>
     /// <param name="schemaType">标量类型。</param>
     /// <returns>初始化器源码；不兼容时返回空。</returns>
-    private static string? TryBuildScalarInitializer(JsonElement element, string schemaType)
+    private static string? TryBuildScalarInitializer(SimpleJsonElement element, string schemaType)
     {
         if (!element.TryGetProperty("default", out var defaultElement))
         {
@@ -417,14 +417,14 @@ public sealed partial class SchemaConfigGenerator
 
         return schemaType switch
         {
-            "integer" when defaultElement.ValueKind == JsonValueKind.Number &&
+            "integer" when defaultElement.ValueKind == SimpleJsonValueKind.Number &&
                            defaultElement.TryGetInt64(out var intValue) =>
                 $" = {intValue.ToString(CultureInfo.InvariantCulture)};",
-            "number" when defaultElement.ValueKind == JsonValueKind.Number =>
+            "number" when defaultElement.ValueKind == SimpleJsonValueKind.Number =>
                 $" = {defaultElement.GetDouble().ToString(CultureInfo.InvariantCulture)};",
-            "boolean" when defaultElement.ValueKind == JsonValueKind.True => " = true;",
-            "boolean" when defaultElement.ValueKind == JsonValueKind.False => " = false;",
-            "string" when defaultElement.ValueKind == JsonValueKind.String =>
+            "boolean" when defaultElement.ValueKind == SimpleJsonValueKind.True => " = true;",
+            "boolean" when defaultElement.ValueKind == SimpleJsonValueKind.False => " = false;",
+            "string" when defaultElement.ValueKind == SimpleJsonValueKind.String =>
                 $" = {SymbolDisplay.FormatLiteral(defaultElement.GetString() ?? string.Empty, quote: true)};",
             _ => null,
         };
@@ -437,10 +437,10 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="itemType">元素类型。</param>
     /// <param name="itemClrType">元素 CLR 类型。</param>
     /// <returns>初始化器源码；不兼容时返回空。</returns>
-    private static string? TryBuildArrayInitializer(JsonElement element, string itemType, string itemClrType)
+    private static string? TryBuildArrayInitializer(SimpleJsonElement element, string itemType, string itemClrType)
     {
         if (!element.TryGetProperty("default", out var defaultElement) ||
-            defaultElement.ValueKind != JsonValueKind.Array)
+            defaultElement.ValueKind != SimpleJsonValueKind.Array)
         {
             return null;
         }
@@ -450,13 +450,13 @@ public sealed partial class SchemaConfigGenerator
         {
             var literal = itemType switch
             {
-                "integer" when item.ValueKind == JsonValueKind.Number && item.TryGetInt64(out var intValue) =>
+                "integer" when item.ValueKind == SimpleJsonValueKind.Number && item.TryGetInt64(out var intValue) =>
                     intValue.ToString(CultureInfo.InvariantCulture),
-                "number" when item.ValueKind == JsonValueKind.Number =>
+                "number" when item.ValueKind == SimpleJsonValueKind.Number =>
                     item.GetDouble().ToString(CultureInfo.InvariantCulture),
-                "boolean" when item.ValueKind == JsonValueKind.True => "true",
-                "boolean" when item.ValueKind == JsonValueKind.False => "false",
-                "string" when item.ValueKind == JsonValueKind.String =>
+                "boolean" when item.ValueKind == SimpleJsonValueKind.True => "true",
+                "boolean" when item.ValueKind == SimpleJsonValueKind.False => "false",
+                "string" when item.ValueKind == SimpleJsonValueKind.String =>
                     SymbolDisplay.FormatLiteral(item.GetString() ?? string.Empty, quote: true),
                 _ => string.Empty,
             };

@@ -30,6 +30,13 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 #endif
     private readonly ILogger _logger = logger ?? NullLogger<PauseStackManager>.Instance;
     private readonly Dictionary<PauseGroup, List<PauseEntry>> _pauseStacks = [];
+    private readonly Dictionary<PauseGroup, bool> _notifiedPausedStates = [];
+    // 以下通知队列状态均在 _lock 保护下读写，由单一派发者（single-dispatcher drain）在锁外按序调用处理器，
+    // 彻底避免持锁调用用户回调导致跨组死锁，同时阻止同线程重入或并发 Push/Pop 导致乱序通知。
+    private readonly Queue<PauseGroup> _pendingNotifyGroups = new();
+    private readonly HashSet<PauseGroup> _queuedNotifyGroups = [];
+    private DestroySnapshot? _pendingDestroySnapshot;
+    private bool _isDrainingNotifications;
     private readonly Dictionary<Guid, PauseEntry> _tokenMap = [];
     private volatile bool _disposed;
 
@@ -114,10 +121,10 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             shouldNotify = !wasPaused;
         }
 
-        // 在锁外通知处理器，避免死锁
+        // 在锁外串行通知处理器，避免死锁并确保并发切换收敛到最终真实状态
         if (shouldNotify)
         {
-            NotifyHandlers(group, isPaused: true);
+            NotifyHandlers(group);
         }
 
         return token;
@@ -135,10 +142,32 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             return false;
         }
 
-        var result = TryPopEntry(token);
+        var result = TryPopEntry(token, throwIfDisposed: true);
         if (result.ShouldNotify)
         {
-            NotifyHandlers(result.NotifyGroup, isPaused: false);
+            NotifyHandlers(result.NotifyGroup);
+        }
+
+        return result.Found;
+    }
+
+    /// <summary>
+    /// 在管理器尚未销毁时安全弹出指定令牌；若管理器已销毁则静默返回 <see langword="false" />。
+    /// 供 <see cref="PauseScope" /> 在释放路径中调用，避免销毁后退出 <see langword="using"/> 块时抛出 <see cref="ObjectDisposedException" />。
+    /// </summary>
+    /// <param name="token">要弹出的暂停令牌。</param>
+    /// <returns>成功弹出返回 <see langword="true" />；令牌无效、不存在或管理器已销毁时返回 <see langword="false" />。</returns>
+    internal bool TryPopIfNotDisposed(PauseToken token)
+    {
+        if (!token.IsValid || _disposed)
+        {
+            return false;
+        }
+
+        var result = TryPopEntry(token, throwIfDisposed: false);
+        if (result.ShouldNotify)
+        {
+            NotifyHandlers(result.NotifyGroup);
         }
 
         return result.Found;
@@ -246,7 +275,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
         // 在锁外通知处理器，避免死锁
         if (shouldNotify)
         {
-            NotifyHandlers(group, isPaused: false);
+            NotifyHandlers(group);
         }
     }
 
@@ -274,7 +303,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
         // 在锁外通知所有之前暂停的组，避免死锁
         foreach (var group in pausedGroups)
         {
-            NotifyHandlers(group, isPaused: false);
+            NotifyHandlers(group);
         }
     }
 
@@ -355,10 +384,11 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             _disposed = true;
 
-            var pausedGroups = CollectPausedGroups();
+            var pausedGroups = CollectGroupsNeedingDestroyResumeLocked();
             var handlersSnapshot = _handlersSnapshot;
 
             _pauseStacks.Clear();
+            _notifiedPausedStates.Clear();
             _tokenMap.Clear();
             _handlers.Clear();
             _handlersSnapshot = [];
@@ -371,36 +401,46 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
     /// <summary>
     /// 在销毁后向所有先前处于暂停状态的分组补发恢复通知。
+    /// 若当前已有其他通知正在锁外派发，则将销毁快照挂入同一单派发者队列，由活动派发者顺序补发，避免持锁回调或乱序。
     /// </summary>
     /// <param name="destroySnapshot">销毁阶段采集的分组与处理器快照。</param>
     private void NotifyDestroyedGroups(DestroySnapshot destroySnapshot)
     {
-        foreach (var group in destroySnapshot.PausedGroups)
+        lock (_lock)
         {
-            if (_logger.IsEnabled(LogLevel.Debug))
+            _pendingDestroySnapshot = destroySnapshot;
+            if (_isDrainingNotifications)
             {
-                _logger.LogDebug("Notifying handlers of destruction: Group={Group}, IsPaused=false", group);
+                return;
             }
 
-            NotifyHandlersSnapshot(group, isPaused: false, destroySnapshot.HandlersSnapshot, isDestroying: true);
-            RaiseDestroyStateChanged(group);
+            _isDrainingNotifications = true;
         }
+
+        DrainNotificationQueue();
     }
 
     /// <summary>
     /// 在锁内执行令牌移除，并返回锁外通知所需的信息。
     /// </summary>
     /// <param name="token">要移除的暂停令牌。</param>
+    /// <param name="throwIfDisposed">为 <see langword="true" /> 时在已销毁状态下抛出 <see cref="ObjectDisposedException" />；否则静默返回未找到。</param>
     /// <returns>包含本次弹出结果和后续通知决策的快照。</returns>
     /// <remarks>
-    /// Pop 支持移除非栈顶令牌，因此这里会先临时转移栈元素，再恢复原有顺序，
-    /// 只在最后一个暂停请求被移除时触发恢复通知。
+    /// Pop 支持移除非栈顶令牌，只在最后一个暂停请求被移除时触发恢复通知。
     /// </remarks>
-    private PopResult TryPopEntry(PauseToken token)
+    private PopResult TryPopEntry(PauseToken token, bool throwIfDisposed)
     {
         lock (_lock)
         {
-            ThrowIfDisposed();
+            if (throwIfDisposed)
+            {
+                ThrowIfDisposed();
+            }
+            else if (_disposed)
+            {
+                return PopResult.NotFound;
+            }
 
             if (!_tokenMap.TryGetValue(token.Id, out var entry))
             {
@@ -447,14 +487,29 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     }
 
     /// <summary>
-    /// 收集当前仍处于暂停状态的分组列表。
+    /// 收集销毁时仍处于暂停状态或最近一次已对外广播为暂停状态的分组列表。
     /// </summary>
-    /// <returns>包含所有暂停中的分组的数组。</returns>
-    private PauseGroup[] CollectPausedGroups()
+    /// <returns>需要在销毁时补发恢复通知的分组数组。</returns>
+    private PauseGroup[] CollectGroupsNeedingDestroyResumeLocked()
     {
-        return [.. _pauseStacks
-            .Where(kvp => kvp.Value.Count > 0)
-            .Select(kvp => kvp.Key)];
+        var groups = new HashSet<PauseGroup>();
+        foreach (var kvp in _pauseStacks)
+        {
+            if (kvp.Value.Count > 0)
+            {
+                groups.Add(kvp.Key);
+            }
+        }
+
+        foreach (var kvp in _notifiedPausedStates)
+        {
+            if (kvp.Value)
+            {
+                groups.Add(kvp.Key);
+            }
+        }
+
+        return [.. groups];
     }
 
     /// <summary>
@@ -533,19 +588,12 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     }
 
     /// <summary>
-    /// 通知所有已注册的处理器和事件订阅者暂停状态的变化。
+    /// 以无锁回调的单派发者队列串行通知所有已注册的处理器和事件订阅者暂停状态的变化，
+    /// 直到已通知状态与分组当前真实暂停状态一致。
     /// </summary>
     /// <param name="group">发生状态变化的暂停组。</param>
-    /// <param name="isPaused">新的暂停状态。</param>
-    private void NotifyHandlers(PauseGroup group, bool isPaused)
+    private void NotifyHandlers(PauseGroup group)
     {
-        if (_logger.IsEnabled(LogLevel.Debug))
-        {
-            _logger.LogDebug("Notifying handlers: Group={Group}, IsPaused={IsPaused}", group, isPaused);
-        }
-
-        // 在锁内同时核对销毁状态与预排序不可变快照，避免并发销毁后发出过期暂停事件。
-        IPauseHandler[] handlersSnapshot;
         lock (_lock)
         {
             if (_disposed)
@@ -553,14 +601,122 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
                 return;
             }
 
-            handlersSnapshot = _handlersSnapshot;
+            if (_queuedNotifyGroups.Add(group))
+            {
+                _pendingNotifyGroups.Enqueue(group);
+            }
+
+            if (_isDrainingNotifications)
+            {
+                return;
+            }
+
+            _isDrainingNotifications = true;
         }
 
-        // 在锁外遍历快照并通知处理器
-        NotifyHandlersSnapshot(group, isPaused, handlersSnapshot, isDestroying: false);
+        DrainNotificationQueue();
+    }
 
-        // 触发事件
-        RaisePauseStateChanged(group, isPaused);
+    private void DrainNotificationQueue()
+    {
+        try
+        {
+            while (TryDequeueNextNotification(
+                       out var group,
+                       out var targetIsPaused,
+                       out var handlersSnapshot,
+                       out var destroySnapshot))
+            {
+                if (destroySnapshot is { } pendingDestroy)
+                {
+                    DispatchDestroyNotifications(pendingDestroy);
+                    continue;
+                }
+
+                if (_logger.IsEnabled(LogLevel.Debug))
+                {
+                    _logger.LogDebug("Notifying handlers: Group={Group}, IsPaused={IsPaused}", group, targetIsPaused);
+                }
+
+                // 完全在锁外通知处理器与事件订阅者，避免回调内跨线程操作其他分组时发生死锁。
+                NotifyHandlersSnapshot(group, targetIsPaused, handlersSnapshot, isDestroying: false);
+                RaisePauseStateChanged(group, targetIsPaused);
+            }
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                _isDrainingNotifications = false;
+            }
+
+            throw;
+        }
+    }
+
+    private bool TryDequeueNextNotification(
+        out PauseGroup group,
+        out bool targetIsPaused,
+        out IPauseHandler[] handlersSnapshot,
+        out DestroySnapshot? destroySnapshot)
+    {
+        lock (_lock)
+        {
+            while (_pendingNotifyGroups.Count > 0)
+            {
+                var candidate = _pendingNotifyGroups.Dequeue();
+                _queuedNotifyGroups.Remove(candidate);
+                if (_disposed)
+                {
+                    continue;
+                }
+
+                var actualPaused = IsPausedInternal(candidate);
+                var lastNotified = _notifiedPausedStates.TryGetValue(candidate, out var notified) && notified;
+                if (actualPaused == lastNotified)
+                {
+                    continue;
+                }
+
+                _notifiedPausedStates[candidate] = actualPaused;
+                group = candidate;
+                targetIsPaused = actualPaused;
+                handlersSnapshot = _handlersSnapshot;
+                destroySnapshot = null;
+                return true;
+            }
+
+            if (_pendingDestroySnapshot is { } pendingDestroy)
+            {
+                _pendingDestroySnapshot = null;
+                group = default;
+                targetIsPaused = false;
+                handlersSnapshot = [];
+                destroySnapshot = pendingDestroy;
+                return true;
+            }
+
+            _isDrainingNotifications = false;
+            group = default;
+            targetIsPaused = false;
+            handlersSnapshot = [];
+            destroySnapshot = null;
+            return false;
+        }
+    }
+
+    private void DispatchDestroyNotifications(DestroySnapshot destroySnapshot)
+    {
+        foreach (var group in destroySnapshot.PausedGroups)
+        {
+            if (_logger.IsEnabled(LogLevel.Debug))
+            {
+                _logger.LogDebug("Notifying handlers of destruction: Group={Group}, IsPaused=false", group);
+            }
+
+            NotifyHandlersSnapshot(group, isPaused: false, destroySnapshot.HandlersSnapshot, isDestroying: true);
+            RaiseDestroyStateChanged(group);
+        }
     }
 
     /// <summary>

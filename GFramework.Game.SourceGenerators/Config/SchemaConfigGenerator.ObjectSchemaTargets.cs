@@ -21,7 +21,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateConditionalSchemasMetadataRecursively(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
@@ -53,7 +53,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateConditionalSchemasMetadata(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
@@ -118,11 +118,11 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateConditionalSchemaBranches(
         string filePath,
         string displayPath,
-        JsonElement ifElement,
+        SimpleJsonElement ifElement,
         bool hasThen,
-        JsonElement thenElement,
+        SimpleJsonElement thenElement,
         bool hasElse,
-        JsonElement elseElement,
+        SimpleJsonElement elseElement,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
     {
@@ -211,7 +211,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryGetDeclaredProperties(
         string filePath,
         string displayPath,
-        JsonElement element,
+        SimpleJsonElement element,
         DiagnosticDescriptor descriptor,
         string keywordName,
         out HashSet<string> declaredProperties,
@@ -220,7 +220,7 @@ public sealed partial class SchemaConfigGenerator
         diagnostic = null;
         declaredProperties = new HashSet<string>(StringComparer.Ordinal);
         if (!element.TryGetProperty("properties", out var propertiesElement) ||
-            propertiesElement.ValueKind != JsonValueKind.Object)
+            propertiesElement.ValueKind != SimpleJsonValueKind.Object)
         {
             diagnostic = DiagnosticInfo.Create(
                 descriptor,
@@ -252,14 +252,14 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateConditionalSchemaBranch(
         string filePath,
         string displayPath,
-        JsonElement schemaElement,
+        SimpleJsonElement schemaElement,
         string keywordName,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         var branchPath = BuildConditionalSchemaPath(displayPath, keywordName);
-        if (schemaElement.ValueKind != JsonValueKind.Object)
+        if (schemaElement.ValueKind != SimpleJsonValueKind.Object)
         {
             diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
@@ -271,7 +271,7 @@ public sealed partial class SchemaConfigGenerator
         }
 
         if (!schemaElement.TryGetProperty("type", out var typeElement) ||
-            typeElement.ValueKind != JsonValueKind.String ||
+            typeElement.ValueKind != SimpleJsonValueKind.String ||
             !string.Equals(typeElement.GetString(), "object", StringComparison.Ordinal))
         {
             diagnostic = DiagnosticInfo.Create(
@@ -306,7 +306,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         string entryLabel,
-        JsonElement schemaElement,
+        SimpleJsonElement schemaElement,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
     {
@@ -345,7 +345,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         string entryLabel,
-        JsonElement schemaElement,
+        SimpleJsonElement schemaElement,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
     {
@@ -355,7 +355,7 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        if (propertiesElement.ValueKind != JsonValueKind.Object)
+        if (propertiesElement.ValueKind != SimpleJsonValueKind.Object)
         {
             diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
@@ -399,7 +399,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         string entryLabel,
-        JsonElement schemaElement,
+        SimpleJsonElement schemaElement,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
     {
@@ -409,7 +409,7 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        if (requiredElement.ValueKind != JsonValueKind.Array)
+        if (requiredElement.ValueKind != SimpleJsonValueKind.Array)
         {
             diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
@@ -422,7 +422,7 @@ public sealed partial class SchemaConfigGenerator
 
         foreach (var requiredProperty in requiredElement.EnumerateArray())
         {
-            if (requiredProperty.ValueKind != JsonValueKind.String)
+            if (requiredProperty.ValueKind != SimpleJsonValueKind.String)
             {
                 diagnostic = DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
@@ -475,7 +475,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateAllOfEntryTargets(
         string filePath,
         string displayPath,
-        JsonElement allOfSchema,
+        SimpleJsonElement allOfSchema,
         int allOfIndex,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
@@ -515,7 +515,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateAllOfEntryProperties(
         string filePath,
         string allOfEntryPath,
-        JsonElement allOfSchema,
+        SimpleJsonElement allOfSchema,
         int allOfIndex,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
@@ -526,7 +526,7 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        if (allOfPropertiesElement.ValueKind != JsonValueKind.Object)
+        if (allOfPropertiesElement.ValueKind != SimpleJsonValueKind.Object)
         {
             diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidAllOfMetadata,
@@ -569,7 +569,7 @@ public sealed partial class SchemaConfigGenerator
     private static bool TryValidateAllOfEntryRequiredProperties(
         string filePath,
         string allOfEntryPath,
-        JsonElement allOfSchema,
+        SimpleJsonElement allOfSchema,
         int allOfIndex,
         ISet<string> declaredProperties,
         out DiagnosticInfo? diagnostic)
@@ -580,7 +580,7 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        if (requiredElement.ValueKind != JsonValueKind.Array)
+        if (requiredElement.ValueKind != SimpleJsonValueKind.Array)
         {
             diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidAllOfMetadata,
@@ -593,7 +593,7 @@ public sealed partial class SchemaConfigGenerator
 
         foreach (var requiredProperty in requiredElement.EnumerateArray())
         {
-            if (requiredProperty.ValueKind != JsonValueKind.String)
+            if (requiredProperty.ValueKind != SimpleJsonValueKind.String)
             {
                 diagnostic = DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidAllOfMetadata,

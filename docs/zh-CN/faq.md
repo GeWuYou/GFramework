@@ -23,15 +23,15 @@ difficulty: "beginner"
 ### 项目需要哪些包？
 
 按宿主类型从[安装与选包](./getting-started/installation.md)选取最小集合：
-- **纯 C# 控制台 / 服务端 / 领域库**：`GeWuYou.GFramework.Core`（如需一次引入 Core + CQRS + Game，可直接安装聚合包 `GeWuYou.GFramework`）。
-- **Godot 4.8 游戏**：`GeWuYou.GFramework.Godot`（自动传递 `Game` 与 `Core`）；若需要 `[GetNode]`、`[BindNodeSignal]` 或 `AutoLoads`/`InputActions`，再安装 `GeWuYou.GFramework.Godot.SourceGenerators`。
+- **纯 C# 控制台 / 服务端 / 领域库**：`GeWuYou.GFramework.Core`（如需一次引入 Core + CQRS + Game + Game.Yaml，可直接安装聚合包 `GeWuYou.GFramework`；仅在需要 YAML 配置加载时按需安装 `GeWuYou.GFramework.Game.Yaml`）。
+- **Godot 4.8 游戏**：`GeWuYou.GFramework.Godot`（自动传递 `Game` 与 `Core`），并按需选装 `GeWuYou.GFramework.Godot.Yaml`（`res://` YAML 配置加载）、`GeWuYou.GFramework.Godot.Vfx`（视觉特效、打击感编排、着色器与分层立绘）；若需要 `[GetNode]`、`[BindNodeSignal]`、`[SceneTree]`、`PoLocalizationGenerator` 或 `AutoLoads`/`InputActions`，再安装 `GeWuYou.GFramework.Godot.SourceGenerators`。
 - **共享领域或模组 API 类库**：仅引用 `GeWuYou.GFramework.*.Abstractions`（`netstandard2.1`）。
 
 ### 支持哪些目标框架（TFM）？
 
-- 全部非 Godot 运行时包（`Core`、`Cqrs`、`Game`、`Game.Harmony`、`Ecs.Arch`、`Gameplay.*`、`Networking`、`Networking.Steam` 与元包 `GFramework`）均多目标支持 **`net8.0;net9.0;net10.0`**。
+- 全部非 Godot 运行时包（`Core`、`Cqrs`、`Game`、`Game.Yaml`、`Game.Harmony`、`Ecs.Arch`、`Gameplay.*`、`Networking`、`Networking.Steam` 与元包 `GFramework`）均多目标支持 **`net8.0;net9.0;net10.0`**。
 - 全部 `*.Abstractions` 契约包面向 **`netstandard2.1`**。
-- `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` 面向 **`net10.0`**（匹配 Godot 4.8 .NET）。
+- `GeWuYou.GFramework.Godot`、`GeWuYou.GFramework.Godot.Yaml`、`GeWuYou.GFramework.Godot.Vfx` 与 `GeWuYou.GFramework.Godot.Networking` 面向 **`net10.0`**（匹配 Godot 4.8 .NET）。
 - 全部 `*.SourceGenerators` 与 `GeWuYou.GFramework.Analyzers` 包作为编译期 Roslyn 分析器面向 **`netstandard2.0`**。
 
 ### 运行时包会自动带入源码生成器吗？
@@ -50,7 +50,7 @@ difficulty: "beginner"
 
 ### 不使用 Godot 可以运行 GFramework 吗？
 
-完全可以。除 `GFramework.Godot` 与 `GFramework.Godot.Networking` 之外的所有模块均为 100% 引擎无关的纯 C#，可直接运行在控制台应用、专用服务器或 NUnit 测试中。详见[仅使用 Core 装配](./core/architecture.md#core-only)。
+完全可以。除 Godot 集成包（`GFramework.Godot`、`GFramework.Godot.Yaml`、`GFramework.Godot.Vfx` 与 `GFramework.Godot.Networking`）之外的所有模块均为 100% 引擎无关的纯 C#，可直接运行在控制台应用、专用服务器或 NUnit 测试中。详见[仅使用 Core 装配](./core/architecture.md#core-only)。
 
 ## CQRS 与同步事件总线 {#messages}
 
@@ -64,7 +64,7 @@ difficulty: "beginner"
 
 ### 为什么 `GFramework.Core` 不再自动传递 `GFramework.Cqrs`？
 
-拆分后，仅需要基础生命周期与事件总线的 `Core` 用户无需引入 CQRS 抽象与运行时开销；需要开箱即用全家桶的项目仍可直接安装 `GeWuYou.GFramework` 聚合包（包含 `Core`、`Cqrs`、`Cqrs.Abstractions` 与 `Game`）。
+拆分后，仅需要基础生命周期与事件总线的 `Core` 用户无需引入 CQRS 抽象与运行时开销；需要开箱即用全家桶的项目仍可直接安装 `GeWuYou.GFramework` 聚合包（包含 `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game` 与 `Game.Yaml`）。
 
 ## 存档、配置与模组 {#saves-config}
 

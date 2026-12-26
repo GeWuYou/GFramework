@@ -107,10 +107,10 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
 
         try
         {
-            using var document = JsonDocument.Parse(text!.ToString());
-            return ParseSchemaRoot(file.Path, document.RootElement);
+            var root = SimpleJsonParser.Parse(text!.ToString());
+            return ParseSchemaRoot(file.Path, root);
         }
-        catch (JsonException exception)
+        catch (SimpleJsonException exception)
         {
             return SchemaParseResult.FromDiagnostic(
                 DiagnosticInfo.Create(
@@ -174,7 +174,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <param name="filePath">Schema file path used for diagnostics and generated metadata.</param>
     /// <param name="root">Parsed root JSON element.</param>
     /// <returns>Parsed schema model or the first schema diagnostic encountered.</returns>
-    private static SchemaParseResult ParseSchemaRoot(string filePath, JsonElement root)
+    private static SchemaParseResult ParseSchemaRoot(string filePath, SimpleJsonElement root)
     {
         if (!TryValidateSchemaRoot(filePath, root, out var diagnostic))
         {
@@ -223,10 +223,10 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <param name="root">Root JSON schema element.</param>
     /// <param name="diagnostic">First validation diagnostic, if any.</param>
     /// <returns><see langword="true" /> when the root can be parsed as a config schema.</returns>
-    private static bool TryValidateSchemaRoot(string filePath, JsonElement root, out DiagnosticInfo? diagnostic)
+    private static bool TryValidateSchemaRoot(string filePath, SimpleJsonElement root, out DiagnosticInfo? diagnostic)
     {
         if (!root.TryGetProperty("type", out var rootTypeElement) ||
-            rootTypeElement.ValueKind != JsonValueKind.String ||
+            rootTypeElement.ValueKind != SimpleJsonValueKind.String ||
             !IsSchemaType(rootTypeElement.GetString() ?? string.Empty, "object"))
         {
             diagnostic = DiagnosticInfo.Create(
@@ -297,7 +297,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <returns>Completed schema file model used by source emission.</returns>
     private static SchemaFileSpec CreateSchemaFileSpec(
         string filePath,
-        JsonElement root,
+        SimpleJsonElement root,
         string entityName,
         SchemaObjectSpec schemaObject,
         SchemaPropertySpec idProperty,
@@ -331,13 +331,13 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <returns>对象模型或诊断。</returns>
     private static ParsedObjectResult ParseObjectSpec(
         string filePath,
-        JsonElement element,
+        SimpleJsonElement element,
         string displayPath,
         string className,
         bool isRoot = false)
     {
         if (!element.TryGetProperty("properties", out var propertiesElement) ||
-            propertiesElement.ValueKind != JsonValueKind.Object)
+            propertiesElement.ValueKind != SimpleJsonValueKind.Object)
         {
             return ParsedObjectResult.FromDiagnostic(
                 DiagnosticInfo.Create(
@@ -348,11 +348,11 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
 
         var requiredProperties = new HashSet<string>(StringComparer.Ordinal);
         if (element.TryGetProperty("required", out var requiredElement) &&
-            requiredElement.ValueKind == JsonValueKind.Array)
+            requiredElement.ValueKind == SimpleJsonValueKind.Array)
         {
             foreach (var item in requiredElement.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.String)
+                if (item.ValueKind == SimpleJsonValueKind.String)
                 {
                     var value = item.GetString();
                     if (!string.IsNullOrWhiteSpace(value))
@@ -400,7 +400,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         string filePath,
         string displayPath,
         bool isRoot,
-        JsonElement propertiesElement,
+        SimpleJsonElement propertiesElement,
         ISet<string> requiredProperties,
         ICollection<SchemaPropertySpec> properties,
         out DiagnosticInfo? diagnostic)
@@ -450,13 +450,13 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <returns>解析后的属性信息或诊断。</returns>
     private static ParsedPropertyResult ParseProperty(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         bool isRequired,
         string displayPath,
         bool isDirectChildOfRoot)
     {
         if (!property.Value.TryGetProperty("type", out var typeElement) ||
-            typeElement.ValueKind != JsonValueKind.String)
+            typeElement.ValueKind != SimpleJsonValueKind.String)
         {
             return ParsedPropertyResult.FromDiagnostic(
                 DiagnosticInfo.Create(
@@ -498,7 +498,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <returns><see langword="true" /> when the property can continue to type-specific parsing.</returns>
     private static bool TryCreatePropertyParseContext(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         bool isRequired,
         string displayPath,
         bool isDirectChildOfRoot,
@@ -575,7 +575,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <returns>Parsed property model or an unsupported-type diagnostic.</returns>
     private static ParsedPropertyResult CreatePropertyBySchemaType(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         string schemaType,
         PropertyParseContext context)
     {
@@ -606,7 +606,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <param name="clrType">Generated CLR property type.</param>
     /// <returns>Parsed property result for a scalar schema node.</returns>
     private static ParsedPropertyResult CreateScalarPropertyResult(
-        JsonProperty property,
+        SimpleJsonProperty property,
         PropertyParseContext context,
         string schemaType,
         string clrType)
@@ -646,7 +646,7 @@ ItemTypeSpec: null)));
     /// <returns>Parsed property result for an object schema node.</returns>
     private static ParsedPropertyResult CreateObjectPropertyResult(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         PropertyParseContext context)
     {
         if (context.IsIndexedLookup)

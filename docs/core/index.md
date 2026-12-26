@@ -101,6 +101,7 @@ Control asset leases, object reuse, localized text, structured logging, configur
 | Reusable pooled object lifecycles | [Object pools](./pool.md) | `IObjectPoolSystem`, `IPoolableObject` |
 | Multi-table formatted text localization | [Game text localization](./localization.md) | `ILocalizationService`, `ITableLocalizationService`, `ILocalizationTable` |
 | Structured logging integration | [Application logging](./logging.md) | `ILogger<T>`, `ILoggerFactory`, `LoggerProperties` |
+| Runtime frame monitoring and diagnostic bundles | [Runtime performance monitoring](./runtime-performance.md) | `IRuntimePerformanceMonitor`, `DiagnosticSessionJournal`, `ZipDiagnosticBundleWriter`, `GodotDiagnosticsCoordinator` |
 | Application configuration loading | [Application configuration](./configuration.md) | Configuration utilities |
 | Host and runtime environment detection | [Host environment](./environment.md) | Environment utilities |
 

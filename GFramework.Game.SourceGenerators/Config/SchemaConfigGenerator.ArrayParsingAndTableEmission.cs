@@ -19,7 +19,7 @@ public sealed partial class SchemaConfigGenerator
     /// <returns>解析后的属性信息或诊断。</returns>
     private static ParsedPropertyResult ParseArrayProperty(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         PropertyParseContext context)
     {
         if (context.IsIndexedLookup)
@@ -63,16 +63,16 @@ public sealed partial class SchemaConfigGenerator
     /// <returns><see langword="true" /> when the array item schema is supported by the parser.</returns>
     private static bool TryGetArrayItemSchema(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         string displayPath,
-        out JsonElement itemsElement,
+        out SimpleJsonElement itemsElement,
         out string itemType,
         out DiagnosticInfo? diagnostic)
     {
         if (property.Value.TryGetProperty("items", out itemsElement) &&
-            itemsElement.ValueKind == JsonValueKind.Object &&
+            itemsElement.ValueKind == SimpleJsonValueKind.Object &&
             itemsElement.TryGetProperty("type", out var itemTypeElement) &&
-            itemTypeElement.ValueKind == JsonValueKind.String)
+            itemTypeElement.ValueKind == SimpleJsonValueKind.String)
         {
             itemType = itemTypeElement.GetString() ?? string.Empty;
             diagnostic = null;
@@ -81,9 +81,9 @@ public sealed partial class SchemaConfigGenerator
 
         itemType = string.Empty;
         var itemDescription = "array";
-        if (itemsElement.ValueKind == JsonValueKind.Object &&
+        if (itemsElement.ValueKind == SimpleJsonValueKind.Object &&
             itemsElement.TryGetProperty("type", out var unsupportedTypeElement) &&
-            unsupportedTypeElement.ValueKind == JsonValueKind.String)
+            unsupportedTypeElement.ValueKind == SimpleJsonValueKind.String)
         {
             itemDescription = $"array<{unsupportedTypeElement.GetString() ?? string.Empty}>";
         }
@@ -101,9 +101,9 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="itemType">Array item scalar schema type.</param>
     /// <returns>Parsed array property model.</returns>
     private static ParsedPropertyResult CreateScalarArrayPropertyResult(
-        JsonProperty property,
+        SimpleJsonProperty property,
         PropertyParseContext context,
-        JsonElement itemsElement,
+        SimpleJsonElement itemsElement,
         string itemType)
     {
         var itemClrType = itemType switch
@@ -155,9 +155,9 @@ ItemTypeSpec: null))));
     /// <returns>Parsed array property model or an object-array diagnostic.</returns>
     private static ParsedPropertyResult CreateObjectArrayPropertyResult(
         string filePath,
-        JsonProperty property,
+        SimpleJsonProperty property,
         PropertyParseContext context,
-        JsonElement itemsElement)
+        SimpleJsonElement itemsElement)
     {
         if (!string.IsNullOrWhiteSpace(context.RefTableName))
         {
@@ -191,9 +191,9 @@ ItemTypeSpec: null))));
     /// <param name="objectSpec">Parsed item object model.</param>
     /// <returns>Completed object array property model.</returns>
     private static SchemaPropertySpec CreateObjectArrayPropertySpec(
-        JsonProperty property,
+        SimpleJsonProperty property,
         PropertyParseContext context,
-        JsonElement itemsElement,
+        SimpleJsonElement itemsElement,
         SchemaObjectSpec objectSpec)
     {
         return new SchemaPropertySpec(

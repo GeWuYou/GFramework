@@ -29,7 +29,9 @@ flowchart TD
     ANA --> SZ["Size Discipline (GF_Size_001..004)"]
     ANA --> AR["Layer & DI Boundaries (GF_Arch_001..002)"]
     ANA --> LF["Resource, Event & Context Safety (GF_Life_001..003)"]
+    ANA --> GD["GFramework.Godot Guards (GF_Godot_001..004)"]
     ANA --> RF["Reflection Gate (GF_Reflect_001)"]
+    ANA --> DT["GFramework.Determinism Guard (GF_Det_001)"]
     ANA --> CF["Config Validation (GF_Config_001)"]
 ```
 
@@ -106,6 +108,8 @@ Installing `GeWuYou.GFramework.Analyzers` with no `.editorconfig` changes immedi
 - `GF_Life_001` (resource lease leak prevention — `Error`)
 - `GF_Life_002` (untracked EventBus/PauseScope handle detection)
 - `GF_Life_003` (`ConfigureAwait(false)` guard on Godot UI / lifecycle hosts)
+- `GF_Godot_001` (bare `Control.SetAnchorsPreset` guard in Godot projects)
+- `GF_Godot_002` (hardcoded Godot input action string literal guard when generated `InputActions` exists)
 - `GF_Size_003` (numbered split filename prevention)
 
 ### Layered configuration example {#example}

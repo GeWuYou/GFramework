@@ -6,7 +6,10 @@ packages:
   - "GeWuYou.GFramework.Core"
   - "GeWuYou.GFramework.Cqrs"
   - "GeWuYou.GFramework.Game"
+  - "GeWuYou.GFramework.Game.Yaml"
   - "GeWuYou.GFramework.Godot"
+  - "GeWuYou.GFramework.Godot.Yaml"
+  - "GeWuYou.GFramework.Godot.Vfx"
   - "GeWuYou.GFramework.Ecs.Arch"
   - "GeWuYou.GFramework.Networking"
   - "GeWuYou.GFramework.Godot.Networking"
@@ -38,10 +41,11 @@ difficulty: "reference"
 
 | NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | 聚合元包 | 聚合 `Core`、`Cqrs`、`Cqrs.Abstractions` 与 `Game` | [安装与选包](../getting-started/installation.md) |
-| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `GFramework.Core.Architectures`、`.Events`、`.Coroutine`、`.State`、`.StateManagement`、`.Resource`、`.Pool`、`.Pause`、`.Localization`、`.Functional`、`.Logging`、`.Time` | `Architecture`、`EventBus`、`CoroutineScheduler`、`AsyncStateMachine`、`Store<TState>`、`ResourceManager`、`ObjectPoolSystem<TKey, TValue>`、`PauseStackManager`、`Result<T>`、`Option<T>` | [Core 基础框架](../core/index.md) |
+| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | 聚合元包 | 聚合 `Core`、`Cqrs`、`Cqrs.Abstractions`、`Game` 与 `Game.Yaml` | [安装与选包](../getting-started/installation.md) |
+| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `GFramework.Core.Architectures`、`.Events`、`.Coroutine`、`.State`、`.StateManagement`、`.Resource`、`.Pool`、`.Pause`、`.Localization`、`.Functional`、`.Logging`、`.Time`、`.Diagnostics` | `Architecture`、`EventBus`、`CoroutineScheduler`、`AsyncStateMachine`、`Store<TState>`、`ResourceManager`、`ObjectPoolSystem<TKey, TValue>`、`PauseStackManager`、`Result<T>`、`Option<T>`、`RuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`ZipDiagnosticBundleWriter` | [Core 基础框架](../core/index.md) |
 | `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `GFramework.Cqrs` | `AddCqrsRuntime()`、`AddCqrsHandlers(...)`、`AddCqrsHandlersFromAssembly(...)`、`ICqrsRuntime`、`ICqrsHandlerRegistry` | [CQRS](../core/cqrs.md) |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting`、`.Modding` | `ConfigRegistry`、`YamlConfigLoader`、`SaveRepository<T>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackLoader` | [Game 业务系统](../game/index.md) |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content`、`.Data`、`.Storage`、`.Scene`、`.UI`、`.Input`、`.Setting`、`.Modding` | `ConfigRegistry`、`SaveRepository<T>`、`VersionedDocumentStore<T>`、`SceneRouter`、`UiService`、`SettingsSystem`、`ContentPackDiscovery`、`ContentPackResolver` | [Game 业务系统](../game/index.md) |
+| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content` | `YamlConfigLoader`、`GameConfigBootstrap`、`GameConfigModule`、`ContentCatalogLoader` | [类型化游戏配置](../game/config-system.md) |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`、`IModPatchService`、`ModPatchDiagnostic`、`ModPatchMethod` | [代码模组与 Harmony](../game/code-mods.md) |
 | `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`、`IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions` | [Arch ECS](../ecs/arch.md) |
 
@@ -60,7 +64,9 @@ difficulty: "reference"
 
 | NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`、`.Architectures`、`.Scene`、`.UI`、`.Input`、`.Audio`、`.Storage`、`.Setting`、`.Localization`、`.Coroutine`、`.Pool`、`.Logging`、`.Text`、`.Testing` | `GodotGameHost`、`AbstractArchitecture`、`GodotUiRoot`、`GodotSceneFactory`、`GodotSplashOverlay`、`GodotFileStorage`、`GodotInputBindingStore`、`GodotSettingsRuntime`、`GodotLocalizationService`、`GodotPauseHandler`、`AbstractNodePoolSystem<TKey, TNode>`、`SignalBuilder`、`GodotUiReadabilityProbe` | [Godot 4.8 集成](../godot/index.md) |
+| `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`、`.Architectures`、`.Scene`、`.UI`、`.Input`、`.Audio`、`.Storage`、`.Setting`、`.Localization`、`.Coroutine`、`.Pool`、`.Logging`、`.Text`、`.Testing`、`.Diagnostics` | `GodotGameHost`、`AbstractArchitecture`、`GodotUiRoot`、`GodotSceneFactory`、`GodotSplashOverlay`、`GodotFileStorage`、`GodotInputBindingStore`、`GodotSettingsRuntime`、`GodotLocalizationService`、`GodotPauseHandler`、`AbstractNodePoolSystem<TKey, TNode>`、`SignalBuilder`、`GodotUiReadabilityProbe`、`GodotDiagnosticsCoordinator` | [Godot 4.8 集成](../godot/index.md) |
+| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `GFramework.Godot.Config` | `GodotYamlConfigLoader`、`GodotYamlConfigLoaderOptions`、`GodotYamlConfigTableSource` | [类型化游戏配置](../game/config-system.md#godot) |
+| `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `GFramework.Godot.Vfx.Sprites`、`.Rendering`、`.Choreography`、`.Text`、`.Pooling`、`.Shaders`、`.Portraits`、`.Preview` | `SpriteSheetManifestParser`、`SpriteFramesBuilder`、`PixelRegionAnimator`、`GodotMultiMesh2DBuffer`、`ActChoreography`、`ActTimelinePlayer`、`HitstopController`、`CameraTraumaController`、`CombatFeelCoordinator`、`VfxBudgetPool`、`GodotVfxService`、`GodotVisualShaders`、`PortraitRigParser`、`LayeredMeshDeformer`、`GodotLayeredPortrait2D`、`VisualWorkbenchSnapshots` | [Godot 视觉特效与着色器](../godot/vfx.md) |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Authority`、`.Codec`、`.Transport` | `HostSeatAuthority`、`HostSeatAuthorityOptions`、`PeerSeatRateLimiter`、`ReconnectGraceWindow`、`PeerReconnectCoordinator`、`DelegatePacketCodec<TEnvelope>`、`JsonPacketCodec<TEnvelope>`、`InMemoryPeerTransport<TEnvelope>` | [联机网络](../networking/index.md) |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `GFramework.Godot.Networking.Enet`、`.Lan` | `GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`GodotLanDiscovery<TBeacon>`、`LanAddressResolver` | [联机网络](../networking/index.md) |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `GFramework.Networking.Steam.Lobby`、`.Transport`、`.Loopback`、`.Native` | `ISteamPlatform`、`SteamworksPlatform`、`NullSteamPlatform`、`LoopbackSteamPlatform`、`SteamPeerTransport<TEnvelope>`、`SteamworksSocketsBackend`、`SteamworksNativeResolver` | [联机网络](../networking/index.md) |
@@ -82,8 +88,8 @@ difficulty: "reference"
 | `GeWuYou.GFramework.Core.SourceGenerators` | `[GenerateEnumExtensions]`、`[Priority]` | `<Enum>Extensions`（`IsXxx`、`IsIn`）、`IPrioritized.Priority` | [源码生成器概览](../source-generators/index.md) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `schemas/**/*.schema.json`（`GF_ConfigSchema_001..017`） | `<Entity>Config`、`<Entity>Table`、`GeneratedConfigCatalog`、`RegisterAllGeneratedConfigTables()` | [Schema 配置生成器](../source-generators/schema-config-generator.md) |
 | `GeWuYou.GFramework.Cqrs.SourceGenerators` | 自动扫描具体处理器（`GF_Cqrs_001..002`） | `GFramework.Generated.Cqrs.CqrsRegistration.CreateRegistry()`、强类型调用描述符 | [CQRS 处理器注册表生成器](../source-generators/cqrs-handler-registry-generator.md) |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | `project.godot`、`[AutoLoad]`、`[GetNode]`、`[BindNodeSignal]`、`[AutoScene]`、`[AutoRegisterExportedCollections]`、`[RegisterExportedCollection]` | `AutoLoads`、`InputActions`、`__InjectGetNodes_Generated()`、`__BindNodeSignals_Generated()`、`GetScene()`、`__RegisterExportedCollections_Generated()` | [源码生成器概览](../source-generators/index.md) |
-| `GeWuYou.GFramework.Analyzers` | `.editorconfig`（`GF_Size_001..003`、`GF_Arch_001..002`、`GF_Life_001..003`、`GF_Config_001`） | 编译期架构边界、文件规模、资源租约、事件订阅与 `SynchronizationContext` 静态检查 | [静态分析器](../analyzers/index.md) |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | `project.godot`、`AudioBusLayout`、`.po` 本地化目录（`PoLocalizationGenerator`）、`[SceneTree]`、`[AutoLoad]`、`[GetNode]`、`[BindNodeSignal]`、`[AutoScene]`、`[AutoRegisterExportedCollections]`、`[RegisterExportedCollection]` | `AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses`、`LocalizationKeys`、`TypedLocalizationAccessor`、`Nodes` 访问器、`__InjectGetNodes_Generated()`、`__BindNodeSignals_Generated()`、`GetScene()`、`__RegisterExportedCollections_Generated()` | [源码生成器概览](../source-generators/index.md) |
+| `GeWuYou.GFramework.Analyzers` | `.editorconfig` 与 `GFramework.Partials.txt`（`GF_Size_001..004`、`GF_Arch_001..002`、`GF_Life_001..003`、`GF_Godot_001..004`、`GF_Reflect_001`、`GF_Det_001`、`GF_Config_001`） | 编译期文件与分部规模、架构分层边界、资源租约/事件订阅/`SynchronizationContext`、Godot UI/输入/热路径分配、反射与确定性静态检查 | [静态分析器](../analyzers/index.md) |
 
 ## 快速检索提示 {#task-lookup}
 
