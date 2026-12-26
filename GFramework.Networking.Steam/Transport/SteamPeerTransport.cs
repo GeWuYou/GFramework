@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using GFramework.Networking.Abstractions.Transport;
@@ -35,8 +36,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private const int SupersededByReconnectReasonCode = 1004;
     private const string SupersededByReconnectReason = "superseded_by_reconnect";
-    private static readonly int[] EmptyPeers = [];
-    private static readonly int[] HostOnlyPeers = [NetworkingConstants.HostPeerId];
+    private static readonly ReadOnlyCollection<int> EmptyPeers = Array.AsReadOnly(Array.Empty<int>());
+    private static readonly ReadOnlyCollection<int> HostOnlyPeers = Array.AsReadOnly([NetworkingConstants.HostPeerId]);
 
     private readonly IPacketCodec<TEnvelope> _codec;
     private readonly ISteamSocketsBackend _backend;
@@ -56,7 +57,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     private readonly List<KeyValuePair<uint, int>> _pollScratch = [];
     private readonly Action<SteamSocketEvent> _handleSocketEventCallback;
     private readonly Action<byte[]> _receivePayloadCallback;
-    private int[]? _connectedPeersSnapshot;
+    private ReadOnlyCollection<int>? _connectedPeersSnapshot;
     private bool _broadcastScratchInUse;
     private bool _pollScratchInUse;
     private uint _activeDrainConnection;
@@ -155,7 +156,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             }
 
             var peers = GetHostConnectedPeersSnapshot();
-            return peers.Length > 0 ? peers[0] : null;
+            return peers.Count > 0 ? peers[0] : null;
         }
     }
 
@@ -1052,12 +1053,6 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             return;
         }
 
-        _pendingConnections.Remove(connectionHandle);
-        if (!TryEvictStaleConnectionForSteamId(socketEvent))
-        {
-            return;
-        }
-
         if (_connToPeer.ContainsKey(connectionHandle))
         {
             if (socketEvent.RemoteSteamId != 0 && !_connToSteamId.ContainsKey(connectionHandle))
@@ -1065,6 +1060,18 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
                 TrackConnectionSteamId(connectionHandle, socketEvent.RemoteSteamId);
             }
 
+            return;
+        }
+
+        // 仅允许当前处于已接受待握手状态（_pendingConnections）的连接晋升为在线对等体，
+        // 防止驱逐历史按容量上限淘汰后，滞后的旧句柄 Connected 事件复活已关闭连接或误驱逐新句柄。
+        if (!_pendingConnections.Remove(connectionHandle))
+        {
+            return;
+        }
+
+        if (!TryEvictStaleConnectionForSteamId(socketEvent))
+        {
             return;
         }
 
@@ -1360,7 +1367,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         return true;
     }
 
-    private int[] GetHostConnectedPeersSnapshot()
+    private ReadOnlyCollection<int> GetHostConnectedPeersSnapshot()
     {
         if (_connectedPeersSnapshot is not null)
         {
@@ -1376,8 +1383,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         var snapshot = new int[_connectedPeers.Count];
         _connectedPeers.CopyTo(snapshot);
         Array.Sort(snapshot);
-        _connectedPeersSnapshot = snapshot;
-        return snapshot;
+        _connectedPeersSnapshot = Array.AsReadOnly(snapshot);
+        return _connectedPeersSnapshot;
     }
 
     private void FireDisposedOnce()

@@ -24,6 +24,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
     private readonly ConcurrentDictionary<IDisposable, byte> _activeCallResults = new();
     private readonly SemaphoreSlim _lobbyListGate = new(1, 1);
+    private readonly LobbyOwnershipCoordinator _lobbyOwnership = new();
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
@@ -31,7 +32,6 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
     private bool _initialized;
     private bool _disposed;
-    private ulong _activeLobbyId;
     private string? _richPresenceStatus;
 
     /// <summary>
@@ -76,7 +76,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     public string LocalPersonaName { get; private set; } = string.Empty;
 
     /// <inheritdoc />
-    public ulong ActiveLobbyId => _activeLobbyId;
+    public ulong ActiveLobbyId => _lobbyOwnership.ActiveLobbyId;
 
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;

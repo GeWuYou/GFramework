@@ -56,11 +56,38 @@ public sealed class GodotNetworkingHardeningTests
         {
             Assert.That(timeline, Is.EqualTo(expected));
             Assert.That(payloadLength, Is.EqualTo(12));
+            Assert.That(host.ConnectedPeers, Is.Not.InstanceOf<int[]>());
         });
     }
 
     /// <summary>
-    ///     验证断连前排空尾部报文期间若用户回调抛出异常，主机仍会释放该对等体席位并允许新对等体接管。
+    ///     验证 <see cref="GodotEnetPeerTransport{TEnvelope}.ConnectedPeers" /> 返回不可写快照包装，外部强转无法篡改缓存或 <see cref="GodotEnetPeerTransport{TEnvelope}.RemotePeerId" />。
+    /// </summary>
+    [Test]
+    public void GodotEnetPeerTransport_ConnectedPeersShouldBeImmutableReadOnlySnapshot()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new FakeEnetBackend();
+        using var host = new GodotEnetPeerTransport<string>(codec, () => backend);
+
+        Assert.That(host.StartHost(7790, maxClients: 2), Is.EqualTo(Error.Ok));
+        backend.RaiseConnected(2);
+
+        var snapshot = host.ConnectedPeers;
+        Assert.Multiple(() =>
+        {
+            Assert.That(snapshot, Is.Not.InstanceOf<int[]>());
+            Assert.That(snapshot, Is.InstanceOf<IList<int>>());
+            Assert.Throws<NotSupportedException>(() => ((IList<int>)snapshot)[0] = 99);
+            Assert.That(host.RemotePeerId, Is.EqualTo(2));
+            Assert.That(host.ConnectedPeers, Is.EqualTo((int[])[2]));
+        });
+    }
+
+    /// <summary>
+    ///     验证断连前排空尾部报文期间若用户回调抛出异常，主机仍会立即释放席位，并在后续 <c>Poll()</c> 排空剩余报文后补发断连通知。
     /// </summary>
     [Test]
     public void GodotEnetPeerTransport_HostShouldReleaseSeatWhenDrainPacketCallbackThrows()
@@ -71,11 +98,25 @@ public sealed class GodotNetworkingHardeningTests
         var backend = new FakeEnetBackend();
         using var host = new GodotEnetPeerTransport<string>(codec, () => backend);
 
-        host.MessageReceived += static (_, _) => throw new InvalidOperationException("callback_boom");
+        var timeline = new List<string>();
+        var shouldThrow = true;
+        host.MessageReceived += (_, e) =>
+        {
+            if (shouldThrow)
+            {
+                shouldThrow = false;
+                throw new InvalidOperationException("callback_boom");
+            }
+
+            timeline.Add("msg:" + e.Envelope);
+        };
+        host.PeerDisconnected += (_, e) => timeline.Add(string.Create(CultureInfo.InvariantCulture, $"peer_disc:{e.PeerId}"));
+        host.Disconnected += (_, e) => timeline.Add(string.Create(CultureInfo.InvariantCulture, $"disc:{e.PeerId}"));
 
         Assert.That(host.StartHost(7789, maxClients: 1), Is.EqualTo(Error.Ok));
         backend.RaiseConnected(2);
-        backend.Packets.Enqueue((2, Encoding.UTF8.GetBytes("final-packet")));
+        backend.Packets.Enqueue((2, Encoding.UTF8.GetBytes("packet-1")));
+        backend.Packets.Enqueue((2, Encoding.UTF8.GetBytes("packet-2")));
 
         Assert.Throws<InvalidOperationException>(() => backend.RaiseDisconnected(2));
 
@@ -83,11 +124,60 @@ public sealed class GodotNetworkingHardeningTests
         {
             Assert.That(host.ConnectedPeers, Is.Empty);
             Assert.That(host.IsConnected, Is.False);
+            Assert.That(timeline, Is.Empty);
         });
+
+        // 后续 Poll 应先排空剩余尾部报文，再补发 PeerDisconnected 与 Disconnected 通知。
+        host.Poll();
+        string[] expectedTimeline = ["msg:packet-2", "peer_disc:2", "disc:2"];
+        Assert.That(timeline, Is.EqualTo(expectedTimeline));
 
         // 席位释放后，新对等体应能立即连入。
         backend.RaiseConnected(3);
         Assert.That(host.ConnectedPeers, Is.EqualTo((int[])[3]));
+    }
+
+    /// <summary>
+    ///     验证房间超时淘汰后若自定义 <c>roomKeySelector</c> 抛出异常，淘汰对应的 <see cref="GodotLanDiscovery{TBeacon}.RoomsChanged" /> 通知不会丢失。
+    /// </summary>
+    [Test]
+    public void GodotLanDiscovery_ShouldRetainPendingRoomsChangedWhenKeySelectorThrows()
+    {
+        var codec = new DelegatePacketCodec<DummyBeacon>(
+            static b => Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{b.Port}|{b.Name}")),
+            DecodeBeacon);
+        var backend = new FakeUdpBackend();
+        var options = new LanDiscoveryOptions
+        {
+            ProtocolMagic = "EXC_V1",
+            MaxDiscoveredRooms = 4,
+            RoomTimeoutSeconds = 2.0,
+        };
+
+        var throwNextKey = false;
+        var changeCount = 0;
+        using var discovery = new GodotLanDiscovery<DummyBeacon>(codec, options, backend);
+        discovery.RoomsChanged += (_, _) => changeCount++;
+        Assert.That(discovery.StartClientListen((ip, _) => throwNextKey ? throw new InvalidOperationException("selector_boom") : ip), Is.True);
+
+        backend.Incoming.Enqueue(("192.168.1.10", WrapFrame("EXC_V1", codec.Encode(new DummyBeacon(7010, "A")))));
+        discovery.Poll(0.5);
+        Assert.That(changeCount, Is.EqualTo(1));
+
+        // 让房间 A 超时并在同一次 Poll 中触发 roomKeySelector 异常。
+        throwNextKey = true;
+        backend.Incoming.Enqueue(("192.168.1.11", WrapFrame("EXC_V1", codec.Encode(new DummyBeacon(7011, "B")))));
+        Assert.Throws<InvalidOperationException>(() => discovery.Poll(3.0));
+        Assert.Multiple(() =>
+        {
+            Assert.That(discovery.ActiveRooms, Is.Empty);
+            Assert.That(changeCount, Is.EqualTo(1));
+        });
+
+        // 下一次空队列 Poll 必须补发已提交淘汰的 RoomsChanged 通知。
+        throwNextKey = false;
+        discovery.Poll(0.0);
+        Assert.That(changeCount, Is.EqualTo(2));
     }
 
     /// <summary>

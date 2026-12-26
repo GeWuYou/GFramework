@@ -40,9 +40,9 @@ public sealed class GameplayWave1BHardeningTests
         var workspace = new FlowFieldWorkspace(8, 8);
         var bounds = new GridRect(2, 2, 3, 3);
 
-        workspace.Compute([new GridPoint(2, 2)], blocked, static (x, y, map) => !map[x, y], bounds);
+        workspace.Compute([new GridPoint(2, 2)], static (x, y, map) => !map[x, y], blocked, bounds);
         blocked[3, 3] = false;
-        var updated = workspace.OpenRegion(new GridRect(3, 3, 2, 2), blocked, static (x, y, map) => !map[x, y]);
+        var updated = workspace.OpenRegion(new GridRect(3, 3, 2, 2), static (x, y, map) => !map[x, y], blocked);
 
         Assert.Multiple(() =>
         {
@@ -71,9 +71,9 @@ public sealed class GameplayWave1BHardeningTests
         var workspace = new FlowFieldWorkspace(5, 3);
         workspace.ComputeWeighted(
             [new GridPoint(0, 1)],
-            costs,
             static (_, _, _) => true,
             static (x, y, map) => map[x, y],
+            costs,
             maxStepCost: 10_000);
 
         Assert.Multiple(() =>
@@ -103,14 +103,14 @@ public sealed class GameplayWave1BHardeningTests
         var listFound = workspace.TryFindPath(
             new GridPoint(0, 0),
             new GridPoint(5, 0),
-            blocked,
             static (x, y, map) => !map[x, y],
+            blocked,
             listPath);
         var spanFound = workspace.TryFindPath(
             new GridPoint(0, 0),
             new GridPoint(5, 0),
-            blocked,
             static (x, y, map) => !map[x, y],
+            blocked,
             spanBuffer,
             out var spanLength);
 
@@ -124,6 +124,33 @@ public sealed class GameplayWave1BHardeningTests
             Assert.That(spanLength, Is.EqualTo(listPath.Count));
             Assert.That(firstSpanPoint, Is.EqualTo(new GridPoint(0, 0)));
             Assert.That(lastSpanPoint, Is.EqualTo(new GridPoint(5, 0)));
+        });
+    }
+
+    /// <summary>
+    ///     验证新增泛型状态重载不会与既有传入 <see langword="default" /> 的非泛型调用产生 CS0121 重载歧义。
+    /// </summary>
+    [Test]
+    public void GridWorkspaces_NonGenericDefaultCalls_ShouldRemainSourceCompatible()
+    {
+        var flow = new FlowFieldWorkspace(4, 4);
+        var astar = new FlatAStarWorkspace(4, 4);
+        static bool IsPassable(int x, int y) => x >= 0 && y >= 0;
+        static int GetStepCost(int x, int y) => x >= 0 && y >= 0 ? 1 : 2;
+        Func<int, int, bool> passable = IsPassable;
+        Func<int, int, int> stepCost = GetStepCost;
+        ReadOnlySpan<GridPoint> goals = [new GridPoint(0, 0)];
+        var path = new List<GridPoint>();
+
+        flow.Compute(goals, passable, default);
+        flow.ComputeWeighted(goals, passable, stepCost, 5, default);
+        var found = astar.TryFindPath(new GridPoint(0, 0), new GridPoint(3, 0), passable, path, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(flow.GetDistance(0, 0), Is.EqualTo(0));
+            Assert.That(found, Is.True);
+            Assert.That(path, Has.Count.EqualTo(4));
         });
     }
 

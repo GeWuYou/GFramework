@@ -32,6 +32,7 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
     private bool _isListening;
     private double _elapsed;
     private double _nextBroadcastAt;
+    private bool _hasPendingRoomsChanged;
     private bool _disposed;
 
     /// <summary>
@@ -187,7 +188,8 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
     /// </summary>
     public void Stop()
     {
-        var hadRooms = _rooms.Count > 0;
+        var shouldNotify = _rooms.Count > 0 || _hasPendingRoomsChanged;
+        _hasPendingRoomsChanged = false;
         _rooms.Clear();
         _beaconProvider = null;
         _roomKeySelector = null;
@@ -195,7 +197,7 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
         _isListening = false;
         _backend.Close();
 
-        if (hadRooms)
+        if (shouldNotify)
         {
             RoomsChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -241,7 +243,10 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
 
     private void PollIncomingAndExpire()
     {
-        var changed = ExpireTimedOutRooms();
+        if (ExpireTimedOutRooms())
+        {
+            _hasPendingRoomsChanged = true;
+        }
 
         for (var i = 0; i < _options.MaxPacketsPerPoll; i++)
         {
@@ -272,14 +277,15 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
                 !string.Equals(existing!.HostIp, senderIp, StringComparison.Ordinal) ||
                 !_beaconComparer.Equals(existing.Beacon, beacon))
             {
-                changed = true;
+                _hasPendingRoomsChanged = true;
             }
 
             _rooms[key] = updated;
         }
 
-        if (changed)
+        if (_hasPendingRoomsChanged)
         {
+            _hasPendingRoomsChanged = false;
             RoomsChanged?.Invoke(this, EventArgs.Empty);
         }
     }

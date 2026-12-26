@@ -130,7 +130,7 @@ public sealed class FlowFieldWorkspace
     public void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, GridRect activeBounds)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
-        Compute(goals, isPassable, InvokePassable, activeBounds);
+        Compute(goals, InvokePassable, isPassable, activeBounds);
     }
 
     /// <summary>
@@ -138,12 +138,12 @@ public sealed class FlowFieldWorkspace
     /// </summary>
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="goals">目标源单元格列表（距离为 0）。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
-    public void Compute<TState>(ReadOnlySpan<GridPoint> goals, TState state, Func<int, int, TState, bool> isPassable)
+    public void Compute<TState>(ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state)
     {
-        Compute(goals, state, isPassable, new GridRect(0, 0, Width, Height));
+        Compute(goals, isPassable, state, new GridRect(0, 0, Width, Height));
     }
 
     /// <summary>
@@ -151,14 +151,14 @@ public sealed class FlowFieldWorkspace
     /// </summary>
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="goals">目标源单元格列表（距离为 0）。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="activeBounds">允许传播的活动矩形范围，将与网格边界求交。</param>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
     public void Compute<TState>(
         ReadOnlySpan<GridPoint> goals,
-        TState state,
         Func<int, int, TState, bool> isPassable,
+        TState state,
         GridRect activeBounds)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
@@ -236,9 +236,9 @@ public sealed class FlowFieldWorkspace
         ArgumentNullException.ThrowIfNull(getStepCost);
         ComputeWeighted(
             goals,
-            new WeightedDelegates(isPassable, getStepCost),
             InvokeWeightedPassable,
             InvokeWeightedStepCost,
+            new WeightedDelegates(isPassable, getStepCost),
             maxStepCost,
             activeBounds);
     }
@@ -248,9 +248,9 @@ public sealed class FlowFieldWorkspace
     /// </summary>
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="goals">目标源单元格列表（距离为 0）。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
     /// <param name="getStepCost">返回进入单元格 <c>(x, y)</c> 所需整数代价的无状态回调，返回值必须位于 <c>[1, maxStepCost]</c>。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
     /// <param name="activeBounds">可选活动矩形边界；未指定时覆盖整张网格。</param>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="getStepCost" /> 为空时抛出。</exception>
@@ -259,9 +259,9 @@ public sealed class FlowFieldWorkspace
     /// </exception>
     public void ComputeWeighted<TState>(
         ReadOnlySpan<GridPoint> goals,
-        TState state,
         Func<int, int, TState, bool> isPassable,
         Func<int, int, TState, int> getStepCost,
+        TState state,
         int maxStepCost = 31,
         GridRect? activeBounds = null)
     {
@@ -316,14 +316,14 @@ public sealed class FlowFieldWorkspace
     /// </summary>
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="openedRegion">新开放的矩形区域。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">最新的无状态通行性回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
     /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
-    public int OpenRegion<TState>(GridRect openedRegion, TState state, Func<int, int, TState, bool> isPassable)
+    public int OpenRegion<TState>(GridRect openedRegion, Func<int, int, TState, bool> isPassable, TState state)
     {
-        return OpenRegions(MemoryMarshal.CreateReadOnlySpan(ref openedRegion, 1), state, isPassable);
+        return OpenRegions(MemoryMarshal.CreateReadOnlySpan(ref openedRegion, 1), isPassable, state);
     }
 
     /// <summary>
@@ -338,7 +338,7 @@ public sealed class FlowFieldWorkspace
     public int OpenRegions(ReadOnlySpan<GridRect> openedRegions, Func<int, int, bool> isPassable)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
-        return OpenRegions(openedRegions, isPassable, InvokePassable);
+        return OpenRegions(openedRegions, InvokePassable, isPassable);
     }
 
     /// <summary>
@@ -346,12 +346,12 @@ public sealed class FlowFieldWorkspace
     /// </summary>
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="openedRegions">新开放的矩形区域列表。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">最新的无状态通行性回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
     /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
-    public int OpenRegions<TState>(ReadOnlySpan<GridRect> openedRegions, TState state, Func<int, int, TState, bool> isPassable)
+    public int OpenRegions<TState>(ReadOnlySpan<GridRect> openedRegions, Func<int, int, TState, bool> isPassable, TState state)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
         if (_isWeightedField)

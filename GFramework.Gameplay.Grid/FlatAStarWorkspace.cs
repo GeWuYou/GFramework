@@ -112,8 +112,8 @@ public sealed class FlatAStarWorkspace
         return TryFindPath(
             start,
             goal,
-            new AStarDelegates(isPassable, getStepCost),
             InvokeAStarPassable,
+            new AStarDelegates(isPassable, getStepCost),
             path,
             allowDiagonal,
             preventCornerCutting,
@@ -128,8 +128,8 @@ public sealed class FlatAStarWorkspace
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="start">起点坐标。</param>
     /// <param name="goal">终点坐标。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="path">接收路径结果的调用方列表。</param>
     /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
     /// <param name="preventCornerCutting">允许对角移动时是否禁止斜穿墙角。</param>
@@ -144,8 +144,8 @@ public sealed class FlatAStarWorkspace
     public bool TryFindPath<TState>(
         GridPoint start,
         GridPoint goal,
-        TState state,
         Func<int, int, TState, bool> isPassable,
+        TState state,
         List<GridPoint> path,
         bool allowDiagonal = false,
         bool preventCornerCutting = true,
@@ -216,8 +216,8 @@ public sealed class FlatAStarWorkspace
         return TryFindPath(
             start,
             goal,
-            new AStarDelegates(isPassable, getStepCost),
             InvokeAStarPassable,
+            new AStarDelegates(isPassable, getStepCost),
             buffer,
             out pathLength,
             allowDiagonal,
@@ -233,8 +233,8 @@ public sealed class FlatAStarWorkspace
     /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
     /// <param name="start">起点坐标。</param>
     /// <param name="goal">终点坐标。</param>
-    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="buffer">接收路径结果的目标缓冲区。</param>
     /// <param name="pathLength">成功时输出写入的坐标数量；失败时为 0。</param>
     /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
@@ -250,8 +250,8 @@ public sealed class FlatAStarWorkspace
     public bool TryFindPath<TState>(
         GridPoint start,
         GridPoint goal,
-        TState state,
         Func<int, int, TState, bool> isPassable,
+        TState state,
         Span<GridPoint> buffer,
         out int pathLength,
         bool allowDiagonal = false,
