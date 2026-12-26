@@ -100,8 +100,8 @@ public sealed class AudioAmbientFader(
             : AudioGainMath.GainToDb(_level * AudioGainMath.DbToLinear(_activeTargetGainDb), _silentDb);
         if (float.IsNaN(_lastAppliedVolumeDb) || MathF.Abs(volumeDb - _lastAppliedVolumeDb) >= 0.001f)
         {
-            _lastAppliedVolumeDb = volumeDb;
             _sink.SetAmbientVolumeDb(volumeDb);
+            _lastAppliedVolumeDb = volumeDb;
         }
     }
 
@@ -115,8 +115,9 @@ public sealed class AudioAmbientFader(
         _activeTargetGainDb = 0f;
         _requestedTargetGainDb = 0f;
         _level = 0f;
-        _lastAppliedVolumeDb = _silentDb;
+        _lastAppliedVolumeDb = float.NaN;
         _sink.StopAmbient();
         _sink.SetAmbientVolumeDb(_silentDb);
+        _lastAppliedVolumeDb = _silentDb;
     }
 }

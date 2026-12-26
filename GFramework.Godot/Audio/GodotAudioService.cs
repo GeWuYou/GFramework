@@ -110,7 +110,12 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <inheritdoc />
     public override void _Ready()
     {
-        ProcessMode = ProcessModeEnum.Always;
+        // 仅在调用方未显式配置暂停策略（保持默认 Inherit）时设为 Always，确保暂停界面仍可播放 UI 音效同时尊重显式配置。
+        if (ProcessMode == ProcessModeEnum.Inherit)
+        {
+            ProcessMode = ProcessModeEnum.Always;
+        }
+
         InitializePools();
         OnAudioReady();
     }

@@ -155,4 +155,45 @@ public sealed class GodotSettingsRuntimeTests
         await runtime.DisposeAsync().ConfigureAwait(false);
         owned.Verify(resource => resource.Dispose(), Times.Once);
     }
+
+    /// <summary>在途保存期间调用 DiscardPending 后若该次保存失败，不应重新标脏已放弃的数据；后续新增修改仍应保留待保存。</summary>
+    /// <returns>验证两种顺序后的任务。</returns>
+    [Test]
+    public async Task DiscardPending_DuringInFlightSaveFailure_Should_NotRedirtyDiscardedButKeepNewChanges()
+    {
+        var firstGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owned = new Mock<IDisposable>();
+        var saveCount = 0;
+        var runtime = new GodotSettingsRuntime(
+            _ => Task.CompletedTask,
+            () => ++saveCount == 1 ? firstGate.Task : Task.CompletedTask,
+            owned.Object);
+
+        await runtime.InitializeAsync().ConfigureAwait(false);
+        var inFlight = runtime.RequestSaveAsync();
+        runtime.DiscardPending();
+        firstGate.SetException(new IOException("transient failure"));
+
+        await Assert.ThrowsAsync<IOException>(() => inFlight).ConfigureAwait(false);
+        await runtime.DisposeAsync().ConfigureAwait(false);
+        Assert.That(saveCount, Is.EqualTo(1));
+        owned.Verify(resource => resource.Dispose(), Times.Once);
+
+        // 验证在途放弃后又新增修改：旧保存失败不能抹除新修改。
+        var secondGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondSaves = 0;
+        var secondRuntime = new GodotSettingsRuntime(
+            _ => Task.CompletedTask,
+            () => ++secondSaves == 1 ? secondGate.Task : Task.CompletedTask);
+
+        await secondRuntime.InitializeAsync().ConfigureAwait(false);
+        var secondInFlight = secondRuntime.RequestSaveAsync();
+        secondRuntime.DiscardPending();
+        _ = secondRuntime.RequestSaveAsync();
+        secondGate.SetException(new IOException("first batch failed"));
+
+        await Assert.ThrowsAsync<IOException>(() => secondInFlight).ConfigureAwait(false);
+        await secondRuntime.DisposeAsync().ConfigureAwait(false);
+        Assert.That(secondSaves, Is.EqualTo(2));
+    }
 }

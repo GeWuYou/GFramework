@@ -315,6 +315,38 @@ public sealed class GodotLocalizationServiceTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotLocalizationService.TryGet" /> 在首次语言同步失败时遵守不抛异常契约并返回 <see langword="false" />，
+    ///     同时保留未同步状态供后续重试。
+    /// </summary>
+    [Test]
+    public void TryGet_WhenInitialBackendSyncThrows_Should_ReturnFalseAndRetryAfterRecovery()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            ThrowOnNextSetLocale = true,
+            Entries =
+            {
+                ["l10n.greeting"] = "你好",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
+            backend);
+
+        var firstFound = service.TryGet("l10n.greeting", out var firstText);
+        var secondFound = service.TryGet("l10n.greeting", out var secondText);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstFound, Is.False);
+            Assert.That(firstText, Is.Empty);
+            Assert.That(secondFound, Is.True);
+            Assert.That(secondText, Is.EqualTo("你好"));
+            Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+        });
+    }
+
     private sealed class FakeTranslationBackend(string initialLocale) : IGodotTranslationBackend
     {
         private string _locale = initialLocale;

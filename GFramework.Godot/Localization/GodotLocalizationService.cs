@@ -15,6 +15,10 @@ namespace GFramework.Godot.Localization;
 ///     同步 <see cref="TranslationServer" />、维护格式化 <see cref="CultureInfo" />、广播
 ///     <see cref="LocaleChanged" /> 事件并递归解析 <see cref="LocalizedMessage" />、单复数键与复合格式化参数。
 /// </summary>
+/// <remarks>
+///     同一进程内若使用默认的全局 <see cref="GodotTranslationServerBackend.Instance" />，应仅由单一应用级服务实例控制语言同步；
+///     需要多套独立语言上下文时请注入隔离的 <see cref="IGodotTranslationBackend" /> 实现。
+/// </remarks>
 public sealed class GodotLocalizationService : ILocalizationService
 {
     private static readonly CultureInfo ZhCnCulture = CultureInfo.GetCultureInfo("zh-CN");
@@ -220,8 +224,23 @@ public sealed class GodotLocalizationService : ILocalizationService
             return false;
         }
 
-        EnsureBackendLocaleSynced();
-        var translated = _backend.Translate(key);
+        string? translated;
+        try
+        {
+            EnsureBackendLocaleSynced();
+            translated = _backend.Translate(key);
+        }
+        catch (Exception ex)
+        {
+            if (_logger.IsEnabled(LogLevel.Warning))
+            {
+                _logger.LogWarning(ex, "Localization backend failed during TryGet for key {LocalizationKey}.", key);
+            }
+
+            text = string.Empty;
+            return false;
+        }
+
         if (string.IsNullOrEmpty(translated) || string.Equals(translated, key, StringComparison.Ordinal))
         {
             text = string.Empty;

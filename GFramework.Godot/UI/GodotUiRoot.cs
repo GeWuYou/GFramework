@@ -81,16 +81,21 @@ public partial class GodotUiRoot : Node, IUiHost
 
         if (native.Options.AllowBack && UiService is { } uiService)
         {
-            _ = DispatchModalShieldCancelAsync(uiService);
+            _ = DispatchModalShieldCancelAsync(uiService, native.Options.CapturedActions.HasFlag(UiInputActionMask.Cancel));
         }
     }
 
-    private static async Task DispatchModalShieldCancelAsync(IUiService uiService)
+    private static async Task DispatchModalShieldCancelAsync(IUiService uiService, bool capturesCancel)
     {
         try
         {
-            var handled = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true);
-            if (!handled)
+            // 在同一次排队操作内完成关闭决策：若该模态视图捕获 Cancel 则走语义动作分发（未处理时由队列内自动回退关闭），
+            // 否则直接提交一次 BackAsync，避免拆成两次排队操作导致中间插入的新窗口被误关。
+            if (capturesCancel)
+            {
+                _ = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true);
+            }
+            else
             {
                 _ = await uiService.BackAsync().ConfigureAwait(true);
             }

@@ -38,8 +38,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     /// </remarks>
     /// <param name="serializer">可选的对象序列化器实例；仅调用类型化对象读写或 <see cref="DeserializeSnapshot{T}" /> 时必需。</param>
     /// <param name="lockManager">
-    ///     可选的锁管理器，用于依赖注入。传入外部共享锁管理器时，存储操作保留规范化后的路径大小写，
-    ///     以便与按原始 <c>user://</c> 或物理绝对路径加锁的外部调用方命中同一锁键；省略时由内部私有锁管理器在 Windows 上做大小写归并。
+    ///     可选的锁管理器，用于依赖注入。传入外部共享锁管理器时，存储操作保留原始规范化键与大小写，
+    ///     以完全兼容按相同键加锁的外部调用方；省略时由内部私有锁管理器自动折叠重复路径分隔符并在 Windows 上归并大小写。
     /// </param>
     public GodotFileStorage(ISerializer? serializer = null, IAsyncKeyLockManager? lockManager = null)
         : this(serializer, lockManager, ProjectSettings.GlobalizePath)
@@ -160,15 +160,35 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     }
 
     /// <summary>
-    ///     计算规范化锁键：Godot 虚拟路径保留规范化后的虚拟路径，普通物理路径统一转换为绝对路径；
-    ///     仅当锁管理器为本实例私有且运行在 Windows 上时归并大小写，避免破坏外部共享锁管理器的精确键匹配。
+    ///     计算路径锁键：外部注入共享锁管理器时保持原始路径键语义以兼容外部持锁方；
+    ///     使用内部私有锁管理器时折叠 Godot 虚拟路径中的冗余分隔符，并在 Windows 上归并大小写，且不改变底层文件定位路径。
     /// </summary>
     private string ResolveLockKey(string logicalPath, string physicalPath)
     {
-        var canonical = logicalPath.IsGodotPath() ? logicalPath : Path.GetFullPath(physicalPath);
-        return _ownsLockManager && OperatingSystem.IsWindows()
+        if (!_ownsLockManager)
+        {
+            return logicalPath;
+        }
+
+        var canonical = logicalPath.IsGodotPath()
+            ? CanonicalizeGodotVirtualLockKey(logicalPath)
+            : Path.GetFullPath(physicalPath);
+        return OperatingSystem.IsWindows()
             ? canonical.ToUpperInvariant()
             : canonical;
+    }
+
+    private static string CanonicalizeGodotVirtualLockKey(string godotPath)
+    {
+        var schemeEnd = godotPath.IndexOf("://", StringComparison.Ordinal) + 3;
+        var prefix = godotPath[..schemeEnd];
+        var rest = godotPath[schemeEnd..];
+        while (rest.Contains("//", StringComparison.Ordinal))
+        {
+            rest = rest.Replace("//", "/", StringComparison.Ordinal);
+        }
+
+        return prefix + rest.TrimStart('/');
     }
 
     #region Delete
@@ -245,24 +265,14 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         if (string.IsNullOrWhiteSpace(key))
             throw new ArgumentException("Storage key cannot be empty", nameof(key));
 
-        key = key.Trim().Replace('\\', '/');
+        key = key.Replace('\\', '/');
 
         if (key.Contains("..", StringComparison.Ordinal))
             throw new ArgumentException("Storage key cannot contain '..'", nameof(key));
 
-        // Godot 虚拟路径保留 scheme 前缀并折叠后续重复分隔符，保证等价键命中同一路径锁。
+        // Godot 虚拟路径保留原键交由 Godot 解析，不改写实际定位目标。
         if (key.IsGodotPath())
-        {
-            var schemeEnd = key.IndexOf("://", StringComparison.Ordinal) + 3;
-            var prefix = key[..schemeEnd];
-            var rest = key[schemeEnd..];
-            while (rest.Contains("//", StringComparison.Ordinal))
-            {
-                rest = rest.Replace("//", "/", StringComparison.Ordinal);
-            }
-
-            return prefix + rest.TrimStart('/');
-        }
+            return key;
 
         // Preserve the file-system root before sanitizing individual names; otherwise /tmp/save becomes tmp/save.
         var root = Path.GetPathRoot(key) ?? string.Empty;

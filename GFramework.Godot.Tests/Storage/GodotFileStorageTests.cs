@@ -129,7 +129,7 @@ public sealed class GodotFileStorageTests
     }
 
     /// <summary>
-    ///     验证使用外部共享锁管理器时，等价的 <c>user://</c> 变体路径保留原始大小写并与外部规范锁键互斥。
+    ///     验证使用外部共享锁管理器时，带相同规范键的存储读取确实等待外部锁（而非绕过锁执行 I/O）。
     /// </summary>
     /// <returns>表示异步断言完成的任务。</returns>
     [Test]
@@ -142,15 +142,19 @@ public sealed class GodotFileStorageTests
         using var locks = new AsyncKeyLockManager();
         using var storage = new GodotFileStorage(new JsonSerializer(), locks, _ => path);
 
-        Task<int> readVariant;
+        Task<int> readWithBackslash;
         var lockHandle = await locks.AcquireLockAsync(canonicalKey).ConfigureAwait(false);
         await using (lockHandle.ConfigureAwait(false))
         {
-            readVariant = storage.ReadAsync<int>("user://saves//slot.json");
-            Assert.That(readVariant.IsCompleted, Is.False);
+            readWithBackslash = storage.ReadAsync<int>("user://saves\\slot.json");
+            Assert.Multiple(() =>
+            {
+                Assert.That(readWithBackslash.IsCompleted, Is.False);
+                Assert.That(locks.GetActiveLocks()[canonicalKey].WaitingCount, Is.EqualTo(1));
+            });
         }
 
-        Assert.That(await readVariant.ConfigureAwait(false), Is.EqualTo(99));
+        Assert.That(await readWithBackslash.ConfigureAwait(false), Is.EqualTo(99));
     }
 
     /// <summary>Missing reads and deletes do not create a save directory.</summary>

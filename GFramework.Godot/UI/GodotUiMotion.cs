@@ -306,11 +306,17 @@ public static class GodotUiMotion
 
         activeTween = null;
         var state = GetOrCreateTrackState(content);
-        var restingModulate = state.BeginCollapsible(content.Modulate, KillTrackedTween);
+        var (restingModulate, restoreScale) = state.BeginCollapsible(content.Modulate, KillTrackedTween);
+        if (restoreScale is { } restingScale)
+        {
+            content.Scale = restingScale;
+        }
+
         if (reducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
         {
-            SnapCollapsibleState(clipHost, content, expand, restingModulate, onCompleted);
+            SnapCollapsibleState(clipHost, content, expand, restingModulate);
             state.Reset();
+            onCompleted?.Invoke();
             return null;
         }
 
@@ -334,8 +340,7 @@ public static class GodotUiMotion
         Control clipHost,
         Control content,
         bool expand,
-        Color restingModulate,
-        Action? onCompleted)
+        Color restingModulate)
     {
         if (expand)
         {
@@ -352,8 +357,6 @@ public static class GodotUiMotion
             content.Position = Vector2.Zero;
             content.Modulate = restingModulate;
         }
-
-        onCompleted?.Invoke();
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]

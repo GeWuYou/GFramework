@@ -213,6 +213,22 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return;
         }
 
+        // 用户正在选区复制日志时延迟段落裁剪与全量重建，仅追加新行，避免 RemoveParagraph/Clear 清空选区。
+        if (HasActiveOutputSelection())
+        {
+            for (var i = newStartIndex; i < _formattedLogLines.Count; i++)
+            {
+                _outputView.AppendText(_formattedLogLines[i]);
+            }
+
+            if (removedCount > 0)
+            {
+                _outputViewDirty = true;
+            }
+
+            return;
+        }
+
         if (_outputViewDirty)
         {
             FlushBufferedLinesToOutputView();
@@ -220,6 +236,13 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         }
 
         ApplyIncrementalOutputUpdate(removedCount, newStartIndex);
+    }
+
+    private bool HasActiveOutputSelection()
+    {
+        return _outputView is not null &&
+               GodotObject.IsInstanceValid(_outputView) &&
+               !string.IsNullOrEmpty(_outputView.GetSelectedText());
     }
 
     private void ApplyIncrementalOutputUpdate(int removedCount, int newStartIndex)

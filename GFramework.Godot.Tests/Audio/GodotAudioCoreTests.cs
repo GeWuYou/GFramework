@@ -262,6 +262,27 @@ public sealed class GodotAudioCoreTests
         Assert.That(sink.VolumeWriteCount, Is.EqualTo(writesAtSteady));
     }
 
+    /// <summary>
+    ///     验证 <see cref="AudioAmbientFader" /> 在音量写入抛出异常时不提前污染缓存，后续帧仍会重试写入新音量。
+    /// </summary>
+    [Test]
+    public void AudioAmbientFader_WhenVolumeWriteThrows_Should_RetryOnNextUpdate()
+    {
+        var sink = new FakeAmbientSink();
+        var fader = new AudioAmbientFader(sink, silentDb: -72f, fadeOutRate: 2f, fadeInRate: 2f);
+
+        fader.SetTrack("rain", targetGainDb: -6f);
+        fader.Update(0.1f);
+        fader.Update(1.0f);
+
+        sink.ThrowOnNextVolumeWrite = true;
+        fader.SetTrack("rain", targetGainDb: -3f);
+        Assert.Throws<InvalidOperationException>(() => fader.Update(0.016f));
+
+        fader.Update(0.016f);
+        Assert.That(sink.LastVolumeDb, Is.EqualTo(-3f).Within(0.01f));
+    }
+
     private sealed class FakeMusicSink : IAudioMusicVoiceSink
     {
         public string?[] ActiveTracks { get; } = new string?[2];
@@ -309,6 +330,12 @@ public sealed class GodotAudioCoreTests
             private set;
         }
 
+        public bool ThrowOnNextVolumeWrite
+        {
+            get;
+            set;
+        }
+
         public void StartAmbient(string trackId, float initialVolumeDb)
         {
             ActiveTrack = trackId;
@@ -317,6 +344,12 @@ public sealed class GodotAudioCoreTests
 
         public void SetAmbientVolumeDb(float volumeDb)
         {
+            if (ThrowOnNextVolumeWrite)
+            {
+                ThrowOnNextVolumeWrite = false;
+                throw new InvalidOperationException("Transient ambient sink failure.");
+            }
+
             VolumeWriteCount++;
             LastVolumeDb = volumeDb;
         }

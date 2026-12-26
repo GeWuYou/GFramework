@@ -106,6 +106,11 @@ public sealed class PortraitStageControllerTests
         Assert.That(controller.TryAdvanceIfDirty(0.5d, out var enteredStatic), Is.True);
         Assert.That(enteredStatic, Is.True);
         Assert.That(controller.TryAdvanceIfDirty(0.5d, out _), Is.False);
+
+        // 静态或暂停状态下若外部修改了可变图层不透明度，也应立即触发重新渲染提交。
+        controller.Rig!.Layers[0].Opacity = 0.5f;
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out _), Is.True);
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out _), Is.False);
     }
 
     /// <summary>

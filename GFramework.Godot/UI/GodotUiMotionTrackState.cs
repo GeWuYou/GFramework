@@ -113,19 +113,23 @@ internal sealed class GodotUiMotionTrackState
     }
 
     /// <summary>
-    ///     准备折叠/展开动效：先终止旧活动动效，并保留已记录的原始静止调制色，防止中途反向切换时将半透明中间态固化为终态。
+    ///     准备折叠/展开动效：先终止旧活动动效，保留已记录的原始静止调制色，并返回需要同步归位的残留缩放（若有），
+    ///     防止中途反向切换时将半透明中间态固化为终态，或取消缩放动效后留下缩小状态。
     /// </summary>
     /// <param name="currentModulate">内容控件当前调制色。</param>
     /// <param name="cancelActive">取消旧活动动效的可选回调。</param>
-    /// <returns>应作为展开终态及收起复原目标的静止调制色。</returns>
-    internal Color BeginCollapsible(
+    /// <returns>应作为展开终态及收起复原目标的静止调制色，以及需要同步恢复的残留缩放。</returns>
+    internal (Color TargetModulate, Vector2? RestoreScale) BeginCollapsible(
         Color currentModulate,
         Action<object>? cancelActive)
     {
         CancelActive(cancelActive);
         var targetColor = RestingModulate ?? GodotUiMotion.ComputeRestingModulate(currentModulate);
+        var restoreScale = RestingScale;
         RestingModulate = targetColor;
-        return targetColor;
+        RestingPosition = null;
+        RestingScale = null;
+        return (targetColor, restoreScale);
     }
 
     /// <summary>

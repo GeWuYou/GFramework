@@ -60,8 +60,9 @@ public static class GodotVisualShaders
 
             if (rim_strength > 0.001 && tex.a > 0.15) {
                 vec2 step_uv = TEXTURE_PIXEL_SIZE * rim_width_px;
-                vec2 uv_min = region_uv_rect.xy;
-                vec2 uv_max = region_uv_rect.xy + region_uv_rect.zw;
+                vec2 half_texel = TEXTURE_PIXEL_SIZE * 0.5;
+                vec2 uv_min = region_uv_rect.xy + half_texel;
+                vec2 uv_max = max(uv_min, region_uv_rect.xy + region_uv_rect.zw - half_texel);
                 float a_right = texture(TEXTURE, clamp(UV + vec2(step_uv.x, 0.0), uv_min, uv_max)).a;
                 float a_left = texture(TEXTURE, clamp(UV - vec2(step_uv.x, 0.0), uv_min, uv_max)).a;
                 float a_down = texture(TEXTURE, clamp(UV + vec2(0.0, step_uv.y), uv_min, uv_max)).a;
@@ -104,8 +105,10 @@ public static class GodotVisualShaders
             float halo = radial > 0.0001 ? pow(radial, softness) : 0.0;
             float core = 1.0 - smoothstep(0.0, core_radius * 2.0, dist);
             float pulse = 1.0 + sin(TIME * pulse_speed) * pulse_amount;
+            float glow_alpha = clamp((halo * halo_color.a + core * core_color.a) * v_modulate.a, 0.0, 1.0);
             vec3 rgb = (halo_color.rgb * halo * halo_color.a + core_color.rgb * core * core_color.a) * intensity * pulse * v_modulate.rgb * v_modulate.a;
-            COLOR = vec4(rgb, 1.0);
+            vec3 out_rgb = glow_alpha > 0.0001 ? (rgb / glow_alpha) : vec3(0.0);
+            COLOR = vec4(out_rgb, glow_alpha);
         }
         """;
 
