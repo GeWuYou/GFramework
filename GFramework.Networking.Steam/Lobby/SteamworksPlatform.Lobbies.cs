@@ -45,9 +45,10 @@ public sealed partial class SteamworksPlatform
         LeaveCurrentLobby();
 
         var clampedMembers = Math.Clamp(maxMembers, 2, _options.MaxLobbyMembers);
+        var cancelState = new LobbyOperationCancellationState();
         var completion = new TaskCompletionSource<SteamLobbyOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var callResult = CallResult<LobbyCreated_t>.Create((payload, ioFailure) =>
-            CompleteLobbyCreation(payload, ioFailure, clampedMembers, metadata, completion));
+            CompleteLobbyCreation(payload, ioFailure, clampedMembers, metadata, cancelState, completion));
 
         TrackCallResult(callResult);
         try
@@ -59,7 +60,9 @@ public sealed partial class SteamworksPlatform
         }
         catch (OperationCanceledException)
         {
+            Volatile.Write(ref cancelState.Canceled, 1);
             callResult.Cancel();
+            LeaveLateCompletedLobby(completion);
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
         }
         finally
@@ -90,9 +93,10 @@ public sealed partial class SteamworksPlatform
 
         LeaveCurrentLobby();
 
+        var cancelState = new LobbyOperationCancellationState();
         var completion = new TaskCompletionSource<SteamLobbyOperationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var callResult = CallResult<LobbyEnter_t>.Create((payload, ioFailure) =>
-            CompleteLobbyJoin(payload, ioFailure, completion));
+            CompleteLobbyJoin(payload, ioFailure, cancelState, completion));
 
         TrackCallResult(callResult);
         try
@@ -104,7 +108,9 @@ public sealed partial class SteamworksPlatform
         }
         catch (OperationCanceledException)
         {
+            Volatile.Write(ref cancelState.Canceled, 1);
             callResult.Cancel();
+            LeaveLateCompletedLobby(completion);
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
         }
         finally
@@ -131,50 +137,63 @@ public sealed partial class SteamworksPlatform
         }
 
         var gateAcquired = false;
-        CallResult<LobbyMatchList_t>? callResult = null;
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(_options.LobbyOperationTimeout);
 
-            // SteamMatchmaking 的过滤条件绑定在全局下一次 RequestLobbyList 调用上，必须串行化设置与检索。
-            await _lobbyListGate.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            // SteamMatchmaking 过滤器与 RequestLobbyList 要求主线程亲和性，等待门锁后必须保留调用方同步上下文。
+#pragma warning disable MA0004
+            await _lobbyListGate.WaitAsync(timeoutCts.Token);
+#pragma warning restore MA0004
             gateAcquired = true;
             if (!IsAvailable)
             {
                 return new SteamLobbyListResult(Success: false, [], StatusNotice);
             }
 
-            var completion = new TaskCompletionSource<SteamLobbyListResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-            callResult = CallResult<LobbyMatchList_t>.Create((payload, ioFailure) =>
-                CompleteLobbyListRequest(payload, ioFailure, resolvedQuery, completion));
-
-            TrackCallResult(callResult);
-            SteamworksPlatform.ApplyLobbyQueryFilters(resolvedQuery);
-            callResult.Set(SteamMatchmaking.RequestLobbyList());
-            return await completion.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+            return await ExecutePublicLobbyQueryAsync(resolvedQuery, timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            callResult?.Cancel();
             return new SteamLobbyListResult(Success: false, [], LocalizedMessage.Of(_options.LobbyTimeoutKey));
         }
         catch (ObjectDisposedException)
         {
-            callResult?.Cancel();
             return new SteamLobbyListResult(Success: false, [], StatusNotice);
         }
         finally
         {
-            if (callResult is not null)
-            {
-                ReleaseCallResult(callResult);
-            }
-
             if (gateAcquired)
             {
                 TryReleaseLobbyListGate();
             }
+        }
+    }
+
+    private async Task<SteamLobbyListResult> ExecutePublicLobbyQueryAsync(
+        SteamLobbyQueryOptions resolvedQuery,
+        CancellationToken timeoutToken)
+    {
+        var completion = new TaskCompletionSource<SteamLobbyListResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callResult = CallResult<LobbyMatchList_t>.Create((payload, ioFailure) =>
+            CompleteLobbyListRequest(payload, ioFailure, resolvedQuery, completion));
+
+        TrackCallResult(callResult);
+        try
+        {
+            SteamworksPlatform.ApplyLobbyQueryFilters(resolvedQuery);
+            callResult.Set(SteamMatchmaking.RequestLobbyList());
+            return await completion.Task.WaitAsync(timeoutToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            callResult.Cancel();
+            throw;
+        }
+        finally
+        {
+            ReleaseCallResult(callResult);
         }
     }
 
@@ -296,6 +315,7 @@ public sealed partial class SteamworksPlatform
         bool ioFailure,
         int clampedMembers,
         IReadOnlyDictionary<string, string>? metadata,
+        LobbyOperationCancellationState cancelState,
         TaskCompletionSource<SteamLobbyOperationResult> completion)
     {
         if (ioFailure || payload.m_eResult != EResult.k_EResultOK || payload.m_ulSteamIDLobby == 0)
@@ -305,6 +325,13 @@ public sealed partial class SteamworksPlatform
         }
 
         var lobbyId = payload.m_ulSteamIDLobby;
+        if (Volatile.Read(ref cancelState.Canceled) != 0)
+        {
+            SteamMatchmaking.LeaveLobby(new CSteamID(lobbyId));
+            completion.TrySetResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey)));
+            return;
+        }
+
         var copiedMetadata = CopyMetadata(metadata);
         if (!TryApplyLobbyMetadata(lobbyId, copiedMetadata))
         {
@@ -323,6 +350,7 @@ public sealed partial class SteamworksPlatform
     private void CompleteLobbyJoin(
         LobbyEnter_t payload,
         bool ioFailure,
+        LobbyOperationCancellationState cancelState,
         TaskCompletionSource<SteamLobbyOperationResult> completion)
     {
         var response = (EChatRoomEnterResponse)payload.m_EChatRoomEnterResponse;
@@ -336,12 +364,37 @@ public sealed partial class SteamworksPlatform
         }
 
         var joinedId = payload.m_ulSteamIDLobby;
+        if (Volatile.Read(ref cancelState.Canceled) != 0)
+        {
+            SteamMatchmaking.LeaveLobby(new CSteamID(joinedId));
+            completion.TrySetResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey)));
+            return;
+        }
+
         var steamLobbyId = new CSteamID(joinedId);
         var snapshot = BuildLobbySnapshot(steamLobbyId, _options.LobbyMetadataKeys);
 
         _activeLobbyId = joinedId;
         SteamFriends.SetRichPresence("connect", $"{SteamEndpointAddress.ConnectLobbyToken} {joinedId.ToString(CultureInfo.InvariantCulture)}");
         completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
+    }
+
+    private void LeaveLateCompletedLobby(TaskCompletionSource<SteamLobbyOperationResult> completion)
+    {
+        if (completion.Task.IsCompletedSuccessfully &&
+            completion.Task.Result is { Success: true, Lobby: { LobbyId: > 0 } lateLobby })
+        {
+            LeaveLobby(lateLobby.LobbyId);
+        }
+    }
+
+    /// <summary>
+    ///     跟踪异步大厅操作超时或取消状态，用于在晚到的 Steam 回调中自动退出幽灵大厅。
+    /// </summary>
+    private sealed class LobbyOperationCancellationState
+    {
+        /// <summary>非零表示调用方已取消或超时，回调不应接管活跃大厅。</summary>
+        internal int Canceled;
     }
 
     private void CompleteLobbyListRequest(

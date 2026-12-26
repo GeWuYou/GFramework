@@ -43,13 +43,6 @@ public sealed class FixedTimestepClock
         _options = options;
         var stepSeconds = options.StepSeconds;
         var maxStepsPerAdvance = options.MaxStepsPerAdvance;
-        if (!(options.MaxDeltaSeconds > 0) || !double.IsFinite(options.MaxDeltaSeconds) ||
-            !double.IsFinite(options.ToleranceSeconds) || options.ToleranceSeconds < 0 ||
-            options.ToleranceSeconds >= stepSeconds || !Enum.IsDefined(options.Overflow))
-        {
-            throw new ArgumentOutOfRangeException(nameof(options));
-        }
-
         if (!double.IsFinite(stepSeconds) || stepSeconds <= 0.0)
         {
             throw new ArgumentOutOfRangeException(nameof(options), stepSeconds, "Step seconds must be a finite positive number.");
@@ -58,6 +51,13 @@ public sealed class FixedTimestepClock
         if (maxStepsPerAdvance < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(options), maxStepsPerAdvance, "Max steps per advance must be at least 1.");
+        }
+
+        if (!(options.MaxDeltaSeconds > 0) || !double.IsFinite(options.MaxDeltaSeconds) ||
+            !double.IsFinite(options.ToleranceSeconds) || options.ToleranceSeconds < 0 ||
+            options.ToleranceSeconds >= stepSeconds || !Enum.IsDefined(options.Overflow))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options));
         }
 
         StepSeconds = stepSeconds;

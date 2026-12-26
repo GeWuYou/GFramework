@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Buffers;
 using System.Text;
 
 namespace GFramework.Gameplay.Common;
@@ -57,6 +58,16 @@ public static class DeterministicSeed
     /// <returns>跨进程稳定的 32 位种子。</returns>
     public static int FromString(string? text)
     {
+        return FromString(text is null ? [] : text.AsSpan());
+    }
+
+    /// <summary>
+    ///     将字符跨度按 UTF-8 编码确定性哈希为 32 位有符号种子（短文本零堆分配）。
+    /// </summary>
+    /// <param name="text">输入字符跨度。</param>
+    /// <returns>跨进程稳定的 32 位种子。</returns>
+    public static int FromString(ReadOnlySpan<char> text)
+    {
         return unchecked((int)Mix32(HashUtf832(text)));
     }
 
@@ -66,6 +77,16 @@ public static class DeterministicSeed
     /// <param name="text">输入文本；为 <see langword="null" /> 时按空字符串处理。</param>
     /// <returns>跨进程稳定的 64 位种子。</returns>
     public static ulong FromString64(string? text)
+    {
+        return FromString64(text is null ? [] : text.AsSpan());
+    }
+
+    /// <summary>
+    ///     将字符跨度按 UTF-8 编码确定性哈希为 64 位无符号种子（短文本零堆分配）。
+    /// </summary>
+    /// <param name="text">输入字符跨度。</param>
+    /// <returns>跨进程稳定的 64 位种子。</returns>
+    public static ulong FromString64(ReadOnlySpan<char> text)
     {
         return Mix64(HashUtf864(text));
     }
@@ -78,13 +99,21 @@ public static class DeterministicSeed
     /// <returns>派生后的 32 位有符号种子。</returns>
     public static int Combine(int baseSeed, params int[] parts)
     {
+        return Combine(baseSeed, parts is null ? ReadOnlySpan<int>.Empty : parts.AsSpan());
+    }
+
+    /// <summary>
+    ///     将基础种子与只读整数跨度确定性组合为新的 32 位派生种子（零堆分配）。
+    /// </summary>
+    /// <param name="baseSeed">基础种子。</param>
+    /// <param name="parts">有序派生参数跨度。</param>
+    /// <returns>派生后的 32 位有符号种子。</returns>
+    public static int Combine(int baseSeed, ReadOnlySpan<int> parts)
+    {
         var hash = Mix32(unchecked((uint)baseSeed) ^ FnvOffsetBasis32);
-        if (parts is not null)
+        for (var i = 0; i < parts.Length; i++)
         {
-            for (var i = 0; i < parts.Length; i++)
-            {
-                hash = Mix32(hash ^ (unchecked((uint)parts[i]) + 0x9E3779B9u + (hash << 6) + (hash >> 2)));
-            }
+            hash = Mix32(hash ^ (unchecked((uint)parts[i]) + 0x9E3779B9u + (hash << 6) + (hash >> 2)));
         }
 
         return unchecked((int)hash);
@@ -99,13 +128,25 @@ public static class DeterministicSeed
     /// <returns>派生后的 32 位有符号种子。</returns>
     public static int Combine(int baseSeed, string? salt, params int[] parts)
     {
+        return Combine(
+            baseSeed,
+            salt is null ? [] : salt.AsSpan(),
+            parts is null ? [] : parts.AsSpan());
+    }
+
+    /// <summary>
+    ///     将基础种子与字符跨度标签及只读整数跨度确定性组合为新的 32 位派生种子（短盐值零堆分配）。
+    /// </summary>
+    /// <param name="baseSeed">基础种子。</param>
+    /// <param name="salt">语义盐值标签。</param>
+    /// <param name="parts">附加整数参数跨度。</param>
+    /// <returns>派生后的 32 位有符号种子。</returns>
+    public static int Combine(int baseSeed, ReadOnlySpan<char> salt, ReadOnlySpan<int> parts)
+    {
         var hash = Mix32(unchecked((uint)baseSeed) ^ HashUtf832(salt));
-        if (parts is not null)
+        for (var i = 0; i < parts.Length; i++)
         {
-            for (var i = 0; i < parts.Length; i++)
-            {
-                hash = Mix32(hash ^ (unchecked((uint)parts[i]) + 0x9E3779B9u + (hash << 6) + (hash >> 2)));
-            }
+            hash = Mix32(hash ^ (unchecked((uint)parts[i]) + 0x9E3779B9u + (hash << 6) + (hash >> 2)));
         }
 
         return unchecked((int)hash);
@@ -119,51 +160,89 @@ public static class DeterministicSeed
     /// <returns>派生后的 64 位种子。</returns>
     public static ulong Combine64(ulong baseSeed, params ulong[] parts)
     {
+        return Combine64(baseSeed, parts is null ? ReadOnlySpan<ulong>.Empty : parts.AsSpan());
+    }
+
+    /// <summary>
+    ///     将 64 位基础种子与只读 64 位跨度参数组合为新的 64 位派生种子（零堆分配）。
+    /// </summary>
+    /// <param name="baseSeed">基础 64 位种子。</param>
+    /// <param name="parts">有序派生参数跨度。</param>
+    /// <returns>派生后的 64 位种子。</returns>
+    public static ulong Combine64(ulong baseSeed, ReadOnlySpan<ulong> parts)
+    {
         var hash = Mix64(baseSeed ^ FnvOffsetBasis64);
-        if (parts is not null)
+        for (var i = 0; i < parts.Length; i++)
         {
-            for (var i = 0; i < parts.Length; i++)
-            {
-                hash = Mix64(hash ^ (parts[i] + 0x9E3779B97F4A7C15UL + (hash << 6) + (hash >> 2)));
-            }
+            hash = Mix64(hash ^ (parts[i] + 0x9E3779B97F4A7C15UL + (hash << 6) + (hash >> 2)));
         }
 
         return hash;
     }
 
-    private static uint HashUtf832(string? text)
+    private static uint HashUtf832(ReadOnlySpan<char> text)
     {
         var hash = FnvOffsetBasis32;
-        if (string.IsNullOrEmpty(text))
+        if (text.IsEmpty)
         {
             return hash;
         }
 
-        var bytes = Encoding.UTF8.GetBytes(text);
-        for (var i = 0; i < bytes.Length; i++)
+        var maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        byte[]? rented = null;
+        Span<byte> buffer = maxBytes <= 256
+            ? stackalloc byte[256]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
         {
-            hash ^= bytes[i];
-            hash *= FnvPrime32;
-        }
+            var written = Encoding.UTF8.GetBytes(text, buffer);
+            for (var i = 0; i < written; i++)
+            {
+                hash ^= buffer[i];
+                hash *= FnvPrime32;
+            }
 
-        return hash;
+            return hash;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 
-    private static ulong HashUtf864(string? text)
+    private static ulong HashUtf864(ReadOnlySpan<char> text)
     {
         var hash = FnvOffsetBasis64;
-        if (string.IsNullOrEmpty(text))
+        if (text.IsEmpty)
         {
             return hash;
         }
 
-        var bytes = Encoding.UTF8.GetBytes(text);
-        for (var i = 0; i < bytes.Length; i++)
+        var maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        byte[]? rented = null;
+        Span<byte> buffer = maxBytes <= 256
+            ? stackalloc byte[256]
+            : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
         {
-            hash ^= bytes[i];
-            hash *= FnvPrime64;
-        }
+            var written = Encoding.UTF8.GetBytes(text, buffer);
+            for (var i = 0; i < written; i++)
+            {
+                hash ^= buffer[i];
+                hash *= FnvPrime64;
+            }
 
-        return hash;
+            return hash;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 }

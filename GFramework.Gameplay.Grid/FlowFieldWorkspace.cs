@@ -3,7 +3,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Runtime.InteropServices;
+using GFramework.Gameplay.Grid.Hpa;
 
 namespace GFramework.Gameplay.Grid;
 
@@ -23,8 +25,14 @@ public sealed class FlowFieldWorkspace
     /// <summary>Dial 环形桶支持的最大单步代价上限。</summary>
     private const int MaxSupportedStepCost = 1_048_576;
 
+    /// <summary>超过该阈值时切换至二叉堆 Dijkstra，避免超大步进代价下 Dial 环形桶空扫退化。</summary>
+    private const int DialMaxStepCostThreshold = 4096;
+
     private static readonly int[] NeighborDx = [1, -1, 0, 0];
     private static readonly int[] NeighborDy = [0, 0, 1, -1];
+    private static readonly Func<int, int, Func<int, int, bool>, bool> InvokePassable = static (x, y, fn) => fn(x, y);
+    private static readonly Func<int, int, WeightedDelegates, bool> InvokeWeightedPassable = static (x, y, d) => d.IsPassable(x, y);
+    private static readonly Func<int, int, WeightedDelegates, int> InvokeWeightedStepCost = static (x, y, d) => d.GetStepCost(x, y);
 
     private readonly int[] _distances;
     private readonly int[] _queue;
@@ -33,12 +41,14 @@ public sealed class FlowFieldWorkspace
     private int _queueHead;
     private int _queueTail;
     private uint _seedGeneration;
+    private GridRect _activeBounds;
 
     private int[]? _dialBucketHeads;
     private int[]? _dialCellBucket;
     private int[]? _dialNext;
     private int[]? _dialPrev;
     private int[]? _cellEntryCosts;
+    private ulong[]? _dijkstraHeap;
     private bool _isWeightedField;
 
     private float[]? _bakedDirX;
@@ -58,6 +68,7 @@ public sealed class FlowFieldWorkspace
 
         Width = width;
         Height = height;
+        _activeBounds = new GridRect(0, 0, width, height);
         var total = checked(width * height);
         _distances = new int[total];
         _queue = new int[total];
@@ -119,6 +130,36 @@ public sealed class FlowFieldWorkspace
     public void Compute(ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, GridRect activeBounds)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
+        Compute(goals, isPassable, InvokePassable, activeBounds);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文从一组目标源单元格全量重算多源正交 BFS 距离场，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="goals">目标源单元格列表（距离为 0）。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    public void Compute<TState>(ReadOnlySpan<GridPoint> goals, TState state, Func<int, int, TState, bool> isPassable)
+    {
+        Compute(goals, state, isPassable, new GridRect(0, 0, Width, Height));
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文在指定活动矩形边界内重算多源正交 BFS 距离场，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="goals">目标源单元格列表（距离为 0）。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="activeBounds">允许传播的活动矩形范围，将与网格边界求交。</param>
+    public void Compute<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        GridRect activeBounds)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
 
         Array.Fill(_distances, UnreachableDistance);
         InvalidateBakedDirections();
@@ -127,6 +168,7 @@ public sealed class FlowFieldWorkspace
         _queueTail = 0;
 
         var clipped = activeBounds.Intersect(new GridRect(0, 0, Width, Height));
+        _activeBounds = clipped;
         if (clipped.IsEmpty)
         {
             return;
@@ -134,10 +176,10 @@ public sealed class FlowFieldWorkspace
 
         for (var i = 0; i < goals.Length; i++)
         {
-            TryEnqueueGoal(goals[i], clipped, isPassable);
+            TryEnqueueGoal(goals[i], clipped, state, isPassable);
         }
 
-        RunPropagation(isPassable, clipped);
+        RunPropagation(state, isPassable, clipped);
     }
 
     /// <summary>
@@ -157,16 +199,17 @@ public sealed class FlowFieldWorkspace
         _queueTail = 0;
 
         var fullBounds = new GridRect(0, 0, Width, Height);
+        _activeBounds = fullBounds;
         foreach (var goal in goals)
         {
-            TryEnqueueGoal(goal, fullBounds, isPassable);
+            TryEnqueueGoal(goal, fullBounds, isPassable, InvokePassable);
         }
 
-        RunPropagation(isPassable, fullBounds);
+        RunPropagation(isPassable, InvokePassable, fullBounds);
     }
 
     /// <summary>
-    ///     使用 Dial 环形桶算法计算带正整数步进代价的多源正交最小剩余代价距离场（向目标反向传播）。
+    ///     使用 Dial 环形桶或二叉堆 Dijkstra 计算带正整数步进代价的多源正交最小剩余代价距离场（向目标反向传播）。
     ///     对于非目标格 <c>u</c>，经过邻居 <c>v</c> 朝目标移动需支付目标邻格的进入代价 <c>getStepCost(v)</c>，
     ///     因此目标格距离恒为 <c>0</c>，且 <see cref="GetDistance(int, int)" /> 返回从该格抵达最近目标的最小剩余代价。
     ///     预热后稳态调用（配合非捕获委托）不产生托管堆分配。
@@ -189,12 +232,41 @@ public sealed class FlowFieldWorkspace
     {
         ArgumentNullException.ThrowIfNull(isPassable);
         ArgumentNullException.ThrowIfNull(getStepCost);
+        ComputeWeighted(
+            goals,
+            new WeightedDelegates(isPassable, getStepCost),
+            InvokeWeightedPassable,
+            InvokeWeightedStepCost,
+            maxStepCost,
+            activeBounds);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文计算带正整数步进代价的多源正交最小剩余代价距离场，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="goals">目标源单元格列表（距离为 0）。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="getStepCost">返回进入单元格 <c>(x, y)</c> 所需整数代价的无状态回调，返回值必须位于 <c>[1, maxStepCost]</c>。</param>
+    /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
+    /// <param name="activeBounds">可选活动矩形边界；未指定时覆盖整张网格。</param>
+    public void ComputeWeighted<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        int maxStepCost = 31,
+        GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentNullException.ThrowIfNull(getStepCost);
         if (maxStepCost < 1 || maxStepCost > MaxSupportedStepCost)
         {
             throw new ArgumentOutOfRangeException(
                 nameof(maxStepCost),
                 maxStepCost,
-                $"maxStepCost must be between 1 and {MaxSupportedStepCost}.");
+                string.Create(CultureInfo.InvariantCulture, $"maxStepCost must be between 1 and {MaxSupportedStepCost}."));
         }
 
         Array.Fill(_distances, UnreachableDistance);
@@ -203,81 +275,102 @@ public sealed class FlowFieldWorkspace
 
         var fullBounds = new GridRect(0, 0, Width, Height);
         var clipped = activeBounds.HasValue ? activeBounds.Value.Intersect(fullBounds) : fullBounds;
+        _activeBounds = clipped;
         if (clipped.IsEmpty)
         {
             return;
         }
 
-        var bucketCount = maxStepCost + 1;
-        EnsureDialBuffers(bucketCount);
-
-        var queuedCount = 0;
-        for (var i = 0; i < goals.Length; i++)
+        if (maxStepCost > DialMaxStepCostThreshold)
         {
-            var goal = goals[i];
-            if (!clipped.Contains(goal.X, goal.Y) || !isPassable(goal.X, goal.Y))
-            {
-                continue;
-            }
-
-            var index = (goal.Y * Width) + goal.X;
-            if (_distances[index] == 0)
-            {
-                continue;
-            }
-
-            _distances[index] = 0;
-            DialPush(index, 0, bucketCount);
-            queuedCount++;
+            ComputeWeightedWithHeap(goals, clipped, state, isPassable, getStepCost, maxStepCost);
+            return;
         }
 
-        RunDialPropagation(clipped, isPassable, getStepCost, maxStepCost, bucketCount, queuedCount);
+        ComputeWeightedWithDial(goals, clipped, state, isPassable, getStepCost, maxStepCost);
     }
 
     /// <summary>
     ///     当某个矩形区域内的障碍被移除、通行性单调放宽时，从该区域外围已有可达边界向内增量松弛距离场，
     ///     无需全图重算。仅适用于通过 <see cref="Compute(ReadOnlySpan{GridPoint}, Func{int, int, bool})" />
-    ///     或 <see cref="Compute(IEnumerable{GridPoint}, Func{int, int, bool})" /> 生成的无权全网格距离场。
+    ///     等无权接口生成的距离场，并严格遵守最近一次计算的活动边界。
     ///     预热后稳态调用（配合非捕获委托）不产生托管堆分配。
     /// </summary>
     /// <param name="openedRegion">新开放的矩形区域。</param>
     /// <param name="isPassable">最新的通行性谓词。</param>
     /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
     public int OpenRegion(GridRect openedRegion, Func<int, int, bool> isPassable)
     {
         return OpenRegions(MemoryMarshal.CreateReadOnlySpan(ref openedRegion, 1), isPassable);
     }
 
     /// <summary>
+    ///     使用显式状态上下文对单个新开放矩形区域执行增量距离松弛，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="openedRegion">新开放的矩形区域。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="isPassable">最新的无状态通行性回调。</param>
+    /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
+    public int OpenRegion<TState>(GridRect openedRegion, TState state, Func<int, int, TState, bool> isPassable)
+    {
+        return OpenRegions(MemoryMarshal.CreateReadOnlySpan(ref openedRegion, 1), state, isPassable);
+    }
+
+    /// <summary>
     ///     批量处理多个新开放的矩形区域，通过代际去重合并重叠边界种子后一次性执行增量松弛。
-    ///     仅适用于无权全网格距离场。预热后稳态调用（配合非捕获委托）不产生托管堆分配。
+    ///     仅适用于无权距离场，且严格遵守最近一次计算的活动边界。预热后稳态调用（配合非捕获委托）不产生托管堆分配。
     /// </summary>
     /// <param name="openedRegions">新开放的矩形区域列表。</param>
     /// <param name="isPassable">最新的通行性谓词。</param>
     /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
     public int OpenRegions(ReadOnlySpan<GridRect> openedRegions, Func<int, int, bool> isPassable)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
-        if (openedRegions.IsEmpty)
+        return OpenRegions(openedRegions, isPassable, InvokePassable);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文批量处理多个新开放矩形区域的增量松弛，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="openedRegions">新开放的矩形区域列表。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="isPassable">最新的无状态通行性回调。</param>
+    /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
+    public int OpenRegions<TState>(ReadOnlySpan<GridRect> openedRegions, TState state, Func<int, int, TState, bool> isPassable)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        if (_isWeightedField)
+        {
+            throw new InvalidOperationException("OpenRegion/OpenRegions is only supported for unweighted flow fields.");
+        }
+
+        if (openedRegions.IsEmpty || _activeBounds.IsEmpty)
         {
             return 0;
         }
 
         var gen = NextSeedGeneration();
-        var fullBounds = new GridRect(0, 0, Width, Height);
+        var bounds = _activeBounds;
         var seedCount = 0;
 
         // 收集所有开放区域及其外扩一格边界内已可达的种子格，借助代际数组在 O(1) 内对重叠边界去重。
         for (var i = 0; i < openedRegions.Length; i++)
         {
-            var clipped = openedRegions[i].Intersect(fullBounds);
+            var clipped = openedRegions[i].Intersect(bounds);
             if (clipped.IsEmpty)
             {
                 continue;
             }
 
-            var border = clipped.Inflate(1).Intersect(fullBounds);
+            var border = clipped.Inflate(1).Intersect(bounds);
             seedCount = CollectRegionSeeds(border, gen, seedCount);
         }
 
@@ -295,7 +388,7 @@ public sealed class FlowFieldWorkspace
             _queue[i] = (int)(_seedBuffer[i] & 0xFFFFFFFFUL);
         }
 
-        return RunRelaxation(isPassable, gen);
+        return RunRelaxation(state, isPassable, bounds, gen);
     }
 
     /// <summary>
@@ -473,9 +566,9 @@ public sealed class FlowFieldWorkspace
         _hasBakedDirections = false;
     }
 
-    private void TryEnqueueGoal(GridPoint goal, GridRect bounds, Func<int, int, bool> isPassable)
+    private void TryEnqueueGoal<TState>(GridPoint goal, GridRect bounds, TState state, Func<int, int, TState, bool> isPassable)
     {
-        if (!bounds.Contains(goal.X, goal.Y) || !isPassable(goal.X, goal.Y))
+        if (!bounds.Contains(goal.X, goal.Y) || !isPassable(goal.X, goal.Y, state))
         {
             return;
         }
@@ -490,7 +583,7 @@ public sealed class FlowFieldWorkspace
         _queue[_queueTail++] = index;
     }
 
-    private void RunPropagation(Func<int, int, bool> isPassable, GridRect bounds)
+    private void RunPropagation<TState>(TState state, Func<int, int, TState, bool> isPassable, GridRect bounds)
     {
         var minX = bounds.X;
         var minY = bounds.Y;
@@ -514,7 +607,7 @@ public sealed class FlowFieldWorkspace
                 }
 
                 var nIdx = (ny * Width) + nx;
-                if (_distances[nIdx] != UnreachableDistance || !isPassable(nx, ny))
+                if (_distances[nIdx] != UnreachableDistance || !isPassable(nx, ny, state))
                 {
                     continue;
                 }
@@ -560,13 +653,17 @@ public sealed class FlowFieldWorkspace
         return seedCount;
     }
 
-    private int RunRelaxation(Func<int, int, bool> isPassable, uint inQueueGen)
+    private int RunRelaxation<TState>(TState state, Func<int, int, TState, bool> isPassable, GridRect bounds, uint inQueueGen)
     {
         var updated = 0;
         var capacity = _queue.Length;
         var count = _queueTail - _queueHead;
         var head = _queueHead;
         var tail = _queueTail % capacity;
+        var minX = bounds.X;
+        var minY = bounds.Y;
+        var boundsWidth = (uint)bounds.Width;
+        var boundsHeight = (uint)bounds.Height;
 
         while (count > 0)
         {
@@ -584,13 +681,13 @@ public sealed class FlowFieldWorkspace
             {
                 var nx = x + NeighborDx[dir];
                 var ny = y + NeighborDy[dir];
-                if ((uint)nx >= (uint)Width || (uint)ny >= (uint)Height)
+                if ((uint)(nx - minX) >= boundsWidth || (uint)(ny - minY) >= boundsHeight)
                 {
                     continue;
                 }
 
                 var nIdx = (ny * Width) + nx;
-                if (_distances[nIdx] <= nextDist || !isPassable(nx, ny))
+                if (_distances[nIdx] <= nextDist || !isPassable(nx, ny, state))
                 {
                     continue;
                 }
@@ -616,6 +713,144 @@ public sealed class FlowFieldWorkspace
         return updated;
     }
 
+    private void ComputeWeightedWithDial<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        GridRect clipped,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        int maxStepCost)
+    {
+        var bucketCount = maxStepCost + 1;
+        EnsureDialBuffers(bucketCount);
+
+        var queuedCount = 0;
+        for (var i = 0; i < goals.Length; i++)
+        {
+            var goal = goals[i];
+            if (!clipped.Contains(goal.X, goal.Y) || !isPassable(goal.X, goal.Y, state))
+            {
+                continue;
+            }
+
+            var index = (goal.Y * Width) + goal.X;
+            if (_distances[index] == 0)
+            {
+                continue;
+            }
+
+            _distances[index] = 0;
+            DialPush(index, 0, bucketCount);
+            queuedCount++;
+        }
+
+        RunDialPropagation(clipped, state, isPassable, getStepCost, maxStepCost, bucketCount, queuedCount);
+    }
+
+    private void ComputeWeightedWithHeap<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        GridRect clipped,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        int maxStepCost)
+    {
+        var total = _distances.Length;
+        _cellEntryCosts ??= new int[total];
+        _dijkstraHeap ??= new ulong[Math.Max(64, total)];
+        var heapCount = 0;
+
+        for (var i = 0; i < goals.Length; i++)
+        {
+            var goal = goals[i];
+            if (!clipped.Contains(goal.X, goal.Y) || !isPassable(goal.X, goal.Y, state))
+            {
+                continue;
+            }
+
+            var index = (goal.Y * Width) + goal.X;
+            if (_distances[index] == 0)
+            {
+                continue;
+            }
+
+            _distances[index] = 0;
+            HpaMinHeap.Push(ref _dijkstraHeap, ref heapCount, 0, index);
+        }
+
+        RunHeapPropagation(clipped, state, isPassable, getStepCost, maxStepCost, heapCount);
+    }
+
+    private void RunHeapPropagation<TState>(
+        GridRect bounds,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
+        int maxStepCost,
+        int heapCount)
+    {
+        var minX = bounds.X;
+        var minY = bounds.Y;
+        var boundsWidth = (uint)bounds.Width;
+        var boundsHeight = (uint)bounds.Height;
+
+        while (heapCount > 0)
+        {
+            var poppedDist = (int)(_dijkstraHeap![0] >> 32);
+            var index = HpaMinHeap.Pop(_dijkstraHeap, ref heapCount);
+            if (poppedDist != _distances[index])
+            {
+                continue;
+            }
+
+            var x = index % Width;
+            var y = index / Width;
+            var entryCost = ValidateAndStoreEntryCost(index, x, y, state, getStepCost, maxStepCost);
+            var nextDist = (long)poppedDist + entryCost;
+
+            for (var dir = 0; dir < 4; dir++)
+            {
+                var nx = x + NeighborDx[dir];
+                var ny = y + NeighborDy[dir];
+                if ((uint)(nx - minX) >= boundsWidth || (uint)(ny - minY) >= boundsHeight)
+                {
+                    continue;
+                }
+
+                var nIdx = (ny * Width) + nx;
+                if (nextDist >= _distances[nIdx] || !isPassable(nx, ny, state))
+                {
+                    continue;
+                }
+
+                var distInt = (int)nextDist;
+                _distances[nIdx] = distInt;
+                HpaMinHeap.Push(ref _dijkstraHeap, ref heapCount, distInt, nIdx);
+            }
+        }
+    }
+
+    private int ValidateAndStoreEntryCost<TState>(
+        int index,
+        int x,
+        int y,
+        TState state,
+        Func<int, int, TState, int> getStepCost,
+        int maxStepCost)
+    {
+        var entryCost = getStepCost(x, y, state);
+        if (entryCost < 1 || entryCost > maxStepCost)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(getStepCost),
+                entryCost,
+                string.Create(CultureInfo.InvariantCulture, $"Step cost must be between 1 and {maxStepCost}."));
+        }
+
+        _cellEntryCosts![index] = entryCost;
+        return entryCost;
+    }
+
     private void EnsureDialBuffers(int bucketCount)
     {
         var total = _distances.Length;
@@ -634,10 +869,11 @@ public sealed class FlowFieldWorkspace
         Array.Fill(_dialCellBucket, -1);
     }
 
-    private void RunDialPropagation(
+    private void RunDialPropagation<TState>(
         GridRect bounds,
-        Func<int, int, bool> isPassable,
-        Func<int, int, int> getStepCost,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        Func<int, int, TState, int> getStepCost,
         int maxStepCost,
         int bucketCount,
         int queuedCount)
@@ -660,28 +896,20 @@ public sealed class FlowFieldWorkspace
             var x = index % Width;
             var y = index / Width;
             // 从目标反向松弛 edge (neighbor -> current)，需支付被松弛邻格即将进入的 current 格代价。
-            var entryCost = getStepCost(x, y);
-            if (entryCost < 1 || entryCost > maxStepCost)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(getStepCost),
-                    entryCost,
-                    $"Step cost must be between 1 and {maxStepCost.ToString(System.Globalization.CultureInfo.InvariantCulture)}.");
-            }
-
-            _cellEntryCosts![index] = entryCost;
+            var entryCost = ValidateAndStoreEntryCost(index, x, y, state, getStepCost, maxStepCost);
             // 先用 long 累加，避免边界格的候选距离在没有任何可改善邻格时误触 Int32 溢出。
             var nextDist = (long)_distances[index] + entryCost;
-            queuedCount = RelaxDialNeighbors(x, y, nextDist, bounds, isPassable, bucketCount, queuedCount);
+            queuedCount = RelaxDialNeighbors(x, y, nextDist, bounds, state, isPassable, bucketCount, queuedCount);
         }
     }
 
-    private int RelaxDialNeighbors(
+    private int RelaxDialNeighbors<TState>(
         int x,
         int y,
         long nextDist,
         GridRect bounds,
-        Func<int, int, bool> isPassable,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
         int bucketCount,
         int queuedCount)
     {
@@ -700,7 +928,7 @@ public sealed class FlowFieldWorkspace
             }
 
             var nIdx = (ny * Width) + nx;
-            if (nextDist >= _distances[nIdx] || !isPassable(nx, ny))
+            if (nextDist >= _distances[nIdx] || !isPassable(nx, ny, state))
             {
                 continue;
             }
@@ -720,6 +948,11 @@ public sealed class FlowFieldWorkspace
 
         return queuedCount;
     }
+
+    /// <summary>
+    ///     封装非泛型 <c>ComputeWeighted</c> 调用方委托的值类型状态适配器，避免闭包分配。
+    /// </summary>
+    private readonly record struct WeightedDelegates(Func<int, int, bool> IsPassable, Func<int, int, int> GetStepCost);
 
     private void DialPush(int cell, int distance, int bucketCount)
     {

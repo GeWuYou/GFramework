@@ -666,7 +666,7 @@ public sealed class InMemoryPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>
 
             if (_hub.Codec.TryDecode(payload, out var envelope, out var error))
             {
-                MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(senderPeerId, envelope));
+                MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(senderPeerId, envelope, payload.Length));
             }
             else
             {

@@ -78,6 +78,8 @@ public sealed class ArchRuntime : IArchRuntime
     /// <inheritdoc />
     public void Update(float deltaTime)
     {
+        if (!float.IsFinite(deltaTime) || deltaTime < 0f)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime), deltaTime, "Delta time must be finite and non-negative.");
         CheckThreadAndReentrancy();
         if (_state == RuntimeState.Failed)
             throw new InvalidOperationException("The Arch runtime failed; only Stop is permitted.");

@@ -18,14 +18,33 @@ public sealed class PeerMessageReceivedEventArgs<TEnvelope> : EventArgs
     /// <param name="envelope">已解码的协议信封。</param>
     /// <exception cref="ArgumentNullException"><paramref name="envelope" /> 为 <see langword="null" /> 时抛出。</exception>
     public PeerMessageReceivedEventArgs(int senderPeerId, TEnvelope envelope)
+        : this(senderPeerId, envelope, payloadLength: 0)
+    {
+    }
+
+    /// <summary>
+    ///     初始化携带原始字节载荷长度的协议信封到达事件参数。
+    /// </summary>
+    /// <param name="senderPeerId">发送方对等体标识。</param>
+    /// <param name="envelope">已解码的协议信封。</param>
+    /// <param name="payloadLength">解码前传输层接收到的原始载荷字节数（非负）。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="envelope" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="payloadLength" /> 小于 0 时抛出。</exception>
+    public PeerMessageReceivedEventArgs(int senderPeerId, TEnvelope envelope, int payloadLength)
     {
         if (envelope is null)
         {
             throw new ArgumentNullException(nameof(envelope));
         }
 
+        if (payloadLength < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(payloadLength), payloadLength, "Payload length cannot be negative.");
+        }
+
         SenderPeerId = senderPeerId;
         Envelope = envelope;
+        PayloadLength = payloadLength;
     }
 
     /// <summary>
@@ -40,6 +59,14 @@ public sealed class PeerMessageReceivedEventArgs<TEnvelope> : EventArgs
     ///     获取已解码的协议信封。
     /// </summary>
     public TEnvelope Envelope
+    {
+        get;
+    }
+
+    /// <summary>
+    ///     获取解码前传输层接收到的原始字节载荷长度；若调用方未提供则为 0。
+    /// </summary>
+    public int PayloadLength
     {
         get;
     }

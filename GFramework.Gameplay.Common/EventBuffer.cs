@@ -28,4 +28,36 @@ public static class EventBuffer
         events.Clear();
         return batch;
     }
+
+    /// <summary>将有序批次零分配地追加到调用方复用缓冲列表并清空源列表。</summary>
+    /// <typeparam name="T">事件类型。</typeparam>
+    /// <param name="events">可清空的有序源列表。</param>
+    /// <param name="destination">接收事件的可写目标列表，不会自动清空既有元素。</param>
+    /// <returns>本次转移的事件数量。</returns>
+    /// <exception cref="ArgumentNullException">源列表或目标列表为空引用。</exception>
+    /// <exception cref="ArgumentException">源列表与目标列表为同一引用。</exception>
+    /// <exception cref="NotSupportedException">非空源列表不支持清空，或目标列表为只读。</exception>
+    public static int DrainTo<T>(IList<T> events, IList<T> destination)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (ReferenceEquals(events, destination))
+        {
+            throw new ArgumentException("Source and destination lists must be distinct instances.", nameof(destination));
+        }
+
+        var count = events.Count;
+        if (count == 0)
+        {
+            return 0;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            destination.Add(events[i]);
+        }
+
+        events.Clear();
+        return count;
+    }
 }

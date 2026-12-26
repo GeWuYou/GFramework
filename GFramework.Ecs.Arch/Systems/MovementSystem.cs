@@ -32,12 +32,21 @@ public sealed class MovementSystem(global::Arch.Core.World world) : ArchSystemAd
     /// <param name="deltaTime">帧间隔时间</param>
     protected override void OnUpdate(in float deltaTime)
     {
-        // 查询并更新所有符合条件的实体
-        var f = deltaTime;
-        World.Query(in _query, (ref Position pos, ref Velocity vel) =>
+        // 使用值类型 IForEach 零闭包分配批量推进实体位置。
+        var step = new MoveForEach(deltaTime);
+        World.InlineQuery<MoveForEach, Position, Velocity>(in _query, ref step);
+    }
+
+    /// <summary>
+    ///     无闭包分配的位置积分值类型访客。
+    /// </summary>
+    private readonly struct MoveForEach(float deltaTime) : IForEach<Position, Velocity>
+    {
+        /// <inheritdoc />
+        public void Update(ref Position pos, ref Velocity vel)
         {
-            pos.X += vel.X * f;
-            pos.Y += vel.Y * f;
-        });
+            pos.X += vel.X * deltaTime;
+            pos.Y += vel.Y * deltaTime;
+        }
     }
 }

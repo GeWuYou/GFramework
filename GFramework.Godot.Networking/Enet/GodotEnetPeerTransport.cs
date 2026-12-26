@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Linq;
 using Godot;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
@@ -34,6 +33,8 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 {
     private const int MinPort = 1;
     private const int MaxPort = 65535;
+    private static readonly int[] EmptyPeers = [];
+    private static readonly int[] HostOnlyPeers = [NetworkingConstants.HostPeerId];
 
     private readonly IPacketCodec<TEnvelope> _codec;
     private readonly Func<IGodotEnetPeerBackend> _backendFactory;
@@ -41,6 +42,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     private readonly HashSet<int> _connectedPeers = [];
     private readonly List<int> _broadcastScratch = [];
     private readonly Queue<int> _pendingForcedDisconnectPeers = new();
+    private int[]? _connectedPeersSnapshot;
 
     private IGodotEnetPeerBackend? _backend;
     private bool _disposed;
@@ -123,14 +125,24 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     public bool IsConnected => _isHost ? _connectedPeers.Count > 0 : _wasConnected;
 
     /// <inheritdoc />
-    public int? RemotePeerId => _isHost
-        ? (_connectedPeers.Count > 0 ? _connectedPeers.Min() : null)
-        : _remotePeerId;
+    public int? RemotePeerId
+    {
+        get
+        {
+            if (!_isHost)
+            {
+                return _remotePeerId;
+            }
+
+            var peers = GetHostConnectedPeersSnapshot();
+            return peers.Length > 0 ? peers[0] : null;
+        }
+    }
 
     /// <inheritdoc />
     public IReadOnlyCollection<int> ConnectedPeers => _isHost
-        ? [.. _connectedPeers.Order()]
-        : (_wasConnected ? [NetworkingConstants.HostPeerId] : []);
+        ? GetHostConnectedPeersSnapshot()
+        : (_wasConnected ? HostOnlyPeers : EmptyPeers);
 
     /// <inheritdoc />
     public string EndpointAddress => _isHost ? string.Empty : _lastHostAddress;
@@ -189,6 +201,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         _connectingElapsed = 0.0;
         _remotePeerId = null;
         _connectedPeers.Clear();
+        _connectedPeersSnapshot = null;
         _pendingForcedDisconnectPeers.Clear();
         backend.PeerConnected += OnHostPeerConnected;
         backend.PeerDisconnected += OnHostPeerDisconnected;
@@ -240,6 +253,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         _connectingElapsed = 0.0;
         _remotePeerId = null;
         _connectedPeers.Clear();
+        _connectedPeersSnapshot = null;
         _pendingForcedDisconnectPeers.Clear();
         return Error.Ok;
     }
@@ -361,6 +375,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         // Godot's ENetMultiplayerPeer does not emit peer_disconnected when force == true;
         // release local seat capacity immediately and queue the disconnect callback for Poll().
         _connectedPeers.Remove(peerId);
+        _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;
         _pendingForcedDisconnectPeers.Enqueue(peerId);
     }
@@ -384,6 +399,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
         _connectingElapsed = 0.0;
         _remotePeerId = null;
         _connectedPeers.Clear();
+        _connectedPeersSnapshot = null;
         _pendingForcedDisconnectPeers.Clear();
 
         if (backend is null)
@@ -533,7 +549,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
             if (_codec.TryDecode(bytes, out var envelope, out var error))
             {
-                MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(sender, envelope));
+                MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(sender, envelope, bytes.Length));
             }
             else
             {
@@ -751,6 +767,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return;
         }
 
+        _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;
         PeerConnected?.Invoke(this, new PeerConnectedEventArgs(peerId));
     }
@@ -764,11 +781,27 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
         var backend = _backend;
         var peerId = (int)e.PeerId;
+        if (!_connectedPeers.Contains(peerId))
+        {
+            return;
+        }
+
+        if (backend is not null)
+        {
+            // 在通知主机对等体断开前先排空同帧已到达的尾部可靠报文，避免丢包或乱序。
+            DrainPackets(backend, ignoreBudget: true);
+            if (_disposed || !ReferenceEquals(_backend, backend))
+            {
+                return;
+            }
+        }
+
         if (!_connectedPeers.Remove(peerId))
         {
             return;
         }
 
+        _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;
         LocalizedMessage detail = _options.PeerDisconnectedDetail;
         PeerDisconnected?.Invoke(
@@ -780,6 +813,26 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
                 this,
                 new TransportDisconnectedEventArgs(PeerDisconnectReason.PeerDisconnected, detail, peerId));
         }
+    }
+
+    private int[] GetHostConnectedPeersSnapshot()
+    {
+        if (_connectedPeersSnapshot is not null)
+        {
+            return _connectedPeersSnapshot;
+        }
+
+        if (_connectedPeers.Count == 0)
+        {
+            _connectedPeersSnapshot = EmptyPeers;
+            return EmptyPeers;
+        }
+
+        var snapshot = new int[_connectedPeers.Count];
+        _connectedPeers.CopyTo(snapshot);
+        Array.Sort(snapshot);
+        _connectedPeersSnapshot = snapshot;
+        return snapshot;
     }
 
     private static void ValidatePort(int port)
