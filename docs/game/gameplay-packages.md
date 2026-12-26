@@ -86,7 +86,18 @@ origin.WriteNeighbors(neighbors); // Right (4,4), Left (2,4), Down (3,5), Up (3,
 Advanced spatial indexing, visibility, and pathfinding helpers:
 - **Continuous geometry & disk span cache**: `GridFootprint` adds `ContainsContinuous`, `EuclideanDistanceToContinuous`, and `TryResolveOverlapSeparation`; `CircleSpanCache.GetRowSpans(radius)` caches symmetric `CircleRowSpan` horizontal spans per integer radius.
 - **Spatial hashing & sparse storage**: `UniformSpatialHashGrid<TItem>` provides generation-cleared zero-steady-state-allocation spatial hashing; `SparseRowGrid<T>` lazily allocates rows for sparse layers; `CopyOnWriteColumnGrid<T>.SharesColumnWith` checks column sharing.
-- **Line-of-sight & visibility mask**: `GridLineOfSight` provides Bresenham/Supercover line-of-sight and symmetric recursive shadowcasting FOV paired with reusable tri-state `GridVisibilityMask` (`VisibilityCellState`: `Unexplored`, `Explored`, `Visible`).
+- **Line-of-sight & visibility mask**: `GridLineOfSight` provides Bresenham/Supercover line-of-sight and symmetric recursive shadowcasting FOV paired with reusable tri-state `GridVisibilityMask` (`VisibilityCellState`: `Unexplored`, `Explored`, `Visible`). Call `CaptureState()` and `RestoreState(GridVisibilityMaskState)` to persist explored/visible cells across saves; `RestoreState` validates matching `Width`/`Height`, cell array length (`Width * Height`), and valid `VisibilityCellState` values before mutating the mask:
+
+```csharp
+var mask = new GridVisibilityMask(width: 32, height: 32);
+mask.BeginFrame();
+mask.MarkVisible(4, 5);
+
+GridVisibilityMaskState snapshot = mask.CaptureState();
+
+var loadedMask = new GridVisibilityMask(width: 32, height: 32);
+loadedMask.RestoreState(snapshot); // Validates dimensions, array length, and cell enum values
+```
 - **Multi-goal A* & weighted incremental flow fields**: `FlatAStarWorkspace.TryFindPathToAny` searches to the nearest target in one pass; `FlowFieldWorkspace` supports centered-difference direction baking (`BakeDirections(bool)` and partial `BakeDirections(GridRect, bool)`) and weighted incremental relaxation (`OpenRegionWeighted` / `OpenRegionsWeighted`).
 
 ## Deterministic simulation helpers (`GeWuYou.GFramework.Gameplay.Common`)

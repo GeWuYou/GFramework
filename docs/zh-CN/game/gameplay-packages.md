@@ -86,7 +86,18 @@ origin.WriteNeighbors(neighbors); // 按右(4,4)、左(2,4)、下(3,5)、上(3,3
 进阶空间索引、视野与寻路能力：
 - **连续几何与预计算圆盘**：`GridFootprint` 提供连续点包含（`ContainsContinuous`）、欧氏距离（`EuclideanDistanceToContinuous`）与重叠分离向量（`TryResolveOverlapSeparation`）；`CircleSpanCache.GetRowSpans(radius)` 按整数半径缓存对称 `CircleRowSpan` 行跨度。
 - **稀疏网格与均匀空间哈希**：`UniformSpatialHashGrid<TItem>` 采用代际清空的桶头数组与扁平节点池实现零稳态分配半径/矩形查询；`SparseRowGrid<T>` 按行惰性分配稀疏覆盖层；`CopyOnWriteColumnGrid<T>.SharesColumnWith` 支持快速检测列共享状态。
-- **视线与三态视野迷雾**：`GridLineOfSight` 提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（FOV），配合 `GridVisibilityMask`（`VisibilityCellState`：`Unexplored` / `Explored` / `Visible`）实现零分配帧级视野刷新。
+- **视线与三态视野迷雾**：`GridLineOfSight` 提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（FOV），配合 `GridVisibilityMask`（`VisibilityCellState`：`Unexplored` / `Explored` / `Visible`）实现零分配帧级视野刷新；支持通过 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损持久化与恢复探索迷雾（`RestoreState` 会严格校验宽高、`Cells.Length == Width * Height` 以及枚举值合法性，不匹配时直接拒绝且不破坏现有状态）：
+
+```csharp
+var mask = new GridVisibilityMask(width: 32, height: 32);
+mask.BeginFrame();
+mask.MarkVisible(4, 5);
+
+GridVisibilityMaskState snapshot = mask.CaptureState();
+
+var loadedMask = new GridVisibilityMask(width: 32, height: 32);
+loadedMask.RestoreState(snapshot); // 校验尺寸、数组长度与枚举值合法性后再恢复
+```
 - **多目标寻路与加权增量流场**：`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到最近目标点；`FlowFieldWorkspace` 支持中心差分方向烘焙（`BakeDirections(bool)` 与局部 `BakeDirections(GridRect, bool)`）以及加权区域开放增量松弛（`OpenRegionWeighted` / `OpenRegionsWeighted`）。
 
 ## 确定性模拟工具（`GeWuYou.GFramework.Gameplay.Common`）

@@ -18,7 +18,7 @@ difficulty: "beginner"
 | 工具 | 适用场景 | 线程模型 |
 | --- | --- | --- |
 | `AbstractObjectPoolSystem<TKey, TObject>` | 实现 `IPoolableObject` 的按键业务对象 | 单拥有者线程（或由宿主显式同步） |
-| `StringBuilderPool` | 避免重复分配缓冲区的短生命周期字符串拼接 | 线程安全（`ConcurrentBag<StringBuilder>`，最大保留容量 `4096`） |
+| `StringBuilderPool` | 避免重复分配缓冲区的短生命周期字符串拼接 | 线程安全（`ConcurrentBag<StringBuilder>`，最大保留容量 `4096`，最多保留 `64` 个实例） |
 | `ArrayPoolExtensions.GetScoped` | 临时类型化数组缓冲区（`ref struct ScopedArray<T>`） | 基于 `ArrayPool<T>.Shared`，线程安全 |
 
 ## 安装
@@ -84,9 +84,14 @@ public static class PoolDemo
         PoolStatistics stats = pool.GetStatistics("arrow");
         Console.WriteLine($"Available: {stats.AvailableCount}, Active: {stats.ActiveCount}, Created: {stats.TotalCreated}");
 
-        // 作用域化的 StringBuilder 复用（离开作用域自动清空并归还）。
+        // 热路径零分配值类型作用域（请勿复制 RentScope 或对副本重复调用 Dispose）。
+        using var hotSb = StringBuilderPool.RentScoped();
+        hotSb.Value.Append("Shot ").Append(arrow.Kind);
+        Console.WriteLine(hotSb.Value.ToString());
+
+        // 需要跨作用域安全持有并防重复归还时，使用引用类型作用域。
         using var sb = StringBuilderPool.GetScoped();
-        sb.Value.Append("Shot ").Append(arrow.Kind);
+        sb.Value.Append("Done ").Append(arrow.Kind);
         Console.WriteLine(sb.Value.ToString());
 
         pool.Destroy();
@@ -112,7 +117,7 @@ public static class PoolDemo
 | `Acquire(key)` / `Release(key, obj)` | `GFramework.Core.Abstractions.Pool` | 按键借出或归还对象实例。 | 每次借出严格配对一次同键归还。 |
 | `Prewarm(key, count)` / `SetMaxCapacity(key, maxCapacity)` | `GFramework.Core.Abstractions.Pool` | 预创建空闲对象（`Create` → `OnRelease` → 入栈）或设置最大空闲容量。 | 请基于实测构造开销决定预热数量与容量。 |
 | `GetStatistics(key)` / `GetPoolSize(key)` / `GetActiveCount(key)` | `GFramework.Core.Abstractions.Pool` | 返回 `AvailableCount`、`ActiveCount`、`MaxCapacity`、`TotalCreated`、`TotalAcquired`、`TotalReleased`、`TotalDestroyed`。 | 在拥有者线程读取。 |
-| `StringBuilderPool` | `GFramework.Core.Pool` | `Rent(capacity)`、`Return(builder)` 与 `GetScoped(capacity)`（`ScopedStringBuilder`）。 | 池操作线程安全；容量超过 `4096` 时自动丢弃；单个 `StringBuilder` 不得在访问时并发调用 `Dispose()`。 |
+| `StringBuilderPool` | `GFramework.Core.Pool` | `Rent(capacity)`、`Return(builder)`、零分配值类型 `RentScoped(capacity)`（`readonly struct RentScope`）与 `GetScoped(capacity)`（`ScopedStringBuilder`）。 | 池操作线程安全；最多保留 `64` 个实例并丢弃容量超过 `4096` 的缓冲区；严禁复制 `RentScope` 结构体并重复释放，跨作用域传递请改用 `GetScoped`。 |
 
 ## 常见陷阱与最佳实践
 
