@@ -29,6 +29,7 @@ public sealed class ObjectPool<T> : IDisposable where T : class
     private readonly object? _syncRoot;
     private readonly Stack<T> _inactive = new();
     private readonly HashSet<T> _inactiveSet = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<T> _activeRentals = new(ReferenceEqualityComparer.Instance);
     private int _activeCount;
     private int _totalCreated;
     private int _totalAcquired;
@@ -141,7 +142,7 @@ public sealed class ObjectPool<T> : IDisposable where T : class
     /// </summary>
     /// <returns>已准备就绪的对象实例。</returns>
     /// <exception cref="ObjectDisposedException">对象池已释放时抛出。</exception>
-    /// <exception cref="InvalidOperationException">工厂委托返回 <see langword="null" /> 或返回已在空闲栈中的实例时抛出。</exception>
+    /// <exception cref="InvalidOperationException">工厂委托返回 <see langword="null" /> 或返回已由池管理的实例时抛出。</exception>
     public T Get()
     {
         T? item;
@@ -150,22 +151,20 @@ public sealed class ObjectPool<T> : IDisposable where T : class
         {
             EnterLock(ref lockTaken);
             ObjectDisposedException.ThrowIf(_disposed, this);
-            item = TryPopInactiveCore();
+            item = TryPopInactiveAndRecordBorrowCore();
         }
         finally
         {
             ExitLock(lockTaken);
         }
 
-        var createdNew = false;
         if (item is null)
         {
             item = _createFunc()
                 ?? throw new InvalidOperationException("Pool createFunc must return a non-null instance.");
-            createdNew = true;
+            RecordCreatedBorrow(item);
         }
 
-        RecordBorrow(item, createdNew);
         InvokeOnGetOrRetire(item);
         return item;
     }
@@ -195,15 +194,26 @@ public sealed class ObjectPool<T> : IDisposable where T : class
     /// </summary>
     /// <param name="item">要归还的对象实例。</param>
     /// <exception cref="ArgumentNullException">当 <paramref name="item" /> 为 <see langword="null" /> 时抛出。</exception>
-    /// <exception cref="InvalidOperationException">当 <paramref name="item" /> 已在空闲栈中（重复归还）时抛出。</exception>
+    /// <exception cref="InvalidOperationException">当 <paramref name="item" /> 未从当前对象池借出或已归还（包括已因超容或池释放被淘汰的实例）时抛出。</exception>
     public void Release(T item)
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        EnsureNotAlreadyInactive(item);
+        ClaimRentalForRelease(item);
 
-        // 在锁外执行重置回调；若重置抛错，对象仍由调用方持有，不会污染空闲栈。
-        _onRelease?.Invoke(item);
+        // 在锁外执行重置回调；若重置抛错，恢复活跃借出归属，对象仍由调用方持有且不会污染空闲栈。
+        if (_onRelease is not null)
+        {
+            try
+            {
+                _onRelease(item);
+            }
+            catch
+            {
+                RestoreClaimedRental(item);
+                throw;
+            }
+        }
 
         var shouldDestroy = StoreOrMarkForDestruction(item);
         if (shouldDestroy)
@@ -296,7 +306,7 @@ public sealed class ObjectPool<T> : IDisposable where T : class
         DestroyItemsAggregatingErrors(itemsToDestroy, "One or more pooled objects failed during pool disposal.");
     }
 
-    private T? TryPopInactiveCore()
+    private T? TryPopInactiveAndRecordBorrowCore()
     {
         if (_inactive.Count == 0)
         {
@@ -305,25 +315,24 @@ public sealed class ObjectPool<T> : IDisposable where T : class
 
         var item = _inactive.Pop();
         _inactiveSet.Remove(item);
+        _activeRentals.Add(item);
+        _totalAcquired++;
+        _activeCount++;
         return item;
     }
 
-    private void RecordBorrow(T item, bool createdNew)
+    private void RecordCreatedBorrow(T item)
     {
         var lockTaken = false;
         try
         {
             EnterLock(ref lockTaken);
-            if (createdNew && _inactiveSet.Contains(item))
+            if (_inactiveSet.Contains(item) || !_activeRentals.Add(item))
             {
                 throw new InvalidOperationException("Pool createFunc must not return an instance already stored in the pool.");
             }
 
-            if (createdNew)
-            {
-                _totalCreated++;
-            }
-
+            _totalCreated++;
             _totalAcquired++;
             _activeCount++;
         }
@@ -346,7 +355,7 @@ public sealed class ObjectPool<T> : IDisposable where T : class
         }
         catch (Exception getError)
         {
-            RecordFailedAcquireRetirement();
+            RecordFailedAcquireRetirement(item);
             try
             {
                 _onDestroy?.Invoke(item);
@@ -360,12 +369,13 @@ public sealed class ObjectPool<T> : IDisposable where T : class
         }
     }
 
-    private void RecordFailedAcquireRetirement()
+    private void RecordFailedAcquireRetirement(T item)
     {
         var lockTaken = false;
         try
         {
             EnterLock(ref lockTaken);
+            _activeRentals.Remove(item);
             if (_activeCount > 0)
             {
                 _activeCount--;
@@ -379,7 +389,7 @@ public sealed class ObjectPool<T> : IDisposable where T : class
         }
     }
 
-    private void EnsureNotAlreadyInactive(T item)
+    private void ClaimRentalForRelease(T item)
     {
         var lockTaken = false;
         try
@@ -389,6 +399,26 @@ public sealed class ObjectPool<T> : IDisposable where T : class
             {
                 throw new InvalidOperationException("The object has already been released to this pool.");
             }
+
+            if (!_activeRentals.Remove(item))
+            {
+                throw new InvalidOperationException(
+                    "The object is not currently checked out from this pool or has already been released.");
+            }
+        }
+        finally
+        {
+            ExitLock(lockTaken);
+        }
+    }
+
+    private void RestoreClaimedRental(T item)
+    {
+        var lockTaken = false;
+        try
+        {
+            EnterLock(ref lockTaken);
+            _activeRentals.Add(item);
         }
         finally
         {
@@ -498,6 +528,11 @@ public sealed class ObjectPool<T> : IDisposable where T : class
         try
         {
             EnterLock(ref lockTaken);
+            if (_activeRentals.Contains(item) || _inactiveSet.Contains(item))
+            {
+                throw new InvalidOperationException("Pool createFunc must return distinct instances during prewarm.");
+            }
+
             _totalCreated++;
             if (_disposed || (_maxCapacity > 0 && _inactive.Count >= _maxCapacity))
             {
@@ -505,11 +540,7 @@ public sealed class ObjectPool<T> : IDisposable where T : class
                 return true;
             }
 
-            if (!_inactiveSet.Add(item))
-            {
-                throw new InvalidOperationException("Pool createFunc must return distinct instances during prewarm.");
-            }
-
+            _inactiveSet.Add(item);
             _inactive.Push(item);
             return false;
         }

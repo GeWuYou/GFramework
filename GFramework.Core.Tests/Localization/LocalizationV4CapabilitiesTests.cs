@@ -88,6 +88,51 @@ public sealed class LocalizationV4CapabilitiesTests
     }
 
     /// <summary>
+    ///     验证默认语言为 <c>fr</c> 且回退语言为 <c>en-US</c> 时，未调用 <see cref="LocalizationManager.Reload" />
+    ///     直接切换到 <c>en-US</c> 仍会完整链接 <c>en-US → en</c> 并解析仅存在于 <c>en</c> 的键。
+    /// </summary>
+    [Test]
+    public void LocalizationManager_SetLocaleToCachedFallbackLanguage_ShouldResolveParentLocaleWithoutReload()
+    {
+        var source = new InMemoryLocalizationTableSource()
+            .AddTable("en", "ui", new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["parentOnly"] = "English Parent",
+                ["regionKey"] = "English Generic",
+            })
+            .AddTable("en-US", "ui", new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["regionKey"] = "English US",
+            })
+            .AddTable("fr", "ui", new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["greeting"] = "Bonjour",
+            });
+
+        var manager = LocalizationManager.FromSource(
+            source,
+            new LocalizationConfig
+            {
+                DefaultLanguage = "fr",
+                FallbackLanguage = "en-US",
+            });
+        manager.Initialize();
+
+        Assert.That(manager.GetText("ui", "greeting"), Is.EqualTo("Bonjour"));
+        Assert.That(manager.GetText("ui", "regionKey"), Is.EqualTo("English US"));
+
+        Assert.That(manager.SetLocale("en-US"), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(manager.GetText("ui", "regionKey"), Is.EqualTo("English US"));
+            Assert.That(manager.GetText("ui", "parentOnly"), Is.EqualTo("English Parent"));
+            Assert.That(manager.TryGet("ui.parentOnly", out var resolved), Is.True);
+            Assert.That(resolved, Is.EqualTo("English Parent"));
+        });
+    }
+
+    /// <summary>
     ///     验证 <see cref="JsonLocalizationTableSource" /> 可在不访问文件系统的情况下加载 JSON 本地化表。
     /// </summary>
     [Test]

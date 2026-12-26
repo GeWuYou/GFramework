@@ -110,6 +110,110 @@ public sealed class StateMachinePayloadAndQueueTests
     }
 
     /// <summary>
+    ///     Verifies transitioning with a payload from an active child to its already-active parent exits the child,
+    ///     honors parent guards, delivers the payload to the parent, and leaves the active hierarchy as <c>[Parent]</c>.
+    /// </summary>
+    [Test]
+    public async Task ChangeToAsync_ChildToActiveParentWithPayload_ExitsChildAndDeliversPayloadToParent()
+    {
+        var log = new List<string>();
+        await using var machine = new StateMachine();
+        var parent = new PayloadCapableParentState(log);
+        var child = new ChildOfPayloadCapableParentState(log);
+        machine.Register(parent).Register(child);
+
+        Assert.That(await machine.ChangeToAsync<ChildOfPayloadCapableParentState>(), Is.True);
+        log.Clear();
+
+        parent.AllowTransition = false;
+        Assert.That(
+            await machine.ChangeToAsync<PayloadCapableParentState, TransitionPayload>(
+                new TransitionPayload("blocked", 0)),
+            Is.False);
+        Assert.That(log, Is.Empty);
+        Assert.That(machine.ActiveStateHierarchy, Is.EqualTo(new IState[] { parent, child }));
+
+        parent.AllowTransition = true;
+        var payload = new TransitionPayload("recover", 12);
+        Assert.That(await machine.ChangeToAsync<PayloadCapableParentState, TransitionPayload>(payload), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(log, Is.EqualTo(["exit:Child", "exit:Parent", "enter-payload:Parent:recover:12"]));
+            Assert.That(parent.ReceivedPayload, Is.SameAs(payload));
+            Assert.That(parent.LastFrom, Is.SameAs(child));
+            Assert.That(machine.Current, Is.SameAs(parent));
+            Assert.That(machine.ActiveStateHierarchy, Is.EqualTo(new IState[] { parent }));
+            Assert.That(machine.IsInState<PayloadCapableParentState>(), Is.True);
+            Assert.That(machine.IsInState<ChildOfPayloadCapableParentState>(), Is.False);
+            Assert.That(machine.GetPreviousState(), Is.SameAs(child));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies a queued payload transition from an active child to its already-active parent delivers the payload
+    ///     to the parent and leaves the active hierarchy as <c>[Parent]</c>.
+    /// </summary>
+    [Test]
+    public async Task QueueTransition_ChildToActiveParentWithPayload_ExitsChildAndDeliversPayloadToParent()
+    {
+        var log = new List<string>();
+        await using var machine = new StateMachine();
+        var parent = new PayloadCapableParentState(log);
+        var child = new ChildOfPayloadCapableParentState(log);
+        machine.Register(parent).Register(child);
+
+        await machine.ChangeToAsync<ChildOfPayloadCapableParentState>();
+        log.Clear();
+
+        var payload = new TransitionPayload("queued-parent", 34);
+        machine.QueueTransition<PayloadCapableParentState, TransitionPayload>(payload);
+        var executed = await machine.ProcessQueuedTransitionsAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(executed, Is.EqualTo(1));
+            Assert.That(log, Is.EqualTo(["exit:Child", "exit:Parent", "enter-payload:Parent:queued-parent:34"]));
+            Assert.That(parent.ReceivedPayload, Is.SameAs(payload));
+            Assert.That(parent.LastFrom, Is.SameAs(child));
+            Assert.That(machine.Current, Is.SameAs(parent));
+            Assert.That(machine.ActiveStateHierarchy, Is.EqualTo(new IState[] { parent }));
+            Assert.That(machine.IsInState<PayloadCapableParentState>(), Is.True);
+            Assert.That(machine.IsInState<ChildOfPayloadCapableParentState>(), Is.False);
+            Assert.That(machine.QueuedTransitionCount, Is.EqualTo(0));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies a payload transition from a grandchild to an active middle parent preserves the shared root
+    ///     while exiting the leaf and middle parent and re-entering the middle parent with its payload.
+    /// </summary>
+    [Test]
+    public async Task ChangeToAsync_GrandchildToActiveMiddleParentWithPayload_PreservesRootAndDeliversPayload()
+    {
+        var log = new List<string>();
+        await using var machine = new StateMachine();
+        var root = new PayloadGrandRootState(log);
+        var middle = new PayloadMiddleParentState(log);
+        var leaf = new PayloadGrandChildState(log);
+        machine.Register(root).Register(middle).Register(leaf);
+
+        await machine.ChangeToAsync<PayloadGrandChildState>();
+        log.Clear();
+
+        var payload = new TransitionPayload("mid-refresh", 56);
+        Assert.That(await machine.ChangeToAsync<PayloadMiddleParentState, TransitionPayload>(payload), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(log, Is.EqualTo(["exit:GrandChild", "exit:MiddleParent", "enter-payload:MiddleParent:mid-refresh:56"]));
+            Assert.That(middle.ReceivedPayload, Is.SameAs(payload));
+            Assert.That(machine.Current, Is.SameAs(middle));
+            Assert.That(machine.ActiveStateHierarchy, Is.EqualTo(new IState[] { root, middle }));
+        });
+    }
+
+    /// <summary>
     ///     Verifies explicit opt-in self-transition checks guards, runs exit and entry, raises <see cref="StateMachine.StateChanged" />, and avoids duplicating history.
     /// </summary>
     [Test]
@@ -543,6 +647,131 @@ public sealed class StateMachinePayloadAndQueueTests
 
         /// <inheritdoc />
         public override void OnExit(IState? to) => log.Add("exit:Child");
+    }
+
+    /// <summary>
+    ///     Parent state accepting <see cref="TransitionPayload" /> to verify child-to-parent payload delivery.
+    /// </summary>
+    private sealed class PayloadCapableParentState(List<string> log) : StateBase, IPayloadState<TransitionPayload>
+    {
+        /// <summary>
+        ///     Gets or sets a value indicating whether outgoing transitions from this parent are allowed.
+        /// </summary>
+        public bool AllowTransition { get; set; } = true;
+
+        /// <summary>
+        ///     Gets the last payload received on entry.
+        /// </summary>
+        public TransitionPayload? ReceivedPayload
+        {
+            get; private set;
+        }
+
+        /// <summary>
+        ///     Gets the previous state passed to the latest payload entry.
+        /// </summary>
+        public IState? LastFrom
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
+        public override bool CanTransitionTo(IState target) => AllowTransition;
+
+        /// <inheritdoc />
+        public override void OnEnter(IState? from) => log.Add("enter:Parent");
+
+        /// <inheritdoc />
+        public void OnEnter(IState? from, TransitionPayload payload)
+        {
+            LastFrom = from;
+            ReceivedPayload = payload;
+            log.Add(string.Format(
+                CultureInfo.InvariantCulture,
+                "enter-payload:Parent:{0}:{1}",
+                payload.Tag,
+                payload.Value));
+        }
+
+        /// <inheritdoc />
+        public override void OnExit(IState? to) => log.Add("exit:Parent");
+    }
+
+    /// <summary>
+    ///     Child state under <see cref="PayloadCapableParentState" />.
+    /// </summary>
+    private sealed class ChildOfPayloadCapableParentState(List<string> log) : StateBase, IHierarchicalState
+    {
+        /// <inheritdoc />
+        public Type? ParentStateType => typeof(PayloadCapableParentState);
+
+        /// <inheritdoc />
+        public override void OnEnter(IState? from) => log.Add("enter:Child");
+
+        /// <inheritdoc />
+        public override void OnExit(IState? to) => log.Add("exit:Child");
+    }
+
+    /// <summary>
+    ///     Top-level root state in a three-level payload ancestry test.
+    /// </summary>
+    private sealed class PayloadGrandRootState(List<string> log) : StateBase
+    {
+        /// <inheritdoc />
+        public override void OnEnter(IState? from) => log.Add("enter:GrandRoot");
+
+        /// <inheritdoc />
+        public override void OnExit(IState? to) => log.Add("exit:GrandRoot");
+    }
+
+    /// <summary>
+    ///     Middle parent state under <see cref="PayloadGrandRootState" /> that accepts <see cref="TransitionPayload" />.
+    /// </summary>
+    private sealed class PayloadMiddleParentState(List<string> log)
+        : StateBase, IHierarchicalState, IPayloadState<TransitionPayload>
+    {
+        /// <inheritdoc />
+        public Type? ParentStateType => typeof(PayloadGrandRootState);
+
+        /// <summary>
+        ///     Gets the last payload received on entry.
+        /// </summary>
+        public TransitionPayload? ReceivedPayload
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
+        public override void OnEnter(IState? from) => log.Add("enter:MiddleParent");
+
+        /// <inheritdoc />
+        public void OnEnter(IState? from, TransitionPayload payload)
+        {
+            ReceivedPayload = payload;
+            log.Add(string.Format(
+                CultureInfo.InvariantCulture,
+                "enter-payload:MiddleParent:{0}:{1}",
+                payload.Tag,
+                payload.Value));
+        }
+
+        /// <inheritdoc />
+        public override void OnExit(IState? to) => log.Add("exit:MiddleParent");
+    }
+
+    /// <summary>
+    ///     Leaf state under <see cref="PayloadMiddleParentState" />.
+    /// </summary>
+    private sealed class PayloadGrandChildState(List<string> log) : StateBase, IHierarchicalState
+    {
+        /// <inheritdoc />
+        public Type? ParentStateType => typeof(PayloadMiddleParentState);
+
+        /// <inheritdoc />
+        public override void OnEnter(IState? from) => log.Add("enter:GrandChild");
+
+        /// <inheritdoc />
+        public override void OnExit(IState? to) => log.Add("exit:GrandChild");
     }
 
     /// <summary>

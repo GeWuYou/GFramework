@@ -197,14 +197,19 @@ scoreEvent.Trigger();
 **After (v4.0.0 — Recommended: DI-Injected `IEventBus`)**:
 
 ```csharp
+using System;
 using GFramework.Core.Abstractions.Events;
 
-internal sealed class ScoreHud(IEventBus eventBus) : IDisposable
+internal sealed class ScoreHud : IDisposable
 {
-    private readonly IUnRegister _subscription =
-        eventBus.Subscribe<ScoreChanged>(OnScoreChanged);
+    private readonly IDisposable _scoreSub;
 
-    public void Dispose() => _subscription.UnRegister();
+    public ScoreHud(IEventBus eventBus)
+    {
+        _scoreSub = eventBus.Subscribe<ScoreChanged>(OnScoreChanged);
+    }
+
+    public void Dispose() => _scoreSub.Dispose();
 
     private void OnScoreChanged(ScoreChanged e) { /* update UI */ }
 }

@@ -12,7 +12,7 @@ namespace GFramework.Godot.UI;
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot MarginContainer and DisplayServer native runtime.")]
 public partial class GodotSafeAreaContainer : MarginContainer
 {
-    private Viewport? _connectedViewport;
+    private Viewport? _subscribedViewport;
     private SafeAreaInsets _extraPadding;
     private bool _applyLeft = true;
     private bool _applyTop = true;
@@ -83,10 +83,17 @@ public partial class GodotSafeAreaContainer : MarginContainer
         private set;
     }
 
-    /// <summary>进入场景树并就绪后订阅视口尺寸变化并立即应用安全区边距。</summary>
+    /// <summary>进入或重新加入场景树时幂等订阅当前视口尺寸变化并立即刷新安全区边距。</summary>
+    public override void _EnterTree()
+    {
+        EnsureViewportConnected();
+        RefreshSafeArea();
+    }
+
+    /// <summary>进入场景树并就绪后确保视口已订阅并立即应用安全区边距。</summary>
     public override void _Ready()
     {
-        ConnectViewport();
+        EnsureViewportConnected();
         RefreshSafeArea();
     }
 
@@ -160,20 +167,29 @@ public partial class GodotSafeAreaContainer : MarginContainer
         }
     }
 
-    private void ConnectViewport()
+    private void EnsureViewportConnected()
     {
+        var viewport = GetViewport();
+        if (ReferenceEquals(_subscribedViewport, viewport))
+        {
+            return;
+        }
+
         DisconnectViewport();
-        _connectedViewport = GetViewport();
-        _connectedViewport?.SizeChanged += RefreshSafeArea;
+        if (viewport is not null && IsInstanceValid(viewport))
+        {
+            _subscribedViewport = viewport;
+            _subscribedViewport.SizeChanged += RefreshSafeArea;
+        }
     }
 
     private void DisconnectViewport()
     {
-        if (_connectedViewport is not null && IsInstanceValid(_connectedViewport))
+        if (_subscribedViewport is not null && IsInstanceValid(_subscribedViewport))
         {
-            _connectedViewport.SizeChanged -= RefreshSafeArea;
+            _subscribedViewport.SizeChanged -= RefreshSafeArea;
         }
 
-        _connectedViewport = null;
+        _subscribedViewport = null;
     }
 }

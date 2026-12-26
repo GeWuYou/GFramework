@@ -2,10 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Loopback;
+using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 using NUnit.Framework;
 using Steamworks;
@@ -161,5 +166,350 @@ public sealed class SteamRichPresenceAndSdrTests
             Assert.That(uninitialized.SetRichPresenceKey("k", "v"), Is.False);
             Assert.That(uninitChat, Is.False);
         });
+    }
+
+    /// <summary>验证在单线程同步上下文中启用 pumpCallbacks 轮询 SDR 时，每次 RunCallbacks 都在同一上下文线程执行。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task WaitForRelayNetworkReadyAsync_WhenPumpCallbacksEnabled_ShouldPreserveSynchronizationContextAcrossPolls()
+    {
+        var recordedCallbacks = new List<(SynchronizationContext? Context, int ThreadId)>();
+        using var platform = new CallbackTrackingSteamPlatform(recordedCallbacks, readyOnCallbackCount: 3);
+        using var hostContext = new SingleThreadSynchronizationContext();
+        var waitTaskSource = new TaskCompletionSource<Task<SteamRelayNetworkStatus>>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        hostContext.Post(
+            _ => waitTaskSource.SetResult(
+                platform.WaitForRelayNetworkReadyAsync(
+                    TimeSpan.FromSeconds(5),
+                    TimeSpan.FromMilliseconds(5),
+                    pumpCallbacks: true)),
+            state: null);
+
+        var waitTask = await waitTaskSource.Task.ConfigureAwait(false);
+        var status = await waitTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(status.IsReady, Is.True);
+            Assert.That(recordedCallbacks, Has.Count.EqualTo(3));
+            foreach (var (context, threadId) in recordedCallbacks)
+            {
+                Assert.That(context, Is.SameAs(hostContext));
+                Assert.That(threadId, Is.EqualTo(hostContext.ThreadId));
+            }
+        });
+    }
+
+    /// <summary>模拟独占回调线程的单线程同步上下文，用于验证异步轮询期间的线程亲和性。</summary>
+    private sealed class SingleThreadSynchronizationContext : SynchronizationContext, IDisposable
+    {
+        private readonly BlockingCollection<Action> _callbacks = [];
+        private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly Thread _thread;
+
+        /// <summary>启动专用单线程回调泵并等待其同步上下文安装就绪。</summary>
+        public SingleThreadSynchronizationContext()
+        {
+            _thread = new Thread(Run)
+            {
+                IsBackground = true,
+            };
+            _thread.Start();
+            _ready.Task.GetAwaiter().GetResult();
+        }
+
+        /// <summary>获取承载所有回调的托管线程标识。</summary>
+        public int ThreadId => _thread.ManagedThreadId;
+
+        /// <inheritdoc />
+        public override void Post(SendOrPostCallback d, object? state) => _callbacks.Add(() => d(state));
+
+        /// <summary>停止回调泵并等待专用线程安全退出。</summary>
+        public void Dispose()
+        {
+            _callbacks.CompleteAdding();
+            if (!_thread.Join(TimeSpan.FromSeconds(5)))
+            {
+                throw new InvalidOperationException("Test synchronization context thread did not stop.");
+            }
+
+            _callbacks.Dispose();
+        }
+
+        private void Run()
+        {
+            SetSynchronizationContext(this);
+            _ready.TrySetResult();
+            foreach (var callback in _callbacks.GetConsumingEnumerable())
+            {
+                callback();
+            }
+        }
+    }
+
+    /// <summary>记录每次 <see cref="RunCallbacks" /> 调用线程与同步上下文并在指定轮询次数后转为 SDR 就绪的测试替身。</summary>
+    private sealed class CallbackTrackingSteamPlatform(
+        List<(SynchronizationContext? Context, int ThreadId)> recordedCallbacks,
+        int readyOnCallbackCount) : ISteamPlatform
+    {
+        /// <inheritdoc />
+        public bool IsAvailable => true;
+
+        /// <inheritdoc />
+        public bool IsMockMode => true;
+
+        /// <inheritdoc />
+        public string DiagnosticsMode => "test";
+
+        /// <inheritdoc />
+        public SteamInitFailureKind InitFailureKind => SteamInitFailureKind.None;
+
+        /// <inheritdoc />
+        public string InitFailureDetail => string.Empty;
+
+        /// <inheritdoc />
+        public LocalizedMessage StatusNotice => LocalizedMessage.Of("steam.test");
+
+        /// <inheritdoc />
+        public ulong LocalSteamId => 1UL;
+
+        /// <inheritdoc />
+        public string LocalPersonaName => "TestPlayer";
+
+        /// <inheritdoc />
+        public ulong ActiveLobbyId => 0;
+
+        /// <inheritdoc />
+        public ISteamRemoteStorage RemoteStorage => NullSteamRemoteStorage.Instance;
+
+        /// <inheritdoc />
+        public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+
+        /// <inheritdoc />
+        public event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+
+        /// <inheritdoc />
+        public event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+
+        /// <inheritdoc />
+        public event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+
+        /// <inheritdoc />
+        public void Initialize()
+        {
+        }
+
+        /// <inheritdoc />
+        public void RunCallbacks()
+        {
+            recordedCallbacks.Add((SynchronizationContext.Current, Environment.CurrentManagedThreadId));
+        }
+
+        /// <inheritdoc />
+        public void Shutdown()
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetRichPresenceStatus(string statusKey, string? detail = null)
+        {
+        }
+
+        /// <inheritdoc />
+        public bool SetRichPresenceKey(string key, string? value) => false;
+
+        /// <inheritdoc />
+        public void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens = null)
+        {
+        }
+
+        /// <inheritdoc />
+        public void ClearRichPresenceKeys(IEnumerable<string> keys)
+        {
+        }
+
+        /// <inheritdoc />
+        public void UnlockAchievement(string achievementId)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)
+        {
+        }
+
+        /// <inheritdoc />
+        public bool GetAchievement(string achievementId, out bool achieved)
+        {
+            achieved = false;
+            return false;
+        }
+
+        /// <inheritdoc />
+        public bool ClearAchievement(string achievementId, bool storeStats = true) => false;
+
+        /// <inheritdoc />
+        public bool IndicateAchievementProgress(string achievementId, uint currentProgress, uint maxProgress) => false;
+
+        /// <inheritdoc />
+        public string? GetCurrentGameLanguage() => null;
+
+        /// <inheritdoc />
+        public bool? IsLobbyMember(ulong lobbyId, ulong steamId) => null;
+
+        /// <inheritdoc />
+        public bool IsSubscribedApp(uint appId) => false;
+
+        /// <inheritdoc />
+        public bool OpenStoreOverlay(uint appId) => false;
+
+        /// <inheritdoc />
+        public bool SetStat(string statName, int value, bool storeStats = true) => false;
+
+        /// <inheritdoc />
+        public bool SetStat(string statName, float value, bool storeStats = true) => false;
+
+        /// <inheritdoc />
+        public bool TryGetStat(string statName, out int value)
+        {
+            value = 0;
+            return false;
+        }
+
+        /// <inheritdoc />
+        public bool TryGetStat(string statName, out float value)
+        {
+            value = 0f;
+            return false;
+        }
+
+        /// <inheritdoc />
+        public void EnsureRelayNetworkAccess()
+        {
+        }
+
+        /// <inheritdoc />
+        public SteamRelayNetworkStatus GetRelayNetworkStatus()
+        {
+            var availability = recordedCallbacks.Count >= readyOnCallbackCount
+                ? SteamRelayNetworkAvailability.Current
+                : SteamRelayNetworkAvailability.Attempting;
+            return new SteamRelayNetworkStatus(
+                availability,
+                availability,
+                availability,
+                IsPingMeasurementInProgress: availability != SteamRelayNetworkAvailability.Current,
+                DebugMessage: "Simulated SDR poll.");
+        }
+
+        /// <inheritdoc />
+        public Task<SteamLobbyOperationResult> CreateLobbyAsync(
+            int maxMembers,
+            SteamLobbyVisibility visibility,
+            IReadOnlyDictionary<string, string>? metadata = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: StatusNotice));
+
+        /// <inheritdoc />
+        public Task<SteamLobbyOperationResult> JoinLobbyAsync(
+            ulong lobbyId,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SteamLobbyOperationResult(Success: false, Error: StatusNotice));
+
+        /// <inheritdoc />
+        public Task<SteamLobbyListResult> RequestPublicLobbiesAsync(
+            SteamLobbyQueryOptions? query = null,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SteamLobbyListResult(Success: false, [], StatusNotice));
+
+        /// <inheritdoc />
+        public void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)
+        {
+        }
+
+        /// <inheritdoc />
+        public void SetLobbyJoinable(ulong lobbyId, bool joinable)
+        {
+        }
+
+        /// <inheritdoc />
+        public void LeaveLobby(ulong lobbyId)
+        {
+        }
+
+        /// <inheritdoc />
+        public Task<bool> SendLobbyChatMessageAsync(
+            ulong lobbyId,
+            string message,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        /// <inheritdoc />
+        public bool OpenInviteOverlay(ulong lobbyId) => false;
+
+        /// <inheritdoc />
+        public SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(
+            IPacketCodec<TEnvelope> codec,
+            ulong lobbyId,
+            int maxClients,
+            SteamPeerTransportOptions? options = null) =>
+            throw new InvalidOperationException("Not used in SDR readiness test.");
+
+        /// <inheritdoc />
+        public SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(
+            IPacketCodec<TEnvelope> codec,
+            ulong lobbyId,
+            ulong hostSteamId,
+            SteamPeerTransportOptions? options = null) =>
+            throw new InvalidOperationException("Not used in SDR readiness test.");
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+        }
     }
 }

@@ -24,7 +24,8 @@ public static class SteamRelayNetworkHelper
     /// <param name="timeout">最大等待超时时长（必须为正数）。</param>
     /// <param name="pollInterval">可选轮询间隔；默认 <see cref="DefaultPollInterval" />。</param>
     /// <param name="pumpCallbacks">
-    ///     是否在每次轮询前调用 <see cref="ISteamPlatform.RunCallbacks" />（仅当调用方运行在 Steam 主线程时开启）。
+    ///     是否在每次轮询前调用 <see cref="ISteamPlatform.RunCallbacks" />（仅当调用方运行在 Steam 主线程时开启；
+    ///     为 <see langword="true" /> 时轮询等待将保留调用方的 <see cref="SynchronizationContext" />）。
     /// </param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>等待结束时的最新 <see cref="SteamRelayNetworkStatus" /> 快照。</returns>
@@ -74,7 +75,14 @@ public static class SteamRelayNetworkHelper
             }
 
             var delayMs = Math.Min(remainingMs, Math.Max(1L, (long)interval.TotalMilliseconds));
-            await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken).ConfigureAwait(false);
+            if (pumpCallbacks)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken).ConfigureAwait(true);
+            }
+            else
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(delayMs), cancellationToken).ConfigureAwait(false);
+            }
         }
     }
 }

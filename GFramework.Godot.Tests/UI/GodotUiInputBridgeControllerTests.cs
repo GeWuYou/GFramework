@@ -119,4 +119,54 @@ public sealed class GodotUiInputBridgeControllerTests
             Assert.That(recoveredFallback, Is.True);
         });
     }
+
+    /// <summary>
+    ///     验证当 <c>CancelAction</c> 同时配置在 <c>BufferedActions</c> 中时，单次物理按下在 <c>_Input</c> 与
+    ///     <c>_UnhandledInput</c> 之间仅触发一次输入缓冲与状态化土狼时间判定，且保留取消分发结果。
+    /// </summary>
+    [Test]
+    public void ActionPressCoordinator_WhenCancelIsBuffered_ShouldInvokeTimingHooksOncePerPress()
+    {
+        var controller = new GodotUiInputBridgeController();
+        var coordinator = new GodotUiInputBridge.ActionPressCoordinator();
+        var buffered = new List<(string Action, double Time)>();
+        var dispatched = new List<string>();
+        var coyoteChecks = 0;
+        var remainingCoyoteAllowances = 1;
+
+        controller.RecordBufferedInput = (action, time) => buffered.Add((action, time));
+        controller.ShouldAllowCoyoteAction = _ =>
+        {
+            coyoteChecks++;
+            return remainingCoyoteAllowances-- > 0;
+        };
+        controller.OnActionDispatched = (action, _) => dispatched.Add(action);
+
+        string[] bufferedActions = ["ui_cancel", " ui_cancel "];
+        static bool IsCancelPressed(string action) => string.Equals(action.Trim(), "ui_cancel", StringComparison.Ordinal);
+
+        var firstPressEvent = new object();
+        coordinator.ForwardBufferedActions(controller, firstPressEvent, bufferedActions, IsCancelPressed, 1.25);
+        var shouldDispatchFirst = coordinator.ShouldDispatchUnhandledAction(controller, firstPressEvent, "ui_cancel", 1.25);
+
+        var secondPressEvent = new object();
+        coordinator.ForwardBufferedActions(controller, secondPressEvent, bufferedActions, IsCancelPressed, 1.50);
+        var shouldDispatchSecond = coordinator.ShouldDispatchUnhandledAction(controller, secondPressEvent, "ui_cancel", 1.50);
+
+        remainingCoyoteAllowances = 1;
+        var unbufferedCancelEvent = new object();
+        coordinator.ForwardBufferedActions(controller, unbufferedCancelEvent, ["jump"], _ => false, 1.75);
+        var shouldDispatchUnbuffered = coordinator.ShouldDispatchUnhandledAction(controller, unbufferedCancelEvent, "ui_cancel", 1.75);
+
+        (string Action, double Time)[] expectedBuffered = [("ui_cancel", 1.25), ("ui_cancel", 1.50), ("ui_cancel", 1.75)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(shouldDispatchFirst, Is.True);
+            Assert.That(shouldDispatchSecond, Is.False);
+            Assert.That(shouldDispatchUnbuffered, Is.True);
+            Assert.That(coyoteChecks, Is.EqualTo(3));
+            Assert.That(buffered, Is.EqualTo(expectedBuffered));
+            Assert.That(dispatched, Is.EqualTo((string[])["ui_cancel", "ui_cancel"]));
+        });
+    }
 }

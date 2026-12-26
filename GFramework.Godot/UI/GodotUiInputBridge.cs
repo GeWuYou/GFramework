@@ -26,6 +26,7 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         new("ui_accept"),
     ];
 
+    private readonly ActionPressCoordinator _actionCoordinator = new();
     private string? _cachedCancelAction;
     private StringName? _cachedCancelActionName;
     private WeakReference<Control>? _lastFocusedControl;
@@ -187,7 +188,7 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
 
         if (!inputEvent.IsActionPressed(_cachedCancelActionName!) || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
             return;
-        if (!Controller.NotifyActionPressed(CancelAction, Time.GetTicksMsec() / 1000.0))
+        if (!_actionCoordinator.ShouldDispatchUnhandledAction(Controller, inputEvent, CancelAction, Time.GetTicksMsec() / 1000.0))
             return;
 
         GetViewport()?.SetInputAsHandled();
@@ -229,14 +230,12 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             return;
         }
 
-        var nowSeconds = Time.GetTicksMsec() / 1000.0;
-        foreach (var action in BufferedActions)
-        {
-            if (!string.IsNullOrWhiteSpace(action) && inputEvent.IsActionPressed(new StringName(action)))
-            {
-                Controller.NotifyActionPressed(action, nowSeconds);
-            }
-        }
+        _actionCoordinator.ForwardBufferedActions(
+            Controller,
+            inputEvent,
+            BufferedActions,
+            action => inputEvent.IsActionPressed(new StringName(action)),
+            Time.GetTicksMsec() / 1000.0);
     }
 
     private void CaptureCurrentFocusOwner()
@@ -299,5 +298,112 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
             && control.IsInsideTree()
             && control.IsVisibleInTree()
             && control.FocusMode != Control.FocusModeEnum.None;
+    }
+
+    /// <summary>
+    ///     协调单次物理输入事件在 <c>_Input</c>（缓冲动作转发）与 <c>_UnhandledInput</c>（取消动作分发）之间的去重，
+    ///     确保同一物理按下不会重复触发 <see cref="GodotUiInputBridgeController.NotifyActionPressed" />。
+    /// </summary>
+    internal sealed class ActionPressCoordinator
+    {
+        private readonly Dictionary<string, bool> _eventActionResults = new(StringComparer.Ordinal);
+        private WeakReference<object>? _lastEvent;
+
+        /// <summary>
+        ///     在 <c>_Input</c> 阶段处理已配置的缓冲动作集合，对同一物理事件中的重复动作只通知一次并缓存准入结果。
+        /// </summary>
+        /// <param name="controller">底层输入桥接控制器。</param>
+        /// <param name="eventToken">当前物理输入事件标识对象。</param>
+        /// <param name="bufferedActions">配置的缓冲动作名称集合。</param>
+        /// <param name="isActionPressed">判断指定动作在当前事件中是否被按下的委托。</param>
+        /// <param name="timestampSeconds">事件单调时间戳（秒）。</param>
+        public void ForwardBufferedActions(
+            GodotUiInputBridgeController controller,
+            object eventToken,
+            IReadOnlyCollection<string>? bufferedActions,
+            Func<string, bool> isActionPressed,
+            double timestampSeconds)
+        {
+            ArgumentNullException.ThrowIfNull(controller);
+            ArgumentNullException.ThrowIfNull(eventToken);
+            ArgumentNullException.ThrowIfNull(isActionPressed);
+
+            if (bufferedActions is null || bufferedActions.Count == 0)
+            {
+                return;
+            }
+
+            var isCurrentEvent = IsSameEvent(eventToken);
+            foreach (var action in bufferedActions)
+            {
+                if (string.IsNullOrWhiteSpace(action))
+                {
+                    continue;
+                }
+
+                var normalized = action.Trim();
+                if (isCurrentEvent && _eventActionResults.ContainsKey(normalized))
+                {
+                    continue;
+                }
+
+                if (!isActionPressed(action))
+                {
+                    continue;
+                }
+
+                if (!isCurrentEvent)
+                {
+                    _eventActionResults.Clear();
+                    _lastEvent = new WeakReference<object>(eventToken);
+                    isCurrentEvent = true;
+                }
+
+                _eventActionResults[normalized] = controller.NotifyActionPressed(normalized, timestampSeconds);
+            }
+        }
+
+        /// <summary>
+        ///     在 <c>_UnhandledInput</c> 阶段判定取消动作是否允许分发：若同一物理事件已在 <c>_Input</c> 阶段通知过该动作，
+        ///     则复用已缓存的准入结果而不再重复调用 <see cref="GodotUiInputBridgeController.NotifyActionPressed" />。
+        /// </summary>
+        /// <param name="controller">底层输入桥接控制器。</param>
+        /// <param name="eventToken">当前物理输入事件标识对象。</param>
+        /// <param name="actionName">取消动作名称。</param>
+        /// <param name="timestampSeconds">事件单调时间戳（秒）。</param>
+        /// <returns>允许继续分发取消动作时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+        public bool ShouldDispatchUnhandledAction(
+            GodotUiInputBridgeController controller,
+            object eventToken,
+            string actionName,
+            double timestampSeconds)
+        {
+            ArgumentNullException.ThrowIfNull(controller);
+            ArgumentNullException.ThrowIfNull(eventToken);
+            ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
+
+            var normalized = actionName.Trim();
+            if (IsSameEvent(eventToken) && _eventActionResults.TryGetValue(normalized, out var cachedAllowed))
+            {
+                return cachedAllowed;
+            }
+
+            if (!IsSameEvent(eventToken))
+            {
+                _eventActionResults.Clear();
+                _lastEvent = new WeakReference<object>(eventToken);
+            }
+
+            var allowed = controller.NotifyActionPressed(normalized, timestampSeconds);
+            _eventActionResults[normalized] = allowed;
+            return allowed;
+        }
+
+        private bool IsSameEvent(object eventToken)
+        {
+            return _lastEvent is not null
+                && _lastEvent.TryGetTarget(out var last)
+                && ReferenceEquals(last, eventToken);
+        }
     }
 }

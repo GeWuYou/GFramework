@@ -124,10 +124,14 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
                 return false;
             }
 
+            var rawCopy =
+                new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>(
+                    current.RawLocales,
+                    StringComparer.Ordinal);
             var loadedCopy = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(
                 current.LoadedLocales,
                 StringComparer.Ordinal);
-            var activeTables = LoadLocaleChainIntoCache(normalized, loadedCopy);
+            var activeTables = LoadLocaleChainIntoCache(normalized, rawCopy, loadedCopy);
             nextCulture = GetCultureInfo(normalized);
             previous = current.CurrentLocale;
 
@@ -136,6 +140,7 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
                 nextCulture,
                 current.AvailableLocales,
                 activeTables,
+                rawCopy,
                 loadedCopy);
 
             // 原子发布新快照，确保并发读取方始终看到完整一致的语言与表集合。
@@ -156,14 +161,18 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         {
             var current = _snapshot;
             var availableLocales = ScanAvailableLocales();
+            var freshRawCache =
+                new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>(
+                    StringComparer.Ordinal);
             var freshCache = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
-            var activeTables = LoadLocaleChainIntoCache(current.CurrentLocale, freshCache);
+            var activeTables = LoadLocaleChainIntoCache(current.CurrentLocale, freshRawCache, freshCache);
 
             var nextSnapshot = new LocalizationSnapshot(
                 current.CurrentLocale,
                 current.CurrentCulture,
                 availableLocales,
                 activeTables,
+                freshRawCache,
                 freshCache);
 
             Volatile.Write(ref _snapshot, nextSnapshot);
@@ -364,15 +373,19 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         lock (_writeLock)
         {
             var availableLocales = ScanAvailableLocales();
+            var freshRawCache =
+                new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>(
+                    StringComparer.Ordinal);
             var freshCache = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
             var defaultLocale = _config.DefaultLanguage;
-            var activeTables = LoadLocaleChainIntoCache(defaultLocale, freshCache);
+            var activeTables = LoadLocaleChainIntoCache(defaultLocale, freshRawCache, freshCache);
 
             var nextSnapshot = new LocalizationSnapshot(
                 defaultLocale,
                 GetCultureInfo(defaultLocale),
                 availableLocales,
                 activeTables,
+                freshRawCache,
                 freshCache);
 
             Volatile.Write(ref _snapshot, nextSnapshot);
@@ -579,11 +592,12 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     /// </summary>
     private IReadOnlyDictionary<string, ILocalizationTable> LoadLocaleChainIntoCache(
         string languageCode,
-        Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> cache)
+        Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> rawCache,
+        Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> resolvedCache)
     {
         FileLocalizationTableSource.ValidateLocaleCode(languageCode, nameof(languageCode));
 
-        if (cache.TryGetValue(languageCode, out var cached))
+        if (resolvedCache.TryGetValue(languageCode, out var cached))
         {
             return cached;
         }
@@ -591,29 +605,38 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         var chain = Bcp47LocaleFallbackChain.Build(languageCode, _config.FallbackLanguage);
         IReadOnlyDictionary<string, ILocalizationTable>? parentTables = null;
 
-        // 从最末端的通用回退语言逐级向最具体的目标 locale 构建不可变表链。
+        // 仅缓存原始 locale 表与请求 locale 的完整回退链，避免不同链中的同名节点复用缺失父级的表链。
         for (var i = chain.Count - 1; i >= 0; i--)
         {
             var currentLocale = chain[i];
-            if (cache.TryGetValue(currentLocale, out var existing))
-            {
-                parentTables = existing;
-                continue;
-            }
-
-            var built = BuildTablesForLocale(currentLocale, parentTables);
-            cache[currentLocale] = built;
-            parentTables = built;
+            var rawTables = GetOrLoadRawLocaleTables(currentLocale, rawCache);
+            parentTables = BuildTablesForLocale(currentLocale, rawTables, parentTables);
         }
 
-        return parentTables ?? new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
+        var resolved = parentTables ?? new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
+        resolvedCache[languageCode] = resolved;
+        return resolved;
     }
 
-    private Dictionary<string, ILocalizationTable> BuildTablesForLocale(
+    private IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> GetOrLoadRawLocaleTables(
         string locale,
+        Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> rawCache)
+    {
+        if (rawCache.TryGetValue(locale, out var cachedRaw))
+        {
+            return cachedRaw;
+        }
+
+        var loadedRaw = _tableSource.LoadLocaleTables(locale);
+        rawCache[locale] = loadedRaw;
+        return loadedRaw;
+    }
+
+    private static Dictionary<string, ILocalizationTable> BuildTablesForLocale(
+        string locale,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> rawTables,
         IReadOnlyDictionary<string, ILocalizationTable>? fallbackTables)
     {
-        var rawTables = _tableSource.LoadLocaleTables(locale);
         var languageTables = new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
 
         foreach (var (tableName, data) in rawTables)
@@ -697,6 +720,7 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         CultureInfo currentCulture,
         IReadOnlyList<string> availableLocales,
         IReadOnlyDictionary<string, ILocalizationTable> activeTables,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> rawLocales,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> loadedLocales)
     {
         /// <summary>
@@ -720,7 +744,16 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         public IReadOnlyDictionary<string, ILocalizationTable> ActiveTables { get; } = activeTables;
 
         /// <summary>
-        ///     获取已缓存的各 locale 表集合映射。
+        ///     获取已按 locale 缓存的原始表数据映射。
+        /// </summary>
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>> RawLocales
+        {
+            get;
+        } =
+            rawLocales;
+
+        /// <summary>
+        ///     获取已缓存的各请求 locale 完整回退链表集合映射。
         /// </summary>
         public IReadOnlyDictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> LoadedLocales
         {
@@ -737,8 +770,12 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         public static LocalizationSnapshot CreateEmpty(string locale, CultureInfo culture)
         {
             var emptyTables = new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
-            var emptyLoaded = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
-            return new LocalizationSnapshot(locale, culture, [], emptyTables, emptyLoaded);
+            var emptyRaw =
+                new Dictionary<string, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>(
+                    StringComparer.Ordinal);
+            var emptyLoaded = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(
+                StringComparer.Ordinal);
+            return new LocalizationSnapshot(locale, culture, [], emptyTables, emptyRaw, emptyLoaded);
         }
     }
 }

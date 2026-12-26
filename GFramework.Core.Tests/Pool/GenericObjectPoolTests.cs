@@ -153,6 +153,81 @@ public sealed class GenericObjectPoolTests
     }
 
     /// <summary>
+    ///     验证超出容量上限而被销毁淘汰的实例再次归还时抛出 <see cref="InvalidOperationException" />，且不重复触发回调。
+    /// </summary>
+    /// <param name="threadSafe">是否启用内部线程同步。</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Release_WhenObjectWasDiscardedDueToMaxCapacity_SecondReleaseThrowsWithoutReinvokingCallbacks(
+        bool threadSafe)
+    {
+        var nextId = 0;
+        var releaseCount = 0;
+        var destroyCount = 0;
+
+        using var pool = new ObjectPool<PooledBox>(
+            createFunc: () => new PooledBox(++nextId),
+            onRelease: _ => releaseCount++,
+            onDestroy: _ => destroyCount++,
+            maxCapacity: 1,
+            threadSafe: threadSafe);
+
+        var kept = pool.Get();
+        var discarded = pool.Get();
+
+        pool.Release(kept);
+        pool.Release(discarded);
+
+        Assert.Throws<InvalidOperationException>(() => pool.Release(discarded));
+
+        var stats = pool.GetStatistics();
+        Assert.Multiple(() =>
+        {
+            Assert.That(releaseCount, Is.EqualTo(2));
+            Assert.That(destroyCount, Is.EqualTo(1));
+            Assert.That(pool.CountInactive, Is.EqualTo(1));
+            Assert.That(pool.CountActive, Is.EqualTo(0));
+            Assert.That(stats.TotalReleased, Is.EqualTo(2));
+            Assert.That(stats.TotalDestroyed, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    ///     验证池释放后迟到归还的实例若再次归还，会抛出 <see cref="InvalidOperationException" /> 且不重复触发销毁或重置回调。
+    /// </summary>
+    /// <param name="threadSafe">是否启用内部线程同步。</param>
+    [TestCase(true)]
+    [TestCase(false)]
+    public void Release_AfterDispose_SecondReleaseThrowsWithoutReinvokingCallbacks(bool threadSafe)
+    {
+        var releaseCount = 0;
+        var destroyCount = 0;
+
+        var pool = new ObjectPool<PooledBox>(
+            createFunc: () => new PooledBox(1),
+            onRelease: _ => releaseCount++,
+            onDestroy: _ => destroyCount++,
+            threadSafe: threadSafe);
+
+        var borrowed = pool.Get();
+        pool.Dispose();
+
+        pool.Release(borrowed);
+        Assert.Throws<InvalidOperationException>(() => pool.Release(borrowed));
+
+        var stats = pool.GetStatistics();
+        Assert.Multiple(() =>
+        {
+            Assert.That(releaseCount, Is.EqualTo(1));
+            Assert.That(destroyCount, Is.EqualTo(1));
+            Assert.That(pool.CountActive, Is.EqualTo(0));
+            Assert.That(pool.CountInactive, Is.EqualTo(0));
+            Assert.That(stats.TotalReleased, Is.EqualTo(1));
+            Assert.That(stats.TotalDestroyed, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
     ///     验证 <c>onGet</c>、<c>onRelease</c> 与 <c>onDestroy</c> 抛异常时池状态仍保持一致且聚合错误。
     /// </summary>
     [Test]
