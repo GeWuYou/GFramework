@@ -212,10 +212,10 @@ public partial class GodotTopDownCamera2D : Camera2D
         ClampToBounds();
     }
 
-    /// <summary>应用外部屏幕震动偏移量。</summary>
+    /// <summary>应用外部屏幕震动偏移量（仅更新 <see cref="Camera2D.Offset" />，不修改旋转角）。</summary>
     /// <param name="offset">像素偏移量。</param>
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Offset.")]
-    public void ApplyShakeOffset(Vector2 offset) => ApplyShake(offset, rotationRadians: 0f);
+    public void ApplyShakeOffset(Vector2 offset) => Offset = offset;
 
     /// <summary>应用外部屏幕震动像素偏移与可选旋转弧度（可直接消费 <c>CameraShakeSample</c>）。</summary>
     /// <param name="offset">像素偏移量。</param>

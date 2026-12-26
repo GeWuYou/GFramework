@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace GFramework.Godot.Typography;
 
@@ -18,7 +19,7 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
 {
     private static readonly StringName FontSizeName = new("font_size");
     private static readonly StringName FontName = new("font");
-    private static readonly StringName[] RichTextFontSizeNames =
+    private static readonly StringName[] _richTextFontSizeNames =
     [
         new("normal_font_size"),
         new("bold_font_size"),
@@ -26,8 +27,7 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
         new("bold_italics_font_size"),
         new("mono_font_size"),
     ];
-    private static readonly StringName RichTextNormalFontName = new("normal_font");
-    private static readonly StringName TrackedMetaKey = new("_gframework_text_scale_tracked");
+    private static readonly StringName _richTextNormalFontName = new("normal_font");
 
     private readonly Func<TRole, TPreset, int> _sizeResolver;
     private readonly Func<TPreset, TPreset> _presetNormalizer;
@@ -36,7 +36,8 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     private readonly TRole _defaultBodyRole;
     private readonly IReadOnlyList<StringName> _regularFontThemeTypes;
     private readonly IReadOnlyList<(StringName ThemeType, TRole Role)> _scaledThemeTypes;
-    private readonly Dictionary<ulong, (WeakReference<Control> ControlRef, TRole Role)> _trackedControls = [];
+    private readonly ConditionalWeakTable<Control, TrackedControlEntry> _controlEntries = [];
+    private readonly Dictionary<ulong, TrackedControlEntry> _trackedControls = [];
 
     /// <summary>
     ///     初始化 UI 文字缩放协调器。
@@ -102,18 +103,19 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
         ApplyControlOverrides(control, role, CurrentPreset);
 
         var id = control.GetInstanceId();
-        var weakRef = new WeakReference<Control>(control);
-        _trackedControls[id] = (weakRef, role);
-        if (!control.HasMeta(TrackedMetaKey))
+        var entry = _controlEntries.GetValue(control, static c => new TrackedControlEntry(new WeakReference<Control>(c)));
+        entry.Role = role;
+        _trackedControls[id] = entry;
+        if (!entry.SignalsBound)
         {
-            control.SetMeta(TrackedMetaKey, value: true);
+            entry.SignalsBound = true;
             control.TreeExiting += () => _trackedControls.Remove(id);
             control.TreeEntered += () =>
             {
-                if (weakRef.TryGetTarget(out var live) && GodotObject.IsInstanceValid(live))
+                if (entry.ControlRef.TryGetTarget(out var live) && GodotObject.IsInstanceValid(live))
                 {
-                    _trackedControls[id] = (weakRef, role);
-                    ApplyControlOverrides(live, role, CurrentPreset);
+                    _trackedControls[id] = entry;
+                    ApplyControlOverrides(live, entry.Role, CurrentPreset);
                 }
             };
         }
@@ -156,9 +158,9 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
         control.AddThemeFontSizeOverride(FontSizeName, fontSize);
         if (control is RichTextLabel)
         {
-            for (var i = 0; i < RichTextFontSizeNames.Length; i++)
+            for (var i = 0; i < _richTextFontSizeNames.Length; i++)
             {
-                control.AddThemeFontSizeOverride(RichTextFontSizeNames[i], fontSize);
+                control.AddThemeFontSizeOverride(_richTextFontSizeNames[i], fontSize);
             }
         }
 
@@ -167,7 +169,7 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
             control.AddThemeFontOverride(FontName, font);
             if (control is RichTextLabel)
             {
-                control.AddThemeFontOverride(RichTextNormalFontName, font);
+                control.AddThemeFontOverride(_richTextNormalFontName, font);
             }
         }
     }
@@ -221,24 +223,26 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot SceneTree node themes.")]
-    private static void CollectNodeThemes(Node parent, HashSet<Theme> themes)
+    private static void CollectNodeThemes(Node root, HashSet<Theme> themes)
     {
-        var count = parent.GetChildCount();
-        for (var i = 0; i < count; i++)
+        var stack = new Stack<Node>();
+        stack.Push(root);
+        while (stack.Count > 0)
         {
-            var child = parent.GetChild(i);
-            if (child is Control childControl)
+            var current = stack.Pop();
+            if (current is Control control)
             {
-                TryAddTheme(themes, childControl.Theme);
+                TryAddTheme(themes, control.Theme);
             }
-            else if (child is Window childWindow)
+            else if (current is Window window)
             {
-                TryAddTheme(themes, childWindow.Theme);
-                CollectNodeThemes(childWindow, themes);
+                TryAddTheme(themes, window.Theme);
             }
-            else if (child is CanvasLayer)
+
+            var count = current.GetChildCount();
+            for (var i = 0; i < count; i++)
             {
-                CollectNodeThemes(child, themes);
+                stack.Push(current.GetChild(i));
             }
         }
     }
@@ -281,6 +285,23 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
         for (var i = 0; i < staleIds.Count; i++)
         {
             _trackedControls.Remove(staleIds[i]);
+        }
+    }
+
+    private sealed class TrackedControlEntry(WeakReference<Control> controlRef)
+    {
+        public WeakReference<Control> ControlRef { get; } = controlRef;
+
+        public TRole Role
+        {
+            get;
+            set;
+        }
+
+        public bool SignalsBound
+        {
+            get;
+            set;
         }
     }
 }

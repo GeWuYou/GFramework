@@ -11,6 +11,12 @@ namespace GFramework.Godot.Testing;
 ///     原生接入 <see cref="SlashCommandRegistry" /> 或异步命令执行器，支持历史记录上下翻阅、Tab 前缀补全、
 ///     日志复制/导出/清空与开关焦点恢复，且不绑定任何特定游戏美术风格。
 /// </summary>
+/// <remarks>
+///     控制台打开时会通过全屏 <see cref="Control.MouseFilterEnum.Stop" /> 透明遮罩拦截全部 GUI 与
+///     <see cref="Node._UnhandledInput" /> 鼠标事件，并在 <see cref="Node._Input" /> 阶段直接消费面板区域外的鼠标按下与移动事件；
+///     面板区域内的鼠标事件会保留进入 Godot GUI 阶段以维持按钮、输入框与日志选择交互。若游戏世界脚本在 <see cref="Node._Input" />
+///     直接监听鼠标点击，应同时订阅 <see cref="OpenStateChanged" /> 或检查 <see cref="IsOpen" /> 暂停世界输入。
+/// </remarks>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree, Control, and Input runtime.")]
 public partial class GodotDebugConsoleOverlay : CanvasLayer
 {
@@ -20,7 +26,9 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     private GodotDebugConsoleOptions _options = new();
     private int _historyCursor = -1;
     private string _historyDraft = string.Empty;
+    private bool _outputViewDirty;
     private Control? _previousFocusOwner;
+    private PanelContainer? _panel;
     private Label? _titleLabel;
     private RichTextLabel? _outputView;
     private LineEdit? _inputEdit;
@@ -30,6 +38,9 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     private Button? _clearButton;
     private Button? _closeButton;
     private IReadOnlyList<GodotDebugConsoleSuggestion> _currentSuggestions = [];
+
+    /// <summary>当控制台打开或关闭状态发生变化时触发；订阅方可通过 <see cref="IsOpen" /> 读取最新状态。</summary>
+    public event EventHandler? OpenStateChanged;
 
     /// <summary>获取控制台当前是否处于打开状态。</summary>
     public bool IsOpen => Visible;
@@ -84,7 +95,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         Visible = false;
         BuildVisualTree();
         ApplyLabels(_options.Labels);
-        FlushBufferedLinesToOutputView();
+        _outputViewDirty = _formattedLogLines.Count > 0;
         if (!string.IsNullOrWhiteSpace(_options.Labels.WelcomeMessage))
         {
             AppendLine(_options.Labels.WelcomeMessage, "#8BE3E8");
@@ -114,8 +125,14 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
 
         _previousFocusOwner = GetViewport()?.GuiGetFocusOwner();
         Visible = true;
+        if (_outputViewDirty)
+        {
+            FlushBufferedLinesToOutputView();
+        }
+
         _historyCursor = -1;
         HideSuggestions();
+        OpenStateChanged?.Invoke(this, EventArgs.Empty);
         Callable.From(FocusInputLine).CallDeferred();
     }
 
@@ -129,6 +146,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
 
         Visible = false;
         HideSuggestions();
+        OpenStateChanged?.Invoke(this, EventArgs.Empty);
         if (_previousFocusOwner is not null &&
             GodotObject.IsInstanceValid(_previousFocusOwner) &&
             _previousFocusOwner.IsInsideTree() &&
@@ -148,6 +166,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     {
         _plainLogLines.Clear();
         _formattedLogLines.Clear();
+        _outputViewDirty = false;
         if (_outputView is not null && GodotObject.IsInstanceValid(_outputView))
         {
             _outputView.Clear();
@@ -169,28 +188,66 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         }
 
         var maxLines = Math.Max(16, _options.MaxLogLines);
-        var trimmed = false;
-        foreach (var line in message.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
+        var lines = message.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var newStartIndex = _formattedLogLines.Count;
+        for (var i = 0; i < lines.Length; i++)
         {
+            var line = lines[i];
             _plainLogLines.Add(line);
             var escaped = line.Replace("[", "[lb]", StringComparison.Ordinal);
-            var formatted = $"[color={hexColor}]{escaped}[/color]\n";
-            _formattedLogLines.Add(formatted);
-            if (_plainLogLines.Count > maxLines)
+            _formattedLogLines.Add($"[color={hexColor}]{escaped}[/color]\n");
+        }
+
+        var removedCount = 0;
+        if (_plainLogLines.Count > maxLines)
+        {
+            removedCount = _plainLogLines.Count - maxLines;
+            _plainLogLines.RemoveRange(0, removedCount);
+            _formattedLogLines.RemoveRange(0, removedCount);
+            newStartIndex = Math.Max(0, newStartIndex - removedCount);
+        }
+
+        if (!Visible || _outputView is null || !GodotObject.IsInstanceValid(_outputView))
+        {
+            _outputViewDirty = true;
+            return;
+        }
+
+        if (_outputViewDirty)
+        {
+            FlushBufferedLinesToOutputView();
+            return;
+        }
+
+        ApplyIncrementalOutputUpdate(removedCount, newStartIndex);
+    }
+
+    private void ApplyIncrementalOutputUpdate(int removedCount, int newStartIndex)
+    {
+        if (_outputView is null || !GodotObject.IsInstanceValid(_outputView))
+        {
+            _outputViewDirty = true;
+            return;
+        }
+
+        if (newStartIndex == 0 && removedCount > 0)
+        {
+            FlushBufferedLinesToOutputView();
+            return;
+        }
+
+        for (var i = 0; i < removedCount; i++)
+        {
+            if (!_outputView.RemoveParagraph(0))
             {
-                _plainLogLines.RemoveAt(0);
-                _formattedLogLines.RemoveAt(0);
-                trimmed = true;
-            }
-            else if (_outputView is not null && GodotObject.IsInstanceValid(_outputView))
-            {
-                _outputView.AppendText(formatted);
+                FlushBufferedLinesToOutputView();
+                return;
             }
         }
 
-        if (trimmed)
+        for (var i = newStartIndex; i < _formattedLogLines.Count; i++)
         {
-            FlushBufferedLinesToOutputView();
+            _outputView.AppendText(_formattedLogLines[i]);
         }
     }
 
@@ -198,6 +255,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     {
         if (_outputView is null || !GodotObject.IsInstanceValid(_outputView))
         {
+            _outputViewDirty = true;
             return;
         }
 
@@ -206,6 +264,8 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         {
             _outputView.AppendText(_formattedLogLines[i]);
         }
+
+        _outputViewDirty = false;
     }
 
     /// <summary>提交并执行一行斜杠命令（可由 UI 回车或自动化验收脚本直接调用）。</summary>
@@ -243,6 +303,12 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     /// <inheritdoc />
     public override void _Input(InputEvent @event)
     {
+        if (Visible && ShouldConsumeMouseInInput(@event))
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (@event is not InputEventKey { Pressed: true } keyEvent)
         {
             return;
@@ -268,6 +334,30 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         {
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    private bool ShouldConsumeMouseInInput(InputEvent @event)
+    {
+        // 放行面板内部的鼠标事件以及鼠标抬起事件，确保按钮、输入框与日志拖选正常响应；
+        // 面板外部的鼠标按下、滚轮与移动在 _Input 阶段直接拦截，避免穿透到底层世界处理器。
+        if (@event is InputEventMouseButton mouseButton)
+        {
+            return mouseButton.Pressed && !IsPointInsideConsolePanel(mouseButton.Position);
+        }
+
+        if (@event is InputEventMouseMotion mouseMotion)
+        {
+            return !IsPointInsideConsolePanel(mouseMotion.Position);
+        }
+
+        return false;
+    }
+
+    private bool IsPointInsideConsolePanel(Vector2 viewportPosition)
+    {
+        return _panel is not null &&
+               GodotObject.IsInstanceValid(_panel) &&
+               _panel.GetGlobalRect().HasPoint(viewportPosition);
     }
 
     private Task<SlashCommandResult> ExecuteCommandCoreAsync(string trimmed)
@@ -383,6 +473,14 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
 
     private void BuildVisualTree()
     {
+        var inputShield = new Control
+        {
+            Name = "DebugConsoleInputShield",
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        inputShield.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        AddChild(inputShield);
+
         var panel = new PanelContainer
         {
             Name = "DebugConsolePanel",
@@ -398,7 +496,8 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
         panel.AddThemeStyleboxOverride("panel", CreateDefaultPanelStyle());
-        AddChild(panel);
+        inputShield.AddChild(panel);
+        _panel = panel;
 
         var rootCol = new VBoxContainer
         {

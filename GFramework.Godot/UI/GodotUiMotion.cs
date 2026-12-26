@@ -305,9 +305,12 @@ public static class GodotUiMotion
         }
 
         activeTween = null;
+        var state = GetOrCreateTrackState(content);
+        var restingModulate = state.BeginCollapsible(content.Modulate, KillTrackedTween);
         if (reducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
         {
-            SnapCollapsibleState(clipHost, content, expand, onCompleted);
+            SnapCollapsibleState(clipHost, content, expand, restingModulate, onCompleted);
+            state.Reset();
             return null;
         }
 
@@ -315,25 +318,31 @@ public static class GodotUiMotion
         activeTween = tween;
         if (expand)
         {
-            ConfigureExpandCollapsibleTween(tween, clipHost, content, slideOffsetY, onCompleted);
+            ConfigureExpandCollapsibleTween(tween, clipHost, content, restingModulate, slideOffsetY, onCompleted);
         }
         else
         {
-            ConfigureCollapseCollapsibleTween(tween, clipHost, content, slideOffsetY, settleBounceTarget, onCompleted);
+            ConfigureCollapseCollapsibleTween(tween, clipHost, content, restingModulate, slideOffsetY, settleBounceTarget, onCompleted);
         }
 
+        TrackTween(state, tween);
         return tween;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Invokes live Godot Control APIs.")]
-    private static void SnapCollapsibleState(Control clipHost, Control content, bool expand, Action? onCompleted)
+    private static void SnapCollapsibleState(
+        Control clipHost,
+        Control content,
+        bool expand,
+        Color restingModulate,
+        Action? onCompleted)
     {
         if (expand)
         {
             var targetH = PrepareCollapsibleContent(clipHost, content);
             clipHost.CustomMinimumSize = new Vector2(clipHost.CustomMinimumSize.X, targetH);
             content.Position = Vector2.Zero;
-            content.Modulate = ComputeRestingModulate(content.Modulate);
+            content.Modulate = restingModulate;
         }
         else
         {
@@ -341,7 +350,7 @@ public static class GodotUiMotion
             content.Visible = false;
             clipHost.CustomMinimumSize = new Vector2(clipHost.CustomMinimumSize.X, 0f);
             content.Position = Vector2.Zero;
-            content.Modulate = ComputeRestingModulate(content.Modulate);
+            content.Modulate = restingModulate;
         }
 
         onCompleted?.Invoke();
@@ -385,10 +394,10 @@ public static class GodotUiMotion
         Tween tween,
         Control clipHost,
         Control content,
+        Color restingModulate,
         float slideOffsetY,
         Action? onCompleted)
     {
-        var restingModulate = ComputeRestingModulate(content.Modulate);
         var preservedMinX = clipHost.CustomMinimumSize.X;
         var targetH = PrepareCollapsibleContent(clipHost, content);
         var startH = MathF.Max(0f, clipHost.CustomMinimumSize.Y > 0.5f ? clipHost.CustomMinimumSize.Y : clipHost.Size.Y);
@@ -435,11 +444,11 @@ public static class GodotUiMotion
         Tween tween,
         Control clipHost,
         Control content,
+        Color restingModulate,
         float slideOffsetY,
         Control? settleBounceTarget,
         Action? onCompleted)
     {
-        var restingModulate = ComputeRestingModulate(content.Modulate);
         var preservedMinX = clipHost.CustomMinimumSize.X;
         var startH = MathF.Max(0f, clipHost.Size.Y > 0.5f ? clipHost.Size.Y : clipHost.CustomMinimumSize.Y);
         tween.SetParallel(parallel: true);

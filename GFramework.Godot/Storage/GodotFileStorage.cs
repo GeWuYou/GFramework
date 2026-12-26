@@ -37,7 +37,10 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     ///     <c>VersionedDocumentStore&lt;T&gt;</c>）时，可省略 <paramref name="serializer" />。
     /// </remarks>
     /// <param name="serializer">可选的对象序列化器实例；仅调用类型化对象读写或 <see cref="DeserializeSnapshot{T}" /> 时必需。</param>
-    /// <param name="lockManager">可选的锁管理器，用于依赖注入。</param>
+    /// <param name="lockManager">
+    ///     可选的锁管理器，用于依赖注入。传入外部共享锁管理器时，存储操作保留规范化后的路径大小写，
+    ///     以便与按原始 <c>user://</c> 或物理绝对路径加锁的外部调用方命中同一锁键；省略时由内部私有锁管理器在 Windows 上做大小写归并。
+    /// </param>
     public GodotFileStorage(ISerializer? serializer = null, IAsyncKeyLockManager? lockManager = null)
         : this(serializer, lockManager, ProjectSettings.GlobalizePath)
     {
@@ -157,17 +160,15 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     }
 
     /// <summary>
-    ///     计算规范化锁键：Godot 虚拟路径保留规范化后的虚拟路径以兼容外部共享锁管理器，普通物理路径统一按绝对路径与平台大小写语义归并。
+    ///     计算规范化锁键：Godot 虚拟路径保留规范化后的虚拟路径，普通物理路径统一转换为绝对路径；
+    ///     仅当锁管理器为本实例私有且运行在 Windows 上时归并大小写，避免破坏外部共享锁管理器的精确键匹配。
     /// </summary>
-    private static string ResolveLockKey(string logicalPath, string physicalPath)
+    private string ResolveLockKey(string logicalPath, string physicalPath)
     {
-        if (logicalPath.IsGodotPath())
-        {
-            return OperatingSystem.IsWindows() ? logicalPath.ToUpperInvariant() : logicalPath;
-        }
-
-        var canonical = Path.GetFullPath(physicalPath);
-        return OperatingSystem.IsWindows() ? canonical.ToUpperInvariant() : canonical;
+        var canonical = logicalPath.IsGodotPath() ? logicalPath : Path.GetFullPath(physicalPath);
+        return _ownsLockManager && OperatingSystem.IsWindows()
+            ? canonical.ToUpperInvariant()
+            : canonical;
     }
 
     #region Delete

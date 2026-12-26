@@ -12,9 +12,21 @@ namespace GFramework.Godot.Vfx.Shaders;
 ///     覆盖阵营/环境染色与受击闪白、双层加法自发光（<c>blend_add</c>）、三通道遮罩调色板替换、
 ///     阶梯漫反射法线金属高光、双缓冲调色板渐变特效以及立绘斜向扫光。
 /// </summary>
+/// <remarks>
+///     <para>
+///         <strong>线程与所有权约定：</strong>底层共享 <see cref="Shader" /> 缓存必须在 Godot 主线程调用材质工厂方法时访问；
+///         托管并发字典仅保护集合完整性，不代表允许在后台工作线程创建或校验原生 Godot <see cref="Shader" /> 资源。
+///     </para>
+///     <para>
+///         调用方独占每次工厂调用返回的 <see cref="ShaderMaterial" /> 实例，可自由覆写 uniform 参数或释放该材质，
+///         但不得修改其引用的共享 <see cref="Shader.Code" /> 或手动销毁共享 <see cref="Shader" /> 实例。
+///         调用 <see cref="ClearShaderCache" /> 仅移除静态缓存表中的托管引用，不影响已创建的 <see cref="ShaderMaterial" />
+///         （它们仍通过 Godot <see cref="RefCounted" /> 持有各自着色器引用）；后续工厂调用将重新编译并缓存新的 <see cref="Shader" />。
+///     </para>
+/// </remarks>
 public static class GodotVisualShaders
 {
-    private static readonly ConcurrentDictionary<string, Shader> ShaderCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, Shader> _shaderCache = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     GPU 阵营染色 + 环境色调融合 + 1 像素轮廓边缘光 + 受击闪白着色器源码（兼容 <c>gl_compatibility</c>）。
@@ -365,9 +377,13 @@ public static class GodotVisualShaders
     /// <summary>
     ///     清空已缓存的内置共享 <see cref="Shader" /> 资源（通常用于测试隔离或进程关闭前释放原生引用）。
     /// </summary>
+    /// <remarks>
+    ///     必须在 Godot 主线程或无并发材质创建时调用。清空缓存仅丢弃静态表中的托管引用，不会释放或失效已经分发给调用方的
+    ///     <see cref="ShaderMaterial" />（这些材质仍通过 Godot 引用计数持有其着色器）；下一次创建材质时会编译并缓存新实例。
+    /// </remarks>
     public static void ClearShaderCache()
     {
-        ShaderCache.Clear();
+        _shaderCache.Clear();
     }
 
     private static ShaderMaterial CreateMaterialFromCode(string code)
@@ -381,7 +397,7 @@ public static class GodotVisualShaders
 
     private static Shader GetOrCreateShader(string code)
     {
-        if (ShaderCache.TryGetValue(code, out var cached) && GodotObject.IsInstanceValid(cached))
+        if (_shaderCache.TryGetValue(code, out var cached) && GodotObject.IsInstanceValid(cached))
         {
             return cached;
         }
@@ -390,7 +406,7 @@ public static class GodotVisualShaders
         {
             Code = code,
         };
-        ShaderCache[code] = created;
+        _shaderCache[code] = created;
         return created;
     }
 }

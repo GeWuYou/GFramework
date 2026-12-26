@@ -261,11 +261,12 @@ public sealed class GodotLocalizationService : ILocalizationService
             return;
         }
 
-        _backendSynced = true;
         if (!string.Equals(_backend.GetLocale(), CurrentLocale, StringComparison.Ordinal))
         {
             _backend.SetLocale(CurrentLocale);
         }
+
+        _backendSynced = true;
     }
 
     private void RegisterBuiltInFormatters()

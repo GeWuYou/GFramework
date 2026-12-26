@@ -14,6 +14,13 @@ namespace GFramework.Godot.Vfx.Portraits;
 ///     薄 Godot 4.8 分层立绘渲染适配控件：将纯托管 <see cref="PortraitRigSpec" /> 与 <see cref="LayeredMeshDeformer" />
 ///     驱动至按深度排列的 <see cref="Polygon2D" /> 网格节点，并支持无障碍减少动态、静态底图模式与扫光着色器调制。
 /// </summary>
+/// <remarks>
+///     <para>
+///         <strong>线程与共享材质所有权：</strong>本控件及其内部复用的静态加法混合材质（<see cref="CanvasItemMaterial" />）
+///         仅允许在 Godot 主线程访问。纯加法图层共享同一只读 <see cref="CanvasItemMaterial" /> 实例以减少材质切换开销，
+///         调用方不得修改该共享材质属性或手动销毁它；若原生实例失效，控件会在下一次 <see cref="Configure" /> 时在主线程重建。
+///     </para>
+/// </remarks>
 public partial class GodotLayeredPortrait2D : Control
 {
     private static CanvasItemMaterial? _sharedAdditiveMaterial;

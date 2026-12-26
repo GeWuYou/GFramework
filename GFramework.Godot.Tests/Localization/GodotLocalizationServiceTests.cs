@@ -285,9 +285,45 @@ public sealed class GodotLocalizationServiceTests
         });
     }
 
+    /// <summary>
+    ///     验证首次后端语言同步抛出异常时不会错误标记已同步，后端恢复后下一次查询会重试并完成同步。
+    /// </summary>
+    [Test]
+    public void Get_WhenInitialBackendSyncThrows_Should_RetrySynchronizationAfterRecovery()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            ThrowOnNextSetLocale = true,
+            Entries =
+            {
+                ["l10n.greeting"] = "你好",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
+            backend);
+
+        Assert.Throws<InvalidOperationException>(() => service.Get("l10n.greeting"));
+        Assert.That(backend.GetLocale(), Is.EqualTo("en"));
+
+        var text = service.Get("l10n.greeting");
+        Assert.Multiple(() =>
+        {
+            Assert.That(text, Is.EqualTo("你好"));
+            Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+            Assert.That(backend.SetLocaleHistory, Is.EqualTo((string[])["zh_CN"]));
+        });
+    }
+
     private sealed class FakeTranslationBackend(string initialLocale) : IGodotTranslationBackend
     {
         private string _locale = initialLocale;
+
+        public bool ThrowOnNextSetLocale
+        {
+            get;
+            set;
+        }
 
         public Dictionary<string, string> Entries { get; } = new(StringComparer.Ordinal);
 
@@ -297,6 +333,12 @@ public sealed class GodotLocalizationServiceTests
 
         public void SetLocale(string locale)
         {
+            if (ThrowOnNextSetLocale)
+            {
+                ThrowOnNextSetLocale = false;
+                throw new InvalidOperationException("Transient translation backend failure.");
+            }
+
             _locale = locale;
             SetLocaleHistory.Add(locale);
         }

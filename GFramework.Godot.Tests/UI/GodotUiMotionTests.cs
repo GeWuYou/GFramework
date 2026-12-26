@@ -188,6 +188,38 @@ public sealed class GodotUiMotionTests
         });
     }
 
+    /// <summary>
+    ///     验证折叠动画在中途反向展开时保留原始静止透明度，不将半透明中间态固化为展开终态。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_CollapsibleReversal_Should_PreserveOriginalRestingAlpha()
+    {
+        var state = new GodotUiMotionTrackState();
+        var canceled = new List<object>();
+        var restingColor = new Color(0.85f, 0.9f, 1f, 0.9f);
+        var collapseToken = new object();
+        var expandToken = new object();
+
+        var collapseResting = state.BeginCollapsible(restingColor, canceled.Add);
+        state.AttachActive(collapseToken);
+
+        // 模拟折叠淡出至 alpha=0.2 时立即反向展开。
+        var midFadeColor = new Color(0.85f, 0.9f, 1f, 0.2f);
+        var expandResting = state.BeginCollapsible(midFadeColor, canceled.Add);
+        state.AttachActive(expandToken);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(collapseResting, Is.EqualTo(restingColor));
+            Assert.That(expandResting, Is.EqualTo(restingColor));
+            Assert.That(canceled, Is.EqualTo((object[])[collapseToken]));
+            Assert.That(state.RestingModulate, Is.EqualTo(restingColor));
+        });
+
+        state.CompleteIfCurrent(expandToken);
+        Assert.That(state.RestingModulate, Is.Null);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<object> WeakTarget, Action HeldCallback, long Generation)
         AttachWeakTargetWithProductionCallback(
