@@ -26,7 +26,13 @@ internal sealed class WeakKeyCache<TKey, TValue>
     // net8.0 目标仍回退到 object 锁，以保持多目标编译兼容性。
     private readonly object _gate = new();
 #endif
-    private ConditionalWeakTable<TKey, TValue> _entries = [];
+    private sealed class CacheEntry
+    {
+        /// <summary>获取或设置缓存的目标值。</summary>
+        public TValue Value = null!;
+    }
+
+    private ConditionalWeakTable<TKey, CacheEntry> _entries = [];
 
     /// <summary>
     ///     获取指定键对应的缓存值；若当前未命中，则在锁保护下创建并写入。
@@ -42,18 +48,18 @@ internal sealed class WeakKeyCache<TKey, TValue>
         ArgumentNullException.ThrowIfNull(valueFactory);
 
         var entries = Volatile.Read(ref _entries);
-        if (entries.TryGetValue(key, out var cachedValue))
-            return cachedValue;
+        if (entries.TryGetValue(key, out var cachedEntry))
+            return cachedEntry.Value;
 
         lock (_gate)
         {
             entries = _entries;
-            if (entries.TryGetValue(key, out cachedValue))
-                return cachedValue;
+            if (entries.TryGetValue(key, out cachedEntry))
+                return cachedEntry.Value;
 
             var createdValue = valueFactory(key) ??
                                throw new InvalidOperationException("The value factory returned null.");
-            entries.Add(key, createdValue);
+            entries.Add(key, new CacheEntry { Value = createdValue });
             return createdValue;
         }
     }
@@ -74,18 +80,18 @@ internal sealed class WeakKeyCache<TKey, TValue>
         ArgumentNullException.ThrowIfNull(valueFactory);
 
         var entries = Volatile.Read(ref _entries);
-        if (entries.TryGetValue(key, out var cachedValue))
-            return cachedValue;
+        if (entries.TryGetValue(key, out var cachedEntry))
+            return cachedEntry.Value;
 
         lock (_gate)
         {
             entries = _entries;
-            if (entries.TryGetValue(key, out cachedValue))
-                return cachedValue;
+            if (entries.TryGetValue(key, out cachedEntry))
+                return cachedEntry.Value;
 
             var createdValue = valueFactory(key, state) ??
                                throw new InvalidOperationException("The value factory returned null.");
-            entries.Add(key, createdValue);
+            entries.Add(key, new CacheEntry { Value = createdValue });
             return createdValue;
         }
     }
@@ -100,7 +106,14 @@ internal sealed class WeakKeyCache<TKey, TValue>
     public bool TryGetValue(TKey key, out TValue? value)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return Volatile.Read(ref _entries).TryGetValue(key, out value);
+        if (Volatile.Read(ref _entries).TryGetValue(key, out var entry))
+        {
+            value = entry.Value;
+            return true;
+        }
+
+        value = null;
+        return false;
     }
 
     /// <summary>

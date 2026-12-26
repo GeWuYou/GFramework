@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using GFramework.Core.Abstractions.Architectures;
 
 namespace GFramework.Core.Architectures;
@@ -13,7 +14,10 @@ public static class ArchitectureServiceCollectionExtensions
     /// <param name="services">The current composition root.</param>
     /// <param name="order">Ascending startup order; ties preserve registration order.</param>
     /// <returns>The original collection.</returns>
-    public static IServiceCollection AddComponent<T>(this IServiceCollection services, int order = 0)
+    public static IServiceCollection AddComponent<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] T>(
+        this IServiceCollection services,
+        int order = 0)
         where T : class => services.AddComponent<T, T>(order);
 
     /// <summary>Registers one container-owned singleton using one canonical service key.</summary>
@@ -22,7 +26,11 @@ public static class ArchitectureServiceCollectionExtensions
     /// <param name="services">The current composition root.</param>
     /// <param name="order">Ascending startup order; ties preserve registration order.</param>
     /// <returns>The original collection.</returns>
-    public static IServiceCollection AddComponent<TService, TImplementation>(this IServiceCollection services, int order = 0)
+    public static IServiceCollection AddComponent<
+        TService,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TImplementation>(
+        this IServiceCollection services,
+        int order = 0)
         where TService : class where TImplementation : class, TService
     {
         ArgumentNullException.ThrowIfNull(services);

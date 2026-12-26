@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Threading;
 using GFramework.Analyzers.Configuration;
@@ -55,7 +56,9 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
-        startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
+        var treeCaches = new TreeAnalysisCaches();
+
+        startContext.RegisterSyntaxTreeAction(ctx => ValidateSyntaxTreeOptions(ctx, treeCaches));
 
         var compilation = startContext.Compilation;
         var symbols = new KnownSymbols(compilation);
@@ -65,29 +68,32 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
         }
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzePropertyReference(ctx, symbols),
+            ctx => AnalyzePropertyReference(ctx, symbols, treeCaches),
             OperationKind.PropertyReference);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, symbols),
+            ctx => AnalyzeInvocation(ctx, symbols, treeCaches),
             OperationKind.Invocation);
 
         startContext.RegisterSymbolAction(
-            ctx => AnalyzeMemberSymbol(ctx, symbols),
+            ctx => AnalyzeMemberSymbol(ctx, symbols, treeCaches),
             SymbolKind.Field,
             SymbolKind.Property,
             SymbolKind.Method);
     }
 
-    private static void ValidateSyntaxTreeOptions(SyntaxTreeAnalysisContext context)
+    private static void ValidateSyntaxTreeOptions(
+        SyntaxTreeAnalysisContext context,
+        TreeAnalysisCaches treeCaches)
     {
         var tree = context.Tree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, treeCaches.GeneratedTrees, context.CancellationToken))
         {
             return;
         }
 
+        var options = optionsProvider.GetOptions(tree);
         _ = AnalyzerOptionsReader.ReadNullableBoolean(
             options,
             AnalyzerOptionKeys.CompositionRoot,
@@ -102,7 +108,8 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzePropertyReference(
         OperationAnalysisContext context,
-        KnownSymbols symbols)
+        KnownSymbols symbols,
+        TreeAnalysisCaches treeCaches)
     {
         if (context.Operation is not IPropertyReferenceOperation propertyRef || propertyRef.IsImplicit)
         {
@@ -120,6 +127,7 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
                 symbols,
+                treeCaches,
                 context.CancellationToken))
         {
             return;
@@ -133,7 +141,8 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
-        KnownSymbols symbols)
+        KnownSymbols symbols,
+        TreeAnalysisCaches treeCaches)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -157,6 +166,7 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
                 symbols,
+                treeCaches,
                 context.CancellationToken))
         {
             return;
@@ -170,7 +180,8 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeMemberSymbol(
         SymbolAnalysisContext context,
-        KnownSymbols symbols)
+        KnownSymbols symbols,
+        TreeAnalysisCaches treeCaches)
     {
         var symbol = context.Symbol;
         if (symbol.IsImplicitlyDeclared || symbol.Locations.IsDefaultOrEmpty)
@@ -199,6 +210,7 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
                 symbols,
+                treeCaches,
                 context.CancellationToken))
         {
             return;
@@ -232,35 +244,18 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
         SyntaxTree tree,
         AnalyzerConfigOptionsProvider optionsProvider,
         KnownSymbols symbols,
+        TreeAnalysisCaches treeCaches,
         CancellationToken cancellationToken)
     {
-        var options = optionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, cancellationToken))
+        var policy = GetFilePolicy(tree, optionsProvider, treeCaches, cancellationToken);
+        if (policy.IsGenerated || policy.IsCompositionRootFile)
         {
             return true;
         }
 
-        var isCompositionRootFile = AnalyzerOptionsReader.ReadBoolean(
-            options,
-            AnalyzerOptionKeys.CompositionRoot,
-            defaultValue: false,
-            tree,
-            reportDiagnostic: null);
-
-        var enforceOverride = AnalyzerOptionsReader.ReadNullableBoolean(
-            options,
-            AnalyzerOptionKeys.EnforceCompositionRoot,
-            tree,
-            reportDiagnostic: null);
-
-        if (isCompositionRootFile)
+        if (policy.EnforceOverride.HasValue)
         {
-            return true;
-        }
-
-        if (enforceOverride.HasValue)
-        {
-            if (!enforceOverride.Value)
+            if (!policy.EnforceOverride.Value)
             {
                 return true;
             }
@@ -289,6 +284,57 @@ public sealed class CompositionRootAnalyzer : DiagnosticAnalyzer
 
         return false;
     }
+
+    private static FilePolicy GetFilePolicy(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        TreeAnalysisCaches treeCaches,
+        CancellationToken cancellationToken)
+    {
+        if (treeCaches.FilePolicies.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, treeCaches.GeneratedTrees, cancellationToken))
+        {
+            var generatedPolicy = new FilePolicy(IsGenerated: true, IsCompositionRootFile: false, EnforceOverride: null);
+            treeCaches.FilePolicies.TryAdd(tree, generatedPolicy);
+            return generatedPolicy;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        var isCompositionRootFile = AnalyzerOptionsReader.ReadBoolean(
+            options,
+            AnalyzerOptionKeys.CompositionRoot,
+            defaultValue: false,
+            tree,
+            reportDiagnostic: null);
+
+        var enforceOverride = AnalyzerOptionsReader.ReadNullableBoolean(
+            options,
+            AnalyzerOptionKeys.EnforceCompositionRoot,
+            tree,
+            reportDiagnostic: null);
+
+        var resolved = new FilePolicy(IsGenerated: false, isCompositionRootFile, enforceOverride);
+        treeCaches.FilePolicies.TryAdd(tree, resolved);
+        return resolved;
+    }
+
+    private sealed class TreeAnalysisCaches
+    {
+        /// <summary>Gets the per-compilation generated-code syntax-tree cache.</summary>
+        public ConcurrentDictionary<SyntaxTree, bool> GeneratedTrees { get; } = new();
+
+        /// <summary>Gets the per-compilation composition-root file-policy cache.</summary>
+        public ConcurrentDictionary<SyntaxTree, FilePolicy> FilePolicies { get; } = new();
+    }
+
+    private readonly record struct FilePolicy(
+        bool IsGenerated,
+        bool IsCompositionRootFile,
+        bool? EnforceOverride);
 
     private static bool IsContainerReceiver(IInvocationOperation invocation, KnownSymbols symbols)
     {

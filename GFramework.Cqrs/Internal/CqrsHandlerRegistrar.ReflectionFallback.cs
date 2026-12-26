@@ -16,16 +16,23 @@ internal static partial class CqrsHandlerRegistrar
     /// </summary>
     /// <param name="implementationType">要分析的处理器实现类型。</param>
     /// <returns>当前实现类型声明的受支持 handler 接口列表。</returns>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static IReadOnlyList<Type> GetSupportedHandlerInterfaces(Type implementationType)
     {
         ArgumentNullException.ThrowIfNull(implementationType);
 
         return SupportedHandlerInterfacesCache.GetOrAdd(
             implementationType,
-            static key => [.. key
-                .GetInterfaces()
-                .Where(IsSupportedHandlerInterface)
-                .OrderBy(GetTypeSortKey, StringComparer.Ordinal)]);
+            ResolveSupportedHandlerInterfaces);
+    }
+
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
+    private static IReadOnlyList<Type> ResolveSupportedHandlerInterfaces(Type implementationType)
+    {
+        return [.. implementationType
+            .GetInterfaces()
+            .Where(IsSupportedHandlerInterface)
+            .OrderBy(GetTypeSortKey, StringComparer.Ordinal)];
     }
 
     /// <summary>
@@ -45,6 +52,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <summary>
     ///     根据生成器提供的 fallback 清单或整程序集扫描结果，获取本轮要注册的候选处理器类型。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static IReadOnlyList<Type> GetCandidateHandlerTypes(
         Assembly assembly,
         ILogger logger,
@@ -58,6 +66,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <summary>
     ///     获取生成注册器要求运行时继续补充反射扫描的 handler 元数据。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static ReflectionFallbackMetadata? GetReflectionFallbackMetadata(
         Assembly assembly,
         ILogger logger)
@@ -124,6 +133,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <param name="resolvedTypes">待补充的已解析类型集合。</param>
     /// <param name="assemblyName">当前程序集的稳定名称。</param>
     /// <param name="logger">日志记录器。</param>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static void AppendNamedFallbackTypes(
         Assembly assembly,
         IReadOnlyList<CqrsReflectionFallbackAttribute> fallbackAttributes,
@@ -149,6 +159,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <param name="assemblyName">当前程序集的稳定名称。</param>
     /// <param name="typeName">要解析的完整类型名。</param>
     /// <param name="logger">日志记录器。</param>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static void TryAppendNamedFallbackType(
         Assembly assembly,
         ICollection<Type> resolvedTypes,
@@ -182,17 +193,19 @@ internal static partial class CqrsHandlerRegistrar
     /// <summary>
     ///     安全获取程序集中的可加载类型，并在部分类型加载失败时保留其余处理器注册能力。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static IReadOnlyList<Type> GetLoadableTypes(Assembly assembly, ILogger logger)
     {
         return LoadableTypesCache.GetOrAdd(
             assembly,
             logger,
-            static (key, state) => LoadAndSortTypes(key, state));
+            LoadAndSortTypes);
     }
 
     /// <summary>
     ///     分析并缓存指定程序集上的 generated-registry 与 fallback 元数据。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static AssemblyRegistrationMetadata AnalyzeAssemblyRegistrationMetadata(
         Assembly assembly,
         ILogger logger)
@@ -213,6 +226,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <summary>
     ///     分析并缓存 registry 类型的可激活性，避免每次注册都重复检查接口实现与构造函数。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static RegistryActivationMetadata AnalyzeRegistryActivation(Type registryType)
     {
         var implementsRegistryContract = typeof(ICqrsHandlerRegistry).IsAssignableFrom(registryType);
@@ -245,6 +259,7 @@ isAbstract: false,
     /// <summary>
     ///     首次命中未生成 registry 的程序集时加载并排序全部可扫描类型，后续复用缓存结果。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static IReadOnlyList<Type> LoadAndSortTypes(Assembly assembly, ILogger logger)
     {
         try

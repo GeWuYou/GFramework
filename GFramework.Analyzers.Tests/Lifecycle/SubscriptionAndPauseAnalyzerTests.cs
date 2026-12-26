@@ -122,4 +122,48 @@ public sealed class SubscriptionAndPauseAnalyzerTests
 
         Assert.That(diagnostics, Is.Empty);
     }
+
+    /// <summary>
+    ///     Verifies that discarded <c>IEvent.Register</c> and <c>IReadonlyBindableProperty&lt;T&gt;.Register*</c>
+    ///     calls report <c>GF_Life_002</c>, while <c>UnRegister</c> and captured/explicitly discarded calls pass.
+    /// </summary>
+    [Test]
+    public async Task EventAndBindablePropertyRegisterCalls_ReportGFLife002WhenDiscarded()
+    {
+        const string source = """
+            using System;
+            using GFramework.Core.Abstractions.Events;
+            using GFramework.Core.Abstractions.Property;
+
+            namespace Sample.Client;
+
+            public sealed class PropertyHooks
+            {
+                public void Wire(IEvent signal, IReadonlyBindableProperty<int> score, IBindableProperty<int> hp)
+                {
+                    Action<int> onHpChanged = _ => { };
+                    signal.Register(() => { });
+                    score.Register(_ => { });
+                    score.RegisterWithInitValue(_ => { });
+                    hp?.RegisterWithInitValue(_ => { });
+
+                    // Allowed calls:
+                    hp?.UnRegister(onHpChanged);
+                    _ = signal.Register(() => { });
+                    using var sub = score.RegisterWithInitValue(_ => { });
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<SubscriptionAndPauseAnalyzer>(
+            [
+                ("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs),
+                ("game/PropertyHooks.cs", source),
+            ]).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(4));
+        Assert.That(
+            diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.DiscardedLifecycleHandle, StringComparison.Ordinal)),
+            Is.True);
+    }
 }

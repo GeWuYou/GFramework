@@ -38,8 +38,9 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
         var projectFallbackLocale = context.AdditionalTextsProvider
             .Where(static file => string.Equals(Path.GetFileName(file.Path), ProjectFileName, StringComparison.OrdinalIgnoreCase))
             .Select(static (file, ct) => ParseProjectFallbackLocale(file, ct))
+            .Where(static item => !string.IsNullOrWhiteSpace(item))
             .Collect()
-            .Select(static (items, _) => items.FirstOrDefault(static item => !string.IsNullOrWhiteSpace(item)));
+            .Select(static (items, _) => items.FirstOrDefault());
 
         var options = context.AnalyzerConfigOptionsProvider
             .Select(static (provider, _) =>
@@ -74,16 +75,19 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             .OrderBy(static f => f.FilePath, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        var localeCatalogs = MergeLocaleCatalogs(context, orderedFiles);
+        var localeCatalogs = MergeLocaleCatalogs(context, orderedFiles, out var localeFilePaths);
         if (localeCatalogs.Count == 0)
             return;
 
         var primaryLocale = ResolvePrimaryLocale(options.DefaultLocale, projectFallbackLocale, localeCatalogs);
-        var resolvedKeys = ReconcileLocales(context, localeCatalogs, primaryLocale);
+        var resolvedKeys = ReconcileLocales(context, localeCatalogs, localeFilePaths, primaryLocale);
         if (resolvedKeys.Count == 0)
             return;
 
-        var groups = BuildGeneratedGroups(context, resolvedKeys);
+        var primaryFilePath = localeFilePaths.TryGetValue(primaryLocale, out var resolvedPath)
+            ? resolvedPath
+            : orderedFiles[0].FilePath;
+        var groups = BuildGeneratedGroups(context, resolvedKeys, primaryFilePath);
         context.AddSource(
             "GFramework_Godot_Generated_LocalizationKeys.g.cs",
             SourceText.From(EmitLocalizationKeysSource(options.Namespace, groups, resolvedKeys), Encoding.UTF8));
@@ -98,9 +102,11 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
     private static Dictionary<string, Dictionary<string, PoEntryInfo>> MergeLocaleCatalogs(
         SourceProductionContext context,
-        PoFileParseResult[] orderedFiles)
+        PoFileParseResult[] orderedFiles,
+        out Dictionary<string, string> localeFilePaths)
     {
         var catalogs = new Dictionary<string, Dictionary<string, PoEntryInfo>>(StringComparer.OrdinalIgnoreCase);
+        localeFilePaths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in orderedFiles)
         {
@@ -111,6 +117,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             {
                 localeMap = new Dictionary<string, PoEntryInfo>(StringComparer.Ordinal);
                 catalogs.Add(file.Locale, localeMap);
+                localeFilePaths[file.Locale] = file.FilePath;
             }
 
             if (file.Entries.IsDefaultOrEmpty)
@@ -122,7 +129,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         LocalizationDiagnostics.DuplicateKeyInLocale,
-                        Location.None,
+                        CreateFileLocationInfo(file.FilePath).ToLocation(),
                         entry.Key,
                         file.Locale));
                     continue;
@@ -152,6 +159,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     private static List<ResolvedLocalizationKey> ReconcileLocales(
         SourceProductionContext context,
         Dictionary<string, Dictionary<string, PoEntryInfo>> catalogs,
+        Dictionary<string, string> localeFilePaths,
         string primaryLocale)
     {
         var orderedLocales = catalogs.Keys
@@ -175,7 +183,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
             if (orderedLocales.Length > 1)
             {
-                ReportCrossLocaleDiagnostics(context, catalogs, orderedLocales, key, baselineLocale, baselineArity);
+                ReportCrossLocaleDiagnostics(context, catalogs, localeFilePaths, orderedLocales, key, baselineLocale, baselineArity);
             }
 
             results.Add(new ResolvedLocalizationKey(key, baselineArity));
@@ -187,6 +195,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     private static void ReportCrossLocaleDiagnostics(
         SourceProductionContext context,
         Dictionary<string, Dictionary<string, PoEntryInfo>> catalogs,
+        Dictionary<string, string> localeFilePaths,
         string[] orderedLocales,
         string key,
         string baselineLocale,
@@ -194,11 +203,14 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     {
         foreach (var locale in orderedLocales)
         {
+            var localeLocation = localeFilePaths.TryGetValue(locale, out var filePath)
+                ? CreateFileLocationInfo(filePath).ToLocation()
+                : Location.None;
             if (!catalogs[locale].TryGetValue(key, out var entry))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     LocalizationDiagnostics.MissingKeyInLocale,
-                    Location.None,
+                    localeLocation,
                     key,
                     locale));
                 continue;
@@ -208,7 +220,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     LocalizationDiagnostics.PlaceholderArityMismatch,
-                    Location.None,
+                    localeLocation,
                     key,
                     baselineArity,
                     baselineLocale,
@@ -220,7 +232,8 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
     private static List<GeneratedLocalizationGroup> BuildGeneratedGroups(
         SourceProductionContext context,
-        List<ResolvedLocalizationKey> resolvedKeys)
+        List<ResolvedLocalizationKey> resolvedKeys,
+        string primaryFilePath)
     {
         var rawGroups = new SortedDictionary<string, List<(string Key, string MemberRaw, int Arity)>>(StringComparer.Ordinal);
         foreach (var item in resolvedKeys)
@@ -253,7 +266,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
                 if (reservedNames.Contains(baseMemberId))
                     baseMemberId += "Key";
 
-                var memberId = ResolveUniqueIdentifier(context, usedNames, key, baseMemberId);
+                var memberId = ResolveUniqueIdentifier(context, usedNames, primaryFilePath, key, baseMemberId);
                 members.Add(new GeneratedLocalizationMember(key, memberId, arity));
             }
 
@@ -294,6 +307,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
     private static string ResolveUniqueIdentifier(
         SourceProductionContext context,
         HashSet<string> usedNames,
+        string filePath,
         string originalKey,
         string baseIdentifier)
     {
@@ -311,7 +325,7 @@ public sealed partial class PoLocalizationGenerator : IIncrementalGenerator
 
         context.ReportDiagnostic(Diagnostic.Create(
             LocalizationDiagnostics.IdentifierCollision,
-            Location.None,
+            CreateFileLocationInfo(filePath).ToLocation(),
             originalKey,
             baseIdentifier));
 

@@ -58,22 +58,34 @@ dotnet add package GeWuYou.GFramework.Analyzers
 
 | 诊断 ID | 分类 | 默认级别 | 激活条件 | 说明 |
 | --- | --- | --- | --- | --- |
-| `GF_Size_001` | `GFramework.Size` | `Warning` | 配置 `gframework_size.max_file_lines > 0` | 检查非生成 C# 单文件行数上限（默认物理行数，与 `wc -l` 对齐） |
-| `GF_Size_002` | `GFramework.Size` | `Warning` | 显式分部上限或继承单文件行数限制 | 按 Roslyn 类型符号汇总跨文件 `partial` 类型的总行数与文件数 |
-| `GF_Size_003` | `GFramework.Size` | `Warning` | 默认启用 | 禁止无语义机械编号拆分文件名（如 `Foo.Part1.cs`、`Foo_part2.cs`） |
-| `GF_Size_004` | `GFramework.Size` | `Warning` | 在 ItemGroup 中加入 `<AdditionalFiles Include="GFramework.Partials.txt" />` | 每行填写类型元数据名和相对清单的源文件路径，如 `Demo.Run\|Logic/Run.cs`。逐项核对非生成代码的声明文件。 |
-| `GF_Arch_001` | `GFramework.Architecture` | `Error` | 配置非空 `gframework_arch.forbidden_namespaces` | 语义级检查 `using`、类型签名、泛型实参与成员调用中的禁用命名空间 |
-| `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 编译引用 `GFramework.Core.Abstractions` 时默认启用 | 禁止在组合根外访问 `IArchitecture.Services` 或注入/解析 `IServiceProvider` 等容器接口 |
-| `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 编译存在 `IResourceManager` / `IResourceHandle<T>` 时启用 | 禁止丢弃 `Acquire`/`AcquireAsync`/`Retain` 租约句柄或未捕获直接读取 `.Resource` |
-| `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 编译存在 `IEventBus` / `IPauseStackManager` 时启用 | 禁止裸语句丢弃 `Subscribe`/`SubscribeWithContext`/`PauseScope`/`Push` 句柄（显式 `_ =` 放行） |
-| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
-| `GF_Godot_001` | `GFramework.Godot` | `Warning` | 编译存在 `Godot.Control` 时启用 | 禁止直接调用 `Control.SetAnchorsPreset`，推荐使用 `SetAnchorsAndOffsetsPreset` 同步更新偏移量 |
-| `GF_Godot_002` | `GFramework.Godot` | `Warning` | 编译存在生成的 `GFramework.Godot.Generated.InputActions` 时启用 | 在 Godot `Input`/`InputEvent`/`InputMap`（含 `GetAxis`/`GetVector`）及自定义辅助方法中禁止硬编码输入动作字符串字面量 |
-| `GF_Godot_003` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 配置 `dotnet_diagnostic.GF_Godot_003.severity = warning\|error` 启用 | 拦截 `Godot.Control.AddTheme*Override` 内联主题覆写，统一走共享 `Theme` / `theme_type_variation`（`GodotInlineThemeOverrideAnalyzer`） |
-| `GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 配置 `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` 启用 | 拦截 `Godot.Node._Process` / `_PhysicsProcess` 热路径中的 `List`/`Dictionary`/`HashSet`/数组创建与 LINQ 分配（`GodotProcessAllocationAnalyzer`） |
-| `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 配置 `gframework_reflection.forbid_reflection = true` 时启用 | 禁止运行时反射（`System.Reflection`、`System.Reflection.Emit`、`Type.Get*`、`Activator.CreateInstance`、`Delegate.DynamicInvoke`/`CreateDelegate`、`LambdaExpression.Compile`）、C# `dynamic` 与反射式 `System.Text.Json`，默认放行基础类型标识检查与可选嵌入式清单资源读取 |
-| `GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选） | 在 `.editorconfig` 中按模拟层路径段启用（例如在 `[src/Simulation/**.cs]` 下配置 `dotnet_diagnostic.GF_Det_001.severity = warning\|error`） | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`/`Today`、`DateTimeOffset.Now`/`UtcNow`、`Guid.NewGuid`、`Environment.TickCount`/`TickCount64` 与 `Stopwatch.GetTimestamp`；分析器本身不识别分层目录，请勿直接对 `[*.cs]` 全局启用，应通过 `.editorconfig` 路径段限定范围（`DeterminismAnalyzer`） |
-| `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` / `gframework_godot.*` / `gframework_reflection.*` 值 |
+| `<a id="gf-size-001"></a>GF_Size_001` | `GFramework.Size` | `Warning` | 配置 `gframework_size.max_file_lines > 0` | 检查非生成 C# 单文件行数上限（默认物理行数，与 `wc -l` 对齐） |
+| `<a id="gf-size-002"></a>GF_Size_002` | `GFramework.Size` | `Warning` | 显式分部上限或继承单文件行数限制 | 按 Roslyn 类型符号汇总跨文件 `partial` 类型的总行数与文件数 |
+| `<a id="gf-size-003"></a>GF_Size_003` | `GFramework.Size` | `Warning` | 默认启用 | 禁止无语义机械编号拆分文件名（如 `Foo.Part1.cs`、`Foo_part2.cs`） |
+| `<a id="gf-size-004"></a>GF_Size_004` | `GFramework.Size` | `Warning` | 在 ItemGroup 中加入 `<AdditionalFiles Include="GFramework.Partials.txt" />` | 每行填写类型元数据名和相对清单的源文件路径，如 `Demo.Run\|Logic/Run.cs`。逐项核对非生成代码的声明文件。 |
+| `<a id="gf-arch-001"></a>GF_Arch_001` | `GFramework.Architecture` | `Error` | 配置非空 `gframework_arch.forbidden_namespaces` | 语义级检查 `using`、类型签名、泛型实参与成员调用中的禁用命名空间 |
+| `<a id="gf-arch-002"></a>GF_Arch_002` | `GFramework.Architecture` | `Warning` | 编译引用 `GFramework.Core.Abstractions` 时默认启用 | 禁止在组合根外访问 `IArchitecture.Services` 或注入/解析 `IServiceProvider` 等容器接口 |
+| `<a id="gf-life-001"></a>GF_Life_001` | `GFramework.Lifecycle` | `Error` | 编译存在 `IResourceManager` / `IResourceHandle<T>` 时启用 | 禁止丢弃 `Acquire`/`AcquireAsync`/`Retain` 租约句柄或未捕获直接读取 `.Resource` |
+| `<a id="gf-life-002"></a>GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 编译存在 `IEventBus` / `IEvent` / `IReadonlyBindableProperty<T>` / `IPauseStackManager` 时启用 | 禁止裸语句丢弃 `Subscribe`/`SubscribeWithContext`/`IEvent.Register`/`IReadonlyBindableProperty<T>.Register*`/`PauseScope`/`Push` 句柄（显式 `_ =` 放行） |
+| `<a id="gf-life-003"></a>GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
+| `<a id="gf-godot-001"></a>GF_Godot_001` | `GFramework.Godot` | `Warning` | 编译存在 `Godot.Control` 时启用 | 禁止直接调用 `Control.SetAnchorsPreset`，推荐使用 `SetAnchorsAndOffsetsPreset` 同步更新偏移量 |
+| `<a id="gf-godot-002"></a>GF_Godot_002` | `GFramework.Godot` | `Warning` | 编译存在生成的 `GFramework.Godot.Generated.InputActions` 时启用 | 在 Godot `Input`/`InputEvent`/`InputMap`（含 `GetAxis`/`GetVector`）及自定义辅助方法中禁止硬编码输入动作字符串字面量 |
+| `<a id="gf-godot-003"></a>GF_Godot_003` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 或 `GodotStrict` 预设启用 | 拦截 `Godot.Control.AddTheme*Override` 内联主题覆写，统一走共享 `Theme` / `theme_type_variation`（`GodotInlineThemeOverrideAnalyzer`） |
+| `<a id="gf-godot-004"></a>GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 或 `GodotStrict` 预设启用 | 拦截 `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` 与 `Godot.CanvasItem._Draw` 热路径中的集合、`Godot.Collections.*`、`StringBuilder`、数组与 LINQ 分配（`GodotProcessAllocationAnalyzer`） |
+| `<a id="gf-reflect-001"></a>GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 配置 `gframework_reflection.forbid_reflection = true` 或启用 `CoreAot` 预设 | 禁止运行时反射（`System.Reflection`、`System.Reflection.Emit`、`Type.Get*`、`Activator.CreateInstance`、`Delegate.DynamicInvoke`/`CreateDelegate`、`LambdaExpression.Compile`）、C# `dynamic` 与反射式 `System.Text.Json`，默认放行基础类型标识检查与可选嵌入式清单资源读取 |
+| `<a id="gf-det-001"></a>GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选） | 通过 `.editorconfig` 路径段或 `CoreAot` 预设启用 | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`/`Today`、`DateTimeOffset.Now`/`UtcNow`、`TimeProvider.System`、`Guid.NewGuid`/`CreateVersion7`、`RandomNumberGenerator`、`Environment.TickCount`/`TickCount64`、`Stopwatch`（含构造/`StartNew`/`GetTimestamp`/`GetElapsedTime`）及 Godot `GD.Rand*` / `Godot.RandomNumberGenerator` / `Godot.Time`（`DeterminismAnalyzer`） |
+| `<a id="gf-config-001"></a>GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` / `gframework_godot.*` / `gframework_reflection.*` 值 |
+
+## 内置 Roslyn CodeFix 快速修复 {#codefixes}
+
+`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 5 个零运行时依赖的 `CodeFixProvider`：
+
+| 诊断 ID | 自动修复动作 |
+| --- | --- |
+| `GF_Godot_001` | 将 `SetAnchorsPreset(...)` 重写为 `SetAnchorsAndOffsetsPreset(...)`（若存在不兼容的旧 `keepOffsets` 布尔参数则一并移除） |
+| `GF_Godot_002` | 将硬编码输入动作字符串字面量替换为 `InputActions.<Constant>`（未导入命名空间时自动使用 `global::GFramework.Godot.Generated.InputActions.<Constant>`） |
+| `GF_Life_002` | 提供显式丢弃（`_ = ...;`）与捕获到不冲突局部变量（`var handle = ...;`）两种修复动作 |
+| `GF_Life_003` | 移除 `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)`，或为包含 `SuppressThrowing` 等其他标志位的调用补齐 `ConfigureAwaitOptions.ContinueOnCapturedContext` |
+| `GF_Common_Class_001` | 为缺失 `partial` 的源生成器目标类、`record` 与 `record struct` 自动补充 `partial` 修饰符 |
 
 ## `.editorconfig` 配置键 {#options}
 
@@ -100,6 +112,20 @@ dotnet add package GeWuYou.GFramework.Analyzers
 跨目录声明会分别应用各目录的限制与计数方式，宽松目录中的同名主文件不能覆盖其他目录的约束。生成代码不参与计数。文件和行数上限只是保护措施。代码有独立的状态、更新或重置周期时，应提取独立类型，让调用者通过明确的操作修改状态。
 
 ## 快速接入预设 {#presets}
+
+### 按需启用的 `.globalconfig` 预设（`GodotStrict` 与 `CoreAot`） {#preset-globalconfig}
+
+`GeWuYou.GFramework.Analyzers` 通过 `buildTransitive/GeWuYou.GFramework.Analyzers.targets` 提供两套按需开启的 `.globalconfig` 预设。未设置 `GFrameworkAnalyzerPreset` 时不注入任何预设文件，完全保持默认行为；两套预设均声明 `global_level = -10`，因此项目 `.editorconfig` 中的局部覆盖始终优先。
+
+```xml
+<PropertyGroup>
+  <!-- 可选值：GodotStrict、CoreAot，或以分号组合 GodotStrict;CoreAot -->
+  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+</PropertyGroup>
+```
+
+- **`GodotStrict`**：将 `GF_Arch_002`、`GF_Life_001..003`、`GF_Config_001` 与 `GF_Godot_001` 提升为 `error`，并开启 `GF_Godot_002`、`GF_Godot_003`（内联主题覆写）与 `GF_Godot_004`（热路径堆分配）为 `warning`。
+- **`CoreAot`**：开启 `gframework_reflection.forbid_reflection = true`（`GF_Reflect_001` 为 `error`），启用 `GF_Det_001`（`warning`），并将 `GF_Arch_001..002`、`GF_Life_001..002`、`GF_Config_001` 设为 `error`。
 
 ### 零配置最小安全预设 {#preset-minimal}
 

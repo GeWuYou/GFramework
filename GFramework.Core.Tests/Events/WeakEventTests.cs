@@ -10,6 +10,7 @@ namespace GFramework.Core.Tests.Events;
 /// </summary>
 [TestFixture]
 [Category("Unit")]
+[NonParallelizable]
 public sealed class WeakEventTests
 {
     [Test]
@@ -194,18 +195,73 @@ public sealed class WeakEventTests
         Assert.That(eventBus.Statistics!.GetListenerCount(nameof(TestEvent)), Is.EqualTo(1));
     }
 
+    /// <summary>
+    ///     验证无 <c>MakeGenericMethod</c> 的直接委托绑定路径对静态回调与显式注销保持完整契约。
+    /// </summary>
+    [Test]
+    public void WeakEvent_StaticHandler_ShouldDeliverAndUnRegisterCleanly()
+    {
+        StaticReceivedCount = 0;
+        var eventBus = new WeakEvent<TestEvent>();
+
+        eventBus.Register(OnStaticEvent);
+        eventBus.Trigger(new TestEvent { Message = "Static1" });
+        eventBus.UnRegister(OnStaticEvent);
+        eventBus.Trigger(new TestEvent { Message = "Static2" });
+
+        Assert.That(StaticReceivedCount, Is.EqualTo(1));
+    }
+
+    /// <summary>
+    ///     验证临时委托被 GC 回收后，只要实例目标仍然存活，直接委托绑定路径仍可持续触发。
+    /// </summary>
+    [Test]
+    public void WeakEvent_TransientDelegateWithLiveTarget_ShouldContinueDeliveringAfterGc()
+    {
+        var eventBus = new WeakEvent<TestEvent>();
+        var listener = new EventListener();
+        RegisterTransientDelegate(eventBus, listener);
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+
+        eventBus.Trigger(new TestEvent { Message = "AfterGc1" });
+        eventBus.Trigger(new TestEvent { Message = "AfterGc2" });
+
+        Assert.That(listener.ReceivedCount, Is.EqualTo(2));
+        GC.KeepAlive(listener);
+    }
+
+    private static int StaticReceivedCount;
+
+    private static void OnStaticEvent(TestEvent e)
+    {
+        _ = e;
+        StaticReceivedCount++;
+    }
+
+    private static void RegisterTransientDelegate(WeakEvent<TestEvent> eventBus, EventListener listener)
+    {
+        eventBus.Register(listener.OnEvent);
+    }
+
     private sealed class TestEvent
     {
+        /// <summary>Gets the event payload message.</summary>
         public string Message { get; init; } = string.Empty;
     }
 
     private sealed class EventListener
     {
+        /// <summary>Gets the number of events received by this listener.</summary>
         public int ReceivedCount
         {
             get; private set;
         }
 
+        /// <summary>Handles a received test event.</summary>
+        /// <param name="e">The received event payload.</param>
         public void OnEvent(TestEvent e)
         {
             _ = e;

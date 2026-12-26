@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -54,12 +55,16 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, controlSymbol),
+            ctx => AnalyzeInvocation(ctx, controlSymbol, generatedTreeCache),
             OperationKind.Invocation);
     }
 
-    private static void AnalyzeInvocation(OperationAnalysisContext context, INamedTypeSymbol controlSymbol)
+    private static void AnalyzeInvocation(
+        OperationAnalysisContext context,
+        INamedTypeSymbol controlSymbol,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -78,8 +83,11 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
         }
 
         var tree = invocation.Syntax.SyntaxTree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        if (GeneratedCodeHelper.IsGeneratedCode(
+                tree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                generatedTreeCache,
+                context.CancellationToken))
         {
             return;
         }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -50,19 +51,22 @@ public sealed class ResourceLeaseAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+
         startContext.RegisterOperationAction(
-            ctx => AnalyzeExpressionStatement(ctx, resourceManagerType, resourceHandleType),
+            ctx => AnalyzeExpressionStatement(ctx, resourceManagerType, resourceHandleType, generatedTreeCache),
             OperationKind.ExpressionStatement);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzePropertyReference(ctx, resourceManagerType, resourceHandleType),
+            ctx => AnalyzePropertyReference(ctx, resourceManagerType, resourceHandleType, generatedTreeCache),
             OperationKind.PropertyReference);
     }
 
     private static void AnalyzeExpressionStatement(
         OperationAnalysisContext context,
         INamedTypeSymbol? resourceManagerType,
-        INamedTypeSymbol? resourceHandleType)
+        INamedTypeSymbol? resourceHandleType,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IExpressionStatementOperation expressionStatement)
         {
@@ -81,6 +85,15 @@ public sealed class ResourceLeaseAnalyzer : DiagnosticAnalyzer
             return;
         }
 
+        if (GeneratedCodeHelper.IsGeneratedCode(
+                expressionStatement.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                generatedTreeCache,
+                context.CancellationToken))
+        {
+            return;
+        }
+
         context.ReportDiagnostic(Diagnostic.Create(
             AnalyzerDiagnostics.UncapturedResourceLease,
             expressionStatement.Syntax.GetLocation(),
@@ -90,7 +103,8 @@ public sealed class ResourceLeaseAnalyzer : DiagnosticAnalyzer
     private static void AnalyzePropertyReference(
         OperationAnalysisContext context,
         INamedTypeSymbol? resourceManagerType,
-        INamedTypeSymbol? resourceHandleType)
+        INamedTypeSymbol? resourceHandleType,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IPropertyReferenceOperation propertyRef || propertyRef.IsImplicit)
         {
@@ -104,6 +118,15 @@ public sealed class ResourceLeaseAnalyzer : DiagnosticAnalyzer
 
         var producer = SymbolAnalysisHelper.UnwrapToInvocation(propertyRef.Instance);
         if (producer is null || !IsLeaseAcquisitionMethod(producer.TargetMethod, resourceManagerType, resourceHandleType))
+        {
+            return;
+        }
+
+        if (GeneratedCodeHelper.IsGeneratedCode(
+                propertyRef.Syntax.SyntaxTree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                generatedTreeCache,
+                context.CancellationToken))
         {
             return;
         }

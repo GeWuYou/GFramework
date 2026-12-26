@@ -3,7 +3,6 @@
 
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using GFramework.Core.Abstractions.Logging;
 using GFramework.Core.Logging.Appenders;
 using GFramework.Core.Logging.Filters;
@@ -15,18 +14,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace GFramework.Core.Logging;
 
 /// <summary>
-///     日志配置加载器
+///     日志配置加载器，使用源生成 <see cref="LoggingConfigurationJsonContext" /> 实现零反射 JSON 配置解析。
 /// </summary>
 public static class LoggingConfigurationLoader
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: true) },
-    };
-
     /// <summary>
     ///     从 JSON 文件加载配置
     /// </summary>
@@ -38,9 +29,7 @@ public static class LoggingConfigurationLoader
             throw new FileNotFoundException($"Configuration file not found: {filePath}");
 
         var json = File.ReadAllText(filePath);
-        var config = JsonSerializer.Deserialize<LoggingConfiguration>(json, JsonOptions);
-
-        return config ?? throw new InvalidOperationException("Failed to deserialize configuration.");
+        return LoadFromJsonString(json);
     }
 
     /// <summary>
@@ -50,7 +39,9 @@ public static class LoggingConfigurationLoader
     /// <returns>日志配置对象</returns>
     public static LoggingConfiguration LoadFromJsonString(string json)
     {
-        var config = JsonSerializer.Deserialize<LoggingConfiguration>(json, JsonOptions);
+        ArgumentNullException.ThrowIfNull(json);
+
+        var config = JsonSerializer.Deserialize(json, LoggingConfigurationJsonContext.Default.LoggingConfiguration);
         return config ?? throw new InvalidOperationException("Failed to deserialize configuration.");
     }
 

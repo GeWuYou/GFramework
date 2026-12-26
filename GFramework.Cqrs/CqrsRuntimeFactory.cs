@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Cqrs.Internal;
@@ -105,6 +106,8 @@ public static class CqrsRuntimeFactory
     /// <exception cref="ArgumentNullException">
     ///     <paramref name="services" /> 或 <paramref name="logger" /> 为 <see langword="null" />。
     /// </exception>
+    [RequiresUnreferencedCode(
+        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
     public static ICqrsHandlerRegistrar CreateHandlerRegistrar(IServiceCollection services, ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(services);

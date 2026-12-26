@@ -106,6 +106,34 @@ Use `SaveRepository<TSaveData>` when your game needs numbered slots, schema migr
 3. Configure `GameId`, `CurrentVersion`, `ISaveDocumentCodec`, `SaveMigrationGraph`, validation, and optional `ContentSaveOptions` / `ModSavePolicy` in `SaveRepositoryOptions<TSaveData>`.
 4. Implement `IData` on your current-schema game snapshot DTO (`TSaveData`). Historical migrations operate on raw document blocks before current DTO deserialization, so `TSaveData` never needs legacy fields.
 
+### NativeAOT and Trimming with `JsonSaveDocumentCodec` {#aot-save-codec}
+
+In trimmed or NativeAOT builds, pass a source-generated `JsonSerializerContext` (which implements `IJsonTypeInfoResolver`) or a `JsonSerializerOptions` configured with `TypeInfoResolver` into `JsonSaveDocumentCodec` so save payloads serialize and deserialize strictly through `JsonTypeInfo<T>` without reflection:
+
+```csharp
+using System.Text.Json.Serialization;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Data;
+
+public sealed class CampaignSaveData : IData
+{
+    public int Chapter { get; set; }
+    public int Gold { get; set; }
+}
+
+[JsonSerializable(typeof(CampaignSaveData))]
+internal sealed partial class CampaignSaveJsonContext : JsonSerializerContext;
+
+var options = new SaveRepositoryOptions<CampaignSaveData>
+{
+    GameId = "my-game",
+    CurrentVersion = 1,
+    Codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default),
+};
+```
+
+When constructed with an explicit `IJsonTypeInfoResolver` (or `JsonSerializerOptions` with `TypeInfoResolver` / `TypeInfoResolverChain`), unregistered payload types fail fast with `InvalidOperationException` instead of silently falling back to reflection.
+
 ## Load and confirm {#load}
 
 `SaveRepository<TSaveData>` enforces a pure two-phase load workflow whenever migration or content recovery is needed, ensuring original save files and live game state are never mutated before confirmation:
@@ -156,6 +184,7 @@ Configure a `ModSavePolicy` for each active code mod that persists state inside 
 | `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Multi-slot catalog index and per-slot payload coordinator with unique key ownership and rollback | Host-thread serial usage; enforces 1:1 slot-to-payload key mapping |
 | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | Profile + checkpoint coalesced autosave and generation-guarded two-phase settlement | Discards stale generations; retries pending cleanup with fingerprint guard |
 | `SaveRepository<TSaveData>` | `GFramework.Game.Data` | Slot-based versioned documents, migration graph, content recovery, and backups | Per-slot async gate; one repository per slot root |
+| `JsonSaveDocumentCodec` | `GFramework.Game.Data` | Strict UTF-8 JSON envelope & DTO codec with injectable `IJsonTypeInfoResolver` / `JsonSerializerOptions` | Stateless & thread-safe once options are frozen; supply a `JsonSerializerContext` for NativeAOT/trimmed builds |
 | `PreparedSave<TSaveData>` | `GFramework.Game.Data` | Immutable candidate holding original fingerprint, `Issues`, `MigrationPath`, and `ModState` | Returning `Data` yields fresh clones; commit uses private verified bytes |
 | `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Stores multiple `ISettingsData` sections inside one file with optional `LatchReadOnlyOnCorruptLoad` | Paired with `SettingsModel<TRepository>` |
 

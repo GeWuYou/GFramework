@@ -189,4 +189,67 @@ public class JsonLogFormatterTests
 
         Assert.That(() => JsonDocument.Parse(result), Throws.Nothing);
     }
+
+    /// <summary>
+    ///     验证 <see cref="JsonLogFormatter" /> 的 <see cref="Utf8JsonWriter" /> 路径能够无反射输出
+    ///     嵌套字典、数组、时间/GUID/枚举、非有限浮点数与超深嵌套回退值。
+    /// </summary>
+    [Test]
+    public void Format_WithRichStructuredValuesAndNonFiniteNumbers_ShouldProduceValidJson()
+    {
+        var guid = new Guid(0x11111111, 0x2222, 0x3333, 0x44, 0x44, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55) /* 11111111-2222-3333-4444-555555555555 */;
+        var nested = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["InnerKey"] = "inner-value",
+            ["InnerCount"] = 7L,
+        };
+        var nonGeneric = new System.Collections.Hashtable
+        {
+            ["TableKey"] = 42,
+        };
+        var properties = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["Guid"] = guid,
+            ["Span"] = TimeSpan.FromSeconds(12.5),
+            ["EnumLevel"] = LogLevel.Warning,
+            ["NaN"] = double.NaN,
+            ["PosInf"] = float.PositiveInfinity,
+            ["Nested"] = nested,
+            ["Hashtable"] = nonGeneric,
+            ["Items"] = new object?[] { 1, "two", null, true },
+        };
+        var entry = new LogEntry(
+            new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
+            LogLevel.Warning,
+            "AotLogger",
+            "Structured event",
+            Exception: null,
+            properties);
+
+        var result = _formatter.Format(entry);
+
+        using var doc = JsonDocument.Parse(result);
+        var props = doc.RootElement.GetProperty("properties");
+        Assert.Multiple(() =>
+        {
+            Assert.That(props.GetProperty("Guid").GetGuid(), Is.EqualTo(guid));
+            Assert.That(props.GetProperty("Span").GetString(), Is.EqualTo("00:00:12.5000000"));
+            Assert.That(props.GetProperty("EnumLevel").GetString(), Is.EqualTo("Warning"));
+            Assert.That(props.GetProperty("NaN").GetString(), Is.EqualTo("NaN"));
+            Assert.That(props.GetProperty("PosInf").GetString(), Is.EqualTo("Infinity"));
+            Assert.That(props.GetProperty("Nested").GetProperty("InnerKey").GetString(), Is.EqualTo("inner-value"));
+            Assert.That(props.GetProperty("Nested").GetProperty("InnerCount").GetInt64(), Is.EqualTo(7L));
+            Assert.That(props.GetProperty("Hashtable").GetProperty("TableKey").GetInt32(), Is.EqualTo(42));
+            Assert.That(props.GetProperty("Items").GetArrayLength(), Is.EqualTo(4));
+        });
+    }
+
+    /// <summary>
+    ///     验证传入 <see langword="null" /> 日志条目时抛出 <see cref="ArgumentNullException" />。
+    /// </summary>
+    [Test]
+    public void Format_WithNullEntry_ShouldThrowArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => _formatter.Format(null!));
+    }
 }

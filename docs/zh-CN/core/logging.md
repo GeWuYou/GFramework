@@ -108,7 +108,7 @@ ILogger logger = loggerFactory.CreateLogger("MyGame.Session");
 logger.LogInformation("Session started for map {MapId}", "arena-01");
 ```
 
-也可以通过 `LoggingConfigurationLoader.LoadFromJson(filePath)` 或 `LoggingConfigurationLoader.LoadFromJsonString(json)` 从 JSON 文件或字符串加载配置。
+也可以通过 `LoggingConfigurationLoader.LoadFromJson(filePath)` 或 `LoggingConfigurationLoader.LoadFromJsonString(json)` 从 JSON 文件或字符串加载配置。`LoggingConfigurationLoader`（基于源生成 `System.Text.Json` 上下文）与 `JsonLogFormatter`（直接使用 `Utf8JsonWriter` 输出）均不依赖反射序列化，原生兼容 IL 裁剪与 NativeAOT。
 
 ## 核心 API 与契约
 
@@ -118,6 +118,7 @@ logger.LogInformation("Session started for map {MapId}", "arena-01");
 | `AppenderLoggerProvider` | `GFramework.Core.Logging` | 标准 `ILoggerProvider` 适配器，将 `ILogger.Log` 转为 `LogEntry` 并派发给 `ILogAppender` 管线。 | 按类别线程安全缓存；隔离单个 appender 的异常，避免单个输出故障阻断业务或其余输出。 |
 | `LoggingConfiguration` / `AppenderConfiguration` / `FilterConfiguration` | `GFramework.Core.Logging` | 可序列化配置模型，支持 `Console`、`File`、`RollingFile`、`Async` 输出器、`Default`/`Json` 格式化器与 `LogLevel`/`Namespace`/`Composite` 过滤器。 | 未配置 `Appenders` 时默认回退为控制台输出器。 |
 | `LoggingConfigurationLoader.CreateFactory` | `GFramework.Core.Logging` | 根据配置创建带级别过滤与 `AppenderLoggerProvider` 的 `ILoggerFactory`。 | 调用方负责释放返回工厂；初始化中途出错会自动清理已创建的 appender。 |
+| `JsonLogFormatter` | `GFramework.Core.Logging.Formatters` | 基于 `Utf8JsonWriter` 零反射将 `LogEntry` 格式化为紧凑单行 JSON。 | 无状态、线程安全且兼容 NativeAOT / IL 裁剪；对非有限浮点数安全转为字符串并对嵌套属性实施深度上限保护。 |
 
 ## 常见陷阱与最佳实践
 

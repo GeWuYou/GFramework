@@ -428,4 +428,67 @@ public class LoggingConfigurationTests
         Assert.Throws<InvalidOperationException>(() => LoggingConfigurationLoader.CreateFactory(missingTypeConfig));
         Assert.Throws<InvalidOperationException>(() => LoggingConfigurationLoader.CreateFactory(missingFormatterConfig));
     }
+
+    /// <summary>
+    ///     验证基于源生成上下文的 <see cref="LoggingConfigurationLoader.LoadFromJsonString" /> 支持注释、尾随逗号、
+    ///     大小写不敏感属性名、整数枚举值以及嵌套 Async/Composite 配置。
+    /// </summary>
+    [Test]
+    public void LoadFromJsonString_WithCommentsTrailingCommasAndNumericEnum_ShouldDeserializeViaSourceGenContext()
+    {
+        var json = """
+        {
+            // Comment should be skipped by LoggingConfigurationJsonContext
+            "MINLEVEL": 3,
+            "appenders": [
+                {
+                    "type": "Async",
+                    "bufferSize": 256,
+                    "innerAppender": {
+                        "type": "Console",
+                        "formatter": "Json",
+                        "useColors": false,
+                        "filter": {
+                            "type": "Composite",
+                            "filters": [
+                                { "type": "LogLevel", "minLevel": "error", },
+                                { "type": "Namespace", "namespaces": [ "GFramework.Core", ], },
+                            ],
+                        },
+                    },
+                },
+            ],
+            "loggerLevels": {
+                "GFramework.Core": "Debug",
+                "NumericCategory": 4,
+            },
+        }
+        """;
+
+        var config = LoggingConfigurationLoader.LoadFromJsonString(json);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(config.MinLevel, Is.EqualTo(LogLevel.Warning));
+            Assert.That(config.Appenders, Has.Count.EqualTo(1));
+            Assert.That(config.Appenders[0].Type, Is.EqualTo("Async"));
+            Assert.That(config.Appenders[0].BufferSize, Is.EqualTo(256));
+            Assert.That(config.Appenders[0].InnerAppender, Is.Not.Null);
+            Assert.That(config.Appenders[0].InnerAppender!.Formatter, Is.EqualTo("Json"));
+            Assert.That(config.Appenders[0].InnerAppender!.Filter!.Type, Is.EqualTo("Composite"));
+            Assert.That(config.Appenders[0].InnerAppender!.Filter!.Filters, Has.Count.EqualTo(2));
+            Assert.That(config.Appenders[0].InnerAppender!.Filter!.Filters![0].MinLevel, Is.EqualTo(LogLevel.Error));
+            Assert.That(config.LoggerLevels["GFramework.Core"], Is.EqualTo(LogLevel.Debug));
+            Assert.That(config.LoggerLevels["NumericCategory"], Is.EqualTo(LogLevel.Error));
+        });
+    }
+
+    /// <summary>
+    ///     验证传入 <see langword="null" /> JSON 文本时抛出 <see cref="ArgumentNullException" />。
+    /// </summary>
+    [Test]
+    public void LoadFromJsonString_WithNullJson_ShouldThrowArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => LoggingConfigurationLoader.LoadFromJsonString(null!));
+    }
 }

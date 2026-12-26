@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -70,13 +71,18 @@ public sealed class PartialFileBaselineAnalyzer : DiagnosticAnalyzer
             if (entries.Count == 0)
                 Report(context, $"empty or unreadable inventory {path}");
 
+            var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
             foreach (var entry in entries)
-                Compare(context, entry.Key, entry.Value);
+                Compare(context, entry.Key, entry.Value, generatedTreeCache);
         }
     }
 
     /// <summary>Both additions and removals require review so deleted files never leave spare capacity.</summary>
-    private static void Compare(CompilationAnalysisContext context, string name, HashSet<string> expected)
+    private static void Compare(
+        CompilationAnalysisContext context,
+        string name,
+        HashSet<string> expected,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         var type = context.Compilation.Assembly.GetTypeByMetadataName(name);
         var actual = new HashSet<string>(StringComparer.Ordinal);
@@ -85,9 +91,14 @@ public sealed class PartialFileBaselineAnalyzer : DiagnosticAnalyzer
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
                 var tree = reference.SyntaxTree;
-                var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-                if (!GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+                if (!GeneratedCodeHelper.IsGeneratedCode(
+                        tree,
+                        context.Options.AnalyzerConfigOptionsProvider,
+                        generatedTreeCache,
+                        context.CancellationToken))
+                {
                     actual.Add(tree.FilePath.Replace('\\', '/'));
+                }
             }
         }
 

@@ -17,7 +17,7 @@ public sealed class PriorityGeneratorDiagnosticsTests
 
         namespace GFramework.Core.SourceGenerators.Abstractions.Bases
         {
-            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+            [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
             public sealed class PriorityAttribute : Attribute
             {
                 public int Value { get; }
@@ -214,6 +214,116 @@ public sealed class PriorityGeneratorDiagnosticsTests
         var secondResult = driver.GetRunResult().Results.Single();
         Assert.That(secondResult.GeneratedSources, Has.Length.EqualTo(1));
         Assert.That(secondResult.GeneratedSources[0].SourceText.ToString(), Is.EqualTo(firstSource));
+    }
+
+    private const string PartialRecordSource = ContractsHeader + """
+
+        namespace TestApp
+        {
+            using GFramework.Core.SourceGenerators.Abstractions.Bases;
+
+            [Priority(5)]
+            public partial record PrioritizedRecord(string Name);
+
+            [Priority(-3)]
+            public partial record struct PrioritizedRecordStruct(int Value);
+        }
+        """;
+
+    private const string NonPartialRecordSource = ContractsHeader + """
+
+        namespace TestApp
+        {
+            using GFramework.Core.SourceGenerators.Abstractions.Bases;
+
+            [Priority(1)]
+            public record struct MissingPartialRecordStruct(int Id);
+        }
+        """;
+
+    /// <summary>验证 <c>partial record</c> 与 <c>partial record struct</c> 可正确生成并编译，且非 partial 记录触发 <c>GF_Common_Class_001</c>。</summary>
+    [Test]
+    public void PartialRecordAndRecordStruct_ShouldGenerateAndCompileCleanly()
+    {
+        var syntaxTree = CSharpSyntaxTree.ParseText(PartialRecordSource);
+        var compilation = CSharpCompilation.Create(
+            "PriorityRecordCompileTests",
+            [syntaxTree],
+            MetadataReferenceTestBuilder.GetRuntimeMetadataReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            generators: [((IIncrementalGenerator)(object)new PriorityGenerator()).AsSourceGenerator()],
+            parseOptions: (CSharpParseOptions)syntaxTree.Options);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var updatedCompilation, out var generatorDiagnostics);
+
+        var runResult = driver.GetRunResult();
+        var compileErrors = updatedCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(generatorDiagnostics, Is.Empty);
+            Assert.That(compileErrors, Is.Empty);
+            Assert.That(runResult.GeneratedTrees, Has.Length.EqualTo(2));
+            Assert.That(
+                runResult.GeneratedTrees.Select(static t => t.GetText().ToString()),
+                Has.Some.Contain("partial record PrioritizedRecord : global::GFramework.Core.Abstractions.Bases.IPrioritized"));
+            Assert.That(
+                runResult.GeneratedTrees.Select(static t => t.GetText().ToString()),
+                Has.Some.Contain("partial record struct PrioritizedRecordStruct : global::GFramework.Core.Abstractions.Bases.IPrioritized"));
+        });
+
+        var errorResult = RunGenerator(NonPartialRecordSource);
+        Assert.That(errorResult.GeneratedTrees, Is.Empty);
+        Assert.That(errorResult.Diagnostics.Select(static d => d.Id), Is.EqualTo((string[])["GF_Common_Class_001"]));
+    }
+
+    /// <summary>验证不同命名空间/下划线边界与泛型重载类型在 PriorityGenerator 中不会发生 HintName 冲突。</summary>
+    [Test]
+    public void NamespaceAndGenericArityBoundaries_ShouldNotCollideHintNames()
+    {
+        const string underscoreNamespace = "A_B";
+        var source = ContractsHeader + $$"""
+
+            namespace A
+            {
+                using GFramework.Core.SourceGenerators.Abstractions.Bases;
+
+                [Priority(1)]
+                public partial class B_C { }
+            }
+
+            namespace {{underscoreNamespace}}
+            {
+                using GFramework.Core.SourceGenerators.Abstractions.Bases;
+
+                [Priority(2)]
+                public partial class C { }
+            }
+
+            namespace TestApp
+            {
+                using GFramework.Core.SourceGenerators.Abstractions.Bases;
+
+                [Priority(3)]
+                public partial class Worker<T> { }
+
+                [Priority(4)]
+                public partial class Worker_T_ { }
+            }
+            """;
+
+        var result = RunGenerator(source);
+        var hintNames = result.Results.Single().GeneratedSources.Select(static s => s.HintName).ToArray();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Diagnostics, Is.Empty);
+            Assert.That(hintNames, Has.Length.EqualTo(4));
+            Assert.That(hintNames.Distinct(StringComparer.Ordinal).Count(), Is.EqualTo(4));
+        });
     }
 
     private static GeneratorDriverRunResult RunGenerator(string source)

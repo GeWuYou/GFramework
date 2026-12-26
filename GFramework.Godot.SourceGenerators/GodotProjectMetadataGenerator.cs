@@ -66,8 +66,10 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
                     AttributeLists.Count: > 0,
                 },
                 static (syntaxContext, cancellationToken) => TransformTypeCandidate(syntaxContext, cancellationToken))
+            .Where(static item => item.HasValue)
+            .Select(static (item, _) => item!.Value)
             .Collect()
-            .Select(static (items, _) => ToEquatableTypeModels(items));
+            .Select(static (items, _) => new EquatableArray<GodotAutoLoadTypeModel>(items));
 
         // 拆分独立输出管线：InputActions、LayerNames 与 AudioBuses 不依赖 C# 节点类型候选项，
         // 避免任意业务 C# 文件变更导致无关元数据源码反复重生成。
@@ -120,17 +122,6 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         return new GodotCapabilities(HasGodotNode: true, HasNodePath: supportsNodePathLookup);
     }
 
-    private static bool IsPubliclyAccessible(INamedTypeSymbol symbol)
-    {
-        for (var current = symbol; current is not null; current = current.ContainingType)
-        {
-            if (current.DeclaredAccessibility != Accessibility.Public)
-                return false;
-        }
-
-        return true;
-    }
-
     private static ImmutableArray<DiagnosticInfo> CollectInvalidAutoLoadDiagnostics(
         bool hasGodotNode,
         EquatableArray<ProjectMetadataParseResult> projectFileResults,
@@ -153,27 +144,6 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         }
 
         return builder is null ? [] : builder.ToImmutable();
-    }
-
-    private static EquatableArray<GodotAutoLoadTypeModel> ToEquatableTypeModels(
-        ImmutableArray<GodotAutoLoadTypeModel?> items)
-    {
-        if (items.IsDefaultOrEmpty)
-            return EquatableArray<GodotAutoLoadTypeModel>.Empty;
-
-        ImmutableArray<GodotAutoLoadTypeModel>.Builder? builder = null;
-        foreach (var item in items)
-        {
-            if (!item.HasValue)
-                continue;
-
-            builder ??= ImmutableArray.CreateBuilder<GodotAutoLoadTypeModel>();
-            builder.Add(item.Value);
-        }
-
-        return builder is null
-            ? EquatableArray<GodotAutoLoadTypeModel>.Empty
-            : new EquatableArray<GodotAutoLoadTypeModel>(builder.ToImmutable());
     }
 
     private static GodotAutoLoadTypeModel? TransformTypeCandidate(
@@ -220,7 +190,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             typeSymbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             derivesFromNode,
             hasAutoLoadAttribute,
-            IsPubliclyAccessible(typeSymbol),
+            typeSymbol.IsPubliclyAccessible(),
             explicitAutoLoadName,
             identifierLocation);
     }
@@ -321,7 +291,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             explicitMappings,
             implicitCandidates);
 
-        return ResolveTypedMappings(context, projectAutoLoadNames, explicitMappings, implicitCandidates);
+        return ResolveTypedMappings(context, projectResult.FilePath, projectAutoLoadNames, explicitMappings, implicitCandidates);
     }
 
     private static void CollectMappingCandidates(
@@ -364,6 +334,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
     private static Dictionary<string, GodotAutoLoadTypeModel> ResolveTypedMappings(
         SourceProductionContext context,
+        string projectFilePath,
         IEnumerable<string> projectAutoLoadNames,
         IReadOnlyDictionary<string, List<GodotAutoLoadTypeModel>> explicitMappings,
         IReadOnlyDictionary<string, List<GodotAutoLoadTypeModel>> implicitCandidates)
@@ -383,7 +354,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
                 }
                 else if (distinctExplicitTypes.Length > 1)
                 {
-                    ReportDuplicateAutoLoadMapping(context, projectAutoLoadName, distinctExplicitTypes);
+                    ReportDuplicateAutoLoadMapping(context, projectFilePath, projectAutoLoadName, distinctExplicitTypes);
                 }
 
                 continue;
@@ -401,7 +372,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             else if (distinctImplicitTypes.Length > 1)
             {
                 // 隐式推断只在唯一命中时才安全；出现同名候选时改为诊断并退化成 Godot.Node。
-                ReportDuplicateAutoLoadMapping(context, projectAutoLoadName, distinctImplicitTypes);
+                ReportDuplicateAutoLoadMapping(context, projectFilePath, projectAutoLoadName, distinctImplicitTypes);
             }
         }
 
@@ -425,12 +396,13 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
     private static void ReportDuplicateAutoLoadMapping(
         SourceProductionContext context,
+        string projectFilePath,
         string autoLoadName,
         IEnumerable<GodotAutoLoadTypeModel> duplicateTypes)
     {
         context.ReportDiagnostic(Diagnostic.Create(
             GodotProjectDiagnostics.DuplicateAutoLoadMapping,
-            Location.None,
+            CreateFileLocationInfo(projectFilePath).ToLocation(),
             autoLoadName,
             string.Join(
                 ", ",
@@ -442,18 +414,33 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         ProjectMetadataParseResult projectResult,
         IReadOnlyDictionary<string, GodotAutoLoadTypeModel> typedMappings)
     {
-        var identifierCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var reserved = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "AutoLoads",
+            "GetRequiredNode",
+            "TryGetNode",
+            "Equals",
+            "GetHashCode",
+            "GetType",
+            "ToString",
+            "ReferenceEquals",
+        };
         var members = new List<GeneratedAutoLoadMember>(projectResult.AutoLoads.Length);
 
         foreach (var entry in projectResult.AutoLoads)
         {
             var baseIdentifier = SanitizeIdentifier(entry.Name, "AutoLoad");
-            var identifier = ResolveUniqueIdentifier(
+            if (IsReservedAutoLoadBaseName(baseIdentifier))
+            {
+                baseIdentifier += "AutoLoad";
+            }
+
+            var identifier = ResolveUniqueAutoLoadIdentifier(
                 context,
-                identifierCounts,
+                reserved,
+                projectResult.FilePath,
                 entry.Name,
-                baseIdentifier,
-                GodotProjectDiagnostics.AutoLoadIdentifierCollision);
+                baseIdentifier);
 
             var hasTypedMapping = typedMappings.TryGetValue(entry.Name, out var typeModel);
             var typeName = hasTypedMapping
@@ -467,19 +454,76 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         return members;
     }
 
+    private static bool IsReservedAutoLoadBaseName(string identifier) =>
+        identifier is "AutoLoads" or "GetRequiredNode" or "TryGetNode" or "Node"
+            or "Equals" or "GetHashCode" or "GetType" or "ToString" or "ReferenceEquals";
+
+    private static string ResolveUniqueAutoLoadIdentifier(
+        SourceProductionContext context,
+        HashSet<string> reserved,
+        string projectFilePath,
+        string originalName,
+        string baseIdentifier)
+    {
+        if (TryReserveAutoLoadPair(reserved, baseIdentifier))
+            return baseIdentifier;
+
+        var suffix = 2;
+        string candidate;
+        do
+        {
+            candidate = $"{baseIdentifier}_{suffix.ToString(CultureInfo.InvariantCulture)}";
+            suffix++;
+        }
+        while (!TryReserveAutoLoadPair(reserved, candidate));
+
+        context.ReportDiagnostic(Diagnostic.Create(
+            GodotProjectDiagnostics.AutoLoadIdentifierCollision,
+            CreateFileLocationInfo(projectFilePath).ToLocation(),
+            originalName,
+            baseIdentifier));
+
+        return candidate;
+    }
+
+    private static bool TryReserveAutoLoadPair(HashSet<string> reserved, string candidate)
+    {
+        var tryGetName = "TryGet" + candidate;
+        if (reserved.Contains(candidate) || reserved.Contains(tryGetName))
+            return false;
+
+        reserved.Add(candidate);
+        reserved.Add(tryGetName);
+        return true;
+    }
+
     private static IReadOnlyList<GeneratedInputActionMember> CreateInputActionMembers(
         SourceProductionContext context,
         ProjectMetadataParseResult projectResult)
     {
-        var identifierCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var reserved = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "InputActions",
+            "Equals",
+            "GetHashCode",
+            "GetType",
+            "ToString",
+            "ReferenceEquals",
+        };
         var members = new List<GeneratedInputActionMember>(projectResult.InputActions.Length);
 
         foreach (var actionName in projectResult.InputActions)
         {
             var baseIdentifier = SanitizeIdentifier(actionName, "Action");
-            var identifier = ResolveUniqueIdentifier(
+            if (IsReservedInputActionBaseName(baseIdentifier))
+            {
+                baseIdentifier += "Action";
+            }
+
+            var identifier = ResolveUniqueReservedIdentifier(
                 context,
-                identifierCounts,
+                reserved,
+                projectResult.FilePath,
                 actionName,
                 baseIdentifier,
                 GodotProjectDiagnostics.InputActionIdentifierCollision);
@@ -489,6 +533,10 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
         return members;
     }
+
+    private static bool IsReservedInputActionBaseName(string identifier) =>
+        identifier is "InputActions"
+            or "Equals" or "GetHashCode" or "GetType" or "ToString" or "ReferenceEquals";
 
     private static IReadOnlyList<GeneratedLayerCategoryGroup> CreateLayerNameGroups(
         SourceProductionContext context,
@@ -522,7 +570,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             foreach (var item in pair.Value.OrderBy(static x => x.LayerIndex))
             {
                 var baseId = SanitizeIdentifier(item.LayerName, "Layer");
-                var identifier = ResolveUniqueLayerIdentifier(context, reserved, item.LayerName, baseId);
+                var identifier = ResolveUniqueLayerIdentifier(context, reserved, projectResult.FilePath, item.LayerName, baseId);
                 members.Add(new GeneratedLayerNameMember(item.LayerName, identifier, item.LayerIndex));
             }
 
@@ -535,6 +583,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
     private static string ResolveUniqueLayerIdentifier(
         SourceProductionContext context,
         HashSet<string> reserved,
+        string projectFilePath,
         string originalName,
         string baseIdentifier)
     {
@@ -552,7 +601,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
         context.ReportDiagnostic(Diagnostic.Create(
             GodotProjectDiagnostics.LayerNameIdentifierCollision,
-            Location.None,
+            CreateFileLocationInfo(projectFilePath).ToLocation(),
             originalName,
             baseIdentifier));
 
@@ -595,6 +644,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             var identifier = ResolveUniqueReservedIdentifier(
                 context,
                 reserved,
+                busLayout.FilePath,
                 busName,
                 baseId,
                 GodotProjectDiagnostics.AudioBusIdentifierCollision);
@@ -607,6 +657,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
     private static string ResolveUniqueReservedIdentifier(
         SourceProductionContext context,
         HashSet<string> reserved,
+        string filePath,
         string originalName,
         string baseIdentifier,
         DiagnosticDescriptor collisionDiagnostic)
@@ -625,36 +676,11 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
         context.ReportDiagnostic(Diagnostic.Create(
             collisionDiagnostic,
-            Location.None,
+            CreateFileLocationInfo(filePath).ToLocation(),
             originalName,
             baseIdentifier));
 
         return candidate;
-    }
-
-    private static string ResolveUniqueIdentifier(
-        SourceProductionContext context,
-        IDictionary<string, int> identifierCounts,
-        string originalName,
-        string baseIdentifier,
-        DiagnosticDescriptor collisionDiagnostic)
-    {
-        if (!identifierCounts.TryGetValue(baseIdentifier, out var count))
-        {
-            identifierCounts.Add(baseIdentifier, 1);
-            return baseIdentifier;
-        }
-
-        count++;
-        identifierCounts[baseIdentifier] = count;
-
-        context.ReportDiagnostic(Diagnostic.Create(
-            collisionDiagnostic,
-            Location.None,
-            originalName,
-            baseIdentifier));
-
-        return $"{baseIdentifier}_{count.ToString(CultureInfo.InvariantCulture)}";
     }
 
     private static GodotAutoLoadTypeModel[] DistinctTypeModels(IEnumerable<GodotAutoLoadTypeModel> types)
@@ -684,7 +710,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
         foreach (var character in rawName)
         {
-            if (char.IsLetterOrDigit(character))
+            if (char.IsLetterOrDigit(character) && SyntaxFacts.IsIdentifierPartCharacter(character))
             {
                 tokenBuilder.Append(character);
                 continue;
@@ -705,9 +731,14 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         if (!SyntaxFacts.IsIdentifierStartCharacter(identifier[0]))
             identifier = fallbackPrefix + identifier;
 
-        return SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None
-            ? identifier + "Value"
-            : identifier;
+        if (SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None ||
+            SyntaxFacts.GetContextualKeywordKind(identifier) != SyntaxKind.None ||
+            !SyntaxFacts.IsValidIdentifier(identifier))
+        {
+            identifier += "Value";
+        }
+
+        return SyntaxFacts.IsValidIdentifier(identifier) ? identifier : fallbackPrefix;
     }
 
     private static void FlushToken(

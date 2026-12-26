@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using GFramework.Cqrs.Notification;
 
 namespace GFramework.Cqrs.Extensions;
@@ -48,7 +49,9 @@ public static class NotificationPublisherRegistrationExtensions
     /// <exception cref="InvalidOperationException">
     ///     当前服务集合已存在 <see cref="INotificationPublisher" /> 注册，无法再切换为另一个策略。
     /// </exception>
-    public static IServiceCollection UseNotificationPublisher<TNotificationPublisher>(this IServiceCollection services)
+    public static IServiceCollection UseNotificationPublisher<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TNotificationPublisher>(
+        this IServiceCollection services)
         where TNotificationPublisher : class, INotificationPublisher
     {
         ArgumentNullException.ThrowIfNull(services);

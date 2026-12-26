@@ -575,6 +575,55 @@ public class GodotProjectMetadataGeneratorTests
         });
     }
 
+    /// <summary>
+    ///     验证 <c>project.godot</c> 包含 C# 保留关键字、非法标识符字符以及与生成类/基类成员同名项时，
+    ///     生成器会安全规避冲突并输出零编译错误的源码。
+    /// </summary>
+    [Test]
+    public void Run_Should_Sanitize_Keywords_Invalid_Identifiers_And_Reserved_Member_Names()
+    {
+        const string projectFile = """
+            [autoload]
+            AutoLoads="*res://autoload/a.tscn"
+            Equals="*res://autoload/b.tscn"
+            123="*res://autoload/c.tscn"
+            ---="*res://autoload/d.tscn"
+            Foo="*res://autoload/e.tscn"
+            TryGetFoo="*res://autoload/f.tscn"
+
+            [input]
+            input_actions={}
+            equals={}
+            123={}
+            ---={}
+            class={}
+            """;
+
+        var result = AdditionalTextGeneratorTestDriver.RunAndCompile<GodotProjectMetadataGenerator>(
+            [("Stubs.cs", CreateSource(string.Empty))],
+            [("project.godot", projectFile)],
+            out var outputCompilation);
+
+        var compileErrors = outputCompilation.GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        var generatedSources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+        var autoLoadsSource = generatedSources["GFramework_Godot_Generated_AutoLoads.g.cs"];
+        var inputActionsSource = generatedSources["GFramework_Godot_Generated_InputActions.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(compileErrors, Is.Empty, string.Join(Environment.NewLine, compileErrors.Select(static d => d.ToString())));
+            Assert.That(autoLoadsSource, Does.Contain("public static global::Godot.Node AutoLoadsAutoLoad =>"));
+            Assert.That(autoLoadsSource, Does.Contain("public static global::Godot.Node AutoLoad123 =>"));
+            Assert.That(autoLoadsSource, Does.Contain("public static global::Godot.Node TryGetFoo_2 =>"));
+            Assert.That(inputActionsSource, Does.Contain("public const string InputActionsAction = \"input_actions\";"));
+            Assert.That(inputActionsSource, Does.Contain("public const string EqualsAction = \"equals\";"));
+            Assert.That(inputActionsSource, Does.Contain("public const string Action123 = \"123\";"));
+            Assert.That(inputActionsSource, Does.Contain("public const string Class = \"class\";"));
+        });
+    }
+
     private static GeneratorDriverRunResult RunGenerator(
         string source,
         string projectFile)

@@ -23,7 +23,7 @@ namespace GFramework.Core.SourceGenerators.Abstractions.Bases;
 /// 初始化 <see cref="PriorityAttribute"/> 类的新实例
 /// </remarks>
 /// <param name="value">优先级值，越小优先级越高</param>
-[AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, Inherited = false, AllowMultiple = false)]
 public sealed class PriorityAttribute(int value) : Attribute
 {
 

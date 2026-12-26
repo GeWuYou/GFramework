@@ -108,7 +108,7 @@ ILogger logger = loggerFactory.CreateLogger("MyGame.Session");
 logger.LogInformation("Session started for map {MapId}", "arena-01");
 ```
 
-You can also load `LoggingConfiguration` directly from disk or JSON strings via `LoggingConfigurationLoader.LoadFromJson(filePath)` and `LoggingConfigurationLoader.LoadFromJsonString(json)`.
+You can also load `LoggingConfiguration` directly from disk or JSON strings via `LoggingConfigurationLoader.LoadFromJson(filePath)` and `LoggingConfigurationLoader.LoadFromJsonString(json)`. Both `LoggingConfigurationLoader` (backed by a source-generated `System.Text.Json` context) and `JsonLogFormatter` (written directly with `Utf8JsonWriter`) are reflection-free and compatible with IL trimming and NativeAOT.
 
 ## Key API & Contract
 
@@ -118,6 +118,7 @@ You can also load `LoggingConfiguration` directly from disk or JSON strings via 
 | `AppenderLoggerProvider` | `GFramework.Core.Logging` | Standard `ILoggerProvider` adapting `ILogger.Log` calls into `LogEntry` items for `ILogAppender` sinks. | Thread-safe logger caching; isolates individual appender failures so one failing sink never breaks application code or other sinks. |
 | `LoggingConfiguration` / `AppenderConfiguration` / `FilterConfiguration` | `GFramework.Core.Logging` | Serializable configuration model supporting `Console`, `File`, `RollingFile`, `Async` appenders, `Default`/`Json` formatters, and `LogLevel`/`Namespace`/`Composite` filters. | Empty `Appenders` falls back to a default console appender. |
 | `LoggingConfigurationLoader.CreateFactory` | `GFramework.Core.Logging` | Builds an `ILoggerFactory` wired with level filters and `AppenderLoggerProvider`. | Caller owns the returned `ILoggerFactory`; on configuration error, already-constructed appenders are disposed cleanly. |
+| `JsonLogFormatter` | `GFramework.Core.Logging.Formatters` | Formats `LogEntry` records into compact single-line JSON via `Utf8JsonWriter` without reflection. | Thread-safe, stateless, and NativeAOT/trim-safe; non-finite floating-point values are serialized safely as strings and deeply nested properties are bounded. |
 
 ## Pitfalls & Best Practices
 

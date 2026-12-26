@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -13,7 +14,7 @@ namespace GFramework.Analyzers.Determinism;
 
 /// <summary>
 ///     Opt-in analyzer (<c>GF_Det_001</c>, disabled by default) flagging non-deterministic wall-clock, random,
-///     and GUID APIs in simulation or lockstep layers.
+///     cryptographic RNG, stopwatch, GUID, and Godot random/time APIs in simulation or lockstep layers.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
@@ -45,26 +46,83 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        startContext.RegisterOperationAction(ctx => AnalyzeObjectCreation(ctx, symbols), OperationKind.ObjectCreation);
-        startContext.RegisterOperationAction(ctx => AnalyzePropertyReference(ctx, symbols), OperationKind.PropertyReference);
-        startContext.RegisterOperationAction(ctx => AnalyzeInvocation(ctx, symbols), OperationKind.Invocation);
-        startContext.RegisterOperationAction(ctx => AnalyzeMethodReference(ctx, symbols), OperationKind.MethodReference);
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+
+        startContext.RegisterOperationAction(
+            ctx => AnalyzeObjectCreation(ctx, symbols, generatedTreeCache),
+            OperationKind.ObjectCreation);
+        startContext.RegisterOperationAction(
+            ctx => AnalyzePropertyReference(ctx, symbols, generatedTreeCache),
+            OperationKind.PropertyReference);
+        startContext.RegisterOperationAction(
+            ctx => AnalyzeInvocation(ctx, symbols, generatedTreeCache),
+            OperationKind.Invocation);
+        startContext.RegisterOperationAction(
+            ctx => AnalyzeMethodReference(ctx, symbols, generatedTreeCache),
+            OperationKind.MethodReference);
     }
 
-    private static void AnalyzeObjectCreation(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
+    private static void AnalyzeObjectCreation(
+        OperationAnalysisContext context,
+        KnownDeterminismSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IObjectCreationOperation creation || creation.IsImplicit)
         {
             return;
         }
 
-        if (symbols.Random is not null && SymbolEqualityComparer.Default.Equals(creation.Type, symbols.Random))
+        if (TryGetForbiddenCreatedTypeName(creation.Type, symbols, out var apiName))
         {
-            ReportIfNotGenerated(context, creation.Syntax, "System.Random");
+            ReportIfNotGenerated(context, creation.Syntax, apiName, generatedTreeCache);
         }
     }
 
-    private static void AnalyzePropertyReference(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
+    private static bool TryGetForbiddenCreatedTypeName(
+        ITypeSymbol? createdType,
+        KnownDeterminismSymbols symbols,
+        out string apiName)
+    {
+        if (createdType is null)
+        {
+            apiName = string.Empty;
+            return false;
+        }
+
+        if (symbols.Random is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.Random))
+        {
+            apiName = "System.Random";
+            return true;
+        }
+
+        if (symbols.Stopwatch is not null && SymbolEqualityComparer.Default.Equals(createdType, symbols.Stopwatch))
+        {
+            apiName = "System.Diagnostics.Stopwatch";
+            return true;
+        }
+
+        if (symbols.CryptoRandomNumberGenerator is not null
+            && SymbolAnalysisHelper.DerivesFromOrImplements(createdType, symbols.CryptoRandomNumberGenerator))
+        {
+            apiName = "System.Security.Cryptography.RandomNumberGenerator";
+            return true;
+        }
+
+        if (symbols.GodotRandomNumberGenerator is not null
+            && SymbolAnalysisHelper.DerivesFromOrImplements(createdType, symbols.GodotRandomNumberGenerator))
+        {
+            apiName = "Godot.RandomNumberGenerator";
+            return true;
+        }
+
+        apiName = string.Empty;
+        return false;
+    }
+
+    private static void AnalyzePropertyReference(
+        OperationAnalysisContext context,
+        KnownDeterminismSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IPropertyReferenceOperation propRef
             || propRef.IsImplicit
@@ -77,11 +135,14 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
         var containing = prop.ContainingType;
         if (IsForbiddenProperty(containing, prop.Name, symbols))
         {
-            ReportIfNotGenerated(context, propRef.Syntax, containing.Name + "." + prop.Name);
+            ReportIfNotGenerated(context, propRef.Syntax, containing.Name + "." + prop.Name, generatedTreeCache);
         }
     }
 
-    private static void AnalyzeInvocation(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
+    private static void AnalyzeInvocation(
+        OperationAnalysisContext context,
+        KnownDeterminismSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IInvocationOperation invocation
             || invocation.IsImplicit
@@ -92,11 +153,14 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
         if (TryGetForbiddenMethodName(invocation.TargetMethod, symbols, out var apiName))
         {
-            ReportIfNotGenerated(context, invocation.Syntax, apiName);
+            ReportIfNotGenerated(context, invocation.Syntax, apiName, generatedTreeCache);
         }
     }
 
-    private static void AnalyzeMethodReference(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
+    private static void AnalyzeMethodReference(
+        OperationAnalysisContext context,
+        KnownDeterminismSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IMethodReferenceOperation methodRef
             || methodRef.IsImplicit
@@ -107,7 +171,7 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
         if (TryGetForbiddenMethodName(methodRef.Method, symbols, out var apiName))
         {
-            ReportIfNotGenerated(context, methodRef.Syntax, apiName);
+            ReportIfNotGenerated(context, methodRef.Syntax, apiName, generatedTreeCache);
         }
     }
 
@@ -117,25 +181,94 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
         out string apiName)
     {
         var containing = method.ContainingType;
+        if (containing is null)
+        {
+            apiName = string.Empty;
+            return false;
+        }
+
+        if (TryGetForbiddenBclMethodName(containing, method.Name, symbols, out apiName))
+        {
+            return true;
+        }
+
+        return TryGetForbiddenGodotMethodName(containing, method.Name, symbols, out apiName);
+    }
+
+    private static bool TryGetForbiddenBclMethodName(
+        INamedTypeSymbol containing,
+        string methodName,
+        KnownDeterminismSymbols symbols,
+        out string apiName)
+    {
         if (symbols.Guid is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.Guid)
-            && string.Equals(method.Name, "NewGuid", StringComparison.Ordinal))
+            && (string.Equals(methodName, "NewGuid", StringComparison.Ordinal)
+                || string.Equals(methodName, "CreateVersion7", StringComparison.Ordinal)))
         {
-            apiName = "Guid.NewGuid";
+            apiName = "Guid." + methodName;
             return true;
         }
 
         if (symbols.Stopwatch is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.Stopwatch)
-            && string.Equals(method.Name, "GetTimestamp", StringComparison.Ordinal))
+            && (string.Equals(methodName, "GetTimestamp", StringComparison.Ordinal)
+                || string.Equals(methodName, "StartNew", StringComparison.Ordinal)
+                || string.Equals(methodName, "GetElapsedTime", StringComparison.Ordinal)))
         {
-            apiName = "Stopwatch.GetTimestamp";
+            apiName = "Stopwatch." + methodName;
+            return true;
+        }
+
+        if (symbols.CryptoRandomNumberGenerator is not null
+            && SymbolAnalysisHelper.DerivesFromOrImplements(containing, symbols.CryptoRandomNumberGenerator)
+            && !IsIgnoredObjectOrDisposeMethod(methodName))
+        {
+            apiName = "RandomNumberGenerator." + methodName;
             return true;
         }
 
         apiName = string.Empty;
         return false;
     }
+
+    private static bool TryGetForbiddenGodotMethodName(
+        INamedTypeSymbol containing,
+        string methodName,
+        KnownDeterminismSymbols symbols,
+        out string apiName)
+    {
+        if (symbols.GodotGd is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.GodotGd)
+            && methodName.StartsWith("Rand", StringComparison.Ordinal))
+        {
+            apiName = "GD." + methodName;
+            return true;
+        }
+
+        if (symbols.GodotRandomNumberGenerator is not null
+            && SymbolAnalysisHelper.DerivesFromOrImplements(containing, symbols.GodotRandomNumberGenerator)
+            && methodName.StartsWith("Rand", StringComparison.Ordinal))
+        {
+            apiName = "Godot.RandomNumberGenerator." + methodName;
+            return true;
+        }
+
+        if (symbols.GodotTime is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.GodotTime)
+            && (methodName.StartsWith("GetTicks", StringComparison.Ordinal)
+                || methodName.EndsWith("FromSystem", StringComparison.Ordinal)))
+        {
+            apiName = "Godot.Time." + methodName;
+            return true;
+        }
+
+        apiName = string.Empty;
+        return false;
+    }
+
+    private static bool IsIgnoredObjectOrDisposeMethod(string methodName) =>
+        methodName is "Dispose" or "Equals" or "GetHashCode" or "GetType" or "ToString";
 
     private static bool IsInsideNameOf(IOperation operation)
     {
@@ -155,6 +288,13 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
         if (symbols.Random is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.Random)
             && string.Equals(name, "Shared", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (symbols.TimeProvider is not null
+            && SymbolEqualityComparer.Default.Equals(containing, symbols.TimeProvider)
+            && string.Equals(name, "System", StringComparison.Ordinal))
         {
             return true;
         }
@@ -182,11 +322,18 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
                 || string.Equals(name, "TickCount64", StringComparison.Ordinal));
     }
 
-    private static void ReportIfNotGenerated(OperationAnalysisContext context, SyntaxNode syntax, string apiName)
+    private static void ReportIfNotGenerated(
+        OperationAnalysisContext context,
+        SyntaxNode syntax,
+        string apiName,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         var tree = syntax.SyntaxTree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        if (GeneratedCodeHelper.IsGeneratedCode(
+                tree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                generatedTreeCache,
+                context.CancellationToken))
         {
             return;
         }
@@ -199,66 +346,104 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
     private sealed class KnownDeterminismSymbols
     {
-        private KnownDeterminismSymbols(
-            INamedTypeSymbol? random,
-            INamedTypeSymbol? dateTime,
-            INamedTypeSymbol? dateTimeOffset,
-            INamedTypeSymbol? guid,
-            INamedTypeSymbol? environment,
-            INamedTypeSymbol? stopwatch)
+        private KnownDeterminismSymbols(Compilation compilation)
         {
-            Random = random;
-            DateTime = dateTime;
-            DateTimeOffset = dateTimeOffset;
-            Guid = guid;
-            Environment = environment;
-            Stopwatch = stopwatch;
+            Random = compilation.GetTypeByMetadataName("System.Random");
+            DateTime = compilation.GetTypeByMetadataName("System.DateTime");
+            DateTimeOffset = compilation.GetTypeByMetadataName("System.DateTimeOffset");
+            Guid = compilation.GetTypeByMetadataName("System.Guid");
+            Environment = compilation.GetTypeByMetadataName("System.Environment");
+            Stopwatch = compilation.GetTypeByMetadataName("System.Diagnostics.Stopwatch");
+            TimeProvider = compilation.GetTypeByMetadataName("System.TimeProvider");
+            CryptoRandomNumberGenerator = compilation.GetTypeByMetadataName("System.Security.Cryptography.RandomNumberGenerator");
+            GodotGd = compilation.GetTypeByMetadataName("Godot.GD");
+            GodotRandomNumberGenerator = compilation.GetTypeByMetadataName("Godot.RandomNumberGenerator");
+            GodotTime = compilation.GetTypeByMetadataName("Godot.Time");
         }
 
+        /// <summary>Gets <c>System.Random</c>.</summary>
         public INamedTypeSymbol? Random
         {
             get;
         }
 
+        /// <summary>Gets <c>System.DateTime</c>.</summary>
         public INamedTypeSymbol? DateTime
         {
             get;
         }
 
+        /// <summary>Gets <c>System.DateTimeOffset</c>.</summary>
         public INamedTypeSymbol? DateTimeOffset
         {
             get;
         }
 
+        /// <summary>Gets <c>System.Guid</c>.</summary>
         public INamedTypeSymbol? Guid
         {
             get;
         }
 
+        /// <summary>Gets <c>System.Environment</c>.</summary>
         public INamedTypeSymbol? Environment
         {
             get;
         }
 
+        /// <summary>Gets <c>System.Diagnostics.Stopwatch</c>.</summary>
         public INamedTypeSymbol? Stopwatch
         {
             get;
         }
 
+        /// <summary>Gets <c>System.TimeProvider</c>.</summary>
+        public INamedTypeSymbol? TimeProvider
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Security.Cryptography.RandomNumberGenerator</c>.</summary>
+        public INamedTypeSymbol? CryptoRandomNumberGenerator
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.GD</c>.</summary>
+        public INamedTypeSymbol? GodotGd
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.RandomNumberGenerator</c>.</summary>
+        public INamedTypeSymbol? GodotRandomNumberGenerator
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.Time</c>.</summary>
+        public INamedTypeSymbol? GodotTime
+        {
+            get;
+        }
+
+        /// <summary>Gets a value indicating whether any tracked symbol was resolved.</summary>
         public bool HasAny =>
             Random is not null
             || DateTime is not null
             || DateTimeOffset is not null
             || Guid is not null
             || Environment is not null
-            || Stopwatch is not null;
+            || Stopwatch is not null
+            || TimeProvider is not null
+            || CryptoRandomNumberGenerator is not null
+            || GodotGd is not null
+            || GodotRandomNumberGenerator is not null
+            || GodotTime is not null;
 
-        public static KnownDeterminismSymbols Create(Compilation compilation) => new(
-            compilation.GetTypeByMetadataName("System.Random"),
-            compilation.GetTypeByMetadataName("System.DateTime"),
-            compilation.GetTypeByMetadataName("System.DateTimeOffset"),
-            compilation.GetTypeByMetadataName("System.Guid"),
-            compilation.GetTypeByMetadataName("System.Environment"),
-            compilation.GetTypeByMetadataName("System.Diagnostics.Stopwatch"));
+        /// <summary>Resolves all tracked determinism symbols for a compilation.</summary>
+        /// <param name="compilation">The compilation to inspect.</param>
+        /// <returns>The resolved symbol container.</returns>
+        public static KnownDeterminismSymbols Create(Compilation compilation) => new(compilation);
     }
 }

@@ -107,10 +107,33 @@ internal static class GFrameworkTestStubs
         {
             public readonly struct EventContext<T> { }
 
+            public interface IEvent
+            {
+                IDisposable Register(Action onEvent);
+            }
+
             public interface IEventBus
             {
                 IDisposable Subscribe<T>(Action<T> handler, int priority = 0);
                 IDisposable SubscribeWithContext<T>(Action<EventContext<T>> handler, int priority = 0);
+            }
+        }
+
+        namespace GFramework.Core.Abstractions.Property
+        {
+            using GFramework.Core.Abstractions.Events;
+
+            public interface IReadonlyBindableProperty<out T> : IEvent
+            {
+                T Value { get; }
+                IDisposable Register(Action<T> onValueChanged);
+                IDisposable RegisterWithInitValue(Action<T> action);
+                void UnRegister(Action<T> onValueChanged);
+            }
+
+            public interface IBindableProperty<T> : IReadonlyBindableProperty<T>
+            {
+                new T Value { get; set; }
             }
         }
 

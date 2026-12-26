@@ -41,6 +41,7 @@ expected_packages=(
   "GeWuYou.GFramework.Gameplay.Common"
   "GeWuYou.GFramework.Gameplay.Stats"
   "GeWuYou.GFramework.Godot"
+  "GeWuYou.GFramework.Godot.All"
   "GeWuYou.GFramework.Godot.Yaml"
   "GeWuYou.GFramework.Godot.Networking"
   "GeWuYou.GFramework.Godot.SourceGenerators"
@@ -48,6 +49,7 @@ expected_packages=(
   "GeWuYou.GFramework.Networking"
   "GeWuYou.GFramework.Networking.Abstractions"
   "GeWuYou.GFramework.Networking.Steam"
+  "GeWuYou.GFramework.Testing"
 )
 
 work_dir="$(mktemp -d)"

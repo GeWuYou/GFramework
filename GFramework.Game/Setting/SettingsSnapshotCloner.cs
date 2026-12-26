@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Linq.Expressions;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using GFramework.Game.Abstractions.Setting;
 
@@ -12,8 +12,10 @@ namespace GFramework.Game.Setting;
 /// </summary>
 /// <remarks>
 ///     优先使用 <see cref="ICloneable.Clone" />（并校验返回结果非空、类型匹配且与实时实例引用隔离）；
-///     否则对公开无参构造函数或值类型编译实例化委托，并通过
-///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" /> 复制状态；
+///     泛型入口 <see cref="Create{T}" /> 直接执行 <c>new T()</c> +
+///     <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" />，全程零反射且完全兼容 NativeAOT；
+///     运行时类型入口 <see cref="Create(Type)" /> 不使用 <c>Expression.Compile()</c>，在未实现 <see cref="ICloneable" /> 时
+///     通过公开无参构造函数或值类型默认实例创建副本，并调用 <see cref="GFramework.Core.Abstractions.Data.ILoadableFrom{TSource}.LoadFrom" />；
 ///     若两者均不可用，则在捕获快照时抛出 <see cref="NotSupportedException" />。
 /// </remarks>
 internal static class SettingsSnapshotCloner
@@ -59,7 +61,7 @@ internal static class SettingsSnapshotCloner
             return source => CloneViaICloneable(source, dataType);
         }
 
-        var factory = TryCompileParameterlessFactory(dataType);
+        var factory = TryCreateParameterlessFactory(dataType);
         if (factory is not null)
         {
             return source =>
@@ -97,9 +99,13 @@ internal static class SettingsSnapshotCloner
         return clonedData;
     }
 
-    private static Func<ISettingsData>? TryCompileParameterlessFactory(Type dataType)
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2070:'this' argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method.",
+        Justification = "Generic SettingsModel.GetData<T>() uses new T() directly and ICloneable settings types use Clone() without reflection; runtime parameterless construction is only a fallback for settings data registered solely through non-generic applicators whose instance was already constructed by the caller.")]
+    private static Func<ISettingsData>? TryCreateParameterlessFactory(Type dataType)
     {
-        if (dataType.IsAbstract || dataType.IsInterface)
+        if (dataType.IsAbstract || dataType.IsInterface || dataType.ContainsGenericParameters)
         {
             return null;
         }
@@ -111,18 +117,21 @@ internal static class SettingsSnapshotCloner
             modifiers: null);
         if (constructor is not null)
         {
-            return Expression.Lambda<Func<ISettingsData>>(
-                    Expression.Convert(Expression.New(constructor), typeof(ISettingsData)))
-                .Compile();
+            return () => (ISettingsData)constructor.Invoke(parameters: null);
         }
 
         if (dataType.IsValueType)
         {
-            return Expression.Lambda<Func<ISettingsData>>(
-                    Expression.Convert(Expression.Default(dataType), typeof(ISettingsData)))
-                .Compile();
+            return () => CreateDefaultValueTypeInstance(dataType);
         }
 
         return null;
     }
+
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2067:Target parameter argument does not satisfy 'DynamicallyAccessedMembersAttribute' in call to target method.",
+        Justification = "Value types always support zero-initialized default creation without custom constructors, and the caller already instantiated this runtime settings value type.")]
+    private static ISettingsData CreateDefaultValueTypeInstance(Type valueType) =>
+        (ISettingsData)Activator.CreateInstance(valueType)!;
 }

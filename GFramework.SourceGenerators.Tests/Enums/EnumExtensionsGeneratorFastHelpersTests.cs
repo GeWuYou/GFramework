@@ -250,6 +250,94 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         Assert.That(result, Is.EqualTo("True,True"));
     }
 
+    private const string NestedEnumsAndNullableIsInSource = """
+        #nullable enable
+        using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+        namespace SampleApp
+        {
+            public sealed class OuterA
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum Status
+                {
+                    Ready,
+                    Done,
+                }
+            }
+
+            internal sealed class OuterB
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum Status
+                {
+                    Waiting,
+                    Failed,
+                }
+            }
+
+            public sealed class GenericBox<T> where T : class
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum Mode
+                {
+                    Fast,
+                    Safe,
+                }
+            }
+
+            public sealed class PrivateOwner
+            {
+                [GenerateEnumExtensions]
+                private enum HiddenKind
+                {
+                    Secret,
+                }
+
+                public static int Touch() => (int)HiddenKind.Secret;
+            }
+
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var aOk = OuterA.Status.Ready.IsReady()
+                        && !OuterA.Status.Ready.IsIn(null)
+                        && OuterA.Status.Done.IsIn(OuterA.Status.Ready, OuterA.Status.Done)
+                        && OuterA_StatusExtensions.GetValues().Length == 2;
+                    var bOk = OuterB.Status.Waiting.IsWaiting()
+                        && OuterB_StatusExtensions.TryParseFast((string?)null, out _) == false
+                        && OuterB_StatusExtensions.GetValues().Length == 2;
+                    var gOk = GenericBox<string>.Mode.Fast.IsFast()
+                        && GenericBox<string>.Mode.Safe.IsIn(GenericBox<string>.Mode.Fast, GenericBox<string>.Mode.Safe)
+                        && GenericBox_1_ModeExtensions.GetValues<string>().Length == 2;
+                    return $"{aOk},{bOk},{gOk},{PrivateOwner.Touch()}";
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     验证嵌套枚举（含不同外层容器同名枚举、泛型外层容器及 <see langword="internal" />/<see langword="private" /> 可见性）
+    ///     生成无冲突扩展类、启用 <c>#nullable enable</c>，且 <c>IsIn(null)</c> 与快速辅助方法均可零警告编译运行。
+    /// </summary>
+    [Test]
+    public void NestedEnumsAndNullableIsIn_ShouldCompileAndExecuteWithoutCollisions()
+    {
+        _ = CreateDriver(NestedEnumsAndNullableIsInSource, out var outputCompilation, out var diagnostics);
+        Assert.That(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var generatedTexts = outputCompilation.SyntaxTrees
+            .Where(static tree => tree.FilePath.EndsWith(".EnumExtensions.g.cs", StringComparison.Ordinal))
+            .Select(static tree => tree.ToString())
+            .ToArray();
+        Assert.That(generatedTexts, Has.Length.EqualTo(3));
+        Assert.That(generatedTexts, Has.All.Contain("#nullable enable"));
+
+        var result = CompileAndRunProbe(NestedEnumsAndNullableIsInSource);
+        Assert.That(result, Is.EqualTo("True,True,True,0"));
+    }
+
     private static string CompileAndRunProbe(string source)
     {
         _ = CreateDriver(source, out var outputCompilation, out var generatorDiagnostics);

@@ -14,28 +14,79 @@ namespace GFramework.Cqrs.Internal;
 /// </summary>
 internal sealed partial class CqrsDispatcher
 {
+    private const string PolymorphicFallbackJustification =
+        "Polymorphic runtime-type dispatch on ICqrsRuntime constructs closed generic bindings only as a fallback when callers do not use the AOT-safe ICqrsTypedRuntime or source-generated mediator APIs.";
+
+    /// <summary>
+    ///     为编译期已知的请求/响应类型获取或创建零反射 dispatch binding。
+    /// </summary>
+    private static RequestDispatchBinding<TResponse> GetTypedRequestDispatchBinding<TRequest, TResponse>()
+        where TRequest : IRequest<TResponse>
+    {
+        var bindingBox = RequestDispatchBindings.GetOrAdd(
+            typeof(TRequest),
+            typeof(TResponse),
+            static (_, _) => RequestDispatchBindingBox.Create(
+                CreateTypedRequestDispatchBinding<TRequest, TResponse>()));
+        return bindingBox.Get<TResponse>();
+    }
+
+    /// <summary>
+    ///     基于编译期泛型参数直接构造请求 dispatch binding，避免调用 <see cref="Type.MakeGenericType" /> 与 <see cref="MethodInfo.MakeGenericMethod" />。
+    /// </summary>
+    private static RequestDispatchBinding<TResponse> CreateTypedRequestDispatchBinding<TRequest, TResponse>()
+        where TRequest : IRequest<TResponse>
+    {
+        var generatedDescriptor = TryGetGeneratedRequestInvokerDescriptor<TResponse>(typeof(TRequest));
+        if (generatedDescriptor is not null)
+        {
+            var resolvedGeneratedDescriptor = generatedDescriptor.Value;
+            return new RequestDispatchBinding<TResponse>(
+                resolvedGeneratedDescriptor.HandlerType,
+                typeof(IPipelineBehavior<TRequest, TResponse>),
+                typeof(IEnumerable<IPipelineBehavior<TRequest, TResponse>>),
+                resolvedGeneratedDescriptor.Invoker,
+                InvokeRequestPipelineExecutorAsync<TRequest, TResponse>,
+                hasGeneratedInvoker: true);
+        }
+
+        return new RequestDispatchBinding<TResponse>(
+            typeof(IRequestHandler<TRequest, TResponse>),
+            typeof(IPipelineBehavior<TRequest, TResponse>),
+            typeof(IEnumerable<IPipelineBehavior<TRequest, TResponse>>),
+            InvokeRequestHandlerAsync<TRequest, TResponse>,
+            InvokeRequestPipelineExecutorAsync<TRequest, TResponse>);
+    }
+
     /// <summary>
     ///     为指定请求类型构造完整分发绑定，把服务类型与强类型调用委托一次性收敛到同一缓存项。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
     private static RequestDispatchBinding<TResponse> CreateRequestDispatchBinding<TResponse>(Type requestType)
     {
+        var behaviorType = typeof(IPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse));
+        var enumerableBehaviorType = MakeClosedEnumerableType(behaviorType);
         var generatedDescriptor = TryGetGeneratedRequestInvokerDescriptor<TResponse>(requestType);
         if (generatedDescriptor is not null)
         {
             var resolvedGeneratedDescriptor = generatedDescriptor.Value;
             return new RequestDispatchBinding<TResponse>(
                 resolvedGeneratedDescriptor.HandlerType,
-                typeof(IPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse)),
+                behaviorType,
+                enumerableBehaviorType,
                 resolvedGeneratedDescriptor.Invoker,
-                requestType,
+                pipelineInvoker: null,
+                requestType: requestType,
                 hasGeneratedInvoker: true);
         }
 
         return new RequestDispatchBinding<TResponse>(
             typeof(IRequestHandler<,>).MakeGenericType(requestType, typeof(TResponse)),
-            typeof(IPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse)),
+            behaviorType,
+            enumerableBehaviorType,
             CreateRequestInvoker<TResponse>(requestType),
-            requestType);
+            pipelineInvoker: null,
+            requestType: requestType);
     }
 
     /// <summary>
@@ -46,8 +97,7 @@ internal sealed partial class CqrsDispatcher
         var bindingBox = RequestDispatchBindings.GetOrAdd(
             requestType,
             typeof(TResponse),
-            static (cachedRequestType, cachedResponseType) =>
-                CreateRequestDispatchBindingBox<TResponse>(cachedRequestType, cachedResponseType));
+            CreateRequestDispatchBindingBox<TResponse>);
         return bindingBox.Get<TResponse>();
     }
 
@@ -125,8 +175,45 @@ internal sealed partial class CqrsDispatcher
     }
 
     /// <summary>
+    ///     为编译期已知的通知类型获取或创建零反射 dispatch binding。
+    /// </summary>
+    private static NotificationDispatchBinding GetTypedNotificationDispatchBinding<TNotification>()
+        where TNotification : INotification
+    {
+        return NotificationDispatchBindings.GetOrAdd(
+            typeof(TNotification),
+            static _ => CreateTypedNotificationDispatchBinding<TNotification>());
+    }
+
+    /// <summary>
+    ///     基于编译期泛型参数直接构造通知 dispatch binding，避免运行时反射。
+    /// </summary>
+    private static NotificationDispatchBinding CreateTypedNotificationDispatchBinding<TNotification>()
+        where TNotification : INotification
+    {
+        var generatedDescriptor = TryGetGeneratedNotificationInvokerDescriptor(typeof(TNotification));
+        if (generatedDescriptor is not null)
+        {
+            var resolved = generatedDescriptor.Value;
+            var enumerableType = resolved.HandlerType == typeof(INotificationHandler<TNotification>)
+                ? typeof(IEnumerable<INotificationHandler<TNotification>>)
+                : MakeClosedEnumerableType(resolved.HandlerType);
+            return new NotificationDispatchBinding(
+                resolved.HandlerType,
+                enumerableType,
+                resolved.Invoker);
+        }
+
+        return new NotificationDispatchBinding(
+            typeof(INotificationHandler<TNotification>),
+            typeof(IEnumerable<INotificationHandler<TNotification>>),
+            InvokeNotificationHandlerAsync<TNotification>);
+    }
+
+    /// <summary>
     ///     为指定通知类型构造完整分发绑定，把服务类型与调用委托聚合到同一缓存项。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
     private static NotificationDispatchBinding CreateNotificationDispatchBinding(Type notificationType)
     {
         var generatedDescriptor = TryGetGeneratedNotificationInvokerDescriptor(notificationType);
@@ -134,11 +221,14 @@ internal sealed partial class CqrsDispatcher
         {
             return new NotificationDispatchBinding(
                 generatedDescriptor.Value.HandlerType,
+                MakeClosedEnumerableType(generatedDescriptor.Value.HandlerType),
                 generatedDescriptor.Value.Invoker);
         }
 
+        var handlerType = typeof(INotificationHandler<>).MakeGenericType(notificationType);
         return new NotificationDispatchBinding(
-            typeof(INotificationHandler<>).MakeGenericType(notificationType),
+            handlerType,
+            MakeClosedEnumerableType(handlerType),
             CreateNotificationInvoker(notificationType));
     }
 
@@ -197,27 +287,75 @@ internal sealed partial class CqrsDispatcher
     }
 
     /// <summary>
+    ///     为编译期已知的流式请求/响应类型获取或创建零反射 dispatch binding。
+    /// </summary>
+    private static StreamDispatchBinding<TResponse> GetTypedStreamDispatchBinding<TRequest, TResponse>()
+        where TRequest : IStreamRequest<TResponse>
+    {
+        var bindingBox = StreamDispatchBindings.GetOrAdd(
+            typeof(TRequest),
+            typeof(TResponse),
+            static (_, _) => StreamDispatchBindingBox.Create(
+                CreateTypedStreamDispatchBinding<TRequest, TResponse>()));
+        return bindingBox.Get<TResponse>();
+    }
+
+    /// <summary>
+    ///     基于编译期泛型参数直接构造流式请求 dispatch binding，避免调用 <see cref="Type.MakeGenericType" /> 与 <see cref="MethodInfo.MakeGenericMethod" />。
+    /// </summary>
+    private static StreamDispatchBinding<TResponse> CreateTypedStreamDispatchBinding<TRequest, TResponse>()
+        where TRequest : IStreamRequest<TResponse>
+    {
+        var generatedDescriptor = TryGetGeneratedStreamInvokerDescriptor<TResponse>(typeof(TRequest));
+        if (generatedDescriptor is not null)
+        {
+            var resolvedGeneratedDescriptor = generatedDescriptor.Value;
+            return new StreamDispatchBinding<TResponse>(
+                resolvedGeneratedDescriptor.HandlerType,
+                typeof(IStreamPipelineBehavior<TRequest, TResponse>),
+                typeof(IEnumerable<IStreamPipelineBehavior<TRequest, TResponse>>),
+                resolvedGeneratedDescriptor.Invoker,
+                InvokeStreamPipelineExecutor<TRequest, TResponse>,
+                hasGeneratedInvoker: true);
+        }
+
+        return new StreamDispatchBinding<TResponse>(
+            typeof(IStreamRequestHandler<TRequest, TResponse>),
+            typeof(IStreamPipelineBehavior<TRequest, TResponse>),
+            typeof(IEnumerable<IStreamPipelineBehavior<TRequest, TResponse>>),
+            InvokeStreamHandler<TRequest, TResponse>,
+            InvokeStreamPipelineExecutor<TRequest, TResponse>);
+    }
+
+    /// <summary>
     ///     为指定流式请求类型构造完整分发绑定，把服务类型与调用委托聚合到同一缓存项。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
     private static StreamDispatchBinding<TResponse> CreateStreamDispatchBinding<TResponse>(Type requestType)
     {
+        var behaviorType = typeof(IStreamPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse));
+        var enumerableBehaviorType = MakeClosedEnumerableType(behaviorType);
         var generatedDescriptor = TryGetGeneratedStreamInvokerDescriptor<TResponse>(requestType);
         if (generatedDescriptor is not null)
         {
             var resolvedGeneratedDescriptor = generatedDescriptor.Value;
             return new StreamDispatchBinding<TResponse>(
                 resolvedGeneratedDescriptor.HandlerType,
-                typeof(IStreamPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse)),
-                requestType,
+                behaviorType,
+                enumerableBehaviorType,
                 resolvedGeneratedDescriptor.Invoker,
+                pipelineInvoker: null,
+                requestType: requestType,
                 hasGeneratedInvoker: true);
         }
 
         return new StreamDispatchBinding<TResponse>(
             typeof(IStreamRequestHandler<,>).MakeGenericType(requestType, typeof(TResponse)),
-            typeof(IStreamPipelineBehavior<,>).MakeGenericType(requestType, typeof(TResponse)),
-            requestType,
-            CreateStreamInvoker<TResponse>(requestType));
+            behaviorType,
+            enumerableBehaviorType,
+            CreateStreamInvoker<TResponse>(requestType),
+            pipelineInvoker: null,
+            requestType: requestType);
     }
 
     /// <summary>
@@ -231,8 +369,7 @@ internal sealed partial class CqrsDispatcher
         var bindingBox = StreamDispatchBindings.GetOrAdd(
             requestType,
             typeof(TResponse),
-            static (cachedRequestType, cachedResponseType) =>
-                CreateStreamDispatchBindingBox<TResponse>(cachedRequestType, cachedResponseType));
+            CreateStreamDispatchBindingBox<TResponse>);
         return bindingBox.Get<TResponse>();
     }
 
@@ -321,8 +458,16 @@ internal sealed partial class CqrsDispatcher
     }
 
     /// <summary>
+    ///     为多态回退路径构造闭合的 <see cref="IEnumerable{T}" /> 服务类型。
+    /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
+    private static Type MakeClosedEnumerableType(Type elementType) => typeof(IEnumerable<>).MakeGenericType(elementType);
+
+    /// <summary>
     ///     生成请求处理器调用委托，避免每次发送都重复反射。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2060:MakeGenericMethod", Justification = PolymorphicFallbackJustification)]
     private static RequestInvoker<TResponse> CreateRequestInvoker<TResponse>(Type requestType)
     {
         var method = RequestHandlerInvokerMethodDefinition
@@ -333,6 +478,8 @@ internal sealed partial class CqrsDispatcher
     /// <summary>
     ///     生成通知处理器调用委托，避免每次发布都重复反射。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2060:MakeGenericMethod", Justification = PolymorphicFallbackJustification)]
     private static NotificationInvoker CreateNotificationInvoker(Type notificationType)
     {
         var method = NotificationHandlerInvokerMethodDefinition
@@ -384,6 +531,8 @@ internal sealed partial class CqrsDispatcher
     /// <summary>
     ///     生成流式处理器调用委托，避免每次创建流都重复反射。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2060:MakeGenericMethod", Justification = PolymorphicFallbackJustification)]
     private static StreamInvoker<TResponse> CreateStreamInvoker<TResponse>(Type requestType)
     {
         var method = StreamHandlerInvokerMethodDefinition
@@ -595,6 +744,8 @@ internal sealed partial class CqrsDispatcher
     /// <summary>
     ///     为指定请求/响应类型创建可跨多个 behaviorCount 复用的 typed pipeline invoker。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2060:MakeGenericMethod", Justification = PolymorphicFallbackJustification)]
     private static RequestPipelineInvoker<TResponse> CreateRequestPipelineInvoker<TResponse>(Type requestType)
     {
         var method = RequestPipelineInvokerMethodDefinition
@@ -607,6 +758,8 @@ internal sealed partial class CqrsDispatcher
     /// <summary>
     ///     为指定流式请求类型创建可跨多个 behaviorCount 复用的 typed pipeline invoker。
     /// </summary>
+    [UnconditionalSuppressMessage("AOT", "IL3050:RequiresDynamicCode", Justification = PolymorphicFallbackJustification)]
+    [UnconditionalSuppressMessage("Trimming", "IL2060:MakeGenericMethod", Justification = PolymorphicFallbackJustification)]
     private static StreamPipelineInvoker<TResponse> CreateStreamPipelineInvoker<TResponse>(Type requestType)
     {
         var method = StreamPipelineInvokerMethodDefinition

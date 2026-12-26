@@ -106,6 +106,34 @@ else if (loaded.CanWriteWithoutConfirmation)
 3. 通过 `SaveRepositoryOptions<TSaveData>` 配置 `GameId`、`CurrentVersion`、`ISaveDocumentCodec`、`SaveMigrationGraph`、校验逻辑及可选的 `ContentSaveOptions` / `ModSavePolicy`。
 4. 让当前版本的游戏快照 DTO（`TSaveData`）实现 `IData`。历史版本迁移在反序列化为 `TSaveData` 之前作用于原始文档块，因此当前 DTO 无需背负历史遗留字段。
 
+### 在 NativeAOT 与裁剪环境下使用 `JsonSaveDocumentCodec` {#aot-save-codec}
+
+在启用 IL 裁剪或 NativeAOT 发布时，向 `JsonSaveDocumentCodec` 传入源生成的 `JsonSerializerContext`（实现了 `IJsonTypeInfoResolver`）或配置了 `TypeInfoResolver` 的 `JsonSerializerOptions`，使存档 DTO 严格通过 `JsonTypeInfo<T>` 完成零反射序列化与反序列化：
+
+```csharp
+using System.Text.Json.Serialization;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Data;
+
+public sealed class CampaignSaveData : IData
+{
+    public int Chapter { get; set; }
+    public int Gold { get; set; }
+}
+
+[JsonSerializable(typeof(CampaignSaveData))]
+internal sealed partial class CampaignSaveJsonContext : JsonSerializerContext;
+
+var options = new SaveRepositoryOptions<CampaignSaveData>
+{
+    GameId = "my-game",
+    CurrentVersion = 1,
+    Codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default),
+};
+```
+
+当使用显式 `IJsonTypeInfoResolver`（或配置了 `TypeInfoResolver` / `TypeInfoResolverChain` 的 `JsonSerializerOptions`）构造编解码器时，未注册的存档载荷类型会立即抛出 `InvalidOperationException`，而不会静默回退到反射。
+
 ## 读取与确认 {#load}
 
 当槽位存在版本迁移或内容包差异时，`SaveRepository<TSaveData>` 强制执行纯函数两阶段读档，确保在玩家确认前绝不修改原文件或污染活动世界：
@@ -156,6 +184,7 @@ flowchart TD
 | `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 基于版本化文档的多槽位目录索引与载荷事务管理 | 强制槽位载荷键唯一，失败时自动回滚目录与旧载荷快照 |
 | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | 主档案 + 局内断点合并自动保存与代际受保护双阶段结算 | 支持高频合并排空、结算校验与挂起断点补偿清理 |
 | `SaveRepository<TSaveData>` | `GFramework.Game.Data` | 多槽位版本化存档、迁移图、内容修复与无损备份 | 按槽位异步串行化；一个存档根目录对应单一仓库 |
+| `JsonSaveDocumentCodec` | `GFramework.Game.Data` | 严格 UTF-8 JSON 信封与 DTO 编解码器，支持注入 `IJsonTypeInfoResolver` / `JsonSerializerOptions` | 选项冻结后无状态且线程安全；NativeAOT / 裁剪构建请传入 `JsonSerializerContext` |
 | `PreparedSave<TSaveData>` | `GFramework.Game.Data` | 不可变审批候选，包含原始指纹、`Issues`、`MigrationPath` 与 `ModState` | 读取 `Data` 返回独立克隆；提交时仅写入内部已验字节 |
 | `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 将多个 `ISettingsData` 分区合并存储于单个文件，支持 `LatchReadOnlyOnCorruptLoad` | 配合 `SettingsModel<TRepository>` 使用 |
 

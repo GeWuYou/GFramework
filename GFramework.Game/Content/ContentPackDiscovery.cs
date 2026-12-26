@@ -17,12 +17,12 @@ public sealed class ContentPackDiscovery : IContentPackSource
 {
     private const int ResourcePackSampleChunkBytes = 64 * 1024;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static readonly ContentPackManifestJsonContext ManifestJsonContext = new(new JsonSerializerOptions
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         MaxDepth = 32,
-    };
+    });
 
     private readonly HashSet<string>? _enabledPackIds;
     private readonly long _maxFullHashResourcePackBytes;
@@ -101,7 +101,7 @@ public sealed class ContentPackDiscovery : IContentPackSource
             if (new FileInfo(manifestPath).Length > 1024 * 1024)
                 throw new IOException("A content manifest cannot exceed 1 MiB.");
             var text = await File.ReadAllTextAsync(manifestPath, cancellationToken).ConfigureAwait(false);
-            manifest = JsonSerializer.Deserialize<ContentPackManifest>(text, JsonOptions)
+            manifest = JsonSerializer.Deserialize(text, ManifestJsonContext.ContentPackManifest)
                 ?? throw new InvalidOperationException("A content manifest cannot be null.");
             ValidateManifest(manifest);
             var shouldHash = _enabledPackIds is null || _enabledPackIds.Contains(manifest.Id);
