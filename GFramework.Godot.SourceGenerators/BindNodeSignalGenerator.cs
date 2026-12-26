@@ -565,14 +565,22 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
     {
         for (var current = typeSymbol; current is not null; current = current.BaseType)
         {
+            var hasAccessibleNonFieldMember = false;
             foreach (var member in current.GetMembers(nodeFieldName))
             {
-                if (member is IFieldSymbol field &&
-                    compilation.IsSymbolAccessibleWithin(field, typeSymbol))
-                {
+                if (!compilation.IsSymbolAccessibleWithin(member, typeSymbol))
+                    continue;
+
+                if (member is IFieldSymbol field)
                     return field;
-                }
+
+                // An accessible non-field member (e.g., a hiding property or method) shadows any inherited
+                // field of the same name, so generated unqualified references would bind to the hiding member.
+                hasAccessibleNonFieldMember = true;
             }
+
+            if (hasAccessibleNonFieldMember)
+                return null;
         }
 
         return null;

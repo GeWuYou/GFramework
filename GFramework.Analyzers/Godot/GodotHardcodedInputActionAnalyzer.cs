@@ -80,6 +80,8 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
             startContext.Compilation.GetTypeByMetadataName("Godot.Input"),
             startContext.Compilation.GetTypeByMetadataName("Godot.InputEvent"),
             startContext.Compilation.GetTypeByMetadataName("Godot.InputMap"));
+        // Scoped to a single compilation (released when compilation analysis ends). Per-SyntaxTree .editorconfig
+        // options are immutable within a compilation, and concurrent first-read parsing races are benign/idempotent.
         var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
         var customMethodsCache = new ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>>();
 

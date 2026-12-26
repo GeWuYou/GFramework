@@ -71,6 +71,8 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
+        // Scoped to a single compilation (released when compilation analysis ends). Per-SyntaxTree .editorconfig
+        // options are immutable within a compilation, and concurrent first-read parsing races are benign/idempotent.
         var ruleCache = new ConcurrentDictionary<string, NamespaceRuleSet>(StringComparer.Ordinal);
         var treeRuleCache = new ConcurrentDictionary<SyntaxTree, NamespaceRuleSet>();
         var reportedViolations = new ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte>();

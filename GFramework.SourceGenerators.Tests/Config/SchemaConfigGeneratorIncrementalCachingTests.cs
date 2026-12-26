@@ -60,6 +60,93 @@ public sealed class SchemaConfigGeneratorIncrementalCachingTests
         Assert.That(outputReasons, Has.All.EqualTo(IncrementalStepRunReason.Cached));
     }
 
+    /// <summary>
+    ///     验证对有效 JSON Schema 进行仅空白字符等价重排时，<see cref="SchemaConfigGenerator" /> 的全部输出步骤仍命中增量缓存。
+    /// </summary>
+    [Test]
+    public void SchemaConfigGenerator_Should_Cache_Output_On_Equivalent_Whitespace_Schema_Edit()
+    {
+        const string initialSchemaJson = """
+            {
+              "type": "object",
+              "required": ["id", "name"],
+              "properties": {
+                "id": { "type": "integer" },
+                "name": { "type": "string" }
+              }
+            }
+            """;
+        const string reformattedSchemaJson =
+            """{"type":"object","required":["id","name"],"properties":{"id":{"type":"integer"},"name":{"type":"string"}}}""";
+
+        var helperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { } }", path: "Helper.cs");
+        var compilation = CreateCompilation("SchemaConfigWhitespaceCachingTest", helperTree);
+        var initialText = new InMemoryAdditionalText("schemas/item.schema.json", initialSchemaJson);
+        var reformattedText = new InMemoryAdditionalText("schemas/item.schema.json", reformattedSchemaJson);
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new SchemaConfigGenerator().AsSourceGenerator()],
+            additionalTexts: [initialText],
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+
+        driver = driver.RunGenerators(compilation);
+        Assert.That(driver.GetRunResult().GeneratedTrees, Has.Length.EqualTo(4));
+
+        var secondRun = driver
+            .ReplaceAdditionalText(initialText, reformattedText)
+            .RunGenerators(compilation);
+        var runResult = secondRun.GetRunResult();
+        var outputReasons = runResult.Results[0].TrackedOutputSteps
+            .SelectMany(static pair => pair.Value)
+            .SelectMany(static step => step.Outputs)
+            .Select(static output => output.Reason)
+            .ToArray();
+
+        Assert.That(outputReasons, Is.Not.Empty);
+        Assert.That(outputReasons, Has.All.EqualTo(IncrementalStepRunReason.Cached));
+    }
+
+    /// <summary>
+    ///     验证对触发诊断的无效 JSON Schema 进行仅空白字符等价重排时，<see cref="SchemaConfigGenerator" /> 的输出步骤也命中增量缓存。
+    /// </summary>
+    [Test]
+    public void SchemaConfigGenerator_Should_Cache_Diagnostic_Output_On_Equivalent_Whitespace_Invalid_Schema_Edit()
+    {
+        const string initialInvalidSchemaJson = """
+            {
+              "type": "array"
+            }
+            """;
+        const string reformattedInvalidSchemaJson = """{"type":"array"}""";
+
+        var helperTree = CSharpSyntaxTree.ParseText("namespace TestApp { public sealed class Helper { } }", path: "Helper.cs");
+        var compilation = CreateCompilation("SchemaConfigInvalidWhitespaceCachingTest", helperTree);
+        var initialText = new InMemoryAdditionalText("schemas/invalid.schema.json", initialInvalidSchemaJson);
+        var reformattedText = new InMemoryAdditionalText("schemas/invalid.schema.json", reformattedInvalidSchemaJson);
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new SchemaConfigGenerator().AsSourceGenerator()],
+            additionalTexts: [initialText],
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+
+        driver = driver.RunGenerators(compilation);
+        Assert.That(driver.GetRunResult().Diagnostics, Is.Not.Empty);
+
+        var secondRun = driver
+            .ReplaceAdditionalText(initialText, reformattedText)
+            .RunGenerators(compilation);
+        var runResult = secondRun.GetRunResult();
+        var outputReasons = runResult.Results[0].TrackedOutputSteps
+            .SelectMany(static pair => pair.Value)
+            .SelectMany(static step => step.Outputs)
+            .Select(static output => output.Reason)
+            .ToArray();
+
+        Assert.That(runResult.Diagnostics, Is.Not.Empty);
+        Assert.That(outputReasons, Is.Not.Empty);
+        Assert.That(outputReasons, Has.All.EqualTo(IncrementalStepRunReason.Cached));
+    }
+
     private static CSharpCompilation CreateCompilation(string assemblyName, params SyntaxTree[] syntaxTrees)
     {
         var trustedAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?

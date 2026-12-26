@@ -58,7 +58,10 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
             compilation.GetTypeByMetadataName("System.Threading.Tasks.ConfigureAwaitOptions"),
             compilation.GetTypeByMetadataName("System.Threading.Tasks.Task"),
             compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory"),
-            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory`1"));
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory`1"),
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskScheduler"));
+        // Scoped to a single compilation (released when compilation analysis ends). Per-SyntaxTree .editorconfig
+        // options are immutable within a compilation, and concurrent first-read parsing races are benign/idempotent.
         var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
         var explicitSettingCache = new ConcurrentDictionary<SyntaxTree, bool?>();
 
@@ -199,7 +202,7 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
             }
 
             if (outer is IInvocationOperation enclosingInvocation &&
-                IsBackgroundTaskDispatch(enclosingInvocation.TargetMethod, hostSymbols))
+                IsBackgroundTaskDispatch(enclosingInvocation, hostSymbols))
             {
                 return true;
             }
@@ -208,8 +211,9 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static bool IsBackgroundTaskDispatch(IMethodSymbol method, HostContextSymbols hostSymbols)
+    private static bool IsBackgroundTaskDispatch(IInvocationOperation invocation, HostContextSymbols hostSymbols)
     {
+        var method = invocation.TargetMethod;
         var containingType = method.ContainingType?.OriginalDefinition ?? method.ContainingType;
         if (containingType is null)
         {
@@ -223,11 +227,49 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
             return true;
         }
 
-        return string.Equals(method.Name, "StartNew", StringComparison.Ordinal)
-               && ((hostSymbols.TaskFactoryType is not null
-                    && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.TaskFactoryType))
-                   || (hostSymbols.GenericTaskFactoryType is not null
-                       && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.GenericTaskFactoryType)));
+        if (!string.Equals(method.Name, "StartNew", StringComparison.Ordinal)
+            || !((hostSymbols.TaskFactoryType is not null
+                  && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.TaskFactoryType))
+                 || (hostSymbols.GenericTaskFactoryType is not null
+                     && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.GenericTaskFactoryType))))
+        {
+            return false;
+        }
+
+        // Only exempt StartNew when an explicit TaskScheduler.Default argument guarantees ThreadPool execution;
+        // default/implicit schedulers or FromCurrentSynchronizationContext() can still run on the host context.
+        return HasExplicitDefaultTaskSchedulerArgument(invocation, hostSymbols.TaskSchedulerType);
+    }
+
+    private static bool HasExplicitDefaultTaskSchedulerArgument(
+        IInvocationOperation invocation,
+        INamedTypeSymbol? taskSchedulerType)
+    {
+        if (taskSchedulerType is null)
+        {
+            return false;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.IsImplicit ||
+                !SymbolEqualityComparer.Default.Equals(argument.Parameter?.Type, taskSchedulerType))
+            {
+                continue;
+            }
+
+            var value = argument.Value;
+            while (value is IConversionOperation conversion)
+            {
+                value = conversion.Operand;
+            }
+
+            return value is IPropertyReferenceOperation propertyReference
+                   && string.Equals(propertyReference.Property.Name, "Default", StringComparison.Ordinal)
+                   && SymbolEqualityComparer.Default.Equals(propertyReference.Property.ContainingType, taskSchedulerType);
+        }
+
+        return false;
     }
 
     private static bool IsHostBoundContext(
@@ -254,7 +296,8 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? configureAwaitOptionsType,
         INamedTypeSymbol? taskType,
         INamedTypeSymbol? taskFactoryType,
-        INamedTypeSymbol? genericTaskFactoryType)
+        INamedTypeSymbol? genericTaskFactoryType,
+        INamedTypeSymbol? taskSchedulerType)
     {
         /// <summary>
         ///     Gets the <c>Godot.Node</c> symbol, or <see langword="null" /> when Godot is not referenced.
@@ -300,5 +343,10 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         ///     Gets the open generic <c>System.Threading.Tasks.TaskFactory&lt;TResult&gt;</c> symbol.
         /// </summary>
         public INamedTypeSymbol? GenericTaskFactoryType { get; } = genericTaskFactoryType;
+
+        /// <summary>
+        ///     Gets the <c>System.Threading.Tasks.TaskScheduler</c> symbol.
+        /// </summary>
+        public INamedTypeSymbol? TaskSchedulerType { get; } = taskSchedulerType;
     }
 }

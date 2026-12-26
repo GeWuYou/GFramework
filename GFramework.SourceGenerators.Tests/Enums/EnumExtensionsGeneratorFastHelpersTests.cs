@@ -203,6 +203,53 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         Assert.That(result, Is.EqualTo("True,True"));
     }
 
+    /// <summary>
+    ///     验证命名空间点号与下划线边界不同的枚举（如 <c>A.B_C</c> 与 <c>A_B.C</c>）不会发生 HintName 冲突。
+    /// </summary>
+    [Test]
+    public void NamespaceAndUnderscoreBoundaries_ShouldGenerateDistinctHintNamesWithoutCollision()
+    {
+        const string underscoreNamespace = "A_B";
+        var source = $$"""
+            using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+            namespace A
+            {
+                [GenerateEnumExtensions]
+                public enum B_C
+                {
+                    First,
+                }
+            }
+
+            namespace {{underscoreNamespace}}
+            {
+                [GenerateEnumExtensions]
+                public enum C
+                {
+                    Second,
+                }
+            }
+
+            namespace SampleApp
+            {
+                using A;
+                using {{underscoreNamespace}};
+
+                public static class Probe
+                {
+                    public static string Run()
+                    {
+                        return $"{A.B_C.First.IsFirst()},{A_B.C.Second.IsSecond()}";
+                    }
+                }
+            }
+            """;
+
+        var result = CompileAndRunProbe(source);
+        Assert.That(result, Is.EqualTo("True,True"));
+    }
+
     private static string CompileAndRunProbe(string source)
     {
         _ = CreateDriver(source, out var outputCompilation, out var generatorDiagnostics);

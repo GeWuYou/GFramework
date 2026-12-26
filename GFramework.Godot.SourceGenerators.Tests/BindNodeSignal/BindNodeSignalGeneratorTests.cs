@@ -428,6 +428,45 @@ public class BindNodeSignalGeneratorTests
             ("TestApp_Hud.BindNodeSignal.g.cs", ExpectedBaseFieldBindingsWithValidityGuard)).ConfigureAwait(false);
     }
 
+    /// <summary>
+    ///     验证派生类用同名可访问属性隐藏基类字段时，生成器停止向基类回溯并报告字段未找到诊断，避免生成绑定错误成员的代码。
+    /// </summary>
+    [Test]
+    public async Task Reports_Diagnostic_When_Derived_Property_Hides_Base_Field()
+    {
+        var source = $$"""
+                       using System;
+                       using GFramework.Godot.SourceGenerators.Abstractions;
+                       using Godot;
+
+                       {{CreateAbstractionsSource(BindNodeSignalAttributeDeclaration)}}
+
+                       namespace Godot
+                       {
+                           public class Node { public virtual void _Ready() {} public virtual void _ExitTree() {} }
+                           {{ButtonType}}
+                       }
+
+                       namespace TestApp
+                       {
+                           public abstract class HudBase : Node { protected Button _baseButton = null!; }
+                           public partial class Hud : HudBase
+                           {
+                               protected new Button _baseButton { get; } = null!;
+
+                               [{|#0:BindNodeSignal(nameof(_baseButton), nameof(Button.Pressed))|}]
+                               private void OnBasePressed() {}
+                           }
+                       }
+                       """;
+
+        await VerifyDiagnosticsAsync(
+            source,
+            new DiagnosticResult("GF_Godot_BindNodeSignal_003", DiagnosticSeverity.Error)
+                .WithLocation(0)
+                .WithArguments("OnBasePressed", "_baseButton", "Hud")).ConfigureAwait(false);
+    }
+
     private static string CreateAbstractionsSource(params string[] attributeDeclarations)
     {
         string declarations = string.Join($"{Environment.NewLine}{Environment.NewLine}", attributeDeclarations);

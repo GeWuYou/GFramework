@@ -204,13 +204,14 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
 
     private static string GetHintName(AutoSceneModel model)
     {
+        // Keep namespace dots and CLR generic arity (`N) intact so A.B_C vs A_B.C and SceneHost<T> vs SceneHost_1 never collide.
         var typeSegment = model.TypeArity > 0
-            ? $"{model.TypeName}_{model.TypeArity.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            ? $"{model.TypeName}`{model.TypeArity.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
             : model.TypeName;
         var prefix = model.NamespaceName is null
             ? typeSegment
             : $"{model.NamespaceName}.{typeSegment}";
-        return prefix.Replace('.', '_') + ".AutoScene.g.cs";
+        return $"{prefix}.AutoScene.g.cs";
     }
 
     private static string GetTypeDeclarationKeyword(INamedTypeSymbol typeSymbol)

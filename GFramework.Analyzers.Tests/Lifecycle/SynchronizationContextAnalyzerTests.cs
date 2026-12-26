@@ -290,4 +290,59 @@ public sealed class SynchronizationContextAnalyzerTests
             diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext, StringComparison.Ordinal)),
             Is.True);
     }
+
+    /// <summary>
+    ///     Verifies that <c>TaskFactory.StartNew</c> is only exempted when an explicit
+    ///     <c>TaskScheduler.Default</c> argument is supplied, while implicit-scheduler and
+    ///     <c>TaskScheduler.FromCurrentSynchronizationContext()</c> dispatches still report <c>GF_Life_003</c>.
+    /// </summary>
+    [Test]
+    public async Task TaskFactoryStartNew_ShouldOnlyExemptExplicitDefaultScheduler()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class SchedulerNode : Node
+            {
+                public async Task UnsafeSyncContextSchedulerAsync()
+                {
+                    await Task.Factory.StartNew(
+                        async () => await Task.Delay(1).ConfigureAwait(false),
+                        CancellationToken.None,
+                        TaskCreationOptions.None,
+                        TaskScheduler.FromCurrentSynchronizationContext()).Unwrap();
+                }
+
+                public async Task UnsafeImplicitSchedulerAsync()
+                {
+                    await Task.Factory.StartNew(
+                        async () => await Task.Delay(1).ConfigureAwait(false)).Unwrap();
+                }
+
+                public async Task SafeExplicitDefaultSchedulerAsync()
+                {
+                    await Task.Factory.StartNew(
+                        async () => await Task.Delay(1).ConfigureAwait(false),
+                        CancellationToken.None,
+                        TaskCreationOptions.None,
+                        TaskScheduler.Default).Unwrap();
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestRunner.AnalyzeAsync<SynchronizationContextAnalyzer>(
+            [
+                ("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs),
+                ("game/SchedulerNode.cs", source),
+            ]).ConfigureAwait(false);
+
+        Assert.That(diagnostics.Length, Is.EqualTo(2));
+        Assert.That(
+            diagnostics.All(d => string.Equals(d.Id, AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext, StringComparison.Ordinal)),
+            Is.True);
+    }
 }

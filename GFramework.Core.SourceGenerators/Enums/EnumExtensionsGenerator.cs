@@ -122,9 +122,8 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
 
     private static string GetHintName(EnumExtensionsModel model)
     {
-        var key = model.QualifiedEnumName
-            .Replace("global::", string.Empty)
-            .Replace('.', '_');
+        // Keep namespace/enclosing-type dots intact so A.B_C and A_B.C never collide.
+        var key = model.QualifiedEnumName.Replace("global::", string.Empty);
         return $"{key}.EnumExtensions.g.cs";
     }
 
