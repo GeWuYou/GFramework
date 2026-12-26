@@ -355,11 +355,13 @@ public sealed class SteamPeerTransportHardeningTests
 
     private sealed class MinimalSocketsBackend : ISteamSocketsBackend
     {
+        /// <summary>获取待排空的模拟套接字事件队列。</summary>
         public Queue<SteamSocketEvent> Events
         {
             get;
         } = new();
 
+        /// <summary>获取通用模拟入站报文队列。</summary>
         public Queue<(uint Conn, byte[] Payload)> Inbound
         {
             get;
@@ -367,16 +369,19 @@ public sealed class SteamPeerTransportHardeningTests
 
         private readonly Dictionary<uint, Queue<byte[]>> _inboundByConnection = [];
 
+        /// <summary>获取已尝试发送消息的连接句柄列表。</summary>
         public List<uint> SentConnections
         {
             get;
         } = [];
 
+        /// <summary>获取已关闭连接及原因记录列表。</summary>
         public List<(uint Connection, int ReasonCode, string DebugReason)> ClosedConnections
         {
             get;
         } = [];
 
+        /// <summary>向指定连接的专属模拟队列入队一条入站报文。</summary>
         public void EnqueueInbound(uint connection, byte[] payload)
         {
             if (!_inboundByConnection.TryGetValue(connection, out var queue))
@@ -388,27 +393,35 @@ public sealed class SteamPeerTransportHardeningTests
             queue.Enqueue(payload);
         }
 
+        /// <inheritdoc />
         public void ConfigureSocketOptions(SteamSocketConfigOptions options)
         {
         }
 
+        /// <inheritdoc />
         public uint CreateListenSocket(int virtualPort) => 1;
 
+        /// <inheritdoc />
         public void CloseListenSocket(uint listenSocketHandle)
         {
         }
 
+        /// <inheritdoc />
         public uint Connect(ulong hostSteamId, int virtualPort) => 2;
 
+        /// <inheritdoc />
         public bool AcceptConnection(uint connectionHandle) => true;
 
+        /// <inheritdoc />
         public void CloseConnection(uint connectionHandle, int reasonCode, string debugReason, bool enableLinger)
         {
             ClosedConnections.Add((connectionHandle, reasonCode, debugReason));
         }
 
+        /// <inheritdoc />
         public bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable) => true;
 
+        /// <inheritdoc />
         public bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? error)
         {
             SentConnections.Add(connection);
@@ -416,10 +429,12 @@ public sealed class SteamPeerTransportHardeningTests
             return true;
         }
 
+        /// <inheritdoc />
         public void FlushMessages(uint connectionHandle)
         {
         }
 
+        /// <inheritdoc />
         public void ReceiveMessages(uint connectionHandle, Action<byte[]> onPayload)
         {
             while (Inbound.Count > 0 && Inbound.Peek().Conn == connectionHandle)
@@ -436,6 +451,7 @@ public sealed class SteamPeerTransportHardeningTests
             }
         }
 
+        /// <inheritdoc />
         public void DrainEvents(Action<SteamSocketEvent> onEvent)
         {
             while (Events.Count > 0)
@@ -444,12 +460,14 @@ public sealed class SteamPeerTransportHardeningTests
             }
         }
 
+        /// <inheritdoc />
         public bool TryGetConnectionDiagnostics(uint connectionHandle, out SteamConnectionDiagnostics diagnostics)
         {
             diagnostics = default;
             return false;
         }
 
+        /// <inheritdoc />
         public void Dispose()
         {
         }

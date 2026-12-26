@@ -28,7 +28,12 @@ public sealed class CoroutineAllocationContractTests
             scheduler.Run(WaitDelay());
         }
 
-        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        // 充分预热以完成分层 JIT 与覆盖率探针初始化，避免冷启动一次性分配干扰稳态门禁。
+        for (var i = 0; i < 16; i++)
+        {
+            scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10; i++)
         {
@@ -54,7 +59,12 @@ public sealed class CoroutineAllocationContractTests
             scheduler.Run(WaitForever(), priority: (CoroutinePriority)(i % 5));
         }
 
-        scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        // 充分预热以完成分层 JIT 与覆盖率探针初始化，避免冷启动一次性分配干扰稳态门禁。
+        for (var i = 0; i < 16; i++)
+        {
+            scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);
+        }
+
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 10; i++)
         {

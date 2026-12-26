@@ -512,9 +512,6 @@ public sealed partial class Store<TState>
         string argumentName,
         string? emptyHistoryMessage)
     {
-        Action<TState>[] listenersSnapshot = [];
-        TState notificationState = default!;
-
         lock (_dispatchGate)
         {
             lock (_lock)
@@ -540,17 +537,18 @@ public sealed partial class Store<TState>
                 }
 
                 _historyIndex = targetIndex;
-                notificationState = _history[targetIndex].State;
-                _state = notificationState;
+                var targetState = _history[targetIndex].State;
+                _state = targetState;
                 _lastStateChangedAt = DateTimeOffset.UtcNow;
-                listenersSnapshot = CaptureListenersOrDeferNotification(notificationState, out notificationState);
+                var listenersSnapshot = CaptureListenersOrDeferNotification(targetState, out var notificationState);
+                if (listenersSnapshot.Length > 0)
+                {
+                    _pendingNotifications.Enqueue((listenersSnapshot, notificationState));
+                }
             }
         }
 
-        if (listenersSnapshot.Length > 0)
-        {
-            NotifyListeners(listenersSnapshot, notificationState);
-        }
+        DrainPendingNotifications();
     }
 
     /// <summary>

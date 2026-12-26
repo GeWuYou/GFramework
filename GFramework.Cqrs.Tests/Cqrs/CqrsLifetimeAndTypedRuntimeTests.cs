@@ -1372,11 +1372,13 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
     /// <summary>Service collection stub simulating sustained concurrent modification during snapshot copy.</summary>
     private sealed class ThrowingCopyServiceCollection : List<ServiceDescriptor>, IServiceCollection
     {
+        /// <summary>Initializes the stub with a single handler descriptor so snapshot copy is exercised.</summary>
         public ThrowingCopyServiceCollection()
         {
             Add(ServiceDescriptor.Singleton<IRequestHandler<CachedRequest, int>, CachedRequestHandler>());
         }
 
+        /// <inheritdoc />
         void ICollection<ServiceDescriptor>.CopyTo(ServiceDescriptor[] array, int arrayIndex)
         {
             throw new InvalidOperationException("Simulated concurrent modification of IServiceCollection.");

@@ -198,15 +198,20 @@ internal sealed class CqrsLifetimeRegistry
     {
         private const int MaxCopyAttempts = 4;
 
+        /// <summary>表示因服务集合持续并发修改而回退的不完整快照（fail-closed）。</summary>
         public static Snapshot Incomplete { get; } = new([], isComplete: false);
 
+        /// <summary>获取该快照是否完整捕获了全部服务描述符。</summary>
         public bool IsComplete { get; } = isComplete;
 
+        /// <summary>判断快照中是否包含指定服务类型的注册摘要。</summary>
         public bool Contains(Type serviceType) => entries.ContainsKey(serviceType);
 
+        /// <summary>尝试获取指定服务类型的注册生命周期摘要。</summary>
         public bool TryGet(Type serviceType, out ServiceLifetimeSummary summary) =>
             entries.TryGetValue(serviceType, out summary);
 
+        /// <summary>从服务集合构建不可变生命周期快照；若并发修改重试耗尽则返回 <see cref="Incomplete" />。</summary>
         public static Snapshot Build(IServiceCollection? services)
         {
             if (services is null)

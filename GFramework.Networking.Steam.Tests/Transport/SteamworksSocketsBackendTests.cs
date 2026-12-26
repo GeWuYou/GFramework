@@ -187,26 +187,34 @@ public sealed class SteamworksSocketsBackendTests
         private readonly Dictionary<int, (byte[]? Payload, int ReportedSize)> _messages = [];
         private int _nextMessageId = 1;
 
+        /// <summary>获取尚未被原生接收调用取出的待处理消息数量。</summary>
         internal int RemainingMessageCount => _pendingIds.Count;
 
+        /// <summary>获取最近一次原生接收调用请求的批次大小。</summary>
         internal int LastRequestedBatchSize
         {
             get; private set;
         }
 
+        /// <summary>获取累计发生的原生套接字调用总次数。</summary>
         internal int TotalNativeCalls
         {
             get; private set;
         }
 
+        /// <summary>获取已完成托管拷贝的消息标识列表。</summary>
         internal List<int> CopiedMessageIds { get; } = [];
 
+        /// <summary>获取已释放的原生消息标识列表。</summary>
         internal List<int> ReleasedMessageIds { get; } = [];
 
+        /// <summary>获取已关闭的连接句柄列表。</summary>
         internal List<uint> ClosedConnections { get; } = [];
 
+        /// <summary>获取已关闭的监听套接字句柄列表。</summary>
         internal List<uint> ClosedListenSockets { get; } = [];
 
+        /// <summary>入队一条包含真实载荷的测试消息并返回其标识。</summary>
         internal int EnqueueMessage(byte[] payload)
         {
             var id = _nextMessageId++;
@@ -215,6 +223,7 @@ public sealed class SteamworksSocketsBackendTests
             return id;
         }
 
+        /// <summary>入队一条仅报告超大字节长度且无托管载荷的测试消息并返回其标识。</summary>
         internal int EnqueueOversizedMessage(int reportedSize)
         {
             var id = _nextMessageId++;
@@ -223,53 +232,62 @@ public sealed class SteamworksSocketsBackendTests
             return id;
         }
 
+        /// <inheritdoc />
         public EResult GetConnectionRealTimeStatus(uint connection, ref SteamNetConnectionRealTimeStatus_t status)
         {
             TotalNativeCalls++;
             return EResult.k_EResultOK;
         }
 
+        /// <inheritdoc />
         public uint CreateListenSocketP2P(int virtualPort, SteamNetworkingConfigValue_t[]? options)
         {
             TotalNativeCalls++;
             return 1u;
         }
 
+        /// <inheritdoc />
         public void CloseListenSocket(uint listenSocket)
         {
             TotalNativeCalls++;
             ClosedListenSockets.Add(listenSocket);
         }
 
+        /// <inheritdoc />
         public uint ConnectP2P(ulong remoteSteamId, int virtualPort, SteamNetworkingConfigValue_t[]? options)
         {
             TotalNativeCalls++;
             return 2u;
         }
 
+        /// <inheritdoc />
         public EResult AcceptConnection(uint connection)
         {
             TotalNativeCalls++;
             return EResult.k_EResultOK;
         }
 
+        /// <inheritdoc />
         public void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)
         {
             TotalNativeCalls++;
             ClosedConnections.Add(connection);
         }
 
+        /// <inheritdoc />
         public EResult SendMessageToConnection(uint connection, IntPtr data, uint size, int sendFlags)
         {
             TotalNativeCalls++;
             return EResult.k_EResultOK;
         }
 
+        /// <inheritdoc />
         public void FlushMessagesOnConnection(uint connection)
         {
             TotalNativeCalls++;
         }
 
+        /// <inheritdoc />
         public int ReceiveMessagesOnConnection(uint connection, IntPtr[] buffer, int maxMessages)
         {
             TotalNativeCalls++;
@@ -283,6 +301,7 @@ public sealed class SteamworksSocketsBackendTests
             return count;
         }
 
+        /// <inheritdoc />
         public bool TryReadMessageMetadata(IntPtr messagePtr, out IntPtr payloadPtr, out int payloadSize)
         {
             var id = messagePtr.ToInt32();
@@ -298,6 +317,7 @@ public sealed class SteamworksSocketsBackendTests
             return true;
         }
 
+        /// <inheritdoc />
         public void CopyPayload(IntPtr payloadPtr, byte[] destination, int length)
         {
             var id = payloadPtr.ToInt32();
@@ -306,6 +326,7 @@ public sealed class SteamworksSocketsBackendTests
             Buffer.BlockCopy(payload, 0, destination, 0, length);
         }
 
+        /// <inheritdoc />
         public void ReleaseMessage(IntPtr messagePtr)
         {
             ReleasedMessageIds.Add(messagePtr.ToInt32());

@@ -216,18 +216,126 @@ public sealed class RuntimePerformanceMonitorHardeningTests
         }
     }
 
+    /// <summary>
+    ///     验证多个监控器共享同一线程栈时按各自帧归属独立维护活跃栈强引用：
+    ///     监控器 A 先于监控器 B 关闭后应立即释放强引用，且线程退出后两者均不残留泄漏。
+    /// </summary>
+    [Test]
+    [NonParallelizable]
+    public void ActiveThreadStacks_WhenMultipleMonitorsShareThread_ShouldReleasePerMonitorOwnership()
+    {
+        var options = new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            StartupWarmupFrames = 0,
+        };
+        var monitorA = new RuntimePerformanceMonitor(options);
+        var monitorB = new RuntimePerformanceMonitor(options);
+        var activeField = typeof(RuntimePerformanceMonitor).GetField(
+            "_activeThreadStacks",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var activeA = activeField.GetValue(monitorA)!;
+        var activeB = activeField.GetValue(monitorB)!;
+        var countProperty = activeField.FieldType.GetProperty("Count")!;
+        int ReadCount(object set) => (int)countProperty.GetValue(set)!;
+
+        var countsAfterAClosed = (A: -1, B: -1);
+        var worker = new Thread(() =>
+        {
+            var tokenA = monitorA.BeginScope("scope.a");
+            var tokenB = monitorB.BeginScope("scope.b");
+            tokenA.Dispose();
+            countsAfterAClosed = (ReadCount(activeA), ReadCount(activeB));
+            tokenB.Dispose();
+        });
+        worker.Start();
+        worker.Join();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(countsAfterAClosed.A, Is.EqualTo(0));
+            Assert.That(countsAfterAClosed.B, Is.EqualTo(1));
+            Assert.That(ReadCount(activeA), Is.EqualTo(0));
+            Assert.That(ReadCount(activeB), Is.EqualTo(0));
+        });
+    }
+
+    /// <summary>
+    ///     验证本地作用域结束与跨线程作用域释放并发执行时严格遵循统一锁顺序，不发生死锁。
+    /// </summary>
+    [Test]
+    public async Task EndScope_ConcurrentLocalAndCrossThreadDispose_ShouldNotDeadlock()
+    {
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            StartupWarmupFrames = 0,
+        });
+
+        var stressTask = RunConcurrentLocalAndCrossThreadDisposeAsync(monitor);
+        await stressTask.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+    }
+
+    private static async Task RunConcurrentLocalAndCrossThreadDisposeAsync(RuntimePerformanceMonitor monitor)
+    {
+        var pendingCrossThread = new System.Collections.Concurrent.ConcurrentQueue<PerformanceScopeToken>();
+        var producersCompleted = 0;
+
+        var disposer = Task.Run(() =>
+        {
+            while (Volatile.Read(ref producersCompleted) == 0 || !pendingCrossThread.IsEmpty)
+            {
+                if (pendingCrossThread.TryDequeue(out var token))
+                {
+                    token.Dispose();
+                }
+                else
+                {
+                    Thread.Yield();
+                }
+            }
+        });
+
+        var producers = new Task[4];
+        for (var p = 0; p < producers.Length; p++)
+        {
+            producers[p] = Task.Run(() =>
+            {
+                for (var i = 0; i < 200; i++)
+                {
+                    var remote = monitor.BeginScope("remote.scope");
+                    using (monitor.BeginScope("local.scope"))
+                    {
+                        pendingCrossThread.Enqueue(remote);
+                    }
+                }
+            });
+        }
+
+        await Task.WhenAll(producers).ConfigureAwait(false);
+        Volatile.Write(ref producersCompleted, 1);
+        await disposer.ConfigureAwait(false);
+    }
+
     private sealed class ThrowOnceWarningLogger : ILogger
     {
+        /// <summary>获取已记录的 Warning 日志调用次数。</summary>
         public int WarningCalls
         {
             get;
             private set;
         }
 
+        /// <inheritdoc />
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
+        /// <inheritdoc />
         public bool IsEnabled(LogLevel logLevel) => true;
 
+        /// <inheritdoc />
         public void Log<TState>(
             LogLevel logLevel,
             EventId eventId,

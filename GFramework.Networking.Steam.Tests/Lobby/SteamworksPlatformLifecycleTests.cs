@@ -208,16 +208,19 @@ public sealed class SteamworksPlatformLifecycleTests
 
     private sealed class ThreadRecordingDisposable : IDisposable
     {
+        /// <summary>获取 <see cref="Dispose" /> 被调用的次数。</summary>
         internal int DisposeCount
         {
             get; private set;
         }
 
+        /// <summary>获取最近一次执行 <see cref="Dispose" /> 的托管线程 ID。</summary>
         internal int DisposedThreadId
         {
             get; private set;
         }
 
+        /// <inheritdoc />
         public void Dispose()
         {
             DisposeCount++;
@@ -229,56 +232,66 @@ public sealed class SteamworksPlatformLifecycleTests
     {
         private readonly List<string> _timeline = timeline;
 
+        /// <inheritdoc />
         public EResult GetConnectionRealTimeStatus(uint connection, ref SteamNetConnectionRealTimeStatus_t status)
         {
             _timeline.Add($"status:{connection}");
             return EResult.k_EResultOK;
         }
 
+        /// <inheritdoc />
         public uint CreateListenSocketP2P(int virtualPort, SteamNetworkingConfigValue_t[]? options)
         {
             _timeline.Add("create_listen");
             return 1u;
         }
 
+        /// <inheritdoc />
         public void CloseListenSocket(uint listenSocket)
         {
             _timeline.Add($"close_listen:{listenSocket}");
         }
 
+        /// <inheritdoc />
         public uint ConnectP2P(ulong remoteSteamId, int virtualPort, SteamNetworkingConfigValue_t[]? options)
         {
             _timeline.Add("connect");
             return 2u;
         }
 
+        /// <inheritdoc />
         public EResult AcceptConnection(uint connection)
         {
             _timeline.Add($"accept:{connection}");
             return EResult.k_EResultOK;
         }
 
+        /// <inheritdoc />
         public void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)
         {
             _timeline.Add($"close_connection:{connection}");
         }
 
+        /// <inheritdoc />
         public EResult SendMessageToConnection(uint connection, IntPtr data, uint size, int sendFlags)
         {
             _timeline.Add($"send:{connection}");
             return EResult.k_EResultOK;
         }
 
+        /// <inheritdoc />
         public void FlushMessagesOnConnection(uint connection)
         {
             _timeline.Add($"flush:{connection}");
         }
 
+        /// <inheritdoc />
         public int ReceiveMessagesOnConnection(uint connection, IntPtr[] buffer, int maxMessages)
         {
             return 0;
         }
 
+        /// <inheritdoc />
         public bool TryReadMessageMetadata(IntPtr messagePtr, out IntPtr payloadPtr, out int payloadSize)
         {
             payloadPtr = IntPtr.Zero;
@@ -286,10 +299,12 @@ public sealed class SteamworksPlatformLifecycleTests
             return false;
         }
 
+        /// <inheritdoc />
         public void CopyPayload(IntPtr payloadPtr, byte[] destination, int length)
         {
         }
 
+        /// <inheritdoc />
         public void ReleaseMessage(IntPtr messagePtr)
         {
         }

@@ -877,6 +877,45 @@ public class StoreTests
     }
 
     /// <summary>
+    ///     验证监听器在回调中先派发新动作再调用 <see cref="Store{TState}.Undo" /> 时，
+    ///     撤销通知也经由统一通知队列按提交顺序派发，确保所有订阅者最终停留在撤销后的状态。
+    /// </summary>
+    [Test]
+    public void Undo_TriggeredInsideListenerAfterNestedDispatch_ShouldDeliverNotificationsInCommitOrder()
+    {
+        var store = (Store<CounterState>)Store<CounterState>
+            .CreateBuilder()
+            .WithHistoryCapacity(8)
+            .AddReducer<IncrementAction>((state, action) => state with { Count = state.Count + action.Amount })
+            .Build(new CounterState(0, "Player"));
+
+        var firstObserved = new List<int>();
+        var secondObserved = new List<int>();
+        var triggered = false;
+
+        using var sub1 = store.Subscribe(state =>
+        {
+            firstObserved.Add(state.Count);
+            if (!triggered && state.Count == 1)
+            {
+                triggered = true;
+                store.Dispatch(new IncrementAction(1));
+                store.Undo();
+            }
+        });
+        using var sub2 = store.Subscribe(state => secondObserved.Add(state.Count));
+
+        store.Dispatch(new IncrementAction(1));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.State.Count, Is.EqualTo(1));
+            Assert.That(firstObserved, Is.EqualTo([1, 2, 1]));
+            Assert.That(secondObserved, Is.EqualTo([1, 2, 1]));
+        });
+    }
+
+    /// <summary>
     ///     创建一个带有基础 reducer 的测试 Store。
     /// </summary>
     /// <param name="initialState">可选初始状态。</param>
