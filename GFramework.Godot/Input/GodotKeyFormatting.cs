@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+
 namespace GFramework.Godot.Input;
 
 /// <summary>
@@ -39,6 +41,80 @@ public static class GodotKeyFormatting
     }
 
     /// <summary>
+    ///     将键码与修饰键掩码组合格式化为快捷键展示文本（如 <c>"Ctrl+Shift+S"</c>）。
+    /// </summary>
+    /// <param name="key">主逻辑键码。</param>
+    /// <param name="modifiers">修饰键掩码。</param>
+    /// <param name="unboundText">未绑定占位文本。</param>
+    /// <returns>格式化后的组合键标签。</returns>
+    public static string FormatKeyCombo(Key key, KeyModifierMask modifiers, string unboundText = "")
+    {
+        return FormatKeyCombo(key, modifiers, unboundText, static k => OS.GetKeycodeString(k));
+    }
+
+    /// <summary>使用可替换原生键名解析器格式化组合键标签（便于无原生宿主单元测试）。</summary>
+    /// <param name="key">主逻辑键码。</param>
+    /// <param name="modifiers">修饰键掩码。</param>
+    /// <param name="unboundText">未绑定占位文本。</param>
+    /// <param name="nativeNameResolver">原生键名解析委托。</param>
+    /// <returns>格式化后的组合键标签。</returns>
+    internal static string FormatKeyCombo(
+        Key key,
+        KeyModifierMask modifiers,
+        string unboundText,
+        Func<Key, string> nativeNameResolver)
+    {
+        var baseLabel = FormatKey(key, unboundText, nativeNameResolver);
+        if (key == Key.None || modifiers == (KeyModifierMask)0)
+        {
+            return baseLabel;
+        }
+
+        var parts = new List<string>(5);
+        if (modifiers.HasFlag(KeyModifierMask.MaskCtrl))
+        {
+            parts.Add("Ctrl");
+        }
+
+        if (modifiers.HasFlag(KeyModifierMask.MaskAlt))
+        {
+            parts.Add("Alt");
+        }
+
+        if (modifiers.HasFlag(KeyModifierMask.MaskShift))
+        {
+            parts.Add("Shift");
+        }
+
+        if (modifiers.HasFlag(KeyModifierMask.MaskMeta))
+        {
+            parts.Add("Meta");
+        }
+
+        parts.Add(baseLabel);
+        return string.Join('+', parts);
+    }
+
+    /// <summary>将 Godot 鼠标按键枚举格式化为紧凑提示标签（如 <c>LMB</c>、<c>RMB</c>、<c>MMB</c>）。</summary>
+    /// <param name="button">Godot 鼠标按键枚举。</param>
+    /// <param name="unboundText">未知或无按键时的占位文本。</param>
+    /// <returns>鼠标按键标签。</returns>
+    public static string FormatMouseButton(MouseButton button, string unboundText = "") => button switch
+    {
+        MouseButton.None => unboundText,
+        MouseButton.Left => "LMB",
+        MouseButton.Right => "RMB",
+        MouseButton.Middle => "MMB",
+        MouseButton.WheelUp => "Wheel Up",
+        MouseButton.WheelDown => "Wheel Down",
+        MouseButton.WheelLeft => "Wheel Left",
+        MouseButton.WheelRight => "Wheel Right",
+        MouseButton.Xbutton1 => "MB4",
+        MouseButton.Xbutton2 => "MB5",
+        _ => button.ToString(),
+    };
+
+    /// <summary>
     ///     使用可替换的键名解析委托格式化逻辑键码（供无原生宿主环境的单元测试复用）。
     /// </summary>
     /// <param name="key">Godot 逻辑键码。</param>
@@ -52,32 +128,7 @@ public static class GodotKeyFormatting
             return unboundText;
         }
 
-        var special = key switch
-        {
-            Key.Escape => "Esc",
-            Key.Space => "Space",
-            Key.Tab => "Tab",
-            Key.Enter or Key.KpEnter => "Enter",
-            Key.Backspace => "Backspace",
-            Key.Up => "↑",
-            Key.Down => "↓",
-            Key.Left => "←",
-            Key.Right => "→",
-            Key.Shift => "Shift",
-            Key.Ctrl => "Ctrl",
-            Key.Alt => "Alt",
-            Key.Bracketleft => "[",
-            Key.Bracketright => "]",
-            Key.Minus => "-",
-            Key.Equal => "=",
-            Key.Comma => ",",
-            Key.Period => ".",
-            Key.Slash => "/",
-            Key.Backslash => "\\",
-            Key.Quoteleft => "`",
-            _ => null,
-        };
-
+        var special = TryFormatSpecialKey(key);
         if (special is not null)
         {
             return special;
@@ -93,7 +144,7 @@ public static class GodotKeyFormatting
             return ((char)key).ToString();
         }
 
-        if (key is >= Key.F1 and <= Key.F12)
+        if (key is >= Key.F1 and <= Key.F24)
         {
             return key.ToString();
         }
@@ -101,4 +152,39 @@ public static class GodotKeyFormatting
         var resolved = nativeNameResolver(key);
         return !string.IsNullOrEmpty(resolved) ? resolved : key.ToString();
     }
+
+    private static string? TryFormatSpecialKey(Key key) => key switch
+    {
+        Key.Escape => "Esc",
+        Key.Space => "Space",
+        Key.Tab => "Tab",
+        Key.Enter or Key.KpEnter => "Enter",
+        Key.Backspace => "Backspace",
+        Key.Delete => "Del",
+        Key.Insert => "Ins",
+        Key.Home => "Home",
+        Key.End => "End",
+        Key.Pageup => "PgUp",
+        Key.Pagedown => "PgDn",
+        Key.Up => "↑",
+        Key.Down => "↓",
+        Key.Left => "←",
+        Key.Right => "→",
+        Key.Shift => "Shift",
+        Key.Ctrl => "Ctrl",
+        Key.Alt => "Alt",
+        Key.Bracketleft => "[",
+        Key.Bracketright => "]",
+        Key.Semicolon => ";",
+        Key.Apostrophe => "'",
+        Key.Minus => "-",
+        Key.Equal => "=",
+        Key.Comma => ",",
+        Key.Period => ".",
+        Key.Slash => "/",
+        Key.Backslash => "\\",
+        Key.Quoteleft => "`",
+        >= Key.Kp0 and <= Key.Kp9 => string.Create(CultureInfo.InvariantCulture, $"Num {(int)(key - Key.Kp0)}"),
+        _ => null,
+    };
 }

@@ -73,6 +73,33 @@ public partial class GodotTopDownCamera2D : Camera2D
         return Math.Clamp(opt.DefaultMinZoom * MathF.Sqrt(refExtent / extent), opt.AbsoluteMinZoom, opt.DefaultMinZoom);
     }
 
+    /// <summary>
+    ///     计算以屏幕光标为锚点从 <paramref name="oldZoom" /> 缩放到 <paramref name="newZoom" /> 后的新相机中心世界坐标，
+    ///     使光标指向的世界点在缩放前后保持同一屏幕位置（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="cameraPosition">缩放前相机世界坐标。</param>
+    /// <param name="viewportSize">视口像素尺寸。</param>
+    /// <param name="cursorScreenPosition">光标在视口中的像素坐标。</param>
+    /// <param name="oldZoom">缩放前缩放倍率（正数）。</param>
+    /// <param name="newZoom">缩放后缩放倍率（正数）。</param>
+    /// <returns>保持光标世界锚点不变的新相机世界坐标。</returns>
+    public static Vector2 ComputeCursorAnchoredZoomPosition(
+        Vector2 cameraPosition,
+        Vector2 viewportSize,
+        Vector2 cursorScreenPosition,
+        float oldZoom,
+        float newZoom)
+    {
+        if (!float.IsFinite(oldZoom) || !float.IsFinite(newZoom) || oldZoom <= 0.0001f || newZoom <= 0.0001f)
+        {
+            return cameraPosition;
+        }
+
+        var cursorOffsetFromCenter = cursorScreenPosition - (viewportSize * 0.5f);
+        var worldUnderCursor = cameraPosition + (cursorOffsetFromCenter / oldZoom);
+        return worldUnderCursor - (cursorOffsetFromCenter / newZoom);
+    }
+
     /// <summary>将世界坐标夹取到含留白的世界边界内（纯托管静态方法，便于单元测试）。</summary>
     /// <param name="position">目标世界坐标。</param>
     /// <param name="worldBounds">世界边界矩形。</param>
@@ -397,30 +424,41 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Input state.")]
-    private static Vector2 ReadArrowPanDirection()
+    private Vector2 ReadArrowPanDirection()
     {
         var dir = Vector2.Zero;
-        if (global::Godot.Input.IsKeyPressed(Key.Up))
+        if (IsPanInputPressed(_options.PanUpAction, Key.Up))
         {
             dir.Y -= 1f;
         }
 
-        if (global::Godot.Input.IsKeyPressed(Key.Down))
+        if (IsPanInputPressed(_options.PanDownAction, Key.Down))
         {
             dir.Y += 1f;
         }
 
-        if (global::Godot.Input.IsKeyPressed(Key.Left))
+        if (IsPanInputPressed(_options.PanLeftAction, Key.Left))
         {
             dir.X -= 1f;
         }
 
-        if (global::Godot.Input.IsKeyPressed(Key.Right))
+        if (IsPanInputPressed(_options.PanRightAction, Key.Right))
         {
             dir.X += 1f;
         }
 
         return dir;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot Input state.")]
+    private static bool IsPanInputPressed(string? actionName, Key fallbackKey)
+    {
+        if (!string.IsNullOrWhiteSpace(actionName) && InputMap.HasAction(actionName))
+        {
+            return global::Godot.Input.IsActionPressed(actionName);
+        }
+
+        return global::Godot.Input.IsKeyPressed(fallbackKey);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Window and Viewport state.")]
@@ -472,12 +510,30 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
         else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
         {
-            AdjustZoom(_options.ZoomStep * _zoomSpeedScale);
+            if (!ShouldIgnoreWheelInput())
+            {
+                AdjustZoom(_options.ZoomStep * _zoomSpeedScale, mb.Position);
+            }
         }
         else if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
         {
-            AdjustZoom(-_options.ZoomStep * _zoomSpeedScale);
+            if (!ShouldIgnoreWheelInput())
+            {
+                AdjustZoom(-_options.ZoomStep * _zoomSpeedScale, mb.Position);
+            }
         }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Queries live Godot Viewport GUI hover state.")]
+    private bool ShouldIgnoreWheelInput()
+    {
+        if (!_options.IgnoreWheelOverGui)
+        {
+            return false;
+        }
+
+        var hovered = GetViewport()?.GuiGetHoveredControl();
+        return hovered is not null && hovered.MouseFilter != Control.MouseFilterEnum.Ignore;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Handles live Godot mouse motion events.")]
@@ -500,10 +556,17 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Zoom.")]
-    private void AdjustZoom(float delta)
+    private void AdjustZoom(float delta, Vector2 cursorScreenPosition)
     {
-        var scaled = delta * Math.Clamp(Zoom.X, 0.40f, 1.20f);
-        var next = Math.Clamp(Zoom.X + scaled, _minZoom, _options.MaxZoom);
+        var oldZoom = Zoom.X;
+        var scaled = delta * Math.Clamp(oldZoom, 0.40f, 1.20f);
+        var next = Math.Clamp(oldZoom + scaled, _minZoom, _options.MaxZoom);
+        if (_options.ZoomTowardCursor && MathF.Abs(next - oldZoom) > 0.0001f)
+        {
+            CancelSmoothPan();
+            Position = ComputeCursorAnchoredZoomPosition(Position, GetViewportRect().Size, cursorScreenPosition, oldZoom, next);
+        }
+
         Zoom = new Vector2(next, next);
         ClampToBounds();
     }

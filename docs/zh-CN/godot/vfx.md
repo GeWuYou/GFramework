@@ -3,7 +3,7 @@ title: "Godot 视觉特效、打击感编排与着色器"
 description: "使用独立可选包 GeWuYou.GFramework.Godot.Vfx 接入精灵图集清单、动作节拍编排、靶桩沙盒、局部顿帧、平方创伤震屏、预算化特效池、零 SDK 分层网格立绘、gl_compatibility 着色器与工作台 A/B 快照。"
 packages: ["GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "VfxBudgetPool", "GodotVfxService", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
+key_apis: ["SpriteSheetManifestParser", "SpriteFramesBuilder", "PixelRegionAnimator", "ActChoreography", "ActTimelinePlayer", "ActTargetDummyState", "HitstopController", "CameraTraumaController", "CombatFeelCoordinator", "VfxBudgetPool", "GodotVfxService", "GodotBurstVfxInstance", "GodotMultiMesh2DBuffer", "FloatingNumberAggregator", "GodotWorldTextOverlay", "GodotVisualShaders", "PortraitRigParser", "LayeredMeshDeformer", "GodotLayeredPortrait2D", "VisualWorkbenchSnapshots"]
 difficulty: "intermediate"
 ---
 
@@ -11,9 +11,9 @@ difficulty: "intermediate"
 
 `GeWuYou.GFramework.Godot.Vfx` 是面向 **Godot 4.8 .NET（`net10.0`）** 的独立可选扩展包。它将确定性的特效预算调度、图集与立绘清单解析、网格形变校验、局部顿帧、镜头创伤震动与工作台参数快照保持为纯托管 C# 内核，同时提供薄 Godot 节点与 `gl_compatibility` 着色器适配器：
 
-- **精灵图集清单与切片（`GFramework.Godot.Vfx.Sprites`）**：通过 `SpriteSheetManifestParser.Parse` 校验并解析 schema v1 JSON 图集清单，通过 `SpriteFramesBuilder.Build` 以零像素拷贝的 `AtlasTexture` 构建 `SpriteFrames`。
-- **动作编排、打击感与靶桩沙盒（`GFramework.Godot.Vfx.Choreography`）**：通过 `ActChoreography` 配置前摇/后摇时长（`WindupSeconds`、`RecoverySeconds`）并调用 `GetTimingSummary()` 获取 `ActTimingSummary`；使用 `ActTimelinePlayer` 统一驱动特效/音效/顿帧/震屏节拍；借助 `ActTargetDummyState` 模拟靶桩受击摆动、击退与闪白；`HitstopController` 实现不修改全局 `Engine.TimeScale` 的受击顿帧，`CameraTraumaController` 以确定性平方创伤曲线（`shake = trauma^2`）输出镜头偏移并兼容减少动态模式。
-- **预算化特效对象池（`GFramework.Godot.Vfx.Pooling`）**：通过 `VfxBudgetPool` 与 `GodotVfxService` 约束全局与同类特效并发数、随拥挤度动态拉长冷却并执行优先级抢占。
+- **精灵图集清单、区域帧动画与多实例批处理（`GFramework.Godot.Vfx.Sprites`、`GFramework.Godot.Vfx.Rendering`）**：通过 `SpriteSheetManifestParser.Parse` 校验并解析 schema v1 JSON 图集清单，通过 `SpriteFramesBuilder.Build` 以零像素拷贝的 `AtlasTexture` 构建 `SpriteFrames`；`PixelRegionAnimator` 驱动循环/往返/单次图集区域帧并支持脏标记消费与图像增量回写；`GodotMultiMesh2DBuffer` 提供自动倍增容量与零分配批量写入的 2D 多实例缓冲。
+- **动作编排、统一打击感与世界飘字（`GFramework.Godot.Vfx.Choreography`、`GFramework.Godot.Vfx.Text`）**：通过 `ActChoreography` 配置前摇/后摇时长（`WindupSeconds`、`RecoverySeconds`）并调用 `GetTimingSummary()` 获取 `ActTimingSummary`；使用 `ActTimelinePlayer` 统一驱动特效/音效/顿帧/震屏节拍；借助 `ActTargetDummyState` 模拟靶桩受击摆动、击退与闪白；`HitstopController` 实现不修改全局 `Engine.TimeScale` 的受击顿帧，`CameraTraumaController` 以确定性平方创伤曲线（`shake = trauma^2`）输出镜头偏移并兼容减少动态模式；`CombatFeelCoordinator`（返回 `CombatFeelFrameResult`）将顿帧、震屏缩放、减少动态与反馈密度收敛为单入口帧步进；`FloatingNumberAggregator`（`FloatingTextEntry`）与 `GodotWorldTextOverlay` 提供短时间窗数值合并与世界空间飘字渲染。
+- **预算化特效对象池（`GFramework.Godot.Vfx.Pooling`）**：通过 `VfxBudgetPool` 与 `GodotVfxService` 约束全局与同类特效并发数、随拥挤度动态拉长冷却并执行优先级抢占，内置 `GodotBurstVfxInstance` 自动管理子级 `GpuParticles2D`/`CpuParticles2D` 的一次性重放与强度缩放。
 - **内置 `gl_compatibility` 着色器（`GFramework.Godot.Vfx.Shaders`）**：通过 `GodotVisualShaders` 快速创建 GPU 阵营/环境染色 + 轮廓边缘光 + 受击闪白、双层 `blend_add` 自发光、三通道遮罩调色板替换、阶梯 2D 法线金属高光（含 `clay_mode` 灰模体积调试开关）、1D 调色板重映射 + 加法自发光双通道像素/程序化特效以及分层立绘扫光高光材质。
 - **零 SDK 分层网格立绘（`GFramework.Godot.Vfx.Portraits`）**：通过 `PortraitRigParser.Parse` 解析 schema v1 分层立绘清单，使用 `LayeredMeshDeformer` 进行纯托管网格细分、形变与拓扑完整性审计，并通过 `GodotLayeredPortrait2D`（`Control`）在场景中渲染与推进动画。
 - **视效工作台快照（`GFramework.Godot.Vfx.Preview`）**：使用 `VisualWorkbenchSnapshots` 管理工作台参数默认值、A/B 对比槽位、重置操作与差异行导出。

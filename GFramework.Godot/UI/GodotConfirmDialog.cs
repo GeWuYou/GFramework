@@ -13,28 +13,54 @@ namespace GFramework.Godot.UI;
 public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGodotUiInitialFocus
 {
     private readonly ConfirmDialogArgs _args;
-    private readonly UiDialogContext<bool> _context;
+    private readonly UiDialogContext<bool>? _boolContext;
+    private readonly UiDialogContext<ConfirmDialogChoice>? _choiceContext;
     private readonly GodotConfirmDialogOptions _options;
     private PanelContainer? _panel;
     private Label? _messageLabel;
     private Button? _confirmButton;
+    private Button? _secondaryButton;
     private Button? _cancelButton;
     private bool _completed;
     private bool _submitting;
 
     /// <summary>
-    ///     使用打开参数、对话框完成上下文与可选样式选项初始化确认对话框。
+    ///     使用打开参数、布尔结果上下文与可选样式选项初始化双态确认对话框。
     /// </summary>
     /// <param name="args">对话框文案与语义参数。</param>
-    /// <param name="context">UI 服务提供的类型化结果提交上下文。</param>
+    /// <param name="context">UI 服务提供的布尔结果提交上下文。</param>
     /// <param name="options">可选外观与尺寸配置。</param>
     public GodotConfirmDialog(
         ConfirmDialogArgs args,
         UiDialogContext<bool> context,
         GodotConfirmDialogOptions? options = null)
+        : this(args, boolContext: context ?? throw new ArgumentNullException(nameof(context)), choiceContext: null, options)
+    {
+    }
+
+    /// <summary>
+    ///     使用打开参数、三态选择上下文与可选样式选项初始化三态确认对话框（支持确认 / 次级操作 / 取消）。
+    /// </summary>
+    /// <param name="args">对话框文案与语义参数。</param>
+    /// <param name="context">UI 服务提供的三态选择结果提交上下文。</param>
+    /// <param name="options">可选外观与尺寸配置。</param>
+    public GodotConfirmDialog(
+        ConfirmDialogArgs args,
+        UiDialogContext<ConfirmDialogChoice> context,
+        GodotConfirmDialogOptions? options = null)
+        : this(args, boolContext: null, choiceContext: context ?? throw new ArgumentNullException(nameof(context)), options)
+    {
+    }
+
+    private GodotConfirmDialog(
+        ConfirmDialogArgs args,
+        UiDialogContext<bool>? boolContext,
+        UiDialogContext<ConfirmDialogChoice>? choiceContext,
+        GodotConfirmDialogOptions? options)
     {
         _args = args ?? throw new ArgumentNullException(nameof(args));
-        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _boolContext = boolContext;
+        _choiceContext = choiceContext;
         _options = options ?? new GodotConfirmDialogOptions();
         Name = "GodotConfirmDialog";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -67,13 +93,13 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
     {
         if (action == UiInputAction.Cancel)
         {
-            await CompleteAsync(accepted: false, cancellationToken).ConfigureAwait(true);
+            await CompleteChoiceAsync(ConfirmDialogChoice.Cancelled, cancellationToken).ConfigureAwait(true);
             return true;
         }
 
         if (action == UiInputAction.Confirm && !_args.IsDestructive)
         {
-            await CompleteAsync(accepted: true, cancellationToken).ConfigureAwait(true);
+            await CompleteChoiceAsync(ConfirmDialogChoice.Confirmed, cancellationToken).ConfigureAwait(true);
             return true;
         }
 
@@ -183,18 +209,32 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         };
         row.AddThemeConstantOverride("separation", 10);
 
-        cancelButton = CreateActionButton(_args.CancelText, "CancelButton", _options.CancelButtonThemeTypeVariation, accepted: false);
+        cancelButton = CreateActionButton(_args.CancelText, "CancelButton", _options.CancelButtonThemeTypeVariation, ConfirmDialogChoice.Cancelled);
+        if (!string.IsNullOrWhiteSpace(_args.SecondaryText))
+        {
+            _secondaryButton = CreateActionButton(
+                _args.SecondaryText,
+                "SecondaryButton",
+                _options.SecondaryButtonThemeTypeVariation,
+                ConfirmDialogChoice.Secondary);
+        }
+
         var confirmVariation = _args.IsDestructive
             ? _options.DestructiveButtonThemeTypeVariation ?? _options.ConfirmButtonThemeTypeVariation
             : _options.ConfirmButtonThemeTypeVariation;
-        confirmButton = CreateActionButton(_args.ConfirmText, "ConfirmButton", confirmVariation, accepted: true);
+        confirmButton = CreateActionButton(_args.ConfirmText, "ConfirmButton", confirmVariation, ConfirmDialogChoice.Confirmed);
 
         row.AddChild(cancelButton);
+        if (_secondaryButton is not null)
+        {
+            row.AddChild(_secondaryButton);
+        }
+
         row.AddChild(confirmButton);
         return row;
     }
 
-    private Button CreateActionButton(string text, string name, string? themeVariation, bool accepted)
+    private Button CreateActionButton(string text, string name, string? themeVariation, ConfirmDialogChoice choice)
     {
         var button = new Button
         {
@@ -207,15 +247,15 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             button.ThemeTypeVariation = themeVariation;
         }
 
-        button.Pressed += () => _ = CompleteFromButtonAsync(accepted);
+        button.Pressed += () => _ = CompleteFromButtonAsync(choice);
         return button;
     }
 
-    private async Task CompleteFromButtonAsync(bool accepted)
+    private async Task CompleteFromButtonAsync(ConfirmDialogChoice choice)
     {
         try
         {
-            await CompleteAsync(accepted, CancellationToken.None).ConfigureAwait(true);
+            await CompleteChoiceAsync(choice, CancellationToken.None).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -227,7 +267,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         }
     }
 
-    private async Task CompleteAsync(bool accepted, CancellationToken cancellationToken)
+    private async Task CompleteChoiceAsync(ConfirmDialogChoice choice, CancellationToken cancellationToken)
     {
         if (_completed || _submitting)
         {
@@ -237,9 +277,20 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         _submitting = true;
         try
         {
-            var result = accepted
-                ? await _context.CompleteAsync(result: true, cancellationToken).ConfigureAwait(true)
-                : await _context.CloseAsync(cancellationToken).ConfigureAwait(true);
+            UiOperationResult result;
+            if (_choiceContext is not null)
+            {
+                result = choice == ConfirmDialogChoice.Cancelled
+                    ? await _choiceContext.CloseAsync(cancellationToken).ConfigureAwait(true)
+                    : await _choiceContext.CompleteAsync(choice, cancellationToken).ConfigureAwait(true);
+            }
+            else
+            {
+                result = choice == ConfirmDialogChoice.Confirmed
+                    ? await _boolContext!.CompleteAsync(result: true, cancellationToken).ConfigureAwait(true)
+                    : await _boolContext!.CloseAsync(cancellationToken).ConfigureAwait(true);
+            }
+
             if (result.Status == UiOperationStatus.Applied)
             {
                 _completed = true;

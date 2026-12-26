@@ -201,6 +201,50 @@ public static class UiReadabilityAnalyzer
         return Math.Round((covered * 100.0) / total, 2, MidpointRounding.ToEven);
     }
 
+    /// <summary>判定 HUD 占屏百分比是否超过可选上限阈值。</summary>
+    /// <param name="coveragePercent">实际 HUD 占屏百分比。</param>
+    /// <param name="maxCoveragePercent">可选阈值上限。</param>
+    /// <returns>超过上限时返回 <see langword="true" />。</returns>
+    public static bool IsHudCoverageExceeded(double coveragePercent, double? maxCoveragePercent) =>
+        maxCoveragePercent is { } limit && double.IsFinite(limit) && limit > 0.0 && coveragePercent > limit;
+
+    /// <summary>判定文本控件有效字号是否低于可选最小可读字号下限。</summary>
+    /// <param name="effectiveFontSizePx">实际有效字号（像素）。</param>
+    /// <param name="minFontSizePx">可选最小字号下限。</param>
+    /// <returns>低于下限时返回 <see langword="true" />。</returns>
+    public static bool IsFontSizeTooSmall(int effectiveFontSizePx, int? minFontSizePx) =>
+        minFontSizePx is { } min && min > 0 && effectiveFontSizePx > 0 && effectiveFontSizePx < min;
+
+    /// <summary>判定未自动换行的单行文本是否超过可选最大行长上限。</summary>
+    /// <param name="text">文本内容。</param>
+    /// <param name="maxLineLengthChars">可选最大字符长度。</param>
+    /// <returns>任一行超过上限时返回 <see langword="true" />。</returns>
+    public static bool IsLineLengthExceeded(string? text, int? maxLineLengthChars)
+    {
+        if (string.IsNullOrEmpty(text) || maxLineLengthChars is not { } maxLen || maxLen <= 0)
+        {
+            return false;
+        }
+
+        var current = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] is '\r' or '\n')
+            {
+                current = 0;
+                continue;
+            }
+
+            current++;
+            if (current > maxLen)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static double LinearizeChannel(float channel)
     {
         var c = Math.Clamp((double)channel, 0.0, 1.0);

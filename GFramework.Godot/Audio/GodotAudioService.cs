@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using GFramework.Game.Abstractions.Audio;
 
 namespace GFramework.Godot.Audio;
@@ -23,6 +24,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     private readonly Dictionary<string, AudioStream> _bgmBank = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AudioStream> _ambientBank = new(StringComparer.Ordinal);
     private readonly AudioCueCatalog _catalog = new();
+    private readonly AudioPlaybackTelemetry _telemetry = new();
+    private readonly List<VoiceFadeEntry> _activeVoiceFades = [];
     private GodotAudioServiceOptions _options = options ?? throw new ArgumentNullException(nameof(options));
     private const string Spatial2DVoiceGroupName = "spatial2d";
     private AudioStreamPlayer[] _sfxPool = [];
@@ -69,6 +72,11 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         get;
         private set;
     }
+
+    /// <summary>
+    ///     获取音效播放遥测计数器（准入/拒绝次数、按组统计与峰值并发声道数）。
+    /// </summary>
+    public AudioPlaybackTelemetry Telemetry => _telemetry;
 
     /// <summary>
     ///     获取最新请求的背景音乐音轨键。
@@ -126,6 +134,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         var dt = (float)delta;
         _crossfader?.Update(dt);
         _ambientFader?.Update(dt);
+        UpdateVoiceFades(dt);
         OnAudioProcess(delta);
     }
 
@@ -277,6 +286,29 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     从指定 Godot 资源路径（如 <c>res://audio/audio_manifest.json</c>）读取清单文本并批量注册音效定义。
+    /// </summary>
+    /// <param name="manifestPath">清单文件路径。</param>
+    /// <param name="streamLoader">可选自定义流加载委托。</param>
+    /// <returns>成功注册的音效条目数；文件缺失或读取失败返回 <c>0</c>。</returns>
+    public int LoadAudioManifestFromPath(string manifestPath, Func<string, AudioStream?>? streamLoader = null)
+    {
+        if (string.IsNullOrWhiteSpace(manifestPath) || !FileAccess.FileExists(manifestPath))
+        {
+            return 0;
+        }
+
+        using var file = FileAccess.Open(manifestPath, FileAccess.ModeFlags.Read);
+        if (file is null)
+        {
+            return 0;
+        }
+
+        var json = file.GetAsText();
+        return string.IsNullOrWhiteSpace(json) ? 0 : LoadAudioManifest(json, streamLoader);
     }
 
     /// <summary>
@@ -433,16 +465,19 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     {
         if (_voicePool is null || string.IsNullOrEmpty(request.CueId) || !HasSfx(request.CueId))
         {
+            _telemetry.RecordRejected();
             return false;
         }
 
         if (!_voicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbOffset))
         {
+            _telemetry.RecordRejected();
             return false;
         }
 
         if (!TryResolveStream(request.CueId, out var stream))
         {
+            _telemetry.RecordRejected();
             return false;
         }
 
@@ -453,30 +488,12 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         var suppressed = IsPlaybackSuppressed || IsMuted;
         if (!suppressed)
         {
-            var player = _sfxPool[channel];
-            if (GodotObject.IsInstanceValid(player))
-            {
-                if (player.Playing)
-                {
-                    player.Stop();
-                }
-
-                var preferredBus = string.IsNullOrWhiteSpace(request.BusOverride)
-                    ? _voicePool.GetChannelDefaultBus(channel)
-                    : request.BusOverride;
-                player.Stream = stream;
-                player.Bus = ResolveBus(preferredBus);
-                player.VolumeDb = effectiveGainDb;
-                player.PitchScale = pitchScale;
-                player.Play();
-                OnVoiceDispatched(player, request with
-                {
-                    Pan = pan,
-                });
-            }
+            DispatchSfxVoice(channel, stream, request, effectiveGainDb, pitchScale, pan);
         }
 
+        CancelVoiceFadeForChannel(channel);
         AdmittedCueCount++;
+        _telemetry.RecordAdmitted(request.VoiceGroup, CountActiveSfxVoices());
         CueAdmitted?.Invoke(this, new AudioCueAdmittedEventArgs(
             request.CueId,
             request.VoiceGroup,
@@ -566,6 +583,99 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             MinIntervalMsec = minIntervalOverride,
             BusOverride = busOverride,
         });
+    }
+
+    /// <summary>
+    ///     基于 2D 声源与听者坐标计算距离衰减与声像，并合并可选 <see cref="AudioCueOptions" /> 后播放音效。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="worldPosition">声源世界坐标。</param>
+    /// <param name="listenerPosition">听者世界坐标。</param>
+    /// <param name="spatialOptions">可选空间衰减配置。</param>
+    /// <param name="cueOptions">可选单次音效播放覆写选项。</param>
+    /// <returns>未被空间剔除且成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCueAt(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialOptions? spatialOptions,
+        AudioCueOptions? cueOptions)
+    {
+        var spatial = AudioSpatialCalculator.Compute(
+            worldPosition.X,
+            worldPosition.Y,
+            listenerPosition.X,
+            listenerPosition.Y,
+            spatialOptions);
+        if (spatial.IsCulled)
+        {
+            _telemetry.RecordRejected();
+            return false;
+        }
+
+        var extraGainDb = cueOptions?.GainDb ?? 0f;
+        if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
+        {
+            return PlayCueAtSpatial2D(cueId, worldPosition, spatial, extraGainDb);
+        }
+
+        var merged = new AudioCueOptions
+        {
+            VoiceGroup = cueOptions?.VoiceGroup,
+            Priority = cueOptions?.Priority,
+            MinIntervalMsec = cueOptions?.MinIntervalMsec,
+            GainDb = extraGainDb + spatial.GainDbOffset,
+            PitchJitter = cueOptions?.PitchJitter,
+            VolumeJitterDb = cueOptions?.VolumeJitterDb,
+            MaxConcurrentSameCue = cueOptions?.MaxConcurrentSameCue,
+            BusOverride = cueOptions?.BusOverride,
+            Pan = spatial.Pan,
+        };
+        return PlayCue(cueId, merged);
+    }
+
+    /// <summary>
+    ///     平滑淡出并停止指定声道组中所有正在播放的音效通道（适用于切场或跳过过场时消除突兀截断）。
+    /// </summary>
+    /// <param name="voiceGroup">目标声道组名称。</param>
+    /// <param name="fadeSeconds">淡出时长（秒，默认 <c>0.25f</c>；不大于 0 时立即停止）。</param>
+    /// <returns>受到淡出或停止影响的活跃通道数量。</returns>
+    public int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds = 0.25f)
+    {
+        if (_voicePool is null || !_voicePool.TryGetGroupChannelRange(voiceGroup, out var start, out var count))
+        {
+            return 0;
+        }
+
+        var affected = 0;
+        var immediate = !float.IsFinite(fadeSeconds) || fadeSeconds <= 0.01f;
+        for (var i = 0; i < count; i++)
+        {
+            var channel = start + i;
+            if ((uint)channel >= (uint)_sfxPool.Length)
+            {
+                continue;
+            }
+
+            var player = _sfxPool[channel];
+            if (!GodotObject.IsInstanceValid(player) || !player.Playing)
+            {
+                continue;
+            }
+
+            affected++;
+            CancelVoiceFadeForChannel(channel);
+            if (immediate)
+            {
+                player.Stop();
+            }
+            else
+            {
+                _activeVoiceFades.Add(new VoiceFadeEntry(channel, player.VolumeDb, fadeSeconds, Elapsed: 0f));
+            }
+        }
+
+        return affected;
     }
 
     /// <summary>
@@ -738,6 +848,8 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// </summary>
     public virtual void Shutdown()
     {
+        _activeVoiceFades.Clear();
+        _telemetry.Reset();
         _crossfader?.Reset();
         _ambientFader?.Reset();
         _voicePool?.Reset();
@@ -1015,6 +1127,105 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             _options.AmbientFadeOutRate,
             _options.AmbientFadeInRate);
     }
+
+    private int CountActiveSfxVoices()
+    {
+        var active = 0;
+        for (var i = 0; i < _sfxPool.Length; i++)
+        {
+            if (GodotObject.IsInstanceValid(_sfxPool[i]) && _sfxPool[i].Playing)
+            {
+                active++;
+            }
+        }
+
+        return active;
+    }
+
+    private void CancelVoiceFadeForChannel(int channel)
+    {
+        for (var i = _activeVoiceFades.Count - 1; i >= 0; i--)
+        {
+            if (_activeVoiceFades[i].Channel == channel)
+            {
+                _activeVoiceFades.RemoveAt(i);
+            }
+        }
+    }
+
+    private void UpdateVoiceFades(float dt)
+    {
+        if (_activeVoiceFades.Count == 0 || !float.IsFinite(dt) || dt <= 0f)
+        {
+            return;
+        }
+
+        for (var i = _activeVoiceFades.Count - 1; i >= 0; i--)
+        {
+            var entry = _activeVoiceFades[i];
+            if ((uint)entry.Channel >= (uint)_sfxPool.Length ||
+                !GodotObject.IsInstanceValid(_sfxPool[entry.Channel]) ||
+                !_sfxPool[entry.Channel].Playing)
+            {
+                _activeVoiceFades.RemoveAt(i);
+                continue;
+            }
+
+            var elapsed = entry.Elapsed + dt;
+            var t = Math.Clamp(elapsed / entry.Duration, 0f, 1f);
+            var player = _sfxPool[entry.Channel];
+            if (t >= 1f)
+            {
+                player.Stop();
+                player.VolumeDb = entry.StartDb;
+                _activeVoiceFades.RemoveAt(i);
+            }
+            else
+            {
+                player.VolumeDb = Mathf.Lerp(entry.StartDb, _options.SilentDb, t);
+                _activeVoiceFades[i] = entry with
+                {
+                    Elapsed = elapsed,
+                };
+            }
+        }
+    }
+
+    private void DispatchSfxVoice(
+        int channel,
+        AudioStream stream,
+        AudioCuePlayRequest request,
+        float effectiveGainDb,
+        float pitchScale,
+        float pan)
+    {
+        var player = _sfxPool[channel];
+        if (!GodotObject.IsInstanceValid(player))
+        {
+            return;
+        }
+
+        if (player.Playing)
+        {
+            player.Stop();
+        }
+
+        var preferredBus = string.IsNullOrWhiteSpace(request.BusOverride)
+            ? _voicePool!.GetChannelDefaultBus(channel)
+            : request.BusOverride;
+        player.Stream = stream;
+        player.Bus = ResolveBus(preferredBus);
+        player.VolumeDb = effectiveGainDb;
+        player.PitchScale = pitchScale;
+        player.Play();
+        OnVoiceDispatched(player, request with
+        {
+            Pan = pan,
+        });
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct VoiceFadeEntry(int Channel, float StartDb, float Duration, float Elapsed);
 
     private static void EnableLoopIfSupported(AudioStream stream)
     {

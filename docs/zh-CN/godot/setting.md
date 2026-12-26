@@ -67,10 +67,16 @@ if (result.Changed)
 | 总线 | 发送到 | 布局初始增益 |
 | --- | --- | --- |
 | `Master` | 应用输出 | `0 dB` |
-| `BGM` | `Master` | `0 dB` |
+| `Music` | `Master` | `0 dB` |
 | `SFX` | `Master` | `0 dB` |
+| `UI` | `Master` | `0 dB` |
+| `Ambient` | `Master` | `0 dB` |
 | `Interface` | `SFX` | `-3 dB` |
 | `Combat` | `SFX` | `-6 dB` |
+
+::: tip 3.9.0 音频总线默认名称统一
+自 `3.9.0` 起，`AudioBusMap` 的默认总线名称统一为 `Master` / `Music` / `SFX` / `UI` / `Ambient`（`Bgm` 默认值由 `"BGM"` 调整为 `"Music"`；`UI` 与 `Ambient` 仍为可选总线，缺失时不输出告警）。若现有工程的 `default_bus_layout.tres` 仍使用 `"BGM"`，可通过 `new AudioBusMap { Bgm = "BGM" }` 保持兼容。此外，`GodotGameHost` 已内置 `IsApplicationFocused`、`ApplicationFocusChanged` 与 `OnApplicationFocusChanged(bool)`，可直接联动 `GodotAudioSettings.SetWindowFocused(bool)` 实现失焦静音。
+:::
 
 音效播放节点按用途选择 `Interface` 或 `Combat`。在组合根使用同一个宿主调度器给设置模型与设置系统接线，默认的 `AudioBusMap` 会把 `AudioSettings.SfxVolume` 应用到 `SFX`：
 

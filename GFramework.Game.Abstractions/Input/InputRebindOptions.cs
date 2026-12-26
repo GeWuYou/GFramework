@@ -43,4 +43,13 @@ public sealed class InputRebindOptions
         get;
         init;
     }
+
+    /// <summary>
+    ///     获取允许参与重绑的输入设备类型白名单；为 <see langword="null" /> 或空时允许所有设备类型。
+    /// </summary>
+    public IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds
+    {
+        get;
+        init;
+    }
 }

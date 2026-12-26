@@ -11,9 +11,11 @@ namespace GFramework.Godot.UI;
 /// <param name="ConfirmText">确认按钮显示文本（默认 <c>"OK"</c>）。</param>
 /// <param name="CancelText">取消按钮显示文本（默认 <c>"Cancel"</c>）。</param>
 /// <param name="IsDestructive">指示确认操作是否具有破坏性（如重置存档、放弃进度），开启后默认聚焦取消按钮并应用警示样式。</param>
+/// <param name="SecondaryText">可选的第三按钮文案（如三态对话框中的“放弃更改”）；为空时渲染标准双按钮确认框。</param>
 public sealed record ConfirmDialogArgs(
     string Title,
     string Message,
     string ConfirmText = "OK",
     string CancelText = "Cancel",
-    bool IsDestructive = false);
+    bool IsDestructive = false,
+    string? SecondaryText = null);

@@ -65,7 +65,7 @@ public sealed class GodotAudioServiceOptions
     public uint PitchRngSeed { get; set; } = 0x13579BDFu;
 
     /// <summary>
-    ///     获取或设置是否启用 2D 立体声声像池（基于 <see cref="AudioStreamPlayer2D" />），开启后 <see cref="GodotAudioService.PlayCueAt" /> 将在世界坐标处渲染左右声像。
+    ///     获取或设置是否启用 2D 立体声声像池（基于 <see cref="AudioStreamPlayer2D" />），开启后 <see cref="GodotAudioService.PlayCueAt(string, Vector2, Vector2, AudioSpatialOptions?, float)" /> 将在世界坐标处渲染左右声像。
     ///     默认为 <see langword="false" />。
     /// </summary>
     public bool EnableSpatial2DPool

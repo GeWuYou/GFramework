@@ -165,6 +165,7 @@ public static class GodotUiReadabilityProbe
         var smallButtons = CheckSmallButtons(buttons, options.MinButtonWidth, options.MinButtonHeight, issues);
         var contrast = EvaluateLabelContrast(labels, image, visibleRect, options, issues);
         var hudCoverage = ComputeHudCoverage(scopeRoot, visibleRect, options.HudRegionNames);
+        EvaluateOptInReadabilityAssertions(labels, buttons, hudCoverage, options, issues);
 
         return new UiAuditScreenEntry(
             ScreenId: screenId,
@@ -656,6 +657,119 @@ public static class GodotUiReadabilityProbe
         }
 
         return UiReadabilityAnalyzer.ComputeHudCoveragePercent(rects, visibleRect);
+    }
+
+    private static void EvaluateOptInReadabilityAssertions(
+        List<Label> labels,
+        List<BaseButton> buttons,
+        double hudCoverage,
+        UiReadabilityOptions options,
+        List<UiReadabilityIssue> issues)
+    {
+        if (UiReadabilityAnalyzer.IsHudCoverageExceeded(hudCoverage, options.MaxHudCoveragePercent))
+        {
+            issues.Add(new UiReadabilityIssue(
+                "error",
+                "hud_coverage_exceeded",
+                "HUD",
+                string.Create(CultureInfo.InvariantCulture,
+                    $"HUD coverage {hudCoverage:F2}% exceeds maximum allowed {options.MaxHudCoveragePercent:F2}%.")));
+        }
+
+        EvaluateLabelOptInAssertions(labels, options, issues);
+        EvaluateButtonOptInAssertions(buttons, options, issues);
+    }
+
+    private static void EvaluateLabelOptInAssertions(
+        List<Label> labels,
+        UiReadabilityOptions options,
+        List<UiReadabilityIssue> issues)
+    {
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var label = labels[i];
+            if (string.IsNullOrWhiteSpace(label.Text))
+            {
+                continue;
+            }
+
+            if (options.MinFontSizePx is not null)
+            {
+                var fontSize = label.GetThemeFontSize("font_size");
+                if (UiReadabilityAnalyzer.IsFontSizeTooSmall(fontSize, options.MinFontSizePx))
+                {
+                    issues.Add(new UiReadabilityIssue(
+                        "warning",
+                        "font_too_small",
+                        label.Name.ToString(),
+                        string.Create(CultureInfo.InvariantCulture,
+                            $"Label '{label.Name}' font size {fontSize}px is below minimum {options.MinFontSizePx}px.")));
+                }
+            }
+
+            if (label.AutowrapMode == TextServer.AutowrapMode.Off &&
+                UiReadabilityAnalyzer.IsLineLengthExceeded(label.Text, options.MaxTextLineLengthChars))
+            {
+                issues.Add(new UiReadabilityIssue(
+                    "warning",
+                    "line_too_long",
+                    label.Name.ToString(),
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"Label '{label.Name}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
+            }
+        }
+    }
+
+    private static void EvaluateButtonOptInAssertions(
+        List<BaseButton> buttons,
+        UiReadabilityOptions options,
+        List<UiReadabilityIssue> issues)
+    {
+        for (var i = 0; i < buttons.Count; i++)
+        {
+            var button = buttons[i];
+            if (button.Disabled || button.MouseFilter == Control.MouseFilterEnum.Ignore)
+            {
+                continue;
+            }
+
+            if (options.RequireFocusVisibleOnInteractive && button.FocusMode == Control.FocusModeEnum.None)
+            {
+                issues.Add(new UiReadabilityIssue(
+                    "warning",
+                    "missing_focus_mode",
+                    button.Name.ToString(),
+                    $"Interactive button '{button.Name}' has FocusMode.None."));
+            }
+
+            if (button is Button stdButton)
+            {
+                if (options.DisallowEmptyInteractiveLabels &&
+                    string.IsNullOrWhiteSpace(stdButton.Text) &&
+                    stdButton.Icon is null)
+                {
+                    issues.Add(new UiReadabilityIssue(
+                        "warning",
+                        "empty_button_label",
+                        stdButton.Name.ToString(),
+                        $"Interactive button '{stdButton.Name}' has neither text nor icon."));
+                }
+
+                if (options.MinFontSizePx is not null && !string.IsNullOrWhiteSpace(stdButton.Text))
+                {
+                    var fontSize = stdButton.GetThemeFontSize("font_size");
+                    if (UiReadabilityAnalyzer.IsFontSizeTooSmall(fontSize, options.MinFontSizePx))
+                    {
+                        issues.Add(new UiReadabilityIssue(
+                            "warning",
+                            "font_too_small",
+                            stdButton.Name.ToString(),
+                            string.Create(CultureInfo.InvariantCulture,
+                                $"Button '{stdButton.Name}' font size {fontSize}px is below minimum {options.MinFontSizePx}px.")));
+                    }
+                }
+            }
+        }
     }
 
     private static List<Regex> CompileRegexes(IReadOnlyList<string> patterns)

@@ -3,7 +3,7 @@ title: "Godot Audio Service & Procedural SFX"
 description: "Configure grouped voice pools, multi-variant manifest catalogs, pure-managed layered DSP synthesis, 2D spatial attenuation, and adaptive feedback density in Godot 4.8 .NET."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotAudioService", "AudioCueCatalog", "ProceduralPcmSynth", "AudioSpatialCalculator", "IAudioCuePlayer", "FeedbackDensityGovernor"]
+key_apis: ["GodotAudioService", "AudioCueCatalog", "ProceduralPcmSynth", "AudioSpatialCalculator", "IAudioCuePlayer", "FeedbackDensityGovernor", "AudioBusEffectState", "GodotAudioBusEffectsController", "AudioPlaybackTelemetry"]
 difficulty: "intermediate"
 ---
 
@@ -15,6 +15,7 @@ difficulty: "intermediate"
 - **Manifest-driven multi-variant catalog (`AudioCueCatalog`)**: Parses `audio_manifest.json` for variant paths and default playback policies, and selects variants without consecutive repeats. When procedural fallback is needed for missing files, assign `AudioCueDefinition.FallbackRecipe` in C# and register it via `RegisterCueDefinition` (fallback synthesis runs during registration, not on first play).
 - **Pure-managed layered DSP (`ProceduralPcmSynth`)**: Synthesizes PolyBLEP oscillators, FM, filtered noise, modal struck resonators, and Karplus-Strong plucks with zero Godot dependency so waveforms can be unit-tested directly and wrapped via `ProceduralAudio.SynthesizeRecipe`.
 - **2D spatial attenuation & engine-agnostic contract**: `AudioSpatialCalculator` computes distance gain attenuation and stereo pan, while `GodotAudioService` implements `IAudioCuePlayer` so pure C# gameplay code can trigger semantic cue IDs without referencing Godot types.
+- **Bus effects, voice-group fadeout & telemetry**: `AudioBusEffectState` and `GodotAudioBusEffectsController` drive smooth low-pass muffling transitions (automatically bypassed when open); `GodotAudioService` adds `LoadAudioManifestFromPath`, `FadeOutVoiceGroup`, an `AudioCueOptions`-based `PlayCueAt` overload, and `Telemetry` (`AudioPlaybackTelemetry` / `AudioPlaybackTelemetrySnapshot`) for admission/rejection counts and per-group peak active voices.
 
 ## Manifest-Driven Multi-Variant Registration
 

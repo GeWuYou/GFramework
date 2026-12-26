@@ -387,7 +387,7 @@ internal static class QuickStartSmoke
         try
         {
             AudioServer.BusCount = 5;
-            ConfigureBus(1, "BGM", "Master", 0f);
+            ConfigureBus(1, "Music", "Master", 0f);
             ConfigureBus(2, "SFX", "Master", 0f);
             ConfigureBus(3, "Interface", "SFX", -3f);
             ConfigureBus(4, "Combat", "SFX", -6f);

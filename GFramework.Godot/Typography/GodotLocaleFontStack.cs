@@ -14,12 +14,47 @@ namespace GFramework.Godot.Typography;
 public sealed class GodotLocaleFontStack : IDisposable
 {
     private readonly List<VariationBinding> _bindings = [];
+    private readonly List<FontScaleBinding> _scaleBindings = [];
     private ILocalizationService? _localization;
     private string _currentLocale = string.Empty;
     private bool _hasSyncedLocale;
 
     /// <summary>获取最近一次应用的语言代码。</summary>
     public string CurrentLocale => _currentLocale;
+
+    /// <summary>获取最近一次应用的文字缩放倍率（默认 <c>1.0f</c>）。</summary>
+    public float CurrentTextScale { get; private set; } = 1.0f;
+
+    /// <summary>按基字号与缩放倍率计算夹取后的整数像素字号（纯托管静态方法，便于单元测试）。</summary>
+    /// <param name="baseSize">基准字号（像素）。</param>
+    /// <param name="scale">缩放倍率。</param>
+    /// <param name="minSize">最小字号下限（默认 <c>10</c>）。</param>
+    /// <param name="maxSize">最大字号上限（默认 <c>96</c>）。</param>
+    /// <returns>夹取后的目标整数像素字号。</returns>
+    public static int ComputeScaledFontSize(int baseSize, float scale, int minSize = 10, int maxSize = 96)
+    {
+        var lo = Math.Max(1, minSize);
+        var hi = Math.Max(lo, maxSize);
+        var safeBase = Math.Max(1, baseSize);
+        var safeScale = float.IsFinite(scale) && scale > 0f ? scale : 1.0f;
+        return Math.Clamp((int)MathF.Round(safeBase * safeScale, MidpointRounding.AwayFromZero), lo, hi);
+    }
+
+    /// <summary>将语言代码归一为规范的主语言家族标识（如 <c>zh_CN</c> -&gt; <c>zh</c>，<c>en-US</c> -&gt; <c>en</c>）。</summary>
+    /// <param name="locale">输入语言代码。</param>
+    /// <returns>小写主语言家族标识；空白时返回空字符串。</returns>
+    public static string ResolveLocaleFamily(string? locale)
+    {
+        if (string.IsNullOrWhiteSpace(locale))
+        {
+            return string.Empty;
+        }
+
+        var normalized = locale.Trim().Replace('_', '-');
+        var dash = normalized.IndexOf('-', StringComparison.Ordinal);
+        var primary = dash > 0 ? normalized[..dash] : normalized;
+        return primary.ToLowerInvariant();
+    }
 
     /// <summary>
     ///     根据语言代码解析匹配的字体键顺序：先尝试完整语言码（如 <c>zh-CN</c> / <c>zh_CN</c>），再尝试主语言前缀（如 <c>zh</c>），最后回退至默认顺序。
@@ -136,6 +171,52 @@ public sealed class GodotLocaleFontStack : IDisposable
         }
     }
 
+    /// <summary>
+    ///     注册一个接受统一文字缩放管理的控件及其基准字号，后续调用 <see cref="ApplyTextScale" /> 时自动更新其 <c>font_size</c> 主题覆写。
+    /// </summary>
+    /// <param name="control">目标控件（如 <see cref="Label" />、<see cref="Button" /> 或 <see cref="RichTextLabel" />）。</param>
+    /// <param name="baseFontSize">1.0x 时的基准字号（像素）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    public void RegisterFontScaleTarget(Control control, int baseFontSize)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentOutOfRangeException.ThrowIfLessThan(baseFontSize, 1);
+
+        _scaleBindings.Add(new FontScaleBinding(new WeakReference<Control>(control), baseFontSize));
+        ApplyFontSizeOverride(control, ComputeScaledFontSize(baseFontSize, CurrentTextScale));
+    }
+
+    /// <summary>按给定缩放倍率同步更新所有已注册控件的字号覆写。</summary>
+    /// <param name="textScale">目标文字缩放倍率（夹取至 <c>[0.75, 1.75]</c>）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme font_size overrides.")]
+    public void ApplyTextScale(float textScale)
+    {
+        CurrentTextScale = float.IsFinite(textScale) ? Math.Clamp(textScale, 0.75f, 1.75f) : 1.0f;
+        for (var i = _scaleBindings.Count - 1; i >= 0; i--)
+        {
+            var binding = _scaleBindings[i];
+            if (!binding.ControlRef.TryGetTarget(out var control) || !GodotObject.IsInstanceValid(control))
+            {
+                _scaleBindings.RemoveAt(i);
+                continue;
+            }
+
+            ApplyFontSizeOverride(control, ComputeScaledFontSize(binding.BaseFontSize, CurrentTextScale));
+        }
+    }
+
+    private static void ApplyFontSizeOverride(Control control, int size)
+    {
+        if (control is RichTextLabel)
+        {
+            control.AddThemeFontSizeOverride("normal_font_size", size);
+        }
+        else
+        {
+            control.AddThemeFontSizeOverride("font_size", size);
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose() => Unbind();
 
@@ -197,6 +278,13 @@ public sealed class GodotLocaleFontStack : IDisposable
 
         variation.Fallbacks = fallbacks;
         return true;
+    }
+
+    private sealed class FontScaleBinding(WeakReference<Control> controlRef, int baseFontSize)
+    {
+        public WeakReference<Control> ControlRef { get; } = controlRef;
+
+        public int BaseFontSize { get; } = baseFontSize;
     }
 
     private sealed class VariationBinding(
