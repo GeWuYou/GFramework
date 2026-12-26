@@ -328,6 +328,53 @@ public sealed class DiagnosticTelemetryPrimitivesTests
         });
     }
 
+    /// <summary>验证 TimingSink 在作用域期间被禁用或抑制时仍会弹出栈帧，不污染后续作用域独占耗时。</summary>
+    [Test]
+    public void RuntimePerformanceMonitorTimingSink_DisabledMidScope_Should_UnwindStackCleanly()
+    {
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            SpikeFrameMs = 500.0,
+            SevereSpikeFrameMs = 1000.0,
+            ScopeBudgetMs = 500.0,
+        });
+        var sink = new RuntimePerformanceMonitorTimingSink(monitor);
+
+        for (var i = 0; i < 40; i++)
+        {
+            var scope = sink.BeginScope("transient");
+            monitor.Suppress("focus_loss");
+            scope.Dispose();
+            monitor.Resume("focus_loss");
+        }
+
+        // 消耗恢复后的 2 帧宽限期，再验证作用域栈未被泄漏帧占满。
+        monitor.RecordFrame(0.016);
+        monitor.RecordFrame(0.016);
+
+        using (sink.BeginScope("clean_outer"))
+        {
+            BusyWaitMs(1.0);
+            using (sink.BeginScope("clean_inner"))
+            {
+                BusyWaitMs(4.0);
+            }
+        }
+
+        monitor.RecordFrame(0.016);
+        var snapshot = monitor.CaptureSnapshot();
+        var outer = snapshot.Scopes.Single(static s => string.Equals(s.Name, "clean_outer", StringComparison.Ordinal));
+        var inner = snapshot.Scopes.Single(static s => string.Equals(s.Name, "clean_inner", StringComparison.Ordinal));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outer.LastMs, Is.GreaterThan(inner.LastMs));
+            Assert.That(outer.ExclusiveLastMs, Is.LessThan(outer.LastMs));
+        });
+    }
+
     private static void BusyWaitMs(double ms)
     {
         var sw = Stopwatch.StartNew();

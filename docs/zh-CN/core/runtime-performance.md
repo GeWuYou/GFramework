@@ -130,7 +130,7 @@ bundleWriter.WriteZip(outputZipPath, entries);
 
 ## 结构化遥测原语、独占耗时与有界诊断包导出 {#telemetry-and-budget}
 
-- **独占阶段耗时**：启用 `RuntimePerformanceOptions.CollectExclusiveScopeTime`（默认开启）后，`RuntimePerformanceMonitor` 会为嵌套 `BeginScope` 同步累计自身独占耗时（`PerformanceScopeStats.TotalExclusiveMs` / `AverageExclusiveMs` / `MaxExclusiveMs`），剔除子作用域耗时，且保持稳态 **0 字节托管堆分配**。
+- **独占阶段耗时**：启用 `RuntimePerformanceOptions.DetailedScopesEnabled` 后，`RuntimePerformanceMonitor` 会为嵌套 `BeginScope` 同步累计自身独占耗时（`PerformanceScopeStats.ExclusiveLastMs` / `ExclusiveAverageMs` / `ExclusiveMaxMs`），剔除子作用域耗时，且保持稳态 **0 字节托管堆分配**。
 - **结构化遥测原语**：
   - `DiagnosticEventRingBuffer`（`DiagnosticEventEntry`）：有界环形结构化事件日志（支持时间戳、分类、级别与消息裁剪）。
   - `HitchRingBuffer<TSample>`：按阈值延迟构造卡顿上下文样本的环形缓冲区，零分配跳过正常帧并防护回调重入。

@@ -31,11 +31,12 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private readonly object _autoSaveSync = new();
 #endif
     private long _checkpointGeneration;
+    private long _checkpointWriteVersion;
     private Task _pendingAutoSave = Task.CompletedTask;
     private TaskCompletionSource? _activeBatchTcs;
     private long _activeBatchId;
     private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted)? _queuedAutoSave;
-    private (long Generation, string? ExpectedFingerprint)? _pendingCheckpointCleanup;
+    private (long Generation, long WriteVersion, string? ExpectedFingerprint)? _pendingCheckpointCleanup;
     private bool _disposed;
 
     /// <summary>
@@ -197,13 +198,20 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     /// <param name="confirmRecovery">已明确确认覆盖损坏或不兼容断点时传 <see langword="true" />。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>断点保存结果。</returns>
-    public Task<DocumentSaveResult> SaveCheckpointAsync(
+    public async Task<DocumentSaveResult> SaveCheckpointAsync(
         TCheckpoint checkpoint,
         bool confirmRecovery = false,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return _checkpointSlot.SaveAsync(checkpoint, confirmRecovery, cancellationToken);
+        var result = await _checkpointSlot.SaveAsync(checkpoint, confirmRecovery, cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Status == DocumentSaveStatus.Saved)
+        {
+            Interlocked.Increment(ref _checkpointWriteVersion);
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -253,7 +261,10 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             return new GuardedSettlementResult(profileResult, new DocumentDeleteResult(Succeeded: false) { Conflict = true });
         }
 
-        _pendingCheckpointCleanup = (settlementGeneration, _checkpointSlot.Observed?.Fingerprint);
+        _pendingCheckpointCleanup = (
+            settlementGeneration,
+            Volatile.Read(ref _checkpointWriteVersion),
+            _checkpointSlot.Observed?.Fingerprint);
         var deleteResult = await ClearCheckpointCoreAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
         if (deleteResult.Succeeded)
         {
@@ -264,8 +275,8 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     /// <summary>
-    ///     仅当待清理结算记录绑定的断点指纹仍与当前观察断点一致时，安全重试该次结算遗留的断点清理；
-    ///     若新会话已写入新断点，则返回冲突而不删除未结算的新进度。
+    ///     仅当待清理结算记录绑定的会话代际、断点写入版本与观察指纹仍与当前状态一致时，安全重试该次结算遗留的断点清理；
+    ///     若已开启新会话或写入了新断点（即便内容指纹相同），则返回冲突而不删除未结算的新进度。
     /// </summary>
     /// <param name="confirmRecovery">已明确确认清理损坏或不兼容断点时传 <see langword="true" />。</param>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -281,7 +292,9 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         }
 
         var currentFingerprint = _checkpointSlot.Observed?.Fingerprint;
-        if (!string.Equals(currentFingerprint, pending.ExpectedFingerprint, StringComparison.Ordinal))
+        if (Volatile.Read(ref _checkpointGeneration) != pending.Generation ||
+            Volatile.Read(ref _checkpointWriteVersion) != pending.WriteVersion ||
+            !string.Equals(currentFingerprint, pending.ExpectedFingerprint, StringComparison.Ordinal))
         {
             return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
         }
@@ -399,6 +412,10 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         try
         {
             result = await _checkpointSlot.SaveAsync(item.Checkpoint).ConfigureAwait(false);
+            if (result.Status == DocumentSaveStatus.Saved)
+            {
+                Interlocked.Increment(ref _checkpointWriteVersion);
+            }
         }
         catch (ObjectDisposedException) when (_disposed)
         {

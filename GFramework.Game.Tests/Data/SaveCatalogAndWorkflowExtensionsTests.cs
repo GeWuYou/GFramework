@@ -265,15 +265,23 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             second.SaveSlotAsync(new TestCatalogEntry("s3", "slot_1.json", "Alias"), new TestCheckpoint(3)))
             .ConfigureAwait(false);
+        Assert.That(await second.SaveSlotAsync(new TestCatalogEntry("s4", "saves//slot_alias.json", "Alias"), new TestCheckpoint(4)).ConfigureAwait(false), Is.True);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            second.SaveSlotAsync(new TestCatalogEntry("s5", "saves/slot_alias.json", "Duplicate Alias"), new TestCheckpoint(6)))
+            .ConfigureAwait(false);
+        Assert.That(await second.SaveSlotAsync(new TestCatalogEntry("s4", "saves/slot_alias.json", "Alias Normalized"), new TestCheckpoint(5)).ConfigureAwait(false), Is.True);
 
         var loadedS1 = await second.LoadSlotAsync("s1").ConfigureAwait(false);
         var loadedS2 = await second.LoadSlotAsync("s2").ConfigureAwait(false);
+        var loadedS4 = await second.LoadSlotAsync("s4").ConfigureAwait(false);
         Assert.Multiple(() =>
         {
             Assert.That(loadedS1.Status, Is.EqualTo(SaveCatalogSlotStatus.Valid));
             Assert.That(loadedS1.Payload, Is.EqualTo(new TestCheckpoint(1)));
             Assert.That(loadedS2.Status, Is.EqualTo(SaveCatalogSlotStatus.Valid));
             Assert.That(loadedS2.Payload, Is.EqualTo(new TestCheckpoint(2)));
+            Assert.That(loadedS4.Status, Is.EqualTo(SaveCatalogSlotStatus.Valid));
+            Assert.That(loadedS4.Payload, Is.EqualTo(new TestCheckpoint(5)));
         });
     }
 

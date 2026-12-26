@@ -38,7 +38,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         public readonly ScopeStackFrame[] Frames = new ScopeStackFrame[MaxScopeStackDepth];
         public int Depth;
         public int OverflowDepth;
-        public RuntimePerformanceMonitor? RegisteredMonitor;
+        public readonly WeakReference<RuntimePerformanceMonitor> RegisteredMonitor = new(null!);
     }
 
     private struct ScopeStackFrame
@@ -266,13 +266,17 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     /// <param name="elapsedTicks">已流逝的高精度计时器刻度。</param>
     internal void ExitExternalScope(string scopeName, long elapsedTicks)
     {
-        if (elapsedTicks <= 0 || string.IsNullOrEmpty(scopeName))
+        if (string.IsNullOrEmpty(scopeName))
         {
             return;
         }
 
-        var exclusive = PopScopeExclusiveTicks(scopeName, startTimestamp: 0L, matchTimestamp: false, elapsedTicks);
-        RecordScopeCore(scopeName, elapsedTicks, exclusive);
+        var safeElapsed = Math.Max(0L, elapsedTicks);
+        var exclusive = PopScopeExclusiveTicks(scopeName, startTimestamp: 0L, matchTimestamp: false, safeElapsed);
+        if (elapsedTicks > 0 && IsDetailedScopeSamplingActive)
+        {
+            RecordScopeCore(scopeName, elapsedTicks, exclusive);
+        }
     }
 
     /// <inheritdoc />
@@ -295,7 +299,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             _currentThreadScopeStack = stack;
         }
 
-        if (!ReferenceEquals(stack.RegisteredMonitor, this))
+        if (!stack.RegisteredMonitor.TryGetTarget(out var registered) || !ReferenceEquals(registered, this))
         {
             RegisterThreadStack(stack);
         }
@@ -328,7 +332,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
                 _registeredThreadStacks.Add(stack);
             }
 
-            stack.RegisteredMonitor = this;
+            stack.RegisteredMonitor.SetTarget(this);
         }
     }
 

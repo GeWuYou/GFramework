@@ -466,7 +466,6 @@ public class UnifiedSettingsDataRepository(
         }
 
         var skipEmptyBackup = _skipNextEmptyBackup && currentFile.Sections.Count == 0;
-        _skipNextEmptyBackup = false;
         if (_options.AutoBackup && !skipEmptyBackup && await Storage.ExistsAsync(UnifiedKey).ConfigureAwait(false))
         {
             var backupKey = $"{UnifiedKey}.backup";
@@ -474,6 +473,7 @@ public class UnifiedSettingsDataRepository(
         }
 
         await Storage.WriteAsync(UnifiedKey, nextFile).ConfigureAwait(false);
+        _skipNextEmptyBackup = false;
     }
 
     /// <summary>

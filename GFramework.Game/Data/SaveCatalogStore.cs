@@ -460,7 +460,23 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         }
     }
 
-    private static string NormalizeStorageKey(string key) => key.Trim().Replace('\\', '/');
+    private static string NormalizeStorageKey(string key)
+    {
+        var normalized = key.Trim().Replace('\\', '/');
+        var segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<string>(segments.Length);
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (string.Equals(segments[i], ".", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            kept.Add(segments[i]);
+        }
+
+        return string.Join('/', kept);
+    }
 
     private int FindEntryIndex(string slotId)
     {

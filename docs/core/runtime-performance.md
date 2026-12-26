@@ -54,7 +54,7 @@ monitor.RecordFrame(deltaSeconds);
 
 ## Structured Telemetry Primitives, Exclusive Scope Timing & Budgeted Export {#telemetry-and-budget}
 
-- **Exclusive Scope Timings**: With `RuntimePerformanceOptions.CollectExclusiveScopeTime` (enabled by default), `RuntimePerformanceMonitor` tracks self-exclusive durations for nested `BeginScope(...)` regions (`PerformanceScopeStats.TotalExclusiveMs`, `AverageExclusiveMs`, `MaxExclusiveMs`) while keeping steady-state frame recording at **0 bytes allocated**.
+- **Exclusive Scope Timings**: With `RuntimePerformanceOptions.DetailedScopesEnabled`, `RuntimePerformanceMonitor` tracks self-exclusive durations for nested `BeginScope(...)` regions (`PerformanceScopeStats.ExclusiveLastMs`, `ExclusiveAverageMs`, `ExclusiveMaxMs`) while keeping steady-state frame recording at **0 bytes allocated**.
 - **Telemetry Primitives**:
   - `DiagnosticEventRingBuffer` (`DiagnosticEventEntry`): bounded ring buffer for structured diagnostic events with timestamps, categories, severity levels, and message truncation.
   - `HitchRingBuffer<TSample>`: threshold-gated ring buffer that invokes `sampleFactory` lazily only on hitches (zero allocation on normal frames) and rejects re-entrant mutations inside the callback.
