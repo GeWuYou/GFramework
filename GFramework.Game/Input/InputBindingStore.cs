@@ -144,12 +144,10 @@ public sealed class InputBindingStore : IInputBindingStore
                 continue;
             }
 
-            // 默认主键相同也可能已移除次键，或在多键模式下剥离了其他允许动作的被遮蔽次键。
-            // 保留这项覆盖，重新加载时才能完整复现次键收敛或遮蔽清理结果。
+            // 默认主键相同也可能已移除次键。保留这项覆盖，重新加载时才能再次收敛到单键。
             var trimmed = _singleBinding && _currentBindings[actionName].Count == 1 &&
                           _defaultBindings.TryGetValue(actionName, out var defaults) && defaults.Count > 1;
-            var prunedShadowedSecondary = !_singleBinding && HasPrunedShadowedSecondaryBinding(actionName, currentPrimary);
-            if (trimmed || prunedShadowedSecondary || defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
+            if (trimmed || defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
             {
                 overrides[actionName] = currentPrimary;
             }
@@ -225,6 +223,14 @@ public sealed class InputBindingStore : IInputBindingStore
                 continue;
             }
 
+            // 仅当覆盖确实改变了动作主绑定（偏离默认主键）时才剥离其他动作的默认次键；
+            // 与默认主键相同的冗余覆盖不破坏默认次键，确保差量导出与重新加载严格往返一致。
+            var defaultPrimary = GetPrimaryBinding(_defaultBindings, ownerAction);
+            if (defaultPrimary is not null && AreEquivalent(defaultPrimary, primaryBinding))
+            {
+                continue;
+            }
+
             foreach (var pair in _currentBindings)
             {
                 if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
@@ -245,52 +251,6 @@ public sealed class InputBindingStore : IInputBindingStore
                 }
             }
         }
-    }
-
-    private bool HasPrunedShadowedSecondaryBinding(string ownerAction, InputBindingDescriptor primaryBinding)
-    {
-        if (primaryBinding.BindingKind == InputBindingKind.Unbound)
-        {
-            return false;
-        }
-
-        foreach (var pair in _defaultBindings)
-        {
-            if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
-                !IsActionAllowed(pair.Key) ||
-                pair.Value.Count <= 1)
-            {
-                continue;
-            }
-
-            if (!ContainsSecondaryBinding(pair.Value, primaryBinding))
-            {
-                continue;
-            }
-
-            if (!_currentBindings.TryGetValue(pair.Key, out var current) ||
-                !ContainsSecondaryBinding(current, primaryBinding))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool ContainsSecondaryBinding(
-        List<InputBindingDescriptor> bindings,
-        InputBindingDescriptor target)
-    {
-        for (var i = 1; i < bindings.Count; i++)
-        {
-            if (AreEquivalent(bindings[i], target))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <inheritdoc />

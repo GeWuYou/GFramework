@@ -398,23 +398,23 @@ public sealed class InputBindingStoreTests
     }
 
     /// <summary>
-    ///     验证多键模式下即使覆盖主绑定等于默认主绑定，只要触发了其他动作次绑定清理，
-    ///     <see cref="InputBindingStore.ExportOverrides" /> 也会保留该覆盖以支持往返一致。
+    ///     验证多键模式下与默认主绑定相同的冗余覆盖不会剥离其他动作的默认次绑定，
+    ///     且 <see cref="InputBindingStore.ExportOverrides" /> 与重新加载保持严格往返一致。
     /// </summary>
     [Test]
-    public void ApplyOverrides_MultiBinding_DefaultPrimaryPrune_SurvivesExportAndReload()
+    public void ApplyOverrides_MultiBinding_DefaultPrimaryOverride_PreservesDefaultSecondariesAndRoundTrips()
     {
         var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyC = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:67", "C");
         var keyX = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:88", "X");
         var defaults = new InputBindingSnapshot(
         [
             new InputActionBinding("a", [keyA, keyX]),
             new InputActionBinding("b", [keyX]),
+            new InputActionBinding("c", [keyC, keyX]),
         ]);
 
         var store = new InputBindingStore(defaults);
-        Assert.That(store.ExportOverrides(), Is.Empty);
-
         store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
         {
             ["b"] = keyX,
@@ -424,12 +424,15 @@ public sealed class InputBindingStoreTests
         var restored = new InputBindingStore(defaults);
         restored.ApplyOverrides(exported);
 
-        string[] expectedA = ["key:65"];
+        string[] expectedA = ["key:65", "key:88"];
+        string[] expectedC = ["key:67", "key:88"];
         Assert.Multiple(() =>
         {
-            Assert.That(exported.ContainsKey("b"), Is.True);
+            Assert.That(exported, Is.Empty);
+            Assert.That(store.GetBindings("a").Bindings.Select(static b => b.Code), Is.EqualTo(expectedA));
             Assert.That(restored.GetBindings("a").Bindings.Select(static b => b.Code), Is.EqualTo(expectedA));
             Assert.That(restored.GetBindings("b").Bindings[0].Code, Is.EqualTo("key:88"));
+            Assert.That(restored.GetBindings("c").Bindings.Select(static b => b.Code), Is.EqualTo(expectedC));
         });
     }
 
