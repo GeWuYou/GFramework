@@ -23,15 +23,15 @@ difficulty: "beginner"
 ### Which NuGet packages do I need?
 
 Pick the minimal set for your host from [Installation & packages](./getting-started/installation.md):
-- **Pure C# console/server/library**: `GeWuYou.GFramework.Core` (or `GeWuYou.GFramework` meta-package for Core + CQRS + Game).
-- **Godot 4.8 game**: `GeWuYou.GFramework.Godot` (brings in `Game` and `Core` transitively), plus `GeWuYou.GFramework.Godot.SourceGenerators` if you want `[GetNode]`, `[BindNodeSignal]`, or `AutoLoads`/`InputActions`.
+- **Pure C# console/server/library**: `GeWuYou.GFramework.Core` (or `GeWuYou.GFramework` meta-package for Core + CQRS + Game + Game.Yaml; install `GeWuYou.GFramework.Game.Yaml` explicitly when adding YAML config loading to `Game`).
+- **Godot 4.8 game**: `GeWuYou.GFramework.Godot` (brings in `Game` and `Core` transitively), plus optional `GeWuYou.GFramework.Godot.Yaml` (for `res://` YAML configs), `GeWuYou.GFramework.Godot.Vfx` (for VFX, choreography, shaders, and layered portraits), and `GeWuYou.GFramework.Godot.SourceGenerators` if you want `[GetNode]`, `[BindNodeSignal]`, `[SceneTree]`, `PoLocalizationGenerator`, or `AutoLoads`/`InputActions`.
 - **Shared domain or mod API library**: reference `GeWuYou.GFramework.*.Abstractions` (`netstandard2.1`) only.
 
 ### What target frameworks (TFMs) are supported?
 
-- All non-Godot runtime packages (`Core`, `Cqrs`, `Game`, `Game.Harmony`, `Ecs.Arch`, `Gameplay.*`, `Networking`, `Networking.Steam`, meta-package `GFramework`) multi-target **`net8.0;net9.0;net10.0`**.
+- All non-Godot runtime packages (`Core`, `Cqrs`, `Game`, `Game.Yaml`, `Game.Harmony`, `Ecs.Arch`, `Gameplay.*`, `Networking`, `Networking.Steam`, meta-package `GFramework`) multi-target **`net8.0;net9.0;net10.0`**.
 - All `*.Abstractions` packages target **`netstandard2.1`**.
-- `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.Networking` target **`net10.0`** (matching Godot 4.8 .NET).
+- `GeWuYou.GFramework.Godot`, `GeWuYou.GFramework.Godot.Yaml`, `GeWuYou.GFramework.Godot.Vfx`, and `GeWuYou.GFramework.Godot.Networking` target **`net10.0`** (matching Godot 4.8 .NET).
 - All `*.SourceGenerators` and `GeWuYou.GFramework.Analyzers` packages target **`netstandard2.0`** as build-time Roslyn analyzers.
 
 ### Do runtime packages include source generators automatically?
@@ -50,7 +50,7 @@ Avoid doing so outside composition roots. Pulling dependencies from `IArchitectu
 
 ### How does GFramework work without Godot?
 
-Everything outside `GFramework.Godot` and `GFramework.Godot.Networking` is 100% engine-agnostic C#. You can run full architectures, CQRS pipelines, Arch ECS worlds, save repositories, and networking authority inside console apps, ASP.NET / dedicated servers, or NUnit tests. See [Core-only composition](./core/architecture.md#core-only).
+Everything outside the Godot integration packages (`GFramework.Godot`, `GFramework.Godot.Yaml`, `GFramework.Godot.Vfx`, and `GFramework.Godot.Networking`) is 100% engine-agnostic C#. You can run full architectures, CQRS pipelines, Arch ECS worlds, save repositories, and networking authority inside console apps, ASP.NET / dedicated servers, or NUnit tests. See [Core-only composition](./core/architecture.md#core-only).
 
 ## CQRS vs EventBus {#messages}
 
@@ -64,7 +64,7 @@ Everything outside `GFramework.Godot` and `GFramework.Godot.Networking` is 100% 
 
 ### Why is `GFramework.Cqrs` no longer pulled in by `GFramework.Core`?
 
-Separating `GFramework.Cqrs` lets `Core`-only consumers avoid CQRS abstractions and runtime overhead unless they opt in. The all-in-one `GeWuYou.GFramework` meta-package still aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, and `Game`.
+Separating `GFramework.Cqrs` lets `Core`-only consumers avoid CQRS abstractions and runtime overhead unless they opt in. The all-in-one `GeWuYou.GFramework` meta-package still aggregates `Core`, `Cqrs`, `Cqrs.Abstractions`, `Game`, and `Game.Yaml`.
 
 ## Saves, Config & Mods {#saves-config}
 

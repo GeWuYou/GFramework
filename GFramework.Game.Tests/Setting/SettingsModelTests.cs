@@ -3,6 +3,7 @@
 
 using System.IO;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using GFramework.Core.Abstractions.Architectures;
 using GFramework.Game.Abstractions.Data;
@@ -10,8 +11,12 @@ using GFramework.Game.Abstractions.Enums;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
+using GFramework.Game.Abstractions.Storage;
+using GFramework.Game.Data;
+using GFramework.Game.Serializer;
 using GFramework.Game.Setting;
 using GFramework.Game.Setting.Events;
+using GFramework.Game.Storage;
 
 namespace GFramework.Game.Tests.Setting;
 
@@ -644,6 +649,122 @@ public sealed class SettingsModelTests
         model2.RegisterMigration(new WrongTypeMigration());
 
         await Assert.CatchAsync<AggregateException>(() => model2.InitializeAsync()).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    ///     验证所有 5 个内置设置数据类型经由真实 <see cref="JsonSerializer" /> 序列化与反序列化后，
+    ///     具备 <c>private set</c> 的 <c>Version</c> 与 <c>LastModified</c> 均通过 <c>[JsonInclude]</c> 完整保留。
+    /// </summary>
+    [Test]
+    public void BuiltInSettings_JsonSerializer_ShouldRoundTripVersionAndLastModified()
+    {
+        var serializer = new JsonSerializer();
+        var expectedTimestamp = new DateTime(2024, 6, 15, 12, 34, 56, DateTimeKind.Utc);
+        const string expectedTimestampIso = "2024-06-15T12:34:56Z";
+
+        var accessibilityJson = $$"""{"ReducedMotion":true,"Version":3,"LastModified":"{{expectedTimestampIso}}"}""";
+        var audioJson = $$"""{"MasterVolume":0.5,"Version":4,"LastModified":"{{expectedTimestampIso}}"}""";
+        var graphicsJson = $$"""{"ResolutionWidth":2560,"Version":5,"LastModified":"{{expectedTimestampIso}}"}""";
+        var inputJson = $$"""{"Overrides":{},"Version":6,"LastModified":"{{expectedTimestampIso}}"}""";
+        var localizationJson = $$"""{"Language":"en-US","Version":7,"LastModified":"{{expectedTimestampIso}}"}""";
+
+        var accessibility = serializer.Deserialize<AccessibilitySettings>(
+            serializer.Serialize(serializer.Deserialize<AccessibilitySettings>(accessibilityJson)));
+        var audio = serializer.Deserialize<AudioSettings>(
+            serializer.Serialize(serializer.Deserialize<AudioSettings>(audioJson)));
+        var graphics = serializer.Deserialize<GraphicsSettings>(
+            serializer.Serialize(serializer.Deserialize<GraphicsSettings>(graphicsJson)));
+        var input = serializer.Deserialize<InputBindingsSettings>(
+            serializer.Serialize(serializer.Deserialize<InputBindingsSettings>(inputJson)));
+        var localization = serializer.Deserialize<LocalizationSettings>(
+            serializer.Serialize(serializer.Deserialize<LocalizationSettings>(localizationJson)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(accessibility.Version, Is.EqualTo(3));
+            Assert.That(accessibility.LastModified, Is.EqualTo(expectedTimestamp));
+            Assert.That(accessibility.ReducedMotion, Is.True);
+
+            Assert.That(audio.Version, Is.EqualTo(4));
+            Assert.That(audio.LastModified, Is.EqualTo(expectedTimestamp));
+            Assert.That(audio.MasterVolume, Is.EqualTo(0.5f));
+
+            Assert.That(graphics.Version, Is.EqualTo(5));
+            Assert.That(graphics.LastModified, Is.EqualTo(expectedTimestamp));
+            Assert.That(graphics.ResolutionWidth, Is.EqualTo(2560));
+
+            Assert.That(input.Version, Is.EqualTo(6));
+            Assert.That(input.LastModified, Is.EqualTo(expectedTimestamp));
+
+            Assert.That(localization.Version, Is.EqualTo(7));
+            Assert.That(localization.LastModified, Is.EqualTo(expectedTimestamp));
+            Assert.That(localization.Language, Is.EqualTo("en-US"));
+        });
+    }
+
+    /// <summary>
+    ///     验证使用真实 <see cref="JsonSerializer" /> 与 <see cref="UnifiedSettingsDataRepository" /> 加载持久化 JSON 时，
+    ///     旧版本号会真实触发 <see cref="SettingsModel{TRepository}" /> 迁移链，而高于当前运行时的版本号会被拒绝。
+    /// </summary>
+    /// <returns>表示异步断言完成的任务。</returns>
+    [Test]
+    public async Task SettingsModel_WithRealJsonSerializer_ShouldTriggerMigrationAndRejectNewerVersion()
+    {
+        var serializer = new JsonSerializer();
+        var locationProvider = new DefaultSettingsLocationProvider();
+
+        // 1) 旧版本 JSON（Version = 0）必须触发 AudioSettings 的 0 -> 1 迁移器。
+        var legacyStorage = new InMemoryStorage(serializer);
+        const string legacyUnifiedJson =
+            """{"Version":1,"Sections":{"audio":"{\"MasterVolume\":0.4,\"Version\":0,\"LastModified\":\"2024-06-15T12:34:56Z\"}"}}""";
+        await legacyStorage.WriteSnapshotAsync(
+            "user://settings.json",
+            new StorageSnapshot(Encoding.UTF8.GetBytes(legacyUnifiedJson))).ConfigureAwait(false);
+
+        using var legacyRepository = new UnifiedSettingsDataRepository(
+            legacyStorage,
+            serializer,
+            new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
+            "user://settings.json");
+        var legacyModel = new SettingsModel<UnifiedSettingsDataRepository>(locationProvider, legacyRepository);
+        var migration = new AudioSettingsV0ToV1Migration();
+        legacyModel.RegisterMigration(migration);
+        var legacyAudio = legacyModel.GetData<AudioSettings>();
+
+        await legacyModel.InitializeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(migration.Invoked, Is.True);
+            Assert.That(legacyAudio.Version, Is.EqualTo(1));
+            Assert.That(legacyAudio.MasterVolume, Is.EqualTo(0.8f));
+        });
+
+        // 2) 新版本 JSON（Version = 99）必须被 SettingsModel 拒绝，并保留当前默认值。
+        var newerStorage = new InMemoryStorage(serializer);
+        const string newerUnifiedJson =
+            """{"Version":1,"Sections":{"audio":"{\"MasterVolume\":0.2,\"Version\":99,\"LastModified\":\"2024-06-15T12:34:56Z\"}"}}""";
+        await newerStorage.WriteSnapshotAsync(
+            "user://settings.json",
+            new StorageSnapshot(Encoding.UTF8.GetBytes(newerUnifiedJson))).ConfigureAwait(false);
+
+        using var newerRepository = new UnifiedSettingsDataRepository(
+            newerStorage,
+            serializer,
+            new DataRepositoryOptions { BasePath = string.Empty, AutoBackup = false, EnableEvents = false },
+            "user://settings.json");
+        var newerModel = new SettingsModel<UnifiedSettingsDataRepository>(locationProvider, newerRepository);
+        var newerAudio = newerModel.GetData<AudioSettings>();
+
+        var ex = await Assert.CatchAsync<AggregateException>(() => newerModel.InitializeAsync()).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex, Is.Not.Null);
+            Assert.That(newerModel.IsInitialized, Is.False);
+            Assert.That(newerAudio.Version, Is.EqualTo(1));
+            Assert.That(newerAudio.MasterVolume, Is.EqualTo(1.0f));
+        });
     }
 
     /// <summary>Starts cache rebuild and registration while the shared migration lock is held.</summary>
@@ -1473,5 +1594,41 @@ public sealed class SettingsModelTests
 
         /// <inheritdoc />
         public ISettingsSection Migrate(ISettingsSection oldData) => new TestLatestSettingsData { Version = 2 };
+    }
+
+    /// <summary>用于验证真实 JSON 反序列化后旧版 <see cref="AudioSettings" /> 迁移触发的测试迁移器。</summary>
+    private sealed class AudioSettingsV0ToV1Migration : ISettingsMigration
+    {
+        /// <summary>获取迁移器是否已被调用。</summary>
+        public bool Invoked
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
+        public Type SettingsType => typeof(AudioSettings);
+
+        /// <inheritdoc />
+        public int FromVersion => 0;
+
+        /// <inheritdoc />
+        public int ToVersion => 1;
+
+        /// <inheritdoc />
+        public ISettingsSection Migrate(ISettingsSection oldData)
+        {
+            Invoked = true;
+            var source = (AudioSettings)oldData;
+            return new AudioSettings
+            {
+                MasterVolume = source.MasterVolume * 2.0f,
+                BgmVolume = source.BgmVolume,
+                SfxVolume = source.SfxVolume,
+                UiVolume = source.UiVolume,
+                AmbientVolume = source.AmbientVolume,
+                MasterMuted = source.MasterMuted,
+                MuteWhenUnfocused = source.MuteWhenUnfocused,
+            };
+        }
     }
 }

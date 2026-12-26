@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using Arch.Core;
+using GFramework.Ecs.Arch.Abstractions;
 using GFramework.Ecs.Arch.Components;
+using GFramework.Ecs.Arch.Extensions;
 using GFramework.Ecs.Arch.Systems;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 
 namespace GFramework.Ecs.Arch.Tests.Ecs;
@@ -55,5 +58,84 @@ public sealed class ArchWave1BHardeningTests
         Assert.Throws<ArgumentOutOfRangeException>(() => runtime.Update(invalidDelta));
         Assert.DoesNotThrow(() => runtime.Update(0.016f));
         runtime.Stop();
+    }
+
+    /// <summary>
+    ///     验证默认 <see cref="ArchOptions" /> 通过 <see cref="ArchEcsModule" /> 创建的 <see cref="World" />
+    ///     保留 Arch 2.2.0 默认 Chunk 字节大小（16384）与最小每 Chunk 实体数（100），不会把
+    ///     <see cref="ArchOptions.WorldCapacity" />（1000）误传为 <c>chunkSizeInBytes</c>。
+    /// </summary>
+    [Test]
+    public void ArchEcsModule_DefaultOptions_ShouldPreserveDefaultChunkSizeInsteadOfShrinkingToWorldCapacity()
+    {
+        var services = new ServiceCollection();
+        services.AddArch();
+
+        using var provider = services.BuildServiceProvider();
+        var world = provider.GetRequiredService<World>();
+        var entity = world.Create(new Position(1f, 2f), new Velocity(3f, 4f));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.BaseChunkSize, Is.EqualTo(16384));
+            Assert.That(world.BaseChunkEntityCount, Is.EqualTo(100));
+            Assert.That(world.IsAlive(entity), Is.True);
+        });
+    }
+
+    /// <summary>
+    ///     验证显式配置的 <see cref="ArchOptions" /> 参数会按具名参数转发到 <see cref="World.Create" />。
+    /// </summary>
+    [Test]
+    public void ArchEcsModule_CustomOptions_ShouldForwardChunkSizeAndEntityCount()
+    {
+        var services = new ServiceCollection();
+        services.AddArch(options =>
+        {
+            options.WorldCapacity = 32;
+            options.ChunkSizeInBytes = 32768;
+            options.MinimumEntitiesPerChunk = 128;
+            options.EntityCapacity = 128;
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var world = provider.GetRequiredService<World>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(world.BaseChunkSize, Is.EqualTo(32768));
+            Assert.That(world.BaseChunkEntityCount, Is.EqualTo(128));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="ArchOptions" /> 中任一容量或 Chunk 尺寸参数非正时，配置阶段立即抛出
+    ///     <see cref="ArgumentOutOfRangeException" />。
+    /// </summary>
+    /// <param name="worldCapacity">待测 archetype 容量。</param>
+    /// <param name="chunkSizeInBytes">待测 Chunk 字节大小。</param>
+    /// <param name="minimumEntitiesPerChunk">待测每 Chunk 最小实体数。</param>
+    /// <param name="entityCapacity">待测初始实体容量。</param>
+    [TestCase(0, 16384, 100, 64)]
+    [TestCase(1000, 0, 100, 64)]
+    [TestCase(1000, -16, 100, 64)]
+    [TestCase(1000, 16384, 0, 64)]
+    [TestCase(1000, 16384, 100, 0)]
+    public void ArchEcsModule_NonPositiveOptions_ShouldThrowArgumentOutOfRangeException(
+        int worldCapacity,
+        int chunkSizeInBytes,
+        int minimumEntitiesPerChunk,
+        int entityCapacity)
+    {
+        var services = new ServiceCollection();
+        var module = new ArchEcsModule(new ArchOptions
+        {
+            WorldCapacity = worldCapacity,
+            ChunkSizeInBytes = chunkSizeInBytes,
+            MinimumEntitiesPerChunk = minimumEntitiesPerChunk,
+            EntityCapacity = entityCapacity,
+        });
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => module.ConfigureServices(services));
     }
 }

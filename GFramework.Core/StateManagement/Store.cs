@@ -78,6 +78,11 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     private readonly IEqualityComparer<TState> _stateComparer;
 
     /// <summary>
+    ///     当前最外层批处理进入前的初始状态快照，用于在批处理结束时判断净状态是否发生变化。
+    /// </summary>
+    private TState _batchInitialState = default!;
+
+    /// <summary>
     ///     当前批处理嵌套深度。
     ///     大于 0 时会推迟状态通知，直到最外层批处理结束。
     /// </summary>
@@ -309,7 +314,8 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
 
     /// <summary>
     ///     将多个状态操作合并到一个批处理中执行。
-    ///     批处理内的状态变化会立即提交，但通知会在最外层批处理结束后折叠为一次最终回放。
+    ///     批处理会独占分发门闩 <see cref="_dispatchGate" />，避免并发线程的分发被劫持到当前批次；
+    ///     批处理内的状态变化会立即提交，通知会在最外层批处理结束后折叠为一次最终回放（若净状态未变化则跳过通知）。
     /// </summary>
     /// <param name="batchAction">批处理主体。</param>
     /// <exception cref="ArgumentNullException">当 <paramref name="batchAction"/> 为 <see langword="null"/> 时抛出。</exception>
@@ -317,35 +323,54 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     {
         ArgumentNullException.ThrowIfNull(batchAction);
 
-        lock (_lock)
-        {
-            _batchDepth++;
-        }
-
         Action<TState>[] listenersSnapshot = [];
         TState notificationState = default!;
 
-        try
-        {
-            batchAction();
-        }
-        finally
+        lock (_dispatchGate)
         {
             lock (_lock)
             {
                 if (_batchDepth == 0)
                 {
-                    Debug.Fail("Batch depth is already zero during RunInBatch cleanup.");
+                    _batchInitialState = _state;
                 }
-                else
+
+                _batchDepth++;
+            }
+
+            try
+            {
+                batchAction();
+            }
+            finally
+            {
+                lock (_lock)
                 {
-                    _batchDepth--;
-                    if (_batchDepth == 0 && _hasPendingBatchNotification)
+                    if (_batchDepth == 0)
                     {
-                        notificationState = _pendingBatchState;
-                        _pendingBatchState = default!;
-                        _hasPendingBatchNotification = false;
-                        listenersSnapshot = SnapshotListenersForNotification(notificationState);
+                        Debug.Fail("Batch depth is already zero during RunInBatch cleanup.");
+                    }
+                    else
+                    {
+                        _batchDepth--;
+                        if (_batchDepth == 0)
+                        {
+                            var batchInitialState = _batchInitialState;
+                            _batchInitialState = default!;
+                            if (_hasPendingBatchNotification)
+                            {
+                                var finalBatchState = _pendingBatchState;
+                                _pendingBatchState = default!;
+                                _hasPendingBatchNotification = false;
+
+                                // 仅当最外层批处理结束后的净状态相对进入批处理前确实发生变化时才通知监听器。
+                                if (!_stateComparer.Equals(batchInitialState, finalBatchState))
+                                {
+                                    notificationState = finalBatchState;
+                                    listenersSnapshot = SnapshotListenersForNotification(notificationState);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -379,6 +404,7 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
 
     /// <summary>
     ///     订阅状态变化通知，并立即回放当前状态。
+    ///     若初始回放期间发生并发状态提交，会保持挂起并按序排空后再原子切换为正式订阅，防止旧补发状态晚于新实时通知到达。
     /// </summary>
     /// <param name="listener">状态变化时的监听器。</param>
     /// <returns>用于取消订阅的句柄。</returns>
@@ -392,8 +418,6 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
             IsActive = false,
         };
         TState currentState;
-        TState? pendingState = default;
-        var hasPendingState = false;
 
         lock (_lock)
         {
@@ -411,28 +435,31 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
             throw;
         }
 
-        lock (_lock)
+        // 保持非激活状态直到所有并发写入按序排空，随后在同一锁内原子切换为正式订阅，防止较早的补发状态晚于新实时通知到达。
+        while (true)
         {
-            if (!subscription.IsSubscribed)
+            TState pendingState;
+            lock (_lock)
             {
-                return new Subscription(() => { });
-            }
+                if (!subscription.IsSubscribed)
+                {
+                    return new Subscription(() => { });
+                }
 
-            subscription.IsActive = true;
-            if (subscription.HasPendingState)
-            {
+                if (!subscription.HasPendingState)
+                {
+                    subscription.IsActive = true;
+                    break;
+                }
+
                 pendingState = subscription.PendingState;
-                hasPendingState = true;
                 subscription.HasPendingState = false;
                 subscription.PendingState = default!;
             }
-        }
 
-        if (hasPendingState)
-        {
             try
             {
-                listener(pendingState!);
+                listener(pendingState);
             }
             catch
             {

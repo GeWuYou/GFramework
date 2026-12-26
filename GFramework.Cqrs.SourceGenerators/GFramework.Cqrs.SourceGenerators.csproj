@@ -46,11 +46,6 @@
               Visible="false"/>
     </ItemGroup>
 
-    <ItemGroup>
-        <None Include="$(OutputPath)\GFramework.SourceGenerators.Common.dll" Pack="true" PackagePath="lib\netstandard2.0" Visible="true"/>
-        <None Include="$(OutputPath)\GFramework.SourceGenerators.Common.xml" Pack="true" PackagePath="lib\netstandard2.0" Visible="true"/>
-    </ItemGroup>
-
     <!-- Package the module guide named by PackageReadmeFile. -->
     <ItemGroup>
         <None Include="README.md" Pack="true" PackagePath=""/>

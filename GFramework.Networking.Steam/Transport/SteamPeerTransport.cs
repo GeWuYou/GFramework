@@ -36,6 +36,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private const int SupersededByReconnectReasonCode = 1004;
     private const string SupersededByReconnectReason = "superseded_by_reconnect";
+    private const int InboundQueueOverflowReasonCode = 1005;
+    private const string InboundQueueOverflowReason = "inbound_queue_overflow";
     private static readonly ReadOnlyCollection<int> EmptyPeers = Array.AsReadOnly(Array.Empty<int>());
     private static readonly ReadOnlyCollection<int> HostOnlyPeers = Array.AsReadOnly([NetworkingConstants.HostPeerId]);
 
@@ -810,18 +812,17 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _activeDrainEnforceBudget = true;
         try
         {
-            _backend.ReceiveMessages(connection, _receivePayloadCallback);
+            var receiveLimit = _options.MaxPacketsPerPoll > 0 ? budget : 0;
+            _backend.ReceiveMessages(connection, receiveLimit, _receivePayloadCallback);
         }
         finally
         {
-            budget = _activeDrainBudget;
+            remainingBudget = _activeDrainBudget;
             _activeDrainConnection = prevConnection;
             _activeDrainSenderPeerId = prevSenderPeerId;
             _activeDrainBudget = prevBudget;
             _activeDrainEnforceBudget = prevEnforceBudget;
         }
-
-        remainingBudget = budget;
     }
 
     private void DrainAllConnectionMessagesBeforeDisconnect(uint connection, int senderPeerId)
@@ -888,7 +889,62 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             _deferredInbound[connection] = queue;
         }
 
+        if (queue.Count >= _options.MaxDeferredInboundPacketsPerPeer)
+        {
+            HandleDeferredInboundOverflow(connection);
+            return;
+        }
+
         queue.Enqueue(payload);
+    }
+
+    private void HandleDeferredInboundOverflow(uint connection)
+    {
+        _deferredInbound.Remove(connection);
+        if (_isHost)
+        {
+            if (!_connToPeer.Remove(connection, out var peerId))
+            {
+                return;
+            }
+
+            _peerToConn.Remove(peerId);
+            UntrackConnectionSteamId(connection);
+            _connectedPeers.Remove(peerId);
+            _connectedPeersSnapshot = null;
+            _wasConnected = _connectedPeers.Count > 0;
+            TrackEvictedConnection(connection);
+            _backend.CloseConnection(
+                connection,
+                InboundQueueOverflowReasonCode,
+                InboundQueueOverflowReason,
+                enableLinger: false);
+            RaiseHostPeerDisconnected(peerId, InboundQueueOverflowReasonCode, InboundQueueOverflowReason);
+            return;
+        }
+
+        if (_clientConnection != connection)
+        {
+            return;
+        }
+
+        _clientConnection = 0;
+        _wasConnected = false;
+        _connectingElapsed = 0.0;
+        _remotePeerId = null;
+        _backend.CloseConnection(
+            connection,
+            InboundQueueOverflowReasonCode,
+            InboundQueueOverflowReason,
+            enableLinger: false);
+        Disconnected?.Invoke(
+            this,
+            new TransportDisconnectedEventArgs(
+                PeerDisconnectReason.HostDisconnected,
+                _options.HostDisconnectedDetail,
+                NetworkingConstants.HostPeerId,
+                InboundQueueOverflowReasonCode,
+                InboundQueueOverflowReason));
     }
 
     private void DeliverPacket(int senderPeerId, byte[] payload)

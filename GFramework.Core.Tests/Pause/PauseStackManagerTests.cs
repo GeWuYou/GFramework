@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using GFramework.Core.Abstractions.Pause;
 using GFramework.Core.Pause;
@@ -479,6 +480,196 @@ public class PauseStackManagerTests
 
         Assert.That(_manager.GetPauseDepth(), Is.EqualTo(0));
         Assert.That(_manager.IsPaused(), Is.False);
+    }
+
+    /// <summary>
+    /// 验证在管理器销毁之后释放 <see cref="PauseScope" /> 不会抛出 <see cref="ObjectDisposedException" />，且重复释放幂等。
+    /// </summary>
+    [Test]
+    public async Task PauseScope_DisposeAfterDestroyAsync_ShouldNotThrow()
+    {
+        var scope = _manager.PauseScope("ActiveDuringShutdown");
+        Assert.That(_manager.IsPaused(), Is.True);
+
+        await _manager.DestroyAsync().ConfigureAwait(false);
+
+        Assert.DoesNotThrow(() => scope.Dispose());
+        Assert.DoesNotThrow(() => scope.Dispose());
+    }
+
+    /// <summary>
+    /// 验证自定义 <see cref="IPauseStackManager" /> 在 <see cref="IPauseStackManager.Pop" /> 抛出
+    /// <see cref="ObjectDisposedException" /> 时，<see cref="PauseScope.Dispose()" /> 会吞掉该异常且提前标记已释放避免二次弹出。
+    /// </summary>
+    [Test]
+    public void PauseScope_WhenCustomManagerThrowsObjectDisposedOnPop_ShouldIgnoreAndMarkDisposed()
+    {
+        var manager = new DisposedOnPopPauseManager();
+        var scope = new PauseScope(manager, "CustomDisposed");
+
+        Assert.DoesNotThrow(() => scope.Dispose());
+        Assert.DoesNotThrow(() => scope.Dispose());
+        Assert.That(manager.PopCalls, Is.EqualTo(1));
+    }
+
+    /// <summary>
+    /// 验证并发 Push/ClearGroup 以及 Pop/Push 交错执行时，通知派发被严格串行化且处理器最终收敛到真实状态，
+    /// 不会出现旧的暂停/恢复通知在较新状态通知之后覆盖到达。
+    /// </summary>
+    [Test]
+    public void ConcurrentPushAndPop_ShouldSerializeNotificationsAndConvergeToFinalState()
+    {
+        using var pauseNotificationStarted = new ManualResetEventSlim(initialState: false);
+        using var releasePauseNotification = new ManualResetEventSlim(initialState: false);
+        var observedStates = new ConcurrentQueue<bool>();
+        var handler = new GatedPauseHandler(
+            blockOnPausedState: true,
+            pauseNotificationStarted,
+            releasePauseNotification,
+            observedStates);
+
+        _manager.RegisterHandler(handler);
+
+        var pushTask = Task.Run(() => _manager.Push("BlockingPush", PauseGroup.Global));
+
+        Assert.That(pauseNotificationStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
+
+        // 在 Push 的暂停通知仍在执行期间并发清空唯一暂停；恢复通知必须串行排在暂停通知之后，
+        // 不能抢先到达并在随后被旧的暂停通知覆盖。
+        var clearTask = Task.Run(() => _manager.ClearGroup(PauseGroup.Global));
+        Assert.That(clearTask.Wait(TimeSpan.FromMilliseconds(100)), Is.False);
+
+        releasePauseNotification.Set();
+        Assert.That(Task.WaitAll([pushTask, clearTask], TimeSpan.FromSeconds(5)), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_manager.IsPaused(PauseGroup.Global), Is.False);
+            Assert.That(observedStates.ToArray(), Is.EqualTo([true, false]));
+        });
+
+        // 反向竞态：在 Pop 的恢复通知阻塞期间并发 Push，处理器最终必须收敛为 true。
+        _manager.UnregisterHandler(handler);
+        var reverseObserved = new ConcurrentQueue<bool>();
+        using var resumeNotificationStarted = new ManualResetEventSlim(initialState: false);
+        using var releaseResumeNotification = new ManualResetEventSlim(initialState: false);
+        var reverseHandler = new GatedPauseHandler(
+            blockOnPausedState: false,
+            resumeNotificationStarted,
+            releaseResumeNotification,
+            reverseObserved);
+        _manager.RegisterHandler(reverseHandler);
+
+        var token = _manager.Push("Initial", PauseGroup.Global);
+        var popTask = Task.Run(() => _manager.Pop(token));
+        Assert.That(resumeNotificationStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
+
+        var repushTask = Task.Run(() => _manager.Push("ConcurrentRepush", PauseGroup.Global));
+        Assert.That(repushTask.Wait(TimeSpan.FromMilliseconds(100)), Is.False);
+
+        releaseResumeNotification.Set();
+        Assert.That(Task.WaitAll([popTask, repushTask], TimeSpan.FromSeconds(5)), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_manager.IsPaused(PauseGroup.Global), Is.True);
+            Assert.That(reverseObserved.ToArray(), Is.EqualTo([true, false, true]));
+        });
+    }
+
+    /// <summary>
+    /// 测试用的在 Pop 阶段抛出 <see cref="ObjectDisposedException" /> 的管理器替身。
+    /// </summary>
+    private sealed class DisposedOnPopPauseManager : IPauseStackManager
+    {
+        /// <summary>获取 <see cref="Pop" /> 被调用的次数。</summary>
+        public int PopCalls
+        {
+            get; private set;
+        }
+
+        /// <inheritdoc />
+        public event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged
+        {
+            add
+            {
+            }
+            remove
+            {
+            }
+        }
+
+        /// <inheritdoc />
+        public PauseToken Push(string reason, PauseGroup group = PauseGroup.Global) => new(Guid.NewGuid());
+
+        /// <inheritdoc />
+        public bool Pop(PauseToken token)
+        {
+            PopCalls++;
+            throw new ObjectDisposedException(nameof(DisposedOnPopPauseManager));
+        }
+
+        /// <inheritdoc />
+        public bool IsPaused(PauseGroup group = PauseGroup.Global) => false;
+
+        /// <inheritdoc />
+        public int GetPauseDepth(PauseGroup group = PauseGroup.Global) => 0;
+
+        /// <inheritdoc />
+        public IReadOnlyList<string> GetPauseReasons(PauseGroup group = PauseGroup.Global) => [];
+
+        /// <inheritdoc />
+        public IDisposable PauseScope(string reason, PauseGroup group = PauseGroup.Global) => new PauseScope(this, reason, group);
+
+        /// <inheritdoc />
+        public void ClearGroup(PauseGroup group)
+        {
+        }
+
+        /// <inheritdoc />
+        public void ClearAll()
+        {
+        }
+
+        /// <inheritdoc />
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        /// <inheritdoc />
+        public void RegisterHandler(IPauseHandler handler)
+        {
+        }
+
+        /// <inheritdoc />
+        public void UnregisterHandler(IPauseHandler handler)
+        {
+        }
+    }
+
+    /// <summary>
+    /// 在首次收到目标暂停状态通知时挂起以放大并发 Push/Pop 竞态窗口的测试处理器。
+    /// </summary>
+    private sealed class GatedPauseHandler(
+        bool blockOnPausedState,
+        ManualResetEventSlim notificationStarted,
+        ManualResetEventSlim releaseNotification,
+        ConcurrentQueue<bool> observedStates) : IPauseHandler
+    {
+        private int _blockedOnce;
+
+        /// <inheritdoc />
+        public int Priority => 0;
+
+        /// <inheritdoc />
+        public void OnPauseStateChanged(PauseGroup group, bool isPaused)
+        {
+            observedStates.Enqueue(isPaused);
+
+            if (isPaused == blockOnPausedState && Interlocked.Exchange(ref _blockedOnce, 1) == 0)
+            {
+                notificationStarted.Set();
+                releaseNotification.Wait(TimeSpan.FromSeconds(5));
+            }
+        }
     }
 
     /// <summary>

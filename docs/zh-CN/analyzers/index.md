@@ -29,7 +29,9 @@ flowchart TD
     ANA --> SZ["文件与分部规模约束 (GF_Size_001..004)"]
     ANA --> AR["分层依赖与组合根边界 (GF_Arch_001..002)"]
     ANA --> LF["资源租约、事件与上下文安全 (GF_Life_001..003)"]
+    ANA --> GD["GFramework.Godot 规范守卫 (GF_Godot_001..004)"]
     ANA --> RF["编译期反射门禁 (GF_Reflect_001)"]
+    ANA --> DT["GFramework.Determinism 确定性守卫 (GF_Det_001)"]
     ANA --> CF["配置项合法性检查 (GF_Config_001)"]
 ```
 
@@ -106,6 +108,8 @@ dotnet add package GeWuYou.GFramework.Analyzers
 - `GF_Life_001`（防止资源租约泄漏——默认级别为 `Error`）
 - `GF_Life_002`（捕获遗漏释放的 EventBus 订阅与暂停作用域句柄）
 - `GF_Life_003`（防止 Godot 节点或 UI 生命周期中误用 `ConfigureAwait(false)`）
+- `GF_Godot_001`（在 Godot 项目中拦截直接调用 `Control.SetAnchorsPreset`）
+- `GF_Godot_002`（存在生成的 `InputActions` 时拦截硬编码输入动作字符串字面量）
 - `GF_Size_003`（阻止无语义的机械编号拆分文件）
 
 ### 分层配置示例 {#example}

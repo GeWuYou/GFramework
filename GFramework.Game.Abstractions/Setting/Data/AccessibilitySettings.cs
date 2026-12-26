@@ -81,10 +81,10 @@ public class AccessibilitySettings : ISettingsData
     public bool EnableTypewriterText { get; set; } = true;
 
     /// <inheritdoc />
-    public int Version { get; private set; } = 1;
+    public int Version { get; set; } = 1;
 
     /// <inheritdoc />
-    public DateTime LastModified { get; private set; } = DateTime.UtcNow;
+    public DateTime LastModified { get; set; } = DateTime.UtcNow;
 
     /// <inheritdoc />
     public void Reset()

@@ -104,11 +104,22 @@ public interface ISteamSocketsBackend : IDisposable
     void FlushMessages(uint connection);
 
     /// <summary>
-    ///     排空指定连接上全部已到达的入站载荷。
+    ///     排空指定连接上已到达的入站载荷（受后端默认单次轮询上限保护）。
     /// </summary>
     /// <param name="connection">目标连接句柄。</param>
     /// <param name="onPayload">针对每条入站载荷触发的回调。</param>
     void ReceiveMessages(uint connection, Action<byte[]> onPayload);
+
+    /// <summary>
+    ///     排空指定连接上最多 <paramref name="maxMessages" /> 条已到达的入站载荷（小于等于 0 时使用后端默认单次上限）。
+    /// </summary>
+    /// <param name="connection">目标连接句柄。</param>
+    /// <param name="maxMessages">本次调用最多提取的报文条数；小于等于 0 时由后端默认上限控制。</param>
+    /// <param name="onPayload">针对每条入站载荷触发的回调。</param>
+    void ReceiveMessages(uint connection, int maxMessages, Action<byte[]> onPayload)
+    {
+        ReceiveMessages(connection, onPayload);
+    }
 
     /// <summary>
     ///     在调用线程排空全部排队的连接状态变更事件。

@@ -1,7 +1,10 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections;
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 using Microsoft.Extensions.Logging;
@@ -106,6 +109,110 @@ public sealed class RuntimePerformanceMonitorHardeningTests
             Assert.That(raisedKinds, Does.Contain(PerformanceAlertKind.ScopeBudgetExceeded));
             Assert.That(logger.WarningCalls, Is.EqualTo(2));
         });
+    }
+
+    /// <summary>
+    ///     验证外层作用域乱序提前释放时，不会清空仍在活动的内层嵌套作用域帧，
+    ///     内层作用域仍能准确扣除其子作用域耗时。
+    /// </summary>
+    [Test]
+    public void EndScope_WhenOuterScopePopsOutOfOrder_ShouldPreserveInnerNestedFrameAccounting()
+    {
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            GcTrackingEnabled = false,
+            StartupWarmupFrames = 0,
+        });
+
+        var outer = monitor.BeginScope("outer");
+        var inner = monitor.BeginScope("inner");
+        var leaf = monitor.BeginScope("leaf");
+
+        // 确保 outer 至少经历 1 个高精度计时器刻度，避免极快 CPU 上 elapsed == 0 被跳过记录。
+        var startTick = Stopwatch.GetTimestamp();
+        while (Stopwatch.GetTimestamp() == startTick)
+        {
+            Thread.SpinWait(16);
+        }
+
+        // 乱序先释放外层作用域，内层 inner 与 leaf 帧必须保持在栈上。
+        outer.Dispose();
+
+        var spinUntil = Stopwatch.GetTimestamp() + Math.Max(1L, Stopwatch.Frequency / 200);
+        while (Stopwatch.GetTimestamp() < spinUntil)
+        {
+            Thread.SpinWait(64);
+        }
+
+        leaf.Dispose();
+        inner.Dispose();
+        monitor.RecordFrame(0.016);
+
+        var snapshot = monitor.CaptureSnapshot();
+        var outerStats = snapshot.Scopes.FirstOrDefault(s => string.Equals(s.Name, "outer", StringComparison.Ordinal));
+        var innerStats = snapshot.Scopes.FirstOrDefault(s => string.Equals(s.Name, "inner", StringComparison.Ordinal));
+        var leafStats = snapshot.Scopes.FirstOrDefault(s => string.Equals(s.Name, "leaf", StringComparison.Ordinal));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(outerStats.Name, Is.EqualTo("outer"));
+            Assert.That(innerStats.Name, Is.EqualTo("inner"));
+            Assert.That(leafStats.Name, Is.EqualTo("leaf"));
+            Assert.That(leafStats.LastMs, Is.GreaterThan(0.0));
+            Assert.That(innerStats.ExclusiveLastMs, Is.LessThan(innerStats.LastMs),
+                "外层乱序弹出不应抹除 inner/leaf 帧，inner 独占耗时应扣除 leaf 耗时。");
+        });
+    }
+
+    /// <summary>
+    ///     验证短生命周期工作线程退出后，其线程作用域栈仅被弱引用持有并在快照阶段被清理，避免长期运行累积泄漏。
+    /// </summary>
+    [Test]
+    public void RegisteredThreadStacks_WhenWorkerThreadsExit_ShouldBeWeaklyHeldAndPrunedOnSnapshot()
+    {
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
+        {
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            StartupWarmupFrames = 0,
+        });
+
+        RunShortLivedScopeWorkers(monitor, workerCount: 4);
+
+        for (var i = 0; i < 10; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+
+        _ = monitor.CaptureSnapshot();
+
+        var field = typeof(RuntimePerformanceMonitor).GetField(
+            "_registeredThreadStacks",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.That(field, Is.Not.Null);
+
+        var registeredStacks = (IList)field!.GetValue(monitor)!;
+        Assert.That(registeredStacks.Count, Is.EqualTo(0));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunShortLivedScopeWorkers(RuntimePerformanceMonitor monitor, int workerCount)
+    {
+        for (var i = 0; i < workerCount; i++)
+        {
+            var thread = new Thread(() =>
+            {
+                using (monitor.BeginScope("transient.worker"))
+                {
+                    Thread.SpinWait(16);
+                }
+            });
+            thread.Start();
+            thread.Join();
+        }
     }
 
     private sealed class ThrowOnceWarningLogger : ILogger

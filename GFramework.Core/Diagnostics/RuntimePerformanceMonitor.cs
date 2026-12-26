@@ -81,7 +81,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private readonly Dictionary<string, int> _scopeIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _gaugeIndex = new(StringComparer.Ordinal);
     private readonly Queue<PerformanceAlert> _alertHistory;
-    private readonly List<ThreadScopeStack> _registeredThreadStacks = [];
+    private readonly List<WeakReference<ThreadScopeStack>> _registeredThreadStacks = [];
 
     private ScopeSlot[] _scopeSlots = new ScopeSlot[InitialSlotCapacity];
     private int _scopeCount;
@@ -327,12 +327,38 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         lock (_sync)
         {
-            if (!_registeredThreadStacks.Contains(stack))
+            var alreadyRegistered = false;
+            for (var i = _registeredThreadStacks.Count - 1; i >= 0; i--)
             {
-                _registeredThreadStacks.Add(stack);
+                if (!_registeredThreadStacks[i].TryGetTarget(out var existing))
+                {
+                    _registeredThreadStacks.RemoveAt(i);
+                    continue;
+                }
+
+                if (ReferenceEquals(existing, stack))
+                {
+                    alreadyRegistered = true;
+                }
+            }
+
+            if (!alreadyRegistered)
+            {
+                _registeredThreadStacks.Add(new WeakReference<ThreadScopeStack>(stack));
             }
 
             stack.RegisteredMonitor.SetTarget(this);
+        }
+    }
+
+    private void PruneDeadThreadStacksLocked()
+    {
+        for (var i = _registeredThreadStacks.Count - 1; i >= 0; i--)
+        {
+            if (!_registeredThreadStacks[i].TryGetTarget(out _))
+            {
+                _registeredThreadStacks.RemoveAt(i);
+            }
         }
     }
 
@@ -353,9 +379,14 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         // 跨线程释放（如跨越 await 在另一线程池线程 Dispose）时，在已登记线程栈中定位原帧并安全清理。
         lock (_sync)
         {
-            for (var i = 0; i < _registeredThreadStacks.Count; i++)
+            for (var i = _registeredThreadStacks.Count - 1; i >= 0; i--)
             {
-                var candidate = _registeredThreadStacks[i];
+                if (!_registeredThreadStacks[i].TryGetTarget(out var candidate))
+                {
+                    _registeredThreadStacks.RemoveAt(i);
+                    continue;
+                }
+
                 if (ReferenceEquals(candidate, currentStack))
                 {
                     continue;
@@ -406,12 +437,17 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             }
 
             var childTicks = stack.Frames[matchIndex].ChildTicks;
-            for (var i = matchIndex; i < stack.Depth; i++)
+
+            // 仅移除匹配帧本身并前移其上方的内层活跃帧，避免乱序释放时误清空无关内层作用域。
+            var remainingTail = stack.Depth - 1 - matchIndex;
+            if (remainingTail > 0)
             {
-                stack.Frames[i] = default;
+                Array.Copy(stack.Frames, matchIndex + 1, stack.Frames, matchIndex, remainingTail);
             }
 
-            stack.Depth = matchIndex;
+            stack.Depth--;
+            stack.Frames[stack.Depth] = default;
+
             if (matchIndex > 0 && ReferenceEquals(stack.Frames[matchIndex - 1].Monitor, this) && elapsed > 0)
             {
                 stack.Frames[matchIndex - 1].ChildTicks += elapsed;
@@ -708,6 +744,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         lock (_sync)
         {
+            PruneDeadThreadStacksLocked();
             var (avgMs, p95Ms, maxMs) = ComputeWindowStatsLocked();
             var fps = avgMs > 0.001 ? 1000.0 / avgMs : 0.0;
             var scopes = BuildScopeStatsLocked();

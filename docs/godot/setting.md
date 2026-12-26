@@ -150,7 +150,7 @@ Add a declarative routing manifest at `scripts/localization/domains.json`:
 }
 ```
 
-With `gframework-game-tools` `1.2.0` vendored under `scripts/`, invoke `gframework_game_tools.localization.cli_main` for validation, formatting, or flat-catalog migration:
+With `gframework-game-tools` `1.6.0` vendored under `scripts/`, invoke `gframework_game_tools.localization.cli_main` for validation, formatting, or flat-catalog migration:
 
 ```bash
 # Validate domain routing, cross-file uniqueness, parity, UTF-16 Ordinal order, and project.godot sync

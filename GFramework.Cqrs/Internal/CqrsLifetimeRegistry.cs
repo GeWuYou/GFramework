@@ -60,6 +60,9 @@ internal sealed class CqrsLifetimeRegistry
         ArgumentNullException.ThrowIfNull(closedServiceType);
 
         var snapshot = GetSnapshot();
+        if (!snapshot.IsComplete)
+            return false;
+
         var hasClosed = snapshot.TryGet(closedServiceType, out var closedSummary);
         ServiceLifetimeSummary openSummary = default;
         var hasOpen = openGenericServiceType is not null &&
@@ -101,6 +104,9 @@ internal sealed class CqrsLifetimeRegistry
         ArgumentNullException.ThrowIfNull(closedServiceType);
 
         var snapshot = GetSnapshot();
+        if (!snapshot.IsComplete)
+            return false;
+
         // Explicit IEnumerable<T> registrations (e.g., factory delegates) bypass individual element
         // descriptors and may carry their own lifetime or return arbitrary instances.
         if (snapshot.Contains(typeof(IEnumerable<>).MakeGenericType(closedServiceType)))
@@ -133,6 +139,9 @@ internal sealed class CqrsLifetimeRegistry
         ArgumentNullException.ThrowIfNull(closedServiceType);
 
         var snapshot = GetSnapshot();
+        if (!snapshot.IsComplete)
+            return true;
+
         if (snapshot.Contains(closedServiceType))
             return true;
 
@@ -185,8 +194,14 @@ internal sealed class CqrsLifetimeRegistry
         }
     }
 
-    private sealed class Snapshot(Dictionary<Type, ServiceLifetimeSummary> entries)
+    private sealed class Snapshot(Dictionary<Type, ServiceLifetimeSummary> entries, bool isComplete)
     {
+        private const int MaxCopyAttempts = 4;
+
+        public static Snapshot Incomplete { get; } = new([], isComplete: false);
+
+        public bool IsComplete { get; } = isComplete;
+
         public bool Contains(Type serviceType) => entries.ContainsKey(serviceType);
 
         public bool TryGet(Type serviceType, out ServiceLifetimeSummary summary) =>
@@ -194,14 +209,21 @@ internal sealed class CqrsLifetimeRegistry
 
         public static Snapshot Build(IServiceCollection? services)
         {
-            if (services is null || services.Count == 0)
-                return new Snapshot([]);
+            if (services is null)
+                return new Snapshot([], isComplete: true);
 
-            var map = new Dictionary<Type, ServiceLifetimeSummary>(services.Count);
-            for (var i = 0; i < services.Count; i++)
+            // 使用防御性拷贝重试抵御组合根被并发修改时的竞态；若持续冲突则安全降级为不完整快照（fail-closed）。
+            if (!TryCopyDescriptors(services, out var descriptors))
+                return Incomplete;
+
+            if (descriptors.Length == 0)
+                return new Snapshot([], isComplete: true);
+
+            var map = new Dictionary<Type, ServiceLifetimeSummary>(descriptors.Length);
+            for (var i = 0; i < descriptors.Length; i++)
             {
-                var descriptor = services[i];
-                if (descriptor.IsKeyedService)
+                var descriptor = descriptors[i];
+                if (descriptor is null || descriptor.IsKeyedService)
                     continue;
 
                 var serviceType = descriptor.ServiceType;
@@ -220,7 +242,42 @@ internal sealed class CqrsLifetimeRegistry
                 }
             }
 
-            return new Snapshot(map);
+            return new Snapshot(map, isComplete: true);
+        }
+
+        private static bool TryCopyDescriptors(IServiceCollection services, out ServiceDescriptor[] descriptors)
+        {
+            for (var attempt = 0; attempt < MaxCopyAttempts; attempt++)
+            {
+                try
+                {
+                    var expectedCount = services.Count;
+                    if (expectedCount == 0)
+                    {
+                        descriptors = [];
+                        return true;
+                    }
+
+                    var buffer = new ServiceDescriptor[expectedCount];
+                    services.CopyTo(buffer, 0);
+                    if (services.Count == expectedCount)
+                    {
+                        descriptors = buffer;
+                        return true;
+                    }
+                }
+                catch (ArgumentException)
+                {
+                    // IServiceCollection 在 CopyTo 期间扩容或缩容，重试抓取一致快照。
+                }
+                catch (InvalidOperationException)
+                {
+                    // IServiceCollection 在并发修改期间抛出集合已变更异常，重试抓取一致快照。
+                }
+            }
+
+            descriptors = [];
+            return false;
         }
     }
 }

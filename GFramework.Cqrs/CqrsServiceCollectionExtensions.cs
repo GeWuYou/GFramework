@@ -18,7 +18,9 @@ namespace GFramework.Cqrs;
 /// <remarks>
 ///     <para>推荐接入顺序：先 <c>AddCqrsRuntime</c>，再按需
 ///     <c>AddCqrsPipelineBehavior</c> / <c>AddCqrsStreamPipelineBehavior</c> /
-///     <c>AddCqrsHandlersFromAssembly</c>。所有注册都发生在 provider 构建之前。</para>
+///     <c>AddCqrsHandlersFromAssembly</c>。所有注册都发生在 provider 构建之前；
+///     生命周期快照会在已构建的 <see cref="IServiceProvider" /> 首次解析运行时生成不可变副本且不再持有
+///     <see cref="IServiceCollection" />，请勿在解析已构建 provider 的同时并发修改原服务集合。</para>
 ///     <para>Architecture 用户可直接在 <c>ConfigureServices</c> 中使用这些扩展，
 ///     或通过显式配置模块安装 <see cref="CqrsRuntimeModule" />。</para>
 /// </remarks>
@@ -147,7 +149,8 @@ public static class CqrsServiceCollectionExtensions
         }
 
         // Register as a factory so each ServiceProvider built from the same IServiceCollection
-        // captures its own immutable snapshot instead of sharing state across builds.
+        // snapshots late-registered handlers/behaviors into its own immutable CqrsLifetimeRegistry
+        // without retaining the IServiceCollection inside the registry instance.
         services.AddSingleton(_ => new CqrsLifetimeRegistry(services, lifetime));
         Func<IServiceProvider, object> create = dispatcherLogger == null
             ? static provider => CqrsRuntimeFactory.CreateRuntime(provider, notificationPublisher: null)

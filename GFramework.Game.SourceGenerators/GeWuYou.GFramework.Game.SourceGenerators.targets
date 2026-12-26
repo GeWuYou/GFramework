@@ -13,12 +13,10 @@
         <GFrameworkConfigSchemaDirectory Condition="'$(GFrameworkConfigSchemaDirectory)' == ''">schemas</GFrameworkConfigSchemaDirectory>
     </PropertyGroup>
 
-    <ItemGroup>
-        <Analyzer Include="$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.Game.SourceGenerators.dll"
-                  Condition="Exists('$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.Game.SourceGenerators.dll')"/>
-        <Analyzer Include="$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.SourceGenerators.Common.dll"
-                  Condition="Exists('$(MSBuildThisFileDirectory)../analyzers/dotnet/cs/GFramework.SourceGenerators.Common.dll')"/>
-    </ItemGroup>
+    <!--
+    NuGet 打包布局中的 analyzers/dotnet/cs/*.dll 会由 SDK 自动作为 Analyzer 加载，
+    这里不再重复注入 Analyzer 项，避免消费者出现重复分析器挂载。
+    -->
 
     <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)/$(GFrameworkConfigSchemaDirectory)')">
         <!--
@@ -29,6 +27,6 @@
     </ItemGroup>
 
     <Target Name="EnsureGFrameworkGameAnalyzers" BeforeTargets="CoreCompile">
-        <Message Text="Loading GFramework.Game source generators" Importance="high"/>
+        <Message Text="Loading GFramework.Game source generators" Importance="low"/>
     </Target>
 </Project>

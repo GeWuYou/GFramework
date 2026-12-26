@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Reflection;
@@ -12,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Cqrs.Internal;
+using GFramework.Cqrs.Notification;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -589,6 +591,179 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         });
     }
 
+    /// <summary>
+    ///     Verifies <see cref="INotificationPublisher" /> respects its DI lifetime: Singleton publishers are cached,
+    ///     while Transient and Scoped publishers are resolved fresh per call from the active provider.
+    /// </summary>
+    [Test]
+    public async Task NotificationPublisher_RespectsDiLifetime_CachesSingletonAndResolvesTransientAndScopedFresh()
+    {
+        var singletonInstances = await PublishTwiceWithLifetimeAsync(ServiceLifetime.Singleton, observedIds: null)
+            .ConfigureAwait(false);
+
+        var transientObservedIds = new List<int>();
+        var transientInstances = await PublishTwiceWithLifetimeAsync(ServiceLifetime.Transient, transientObservedIds)
+            .ConfigureAwait(false);
+
+        var (scopedInstances, scopedObservedIds) = await PublishAcrossTwoScopesAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(singletonInstances, Is.EqualTo(1));
+            Assert.That(transientInstances, Is.EqualTo(2));
+            Assert.That(transientObservedIds, Is.EqualTo([1, 2]));
+            Assert.That(scopedInstances, Is.EqualTo(2));
+            Assert.That(scopedObservedIds, Is.EqualTo([1, 1, 2, 2]));
+        });
+    }
+
+    private static async Task<int> PublishTwiceWithLifetimeAsync(
+        ServiceLifetime publisherLifetime,
+        List<int>? observedIds)
+    {
+        var instances = 0;
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<INotificationHandler<CachedNotification>>(_ => new CachedNotificationHandler([]));
+        ((ICollection<ServiceDescriptor>)services).Add(new ServiceDescriptor(
+            typeof(INotificationPublisher),
+            _ => new CountingNotificationPublisher(Interlocked.Increment(ref instances), observedIds),
+            publisherLifetime));
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var runtime = provider.GetRequiredService<ICqrsRuntime>();
+            await runtime.PublishAsync(new CachedNotification("n1")).ConfigureAwait(false);
+            await runtime.PublishAsync(new CachedNotification("n2")).ConfigureAwait(false);
+        }
+
+        return instances;
+    }
+
+    private static async Task<(int Instances, List<int> ObservedIds)> PublishAcrossTwoScopesAsync()
+    {
+        var instances = 0;
+        var observedIds = new List<int>();
+        var services = new ServiceCollection();
+        services.AddScopedCqrsRuntime();
+        services.AddScoped<INotificationHandler<CachedNotification>>(_ => new CachedNotificationHandler([]));
+        services.AddScoped<INotificationPublisher>(_ =>
+            new CountingNotificationPublisher(Interlocked.Increment(ref instances), observedIds));
+
+        var rootProvider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+        await using (rootProvider.ConfigureAwait(false))
+        {
+            var scopeA = rootProvider.CreateAsyncScope();
+            await using (scopeA.ConfigureAwait(false))
+            {
+                var runtimeA = scopeA.ServiceProvider.GetRequiredService<ICqrsRuntime>();
+                await runtimeA.PublishAsync(new CachedNotification("a1")).ConfigureAwait(false);
+                await runtimeA.PublishAsync(new CachedNotification("a2")).ConfigureAwait(false);
+            }
+
+            var scopeB = rootProvider.CreateAsyncScope();
+            await using (scopeB.ConfigureAwait(false))
+            {
+                var runtimeB = scopeB.ServiceProvider.GetRequiredService<ICqrsRuntime>();
+                await runtimeB.PublishAsync(new CachedNotification("b1")).ConfigureAwait(false);
+                await runtimeB.PublishAsync(new CachedNotification("b2")).ConfigureAwait(false);
+            }
+        }
+
+        return (instances, observedIds);
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="CqrsDispatcher.Dispose" /> clears polymorphic slot caches, behavior presence caches,
+    ///     and the cached resolved notification publisher.
+    /// </summary>
+    [Test]
+    public async Task CqrsDispatcher_Dispose_ClearsInstanceCachesAndResolvedNotificationPublisher()
+    {
+        var services = new ServiceCollection();
+        services.AddCqrsRuntime();
+        services.AddSingleton<IRequestHandler<CachedRequest, int>>(_ => new CachedRequestHandler([]));
+        services.AddSingleton<IStreamRequestHandler<CachedStreamRequest, int>>(_ => new CachedStreamHandler());
+        services.AddSingleton<INotificationHandler<CachedNotification>>(_ => new CachedNotificationHandler([]));
+        services.AddSingleton<INotificationPublisher>(_ => new CountingNotificationPublisher(1));
+
+        var provider = services.BuildServiceProvider();
+        var runtime = provider.GetRequiredService<ICqrsRuntime>();
+
+        _ = await runtime.SendAsync<int>(new CachedRequest(3)).ConfigureAwait(false);
+        _ = await DrainAsync(runtime.CreateStream<int>(new CachedStreamRequest(1))).ConfigureAwait(false);
+        await runtime.PublishAsync(new CachedNotification("n")).ConfigureAwait(false);
+
+        var dispatcherType = runtime.GetType();
+        var polymorphicRequestSlots = (IDictionary)dispatcherType
+            .GetField("_polymorphicRequestSlots", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(runtime)!;
+        var polymorphicStreamSlots = (IDictionary)dispatcherType
+            .GetField("_polymorphicStreamSlots", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(runtime)!;
+        var requestPresenceCache = (IDictionary)dispatcherType
+            .GetField("_requestBehaviorPresenceCache", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(runtime)!;
+        var streamPresenceCache = (IDictionary)dispatcherType
+            .GetField("_streamBehaviorPresenceCache", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(runtime)!;
+        var resolvedPublisherField = dispatcherType
+            .GetField("_resolvedNotificationPublisher", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(polymorphicRequestSlots.Count, Is.GreaterThan(0));
+            Assert.That(polymorphicStreamSlots.Count, Is.GreaterThan(0));
+            Assert.That(requestPresenceCache.Count, Is.GreaterThan(0));
+            Assert.That(streamPresenceCache.Count, Is.GreaterThan(0));
+            Assert.That(resolvedPublisherField.GetValue(runtime), Is.Not.Null);
+        });
+
+        await provider.DisposeAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(polymorphicRequestSlots.Count, Is.Zero);
+            Assert.That(polymorphicStreamSlots.Count, Is.Zero);
+            Assert.That(requestPresenceCache.Count, Is.Zero);
+            Assert.That(streamPresenceCache.Count, Is.Zero);
+            Assert.That(resolvedPublisherField.GetValue(runtime), Is.Null);
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="CqrsLifetimeRegistry" /> fails closed without throwing when the underlying
+    ///     <see cref="IServiceCollection" /> mutates concurrently during snapshot copy.
+    /// </summary>
+    [Test]
+    public void CqrsLifetimeRegistry_WhenServiceCollectionMutatesConcurrently_ShouldFailClosed()
+    {
+        var mutatingServices = new ThrowingCopyServiceCollection();
+        var registry = new CqrsLifetimeRegistry(mutatingServices, ServiceLifetime.Singleton);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                registry.CanCacheSingleService(
+                    typeof(IRequestHandler<CachedRequest, int>),
+                    typeof(IRequestHandler<,>),
+                    ServiceLifetime.Singleton),
+                Is.False);
+            Assert.That(
+                registry.CanCacheEnumerableService(
+                    typeof(INotificationHandler<CachedNotification>),
+                    typeof(INotificationHandler<>),
+                    ServiceLifetime.Singleton),
+                Is.False);
+            Assert.That(
+                registry.HasAnyRegistration(
+                    typeof(IPipelineBehavior<CachedRequest, int>),
+                    typeof(IPipelineBehavior<,>)),
+                Is.True);
+        });
+    }
+
     private static async Task<List<T>> DrainAsync<T>(IAsyncEnumerable<T> source)
     {
         var results = new List<T>();
@@ -1143,6 +1318,38 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
             return ((INotificationHandler<InvokerTestNotification>)handler).Handle(
                 (InvokerTestNotification)notification,
                 cancellationToken);
+        }
+    }
+
+    /// <summary>Notification publisher double recording which instance handled each publish call.</summary>
+    private sealed class CountingNotificationPublisher(int instanceId, List<int>? observedIds = null)
+        : INotificationPublisher
+    {
+        /// <inheritdoc />
+        public async ValueTask PublishAsync<TNotification>(
+            NotificationPublishContext<TNotification> context,
+            CancellationToken cancellationToken = default)
+            where TNotification : INotification
+        {
+            observedIds?.Add(instanceId);
+            foreach (var handler in context.Handlers)
+            {
+                await context.InvokeHandlerAsync(handler, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>Service collection stub simulating sustained concurrent modification during snapshot copy.</summary>
+    private sealed class ThrowingCopyServiceCollection : List<ServiceDescriptor>, IServiceCollection
+    {
+        public ThrowingCopyServiceCollection()
+        {
+            Add(ServiceDescriptor.Singleton<IRequestHandler<CachedRequest, int>, CachedRequestHandler>());
+        }
+
+        void ICollection<ServiceDescriptor>.CopyTo(ServiceDescriptor[] array, int arrayIndex)
+        {
+            throw new InvalidOperationException("Simulated concurrent modification of IServiceCollection.");
         }
     }
 }

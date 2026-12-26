@@ -69,7 +69,7 @@ public sealed class RewardService(IWalletModel wallet, IEventBus eventBus)
     public void GrantBonus(int amount)
     {
         wallet.AddGold(amount);
-        eventBus.Send(new BonusGrantedEvent(amount));
+        eventBus.Publish(new BonusGrantedEvent(amount));
     }
 }
 ```

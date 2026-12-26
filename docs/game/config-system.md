@@ -1,7 +1,7 @@
 ---
 title: "Typed game configuration"
 description: "Define, generate, validate, load, and hot-reload static game content with YAML files and JSON Schema."
-packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Godot"]
+packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Yaml"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
 key_apis: ["ConfigRegistry", "IConfigRegistry", "YamlConfigLoader", "GameConfigBootstrap", "GameConfigBootstrapOptions", "ConfigLoadException", "GodotYamlConfigLoader"]
 difficulty: "beginner"
@@ -25,7 +25,7 @@ flowchart LR
 
 ## Files and project setup {#project}
 
-1. Install `GeWuYou.GFramework.Game` and `GeWuYou.GFramework.Game.SourceGenerators`.
+1. Install `GeWuYou.GFramework.Game`, `GeWuYou.GFramework.Game.Yaml` (for `YamlConfigLoader`, `GameConfigBootstrap`, and `GameConfigModule`), and `GeWuYou.GFramework.Game.SourceGenerators`. For Godot 4.8 `res://` loading, also install `GeWuYou.GFramework.Godot.Yaml`.
 2. Place JSON Schema files under `schemas/` (named `*.schema.json`). Place YAML data files inside the directory specified by `x-gframework-config-path`, storing one record per YAML file.
 3. When referencing the generator via NuGet, `schemas/**/*.schema.json` files are included automatically as compilation inputs. When using a local `<ProjectReference>`, add them explicitly as `AdditionalFiles` in your `.csproj`:
 
@@ -106,7 +106,7 @@ Lifecycle transitions in `GameConfigBootstrap` are serialized: if initialization
 
 In Godot 4.8 projects, exported builds pack files inside `res://` PCK archives rather than loose OS directories:
 
-- Use `GodotYamlConfigLoader` from `GeWuYou.GFramework.Godot` to read schema and YAML files from `res://`.
+- Install `GeWuYou.GFramework.Godot.Yaml` and use `GodotYamlConfigLoader` (`GFramework.Godot.Config`) to read schema and YAML files from `res://` (`GeWuYou.GFramework.Godot` itself stays free of `YamlDotNet`).
 - Add `*.yaml` and `*.schema.json` to the non-resource export filters in your Godot export preset so raw text files are included in exported builds.
 - During local development, enable hot reload against an accessible OS filesystem path (resolved outside the packed archive). If an edited YAML file fails validation, log the diagnostics and retain the previously loaded table.
 - Dispose the reload handle (or `GameConfigBootstrap`) when the game session ends.
@@ -120,10 +120,10 @@ In Godot 4.8 projects, exported builds pack files inside `res://` PCK archives r
 | Type | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
 | `ConfigRegistry` | `GFramework.Game.Config` | Stores loaded `IConfigTable` instances by table name | Read-safe after load; pass as singleton `IConfigRegistry` |
-| `YamlConfigLoader` | `GFramework.Game.Config` | Reads YAML + schemas from disk, validates records, and populates a registry | Configure once before `LoadAsync`; caller owns lifetime |
-| `GameConfigBootstrap` | `GFramework.Game.Config` | Manages initial load, `Registry`, and optional hot-reload watcher together | Serialized transitions; caller disposes on shutdown |
+| `YamlConfigLoader` | `GFramework.Game.Config` | Reads YAML + schemas from disk, validates records, and populates a registry (`GeWuYou.GFramework.Game.Yaml`) | Configure once before `LoadAsync`; caller owns lifetime |
+| `GameConfigBootstrap` | `GFramework.Game.Config` | Manages initial load, `Registry`, and optional hot-reload watcher together (`GeWuYou.GFramework.Game.Yaml`) | Serialized transitions; caller disposes on shutdown |
 | `ConfigLoadException` | `GFramework.Game.Abstractions.Config` | Reports structured `ConfigLoadDiagnostic` errors (`ConfigLoadFailureKind`) | Thrown on parse, schema, or reference failure |
-| `GodotYamlConfigLoader` | `GFramework.Godot.Config` | Reads schema and YAML text via Godot's virtual filesystem (`res://`) | Main-thread/Godot FileAccess compatible |
+| `GodotYamlConfigLoader` | `GFramework.Godot.Config` | Reads schema and YAML text via Godot's virtual filesystem (`res://`, `GeWuYou.GFramework.Godot.Yaml`) | Main-thread/Godot FileAccess compatible |
 
 ## Next steps
 

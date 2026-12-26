@@ -23,14 +23,14 @@ public sealed class InputBindingsSettings : ISettingsData, ICloneable
     } = new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal);
 
     /// <summary>
-    ///     获取设置数据的版本号。
+    ///     获取或设置设置数据的版本号。
     /// </summary>
-    public int Version { get; private set; } = 1;
+    public int Version { get; set; } = 1;
 
     /// <summary>
-    ///     获取设置数据最后修改时间。
+    ///     获取或设置设置数据最后修改时间。
     /// </summary>
-    public DateTime LastModified { get; private set; } = DateTime.UtcNow;
+    public DateTime LastModified { get; set; } = DateTime.UtcNow;
 
     /// <summary>
     ///     清空所有自定义键位覆盖，恢复为默认键位状态。

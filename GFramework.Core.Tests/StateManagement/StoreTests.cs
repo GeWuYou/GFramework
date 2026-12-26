@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Reflection;
 
 namespace GFramework.Core.Tests.StateManagement;
@@ -545,6 +546,144 @@ public class StoreTests
 
         Assert.That(store.State.Count, Is.EqualTo(3));
         Assert.That(receivedCounts, Is.EqualTo([3]));
+    }
+
+    /// <summary>
+    ///     测试当批处理内部多次状态变更相互抵消、净状态未发生变化时，批处理结束后跳过监听器通知。
+    /// </summary>
+    [Test]
+    public void RunInBatch_Should_Skip_Notification_When_Net_State_Is_Unchanged()
+    {
+        var store = CreateStore(new CounterState(5, "Player"));
+        var receivedCounts = new List<int>();
+
+        store.Subscribe(state => receivedCounts.Add(state.Count));
+
+        store.RunInBatch(() =>
+        {
+            store.Dispatch(new IncrementAction(3));
+            store.Dispatch(new IncrementAction(-3));
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.IsBatching, Is.False);
+            Assert.That(store.State.Count, Is.EqualTo(5));
+            Assert.That(receivedCounts, Is.Empty);
+        });
+    }
+
+    /// <summary>
+    ///     测试批处理与分发门闩同步后，其他线程的并发 <see cref="Store{TState}.Dispatch{TAction}" />
+    ///     不会被劫持进当前线程的批处理中。
+    /// </summary>
+    [Test]
+    public void RunInBatch_Should_Not_Hijack_Concurrent_Thread_Dispatch()
+    {
+        using var batchEntered = new ManualResetEventSlim(initialState: false);
+        using var releaseBatch = new ManualResetEventSlim(initialState: false);
+
+        var store = CreateStore();
+        var receivedCounts = new ConcurrentQueue<int>();
+        store.Subscribe(state => receivedCounts.Enqueue(state.Count));
+
+        var batchTask = Task.Run(() => store.RunInBatch(() =>
+        {
+            store.Dispatch(new IncrementAction(1));
+            batchEntered.Set();
+            releaseBatch.Wait(TimeSpan.FromSeconds(5));
+            store.Dispatch(new IncrementAction(1));
+        }));
+
+        Assert.That(batchEntered.Wait(TimeSpan.FromSeconds(2)), Is.True);
+
+        var concurrentDispatchTask = Task.Run(() => store.Dispatch(new IncrementAction(10)));
+
+        // 批处理持有 _dispatchGate，因此其他线程的分发必须等待批处理完成而不能被吞入当前批处理。
+        Assert.That(concurrentDispatchTask.Wait(TimeSpan.FromMilliseconds(100)), Is.False);
+
+        releaseBatch.Set();
+        Assert.That(Task.WaitAll([batchTask, concurrentDispatchTask], TimeSpan.FromSeconds(5)), Is.True);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.State.Count, Is.EqualTo(12));
+            Assert.That(receivedCounts.ToArray(), Is.EqualTo([2, 12]));
+        });
+    }
+
+    /// <summary>
+    ///     测试 <see cref="Store{TState}.SubscribeWithInitValue" /> 在排空待补发状态期间遇到并发更新时，
+    ///     仍按单调顺序排空并交付，不会出现较旧补发状态（S1）晚于较新实时状态（S2）到达的乱序问题。
+    /// </summary>
+    [Test]
+    public void SubscribeWithInitValue_Should_Drain_Concurrent_Updates_In_Monotonic_Order()
+    {
+        var store = CreateStore();
+        var receivedCounts = new ConcurrentQueue<int>();
+        Task? concurrentUpdate = null;
+
+        using var subscription = store.SubscribeWithInitValue(state =>
+        {
+            receivedCounts.Enqueue(state.Count);
+
+            if (state.Count == 0)
+            {
+                // 初始回放期间提交 S1，进入待补发排空循环。
+                store.Dispatch(new IncrementAction(1));
+            }
+            else if (state.Count == 1)
+            {
+                // 排空 S1 期间由另一线程并发提交 S2；订阅仍保持非激活，S2 不得抢先回调。
+                concurrentUpdate = Task.Run(() => store.Dispatch(new IncrementAction(1)));
+                Assert.That(concurrentUpdate.Wait(TimeSpan.FromSeconds(2)), Is.True);
+                Assert.That(receivedCounts.ToArray(), Is.EqualTo([0, 1]));
+            }
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(concurrentUpdate, Is.Not.Null);
+            Assert.That(store.State.Count, Is.EqualTo(2));
+            Assert.That(receivedCounts.ToArray(), Is.EqualTo([0, 1, 2]));
+        });
+    }
+
+    /// <summary>
+    ///     测试 <see cref="StoreSelection{TState, TSelected}.RegisterWithInitValue" /> 在已有活跃订阅时
+    ///     原子读取初始值并按序排空并发更新，避免漏报或旧值晚于新值到达。
+    /// </summary>
+    [Test]
+    public void Selection_RegisterWithInitValue_Should_Drain_Concurrent_Updates_In_Order_When_Already_Attached()
+    {
+        var store = CreateStore();
+        var selection = store.Select(state => state.Count);
+        using var existing = selection.Register(_ => { });
+
+        var receivedCounts = new ConcurrentQueue<int>();
+        Task? concurrentUpdate = null;
+
+        using var subscription = selection.RegisterWithInitValue(value =>
+        {
+            receivedCounts.Enqueue(value);
+
+            if (value == 0)
+            {
+                store.Dispatch(new IncrementAction(1));
+            }
+            else if (value == 1)
+            {
+                concurrentUpdate = Task.Run(() => store.Dispatch(new IncrementAction(1)));
+                Assert.That(concurrentUpdate.Wait(TimeSpan.FromSeconds(2)), Is.True);
+                Assert.That(receivedCounts.ToArray(), Is.EqualTo([0, 1]));
+            }
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(concurrentUpdate, Is.Not.Null);
+            Assert.That(receivedCounts.ToArray(), Is.EqualTo([0, 1, 2]));
+        });
     }
 
     /// <summary>

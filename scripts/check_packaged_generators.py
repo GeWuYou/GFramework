@@ -106,6 +106,18 @@ def check(feed, dependencies):
         runtime = json.loads((root / "bin/Release/net10.0/Consumer.deps.json").read_text())
         if any(name.startswith("Microsoft.CodeAnalysis") for name in runtime["libraries"]):
             raise ValueError("Compiler dependencies leaked into runtime")
+        output_dir = root / "bin/Release/net10.0"
+        leaked_generator_dlls = sorted(
+            dll.name
+            for dll in output_dir.glob("*.dll")
+            if dll.name == "GFramework.SourceGenerators.Common.dll"
+            or ("SourceGenerators" in dll.name and not dll.name.endswith(".SourceGenerators.Abstractions.dll"))
+        )
+        if leaked_generator_dlls:
+            raise ValueError(
+                "Source generator assemblies leaked into consumer runtime output: "
+                + ", ".join(leaked_generator_dlls)
+            )
 
 
 if __name__ == "__main__":

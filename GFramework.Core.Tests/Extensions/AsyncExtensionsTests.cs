@@ -75,7 +75,7 @@ public class AsyncExtensionsTests
     public async Task WithTimeout_Should_Cancel_Inner_Task_When_Timeout_Elapses()
     {
         // Arrange
-        var innerTaskCanceled = false;
+        var innerTaskCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // Act & Assert
         await Assert.ThrowsAsync<TimeoutException>(() =>
@@ -89,13 +89,54 @@ public class AsyncExtensionsTests
                     }
                     catch (OperationCanceledException)
                     {
-                        innerTaskCanceled = true;
+                        innerTaskCanceled.TrySetResult();
                         throw;
                     }
                 },
                 TimeSpan.FromMilliseconds(100)));
 
-        Assert.That(innerTaskCanceled, Is.True, "内部任务应在超时时收到取消信号");
+        await innerTaskCanceled.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        Assert.That(innerTaskCanceled.Task.IsCompletedSuccessfully, Is.True, "内部任务应在超时时收到取消信号");
+    }
+
+    /// <summary>
+    ///     测试WithTimeout方法对忽略取消令牌的非协作任务同样强制触发TimeoutException
+    /// </summary>
+    [Test]
+    public async Task WithTimeout_Should_Throw_TimeoutException_For_NonCooperative_Task()
+    {
+        var neverCompleting = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            AsyncExtensions.WithTimeoutAsync(
+                _ => neverCompleting.Task,
+                TimeSpan.FromMilliseconds(50)));
+
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            AsyncExtensions.WithTimeoutAsync(
+                _ => (Task)neverCompleting.Task,
+                TimeSpan.FromMilliseconds(50)));
+    }
+
+    /// <summary>
+    ///     测试WithTimeout方法在非协作任务期间外部取消令牌触发时抛出OperationCanceledException而非TimeoutException
+    /// </summary>
+    [Test]
+    public async Task WithTimeout_Should_Throw_OperationCanceledException_For_NonCooperative_Task_When_Caller_Cancels()
+    {
+        var neverCompleting = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var cts = new CancellationTokenSource();
+
+        var task = AsyncExtensions.WithTimeoutAsync(
+            _ => neverCompleting.Task,
+            TimeSpan.FromSeconds(5),
+            cts.Token);
+
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        var exception = await Assert.CatchAsync<OperationCanceledException>(() => task).ConfigureAwait(false);
+        Assert.That(exception, Is.Not.Null);
+        Assert.That(exception!.CancellationToken, Is.EqualTo(cts.Token));
     }
 
     /// <summary>
@@ -138,7 +179,7 @@ public class AsyncExtensionsTests
     public async Task WithTimeout_NoResult_Should_Cancel_Inner_Task_When_Timeout_Elapses()
     {
         // Arrange
-        var innerTaskCanceled = false;
+        var innerTaskCanceled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         // Act & Assert
         await Assert.ThrowsAsync<TimeoutException>(() =>
@@ -151,13 +192,14 @@ public class AsyncExtensionsTests
                     }
                     catch (OperationCanceledException)
                     {
-                        innerTaskCanceled = true;
+                        innerTaskCanceled.TrySetResult();
                         throw;
                     }
                 },
                 TimeSpan.FromMilliseconds(100)));
 
-        Assert.That(innerTaskCanceled, Is.True, "内部任务应在超时时收到取消信号");
+        await innerTaskCanceled.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        Assert.That(innerTaskCanceled.Task.IsCompletedSuccessfully, Is.True, "内部任务应在超时时收到取消信号");
     }
 
     /// <summary>
@@ -341,5 +383,51 @@ public class AsyncExtensionsTests
 
         // Assert
         Assert.That(capturedEx, Is.SameAs(expectedException));
+    }
+
+    /// <summary>
+    ///     测试WithFallback方法在任务被取消时直接重新抛出OperationCanceledException而不调用备用函数
+    /// </summary>
+    [Test]
+    public async Task WithFallback_Should_Rethrow_OperationCanceledException_When_Task_Is_Canceled()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync().ConfigureAwait(false);
+        var fallbackInvoked = false;
+
+        var canceledTask = Task.FromCanceled<int>(cts.Token);
+
+        await Assert.CatchAsync<OperationCanceledException>(() =>
+            canceledTask.WithFallbackAsync(_ =>
+            {
+                fallbackInvoked = true;
+                return -1;
+            }, cancellationToken: cts.Token)).ConfigureAwait(false);
+
+        Assert.That(fallbackInvoked, Is.False);
+    }
+
+    /// <summary>
+    ///     测试带取消令牌的WithFallback方法在外部令牌取消时传播取消异常而不调用备用函数
+    /// </summary>
+    [Test]
+    public async Task WithFallback_WithCancellationToken_Should_Rethrow_When_Token_Is_Canceled()
+    {
+        using var cts = new CancellationTokenSource();
+        var neverCompleting = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fallbackInvoked = false;
+
+        var task = neverCompleting.Task.WithFallbackAsync(
+            _ =>
+            {
+                fallbackInvoked = true;
+                return -1;
+            },
+            cts.Token);
+
+        await cts.CancelAsync().ConfigureAwait(false);
+
+        await Assert.CatchAsync<OperationCanceledException>(() => task).ConfigureAwait(false);
+        Assert.That(fallbackInvoked, Is.False);
     }
 }

@@ -150,7 +150,7 @@ Godot 在同语种多个 `.po` 文件存在重复 `msgid` 时会按注册顺序�
 }
 ```
 
-引入 `gframework-game-tools` `1.2.0` 后，可直接通过 `gframework_game_tools.localization.cli_main` 执行校验、格式化与首次扁平词库迁移：
+引入 `gframework-game-tools` `1.6.0` 后，可直接通过 `gframework_game_tools.localization.cli_main` 执行校验、格式化与首次扁平词库迁移：
 
 ```bash
 # 校验多域结构、跨文件去重、双语同域与占位符对等、UTF-16 Ordinal 排序及 project.godot 注册同步
