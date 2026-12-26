@@ -327,46 +327,76 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
         ArgumentNullException.ThrowIfNull(batchAction);
 
         var shouldDrainNotifications = false;
+        Exception? batchException = null;
 
-        lock (_dispatchGate)
+        try
         {
-            lock (_lock)
-            {
-                if (_batchDepth == 0)
-                {
-                    _batchInitialState = _state;
-                }
-
-                _batchDepth++;
-            }
-
-            try
-            {
-                batchAction();
-            }
-            finally
+            lock (_dispatchGate)
             {
                 lock (_lock)
                 {
-                    var listenersSnapshot = CompleteBatchLocked(out var notificationState);
-                    if (listenersSnapshot.Length > 0)
+                    if (_batchDepth == 0)
                     {
-                        _pendingNotifications.Enqueue(new PendingNotification
-                        {
-                            StateListeners = listenersSnapshot,
-                            State = notificationState,
-                        });
+                        _batchInitialState = _state;
                     }
 
-                    shouldDrainNotifications = _batchDepth == 0;
+                    _batchDepth++;
+                }
+
+                try
+                {
+                    batchAction();
+                }
+                catch (Exception ex)
+                {
+                    batchException = ex;
+                    throw;
+                }
+                finally
+                {
+                    lock (_lock)
+                    {
+                        var listenersSnapshot = CompleteBatchLocked(out var notificationState);
+                        if (listenersSnapshot.Length > 0)
+                        {
+                            _pendingNotifications.Enqueue(new PendingNotification
+                            {
+                                StateListeners = listenersSnapshot,
+                                State = notificationState,
+                            });
+                        }
+
+                        shouldDrainNotifications = _batchDepth == 0;
+                    }
                 }
             }
         }
+        finally
+        {
+            // 在释放 _dispatchGate 之后按提交顺序排空已提交的通知与事件（即便批次后续步骤抛异常），
+            // 既避免监听器等待其他线程 Dispatch 时死锁，又防止先前已提交的状态变化滞留在队列中。
+            if (shouldDrainNotifications)
+            {
+                DrainPendingNotificationsAfterBatch(batchException);
+            }
+        }
+    }
 
-        // 在释放 _dispatchGate 之后按提交顺序排空通知，既避免监听器等待其他线程 Dispatch 时死锁，又保证跨线程通知单调有序。
-        if (shouldDrainNotifications)
+    private void DrainPendingNotificationsAfterBatch(Exception? batchException)
+    {
+        if (batchException is null)
         {
             DrainPendingNotifications();
+            return;
+        }
+
+        try
+        {
+            DrainPendingNotifications();
+        }
+        catch
+        {
+            // 优先向外传播触发批处理失败的原始异常。
         }
     }
 

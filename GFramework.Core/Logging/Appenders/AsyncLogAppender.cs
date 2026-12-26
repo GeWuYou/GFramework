@@ -174,21 +174,18 @@ public sealed class AsyncLogAppender : ILogAppender, IAsyncDisposable
     {
         try
         {
-            await _processingTask.WaitAsync(timeout, _cts.Token).ConfigureAwait(false);
+            // 等待后台处理任务真实退出时绝不传入已取消的 _cts.Token，避免二次等待提前抛出 OCE 而误判为可释放内部资源。
+            await _processingTask.WaitAsync(timeout, CancellationToken.None).ConfigureAwait(false);
             return true;
         }
         catch (TimeoutException)
         {
-            return false;
-        }
-        catch (OperationCanceledException)
-        {
-            return true;
+            return _processingTask.IsCompleted;
         }
         catch (Exception)
         {
-            // 关闭阶段后台异常已在 ProcessLogsAsync 中上报，不阻断资源回收。
-            return true;
+            // 关闭阶段后台异常/取消已在 ProcessLogsAsync 中处理，仅在任务确实结束时才允许立即释放内部资源。
+            return _processingTask.IsCompleted;
         }
     }
 

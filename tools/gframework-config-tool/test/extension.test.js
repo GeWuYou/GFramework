@@ -99,6 +99,9 @@ function createMockVscode(workspaceRoot, options = {}) {
             },
             async save() {
                 saveCount += 1;
+                if (options.rejectSave) {
+                    return false;
+                }
                 fs.writeFileSync(uri.fsPath, text, "utf8");
                 return true;
             },
@@ -253,6 +256,47 @@ test("openFormPreview save should apply edits through WorkspaceEdit and preserve
         assert.equal(fs.readFileSync(yamlPath, "utf8"), doc.getText());
         assert.equal(harness.infoMessages.length, 1);
         assert.equal(harness.errorMessages.length, 0);
+    } finally {
+        extensionTest.setVscodeForTest(previous);
+        workspace.cleanup();
+    }
+});
+
+test("openFormPreview save should surface an error when document.save returns false", async () => {
+    const workspace = createTempWorkspace();
+    const yamlPath = path.join(workspace.configDir, "slime.yaml");
+    const schemaPath = path.join(workspace.schemasDir, "monster.schema.json");
+    const originalDiskText = "id: 1\nname: DiskSlime\nhp: 10\n";
+    fs.writeFileSync(yamlPath, originalDiskText, "utf8");
+    fs.writeFileSync(schemaPath, JSON.stringify({
+        type: "object",
+        required: ["id", "name", "hp"],
+        properties: {
+            id: {type: "integer"},
+            name: {type: "string"},
+            hp: {type: "integer"}
+        }
+    }), "utf8");
+
+    const harness = createMockVscode(workspace.rootDir, {rejectSave: true});
+    const previous = extensionTest.setVscodeForTest(harness.mockVscode);
+    try {
+        const configUri = harness.mockVscode.Uri.file(yamlPath);
+        await extensionTest.openFormPreview({resourceUri: configUri}, harness.diagnostics);
+
+        await harness.dispatchWebviewMessage({
+            type: "save",
+            scalars: {hp: "99"},
+            arrays: {},
+            objectArrays: {},
+            comments: {}
+        });
+
+        assert.equal(harness.documents.get(yamlPath).saveCount, 1);
+        assert.equal(fs.readFileSync(yamlPath, "utf8"), originalDiskText);
+        assert.equal(harness.infoMessages.length, 0);
+        assert.equal(harness.errorMessages.length, 1);
+        assert.match(harness.errorMessages[0], /Failed to save config file/u);
     } finally {
         extensionTest.setVscodeForTest(previous);
         workspace.cleanup();

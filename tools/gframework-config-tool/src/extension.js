@@ -102,7 +102,11 @@ async function applyDocumentTextEdit(configUri, nextText) {
         }
     }
 
-    await document.save();
+    const saved = await document.save();
+    if (!saved) {
+        throw new Error(localizer.t("message.documentSaveFailed"));
+    }
+
     return document;
 }
 

@@ -129,6 +129,39 @@ public class StoreEventBusExtensionsTests
     }
 
     /// <summary>
+    ///     测试批处理中前一个 action 已提交而后续 action 抛出异常时，外层释放锁后仍会排空已提交的状态通知与 EventBus 事件，
+    ///     同时保留原始异常向外传播。
+    /// </summary>
+    [Test]
+    public void RunInBatch_WhenLaterActionThrows_ShouldDrainEarlierCommittedNotificationsAndEvents()
+    {
+        var eventBus = new EventBus();
+        var store = CreateStore();
+        store.RegisterReducer<FailingAction>((_, _) => throw new InvalidOperationException("second action failed"));
+        var observedStates = new List<int>();
+        var dispatchedEvents = new List<StoreDispatchedEvent<CounterState>>();
+
+        using var sub = store.Subscribe(state => observedStates.Add(state.Count));
+        eventBus.Subscribe<StoreDispatchedEvent<CounterState>>(dispatchedEvents.Add);
+        using var bridge = store.BridgeDispatchesToEventBus(eventBus);
+
+        var ex = Assert.Throws<InvalidOperationException>(() => store.RunInBatch(() =>
+        {
+            store.Dispatch(new IncrementAction(5));
+            store.Dispatch(new FailingAction());
+        }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Is.EqualTo("second action failed"));
+            Assert.That(store.State.Count, Is.EqualTo(5));
+            Assert.That(observedStates, Is.EqualTo((int[])[5]));
+            Assert.That(dispatchedEvents, Has.Count.EqualTo(1));
+            Assert.That(dispatchedEvents[0].DispatchRecord.NextState.Count, Is.EqualTo(5));
+        });
+    }
+
+    /// <summary>
     ///     创建一个带基础 reducer 的测试 Store。
     /// </summary>
     /// <returns>测试用 Store 实例。</returns>
