@@ -387,6 +387,7 @@ public sealed partial class SteamworksPlatform
     }
 
     private void CancelTimedOutLobbyOperation<TCallResult>(LobbyOperationToken operationToken, CallResult<TCallResult> callResult)
+        where TCallResult : struct
     {
         var ownedLateLobbyId = _lobbyOwnership.CancelOperation(
             operationToken,
