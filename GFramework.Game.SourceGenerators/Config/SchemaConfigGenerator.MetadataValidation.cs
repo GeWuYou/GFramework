@@ -28,7 +28,7 @@ public sealed partial class SchemaConfigGenerator
         bool isDirectChildOfRoot,
         bool isRequired,
         string? refTableName,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!isDirectChildOfRoot)
@@ -85,7 +85,7 @@ public sealed partial class SchemaConfigGenerator
         string displayPath,
         JsonElement element,
         string schemaType,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("format", out var formatElement))
@@ -95,9 +95,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (!string.Equals(schemaType, "string", StringComparison.Ordinal))
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidStringFormatMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 "Only 'string' properties can declare 'format'.");
@@ -106,9 +106,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (formatElement.ValueKind != JsonValueKind.String)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidStringFormatMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 "The 'format' value must be a string.");
@@ -121,9 +121,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.InvalidStringFormatMetadata,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             $"Unsupported string format '{formatName}'. Supported formats are {SupportedStringFormatNames}.");
@@ -144,7 +144,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
             filePath,
@@ -154,7 +154,7 @@ public sealed partial class SchemaConfigGenerator
             {
                 if (string.IsNullOrWhiteSpace(schemaType))
                 {
-                    return (true, (Diagnostic?)null);
+                    return (true, (DiagnosticInfo?)null);
                 }
 
                 return TryValidateStringFormatMetadata(
@@ -163,7 +163,7 @@ public sealed partial class SchemaConfigGenerator
                     currentElement,
                     schemaType,
                     out var currentDiagnostic)
-                    ? (true, (Diagnostic?)null)
+                    ? (true, (DiagnosticInfo?)null)
                     : (false, currentDiagnostic);
             },
             out diagnostic);
@@ -182,7 +182,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
             filePath,
@@ -195,7 +195,7 @@ public sealed partial class SchemaConfigGenerator
                     currentDisplayPath,
                     currentElement,
                     out var currentDiagnostic)
-                    ? (true, (Diagnostic?)null)
+                    ? (true, (DiagnosticInfo?)null)
                     : (false, currentDiagnostic);
             },
             out diagnostic);
@@ -217,7 +217,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
             filePath,
@@ -230,7 +230,7 @@ public sealed partial class SchemaConfigGenerator
                     currentDisplayPath,
                     currentElement,
                     out var currentDiagnostic)
-                    ? (true, (Diagnostic?)null)
+                    ? (true, (DiagnosticInfo?)null)
                     : (false, currentDiagnostic);
             },
             out diagnostic);
@@ -251,7 +251,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
             filePath,
@@ -264,7 +264,7 @@ public sealed partial class SchemaConfigGenerator
                     currentDisplayPath,
                     currentElement,
                     out var currentDiagnostic)
-                    ? (true, (Diagnostic?)null)
+                    ? (true, (DiagnosticInfo?)null)
                     : (false, currentDiagnostic);
             },
             out diagnostic);
@@ -282,7 +282,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (TryGetUnsupportedCombinatorKeywordName(element) is not { } keywordName)
@@ -290,9 +290,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.UnsupportedCombinatorKeyword,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             keywordName,
@@ -312,7 +312,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (TryGetUnsupportedOpenObjectKeywordName(element) is not { } keywordName)
@@ -320,9 +320,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.UnsupportedOpenObjectKeyword,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             keywordName,
@@ -342,7 +342,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (TryGetUnsupportedArrayShapeKeywordName(element) is not { } keywordName)
@@ -350,9 +350,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.UnsupportedArrayShapeKeyword,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             keywordName,
@@ -421,8 +421,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (element.ValueKind != JsonValueKind.Object)
@@ -472,8 +472,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         if (!TryTraverseObjectProperties(filePath, displayPath, element, nodeValidator, out diagnostic))
         {
@@ -502,8 +502,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("properties", out var propertiesElement) ||
@@ -541,8 +541,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("dependentSchemas", out var dependentSchemasElement) ||
@@ -585,8 +585,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!element.TryGetProperty("allOf", out var allOfElement) ||
@@ -633,8 +633,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSingleSchemaProperty(
                 filePath,
@@ -674,8 +674,8 @@ public sealed partial class SchemaConfigGenerator
         string childDisplayPath,
         JsonElement element,
         string propertyName,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         return !element.TryGetProperty(propertyName, out var childElement) ||
@@ -696,8 +696,8 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        Func<string, string, JsonElement, string, (bool IsValid, Diagnostic? Diagnostic)> nodeValidator,
-        out Diagnostic? diagnostic)
+        Func<string, string, JsonElement, string, (bool IsValid, DiagnosticInfo? Diagnostic)> nodeValidator,
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSingleSchemaProperty(filePath, $"{displayPath}[]", element, "items", nodeValidator, out diagnostic) &&
             TryTraverseSingleSchemaProperty(

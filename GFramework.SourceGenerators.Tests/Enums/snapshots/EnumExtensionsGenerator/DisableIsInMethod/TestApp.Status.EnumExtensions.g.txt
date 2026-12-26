@@ -12,26 +12,13 @@ namespace TestApp
         /// </summary>
         /// <param name="value">要检查的枚举值。</param>
         /// <returns>当 <paramref name="value" /> 等于 <see cref="TestApp.Status.Active" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsActive(this TestApp.Status value) => value == TestApp.Status.Active;
+        public static bool IsActive(this global::TestApp.Status value) => value == global::TestApp.Status.Active;
 
         /// <summary>
         /// 判断给定值是否为 <see cref="TestApp.Status.Inactive" />。
         /// </summary>
         /// <param name="value">要检查的枚举值。</param>
         /// <returns>当 <paramref name="value" /> 等于 <see cref="TestApp.Status.Inactive" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsInactive(this TestApp.Status value) => value == TestApp.Status.Inactive;
-
-        /// <summary>
-        /// 判断给定值是否属于指定候选集合。
-        /// </summary>
-        /// <param name="value">要检查的枚举值。</param>
-        /// <param name="values">用于匹配的候选枚举值集合；当为 <see langword="null" /> 时返回 <see langword="false" />。</param>
-        /// <returns>当 <paramref name="value" /> 命中任一候选值时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsIn(this TestApp.Status value, params TestApp.Status[] values)
-        {
-            if (values == null) return false;
-            foreach (var v in values) if (value == v) return true;
-            return false;
-        }
+        public static bool IsInactive(this global::TestApp.Status value) => value == global::TestApp.Status.Inactive;
     }
 }

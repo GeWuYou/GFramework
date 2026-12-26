@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Threading;
 using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -78,9 +80,13 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
             startContext.Compilation.GetTypeByMetadataName("Godot.Input"),
             startContext.Compilation.GetTypeByMetadataName("Godot.InputEvent"),
             startContext.Compilation.GetTypeByMetadataName("Godot.InputMap"));
+        // Scoped to a single compilation (released when compilation analysis ends). Per-SyntaxTree .editorconfig
+        // options are immutable within a compilation, and concurrent first-read parsing races are benign/idempotent.
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+        var customMethodsCache = new ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>>();
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, actionMap, godotInputTypes),
+            ctx => AnalyzeInvocation(ctx, actionMap, godotInputTypes, generatedTreeCache, customMethodsCache),
             OperationKind.Invocation);
     }
 
@@ -102,7 +108,9 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
         ImmutableDictionary<string, string> actionMap,
-        GodotInputTypeSymbols godotInputTypes)
+        GodotInputTypeSymbols godotInputTypes,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>> customMethodsCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
@@ -110,13 +118,13 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
         }
 
         var tree = invocation.Syntax.SyntaxTree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, generatedTreeCache, context.CancellationToken))
         {
             return;
         }
 
-        if (!IsTrackedInputMethod(invocation.TargetMethod, godotInputTypes, options))
+        if (!IsTrackedInputMethod(invocation.TargetMethod, godotInputTypes, tree, optionsProvider, customMethodsCache))
         {
             return;
         }
@@ -142,7 +150,9 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
     private static bool IsTrackedInputMethod(
         IMethodSymbol method,
         GodotInputTypeSymbols godotInputTypes,
-        AnalyzerConfigOptions options)
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>> customMethodsCache)
     {
         if (BuiltInInputMethodNames.Contains(method.Name) &&
             IsGodotInputOwner(method.OriginalDefinition.ContainingType, godotInputTypes))
@@ -150,21 +160,44 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
             return true;
         }
 
+        var customMethods = GetCustomInputMethods(tree, optionsProvider, customMethodsCache);
+        return customMethods.Contains(method.Name);
+    }
+
+    private static ImmutableHashSet<string> GetCustomInputMethods(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, ImmutableHashSet<string>> customMethodsCache)
+    {
+        if (customMethodsCache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        ImmutableHashSet<string> resolved;
         if (!options.TryGetValue(AnalyzerOptionKeys.InputActionMethods, out var rawMethods) ||
             string.IsNullOrWhiteSpace(rawMethods))
         {
-            return false;
+            resolved = [];
         }
-
-        foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
+        else
         {
-            if (string.Equals(token.Trim(), method.Name, StringComparison.Ordinal))
+            var builder = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+            foreach (var token in rawMethods.Split(OptionSeparators, StringSplitOptions.RemoveEmptyEntries))
             {
-                return true;
+                var trimmed = token.Trim();
+                if (trimmed.Length > 0)
+                {
+                    builder.Add(trimmed);
+                }
             }
+
+            resolved = builder.ToImmutable();
         }
 
-        return false;
+        customMethodsCache.TryAdd(tree, resolved);
+        return resolved;
     }
 
     private static bool IsGodotInputOwner(INamedTypeSymbol? containingType, GodotInputTypeSymbols symbols) =>

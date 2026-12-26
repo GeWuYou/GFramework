@@ -326,6 +326,29 @@ public sealed class GodotGeneratorIncrementalCachingTests
     }
 
     /// <summary>
+    ///     验证新增无关 <c>Godot.Node</c> 派生类时，已拆分管线的 <c>InputActions</c> 与 <c>AudioBuses</c> 输出步骤仍命中缓存。
+    /// </summary>
+    [Test]
+    public void GodotProjectMetadataGenerator_Should_Keep_StaticMetadata_Cached_When_NewNodeClass_Added()
+    {
+        var stubsTree = CSharpSyntaxTree.ParseText(GodotStubsSource, path: "GodotStubs.cs");
+        var projectFile = new InMemoryAdditionalText("project.godot", "[input]\njump={ \"deadzone\": 0.5 }\n");
+        var audioBusFile = new InMemoryAdditionalText("default_bus_layout.tres", "[gd_resource type=\"AudioBusLayout\" format=3]\n[resource]\nbus/0/name = &\"Master\"\n");
+        var baseCompilation = CreateCompilation("ProjectMetadataSplitCachingTest", stubsTree);
+
+        GeneratorDriver driver = CreateTrackedDriver(new GodotProjectMetadataGenerator(), projectFile, audioBusFile);
+        driver = driver.RunGenerators(baseCompilation);
+
+        var extraNodeTree = CSharpSyntaxTree.ParseText("using Godot; namespace TestApp { public sealed class ExtraHudNode : Node { } }", path: "ExtraHudNode.cs");
+        var withExtraNodeRun = driver.RunGenerators(baseCompilation.AddSyntaxTrees(extraNodeTree));
+        var cachedCount = withExtraNodeRun.GetRunResult().Results[0].TrackedOutputSteps
+            .SelectMany(static pair => pair.Value)
+            .SelectMany(static step => step.Outputs)
+            .Count(static output => output.Reason == IncrementalStepRunReason.Cached);
+        Assert.That(cachedCount, Is.GreaterThanOrEqualTo(2));
+    }
+
+    /// <summary>
     ///     验证重新绑定到当前 <see cref="SyntaxTree" /> 的源码诊断在未抑制时正常上报，且能够响应文件内 <c>#pragma warning disable</c> 抑制指令。
     /// </summary>
     [Test]

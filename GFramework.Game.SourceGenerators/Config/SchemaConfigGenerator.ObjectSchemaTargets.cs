@@ -22,7 +22,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         return TryTraverseSchemaRecursively(
             filePath,
@@ -36,7 +36,7 @@ public sealed partial class SchemaConfigGenerator
                     currentElement,
                     schemaType,
                     out var currentDiagnostic)
-                    ? (true, (Diagnostic?)null)
+                    ? (true, (DiagnosticInfo?)null)
                     : (false, currentDiagnostic);
             },
             out diagnostic);
@@ -54,7 +54,7 @@ public sealed partial class SchemaConfigGenerator
         string filePath,
         string displayPath,
         JsonElement element,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         var hasIf = element.TryGetProperty("if", out var ifElement);
@@ -124,7 +124,7 @@ public sealed partial class SchemaConfigGenerator
         bool hasElse,
         JsonElement elseElement,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         if (!TryValidateConditionalSchemaBranch(
                 filePath,
@@ -175,7 +175,7 @@ public sealed partial class SchemaConfigGenerator
         bool hasIf,
         bool hasThen,
         bool hasElse,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!hasIf && !hasThen && !hasElse)
@@ -185,9 +185,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (!hasIf)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 "Object schemas using 'then' or 'else' must also declare 'if'.");
@@ -199,9 +199,9 @@ public sealed partial class SchemaConfigGenerator
             return true;
         }
 
-        diagnostic = Diagnostic.Create(
+        diagnostic = DiagnosticInfo.Create(
             ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-            CreateFileLocation(filePath),
+            CreateFileLocationInfo(filePath),
             Path.GetFileName(filePath),
             displayPath,
             "Object schemas using 'if' must also declare at least one of 'then' or 'else'.");
@@ -215,16 +215,16 @@ public sealed partial class SchemaConfigGenerator
         DiagnosticDescriptor descriptor,
         string keywordName,
         out HashSet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         declaredProperties = new HashSet<string>(StringComparer.Ordinal);
         if (!element.TryGetProperty("properties", out var propertiesElement) ||
             propertiesElement.ValueKind != JsonValueKind.Object)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 descriptor,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 $"Object schemas using '{keywordName}' must also declare an object-valued 'properties' map.");
@@ -255,15 +255,15 @@ public sealed partial class SchemaConfigGenerator
         JsonElement schemaElement,
         string keywordName,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         var branchPath = BuildConditionalSchemaPath(displayPath, keywordName);
         if (schemaElement.ValueKind != JsonValueKind.Object)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 branchPath,
                 $"The '{keywordName}' value must be an object-valued schema.");
@@ -274,9 +274,9 @@ public sealed partial class SchemaConfigGenerator
             typeElement.ValueKind != JsonValueKind.String ||
             !string.Equals(typeElement.GetString(), "object", StringComparison.Ordinal))
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 branchPath,
                 $"The '{keywordName}' schema must declare an object-typed schema.");
@@ -308,7 +308,7 @@ public sealed partial class SchemaConfigGenerator
         string entryLabel,
         JsonElement schemaElement,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!TryValidateObjectFocusedSchemaProperties(
@@ -347,7 +347,7 @@ public sealed partial class SchemaConfigGenerator
         string entryLabel,
         JsonElement schemaElement,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!schemaElement.TryGetProperty("properties", out var propertiesElement))
@@ -357,9 +357,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (propertiesElement.ValueKind != JsonValueKind.Object)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 $"The '{entryLabel}' schema must declare 'properties' as an object-valued map.");
@@ -373,9 +373,9 @@ public sealed partial class SchemaConfigGenerator
                 continue;
             }
 
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 $"The '{entryLabel}' schema declares property '{property.Name}', but that property is not declared in the parent object schema.");
@@ -401,7 +401,7 @@ public sealed partial class SchemaConfigGenerator
         string entryLabel,
         JsonElement schemaElement,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!schemaElement.TryGetProperty("required", out var requiredElement))
@@ -411,9 +411,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (requiredElement.ValueKind != JsonValueKind.Array)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 $"The '{entryLabel}' schema must declare 'required' as an array of parent property names.");
@@ -424,9 +424,9 @@ public sealed partial class SchemaConfigGenerator
         {
             if (requiredProperty.ValueKind != JsonValueKind.String)
             {
-                diagnostic = Diagnostic.Create(
+                diagnostic = DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     displayPath,
                     $"The '{entryLabel}' schema must declare 'required' entries as parent property-name strings.");
@@ -436,9 +436,9 @@ public sealed partial class SchemaConfigGenerator
             var requiredPropertyName = requiredProperty.GetString();
             if (string.IsNullOrWhiteSpace(requiredPropertyName))
             {
-                diagnostic = Diagnostic.Create(
+                diagnostic = DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     displayPath,
                     $"The '{entryLabel}' schema cannot declare blank property names in 'required'.");
@@ -450,9 +450,9 @@ public sealed partial class SchemaConfigGenerator
                 continue;
             }
 
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidConditionalSchemaMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 $"The '{entryLabel}' schema requires property '{requiredPropertyName}', but that property is not declared in the parent object schema.");
@@ -478,7 +478,7 @@ public sealed partial class SchemaConfigGenerator
         JsonElement allOfSchema,
         int allOfIndex,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         var allOfEntryPath = BuildAllOfEntryPath(displayPath, allOfIndex);
@@ -518,7 +518,7 @@ public sealed partial class SchemaConfigGenerator
         JsonElement allOfSchema,
         int allOfIndex,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!allOfSchema.TryGetProperty("properties", out var allOfPropertiesElement))
@@ -528,9 +528,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (allOfPropertiesElement.ValueKind != JsonValueKind.Object)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidAllOfMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 allOfEntryPath,
                 global::System.FormattableString.Invariant($"Entry #{allOfIndex + 1} in 'allOf' must declare 'properties' as an object-valued map."));
@@ -544,9 +544,9 @@ public sealed partial class SchemaConfigGenerator
                 continue;
             }
 
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidAllOfMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 allOfEntryPath,
                 global::System.FormattableString.Invariant($"Entry #{allOfIndex + 1} in 'allOf' declares property '{property.Name}', but that property is not declared in the parent object schema."));
@@ -572,7 +572,7 @@ public sealed partial class SchemaConfigGenerator
         JsonElement allOfSchema,
         int allOfIndex,
         ISet<string> declaredProperties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         diagnostic = null;
         if (!allOfSchema.TryGetProperty("required", out var requiredElement))
@@ -582,9 +582,9 @@ public sealed partial class SchemaConfigGenerator
 
         if (requiredElement.ValueKind != JsonValueKind.Array)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidAllOfMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 allOfEntryPath,
                 global::System.FormattableString.Invariant($"Entry #{allOfIndex + 1} in 'allOf' must declare 'required' as an array of parent property names."));
@@ -595,9 +595,9 @@ public sealed partial class SchemaConfigGenerator
         {
             if (requiredProperty.ValueKind != JsonValueKind.String)
             {
-                diagnostic = Diagnostic.Create(
+                diagnostic = DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidAllOfMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     allOfEntryPath,
                     global::System.FormattableString.Invariant($"Entry #{allOfIndex + 1} in 'allOf' must declare 'required' entries as parent property-name strings."));
@@ -607,9 +607,9 @@ public sealed partial class SchemaConfigGenerator
             var requiredPropertyName = requiredProperty.GetString();
             if (string.IsNullOrWhiteSpace(requiredPropertyName))
             {
-                diagnostic = Diagnostic.Create(
+                diagnostic = DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidAllOfMetadata,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     allOfEntryPath,
                     global::System.FormattableString.Invariant($"Entry #{allOfIndex + 1} in 'allOf' cannot declare blank property names in 'required'."));
@@ -622,9 +622,9 @@ public sealed partial class SchemaConfigGenerator
                 continue;
             }
 
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidAllOfMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 allOfEntryPath,
                 global::System.FormattableString.Invariant($"Entry #{allOfIndex + 1} in 'allOf' requires property '{normalizedRequiredPropertyName}', but that property is not declared in the parent object schema."));

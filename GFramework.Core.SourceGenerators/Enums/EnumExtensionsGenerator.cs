@@ -53,7 +53,9 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             return new EnumExtensionsModel(
                 string.Empty,
                 string.Empty,
+                string.Empty,
                 NamespaceName: null,
+                IsPubliclyAccessible: false,
                 EquatableArray<EnumMemberEntry>.Empty,
                 new EnumGenerationOptions(
                     GenerateIsMethods: false,
@@ -85,10 +87,25 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         return new EnumExtensionsModel(
             symbol.Name,
             symbol.ToDisplayString(),
+            symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             ns,
+            IsPubliclyAccessible(symbol),
             new EquatableArray<EnumMemberEntry>(memberEntries.ToImmutable()),
             options,
             Diagnostic: null);
+    }
+
+    private static bool IsPubliclyAccessible(INamedTypeSymbol symbol)
+    {
+        for (var current = symbol; current is not null; current = current.ContainingType)
+        {
+            if (current.DeclaredAccessibility != Accessibility.Public)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void EmitSource(SourceProductionContext context, EnumExtensionsModel? nullableModel)
@@ -100,7 +117,14 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         if (model.Diagnostic.HasValue)
             return;
 
-        context.AddSource($"{model.EnumName}.EnumExtensions.g.cs", Generate(model));
+        context.AddSource(GetHintName(model), Generate(model));
+    }
+
+    private static string GetHintName(EnumExtensionsModel model)
+    {
+        // Keep namespace/enclosing-type dots intact so A.B_C and A_B.C never collide.
+        var key = model.QualifiedEnumName.Replace("global::", string.Empty);
+        return $"{key}.EnumExtensions.g.cs";
     }
 
     /// <summary>
@@ -120,10 +144,11 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
 
         sb.AppendLine("{");
 
+        var accessibility = model.IsPubliclyAccessible ? "public" : "internal";
         sb.AppendLine("    /// <summary>");
         sb.Append("    /// 为 <see cref=\"").Append(model.FullEnumName).AppendLine("\" /> 提供自动生成的扩展方法。");
         sb.AppendLine("    /// </summary>");
-        sb.Append("    public static partial class ").Append(model.EnumName).AppendLine("Extensions");
+        sb.Append("    ").Append(accessibility).Append(" static partial class ").Append(model.EnumName).AppendLine("Extensions");
         sb.AppendLine("    {");
 
         // 各个生成开关彼此独立，默认仅启用 IsXxx 与 IsIn(params T[]) 以保持既有快照输出字节级稳定。
@@ -149,6 +174,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
                 sb,
                 model.Members,
                 model.FullEnumName,
+                model.QualifiedEnumName,
                 options.GenerateIsDefinedFast);
         }
 
@@ -156,11 +182,11 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             return;
 
         AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
-        AppendIsInMethod(sb, model.FullEnumName);
+        AppendIsInMethod(sb, model.QualifiedEnumName);
 
         if (options.GenerateFastIsInOverloads)
         {
-            AppendFastIsInOverloads(sb, model.FullEnumName);
+            AppendFastIsInOverloads(sb, model.QualifiedEnumName);
         }
     }
 
@@ -173,25 +199,25 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         if (options.GenerateToStringFast)
         {
             AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
-            AppendToStringFastMethod(sb, model.Members, model.FullEnumName);
+            AppendToStringFastMethod(sb, model.Members, model.QualifiedEnumName);
         }
 
         if (options.GenerateTryParseFast)
         {
             AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
-            AppendTryParseFastMethods(sb, model.Members, model.FullEnumName);
+            AppendTryParseFastMethods(sb, model.Members, model.QualifiedEnumName);
         }
 
         if (options.GenerateIsDefinedFast)
         {
             AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
-            AppendIsDefinedFastMethod(sb, model.Members, model.FullEnumName);
+            AppendIsDefinedFastMethod(sb, model.Members, model.QualifiedEnumName);
         }
 
         if (options.GenerateDefinedValues)
         {
             AppendSectionBreakIfNeeded(sb, ref hasGeneratedMembers);
-            AppendDefinedValuesMembers(sb, model.Members, model.FullEnumName);
+            AppendDefinedValuesMembers(sb, model.Members, model.QualifiedEnumName);
         }
     }
 
@@ -279,6 +305,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         StringBuilder builder,
         EquatableArray<EnumMemberEntry> members,
         string fullEnumName,
+        string qualifiedEnumName,
         bool reserveIsDefinedFast)
     {
         var usedMethodNames = new HashSet<string>(StringComparer.Ordinal);
@@ -303,7 +330,7 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
             builder.AppendLine("        /// </summary>");
             builder.AppendLine("        /// <param name=\"value\">要检查的枚举值。</param>");
             builder.Append("        /// <returns>当 <paramref name=\"value\" /> 等于 <see cref=\"").Append(fullEnumName).Append('.').Append(escapedMember).AppendLine("\" /> 时返回 <see langword=\"true\" />；否则返回 <see langword=\"false\" />。</returns>");
-            builder.Append("        public static bool ").Append(methodName).Append("(this ").Append(fullEnumName).Append(" value) => value == ").Append(fullEnumName).Append('.').Append(escapedMember).Append(';').AppendLine();
+            builder.Append("        public static bool ").Append(methodName).Append("(this ").Append(qualifiedEnumName).Append(" value) => value == ").Append(qualifiedEnumName).Append('.').Append(escapedMember).Append(';').AppendLine();
             hasGeneratedMembers = true;
         }
 
@@ -557,7 +584,9 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
     private readonly record struct EnumExtensionsModel(
         string EnumName,
         string FullEnumName,
+        string QualifiedEnumName,
         string? NamespaceName,
+        bool IsPubliclyAccessible,
         EquatableArray<EnumMemberEntry> Members,
         EnumGenerationOptions Options,
         DiagnosticInfo? Diagnostic);

@@ -103,6 +103,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         return new AutoRegisterModel(
             typeKey,
             typeSymbol.Name,
+            typeSymbol.TypeParameters.Length,
             ns,
             GetTypeDeclarationKeyword(typeSymbol),
             GetTypeDeclarationName(typeSymbol),
@@ -594,10 +595,14 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
 
     private static string GetHintName(AutoRegisterModel model)
     {
+        // Keep namespace dots and CLR generic arity (`N) intact so A.B_C vs A_B.C and Host<T> vs Host_1 never collide.
+        var typeSegment = model.TypeArity > 0
+            ? $"{model.TypeName}`{model.TypeArity.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            : model.TypeName;
         var prefix = model.NamespaceName is null
-            ? model.TypeName
-            : $"{model.NamespaceName}.{model.TypeName}";
-        return prefix.Replace('.', '_') + ".AutoRegisterExportedCollections.g.cs";
+            ? typeSegment
+            : $"{model.NamespaceName}.{typeSegment}";
+        return $"{prefix}.AutoRegisterExportedCollections.g.cs";
     }
 
     private static string GetTypeDeclarationKeyword(INamedTypeSymbol typeSymbol)
@@ -675,6 +680,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
     private readonly record struct AutoRegisterModel(
         string TypeKey,
         string TypeName,
+        int TypeArity,
         string? NamespaceName,
         string DeclarationKeyword,
         string DeclarationName,
@@ -689,6 +695,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             return new AutoRegisterModel(
                 typeKey,
                 string.Empty,
+                TypeArity: 0,
                 NamespaceName: null,
                 string.Empty,
                 string.Empty,

@@ -17,16 +17,16 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="Diagnostics">生成过程中收集的诊断。</param>
     private sealed record SchemaParseResult(
         SchemaFileSpec? Schema,
-        IReadOnlyList<Diagnostic> Diagnostics)
+        EquatableArray<DiagnosticInfo> Diagnostics)
     {
         public static SchemaParseResult FromSchema(SchemaFileSpec schema)
         {
-            return new SchemaParseResult(schema, []);
+            return new SchemaParseResult(schema, EquatableArray<DiagnosticInfo>.Empty);
         }
 
-        public static SchemaParseResult FromDiagnostic(Diagnostic diagnostic)
+        public static SchemaParseResult FromDiagnostic(DiagnosticInfo diagnostic)
         {
-            return new SchemaParseResult(Schema: null, [diagnostic]);
+            return new SchemaParseResult(Schema: null, new EquatableArray<DiagnosticInfo>([diagnostic]));
         }
     }
 
@@ -37,14 +37,14 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="Diagnostic">错误诊断。</param>
     private sealed record ParsedObjectResult(
         SchemaObjectSpec? Object,
-        Diagnostic? Diagnostic)
+        DiagnosticInfo? Diagnostic)
     {
         public static ParsedObjectResult FromObject(SchemaObjectSpec schemaObject)
         {
             return new ParsedObjectResult(schemaObject, Diagnostic: null);
         }
 
-        public static ParsedObjectResult FromDiagnostic(Diagnostic diagnostic)
+        public static ParsedObjectResult FromDiagnostic(DiagnosticInfo diagnostic)
         {
             return new ParsedObjectResult(Object: null, diagnostic);
         }
@@ -96,7 +96,7 @@ public sealed partial class SchemaConfigGenerator
         string? Title,
         string? Description,
         string? ConstraintDocumentation,
-        IReadOnlyList<SchemaPropertySpec> Properties);
+        EquatableArray<SchemaPropertySpec> Properties);
 
     /// <summary>
     ///     单个配置属性模型。
@@ -196,14 +196,14 @@ public sealed partial class SchemaConfigGenerator
     /// <param name="Diagnostic">错误诊断。</param>
     private sealed record ParsedPropertyResult(
         SchemaPropertySpec? Property,
-        Diagnostic? Diagnostic)
+        DiagnosticInfo? Diagnostic)
     {
         public static ParsedPropertyResult FromProperty(SchemaPropertySpec property)
         {
             return new ParsedPropertyResult(property, Diagnostic: null);
         }
 
-        public static ParsedPropertyResult FromDiagnostic(Diagnostic diagnostic)
+        public static ParsedPropertyResult FromDiagnostic(DiagnosticInfo diagnostic)
         {
             return new ParsedPropertyResult(Property: null, diagnostic);
         }

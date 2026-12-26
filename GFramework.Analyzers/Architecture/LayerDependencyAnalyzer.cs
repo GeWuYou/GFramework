@@ -71,18 +71,21 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
+        // Scoped to a single compilation (released when compilation analysis ends). Per-SyntaxTree .editorconfig
+        // options are immutable within a compilation, and concurrent first-read parsing races are benign/idempotent.
         var ruleCache = new ConcurrentDictionary<string, NamespaceRuleSet>(StringComparer.Ordinal);
+        var treeRuleCache = new ConcurrentDictionary<SyntaxTree, NamespaceRuleSet>();
         var reportedViolations = new ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte>();
 
         startContext.RegisterSyntaxTreeAction(
-            ctx => ValidateSyntaxTreeOptions(ctx, ruleCache));
+            ctx => ValidateSyntaxTreeOptions(ctx, treeRuleCache, ruleCache));
 
         startContext.RegisterSyntaxNodeAction(
-            ctx => AnalyzeUsingDirective(ctx, ruleCache, reportedViolations),
+            ctx => AnalyzeUsingDirective(ctx, treeRuleCache, ruleCache, reportedViolations),
             SyntaxKind.UsingDirective);
 
         startContext.RegisterSymbolAction(
-            ctx => AnalyzeSymbol(ctx, ruleCache, reportedViolations),
+            ctx => AnalyzeSymbol(ctx, treeRuleCache, ruleCache, reportedViolations),
             SymbolKind.NamedType,
             SymbolKind.Field,
             SymbolKind.Property,
@@ -90,18 +93,20 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
             SymbolKind.Event);
 
         startContext.RegisterOperationAction(
-            ctx => AnalyzeOperation(ctx, ruleCache, reportedViolations),
+            ctx => AnalyzeOperation(ctx, treeRuleCache, ruleCache, reportedViolations),
             CheckedOperations);
     }
 
     private static void ValidateSyntaxTreeOptions(
         SyntaxTreeAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, NamespaceRuleSet> treeRuleCache,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache)
     {
         var tree = context.Tree;
         var ruleSet = GetRuleSet(
             tree,
             context.Options.AnalyzerConfigOptionsProvider,
+            treeRuleCache,
             ruleCache,
             context.CancellationToken);
 
@@ -124,28 +129,43 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
     private static NamespaceRuleSet GetRuleSet(
         SyntaxTree tree,
         AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, NamespaceRuleSet> treeRuleCache,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
         CancellationToken cancellationToken)
     {
+        if (treeRuleCache.TryGetValue(tree, out var cachedRuleSet))
+        {
+            return cachedRuleSet;
+        }
+
         var options = optionsProvider.GetOptions(tree);
+        NamespaceRuleSet resolved;
         if (GeneratedCodeHelper.IsGeneratedCode(tree, options, cancellationToken))
         {
-            return NamespaceRuleSet.Empty;
+            resolved = NamespaceRuleSet.Empty;
         }
-
-        options.TryGetValue(AnalyzerOptionKeys.ForbiddenNamespaces, out var rawForbidden);
-        options.TryGetValue(AnalyzerOptionKeys.AllowedNamespaces, out var rawAllowed);
-        if (string.IsNullOrWhiteSpace(rawForbidden) && string.IsNullOrWhiteSpace(rawAllowed))
+        else
         {
-            return NamespaceRuleSet.Empty;
+            options.TryGetValue(AnalyzerOptionKeys.ForbiddenNamespaces, out var rawForbidden);
+            options.TryGetValue(AnalyzerOptionKeys.AllowedNamespaces, out var rawAllowed);
+            if (string.IsNullOrWhiteSpace(rawForbidden) && string.IsNullOrWhiteSpace(rawAllowed))
+            {
+                resolved = NamespaceRuleSet.Empty;
+            }
+            else
+            {
+                var cacheKey = string.Concat(rawForbidden ?? string.Empty, "\n", rawAllowed ?? string.Empty);
+                resolved = ruleCache.GetOrAdd(cacheKey, _ => NamespaceRuleSet.Parse(rawForbidden, rawAllowed));
+            }
         }
 
-        var cacheKey = string.Concat(rawForbidden ?? string.Empty, "\n", rawAllowed ?? string.Empty);
-        return ruleCache.GetOrAdd(cacheKey, _ => NamespaceRuleSet.Parse(rawForbidden, rawAllowed));
+        treeRuleCache.TryAdd(tree, resolved);
+        return resolved;
     }
 
     private static void AnalyzeUsingDirective(
         SyntaxNodeAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, NamespaceRuleSet> treeRuleCache,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
         ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte> reportedViolations)
     {
@@ -158,6 +178,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         var ruleSet = GetRuleSet(
             tree,
             context.Options.AnalyzerConfigOptionsProvider,
+            treeRuleCache,
             ruleCache,
             context.CancellationToken);
 
@@ -191,6 +212,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeSymbol(
         SymbolAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, NamespaceRuleSet> treeRuleCache,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
         ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte> reportedViolations)
     {
@@ -223,6 +245,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
             var ruleSet = GetRuleSet(
                 tree,
                 context.Options.AnalyzerConfigOptionsProvider,
+                treeRuleCache,
                 ruleCache,
                 context.CancellationToken);
 
@@ -237,6 +260,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeOperation(
         OperationAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, NamespaceRuleSet> treeRuleCache,
         ConcurrentDictionary<string, NamespaceRuleSet> ruleCache,
         ConcurrentDictionary<(SyntaxTree Tree, TextSpan Span, string Namespace), byte> reportedViolations)
     {
@@ -251,6 +275,7 @@ public sealed class LayerDependencyAnalyzer : DiagnosticAnalyzer
         var ruleSet = GetRuleSet(
             tree,
             context.Options.AnalyzerConfigOptionsProvider,
+            treeRuleCache,
             ruleCache,
             context.CancellationToken);
 

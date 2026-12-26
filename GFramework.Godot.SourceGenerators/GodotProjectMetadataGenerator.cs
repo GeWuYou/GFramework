@@ -38,8 +38,9 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
     /// <inheritdoc />
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
-        var hasGodotNode = context.CompilationProvider
-            .Select(static (compilation, _) => compilation.GetTypeByMetadataName("Godot.Node") is not null);
+        var godotCapabilities = context.CompilationProvider
+            .Select(static (compilation, _) => DetectGodotCapabilities(compilation));
+        var hasGodotNode = godotCapabilities.Select(static (caps, _) => caps.HasGodotNode);
 
         var projectFiles = context.AdditionalTextsProvider
             .Where(static file =>
@@ -68,16 +69,66 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             .Collect()
             .Select(static (items, _) => ToEquatableTypeModels(items));
 
-        var generationInput = hasGodotNode.Combine(projectFiles).Combine(typeCandidates).Combine(audioBusFiles);
-        context.RegisterSourceOutput(generationInput, static (productionContext, input) =>
-            Execute(productionContext, input.Left.Left.Left, input.Left.Left.Right, input.Left.Right, input.Right));
+        // 拆分独立输出管线：InputActions、LayerNames 与 AudioBuses 不依赖 C# 节点类型候选项，
+        // 避免任意业务 C# 文件变更导致无关元数据源码反复重生成。
+        context.RegisterSourceOutput(
+            hasGodotNode.Combine(projectFiles),
+            static (productionContext, input) => EmitStaticProjectMetadata(productionContext, input.Left, input.Right));
 
-        var invalidAutoLoadDiagnostics = generationInput.SelectMany(static (input, _) =>
-            CollectInvalidAutoLoadDiagnostics(input.Left.Left.Left, input.Left.Left.Right, input.Left.Right));
+        context.RegisterSourceOutput(
+            godotCapabilities.Combine(projectFiles).Combine(typeCandidates),
+            static (productionContext, input) => EmitAutoLoadsMetadata(
+                productionContext,
+                input.Left.Left,
+                input.Left.Right,
+                input.Right));
+
+        context.RegisterSourceOutput(
+            hasGodotNode.Combine(audioBusFiles),
+            static (productionContext, input) => EmitAudioBusesMetadata(productionContext, input.Left, input.Right));
+
+        var invalidAutoLoadDiagnostics = hasGodotNode.Combine(projectFiles).Combine(typeCandidates)
+            .SelectMany(static (input, _) =>
+                CollectInvalidAutoLoadDiagnostics(input.Left.Left, input.Left.Right, input.Right));
         context.RegisterSourceOutput(
             invalidAutoLoadDiagnostics.Combine(context.CompilationProvider),
             static (productionContext, pair) =>
                 productionContext.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
+    }
+
+    private static GodotCapabilities DetectGodotCapabilities(Compilation compilation)
+    {
+        var godotNodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
+        if (godotNodeSymbol is null)
+            return default;
+
+        var nodePathSymbol = compilation.GetTypeByMetadataName("Godot.NodePath");
+        var supportsNodePathLookup = false;
+        if (nodePathSymbol is not null)
+        {
+            foreach (var member in godotNodeSymbol.GetMembers("GetNodeOrNull"))
+            {
+                if (member is IMethodSymbol { IsGenericMethod: true, Parameters.Length: 1 } method &&
+                    SymbolEqualityComparer.Default.Equals(method.Parameters[0].Type, nodePathSymbol))
+                {
+                    supportsNodePathLookup = true;
+                    break;
+                }
+            }
+        }
+
+        return new GodotCapabilities(HasGodotNode: true, HasNodePath: supportsNodePathLookup);
+    }
+
+    private static bool IsPubliclyAccessible(INamedTypeSymbol symbol)
+    {
+        for (var current = symbol; current is not null; current = current.ContainingType)
+        {
+            if (current.DeclaredAccessibility != Accessibility.Public)
+                return false;
+        }
+
+        return true;
     }
 
     private static ImmutableArray<DiagnosticInfo> CollectInvalidAutoLoadDiagnostics(
@@ -169,43 +220,19 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             typeSymbol.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
             derivesFromNode,
             hasAutoLoadAttribute,
+            IsPubliclyAccessible(typeSymbol),
             explicitAutoLoadName,
             identifierLocation);
     }
 
-    private static void Execute(
+    private static void EmitStaticProjectMetadata(
         SourceProductionContext context,
         bool hasGodotNode,
-        EquatableArray<ProjectMetadataParseResult> projectFileResults,
-        EquatableArray<GodotAutoLoadTypeModel> typeCandidates,
-        EquatableArray<AudioBusLayoutParseResult> audioBusLayoutResults)
+        EquatableArray<ProjectMetadataParseResult> projectFileResults)
     {
-        if (!projectFileResults.IsDefaultOrEmpty)
-        {
-            EmitProjectMetadata(context, hasGodotNode, projectFileResults, typeCandidates);
-        }
+        if (projectFileResults.IsDefaultOrEmpty)
+            return;
 
-        if (hasGodotNode && !audioBusLayoutResults.IsDefaultOrEmpty)
-        {
-            var busLayout = audioBusLayoutResults
-                .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
-                .First();
-            if (!busLayout.BusNames.IsDefaultOrEmpty)
-            {
-                var busMembers = CreateAudioBusMembers(context, busLayout);
-                context.AddSource(
-                    "GFramework_Godot_Generated_AudioBuses.g.cs",
-                    SourceText.From(GenerateAudioBusesSource(busMembers), Encoding.UTF8));
-            }
-        }
-    }
-
-    private static void EmitProjectMetadata(
-        SourceProductionContext context,
-        bool hasGodotNode,
-        EquatableArray<ProjectMetadataParseResult> projectFileResults,
-        EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
-    {
         var projectResult = projectFileResults
             .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
             .First();
@@ -217,16 +244,6 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
 
         if (!hasGodotNode)
             return;
-
-        var typedMappings = BuildTypedMappings(context, projectResult, typeCandidates);
-
-        if (projectResult.AutoLoads.Length > 0)
-        {
-            var autoLoadMembers = CreateAutoLoadMembers(context, projectResult, typedMappings);
-            context.AddSource(
-                "GFramework_Godot_Generated_AutoLoads.g.cs",
-                SourceText.From(GenerateAutoLoadSource(autoLoadMembers), Encoding.UTF8));
-        }
 
         if (projectResult.InputActions.Length > 0)
         {
@@ -243,6 +260,48 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
                 "GFramework_Godot_Generated_LayerNames.g.cs",
                 SourceText.From(GenerateLayerNamesSource(layerGroups), Encoding.UTF8));
         }
+    }
+
+    private static void EmitAutoLoadsMetadata(
+        SourceProductionContext context,
+        GodotCapabilities capabilities,
+        EquatableArray<ProjectMetadataParseResult> projectFileResults,
+        EquatableArray<GodotAutoLoadTypeModel> typeCandidates)
+    {
+        if (!capabilities.HasGodotNode || projectFileResults.IsDefaultOrEmpty)
+            return;
+
+        var projectResult = projectFileResults
+            .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
+            .First();
+        if (projectResult.AutoLoads.Length == 0)
+            return;
+
+        var typedMappings = BuildTypedMappings(context, projectResult, typeCandidates);
+        var autoLoadMembers = CreateAutoLoadMembers(context, projectResult, typedMappings);
+        context.AddSource(
+            "GFramework_Godot_Generated_AutoLoads.g.cs",
+            SourceText.From(GenerateAutoLoadSource(autoLoadMembers, capabilities.HasNodePath), Encoding.UTF8));
+    }
+
+    private static void EmitAudioBusesMetadata(
+        SourceProductionContext context,
+        bool hasGodotNode,
+        EquatableArray<AudioBusLayoutParseResult> audioBusLayoutResults)
+    {
+        if (!hasGodotNode || audioBusLayoutResults.IsDefaultOrEmpty)
+            return;
+
+        var busLayout = audioBusLayoutResults
+            .OrderBy(static result => result.FilePath, StringComparer.OrdinalIgnoreCase)
+            .First();
+        if (busLayout.BusNames.IsDefaultOrEmpty)
+            return;
+
+        var busMembers = CreateAudioBusMembers(context, busLayout);
+        context.AddSource(
+            "GFramework_Godot_Generated_AudioBuses.g.cs",
+            SourceText.From(GenerateAudioBusesSource(busMembers), Encoding.UTF8));
     }
 
     private static Dictionary<string, GodotAutoLoadTypeModel> BuildTypedMappings(
@@ -396,11 +455,13 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
                 baseIdentifier,
                 GodotProjectDiagnostics.AutoLoadIdentifierCollision);
 
-            var typeName = typedMappings.TryGetValue(entry.Name, out var typeModel)
+            var hasTypedMapping = typedMappings.TryGetValue(entry.Name, out var typeModel);
+            var typeName = hasTypedMapping
                 ? typeModel.FullyQualifiedName
                 : "global::Godot.Node";
+            var isTypePublic = !hasTypedMapping || typeModel.IsPubliclyAccessible;
 
-            members.Add(new GeneratedAutoLoadMember(entry.Name, identifier, typeName, entry.ResourcePath));
+            members.Add(new GeneratedAutoLoadMember(entry.Name, identifier, typeName, entry.ResourcePath, isTypePublic));
         }
 
         return members;
@@ -676,6 +737,10 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
             new LinePositionSpan(new LinePosition(0, 0), new LinePosition(0, 0)));
     }
 
+    private readonly record struct GodotCapabilities(
+        bool HasGodotNode,
+        bool HasNodePath);
+
     private readonly record struct GodotAutoLoadTypeModel(
         string TypeName,
         string FullyQualifiedName,
@@ -683,6 +748,7 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         string MinimalDisplayName,
         bool DerivesFromNode,
         bool HasAutoLoadAttribute,
+        bool IsPubliclyAccessible,
         string? ExplicitAutoLoadName,
         LocationInfo? IdentifierLocation);
 
@@ -713,11 +779,13 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
     /// <param name="identifier">生成后的标识符。</param>
     /// <param name="typeName">类型名。</param>
     /// <param name="resourcePath">资源路径。</param>
+    /// <param name="isTypePubliclyAccessible">目标节点类型是否公开可访问。</param>
     private sealed class GeneratedAutoLoadMember(
         string autoLoadName,
         string identifier,
         string typeName,
-        string resourcePath)
+        string resourcePath,
+        bool isTypePubliclyAccessible)
     {
         /// <summary>
         ///     获取原始 AutoLoad 名称。
@@ -738,6 +806,11 @@ public sealed partial class GodotProjectMetadataGenerator : IIncrementalGenerato
         ///     获取资源路径。
         /// </summary>
         public string ResourcePath { get; } = resourcePath;
+
+        /// <summary>
+        ///     获取目标节点类型是否公开可访问。
+        /// </summary>
+        public bool IsTypePubliclyAccessible { get; } = isTypePubliclyAccessible;
     }
 
     /// <summary>

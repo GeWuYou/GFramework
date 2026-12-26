@@ -105,6 +105,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         {
             if (TryCreateBinding(
                     ref diagnostics,
+                    compilation,
                     methodDeclaration,
                     methodSymbol,
                     attribute,
@@ -179,11 +180,27 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             genericConstraints,
             typeSymbol.ContainingType is not null,
             typeSymbol.AreAllDeclarationsPartial(),
+            HasGodotObjectIsInstanceValid(compilation),
             conflicts,
             missingReadyHook,
             readyMethodLocation,
             missingExitTreeHook,
             exitTreeMethodLocation);
+    }
+
+    private static bool HasGodotObjectIsInstanceValid(Compilation compilation)
+    {
+        var godotObjectSymbol = compilation.GetTypeByMetadataName("Godot.GodotObject");
+        if (godotObjectSymbol is null)
+            return false;
+
+        foreach (var member in godotObjectSymbol.GetMembers("IsInstanceValid"))
+        {
+            if (member is IMethodSymbol { IsStatic: true, Parameters.Length: 1 })
+                return true;
+        }
+
+        return false;
     }
 
     private static (bool MissingHook, LocationInfo? LifecycleMethodLocation) AnalyzeLifecycleHook(
@@ -385,6 +402,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
 
     private static bool TryCreateBinding(
         ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
+        Compilation compilation,
         MethodDeclarationSyntax methodDeclaration,
         IMethodSymbol methodSymbol,
         AttributeData attribute,
@@ -403,7 +421,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         if (!TryResolveBindingTargetNames(ref diagnostics, methodDeclaration, methodSymbol, attribute, cancellationToken, out var nodeFieldName, out var signalName))
             return false;
 
-        if (!TryFindCompatibleField(ref diagnostics, methodDeclaration, methodSymbol, attribute, godotNodeSymbol, nodeFieldName, cancellationToken, out var fieldSymbol))
+        if (!TryFindCompatibleField(ref diagnostics, compilation, methodDeclaration, methodSymbol, attribute, godotNodeSymbol, nodeFieldName, cancellationToken, out var fieldSymbol))
             return false;
 
         if (!TryFindCompatibleEvent(ref diagnostics, methodDeclaration, attribute, fieldSymbol, signalName, cancellationToken, out var eventSymbol))
@@ -448,6 +466,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
 
     private static bool TryFindCompatibleField(
         ref ImmutableArray<DiagnosticInfo>.Builder? diagnostics,
+        Compilation compilation,
         MethodDeclarationSyntax methodDeclaration,
         IMethodSymbol methodSymbol,
         AttributeData attribute,
@@ -458,7 +477,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
     {
         fieldSymbol = null!;
 
-        var resolvedField = FindField(methodSymbol.ContainingType, nodeFieldName);
+        var resolvedField = FindField(compilation, methodSymbol.ContainingType, nodeFieldName);
         if (resolvedField is null)
         {
             AddMethodDiagnostic(ref diagnostics, BindNodeSignalDiagnostics.NodeFieldNotFound, methodDeclaration, attribute, cancellationToken, methodSymbol.Name, nodeFieldName, methodSymbol.ContainingType.Name);
@@ -540,13 +559,28 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
     }
 
     private static IFieldSymbol? FindField(
+        Compilation compilation,
         INamedTypeSymbol typeSymbol,
         string nodeFieldName)
     {
-        foreach (var member in typeSymbol.GetMembers(nodeFieldName))
+        for (var current = typeSymbol; current is not null; current = current.BaseType)
         {
-            if (member is IFieldSymbol field)
-                return field;
+            var hasAccessibleNonFieldMember = false;
+            foreach (var member in current.GetMembers(nodeFieldName))
+            {
+                if (!compilation.IsSymbolAccessibleWithin(member, typeSymbol))
+                    continue;
+
+                if (member is IFieldSymbol field)
+                    return field;
+
+                // An accessible non-field member (e.g., a hiding property or method) shadows any inherited
+                // field of the same name, so generated unqualified references would bind to the hiding member.
+                hasAccessibleNonFieldMember = true;
+            }
+
+            if (hasAccessibleNonFieldMember)
+                return null;
         }
 
         return null;
@@ -645,7 +679,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .AppendLine("    {");
 
         foreach (var binding in bindings)
-            sb.Append("        ").Append(binding.FieldName).Append('.').Append(binding.EventName).Append(" += ").Append(binding.MethodName).Append(';').AppendLine();
+            AppendGuardedSubscription(sb, binding, "+=", typeInfo.HasGodotObjectIsInstanceValid);
 
         sb.AppendLine("    }")
             .AppendLine()
@@ -653,12 +687,35 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .AppendLine("    {");
 
         foreach (var binding in bindings)
-            sb.Append("        ").Append(binding.FieldName).Append('.').Append(binding.EventName).Append(" -= ").Append(binding.MethodName).Append(';').AppendLine();
+            AppendGuardedSubscription(sb, binding, "-=", typeInfo.HasGodotObjectIsInstanceValid);
 
         sb.AppendLine("    }")
             .AppendLine("}");
 
         return sb.ToString();
+    }
+
+    private static void AppendGuardedSubscription(
+        StringBuilder sb,
+        SignalBindingModel binding,
+        string op,
+        bool hasGodotObjectIsInstanceValid)
+    {
+        if (hasGodotObjectIsInstanceValid)
+        {
+            sb.Append("        if (").Append(binding.FieldName)
+                .Append(" is not null && global::Godot.GodotObject.IsInstanceValid(")
+                .Append(binding.FieldName).AppendLine("))");
+        }
+        else
+        {
+            sb.Append("        if (").Append(binding.FieldName).AppendLine(" is not null)");
+        }
+
+        sb.AppendLine("        {")
+            .Append("            ").Append(binding.FieldName).Append('.').Append(binding.EventName)
+            .Append(' ').Append(op).Append(' ').Append(binding.MethodName).Append(';').AppendLine()
+            .AppendLine("        }");
     }
 
     private static string GetHintNameFromTypeKey(string typeKey)
@@ -704,6 +761,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         EquatableArray<string> GenericConstraints,
         bool IsNested,
         bool IsPartial,
+        bool HasGodotObjectIsInstanceValid,
         EquatableArray<MethodConflictInfo> MethodConflicts,
         bool MissingReadyHook,
         LocationInfo? ReadyMethodLocation,

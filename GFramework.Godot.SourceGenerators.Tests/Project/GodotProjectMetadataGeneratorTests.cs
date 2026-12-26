@@ -528,6 +528,53 @@ public class GodotProjectMetadataGeneratorTests
         });
     }
 
+    private const string NodePathInternalAutoLoadSource = """
+        using System;
+        namespace GFramework.Godot.SourceGenerators.Abstractions
+        {
+            [AttributeUsage(AttributeTargets.Class, Inherited = false, AllowMultiple = false)]
+            public sealed class AutoLoadAttribute : Attribute { public AutoLoadAttribute(string name) => Name = name; public string Name { get; } }
+        }
+        namespace Godot
+        {
+            public sealed class NodePath { public NodePath(string path) => Path = path; public string Path { get; } }
+            public class MainLoop { }
+            public class Node { public T? GetNodeOrNull<T>(NodePath path) where T : Node => default; }
+            public sealed class SceneTree : MainLoop { public Node? Root { get; set; } }
+            public static class Engine { public static MainLoop? GetMainLoop() => default; }
+        }
+        namespace TestApp
+        {
+            using GFramework.Godot.SourceGenerators.Abstractions;
+            using Godot;
+            [AutoLoad("InternalHub")]
+            internal partial class InternalHub : Node { }
+        }
+        """;
+
+    /// <summary>
+    ///     验证存在 <c>Godot.NodePath</c> 重载时生成缓存静态 <c>NodePath</c> 字段，且 <see langword="internal" /> AutoLoad 类型生成匹配可见性的成员。
+    /// </summary>
+    [Test]
+    public void Run_Should_Cache_NodePath_Fields_And_Match_Internal_AutoLoad_Accessibility()
+    {
+        const string projectFile = "[autoload]\nInternalHub=\"*res://autoload/internal_hub.tscn\"\n";
+        var result = AdditionalTextGeneratorTestDriver.Run<GodotProjectMetadataGenerator>(
+            NodePathInternalAutoLoadSource,
+            ("project.godot", projectFile));
+
+        var generatedSources = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result);
+        var autoLoadsSource = generatedSources["GFramework_Godot_Generated_AutoLoads.g.cs"];
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Results.Single().Diagnostics, Is.Empty);
+            Assert.That(autoLoadsSource, Does.Contain("private static readonly global::Godot.NodePath __path_InternalHub = new(\"/root/InternalHub\");"));
+            Assert.That(autoLoadsSource, Does.Contain("internal static global::TestApp.InternalHub InternalHub => GetRequiredNode<global::TestApp.InternalHub>(__path_InternalHub, \"InternalHub\");"));
+            Assert.That(autoLoadsSource, Does.Contain("internal static bool TryGetInternalHub(out global::TestApp.InternalHub? value)"));
+        });
+    }
+
     private static GeneratorDriverRunResult RunGenerator(
         string source,
         string projectFile)

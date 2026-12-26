@@ -11,6 +11,7 @@ namespace GFramework.SourceGenerators.Common.Generator;
 /// <summary>
 ///     属性类生成器基类，用于处理带有特定属性的类并生成相应的源代码
 /// </summary>
+[Obsolete("Implement IIncrementalGenerator directly with value-equatable models instead of legacy syntax-bound base classes.")]
 public abstract class AttributeClassGeneratorBase : IIncrementalGenerator
 {
     /// <summary>

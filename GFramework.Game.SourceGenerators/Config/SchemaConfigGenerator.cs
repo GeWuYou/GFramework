@@ -49,7 +49,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         {
             foreach (var diagnostic in result.Diagnostics)
             {
-                productionContext.ReportDiagnostic(diagnostic);
+                productionContext.ReportDiagnostic(diagnostic.ToDiagnostic());
             }
 
             if (result.Schema is null)
@@ -68,7 +68,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
                 SourceText.From(GenerateBindingsClass(result.Schema), Encoding.UTF8));
         });
 
-        var collectedSchemas = schemaFiles.Collect();
+        var collectedSchemas = schemaFiles
+            .Collect()
+            .Select(static (items, _) => new EquatableArray<SchemaParseResult>(items));
         context.RegisterSourceOutput(collectedSchemas, static (productionContext, results) =>
         {
             var schemas = results
@@ -100,7 +102,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     {
         if (!TryReadSchemaText(file, cancellationToken, out var text, out var diagnostic))
         {
-            return SchemaParseResult.FromDiagnostic(diagnostic!);
+            return SchemaParseResult.FromDiagnostic(diagnostic!.Value);
         }
 
         try
@@ -111,9 +113,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         catch (JsonException exception)
         {
             return SchemaParseResult.FromDiagnostic(
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.InvalidSchemaJson,
-                    CreateFileLocation(file.Path),
+                    CreateFileLocationInfo(file.Path),
                     Path.GetFileName(file.Path),
                     exception.Message));
         }
@@ -131,7 +133,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         AdditionalText file,
         CancellationToken cancellationToken,
         out SourceText? text,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         try
         {
@@ -144,9 +146,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         catch (Exception exception)
         {
             text = null;
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidSchemaJson,
-                CreateFileLocation(file.Path),
+                CreateFileLocationInfo(file.Path),
                 Path.GetFileName(file.Path),
                 exception.Message);
             return false;
@@ -154,9 +156,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
 
         if (text is null)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidSchemaJson,
-                CreateFileLocation(file.Path),
+                CreateFileLocationInfo(file.Path),
                 Path.GetFileName(file.Path),
                 "File content could not be read.");
             return false;
@@ -176,32 +178,32 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     {
         if (!TryValidateSchemaRoot(filePath, root, out var diagnostic))
         {
-            return SchemaParseResult.FromDiagnostic(diagnostic!);
+            return SchemaParseResult.FromDiagnostic(diagnostic!.Value);
         }
 
         var schemaBaseName = GetSchemaBaseName(filePath);
         if (!TryBuildRootTypeIdentifiers(filePath, schemaBaseName, out var entityName, out var rootClassName, out diagnostic))
         {
-            return SchemaParseResult.FromDiagnostic(diagnostic!);
+            return SchemaParseResult.FromDiagnostic(diagnostic!.Value);
         }
 
         var rootObject = ParseObjectSpec(filePath, root, "<root>", rootClassName, isRoot: true);
         if (rootObject.Diagnostic is not null)
         {
-            return SchemaParseResult.FromDiagnostic(rootObject.Diagnostic);
+            return SchemaParseResult.FromDiagnostic(rootObject.Diagnostic.Value);
         }
 
         var schemaObject = rootObject.Object!;
         var idProperty = FindValidIdProperty(filePath, schemaObject, out diagnostic);
         if (diagnostic is not null)
         {
-            return SchemaParseResult.FromDiagnostic(diagnostic);
+            return SchemaParseResult.FromDiagnostic(diagnostic.Value);
         }
 
         var configRelativePath = ResolveConfigRelativePath(filePath, root, schemaBaseName);
         if (configRelativePath.Diagnostic is not null)
         {
-            return SchemaParseResult.FromDiagnostic(configRelativePath.Diagnostic);
+            return SchemaParseResult.FromDiagnostic(configRelativePath.Diagnostic.Value);
         }
 
         return SchemaParseResult.FromSchema(CreateSchemaFileSpec(
@@ -221,15 +223,15 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     /// <param name="root">Root JSON schema element.</param>
     /// <param name="diagnostic">First validation diagnostic, if any.</param>
     /// <returns><see langword="true" /> when the root can be parsed as a config schema.</returns>
-    private static bool TryValidateSchemaRoot(string filePath, JsonElement root, out Diagnostic? diagnostic)
+    private static bool TryValidateSchemaRoot(string filePath, JsonElement root, out DiagnosticInfo? diagnostic)
     {
         if (!root.TryGetProperty("type", out var rootTypeElement) ||
             rootTypeElement.ValueKind != JsonValueKind.String ||
             !IsSchemaType(rootTypeElement.GetString() ?? string.Empty, "object"))
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.RootObjectSchemaRequired,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath));
             return false;
         }
@@ -254,15 +256,15 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
     private static SchemaPropertySpec? FindValidIdProperty(
         string filePath,
         SchemaObjectSpec schemaObject,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         var idProperty = schemaObject.Properties.FirstOrDefault(static property =>
             string.Equals(property.SchemaName, "id", StringComparison.OrdinalIgnoreCase));
         if (idProperty is null || !idProperty.IsRequired)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.IdPropertyRequired,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath));
             return null;
         }
@@ -270,9 +272,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         if (!IsSchemaType(idProperty.TypeSpec.SchemaType, "integer") &&
             !IsSchemaType(idProperty.TypeSpec.SchemaType, "string"))
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.UnsupportedKeyType,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 idProperty.TypeSpec.SchemaType);
             return null;
@@ -338,9 +340,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             propertiesElement.ValueKind != JsonValueKind.Object)
         {
             return ParsedObjectResult.FromDiagnostic(
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.RootObjectSchemaRequired,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath)));
         }
 
@@ -361,7 +363,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             }
         }
 
-        var properties = new List<SchemaPropertySpec>();
+        var properties = ImmutableArray.CreateBuilder<SchemaPropertySpec>();
         if (!TryParseObjectProperties(
                 filePath,
                 displayPath,
@@ -371,7 +373,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
                 properties,
                 out var propertyDiagnostic))
         {
-            return ParsedObjectResult.FromDiagnostic(propertyDiagnostic!);
+            return ParsedObjectResult.FromDiagnostic(propertyDiagnostic!.Value);
         }
 
         return ParsedObjectResult.FromObject(new SchemaObjectSpec(
@@ -380,7 +382,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             TryGetMetadataString(element, "title"),
             TryGetMetadataString(element, "description"),
             TryBuildConstraintDocumentation(element, "object"),
-            properties));
+            new EquatableArray<SchemaPropertySpec>(properties.ToImmutable())));
     }
 
     /// <summary>
@@ -401,7 +403,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         JsonElement propertiesElement,
         ISet<string> requiredProperties,
         ICollection<SchemaPropertySpec> properties,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         var schemaKeyByGeneratedPropertyName = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var property in propertiesElement.EnumerateObject())
@@ -457,9 +459,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             typeElement.ValueKind != JsonValueKind.String)
         {
             return ParsedPropertyResult.FromDiagnostic(
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.UnsupportedPropertyType,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     displayPath,
                     "<missing>"));
@@ -476,7 +478,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
                 out var context,
                 out var diagnostic))
         {
-            return ParsedPropertyResult.FromDiagnostic(diagnostic!);
+            return ParsedPropertyResult.FromDiagnostic(diagnostic!.Value);
         }
 
         return CreatePropertyBySchemaType(filePath, property, schemaType, context!);
@@ -502,7 +504,7 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         bool isDirectChildOfRoot,
         string schemaType,
         out PropertyParseContext? context,
-        out Diagnostic? diagnostic)
+        out DiagnosticInfo? diagnostic)
     {
         context = null;
         var title = TryGetMetadataString(property.Value, "title");
@@ -522,9 +524,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         var indexedLookupMetadata = TryGetMetadataBoolean(property.Value, LookupIndexMetadataKey);
         if (indexedLookupMetadata.Diagnostic is not null)
         {
-            diagnostic = Diagnostic.Create(
+            diagnostic = DiagnosticInfo.Create(
                 ConfigSchemaDiagnostics.InvalidLookupIndexMetadata,
-                CreateFileLocation(filePath),
+                CreateFileLocationInfo(filePath),
                 Path.GetFileName(filePath),
                 displayPath,
                 LookupIndexMetadataKey,
@@ -586,9 +588,9 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
             "object" => CreateObjectPropertyResult(filePath, property, context),
             "array" => ParseArrayProperty(filePath, property, context),
             _ => ParsedPropertyResult.FromDiagnostic(
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.UnsupportedPropertyType,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     context.DisplayPath,
                     schemaType)),
@@ -656,9 +658,9 @@ ItemTypeSpec: null)));
         if (!string.IsNullOrWhiteSpace(context.RefTableName))
         {
             return ParsedPropertyResult.FromDiagnostic(
-                Diagnostic.Create(
+                DiagnosticInfo.Create(
                     ConfigSchemaDiagnostics.UnsupportedPropertyType,
-                    CreateFileLocation(filePath),
+                    CreateFileLocationInfo(filePath),
                     Path.GetFileName(filePath),
                     context.DisplayPath,
                     "object-ref"));
@@ -667,7 +669,7 @@ ItemTypeSpec: null)));
         var objectResult = ParseObjectSpec(filePath, property.Value, context.DisplayPath, $"{context.PropertyName}Config");
         if (objectResult.Diagnostic is not null)
         {
-            return ParsedPropertyResult.FromDiagnostic(objectResult.Diagnostic);
+            return ParsedPropertyResult.FromDiagnostic(objectResult.Diagnostic.Value);
         }
 
         var objectSpec = objectResult.Object!;

@@ -12,28 +12,28 @@ namespace TestApp
         /// </summary>
         /// <param name="value">要检查的枚举值。</param>
         /// <returns>当 <paramref name="value" /> 等于 <see cref="TestApp.Permissions.None" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsNone(this TestApp.Permissions value) => value == TestApp.Permissions.None;
+        public static bool IsNone(this global::TestApp.Permissions value) => value == global::TestApp.Permissions.None;
 
         /// <summary>
         /// 判断给定值是否为 <see cref="TestApp.Permissions.Read" />。
         /// </summary>
         /// <param name="value">要检查的枚举值。</param>
         /// <returns>当 <paramref name="value" /> 等于 <see cref="TestApp.Permissions.Read" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsRead(this TestApp.Permissions value) => value == TestApp.Permissions.Read;
+        public static bool IsRead(this global::TestApp.Permissions value) => value == global::TestApp.Permissions.Read;
 
         /// <summary>
         /// 判断给定值是否为 <see cref="TestApp.Permissions.Write" />。
         /// </summary>
         /// <param name="value">要检查的枚举值。</param>
         /// <returns>当 <paramref name="value" /> 等于 <see cref="TestApp.Permissions.Write" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsWrite(this TestApp.Permissions value) => value == TestApp.Permissions.Write;
+        public static bool IsWrite(this global::TestApp.Permissions value) => value == global::TestApp.Permissions.Write;
 
         /// <summary>
         /// 判断给定值是否为 <see cref="TestApp.Permissions.Execute" />。
         /// </summary>
         /// <param name="value">要检查的枚举值。</param>
         /// <returns>当 <paramref name="value" /> 等于 <see cref="TestApp.Permissions.Execute" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsExecute(this TestApp.Permissions value) => value == TestApp.Permissions.Execute;
+        public static bool IsExecute(this global::TestApp.Permissions value) => value == global::TestApp.Permissions.Execute;
 
         /// <summary>
         /// 判断给定值是否属于指定候选集合。
@@ -41,7 +41,7 @@ namespace TestApp
         /// <param name="value">要检查的枚举值。</param>
         /// <param name="values">用于匹配的候选枚举值集合；当为 <see langword="null" /> 时返回 <see langword="false" />。</param>
         /// <returns>当 <paramref name="value" /> 命中任一候选值时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
-        public static bool IsIn(this TestApp.Permissions value, params TestApp.Permissions[] values)
+        public static bool IsIn(this global::TestApp.Permissions value, params global::TestApp.Permissions[] values)
         {
             if (values == null) return false;
             foreach (var v in values) if (value == v) return true;

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Threading;
 using GFramework.Analyzers.Configuration;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -22,6 +24,8 @@ namespace GFramework.Analyzers.Lifecycle;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
 {
+    private const int ContinueOnCapturedContextFlag = 1;
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
     {
@@ -44,31 +48,42 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
+        var compilation = startContext.Compilation;
         var hostSymbols = new HostContextSymbols(
-            startContext.Compilation.GetTypeByMetadataName("Godot.Node"),
-            startContext.Compilation.GetTypeByMetadataName(
-                "GFramework.Core.Abstractions.Architectures.IAsyncArchitectureHost"),
-            startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.Scene.SceneBehaviorBase`1"),
-            startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.UI.GodotUiView"),
-            startContext.Compilation.GetTypeByMetadataName("GFramework.Godot.UI.IGodotUiLifecycle"));
+            compilation.GetTypeByMetadataName("Godot.Node"),
+            compilation.GetTypeByMetadataName("GFramework.Core.Abstractions.Architectures.IAsyncArchitectureHost"),
+            compilation.GetTypeByMetadataName("GFramework.Godot.Scene.SceneBehaviorBase`1"),
+            compilation.GetTypeByMetadataName("GFramework.Godot.UI.GodotUiView"),
+            compilation.GetTypeByMetadataName("GFramework.Godot.UI.IGodotUiLifecycle"),
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.ConfigureAwaitOptions"),
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.Task"),
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory"),
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory`1"),
+            compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskScheduler"));
+        // Scoped to a single compilation (released when compilation analysis ends). Per-SyntaxTree .editorconfig
+        // options are immutable within a compilation, and concurrent first-read parsing races are benign/idempotent.
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+        var explicitSettingCache = new ConcurrentDictionary<SyntaxTree, bool?>();
 
-        startContext.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
+        startContext.RegisterSyntaxTreeAction(ctx => ValidateSyntaxTreeOptions(ctx, generatedTreeCache));
         startContext.RegisterOperationAction(
-            ctx => AnalyzeInvocation(ctx, hostSymbols),
+            ctx => AnalyzeInvocation(ctx, hostSymbols, generatedTreeCache, explicitSettingCache),
             OperationKind.Invocation);
     }
 
-    private static void ValidateSyntaxTreeOptions(SyntaxTreeAnalysisContext context)
+    private static void ValidateSyntaxTreeOptions(
+        SyntaxTreeAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         var tree = context.Tree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, generatedTreeCache, context.CancellationToken))
         {
             return;
         }
 
         _ = AnalyzerOptionsReader.ReadNullableBoolean(
-            options,
+            optionsProvider.GetOptions(tree),
             AnalyzerOptionKeys.RequireSynchronizationContext,
             tree,
             context.ReportDiagnostic);
@@ -76,31 +91,33 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInvocation(
         OperationAnalysisContext context,
-        HostContextSymbols hostSymbols)
+        HostContextSymbols hostSymbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, bool?> explicitSettingCache)
     {
         if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
         {
             return;
         }
 
-        if (!IsConfigureAwaitFalseCall(invocation))
+        if (!IsContextDroppingConfigureAwaitCall(invocation, hostSymbols.ConfigureAwaitOptionsType))
+        {
+            return;
+        }
+
+        if (IsInsideBackgroundTaskDelegate(invocation, hostSymbols))
         {
             return;
         }
 
         var tree = invocation.Syntax.SyntaxTree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, generatedTreeCache, context.CancellationToken))
         {
             return;
         }
 
-        var explicitSetting = AnalyzerOptionsReader.ReadNullableBoolean(
-            options,
-            AnalyzerOptionKeys.RequireSynchronizationContext,
-            tree,
-            reportDiagnostic: null);
-
+        var explicitSetting = GetExplicitSetting(tree, optionsProvider, explicitSettingCache);
         if (explicitSetting.HasValue)
         {
             if (!explicitSetting.Value)
@@ -123,7 +140,28 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
             displayTarget));
     }
 
-    private static bool IsConfigureAwaitFalseCall(IInvocationOperation invocation)
+    private static bool? GetExplicitSetting(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, bool?> explicitSettingCache)
+    {
+        if (explicitSettingCache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var resolved = AnalyzerOptionsReader.ReadNullableBoolean(
+            optionsProvider.GetOptions(tree),
+            AnalyzerOptionKeys.RequireSynchronizationContext,
+            tree,
+            reportDiagnostic: null);
+        explicitSettingCache.TryAdd(tree, resolved);
+        return resolved;
+    }
+
+    private static bool IsContextDroppingConfigureAwaitCall(
+        IInvocationOperation invocation,
+        INamedTypeSymbol? configureAwaitOptionsType)
     {
         if (!string.Equals(invocation.TargetMethod.Name, "ConfigureAwait", StringComparison.Ordinal)
             || invocation.Arguments.Length != 1)
@@ -132,13 +170,106 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         }
 
         var argument = invocation.Arguments[0];
-        if (argument.Parameter?.Type.SpecialType != SpecialType.System_Boolean)
+        if (argument.Parameter?.Type.SpecialType == SpecialType.System_Boolean)
+        {
+            var constant = argument.Value.ConstantValue;
+            return constant.HasValue && constant.Value is false;
+        }
+
+        if (configureAwaitOptionsType is not null
+            && SymbolEqualityComparer.Default.Equals(argument.Parameter?.Type, configureAwaitOptionsType))
+        {
+            var constant = argument.Value.ConstantValue;
+            return constant.HasValue && constant.Value is int optionBits && (optionBits & ContinueOnCapturedContextFlag) == 0;
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideBackgroundTaskDelegate(IOperation operation, HostContextSymbols hostSymbols)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is not IAnonymousFunctionOperation)
+            {
+                continue;
+            }
+
+            var outer = current.Parent;
+            while (outer is IDelegateCreationOperation or IConversionOperation or IArgumentOperation)
+            {
+                outer = outer.Parent;
+            }
+
+            if (outer is IInvocationOperation enclosingInvocation &&
+                IsBackgroundTaskDispatch(enclosingInvocation, hostSymbols))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsBackgroundTaskDispatch(IInvocationOperation invocation, HostContextSymbols hostSymbols)
+    {
+        var method = invocation.TargetMethod;
+        var containingType = method.ContainingType?.OriginalDefinition ?? method.ContainingType;
+        if (containingType is null)
         {
             return false;
         }
 
-        var constant = argument.Value.ConstantValue;
-        return constant.HasValue && constant.Value is false;
+        if (string.Equals(method.Name, "Run", StringComparison.Ordinal)
+            && hostSymbols.TaskType is not null
+            && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.TaskType))
+        {
+            return true;
+        }
+
+        if (!string.Equals(method.Name, "StartNew", StringComparison.Ordinal)
+            || !((hostSymbols.TaskFactoryType is not null
+                  && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.TaskFactoryType))
+                 || (hostSymbols.GenericTaskFactoryType is not null
+                     && SymbolEqualityComparer.Default.Equals(containingType, hostSymbols.GenericTaskFactoryType))))
+        {
+            return false;
+        }
+
+        // Only exempt StartNew when an explicit TaskScheduler.Default argument guarantees ThreadPool execution;
+        // default/implicit schedulers or FromCurrentSynchronizationContext() can still run on the host context.
+        return HasExplicitDefaultTaskSchedulerArgument(invocation, hostSymbols.TaskSchedulerType);
+    }
+
+    private static bool HasExplicitDefaultTaskSchedulerArgument(
+        IInvocationOperation invocation,
+        INamedTypeSymbol? taskSchedulerType)
+    {
+        if (taskSchedulerType is null)
+        {
+            return false;
+        }
+
+        foreach (var argument in invocation.Arguments)
+        {
+            if (argument.IsImplicit ||
+                !SymbolEqualityComparer.Default.Equals(argument.Parameter?.Type, taskSchedulerType))
+            {
+                continue;
+            }
+
+            var value = argument.Value;
+            while (value is IConversionOperation conversion)
+            {
+                value = conversion.Operand;
+            }
+
+            return value is IPropertyReferenceOperation propertyReference
+                   && string.Equals(propertyReference.Property.Name, "Default", StringComparison.Ordinal)
+                   && SymbolEqualityComparer.Default.Equals(propertyReference.Property.ContainingType, taskSchedulerType);
+        }
+
+        return false;
     }
 
     private static bool IsHostBoundContext(
@@ -161,7 +292,12 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? asyncHostType,
         INamedTypeSymbol? sceneBehaviorBaseType,
         INamedTypeSymbol? godotUiViewType,
-        INamedTypeSymbol? godotUiLifecycleType)
+        INamedTypeSymbol? godotUiLifecycleType,
+        INamedTypeSymbol? configureAwaitOptionsType,
+        INamedTypeSymbol? taskType,
+        INamedTypeSymbol? taskFactoryType,
+        INamedTypeSymbol? genericTaskFactoryType,
+        INamedTypeSymbol? taskSchedulerType)
     {
         /// <summary>
         ///     Gets the <c>Godot.Node</c> symbol, or <see langword="null" /> when Godot is not referenced.
@@ -187,5 +323,30 @@ public sealed class SynchronizationContextAnalyzer : DiagnosticAnalyzer
         ///     Gets the <c>IGodotUiLifecycle</c> symbol, or <see langword="null" /> when Godot UI lifecycle contracts are not referenced.
         /// </summary>
         public INamedTypeSymbol? GodotUiLifecycleType { get; } = godotUiLifecycleType;
+
+        /// <summary>
+        ///     Gets the <c>System.Threading.Tasks.ConfigureAwaitOptions</c> enum symbol when targeting .NET 8+.
+        /// </summary>
+        public INamedTypeSymbol? ConfigureAwaitOptionsType { get; } = configureAwaitOptionsType;
+
+        /// <summary>
+        ///     Gets the <c>System.Threading.Tasks.Task</c> symbol.
+        /// </summary>
+        public INamedTypeSymbol? TaskType { get; } = taskType;
+
+        /// <summary>
+        ///     Gets the <c>System.Threading.Tasks.TaskFactory</c> symbol.
+        /// </summary>
+        public INamedTypeSymbol? TaskFactoryType { get; } = taskFactoryType;
+
+        /// <summary>
+        ///     Gets the open generic <c>System.Threading.Tasks.TaskFactory&lt;TResult&gt;</c> symbol.
+        /// </summary>
+        public INamedTypeSymbol? GenericTaskFactoryType { get; } = genericTaskFactoryType;
+
+        /// <summary>
+        ///     Gets the <c>System.Threading.Tasks.TaskScheduler</c> symbol.
+        /// </summary>
+        public INamedTypeSymbol? TaskSchedulerType { get; } = taskSchedulerType;
     }
 }
