@@ -140,6 +140,7 @@ public sealed class FlowFieldWorkspace
     /// <param name="goals">目标源单元格列表（距离为 0）。</param>
     /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
     public void Compute<TState>(ReadOnlySpan<GridPoint> goals, TState state, Func<int, int, TState, bool> isPassable)
     {
         Compute(goals, state, isPassable, new GridRect(0, 0, Width, Height));
@@ -153,6 +154,7 @@ public sealed class FlowFieldWorkspace
     /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
     /// <param name="activeBounds">允许传播的活动矩形范围，将与网格边界求交。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
     public void Compute<TState>(
         ReadOnlySpan<GridPoint> goals,
         TState state,
@@ -251,6 +253,10 @@ public sealed class FlowFieldWorkspace
     /// <param name="getStepCost">返回进入单元格 <c>(x, y)</c> 所需整数代价的无状态回调，返回值必须位于 <c>[1, maxStepCost]</c>。</param>
     /// <param name="maxStepCost">允许的最大单步代价（位于 <c>[1, 1048576]</c>，默认 31）。</param>
     /// <param name="activeBounds">可选活动矩形边界；未指定时覆盖整张网格。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="getStepCost" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxStepCost" /> 非法，或 <paramref name="getStepCost" /> 返回值超出 <c>[1, maxStepCost]</c> 时抛出。
+    /// </exception>
     public void ComputeWeighted<TState>(
         ReadOnlySpan<GridPoint> goals,
         TState state,
@@ -313,6 +319,7 @@ public sealed class FlowFieldWorkspace
     /// <param name="state">透传给回调的上下文状态。</param>
     /// <param name="isPassable">最新的无状态通行性回调。</param>
     /// <returns>本次增量传播中被改善距离的单元格数量。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
     /// <exception cref="InvalidOperationException">当前距离场为加权流场时抛出。</exception>
     public int OpenRegion<TState>(GridRect openedRegion, TState state, Func<int, int, TState, bool> isPassable)
     {

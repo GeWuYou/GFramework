@@ -786,23 +786,33 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
             return;
         }
 
-        if (backend is not null)
+        var removed = false;
+        var drainCompleted = false;
+        try
         {
-            // 在通知主机对等体断开前先排空同帧已到达的尾部可靠报文，避免丢包或乱序。
-            DrainPackets(backend, ignoreBudget: true);
-            if (_disposed || !ReferenceEquals(_backend, backend))
+            if (backend is not null)
             {
-                return;
+                // 在通知主机对等体断开前先排空同帧已到达的尾部可靠报文，避免丢包或乱序。
+                DrainPackets(backend, ignoreBudget: true);
+            }
+
+            drainCompleted = true;
+        }
+        finally
+        {
+            if (!_disposed && ReferenceEquals(_backend, backend) && _connectedPeers.Remove(peerId))
+            {
+                _connectedPeersSnapshot = null;
+                _wasConnected = _connectedPeers.Count > 0;
+                removed = true;
             }
         }
 
-        if (!_connectedPeers.Remove(peerId))
+        if (!drainCompleted || !removed)
         {
             return;
         }
 
-        _connectedPeersSnapshot = null;
-        _wasConnected = _connectedPeers.Count > 0;
         LocalizedMessage detail = _options.PeerDisconnectedDetail;
         PeerDisconnected?.Invoke(
             this,

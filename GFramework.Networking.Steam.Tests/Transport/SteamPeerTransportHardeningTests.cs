@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Codec;
+using GFramework.Networking.Steam.Lobby;
 using GFramework.Networking.Steam.Transport;
 using NUnit.Framework;
 
@@ -55,6 +56,75 @@ public sealed class SteamPeerTransportHardeningTests
             Assert.That(peerDisconnectedReasons[0], Is.EqualTo((2, PeerDisconnectReason.ClosedLocally)));
             Assert.That(host.ConnectedPeers, Is.Empty);
         });
+    }
+
+    /// <summary>
+    ///     验证大量主动踢人与终止断开事件交替发生时，已驱逐句柄历史队列会被同步清理且严格保持有界。
+    /// </summary>
+    [Test]
+    public void DisconnectPeer_ChurnWithTerminalEventsShouldKeepEvictedHistoryBounded()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new MinimalSocketsBackend();
+        using var host = new SteamPeerTransport<string>(
+            codec,
+            backend,
+            new SteamPeerTransportOptions { MaxSupportedClients = 4 });
+
+        Assert.That(host.StartHost(76561198000000001UL, maxClients: 2), Is.True);
+
+        for (uint handle = 100; handle < 400; handle++)
+        {
+            var steamId = 76561198000010000UL + handle;
+            backend.Events.Enqueue(new SteamSocketEvent(handle, 1, steamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+            backend.Events.Enqueue(new SteamSocketEvent(handle, 1, steamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+            host.Poll();
+
+            var peerId = host.RemotePeerId;
+            Assert.That(peerId, Is.Not.Null);
+            host.DisconnectPeer(peerId!.Value, force: true);
+
+            // 模拟底层稍后投递该句柄的终态断开事件，确认历史节点被即时清理而非永久堆积。
+            backend.Events.Enqueue(new SteamSocketEvent(handle, 1, steamId, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+            host.Poll();
+        }
+
+        Assert.That(host.EvictedHistoryCount, Is.EqualTo(0));
+
+        // 若终态事件永远未到达，历史队列也必须被严格限制在上限以内。
+        for (uint handle = 1000; handle < 1300; handle++)
+        {
+            var steamId = 76561198000020000UL + handle;
+            backend.Events.Enqueue(new SteamSocketEvent(handle, 1, steamId, SteamConnectionState.None, SteamConnectionState.Connecting));
+            backend.Events.Enqueue(new SteamSocketEvent(handle, 1, steamId, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+            host.Poll();
+
+            host.DisconnectPeer(host.RemotePeerId!.Value, force: true);
+            host.Poll();
+        }
+
+        Assert.That(host.EvictedHistoryCount, Is.EqualTo(64));
+    }
+
+    /// <summary>
+    ///     验证异步大厅取消状态机在取消优先与提交优先两种竞态顺序下均保持互斥所有权，避免遗留幽灵大厅。
+    /// </summary>
+    [Test]
+    public void LobbyOperationCancellationState_ShouldMutuallyExcludeCommitAndCancellation()
+    {
+        var cancelFirst = new SteamworksPlatform.LobbyOperationCancellationState();
+        Assert.That(cancelFirst.CancelAndTakeCommittedLobby(), Is.EqualTo(0UL));
+        var committed = false;
+        Assert.That(cancelFirst.TryCommitLobby(9001UL, () => committed = true), Is.False);
+        Assert.That(committed, Is.False);
+
+        var commitFirst = new SteamworksPlatform.LobbyOperationCancellationState();
+        Assert.That(commitFirst.TryCommitLobby(9002UL, () => committed = true), Is.True);
+        Assert.That(committed, Is.True);
+        Assert.That(commitFirst.CancelAndTakeCommittedLobby(), Is.EqualTo(9002UL));
+        Assert.That(commitFirst.CancelAndTakeCommittedLobby(), Is.EqualTo(0UL));
     }
 
     private sealed class MinimalSocketsBackend : ISteamSocketsBackend

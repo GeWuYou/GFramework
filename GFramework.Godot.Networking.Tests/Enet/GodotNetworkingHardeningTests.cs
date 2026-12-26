@@ -60,6 +60,37 @@ public sealed class GodotNetworkingHardeningTests
     }
 
     /// <summary>
+    ///     验证断连前排空尾部报文期间若用户回调抛出异常，主机仍会释放该对等体席位并允许新对等体接管。
+    /// </summary>
+    [Test]
+    public void GodotEnetPeerTransport_HostShouldReleaseSeatWhenDrainPacketCallbackThrows()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new FakeEnetBackend();
+        using var host = new GodotEnetPeerTransport<string>(codec, () => backend);
+
+        host.MessageReceived += static (_, _) => throw new InvalidOperationException("callback_boom");
+
+        Assert.That(host.StartHost(7789, maxClients: 1), Is.EqualTo(Error.Ok));
+        backend.RaiseConnected(2);
+        backend.Packets.Enqueue((2, Encoding.UTF8.GetBytes("final-packet")));
+
+        Assert.Throws<InvalidOperationException>(() => backend.RaiseDisconnected(2));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(host.ConnectedPeers, Is.Empty);
+            Assert.That(host.IsConnected, Is.False);
+        });
+
+        // 席位释放后，新对等体应能立即连入。
+        backend.RaiseConnected(3);
+        Assert.That(host.ConnectedPeers, Is.EqualTo((int[])[3]));
+    }
+
+    /// <summary>
     ///     验证 <see cref="LanDiscoveryOptions.MaxDiscoveredRooms" /> 上限拦截溢出新房间并在过期后释放配额。
     /// </summary>
     [Test]

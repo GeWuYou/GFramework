@@ -137,6 +137,10 @@ public sealed class FlatAStarWorkspace
     /// <param name="maxEvaluatedNodes">最大允许评估节点数；为 0 表示不限制。</param>
     /// <param name="activeBounds">可选活动矩形范围；未指定时覆盖整张网格。</param>
     /// <returns>若找到合法路径则返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="path" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxEvaluatedNodes" /> 小于 0，或 <paramref name="getStepCost" /> 返回值小于 1 时抛出。
+    /// </exception>
     public bool TryFindPath<TState>(
         GridPoint start,
         GridPoint goal,
@@ -239,6 +243,10 @@ public sealed class FlatAStarWorkspace
     /// <param name="maxEvaluatedNodes">最大允许评估节点数；为 0 表示不限制。</param>
     /// <param name="activeBounds">可选活动矩形范围；未指定时覆盖整张网格。</param>
     /// <returns>若找到合法路径且缓冲区足以容纳则返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxEvaluatedNodes" /> 小于 0，或 <paramref name="getStepCost" /> 返回值小于 1 时抛出。
+    /// </exception>
     public bool TryFindPath<TState>(
         GridPoint start,
         GridPoint goal,

@@ -60,9 +60,13 @@ public sealed partial class SteamworksPlatform
         }
         catch (OperationCanceledException)
         {
-            Volatile.Write(ref cancelState.Canceled, 1);
+            var lateLobbyId = cancelState.CancelAndTakeCommittedLobby();
             callResult.Cancel();
-            LeaveLateCompletedLobby(completion);
+            if (lateLobbyId != 0)
+            {
+                LeaveLobby(lateLobbyId);
+            }
+
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
         }
         finally
@@ -108,9 +112,13 @@ public sealed partial class SteamworksPlatform
         }
         catch (OperationCanceledException)
         {
-            Volatile.Write(ref cancelState.Canceled, 1);
+            var lateLobbyId = cancelState.CancelAndTakeCommittedLobby();
             callResult.Cancel();
-            LeaveLateCompletedLobby(completion);
+            if (lateLobbyId != 0)
+            {
+                LeaveLobby(lateLobbyId);
+            }
+
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey));
         }
         finally
@@ -325,7 +333,7 @@ public sealed partial class SteamworksPlatform
         }
 
         var lobbyId = payload.m_ulSteamIDLobby;
-        if (Volatile.Read(ref cancelState.Canceled) != 0)
+        if (cancelState.IsCanceled)
         {
             SteamMatchmaking.LeaveLobby(new CSteamID(lobbyId));
             completion.TrySetResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey)));
@@ -340,8 +348,12 @@ public sealed partial class SteamworksPlatform
             return;
         }
 
-        _activeLobbyId = lobbyId;
-        SteamFriends.SetRichPresence("connect", $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}");
+        if (!cancelState.TryCommitLobby(lobbyId, () => ActivateLobby(lobbyId)))
+        {
+            SteamMatchmaking.LeaveLobby(new CSteamID(lobbyId));
+            completion.TrySetResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey)));
+            return;
+        }
 
         var snapshot = new SteamLobbySnapshot(lobbyId, LocalSteamId, 1, clampedMembers, copiedMetadata);
         completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
@@ -364,7 +376,7 @@ public sealed partial class SteamworksPlatform
         }
 
         var joinedId = payload.m_ulSteamIDLobby;
-        if (Volatile.Read(ref cancelState.Canceled) != 0)
+        if (cancelState.IsCanceled)
         {
             SteamMatchmaking.LeaveLobby(new CSteamID(joinedId));
             completion.TrySetResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey)));
@@ -374,27 +386,82 @@ public sealed partial class SteamworksPlatform
         var steamLobbyId = new CSteamID(joinedId);
         var snapshot = BuildLobbySnapshot(steamLobbyId, _options.LobbyMetadataKeys);
 
-        _activeLobbyId = joinedId;
-        SteamFriends.SetRichPresence("connect", $"{SteamEndpointAddress.ConnectLobbyToken} {joinedId.ToString(CultureInfo.InvariantCulture)}");
+        if (!cancelState.TryCommitLobby(joinedId, () => ActivateLobby(joinedId)))
+        {
+            SteamMatchmaking.LeaveLobby(new CSteamID(joinedId));
+            completion.TrySetResult(new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_options.LobbyTimeoutKey)));
+            return;
+        }
+
         completion.TrySetResult(new SteamLobbyOperationResult(Success: true, snapshot));
     }
 
-    private void LeaveLateCompletedLobby(TaskCompletionSource<SteamLobbyOperationResult> completion)
+    private void ActivateLobby(ulong lobbyId)
     {
-        if (completion.Task.IsCompletedSuccessfully &&
-            completion.Task.Result is { Success: true, Lobby: { LobbyId: > 0 } lateLobby })
-        {
-            LeaveLobby(lateLobby.LobbyId);
-        }
+        _activeLobbyId = lobbyId;
+        SteamFriends.SetRichPresence("connect", $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}");
     }
 
     /// <summary>
-    ///     跟踪异步大厅操作超时或取消状态，用于在晚到的 Steam 回调中自动退出幽灵大厅。
+    ///     跟踪异步大厅操作超时/取消与成功提交的互斥所有权，防止超时恢复与晚到回调竞态遗留幽灵大厅。
     /// </summary>
-    private sealed class LobbyOperationCancellationState
+    internal sealed class LobbyOperationCancellationState
     {
-        /// <summary>非零表示调用方已取消或超时，回调不应接管活跃大厅。</summary>
-        internal int Canceled;
+#if NET9_0_OR_GREATER
+        private readonly Lock _syncRoot = new();
+#else
+        private readonly object _syncRoot = new();
+#endif
+        private bool _canceled;
+        private ulong _committedLobbyId;
+
+        /// <summary>获取当前操作是否已被调用方取消或超时。</summary>
+        internal bool IsCanceled
+        {
+            get
+            {
+                lock (_syncRoot)
+                {
+                    return _canceled;
+                }
+            }
+        }
+
+        /// <summary>
+        ///     在未被取消的前提下原子提交成功大厅并执行状态更新回调。
+        /// </summary>
+        /// <param name="lobbyId">Steam 返回的已创建或已加入大厅标识。</param>
+        /// <param name="onCommit">提交成功时在互斥区内执行的状态写入回调。</param>
+        /// <returns>成功取得提交所有权返回 <see langword="true" />；若已被取消返回 <see langword="false" />。</returns>
+        internal bool TryCommitLobby(ulong lobbyId, Action onCommit)
+        {
+            lock (_syncRoot)
+            {
+                if (_canceled)
+                {
+                    return false;
+                }
+
+                _committedLobbyId = lobbyId;
+                onCommit();
+                return true;
+            }
+        }
+
+        /// <summary>
+        ///     标记操作已取消，并返回此前已提交但尚未被调用方接管的晚到大厅标识（若存在）。
+        /// </summary>
+        /// <returns>已提交的晚到大厅标识；若回调尚未提交则返回 <c>0</c>。</returns>
+        internal ulong CancelAndTakeCommittedLobby()
+        {
+            lock (_syncRoot)
+            {
+                _canceled = true;
+                var lobbyId = _committedLobbyId;
+                _committedLobbyId = 0;
+                return lobbyId;
+            }
+        }
     }
 
     private void CompleteLobbyListRequest(

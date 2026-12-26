@@ -48,8 +48,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     private readonly Dictionary<ulong, uint> _steamIdToConn = [];
     private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
     private readonly HashSet<uint> _pendingConnections = [];
-    private readonly HashSet<uint> _evictedConnections = [];
-    private readonly Queue<uint> _evictedOrder = new();
+    private readonly Dictionary<uint, LinkedListNode<uint>> _evictedConnections = [];
+    private readonly LinkedList<uint> _evictedOrder = new();
     private readonly Queue<int> _pendingLocalDisconnects = new();
     private readonly HashSet<int> _connectedPeers = [];
     private readonly List<KeyValuePair<int, uint>> _broadcastScratch = [];
@@ -176,6 +176,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     ///     获取当前允许接入的最大远程客机数量。
     /// </summary>
     public int MaxClients => _maxClients;
+
+    /// <summary>
+    ///     获取当前保留的已驱逐连接句柄历史条目数量（用于回归测试验证历史队列有界性）。
+    /// </summary>
+    internal int EvictedHistoryCount => _evictedOrder.Count;
 
     /// <summary>
     ///     尝试获取指定对等体底层 SDR 连接的实时发送队列积压、延迟与吞吐诊断快照。
@@ -931,7 +936,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         if (socketEvent.ListenSocketHandle == 0 &&
             !_pendingConnections.Contains(socketEvent.ConnectionHandle) &&
             !_connToPeer.ContainsKey(socketEvent.ConnectionHandle) &&
-            !_evictedConnections.Contains(socketEvent.ConnectionHandle))
+            !_evictedConnections.ContainsKey(socketEvent.ConnectionHandle))
         {
             return;
         }
@@ -960,7 +965,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         }
 
         // 若后端复用了曾被驱逐的连接句柄，新的 Connecting 事件代表全新的入站连接生命周期。
-        _evictedConnections.Remove(connectionHandle);
+        UntrackEvictedConnection(connectionHandle);
 
         // 当同一远端 SteamID 在主机感知旧句柄超时前发起重连时，必须先驱逐旧连接再校验名额上限，
         // 避免满房主机因陈旧句柄占坑而以 room_full 拒绝原对等体重连。
@@ -999,7 +1004,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         return !_disposed &&
                _isHost &&
                _listenSocket != 0 &&
-               !_evictedConnections.Contains(connectionHandle) &&
+               !_evictedConnections.ContainsKey(connectionHandle) &&
                (socketEvent.ListenSocketHandle == 0 || socketEvent.ListenSocketHandle == _listenSocket);
     }
 
@@ -1042,7 +1047,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     private void HandleHostConnected(SteamSocketEvent socketEvent)
     {
         var connectionHandle = socketEvent.ConnectionHandle;
-        if (_evictedConnections.Contains(connectionHandle))
+        if (_evictedConnections.ContainsKey(connectionHandle))
         {
             return;
         }
@@ -1086,7 +1091,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private void HandleHostDisconnected(SteamSocketEvent socketEvent)
     {
-        if (_evictedConnections.Remove(socketEvent.ConnectionHandle))
+        if (UntrackEvictedConnection(socketEvent.ConnectionHandle))
         {
             return;
         }
@@ -1329,18 +1334,30 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private void TrackEvictedConnection(uint connectionHandle)
     {
-        if (!_evictedConnections.Add(connectionHandle))
+        if (_evictedConnections.ContainsKey(connectionHandle))
         {
             return;
         }
 
-        _evictedOrder.Enqueue(connectionHandle);
+        var node = _evictedOrder.AddLast(connectionHandle);
+        _evictedConnections[connectionHandle] = node;
         var cap = Math.Max(64, _options.MaxSupportedClients * 8);
-        while (_evictedConnections.Count > cap && _evictedOrder.Count > 0)
+        while (_evictedOrder.Count > cap && _evictedOrder.First is { } oldest)
         {
-            var oldest = _evictedOrder.Dequeue();
-            _evictedConnections.Remove(oldest);
+            _evictedOrder.RemoveFirst();
+            _evictedConnections.Remove(oldest.Value);
         }
+    }
+
+    private bool UntrackEvictedConnection(uint connectionHandle)
+    {
+        if (!_evictedConnections.Remove(connectionHandle, out var node))
+        {
+            return false;
+        }
+
+        _evictedOrder.Remove(node);
+        return true;
     }
 
     private int[] GetHostConnectedPeersSnapshot()
