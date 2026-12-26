@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.IO;
+using System.Threading;
 using GFramework.Core.Abstractions.Serializer;
+using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Abstractions.Storage;
@@ -381,5 +384,159 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             Assert.That(controller.IsDirty, Is.False);
             Assert.That(committed, Is.EqualTo((TestDraft[])[new TestDraft(0.8f, ReducedMotion: true)]));
         });
+    }
+
+    /// <summary>验证结算断点清理失败后，新会话写入相同内容指纹的断点时重试旧清理会返回冲突且不会误删新进度。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task GuardedSaveWorkflow_RetryPendingCheckpointCleanup_Should_RejectIdenticalFingerprintFromNewSession()
+    {
+        var storage = new FaultInjectingStorage(new InMemoryStorage());
+        var profileSlot = new GuardedDocumentSlot<TestProfile>(
+            storage, "profile.json",
+            static p => p.Gold.ToString(CultureInfo.InvariantCulture),
+            static raw => DocumentParseResult.Valid(new TestProfile(int.Parse(raw, CultureInfo.InvariantCulture))));
+        var checkpointSlot = new GuardedDocumentSlot<TestCheckpoint>(
+            storage, "checkpoint.json",
+            static c => c.Floor.ToString(CultureInfo.InvariantCulture),
+            static raw => DocumentParseResult.Valid(new TestCheckpoint(int.Parse(raw, CultureInfo.InvariantCulture))));
+
+        using var workflow = new GuardedSaveWorkflow<TestProfile, TestCheckpoint>(profileSlot, checkpointSlot);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+        _ = await workflow.BeginSessionAsync().ConfigureAwait(false);
+        _ = await workflow.SaveCheckpointAsync(new TestCheckpoint(4)).ConfigureAwait(false);
+
+        storage.FailDeleteKey = "checkpoint.json";
+        var settlement = await workflow.SettleAsync(new TestProfile(500), clearCheckpoint: true).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(settlement.ProfileSaved, Is.True);
+            Assert.That(settlement.CheckpointDeleteResult?.Succeeded, Is.False);
+            Assert.That(workflow.HasPendingCheckpointCleanup, Is.True);
+        });
+
+        storage.FailDeleteKey = null;
+        _ = await workflow.BeginSessionAsync().ConfigureAwait(false);
+        var savedNew = await workflow.SaveCheckpointAsync(new TestCheckpoint(4)).ConfigureAwait(false);
+        var retry = await workflow.RetryPendingCheckpointCleanupAsync().ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(savedNew.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+            Assert.That(retry.Succeeded, Is.False);
+            Assert.That(retry.Conflict, Is.True);
+            Assert.That(storage.Exists("checkpoint.json"), Is.True);
+        });
+    }
+
+    /// <summary>验证解除只读锁存后首次重置写盘失败时，再次重试不会用空内存快照覆写保留的历史备份。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task UnifiedSettingsDataRepository_FailedResetRetry_Should_PreserveRetainedBackup()
+    {
+        var serializer = new JsonSerializer();
+        var storage = new FaultInjectingStorage(new InMemoryStorage(serializer));
+        const string retainedBackup = "{retained-corrupt-backup}";
+        await storage.WriteSnapshotAsync(
+            "settings.json.backup",
+            new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes(retainedBackup))).ConfigureAwait(false);
+        await storage.WriteSnapshotAsync(
+            "settings.json",
+            new StorageSnapshot(System.Text.Encoding.UTF8.GetBytes("{not valid json"))).ConfigureAwait(false);
+
+        using var repo = new UnifiedSettingsDataRepository(
+            storage,
+            serializer,
+            new DataRepositoryOptions { LatchReadOnlyOnCorruptLoad = true, AutoBackup = true, EnableEvents = false },
+            "settings.json");
+
+        var location = new DataLocation("accessibility");
+        var loaded = await repo.LoadAsync<AccessibilitySettings>(location).ConfigureAwait(false);
+        Assert.That(repo.IsReadOnlyLatched, Is.True);
+
+        repo.ClearReadOnlyLatch(reloadFromStorage: false);
+        loaded.ReducedMotion = true;
+
+        storage.FailWriteKey = "settings.json";
+        _ = await Assert.ThrowsAsync<IOException>(() => repo.SaveAsync(location, loaded)).ConfigureAwait(false);
+
+        storage.FailWriteKey = null;
+        await repo.SaveAsync(location, loaded).ConfigureAwait(false);
+
+        var backupAfterRetry = (await storage.ReadSnapshotAsync("settings.json.backup").ConfigureAwait(false)).ReadText();
+        var primaryAfterRetry = (await storage.ReadSnapshotAsync("settings.json").ConfigureAwait(false)).ReadText();
+        Assert.Multiple(() =>
+        {
+            Assert.That(backupAfterRetry, Is.EqualTo(retainedBackup));
+            Assert.That(primaryAfterRetry, Does.Contain("accessibility"));
+        });
+    }
+
+    private sealed class FaultInjectingStorage(InMemoryStorage inner) : IStorage, IStorageBackup, IExclusiveSnapshotStorage
+    {
+        public string? FailDeleteKey
+        {
+            get;
+            set;
+        }
+
+        public string? FailWriteKey
+        {
+            get;
+            set;
+        }
+
+        public bool Exists(string key) => inner.Exists(key);
+
+        public Task<bool> ExistsAsync(string key) => inner.ExistsAsync(key);
+
+        public T Read<T>(string key) => inner.Read<T>(key);
+
+        public T Read<T>(string key, T defaultValue) => inner.Read(key, defaultValue);
+
+        public Task<T> ReadAsync<T>(string key) => inner.ReadAsync<T>(key);
+
+        public void Write<T>(string key, T value) => inner.Write(key, value);
+
+        public Task WriteAsync<T>(string key, T value)
+        {
+            if (string.Equals(key, FailWriteKey, StringComparison.Ordinal))
+            {
+                return Task.FromException(new IOException("Injected write failure."));
+            }
+
+            return inner.WriteAsync(key, value);
+        }
+
+        public void Delete(string key) => inner.Delete(key);
+
+        public Task DeleteAsync(string key)
+        {
+            if (string.Equals(key, FailDeleteKey, StringComparison.Ordinal))
+            {
+                return Task.FromException(new IOException("Injected delete failure."));
+            }
+
+            return inner.DeleteAsync(key);
+        }
+
+        public Task<IReadOnlyList<string>> ListDirectoriesAsync(string path = "") => inner.ListDirectoriesAsync(path);
+
+        public Task<IReadOnlyList<string>> ListFilesAsync(string path = "") => inner.ListFilesAsync(path);
+
+        public Task<bool> DirectoryExistsAsync(string path) => inner.DirectoryExistsAsync(path);
+
+        public Task CreateDirectoryAsync(string path) => inner.CreateDirectoryAsync(path);
+
+        public Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken = default) =>
+            inner.ReadSnapshotAsync(key, cancellationToken);
+
+        public T DeserializeSnapshot<T>(StorageSnapshot snapshot) => inner.DeserializeSnapshot<T>(snapshot);
+
+        public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
+            inner.WriteSnapshotAsync(key, snapshot, cancellationToken);
+
+        public Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
+            inner.TryCreateSnapshotAsync(key, snapshot, cancellationToken);
     }
 }
