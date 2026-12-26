@@ -175,4 +175,43 @@ public static class AnalyzerDiagnostics
         isEnabledByDefault: true,
         description: "Runtime reflection, dynamic dispatch, expression compilation, and reflection-based JSON serialization harm startup performance, refactor safety, and AOT compatibility. Prefer compile-time source generation, generic contracts, or explicit typed alternatives; exempt specific files via .editorconfig only when strictly necessary.",
         helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Opt-in diagnostic reported when UI code applies inline <c>Control.AddTheme*Override</c> calls instead of theme tokens/variations.
+    /// </summary>
+    public static readonly DiagnosticDescriptor InlineThemeOverride = new(
+        id: AnalyzerDiagnosticIds.InlineThemeOverride,
+        title: "Prefer shared Theme tokens over inline Control.AddTheme*Override calls",
+        messageFormat: "Avoid inline theme override '{0}'; prefer shared Theme resources, theme_type_variation, or centralized theme builders",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: false,
+        description: "Opt-in rule: inline AddTheme*Override calls scatter visual styling across scripts and bypass global theme/high-contrast updates.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Opt-in diagnostic reported when <c>Godot.Node._Process</c> or <c>_PhysicsProcess</c> performs obvious heap allocations.
+    /// </summary>
+    public static readonly DiagnosticDescriptor ProcessHotPathAllocation = new(
+        id: AnalyzerDiagnosticIds.ProcessHotPathAllocation,
+        title: "Avoid per-frame heap allocations inside _Process or _PhysicsProcess",
+        messageFormat: "Avoid allocating '{0}' inside '{1}'; reuse preallocated fields or stack/span buffers on per-frame hot paths",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: false,
+        description: "Opt-in rule: allocating collections, arrays, or LINQ enumerators inside _Process/_PhysicsProcess causes avoidable GC pauses.",
+        helpLinkUri: HelpLinkBase);
+
+    /// <summary>
+    ///     Opt-in diagnostic reported when code calls non-deterministic wall-clock, random, or GUID APIs.
+    /// </summary>
+    public static readonly DiagnosticDescriptor NonDeterministicApiUsage = new(
+        id: AnalyzerDiagnosticIds.NonDeterministicApiUsage,
+        title: "Avoid non-deterministic runtime APIs in simulation code",
+        messageFormat: "Avoid non-deterministic API '{0}'; inject a deterministic clock, DeterministicRandom, or deterministic ID generator instead",
+        category: AnalyzerDiagnosticIds.DeterminismCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: false,
+        description: "Opt-in rule: wall-clock timestamps, System.Random, and Guid.NewGuid break replayability, lockstep simulation, and deterministic tests.",
+        helpLinkUri: HelpLinkBase);
 }

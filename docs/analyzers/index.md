@@ -12,6 +12,9 @@ key_apis:
   - "GF_Life_002"
   - "GF_Life_003"
   - "GF_Reflect_001"
+  - "GF_Godot_003"
+  - "GF_Godot_004"
+  - "GF_Det_001"
 difficulty: "intermediate"
 ---
 
@@ -64,7 +67,10 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | Inside `Godot.Node`, `SceneBehaviorBase<T>`, `IGodotUiLifecycle`, `GodotUiView`, `IAsyncArchitectureHost`, or configured files | Flags `ConfigureAwait(false)` where continuations must preserve the host `SynchronizationContext` |
 | `GF_Godot_001` | `GFramework.Godot` | `Warning` | Active when `Godot.Control` exists in compilation | Flags bare `Control.SetAnchorsPreset` calls and recommends `SetAnchorsAndOffsetsPreset` |
 | `GF_Godot_002` | `GFramework.Godot` | `Warning` | Active when generated `GFramework.Godot.Generated.InputActions` exists in compilation | Flags hardcoded input action string literals in Godot `Input`/`InputEvent`/`InputMap` APIs (including `GetAxis`/`GetVector`) and configured helper methods |
+| `GF_Godot_003` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_003.severity = warning\|error` in `.editorconfig` | Flags inline `Godot.Control.AddTheme*Override` calls so UI stays aligned with shared `Theme` / `theme_type_variation` tokens (`GodotInlineThemeOverrideAnalyzer`) |
+| `GF_Godot_004` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` in `.editorconfig` | Flags `List`/`Dictionary`/`HashSet`, array, and LINQ allocations inside `Godot.Node._Process` / `_PhysicsProcess` overrides (`GodotProcessAllocationAnalyzer`) |
 | `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | Active when `gframework_reflection.forbid_reflection = true` | Forbids runtime reflection (`System.Reflection`, `System.Reflection.Emit`, `Type.Get*`, `Activator.CreateInstance`, `Delegate.DynamicInvoke`/`CreateDelegate`, `LambdaExpression.Compile`), C# `dynamic`, and reflection-based `System.Text.Json` while allowing basic type identity checks and optional embedded manifest resources |
+| `GF_Det_001` | `GFramework.Determinism` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Det_001.severity = warning\|error` in `.editorconfig` | Flags `System.Random`, `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Guid.NewGuid`, `Environment.TickCount`/`TickCount64`, and `Stopwatch.GetTimestamp` in simulation layers (`DeterminismAnalyzer`) |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*`, `gframework_arch.*`, `gframework_godot.*`, or `gframework_reflection.*` `.editorconfig` values |
 
 ## `.editorconfig` options {#options}

@@ -17,4 +17,7 @@
  GF_Config_001 | GFramework.Configuration | Warning  | AnalyzerOptionsReader
  GF_Godot_001  | GFramework.Godot         | Warning  | GodotControlAnchorAnalyzer
  GF_Godot_002  | GFramework.Godot         | Warning  | GodotHardcodedInputActionAnalyzer
+ GF_Godot_003  | GFramework.Godot         | Disabled | GodotInlineThemeOverrideAnalyzer
+ GF_Godot_004  | GFramework.Godot         | Disabled | GodotProcessAllocationAnalyzer
  GF_Reflect_001 | GFramework.Reflection   | Warning  | ReflectionUsageAnalyzer
+ GF_Det_001    | GFramework.Determinism   | Disabled | DeterminismAnalyzer

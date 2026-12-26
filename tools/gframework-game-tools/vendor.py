@@ -24,6 +24,10 @@ def main() -> None:
     if target.is_symlink() or target == source:
         parser.error("Expected an independent local destination")
     contents = {p.name: p.read_text(encoding="utf-8") for p in sorted(source.glob("*.py"))}
+    license_file = Path(__file__).resolve().parent / "LICENSE"
+    if license_file.is_file():
+        contents["LICENSE"] = license_file.read_text(encoding="utf-8")
+    contents = dict(sorted(contents.items()))
     contents["SHA256SUMS"] = "".join(
         f"{hashlib.sha256(text.encode()).hexdigest()}  {name}\n" for name, text in contents.items())
     extra = sorted(path.name for path in target.glob("*.py") if path.name not in contents)

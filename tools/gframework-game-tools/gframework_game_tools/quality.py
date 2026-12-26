@@ -440,6 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", nargs="?", type=Path, default=ROOT, help="Repository root to scan.")
     parser.add_argument("--baseline", default=DEFAULT_BASELINE_REL, help="Baseline JSON path relative to root or absolute.")
+    parser.add_argument("--no-baseline", action="store_true", help="Enforce category ceilings strictly with an empty baseline (no baseline file required).")
     parser.add_argument("--write-baseline", action="store_true", help="Generate initial baseline JSON from current repo.")
     parser.add_argument("--tighten", action="store_true", help="Tighten existing baseline strictly downward.")
     parser.add_argument("--check-monotonicity", action="store_true", help="Verify baseline did not relax vs base ref.")
@@ -450,6 +451,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.write_baseline and (args.check_monotonicity or args.tighten):
         parser.error("--write-baseline cannot be combined with --check-monotonicity or --tighten")
+    if args.no_baseline and (args.write_baseline or args.tighten or args.check_monotonicity):
+        parser.error("--no-baseline cannot be combined with --write-baseline, --tighten, or --check-monotonicity")
     root = args.root.resolve()
     baseline_path = Path(args.baseline)
     if not baseline_path.is_absolute():
@@ -473,11 +476,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote {len(initial['files'])} file-size baseline entries to {baseline_path}.")
         return 0
 
-    if not baseline_path.is_file():
-        print(f"{DEFAULT_BASELINE_REL}:1:1: SIZE004 Missing baseline file '{baseline_path}'.", file=sys.stderr)
-        return 2
-
-    baseline = load_baseline(baseline_path)
+    if args.no_baseline:
+        baseline = {"schema_version": SCHEMA_VERSION, "limits": dict(DEFAULT_LIMITS), "files": {}}
+    else:
+        if not baseline_path.is_file():
+            print(f"{DEFAULT_BASELINE_REL}:1:1: SIZE004 Missing baseline file '{baseline_path}'.", file=sys.stderr)
+            return 2
+        baseline = load_baseline(baseline_path)
 
     if args.tighten:
         baseline = tighten_baseline(scan, baseline)

@@ -4,15 +4,18 @@
 """Project-independent restore profiles, command arguments and silent capture."""
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, TypeVar
 import re
 import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from .toolchain import ToolError
+
+TResult = TypeVar("TResult")
 
 RESOLUTION_RE = re.compile(r"^(?P<w>[1-9][0-9]{2,4})x(?P<h>[1-9][0-9]{2,4})$")
 DESKTOP_ENV_KEYS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS")
@@ -215,3 +218,59 @@ def verify_invalid_launch(
                 raise ToolError(f"Expected launch rejection for {args}")
             if any(Path(scratch).rglob("*.json")):
                 raise ToolError(f"Invalid launch wrote user data for {args}")
+
+
+def run_parallel_tasks(
+    tasks: Sequence[tuple[str, Callable[[], TResult]]],
+    *,
+    max_workers: int | None = None,
+    fail_fast: bool = False,
+) -> dict[str, TResult]:
+    """Execute independent named tasks concurrently and return results in input order."""
+    if not tasks:
+        return {}
+    seen: set[str] = set()
+    for name, _ in tasks:
+        if not name or name in seen:
+            raise ValueError(f"Task names must be non-empty and unique (got {name!r}).")
+        seen.add(name)
+    if max_workers is not None and max_workers < 1:
+        raise ValueError(f"max_workers must be >= 1 (got {max_workers}).")
+
+    workers = min(len(tasks), max_workers) if max_workers is not None else min(len(tasks), 4)
+    results: dict[str, TResult] = {}
+    errors: dict[str, Exception] = {}
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        future_map = {pool.submit(fn): name for name, fn in tasks}
+        for future in as_completed(future_map):
+            name = future_map[future]
+            try:
+                results[name] = future.result()
+            except Exception as exc:
+                errors[name] = exc
+                if fail_fast:
+                    for pending in future_map:
+                        pending.cancel()
+                    raise ToolError(f"Task '{name}' failed: {exc}") from exc
+
+    if errors:
+        ordered_errors = [f"{name}: {errors[name]}" for name, _ in tasks if name in errors]
+        raise ToolError("Parallel task execution failed:\n- " + "\n- ".join(ordered_errors))
+
+    return {name: results[name] for name, _ in tasks}
+
+
+def execute_check_steps(
+    steps: Sequence[tuple[str, Callable[[], Any]]],
+    *,
+    parallel: bool = False,
+    max_workers: int | None = None,
+) -> dict[str, Any]:
+    """Run independent validation steps sequentially or concurrently when ``parallel=True``."""
+    if parallel:
+        return run_parallel_tasks(steps, max_workers=max_workers, fail_fast=False)
+    results: dict[str, Any] = {}
+    for name, fn in steps:
+        results[name] = fn()
+    return results
