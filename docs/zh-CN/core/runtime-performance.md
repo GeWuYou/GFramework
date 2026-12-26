@@ -3,7 +3,7 @@ title: "运行时性能监控与诊断包导出"
 description: "面向生产环境与玩家反馈排查的低消耗运行时帧性能监控、看门狗告警与自包含 ZIP 诊断包导出。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions", "GeWuYou.GFramework.Godot"]
 host: "any-dotnet"
-key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "DiagnosticSessionJournal", "DiagnosticTextSanitizer", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "GodotPerformanceMonitorNode", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
+key_apis: ["IRuntimePerformanceMonitor", "RuntimePerformanceMonitor", "RuntimePerformanceOptions", "DiagnosticSessionJournal", "DiagnosticTextSanitizer", "IDiagnosticBundleWriter", "ZipDiagnosticBundleWriter", "DiagnosticBundleBudgetOptions", "DiagnosticEventRingBuffer", "HitchRingBuffer<TSample>", "FrameTimeHistogram", "NamedLatencyTracker", "DiagnosticExportWatermark", "GodotPerformanceMonitorNode", "GodotDiagnosticsCoordinator", "GodotEngineLogCollector", "GodotDiagnosticEnvironmentCollector"]
 difficulty: "intermediate"
 ---
 
@@ -127,3 +127,15 @@ var entries = GodotDiagnosticEnvironmentCollector.BuildBundleEntries(
 
 bundleWriter.WriteZip(outputZipPath, entries);
 ```
+
+## 结构化遥测原语、独占耗时与有界诊断包导出 {#telemetry-and-budget}
+
+- **独占阶段耗时**：启用 `RuntimePerformanceOptions.DetailedScopesEnabled` 后，`RuntimePerformanceMonitor` 会为嵌套 `BeginScope` 同步累计自身独占耗时（`PerformanceScopeStats.ExclusiveLastMs` / `ExclusiveAverageMs` / `ExclusiveMaxMs`），剔除子作用域耗时，且保持稳态 **0 字节托管堆分配**。
+- **结构化遥测原语**：
+  - `DiagnosticEventRingBuffer`（`DiagnosticEventEntry`）：有界环形结构化事件日志（支持时间戳、分类、级别与消息裁剪）。
+  - `HitchRingBuffer<TSample>`：按阈值延迟构造卡顿上下文样本的环形缓冲区，零分配跳过正常帧并防护回调重入。
+  - `FrameTimeHistogram`（`FrameHistogramSnapshot`）：无锁可重置帧耗时分桶直方图，快速输出分桶分布。
+  - `NamedLatencyTracker`（`LatencyCounterSnapshot`）：按操作名跟踪耗时累计、峰值与最近一次耗时。
+  - `DiagnosticExportWatermark`（`DiagnosticExportWatermarkSnapshot`）：维护导出水印（上次导出时间、告警序号与引擎日志字节偏移），避免重复打包已导出日志片段。
+- **字节预算受控的 ZIP 导出**：`ZipDiagnosticBundleWriter.WriteZipWithBudget(outputZipPath, entries, budgetOptions)` 支持通过 `DiagnosticBundleBudgetOptions` 配置 `MaxBundleBytes`、`DroppablePrefixes`、`TrimmableEntryPaths` 与 `FallbackTailMaxChars`。写入器在内存中构建压缩包，超限时先移除可丢弃前缀条目，再渐进裁剪可截断条目的尾部；若仍超预算则抛出 `InvalidOperationException` 且不落盘目标文件，否则原子替换输出路径。
+- **Godot 增量日志与一键协调器**：`GodotEngineLogCollector.ReadSliceSince(...)` 支持从上次偏移增量读取 `godot.log` 并自动剔除尾部不完整 UTF-8 多字节序列；`GodotDiagnosticsCoordinator` 整合性能监控、会话日志、水印增量日志与预算受控 ZIP 导出，返回结构化的 `GodotDiagnosticExportResult`。

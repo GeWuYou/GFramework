@@ -3,7 +3,7 @@ title: "Data and versioned saves"
 description: "Choose the right repository, protect single-file documents with SHA-256 fingerprints, and run safe prepare/confirm/commit save migrations."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveRepository<TSaveData>", "PreparedSave<TSaveData>", "DataRepository", "UnifiedSettingsDataRepository", "ModSavePolicy", "DocumentStorageExtensions"]
+key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveRepository<TSaveData>", "PreparedSave<TSaveData>", "DataRepository", "UnifiedSettingsDataRepository", "DataRepositoryOptions", "ModSavePolicy", "DocumentStorageExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -51,6 +51,18 @@ Pass the original `DocumentLoadResult<T>` to `SaveGuardedAsync` (or pass `expect
 - In-process `VersionedDocumentStore<T>` instances sharing the **same `IStorage` instance and key** serialize atomically via a shared per-key gate.
 - When the underlying storage also implements `IExclusiveSnapshotStorage` (`FileStorage`, `GodotFileStorage`, `InMemoryStorage`), `SaveGuardedAsync` on a `Missing` document uses atomic exclusive creation (`TryCreateSnapshotAsync` / `FileMode.CreateNew`).
 - For stateful single-slot management on a host thread, wrap `VersionedDocumentStore<T>` with `GuardedDocumentSlot<T>`, which tracks the latest `Observed` load result and refreshes its fingerprint automatically across `LoadAsync`, `SaveAsync`, and `DeleteObservedAsync`.
+- For large save documents, set `VersionedDocumentStore<T>.OffloadSerialization = true` to run the serialization delegate on a background thread-pool thread (callers must not mutate the object concurrently until serialization finishes).
+
+### Catalog Slot Store & Guarded Save Workflow {#catalog-and-guarded-workflow}
+
+- **`SaveCatalogStore<TEntry, TPayload>`**: Coordinates a catalog index document and independent per-slot payload files on top of `GuardedDocumentSlot<T>`:
+  - Automatically loads an existing catalog before the first write/read; enforces unique normalized `payloadKey` ownership across distinct `slotId`s so two slots cannot alias the same payload file.
+  - `SaveSlotAsync` and `DeleteSlotAsync` require a healthy catalog by default (pass `confirmRecovery: true` only after explicit user confirmation on corrupt/incompatible documents); failed or cancelled catalog writes roll back both in-memory entries and the previous payload snapshot, and superseded payload keys are cleaned up best-effort after commit.
+  - `LoadSlotAsync` and `InspectAllSlotsAsync` return structured `SaveCatalogSlotLoadResult<TEntry, TPayload>` / `SaveCatalogSlotStatus` values that isolate corrupt or incompatible slots without throwing.
+- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`**: Coordinates a persistent profile slot alongside an in-run checkpoint slot:
+  - `EnqueueAutoSave` coalesces frequent checkpoint writes sequentially without re-entrancy or faulted-task poisoning; `BeginSessionAsync` increments the checkpoint generation so stale queued autosaves are discarded.
+  - `SettleAsync` returns `GuardedSettlementResult`, committing the profile with fingerprint protection before clearing the settled checkpoint; if checkpoint cleanup fails transiently, pending cleanup state is preserved and verified by generation/fingerprint in `RetryPendingCheckpointCleanupAsync` so newer sessions' checkpoints are never deleted.
+- **Corrupt Settings Read-Only Latch**: When `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` is set on `UnifiedSettingsDataRepository`, a corrupt settings file or section latches the repository read-only (`IsReadOnlyLatched == true`) and throws `InvalidOperationException` on writes so defaults never overwrite corrupt user files; call `ClearReadOnlyLatch(reloadFromStorage: true)` to reload after recovery, or pass `false` after explicit reset confirmation.
 
 ```csharp
 using System.Text.Json;
@@ -139,11 +151,13 @@ Configure a `ModSavePolicy` for each active code mod that persists state inside 
 
 | Type | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
-| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file load/save/delete with SHA-256 fingerprint guard and explicit codecs | Shared in-process per-key gate per `(IStorage, key)`; caller owns `IStorage` |
+| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | Single-file load/save/delete with SHA-256 fingerprint guard, optional `OffloadSerialization`, and explicit codecs | Shared in-process per-key gate per `(IStorage, key)`; caller owns `IStorage` |
 | `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | Stateful wrapper tracking `Observed` fingerprint across load, save, and delete | Use serially on owning host thread; `Dispose()` releases store handle only |
+| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | Multi-slot catalog index and per-slot payload coordinator with unique key ownership and rollback | Host-thread serial usage; enforces 1:1 slot-to-payload key mapping |
+| `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | Profile + checkpoint coalesced autosave and generation-guarded two-phase settlement | Discards stale generations; retries pending cleanup with fingerprint guard |
 | `SaveRepository<TSaveData>` | `GFramework.Game.Data` | Slot-based versioned documents, migration graph, content recovery, and backups | Per-slot async gate; one repository per slot root |
 | `PreparedSave<TSaveData>` | `GFramework.Game.Data` | Immutable candidate holding original fingerprint, `Issues`, `MigrationPath`, and `ModState` | Returning `Data` yields fresh clones; commit uses private verified bytes |
-| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Stores multiple `ISettingsData` sections inside one file | Paired with `SettingsModel<TRepository>` |
+| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Stores multiple `ISettingsData` sections inside one file with optional `LatchReadOnlyOnCorruptLoad` | Paired with `SettingsModel<TRepository>` |
 
 ## Next steps
 

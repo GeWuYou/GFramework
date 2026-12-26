@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace GFramework.Godot.UI;
 
@@ -17,6 +18,20 @@ namespace GFramework.Godot.UI;
 public static class GodotUiMotion
 {
     private static readonly ConditionalWeakTable<Control, GodotUiMotionTrackState> ActiveMotionStates = [];
+    private static int _globalReducedMotion;
+
+    /// <summary>
+    ///     获取或设置全局无障碍减少动态偏好；启用后所有 <see cref="GodotUiMotion" /> 动效入口自动跳过补间并直接落位至终态，
+    ///     无需调用方在每处重复传递 <c>reducedMotion</c> 参数。
+    /// </summary>
+    /// <remarks>
+    ///     使用原子整数读写维护进程级标志，可在任意线程读取并在无障碍设置应用器中统一更新。
+    /// </remarks>
+    public static bool GlobalReducedMotion
+    {
+        get => Volatile.Read(ref _globalReducedMotion) != 0;
+        set => Volatile.Write(ref _globalReducedMotion, value ? 1 : 0);
+    }
 
     /// <summary>
     ///     解析考虑减少动态偏好后的有效动画持续时长；启用减少动态或输入非法/非正时返回 <c>0</c>。
@@ -312,7 +327,7 @@ public static class GodotUiMotion
             content.Scale = restingScale;
         }
 
-        if (reducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
+        if (reducedMotion || GlobalReducedMotion || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
         {
             SnapCollapsibleState(clipHost, content, expand, restingModulate);
             state.Reset();
@@ -541,7 +556,7 @@ public static class GodotUiMotion
             control.Scale = restingScale;
         }
 
-        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion || GlobalReducedMotion);
         if (effectiveDuration <= 0d)
         {
             control.Modulate = targetColor;
@@ -575,7 +590,7 @@ public static class GodotUiMotion
         var (targetColor, targetScale, _) = state.BeginPopupOrStagger(control.Modulate, KillTrackedTween);
         container.QueueSort();
 
-        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion || GlobalReducedMotion);
         if (effectiveDuration <= 0d)
         {
             control.Modulate = targetColor;
@@ -627,7 +642,7 @@ public static class GodotUiMotion
             panel.Position = restingPosition;
         }
 
-        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion || GlobalReducedMotion);
         if (effectiveDuration <= 0d)
         {
             panel.Modulate = targetColor;
@@ -674,7 +689,7 @@ public static class GodotUiMotion
             return [];
         }
 
-        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion || GlobalReducedMotion);
         if (effectiveDuration <= 0d)
         {
             foreach (var item in liveItems)
@@ -786,7 +801,7 @@ public static class GodotUiMotion
             control.Scale = restingScale;
         }
 
-        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion);
+        var effectiveDuration = ResolveEffectiveDuration(durationSeconds, reducedMotion || GlobalReducedMotion);
         if (effectiveDuration <= 0d)
         {
             control.Modulate = baseColor;

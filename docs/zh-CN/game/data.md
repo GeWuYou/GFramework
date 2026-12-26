@@ -3,7 +3,7 @@ title: "数据与版本化存档"
 description: "选择合适的数据仓库，使用 SHA-256 指纹保护单文件文档，并通过准备/确认/提交两阶段安全迁移槽位存档。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveRepository<TSaveData>", "PreparedSave<TSaveData>", "DataRepository", "UnifiedSettingsDataRepository", "ModSavePolicy", "DocumentStorageExtensions"]
+key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveRepository<TSaveData>", "PreparedSave<TSaveData>", "DataRepository", "UnifiedSettingsDataRepository", "DataRepositoryOptions", "ModSavePolicy", "DocumentStorageExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -51,6 +51,18 @@ flowchart TD
 - 同一进程内共享**同一个 `IStorage` 实例与相同键**的 `VersionedDocumentStore<T>` 会自动共享按键串行闸门。
 - 当底层存储同时实现 `IExclusiveSnapshotStorage`（如 `FileStorage`、`GodotFileStorage`、`InMemoryStorage`）时，`SaveGuardedAsync` 对 `Missing` 文档采用原子独占新建（`TryCreateSnapshotAsync` / `FileMode.CreateNew`）。
 - 需要在宿主线程内持续维护单个受保护槽位时，可直接组合有状态的 `GuardedDocumentSlot<T>`，统一跟踪最新 `Observed` 结果并在 `LoadAsync`、`SaveAsync` 与 `DeleteObservedAsync` 成功后自动刷新指纹。
+- 面向大体积存档文档时，可启用 `VersionedDocumentStore<T>.OffloadSerialization = true`，将序列化委托卸载到后台线程池执行（调用方需保证对象在序列化完成前不再被并发修改）。
+
+### 目录索引槽位存储与受保护结算工作流 {#catalog-and-guarded-workflow}
+
+- **`SaveCatalogStore<TEntry, TPayload>`**：基于 `GuardedDocumentSlot<T>` 维护一个目录索引文档与多份独立槽位载荷文件：
+  - 首次读写时自动加载已有目录；强制保证不同 `slotId` 绑定各自唯一的规范化 `payloadKey`，防止多槽位误写同一载荷文件。
+  - `SaveSlotAsync` / `DeleteSlotAsync` 默认要求健康目录（受损或不兼容目录需显式传入 `confirmRecovery: true`）；写入目录失败或取消时自动回滚内存目录项与旧载荷快照，切换 `payloadKey` 后尽力清理被取代的旧载荷文件。
+  - 通过 `SaveCatalogSlotLoadResult<TEntry, TPayload>` 与 `SaveCatalogSlotStatus` 明确区分缺失、有效、载荷损坏或版本不兼容。
+- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`**：协调“主档案 + 局内断点”两层 `GuardedDocumentSlot` 文档的读写：
+  - `EnqueueAutoSave` 合并高频断点保存请求并顺序排空，避免重入与失败任务污染后续保存；`BeginSessionAsync` 递增断点代际使旧局队列自动失效。
+  - `SettleAsync` 返回 `GuardedSettlementResult`，先以指纹守卫提交主档案，再按会话代数清理已结算断点；若断点删除因瞬时 I/O 错误失败，会保留待清理状态并在 `RetryPendingCheckpointCleanupAsync` 时核验指纹后补删，避免误删新一局的新断点。
+- **损坏设置文件只读锁存**：为 `UnifiedSettingsDataRepository` 配置 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` 后，若文件或任一设置分区损坏导致读取失败，仓库会进入只读锁存（`IsReadOnlyLatched == true`）并拒绝写入（抛出 `InvalidOperationException`），保护磁盘上的受损文件不被默认值覆盖；经玩家确认重置后，调用 `ClearReadOnlyLatch(reloadFromStorage: true)` 重新加载，或传 `false` 显式允许以当前内存值重置覆写。
 
 ```csharp
 using System.Text.Json;
@@ -139,11 +151,13 @@ flowchart TD
 
 | 类型 | 命名空间 | 职责 | 线程与所有权 |
 | --- | --- | --- | --- |
-| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹守卫与显式编解码的单文件读写删 | 同 `(IStorage, key)` 共享进程内按键锁；调用方持有 `IStorage` |
+| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹守卫、可选后台 `OffloadSerialization` 与显式编解码的单文件读写删 | 同 `(IStorage, key)` 共享进程内按键锁；调用方持有 `IStorage` |
 | `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | 有状态单槽包装，自动维护 `Observed` 指纹状态 | 在宿主线程串行调用；`Dispose()` 仅关闭存储访问句柄 |
+| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 基于版本化文档的多槽位目录索引与载荷事务管理 | 强制槽位载荷键唯一，失败时自动回滚目录与旧载荷快照 |
+| `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | 主档案 + 局内断点合并自动保存与代际受保护双阶段结算 | 支持高频合并排空、结算校验与挂起断点补偿清理 |
 | `SaveRepository<TSaveData>` | `GFramework.Game.Data` | 多槽位版本化存档、迁移图、内容修复与无损备份 | 按槽位异步串行化；一个存档根目录对应单一仓库 |
 | `PreparedSave<TSaveData>` | `GFramework.Game.Data` | 不可变审批候选，包含原始指纹、`Issues`、`MigrationPath` 与 `ModState` | 读取 `Data` 返回独立克隆；提交时仅写入内部已验字节 |
-| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 将多个 `ISettingsData` 分区合并存储于单个文件 | 配合 `SettingsModel<TRepository>` 使用 |
+| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 将多个 `ISettingsData` 分区合并存储于单个文件，支持 `LatchReadOnlyOnCorruptLoad` | 配合 `SettingsModel<TRepository>` 使用 |
 
 ## 下一步
 

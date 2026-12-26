@@ -3,7 +3,7 @@ title: "Apply Godot Settings"
 description: "Apply and persist audio, three-state graphics, multi-domain gettext localization, and input binding preferences on the Godot main thread."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap"]
+key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap"]
 difficulty: "intermediate"
 ---
 
@@ -25,6 +25,7 @@ Always await model initialization before applying values to the engine. Mutate d
   - For standalone mutable display data, use `GodotGraphicsSettings.ForData(data, options)`, reuse one applicator across the main window lifetime, and call `Apply()` on the main thread after updates.
 - **`GodotInputBindingsSettings`**: Bridges `InputBindingsSettings` to an `IInputBindingStore` (`GodotInputBindingStore`), applying saved overrides in `ApplyAsync` and writing player rebind diffs back to the model via `SyncFromStore()`.
 - **`GodotLocalizationSettings` & `LocalizationMap`**: Default `LocalizationMap` accepts both display names (`简体中文`, `English`) and canonical locale codes (`zh_CN`, `zh-CN`, `en`, `en_US`).
+- **`GodotAccessibilitySettings`**: Applies `AccessibilitySettings` to the Godot runtime, synchronizing `GodotUiMotion.GlobalReducedMotion` and invoking an optional `onApplied` callback for UI scale, text scale, high contrast, reduced flash, and screen-shake intensity.
 
 ## Persist and Synchronize Input Rebindings {#input-rebind-persistence}
 
@@ -196,6 +197,7 @@ static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem 
 | `GodotSettingsRuntime` | `GFramework.Godot.Setting` | Godot main thread | Coordinates one-shot init, coalesced saves, retryable flush, and ordered stop/dispose. |
 | `GodotAudioSettings` | `GFramework.Godot.Setting` | Godot main thread | Applies `AudioSettings` to `AudioServer` buses with base dB offsets and focus muting. |
 | `GodotGraphicsSettings` | `GFramework.Godot.Setting` | Godot main thread | Applies three-state `WindowDisplayMode`, geometry restore, clamping, `VSync`, `MaxFps`, and UI scale. |
+| `GodotAccessibilitySettings` | `GFramework.Godot.Setting` | Godot main thread | Applies accessibility preferences (`GodotUiMotion.GlobalReducedMotion` plus optional host callback). |
 | `GodotLocalizationService` | `GFramework.Godot.Localization` | Godot main thread | Synchronizes `TranslationServer`, `.NET` `CultureInfo`, `LocaleChanged`, and `LocalizedMessage`. |
 | `GodotAudioService` | `GFramework.Godot.Audio` | Godot main thread | Pooled SFX voices, dual-voice BGM crossfader, and ambient bed player. |
 

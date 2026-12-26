@@ -241,6 +241,125 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     }
 
     /// <inheritdoc />
+    public string? GetCurrentGameLanguage()
+    {
+        if (!IsAvailable)
+        {
+            return null;
+        }
+
+        try
+        {
+            var language = SteamApps.GetCurrentGameLanguage();
+            return string.IsNullOrWhiteSpace(language) ? null : language;
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] GetCurrentGameLanguage ignored error: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsSubscribedApp(uint appId)
+    {
+        if (!IsAvailable || appId == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            return SteamApps.BIsSubscribedApp(new AppId_t(appId));
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] IsSubscribedApp({appId}) ignored error: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool OpenStoreOverlay(uint appId)
+    {
+        if (!IsAvailable || appId == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            SteamFriends.ActivateGameOverlayToStore(
+                new AppId_t(appId),
+                EOverlayToStoreFlag.k_EOverlayToStoreFlag_None);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] OpenStoreOverlay({appId}) ignored error: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool SetStat(string statName, int value, bool storeStats = true)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(statName))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!SteamUserStats.SetStat(statName, value))
+            {
+                return false;
+            }
+
+            if (storeStats)
+            {
+                _ = SteamUserStats.StoreStats();
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] SetStat('{statName}', int) ignored error: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool SetStat(string statName, float value, bool storeStats = true)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(statName) || !float.IsFinite(value))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!SteamUserStats.SetStat(statName, value))
+            {
+                return false;
+            }
+
+            if (storeStats)
+            {
+                _ = SteamUserStats.StoreStats();
+            }
+
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] SetStat('{statName}', float) ignored error: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(
         IPacketCodec<TEnvelope> codec,
         ulong lobbyId,

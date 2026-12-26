@@ -99,6 +99,40 @@ public interface ISteamPlatform : IDisposable
     /// <param name="achievementIds">已解锁成就的 API 名称集合。</param>
     void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds);
 
+    /// <summary>获取 Steam 客户端为当前应用配置的语言标识（不可用或未就绪时返回 <see langword="null" />）。</summary>
+    /// <returns>Steam 语言代码（如 <c>schinese</c>、<c>english</c>）或 <see langword="null" />。</returns>
+    string? GetCurrentGameLanguage();
+
+    /// <summary>查询指定 64 位 SteamID 当前是否为目标大厅成员（平台不可用或无法查询时返回 <see langword="null" />）。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="steamId">目标玩家 64 位 SteamID。</param>
+    /// <returns>属于成员返回 <see langword="true" />，不属于返回 <see langword="false" />，无法判定返回 <see langword="null" />。</returns>
+    bool? IsLobbyMember(ulong lobbyId, ulong steamId);
+
+    /// <summary>查询当前 Steam 账号是否拥有或订阅指定 AppID（可用于 DLC 与扩展包权益判定）。</summary>
+    /// <param name="appId">目标 Steam AppID 或 DLC AppID。</param>
+    /// <returns>已拥有返回 <see langword="true" />；平台不可用或未拥有返回 <see langword="false" />。</returns>
+    bool IsSubscribedApp(uint appId);
+
+    /// <summary>打开 Steam Overlay 指向指定 AppID 的商店页面。</summary>
+    /// <param name="appId">目标 Steam AppID。</param>
+    /// <returns>请求已发起返回 <see langword="true" />；平台不可用或 AppID 无效返回 <see langword="false" />。</returns>
+    bool OpenStoreOverlay(uint appId);
+
+    /// <summary>更新指定整数型 Steam 用户统计项，并可选择立即提交至 Steam 后端。</summary>
+    /// <param name="statName">Steamworks 后台配置的统计 API 名称。</param>
+    /// <param name="value">目标整数值。</param>
+    /// <param name="storeStats">是否在设置成功后立即调用 <c>StoreStats</c> 持久化（默认 <see langword="true" />）。</param>
+    /// <returns>设置成功返回 <see langword="true" />；平台不可用或名称为空返回 <see langword="false" />。</returns>
+    bool SetStat(string statName, int value, bool storeStats = true);
+
+    /// <summary>更新指定浮点型 Steam 用户统计项，并可选择立即提交至 Steam 后端。</summary>
+    /// <param name="statName">Steamworks 后台配置的统计 API 名称。</param>
+    /// <param name="value">目标浮点值（非有限值将被拒绝）。</param>
+    /// <param name="storeStats">是否在设置成功后立即调用 <c>StoreStats</c> 持久化（默认 <see langword="true" />）。</param>
+    /// <returns>设置成功返回 <see langword="true" />；平台不可用、名称为空或值非有限返回 <see langword="false" />。</returns>
+    bool SetStat(string statName, float value, bool storeStats = true);
+
     /// <summary>按指定人数上限、可见性与初始键值元数据异步创建 Steam 大厅。</summary>
     /// <param name="maxMembers">大厅最大成员数量（至少为 2）。</param>
     /// <param name="visibility">大厅可见性（仅好友或公开）。</param>

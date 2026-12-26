@@ -265,6 +265,35 @@ public sealed partial class SteamworksPlatform
         return true;
     }
 
+    /// <inheritdoc />
+    public bool? IsLobbyMember(ulong lobbyId, ulong steamId)
+    {
+        if (!IsAvailable || lobbyId == 0 || steamId == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            var lobby = new CSteamID(lobbyId);
+            var count = SteamMatchmaking.GetNumLobbyMembers(lobby);
+            for (var index = 0; index < count; index++)
+            {
+                if (SteamMatchmaking.GetLobbyMemberByIndex(lobby, index).m_SteamID == steamId)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log($"[Steam] IsLobbyMember({lobbyId}, {steamId}) ignored error: {ex.Message}");
+            return null;
+        }
+    }
+
     /// <summary>
     ///     校验大厅元数据键值是否满足 SteamMatchmaking 的 UTF-8 字节长度上限。
     /// </summary>

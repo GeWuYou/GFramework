@@ -30,13 +30,30 @@ public sealed class RuntimePerformanceMonitorTimingSink(IRuntimePerformanceMonit
             return SimulationTimingScope.Empty;
         }
 
-        return new SimulationTimingScope(this, scopeName, Stopwatch.GetTimestamp());
+        var startTimestamp = Stopwatch.GetTimestamp();
+        if (_monitor is RuntimePerformanceMonitor runtimeMonitor)
+        {
+            runtimeMonitor.EnterExternalScope(scopeName, startTimestamp);
+        }
+
+        return new SimulationTimingScope(this, scopeName, startTimestamp);
     }
 
     /// <inheritdoc />
     public void RecordElapsedTicks(string scopeName, long elapsedTimestampTicks)
     {
-        if (!_monitor.IsDetailedScopeSamplingActive || string.IsNullOrEmpty(scopeName) || elapsedTimestampTicks < 0)
+        if (string.IsNullOrEmpty(scopeName))
+        {
+            return;
+        }
+
+        if (_monitor is RuntimePerformanceMonitor runtimeMonitor)
+        {
+            runtimeMonitor.ExitExternalScope(scopeName, elapsedTimestampTicks);
+            return;
+        }
+
+        if (!_monitor.IsDetailedScopeSamplingActive || elapsedTimestampTicks < 0)
         {
             return;
         }

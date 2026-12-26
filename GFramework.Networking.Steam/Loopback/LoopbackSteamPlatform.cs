@@ -37,7 +37,12 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
     private readonly HashSet<string> _seenInviteNonces = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _richPresence = new(StringComparer.Ordinal);
     private readonly HashSet<string> _syncedAchievements = new(StringComparer.Ordinal);
+    private readonly HashSet<uint> _subscribedAppIds = [];
+    private readonly List<uint> _openedStoreAppIds = [];
+    private readonly Dictionary<string, int> _intStats = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, float> _floatStats = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<IDisposable, byte> _activeTransports = new();
+    private readonly string? _simulatedGameLanguage;
 
     private ulong _activeLobbyId;
     private bool _initialized;
@@ -70,6 +75,20 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
         LocalPersonaName = string.IsNullOrWhiteSpace(resolved.PersonaName)
             ? $"MockPlayer_{(LocalSteamId % 1000).ToString(CultureInfo.InvariantCulture)}"
             : resolved.PersonaName.Trim();
+        _simulatedGameLanguage = string.IsNullOrWhiteSpace(resolved.SimulatedGameLanguage)
+            ? null
+            : resolved.SimulatedGameLanguage.Trim();
+        if (resolved.SubscribedAppIds is not null)
+        {
+            foreach (var appId in resolved.SubscribedAppIds)
+            {
+                if (appId != 0)
+                {
+                    _subscribedAppIds.Add(appId);
+                }
+            }
+        }
+
         StatusNotice = LocalizedMessage.Of(_platformOptions.UnavailableNoticeKey);
     }
 
@@ -117,6 +136,15 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
 
     /// <summary>获取本地已记录同步的 Steam 成就 API 名称集合，供自动化测试断言。</summary>
     public IReadOnlySet<string> SyncedAchievements => _syncedAchievements;
+
+    /// <summary>获取回环模式下已模拟打开商店页的 AppID 记录列表，供自动化测试断言。</summary>
+    public IReadOnlyList<uint> OpenedStoreAppIds => _openedStoreAppIds;
+
+    /// <summary>获取回环模式下已写入的整数型 Steam 统计字典，供自动化测试断言。</summary>
+    public IReadOnlyDictionary<string, int> IntStats => _intStats;
+
+    /// <summary>获取回环模式下已写入的浮点型 Steam 统计字典，供自动化测试断言。</summary>
+    public IReadOnlyDictionary<string, float> FloatStats => _floatStats;
 
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
@@ -192,6 +220,73 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
                 _syncedAchievements.Add(achievementId);
             }
         }
+    }
+
+    /// <inheritdoc />
+    public string? GetCurrentGameLanguage()
+    {
+        return IsAvailable ? _simulatedGameLanguage : null;
+    }
+
+    /// <inheritdoc />
+    public bool? IsLobbyMember(ulong lobbyId, ulong steamId)
+    {
+        if (!IsAvailable || lobbyId == 0 || steamId == 0)
+        {
+            return null;
+        }
+
+        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        if (record is null)
+        {
+            return null;
+        }
+
+        return record.Members is { Count: > 0 }
+            ? record.Members.Contains(steamId)
+            : record.HostSteamId == steamId;
+    }
+
+    /// <inheritdoc />
+    public bool IsSubscribedApp(uint appId)
+    {
+        return IsAvailable && appId != 0 && _subscribedAppIds.Contains(appId);
+    }
+
+    /// <inheritdoc />
+    public bool OpenStoreOverlay(uint appId)
+    {
+        if (!IsAvailable || appId == 0)
+        {
+            return false;
+        }
+
+        _openedStoreAppIds.Add(appId);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool SetStat(string statName, int value, bool storeStats = true)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(statName))
+        {
+            return false;
+        }
+
+        _intStats[statName] = value;
+        return true;
+    }
+
+    /// <inheritdoc />
+    public bool SetStat(string statName, float value, bool storeStats = true)
+    {
+        if (!IsAvailable || string.IsNullOrWhiteSpace(statName) || !float.IsFinite(value))
+        {
+            return false;
+        }
+
+        _floatStats[statName] = value;
+        return true;
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Generic;
 using GFramework.Networking.Steam.Lobby;
 
 namespace GFramework.Networking.Steam.Loopback;
@@ -36,6 +37,18 @@ public sealed class LoopbackSteamOptions
 
     /// <summary>获取或初始化底层共享平台选项（超时、人数上限、日志委托与本地化文案键）。</summary>
     public SteamPlatformOptions? PlatformOptions
+    {
+        get; init;
+    }
+
+    /// <summary>获取或初始化回环模拟返回的 Steam 客户端语言标识（如 <c>schinese</c>、<c>english</c>）。</summary>
+    public string? SimulatedGameLanguage
+    {
+        get; init;
+    }
+
+    /// <summary>获取或初始化回环模拟已拥有/订阅的 Steam AppID 或 DLC AppID 集合。</summary>
+    public IReadOnlyCollection<uint>? SubscribedAppIds
     {
         get; init;
     }

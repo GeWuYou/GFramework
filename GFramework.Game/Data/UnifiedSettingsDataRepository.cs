@@ -48,9 +48,45 @@ public class UnifiedSettingsDataRepository(
     private readonly ConcurrentDictionary<string, Type> _typeRegistry = new(StringComparer.Ordinal);
     private volatile UnifiedSettingsFile? _file;
     private volatile bool _loaded;
+    private volatile bool _readOnlyLatched;
+    private volatile bool _skipNextEmptyBackup;
+    private Exception? _lastLoadFailure;
     private int _disposed;
     private readonly IRuntimeTypeSerializer _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
     private readonly IStorage _storage = storage ?? throw new ArgumentNullException(nameof(storage));
+
+    /// <summary>
+    ///     获取当前仓库是否因损坏加载而处于只读保护锁存状态（锁存期间所有保存与删除均仅更新内存而不覆写磁盘文件）。
+    /// </summary>
+    public bool IsReadOnlyLatched => _readOnlyLatched;
+
+    /// <summary>
+    ///     获取触发只读保护锁存时的最近一次加载异常；未触发或已清除时为 <see langword="null" />。
+    /// </summary>
+    public Exception? LastLoadFailure => Volatile.Read(ref _lastLoadFailure);
+
+    /// <summary>
+    ///     显式解除只读保护锁存，允许后续保存重新落盘。
+    /// </summary>
+    /// <param name="reloadFromStorage">
+    ///     为 <see langword="true" />（默认）时清空内存缓存使下次读写从存储重新加载（适用于用户已手工修复磁盘文件）；
+    ///     为 <see langword="false" /> 时保留当前内存快照并允许用新设置覆写磁盘（适用于玩家确认重置设置，同时避免空快照覆盖已有备份）。
+    /// </param>
+    public void ClearReadOnlyLatch(bool reloadFromStorage = true)
+    {
+        _readOnlyLatched = false;
+        Volatile.Write(ref _lastLoadFailure, null);
+        if (reloadFromStorage)
+        {
+            _loaded = false;
+            _file = null;
+            _skipNextEmptyBackup = false;
+        }
+        else
+        {
+            _skipNextEmptyBackup = true;
+        }
+    }
 
     /// <summary>
     ///     释放仓库持有的异步互斥信号量。
@@ -100,7 +136,25 @@ public class UnifiedSettingsDataRepository(
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         var key = location.Key;
         var currentFile = File;
-        var result = currentFile.Sections.TryGetValue(key, out var raw) ? Serializer.Deserialize<T>(raw) : new T();
+        T result;
+        if (currentFile.Sections.TryGetValue(key, out var raw))
+        {
+            try
+            {
+                result = Serializer.Deserialize<T>(raw);
+            }
+            catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
+            {
+                Volatile.Write(ref _lastLoadFailure, ex);
+                _readOnlyLatched = true;
+                result = new T();
+            }
+        }
+        else
+        {
+            result = new T();
+        }
+
         if (_options.EnableEvents)
             ObserverNotification.Notify(publishEvent, (object)new DataLoadedEvent<T>(result), observerLogger);
         return result;
@@ -223,8 +277,16 @@ public class UnifiedSettingsDataRepository(
             if (!_typeRegistry.TryGetValue(key, out var type))
                 continue;
 
-            var data = (IData)Serializer.Deserialize(raw, type);
-            result[key] = data;
+            try
+            {
+                var data = (IData)Serializer.Deserialize(raw, type);
+                result[key] = data;
+            }
+            catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
+            {
+                Volatile.Write(ref _lastLoadFailure, ex);
+                _readOnlyLatched = true;
+            }
         }
 
         return result;
@@ -266,11 +328,21 @@ public class UnifiedSettingsDataRepository(
 
             if (await Storage.ExistsAsync(key).ConfigureAwait(false))
             {
-                resolved = await ReadPrimaryOrBackupAsync(key).ConfigureAwait(false);
+                try
+                {
+                    resolved = await ReadPrimaryOrBackupAsync(key).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
+                {
+                    Volatile.Write(ref _lastLoadFailure, ex);
+                    _readOnlyLatched = true;
+                    resolved = new UnifiedSettingsFile { Version = 1 };
+                }
             }
             else if (_options.AutoBackup)
             {
-                resolved = await TryReadValidBackupAsync(key).ConfigureAwait(false);
+                resolved = await TryReadValidBackupAsync(key, latchOnCorrupt: _options.LatchReadOnlyOnCorruptLoad)
+                    .ConfigureAwait(false);
             }
 
             _file = resolved ?? new UnifiedSettingsFile { Version = 1 };
@@ -311,7 +383,7 @@ public class UnifiedSettingsDataRepository(
         }
     }
 
-    private async Task<UnifiedSettingsFile?> TryReadValidBackupAsync(string primaryKey)
+    private async Task<UnifiedSettingsFile?> TryReadValidBackupAsync(string primaryKey, bool latchOnCorrupt = false)
     {
         var backupKey = $"{primaryKey}.backup";
         if (!await Storage.ExistsAsync(backupKey).ConfigureAwait(false))
@@ -324,13 +396,27 @@ public class UnifiedSettingsDataRepository(
             var backup = await Storage.ReadAsync<UnifiedSettingsFile>(backupKey).ConfigureAwait(false);
             if (backup?.Sections is null)
             {
+                if (latchOnCorrupt)
+                {
+                    Volatile.Write(
+                        ref _lastLoadFailure,
+                        new InvalidDataException($"Unified settings backup file '{backupKey}' contains a null Sections map."));
+                    _readOnlyLatched = true;
+                }
+
                 return null;
             }
 
             return CloneFile(backup);
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            if (latchOnCorrupt)
+            {
+                Volatile.Write(ref _lastLoadFailure, ex);
+                _readOnlyLatched = true;
+            }
+
             return null;
         }
     }
@@ -373,13 +459,21 @@ public class UnifiedSettingsDataRepository(
     /// <param name="nextFile">即将提交的新统一文件快照。</param>
     private async Task WriteUnifiedFileCoreAsync(UnifiedSettingsFile currentFile, UnifiedSettingsFile nextFile)
     {
-        if (_options.AutoBackup && await Storage.ExistsAsync(UnifiedKey).ConfigureAwait(false))
+        if (_readOnlyLatched)
+        {
+            throw new InvalidOperationException(
+                "Unified settings repository is read-only latched after a corrupt load. Call ClearReadOnlyLatch() before persisting changes.");
+        }
+
+        var skipEmptyBackup = _skipNextEmptyBackup && currentFile.Sections.Count == 0;
+        if (_options.AutoBackup && !skipEmptyBackup && await Storage.ExistsAsync(UnifiedKey).ConfigureAwait(false))
         {
             var backupKey = $"{UnifiedKey}.backup";
             await Storage.WriteAsync(backupKey, currentFile).ConfigureAwait(false);
         }
 
         await Storage.WriteAsync(UnifiedKey, nextFile).ConfigureAwait(false);
+        _skipNextEmptyBackup = false;
     }
 
     /// <summary>

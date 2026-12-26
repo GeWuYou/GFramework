@@ -22,12 +22,18 @@ public sealed class RuntimePerformanceOptions
     }
 
     /// <summary>
-    ///     获取或设置是否启用 GC 回收计数与托管内存分配采样（默认关闭）。
+    ///     获取或设置是否启用 GC 回收计数与托管内存分配告警采样（默认关闭，开启后参与 <c>GcSpike</c> 告警与每帧分配字节统计）。
     /// </summary>
     public bool GcTrackingEnabled
     {
         get; set;
     }
+
+    /// <summary>
+    ///     获取或设置是否在每帧始终以零分配开销采集 Gen0/Gen1/Gen2 GC 次数增量（默认开启）；
+    ///     仅当 <see cref="GcTrackingEnabled" /> 为 <see langword="true" /> 时才会触发 <c>GcSpike</c> 告警与分配字节追踪。
+    /// </summary>
+    public bool AlwaysTrackGcDeltas { get; set; } = true;
 
     /// <summary>
     ///     获取或设置触发告警时是否自动输出警告日志（默认开启）。
