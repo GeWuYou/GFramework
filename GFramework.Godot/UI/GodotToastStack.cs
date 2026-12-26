@@ -16,6 +16,7 @@ public partial class GodotToastStack : CanvasLayer
     private readonly Dictionary<long, PanelContainer> _cards = [];
     private GodotThemeTokens _tokens = GodotThemeTokens.CreateDefaultDark();
     private VBoxContainer? _stackContainer;
+    private bool _subscribed;
 
     /// <summary>使用默认容量与默认时长初始化轻提示栈。</summary>
     public GodotToastStack()
@@ -29,7 +30,6 @@ public partial class GodotToastStack : CanvasLayer
     public GodotToastStack(int maxVisible, double defaultDurationSeconds = 3.0)
     {
         _controller = new ToastQueueController(maxVisible, defaultDurationSeconds);
-        _controller.Changed += OnControllerChanged;
         Layer = 90;
         ProcessMode = ProcessModeEnum.Always;
     }
@@ -69,6 +69,18 @@ public partial class GodotToastStack : CanvasLayer
     }
 
     /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        if (!_subscribed)
+        {
+            _controller.Changed += OnControllerChanged;
+            _subscribed = true;
+        }
+
+        RebuildCards();
+    }
+
+    /// <inheritdoc />
     public override void _Process(double delta)
     {
         _controller.Update(delta);
@@ -77,7 +89,11 @@ public partial class GodotToastStack : CanvasLayer
     /// <inheritdoc />
     public override void _ExitTree()
     {
-        _controller.Changed -= OnControllerChanged;
+        if (_subscribed)
+        {
+            _controller.Changed -= OnControllerChanged;
+            _subscribed = false;
+        }
     }
 
     /// <summary>显示一条轻提示消息。</summary>

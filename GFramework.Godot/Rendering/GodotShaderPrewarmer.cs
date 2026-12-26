@@ -72,6 +72,15 @@ public partial class GodotShaderPrewarmer : CanvasLayer
     }
 
     /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        if (_running)
+        {
+            EnsurePostDrawSubscribed();
+        }
+    }
+
+    /// <inheritdoc />
     public override void _ExitTree()
     {
         StopPrewarmSubscription();

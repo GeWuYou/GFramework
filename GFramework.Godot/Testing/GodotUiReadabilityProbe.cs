@@ -660,15 +660,6 @@ public static class GodotUiReadabilityProbe
         return UiReadabilityAnalyzer.ComputeHudCoveragePercent(rects, visibleRect);
     }
 
-    private static readonly string[] RichTextFontSizeKeys =
-    [
-        "normal_font_size",
-        "bold_font_size",
-        "italics_font_size",
-        "bold_italics_font_size",
-        "mono_font_size",
-    ];
-
     private static void EvaluateOptInReadabilityAssertions(
         List<Label> labels,
         List<RichTextLabel> richTextLabels,
@@ -708,16 +699,7 @@ public static class GodotUiReadabilityProbe
 
             if (options.MinFontSizePx is not null)
             {
-                var minObserved = int.MaxValue;
-                for (var k = 0; k < RichTextFontSizeKeys.Length; k++)
-                {
-                    var fontSize = rtl.GetThemeFontSize(RichTextFontSizeKeys[k]);
-                    if (fontSize > 0 && fontSize < minObserved)
-                    {
-                        minObserved = fontSize;
-                    }
-                }
-
+                var minObserved = ResolveApplicableRichTextMinFontSize(rtl);
                 if (minObserved < int.MaxValue && UiReadabilityAnalyzer.IsFontSizeTooSmall(minObserved, options.MinFontSizePx))
                 {
                     issues.Add(new UiReadabilityIssue(
@@ -740,6 +722,62 @@ public static class GodotUiReadabilityProbe
                         $"RichTextLabel '{rtl.Name}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
             }
         }
+    }
+
+    private static int ResolveApplicableRichTextMinFontSize(RichTextLabel rtl)
+    {
+        var minObserved = int.MaxValue;
+        var normal = rtl.GetThemeFontSize("normal_font_size");
+        if (normal > 0)
+        {
+            minObserved = normal;
+        }
+
+        if (!rtl.BbcodeEnabled || string.IsNullOrEmpty(rtl.Text))
+        {
+            return minObserved;
+        }
+
+        var raw = rtl.Text;
+        var hasBold = raw.Contains("[b]", StringComparison.OrdinalIgnoreCase);
+        var hasItalic = raw.Contains("[i]", StringComparison.OrdinalIgnoreCase);
+        if (hasBold)
+        {
+            var size = rtl.GetThemeFontSize("bold_font_size");
+            if (size > 0 && size < minObserved)
+            {
+                minObserved = size;
+            }
+        }
+
+        if (hasItalic)
+        {
+            var size = rtl.GetThemeFontSize("italics_font_size");
+            if (size > 0 && size < minObserved)
+            {
+                minObserved = size;
+            }
+        }
+
+        if (hasBold && hasItalic)
+        {
+            var size = rtl.GetThemeFontSize("bold_italics_font_size");
+            if (size > 0 && size < minObserved)
+            {
+                minObserved = size;
+            }
+        }
+
+        if (raw.Contains("[code]", StringComparison.OrdinalIgnoreCase))
+        {
+            var size = rtl.GetThemeFontSize("mono_font_size");
+            if (size > 0 && size < minObserved)
+            {
+                minObserved = size;
+            }
+        }
+
+        return minObserved;
     }
 
     private static void EvaluateLabelOptInAssertions(
