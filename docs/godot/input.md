@@ -3,7 +3,7 @@ title: "Adapt Godot InputMap"
 description: "Rebind, swap, reset, track active devices, and persist Godot InputMap actions with GodotInputBindingStore."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding"]
+key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding", "GodotImeKeyHelper", "GodotInputActionLabelCache"]
 difficulty: "intermediate"
 ---
 
@@ -24,7 +24,8 @@ Keyboard snapshots preserve the configured logical key, physical key with `KeyLo
 - Display `InputBindingDescriptor.DisplayName` (or `GodotKeyFormatting.FormatKey` for compact keycap labels) in your UI, and store `InputBindingDescriptor.Code` as an opaque value.
 - Existing plain keyboard codes remain readable as logical bindings for backward compatibility.
 - To distinguish an unmodified key press from a modifier chord (for example `R` vs `Ctrl+R`), pass `exactMatch: true` to `InputEvent.IsActionPressed(action, exactMatch: true)`.
-- Use `GodotKeyFormatting.IsModifierKey` and `GodotKeyFormatting.IsStandardSystemKey` when filtering candidate keys during interactive key capture.
+- Use `GodotKeyFormatting.IsModifierKey` and `GodotKeyFormatting.IsStandardSystemKey` when filtering candidate keys during interactive key capture; use `GodotKeyFormatting.FormatKeyCombo` and `GodotKeyFormatting.FormatMouseButton` for chord and mouse button labels; use `GodotImeKeyHelper` to detect IME composition key events and prevent stray shortcut triggers while typing.
+- Use `GodotInputActionLabelCache` to subscribe to `IInputBindingStore.BindingsChanged` and serve formatted primary keycap labels in O(1) on hot UI paths; configure `InputRebindOptions.AllowedDeviceKinds` when an action should accept only keyboard/mouse or gamepad bindings.
 
 To avoid hand-typing action names as string literals, generate `InputActions` constants with the [Godot project metadata generator](../source-generators/godot-project-generator.md). Route semantic UI actions such as confirm and cancel through [Godot UI input dispatch](./ui.md#navigation).
 
@@ -73,7 +74,9 @@ if (result.Changed)
 | `GodotInputBindingStore` | `GFramework.Godot.Input` | Godot main thread | Adapts `InputMap` to `IInputBindingStore` and `IInputDeviceTracker`; fires `BindingsChanged`. |
 | `GodotInputBindingsSettings` | `GFramework.Godot.Setting` | Godot main thread | Bridges `InputBindingsSettings` in `SettingsModel` to `IInputBindingStore` via `ApplyAsync` and `SyncFromStore()`. |
 | `GodotKeyboardBinding` | `GFramework.Godot.Input` | Pure managed | Encodes/parses logical, physical (+ location), and label keys with modifier masks. |
-| `GodotKeyFormatting` | `GFramework.Godot.Input` | Pure managed | Compact keycap formatting (`FormatKey`) and modifier/system-key checks. |
+| `GodotKeyFormatting` | `GFramework.Godot.Input` | Pure managed | Compact keycap, chord, and mouse formatting (`FormatKey`, `FormatKeyCombo`, `FormatMouseButton`) and modifier/system-key checks. |
+| `GodotImeKeyHelper` | `GFramework.Godot.Input` | Pure managed | Detects IME composition key events so shortcuts do not misfire during text input. |
+| `GodotInputActionLabelCache` | `GFramework.Godot.Input` | Pure managed | Caches formatted primary action labels and invalidates automatically on `BindingsChanged`. |
 
 ## Next Steps
 

@@ -142,25 +142,44 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         HashSet<int> ownedMutedBuses)
     {
         ApplyMasterBus(settings, map, backend, logger, fallbackWarning, isWindowFocused, ownedMutedBuses);
-        foreach (var target in map.GetEffectiveBgmTargets())
+        var bgmTargets = map.GetEffectiveBgmTargets();
+        foreach (var target in bgmTargets)
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.BgmVolume, forceMute: false, ownedMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.BgmVolume, forceMute: false, warnIfMissing: true, ownedMutedBuses);
         }
 
-        foreach (var target in map.GetEffectiveSfxTargets())
+        var sfxTargets = map.GetEffectiveSfxTargets();
+        foreach (var target in sfxTargets)
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume, forceMute: false, ownedMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, target, settings.SfxVolume, forceMute: false, warnIfMissing: true, ownedMutedBuses);
         }
 
-        if (!string.IsNullOrWhiteSpace(map.Ui))
+        if (!string.IsNullOrWhiteSpace(map.Ui) &&
+            !ContainsBusName(sfxTargets, map.Ui) &&
+            !ContainsBusName(bgmTargets, map.Ui))
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ui, map.UiBaseDb), settings.UiVolume, forceMute: false, ownedMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ui, map.UiBaseDb), settings.UiVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
         }
 
-        if (!string.IsNullOrWhiteSpace(map.Ambient))
+        if (!string.IsNullOrWhiteSpace(map.Ambient) &&
+            !ContainsBusName(bgmTargets, map.Ambient) &&
+            !ContainsBusName(sfxTargets, map.Ambient))
         {
-            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, ownedMutedBuses);
+            ApplyBusTarget(map, backend, logger, fallbackWarning, new AudioBusTarget(map.Ambient, map.AmbientBaseDb), settings.AmbientVolume, forceMute: false, warnIfMissing: false, ownedMutedBuses);
         }
+    }
+
+    private static bool ContainsBusName(IReadOnlyList<AudioBusTarget> targets, string busName)
+    {
+        for (var i = 0; i < targets.Count; i++)
+        {
+            if (string.Equals(targets[i].Name, busName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ApplyMasterBus(
@@ -181,6 +200,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
             new AudioBusTarget(map.Master, map.MasterBaseDb),
             settings.MasterVolume,
             forceMute,
+            warnIfMissing: true,
             ownedMutedBuses);
     }
 
@@ -242,6 +262,7 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         AudioBusTarget target,
         float linear,
         bool forceMute,
+        bool warnIfMissing,
         HashSet<int> ownedMutedBuses)
     {
         if (string.IsNullOrWhiteSpace(target.Name))
@@ -252,16 +273,19 @@ public class GodotAudioSettings : IResetApplyAbleSettings
         var idx = backend.GetBusIndex(target.Name);
         if (idx < 0)
         {
-            if (logger is not null)
+            if (warnIfMissing)
             {
-                if (logger.IsEnabled(LogLevel.Warning))
+                if (logger is not null)
                 {
-                    logger.LogWarning("Audio bus not found: {BusName}", target.Name);
+                    if (logger.IsEnabled(LogLevel.Warning))
+                    {
+                        logger.LogWarning("Audio bus not found: {BusName}", target.Name);
+                    }
                 }
-            }
-            else
-            {
-                fallbackWarning?.Invoke($"Audio bus not found: {target.Name}");
+                else
+                {
+                    fallbackWarning?.Invoke($"Audio bus not found: {target.Name}");
+                }
             }
 
             return;

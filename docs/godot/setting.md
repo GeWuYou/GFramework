@@ -67,10 +67,16 @@ In Godot's audio bus layout, keep distinct base gains for each sound category an
 | Bus | Sends To | Layout Base Gain |
 | --- | --- | --- |
 | `Master` | Output | `0 dB` |
-| `BGM` | `Master` | `0 dB` |
+| `Music` | `Master` | `0 dB` |
 | `SFX` | `Master` | `0 dB` |
+| `UI` | `Master` | `0 dB` |
+| `Ambient` | `Master` | `0 dB` |
 | `Interface` | `SFX` | `-3 dB` |
 | `Combat` | `SFX` | `-6 dB` |
+
+::: tip 3.9.0 Unified AudioBusMap Defaults
+Starting in `3.9.0`, `AudioBusMap` defaults to `Master` / `Music` / `SFX` / `UI` / `Ambient` (`Bgm` default changed from `"BGM"` to `"Music"`; `UI` and `Ambient` remain optional buses that do not emit warnings when absent). Projects whose `default_bus_layout.tres` still uses `"BGM"` can pass `new AudioBusMap { Bgm = "BGM" }`. `GodotGameHost` also exposes `IsApplicationFocused`, `ApplicationFocusChanged`, and `OnApplicationFocusChanged(bool)` to wire directly into `GodotAudioSettings.SetWindowFocused(bool)`.
+:::
 
 Sound players target `Interface` or `Combat`. By default `AudioBusMap` maps `AudioSettings.SfxVolume` to `SFX`:
 

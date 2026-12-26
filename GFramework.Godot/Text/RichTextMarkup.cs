@@ -13,6 +13,21 @@ namespace GFramework.Godot.Text;
 public static class RichTextMarkup
 {
     /// <summary>
+    ///     转义任意文本中的 BBCode 左方括号（<c>[</c> -&gt; <c>[lb]</c>），防止玩家昵称、聊天消息或外部数据注入意外的富文本标签。
+    /// </summary>
+    /// <param name="text">原始文本；为 <see langword="null" /> 或空串时返回空字符串。</param>
+    /// <returns>可安全嵌入 Godot <see cref="RichTextLabel" /> BBCode 的转义文本。</returns>
+    public static string EscapeBbcode(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        return text.Replace("[", "[lb]", StringComparison.Ordinal);
+    }
+
+    /// <summary>
     ///     使用指定标签包裹文本。
     /// </summary>
     /// <param name="text">原始文本。</param>

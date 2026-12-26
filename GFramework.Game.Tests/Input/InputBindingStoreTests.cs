@@ -466,6 +466,39 @@ public sealed class InputBindingStoreTests
         });
     }
 
+    /// <summary>验证 AllowedDeviceKinds 为 null 或空集合时放行全部设备类型，非空时仅允许白名单内的设备类型。</summary>
+    [Test]
+    public void AllowedDeviceKinds_Should_AllowAllWhenNullOrEmptyAndFilterWhenSpecified()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var padA = new InputBindingDescriptor(InputDeviceKind.Gamepad, InputBindingKind.GamepadButton, "joy_btn:0", "A");
+        var defaults = new InputBindingSnapshot([new InputActionBinding("jump", [keyA])]);
+
+        var nullFilter = new InputBindingStore(defaults, new InputRebindOptions { AllowedDeviceKinds = null });
+        var emptyFilter = new InputBindingStore(defaults, new InputRebindOptions { AllowedDeviceKinds = [] });
+        var kbOnly = new InputBindingStore(defaults, new InputRebindOptions { AllowedDeviceKinds = [InputDeviceKind.KeyboardMouse] });
+
+        var nullResult = nullFilter.TrySetPrimaryBinding("jump", padA);
+        var emptyResult = emptyFilter.TrySetPrimaryBinding("jump", padA);
+        var rejectedPad = kbOnly.TrySetPrimaryBinding("jump", padA);
+        var acceptedKey = kbOnly.TrySetPrimaryBinding("jump", keyQ);
+
+        kbOnly.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["jump"] = padA,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(nullResult.Changed, Is.True);
+            Assert.That(emptyResult.Changed, Is.True);
+            Assert.That(rejectedPad.Changed, Is.False);
+            Assert.That(acceptedKey.Changed, Is.True);
+            Assert.That(kbOnly.GetBindings("jump").Bindings[0].Code, Is.EqualTo("key:81"));
+        });
+    }
+
     private static InputBindingStore CreateStore()
     {
         return new InputBindingStore(

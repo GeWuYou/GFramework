@@ -14,6 +14,93 @@ namespace GFramework.Godot.UI;
 public static class GodotUiLayoutMeasure
 {
     /// <summary>
+    ///     按目标宽度同步测量 <see cref="RichTextLabel" /> 的内容高度，避免隐藏或刚赋值时取到过期高度。
+    /// </summary>
+    /// <param name="label">目标富文本标签。</param>
+    /// <param name="width">目标排版宽度（像素）。</param>
+    /// <param name="minHeight">返回高度下限（像素）。</param>
+    /// <returns>不小于 <paramref name="minHeight" /> 的内容高度（像素）。</returns>
+    public static float MeasureRichTextHeightForWidth(RichTextLabel label, float width, float minHeight = 0f)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        if (!label.IsInsideTree() || width <= 0.5f)
+        {
+            return minHeight;
+        }
+
+        var safeWidth = MathF.Max(1f, width);
+        label.Size = new Vector2(safeWidth, label.Size.Y);
+        var contentHeight = MathF.Max(label.GetContentHeight(), label.GetCombinedMinimumSize().Y);
+        return MathF.Max(minHeight, MathF.Ceiling(contentHeight));
+    }
+
+    /// <summary>
+    ///     计算锚定在目标控件矩形旁的浮层矩形，优先置于下方（空间不足时自动翻转至上方），并夹取在视口安全边距内（纯托管数学函数）。
+    /// </summary>
+    /// <param name="anchorRect">锚点控件全局矩形。</param>
+    /// <param name="contentSize">浮层内容尺寸。</param>
+    /// <param name="viewportRect">可视视口矩形。</param>
+    /// <param name="margin">距视口边缘的最小留白（像素，默认 <c>8f</c>）。</param>
+    /// <param name="gap">浮层与锚点之间的间距（像素，默认 <c>6f</c>）。</param>
+    /// <returns>位于视口安全区内的浮层矩形。</returns>
+    public static Rect2 ComputeClampedPopoverRect(
+        Rect2 anchorRect,
+        Vector2 contentSize,
+        Rect2 viewportRect,
+        float margin = 8f,
+        float gap = 6f)
+    {
+        var safeMargin = MathF.Max(0f, margin);
+        var safeGap = MathF.Max(0f, gap);
+        var maxWidth = MathF.Max(1f, viewportRect.Size.X - (safeMargin * 2f));
+        var maxHeight = MathF.Max(1f, viewportRect.Size.Y - (safeMargin * 2f));
+        var width = Math.Clamp(MathF.Max(1f, contentSize.X), 1f, maxWidth);
+        var height = Math.Clamp(MathF.Max(1f, contentSize.Y), 1f, maxHeight);
+
+        var minX = viewportRect.Position.X + safeMargin;
+        var maxX = viewportRect.End.X - safeMargin - width;
+        var preferredX = anchorRect.Position.X;
+        var x = Math.Clamp(preferredX, minX, MathF.Max(minX, maxX));
+
+        var minY = viewportRect.Position.Y + safeMargin;
+        var maxY = viewportRect.End.Y - safeMargin - height;
+        var belowY = anchorRect.End.Y + safeGap;
+        var aboveY = anchorRect.Position.Y - safeGap - height;
+        float y;
+        if (belowY <= maxY)
+        {
+            y = MathF.Max(minY, belowY);
+        }
+        else if (aboveY >= minY)
+        {
+            y = MathF.Min(maxY, aboveY);
+        }
+        else
+        {
+            y = Math.Clamp(belowY, minY, MathF.Max(minY, maxY));
+        }
+
+        return new Rect2(x, y, width, height);
+    }
+
+    /// <summary>
+    ///     计算在视口内居中且受安全留白约束的模态弹窗矩形（纯托管数学函数）。
+    /// </summary>
+    /// <param name="viewportSize">视口像素尺寸。</param>
+    /// <param name="preferredSize">期望弹窗尺寸。</param>
+    /// <param name="margin">四边最小留白（像素，默认 <c>24f</c>）。</param>
+    /// <returns>居中并夹取后的模态弹窗矩形。</returns>
+    public static Rect2 ComputeCenteredModalRect(Vector2 viewportSize, Vector2 preferredSize, float margin = 24f)
+    {
+        var safeMargin = MathF.Max(0f, margin);
+        var maxW = MathF.Max(1f, viewportSize.X - (safeMargin * 2f));
+        var maxH = MathF.Max(1f, viewportSize.Y - (safeMargin * 2f));
+        var w = Math.Clamp(MathF.Max(1f, preferredSize.X), 1f, maxW);
+        var h = Math.Clamp(MathF.Max(1f, preferredSize.Y), 1f, maxH);
+        return new Rect2((viewportSize.X - w) * 0.5f, (viewportSize.Y - h) * 0.5f, w, h);
+    }
+
+    /// <summary>
     ///     按目标面板总宽度同步预热面板子树内自动换行标签，并返回不小于 <paramref name="minHeight" /> 的精确容器高度。
     /// </summary>
     /// <param name="panel">待测量的面板容器。</param>

@@ -3,7 +3,7 @@ title: "适配 Godot InputMap"
 description: "使用 GodotInputBindingStore 在原生 InputMap 上实现按键重绑、冲突交换、设备追踪、恢复默认与持久化。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding"]
+key_apis: ["GodotInputBindingStore", "InputRebindOptions", "InputBindingDescriptor", "InputBindingKind", "GodotInputBindingsSettings", "GodotKeyFormatting", "GodotKeyboardBinding", "GodotImeKeyHelper", "GodotInputActionLabelCache"]
 difficulty: "intermediate"
 ---
 
@@ -24,7 +24,8 @@ difficulty: "intermediate"
 - 界面展示使用 `InputBindingDescriptor.DisplayName`（或使用 `GodotKeyFormatting.FormatKey` 生成紧凑键帽文本），持久化时原样保存 `InputBindingDescriptor.Code`。
 - 旧版未修饰的键盘编码仍按逻辑键码兼容读取。
 - 使用 `InputEvent.IsActionPressed(action, exactMatch: true)` 检查按键，即可准确区分裸键与组合键（例如 `R` 与 `Ctrl+R`）。
-- 交互式录键时可借助 `GodotKeyFormatting.IsModifierKey` 与 `GodotKeyFormatting.IsStandardSystemKey` 过滤纯修饰键或系统保留键。
+- 交互式录键时可借助 `GodotKeyFormatting.IsModifierKey` 与 `GodotKeyFormatting.IsStandardSystemKey` 过滤纯修饰键或系统保留键；`GodotKeyFormatting.FormatKeyCombo` 与 `GodotKeyFormatting.FormatMouseButton` 支持组合键与鼠标按键紧凑标签；使用 `GodotImeKeyHelper` 识别中文/日文/韩文输入法合成态按键事件，避免误触快捷动作。
+- 热路径 UI 提示可使用 `GodotInputActionLabelCache` 订阅 `IInputBindingStore.BindingsChanged` 并以 O(1) 读取缓存后的主按键键帽文本；如需限制特定动作只允许键鼠或手柄绑定，可配置 `InputRebindOptions.AllowedDeviceKinds`。
 
 如需避免手写动作名字符串，可使用[项目元数据生成器](../source-generators/godot-project-generator.md)自动生成 `InputActions` 常量。将打开菜单、确认和返回等语义动作接入[UI 输入分发](./ui.md#navigation)。
 
@@ -73,7 +74,9 @@ if (result.Changed)
 | `GodotInputBindingStore` | `GFramework.Godot.Input` | Godot 主线程 | 将 `InputMap` 适配为 `IInputBindingStore` 与 `IInputDeviceTracker`，并在变更时触发 `BindingsChanged`。 |
 | `GodotInputBindingsSettings` | `GFramework.Godot.Setting` | Godot 主线程 | 通过 `ApplyAsync` 与 `SyncFromStore()` 桥接 `SettingsModel` 中的 `InputBindingsSettings`。 |
 | `GodotKeyboardBinding` | `GFramework.Godot.Input` | 纯托管 | 编码与解析逻辑键、物理键（含位置）、键面标签及修饰键掩码。 |
-| `GodotKeyFormatting` | `GFramework.Godot.Input` | 纯托管 | 紧凑键帽文本格式化（`FormatKey`）与修饰键/系统键判断。 |
+| `GodotKeyFormatting` | `GFramework.Godot.Input` | 纯托管 | 紧凑键帽与组合键/鼠标标签格式化（`FormatKey`、`FormatKeyCombo`、`FormatMouseButton`）及修饰键/系统键判断。 |
+| `GodotImeKeyHelper` | `GFramework.Godot.Input` | 纯托管 | 识别 IME 输入法合成阶段事件，防止文本输入期间误触快捷键。 |
+| `GodotInputActionLabelCache` | `GFramework.Godot.Input` | 纯托管 | 缓存格式化后的主绑定键帽文本并在 `BindingsChanged` 时自动失效。 |
 
 ## 下一步
 

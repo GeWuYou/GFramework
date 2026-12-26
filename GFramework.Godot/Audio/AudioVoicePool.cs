@@ -94,6 +94,27 @@ public sealed class AudioVoicePool
     }
 
     /// <summary>
+    ///     获取指定声道组在总池中的起始槽位索引与槽位数量。
+    /// </summary>
+    /// <param name="voiceGroup">声道组名称。</param>
+    /// <param name="startChannel">成功时输出起始通道索引。</param>
+    /// <param name="channelCount">成功时输出通道数量。</param>
+    /// <returns>找到对应声道组返回 <see langword="true" />。</returns>
+    public bool TryGetGroupChannelRange(string voiceGroup, out int startChannel, out int channelCount)
+    {
+        if (!string.IsNullOrWhiteSpace(voiceGroup) && _groups.TryGetValue(voiceGroup, out var span))
+        {
+            startChannel = span.Start;
+            channelCount = span.Count;
+            return true;
+        }
+
+        startChannel = -1;
+        channelCount = 0;
+        return false;
+    }
+
+    /// <summary>
     ///     获取指定槽位配置的默认 Godot 音频总线名称。
     /// </summary>
     /// <param name="channelIndex">槽位索引。</param>

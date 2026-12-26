@@ -21,6 +21,16 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     private Window? _subscribedWindow;
 
     /// <summary>
+    ///     获取宿主窗口当前是否处于应用聚焦状态（默认 <see langword="true" />）。
+    /// </summary>
+    public bool IsApplicationFocused { get; private set; } = true;
+
+    /// <summary>
+    ///     当应用窗口获得或失去系统焦点时触发。
+    /// </summary>
+    public event EventHandler<HostApplicationFocusChangedEventArgs>? ApplicationFocusChanged;
+
+    /// <summary>
     ///     获取宿主生命周期协调器。
     /// </summary>
     public GodotHostLifecycle Lifecycle { get; } = new();
@@ -91,6 +101,20 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         }
 
         OnHostProcess(delta);
+    }
+
+    /// <inheritdoc />
+    public override void _Notification(int what)
+    {
+        base._Notification(what);
+        if (what == NotificationApplicationFocusIn)
+        {
+            UpdateApplicationFocus(focused: true);
+        }
+        else if (what == NotificationApplicationFocusOut)
+        {
+            UpdateApplicationFocus(focused: false);
+        }
     }
 
     /// <inheritdoc />
@@ -214,6 +238,14 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     }
 
     /// <summary>
+    ///     当应用窗口获得或失去系统焦点时调用（例如联动音频失焦静音、性能告警抑制或自动暂停）。
+    /// </summary>
+    /// <param name="focused">应用窗口当前是否处于聚焦状态。</param>
+    protected virtual void OnApplicationFocusChanged(bool focused)
+    {
+    }
+
+    /// <summary>
     ///     关闭前确认钩子；返回 <see langword="false" /> 可取消本次关闭并恢复运行状态。
     /// </summary>
     /// <returns>允许继续关闭时返回 <see langword="true" />。</returns>
@@ -307,6 +339,18 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
         {
             window.CloseRequested -= RequestQuit;
         }
+    }
+
+    private void UpdateApplicationFocus(bool focused)
+    {
+        if (IsApplicationFocused == focused)
+        {
+            return;
+        }
+
+        IsApplicationFocused = focused;
+        OnApplicationFocusChanged(focused);
+        ApplicationFocusChanged?.Invoke(this, new HostApplicationFocusChangedEventArgs(focused));
     }
 
     private void HandleLifecycleFailure(object? sender, HostFailureEventArgs e)

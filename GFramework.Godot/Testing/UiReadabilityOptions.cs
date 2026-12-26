@@ -103,4 +103,49 @@ public sealed class UiReadabilityOptions
     ///     禁止出现在玩家可见文本中的原始子串列表（例如占位符或内部开发术语）。
     /// </summary>
     public IReadOnlyList<string> ForbiddenSubstrings { get; set; } = [];
+
+    /// <summary>
+    ///     可选的 HUD 最大屏幕占比阈值（百分比，如 <c>35.0</c>）；启用后若 <c>HudCoveragePercent</c> 超出该阈值将上报 <c>hud_coverage_exceeded</c> 错误。
+    /// </summary>
+    public double? MaxHudCoveragePercent
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     可选的最小可见字号下限（像素，如 <c>12</c>）；启用后若可见文本控件有效字号低于该值将上报 <c>font_too_small</c> 告警。
+    /// </summary>
+    public int? MinFontSizePx
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     是否要求所有可见且未禁用的交互按钮开启焦点模式（非 <see cref="Control.FocusModeEnum.None" />），默认 <see langword="false" />。
+    /// </summary>
+    public bool RequireFocusVisibleOnInteractive
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     可选的未换行单行标签最大字符长度上限（如 <c>120</c>）；启用后超出上限的可见标签将上报 <c>line_too_long</c> 告警。
+    /// </summary>
+    public int? MaxTextLineLengthChars
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     是否禁止可见且未禁用的无图标按钮显示空白文案，默认 <see langword="false" />。
+    /// </summary>
+    public bool DisallowEmptyInteractiveLabels
+    {
+        get;
+        set;
+    }
 }

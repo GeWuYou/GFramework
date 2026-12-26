@@ -3,7 +3,7 @@ title: "挂载 Godot UI"
 description: "注册原生 Control PackedScene 视图、传递强类型参数、管理视图生命周期订阅，并使用动效与可读性工具。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe"]
+key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe", "GodotThemeTokens", "GodotStyleBoxFactory", "GodotToastStack", "GodotAnchoredPopover", "GodotUiAffordance", "GodotLocaleFontStack", "RichTextMarkup", "GodotTypewriterReveal", "SubViewportBakeGate", "GodotShaderPrewarmer", "GodotTopDownCamera2D"]
 difficulty: "intermediate"
 ---
 
@@ -114,7 +114,15 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
 
 - **`GodotSceneTransitionCurtain`**：支持通过覆写 `ShaderProgressParameter` 自动驱动全屏着色器进度参数，并通过 `ShowPreview(showTip)` 在静态截图验收中直接定格满幕画面。详细用法见[挂载 Godot 场景](./scene.md#transition-curtain)。
 - **`GodotFpsOverlay`**：零空闲开销的顶层帧率角标 `CanvasLayer`（默认 `Layer = 120`），隐藏时自动关闭 `_Process` 轮询；开启 `IsOverlayVisible = true` 后按 `UpdateIntervalSeconds`（默认 `0.25s`）刷新显示，可直接与设置项联动。
-- **`GodotUiReadabilityProbe` 与 `UiReadabilityOptions`**：在真实 Godot 场景树与视口帧缓冲上执行空屏、非祖先重叠、视口裁切、文本截断、未本地化键名/禁用词、过小按钮命中目标、HUD 占屏比与 WCAG 2.1 像素对比度采样，并通过 `GodotUiReadabilityProbe.WriteManifest(outputDir, resolution, screens)` 输出与 `gframework_game_tools.audit` 配套的标准化 `audit_manifest.json`。
+- **`GodotUiReadabilityProbe` 与 `UiReadabilityOptions`**：在真实 Godot 场景树与视口帧缓冲上执行空屏、非祖先重叠、视口裁切、文本截断、未本地化键名/禁用词、过小按钮命中目标、HUD 占屏比与 WCAG 2.1 像素对比度采样，并支持可选门禁阈值（`MaxHudCoveragePercent`、`MinFontSizePx`、`RequireFocusVisibleOnInteractive`、`MaxTextLineLengthChars`、`DisallowEmptyInteractiveLabels`），通过 `GodotUiReadabilityProbe.WriteManifest(outputDir, resolution, screens)` 输出与 `gframework_game_tools.audit` 配套的标准化 `audit_manifest.json`。
+
+### 主题令牌、轻提示、浮层与排版揭示
+
+- **主题与样式工厂**：使用 `GodotThemeTokens`（`CreateDefaultDark`、`CreateHighContrast`、`WithTextScale`）配合 `GodotStyleBoxFactory`（`CreatePanel`、`CreateCard`、`CreateFocusRing`、`CreateButtonNormal`、`CreateInputField`、`BuildTheme`）在代码中构建一致的暗色/高对比主题与焦点环。
+- **三态确认、轻提示与锚定浮层**：`GodotConfirmDialog` 除二态 `UiDialogContext<bool>` 外还支持三态 `UiDialogContext<ConfirmDialogChoice>`（配合 `ConfirmDialogArgs.SecondaryText` 与 `GodotConfirmDialogOptions.SecondaryButtonThemeTypeVariation`）；`ToastQueueController` / `GodotToastStack`（`ToastSeverity`、`ToastMessage`）提供去重与自动消失轻提示栈；`GodotAnchoredPopover` 搭配 `GodotUiLayoutMeasure`（`MeasureRichTextHeightForWidth`、`ComputeClampedPopoverRect`、`ComputeCenteredModalRect`）确保浮层与弹窗不越界；`GodotUiAffordance` 统一设置禁用态提示与指针形状。
+- **字号缩放、BBCode 转义与打字机揭示**：`GodotLocaleFontStack` 新增 `CurrentTextScale`、`ComputeScaledFontSize`、`ResolveLocaleFamily`、`RegisterFontScaleTarget` 与 `ApplyTextScale`；`RichTextMarkup.EscapeBbcode` 防止动态文本注入非法 BBCode；`TypewriterRevealState` / `GodotTypewriterReveal`（含 `TypewriterCharactersRevealedEventArgs`）提供尊重 `GodotUiMotion.GlobalReducedMotion` 的逐字揭示。
+- **离屏渲染、着色器预热与顶视角相机**：`SubViewportBakeGate` 与 `ThrottledSubViewportController` 控制离屏 `SubViewport` 按需烘焙与节流刷新；`GodotMsaaProbe` 检测当前渲染器 MSAA 支持；`GodotShaderPrewarmer`（含 `ShaderPrewarmProgressEventArgs`）在加载阶段分帧预热着色器材质；`GodotTopDownCamera2D` 与 `GodotTopDownCameraOptions` 支持鼠标锚点缩放（`ZoomTowardCursor` / `ComputeCursorAnchoredZoomPosition`）、`IgnoreWheelOverGui` 与可重绑平移方向动作（`PanUpAction`/`PanDownAction`/`PanLeftAction`/`PanRightAction`）。
+- **调试控制台选区防打断**：`GodotDebugConsoleOverlay` 在用户拖拽选中输出文本时自动暂停滚动刷新，避免日志流打断复制。
 
 ::: tip 保持可读性审计结果稳定
 在调用 `GodotUiReadabilityProbe.InspectScreen` 前，建议启用 `ReducedMotion = true` 并等待 `GodotAcceptance.WaitFramesAsync`（或 `RenderingServer.FramePostDraw`），避免入场淡入尚未完成导致误报空屏或对比度不足。

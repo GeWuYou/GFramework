@@ -78,10 +78,12 @@ public sealed class GodotSettingsAdapterTests
             Assert.That(audioData.SfxVolume, Is.EqualTo(0.8f));
             Assert.That(busMap.Master, Is.EqualTo("Master"));
             Assert.That(busMap.MasterBaseDb, Is.EqualTo(0f));
-            Assert.That(busMap.Bgm, Is.EqualTo("BGM"));
+            Assert.That(busMap.Bgm, Is.EqualTo("Music"));
             Assert.That(busMap.BgmBaseDb, Is.EqualTo(0f));
             Assert.That(busMap.Sfx, Is.EqualTo("SFX"));
             Assert.That(busMap.SfxBaseDb, Is.EqualTo(0f));
+            Assert.That(busMap.Ui, Is.EqualTo("UI"));
+            Assert.That(busMap.Ambient, Is.EqualTo("Ambient"));
             Assert.That(busMap.SfxTargets, Is.Empty);
             Assert.That(busMap.SilentDb, Is.EqualTo(-80f));
             Assert.That(busMap.SilenceLinearThreshold, Is.EqualTo(0.0001f));

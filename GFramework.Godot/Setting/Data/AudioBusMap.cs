@@ -27,9 +27,9 @@ public class AudioBusMap
     }
 
     /// <summary>
-    ///     背景音乐总线名称，默认值为 <c>"BGM"</c>。
+    ///     背景音乐总线名称，默认值为 <c>"Music"</c>（与 <c>GodotAudioServiceOptions.MusicBusName</c> 对齐）。
     /// </summary>
-    public string Bgm { get; set; } = "BGM";
+    public string Bgm { get; set; } = "Music";
 
     /// <summary>
     ///     背景音乐总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
@@ -55,9 +55,9 @@ public class AudioBusMap
     }
 
     /// <summary>
-    ///     可选的独立界面交互音效总线名称；为空白时跳过，默认值为空字符串以兼容将界面总线并入 <see cref="SfxTargets" /> 的既有配置。
+    ///     可选的独立界面交互音效总线名称，默认值为 <c>"UI"</c>；若总线未在 Godot 音频布局中配置或已包含于 <see cref="SfxTargets" />，应用时会自动跳过。
     /// </summary>
-    public string Ui { get; set; } = string.Empty;
+    public string Ui { get; set; } = "UI";
 
     /// <summary>
     ///     独立界面交互音效总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
@@ -69,9 +69,9 @@ public class AudioBusMap
     }
 
     /// <summary>
-    ///     可选的独立环境底噪总线名称；为空白时跳过，默认值为空字符串以兼容将环境总线并入 <see cref="BgmTargets" /> 或 <see cref="SfxTargets" /> 的既有配置。
+    ///     可选的独立环境底噪总线名称，默认值为 <c>"Ambient"</c>；若总线未在 Godot 音频布局中配置或已包含于 <see cref="BgmTargets" /> / <see cref="SfxTargets" />，应用时会自动跳过。
     /// </summary>
-    public string Ambient { get; set; } = string.Empty;
+    public string Ambient { get; set; } = "Ambient";
 
     /// <summary>
     ///     独立环境底噪总线在满音量时的基准分贝偏移（dB），默认值为 <c>0f</c>。
@@ -134,13 +134,13 @@ public class AudioBusMap
     {
         Master = "Master";
         MasterBaseDb = 0f;
-        Bgm = "BGM";
+        Bgm = "Music";
         BgmBaseDb = 0f;
         Sfx = "SFX";
         SfxBaseDb = 0f;
-        Ui = string.Empty;
+        Ui = "UI";
         UiBaseDb = 0f;
-        Ambient = string.Empty;
+        Ambient = "Ambient";
         AmbientBaseDb = 0f;
         MuteBusWhenSilent = false;
         BgmTargets = [];

@@ -48,6 +48,13 @@ public sealed class GodotConfirmDialogOptions
         set;
     }
 
+    /// <summary>获取或设置三态对话框次级操作按钮的主题类型变体名称。</summary>
+    public string? SecondaryButtonThemeTypeVariation
+    {
+        get;
+        set;
+    }
+
     /// <summary>获取或设置可选的自定义控件装饰回调，在控件树构建完成后触发。</summary>
     public Action<PanelContainer, Label, Label, Button, Button>? CustomizeControls
     {

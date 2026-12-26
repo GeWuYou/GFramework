@@ -24,6 +24,7 @@ public sealed class InputBindingStore : IInputBindingStore
     private readonly Dictionary<string, List<InputBindingDescriptor>> _defaultBindings;
     private readonly Dictionary<string, List<InputBindingDescriptor>> _currentBindings;
     private readonly HashSet<string>? _allowedActions;
+    private readonly HashSet<InputDeviceKind>? _allowedDeviceKinds;
     private readonly bool _singleBinding;
     private readonly Func<InputBindingDescriptor, bool>? _isReserved;
     private readonly InputBindingDescriptor[]? _reservedBindings;
@@ -49,6 +50,7 @@ public sealed class InputBindingStore : IInputBindingStore
         _currentBindings = CloneDictionary(_defaultBindings);
         _options = options;
         _allowedActions = BuildAllowedActions(options?.AllowedActions);
+        _allowedDeviceKinds = options?.AllowedDeviceKinds is { Count: > 0 } devices ? [.. devices] : null;
         _isReserved = options?.IsReserved;
         _reservedBindings = BuildReservedBindings(options?.ReservedBindings);
         _singleBinding = options?.SingleBindingPerAction == true;
@@ -567,6 +569,11 @@ public sealed class InputBindingStore : IInputBindingStore
 
     private bool IsReservedBinding(InputBindingDescriptor binding)
     {
+        if (_allowedDeviceKinds is not null && !_allowedDeviceKinds.Contains(binding.DeviceKind))
+        {
+            return true;
+        }
+
         if (_isReserved is not null && _isReserved(binding))
         {
             return true;

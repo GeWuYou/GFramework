@@ -43,4 +43,42 @@ public sealed class GodotTopDownCameraOptions
 
     /// <summary>获取或设置世界边界外允许相机中心继续越界留白的像素宽度（默认 <c>140f</c>）。</summary>
     public float BoundsPaddingPx { get; set; } = 140f;
+
+    /// <summary>获取或设置滚轮缩放时是否以鼠标光标所在世界坐标为锚点进行缩放（默认 <see langword="false" /> 以保持既有中心缩放行为）。</summary>
+    public bool ZoomTowardCursor
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置当鼠标悬停在任意可交互 GUI 控件上时是否忽略滚轮缩放（默认 <see langword="true" />）。</summary>
+    public bool IgnoreWheelOverGui { get; set; } = true;
+
+    /// <summary>获取或设置可选的可重绑向上平移输入动作名；为空时回退至方向键上。</summary>
+    public string? PanUpAction
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置可选的可重绑向下平移输入动作名；为空时回退至方向键下。</summary>
+    public string? PanDownAction
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置可选的可重绑向左平移输入动作名；为空时回退至方向键左。</summary>
+    public string? PanLeftAction
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置可选的可重绑向右平移输入动作名；为空时回退至方向键右。</summary>
+    public string? PanRightAction
+    {
+        get;
+        set;
+    }
 }

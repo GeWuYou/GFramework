@@ -93,12 +93,29 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         Layer = _options.Layer;
         ProcessMode = ProcessModeEnum.Always;
         Visible = false;
+        SetProcess(enable: false);
         BuildVisualTree();
         ApplyLabels(_options.Labels);
         _outputViewDirty = _formattedLogLines.Count > 0;
         if (!string.IsNullOrWhiteSpace(_options.Labels.WelcomeMessage))
         {
             AppendLine(_options.Labels.WelcomeMessage, "#8BE3E8");
+        }
+    }
+
+    /// <inheritdoc />
+    public override void _Process(double delta)
+    {
+        if (!Visible || !_outputViewDirty)
+        {
+            SetProcess(enable: false);
+            return;
+        }
+
+        if (!HasActiveOutputSelection())
+        {
+            FlushBufferedLinesToOutputView();
+            SetProcess(enable: false);
         }
     }
 
@@ -213,19 +230,12 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             return;
         }
 
-        // 用户正在选区复制日志时延迟段落裁剪与全量重建，仅追加新行，避免 RemoveParagraph/Clear 清空选区。
+        // 用户正在选区复制日志时延迟全部输出视图写入，避免 AppendText/RemoveParagraph/Clear 滚动或清空选区；
+        // 同时启用 _Process 在选区取消后自动刷新挂起日志。
         if (HasActiveOutputSelection())
         {
-            for (var i = newStartIndex; i < _formattedLogLines.Count; i++)
-            {
-                _outputView.AppendText(_formattedLogLines[i]);
-            }
-
-            if (removedCount > 0)
-            {
-                _outputViewDirty = true;
-            }
-
+            _outputViewDirty = true;
+            SetProcess(enable: true);
             return;
         }
 
