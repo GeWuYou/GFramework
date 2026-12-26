@@ -114,17 +114,12 @@ public sealed partial class Store<TState>
     }
 
     /// <summary>
-    ///     在 dispatch 管线执行完成后提交诊断信息和状态变更。
-    ///     状态与订阅集合的更新统一在该阶段完成，从而保证 dispatch 与 time-travel 共享同一提交流程。
+    ///     在 dispatch 管线执行完成后提交诊断信息和状态变更，并将提交后分发观察者与状态监听器按提交顺序入队。
+    ///     所有通知均在退出 dispatch 作用域并释放锁后由 <see cref="DrainPendingNotifications" /> 派发。
     /// </summary>
     /// <param name="context">刚完成 middleware/reducer 管线的 dispatch 上下文。</param>
-    /// <param name="listenersSnapshot">若需要立即通知，则返回锁外回放的监听器快照。</param>
-    /// <param name="notificationState">若需要立即通知，则返回要通知的状态。</param>
-    /// <returns>本次 dispatch 是否需要在锁外执行监听器通知。</returns>
-    private bool TryCommitDispatchResult(
-        StoreDispatchContext<TState> context,
-        out Action<TState>[] listenersSnapshot,
-        out TState notificationState)
+    /// <returns>若当前未处于批处理中（应立即在释放 <see cref="_dispatchGate" /> 后排空通知）则返回 <see langword="true" />。</returns>
+    private bool CommitDispatchAndEnqueueNotifications(StoreDispatchContext<TState> context)
     {
         Debug.Assert(
             Monitor.IsEntered(_dispatchGate),
@@ -132,25 +127,65 @@ public sealed partial class Store<TState>
 
         lock (_lock)
         {
-            _lastActionType = context.ActionType;
-            _lastDispatchRecord = new StoreDispatchRecord<TState>(
+            var dispatchRecord = new StoreDispatchRecord<TState>(
                 context.Action,
                 context.PreviousState,
                 context.NextState,
                 context.HasStateChanged,
                 context.DispatchedAt);
+            _lastActionType = context.ActionType;
+            _lastDispatchRecord = dispatchRecord;
 
-            if (!context.HasStateChanged)
+            var dispatchObserversSnapshot = CreateDispatchObserverSnapshotCore();
+            Action<TState>[] listenersSnapshot = [];
+            TState notificationState = default!;
+
+            if (context.HasStateChanged)
             {
-                listenersSnapshot = [];
-                notificationState = default!;
-                return false;
+                ApplyCommittedStateChange(context.NextState, context.DispatchedAt, context.Action);
+                listenersSnapshot = CaptureListenersOrDeferNotification(context.NextState, out notificationState);
             }
 
-            ApplyCommittedStateChange(context.NextState, context.DispatchedAt, context.Action);
-            listenersSnapshot = CaptureListenersOrDeferNotification(context.NextState, out notificationState);
-            return listenersSnapshot.Length > 0;
+            if (dispatchObserversSnapshot.Length > 0)
+            {
+                _pendingNotifications.Enqueue(new PendingNotification
+                {
+                    DispatchObservers = dispatchObserversSnapshot,
+                    DispatchRecord = dispatchRecord,
+                });
+            }
+
+            if (listenersSnapshot.Length > 0)
+            {
+                _pendingNotifications.Enqueue(new PendingNotification
+                {
+                    StateListeners = listenersSnapshot,
+                    State = notificationState,
+                });
+            }
+
+            return _batchDepth == 0;
         }
+    }
+
+    private Action<StoreDispatchRecord<TState>>[] CreateDispatchObserverSnapshotCore()
+    {
+        Debug.Assert(
+            Monitor.IsEntered(_lock),
+            "Caller must hold _lock before invoking CreateDispatchObserverSnapshotCore.");
+
+        if (_dispatchObservers.Count == 0)
+        {
+            return [];
+        }
+
+        var snapshot = new Action<StoreDispatchRecord<TState>>[_dispatchObservers.Count];
+        for (var i = 0; i < _dispatchObservers.Count; i++)
+        {
+            snapshot[i] = _dispatchObservers[i].Observer;
+        }
+
+        return snapshot;
     }
 
     /// <summary>
@@ -512,6 +547,8 @@ public sealed partial class Store<TState>
         string argumentName,
         string? emptyHistoryMessage)
     {
+        var shouldDrainNotifications = false;
+
         lock (_dispatchGate)
         {
             lock (_lock)
@@ -543,12 +580,21 @@ public sealed partial class Store<TState>
                 var listenersSnapshot = CaptureListenersOrDeferNotification(targetState, out var notificationState);
                 if (listenersSnapshot.Length > 0)
                 {
-                    _pendingNotifications.Enqueue((listenersSnapshot, notificationState));
+                    _pendingNotifications.Enqueue(new PendingNotification
+                    {
+                        StateListeners = listenersSnapshot,
+                        State = notificationState,
+                    });
                 }
+
+                shouldDrainNotifications = _batchDepth == 0;
             }
         }
 
-        DrainPendingNotifications();
+        if (shouldDrainNotifications)
+        {
+            DrainPendingNotifications();
+        }
     }
 
     /// <summary>

@@ -140,6 +140,55 @@ public sealed partial class Store<TState>
     }
 
     /// <summary>
+    ///     表示一条提交后分发观察者注册记录，确保重复注册同一委托时仍可按句柄精确注销。
+    /// </summary>
+    private sealed class DispatchObserverRegistration(Action<StoreDispatchRecord<TState>> observer)
+    {
+        /// <summary>
+        ///     获取提交后调用的分发观察者回调。
+        /// </summary>
+        public Action<StoreDispatchRecord<TState>> Observer { get; } = observer;
+    }
+
+    /// <summary>
+    ///     表示一条待在锁外按提交顺序派发的通知项（状态变化监听器或提交后分发观察者）。
+    /// </summary>
+    private readonly struct PendingNotification
+    {
+        /// <summary>
+        ///     获取状态变化监听器快照；分发通知项为 <see langword="null" />。
+        /// </summary>
+        public Action<TState>[]? StateListeners
+        {
+            get; init;
+        }
+
+        /// <summary>
+        ///     获取状态变化通知对应的已提交状态快照。
+        /// </summary>
+        public TState State
+        {
+            get; init;
+        }
+
+        /// <summary>
+        ///     获取分发观察者快照；状态变化通知项为 <see langword="null" />。
+        /// </summary>
+        public Action<StoreDispatchRecord<TState>>[]? DispatchObservers
+        {
+            get; init;
+        }
+
+        /// <summary>
+        ///     获取分发通知对应的已提交分发记录。
+        /// </summary>
+        public StoreDispatchRecord<TState>? DispatchRecord
+        {
+            get; init;
+        }
+    }
+
+    /// <summary>
     ///     表示一个 Store 状态监听订阅。
     ///     该对象用于支持初始化回放与正式订阅之间的原子衔接，避免 SubscribeWithInitValue 漏掉状态变化。
     /// </summary>

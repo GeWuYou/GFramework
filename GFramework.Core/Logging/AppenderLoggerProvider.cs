@@ -27,6 +27,12 @@ public sealed class AppenderLoggerProvider : ILoggerProvider
     /// <summary>接收所有条目的 appender 集合，顺序即输出顺序。</summary>
     private readonly IReadOnlyList<ILogAppender> _appenders;
 
+    /// <summary>释放状态原子标记（0 未释放，1 已释放）。</summary>
+    private int _disposed;
+
+    /// <summary>获取 provider 是否已释放。</summary>
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+
     /// <summary>
     ///     创建适配器 provider。
     /// </summary>
@@ -41,18 +47,23 @@ public sealed class AppenderLoggerProvider : ILoggerProvider
     }
 
     /// <inheritdoc />
+    /// <exception cref="ObjectDisposedException">provider 已释放时抛出。</exception>
     public ILogger CreateLogger(string categoryName)
     {
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
         ArgumentException.ThrowIfNullOrEmpty(categoryName);
         return _loggers.GetOrAdd(categoryName, static (name, provider) => new AppenderLogger(name, provider), this);
     }
 
     /// <summary>
-    ///     释放 provider 并转发给所有实现 <see cref="IDisposable"/> 的 appender。
-    ///     单个 appender 释放失败不阻止其余 appender 释放。
+    ///     幂等释放 provider 并转发给所有实现 <see cref="IDisposable"/> 的 appender。
+    ///     单个 appender 释放失败不阻止其余 appender 释放；释放后已有记录器静默忽略新日志。
     /// </summary>
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         foreach (var appender in _appenders)
         {
             if (appender is IDisposable disposable)
@@ -71,9 +82,12 @@ public sealed class AppenderLoggerProvider : ILoggerProvider
         _loggers.Clear();
     }
 
-    /// <summary>向全部 appender 追加一个条目；单个 appender 异常不阻断其余输出。</summary>
+    /// <summary>向全部 appender 追加一个条目；已释放时静默返回，单个 appender 异常不阻断其余输出。</summary>
     private void Append(LogEntry entry)
     {
+        if (IsDisposed)
+            return;
+
         foreach (var appender in _appenders)
         {
             try
@@ -100,11 +114,11 @@ public sealed class AppenderLoggerProvider : ILoggerProvider
 
         /// <inheritdoc />
         public bool IsEnabled(LogLevel logLevel) =>
-            logLevel != LogLevel.None;
+            logLevel != LogLevel.None && !_provider.IsDisposed;
 
         /// <summary>
         ///     把一次标准日志调用转换为 <see cref="LogEntry"/> 并推入 appender 管线。
-        ///     结构化状态为 MEL 的键值列表时转换为属性字典。
+        ///     仅当结构化状态包含业务属性时按需分配属性字典。
         /// </summary>
         public void Log<TState>(
             LogLevel logLevel,
@@ -128,20 +142,44 @@ public sealed class AppenderLoggerProvider : ILoggerProvider
                 properties));
         }
 
-        /// <summary>识别标准结构化状态（键值对列表）并提取为属性字典；其余状态返回 null。</summary>
+        /// <summary>
+        ///     识别标准结构化状态（键值对列表）并按需提取为属性字典；
+        ///     仅包含 <c>{OriginalFormat}</c> 或非键值对状态时直接返回 <see langword="null" />，避免分配空字典。
+        /// </summary>
         private static Dictionary<string, object?>? ExtractProperties<TState>(TState state)
         {
+            if (state is IReadOnlyList<KeyValuePair<string, object?>> list)
+            {
+                Dictionary<string, object?>? dictionary = null;
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var pair = list[i];
+                    // 标准状态列表中的 OriginalFormat 是消息模板，不作为业务属性输出。
+                    if (string.Equals(pair.Key, "{OriginalFormat}", StringComparison.Ordinal))
+                        continue;
+
+                    dictionary ??= new Dictionary<string, object?>(StringComparer.Ordinal);
+                    dictionary[pair.Key] = pair.Value;
+                }
+
+                return dictionary;
+            }
+
             if (state is not IEnumerable<KeyValuePair<string, object?>> pairs)
                 return null;
-            var dictionary = new Dictionary<string, object?>(StringComparer.Ordinal);
+
+            Dictionary<string, object?>? result = null;
             foreach (var pair in pairs)
             {
                 // 标准状态列表中的 OriginalFormat 是消息模板，不作为业务属性输出。
                 if (string.Equals(pair.Key, "{OriginalFormat}", StringComparison.Ordinal))
                     continue;
-                dictionary[pair.Key] = pair.Value;
+
+                result ??= new Dictionary<string, object?>(StringComparer.Ordinal);
+                result[pair.Key] = pair.Value;
             }
-            return dictionary;
+
+            return result;
         }
     }
 }

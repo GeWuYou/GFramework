@@ -61,7 +61,54 @@ const {
 const {buildContainsHintLines} = require("./containsSummary");
 const {createLocalizer} = require("./localization");
 
-const localizer = createLocalizer(vscode.env.language);
+let localizer = createLocalizer(vscode.env.language);
+
+/**
+ * Read current config text from the live VS Code document buffer when available,
+ * falling back to direct filesystem reads outside the host.
+ *
+ * @param {vscode.Uri} configUri Config file URI.
+ * @returns {Promise<string>} Current config text.
+ */
+async function readConfigText(configUri) {
+    if (vscode.workspace && typeof vscode.workspace.openTextDocument === "function") {
+        const document = await vscode.workspace.openTextDocument(configUri);
+        return document.getText();
+    }
+
+    return fs.promises.readFile(configUri.fsPath, "utf8");
+}
+
+/**
+ * Replace a config document's contents through VS Code's WorkspaceEdit API so
+ * open editor buffers, dirty state, and undo history stay coherent, then save.
+ *
+ * @param {vscode.Uri} configUri Config file URI.
+ * @param {string} nextText Updated YAML text.
+ * @returns {Promise<vscode.TextDocument>} Saved text document.
+ */
+async function applyDocumentTextEdit(configUri, nextText) {
+    const document = await vscode.workspace.openTextDocument(configUri);
+    const originalText = document.getText();
+    if (nextText !== originalText) {
+        const edit = new vscode.WorkspaceEdit();
+        const fullRange = new vscode.Range(
+            document.positionAt(0),
+            document.positionAt(originalText.length));
+        edit.replace(configUri, fullRange, nextText);
+        const applied = await vscode.workspace.applyEdit(edit);
+        if (!applied) {
+            throw new Error(localizer.t("message.workspaceEditRejected"));
+        }
+    }
+
+    const saved = await document.save();
+    if (!saved) {
+        throw new Error(localizer.t("message.documentSaveFailed"));
+    }
+
+    return document;
+}
 
 /**
  * Activate the GFramework config extension.
@@ -400,10 +447,17 @@ async function openFormPreview(item, diagnostics) {
         return;
     }
 
-    let latestYamlText = await fs.promises.readFile(configUri.fsPath, "utf8");
+    let latestYamlText = await readConfigText(configUri);
     const parsedYaml = parseTopLevelYaml(latestYamlText);
     const commentLookup = extractYamlComments(latestYamlText);
     const schemaInfo = await loadSchemaInfoForConfig(configUri, workspaceRoot);
+    if (schemaInfo.parseError) {
+        void vscode.window.showErrorMessage(localizer.t("message.schemaParseError", {
+            schemaPath: schemaInfo.schemaPath,
+            error: schemaInfo.parseError
+        }));
+    }
+
     const canInitializeFromSchema = schemaInfo.exists && latestYamlText.trim().length === 0;
 
     const panel = vscode.window.createWebviewPanel(
@@ -423,18 +477,22 @@ async function openFormPreview(item, diagnostics) {
 
     panel.webview.onDidReceiveMessage(async (message) => {
         if (message.type === "save") {
-            latestYamlText = await fs.promises.readFile(configUri.fsPath, "utf8");
-            const updatedYaml = applyFormUpdates(latestYamlText, {
-                scalars: message.scalars || {},
-                arrays: parseArrayFieldPayload(message.arrays || {}),
-                objectArrays: message.objectArrays || {},
-                comments: message.comments || {}
-            });
-            await fs.promises.writeFile(configUri.fsPath, updatedYaml, "utf8");
-            const document = await vscode.workspace.openTextDocument(configUri);
-            await document.save();
-            await validateConfigFile(configUri, diagnostics);
-            void vscode.window.showInformationMessage(localizer.t("message.formSaved"));
+            try {
+                latestYamlText = await readConfigText(configUri);
+                const updatedYaml = applyFormUpdates(latestYamlText, {
+                    scalars: message.scalars || {},
+                    arrays: parseArrayFieldPayload(message.arrays || {}),
+                    objectArrays: message.objectArrays || {},
+                    comments: message.comments || {}
+                });
+                await applyDocumentTextEdit(configUri, updatedYaml);
+                latestYamlText = updatedYaml;
+                await validateConfigFile(configUri, diagnostics);
+                void vscode.window.showInformationMessage(localizer.t("message.formSaved"));
+            } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                void vscode.window.showErrorMessage(localizer.t("message.formSaveFailed", {error: detail}));
+            }
             return;
         }
 
@@ -444,6 +502,14 @@ async function openFormPreview(item, diagnostics) {
         }
 
         if (message.type === "initializeFromSchema") {
+            if (schemaInfo.parseError) {
+                void vscode.window.showErrorMessage(localizer.t("message.schemaParseError", {
+                    schemaPath: schemaInfo.schemaPath,
+                    error: schemaInfo.parseError
+                }));
+                return;
+            }
+
             if (!schemaInfo.exists) {
                 void vscode.window.showWarningMessage(localizer.t("message.schemaNotFound"));
                 return;
@@ -461,21 +527,24 @@ async function openFormPreview(item, diagnostics) {
                 return;
             }
 
-            const sampleYaml = createSampleConfigYaml(schemaInfo);
-            await fs.promises.writeFile(configUri.fsPath, sampleYaml, "utf8");
-            const document = await vscode.workspace.openTextDocument(configUri);
-            await document.save();
-            latestYamlText = sampleYaml;
-            await validateConfigFile(configUri, diagnostics);
-            panel.webview.html = renderFormHtml(
-                path.basename(configUri.fsPath),
-                schemaInfo,
-                parseTopLevelYaml(latestYamlText),
-                {
-                    commentLookup: extractYamlComments(latestYamlText),
-                    canInitializeFromSchema: false
-                });
-            void vscode.window.showInformationMessage(localizer.t("message.formInitialized"));
+            try {
+                const sampleYaml = createSampleConfigYaml(schemaInfo);
+                await applyDocumentTextEdit(configUri, sampleYaml);
+                latestYamlText = sampleYaml;
+                await validateConfigFile(configUri, diagnostics);
+                panel.webview.html = renderFormHtml(
+                    path.basename(configUri.fsPath),
+                    schemaInfo,
+                    parseTopLevelYaml(latestYamlText),
+                    {
+                        commentLookup: extractYamlComments(latestYamlText),
+                        canInitializeFromSchema: false
+                    });
+                void vscode.window.showInformationMessage(localizer.t("message.formInitialized"));
+            } catch (error) {
+                const detail = error instanceof Error ? error.message : String(error);
+                void vscode.window.showErrorMessage(localizer.t("message.formSaveFailed", {error: detail}));
+            }
             return;
         }
 
@@ -537,10 +606,22 @@ async function validateConfigFile(configUri, diagnostics) {
         return;
     }
 
-    const yamlText = await fs.promises.readFile(configUri.fsPath, "utf8");
+    const yamlText = await readConfigText(configUri);
     const parsedYaml = parseTopLevelYaml(yamlText);
     const schemaInfo = await loadSchemaInfoForConfig(configUri, workspaceRoot);
     const fileDiagnostics = [];
+
+    if (schemaInfo.parseError) {
+        fileDiagnostics.push(new vscode.Diagnostic(
+            new vscode.Range(0, 0, 0, 1),
+            localizer.t("diagnostic.schemaParseError", {
+                schemaPath: schemaInfo.schemaPath,
+                error: schemaInfo.parseError
+            }),
+            vscode.DiagnosticSeverity.Error));
+        diagnostics.set(configUri, fileDiagnostics);
+        return;
+    }
 
     if (!schemaInfo.exists) {
         fileDiagnostics.push(new vscode.Diagnostic(
@@ -609,6 +690,14 @@ async function openBatchEdit(item, diagnostics, provider) {
     }
 
     const schemaInfo = await loadSchemaInfoForConfig(selectedFiles[0].fileUri, workspaceRoot);
+    if (schemaInfo.parseError) {
+        void vscode.window.showErrorMessage(localizer.t("message.schemaParseError", {
+            schemaPath: schemaInfo.schemaPath,
+            error: schemaInfo.parseError
+        }));
+        return;
+    }
+
     if (!schemaInfo.exists) {
         void vscode.window.showWarningMessage(localizer.t("message.batchEditNeedsSchema"));
         return;
@@ -728,6 +817,7 @@ async function loadSchemaInfoForConfig(configUri, workspaceRoot) {
     if (!schemaUri || !fs.existsSync(schemaUri.fsPath)) {
         return {
             exists: false,
+            parseError: undefined,
             schemaPath,
             required: [],
             properties: {}
@@ -740,14 +830,17 @@ async function loadSchemaInfoForConfig(configUri, workspaceRoot) {
 
         return {
             exists: true,
+            parseError: undefined,
             schemaPath,
             type: parsed.type,
             required: parsed.required,
             properties: parsed.properties
         };
     } catch (error) {
+        const parseError = error instanceof Error ? error.message : String(error);
         return {
             exists: false,
+            parseError,
             schemaPath,
             required: [],
             properties: {}
@@ -759,7 +852,7 @@ async function loadSchemaInfoForConfig(configUri, workspaceRoot) {
  * Render the form-preview webview HTML.
  *
  * @param {string} fileName File name.
- * @param {{exists: boolean, schemaPath: string, required: string[], properties: Record<string, unknown>, type?: string}} schemaInfo Schema info.
+ * @param {{exists: boolean, parseError?: string, schemaPath: string, required: string[], properties: Record<string, unknown>, type?: string}} schemaInfo Schema info.
  * @param {unknown} parsedYaml Parsed YAML data.
  * @param {{commentLookup?: Record<string, string>, canInitializeFromSchema?: boolean} | undefined} options Render options.
  * @returns {string} HTML string.
@@ -785,9 +878,20 @@ function renderFormHtml(fileName, schemaInfo, parsedYaml, options) {
         `)
         .join("\n");
 
-    const schemaStatus = schemaInfo.exists
-        ? escapeHtml(localizer.t("webview.meta.schema", {schemaPath: schemaInfo.schemaPath}))
-        : escapeHtml(localizer.t("webview.meta.schemaMissing", {schemaPath: schemaInfo.schemaPath}));
+    const schemaStatus = schemaInfo.parseError
+        ? escapeHtml(localizer.t("webview.meta.schemaParseError", {schemaPath: schemaInfo.schemaPath}))
+        : schemaInfo.exists
+            ? escapeHtml(localizer.t("webview.meta.schema", {schemaPath: schemaInfo.schemaPath}))
+            : escapeHtml(localizer.t("webview.meta.schemaMissing", {schemaPath: schemaInfo.schemaPath}));
+
+    const schemaErrorBanner = schemaInfo.parseError
+        ? `
+            <div class="error-banner" role="alert">
+                <strong>${escapeHtml(localizer.t("webview.error.schemaParseTitle"))}</strong>
+                <div>${escapeHtml(schemaInfo.parseError)}</div>
+            </div>
+        `
+        : "";
 
     const editableContent = renderedFields;
     const unsupportedSection = unsupportedFields.length > 0
@@ -795,7 +899,9 @@ function renderFormHtml(fileName, schemaInfo, parsedYaml, options) {
         : "";
     const emptyState = editableContent.length > 0
         ? `${editableContent}${unsupportedSection}`
-        : `<p>${escapeHtml(localizer.t("webview.emptyState"))}</p>`;
+        : schemaInfo.parseError
+            ? ""
+            : `<p>${escapeHtml(localizer.t("webview.emptyState"))}</p>`;
 
     return `<!DOCTYPE html>
 <html lang="${escapeHtml(localizer.languageTag)}">
@@ -834,6 +940,14 @@ function renderFormHtml(fileName, schemaInfo, parsedYaml, options) {
             border: 1px solid var(--vscode-panel-border, transparent);
             border-radius: 6px;
             background: color-mix(in srgb, var(--vscode-editor-background) 92%, var(--vscode-panel-border, transparent));
+        }
+        .error-banner {
+            margin-bottom: 16px;
+            padding: 10px 12px;
+            border: 1px solid var(--vscode-inputValidation-errorBorder, #f14c4c);
+            border-radius: 6px;
+            background: var(--vscode-inputValidation-errorBackground, rgba(241, 76, 76, 0.12));
+            color: var(--vscode-errorForeground, inherit);
         }
         .field {
             display: block;
@@ -981,6 +1095,7 @@ function renderFormHtml(fileName, schemaInfo, parsedYaml, options) {
         <div>${escapeHtml(localizer.t("webview.meta.file", {fileName}))}</div>
         <div>${schemaStatus}</div>
     </div>
+    ${schemaErrorBanner}
     <div id="fields">${emptyState}</div>
     <script>
         const vscode = acquireVsCodeApi();
@@ -2210,10 +2325,29 @@ function parseArrayFieldPayload(arrays) {
     return parsed;
 }
 
+/**
+ * Swap the active VS Code API shim during automated unit tests.
+ *
+ * @param {typeof vscode} nextVscode Replacement VS Code API object.
+ * @returns {typeof vscode} Previous VS Code API object.
+ */
+function setVscodeForTest(nextVscode) {
+    const previous = vscode;
+    vscode = nextVscode;
+    localizer = createLocalizer(vscode.env && vscode.env.language);
+    return previous;
+}
+
 module.exports = {
     activate,
     deactivate,
     __test: {
-        buildFormModel
+        applyDocumentTextEdit,
+        buildFormModel,
+        loadSchemaInfoForConfig,
+        openFormPreview,
+        renderFormHtml,
+        setVscodeForTest,
+        validateConfigFile
     }
 };

@@ -460,7 +460,7 @@ public partial class GodotSplashOverlay : CanvasLayer
         }
 
         if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape } ||
-            (@event.IsActionPressed("ui_cancel") && !@event.IsEcho()))
+            (@event.IsActionPressed(CachedNames.UiCancel) && !@event.IsEcho()))
         {
             _controller.RequestSkip(SplashSkipMode.SkipAll);
             return;
@@ -537,8 +537,8 @@ public partial class GodotSplashOverlay : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         hintMargin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        hintMargin.AddThemeConstantOverride("margin_right", 28);
-        hintMargin.AddThemeConstantOverride("margin_bottom", 22);
+        hintMargin.AddThemeConstantOverride(CachedNames.MarginRight, 28);
+        hintMargin.AddThemeConstantOverride(CachedNames.MarginBottom, 22);
         AddChild(hintMargin);
 
         _skipHintLabel = new Label
@@ -552,7 +552,22 @@ public partial class GodotSplashOverlay : CanvasLayer
             Visible = false,
             Modulate = new Color(0.82f, 0.86f, 0.92f, 0f),
         };
-        _skipHintLabel.AddThemeFontSizeOverride("font_size", 13);
+        _skipHintLabel.AddThemeFontSizeOverride(CachedNames.FontSize, 13);
         hintMargin.AddChild(_skipHintLabel);
+    }
+
+    private static class CachedNames
+    {
+        /// <summary>取消/跳过动作名。</summary>
+        public static readonly StringName UiCancel = new("ui_cancel");
+
+        /// <summary>右侧边距主题常量名。</summary>
+        public static readonly StringName MarginRight = new("margin_right");
+
+        /// <summary>底部边距主题常量名。</summary>
+        public static readonly StringName MarginBottom = new("margin_bottom");
+
+        /// <summary>字体大小主题覆写名。</summary>
+        public static readonly StringName FontSize = new("font_size");
     }
 }

@@ -353,6 +353,125 @@ public sealed class SteamPeerTransportHardeningTests
         });
     }
 
+    /// <summary>
+    ///     验证断连前冲刷报文期间即使消息回调抛出异常，主机与客机仍会发出断连事件而不吞掉断连状态转换。
+    /// </summary>
+    [Test]
+    public void Disconnect_ShouldStillEmitDisconnectEventsWhenPreDisconnectDrainThrows()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var hostBackend = new MinimalSocketsBackend();
+        using var host = new SteamPeerTransport<string>(codec, hostBackend);
+
+        var hostPeerDisconnected = new List<int>();
+        var hostDisconnected = new List<TransportDisconnectedEventArgs>();
+        host.PeerDisconnected += (_, e) => hostPeerDisconnected.Add(e.PeerId);
+        host.Disconnected += (_, e) => hostDisconnected.Add(e);
+        host.MessageReceived += (_, _) => throw new InvalidOperationException("host_drain_boom");
+
+        Assert.That(host.StartHost(76561198000000931UL, maxClients: 2), Is.True);
+        hostBackend.Events.Enqueue(new SteamSocketEvent(10u, 1u, 76561198000000932UL, SteamConnectionState.None, SteamConnectionState.Connecting));
+        hostBackend.Events.Enqueue(new SteamSocketEvent(10u, 1u, 76561198000000932UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        host.Poll();
+
+        hostBackend.EnqueueInbound(10u, Encoding.UTF8.GetBytes("final-host-pkt"));
+        hostBackend.Events.Enqueue(new SteamSocketEvent(10u, 1u, 76561198000000932UL, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+        Assert.Throws<InvalidOperationException>(() => host.Poll());
+
+        var clientBackend = new MinimalSocketsBackend();
+        using var client = new SteamPeerTransport<string>(codec, clientBackend);
+        var clientDisconnected = new List<TransportDisconnectedEventArgs>();
+        client.Disconnected += (_, e) => clientDisconnected.Add(e);
+        client.MessageReceived += (_, _) => throw new InvalidOperationException("client_drain_boom");
+
+        Assert.That(client.JoinHost(76561198000000931UL), Is.True);
+        clientBackend.Events.Enqueue(new SteamSocketEvent(2u, 0u, 76561198000000931UL, SteamConnectionState.Connecting, SteamConnectionState.Connected));
+        client.Poll();
+
+        clientBackend.EnqueueInbound(2u, Encoding.UTF8.GetBytes("final-client-pkt"));
+        clientBackend.Events.Enqueue(new SteamSocketEvent(2u, 0u, 76561198000000931UL, SteamConnectionState.Connected, SteamConnectionState.ClosedByPeer));
+        Assert.Throws<InvalidOperationException>(() => client.Poll());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostPeerDisconnected, Is.EqualTo((int[])[2]));
+            Assert.That(hostDisconnected, Has.Count.EqualTo(1));
+            Assert.That(hostDisconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.PeerDisconnected));
+            Assert.That(clientDisconnected, Has.Count.EqualTo(1));
+            Assert.That(clientDisconnected[0].Reason, Is.EqualTo(PeerDisconnectReason.HostDisconnected));
+        });
+    }
+
+    /// <summary>
+    ///     验证客机建连超时累加忽略 <see cref="double.NaN" />、正负无穷与非正步长，不会被异常帧增量污染而误判超时。
+    /// </summary>
+    [Test]
+    public void Poll_ShouldIgnoreNonFiniteConnectTimeoutDeltas()
+    {
+        var codec = new DelegatePacketCodec<string>(
+            static value => Encoding.UTF8.GetBytes(value),
+            DecodeUtf8);
+        var backend = new MinimalSocketsBackend();
+        using var client = new SteamPeerTransport<string>(
+            codec,
+            backend,
+            new SteamPeerTransportOptions { ConnectTimeoutSeconds = 2.0 });
+
+        var disconnects = new List<PeerDisconnectReason>();
+        client.Disconnected += (_, e) => disconnects.Add(e.Reason);
+
+        Assert.That(client.JoinHost(76561198000000941UL), Is.True);
+        client.Poll(double.NaN);
+        client.Poll(double.PositiveInfinity);
+        client.Poll(double.NegativeInfinity);
+        client.Poll(-5.0);
+        client.Poll(1.5);
+        Assert.That(disconnects, Is.Empty);
+        Assert.That(client.IsActive, Is.True);
+
+        client.Poll(0.6);
+        Assert.Multiple(() =>
+        {
+            Assert.That(disconnects, Is.EqualTo((PeerDisconnectReason[])[PeerDisconnectReason.ConnectTimeout]));
+            Assert.That(client.IsActive, Is.False);
+        });
+    }
+
+    /// <summary>
+    ///     验证取消大厅操作后的延迟主线程退房必须校验所有权代次，防止误退并发重新加入的同一大厅。
+    /// </summary>
+    [Test]
+    public void LobbyOwnershipCoordinator_ShouldVerifyGenerationBeforeLeavingCanceledLobby()
+    {
+        var coordinator = new SteamworksPlatform.LobbyOwnershipCoordinator();
+        var op1 = SteamworksPlatform.LobbyOwnershipCoordinator.BeginOperation();
+        Assert.That(coordinator.TryCommitOperation(op1, 9100UL, out _), Is.True);
+        var canceledLobby = coordinator.CancelOperation(op1, out var cancelGeneration);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(canceledLobby, Is.EqualTo(9100UL));
+            Assert.That(coordinator.IsAtGeneration(cancelGeneration), Is.True);
+            Assert.That(coordinator.ShouldLeaveCanceledLobby(9100UL, cancelGeneration), Is.True);
+        });
+
+        // 并发新会话重新加入同一大厅 9100 后，旧取消代次不得再触发退房或清空 Rich Presence。
+        var op2 = SteamworksPlatform.LobbyOwnershipCoordinator.BeginOperation();
+        Assert.That(coordinator.TryCommitOperation(op2, 9100UL, out _), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(coordinator.IsAtGeneration(cancelGeneration), Is.False);
+            Assert.That(coordinator.ShouldLeaveCanceledLobby(9100UL, cancelGeneration), Is.False);
+        });
+
+        // 若新会话切换到了不同大厅 9200，则离开旧大厅 9100 是安全的。
+        var op3 = SteamworksPlatform.LobbyOwnershipCoordinator.BeginOperation();
+        Assert.That(coordinator.TryCommitOperation(op3, 9200UL, out _), Is.True);
+        Assert.That(coordinator.ShouldLeaveCanceledLobby(9100UL, cancelGeneration), Is.True);
+    }
+
     private sealed class MinimalSocketsBackend : ISteamSocketsBackend
     {
         /// <summary>获取待排空的模拟套接字事件队列。</summary>

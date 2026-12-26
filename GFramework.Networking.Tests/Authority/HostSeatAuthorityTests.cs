@@ -295,4 +295,46 @@ public sealed class HostSeatAuthorityTests
         Assert.That(authority.DetachRemotePeer(40, out _, voluntaryLeave: true), Is.True);
         Assert.That(authority.TryAttachRemotePeerToSeat(50, targetSeat: 2), Is.True);
     }
+
+    /// <summary>
+    ///     验证 <see cref="IHostSeatAuthority.RevokeReconnectToken" /> 可显式吊销指定席位重连令牌、
+    ///     阻止旧令牌重连并释放对局中离线席位供普通接入，且对主机席位与不存在令牌具备幂等保护。
+    /// </summary>
+    [Test]
+    public void RevokeReconnectToken_ShouldInvalidateTokenAndAllowSeatReattachment()
+    {
+        var authority = new HostSeatAuthority(
+            new HostSeatAuthorityOptions
+            {
+                MaxSeats = 3,
+                MaxSupportedSeats = 3,
+                ReconnectTokenFactory = seat => string.Create(CultureInfo.InvariantCulture, $"revoke-tok-{seat}"),
+            });
+
+        Assert.That(authority.TryAttachRemotePeer(10, out var seat2), Is.True);
+        Assert.That(seat2, Is.EqualTo(2));
+        authority.BeginMatch(activeSeatCount: 3);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(authority.RevokeReconnectToken(0), Is.False);
+            Assert.That(authority.RevokeReconnectToken(NetworkingConstants.HostSeat), Is.False);
+            Assert.That(authority.RevokeReconnectToken(3), Is.False);
+        });
+
+        Assert.That(authority.DetachRemotePeer(10, out _, voluntaryLeave: false), Is.True);
+        Assert.That(authority.TryAttachRemotePeerToSeat(20, targetSeat: 2), Is.False);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(authority.RevokeReconnectToken(2), Is.True);
+            Assert.That(authority.RevokeReconnectToken(2), Is.False);
+            Assert.That(authority.GetReconnectToken(2), Is.Null);
+            Assert.That(
+                authority.TryReconnectRemotePeer(20, "revoke-tok-2", matchEnded: false, out _, out var reason),
+                Is.False);
+            Assert.That(reason, Is.EqualTo(SeatReconnectRejectReason.InvalidToken));
+            Assert.That(authority.TryAttachRemotePeerToSeat(20, targetSeat: 2), Is.True);
+        });
+    }
 }

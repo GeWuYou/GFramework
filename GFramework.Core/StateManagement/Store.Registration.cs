@@ -128,6 +128,27 @@ public sealed partial class Store<TState>
     }
 
     /// <summary>
+    ///     注册一个在状态提交并释放 Store 锁之后执行的分发观察者。
+    ///     观察者只在 dispatch 管线成功提交后按提交顺序触发，不会在 reducer 或中间件执行中途运行。
+    /// </summary>
+    /// <param name="observer">接收已提交分发记录的回调。</param>
+    /// <returns>用于注销当前分发观察者的句柄。</returns>
+    /// <exception cref="ArgumentNullException">当 <paramref name="observer" /> 为 <see langword="null" /> 时抛出。</exception>
+    internal IDisposable RegisterPostCommitDispatchObserver(Action<StoreDispatchRecord<TState>> observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+
+        var registration = new DispatchObserverRegistration(observer);
+
+        lock (_lock)
+        {
+            _dispatchObservers.Add(registration);
+        }
+
+        return new Subscription(() => UnRegisterDispatchObserver(registration));
+    }
+
+    /// <summary>
     ///     获取或创建一个带缓存的局部状态选择视图。
     ///     对于会被频繁读取的 Model 只读属性，推荐使用该方法复用同一个选择实例。
     /// </summary>
@@ -202,6 +223,18 @@ public sealed partial class Store<TState>
         lock (_lock)
         {
             _middlewares.Remove(registration);
+        }
+    }
+
+    /// <summary>
+    ///     注销一个提交后分发观察者注册条目。
+    /// </summary>
+    /// <param name="registration">要移除的观察者注册条目。</param>
+    private void UnRegisterDispatchObserver(DispatchObserverRegistration registration)
+    {
+        lock (_lock)
+        {
+            _dispatchObservers.Remove(registration);
         }
     }
 

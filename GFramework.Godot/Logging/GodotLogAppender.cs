@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using GFramework.Core.Abstractions.Logging;
 using Godot;
 using Microsoft.Extensions.Logging;
@@ -23,6 +24,8 @@ namespace GFramework.Godot.Logging;
 /// </remarks>
 public sealed class GodotLogAppender : ILogAppender
 {
+    private static readonly char[] BbCodeBracketChars = ['[', ']'];
+
     private static readonly IReadOnlyDictionary<string, object?> EmptyProperties =
         new Dictionary<string, object?>(StringComparer.Ordinal);
 
@@ -155,6 +158,58 @@ public sealed class GodotLogAppender : ILogAppender
         return Render(entry, _optionsProvider());
     }
 
+    /// <summary>
+    ///     Escapes BBCode square brackets so untrusted log content cannot inject or corrupt Godot rich-text tags.
+    /// </summary>
+    /// <param name="text">The raw text to escape for <see cref="GD.PrintRich(string)" />.</param>
+    /// <returns>
+    ///     The escaped string with <c>[</c> replaced by <c>[lb]</c> and <c>]</c> replaced by <c>[rb]</c>,
+    ///     or <see cref="string.Empty" /> when <paramref name="text" /> is <see langword="null" />.
+    /// </returns>
+    internal static string EscapeBbCode(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return string.Empty;
+        }
+
+        if (text.IndexOfAny(BbCodeBracketChars) < 0)
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length + 16);
+        for (var i = 0; i < text.Length; i++)
+        {
+            var ch = text[i];
+            if (ch == '[')
+            {
+                builder.Append("[lb]");
+            }
+            else if (ch == ']')
+            {
+                builder.Append("[rb]");
+            }
+            else
+            {
+                builder.Append(ch);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string StripBbCodeBrackets(string? text)
+    {
+        if (string.IsNullOrEmpty(text) || text.IndexOfAny(BbCodeBracketChars) < 0)
+        {
+            return text ?? string.Empty;
+        }
+
+        return text.Replace("[", string.Empty, StringComparison.Ordinal)
+            .Replace("]", string.Empty, StringComparison.Ordinal);
+    }
+
     private static Func<GodotLoggerOptions> CreateFixedOptionsProvider(GodotLoggerOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -163,16 +218,20 @@ public sealed class GodotLogAppender : ILogAppender
 
     private static string Render(LogEntry entry, GodotLoggerOptions options)
     {
-        var templateText = options.Mode == GodotLoggerMode.Debug
+        var isDebug = options.Mode == GodotLoggerMode.Debug;
+        var templateText = isDebug
             ? options.DebugOutputTemplate
             : options.ReleaseOutputTemplate;
+        var propertiesText = FormatProperties(GetEntryProperties(entry));
+        var color = options.GetColor(entry.Level);
         var context = new GodotLogRenderContext(
             entry.Timestamp,
             entry.Level,
             entry.LoggerName,
-            entry.Message,
-            options.GetColor(entry.Level),
-            FormatProperties(GetEntryProperties(entry)));
+            isDebug ? EscapeBbCode(entry.Message) : entry.Message,
+            isDebug ? StripBbCodeBrackets(color) : color,
+            isDebug ? EscapeBbCode(propertiesText) : propertiesText,
+            EscapeBbCode: isDebug);
 
         return GodotLogTemplate.Parse(templateText).Render(context);
     }

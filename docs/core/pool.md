@@ -18,7 +18,7 @@ Use keyed object pools when profiling shows measurable GC pressure or constructi
 | Tool | Best For | Threading Model |
 | --- | --- | --- |
 | `AbstractObjectPoolSystem<TKey, TObject>` | Keyed gameplay objects implementing `IPoolableObject` | Single owner thread (or externally synchronized by host) |
-| `StringBuilderPool` | Short-lived string formatting without repeated buffer allocations | Thread-safe (`ConcurrentBag<StringBuilder>`, max retained capacity `4096`) |
+| `StringBuilderPool` | Short-lived string formatting without repeated buffer allocations | Thread-safe (`ConcurrentBag<StringBuilder>`, max retained capacity `4096`, max retained count `64`) |
 | `ArrayPoolExtensions.GetScoped` | Temporary typed buffers (`ref struct ScopedArray<T>`) | Thread-safe via `ArrayPool<T>.Shared` |
 
 ## Setup
@@ -84,9 +84,14 @@ public static class PoolDemo
         PoolStatistics stats = pool.GetStatistics("arrow");
         Console.WriteLine($"Available: {stats.AvailableCount}, Active: {stats.ActiveCount}, Created: {stats.TotalCreated}");
 
-        // Scoped StringBuilder reuse (automatically cleared and returned on Dispose).
+        // Zero-allocation value-type scope for hot paths (do not copy or double-dispose RentScope).
+        using var hotSb = StringBuilderPool.RentScoped();
+        hotSb.Value.Append("Shot ").Append(arrow.Kind);
+        Console.WriteLine(hotSb.Value.ToString());
+
+        // Reference-type scope when an alias-safe disposable handle is needed across boundaries.
         using var sb = StringBuilderPool.GetScoped();
-        sb.Value.Append("Shot ").Append(arrow.Kind);
+        sb.Value.Append("Done ").Append(arrow.Kind);
         Console.WriteLine(sb.Value.ToString());
 
         pool.Destroy();
@@ -112,7 +117,7 @@ public static class PoolDemo
 | `Acquire(key)` / `Release(key, obj)` | `GFramework.Core.Abstractions.Pool` | Borrows or returns one instance for `key`. | Strictly one return per borrow with the original key. |
 | `Prewarm(key, count)` / `SetMaxCapacity(key, maxCapacity)` | `GFramework.Core.Abstractions.Pool` | Pre-allocates idle instances (`Create` -> `OnRelease` -> push) or sets max idle retention. | Base prewarming and capacity on measured construction cost. |
 | `GetStatistics(key)` / `GetPoolSize(key)` / `GetActiveCount(key)` | `GFramework.Core.Abstractions.Pool` | Reports `AvailableCount`, `ActiveCount`, `MaxCapacity`, `TotalCreated`, `TotalAcquired`, `TotalReleased`, `TotalDestroyed`. | Read on the owner thread. |
-| `StringBuilderPool` | `GFramework.Core.Pool` | `Rent(capacity)`, `Return(builder)`, and `GetScoped(capacity)` (`ScopedStringBuilder`). | Thread-safe pool; drops returned builders larger than `4096` chars; individual `StringBuilder` must not be accessed concurrently with `Dispose()`. |
+| `StringBuilderPool` | `GFramework.Core.Pool` | `Rent(capacity)`, `Return(builder)`, zero-allocation `RentScoped(capacity)` (`readonly struct RentScope`), and `GetScoped(capacity)` (`ScopedStringBuilder`). | Thread-safe pool; caps retained builders at `64` and drops buffers larger than `4096` chars. Never copy `RentScope` or dispose a copied value; use `GetScoped` if you need an alias-safe handle. |
 
 ## Pitfalls & Best Practices
 

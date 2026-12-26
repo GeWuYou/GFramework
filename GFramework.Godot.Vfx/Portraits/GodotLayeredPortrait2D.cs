@@ -211,12 +211,12 @@ public partial class GodotLayeredPortrait2D : Control
             var glintMaterial = materialKind == PortraitStageController.LayerMaterialKind.GlintAdditive
                 ? GodotVisualShaders.CreatePortraitGlintAdditiveMaterial()
                 : GodotVisualShaders.CreatePortraitGlintMaterial();
-            glintMaterial.SetShaderParameter("glint_strength", glint.Strength);
-            glintMaterial.SetShaderParameter("glint_phase", 0f);
-            glintMaterial.SetShaderParameter("glint_dark_boost", glint.DarkBoost);
-            glintMaterial.SetShaderParameter("glint_dir", new Vector2(glint.DirX, glint.DirY));
-            glintMaterial.SetShaderParameter("glint_sweep_start", glint.SweepStart);
-            glintMaterial.SetShaderParameter("glint_sweep_span", glint.SweepSpan);
+            glintMaterial.SetShaderParameter(CachedNames.GlintStrength, glint.Strength);
+            glintMaterial.SetShaderParameter(CachedNames.GlintPhase, 0f);
+            glintMaterial.SetShaderParameter(CachedNames.GlintDarkBoost, glint.DarkBoost);
+            glintMaterial.SetShaderParameter(CachedNames.GlintDir, new Vector2(glint.DirX, glint.DirY));
+            glintMaterial.SetShaderParameter(CachedNames.GlintSweepStart, glint.SweepStart);
+            glintMaterial.SetShaderParameter(CachedNames.GlintSweepSpan, glint.SweepSpan);
             polygonNode.Material = glintMaterial;
             return glintMaterial;
         }
@@ -349,15 +349,36 @@ public partial class GodotLayeredPortrait2D : Control
 
         if (useStaticPose)
         {
-            binding.GlintMaterial.SetShaderParameter("glint_strength", 0f);
-            binding.GlintMaterial.SetShaderParameter("glint_phase", 0f);
+            binding.GlintMaterial.SetShaderParameter(CachedNames.GlintStrength, 0f);
+            binding.GlintMaterial.SetShaderParameter(CachedNames.GlintPhase, 0f);
             return;
         }
 
         var glintPhase = (Phase * glint.PeriodMult) + glint.PhaseOffset;
         glintPhase -= Math.Floor(glintPhase);
-        binding.GlintMaterial.SetShaderParameter("glint_strength", glint.Strength);
-        binding.GlintMaterial.SetShaderParameter("glint_phase", (float)glintPhase);
+        binding.GlintMaterial.SetShaderParameter(CachedNames.GlintStrength, glint.Strength);
+        binding.GlintMaterial.SetShaderParameter(CachedNames.GlintPhase, (float)glintPhase);
+    }
+
+    private static class CachedNames
+    {
+        /// <summary>扫光强度着色器参数名。</summary>
+        public static readonly StringName GlintStrength = new("glint_strength");
+
+        /// <summary>扫光相位着色器参数名。</summary>
+        public static readonly StringName GlintPhase = new("glint_phase");
+
+        /// <summary>扫光暗部增益着色器参数名。</summary>
+        public static readonly StringName GlintDarkBoost = new("glint_dark_boost");
+
+        /// <summary>扫光方向着色器参数名。</summary>
+        public static readonly StringName GlintDir = new("glint_dir");
+
+        /// <summary>扫光起始偏移着色器参数名。</summary>
+        public static readonly StringName GlintSweepStart = new("glint_sweep_start");
+
+        /// <summary>扫光跨度着色器参数名。</summary>
+        public static readonly StringName GlintSweepSpan = new("glint_sweep_span");
     }
 
     private sealed class LayerBinding(
@@ -369,18 +390,25 @@ public partial class GodotLayeredPortrait2D : Control
         NumericsVector2[] scratchNormalized,
         Vector2[] scratchCanvas)
     {
+        /// <summary>获取图层原始配置规范。</summary>
         public PortraitLayerSpec Spec { get; } = spec;
 
+        /// <summary>获取用于网格形变求值的图层规范。</summary>
         public PortraitLayerSpec DeformSpec { get; } = deformSpec;
 
+        /// <summary>获取图层静止网格拓扑数据。</summary>
         public PortraitRestGrid RestGrid { get; } = restGrid;
 
+        /// <summary>获取绑定到场景树的 <see cref="Polygon2D" /> 节点。</summary>
         public Polygon2D PolygonNode { get; } = polygonNode;
 
+        /// <summary>获取可选的扫光着色器材质。</summary>
         public ShaderMaterial? GlintMaterial { get; } = glintMaterial;
 
+        /// <summary>获取复用的归一化形变顶点暂存缓冲区。</summary>
         public NumericsVector2[] ScratchNormalized { get; } = scratchNormalized;
 
+        /// <summary>获取复用的画布像素顶点暂存缓冲区。</summary>
         public Vector2[] ScratchCanvas { get; } = scratchCanvas;
     }
 }

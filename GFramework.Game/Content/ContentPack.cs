@@ -11,11 +11,38 @@ namespace GFramework.Game.Content;
 /// <summary>A discovered package with scoped file access; paths never grant script execution or host trust.</summary>
 public sealed class ContentPack
 {
+    /// <summary>
+    ///     标记发现阶段因内容包处于禁用状态而跳过指纹计算的占位值；
+    ///     该值永远不会通过加载期与代码模组宿主（<c>GameModHost</c>）的完整性校验。
+    /// </summary>
+    public const string DeferredFingerprint = "deferred";
+
     /// <summary>Creates a package descriptor, normally through discovery.</summary>
     /// <param name="rootPath">Physical package root.</param>
     /// <param name="manifest">Validated manifest.</param>
     /// <param name="fingerprint">Fingerprint of the package's file snapshot.</param>
     public ContentPack(string rootPath, ContentPackManifest manifest, string fingerprint)
+        : this(
+            rootPath,
+            manifest,
+            fingerprint,
+            isFingerprintComputed: true,
+            maxFullHashResourcePackBytes: ContentPackDiscoveryOptions.DefaultMaxFullHashResourcePackBytes)
+    {
+    }
+
+    /// <summary>Creates a package descriptor with explicit discovery fingerprint metadata.</summary>
+    /// <param name="rootPath">Physical package root.</param>
+    /// <param name="manifest">Validated manifest.</param>
+    /// <param name="fingerprint">Fingerprint of the package's file snapshot, or <see cref="DeferredFingerprint" /> when skipped.</param>
+    /// <param name="isFingerprintComputed">Whether file fingerprinting was actually computed during discovery.</param>
+    /// <param name="maxFullHashResourcePackBytes">Threshold used for full-byte hashing of opaque <c>.pck</c> archives.</param>
+    internal ContentPack(
+        string rootPath,
+        ContentPackManifest manifest,
+        string fingerprint,
+        bool isFingerprintComputed,
+        long maxFullHashResourcePackBytes)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
         ArgumentNullException.ThrowIfNull(manifest);
@@ -23,6 +50,8 @@ public sealed class ContentPack
         RootPath = Path.GetFullPath(rootPath);
         Manifest = manifest;
         Fingerprint = fingerprint;
+        IsFingerprintComputed = isFingerprintComputed;
+        MaxFullHashResourcePackBytes = maxFullHashResourcePackBytes;
     }
 
     /// <summary>Gets the physical package root, for host-specific loading only.</summary>
@@ -35,8 +64,18 @@ public sealed class ContentPack
     {
         get;
     }
-    /// <summary>Gets the exact discovered file fingerprint.</summary>
+    /// <summary>Gets the exact discovered file fingerprint, or <see cref="DeferredFingerprint" /> when hashing was skipped.</summary>
     public string Fingerprint
+    {
+        get;
+    }
+    /// <summary>Gets whether a file fingerprint was computed during discovery (always <see langword="false" /> for skipped disabled packs).</summary>
+    public bool IsFingerprintComputed
+    {
+        get;
+    }
+    /// <summary>Gets the opaque <c>.pck</c> full-hash byte threshold applied when computing <see cref="Fingerprint" />.</summary>
+    internal long MaxFullHashResourcePackBytes
     {
         get;
     }

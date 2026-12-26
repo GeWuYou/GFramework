@@ -319,6 +319,62 @@ public sealed class GameModHostTests
         Assert.That(error!.Diagnostic.Code, Is.EqualTo("PackageChanged"));
     }
 
+    /// <summary>A disabled code mod whose hashing was skipped during discovery cannot bypass GameModHost admission.</summary>
+    [Test]
+    public async Task DeferredFingerprintCodeMod_IsRejectedBeforeCodeLoads()
+    {
+        using var workspace = new ModWorkspace();
+        workspace.AddMod("alpha", "one");
+        var packages = await new ContentPackDiscovery(new ContentPackDiscoveryOptions
+        {
+            EnabledPackIds = ["base"],
+        }).DiscoverAsync([workspace.Root]).ConfigureAwait(false);
+        var plan = ContentPackResolver.Resolve(
+            packages,
+            new ContentPackProfile { EnabledPackages = ["alpha"], LoadOrder = ["alpha"] },
+            new ContentHostCompatibility { GameId = "test", CodeApiVersion = "1.0.0" });
+
+        var error = await Assert.ThrowsAsync<ContentLoadException>(() => GameModHost.PrepareAsync(plan, Options([])))
+            .ConfigureAwait(false);
+        Assert.That(error!.Diagnostic.Code, Is.EqualTo("PackageChanged"));
+    }
+
+    /// <summary>Oversized opaque PCK archives avoid full-byte hashing while preserving full TOCTOU verification on mod DLLs.</summary>
+    [Test]
+    public async Task LargeOpaquePck_PreservesFullDllToctouVerificationOnLoad()
+    {
+        using var workspace = new ModWorkspace();
+        workspace.AddMod("alpha", "one", resourcePacks: ["assets.pck"]);
+        var pckPath = Path.Combine(workspace.Root, "alpha", "assets.pck");
+        await File.WriteAllBytesAsync(pckPath, new byte[4096]).ConfigureAwait(false);
+
+        var packages = await new ContentPackDiscovery(new ContentPackDiscoveryOptions
+        {
+            MaxFullHashResourcePackBytes = 512,
+        }).DiscoverAsync([workspace.Root]).ConfigureAwait(false);
+        var plan = ContentPackResolver.Resolve(
+            packages,
+            new ContentPackProfile { EnabledPackages = ["alpha"], LoadOrder = ["alpha"] },
+            new ContentHostCompatibility { GameId = "test", CodeApiVersion = "1.0.0" });
+
+        var observed = new List<string>();
+        var host = await GameModHost.PrepareAsync(plan, Options(observed)).ConfigureAwait(false);
+        await using (host.ConfigureAwait(false))
+        {
+            await host.StartAsync().ConfigureAwait(false);
+            await host.StopAsync().ConfigureAwait(false);
+        }
+
+        Assert.That(observed, Does.Contain("alpha:start"));
+
+        // 篡改托管程序集 DLL 后，即使存在采样阈值，GameModHost 仍必须严格拦截 TOCTOU 变更。
+        await File.AppendAllTextAsync(Path.Combine(workspace.Root, "alpha", "FixtureMod.dll"), "tamper")
+            .ConfigureAwait(false);
+        var error = await Assert.ThrowsAsync<ContentLoadException>(() => GameModHost.PrepareAsync(plan, Options([])))
+            .ConfigureAwait(false);
+        Assert.That(error!.Diagnostic.Code, Is.EqualTo("PackageChanged"));
+    }
+
     /// <summary>Required adapter capabilities and exact public entrypoint types fail explicitly.</summary>
     [Test]
     public async Task MissingCapabilityAndEntrypoint_ArePackageLocalFailures()
@@ -397,7 +453,8 @@ public sealed class GameModHostTests
         /// <summary>Gets this test installation root, never a real player profile.</summary>
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "gframework-mod-tests-" + Guid.NewGuid().ToString("N"));
         /// <summary>Installs a fixture and its dependency closure as an ordinary discovered package.</summary>
-        public void AddMod(string id, string fixture, string entryType = "FixtureMod.BasicMod", string[]? capabilities = null)
+        public void AddMod(string id, string fixture, string entryType = "FixtureMod.BasicMod", string[]? capabilities = null,
+            string[]? resourcePacks = null)
         {
             var directory = Path.Combine(Root, id);
             Directory.CreateDirectory(directory);
@@ -409,7 +466,7 @@ public sealed class GameModHostTests
                 EntryType = entryType,
                 ApiVersions = new ContentVersionRange { MinimumInclusive = "1.0.0", MaximumExclusive = "2.0.0" },
                 RequiredCapabilities = capabilities ?? [],
-            });
+            }, resourcePacks);
         }
         /// <summary>Discovers fresh bytes and applies the requested player order with explicit code support.</summary>
         public async Task<ContentLoadPlan> ResolveAsync(params string[] enabled)
@@ -419,7 +476,7 @@ public sealed class GameModHostTests
                 new ContentPackProfile { EnabledPackages = enabled, LoadOrder = enabled },
                 new ContentHostCompatibility { GameId = "test", CodeApiVersion = "1.0.0" });
         }
-        private void WriteManifest(string id, ContentCodeEntrypoint? code)
+        private void WriteManifest(string id, ContentCodeEntrypoint? code, string[]? resourcePacks = null)
         {
             var directory = Path.Combine(Root, id);
             Directory.CreateDirectory(directory);
@@ -429,6 +486,7 @@ public sealed class GameModHostTests
                 Name = id,
                 GameId = "test",
                 Code = code,
+                ResourcePacks = resourcePacks ?? [],
             }, _manifestOptions));
         }
         /// <inheritdoc />

@@ -436,6 +436,7 @@ public sealed partial class SteamworksPlatform
         var shouldRestoreRichPresence = false;
         var ownedLateLobbyId = _lobbyOwnership.CancelOperation(
             operationToken,
+            out var cancelGeneration,
             () => shouldRestoreRichPresence = true);
         CancelCallResult(callResult);
 
@@ -452,13 +453,14 @@ public sealed partial class SteamworksPlatform
                 return;
             }
 
-            if (ownedLateLobbyId != 0)
+            // 校验会话代次：若取消入队后并发新会话重新加入了同一大厅，则禁止延迟退房误退新会话。
+            if (ownedLateLobbyId != 0 && _lobbyOwnership.ShouldLeaveCanceledLobby(ownedLateLobbyId, cancelGeneration))
             {
                 SteamMatchmaking.LeaveLobby(new CSteamID(ownedLateLobbyId));
             }
 
-            // 仅在仍无新活跃大厅时恢复 Rich Presence，防止延迟清理误清空并发加入的新大厅 connect 字段。
-            if (shouldRestoreRichPresence && ActiveLobbyId == 0)
+            // 仅在仍处于取消代次且无新活跃大厅时恢复 Rich Presence，防止延迟清理误清空新大厅 connect 字段。
+            if (shouldRestoreRichPresence && _lobbyOwnership.IsAtGeneration(cancelGeneration) && ActiveLobbyId == 0)
             {
                 RestoreRichPresenceWithoutLobby();
             }
@@ -573,7 +575,20 @@ public sealed partial class SteamworksPlatform
         /// <param name="token">待取消的操作令牌。</param>
         /// <param name="onReleased">确认释放当前活跃大厅时在互斥区内执行的可选回调。</param>
         /// <returns>仍归属本操作且需退出的大厅标识；若未提交或已被更新会话接管则返回 0。</returns>
-        internal ulong CancelOperation(LobbyOperationToken token, Action? onReleased = null)
+        internal ulong CancelOperation(LobbyOperationToken token, Action? onReleased = null) =>
+            CancelOperation(token, out _, onReleased);
+
+        /// <summary>
+        ///     标记操作已取消并输出取消生效时的会话代次，供延迟至主线程执行的退房清理校验所有权代次。
+        /// </summary>
+        /// <param name="token">待取消的操作令牌。</param>
+        /// <param name="cancelGeneration">输出取消操作完成时的单调会话代次。</param>
+        /// <param name="onReleased">确认释放当前活跃大厅时在互斥区内执行的可选回调。</param>
+        /// <returns>仍归属本操作且需退出的大厅标识；若未提交或已被更新会话接管则返回 0。</returns>
+        internal ulong CancelOperation(
+            LobbyOperationToken token,
+            out long cancelGeneration,
+            Action? onReleased = null)
         {
             lock (_syncRoot)
             {
@@ -587,11 +602,41 @@ public sealed partial class SteamworksPlatform
                 {
                     _activeLobbyId = 0;
                     _generation++;
+                    cancelGeneration = _generation;
                     onReleased?.Invoke();
                     return lobbyId;
                 }
 
+                cancelGeneration = _generation;
                 return 0;
+            }
+        }
+
+        /// <summary>
+        ///     检查延迟执行的主线程退房清理是否仍应离开 <paramref name="lobbyId" />：
+        ///     若取消后已有更新代次的并发会话重新加入同一大厅，则返回 <see langword="false" /> 以防误退新会话。
+        /// </summary>
+        /// <param name="lobbyId">待离开的大厅标识。</param>
+        /// <param name="cancelGeneration">取消操作生效时记录的会话代次。</param>
+        /// <returns>可安全离开该大厅返回 <see langword="true" />；已被更新代次重新接管同一大厅返回 <see langword="false" />。</returns>
+        internal bool ShouldLeaveCanceledLobby(ulong lobbyId, long cancelGeneration)
+        {
+            lock (_syncRoot)
+            {
+                return _activeLobbyId != lobbyId || _generation == cancelGeneration;
+            }
+        }
+
+        /// <summary>
+        ///     检查协调器当前是否仍停留在指定会话代次。
+        /// </summary>
+        /// <param name="generation">期望比对的会话代次。</param>
+        /// <returns>当前代次一致返回 <see langword="true" />。</returns>
+        internal bool IsAtGeneration(long generation)
+        {
+            lock (_syncRoot)
+            {
+                return _generation == generation;
             }
         }
 

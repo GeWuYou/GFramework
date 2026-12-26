@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 
 namespace GFramework.Gameplay.Grid;
 
@@ -16,13 +17,17 @@ namespace GFramework.Gameplay.Grid;
 /// </remarks>
 public sealed class UniformSpatialHashGrid<TItem>
 {
-    private readonly float _invCellSize;
+    private readonly double _invCellSize;
     private readonly int _bucketCount;
     private readonly int[] _bucketHeads;
     private readonly uint[] _bucketGen;
     private uint _generation = 1;
     private Entry[] _entries;
     private int _entryCount;
+    private int _minCellX = int.MaxValue;
+    private int _maxCellX = int.MinValue;
+    private int _minCellY = int.MaxValue;
+    private int _maxCellY = int.MinValue;
 
     private struct Entry
     {
@@ -51,7 +56,7 @@ public sealed class UniformSpatialHashGrid<TItem>
         ArgumentOutOfRangeException.ThrowIfLessThan(initialCapacity, 16);
 
         CellSize = cellSize;
-        _invCellSize = 1f / cellSize;
+        _invCellSize = 1.0 / cellSize;
         _bucketCount = bucketCount;
         _bucketHeads = new int[bucketCount];
         _bucketGen = new uint[bucketCount];
@@ -76,6 +81,10 @@ public sealed class UniformSpatialHashGrid<TItem>
         }
 
         _entryCount = 0;
+        _minCellX = int.MaxValue;
+        _maxCellX = int.MinValue;
+        _minCellY = int.MaxValue;
+        _maxCellY = int.MinValue;
         var nextGen = unchecked(_generation + 1);
         if (nextGen == 0)
         {
@@ -104,6 +113,26 @@ public sealed class UniformSpatialHashGrid<TItem>
 
         var cx = ToCell(x);
         var cy = ToCell(y);
+        if (cx < _minCellX)
+        {
+            _minCellX = cx;
+        }
+
+        if (cx > _maxCellX)
+        {
+            _maxCellX = cx;
+        }
+
+        if (cy < _minCellY)
+        {
+            _minCellY = cy;
+        }
+
+        if (cy > _maxCellY)
+        {
+            _maxCellY = cy;
+        }
+
         var bucket = HashCell(cx, cy);
         var head = _bucketGen[bucket] == _generation ? _bucketHeads[bucket] : -1;
         var index = _entryCount++;
@@ -139,18 +168,28 @@ public sealed class UniformSpatialHashGrid<TItem>
             return 0;
         }
 
-        var minCx = ToCell(centerX - radius);
-        var maxCx = ToCell(centerX + radius);
-        var minCy = ToCell(centerY - radius);
-        var maxCy = ToCell(centerY + radius);
-        var radiusSq = radius * radius;
-        var found = 0;
-
-        for (var cy = minCy; cy <= maxCy; cy++)
+        var query = new CellBounds(
+            ToCell((double)centerX - radius),
+            ToCell((double)centerX + radius),
+            ToCell((double)centerY - radius),
+            ToCell((double)centerY + radius));
+        if (!TryClampToOccupiedCells(query, out var clamped))
         {
-            for (var cx = minCx; cx <= maxCx; cx++)
+            return 0;
+        }
+
+        var radiusSq = (double)radius * radius;
+        if (ShouldUseLinearScan(clamped))
+        {
+            return ScanEntriesRadius(centerX, centerY, radiusSq, results);
+        }
+
+        var found = 0;
+        for (long cy = clamped.MinY; cy <= clamped.MaxY; cy++)
+        {
+            for (long cx = clamped.MinX; cx <= clamped.MaxX; cx++)
             {
-                found += CollectCellRadius(cx, cy, centerX, centerY, radiusSq, results);
+                found += CollectCellRadius((int)cx, (int)cy, centerX, centerY, radiusSq, results);
             }
         }
 
@@ -158,38 +197,125 @@ public sealed class UniformSpatialHashGrid<TItem>
     }
 
     /// <summary>查询落在轴对齐矩形 <c>[minX, maxX] × [minY, maxY]</c> 内的所有实体并写入 <paramref name="results" />。</summary>
-    /// <param name="minX">最小横坐标。</param>
-    /// <param name="minY">最小纵坐标。</param>
-    /// <param name="maxX">最大横坐标。</param>
-    /// <param name="maxY">最大纵坐标。</param>
+    /// <param name="minX">最小横坐标（必须为有限数）。</param>
+    /// <param name="minY">最小纵坐标（必须为有限数）。</param>
+    /// <param name="maxX">最大横坐标（必须为有限数）。</param>
+    /// <param name="maxY">最大纵坐标（必须为有限数）。</param>
     /// <param name="results">接收命中结果的调用方集合。</param>
-    /// <returns>本次查询追加的命中实体数。</returns>
+    /// <returns>本次查询追加的命中实体数；矩形倒置（<c>maxX &lt; minX</c> 或 <c>maxY &lt; minY</c>）时返回 <c>0</c>。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">任意边界坐标为非有限数（<see cref="float.NaN" /> 或无穷大）时抛出。</exception>
     public int QueryRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)
     {
         ArgumentNullException.ThrowIfNull(results);
+        ValidateFiniteBound(minX, nameof(minX));
+        ValidateFiniteBound(minY, nameof(minY));
+        ValidateFiniteBound(maxX, nameof(maxX));
+        ValidateFiniteBound(maxY, nameof(maxY));
+
         if (_entryCount == 0 || maxX < minX || maxY < minY)
         {
             return 0;
         }
 
-        var minCx = ToCell(minX);
-        var maxCx = ToCell(maxX);
-        var minCy = ToCell(minY);
-        var maxCy = ToCell(maxY);
-        var found = 0;
-
-        for (var cy = minCy; cy <= maxCy; cy++)
+        var query = new CellBounds(ToCell(minX), ToCell(maxX), ToCell(minY), ToCell(maxY));
+        if (!TryClampToOccupiedCells(query, out var clamped))
         {
-            for (var cx = minCx; cx <= maxCx; cx++)
+            return 0;
+        }
+
+        if (ShouldUseLinearScan(clamped))
+        {
+            return ScanEntriesRect(minX, minY, maxX, maxY, results);
+        }
+
+        var found = 0;
+        for (long cy = clamped.MinY; cy <= clamped.MaxY; cy++)
+        {
+            for (long cx = clamped.MinX; cx <= clamped.MaxX; cx++)
             {
-                found += CollectCellRect(cx, cy, minX, minY, maxX, maxY, results);
+                found += CollectCellRect((int)cx, (int)cy, minX, minY, maxX, maxY, results);
             }
         }
 
         return found;
     }
 
-    private int CollectCellRadius(int cx, int cy, float centerX, float centerY, float radiusSq, ICollection<TItem> results)
+    /// <summary>
+    ///     轴对齐单元格闭区间边界，用于在查询与占用包围盒裁剪之间传递范围。
+    /// </summary>
+    /// <param name="MinX">最小单元格横坐标。</param>
+    /// <param name="MaxX">最大单元格横坐标。</param>
+    /// <param name="MinY">最小单元格纵坐标。</param>
+    /// <param name="MaxY">最大单元格纵坐标。</param>
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct CellBounds(int MinX, int MaxX, int MinY, int MaxY);
+
+    private static void ValidateFiniteBound(float value, string paramName)
+    {
+        if (!float.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(paramName, value, "Query bounds must be finite.");
+        }
+    }
+
+    private bool TryClampToOccupiedCells(CellBounds query, out CellBounds clamped)
+    {
+        if (query.MinX > _maxCellX || query.MaxX < _minCellX || query.MinY > _maxCellY || query.MaxY < _minCellY)
+        {
+            clamped = default;
+            return false;
+        }
+
+        clamped = new CellBounds(
+            Math.Max(query.MinX, _minCellX),
+            Math.Min(query.MaxX, _maxCellX),
+            Math.Max(query.MinY, _minCellY),
+            Math.Min(query.MaxY, _maxCellY));
+        return true;
+    }
+
+    private bool ShouldUseLinearScan(CellBounds bounds)
+    {
+        var spanX = (long)bounds.MaxX - bounds.MinX + 1L;
+        var spanY = (long)bounds.MaxY - bounds.MinY + 1L;
+        return spanX > _entryCount || spanY > _entryCount || spanX * spanY > _entryCount;
+    }
+
+    private int ScanEntriesRadius(float centerX, float centerY, double radiusSq, ICollection<TItem> results)
+    {
+        var found = 0;
+        for (var i = 0; i < _entryCount; i++)
+        {
+            ref readonly var e = ref _entries[i];
+            var dx = (double)e.X - centerX;
+            var dy = (double)e.Y - centerY;
+            if ((dx * dx) + (dy * dy) <= radiusSq)
+            {
+                results.Add(e.Item);
+                found++;
+            }
+        }
+
+        return found;
+    }
+
+    private int ScanEntriesRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)
+    {
+        var found = 0;
+        for (var i = 0; i < _entryCount; i++)
+        {
+            ref readonly var e = ref _entries[i];
+            if (e.X >= minX && e.X <= maxX && e.Y >= minY && e.Y <= maxY)
+            {
+                results.Add(e.Item);
+                found++;
+            }
+        }
+
+        return found;
+    }
+
+    private int CollectCellRadius(int cx, int cy, float centerX, float centerY, double radiusSq, ICollection<TItem> results)
     {
         var bucket = HashCell(cx, cy);
         if (_bucketGen[bucket] != _generation)
@@ -206,8 +332,8 @@ public sealed class UniformSpatialHashGrid<TItem>
                 continue;
             }
 
-            var dx = e.X - centerX;
-            var dy = e.Y - centerY;
+            var dx = (double)e.X - centerX;
+            var dy = (double)e.Y - centerY;
             if ((dx * dx) + (dy * dy) <= radiusSq)
             {
                 results.Add(e.Item);
@@ -245,7 +371,21 @@ public sealed class UniformSpatialHashGrid<TItem>
         return found;
     }
 
-    private int ToCell(float coord) => (int)MathF.Floor(coord * _invCellSize);
+    private int ToCell(double coord)
+    {
+        var scaled = Math.Floor(coord * _invCellSize);
+        if (scaled <= int.MinValue)
+        {
+            return int.MinValue;
+        }
+
+        if (scaled >= int.MaxValue)
+        {
+            return int.MaxValue;
+        }
+
+        return (int)scaled;
+    }
 
     private int HashCell(int cx, int cy)
     {

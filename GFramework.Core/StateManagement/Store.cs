@@ -61,6 +61,11 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     private readonly List<MiddlewareRegistration> _middlewares = [];
 
     /// <summary>
+    ///     已注册的提交后分发观察者列表，用于在状态提交并释放分发锁之后发布桥接事件。
+    /// </summary>
+    private readonly List<DispatchObserverRegistration> _dispatchObservers = [];
+
+    /// <summary>
     ///     按 action 注册类型组织的 reducer 注册表。
     ///     默认使用精确类型匹配；启用多态匹配时，会在分发时按确定性的优先级扫描可赋值类型。
     /// </summary>
@@ -92,7 +97,7 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     ///     当前批处理中是否有待发送的最终状态通知。
     /// </summary>
     private bool _hasPendingBatchNotification;
-    private readonly Queue<(Action<TState>[] Listeners, TState State)> _pendingNotifications = new();
+    private readonly Queue<PendingNotification> _pendingNotifications = new();
     private bool _isDrainingNotifications;
 
     /// <summary>
@@ -226,6 +231,7 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
         ArgumentNullException.ThrowIfNull(action);
 
         var enteredDispatchScope = false;
+        var shouldDrainNotifications = false;
 
         lock (_dispatchGate)
         {
@@ -243,14 +249,7 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
                 // 不占用状态锁，让读取、订阅和注册操作只在需要访问共享状态时短暂阻塞。
                 ExecuteDispatchPipeline(context, middlewaresSnapshot, reducersSnapshot, stateComparerSnapshot);
 
-                var hasNotification = TryCommitDispatchResult(context, out var listenersSnapshot, out var notificationState);
-                if (hasNotification && listenersSnapshot.Length > 0)
-                {
-                    lock (_lock)
-                    {
-                        _pendingNotifications.Enqueue((listenersSnapshot, notificationState));
-                    }
-                }
+                shouldDrainNotifications = CommitDispatchAndEnqueueNotifications(context);
             }
             finally
             {
@@ -261,7 +260,10 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
             }
         }
 
-        DrainPendingNotifications();
+        if (shouldDrainNotifications)
+        {
+            DrainPendingNotifications();
+        }
     }
 
     /// <summary>
@@ -324,37 +326,78 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     {
         ArgumentNullException.ThrowIfNull(batchAction);
 
-        lock (_dispatchGate)
+        var shouldDrainNotifications = false;
+        Exception? batchException = null;
+
+        try
         {
-            lock (_lock)
-            {
-                if (_batchDepth == 0)
-                {
-                    _batchInitialState = _state;
-                }
-
-                _batchDepth++;
-            }
-
-            try
-            {
-                batchAction();
-            }
-            finally
+            lock (_dispatchGate)
             {
                 lock (_lock)
                 {
-                    var listenersSnapshot = CompleteBatchLocked(out var notificationState);
-                    if (listenersSnapshot.Length > 0)
+                    if (_batchDepth == 0)
                     {
-                        _pendingNotifications.Enqueue((listenersSnapshot, notificationState));
+                        _batchInitialState = _state;
+                    }
+
+                    _batchDepth++;
+                }
+
+                try
+                {
+                    batchAction();
+                }
+                catch (Exception ex)
+                {
+                    batchException = ex;
+                    throw;
+                }
+                finally
+                {
+                    lock (_lock)
+                    {
+                        var listenersSnapshot = CompleteBatchLocked(out var notificationState);
+                        if (listenersSnapshot.Length > 0)
+                        {
+                            _pendingNotifications.Enqueue(new PendingNotification
+                            {
+                                StateListeners = listenersSnapshot,
+                                State = notificationState,
+                            });
+                        }
+
+                        shouldDrainNotifications = _batchDepth == 0;
                     }
                 }
             }
         }
+        finally
+        {
+            // 在释放 _dispatchGate 之后按提交顺序排空已提交的通知与事件（即便批次后续步骤抛异常），
+            // 既避免监听器等待其他线程 Dispatch 时死锁，又防止先前已提交的状态变化滞留在队列中。
+            if (shouldDrainNotifications)
+            {
+                DrainPendingNotificationsAfterBatch(batchException);
+            }
+        }
+    }
 
-        // 在释放 _dispatchGate 之后按提交顺序排空通知，既避免监听器等待其他线程 Dispatch 时死锁，又保证跨线程通知单调有序。
-        DrainPendingNotifications();
+    private void DrainPendingNotificationsAfterBatch(Exception? batchException)
+    {
+        if (batchException is null)
+        {
+            DrainPendingNotifications();
+            return;
+        }
+
+        try
+        {
+            DrainPendingNotifications();
+        }
+        catch
+        {
+            // 优先向外传播触发批处理失败的原始异常。
+        }
     }
 
     private void DrainPendingNotifications()
@@ -373,7 +416,7 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
         {
             while (true)
             {
-                (Action<TState>[] Listeners, TState State) next;
+                PendingNotification next;
                 lock (_lock)
                 {
                     if (_pendingNotifications.Count == 0)
@@ -385,7 +428,14 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
                     next = _pendingNotifications.Dequeue();
                 }
 
-                NotifyListeners(next.Listeners, next.State);
+                if (next.DispatchObservers is { } dispatchObservers && next.DispatchRecord is { } dispatchRecord)
+                {
+                    NotifyDispatchObservers(dispatchObservers, dispatchRecord);
+                }
+                else if (next.StateListeners is { } stateListeners)
+                {
+                    NotifyListeners(stateListeners, next.State);
+                }
             }
         }
         catch

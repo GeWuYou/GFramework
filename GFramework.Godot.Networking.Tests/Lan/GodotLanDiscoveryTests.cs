@@ -120,6 +120,66 @@ public sealed class GodotLanDiscoveryTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotLanDiscovery{TBeacon}.TryEncode" /> 在合法信标下输出有效帧，
+    ///     并在空信标、编解码超限与总帧超限时返回 <see langword="false" /> 且不在轮询广播中抛出异常。
+    /// </summary>
+    [Test]
+    public void GodotLanDiscovery_TryEncodeAndBroadcastPoll_ShouldHandleEncodeFailuresWithoutThrowing()
+    {
+        var boundedCodec = new DelegatePacketCodec<TestBeacon>(
+            static beacon => Encoding.UTF8.GetBytes(
+                string.Create(CultureInfo.InvariantCulture, $"{beacon.Port}|{beacon.Players}|{beacon.Name}")),
+            TryDecodeTestBeacon,
+            maxPayloadBytes: 24);
+        var backend = new FakeUdpDiscoveryBackend();
+        var options = new LanDiscoveryOptions
+        {
+            ProtocolMagic = "LAN_SAFE",
+            MaxPacketBytes = 32,
+            BroadcastIntervalSeconds = 1.0,
+        };
+
+        var discovery = new GodotLanDiscovery<TestBeacon>(boundedCodec, options, backend);
+        var ok = discovery.TryEncode(new TestBeacon(7788, 1, "Ok"), out var validFrame, out var okError);
+        var nullResult = discovery.TryEncode(beacon: null, out var nullFrame, out var nullError);
+        var codecOverflow = discovery.TryEncode(new TestBeacon(7788, 1, new string('X', 30)), out var codecFrame, out var codecError);
+        var packetOverflow = discovery.TryEncode(new TestBeacon(7788, 1, new string('Y', 16)), out var packetFrame, out var packetError);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ok, Is.True);
+            Assert.That(validFrame, Is.Not.Null);
+            Assert.That(okError, Is.Null);
+            Assert.That(nullResult, Is.False);
+            Assert.That(nullFrame, Is.Null);
+            Assert.That(nullError, Is.EqualTo("beacon_null"));
+            Assert.That(codecOverflow, Is.False);
+            Assert.That(codecFrame, Is.Null);
+            Assert.That(codecError, Is.EqualTo("payload_too_large"));
+            Assert.That(packetOverflow, Is.False);
+            Assert.That(packetFrame, Is.Null);
+            Assert.That(packetError, Is.EqualTo("packet_too_large"));
+        });
+
+        var sendOversized = true;
+        Assert.That(
+            discovery.StartHostBroadcast(() => sendOversized
+                ? new TestBeacon(7788, 1, new string('Z', 40))
+                : new TestBeacon(7788, 1, "Ok")),
+            Is.True);
+
+        Assert.That(() => discovery.Poll(0.0), Throws.Nothing);
+        Assert.That(backend.SentPackets, Is.Empty);
+
+        sendOversized = false;
+        Assert.That(() => discovery.Poll(1.5), Throws.Nothing);
+        Assert.That(backend.SentPackets, Has.Count.EqualTo(1));
+
+        discovery.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => discovery.TryEncode(new TestBeacon(7788, 1, "Ok"), out _, out _));
+    }
+
     private static DelegatePacketCodec<TestBeacon> CreateCodec()
     {
         return new DelegatePacketCodec<TestBeacon>(

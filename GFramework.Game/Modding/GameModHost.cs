@@ -209,10 +209,15 @@ public sealed class GameModHost : IAsyncDisposable
         foreach (var required in code.RequiredCapabilities)
             if (!capabilities.Contains(required))
                 throw Failure("MissingCodeCapability", pack, "Missing required capability: " + required);
+        if (!pack.IsFingerprintComputed)
+            throw Failure("PackageChanged", pack, "Package fingerprint was skipped during discovery; enable and rediscover before loading.");
         var stamp = new ContentPackStamp(pack.Manifest.Id, pack.Manifest.Version, pack.Fingerprint);
         if (options.TrustPolicy is null || !options.TrustPolicy(stamp))
             throw Failure("CodeNotApproved", pack, "This exact code package version and fingerprint are not approved.");
-        var fingerprint = await ContentPackDiscovery.ComputeFingerprintAsync(pack.RootPath, cancellationToken).ConfigureAwait(false);
+        var fingerprint = await ContentPackDiscovery.ComputeFingerprintAsync(
+            pack.RootPath,
+            pack.MaxFullHashResourcePackBytes,
+            cancellationToken).ConfigureAwait(false);
         if (!string.Equals(pack.Fingerprint, fingerprint, StringComparison.Ordinal))
             throw Failure("PackageChanged", pack, "Package bytes changed after discovery; discover and approve again.");
         _ = pack.GetFilePath(code.AssemblyPath);

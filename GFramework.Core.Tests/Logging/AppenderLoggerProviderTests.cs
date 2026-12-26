@@ -245,6 +245,79 @@ exception: null,
         Assert.That(appender.DisposeCalled, Is.True);
     }
 
+    /// <summary>
+    ///     验证无业务占位符的普通结构化日志不会分配空属性字典。
+    /// </summary>
+    [Test]
+    public void Log_WithPlainFormattedMessage_ShouldLeavePropertiesNull()
+    {
+        var appender = new TestLogAppender();
+        using var provider = new AppenderLoggerProvider([appender]);
+        var logger = provider.CreateLogger("TestLogger");
+
+        logger.LogInformation("Plain message without structured parameters");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(appender.Entries, Has.Count.EqualTo(1));
+            Assert.That(appender.Entries[0].Message, Is.EqualTo("Plain message without structured parameters"));
+            Assert.That(appender.Entries[0].Properties, Is.Null);
+        });
+    }
+
+    /// <summary>
+    ///     验证释放 provider 后具备幂等性、拒绝创建新记录器，并使既有记录器静默忽略后续日志调用。
+    /// </summary>
+    [Test]
+    public void Dispose_ShouldBeIdempotent_RejectCreateLogger_AndSuppressFurtherLogs()
+    {
+        var appender = new CountingDisposableAppender();
+        var provider = new AppenderLoggerProvider([appender]);
+        var logger = provider.CreateLogger("TestLogger");
+
+        provider.Dispose();
+        provider.Dispose();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(appender.DisposeCount, Is.EqualTo(1));
+            Assert.Throws<ObjectDisposedException>(() => provider.CreateLogger("NewLogger"));
+            Assert.That(logger.IsEnabled(LogLevel.Information), Is.False);
+            Assert.DoesNotThrow(() => logger.LogInformation("Ignored after dispose"));
+            Assert.That(appender.AppendCount, Is.Zero);
+        });
+    }
+
+    /// <summary>记录 Append 与 Dispose 调用次数的测试输出器。</summary>
+    private sealed class CountingDisposableAppender : ILogAppender
+    {
+        private int _appendCount;
+        private int _disposeCount;
+
+        /// <summary>获取 <see cref="Append" /> 被调用的次数。</summary>
+        public int AppendCount => Volatile.Read(ref _appendCount);
+
+        /// <summary>获取 <see cref="Dispose" /> 被调用的次数。</summary>
+        public int DisposeCount => Volatile.Read(ref _disposeCount);
+
+        /// <inheritdoc />
+        public void Append(LogEntry entry)
+        {
+            Interlocked.Increment(ref _appendCount);
+        }
+
+        /// <inheritdoc />
+        public void Flush()
+        {
+        }
+
+        /// <inheritdoc />
+        public void Dispose()
+        {
+            Interlocked.Increment(ref _disposeCount);
+        }
+    }
+
     /// <summary>追加时始终抛出异常的测试输出器。</summary>
     private sealed class ThrowingAppender : ILogAppender
     {

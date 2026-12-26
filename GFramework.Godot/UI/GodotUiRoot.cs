@@ -35,15 +35,25 @@ public partial class GodotUiRoot : Node, IUiHost
             throw new ArgumentException("GodotUiRoot requires a GodotUiView lease.", nameof(view));
         if (_mounts.TryGetValue(view, out var existing))
         {
-            // Singleton reuse updates native child order as well as the service's logical input order.
-            existing.GetParent().MoveChild(existing, -1);
-            return;
+            if (GodotObject.IsInstanceValid(existing) &&
+                !existing.IsQueuedForDeletion() &&
+                existing.GetParent() is { } parent &&
+                GodotObject.IsInstanceValid(parent))
+            {
+                // Singleton reuse updates native child order as well as the service's logical input order.
+                parent.MoveChild(existing, -1);
+                return;
+            }
+
+            _mounts.Remove(view);
         }
-        if (!_layers.TryGetValue(layer, out var canvas))
+        if (!_layers.TryGetValue(layer, out var canvas) ||
+            !GodotObject.IsInstanceValid(canvas) ||
+            canvas.IsQueuedForDeletion())
         {
             canvas = new CanvasLayer { Name = "UiLayer" + layer.ToString(CultureInfo.InvariantCulture), Layer = layer };
             AddChild(canvas);
-            _layers.Add(layer, canvas);
+            _layers[layer] = canvas;
         }
         var mount = new Control { Name = "View" + order.ToString(CultureInfo.InvariantCulture), MouseFilter = Control.MouseFilterEnum.Ignore, ProcessMode = ProcessModeEnum.Always };
         mount.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
@@ -122,15 +132,25 @@ public partial class GodotUiRoot : Node, IUiHost
             mount.QueueFree();
     }
     /// <inheritdoc />
-    public object? CaptureFocus() => GetViewport().GuiGetFocusOwner();
+    public object? CaptureFocus()
+    {
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+            return null;
+
+        var owner = GetViewport()?.GuiGetFocusOwner();
+        return owner is not null && GodotObject.IsInstanceValid(owner) && !owner.IsQueuedForDeletion()
+            ? owner
+            : null;
+    }
+
     /// <inheritdoc />
     public void Focus(IUiView view)
     {
-        if (view is not GodotUiView native || !native.IsAlive)
+        if (view is not GodotUiView native || !native.IsAlive || !GodotObject.IsInstanceValid(native.Control))
             return;
+
         if (native.Control is IGodotUiInitialFocus initialFocus &&
             initialFocus.GetInitialFocusControl() is { } preferred &&
-            GodotObject.IsInstanceValid(preferred) &&
             CanReceiveFocus(preferred) &&
             preferred.GetFocusModeWithOverride() != Control.FocusModeEnum.None)
         {
@@ -138,19 +158,62 @@ public partial class GodotUiRoot : Node, IUiHost
             return;
         }
 
-        var target = GodotUiView.EnumerateControls(native.Control).FirstOrDefault(control =>
-            CanReceiveFocus(control) && control.GetFocusModeWithOverride() == Control.FocusModeEnum.All);
-        target?.GrabFocus();
+        Control? fallbackTarget = null;
+        foreach (var control in GodotUiView.EnumerateControls(native.Control))
+        {
+            if (!CanReceiveFocus(control))
+                continue;
+
+            var focusMode = control.GetFocusModeWithOverride();
+            if (focusMode == Control.FocusModeEnum.All)
+            {
+                control.GrabFocus();
+                return;
+            }
+
+            if (fallbackTarget is null && focusMode != Control.FocusModeEnum.None)
+            {
+                fallbackTarget = control;
+            }
+        }
+
+        if (fallbackTarget is not null)
+        {
+            fallbackTarget.GrabFocus();
+            return;
+        }
+
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+        {
+            GetViewport()?.GuiReleaseFocus();
+        }
     }
+
     /// <inheritdoc />
     public void RestoreFocus(object? bookmark)
     {
-        if (bookmark is Control control && GodotObject.IsInstanceValid(control) && CanReceiveFocus(control) &&
+        if (bookmark is Control control &&
+            CanReceiveFocus(control) &&
             control.GetFocusModeWithOverride() != Control.FocusModeEnum.None)
+        {
             control.GrabFocus();
+            return;
+        }
+
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+        {
+            var currentOwner = GetViewport()?.GuiGetFocusOwner();
+            if (currentOwner is null || !CanReceiveFocus(currentOwner))
+            {
+                GetViewport()?.GuiReleaseFocus();
+            }
+        }
     }
 
     private static bool CanReceiveFocus(Control control) =>
-        control.IsInsideTree() && control.IsVisibleInTree() && !control.IsQueuedForDeletion() &&
+        GodotObject.IsInstanceValid(control) &&
+        control.IsInsideTree() &&
+        control.IsVisibleInTree() &&
+        !control.IsQueuedForDeletion() &&
         control is not BaseButton { Disabled: true };
 }

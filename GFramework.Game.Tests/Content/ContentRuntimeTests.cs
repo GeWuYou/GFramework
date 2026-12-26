@@ -339,6 +339,80 @@ public sealed class ContentRuntimeTests
         Assert.That(exception!.Diagnostic.Code, Is.EqualTo("InvalidContentFile"));
     }
 
+    /// <summary>Discovery skips hashing disabled packs and loading a deferred-fingerprint pack fails explicitly.</summary>
+    [Test]
+    public async Task Discovery_SkipsHashingDisabledPacksAndRejectsLoadingDeferredPack()
+    {
+        using var workspace = new PackageWorkspace();
+        workspace.Add("base", BaseData);
+        workspace.Add("disabled-mod", "[]");
+
+        var discovery = new ContentPackDiscovery(new ContentPackDiscoveryOptions
+        {
+            EnabledPackIds = ["base"],
+        });
+        var first = await discovery.DiscoverAsync([workspace.Root]).ConfigureAwait(false);
+        var basePack = first.Single(static pack => string.Equals(pack.Manifest.Id, "base", StringComparison.Ordinal));
+        var disabledPack = first.Single(static pack => string.Equals(pack.Manifest.Id, "disabled-mod", StringComparison.Ordinal));
+
+        await File.AppendAllTextAsync(
+            Path.Combine(workspace.Root, "disabled-mod", "content.yaml"),
+            "\n# modified while disabled\n").ConfigureAwait(false);
+        var second = await discovery.DiscoverAsync([workspace.Root]).ConfigureAwait(false);
+        var disabledPackAfterEdit = second.Single(
+            static pack => string.Equals(pack.Manifest.Id, "disabled-mod", StringComparison.Ordinal));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(basePack.IsFingerprintComputed, Is.True);
+            Assert.That(basePack.Fingerprint, Has.Length.EqualTo(64));
+            Assert.That(disabledPack.IsFingerprintComputed, Is.False);
+            Assert.That(disabledPack.Fingerprint, Is.EqualTo(ContentPack.DeferredFingerprint));
+            Assert.That(disabledPackAfterEdit.Fingerprint, Is.EqualTo(ContentPack.DeferredFingerprint));
+        });
+
+        var exception = await Assert.ThrowsAsync<ContentLoadException>(
+            () => workspace.LoadAsync(first, "disabled-mod")).ConfigureAwait(false);
+        Assert.That(exception!.Diagnostic.Code, Is.EqualTo("PackageChanged"));
+    }
+
+    /// <summary>Oversized opaque PCK archives avoid full-byte hashing while preserving deterministic boundary checks and full YAML hashing.</summary>
+    [Test]
+    public async Task Discovery_LargeOpaquePck_AvoidsFullRehashWhileDetectingBoundaryAndYamlChanges()
+    {
+        using var workspace = new PackageWorkspace();
+        workspace.Add("base", BaseData, resourcePacks: ["assets.pck"]);
+        var pckPath = Path.Combine(workspace.Root, "base", "assets.pck");
+        var pckBytes = new byte[4096];
+        for (var i = 0; i < pckBytes.Length; i++)
+        {
+            pckBytes[i] = (byte)(i % 251);
+        }
+
+        await File.WriteAllBytesAsync(pckPath, pckBytes).ConfigureAwait(false);
+
+        var discovery = new ContentPackDiscovery(new ContentPackDiscoveryOptions
+        {
+            MaxFullHashResourcePackBytes = 512,
+        });
+        var discovered = await discovery.DiscoverAsync([workspace.Root]).ConfigureAwait(false);
+        var catalog = await workspace.LoadAsync(discovered).ConfigureAwait(false);
+        Assert.That(catalog.Packages, Has.Count.EqualTo(1));
+
+        // 仅修改不在头/中/尾采样窗口内的字节，验证发现期与加载期均未全量扫描大 .pck 归档。
+        pckBytes[300] ^= 0xFF;
+        await File.WriteAllBytesAsync(pckPath, pckBytes).ConfigureAwait(false);
+        var afterUnsampledEdit = await discovery.DiscoverAsync([workspace.Root]).ConfigureAwait(false);
+        Assert.That(afterUnsampledEdit[0].Fingerprint, Is.EqualTo(discovered[0].Fingerprint));
+
+        // 修改头部字节（含 Godot .pck 魔数与索引表位置）会立即触发 PackageChanged。
+        pckBytes[0] ^= 0xFF;
+        await File.WriteAllBytesAsync(pckPath, pckBytes).ConfigureAwait(false);
+        var pckChanged = await Assert.ThrowsAsync<ContentLoadException>(() => workspace.LoadAsync(discovered))
+            .ConfigureAwait(false);
+        Assert.That(pckChanged!.Diagnostic.Code, Is.EqualTo("PackageChanged"));
+    }
+
     private static void AssertFailure(string code, Action action)
         => Assert.That(Assert.Throws<ContentLoadException>(action)!.Diagnostic.Code, Is.EqualTo(code));
 
@@ -362,9 +436,11 @@ public sealed class ContentRuntimeTests
         };
 
 
+        /// <summary>Gets the isolated temporary workspace root path.</summary>
         internal string Root { get; } = Path.Combine(Path.GetTempPath(), "gframework-content", Guid.NewGuid().ToString("N"));
         private readonly string _schemaPath;
 
+        /// <summary>Creates a fresh temporary directory with the test enemy schema.</summary>
         internal PackageWorkspace()
         {
             Directory.CreateDirectory(Root);
@@ -385,8 +461,9 @@ public sealed class ContentRuntimeTests
                 """);
         }
 
+        /// <summary>Writes a content package directory, manifest, YAML document, and optional placeholder resource packs.</summary>
         internal void Add(string id, string data, IReadOnlyList<ContentPackDependency>? dependencies = null,
-            IReadOnlyList<string>? incompatible = null)
+            IReadOnlyList<string>? incompatible = null, IReadOnlyList<string>? resourcePacks = null)
         {
             var directory = Path.Combine(Root, id);
             Directory.CreateDirectory(directory);
@@ -396,17 +473,28 @@ public sealed class ContentRuntimeTests
                 Name = id,
                 GameId = "test",
                 ContentFiles = ["content.yaml"],
+                ResourcePacks = resourcePacks ?? [],
                 Dependencies = dependencies ?? [],
                 IncompatiblePackages = incompatible ?? [],
             };
             File.WriteAllText(Path.Combine(directory, "content-pack.json"), JsonSerializer.Serialize(manifest,
                 _manifestOptions));
             File.WriteAllText(Path.Combine(directory, "content.yaml"), data);
+            foreach (var resourcePack in manifest.ResourcePacks)
+            {
+                var fullPath = Path.Combine(directory, resourcePack);
+                if (!File.Exists(fullPath))
+                {
+                    File.WriteAllBytes(fullPath, []);
+                }
+            }
         }
 
+        /// <summary>Discovers all packages under this workspace root.</summary>
         internal Task<IReadOnlyList<ContentPack>> DiscoverAsync()
             => new ContentPackDiscovery().DiscoverAsync([Root]);
 
+        /// <summary>Resolves and loads the requested packages into a test content catalog.</summary>
         internal Task<ContentCatalog> LoadAsync(IEnumerable<ContentPack> packages, params string[] enabled)
         {
             var plan = ContentPackResolver.Resolve(packages, new ContentPackProfile
@@ -417,6 +505,7 @@ public sealed class ContentRuntimeTests
             return new ContentCatalogLoader().RegisterTable<Enemy>("enemies", _schemaPath, static row => row.Id).LoadAsync(plan);
         }
 
+        /// <inheritdoc />
         public void Dispose() => Directory.Delete(Root, recursive: true);
     }
 

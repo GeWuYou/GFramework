@@ -165,37 +165,72 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     }
 
     /// <summary>
+    ///     尝试将目录条目名规范化为可加载的资源文件名，自动剥离 Godot 导出产物附加的 <c>.remap</c> 后缀。
+    /// </summary>
+    /// <param name="entry">目录枚举得到的原始条目名称。</param>
+    /// <param name="normalizedEntry">规范化后的资源文件名；不受支持时返回 <see cref="string.Empty" />。</param>
+    /// <returns>条目为受支持的 <c>.tres</c> 或 <c>.res</c> 资源（含 <c>.remap</c> 导出形式）时返回 <see langword="true" />。</returns>
+    internal static bool TryNormalizeResourceEntryName(string entry, out string normalizedEntry)
+    {
+        if (string.IsNullOrWhiteSpace(entry))
+        {
+            normalizedEntry = string.Empty;
+            return false;
+        }
+
+        const string remapSuffix = ".remap";
+        var candidate = entry.EndsWith(remapSuffix, StringComparison.OrdinalIgnoreCase)
+            ? entry[..^remapSuffix.Length]
+            : entry;
+
+        if (candidate.EndsWith(".tres", StringComparison.OrdinalIgnoreCase) ||
+            candidate.EndsWith(".res", StringComparison.OrdinalIgnoreCase))
+        {
+            normalizedEntry = candidate;
+            return true;
+        }
+
+        normalizedEntry = string.Empty;
+        return false;
+    }
+
+    /// <summary>
     /// 从单个路径加载资源
-    /// 遍历目录中的所有.tres和.res文件并加载为资源
+    /// 遍历目录中的所有.tres和.res文件（含导出后的 .remap 文件）并加载为资源
     /// </summary>
     /// <param name="path">要加载资源的目录路径</param>
     /// <param name="recursive">是否递归加载子目录中的资源</param>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
     private void LoadSinglePath(string path, bool recursive)
     {
-        // 尝试打开指定路径的目录
-        var dir = DirAccess.Open(path);
+        // 尝试打开指定路径的目录，并确保原生 DirAccess 句柄在离开作用域时释放
+        using var dir = DirAccess.Open(path);
         if (dir == null)
         {
             _logger.LogWarning("Path not found: {Path}", path);
             return;
         }
 
-        // 开始遍历目录
+        var loadedPaths = new HashSet<string>(StringComparer.Ordinal);
         dir.ListDirBegin();
-        // 循环读取目录中的每个条目
-        while (true)
+        try
         {
-            var entry = dir.GetNext();
-            if (string.IsNullOrEmpty(entry))
-                break;
-            // 跳过当前目录和父目录的特殊条目
-            if (entry is not ("." or ".."))
-                ProcessEntry(path, entry, dir.CurrentIsDir(), recursive);
+            // 循环读取目录中的每个条目
+            while (true)
+            {
+                var entry = dir.GetNext();
+                if (string.IsNullOrEmpty(entry))
+                    break;
+                // 跳过当前目录和父目录的特殊条目
+                if (entry is not ("." or ".."))
+                    ProcessEntry(path, entry, dir.CurrentIsDir(), recursive, loadedPaths);
+            }
         }
-
-        // 结束目录遍历
-        dir.ListDirEnd();
+        finally
+        {
+            // 无论中途是否抛出异常，均成对结束目录遍历
+            dir.ListDirEnd();
+        }
     }
 
     /// <summary>
@@ -206,24 +241,33 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
     /// <param name="entry">当前处理的条目名称</param>
     /// <param name="isDir">当前条目是否为目录</param>
     /// <param name="recursive">是否递归处理子目录</param>
+    /// <param name="loadedPaths">当前目录内已去重的规范化资源路径集合</param>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Invokes Godot DirAccess and GD.Load in live Godot runtime.")]
-    private void ProcessEntry(string basePath, string entry, bool isDir, bool recursive)
+    private void ProcessEntry(
+        string basePath,
+        string entry,
+        bool isDir,
+        bool recursive,
+        HashSet<string> loadedPaths)
     {
-        // 构建完整的文件路径
-        var fullPath = $"{basePath}/{entry}";
-
         // 处理目录条目
         if (isDir)
         {
-            // 如果启用递归，则递归处理子目录
             if (recursive)
-                LoadSinglePath(fullPath, recursive: true);
+            {
+                var childDir = CombineGodotPath(basePath, entry);
+                LoadSinglePath(childDir, recursive: true);
+            }
+
             return;
         }
 
-        // 只处理.tres和.res扩展名的资源文件
-        if (!entry.EndsWith(".tres", StringComparison.OrdinalIgnoreCase) &&
-            !entry.EndsWith(".res", StringComparison.OrdinalIgnoreCase))
+        // 只处理 .tres 和 .res（含导出构建中的 .remap 映射后缀）
+        if (!TryNormalizeResourceEntryName(entry, out var normalizedEntry))
+            return;
+
+        var fullPath = CombineGodotPath(basePath, normalizedEntry);
+        if (!loadedPaths.Add(fullPath))
             return;
 
         // 加载资源文件
@@ -237,5 +281,10 @@ public class GodotResourceRepository<TKey, TResource>(ILogger<GodotResourceRepos
         // 将资源添加到存储中，如果键已存在则记录警告
         if (!_storage.TryAdd(resource.Key, resource))
             _logger.LogWarning("Duplicate key detected: {ResourceKey}", resource.Key);
+    }
+
+    private static string CombineGodotPath(string basePath, string entry)
+    {
+        return basePath.EndsWith('/') ? string.Concat(basePath, entry) : $"{basePath}/{entry}";
     }
 }

@@ -19,6 +19,8 @@ public partial class GodotShaderPrewarmer : CanvasLayer
     private int _framesPerMaterial = 2;
     private bool _running;
     private bool _subscribedPostDraw;
+    private bool _stepScheduled;
+    private bool _quadAttachScheduled;
 
     /// <summary>获取已完成预热的材质数量。</summary>
     public int CompletedCount => _currentIndex;
@@ -55,6 +57,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         _framesPerMaterial = framesPerMaterial;
         _currentIndex = 0;
         _framesOnCurrent = 0;
+        _stepScheduled = false;
 
         if (_pending.Count == 0)
         {
@@ -64,18 +67,20 @@ public partial class GodotShaderPrewarmer : CanvasLayer
             return;
         }
 
-        EnsureQuad();
-        _quad!.Material = _pending[0];
-        _quad.Visible = true;
         _running = true;
-        EnsurePostDrawSubscribed();
+        if (IsInsideTree() && !IsQueuedForDeletion())
+        {
+            EnsureQuadAndApplyCurrentMaterial();
+            EnsurePostDrawSubscribed();
+        }
     }
 
     /// <inheritdoc />
     public override void _EnterTree()
     {
-        if (_running)
+        if (_running && !IsQueuedForDeletion() && _currentIndex < _pending.Count)
         {
+            EnsureQuadAndApplyCurrentMaterial();
             EnsurePostDrawSubscribed();
         }
     }
@@ -84,6 +89,8 @@ public partial class GodotShaderPrewarmer : CanvasLayer
     public override void _ExitTree()
     {
         StopPrewarmSubscription();
+        _stepScheduled = false;
+        _quadAttachScheduled = false;
     }
 
     private void OnFramePostDraw()
@@ -94,6 +101,17 @@ public partial class GodotShaderPrewarmer : CanvasLayer
             return;
         }
 
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion())
+        {
+            StopPrewarmSubscription();
+            return;
+        }
+
+        if (_stepScheduled || _quad is null || !GodotObject.IsInstanceValid(_quad) || !_quad.IsInsideTree())
+        {
+            return;
+        }
+
         _framesOnCurrent++;
         if (_framesOnCurrent < _framesPerMaterial)
         {
@@ -101,6 +119,20 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         }
 
         _framesOnCurrent = 0;
+        _stepScheduled = true;
+        // 将材质切换、清理与事件派发延后到场景树安全阶段，避免在 FramePostDraw 渲染回调内直接修改节点树。
+        Callable.From(AdvancePrewarmStepDeferred).CallDeferred();
+    }
+
+    private void AdvancePrewarmStepDeferred()
+    {
+        _stepScheduled = false;
+        if (!_running || !GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion())
+        {
+            StopPrewarmSubscription();
+            return;
+        }
+
         _currentIndex++;
         ProgressChanged?.Invoke(this, new ShaderPrewarmProgressEventArgs(_currentIndex, _pending.Count));
 
@@ -108,7 +140,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         {
             _running = false;
             StopPrewarmSubscription();
-            if (_quad is not null && GodotObject.IsInstanceValid(_quad))
+            if (_quad is not null && GodotObject.IsInstanceValid(_quad) && _quad.IsInsideTree())
             {
                 _quad.Material = null;
                 _quad.Visible = false;
@@ -118,7 +150,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
             return;
         }
 
-        if (_quad is not null && GodotObject.IsInstanceValid(_quad))
+        if (_quad is not null && GodotObject.IsInstanceValid(_quad) && _quad.IsInsideTree())
         {
             _quad.Material = _pending[_currentIndex];
         }
@@ -146,21 +178,47 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         _subscribedPostDraw = false;
     }
 
-    private void EnsureQuad()
+    private void EnsureQuadAndApplyCurrentMaterial()
     {
-        if (_quad is not null && GodotObject.IsInstanceValid(_quad))
+        if (!IsInsideTree() || IsQueuedForDeletion())
         {
             return;
         }
 
-        _quad = new ColorRect
+        if (_quad is null || !GodotObject.IsInstanceValid(_quad))
         {
-            Name = "ShaderPrewarmQuad",
-            Size = new Vector2(4f, 4f),
-            Position = new Vector2(0f, 0f),
-            Modulate = new Color(1f, 1f, 1f, 0.01f),
-            MouseFilter = Control.MouseFilterEnum.Ignore,
-        };
-        AddChild(_quad);
+            _quad = new ColorRect
+            {
+                Name = "ShaderPrewarmQuad",
+                Size = new Vector2(4f, 4f),
+                Position = new Vector2(0f, 0f),
+                Modulate = new Color(1f, 1f, 1f, 0.01f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+        }
+
+        _quad.Material = _pending[_currentIndex];
+        _quad.Visible = true;
+
+        if (_quad.GetParent() is null && !_quadAttachScheduled)
+        {
+            _quadAttachScheduled = true;
+            // 通过 CallDeferred 挂载预热节点，防止在父节点 _Ready 或树构建期间调用 AddChild 触发冲突。
+            Callable.From(AttachQuadDeferred).CallDeferred();
+        }
+    }
+
+    private void AttachQuadDeferred()
+    {
+        _quadAttachScheduled = false;
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion())
+        {
+            return;
+        }
+
+        if (_quad is not null && GodotObject.IsInstanceValid(_quad) && _quad.GetParent() is null)
+        {
+            AddChild(_quad);
+        }
     }
 }

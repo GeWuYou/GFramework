@@ -12,15 +12,41 @@ using GFramework.Game.Abstractions.Content;
 
 namespace GFramework.Game.Content;
 
-/// <summary>Discovers local directory packages and fingerprints all their files before resolution.</summary>
+/// <summary>Discovers local directory packages and fingerprints enabled packages before resolution.</summary>
 public sealed class ContentPackDiscovery : IContentPackSource
 {
+    private const int ResourcePackSampleChunkBytes = 64 * 1024;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         MaxDepth = 32,
     };
+
+    private readonly HashSet<string>? _enabledPackIds;
+    private readonly long _maxFullHashResourcePackBytes;
+
+    /// <summary>
+    ///     使用默认策略创建内容包发现器（对全部已发现内容包计算指纹，并对超过默认阈值的 <c>.pck</c> 归档启用有界采样）。
+    /// </summary>
+    public ContentPackDiscovery()
+        : this(options: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用指定发现策略创建内容包发现器。
+    /// </summary>
+    /// <param name="options">可选的发现阶段哈希策略配置；为空时使用默认值。</param>
+    public ContentPackDiscovery(ContentPackDiscoveryOptions? options)
+    {
+        var resolvedOptions = options ?? new ContentPackDiscoveryOptions();
+        _enabledPackIds = resolvedOptions.EnabledPackIds is null
+            ? null
+            : new HashSet<string>(resolvedOptions.EnabledPackIds, StringComparer.Ordinal);
+        _maxFullHashResourcePackBytes = resolvedOptions.MaxFullHashResourcePackBytes;
+    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots,
@@ -65,7 +91,7 @@ public sealed class ContentPackDiscovery : IContentPackSource
         return packages.AsReadOnly();
     }
 
-    private static async Task<ContentPack> ReadPackageAsync(string root, CancellationToken cancellationToken)
+    private async Task<ContentPack> ReadPackageAsync(string root, CancellationToken cancellationToken)
     {
         var manifestPath = Path.Combine(root, "content-pack.json");
         ContentPackManifest? manifest = null;
@@ -78,8 +104,17 @@ public sealed class ContentPackDiscovery : IContentPackSource
             manifest = JsonSerializer.Deserialize<ContentPackManifest>(text, JsonOptions)
                 ?? throw new InvalidOperationException("A content manifest cannot be null.");
             ValidateManifest(manifest);
-            var fingerprint = await ComputeFingerprintAsync(root, cancellationToken).ConfigureAwait(false);
-            var package = new ContentPack(root, manifest, fingerprint);
+            var shouldHash = _enabledPackIds is null || _enabledPackIds.Contains(manifest.Id);
+            var fingerprint = shouldHash
+                ? await ComputeFingerprintAsync(root, _maxFullHashResourcePackBytes, cancellationToken)
+                    .ConfigureAwait(false)
+                : ContentPack.DeferredFingerprint;
+            var package = new ContentPack(
+                root,
+                manifest,
+                fingerprint,
+                isFingerprintComputed: shouldHash,
+                maxFullHashResourcePackBytes: _maxFullHashResourcePackBytes);
             foreach (var path in manifest.ContentFiles.Concat(manifest.ResourcePacks).Concat(manifest.Code is null ? [] : new[] { manifest.Code.AssemblyPath }))
             {
                 if (!File.Exists(package.GetFilePath(path)))
@@ -152,11 +187,61 @@ public sealed class ContentPackDiscovery : IContentPackSource
             throw new ArgumentException("Content files must be YAML and native resource packs must be PCK.", nameof(manifest));
     }
 
-    /// <summary>Recomputes the installed file snapshot, including assets, before a content session is published.</summary>
+    /// <summary>Recomputes the installed file snapshot using the default opaque <c>.pck</c> threshold.</summary>
     /// <param name="root">Package root.</param>
     /// <param name="cancellationToken">Cancels fingerprint IO.</param>
     /// <returns>Canonical SHA-256 fingerprint.</returns>
-    internal static async Task<string> ComputeFingerprintAsync(string root, CancellationToken cancellationToken)
+    internal static Task<string> ComputeFingerprintAsync(string root, CancellationToken cancellationToken)
+    {
+        return ComputeFingerprintAsync(
+            root,
+            ContentPackDiscoveryOptions.DefaultMaxFullHashResourcePackBytes,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     重新计算指定内容包根目录的确定性指纹；所有非 <c>.pck</c> 文件始终全量哈希，
+    ///     超过 <paramref name="maxFullHashResourcePackBytes" /> 的不透明 <c>.pck</c> 归档使用有界头/中/尾采样。
+    /// </summary>
+    /// <param name="root">内容包物理根目录。</param>
+    /// <param name="maxFullHashResourcePackBytes">不透明 <c>.pck</c> 文件全量哈希大小上限（字节）。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>规范小写 SHA-256 十六进制指纹。</returns>
+    internal static async Task<string> ComputeFingerprintAsync(
+        string root,
+        long maxFullHashResourcePackBytes,
+        CancellationToken cancellationToken)
+    {
+        var files = CollectPackageFiles(root, cancellationToken);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[64 * 1024];
+        foreach (var file in files.OrderBy(path => Path.GetRelativePath(root, path).Replace('\\', '/'), StringComparer.Ordinal))
+        {
+            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
+            hash.AppendData(Encoding.UTF8.GetBytes(relative + "\0"));
+            var length = new FileInfo(file).Length;
+            hash.AppendData(Encoding.UTF8.GetBytes(length.ToString(CultureInfo.InvariantCulture) + "\0"));
+            if (IsOpaqueResourcePack(relative) && length > maxFullHashResourcePackBytes)
+            {
+                await AppendSampledFileAsync(
+                        hash,
+                        file,
+                        length,
+                        maxFullHashResourcePackBytes,
+                        buffer,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            else
+            {
+                await AppendFullFileAsync(hash, file, buffer, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    private static List<string> CollectPackageFiles(string root, CancellationToken cancellationToken)
     {
         ContentPack.RejectLink(root);
         var files = new List<string>();
@@ -177,22 +262,81 @@ public sealed class ContentPackDiscovery : IContentPackSource
                     throw new IOException("A package cannot exceed 10000 files and directories.");
             }
         }
-        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var buffer = new byte[64 * 1024];
-        foreach (var file in files.OrderBy(path => Path.GetRelativePath(root, path).Replace('\\', '/'), StringComparer.Ordinal))
+
+        return files;
+    }
+
+    private static bool IsOpaqueResourcePack(string relativePath)
+    {
+        return relativePath.EndsWith(".pck", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task AppendFullFileAsync(
+        IncrementalHash hash,
+        string file,
+        byte[] buffer,
+        CancellationToken cancellationToken)
+    {
+        var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, useAsync: true);
+        await using (stream.ConfigureAwait(false))
         {
-            var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            hash.AppendData(Encoding.UTF8.GetBytes(relative + "\0"));
-            var length = new FileInfo(file).Length;
-            hash.AppendData(Encoding.UTF8.GetBytes(length.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\0"));
-            var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, useAsync: true);
-            await using (stream.ConfigureAwait(false))
+            int count;
+            while ((count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
             {
-                int count;
-                while ((count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
-                    hash.AppendData(buffer.AsSpan(0, count));
+                hash.AppendData(buffer.AsSpan(0, count));
             }
         }
-        return Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant();
+    }
+
+    private static async Task AppendSampledFileAsync(
+        IncrementalHash hash,
+        string file,
+        long length,
+        long maxFullHashResourcePackBytes,
+        byte[] buffer,
+        CancellationToken cancellationToken)
+    {
+        // 使用固定三段（头、中、尾）有界采样，兼顾超大 .pck 发现性能与跨机器确定性指纹（不依赖易变的 mtime）。
+        var chunkSize = (int)Math.Min(
+            ResourcePackSampleChunkBytes,
+            Math.Max(64L, maxFullHashResourcePackBytes / 4));
+        if (length <= (long)chunkSize * 3)
+        {
+            await AppendFullFileAsync(hash, file, buffer, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        hash.AppendData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"pck-sampled:{chunkSize}\0")));
+        long[] offsets = [0L, (length - chunkSize) / 2, length - chunkSize];
+        var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, useAsync: true);
+        await using (stream.ConfigureAwait(false))
+        {
+            foreach (var offset in offsets)
+            {
+                stream.Seek(offset, SeekOrigin.Begin);
+                await AppendChunkAsync(hash, stream, chunkSize, buffer, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task AppendChunkAsync(
+        IncrementalHash hash,
+        Stream stream,
+        int remaining,
+        byte[] buffer,
+        CancellationToken cancellationToken)
+    {
+        while (remaining > 0)
+        {
+            var toRead = Math.Min(remaining, buffer.Length);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
+            {
+                break;
+            }
+
+            hash.AppendData(buffer.AsSpan(0, read));
+            remaining -= read;
+        }
     }
 }

@@ -153,4 +153,61 @@ public sealed class GodotDiagnosticsCoordinatorTests
             Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    /// <summary>验证诊断协调器释放后全部写盘、标记与采集入口均安全守卫且正确对齐性能日志目录。</summary>
+    [Test]
+    public async Task GodotDiagnosticsCoordinator_ShouldGuardAfterDisposeAndAlignLogDirectoriesAsync()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "gf-diag-dispose-" + Guid.NewGuid().ToString("N"));
+        var logsDir = Path.Combine(tempDir, "logs");
+        Directory.CreateDirectory(logsDir);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(logsDir, "godot.log"), "async boot ok\n", CancellationToken.None)
+                .ConfigureAwait(false);
+            var coordinator = new GodotDiagnosticsCoordinator(tempDir, "1.0.0", skipEngineLogCollection: true, sessionId: "20260101_000010_cccc");
+
+            var customPerfDir = Path.Combine(tempDir, "custom_perf");
+            Assert.Multiple(() =>
+            {
+                Assert.That(coordinator.PerfLogsDirectory, Is.EqualTo(Path.Combine(coordinator.RootDirectory, "perf_logs")));
+                Assert.That(coordinator.ResolvePerfLogsDirectory(perfLogsDirectoryOverride: null), Is.EqualTo(coordinator.PerfLogsDirectory));
+                Assert.That(coordinator.ResolvePerfLogsDirectory(customPerfDir), Is.EqualTo(Path.GetFullPath(customPerfDir)));
+                Assert.That(GodotDiagnosticsCoordinator.ResolveLogsDirectory(logsDir, skipDefaultEngineLogs: true), Is.EqualTo(Path.GetFullPath(logsDir)));
+                Assert.That(GodotDiagnosticsCoordinator.ResolveLogsDirectory(logsDirectoryOverride: null, skipDefaultEngineLogs: true), Is.Null);
+            });
+
+            var asyncEntries = new List<DiagnosticBundleEntry>();
+            var (len, delta) = await coordinator.AppendEngineAndRecentSessionEntriesAsync(
+                asyncEntries,
+                monitorNode: null,
+                logsDirectoryOverride: logsDir,
+                previousLogByteOffset: 0).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(len, Is.GreaterThan(0));
+                Assert.That(delta, Does.Contain("async boot ok"));
+            });
+
+            coordinator.Dispose();
+            var disposedExport = coordinator.ExportBundle("after_dispose", asyncEntries, 1, DateTime.UtcNow);
+            Assert.Multiple(() =>
+            {
+                Assert.That(coordinator.TryWriteArtifact("x.txt", "data"), Is.False);
+                Assert.That(coordinator.WriteCrashReport(new InvalidOperationException("after"), "test"), Is.False);
+                Assert.That(() => coordinator.MarkCleanShutdown(), Throws.Nothing);
+                Assert.That(disposedExport.Succeeded, Is.False);
+                Assert.That(
+                    () => coordinator.AppendEngineAndRecentSessionEntries(asyncEntries, monitorNode: null, logsDir, 0, out _, out _),
+                    Throws.TypeOf<ObjectDisposedException>());
+                Assert.That(
+                    async () => await coordinator.AppendEngineAndRecentSessionEntriesAsync(asyncEntries, monitorNode: null, logsDir, 0).ConfigureAwait(false),
+                    Throws.TypeOf<ObjectDisposedException>());
+            });
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
 }

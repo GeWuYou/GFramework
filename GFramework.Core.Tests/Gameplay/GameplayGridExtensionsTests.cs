@@ -277,4 +277,78 @@ public sealed class GameplayGridExtensionsTests
             Assert.That(costGrid.HasBakedDirections, Is.False);
         });
     }
+
+    /// <summary>验证 GridVisibilityMask 的状态快照捕获与恢复可确定性往返并校验非法快照输入。</summary>
+    [Test]
+    public void GridVisibilityMask_CaptureAndRestoreState_Should_RoundTripDeterministicallyAndValidateInputs()
+    {
+        var source = new GridVisibilityMask(6, 5);
+        source.MarkVisible(1, 1);
+        source.BeginFrame();
+        source.BeginFrame();
+        source.MarkVisible(4, 3);
+
+        var snapshot = source.CaptureState();
+        // 后续修改原遮罩与快照副本不得反向破坏已捕获数据或目标遮罩。
+        source.Reset();
+
+        var restored = new GridVisibilityMask(6, 5);
+        restored.RestoreState(snapshot);
+        snapshot.Cells[0] = (byte)VisibilityCellState.Visible;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(restored.GetState(0, 0), Is.EqualTo(VisibilityCellState.Unexplored));
+            Assert.That(restored.GetState(1, 1), Is.EqualTo(VisibilityCellState.Explored));
+            Assert.That(restored.GetState(4, 3), Is.EqualTo(VisibilityCellState.Visible));
+        });
+
+        restored.BeginFrame();
+        Assert.Multiple(() =>
+        {
+            Assert.That(restored.GetState(4, 3), Is.EqualTo(VisibilityCellState.Explored));
+            Assert.That(restored.GetState(1, 1), Is.EqualTo(VisibilityCellState.Explored));
+            Assert.That(restored.GetState(0, 0), Is.EqualTo(VisibilityCellState.Unexplored));
+        });
+
+        var invalidBytes = new byte[30];
+        invalidBytes[2] = 99;
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentException>(() => restored.RestoreState(new GridVisibilityMaskState(6, 5, null!)));
+            Assert.Throws<ArgumentException>(() => restored.RestoreState(new GridVisibilityMaskState(5, 5, new byte[25])));
+            Assert.Throws<ArgumentException>(() => restored.RestoreState(new GridVisibilityMaskState(6, 5, new byte[10])));
+            Assert.Throws<ArgumentOutOfRangeException>(() => restored.RestoreState(new GridVisibilityMaskState(6, 5, invalidBytes)));
+            // 校验失败不得破坏既有状态。
+            Assert.That(restored.GetState(4, 3), Is.EqualTo(VisibilityCellState.Explored));
+        });
+    }
+
+    /// <summary>验证 UniformSpatialHashGrid.QueryRect 正确拦截非有限边界、处理倒置矩形并在极大范围下安全避免整数溢出与死循环。</summary>
+    [Test]
+    public void UniformSpatialHashGrid_QueryRect_Should_GuardNonFiniteInvertedAndExtremeBounds()
+    {
+        var grid = new UniformSpatialHashGrid<int>(cellSize: 4f);
+        grid.Insert(1, 2f, 3f);
+        grid.Insert(2, -10f, 5f);
+        var hits = new List<int>();
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => grid.QueryRect(float.NaN, 0f, 10f, 10f, hits));
+            Assert.Throws<ArgumentOutOfRangeException>(() => grid.QueryRect(0f, float.NegativeInfinity, 10f, 10f, hits));
+            Assert.Throws<ArgumentOutOfRangeException>(() => grid.QueryRect(0f, 0f, float.PositiveInfinity, 10f, hits));
+            Assert.Throws<ArgumentOutOfRangeException>(() => grid.QueryRect(0f, 0f, 10f, float.NaN, hits));
+            Assert.That(grid.QueryRect(10f, 0f, 5f, 10f, hits), Is.Zero);
+            Assert.That(grid.QueryRect(0f, 10f, 10f, 5f, hits), Is.Zero);
+            Assert.That(grid.QueryRect(1000f, 1000f, 2000f, 2000f, hits), Is.Zero);
+        });
+
+        var extremeFound = grid.QueryRect(-float.MaxValue, -float.MaxValue, float.MaxValue, float.MaxValue, hits);
+        Assert.Multiple(() =>
+        {
+            Assert.That(extremeFound, Is.EqualTo(2));
+            Assert.That(hits, Is.EquivalentTo((int[])[1, 2]));
+        });
+    }
 }

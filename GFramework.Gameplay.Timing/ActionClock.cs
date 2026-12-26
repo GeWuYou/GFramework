@@ -17,6 +17,7 @@ public sealed class ActionClock<TActorId>
 {
     private readonly Dictionary<TActorId, int> _indexByActor;
     private readonly List<ActorEntry> _actors = [];
+    private readonly List<ActorEntry> _peekScratch = [];
     private long _nextOrder;
 
     private struct ActorEntry
@@ -58,6 +59,7 @@ public sealed class ActionClock<TActorId>
     /// <param name="initialEnergy">初始能量（有限数，默认 0）。</param>
     public void Register(TActorId actorId, double speed, double initialEnergy = 0.0)
     {
+        ArgumentNullException.ThrowIfNull(actorId);
         ValidateNonNegativeFinite(speed, nameof(speed));
         ValidateFinite(initialEnergy, nameof(initialEnergy));
 
@@ -169,6 +171,7 @@ public sealed class ActionClock<TActorId>
 
     /// <summary>
     ///     在不修改当前时钟状态的前提下，前瞻模拟并填充未来最多 <c>destination.Length</c> 次行动的单位序列。
+    ///     稳态复用内部草稿缓冲，避免重复前瞻产生托管堆分配。
     /// </summary>
     /// <param name="destination">接收前瞻行动顺序的目标缓冲区。</param>
     /// <returns>实际写入的行动次数。</returns>
@@ -179,23 +182,40 @@ public sealed class ActionClock<TActorId>
             return 0;
         }
 
-        var scratch = new List<ActorEntry>(_actors);
-        var count = 0;
-        while (count < destination.Length)
+        _peekScratch.Clear();
+        if (_peekScratch.Capacity < _actors.Count)
         {
-            if (!TrySelectNextActor(scratch, ActionThreshold, out var winnerIdx, out var elapsed))
-            {
-                break;
-            }
-
-            AdvanceEnergies(scratch, elapsed);
-            var winner = scratch[winnerIdx];
-            winner.Energy -= ActionThreshold;
-            scratch[winnerIdx] = winner;
-            destination[count++] = winner.ActorId;
+            _peekScratch.Capacity = _actors.Count;
         }
 
-        return count;
+        for (var i = 0; i < _actors.Count; i++)
+        {
+            _peekScratch.Add(_actors[i]);
+        }
+
+        try
+        {
+            var count = 0;
+            while (count < destination.Length)
+            {
+                if (!TrySelectNextActor(_peekScratch, ActionThreshold, out var winnerIdx, out var elapsed))
+                {
+                    break;
+                }
+
+                AdvanceEnergies(_peekScratch, elapsed);
+                var winner = _peekScratch[winnerIdx];
+                winner.Energy -= ActionThreshold;
+                _peekScratch[winnerIdx] = winner;
+                destination[count++] = winner.ActorId;
+            }
+
+            return count;
+        }
+        finally
+        {
+            _peekScratch.Clear();
+        }
     }
 
     /// <summary>导出当前所有单位状态的可序列化快照。</summary>
@@ -212,29 +232,57 @@ public sealed class ActionClock<TActorId>
         return result;
     }
 
-    /// <summary>从快照恢复全部单位状态与决胜序号。</summary>
+    /// <summary>
+    ///     从快照恢复全部单位状态与决胜序号。
+    ///     若快照中存在重复的单位标识，则按确定性末项覆盖规则去重，确保内部索引与列表保持一对一映射；
+    ///     所有条目会在修改当前状态前完成校验。
+    /// </summary>
     /// <param name="states">待恢复的单位状态集合。</param>
     public void RestoreState(ReadOnlySpan<ActionClockActorState<TActorId>> states)
     {
-        _actors.Clear();
-        _indexByActor.Clear();
-        _nextOrder = 0;
         for (var i = 0; i < states.Length; i++)
         {
             var s = states[i];
+            if (s.ActorId is null)
+            {
+                throw new ArgumentException("Actor state contains a null actor identifier.", nameof(states));
+            }
+
             ValidateNonNegativeFinite(s.Speed, nameof(states));
             ValidateFinite(s.Energy, nameof(states));
-            _indexByActor[s.ActorId] = _actors.Count;
-            _actors.Add(new ActorEntry
+        }
+
+        _actors.Clear();
+        _indexByActor.Clear();
+        _nextOrder = 0;
+
+        for (var i = 0; i < states.Length; i++)
+        {
+            var s = states[i];
+            var entry = new ActorEntry
             {
                 ActorId = s.ActorId,
                 Speed = s.Speed,
                 Energy = s.Energy,
                 Order = s.Order,
-            });
-            if (s.Order > _nextOrder)
+            };
+
+            if (_indexByActor.TryGetValue(s.ActorId, out var existingIndex))
             {
-                _nextOrder = s.Order;
+                _actors[existingIndex] = entry;
+            }
+            else
+            {
+                _indexByActor[s.ActorId] = _actors.Count;
+                _actors.Add(entry);
+            }
+        }
+
+        for (var i = 0; i < _actors.Count; i++)
+        {
+            if (_actors[i].Order > _nextOrder)
+            {
+                _nextOrder = _actors[i].Order;
             }
         }
     }
@@ -259,6 +307,10 @@ public sealed class ActionClock<TActorId>
             else if (actor.Speed > 0.0)
             {
                 neededTime = (threshold - actor.Energy) / actor.Speed;
+                if (!double.IsFinite(neededTime))
+                {
+                    continue;
+                }
             }
             else
             {
@@ -281,34 +333,41 @@ public sealed class ActionClock<TActorId>
         return true;
     }
 
+    /// <summary>
+    ///     使用严格可传递的字典序比较两个候选单位：
+    ///     先按精确所需推进时间升序；当双方均已达标（所需时间为 <c>0</c>）时按当前能量降序；
+    ///     最终按单调决胜序号 <c>Order</c> 升序确定性决胜。
+    /// </summary>
     private static bool IsBetterCandidate(
         ActorEntry candidate,
         double candidateTime,
         ActorEntry currentBest,
         double bestTime)
     {
-        const double epsilon = 1e-12;
-        if (candidateTime + epsilon < bestTime)
+        if (candidateTime < bestTime)
         {
             return true;
         }
 
-        if (Math.Abs(candidateTime - bestTime) <= epsilon)
+        if (candidateTime > bestTime)
         {
-            var candidateEnergyAfter = candidate.Energy + (candidate.Speed * candidateTime);
-            var bestEnergyAfter = currentBest.Energy + (currentBest.Speed * bestTime);
-            if (candidateEnergyAfter > bestEnergyAfter + epsilon)
+            return false;
+        }
+
+        if (candidateTime == 0.0)
+        {
+            if (candidate.Energy > currentBest.Energy)
             {
                 return true;
             }
 
-            if (Math.Abs(candidateEnergyAfter - bestEnergyAfter) <= epsilon)
+            if (candidate.Energy < currentBest.Energy)
             {
-                return candidate.Order < currentBest.Order;
+                return false;
             }
         }
 
-        return false;
+        return candidate.Order < currentBest.Order;
     }
 
     private static void AdvanceEnergies(List<ActorEntry> actors, double elapsedUnits)

@@ -155,6 +155,20 @@ public sealed partial class HostSeatAuthority
     }
 
     /// <inheritdoc />
+    public bool RevokeReconnectToken(int seat)
+    {
+        if (seat < 2)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            return _seatReconnectTokens.Remove(seat);
+        }
+    }
+
+    /// <inheritdoc />
     public bool TryReconnectRemotePeer(
         int newPeerId,
         string? reconnectToken,

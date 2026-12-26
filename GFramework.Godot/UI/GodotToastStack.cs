@@ -54,8 +54,8 @@ public partial class GodotToastStack : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         margin.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight);
-        margin.AddThemeConstantOverride("margin_top", 18);
-        margin.AddThemeConstantOverride("margin_right", 18);
+        margin.AddThemeConstantOverride(CachedNames.MarginTop, 18);
+        margin.AddThemeConstantOverride(CachedNames.MarginRight, 18);
         AddChild(margin);
 
         _stackContainer = new VBoxContainer
@@ -63,7 +63,7 @@ public partial class GodotToastStack : CanvasLayer
             MouseFilter = Control.MouseFilterEnum.Ignore,
             CustomMinimumSize = new Vector2(300f, 0f),
         };
-        _stackContainer.AddThemeConstantOverride("separation", 8);
+        _stackContainer.AddThemeConstantOverride(CachedNames.Separation, 8);
         margin.AddChild(_stackContainer);
         RebuildCards();
     }
@@ -135,6 +135,12 @@ public partial class GodotToastStack : CanvasLayer
         {
             if (GodotObject.IsInstanceValid(card))
             {
+                // 先从容器移除再释放，确保容器子节点计数与布局高度在本帧立即更新。
+                if (card.GetParent() == _stackContainer)
+                {
+                    _stackContainer.RemoveChild(card);
+                }
+
                 card.QueueFree();
             }
         }
@@ -163,7 +169,7 @@ public partial class GodotToastStack : CanvasLayer
             CustomMinimumSize = new Vector2(280f, 0f),
         };
         panel.AddThemeStyleboxOverride(
-            "panel",
+            CachedNames.Panel,
             GodotStyleBoxFactory.CreateFlat(_tokens.SurfaceElevated, border, _tokens.BorderWidth + 1, _tokens.RadiusMd, _tokens.PaddingMd, _tokens.PaddingSm));
 
         var displayText = message.RepeatCount > 1
@@ -175,8 +181,26 @@ public partial class GodotToastStack : CanvasLayer
             AutowrapMode = TextServer.AutowrapMode.WordSmart,
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
-        label.AddThemeColorOverride("font_color", _tokens.TextPrimary);
+        label.AddThemeColorOverride(CachedNames.FontColor, _tokens.TextPrimary);
         panel.AddChild(label);
         return panel;
+    }
+
+    private static class CachedNames
+    {
+        /// <summary>顶部边距主题常量名。</summary>
+        public static readonly StringName MarginTop = new("margin_top");
+
+        /// <summary>右侧边距主题常量名。</summary>
+        public static readonly StringName MarginRight = new("margin_right");
+
+        /// <summary>卡片间距主题常量名。</summary>
+        public static readonly StringName Separation = new("separation");
+
+        /// <summary>面板样式盒主题名。</summary>
+        public static readonly StringName Panel = new("panel");
+
+        /// <summary>字体颜色主题名。</summary>
+        public static readonly StringName FontColor = new("font_color");
     }
 }

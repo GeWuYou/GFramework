@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace GFramework.Core.Time;
 
@@ -17,6 +19,8 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
 {
     private readonly Dictionary<TKey, int> _indexByKey = new(comparer);
     private readonly List<EffectEntry> _entries = [];
+    private readonly List<TKey> _tickKeySnapshot = [];
+    private bool _isTicking;
 
     private struct EffectEntry
     {
@@ -124,7 +128,10 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         _indexByKey.Clear();
     }
 
-    /// <summary>推进全部活动状态效果，并在适当时机派发周期触发与过期回调。</summary>
+    /// <summary>
+    ///     推进全部活动状态效果，并在适当时机派发周期触发与过期回调。
+    ///     稳态非重入调用复用内部键快照缓冲，不产生托管堆分配。
+    /// </summary>
     /// <param name="deltaSeconds">推进的非负有限秒数。</param>
     /// <param name="onPeriodicTick">可选周期触发回调，参数为 <c>(效果键, 当前层数)</c>。</param>
     /// <param name="onExpired">可选过期回调，参数为到期效果键。</param>
@@ -140,22 +147,72 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
             return 0;
         }
 
-        var keys = new TKey[_entries.Count];
-        for (var i = 0; i < keys.Length; i++)
+        if (_isTicking)
         {
-            keys[i] = _entries[i].Key;
+            return TickReentrant(deltaSeconds, onPeriodicTick, onExpired);
         }
 
-        var expiredCount = 0;
-        for (var i = 0; i < keys.Length; i++)
+        _isTicking = true;
+        _tickKeySnapshot.Clear();
+        if (_tickKeySnapshot.Capacity < _entries.Count)
         {
-            if (TickSingleEffect(keys[i], deltaSeconds, onPeriodicTick, onExpired))
+            _tickKeySnapshot.Capacity = _entries.Count;
+        }
+
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            _tickKeySnapshot.Add(_entries[i].Key);
+        }
+
+        try
+        {
+            var expiredCount = 0;
+            for (var i = 0; i < _tickKeySnapshot.Count; i++)
             {
-                expiredCount++;
+                if (TickSingleEffect(_tickKeySnapshot[i], deltaSeconds, onPeriodicTick, onExpired))
+                {
+                    expiredCount++;
+                }
             }
+
+            return expiredCount;
+        }
+        finally
+        {
+            _tickKeySnapshot.Clear();
+            _isTicking = false;
+        }
+    }
+
+    private int TickReentrant(
+        double deltaSeconds,
+        Action<TKey, int>? onPeriodicTick,
+        Action<TKey>? onExpired)
+    {
+        var count = _entries.Count;
+        var rented = ArrayPool<TKey>.Shared.Rent(count);
+        for (var i = 0; i < count; i++)
+        {
+            rented[i] = _entries[i].Key;
         }
 
-        return expiredCount;
+        try
+        {
+            var expiredCount = 0;
+            for (var i = 0; i < count; i++)
+            {
+                if (TickSingleEffect(rented[i], deltaSeconds, onPeriodicTick, onExpired))
+                {
+                    expiredCount++;
+                }
+            }
+
+            return expiredCount;
+        }
+        finally
+        {
+            ArrayPool<TKey>.Shared.Return(rented, clearArray: RuntimeHelpers.IsReferenceOrContainsReferences<TKey>());
+        }
     }
 
     private bool TickSingleEffect(
@@ -250,10 +307,22 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         return result;
     }
 
-    /// <summary>从快照恢复全部活动状态效果。</summary>
+    /// <summary>
+    ///     从快照恢复全部活动状态效果。
+    ///     若快照中存在重复键，则按确定性末项覆盖规则去重，确保内部索引与列表始终保持一对一映射；
+    ///     任何空键都会在修改当前状态前被拒绝。
+    /// </summary>
     /// <param name="snapshots">待恢复的状态快照集合。</param>
     public void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey>> snapshots)
     {
+        for (var i = 0; i < snapshots.Length; i++)
+        {
+            if (snapshots[i].Key is null)
+            {
+                throw new ArgumentException("Timed effect snapshot contains a null key.", nameof(snapshots));
+            }
+        }
+
         Clear();
         for (var i = 0; i < snapshots.Length; i++)
         {
@@ -268,11 +337,10 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
             var interval = double.IsFinite(s.IntervalSeconds) && s.IntervalSeconds >= MinimumIntervalSeconds
                 ? s.IntervalSeconds
                 : 0.0;
-            var acc = double.IsFinite(s.IntervalAccumulatorSeconds) && s.IntervalAccumulatorSeconds > 0.0
+            var acc = interval > 0.0 && double.IsFinite(s.IntervalAccumulatorSeconds) && s.IntervalAccumulatorSeconds > 0.0
                 ? s.IntervalAccumulatorSeconds
                 : 0.0;
-            _indexByKey[s.Key] = _entries.Count;
-            _entries.Add(new EffectEntry
+            var entry = new EffectEntry
             {
                 Key = s.Key,
                 Stacks = stacks,
@@ -280,7 +348,17 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 Remaining = s.RemainingSeconds,
                 Interval = interval,
                 IntervalAccumulator = acc,
-            });
+            };
+
+            if (_indexByKey.TryGetValue(s.Key, out var existingIndex))
+            {
+                _entries[existingIndex] = entry;
+            }
+            else
+            {
+                _indexByKey[s.Key] = _entries.Count;
+                _entries.Add(entry);
+            }
         }
     }
 

@@ -160,6 +160,10 @@ public sealed class SteamworksPlatformLifecycleTests
         {
             Assert.That(backend.IsDisposed, Is.True);
             Assert.That(platform.ActiveBackendCount, Is.EqualTo(0));
+            Assert.That(transport.IsActive, Is.False);
+            Assert.That(transport.IsConnected, Is.False);
+            Assert.That(transport.CanReconnect, Is.False);
+            Assert.That(transport.ConnectionState, Is.EqualTo(PeerConnectionState.Disconnected));
             Assert.That(shutdownIndex, Is.GreaterThan(0));
             Assert.That(timeline.IndexOf("close_connection:10"), Is.GreaterThanOrEqualTo(0).And.LessThan(shutdownIndex));
             Assert.That(timeline.IndexOf("close_listen:1"), Is.GreaterThanOrEqualTo(0).And.LessThan(shutdownIndex));

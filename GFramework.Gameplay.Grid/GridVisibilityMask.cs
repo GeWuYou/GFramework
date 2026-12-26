@@ -125,6 +125,94 @@ public sealed class GridVisibilityMask
     /// <returns>已探索或当前可见返回 <see langword="true" />。</returns>
     public bool IsExplored(int x, int y) => GetState(x, y) != VisibilityCellState.Unexplored;
 
+    /// <summary>
+    ///     导出当前全部单元格的三态可见性快照以便序列化存档。
+    ///     导出结果与内部代际计数器无关，后续修改遮罩不会影响已捕获的快照副本。
+    /// </summary>
+    /// <returns>包含尺寸与行主序单元格状态副本的可序列化快照。</returns>
+    public GridVisibilityMaskState CaptureState()
+    {
+        var cells = new byte[_explored.Length];
+        for (var i = 0; i < cells.Length; i++)
+        {
+            if (_visibleGen[i] == _generation)
+            {
+                cells[i] = (byte)VisibilityCellState.Visible;
+            }
+            else if (_explored[i])
+            {
+                cells[i] = (byte)VisibilityCellState.Explored;
+            }
+            else
+            {
+                cells[i] = (byte)VisibilityCellState.Unexplored;
+            }
+        }
+
+        return new GridVisibilityMaskState(Width, Height, cells);
+    }
+
+    /// <summary>
+    ///     从先前导出的状态快照恢复全部单元格的可见与已探索状态。
+    ///     在修改任何内部状态前会完整校验快照尺寸、数组长度与枚举值合法性。
+    /// </summary>
+    /// <param name="state">待恢复的视野遮罩快照。</param>
+    /// <exception cref="ArgumentException">快照单元格数组为 <see langword="null" />，或尺寸与长度不匹配当前遮罩时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">快照包含未定义的 <see cref="VisibilityCellState" /> 字节值时抛出。</exception>
+    public void RestoreState(GridVisibilityMaskState state)
+    {
+        ValidateRestoreState(state);
+
+        _generation = 1;
+        for (var i = 0; i < state.Cells.Length; i++)
+        {
+            switch ((VisibilityCellState)state.Cells[i])
+            {
+                case VisibilityCellState.Visible:
+                    _visibleGen[i] = 1;
+                    _explored[i] = true;
+                    break;
+                case VisibilityCellState.Explored:
+                    _visibleGen[i] = 0;
+                    _explored[i] = true;
+                    break;
+                default:
+                    _visibleGen[i] = 0;
+                    _explored[i] = false;
+                    break;
+            }
+        }
+    }
+
+    private void ValidateRestoreState(GridVisibilityMaskState state)
+    {
+        if (state.Cells is null)
+        {
+            throw new ArgumentException("Visibility state cells array cannot be null.", nameof(state));
+        }
+
+        if (state.Width != Width || state.Height != Height)
+        {
+            throw new ArgumentException("Visibility state dimensions do not match the mask dimensions.", nameof(state));
+        }
+
+        if (state.Cells.Length != _explored.Length)
+        {
+            throw new ArgumentException("Visibility state cell count does not match width * height.", nameof(state));
+        }
+
+        for (var i = 0; i < state.Cells.Length; i++)
+        {
+            if (state.Cells[i] > (byte)VisibilityCellState.Visible)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(state),
+                    state.Cells[i],
+                    "Visibility state contains an invalid VisibilityCellState value.");
+            }
+        }
+    }
+
     /// <summary>重置全部单元格为未探索状态。</summary>
     public void Reset()
     {

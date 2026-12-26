@@ -82,4 +82,62 @@ public class EventBusTests
         Assert.That(count1, Is.EqualTo(1));
         Assert.That(count2, Is.EqualTo(1));
     }
+
+    /// <summary>
+    ///     验证当某事件类型的最后一个订阅者注销时，总线会裁剪空通道条目以避免临时事件类型泄露字典项。
+    /// </summary>
+    [Test]
+    public void UnRegister_LastSubscriber_Should_PruneEmptyChannelEntry()
+    {
+        var received = 0;
+        var sub1 = _eventBus.Subscribe<EventBusTestsEvent>(_ => received++);
+        var sub2 = _eventBus.Subscribe<EventBusTestsEvent>(_ => received++);
+
+        Assert.That(_eventBus.ActiveChannelCount, Is.EqualTo(1));
+
+        sub1.Dispose();
+        Assert.That(_eventBus.ActiveChannelCount, Is.EqualTo(1));
+
+        sub2.Dispose();
+        Assert.That(_eventBus.ActiveChannelCount, Is.Zero);
+
+        // 裁剪后重新订阅应自动重建通道并正常接收事件。
+        using (var sub3 = _eventBus.Subscribe<EventBusTestsEvent>(_ => received++))
+        {
+            Assert.That(_eventBus.ActiveChannelCount, Is.EqualTo(1));
+            _eventBus.Publish(new EventBusTestsEvent());
+            Assert.That(received, Is.EqualTo(1));
+        }
+
+        Assert.That(_eventBus.ActiveChannelCount, Is.Zero);
+    }
+
+    /// <summary>
+    ///     验证并发订阅与注销通道裁剪竞态下不会丢失存活订阅者，且全部注销后通道完全回收。
+    /// </summary>
+    [Test]
+    public async Task SubscribeAndUnsubscribe_Concurrently_Should_NotLoseSubscriptionsOrLeakChannels()
+    {
+        var bus = new EventBus();
+        var tasks = new Task[8];
+
+        for (var t = 0; t < tasks.Length; t++)
+        {
+            tasks[t] = Task.Run(() =>
+            {
+                for (var i = 0; i < 200; i++)
+                {
+                    var localHit = 0;
+                    using (bus.Subscribe<EventBusTestsEvent>(_ => Interlocked.Increment(ref localHit)))
+                    {
+                        bus.Publish(new EventBusTestsEvent());
+                        Assert.That(Volatile.Read(ref localHit), Is.GreaterThanOrEqualTo(1));
+                    }
+                }
+            });
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        Assert.That(bus.ActiveChannelCount, Is.Zero);
+    }
 }

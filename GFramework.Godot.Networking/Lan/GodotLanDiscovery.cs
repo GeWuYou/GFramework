@@ -4,6 +4,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Text;
 using GFramework.Networking.Abstractions.Transport;
@@ -219,25 +220,59 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
         }
     }
 
-    private void SendBeaconOnce()
+    /// <summary>
+    ///     尝试将房间信标编码并封装为带魔数前缀的 UDP 发现帧；
+    ///     当信标为空、编解码失败、产生空载荷或总字节数超过 <see cref="LanDiscoveryOptions.MaxPacketBytes" /> 时返回 <see langword="false" /> 而非抛出异常。
+    /// </summary>
+    /// <param name="beacon">待编码的房间信标。</param>
+    /// <param name="frame">成功时输出完整的 UDP 发现帧字节数组；失败时为 <see langword="null" />。</param>
+    /// <param name="error">失败时输出机器可读的错误码；成功时为 <see langword="null" />。</param>
+    /// <returns>编码与封装成功返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ObjectDisposedException">发现服务已释放时抛出。</exception>
+    public bool TryEncode(
+        TBeacon? beacon,
+        [NotNullWhen(true)] out byte[]? frame,
+        out string? error)
     {
-        var beacon = _beaconProvider?.Invoke();
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (beacon is null)
         {
-            return;
+            frame = null;
+            error = "beacon_null";
+            return false;
         }
 
-        var payload = _codec.Encode(beacon);
+        if (!_codec.TryEncode(beacon, out var payload, out var codecError) || payload.Length == 0)
+        {
+            frame = null;
+            error = string.IsNullOrWhiteSpace(codecError) ? "encode_failed" : codecError;
+            return false;
+        }
+
         var totalLength = 2 + _magicBytes.Length + payload.Length;
         if (totalLength > _options.MaxPacketBytes)
         {
-            return;
+            frame = null;
+            error = "packet_too_large";
+            return false;
         }
 
-        var frame = new byte[totalLength];
+        frame = new byte[totalLength];
         BinaryPrimitives.WriteUInt16BigEndian(frame.AsSpan(0, 2), (ushort)_magicBytes.Length);
         Buffer.BlockCopy(_magicBytes, 0, frame, 2, _magicBytes.Length);
         Buffer.BlockCopy(payload, 0, frame, 2 + _magicBytes.Length, payload.Length);
+        error = null;
+        return true;
+    }
+
+    private void SendBeaconOnce()
+    {
+        var beacon = _beaconProvider?.Invoke();
+        if (beacon is null || !TryEncode(beacon, out var frame, out _))
+        {
+            return;
+        }
+
         _ = _backend.TrySendPacket(_options.BroadcastAddress, _options.Port, frame);
     }
 

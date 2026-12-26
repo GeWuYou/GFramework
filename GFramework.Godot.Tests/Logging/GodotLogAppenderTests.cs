@@ -86,4 +86,50 @@ Properties: null);
             Assert.That(debugResult, Is.EqualTo("[debug] Reloaded"));
         });
     }
+
+    /// <summary>
+    ///     Verifies that Debug mode escapes BBCode brackets in untrusted log fields while preserving template tags,
+    ///     and that Release mode leaves brackets unescaped for plain-text output.
+    /// </summary>
+    [Test]
+    public void Render_ShouldEscapeBbCodeInDebugModeOnly()
+    {
+        var debugOptions = new GodotLoggerOptions
+        {
+            Mode = GodotLoggerMode.Debug,
+            DebugOutputTemplate = "[color={color}][{level:u3}][/color] [{category:l8}] {message}{properties}",
+        };
+        debugOptions.Colors[LogLevel.Warning] = "orange[/color][b]";
+
+        var releaseOptions = new GodotLoggerOptions
+        {
+            Mode = GodotLoggerMode.Release,
+            ReleaseOutputTemplate = "[{level:u3}] [{category}] {message}{properties}",
+        };
+
+        var entry = new LogEntry(
+            new DateTime(2026, 5, 3, 4, 5, 6, DateTimeKind.Utc),
+            LogLevel.Warning,
+            "Game.[Inject]Category",
+            "Hello [b]world[/b] [/color]",
+            Exception: null,
+            new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["Tag[0]"] = "[url=bad]click[/url]",
+            });
+
+        var debugRendered = new GodotLogAppender(debugOptions).Render(entry);
+        var releaseRendered = new GodotLogAppender(releaseOptions).Render(entry);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(debugRendered, Does.StartWith("[color=orange/colorb][WRN][/color] "));
+            Assert.That(debugRendered, Does.Contain("[lb]b[rb]world[lb]/b[rb] [lb]/color[rb]"));
+            Assert.That(debugRendered, Does.Contain("Tag[lb]0[rb]=[lb]url=bad[rb]click[lb]/url[rb]"));
+            Assert.That(debugRendered, Does.Not.Contain("[b]world"));
+            Assert.That(debugRendered, Does.Not.Contain("[url=bad]"));
+            Assert.That(releaseRendered, Does.Contain("Hello [b]world[/b] [/color]"));
+            Assert.That(releaseRendered, Does.Contain("Tag[0]=[url=bad]click[/url]"));
+        });
+    }
 }
