@@ -23,6 +23,8 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
     private readonly Dictionary<string, Func<GodotVfxInstance>> _factories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Stack<GodotVfxInstance>> _idleInstances = new(StringComparer.Ordinal);
     private readonly ActiveSlot[] _activeSlots = new ActiveSlot[maxActiveSlots];
+    private readonly int[] _expiredScratch = new int[maxActiveSlots];
+    private double _elapsedSimMsec;
     private bool _isMutating;
 
     /// <summary>
@@ -101,7 +103,7 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
         _isMutating = true;
         try
         {
-            var now = Time.GetTicksMsec();
+            var now = CurrentClockMsec();
             RecycleExpiredCore(now);
 
             if (!_budgetPool.TryBeginAcquire(in request, now, Density, ReducedMotion, out var decision, out var rollback))
@@ -167,6 +169,11 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
     /// <inheritdoc />
     public override void _Process(double delta)
     {
+        if (double.IsFinite(delta) && delta > 0d)
+        {
+            _elapsedSimMsec += delta * 1000d;
+        }
+
         if (_isMutating)
         {
             return;
@@ -175,12 +182,21 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
         _isMutating = true;
         try
         {
-            RecycleExpiredCore(Time.GetTicksMsec());
+            RecycleExpiredCore(CurrentClockMsec());
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[GFramework.Godot.Vfx] Failed while recycling expired VFX instances: {ex}");
         }
         finally
         {
             _isMutating = false;
         }
+    }
+
+    private ulong CurrentClockMsec()
+    {
+        return _elapsedSimMsec >= 0d ? (ulong)_elapsedSimMsec : 0UL;
     }
 
     private void EnsureNotMutating()
@@ -193,11 +209,11 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
 
     private void RecycleExpiredCore(ulong nowMsec)
     {
-        var expired = _budgetPool.ExpireAt(nowMsec);
+        var expiredCount = _budgetPool.ExpireAt(nowMsec, _expiredScratch);
         List<Exception>? errors = null;
-        for (var i = 0; i < expired.Length; i++)
+        for (var i = 0; i < expiredCount; i++)
         {
-            var index = expired[i];
+            var index = _expiredScratch[i];
             var slot = _activeSlots[index];
             _activeSlots[index] = default;
             if (slot.Instance is not null)
@@ -245,9 +261,16 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
 
     private GodotVfxInstance? RentOrCreateInstance(string effectId, Func<GodotVfxInstance> factory)
     {
-        if (_idleInstances.TryGetValue(effectId, out var stack) && stack.Count > 0)
+        if (_idleInstances.TryGetValue(effectId, out var stack))
         {
-            return stack.Pop();
+            while (stack.Count > 0)
+            {
+                var candidate = stack.Pop();
+                if (GodotObject.IsInstanceValid(candidate) && !candidate.IsQueuedForDeletion())
+                {
+                    return candidate;
+                }
+            }
         }
 
         var created = factory() ?? throw new InvalidOperationException($"VFX factory for '{effectId}' returned null.");
@@ -280,7 +303,7 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
 
     private void DeactivateAndReturn(ActiveSlot slot, ref List<Exception>? errors)
     {
-        if (slot.Instance is null || string.IsNullOrEmpty(slot.EffectId))
+        if (slot.Instance is null || string.IsNullOrEmpty(slot.EffectId) || !GodotObject.IsInstanceValid(slot.Instance))
         {
             return;
         }
@@ -288,6 +311,11 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
         try
         {
             slot.Instance.OnVfxDeactivate();
+            if (!GodotObject.IsInstanceValid(slot.Instance) || slot.Instance.IsQueuedForDeletion())
+            {
+                return;
+            }
+
             slot.Instance.Visible = false;
             if (!_idleInstances.TryGetValue(slot.EffectId, out var stack))
             {
@@ -307,6 +335,11 @@ public partial class GodotVfxService(int maxActiveSlots) : Node
 
     private static void DiscardInstance(GodotVfxInstance instance)
     {
+        if (!GodotObject.IsInstanceValid(instance))
+        {
+            return;
+        }
+
         instance.Visible = false;
         instance.GetParent()?.RemoveChild(instance);
         instance.QueueFree();

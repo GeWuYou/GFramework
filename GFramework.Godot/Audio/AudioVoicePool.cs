@@ -14,11 +14,13 @@ public sealed class AudioVoicePool
     private readonly Dictionary<string, ulong> _lastPlayedMsec = new(StringComparer.Ordinal);
     private readonly int[] _groupCursors;
     private readonly int[] _channelPriorities;
+    private readonly ulong[] _channelSequences;
     private readonly string?[] _channelCueIds;
     private readonly string[] _channelDefaultBuses;
     private readonly Func<ulong> _getTicksMsec;
     private readonly Func<int, bool> _isChannelPlaying;
     private readonly uint _initialSeed;
+    private ulong _sequenceCounter;
     private uint _rngState;
 
     /// <summary>
@@ -67,6 +69,7 @@ public sealed class AudioVoicePool
         TotalChannels = totalChannels;
         _groupCursors = new int[configList.Count];
         _channelPriorities = new int[totalChannels];
+        _channelSequences = new ulong[totalChannels];
         _channelCueIds = new string?[totalChannels];
         _channelDefaultBuses = new string[totalChannels];
         var cursor = 0;
@@ -156,6 +159,7 @@ public sealed class AudioVoicePool
 
         _lastPlayedMsec[request.CueId] = now;
         _channelPriorities[selected] = request.Priority;
+        _channelSequences[selected] = ++_sequenceCounter;
         _channelCueIds[selected] = request.CueId;
         channelIndex = selected;
         pitchScale = ComputePitchScale(request.PitchJitter);
@@ -171,7 +175,9 @@ public sealed class AudioVoicePool
         _lastPlayedMsec.Clear();
         Array.Clear(_groupCursors);
         Array.Clear(_channelPriorities);
+        Array.Clear(_channelSequences);
         Array.Clear(_channelCueIds);
+        _sequenceCounter = 0UL;
         _rngState = _initialSeed;
     }
 
@@ -207,6 +213,8 @@ public sealed class AudioVoicePool
             return channel;
         }
 
+        var victimChannel = -1;
+        var victimOffset = 0;
         for (var i = 0; i < span.Count; i++)
         {
             var offset = (cursor + i) % span.Count;
@@ -216,8 +224,20 @@ public sealed class AudioVoicePool
                 continue;
             }
 
-            _groupCursors[span.GroupIndex] = (offset + 1) % span.Count;
-            return channel;
+            if (victimChannel < 0 ||
+                _channelPriorities[channel] < _channelPriorities[victimChannel] ||
+                (_channelPriorities[channel] == _channelPriorities[victimChannel] &&
+                 _channelSequences[channel] < _channelSequences[victimChannel]))
+            {
+                victimChannel = channel;
+                victimOffset = offset;
+            }
+        }
+
+        if (victimChannel >= 0)
+        {
+            _groupCursors[span.GroupIndex] = (victimOffset + 1) % span.Count;
+            return victimChannel;
         }
 
         return -1;

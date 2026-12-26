@@ -18,6 +18,15 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
 {
     private static readonly StringName FontSizeName = new("font_size");
     private static readonly StringName FontName = new("font");
+    private static readonly StringName[] RichTextFontSizeNames =
+    [
+        new("normal_font_size"),
+        new("bold_font_size"),
+        new("italics_font_size"),
+        new("bold_italics_font_size"),
+        new("mono_font_size"),
+    ];
+    private static readonly StringName RichTextNormalFontName = new("normal_font");
     private static readonly StringName TrackedMetaKey = new("_gframework_text_scale_tracked");
 
     private readonly Func<TRole, TPreset, int> _sizeResolver;
@@ -27,7 +36,7 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     private readonly TRole _defaultBodyRole;
     private readonly IReadOnlyList<StringName> _regularFontThemeTypes;
     private readonly IReadOnlyList<(StringName ThemeType, TRole Role)> _scaledThemeTypes;
-    private readonly Dictionary<ulong, (Control Control, TRole Role)> _trackedControls = [];
+    private readonly Dictionary<ulong, (WeakReference<Control> ControlRef, TRole Role)> _trackedControls = [];
 
     /// <summary>
     ///     初始化 UI 文字缩放协调器。
@@ -90,15 +99,23 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     public void Apply(Control control, TRole role)
     {
         ArgumentNullException.ThrowIfNull(control);
-        control.AddThemeFontSizeOverride(FontSizeName, ResolveSize(role));
-        ApplyRoleFontOverride(control, role);
+        ApplyControlOverrides(control, role, CurrentPreset);
 
         var id = control.GetInstanceId();
-        _trackedControls[id] = (control, role);
+        var weakRef = new WeakReference<Control>(control);
+        _trackedControls[id] = (weakRef, role);
         if (!control.HasMeta(TrackedMetaKey))
         {
             control.SetMeta(TrackedMetaKey, value: true);
             control.TreeExiting += () => _trackedControls.Remove(id);
+            control.TreeEntered += () =>
+            {
+                if (weakRef.TryGetTarget(out var live) && GodotObject.IsInstanceValid(live))
+                {
+                    _trackedControls[id] = (weakRef, role);
+                    ApplyControlOverrides(live, role, CurrentPreset);
+                }
+            };
         }
     }
 
@@ -133,11 +150,25 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
     }
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Control theme overrides.")]
-    private void ApplyRoleFontOverride(Control control, TRole role)
+    private void ApplyControlOverrides(Control control, TRole role, TPreset preset)
     {
+        var fontSize = ResolveSize(role, preset);
+        control.AddThemeFontSizeOverride(FontSizeName, fontSize);
+        if (control is RichTextLabel)
+        {
+            for (var i = 0; i < RichTextFontSizeNames.Length; i++)
+            {
+                control.AddThemeFontSizeOverride(RichTextFontSizeNames[i], fontSize);
+            }
+        }
+
         if (_roleFontResolver?.Invoke(role) is { } font)
         {
             control.AddThemeFontOverride(FontName, font);
+            if (control is RichTextLabel)
+            {
+                control.AddThemeFontOverride(RichTextNormalFontName, font);
+            }
         }
     }
 
@@ -182,18 +213,34 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
 
             if (tree.Root is { } root)
             {
-                var count = root.GetChildCount();
-                for (var i = 0; i < count; i++)
-                {
-                    if (root.GetChild(i) is Control childControl)
-                    {
-                        TryAddTheme(themes, childControl.Theme);
-                    }
-                }
+                CollectNodeThemes(root, themes);
             }
         }
 
         return themes;
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Reads live Godot SceneTree node themes.")]
+    private static void CollectNodeThemes(Node parent, HashSet<Theme> themes)
+    {
+        var count = parent.GetChildCount();
+        for (var i = 0; i < count; i++)
+        {
+            var child = parent.GetChild(i);
+            if (child is Control childControl)
+            {
+                TryAddTheme(themes, childControl.Theme);
+            }
+            else if (child is Window childWindow)
+            {
+                TryAddTheme(themes, childWindow.Theme);
+                CollectNodeThemes(childWindow, themes);
+            }
+            else if (child is CanvasLayer)
+            {
+                CollectNodeThemes(child, themes);
+            }
+        }
     }
 
     [ExcludeFromCodeCoverage(Justification = "Checks GodotObject validity.")]
@@ -216,15 +263,14 @@ public sealed class GodotTextScaleCoordinator<TRole, TPreset>
         List<ulong>? staleIds = null;
         foreach (var (id, entry) in _trackedControls)
         {
-            if (!GodotObject.IsInstanceValid(entry.Control))
+            if (!entry.ControlRef.TryGetTarget(out var control) || !GodotObject.IsInstanceValid(control))
             {
                 staleIds ??= [];
                 staleIds.Add(id);
                 continue;
             }
 
-            entry.Control.AddThemeFontSizeOverride(FontSizeName, ResolveSize(entry.Role, preset));
-            ApplyRoleFontOverride(entry.Control, entry.Role);
+            ApplyControlOverrides(control, entry.Role, preset);
         }
 
         if (staleIds is null)

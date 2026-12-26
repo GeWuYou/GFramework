@@ -134,4 +134,25 @@ public sealed class GodotSettingsRuntimeTests
         adapter.Reset();
         Assert.That(graphics.Fullscreen, Is.EqualTo(new GraphicsSettings().Fullscreen));
     }
+
+    /// <summary>保存失败后显式调用 DiscardPending 可放弃挂起写入并允许 DisposeAsync 释放独占资源。</summary>
+    /// <returns>验证释放后的任务。</returns>
+    [Test]
+    public async Task DiscardPending_AllowsDisposeToReleaseOwnedResourceAfterSaveFailure()
+    {
+        var owned = new Mock<IDisposable>();
+        var runtime = new GodotSettingsRuntime(
+            _ => Task.CompletedTask,
+            () => Task.FromException(new IOException("disk full")),
+            owned.Object);
+
+        await runtime.InitializeAsync().ConfigureAwait(false);
+        await Assert.ThrowsAsync<IOException>(() => runtime.RequestSaveAsync()).ConfigureAwait(false);
+        await Assert.ThrowsAsync<IOException>(() => runtime.DisposeAsync().AsTask()).ConfigureAwait(false);
+        owned.Verify(resource => resource.Dispose(), Times.Never);
+
+        runtime.DiscardPending();
+        await runtime.DisposeAsync().ConfigureAwait(false);
+        owned.Verify(resource => resource.Dispose(), Times.Once);
+    }
 }

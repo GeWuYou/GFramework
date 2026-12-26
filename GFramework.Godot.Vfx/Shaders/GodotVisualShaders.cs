@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Concurrent;
 using Godot;
 
 namespace GFramework.Godot.Vfx.Shaders;
@@ -12,6 +14,8 @@ namespace GFramework.Godot.Vfx.Shaders;
 /// </summary>
 public static class GodotVisualShaders
 {
+    private static readonly ConcurrentDictionary<string, Shader> ShaderCache = new(StringComparer.Ordinal);
+
     /// <summary>
     ///     GPU 阵营染色 + 环境色调融合 + 1 像素轮廓边缘光 + 受击闪白着色器源码（兼容 <c>gl_compatibility</c>）。
     /// </summary>
@@ -25,6 +29,7 @@ public static class GodotVisualShaders
         uniform vec4 rim_color : source_color = vec4(1.0, 0.95, 0.85, 1.0);
         uniform float rim_strength : hint_range(0.0, 1.0) = 0.0;
         uniform float rim_width_px : hint_range(0.5, 4.0) = 1.25;
+        uniform vec4 region_uv_rect = vec4(0.0, 0.0, 1.0, 1.0);
         uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);
         uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
 
@@ -43,10 +48,13 @@ public static class GodotVisualShaders
 
             if (rim_strength > 0.001 && tex.a > 0.15) {
                 vec2 step_uv = TEXTURE_PIXEL_SIZE * rim_width_px;
-                float min_neighbor = min(
-                    min(texture(TEXTURE, UV + vec2(step_uv.x, 0.0)).a, texture(TEXTURE, UV - vec2(step_uv.x, 0.0)).a),
-                    min(texture(TEXTURE, UV + vec2(0.0, step_uv.y)).a, texture(TEXTURE, UV - vec2(0.0, step_uv.y)).a)
-                );
+                vec2 uv_min = region_uv_rect.xy;
+                vec2 uv_max = region_uv_rect.xy + region_uv_rect.zw;
+                float a_right = texture(TEXTURE, clamp(UV + vec2(step_uv.x, 0.0), uv_min, uv_max)).a;
+                float a_left = texture(TEXTURE, clamp(UV - vec2(step_uv.x, 0.0), uv_min, uv_max)).a;
+                float a_down = texture(TEXTURE, clamp(UV + vec2(0.0, step_uv.y), uv_min, uv_max)).a;
+                float a_up = texture(TEXTURE, clamp(UV - vec2(0.0, step_uv.y), uv_min, uv_max)).a;
+                float min_neighbor = min(min(a_right, a_left), min(a_down, a_up));
                 float edge = clamp((tex.a - min_neighbor) * 2.0, 0.0, 1.0);
                 tinted = mix(tinted, rim_color.rgb, edge * rim_strength);
             }
@@ -80,12 +88,12 @@ public static class GodotVisualShaders
         void fragment() {
             vec2 centered = (UV - vec2(0.5)) * 2.0;
             float dist = length(centered);
-            float halo = pow(clamp(1.0 - dist, 0.0, 1.0), softness);
+            float radial = clamp(1.0 - dist, 0.0, 1.0);
+            float halo = radial > 0.0001 ? pow(radial, softness) : 0.0;
             float core = 1.0 - smoothstep(0.0, core_radius * 2.0, dist);
             float pulse = 1.0 + sin(TIME * pulse_speed) * pulse_amount;
-            vec3 rgb = (halo_color.rgb * halo + core_color.rgb * core) * intensity * pulse * v_modulate.rgb;
-            float alpha = clamp((halo * halo_color.a + core * core_color.a) * v_modulate.a, 0.0, 1.0);
-            COLOR = vec4(rgb, alpha);
+            vec3 rgb = (halo_color.rgb * halo * halo_color.a + core_color.rgb * core * core_color.a) * intensity * pulse * v_modulate.rgb * v_modulate.a;
+            COLOR = vec4(rgb, 1.0);
         }
         """;
 
@@ -152,10 +160,11 @@ public static class GodotVisualShaders
 
             vec3 n = vec3(0.0, 0.0, 1.0);
             if (use_normal_map) {
-                n = normalize(mix(vec3(0.0, 0.0, 1.0), texture(normal_map, UV).rgb * 2.0 - 1.0, normal_strength));
+                vec3 raw_n = mix(vec3(0.0, 0.0, 1.0), texture(normal_map, UV).rgb * 2.0 - 1.0, normal_strength);
+                n = length(raw_n) > 0.0001 ? normalize(raw_n) : vec3(0.0, 0.0, 1.0);
             }
 
-            vec3 l = normalize(light_dir);
+            vec3 l = length(light_dir) > 0.0001 ? normalize(light_dir) : vec3(0.0, 0.0, 1.0);
             float ndotl = max(dot(n, l), 0.0);
             if (diffuse_steps >= 1.0) {
                 ndotl = floor(ndotl * diffuse_steps + 0.5) / diffuse_steps;
@@ -166,8 +175,10 @@ public static class GodotVisualShaders
                 metallic = clamp(texture(metallic_map, UV).r, 0.0, 1.0);
             }
 
-            vec3 half_vec = normalize(l + vec3(0.0, 0.0, 1.0));
-            float spec = pow(max(dot(n, half_vec), 0.0), shininess) * specular_strength * metallic;
+            vec3 raw_half = l + vec3(0.0, 0.0, 1.0);
+            vec3 half_vec = length(raw_half) > 0.0001 ? normalize(raw_half) : vec3(0.0, 0.0, 1.0);
+            float ndoth = max(dot(n, half_vec), 0.0);
+            float spec = ndoth > 0.0001 ? pow(ndoth, shininess) * specular_strength * metallic : 0.0;
             vec3 lit = albedo * (ambient_color.rgb + light_color.rgb * ndotl) + light_color.rgb * spec;
             vec3 final_rgb = mix(lit, flash_color.rgb, flash_amount);
             COLOR = vec4(final_rgb, tex.a * v_modulate.a);
@@ -351,15 +362,35 @@ public static class GodotVisualShaders
         return CreateMaterialFromCode(PortraitGlintAdditiveShaderCode);
     }
 
+    /// <summary>
+    ///     清空已缓存的内置共享 <see cref="Shader" /> 资源（通常用于测试隔离或进程关闭前释放原生引用）。
+    /// </summary>
+    public static void ClearShaderCache()
+    {
+        ShaderCache.Clear();
+    }
+
     private static ShaderMaterial CreateMaterialFromCode(string code)
     {
-        var shader = new Shader
-        {
-            Code = code,
-        };
+        var shader = GetOrCreateShader(code);
         return new ShaderMaterial
         {
             Shader = shader,
         };
+    }
+
+    private static Shader GetOrCreateShader(string code)
+    {
+        if (ShaderCache.TryGetValue(code, out var cached) && GodotObject.IsInstanceValid(cached))
+        {
+            return cached;
+        }
+
+        var created = new Shader
+        {
+            Code = code,
+        };
+        ShaderCache[code] = created;
+        return created;
     }
 }

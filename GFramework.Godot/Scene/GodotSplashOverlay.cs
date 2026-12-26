@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Godot.Coroutine;
 
 namespace GFramework.Godot.Scene;
 
@@ -490,26 +491,19 @@ public partial class GodotSplashOverlay : CanvasLayer
         }
     }
 
-    private async Task WaitForNextFrameAsync(CancellationToken cancellationToken)
+    private ValueTask<Variant[]> WaitForNextFrameAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var tree = GetTree();
-        var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void OnProcessFrame() => frame.TrySetResult();
-        tree.ProcessFrame += OnProcessFrame;
-        try
+        var source = PooledSignalValueTaskSource.Rent();
+        var error = source.Connect(tree, SceneTree.SignalName.ProcessFrame, arity: 0, cancellationToken, CancellationToken.None);
+        if (error != Error.Ok)
         {
-            // ConfigureAwait(true) 将异步续体固定在 Godot 主线程同步上下文中，确保后续节点属性修改线程安全。
-            await frame.Task.WaitAsync(cancellationToken).ConfigureAwait(true);
+            return ValueTask.FromException<Variant[]>(
+                new InvalidOperationException($"Failed to connect one-shot ProcessFrame listener: {error}."));
         }
-        finally
-        {
-            // 取消或离树时校验 SceneTree 有效性并移除信号委托，防止悬空回调泄漏。
-            if (GodotObject.IsInstanceValid(tree))
-            {
-                tree.ProcessFrame -= OnProcessFrame;
-            }
-        }
+
+        return new ValueTask<Variant[]>(source, source.Token);
     }
 
     private void EnsureVisualTree()

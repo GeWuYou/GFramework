@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Game.Abstractions.Scene;
+using GFramework.Godot.Coroutine;
 
 namespace GFramework.Godot.Scene;
 
@@ -51,6 +52,9 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
 
     /// <summary>提示可跳过停留时间。</summary>
     protected virtual double HoldSeconds => 1.4;
+
+    /// <summary>是否启用无障碍减少动态模式；启用时直接跳至起止进度而跳过补间动画与提示停留。</summary>
+    protected virtual bool ReducedMotion => false;
 
     /// <inheritdoc />
     public override void _Input(InputEvent @event)
@@ -121,28 +125,14 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
 
         try
         {
-            if (_showTip)
+            if (_showTip && !ReducedMotion)
             {
                 var elapsed = 0d;
                 using var hold = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime!.Token);
                 var tree = GetTree();
                 while (elapsed < HoldSeconds && !_skip && _active)
                 {
-                    var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    void Next() => frame.TrySetResult();
-                    tree.ProcessFrame += Next;
-                    try
-                    {
-                        await frame.Task.WaitAsync(hold.Token).ConfigureAwait(true);
-                    }
-                    finally
-                    {
-                        if (GodotObject.IsInstanceValid(tree))
-                        {
-                            tree.ProcessFrame -= Next;
-                        }
-                    }
-
+                    await WaitForProcessFrameAsync(tree, hold.Token).ConfigureAwait(true);
                     hold.Token.ThrowIfCancellationRequested();
                     elapsed += GetProcessDeltaTime();
                 }
@@ -156,6 +146,20 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         {
             HideImmediately();
         }
+    }
+
+    private static ValueTask<Variant[]> WaitForProcessFrameAsync(SceneTree tree, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var source = PooledSignalValueTaskSource.Rent();
+        var error = source.Connect(tree, SceneTree.SignalName.ProcessFrame, arity: 0, cancellationToken, CancellationToken.None);
+        if (error != Error.Ok)
+        {
+            return ValueTask.FromException<Variant[]>(
+                new InvalidOperationException($"Failed to connect one-shot ProcessFrame listener: {error}."));
+        }
+
+        return new ValueTask<Variant[]>(source, source.Token);
     }
 
     private void SetAlpha(float alpha)
@@ -172,6 +176,12 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         if (_lifetime is null)
         {
             throw new OperationCanceledException();
+        }
+
+        if (ReducedMotion || !double.IsFinite(seconds) || seconds <= 0d)
+        {
+            setter(to);
+            return;
         }
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);

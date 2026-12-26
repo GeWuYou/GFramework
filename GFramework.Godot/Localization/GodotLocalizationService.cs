@@ -24,6 +24,7 @@ public sealed class GodotLocalizationService : ILocalizationService
     private readonly ILogger<GodotLocalizationService> _logger;
     private readonly Dictionary<string, ILocalizationFormatter> _formatters = new(StringComparer.Ordinal);
     private readonly IReadOnlyList<string> _availableLocales;
+    private bool _backendSynced;
 
     /// <summary>
     ///     初始化 Godot 运行期本地化服务。
@@ -92,12 +93,39 @@ public sealed class GodotLocalizationService : ILocalizationService
             _backend.SetLocale(normalized);
         }
 
+        _backendSynced = true;
+
         if (changed)
         {
-            LocaleChanged?.Invoke(this, new LocaleChangedEventArgs(previous, normalized, CurrentCulture));
+            RaiseLocaleChanged(previous, normalized, CurrentCulture);
         }
 
         return changed;
+    }
+
+    private void RaiseLocaleChanged(string previousLocale, string currentLocale, CultureInfo culture)
+    {
+        var handler = LocaleChanged;
+        if (handler is null)
+        {
+            return;
+        }
+
+        var args = new LocaleChangedEventArgs(previousLocale, currentLocale, culture);
+        foreach (var single in handler.GetInvocationList())
+        {
+            try
+            {
+                ((EventHandler<LocaleChangedEventArgs>)single).Invoke(this, args);
+            }
+            catch (Exception ex)
+            {
+                if (_logger.IsEnabled(LogLevel.Warning))
+                {
+                    _logger.LogWarning(ex, "LocaleChanged subscriber threw an exception during locale transition to {Locale}.", currentLocale);
+                }
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -108,6 +136,7 @@ public sealed class GodotLocalizationService : ILocalizationService
             return string.Empty;
         }
 
+        EnsureBackendLocaleSynced();
         var template = _backend.Translate(key) ?? key;
         var authored = IsAuthoredKey(key);
         if (authored && string.Equals(template, key, StringComparison.Ordinal))
@@ -145,6 +174,7 @@ public sealed class GodotLocalizationService : ILocalizationService
     {
         if (!string.IsNullOrEmpty(singularKey) && !string.IsNullOrEmpty(pluralKey))
         {
+            EnsureBackendLocaleSynced();
             var clampedCount = (int)Math.Clamp(count, int.MinValue, int.MaxValue);
             var nativePlural = _backend.TranslatePlural(singularKey, pluralKey, clampedCount);
             if (!string.IsNullOrEmpty(nativePlural)
@@ -190,6 +220,7 @@ public sealed class GodotLocalizationService : ILocalizationService
             return false;
         }
 
+        EnsureBackendLocaleSynced();
         var translated = _backend.Translate(key);
         if (string.IsNullOrEmpty(translated) || string.Equals(translated, key, StringComparison.Ordinal))
         {
@@ -223,6 +254,20 @@ public sealed class GodotLocalizationService : ILocalizationService
         return _formatters.TryGetValue(name, out var formatter) ? formatter : null;
     }
 
+    private void EnsureBackendLocaleSynced()
+    {
+        if (_backendSynced)
+        {
+            return;
+        }
+
+        _backendSynced = true;
+        if (!string.Equals(_backend.GetLocale(), CurrentLocale, StringComparison.Ordinal))
+        {
+            _backend.SetLocale(CurrentLocale);
+        }
+    }
+
     private void RegisterBuiltInFormatters()
     {
         RegisterFormatter("if", new ConditionalFormatter());
@@ -245,7 +290,8 @@ public sealed class GodotLocalizationService : ILocalizationService
         var resolvedArguments = ResolveArguments(safeArguments);
         try
         {
-            return string.Format(CurrentCulture, template, resolvedArguments);
+            var provider = new LocalizationFormatProvider(CurrentCulture, _formatters);
+            return string.Format(provider, template, resolvedArguments);
         }
         catch (FormatException)
         {
@@ -327,6 +373,49 @@ public sealed class GodotLocalizationService : ILocalizationService
         catch (CultureNotFoundException)
         {
             return CultureInfo.InvariantCulture;
+        }
+    }
+
+    /// <summary>
+    ///     将 <see cref="ILocalizationFormatter" /> 集合桥接到 <see cref="string.Format(IFormatProvider?, string, object?[])" />
+    ///     的自定义格式提供器，使 <c>{0:compact}</c>、<c>{0:if:...}</c> 与 <c>{0:plural:...}</c> 在保持标准数字/日期格式符兼容的同时生效。
+    /// </summary>
+    private sealed class LocalizationFormatProvider(
+        CultureInfo culture,
+        Dictionary<string, ILocalizationFormatter> formatters) : IFormatProvider, ICustomFormatter
+    {
+        /// <inheritdoc />
+        public object? GetFormat(Type? formatType)
+        {
+            if (formatType == typeof(ICustomFormatter))
+            {
+                return this;
+            }
+
+            return culture.GetFormat(formatType);
+        }
+
+        /// <inheritdoc />
+        public string Format(string? format, object? arg, IFormatProvider? formatProvider)
+        {
+            if (!string.IsNullOrEmpty(format) && arg is not null && formatters.Count > 0)
+            {
+                var separator = format.IndexOf(':', StringComparison.Ordinal);
+                var formatterName = separator >= 0 ? format[..separator] : format;
+                var formatterArgs = separator >= 0 ? format[(separator + 1)..] : string.Empty;
+                if (formatters.TryGetValue(formatterName, out var formatter) &&
+                    formatter.TryFormat(formatterArgs, arg, culture, out var formatted))
+                {
+                    return formatted;
+                }
+            }
+
+            return arg switch
+            {
+                IFormattable formattable => formattable.ToString(format, culture),
+                null => string.Empty,
+                _ => arg.ToString() ?? string.Empty,
+            };
         }
     }
 }

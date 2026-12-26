@@ -39,6 +39,7 @@ public sealed class GodotButtonFeedback : IDisposable
         button.FocusEntered += Update;
         button.FocusExited += Update;
         button.VisibilityChanged += Update;
+        button.Resized += OnResized;
         button.Draw += CheckDisabled;
         button.TreeExiting += Reset;
     }
@@ -69,6 +70,17 @@ public sealed class GodotButtonFeedback : IDisposable
     {
         _down = false;
         Update();
+    }
+
+    private void OnResized()
+    {
+        if (_disposed || !_resting.HasValue || !GodotObject.IsInstanceValid(_button))
+        {
+            return;
+        }
+
+        // 悬停或按压期间按钮尺寸变化时保持缩放枢轴居中，避免锚点漂移。
+        SetPivot(_button.Size * 0.5f);
     }
 
     private void CheckDisabled()
@@ -227,6 +239,7 @@ public sealed class GodotButtonFeedback : IDisposable
         _button.FocusEntered -= Update;
         _button.FocusExited -= Update;
         _button.VisibilityChanged -= Update;
+        _button.Resized -= OnResized;
         _button.Draw -= CheckDisabled;
         _button.TreeExiting -= Reset;
         Reset();

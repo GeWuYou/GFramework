@@ -110,6 +110,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
     /// <inheritdoc />
     public override void _Ready()
     {
+        ProcessMode = ProcessModeEnum.Always;
         InitializePools();
         OnAudioReady();
     }
@@ -1019,6 +1020,25 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         else if (stream is AudioStreamWav wav && wav.LoopMode == AudioStreamWav.LoopModeEnum.Disabled)
         {
             wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+            if (wav.LoopEnd <= wav.LoopBegin)
+            {
+                var bytesPerSample = wav.Format switch
+                {
+                    AudioStreamWav.FormatEnum.Format8Bits => 1,
+                    AudioStreamWav.FormatEnum.Format16Bits => 2,
+                    _ => 0,
+                };
+                if (bytesPerSample > 0 && wav.Data is { Length: > 0 } data)
+                {
+                    var channels = wav.Stereo ? 2 : 1;
+                    var sampleFrames = data.Length / (bytesPerSample * channels);
+                    if (sampleFrames > 0)
+                    {
+                        wav.LoopBegin = 0;
+                        wav.LoopEnd = sampleFrames;
+                    }
+                }
+            }
         }
     }
 }

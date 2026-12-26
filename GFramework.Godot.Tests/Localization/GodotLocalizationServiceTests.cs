@@ -247,6 +247,44 @@ public sealed class GodotLocalizationServiceTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotLocalizationService" /> 构造同步后端语言、在复合模板中执行已注册格式化器并隔离事件订阅方异常。
+    /// </summary>
+    [Test]
+    public void Service_Should_SyncCtorLocaleExecuteFormattersAndIsolateLocaleChangedErrors()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            Entries =
+            {
+                ["l10n.gold"] = "Gold: {0:compact}",
+                ["l10n.flag"] = "Status: {0:if:ON|OFF}",
+                ["l10n.standard"] = "Value: {0:N0}",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
+            backend);
+
+        // 首次翻译查询前懒同步后端语言，确保构造期可在无原生引擎环境下安全装配且首次翻译语言一致。
+        _ = service.Get("l10n.gold", 1500);
+        Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+
+        var secondListenerInvoked = false;
+        service.LocaleChanged += (_, _) => throw new InvalidOperationException("listener boom");
+        service.LocaleChanged += (_, _) => secondListenerInvoked = true;
+
+        Assert.DoesNotThrow(() => service.SetLocale("en"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(secondListenerInvoked, Is.True);
+            Assert.That(service.Get("l10n.gold", 1500), Is.EqualTo("Gold: 1.5K"));
+            Assert.That(service.Get("l10n.flag", true), Is.EqualTo("Status: ON"));
+            Assert.That(service.Get("l10n.flag", false), Is.EqualTo("Status: OFF"));
+            Assert.That(service.Get("l10n.standard", 12345), Is.EqualTo("Value: 12,345"));
+        });
+    }
+
     private sealed class FakeTranslationBackend(string initialLocale) : IGodotTranslationBackend
     {
         private string _locale = initialLocale;

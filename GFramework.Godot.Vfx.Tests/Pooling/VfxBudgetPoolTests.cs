@@ -82,6 +82,19 @@ public sealed class VfxBudgetPoolTests
 
         var maxTimestamp = pool.TryAcquire(new VfxSpawnRequest("boss"), nowMsec: ulong.MaxValue - 10UL);
         Assert.That(maxTimestamp.Admitted, Is.True);
+
+        // 验证零分配 Span<int> 过期回收重载。
+        pool.Reset();
+        var s0 = pool.TryAcquire(new VfxSpawnRequest("low"), nowMsec: 10UL);
+        var s1 = pool.TryAcquire(new VfxSpawnRequest("boss"), nowMsec: 20UL);
+        Span<int> scratch = stackalloc int[2];
+        var expiredCount = pool.ExpireAt(1000UL, scratch);
+        Assert.Multiple(() =>
+        {
+            Assert.That(s0.Admitted && s1.Admitted, Is.True);
+            Assert.That(expiredCount, Is.EqualTo(2));
+            Assert.That(pool.ActiveCount, Is.Zero);
+        });
     }
 
     /// <summary>

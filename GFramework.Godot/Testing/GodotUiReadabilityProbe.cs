@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
@@ -18,6 +19,8 @@ namespace GFramework.Godot.Testing;
 public static class GodotUiReadabilityProbe
 {
     private const int ImageSampleAxis = 32;
+    private const int MaxCachedRegexCount = 128;
+    private static readonly ConcurrentDictionary<string, Regex> RegexCache = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     对指定节点子树与当前视口图像执行完整可读性检查并返回结构化条目。
@@ -364,7 +367,7 @@ public static class GodotUiReadabilityProbe
         var count = 0;
         foreach (var control in controls)
         {
-            if (control is not (Label or BaseButton or LineEdit or OptionButton) ||
+            if (control is not (Label or BaseButton or LineEdit or OptionButton or RichTextLabel) ||
                 ignoredNames.Contains(control.Name.ToString()) ||
                 IsInsideNamedSubtree(control, ignoredSubtrees) ||
                 HasScrollContainerAncestor(control))
@@ -656,13 +659,30 @@ public static class GodotUiReadabilityProbe
         var list = new List<Regex>(patterns.Count);
         for (var i = 0; i < patterns.Count; i++)
         {
-            if (!string.IsNullOrWhiteSpace(patterns[i]))
+            var pattern = patterns[i];
+            if (!string.IsNullOrWhiteSpace(pattern))
             {
-                list.Add(new Regex(patterns[i], RegexOptions.Compiled, TimeSpan.FromSeconds(1)));
+                list.Add(GetOrCompileRegex(pattern));
             }
         }
 
         return list;
+    }
+
+    private static Regex GetOrCompileRegex(string pattern)
+    {
+        if (RegexCache.TryGetValue(pattern, out var cached))
+        {
+            return cached;
+        }
+
+        var compiled = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+        if (RegexCache.Count < MaxCachedRegexCount)
+        {
+            RegexCache.TryAdd(pattern, compiled);
+        }
+
+        return compiled;
     }
 
     private static HashSet<string> BuildNameSet(IReadOnlyCollection<string> names)

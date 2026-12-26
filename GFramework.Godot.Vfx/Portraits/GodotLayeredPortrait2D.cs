@@ -16,6 +16,7 @@ namespace GFramework.Godot.Vfx.Portraits;
 /// </summary>
 public partial class GodotLayeredPortrait2D : Control
 {
+    private static CanvasItemMaterial? _sharedAdditiveMaterial;
     private readonly PortraitStageController _controller = new();
     private readonly List<LayerBinding> _layers = [];
     private Node2D? _stage;
@@ -89,16 +90,18 @@ public partial class GodotLayeredPortrait2D : Control
         }
 
         UpdateStageTransform();
-        ApplyPose(useStaticPose: _controller.UseStaticPose);
+        var useStaticPose = _controller.UseStaticPose;
+        ApplyPose(useStaticPose);
+        _controller.MarkPoseApplied(useStaticPose);
     }
 
     /// <summary>
-    ///     按给定时间步长推进循环相位，并刷新全部图层网格顶点、透明度调制与扫光着色器相位。
+    ///     按给定时间步长推进循环相位，并仅在位姿变化时刷新全部图层网格顶点、透明度调制与扫光着色器相位。
     /// </summary>
     /// <param name="deltaSeconds">帧间隔时间（秒）。</param>
     public void Advance(double deltaSeconds)
     {
-        if (_layers.Count == 0 || !_controller.TryAdvance(deltaSeconds, out var useStaticPose))
+        if (_layers.Count == 0 || !_controller.TryAdvanceIfDirty(deltaSeconds, out var useStaticPose))
         {
             return;
         }
@@ -213,13 +216,23 @@ public partial class GodotLayeredPortrait2D : Control
 
         if (materialKind == PortraitStageController.LayerMaterialKind.Additive)
         {
-            polygonNode.Material = new CanvasItemMaterial
+            polygonNode.Material = GetSharedAdditiveMaterial();
+        }
+
+        return null;
+    }
+
+    private static CanvasItemMaterial GetSharedAdditiveMaterial()
+    {
+        if (_sharedAdditiveMaterial is null || !GodotObject.IsInstanceValid(_sharedAdditiveMaterial))
+        {
+            _sharedAdditiveMaterial = new CanvasItemMaterial
             {
                 BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
             };
         }
 
-        return null;
+        return _sharedAdditiveMaterial;
     }
 
     private void UpdateStageTransform()

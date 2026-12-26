@@ -450,6 +450,27 @@ public sealed class GodotInputBindingStoreTests
     }
 
     /// <summary>
+    ///     验证单动作查询 <see cref="GodotInputBindingStore.GetBindings" /> 直接按动作名读取后端，不触发全表 <c>GetActionNames</c> 扫描。
+    /// </summary>
+    [Test]
+    public void GetBindings_Should_QuerySingleActionWithoutScanningAllActions()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var backend = new FakeInputMapBackend(
+            new InputBindingSnapshot([new InputActionBinding("move_left", [keyA])]));
+        var store = new GodotInputBindingStore(backend);
+        var scansAfterCtor = backend.GetActionNamesCalls;
+
+        var binding = store.GetBindings("move_left");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(binding.Bindings[0].Code, Is.EqualTo("key:65"));
+            Assert.That(backend.GetActionNamesCalls, Is.EqualTo(scansAfterCtor));
+        });
+    }
+
+    /// <summary>
     ///     测试用的纯托管 InputMap 后端。
     /// </summary>
     /// <remarks>
@@ -467,9 +488,19 @@ public sealed class GodotInputBindingStoreTests
                 static action => action.Bindings.ToList(),
                 StringComparer.Ordinal);
 
+        /// <summary>
+        ///     获取调用过 <see cref="GetActionNames" /> 的次数。
+        /// </summary>
+        public int GetActionNamesCalls
+        {
+            get;
+            private set;
+        }
+
         /// <inheritdoc />
         public IReadOnlyList<string> GetActionNames()
         {
+            GetActionNamesCalls++;
             return [.. _current.Keys.Order(StringComparer.Ordinal)];
         }
 

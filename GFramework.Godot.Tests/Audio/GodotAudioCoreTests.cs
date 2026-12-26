@@ -215,6 +215,53 @@ public sealed class GodotAudioCoreTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="AudioVoicePool" /> 满载抢占时总是优先淘汰最低优先级且最旧的声道，而不是按游标盲目覆盖高优先级声道。
+    /// </summary>
+    [Test]
+    public void AudioVoicePool_Should_PreemptLowestPriorityOldestChannel()
+    {
+        var playing = new bool[3];
+        ulong now = 100;
+        var pool = new AudioVoicePool(
+            [new AudioVoiceGroupConfig(AudioVoiceGroups.Combat, 3, "SFX")],
+            () => now,
+            index => playing[index]);
+
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("boss", AudioVoiceGroups.Combat, Priority: 5), out var ch0, out _), Is.True);
+        playing[ch0] = true;
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("low_old", AudioVoiceGroups.Combat, Priority: 1), out var ch1, out _), Is.True);
+        playing[ch1] = true;
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("low_new", AudioVoiceGroups.Combat, Priority: 1), out var ch2, out _), Is.True);
+        playing[ch2] = true;
+
+        // 游标此时已回到 ch0（priority=5），请求 priority=5 必须淘汰 ch1（最低优先级 1 中最旧的声道）而非 ch0 或 ch2。
+        Assert.That(pool.TryAcquireChannel(new AudioCuePlayRequest("crit", AudioVoiceGroups.Combat, Priority: 5), out var victim, out _), Is.True);
+        Assert.That(victim, Is.EqualTo(ch1));
+    }
+
+    /// <summary>
+    ///     验证 <see cref="AudioAmbientFader" /> 达到稳态增益后在后续无变化帧中跳过重复的 <see cref="IAudioAmbientVoiceSink.SetAmbientVolumeDb" /> 调用。
+    /// </summary>
+    [Test]
+    public void AudioAmbientFader_WhenSteady_Should_SkipRedundantVolumeWrites()
+    {
+        var sink = new FakeAmbientSink();
+        var fader = new AudioAmbientFader(sink, silentDb: -72f, fadeOutRate: 2f, fadeInRate: 2f);
+
+        fader.SetTrack("rain", targetGainDb: -6f);
+        fader.Update(0.1f);
+        fader.Update(1.0f);
+        var writesAtSteady = sink.VolumeWriteCount;
+
+        for (var i = 0; i < 10; i++)
+        {
+            fader.Update(0.016f);
+        }
+
+        Assert.That(sink.VolumeWriteCount, Is.EqualTo(writesAtSteady));
+    }
+
     private sealed class FakeMusicSink : IAudioMusicVoiceSink
     {
         public string?[] ActiveTracks { get; } = new string?[2];
@@ -256,13 +303,23 @@ public sealed class GodotAudioCoreTests
 
         public float LastVolumeDb { get; private set; } = -72f;
 
+        public int VolumeWriteCount
+        {
+            get;
+            private set;
+        }
+
         public void StartAmbient(string trackId, float initialVolumeDb)
         {
             ActiveTrack = trackId;
             LastVolumeDb = initialVolumeDb;
         }
 
-        public void SetAmbientVolumeDb(float volumeDb) => LastVolumeDb = volumeDb;
+        public void SetAmbientVolumeDb(float volumeDb)
+        {
+            VolumeWriteCount++;
+            LastVolumeDb = volumeDb;
+        }
 
         public void StopAmbient() => ActiveTrack = null;
     }

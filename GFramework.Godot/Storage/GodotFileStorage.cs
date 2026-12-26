@@ -91,7 +91,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         // Resolve user:// before awaiting so native path access stays on the caller's Godot thread.
         var logicalPath = ToAbsolutePath(key);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
-        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        var lockKey = ResolveLockKey(logicalPath, path);
+        var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         return new StorageSnapshot(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
     }
@@ -112,7 +113,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         cancellationToken.ThrowIfCancellationRequested();
         var logicalPath = ToAbsolutePath(key);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
-        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        var lockKey = ResolveLockKey(logicalPath, path);
+        var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var bytes = snapshot.ToArray();
@@ -129,7 +131,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         cancellationToken.ThrowIfCancellationRequested();
         var logicalPath = ToAbsolutePath(key);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
-        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        var lockKey = ResolveLockKey(logicalPath, path);
+        var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var bytes = snapshot.ToArray();
@@ -151,6 +154,20 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     {
         // Resolve Godot paths on the caller's thread; managed file I/O can then run after the lock is acquired.
         return path.IsUserPath() ? _globalizePath(path) : path;
+    }
+
+    /// <summary>
+    ///     计算规范化锁键：Godot 虚拟路径保留规范化后的虚拟路径以兼容外部共享锁管理器，普通物理路径统一按绝对路径与平台大小写语义归并。
+    /// </summary>
+    private static string ResolveLockKey(string logicalPath, string physicalPath)
+    {
+        if (logicalPath.IsGodotPath())
+        {
+            return OperatingSystem.IsWindows() ? logicalPath.ToUpperInvariant() : logicalPath;
+        }
+
+        var canonical = Path.GetFullPath(physicalPath);
+        return OperatingSystem.IsWindows() ? canonical.ToUpperInvariant() : canonical;
     }
 
     #region Delete
@@ -181,7 +198,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         var path = ToAbsolutePath(key);
         ThrowIfReadOnly(path);
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
@@ -227,14 +244,24 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         if (string.IsNullOrWhiteSpace(key))
             throw new ArgumentException("Storage key cannot be empty", nameof(key));
 
-        key = key.Replace('\\', '/');
+        key = key.Trim().Replace('\\', '/');
 
         if (key.Contains("..", StringComparison.Ordinal))
             throw new ArgumentException("Storage key cannot contain '..'", nameof(key));
 
-        // Godot 虚拟路径直接使用 FileAccess 支持
+        // Godot 虚拟路径保留 scheme 前缀并折叠后续重复分隔符，保证等价键命中同一路径锁。
         if (key.IsGodotPath())
-            return key;
+        {
+            var schemeEnd = key.IndexOf("://", StringComparison.Ordinal) + 3;
+            var prefix = key[..schemeEnd];
+            var rest = key[schemeEnd..];
+            while (rest.Contains("//", StringComparison.Ordinal))
+            {
+                rest = rest.Replace("//", "/", StringComparison.Ordinal);
+            }
+
+            return prefix + rest.TrimStart('/');
+        }
 
         // Preserve the file-system root before sanitizing individual names; otherwise /tmp/save becomes tmp/save.
         var root = Path.GetPathRoot(key) ?? string.Empty;
@@ -277,7 +304,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
@@ -348,7 +375,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
@@ -582,7 +609,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         ThrowIfReadOnly(path);
         var activeSerializer = RequireSerializer();
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {

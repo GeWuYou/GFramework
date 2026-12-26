@@ -85,6 +85,30 @@ public sealed class PortraitStageControllerTests
     }
 
     /// <summary>
+    ///     验证 <see cref="PortraitStageController.TryAdvanceIfDirty" /> 在暂停或静态位姿下跳过未变化帧，并在模式或相位变动后立即恢复提交。
+    /// </summary>
+    [Test]
+    public void TryAdvanceIfDirty_Should_SkipUnchangedPausedOrStaticFrames()
+    {
+        var controller = new PortraitStageController();
+        controller.CommitRig(CreateRig("bg"));
+        controller.MarkPoseApplied(useStaticPose: false);
+
+        controller.Paused = true;
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out _), Is.False);
+
+        controller.Phase = 0.5d;
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out var pausedChangedStatic), Is.True);
+        Assert.That(pausedChangedStatic, Is.False);
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out _), Is.False);
+
+        controller.ReducedMotion = true;
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out var enteredStatic), Is.True);
+        Assert.That(enteredStatic, Is.True);
+        Assert.That(controller.TryAdvanceIfDirty(0.5d, out _), Is.False);
+    }
+
+    /// <summary>
     ///     验证等比居中缩放变换在宽屏、竖屏与零尺寸控件下均正确计算缩放比与居中偏移。
     /// </summary>
     [Test]

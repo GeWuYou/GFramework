@@ -79,6 +79,12 @@ public sealed class GodotSettingsRuntime(Func<CancellationToken, Task> initializ
         return _initializing ?? FlushAsync();
     }
 
+    /// <summary>放弃尚未落盘的挂起修改标记，使后续 <see cref="FlushAsync" /> 或 <see cref="DisposeAsync" /> 可在明确放弃重试时完成资源释放。</summary>
+    public void DiscardPending()
+    {
+        _dirty = false;
+    }
+
     /// <summary>停止并在成功后释放独占资源。保存失败时保留资源供调用者重试。</summary>
     /// <returns>停止与释放的异步操作。</returns>
     public async ValueTask DisposeAsync()

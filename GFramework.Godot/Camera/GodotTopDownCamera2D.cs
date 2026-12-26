@@ -215,7 +215,20 @@ public partial class GodotTopDownCamera2D : Camera2D
     /// <summary>应用外部屏幕震动偏移量。</summary>
     /// <param name="offset">像素偏移量。</param>
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Offset.")]
-    public void ApplyShakeOffset(Vector2 offset) => Offset = offset;
+    public void ApplyShakeOffset(Vector2 offset) => ApplyShake(offset, rotationRadians: 0f);
+
+    /// <summary>应用外部屏幕震动像素偏移与可选旋转弧度（可直接消费 <c>CameraShakeSample</c>）。</summary>
+    /// <param name="offset">像素偏移量。</param>
+    /// <param name="rotationRadians">相机旋转震动弧度（开启 <see cref="Camera2D.IgnoreRotation" /> 为 <see langword="false" /> 时生效）。</param>
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Offset and Rotation.")]
+    public void ApplyShake(Vector2 offset, float rotationRadians = 0f)
+    {
+        Offset = offset;
+        if (float.IsFinite(rotationRadians))
+        {
+            Rotation = rotationRadians;
+        }
+    }
 
     /// <summary>将相机瞬间移动至目标世界坐标并夹取到边界内。</summary>
     /// <param name="worldPos">目标世界坐标。</param>
@@ -304,6 +317,19 @@ public partial class GodotTopDownCamera2D : Camera2D
         {
             _hasMouseMovedInViewport = true;
         }
+        else if (@event is InputEventMouseButton { Pressed: false } mb)
+        {
+            // 在 _Input 中统一接收鼠标抬起事件，防止拖拽过程中指针移到 HUD 控件上方松开时导致拖拽状态卡死。
+            if (mb.ButtonIndex == MouseButton.Middle)
+            {
+                _middleDragging = false;
+            }
+            else if (mb.ButtonIndex == MouseButton.Right)
+            {
+                _rightPending = false;
+                _rightDragging = false;
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -359,7 +385,8 @@ public partial class GodotTopDownCamera2D : Camera2D
         _edgePanHoldTime = 0f;
     }
 
-    private void CancelSmoothPan()
+    /// <summary>立即取消正在进行的平滑运镜或缩放补间。</summary>
+    public void CancelSmoothPan()
     {
         if (_panTween is not null && GodotObject.IsInstanceValid(_panTween))
         {

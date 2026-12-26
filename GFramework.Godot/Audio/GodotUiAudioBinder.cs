@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
+using GFramework.Game.Abstractions.Audio;
 
 namespace GFramework.Godot.Audio;
 
@@ -44,7 +45,14 @@ public static class GodotUiAudioBinder
         }
 
         var resolved = options ?? DefaultOptions;
-        AttachTree(root, (cueId, minInterval) => audio.PlaySfx(cueId, resolved.VoiceGroup, minInterval), resolved);
+        AttachTree(
+            root,
+            (cueId, minInterval) => audio.PlayCue(cueId, new AudioCueOptions
+            {
+                VoiceGroup = resolved.VoiceGroup,
+                MinIntervalMsec = minInterval,
+            }),
+            resolved);
     }
 
     /// <summary>
@@ -86,7 +94,11 @@ public static class GodotUiAudioBinder
         var resolved = options ?? DefaultOptions;
         AttachButton(
             button,
-            (cueId, minInterval) => audio.PlaySfx(cueId, resolved.VoiceGroup, minInterval),
+            (cueId, minInterval) => audio.PlayCue(cueId, new AudioCueOptions
+            {
+                VoiceGroup = resolved.VoiceGroup,
+                MinIntervalMsec = minInterval,
+            }),
             clickCueId,
             resolved);
     }
@@ -167,7 +179,11 @@ public static class GodotUiAudioBinder
         return TryHandleDisabledButtonClick(
             inputEvent,
             viewport,
-            (cueId, minInterval) => audio.PlaySfx(cueId, resolved.VoiceGroup, minInterval),
+            (cueId, minInterval) => audio.PlayCue(cueId, new AudioCueOptions
+            {
+                VoiceGroup = resolved.VoiceGroup,
+                MinIntervalMsec = minInterval,
+            }),
             resolved);
     }
 

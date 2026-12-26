@@ -81,7 +81,27 @@ public partial class GodotUiRoot : Node, IUiHost
 
         if (native.Options.AllowBack && UiService is { } uiService)
         {
-            _ = uiService.BackAsync();
+            _ = DispatchModalShieldCancelAsync(uiService);
+        }
+    }
+
+    private static async Task DispatchModalShieldCancelAsync(IUiService uiService)
+    {
+        try
+        {
+            var handled = await uiService.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true);
+            if (!handled)
+            {
+                _ = await uiService.BackAsync().ConfigureAwait(true);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 取消关闭属于预期控制流。
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[GodotUiRoot] Modal shield cancel failed: {ex}");
         }
     }
     /// <inheritdoc />
@@ -103,6 +123,16 @@ public partial class GodotUiRoot : Node, IUiHost
     {
         if (view is not GodotUiView native || !native.IsAlive)
             return;
+        if (native.Control is IGodotUiInitialFocus initialFocus &&
+            initialFocus.GetInitialFocusControl() is { } preferred &&
+            GodotObject.IsInstanceValid(preferred) &&
+            CanReceiveFocus(preferred) &&
+            preferred.GetFocusModeWithOverride() != Control.FocusModeEnum.None)
+        {
+            preferred.GrabFocus();
+            return;
+        }
+
         var target = GodotUiView.EnumerateControls(native.Control).FirstOrDefault(control =>
             CanReceiveFocus(control) && control.GetFocusModeWithOverride() == Control.FocusModeEnum.All);
         target?.GrabFocus();
