@@ -3,7 +3,7 @@ title: "对象池"
 description: "按键借用与归还可重置引用对象，提供严格的借用身份校验、容量上限控制与 StringBuilder 池化。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["AbstractObjectPoolSystem<TKey, TObject>", "IObjectPoolSystem<TKey, TObject>", "IPoolableObject", "PoolStatistics", "StringBuilderPool"]
+key_apis: ["ObjectPool<T>", "PooledObject<T>", "AbstractObjectPoolSystem<TKey, TObject>", "IObjectPoolSystem<TKey, TObject>", "IPoolableObject", "PoolStatistics", "StringBuilderPool"]
 difficulty: "beginner"
 ---
 
@@ -17,6 +17,7 @@ difficulty: "beginner"
 
 | 工具 | 适用场景 | 线程模型 |
 | --- | --- | --- |
+| `ObjectPool<T>` 与 `PooledObject<T>` | 无需实现 `IPoolableObject` 的通用泛型引用对象池，支持容量上限、生命周期回调与零分配 `using` 作用域 | 可配置：线程安全（默认 `threadSafe: true`）或无锁单线程（`threadSafe: false`） |
 | `AbstractObjectPoolSystem<TKey, TObject>` | 实现 `IPoolableObject` 的按键业务对象 | 单拥有者线程（或由宿主显式同步） |
 | `StringBuilderPool` | 避免重复分配缓冲区的短生命周期字符串拼接 | 线程安全（`ConcurrentBag<StringBuilder>`，最大保留容量 `4096`，最多保留 `64` 个实例） |
 | `ArrayPoolExtensions.GetScoped` | 临时类型化数组缓冲区（`ref struct ScopedArray<T>`） | 基于 `ArrayPool<T>.Shared`，线程安全 |
@@ -99,6 +100,27 @@ public static class PoolDemo
 }
 ```
 
+### 通用泛型对象池 `ObjectPool<T>` 与 `PooledObject<T>`
+
+如果需要直接池化任意引用类型（如 `List<T>`、临时缓冲区或普通状态对象）而无需继承 `AbstractObjectPoolSystem` 或实现 `IPoolableObject`，可使用 `ObjectPool<T>` 搭配值类型 `PooledObject<T>` 借用作用域：
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Core.Pool;
+
+using var listPool = new ObjectPool<List<int>>(
+    createFunc: () => new List<int>(capacity: 16),
+    onRelease: static list => list.Clear(),
+    maxCapacity: 32,
+    threadSafe: true);
+
+using (var scope = listPool.Get(out var scratch))
+{
+    scratch.Add(10);
+    scratch.Add(20);
+} // 离开作用域时自动归还并触发 onRelease 清理。
+```
+
 ## 借用规则 {#ownership}
 
 - **严格引用与键校验**：`Release(key, obj)` 按引用相等检查 `_borrowed`，并验证 `key` 与借出时一致。归还未从此池借出的对象、重复归还或使用错误键归还都会抛出 `InvalidOperationException`，且不会修改池状态或调用 `OnRelease`。
@@ -112,6 +134,7 @@ public static class PoolDemo
 
 | API | 命名空间 | 职责 | 线程模型与所有权 |
 | --- | --- | --- | --- |
+| `ObjectPool<T>` / `PooledObject<T>` | `GFramework.Core.Pool` | 通用泛型对象池，提供 `Get()`、`Get(out T)`、`GetScoped()`、`Release(T)`、`Prewarm(int)`、`Clear()`、`GetStatistics()`、`Dispose()`、可选 `onGet`/`onRelease`/`onDestroy` 与 `maxCapacity`。 | 支持 `threadSafe` 配置（默认 `true`，回调在锁外执行避免重入死锁）；重复归还同一实例抛出 `InvalidOperationException`。 |
 | `IPoolableObject` | `GFramework.Core.Abstractions.Pool` | 池生命周期钩子：`OnAcquire()`、`OnRelease()`、`OnPoolDestroy()`。 | `OnRelease()` 后对象必须恢复到可安全复用的干净状态。 |
 | `AbstractObjectPoolSystem<TKey, TObject>` | `GFramework.Core.Pool` | 实现 `IObjectPoolSystem<TKey, TObject>` 与 `ILifecycle` 的基类。 | 非线程安全，需单拥有者线程；`Create(TKey)` 必须返回尚未被借用的新实例。 |
 | `Acquire(key)` / `Release(key, obj)` | `GFramework.Core.Abstractions.Pool` | 按键借出或归还对象实例。 | 每次借出严格配对一次同键归还。 |

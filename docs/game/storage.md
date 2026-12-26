@@ -3,7 +3,7 @@ title: "File storage"
 description: "Map application keys to files, isolate subsystems with ScopedStorage, preserve raw byte snapshots, and run zero-disk tests with InMemoryStorage."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["FileStorage", "ScopedStorage", "InMemoryStorage", "IStorage", "IStorageBackup", "IExclusiveSnapshotStorage", "StorageSnapshot", "DocumentStorageExtensions"]
+key_apis: ["FileStorage", "ScopedStorage", "BackupScopedStorage", "ExclusiveBackupScopedStorage", "InMemoryStorage", "IStorage", "IStorageBackup", "IExclusiveSnapshotStorage", "StorageSnapshot", "DocumentStorageExtensions"]
 difficulty: "beginner"
 ---
 
@@ -16,7 +16,8 @@ The storage layer maps logical application keys (such as `"profile/score"`) to f
 | Implementation | Package | Interfaces | Best for |
 | --- | --- | --- | --- |
 | `FileStorage` | `GeWuYou.GFramework.Game` | `IFileStorage`, `IStorageBackup`, `IExclusiveSnapshotStorage`, `IDisposable` | Desktop/server .NET hosts storing files under an OS root directory |
-| `ScopedStorage` | `GeWuYou.GFramework.Game` | `IStorage`, `IStorageBackup`, `IExclusiveSnapshotStorage` (forwarded) | Assigning an isolated key prefix (e.g., `"profile"`, `"saves"`) to each subsystem sharing one underlying store |
+| `ScopedStorage` | `GeWuYou.GFramework.Game` | `IScopedStorage` (`IStorage`) only | Assigning an isolated key prefix (e.g., `"profile"`) over any `IStorage` without falsely claiming snapshot interfaces |
+| `BackupScopedStorage` / `ExclusiveBackupScopedStorage` | `GeWuYou.GFramework.Game` | `IScopedStorage`, `IStorageBackup` (and `IExclusiveSnapshotStorage` for exclusive subclass) | Prefixed storage created via `ScopedStorage.Create(inner, prefix)` that faithfully forwards lossless snapshots and exclusive create without runtime `NotSupportedException` |
 | `InMemoryStorage` | `GeWuYou.GFramework.Game` | `IStorage`, `IStorageBackup`, `IExclusiveSnapshotStorage` | Unit tests and headless smoke runs requiring zero disk I/O (supports `user://` URI-style keys) |
 | `GodotFileStorage` | `GeWuYou.GFramework.Godot` | `IStorage`, `IStorageBackup`, `IExclusiveSnapshotStorage` | Godot 4.8 hosts targeting `user://` and `res://` paths ([Godot storage](../godot/storage.md)) |
 
@@ -27,14 +28,14 @@ using GFramework.Game.Serializer;
 using GFramework.Game.Storage;
 
 using var files = new FileStorage("GameData", new JsonSerializer(), ".json");
-var profile = new ScopedStorage(files, "profile");
+var profile = ScopedStorage.Create(files, "profile");
 
 await profile.WriteAsync("score", 42).ConfigureAwait(false);
 int score = await profile.ReadAsync<int>("score").ConfigureAwait(false);
 ```
 
 - `FileStorage` stores files at relative keys under its root directory, rejecting path traversal outside that root.
-- Use `ScopedStorage` to give each subsystem its own prefix without constructing duplicate `FileStorage` instances over the same directory.
+- Use `ScopedStorage.Create(inner, prefix)` to give each subsystem its own prefix while preserving exact capability interfaces (`ScopedStorage` for plain `IStorage`, `BackupScopedStorage` for `IStorageBackup`, and `ExclusiveBackupScopedStorage` when `IExclusiveSnapshotStorage` is also supported). Direct `new ScopedStorage(...)` implements `IScopedStorage` only.
 - The creator owns and disposes the underlying `FileStorage` (and its internal `AsyncKeyLockManager` unless an external `IAsyncKeyLockManager` was injected).
 
 For zero-disk automated tests and headless smoke sessions, construct `InMemoryStorage`. It provides thread-safe UTF-8 snapshots, virtual directory queries, and URI-style keys (such as `user://settings.json`). The `ISerializer` parameter is optional when only snapshot APIs are used:
@@ -104,7 +105,8 @@ Register a single caller-owned storage instance as both `IStorage` and `IStorage
 | `IStorageBackup` | `GFramework.Game.Abstractions.Storage` | Lossless `StorageSnapshot` read/write and `DeserializeSnapshot<T>` | Serialized with per-key lock; atomic replacement |
 | `IExclusiveSnapshotStorage` | `GFramework.Game.Abstractions.Storage` | Atomic create-if-missing via `TryCreateSnapshotAsync` | Eliminates first-create race on `Missing` keys |
 | `FileStorage` | `GFramework.Game.Storage` | Local filesystem store with sibling temp-file atomic replace and path-escape guard | Per-key async lock; caller disposes instance |
-| `ScopedStorage` | `GFramework.Game.Storage` | Key-prefix wrapper delegating to a shared inner storage | Does not dispose the wrapped storage |
+| `ScopedStorage` | `GFramework.Game.Storage` | Base key-prefix wrapper implementing `IScopedStorage` only; `Create(inner, prefix)` selects the exact capability subclass | Does not dispose the wrapped storage |
+| `BackupScopedStorage` / `ExclusiveBackupScopedStorage` | `GFramework.Game.Storage` | Strict-LSP `ScopedStorage` subclasses forwarding `IStorageBackup` and `IExclusiveSnapshotStorage` | Fail-fast construction if inner lacks required capability; nested `Scope(...)` preserves capability |
 | `InMemoryStorage` | `GFramework.Game.Storage` | Lock-protected in-memory UTF-8 store for tests and headless runs | Thread-safe; supports `user://` keys; `ISerializer` optional |
 
 ## Next steps

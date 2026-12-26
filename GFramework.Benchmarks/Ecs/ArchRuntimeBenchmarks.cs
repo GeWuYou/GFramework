@@ -1,11 +1,11 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.InteropServices;
 using Arch.Core;
 using BenchmarkDotNet.Attributes;
 using GFramework.Ecs.Arch;
 using GFramework.Ecs.Arch.Abstractions;
-using GFramework.Ecs.Arch.Components;
 using ArchSystem = Arch.System.ISystem<float>;
 
 namespace GFramework.Benchmarks.Ecs;
@@ -145,5 +145,43 @@ public class ArchRuntimeBenchmarks
             t0.X += t1.X * deltaTime;
             t0.Y += t1.Y * deltaTime;
         }
+    }
+
+    /// <summary>
+    ///     基准测试私有的二维位置组件。
+    /// </summary>
+    /// <param name="x">初始 X 坐标。</param>
+    /// <param name="y">初始 Y 坐标。</param>
+    [StructLayout(LayoutKind.Auto)]
+    private struct Position(float x, float y)
+    {
+        /// <summary>
+        ///     获取或设置 X 坐标。
+        /// </summary>
+        public float X { get; set; } = x;
+
+        /// <summary>
+        ///     获取或设置 Y 坐标。
+        /// </summary>
+        public float Y { get; set; } = y;
+    }
+
+    /// <summary>
+    ///     基准测试私有的二维速度组件。
+    /// </summary>
+    /// <param name="x">初始 X 方向速度。</param>
+    /// <param name="y">初始 Y 方向速度。</param>
+    [StructLayout(LayoutKind.Auto)]
+    private struct Velocity(float x, float y)
+    {
+        /// <summary>
+        ///     获取或设置 X 方向速度。
+        /// </summary>
+        public float X { get; set; } = x;
+
+        /// <summary>
+        ///     获取或设置 Y 方向速度。
+        /// </summary>
+        public float Y { get; set; } = y;
     }
 }

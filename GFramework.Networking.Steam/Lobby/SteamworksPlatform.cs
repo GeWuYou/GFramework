@@ -9,6 +9,7 @@ using System.Threading;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Native;
+using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 using Steamworks;
 
@@ -28,10 +29,13 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     private readonly SemaphoreSlim _lobbyListGate = new(1, 1);
     private readonly LobbyOwnershipCoordinator _lobbyOwnership = new();
     private readonly SteamMainThreadDispatcher _mainThreadDispatcher = new();
+    private readonly SteamworksRemoteStorage _remoteStorage;
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
     private Callback<GameOverlayActivated_t>? _overlayActivatedCallback;
+    private Callback<LobbyChatUpdate_t>? _lobbyChatUpdateCallback;
+    private Callback<LobbyChatMsg_t>? _lobbyChatMsgCallback;
 
     private bool _initialized;
     private bool _disposed;
@@ -56,6 +60,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _options = options ?? new SteamPlatformOptions();
         SteamPlatformOptions.Validate(_options);
         _shutdownSteamApi = shutdownSteamApi ?? throw new ArgumentNullException(nameof(shutdownSteamApi));
+        _remoteStorage = new SteamworksRemoteStorage(() => IsAvailable, Log);
         StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
     }
 
@@ -93,10 +98,19 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     public ulong ActiveLobbyId => _lobbyOwnership.ActiveLobbyId;
 
     /// <inheritdoc />
+    public ISteamRemoteStorage RemoteStorage => _remoteStorage;
+
+    /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
 
     /// <inheritdoc />
     public event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived;
 
     /// <inheritdoc />
     public void Initialize()
@@ -131,10 +145,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             LocalPersonaName = SteamFriends.GetPersonaName() ?? string.Empty;
 
             // 将回调对象保存在实例字段中，避免被 GC 提前回收导致底层事件丢失。
-            _lobbyJoinRequestedCallback = Callback<GameLobbyJoinRequested_t>.Create(OnGameLobbyJoinRequested);
-            _richPresenceJoinRequestedCallback = Callback<GameRichPresenceJoinRequested_t>.Create(OnGameRichPresenceJoinRequested);
-            _connectionStatusChangedCallback = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(OnConnectionStatusChanged);
-            _overlayActivatedCallback = Callback<GameOverlayActivated_t>.Create(OnGameOverlayActivated);
+            RegisterNativeCallbacks();
 
             // 绑定初始化所在主线程，确保后续异步大厅超时/释放清理始终回到主线程执行原生 Steamworks 调用。
             _mainThreadDispatcher.BindCurrentThread();
@@ -587,6 +598,16 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _activeBackends.Clear();
     }
 
+    private void RegisterNativeCallbacks()
+    {
+        _lobbyJoinRequestedCallback = Callback<GameLobbyJoinRequested_t>.Create(OnGameLobbyJoinRequested);
+        _richPresenceJoinRequestedCallback = Callback<GameRichPresenceJoinRequested_t>.Create(OnGameRichPresenceJoinRequested);
+        _connectionStatusChangedCallback = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(OnConnectionStatusChanged);
+        _overlayActivatedCallback = Callback<GameOverlayActivated_t>.Create(OnGameOverlayActivated);
+        _lobbyChatUpdateCallback = Callback<LobbyChatUpdate_t>.Create(OnLobbyChatUpdate);
+        _lobbyChatMsgCallback = Callback<LobbyChatMsg_t>.Create(OnLobbyChatMessage);
+    }
+
     private void DisposePendingCallsAndCallbacks()
     {
         foreach (var callResult in _activeCallResults.Keys.ToArray())
@@ -605,6 +626,10 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         _connectionStatusChangedCallback = null;
         _overlayActivatedCallback?.Dispose();
         _overlayActivatedCallback = null;
+        _lobbyChatUpdateCallback?.Dispose();
+        _lobbyChatUpdateCallback = null;
+        _lobbyChatMsgCallback?.Dispose();
+        _lobbyChatMsgCallback = null;
     }
 
     private void OnBackendDisposed(SteamworksSocketsBackend backend)

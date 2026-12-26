@@ -6,7 +6,6 @@ using System.Linq;
 using System.Threading.Tasks;
 using Arch.Core;
 using GFramework.Ecs.Arch.Abstractions;
-using GFramework.Ecs.Arch.Components;
 using Godot;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -26,7 +25,7 @@ public partial class DemoRoot
         _ecs = _architecture!.Services.GetRequiredService<IArchRuntime>();
         _ecsSystem = (DemoEcsSystem)_architecture.Services.GetServices<global::Arch.System.ISystem<float>>().Single();
         _ecsWorld = _architecture.Services.GetRequiredService<World>();
-        _ecsEntity = _ecsWorld.Create(new Position(0, 0), new Velocity(1, 0));
+        _ecsEntity = _ecsWorld.Create(new DemoPosition(0, 0), new DemoVelocity(1, 0));
     }
 
     /// <summary>Godot retains the physics loop and pause policy; ECS only receives admitted frame steps.</summary>
@@ -55,7 +54,7 @@ public partial class DemoRoot
         var statistics = _ecs!.GetStatistics()!;
         Require(statistics.CompletedFrames > 0 && statistics.FailedFrames == 0, "native ECS frame statistics");
         Require(_ecsSystem!.BeforeCalls == _ecsSystem.AfterCalls && _ecsSystem.AfterCalls > 0, "native ECS three phases");
-        Require(_ecsWorld!.Get<Position>(_ecsEntity).X > 0, "native ECS movement");
+        Require(_ecsWorld!.Get<DemoPosition>(_ecsEntity).X > 0, "native ECS movement");
         var previousPause = GetTree().Paused;
         var completedFrames = statistics.CompletedFrames;
         try

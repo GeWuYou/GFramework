@@ -17,7 +17,6 @@ using GFramework.Game.Abstractions.Data.Events;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Extensions;
-using GFramework.Game.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Game.Data;
@@ -201,7 +200,7 @@ public class DataRepository(IStorage storage, DataRepositoryOptions? options = n
         }
 
         var backupKey = $"{key}.backup";
-        if (TryGetBackupStorage(Storage, out var backupStorage))
+        if (Storage is IStorageBackup backupStorage)
         {
             // 保留原始字节内容（包含未知字段、旧格式或损坏文本），避免按当前 DTO 重序列化导致信息丢失或备份中断。
             var snapshot = await backupStorage.ReadSnapshotAsync(key, cancellationToken).ConfigureAwait(false);
@@ -211,24 +210,6 @@ public class DataRepository(IStorage storage, DataRepositoryOptions? options = n
 
         var existing = await Storage.ReadAsync<T>(key).ConfigureAwait(false);
         await Storage.WriteAsync(backupKey, existing).ConfigureAwait(false);
-    }
-
-    private static bool TryGetBackupStorage(IStorage storage, out IStorageBackup backupStorage)
-    {
-        if (storage is ScopedStorage scoped && !scoped.SupportsSnapshotBackup)
-        {
-            backupStorage = null!;
-            return false;
-        }
-
-        if (storage is IStorageBackup candidate)
-        {
-            backupStorage = candidate;
-            return true;
-        }
-
-        backupStorage = null!;
-        return false;
     }
 
 }

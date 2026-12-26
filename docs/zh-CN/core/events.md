@@ -127,6 +127,7 @@ _ = events.Subscribe<int>(score => Console.WriteLine(score));
 | `IEventBus.SubscribeWithContext<T>(handler, priority)` | `GFramework.Core.Abstractions.Events` | 订阅带 `MarkAsHandled()` 控制的 `Action<EventContext<T>>` | `EventContext<T>` 仅在单次发布内有效 |
 | `SubscriptionScope` | `GFramework.Core.Events` | 收集并在释放时逆序退订 `IDisposable` 令牌 | `Add` / `Dispose` 线程安全；已释放后再 `Add` 会立即释放传入令牌 |
 | `EventListenerScope<TEvent>` | `GFramework.Core.Events` | 轻量单类型事件监听作用域，记录 `IsTriggered` / `EventData` | 使用后需 `Dispose`，适合单元测试与短生命周期探针 |
+| `EasyEvents` | `GFramework.Core.Events` | 实例级强类型 `IEvent` 容器（`AddEvent<T>()`、`GetEvent<T>()`、`GetOrAddEvent<T>()`） | 单实例线程安全；v4.0 已移除隐藏的全局静态 `MGlobalEvents` 单例，请通过 DI 注入 `IEventBus` 或显式持有 `EasyEvents` 实例 |
 | `EventBus.Statistics` (`IEventStatistics`) | `GFramework.Core.Events` / `Abstractions` | 实例级发布、处理、失败与监听器统计 | 仅在构造参数 `enableStatistics: true` 时非空 |
 
 ## 常见陷阱 {#pitfalls}

@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Text.Json;
+using System.Threading;
 using GFramework.Core.Abstractions.Lifecycle;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Core.Localization.Formatters;
@@ -13,41 +13,90 @@ using GFramework.Core.Localization.Formatters;
 namespace GFramework.Core.Localization;
 
 /// <summary>
-///     基于 JSON 表目录的本地化服务实现，同时提供统一的 <see cref="ILocalizationService" /> 与按表分区的
+///     本地化服务核心实现，同时提供统一的 <see cref="ILocalizationService" /> 与按表分区的
 ///     <see cref="ITableLocalizationService" /> 能力。
 /// </summary>
+/// <remarks>
+///     支持可插拔的 <see cref="ILocalizationTableSource" /> 数据源（文件系统、内存、JSON 或自定义实现）、
+///     BCP-47 语言标签回退链（如 <c>zh-Hans-CN → zh-Hans → zh → FallbackLanguage</c>）、
+///     Unicode CLDR 基数复数规则解析，以及基于不可变快照原子替换的无锁并发读取：
+///     读取方通过 <c>Volatile.Read</c> 读取完整快照，语言切换与热重载绝不会暴露半加载状态。
+/// </remarks>
 public class LocalizationManager : ITableLocalizationService, ILifecycle
 {
-    private readonly List<string> _availableLanguages;
     private readonly LocalizationConfig _config;
-    private readonly Dictionary<string, ILocalizationFormatter> _formatters;
-    private readonly Dictionary<string, Dictionary<string, ILocalizationTable>> _tables;
-    private CultureInfo _currentCulture;
-    private string _currentLocale;
+    private readonly ConcurrentDictionary<string, ILocalizationFormatter> _formatters;
+    private readonly IPluralRuleResolver _pluralRuleResolver;
+    private readonly ILocalizationTableSource _tableSource;
+#if NET9_0_OR_GREATER
+    private readonly System.Threading.Lock _writeLock = new();
+#else
+    private readonly object _writeLock = new();
+#endif
+    private LocalizationSnapshot _snapshot;
 
     /// <summary>
-    ///     初始化本地化管理器。
+    ///     使用基于文件系统目录的默认表数据源初始化本地化管理器。
     /// </summary>
     /// <param name="config">可选配置对象；为空时使用默认配置。</param>
     public LocalizationManager(LocalizationConfig? config = null)
+        : this(
+            config,
+            new FileLocalizationTableSource((config ?? new LocalizationConfig()).LocalizationPath),
+            pluralRuleResolver: null)
+    {
+    }
+
+    /// <summary>
+    ///     使用指定配置、表数据源与 CLDR 复数解析器初始化本地化管理器。
+    /// </summary>
+    /// <param name="config">可选配置对象；为空时使用默认配置。</param>
+    /// <param name="tableSource">提供语言枚举与表数据的 <see cref="ILocalizationTableSource" /> 实现。</param>
+    /// <param name="pluralRuleResolver">可选的 CLDR 复数规则解析器；为空时使用 <see cref="CldrPluralRuleResolver.Default" />。</param>
+    /// <exception cref="ArgumentNullException">当 <paramref name="tableSource" /> 为 <see langword="null" /> 时抛出。</exception>
+    public LocalizationManager(
+        LocalizationConfig? config,
+        ILocalizationTableSource tableSource,
+        IPluralRuleResolver? pluralRuleResolver = null)
     {
         _config = config ?? new LocalizationConfig();
-        _tables = new Dictionary<string, Dictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
-        _formatters = new Dictionary<string, ILocalizationFormatter>(StringComparer.Ordinal);
-        _currentLocale = _config.DefaultLanguage;
-        _currentCulture = GetCultureInfo(_currentLocale);
-        _availableLanguages = [];
+        _tableSource = tableSource ?? throw new ArgumentNullException(nameof(tableSource));
+        _pluralRuleResolver = pluralRuleResolver ?? CldrPluralRuleResolver.Default;
+        _formatters = new ConcurrentDictionary<string, ILocalizationFormatter>(StringComparer.Ordinal);
+
+        var defaultLocale = _config.DefaultLanguage;
+        _snapshot = LocalizationSnapshot.CreateEmpty(defaultLocale, GetCultureInfo(defaultLocale));
         RegisterBuiltInFormatters();
     }
 
-    /// <inheritdoc />
-    public string CurrentLocale => _currentLocale;
+    /// <summary>
+    ///     使用自定义 <see cref="ILocalizationTableSource" /> 创建本地化管理器实例。
+    /// </summary>
+    /// <param name="tableSource">提供语言枚举与表数据的表数据源。</param>
+    /// <param name="config">可选配置对象；为空时使用默认配置。</param>
+    /// <param name="pluralRuleResolver">可选的 CLDR 复数规则解析器；为空时使用 <see cref="CldrPluralRuleResolver.Default" />。</param>
+    /// <returns>新的 <see cref="LocalizationManager" /> 实例。</returns>
+    public static LocalizationManager FromSource(
+        ILocalizationTableSource tableSource,
+        LocalizationConfig? config = null,
+        IPluralRuleResolver? pluralRuleResolver = null)
+    {
+        return new LocalizationManager(config, tableSource, pluralRuleResolver);
+    }
 
     /// <inheritdoc />
-    public CultureInfo CurrentCulture => _currentCulture;
+    public string CurrentLocale => Volatile.Read(ref _snapshot).CurrentLocale;
 
     /// <inheritdoc />
-    public IReadOnlyList<string> AvailableLocales => _availableLanguages;
+    public CultureInfo CurrentCulture => Volatile.Read(ref _snapshot).CurrentCulture;
+
+    /// <inheritdoc />
+    public IReadOnlyList<string> AvailableLocales => Volatile.Read(ref _snapshot).AvailableLocales;
+
+    /// <summary>
+    ///     获取当前生效的 CLDR 复数规则解析器。
+    /// </summary>
+    public IPluralRuleResolver PluralRuleResolver => _pluralRuleResolver;
 
     /// <inheritdoc />
     public event EventHandler<LocaleChangedEventArgs>? LocaleChanged;
@@ -62,120 +111,193 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     public bool SetLocale(string? locale)
     {
         var normalized = NormalizeLocale(locale);
-        ValidateLanguageCode(normalized, nameof(locale));
+        FileLocalizationTableSource.ValidateLocaleCode(normalized, nameof(locale));
 
-        if (string.Equals(_currentLocale, normalized, StringComparison.Ordinal))
+        string previous;
+        CultureInfo nextCulture;
+
+        lock (_writeLock)
         {
-            return false;
+            var current = _snapshot;
+            if (string.Equals(current.CurrentLocale, normalized, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var loadedCopy = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(
+                current.LoadedLocales,
+                StringComparer.Ordinal);
+            var activeTables = LoadLocaleChainIntoCache(normalized, loadedCopy);
+            nextCulture = GetCultureInfo(normalized);
+            previous = current.CurrentLocale;
+
+            var nextSnapshot = new LocalizationSnapshot(
+                normalized,
+                nextCulture,
+                current.AvailableLocales,
+                activeTables,
+                loadedCopy);
+
+            // 原子发布新快照，确保并发读取方始终看到完整一致的语言与表集合。
+            Volatile.Write(ref _snapshot, nextSnapshot);
         }
 
-        LoadLanguage(normalized);
-        var previous = _currentLocale;
-        _currentLocale = normalized;
-        _currentCulture = GetCultureInfo(normalized);
-
-        RaiseLocaleChanged(previous, normalized, _currentCulture);
+        RaiseLocaleChanged(previous, normalized, nextCulture);
         return true;
+    }
+
+    /// <summary>
+    ///     从底层 <see cref="ILocalizationTableSource" /> 重新扫描可用语言并重载当前 locale 的完整回退链，
+    ///     通过原子不可变快照替换发布更新，保证并发读取方不会观测到中间状态。
+    /// </summary>
+    public void Reload()
+    {
+        lock (_writeLock)
+        {
+            var current = _snapshot;
+            var availableLocales = ScanAvailableLocales();
+            var freshCache = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
+            var activeTables = LoadLocaleChainIntoCache(current.CurrentLocale, freshCache);
+
+            var nextSnapshot = new LocalizationSnapshot(
+                current.CurrentLocale,
+                current.CurrentCulture,
+                availableLocales,
+                activeTables,
+                freshCache);
+
+            Volatile.Write(ref _snapshot, nextSnapshot);
+        }
     }
 
     /// <inheritdoc />
     public string Get(string? key, params object?[] arguments)
     {
-        if (string.IsNullOrEmpty(key))
-        {
-            return string.Empty;
-        }
-
-        var template = TryGet(key, out var resolved) ? resolved : key;
-        var safeArguments = arguments ?? [];
-        if (safeArguments.Length == 0)
-        {
-            return template;
-        }
-
-        var resolvedArguments = ResolveArguments(safeArguments);
-        try
-        {
-            return string.Format(_currentCulture, template, resolvedArguments);
-        }
-        catch (FormatException)
-        {
-            return template;
-        }
+        var snapshot = Volatile.Read(ref _snapshot);
+        return GetFromSnapshot(snapshot, key, arguments);
     }
 
     /// <inheritdoc />
     public string Get(LocalizedMessage? message)
     {
-        if (message is null || message.IsEmpty)
-        {
-            return string.Empty;
-        }
-
-        if (message.Arguments.Count == 0)
-        {
-            return Get(message.Key);
-        }
-
-        var args = new object?[message.Arguments.Count];
-        for (var i = 0; i < args.Length; i++)
-        {
-            args[i] = message.Arguments[i].ToFormatValue(Get);
-        }
-
-        return Get(message.Key, args);
+        var snapshot = Volatile.Read(ref _snapshot);
+        return GetMessageFromSnapshot(snapshot, message);
     }
 
     /// <inheritdoc />
     public string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)
     {
-        var selectedKey = SelectPluralKey(singularKey, pluralKey, count, _currentCulture);
-        if (!TryGet(selectedKey, out _))
+        var snapshot = Volatile.Read(ref _snapshot);
+        var selectedKey = SelectPluralKey(singularKey, pluralKey, count, snapshot.CurrentCulture, _pluralRuleResolver);
+        if (!TryGetFromSnapshot(snapshot, selectedKey, out _))
         {
             var alternate = string.Equals(selectedKey, singularKey, StringComparison.Ordinal) ? pluralKey : singularKey;
-            if (TryGet(alternate, out _))
+            if (TryGetFromSnapshot(snapshot, alternate, out _))
             {
                 selectedKey = alternate;
             }
         }
 
-        return Get(selectedKey, arguments);
+        return GetFromSnapshot(snapshot, selectedKey, arguments);
+    }
+
+    /// <summary>
+    ///     按当前区域文化的 CLDR 复数规则解析分类，并依次查找 <c>{keyBase}.{category}</c>、
+    ///     <c>{keyBase}.other</c> 与 <c>{keyBase}</c>。
+    /// </summary>
+    /// <param name="keyBase">不带 CLDR 分类后缀的基础本地化键（例如 <c>common.items</c>）。</param>
+    /// <param name="count">用于选择复数形态的数量。</param>
+    /// <param name="arguments">可选复合格式化参数。</param>
+    /// <returns>翻译并格式化后的展示文本。</returns>
+    public string GetPlural(string keyBase, long count, params object?[] arguments)
+    {
+        if (string.IsNullOrEmpty(keyBase))
+        {
+            return string.Empty;
+        }
+
+        var snapshot = Volatile.Read(ref _snapshot);
+        var category = _pluralRuleResolver.Resolve(snapshot.CurrentCulture, count);
+        var categoryKey = $"{keyBase}.{GetCategorySuffix(category)}";
+        if (TryGetFromSnapshot(snapshot, categoryKey, out _))
+        {
+            return GetFromSnapshot(snapshot, categoryKey, arguments);
+        }
+
+        if (category != LocalizationPluralCategory.Other)
+        {
+            var otherKey = $"{keyBase}.other";
+            if (TryGetFromSnapshot(snapshot, otherKey, out _))
+            {
+                return GetFromSnapshot(snapshot, otherKey, arguments);
+            }
+        }
+
+        return GetFromSnapshot(snapshot, keyBase, arguments);
+    }
+
+    /// <summary>
+    ///     按显式 CLDR 复数分类映射表选择本地化键并格式化文本；未命中精确分类时自动回退至 <see cref="LocalizationPluralCategory.Other" />。
+    /// </summary>
+    /// <param name="categoryKeys">CLDR 复数分类到本地化键的映射字典。</param>
+    /// <param name="count">用于选择复数形态的数量。</param>
+    /// <param name="arguments">可选复合格式化参数。</param>
+    /// <returns>翻译并格式化后的展示文本；映射为空且无法回退时返回空字符串。</returns>
+    /// <exception cref="ArgumentNullException">当 <paramref name="categoryKeys" /> 为 <see langword="null" /> 时抛出。</exception>
+    public string GetPlural(
+        IReadOnlyDictionary<LocalizationPluralCategory, string> categoryKeys,
+        long count,
+        params object?[] arguments)
+    {
+        ArgumentNullException.ThrowIfNull(categoryKeys);
+
+        var snapshot = Volatile.Read(ref _snapshot);
+        var category = _pluralRuleResolver.Resolve(snapshot.CurrentCulture, count);
+        if (categoryKeys.TryGetValue(category, out var exactKey) && TryGetFromSnapshot(snapshot, exactKey, out _))
+        {
+            return GetFromSnapshot(snapshot, exactKey, arguments);
+        }
+
+        if (categoryKeys.TryGetValue(LocalizationPluralCategory.Other, out var otherKey))
+        {
+            return GetFromSnapshot(snapshot, otherKey, arguments);
+        }
+
+        if (categoryKeys.TryGetValue(category, out var fallbackExact))
+        {
+            return GetFromSnapshot(snapshot, fallbackExact, arguments);
+        }
+
+        return string.Empty;
+    }
+
+    /// <summary>
+    ///     依据当前生效的区域文化解析指定整数数量的 CLDR 基数复数分类。
+    /// </summary>
+    /// <param name="count">待分类的整数数量。</param>
+    /// <returns>解析得到的 <see cref="LocalizationPluralCategory" />。</returns>
+    public LocalizationPluralCategory ResolvePluralCategory(long count)
+    {
+        var snapshot = Volatile.Read(ref _snapshot);
+        return _pluralRuleResolver.Resolve(snapshot.CurrentCulture, count);
+    }
+
+    /// <summary>
+    ///     依据当前生效的区域文化解析指定十进制数量的 CLDR 基数复数分类。
+    /// </summary>
+    /// <param name="count">待分类的十进制数量。</param>
+    /// <returns>解析得到的 <see cref="LocalizationPluralCategory" />。</returns>
+    public LocalizationPluralCategory ResolvePluralCategory(decimal count)
+    {
+        var snapshot = Volatile.Read(ref _snapshot);
+        return _pluralRuleResolver.Resolve(snapshot.CurrentCulture, count);
     }
 
     /// <inheritdoc />
     public bool TryGet(string key, out string text)
     {
-        if (string.IsNullOrEmpty(key))
-        {
-            text = string.Empty;
-            return false;
-        }
-
-        var dotIndex = key.IndexOf('.', StringComparison.Ordinal);
-        if (dotIndex > 0 && dotIndex + 1 < key.Length)
-        {
-            var tableName = key[..dotIndex];
-            var entryKey = key[(dotIndex + 1)..];
-            if (TryGetText(tableName, entryKey, out text))
-            {
-                return true;
-            }
-        }
-
-        if (_tables.TryGetValue(_currentLocale, out var languageTables))
-        {
-            foreach (var table in languageTables.Values)
-            {
-                if (table.ContainsKey(key))
-                {
-                    text = table.GetRawText(key);
-                    return true;
-                }
-            }
-        }
-
-        text = string.Empty;
-        return false;
+        var snapshot = Volatile.Read(ref _snapshot);
+        return TryGetFromSnapshot(snapshot, key, out text);
     }
 
     /// <inheritdoc />
@@ -186,12 +308,8 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
             throw new ArgumentNullException(nameof(tableName));
         }
 
-        if (!_tables.TryGetValue(_currentLocale, out var languageTables))
-        {
-            throw new LocalizationTableNotFoundException(tableName);
-        }
-
-        if (!languageTables.TryGetValue(tableName, out var table))
+        var snapshot = Volatile.Read(ref _snapshot);
+        if (!snapshot.ActiveTables.TryGetValue(tableName, out var table))
         {
             throw new LocalizationTableNotFoundException(tableName);
         }
@@ -214,33 +332,8 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     /// <inheritdoc />
     public bool TryGetText(string table, string key, out string text)
     {
-        if (TryGetTableEntry(table, key, out text))
-        {
-            return true;
-        }
-
-        text = string.Empty;
-        return false;
-    }
-
-    private bool TryGetTableEntry(string tableName, string key, out string text)
-    {
-        if (string.IsNullOrEmpty(tableName) || key is null)
-        {
-            text = string.Empty;
-            return false;
-        }
-
-        if (_tables.TryGetValue(_currentLocale, out var languageTables)
-            && languageTables.TryGetValue(tableName, out var localizationTable)
-            && localizationTable.ContainsKey(key))
-        {
-            text = localizationTable.GetRawText(key);
-            return true;
-        }
-
-        text = string.Empty;
-        return false;
+        var snapshot = Volatile.Read(ref _snapshot);
+        return TryGetTableEntry(snapshot, table, key, out text);
     }
 
     /// <inheritdoc />
@@ -268,16 +361,36 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     /// <inheritdoc />
     public void Initialize()
     {
-        ScanAvailableLanguages();
-        LoadLanguage(_config.DefaultLanguage);
+        lock (_writeLock)
+        {
+            var availableLocales = ScanAvailableLocales();
+            var freshCache = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
+            var defaultLocale = _config.DefaultLanguage;
+            var activeTables = LoadLocaleChainIntoCache(defaultLocale, freshCache);
+
+            var nextSnapshot = new LocalizationSnapshot(
+                defaultLocale,
+                GetCultureInfo(defaultLocale),
+                availableLocales,
+                activeTables,
+                freshCache);
+
+            Volatile.Write(ref _snapshot, nextSnapshot);
+        }
     }
 
     /// <inheritdoc />
     public void Destroy()
     {
-        _tables.Clear();
-        _formatters.Clear();
-        LocaleChanged = null;
+        lock (_writeLock)
+        {
+            var defaultLocale = _config.DefaultLanguage;
+            Volatile.Write(
+                ref _snapshot,
+                LocalizationSnapshot.CreateEmpty(defaultLocale, GetCultureInfo(defaultLocale)));
+            _formatters.Clear();
+            LocaleChanged = null;
+        }
     }
 
     /// <summary>
@@ -290,20 +403,131 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     /// <returns>应查询的目标键。</returns>
     public static string SelectPluralKey(string singularKey, string pluralKey, long count, CultureInfo culture)
     {
-        var lang = culture.TwoLetterISOLanguageName;
-        var invariantPlural = string.Equals(lang, "zh", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(lang, "ja", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(lang, "ko", StringComparison.OrdinalIgnoreCase);
-        if (invariantPlural)
-        {
-            return pluralKey;
-        }
-
-        var isSingular = count is 1L or -1L;
-        return isSingular ? singularKey : pluralKey;
+        return SelectPluralKey(singularKey, pluralKey, count, culture, CldrPluralRuleResolver.Default);
     }
 
-    private object?[] ResolveArguments(object?[] arguments)
+    private static string SelectPluralKey(
+        string singularKey,
+        string pluralKey,
+        long count,
+        CultureInfo culture,
+        IPluralRuleResolver resolver)
+    {
+        var category = resolver.Resolve(culture, count);
+        return category == LocalizationPluralCategory.One ? singularKey : pluralKey;
+    }
+
+    private static string GetCategorySuffix(LocalizationPluralCategory category)
+    {
+        return category switch
+        {
+            LocalizationPluralCategory.Zero => "zero",
+            LocalizationPluralCategory.One => "one",
+            LocalizationPluralCategory.Two => "two",
+            LocalizationPluralCategory.Few => "few",
+            LocalizationPluralCategory.Many => "many",
+            _ => "other",
+        };
+    }
+
+    private string GetFromSnapshot(LocalizationSnapshot snapshot, string? key, object?[]? arguments)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            return string.Empty;
+        }
+
+        var template = TryGetFromSnapshot(snapshot, key, out var resolved) ? resolved : key;
+        var safeArguments = arguments ?? [];
+        if (safeArguments.Length == 0)
+        {
+            return template;
+        }
+
+        var resolvedArguments = ResolveArguments(snapshot, safeArguments);
+        try
+        {
+            return string.Format(snapshot.CurrentCulture, template, resolvedArguments);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
+    }
+
+    private string GetMessageFromSnapshot(LocalizationSnapshot snapshot, LocalizedMessage? message)
+    {
+        if (message is null || message.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        if (message.Arguments.Count == 0)
+        {
+            return GetFromSnapshot(snapshot, message.Key, arguments: null);
+        }
+
+        var args = new object?[message.Arguments.Count];
+        for (var i = 0; i < args.Length; i++)
+        {
+            args[i] = message.Arguments[i].ToFormatValue(nested => GetMessageFromSnapshot(snapshot, nested));
+        }
+
+        return GetFromSnapshot(snapshot, message.Key, args);
+    }
+
+    private static bool TryGetFromSnapshot(LocalizationSnapshot snapshot, string key, out string text)
+    {
+        if (string.IsNullOrEmpty(key))
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        var dotIndex = key.IndexOf('.', StringComparison.Ordinal);
+        if (dotIndex > 0 && dotIndex + 1 < key.Length)
+        {
+            var tableName = key[..dotIndex];
+            var entryKey = key[(dotIndex + 1)..];
+            if (TryGetTableEntry(snapshot, tableName, entryKey, out text))
+            {
+                return true;
+            }
+        }
+
+        foreach (var table in snapshot.ActiveTables.Values)
+        {
+            if (table.ContainsKey(key))
+            {
+                text = table.GetRawText(key);
+                return true;
+            }
+        }
+
+        text = string.Empty;
+        return false;
+    }
+
+    private static bool TryGetTableEntry(LocalizationSnapshot snapshot, string tableName, string key, out string text)
+    {
+        if (string.IsNullOrEmpty(tableName) || key is null)
+        {
+            text = string.Empty;
+            return false;
+        }
+
+        if (snapshot.ActiveTables.TryGetValue(tableName, out var localizationTable)
+            && localizationTable.ContainsKey(key))
+        {
+            text = localizationTable.GetRawText(key);
+            return true;
+        }
+
+        text = string.Empty;
+        return false;
+    }
+
+    private object?[] ResolveArguments(LocalizationSnapshot snapshot, object?[] arguments)
     {
         if (arguments.Length == 0 || !Array.Exists(arguments, static arg => arg is LocalizedMessage))
         {
@@ -313,7 +537,9 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
         var resolved = new object?[arguments.Length];
         for (var i = 0; i < arguments.Length; i++)
         {
-            resolved[i] = arguments[i] is LocalizedMessage nested ? Get(nested) : arguments[i];
+            resolved[i] = arguments[i] is LocalizedMessage nested
+                ? GetMessageFromSnapshot(snapshot, nested)
+                : arguments[i];
         }
 
         return resolved;
@@ -322,69 +548,79 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     private void RegisterBuiltInFormatters()
     {
         RegisterFormatter("if", new ConditionalFormatter());
-        RegisterFormatter("plural", new PluralFormatter());
+        RegisterFormatter("plural", new PluralFormatter(_pluralRuleResolver));
         RegisterFormatter("compact", new CompactNumberLocalizationFormatter());
     }
 
-    private void ScanAvailableLanguages()
+    private System.Collections.ObjectModel.ReadOnlyCollection<string> ScanAvailableLocales()
     {
-        _availableLanguages.Clear();
+        var discovered = _tableSource.GetAvailableLocales();
+        var list = new List<string>(Math.Max(1, discovered.Count));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        var localizationPath = _config.LocalizationPath;
-        if (!Directory.Exists(localizationPath))
+        foreach (var locale in discovered)
         {
-            _availableLanguages.Add(_config.DefaultLanguage);
-            return;
-        }
-
-        var directories = Directory.GetDirectories(localizationPath);
-        foreach (var dir in directories)
-        {
-            var languageCode = Path.GetFileName(dir);
-            if (!string.IsNullOrEmpty(languageCode))
+            if (!string.IsNullOrWhiteSpace(locale) && seen.Add(locale))
             {
-                _availableLanguages.Add(languageCode);
+                list.Add(locale);
             }
         }
 
-        if (_availableLanguages.Count == 0)
+        if (list.Count == 0)
         {
-            _availableLanguages.Add(_config.DefaultLanguage);
+            list.Add(_config.DefaultLanguage);
         }
+
+        return Array.AsReadOnly(list.ToArray());
     }
 
-    private void LoadLanguage(string languageCode)
+    /// <summary>
+    ///     按 BCP-47 回退链从最宽泛的默认回退语言向上加载到目标语言，并逐级链接 <see cref="LocalizationTable.Fallback" />。
+    /// </summary>
+    private IReadOnlyDictionary<string, ILocalizationTable> LoadLocaleChainIntoCache(
+        string languageCode,
+        Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> cache)
     {
-        ValidateLanguageCode(languageCode, nameof(languageCode));
+        FileLocalizationTableSource.ValidateLocaleCode(languageCode, nameof(languageCode));
 
-        if (_tables.ContainsKey(languageCode))
+        if (cache.TryGetValue(languageCode, out var cached))
         {
-            return;
+            return cached;
         }
 
+        var chain = Bcp47LocaleFallbackChain.Build(languageCode, _config.FallbackLanguage);
+        IReadOnlyDictionary<string, ILocalizationTable>? parentTables = null;
+
+        // 从最末端的通用回退语言逐级向最具体的目标 locale 构建不可变表链。
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            var currentLocale = chain[i];
+            if (cache.TryGetValue(currentLocale, out var existing))
+            {
+                parentTables = existing;
+                continue;
+            }
+
+            var built = BuildTablesForLocale(currentLocale, parentTables);
+            cache[currentLocale] = built;
+            parentTables = built;
+        }
+
+        return parentTables ?? new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
+    }
+
+    private Dictionary<string, ILocalizationTable> BuildTablesForLocale(
+        string locale,
+        IReadOnlyDictionary<string, ILocalizationTable>? fallbackTables)
+    {
+        var rawTables = _tableSource.LoadLocaleTables(locale);
         var languageTables = new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
 
-        Dictionary<string, ILocalizationTable>? fallbackTables = null;
-        if (!string.Equals(languageCode, _config.FallbackLanguage, StringComparison.Ordinal))
+        foreach (var (tableName, data) in rawTables)
         {
-            LoadLanguage(_config.FallbackLanguage);
-            _tables.TryGetValue(_config.FallbackLanguage, out fallbackTables);
-        }
-
-        var languagePath = ResolveLanguagePath(languageCode);
-        if (Directory.Exists(languagePath))
-        {
-            var jsonFiles = Directory.GetFiles(languagePath, "*.json");
-            foreach (var file in jsonFiles)
-            {
-                var tableName = Path.GetFileNameWithoutExtension(file);
-                var data = LoadJsonFile(file);
-
-                ILocalizationTable? fallback = null;
-                fallbackTables?.TryGetValue(tableName, out fallback);
-
-                languageTables[tableName] = new LocalizationTable(tableName, languageCode, data, fallback);
-            }
+            ILocalizationTable? fallback = null;
+            fallbackTables?.TryGetValue(tableName, out fallback);
+            languageTables[tableName] = new LocalizationTable(tableName, locale, data, fallback);
         }
 
         if (fallbackTables is not null)
@@ -395,61 +631,14 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
                 {
                     languageTables[tableName] = new LocalizationTable(
                         tableName,
-                        languageCode,
+                        locale,
                         new Dictionary<string, string>(StringComparer.Ordinal),
                         fallbackTable);
                 }
             }
         }
 
-        _tables[languageCode] = languageTables;
-    }
-
-    private static void ValidateLanguageCode(string languageCode, string paramName)
-    {
-        if (string.IsNullOrWhiteSpace(languageCode))
-        {
-            throw new ArgumentException("Language code cannot be null or whitespace.", paramName);
-        }
-
-        if (Path.IsPathRooted(languageCode)
-            || languageCode.Contains("..", StringComparison.Ordinal)
-            || languageCode.IndexOfAny(['/', '\\']) >= 0
-            || languageCode.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        {
-            throw new ArgumentException($"Invalid language code '{languageCode}'.", paramName);
-        }
-    }
-
-    private string ResolveLanguagePath(string languageCode)
-    {
-        var rootFullPath = Path.GetFullPath(_config.LocalizationPath);
-        var rootPrefix = rootFullPath.EndsWith(Path.DirectorySeparatorChar)
-                         || rootFullPath.EndsWith(Path.AltDirectorySeparatorChar)
-            ? rootFullPath
-            : rootFullPath + Path.DirectorySeparatorChar;
-        var candidatePath = Path.GetFullPath(Path.Combine(rootFullPath, languageCode));
-        var comparison = OperatingSystem.IsWindows()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (!candidatePath.StartsWith(rootPrefix, comparison))
-        {
-            throw new ArgumentException(
-                $"Language code '{languageCode}' resolves outside the localization root.",
-                nameof(languageCode));
-        }
-
-        return candidatePath;
-    }
-
-    private static Dictionary<string, string> LoadJsonFile(string filePath)
-    {
-        var json = File.ReadAllText(filePath);
-        var data = JsonSerializer.Deserialize(json, LocalizationJsonContext.Default.DictionaryStringString);
-        return data is null
-            ? new Dictionary<string, string>(StringComparer.Ordinal)
-            : new Dictionary<string, string>(data, StringComparer.Ordinal);
+        return languageTables;
     }
 
     private static CultureInfo GetCultureInfo(string languageCode)
@@ -497,6 +686,59 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
             {
                 // 隔离单个订阅方异常，确保其他监听方仍可收到语言变更通知。
             }
+        }
+    }
+
+    /// <summary>
+    ///     本地化管理器的不可变运行时快照，确保并发读取方与重载/切换操作完全隔离。
+    /// </summary>
+    private sealed class LocalizationSnapshot(
+        string currentLocale,
+        CultureInfo currentCulture,
+        IReadOnlyList<string> availableLocales,
+        IReadOnlyDictionary<string, ILocalizationTable> activeTables,
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> loadedLocales)
+    {
+        /// <summary>
+        ///     获取当前生效的规范化 locale 代码。
+        /// </summary>
+        public string CurrentLocale { get; } = currentLocale;
+
+        /// <summary>
+        ///     获取当前生效的区域文化对象。
+        /// </summary>
+        public CultureInfo CurrentCulture { get; } = currentCulture;
+
+        /// <summary>
+        ///     获取已扫描的可用 locale 只读列表。
+        /// </summary>
+        public IReadOnlyList<string> AvailableLocales { get; } = availableLocales;
+
+        /// <summary>
+        ///     获取当前 locale 对应的只读表映射。
+        /// </summary>
+        public IReadOnlyDictionary<string, ILocalizationTable> ActiveTables { get; } = activeTables;
+
+        /// <summary>
+        ///     获取已缓存的各 locale 表集合映射。
+        /// </summary>
+        public IReadOnlyDictionary<string, IReadOnlyDictionary<string, ILocalizationTable>> LoadedLocales
+        {
+            get;
+        } =
+            loadedLocales;
+
+        /// <summary>
+        ///     构造不包含任何已加载表的空快照。
+        /// </summary>
+        /// <param name="locale">初始 locale 代码。</param>
+        /// <param name="culture">初始区域文化。</param>
+        /// <returns>空的不可变快照实例。</returns>
+        public static LocalizationSnapshot CreateEmpty(string locale, CultureInfo culture)
+        {
+            var emptyTables = new Dictionary<string, ILocalizationTable>(StringComparer.Ordinal);
+            var emptyLoaded = new Dictionary<string, IReadOnlyDictionary<string, ILocalizationTable>>(StringComparer.Ordinal);
+            return new LocalizationSnapshot(locale, culture, [], emptyTables, emptyLoaded);
         }
     }
 }

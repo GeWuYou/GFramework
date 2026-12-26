@@ -3,7 +3,7 @@ title: "挂载 Godot UI"
 description: "注册原生 Control PackedScene 视图、传递强类型参数、管理视图生命周期订阅，并使用动效与可读性工具。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe", "GodotThemeTokens", "GodotStyleBoxFactory", "GodotToastStack", "GodotAnchoredPopover", "GodotUiAffordance", "GodotLocaleFontStack", "RichTextMarkup", "GodotTypewriterReveal", "SubViewportBakeGate", "GodotShaderPrewarmer", "GodotTopDownCamera2D"]
+key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "GodotLocalizedControlBinder", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe", "GodotThemeTokens", "GodotStyleBoxFactory", "GodotToastStack", "GodotAnchoredPopover", "GodotUiAffordance", "GodotLocaleFontStack", "RichTextMarkup", "GodotTypewriterReveal", "SubViewportBakeGate", "GodotShaderPrewarmer", "GodotTopDownCamera2D"]
 difficulty: "intermediate"
 ---
 
@@ -58,7 +58,10 @@ routes.RegisterGodotScene<QuickStartPage, int>(QuickStartRoot.PageRoute, root.Pa
 
 <<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
 
-通过 `GodotUiInputBridge` 将未被原生控件消费的取消输入（默认为 `ui_cancel`）分发给 `IUiService.DispatchActionAsync(UiInputAction.Cancel)`，并可配置 `UnhandledCancelAsync` 回退行为（例如在玩法进行中打开暂停菜单）。`GodotUiInputBridge` 会自动设置 `ProcessMode = ProcessModeEnum.Always`，确保暂停期间仍可正常返回。
+通过 `GodotUiInputBridge` 将未被原生控件消费的取消输入（默认为 `ui_cancel`）分发给 `IUiService.DispatchActionAsync(UiInputAction.Cancel)`，并可配置 `UnhandledCancelAsync` 回退行为（例如在玩法进行中打开暂停菜单）。`GodotUiInputBridge` 会自动设置 `ProcessMode = ProcessModeEnum.Always`，确保暂停期间仍可正常返回，同时提供：
+- **焦点丢失自动恢复**：当键盘/手柄导航输入到达且 `GuiGetFocusOwner()` 为空时，自动恢复至最近聚焦的有效控件或 `FocusRecoveryFallback`（通过 `EnableFocusRecovery` 控制）。
+- **控制器家族识别与动态按键图标**：通过 `GodotControllerFamilyDetector` 识别 `KeyboardMouse`、`Xbox`、`PlayStation`、`Nintendo`、`SteamDeck` 与 `GenericGamepad`，触发 `ControllerFamilyChanged` 并实现 `IInputDeviceTracker`，配合 `GodotInputGlyphResolver` 动态解析动作图标键（`ResolveGlyphKey`）。
+- **摇杆死区整形与时序解耦钩子**：通过 `GodotStickDeadzoneShaper`（`ShapeAxis` / `ShapeStick`）执行单轴与二维径向死区整形，并提供不引入额外包依赖的 `RecordBufferedInput`、`ShouldAllowCoyoteAction` 与 `BufferedActions` 回调钩子以对接输入缓冲与土狼时间系统。
 
 ## 视图生命周期 {#view-lifecycle}
 
@@ -123,6 +126,8 @@ routes.RegisterGodotScene<ScorePage, int>(scoreRoute, scoreScene,
 - **字号缩放、BBCode 转义与打字机揭示**：`GodotLocaleFontStack` 新增 `CurrentTextScale`、`ComputeScaledFontSize`、`ResolveLocaleFamily`、`RegisterFontScaleTarget` 与 `ApplyTextScale`；`RichTextMarkup.EscapeBbcode` 防止动态文本注入非法 BBCode；`TypewriterRevealState` / `GodotTypewriterReveal`（含 `TypewriterCharactersRevealedEventArgs`）提供尊重 `GodotUiMotion.GlobalReducedMotion` 的逐字揭示。
 - **离屏渲染、着色器预热与顶视角相机**：`SubViewportBakeGate` 与 `ThrottledSubViewportController` 控制离屏 `SubViewport` 按需烘焙与节流刷新；`GodotMsaaProbe` 检测当前渲染器 MSAA 支持；`GodotShaderPrewarmer`（含 `ShaderPrewarmProgressEventArgs`）在加载阶段分帧预热着色器材质；`GodotTopDownCamera2D` 与 `GodotTopDownCameraOptions` 支持鼠标锚点缩放（`ZoomTowardCursor` / `ComputeCursorAnchoredZoomPosition`）、`IgnoreWheelOverGui` 与可重绑平移方向动作（`PanUpAction`/`PanDownAction`/`PanLeftAction`/`PanRightAction`）。
 - **调试控制台选区防打断**：`GodotDebugConsoleOverlay` 在用户拖拽选中输出文本时自动暂停滚动刷新，避免日志流打断复制。
+- **安全区自适应容器（`GodotSafeAreaContainer` 与 `GodotSafeAreaCalculator`）**：派生自 `MarginContainer`，自动读取 `DisplayServer.GetDisplaySafeArea()` 并支持附加内边距 `ExtraPadding`、四边独立开关（`ApplyLeft`/`ApplyTop`/`ApplyRight`/`ApplyBottom`）、按视口缩放（`ScaleToViewport`）以及视口尺寸变化自动刷新。
+- **控件本地化绑定器（`GodotLocalizedControlBinder`）**：将 `Label`、`Button`、`RichTextLabel`、`LinkButton` 或自定义目标（`BindCustom` / `BindMessage`）绑定到 `ILocalizationService`，在 `LocaleChanged` 触发时自动刷新文本，并在 `TreeExited` 或对象失效时自动清理。
 
 ::: tip 保持可读性审计结果稳定
 在调用 `GodotUiReadabilityProbe.InspectScreen` 前，建议启用 `ReducedMotion = true` 并等待 `GodotAcceptance.WaitFramesAsync`（或 `RenderingServer.FramePostDraw`），避免入场淡入尚未完成导致误报空屏或对比度不足。
@@ -148,7 +153,9 @@ GodotSubViewportResolution.Sync(hostControl, subViewport, minPixels: 64, maxPixe
 | `GodotUiView` | `GFramework.Godot.UI` | Godot 主线程 | 持有 `Control` 租约；`DisposeAsync()` 调用 `QueueFree()`。 |
 | `GodotUiRegistrationExtensions` | `GFramework.Godot.UI` | 组合根登记（工厂在主线程执行） | 类型不符或绑定失败时自动释放游离节点。 |
 | `IGodotUiLifecycle` | `GFramework.Godot.UI` | Godot 主线程 | `Control` 脚本可选接口，提供 `OpenAsync` / `CloseAsync`。 |
-| `GodotUiInputBridge` | `GFramework.Godot.UI` | Godot 主线程（`ProcessMode.Always`） | 挂载在宿主下；通过 `RunAction` 派发语义取消动作。 |
+| `GodotUiInputBridge` | `GFramework.Godot.UI` | Godot 主线程（`ProcessMode.Always`） | 挂载在宿主下；通过 `RunAction` 派发取消动作，支持焦点恢复、控制器家族识别、动态图标键解析、摇杆死区整形与输入缓冲/土狼时间回调钩子。 |
+| `GodotSafeAreaContainer` | `GFramework.Godot.UI` | Godot 主线程 | 派生自 `MarginContainer`；自动订阅视口 `SizeChanged` 并在 `_ExitTree` 解绑。 |
+| `GodotLocalizedControlBinder` | `GFramework.Godot.Localization` | Godot 主线程 | 实现 `IDisposable`；释放时退订 `LocaleChanged`，控件离树时自动解绑。 |
 | `GodotUiMotion` | `GFramework.Godot.UI` | Godot 主线程（已入树控件） | 静态动效辅助，自动遵循 `ReducedMotion`。 |
 | `GodotButtonFeedback` | `GFramework.Godot.UI` | Godot 主线程 | 按 `BaseButton` 缓存的可释放绑定；离树自动复位。 |
 | `GodotSurfaceMotion` | `GFramework.Godot.UI` | Godot 主线程 | 绑定单次在树生命周期；`TreeExiting` 时自动释放。 |

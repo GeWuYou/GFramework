@@ -472,13 +472,10 @@ public sealed partial class SteamworksPlatform
         SteamFriends.SetRichPresence("connect", $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}");
     }
 
-    private void RestoreRichPresenceWithoutLobby()
+    private static void RestoreRichPresenceWithoutLobby()
     {
-        SteamFriends.ClearRichPresence();
-        if (!string.IsNullOrWhiteSpace(_richPresenceStatus))
-        {
-            SteamFriends.SetRichPresence("status", _richPresenceStatus);
-        }
+        // 非破坏性移除 connect 字段，避免 ClearRichPresence 误清 steam_display、status 或自定义令牌键。
+        SteamFriends.SetRichPresence(SteamRichPresenceHelper.ConnectKey, pchValue: null);
     }
 
     /// <summary>
@@ -839,9 +836,12 @@ public sealed partial class SteamworksPlatform
 
     private static ELobbyType MapLobbyType(SteamLobbyVisibility visibility)
     {
-        return visibility == SteamLobbyVisibility.Public
-            ? ELobbyType.k_ELobbyTypePublic
-            : ELobbyType.k_ELobbyTypeFriendsOnly;
+        return visibility switch
+        {
+            SteamLobbyVisibility.Public => ELobbyType.k_ELobbyTypePublic,
+            SteamLobbyVisibility.Private => ELobbyType.k_ELobbyTypePrivate,
+            _ => ELobbyType.k_ELobbyTypeFriendsOnly,
+        };
     }
 
     private static ELobbyDistanceFilter MapDistanceFilter(SteamLobbyDistanceFilter filter)

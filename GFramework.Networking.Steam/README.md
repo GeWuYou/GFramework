@@ -13,9 +13,10 @@ Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广�
 ### 主要目录
 
 - `Native/`：`SteamworksNativeResolver`，负责跨平台预加载 `steam_api` 原生库、按安全顺序初始化内置解析器，并提供 `VerifyNativeBindingsLoadable()` 供 CI 烟测。
-- `Transport/`：`SteamPeerTransport<TEnvelope>`、`SteamPeerTransportOptions`、`SteamSocketConfigOptions`、`SteamConnectionDiagnostics`、`ISteamSocketsBackend`、`SteamworksSocketsBackend`、`SteamConnectionState` 与 `SteamSocketEvent`。
-- `Lobby/`：`ISteamPlatform`（含大厅生命周期、当前语言查询、大厅成员校验、AppID/DLC 权益查询、商店 Overlay 与统计上报）、`SteamworksPlatform`、`NullSteamPlatform`、`SteamPlatformOptions`、`SteamLobbyQueryOptions`、`SteamLobbySnapshot` 与 `SteamEndpointAddress`。
-- `Loopback/`：`LoopbackSteamPlatform`、`LoopbackSteamSocketsBackend` 与 `LoopbackSteamOptions`，支持无 Steam 客户端环境下的单进程与双进程自动化联机验收。
+- `Transport/`：`SteamPeerTransport<TEnvelope>`、`SteamPeerTransportOptions`、`SteamSocketConfigOptions`、`SteamConnectionDiagnostics`、`ISteamSocketsBackend`、`SteamworksSocketsBackend`、`SteamConnectionState`、`SteamSocketEvent` 以及 SDR 中继就绪快照与等待助手（`SteamRelayNetworkAvailability`、`SteamRelayNetworkStatus`、`SteamRelayNetworkHelper`）。
+- `Lobby/`：`ISteamPlatform`（含 `FriendsOnly` / `Public` / `Private` 大厅生命周期、大厅成员变更事件 `LobbyMemberStateChanged`、实时大厅聊天 `LobbyChatMessageReceived` / `SendLobbyChatMessageAsync`、当前语言查询、大厅成员校验、AppID/DLC 权益查询、商店 Overlay、读写双侧统计与成就 `TryGetStat` / `GetAchievement` / `ClearAchievement` / `IndicateAchievementProgress`、SDR 就绪查询 `EnsureRelayNetworkAccess` / `GetRelayNetworkStatus` 以及非破坏性 `steam_display` Rich Presence 助手 `SteamRichPresenceHelper`）、`SteamworksPlatform`、`NullSteamPlatform`、`SteamPlatformOptions`、`SteamLobbyQueryOptions`、`SteamLobbySnapshot` 与 `SteamEndpointAddress`。
+- `Storage/`：`ISteamRemoteStorage`、`SteamworksRemoteStorage`、`InMemorySteamRemoteStorage`、`NullSteamRemoteStorage`、`SteamCloudStorage`（实现 `IStorage`）、`SteamCloudFileInfo` 与 `SteamCloudQuota`。
+- `Loopback/`：`LoopbackSteamPlatform`、`LoopbackSteamSocketsBackend`、`LoopbackSteamOptions` 与 `SteamAchievementProgress`，支持无 Steam 客户端环境下的单进程与双进程自动化联机验收。
 
 ### 最小接入路径
 
@@ -41,9 +42,10 @@ The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` ca
 ### Main Subdirectories
 
 - `Native/`: `SteamworksNativeResolver`, preloading native `steam_api` binaries across platforms, initializing the built-in resolver in safe static-constructor order, and exposing `VerifyNativeBindingsLoadable()` for CI smoke verification.
-- `Transport/`: `SteamPeerTransport<TEnvelope>`, `SteamPeerTransportOptions`, `SteamSocketConfigOptions`, `SteamConnectionDiagnostics`, `ISteamSocketsBackend`, `SteamworksSocketsBackend`, `SteamConnectionState`, and `SteamSocketEvent`.
-- `Lobby/`: `ISteamPlatform` (lobby lifecycle, game language query, lobby membership check, app/DLC subscription check, store overlay helper, and user stats), `SteamworksPlatform`, `NullSteamPlatform`, `SteamPlatformOptions`, `SteamLobbyQueryOptions`, `SteamLobbySnapshot`, and `SteamEndpointAddress`.
-- `Loopback/`: `LoopbackSteamPlatform`, `LoopbackSteamSocketsBackend`, and `LoopbackSteamOptions` for deterministic single-process and multi-process automated multiplayer verification without a live Steam client.
+- `Transport/`: `SteamPeerTransport<TEnvelope>`, `SteamPeerTransportOptions`, `SteamSocketConfigOptions`, `SteamConnectionDiagnostics`, `ISteamSocketsBackend`, `SteamworksSocketsBackend`, `SteamConnectionState`, `SteamSocketEvent`, and SDR readiness helpers (`SteamRelayNetworkAvailability`, `SteamRelayNetworkStatus`, `SteamRelayNetworkHelper`).
+- `Lobby/`: `ISteamPlatform` (`FriendsOnly` / `Public` / `Private` lobby lifecycle, live `LobbyMemberStateChanged` and `LobbyChatMessageReceived` / `SendLobbyChatMessageAsync`, game language query, lobby membership check, app/DLC subscription check, store overlay helper, read/write stats and achievements via `TryGetStat` / `GetAchievement` / `ClearAchievement` / `IndicateAchievementProgress`, SDR readiness via `EnsureRelayNetworkAccess` / `GetRelayNetworkStatus`, and non-destructive `steam_display` Rich Presence via `SteamRichPresenceHelper`), `SteamworksPlatform`, `NullSteamPlatform`, `SteamPlatformOptions`, `SteamLobbyQueryOptions`, `SteamLobbySnapshot`, and `SteamEndpointAddress`.
+- `Storage/`: `ISteamRemoteStorage`, `SteamworksRemoteStorage`, `InMemorySteamRemoteStorage`, `NullSteamRemoteStorage`, `SteamCloudStorage` (implementing `IStorage`), `SteamCloudFileInfo`, and `SteamCloudQuota`.
+- `Loopback/`: `LoopbackSteamPlatform`, `LoopbackSteamSocketsBackend`, `LoopbackSteamOptions`, and `SteamAchievementProgress` for deterministic single-process and multi-process automated multiplayer verification without a live Steam client.
 
 ### Minimal Adoption Path
 

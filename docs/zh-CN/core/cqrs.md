@@ -3,7 +3,7 @@ title: "CQRS 请求、通知与流"
 description: "在标准 DI 上配置 ICqrsRuntime，结合源码生成注册表或程序集发现注册处理器，并组装请求、通知与流式管道行为。"
 packages: ["GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Cqrs.Abstractions", "GeWuYou.GFramework.Cqrs.SourceGenerators"]
 host: "any-dotnet"
-key_apis: ["ICqrsRuntime", "AddCqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsHandlers", "AddCqrsHandlersFromAssembly", "AddCqrsPipelineBehavior", "AddCqrsStreamPipelineBehavior", "IPipelineBehavior<TRequest, TResponse>", "IStreamPipelineBehavior<TRequest, TResponse>", "INotificationPublisher", "CqrsRuntimeModule"]
+key_apis: ["ICqrsRuntime", "AddCqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsHandlers", "AddCqrsHandlersFromAssembly", "AddCqrsPipelineBehavior", "AddCqrsStreamPipelineBehavior", "AddCqrsPerformanceBehavior", "AddCqrsObservability", "AddCqrsObserver", "IPipelineBehavior<TRequest, TResponse>", "IStreamPipelineBehavior<TRequest, TResponse>", "INotificationPublisher", "SequentialContinueOnExceptionNotificationPublisher", "ICqrsObserver", "CqrsDiagnostics", "PerformanceBehaviorOptions", "CqrsRuntimeModule"]
 difficulty: "intermediate"
 ---
 
@@ -29,7 +29,7 @@ flowchart LR
     ReqOuter --> ReqInner["内层 IPipelineBehavior"]
     ReqInner --> ReqHandler["IRequestHandler (1 个)"]
 
-    Runtime -- "PublishAsync(notification, ct)" --> Pub["INotificationPublisher (Sequential 或 TaskWhenAll)"]
+    Runtime -- "PublishAsync(notification, ct)" --> Pub["INotificationPublisher (Sequential、SequentialContinueOnException 或 TaskWhenAll)"]
     Pub --> NotifHandlers["INotificationHandler (0..N 个)"]
 
     Runtime -- "CreateStream(request, ct)" --> StreamOuter["外层 IStreamPipelineBehavior"]
@@ -87,14 +87,18 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 默认情况下，`PublishAsync` 使用 `SequentialNotificationPublisher`：按注册顺序逐个执行处理器，遇到首个异常立即停止，并在所有处理器同步完成时走零额外分配快速路径。
 
-若希望并行执行全部通知处理器并等待全部完成（多个失败聚合为 `AggregateException`），在构建容器前注册 `TaskWhenAllNotificationPublisher`（命名空间 `GFramework.Cqrs.Extensions`）。当全部处理器同步成功完成时，`TaskWhenAllNotificationPublisher` 与运行时缓存槽位均走零额外分配快路径；出现任一同步异常或异步挂起时仍会启动并等待全部处理器结束，单异常原样重抛、多异常聚合为 `AggregateException`：
+`GFramework.Cqrs.Extensions` 还提供两种内置策略：
+
+- `UseSequentialContinueOnExceptionNotificationPublisher()`（`SequentialContinueOnExceptionNotificationPublisher`）：严格按注册顺序依次执行所有处理器，即使一个或多个处理器抛出异常仍继续执行剩余处理器，全部完成后将所有异常按执行顺序聚合为 `AggregateException` 抛出（即便仅有一个处理器失败）。当处理器抛出 `OperationCanceledException` 且调用方传入的 `CancellationToken` 已取消时，会立即停止调用剩余处理器：若此前无其他失败则直接传播该取消异常，若此前已有处理器失败则会一并聚合进 `AggregateException` 以免丢失早期异常；若调用方令牌未被取消而处理器抛出内部取消异常，则按普通处理器失败收集并继续执行后续处理器。
+- `UseTaskWhenAllNotificationPublisher()`（`TaskWhenAllNotificationPublisher`）：并行启动全部通知处理器并等待全部完成。当全部处理器同步成功完成时，`TaskWhenAllNotificationPublisher` 与运行时缓存槽位均走零额外分配快路径；出现任一同步异常或异步挂起时仍会启动并等待全部处理器结束，单异常原样重抛、多异常聚合为 `AggregateException`。
 
 ```csharp
 using GFramework.Cqrs.Extensions;
 
 services.UseTaskWhenAllNotificationPublisher();
-// 或显式指定顺序发布：services.UseSequentialNotificationPublisher();
-// 或自定义发布策略：  services.UseNotificationPublisher<MyNotificationPublisher>();
+// 或顺序继续执行并聚合异常：services.UseSequentialContinueOnExceptionNotificationPublisher();
+// 或显式指定顺序遇错即停：  services.UseSequentialNotificationPublisher();
+// 或自定义发布策略：        services.UseNotificationPublisher<MyNotificationPublisher>();
 ```
 
 同一容器只允许注册一个 `INotificationPublisher`；重复注册会抛出 `InvalidOperationException`。
@@ -105,7 +109,21 @@ services.UseTaskWhenAllNotificationPublisher();
 
 - `GFramework.Cqrs.Cqrs.Behaviors` 提供的内置请求行为：
   - `LoggingBehavior<TRequest, TResponse>`：通过 `ILogger<LoggingBehavior<TRequest, TResponse>>` 记录请求开始、完成耗时、取消警告与异常日志（容器未注册日志时自动回退到 `NullLogger`）。
-  - `PerformanceBehavior<TRequest, TResponse>`：当单次请求处理耗时超过 `500 ms` 时输出慢请求警告日志。
+  - `PerformanceBehavior<TRequest, TResponse>`：通过 `PerformanceBehaviorOptions` 监控单次请求耗时（默认 `Enabled = true`、`WarningThreshold = 500 ms`）。支持自定义 `WarningThreshold` / `WarningThresholdMilliseconds`、`Enabled = false` 完全绕过计时，以及配置 `OnSlowRequest`（`Action<PerformanceBehaviorSlowRequestContext>`）慢请求回调（即使关闭警告日志也可触发）。可通过 `services.AddCqrsPerformanceBehavior(options => ...)` 注册。
+  - `ObservabilityBehavior<TRequest, TResponse>`：零外部 NuGet 依赖的可观测性行为，内置基于 .NET BCL 的 `ActivitySource` 与 `Meter`（`GFramework.Cqrs.Diagnostics.CqrsDiagnostics`，名称 `"GFramework.Cqrs"`），并安全调用容器中注册的 `IEnumerable<ICqrsObserver>`（`OnRequestStarted`、`OnRequestCompleted`、`OnRequestFailed`）。当未注册观察者且进程未附着追踪或指标监听器时直接走零分配透传快路径。可通过 `services.AddCqrsObservability()` 与 `services.AddCqrsObserver<TObserver>()` / `services.AddCqrsObserver(instance)` 注册。
+
+```csharp
+using GFramework.Cqrs;
+
+services.AddCqrsPerformanceBehavior(options =>
+{
+    options.WarningThreshold = TimeSpan.FromMilliseconds(200);
+    options.OnSlowRequest = ctx => Console.WriteLine($"{ctx.RequestName}: {ctx.ElapsedMilliseconds:F1} ms");
+});
+
+services.AddCqrsObservability();
+services.AddCqrsObserver<MyCqrsObserver>();
+```
 - **开放泛型参数约束**：注册开放泛型行为（如 `typeof(LoggingBehavior<,>)` 或 `typeof(ScopeBehavior<,>)`）时，行为类型必须声明恰好两个泛型参数，并按声明顺序原样映射到 `IPipelineBehavior<TRequest, TResponse>`（或 `IStreamPipelineBehavior<TRequest, TResponse>`）；否则会抛出 `ArgumentException`。
 - **取消令牌传播**：行为内必须把收到的 `cancellationToken` 原样传递给 `next(message, cancellationToken)`，处理器内也必须继续透传给下游异步操作。
 - **作用域生命周期对齐**：管道行为默认使用 `ServiceLifetime.Transient`。若行为或处理器依赖 `Scoped` 服务，需使用 `AddScopedCqrsRuntime()`、为对应行为指定 `ServiceLifetime.Scoped`（或 `Transient`），并从调用方的 `AsyncServiceScope` 解析 `ICqrsRuntime`。流式调用 `CreateStream` 的作用域必须覆盖完整的 `await foreach` 枚举过程。
@@ -132,7 +150,10 @@ dotnet run --project Samples/CqrsPipelineDemo -c Release
 | `AddCqrsHandlers(ICqrsHandlerRegistry)` | `GFramework.Cqrs` | 直接注册源码生成注册表，不扫描程序集 | 同一 `IServiceCollection` 下按注册表类型幂等；失败自动回滚描述符 |
 | `AddCqrsHandlersFromAssembly(Assembly)` | `GFramework.Cqrs` | 优先启用生成注册表，必要时回退反射扫描 | 同容器内按程序集去重；处理器按 `Transient` 注册 |
 | `AddCqrsPipelineBehavior` / `AddCqrsStreamPipelineBehavior` | `GFramework.Cqrs` | 注册闭合或开放泛型管道行为 | 按注册顺序由外向内执行；开放泛型必须保持 `<TRequest, TResponse>` 顺序 |
-| `UseTaskWhenAllNotificationPublisher` / `UseSequentialNotificationPublisher` | `GFramework.Cqrs.Extensions` | 指定容器唯一的 `INotificationPublisher` 策略 | 同一容器只允许注册一个策略；未指定时默认顺序发布 |
+| `AddCqrsPerformanceBehavior` / `PerformanceBehaviorOptions` | `GFramework.Cqrs` / `GFramework.Cqrs.Cqrs.Behaviors` | 为 `PerformanceBehavior<,>` 配置阈值、启停开关与 `OnSlowRequest` 回调 | 选项以 Singleton 注册；行为默认 `Transient`；`Enabled = false` 完全绕过计时 |
+| `AddCqrsObservability` / `AddCqrsObserver` / `CqrsDiagnostics` | `GFramework.Cqrs` / `GFramework.Cqrs.Diagnostics` | 启用零外部依赖的 `ActivitySource`、`Meter` 与 `ICqrsObserver` 生命周期回调 | 无监听器与观察者时零分配；观察者异常会被隔离并记录警告 |
+| `ICqrsObserver` / `CqrsExecutionContext` | `GFramework.Cqrs.Abstractions.Cqrs` | 面向 `netstandard2.1` 的轻量请求观测回调与值类型元数据上下文 | 值类型避免堆分配；观察者实现需保持线程安全 |
+| `UseTaskWhenAllNotificationPublisher` / `UseSequentialNotificationPublisher` / `UseSequentialContinueOnExceptionNotificationPublisher` | `GFramework.Cqrs.Extensions` | 指定容器唯一的 `INotificationPublisher` 策略 | 同一容器只允许注册一个策略；未指定时默认顺序遇错即停 |
 
 ## 常见陷阱 {#pitfalls}
 

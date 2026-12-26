@@ -31,15 +31,18 @@ Inspect `Samples/MinimalApp/MinimalApp.csproj`:
 Key observations:
 
 1. **Single framework dependency**: Only `GFramework.Core` is referenced—no CQRS, Game, Godot, or source generator packages are pulled in.
-2. **Standard `.NET` logging**: `Microsoft.Extensions.Logging` and `Microsoft.Extensions.Logging.Console` are used directly for the standalone DI path in `Program.cs`.
+2. **Explicit `.NET` console logging**: Starting in `v4.0`, `GeWuYou.GFramework.Core` no longer pulls `Microsoft.Extensions.Logging.Console` transitively. Console apps install `Microsoft.Extensions.Logging.Console` explicitly and register `AddSimpleConsole()` (or `AddConsole()`) in both the standalone DI path (`Program.cs`) and `OrderArchitecture.ConfigureServices`.
 3. **Explicit compiler hygiene**: `<Nullable>enable</Nullable>` and `<ImplicitUsings>disable</ImplicitUsings>` keep every type import explicit and easy to trace.
 
 ::: info Standalone project setup
-In a standalone project of your own, replace `<ProjectReference Include="..\..\GFramework.Core\GFramework.Core.csproj" />` with:
+In a standalone console project of your own, replace `<ProjectReference Include="..\..\GFramework.Core\GFramework.Core.csproj" />` with:
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
+dotnet add package Microsoft.Extensions.Logging.Console
 ```
+
+Engine hosts (such as Godot using `GodotLoggerProvider`) or non-console apps can omit `Microsoft.Extensions.Logging.Console`.
 :::
 
 ## How to Verify {#verify}

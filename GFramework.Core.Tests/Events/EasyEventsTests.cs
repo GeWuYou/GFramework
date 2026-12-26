@@ -31,7 +31,7 @@ public class EasyEventsTests
     public void Get_EventT_Should_Trigger_With_Parameter()
     {
         var receivedValue = 0;
-        var @event = EasyEvents.GetOrAdd<Event<int>>();
+        var @event = _easyEvents.GetOrAddEvent<Event<int>>();
 
         @event.Register(value => { receivedValue = value; });
 
@@ -49,7 +49,7 @@ public class EasyEventsTests
     {
         var receivedInt = 0;
         var receivedString = string.Empty;
-        var @event = EasyEvents.GetOrAdd<Event<int, string>>();
+        var @event = _easyEvents.GetOrAddEvent<Event<int, string>>();
 
         @event.Register((i, s) =>
         {

@@ -16,6 +16,7 @@ difficulty: "intermediate"
 - **纯托管分层 DSP（`ProceduralPcmSynth`）**：支持 PolyBLEP 振荡器、FM、带滤波噪声、模态敲击共振体与 Karplus-Strong 拨弦叠加，可在无 Godot 运行时的单元测试中直接验证，并通过 `ProceduralAudio.SynthesizeRecipe` 封装为 `AudioStreamWav`。
 - **2D 空间衰减与引擎无关契约**：`AudioSpatialCalculator` 将声源与听者坐标换算为距离分贝偏移与声像，`GodotAudioService` 同时实现 `IAudioCuePlayer`，便于纯 C# 玩法层触发语义化音效。
 - **总线效果、声道组淡出与运行期遥测**：`AudioBusEffectState` 与 `GodotAudioBusEffectsController` 提供低通滤波平滑闷音过渡（常规态自动旁路）；`GodotAudioService` 新增 `LoadAudioManifestFromPath`、`FadeOutVoiceGroup`、接受 `AudioCueOptions` 的 `PlayCueAt` 重载以及 `Telemetry`（`AudioPlaybackTelemetry` / `AudioPlaybackTelemetrySnapshot`），便于监控准入/拒绝数与各声道组峰值活跃声道。
+- **UI 按钮音效自动绑定（`GodotUiAudioBinder`）**：幂等为 UI 子树下的 `BaseButton` 绑定鼠标悬停（`MouseEntered`）、键盘/手柄焦点进入（`FocusEntered`，通过 `GodotUiAudioOptions.FocusCueId`、`FocusMinIntervalMsec` 与 `EnableFocusAudio` 配置）、点击（`Pressed`）及禁用按钮点击提示音。
 
 ## 清单驱动的多变体注册
 

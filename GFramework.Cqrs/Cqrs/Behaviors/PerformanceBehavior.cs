@@ -11,21 +11,27 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-using System.Globalization;
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
 using GFramework.Cqrs.Abstractions.Cqrs;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GFramework.Cqrs.Cqrs.Behaviors;
 
 /// <summary>
-///     在 CQRS 请求管道中监控处理耗时，并对长耗时请求发出告警。
+///     在 CQRS 请求管道中监控处理耗时，并对达到或超过配置阈值的慢请求发出警告日志与可选回调通知。
 /// </summary>
 /// <typeparam name="TRequest">请求类型。</typeparam>
 /// <typeparam name="TResponse">响应类型。</typeparam>
 /// <remarks>
-///     该行为保留现有公开命名空间以维持消费端兼容性，但实现已迁入 <c>GFramework.Cqrs</c> 程序集。
-///     日志基于标准 <see cref="Microsoft.Extensions.Logging.ILogger" />：DI 激活时通过构造函数注入
-///     <see cref="Microsoft.Extensions.Logging.ILogger{TCategoryName}" />；未注册日志基础设施时回退到空实现。
+///     <para>该行为保留现有公开命名空间以维持消费端兼容性，实现位于 <c>GFramework.Cqrs</c> 程序集。</para>
+///     <para>日志基于标准 <see cref="Microsoft.Extensions.Logging.ILogger" />：DI 激活时通过构造函数注入
+///     <see cref="Microsoft.Extensions.Logging.ILogger{TCategoryName}" />；未注册日志基础设施时回退到空实现。</para>
+///     <para>可通过 <see cref="PerformanceBehaviorOptions" /> 配置启用开关、慢请求阈值与
+///     <see cref="PerformanceBehaviorOptions.OnSlowRequest" /> 回调；未提供选项时默认启用且阈值为 500 ms。</para>
 /// </remarks>
 /// <remarks>
 ///     初始化耗时监控行为。
@@ -34,16 +40,22 @@ namespace GFramework.Cqrs.Cqrs.Behaviors;
 ///     当前行为使用的日志器；为 <see langword="null" /> 时回退到
 ///     <see cref="NullLogger{TCategoryName}.Instance" />，避免要求宿主必须注册日志基础设施。
 /// </param>
-public sealed class PerformanceBehavior<TRequest, TResponse>(ILogger<PerformanceBehavior<TRequest, TResponse>>? logger = null) : IPipelineBehavior<TRequest, TResponse>
+/// <param name="options">
+///     可选的性能监控配置；为 <see langword="null" /> 时使用默认配置（启用且阈值 500 ms）。
+/// </param>
+public sealed class PerformanceBehavior<TRequest, TResponse>(
+    ILogger<PerformanceBehavior<TRequest, TResponse>>? logger = null,
+    PerformanceBehaviorOptions? options = null) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
 {
-    private const double SlowRequestThresholdMilliseconds = 500;
+    private static readonly PerformanceBehaviorOptions DefaultOptions = new();
     private static readonly string RequestName = typeof(TRequest).Name;
 
     private readonly ILogger _logger = logger ?? NullLogger<PerformanceBehavior<TRequest, TResponse>>.Instance;
+    private readonly PerformanceBehaviorOptions _options = options ?? DefaultOptions;
 
     /// <summary>
-    ///     统计当前请求处理耗时，并在超阈值时记录警告日志。
+    ///     统计当前请求处理耗时，并在达到或超过阈值时记录警告日志与触发慢请求回调。
     /// </summary>
     /// <param name="message">当前请求消息。</param>
     /// <param name="next">后续处理委托。</param>
@@ -54,7 +66,14 @@ public sealed class PerformanceBehavior<TRequest, TResponse>(ILogger<Performance
         MessageHandlerDelegate<TRequest, TResponse> next,
         CancellationToken cancellationToken)
     {
-        if (!_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+        if (!_options.Enabled)
+        {
+            return next(message, cancellationToken);
+        }
+
+        var warningEnabled = _logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning);
+        var onSlowRequest = _options.OnSlowRequest;
+        if (!warningEnabled && onSlowRequest is null)
         {
             return next(message, cancellationToken);
         }
@@ -65,39 +84,82 @@ public sealed class PerformanceBehavior<TRequest, TResponse>(ILogger<Performance
         {
             nextTask = next(message, cancellationToken);
         }
-        catch
+        catch (Exception exception)
         {
-            ReportIfSlow(start);
+            ReportIfSlow(start, warningEnabled, onSlowRequest, exception);
             throw;
         }
 
         if (nextTask.IsCompletedSuccessfully)
         {
-            ReportIfSlow(start);
+            ReportIfSlow(start, warningEnabled, onSlowRequest, exception: null);
             return nextTask;
         }
 
-        return AwaitAndMeasureAsync(nextTask, start);
+        return AwaitAndMeasureAsync(nextTask, start, warningEnabled, onSlowRequest);
     }
 
-    private async ValueTask<TResponse> AwaitAndMeasureAsync(ValueTask<TResponse> nextTask, long start)
+    private async ValueTask<TResponse> AwaitAndMeasureAsync(
+        ValueTask<TResponse> nextTask,
+        long start,
+        bool warningEnabled,
+        Action<PerformanceBehaviorSlowRequestContext>? onSlowRequest)
     {
+        Exception? capturedException = null;
         try
         {
             return await nextTask.ConfigureAwait(false);
         }
+        catch (Exception exception)
+        {
+            capturedException = exception;
+            throw;
+        }
         finally
         {
-            ReportIfSlow(start);
+            ReportIfSlow(start, warningEnabled, onSlowRequest, capturedException);
         }
     }
 
-    private void ReportIfSlow(long start)
+    private void ReportIfSlow(
+        long start,
+        bool warningEnabled,
+        Action<PerformanceBehaviorSlowRequestContext>? onSlowRequest,
+        Exception? exception)
     {
-        var elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-        if (elapsedMilliseconds > SlowRequestThresholdMilliseconds)
+        var elapsed = Stopwatch.GetElapsedTime(start);
+        var threshold = _options.WarningThreshold;
+        if (elapsed < threshold)
         {
-            CqrsBehaviorLog.LongRunningRequest(_logger, RequestName, elapsedMilliseconds);
+            return;
+        }
+
+        if (warningEnabled)
+        {
+            CqrsBehaviorLog.LongRunningRequest(_logger, RequestName, elapsed.TotalMilliseconds);
+        }
+
+        if (onSlowRequest is null)
+        {
+            return;
+        }
+
+        try
+        {
+            onSlowRequest(new PerformanceBehaviorSlowRequestContext(
+                RequestName,
+                typeof(TRequest),
+                typeof(TResponse),
+                elapsed,
+                threshold,
+                exception));
+        }
+        catch (Exception callbackException)
+        {
+            if (warningEnabled)
+            {
+                CqrsBehaviorLog.SlowRequestCallbackFailed(_logger, callbackException, RequestName);
+            }
         }
     }
 }

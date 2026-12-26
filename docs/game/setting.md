@@ -78,6 +78,7 @@ Whenever applicators touch engine objects (such as Godot audio buses or `Display
 
 - To support detached snapshot capture during `SaveAllAsync` / `RequestSaveAsync`, custom `ISettingsData` types must implement either `ICloneable` or have a public parameterless constructor plus `ILoadableFrom<T>.LoadFrom(...)`.
 - `SettingsSystem.ApplyAllAsync` runs every registered applicator and aggregates any failures into an `AggregateException` so one failing section does not block independent sections from applying.
+- `SettingsSystem.ResetAsync<T>` accepts any `ISettingsData` type (`where T : class, ISettingsData, new()`), resets the section through `ISettingsModel.Reset<T>()`, and reapplies every registered applicator whose `DataType == typeof(T)`—supporting both separate data/applicator designs and combined types.
 - For settings menus that support live preview, cancel/revert, and explicit commit, use `SettingsDraftController<TDraft>` (`BeginEdit`, `Update`, `PreviewAsync`, `CommitAsync`, `CancelAsync`, `IsDirty`) to isolate unconfirmed edits from committed settings.
 - When `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` is configured, `UnifiedSettingsDataRepository` latches read-only (`IsReadOnlyLatched`) upon encountering a corrupt file or section and throws `InvalidOperationException` on writes until `ClearReadOnlyLatch(...)` is called after explicit recovery confirmation.
 
@@ -86,7 +87,7 @@ Whenever applicators touch engine objects (such as Godot audio buses or `Display
 | Type | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
 | `SettingsModel<TRepository>` | `GFramework.Game.Setting` | Owns `ISettingsData` instances, migrations, applicators, and coalesced save cycles | Inject host `IGameDispatcher` for thread-safe snapshot capture |
-| `SettingsSystem` | `GFramework.Game.Setting` | Coordinates `ApplyAllAsync`, `ApplyAsync<T>`, `SaveAllAsync`, `RequestSaveAsync`, `FlushAsync`, `ResetAllAsync` | Dispatches applicators onto `IGameDispatcher` |
+| `SettingsSystem` | `GFramework.Game.Setting` | Coordinates `ApplyAllAsync`, `ApplyAsync<T>`, `SaveAllAsync`, `RequestSaveAsync`, `FlushAsync`, `ResetAsync<T>`, `ResetAllAsync` | Dispatches applicators onto `IGameDispatcher` |
 | `SettingsDraftController<TDraft>` | `GFramework.Game.Setting` | Manages settings drafts, live previews, dirty tracking, and cancel/revert flows | Host UI thread; supports custom comparer and cloner delegates |
 | `DefaultSettingsLocationProvider` | `GFramework.Game.Data` | Maps `ISettingsData` types to `snake_case` keys with optional `.Register<T>(key)` overrides | Thread-safe cached lookups |
 | `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Reads and writes multiple settings sections inside one file | Requires `IStorage` backed by `IRuntimeTypeSerializer` |

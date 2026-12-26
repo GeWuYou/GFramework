@@ -13,6 +13,7 @@ using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 
 namespace GFramework.Networking.Steam.Loopback;
@@ -22,7 +23,7 @@ namespace GFramework.Networking.Steam.Loopback;
 ///     <see cref="LoopbackSteamSocketsBackend" />，在无真实 Steam 客户端环境下驱动同一套生产级
 ///     <see cref="SteamPeerTransport{TEnvelope}" />、公开大厅检索、好友邀请、Rich Presence、成就同步与 Overlay 模拟。
 /// </summary>
-public sealed class LoopbackSteamPlatform : ISteamPlatform
+public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 {
     private const ulong DefaultMockHostId = 76561199000000001UL;
     private const ulong BaseMockLobbyId = 109775240000000000UL;
@@ -41,10 +42,16 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
     private readonly List<uint> _openedStoreAppIds = [];
     private readonly Dictionary<string, int> _intStats = new(StringComparer.Ordinal);
     private readonly Dictionary<string, float> _floatStats = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SteamAchievementProgress> _achievementProgress = new(StringComparer.Ordinal);
+    private readonly HashSet<ulong> _observedLobbyMembers = [];
+    private readonly InMemorySteamRemoteStorage _remoteStorage;
+    private readonly SteamRelayNetworkAvailability _initialRelayAvailability;
     private readonly ConcurrentDictionary<IDisposable, byte> _activeTransports = new();
     private readonly string? _simulatedGameLanguage;
 
     private ulong _activeLobbyId;
+    private int _lastSeenChatMessageId;
+    private SteamRelayNetworkStatus _relayStatus = SteamRelayNetworkStatus.Unavailable;
     private bool _initialized;
     private bool _disposed;
 
@@ -78,6 +85,8 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
         _simulatedGameLanguage = string.IsNullOrWhiteSpace(resolved.SimulatedGameLanguage)
             ? null
             : resolved.SimulatedGameLanguage.Trim();
+        _remoteStorage = new InMemorySteamRemoteStorage(resolved.CloudQuotaBytes, () => IsAvailable);
+        _initialRelayAvailability = resolved.SimulatedRelayAvailability;
         if (resolved.SubscribedAppIds is not null)
         {
             foreach (var appId in resolved.SubscribedAppIds)
@@ -128,6 +137,9 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
     /// <inheritdoc />
     public ulong ActiveLobbyId => _activeLobbyId;
 
+    /// <inheritdoc />
+    public ISteamRemoteStorage RemoteStorage => _remoteStorage;
+
     /// <summary>获取回环模拟协调目录的绝对路径。</summary>
     public string MockDirectory => _mockDir;
 
@@ -136,6 +148,9 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
 
     /// <summary>获取本地已记录同步的 Steam 成就 API 名称集合，供自动化测试断言。</summary>
     public IReadOnlySet<string> SyncedAchievements => _syncedAchievements;
+
+    /// <summary>获取回环模式下通过 <c>IndicateAchievementProgress</c> 上报的成就进度记录。</summary>
+    public IReadOnlyDictionary<string, SteamAchievementProgress> AchievementProgress => _achievementProgress;
 
     /// <summary>获取回环模式下已模拟打开商店页的 AppID 记录列表，供自动化测试断言。</summary>
     public IReadOnlyList<uint> OpenedStoreAppIds => _openedStoreAppIds;
@@ -146,11 +161,24 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
     /// <summary>获取回环模式下已写入的浮点型 Steam 统计字典，供自动化测试断言。</summary>
     public IReadOnlyDictionary<string, float> FloatStats => _floatStats;
 
+    /// <summary>获取是否已调用过 <see cref="EnsureRelayNetworkAccess" />。</summary>
+    public bool RelayAccessRequested
+    {
+        get;
+        private set;
+    }
+
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
 
     /// <inheritdoc />
     public event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged;
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived;
 
     /// <inheritdoc />
     public void Initialize()
@@ -162,6 +190,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
 
         Directory.CreateDirectory(_mockDir);
         _initialized = true;
+        _relayStatus = CreateSimulatedRelayStatus(_initialRelayAvailability, "Loopback SDR ready.");
         StatusNotice = LocalizedMessage.Of(_platformOptions.MockReadyNoticeKey, LocalPersonaName);
         _platformOptions.Log?.Invoke(
             $"[SteamMock] Initialized user='{LocalPersonaName}' steamId={LocalSteamId} dir={_mockDir}");
@@ -181,6 +210,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
         PollInviteFile(
             Path.Combine(_mockDir, "invite_broadcast.json"),
             deleteAfterRead: false);
+        PollActiveLobbyEvents();
     }
 
     /// <inheritdoc />
@@ -376,6 +406,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
         }
 
         _activeLobbyId = lobbyId;
+        ResetLobbyObservation(lobbyId, [LocalSteamId]);
         _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
 
         var snapshot = new SteamLobbySnapshot(lobbyId, LocalSteamId, 1, clampedMax, copiedMetadata);
@@ -424,6 +455,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
         if (joinResult.Success)
         {
             _activeLobbyId = lobbyId;
+            CaptureJoinedLobbyBaseline(lobbyId);
             _richPresence["connect"] = $"{SteamEndpointAddress.ConnectLobbyToken} {lobbyId.ToString(CultureInfo.InvariantCulture)}";
         }
 
@@ -768,6 +800,7 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
                 if (existing.HostSteamId == LocalSteamId)
                 {
                     TryDeleteFile(path);
+                    TryDeleteFile(LobbyChatFilePath(lobbyId));
                     deleteLockFile = true;
                 }
                 else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
@@ -785,6 +818,8 @@ public sealed class LoopbackSteamPlatform : ISteamPlatform
         if (_activeLobbyId == lobbyId)
         {
             _activeLobbyId = 0;
+            _observedLobbyMembers.Clear();
+            _lastSeenChatMessageId = 0;
             _richPresence.Remove("connect");
         }
     }

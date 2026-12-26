@@ -7,7 +7,7 @@ using GFramework.Game.Abstractions.Audio;
 namespace GFramework.Godot.Audio;
 
 /// <summary>
-///     递归为 Godot UI 节点树中的 <see cref="BaseButton" /> 幂等绑定悬停与默认点击音效，
+///     递归为 Godot UI 节点树中的 <see cref="BaseButton" /> 幂等绑定悬停、焦点进入（<see cref="Control.FocusEntered" />）与默认点击音效，
 ///     并支持保留自定义点击音效标记及处理禁用按钮点击反馈。
 /// </summary>
 public static class GodotUiAudioBinder
@@ -138,9 +138,16 @@ public static class GodotUiAudioBinder
         button.SetMeta(resolved.BoundMetaKey, value: true);
         button.MouseEntered += () =>
         {
-            if (!button.Disabled && !string.IsNullOrWhiteSpace(resolved.HoverCueId))
+            if (TryResolveHoverCue(resolved, button.Disabled, out var hoverCue, out var hoverInterval))
             {
-                playCue(resolved.HoverCueId, resolved.HoverMinIntervalMsec);
+                playCue(hoverCue, hoverInterval);
+            }
+        };
+        button.FocusEntered += () =>
+        {
+            if (TryResolveFocusCue(resolved, button.Disabled, out var focusCue, out var focusInterval))
+            {
+                playCue(focusCue, focusInterval);
             }
         };
         if (!isCustomClick && !string.IsNullOrWhiteSpace(effectiveClickCue))
@@ -153,6 +160,60 @@ public static class GodotUiAudioBinder
                 }
             };
         }
+    }
+
+    /// <summary>
+    ///     根据按钮禁用状态与配置解析悬停音效键及限流间隔。
+    /// </summary>
+    /// <param name="options">UI 音效配置。</param>
+    /// <param name="isDisabled">目标按钮当前是否处于禁用状态。</param>
+    /// <param name="cueId">输出可播放的音效键。</param>
+    /// <param name="minIntervalMsec">输出对应的最小限流间隔（毫秒）。</param>
+    /// <returns>应当触发悬停音效时返回 <see langword="true" />。</returns>
+    internal static bool TryResolveHoverCue(
+        GodotUiAudioOptions options,
+        bool isDisabled,
+        out string cueId,
+        out ulong minIntervalMsec)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (isDisabled || string.IsNullOrWhiteSpace(options.HoverCueId))
+        {
+            cueId = string.Empty;
+            minIntervalMsec = 0;
+            return false;
+        }
+
+        cueId = options.HoverCueId;
+        minIntervalMsec = options.HoverMinIntervalMsec;
+        return true;
+    }
+
+    /// <summary>
+    ///     根据按钮禁用状态与配置解析焦点进入（<see cref="Control.FocusEntered" />）音效键及限流间隔。
+    /// </summary>
+    /// <param name="options">UI 音效配置。</param>
+    /// <param name="isDisabled">目标按钮当前是否处于禁用状态。</param>
+    /// <param name="cueId">输出可播放的音效键。</param>
+    /// <param name="minIntervalMsec">输出对应的最小限流间隔（毫秒）。</param>
+    /// <returns>应当触发焦点音效时返回 <see langword="true" />。</returns>
+    internal static bool TryResolveFocusCue(
+        GodotUiAudioOptions options,
+        bool isDisabled,
+        out string cueId,
+        out ulong minIntervalMsec)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (isDisabled || !options.EnableFocusAudio || string.IsNullOrWhiteSpace(options.FocusCueId))
+        {
+            cueId = string.Empty;
+            minIntervalMsec = 0;
+            return false;
+        }
+
+        cueId = options.FocusCueId;
+        minIntervalMsec = options.FocusMinIntervalMsec;
+        return true;
     }
 
     /// <summary>

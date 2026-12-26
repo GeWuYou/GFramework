@@ -3,7 +3,7 @@ title: "游戏文本本地化"
 description: "按语言子目录加载 JSON 文本表，支持回退解析、动态变量格式化器、语言切换订阅与延迟解析的结构化消息。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
+key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "ILocalizationTableSource", "FileLocalizationTableSource", "InMemoryLocalizationTableSource", "JsonLocalizationTableSource", "Bcp47LocaleFallbackChain", "IPluralRuleResolver", "CldrPluralRuleResolver", "LocalizationPluralCategory", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
 difficulty: "beginner"
 ---
 
@@ -164,14 +164,55 @@ string Translate(LocalizedMessage message)
 Console.WriteLine(Translate(logEntry)); // "Alice 使用了 生命药水（x3）"
 ```
 
+## 可插拔数据源、BCP-47 回退链、CLDR 复数与原子热重载 {#v4-capabilities}
+
+### 可插拔表数据源（`ILocalizationTableSource`）
+
+`LocalizationManager(config)` 默认通过 `FileLocalizationTableSource` 读取 `<LocalizationPath>/<locale>/*.json`。你也可以注入任意自定义 `ILocalizationTableSource`——例如用于测试或动态覆写的 `InMemoryLocalizationTableSource`，以及用于嵌入资源或远端文本（基于 NativeAOT 安全的 `LocalizationJsonContext`）的 `JsonLocalizationTableSource`：
+
+```csharp
+var source = new InMemoryLocalizationTableSource()
+    .AddTable("en", "ui", new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["title"] = "Adventure",
+        ["ok"] = "OK",
+    })
+    .SetEntry("zh-Hans", "ui", "title", "冒险")
+    .SetEntry("zh-Hans-CN", "ui", "ok", "确定");
+
+var manager = LocalizationManager.FromSource(
+    source,
+    new LocalizationConfig { DefaultLanguage = "en", FallbackLanguage = "en" });
+manager.Initialize();
+```
+
+### BCP-47 语言标签回退链
+
+加载如 `zh-Hans-CN` 等多段标签时，`LocalizationManager` 通过 `Bcp47LocaleFallbackChain.Build(locale, config.FallbackLanguage)` 展开 `zh-Hans-CN` → `zh-Hans` → `zh` → `FallbackLanguage`，并逐级串联 `LocalizationTable.Fallback`。缺失键或缺失整张表均会自动沿回退链向上查找。
+
+### CLDR 复数规则（`IPluralRuleResolver` / `CldrPluralRuleResolver`）
+
+`LocalizationManager` 默认使用 `CldrPluralRuleResolver.Default` 解析 Unicode CLDR 基数复数分类（`LocalizationPluralCategory`：`Zero`、`One`、`Two`、`Few`、`Many`、`Other`），也支持注入自定义 `IPluralRuleResolver`：
+
+- **约定后缀键**：`manager.GetPlural("bag.apples", count, count)` 自动查找 `bag.apples.{category}`，未命中时回退至 `bag.apples.other` 与 `bag.apples`。
+- **显式分类映射**：`manager.GetPlural(categoryKeyMap, count, count)`。
+- **模板内联复数**：`PluralFormatter` 同时兼容旧版 `{count:plural:item|items}` 与 CLDR 分类语法 `{count:plural:zero=none|one=1 item|few=a few|many=many|other=items}`。
+
+### 原子不可变快照重载（`Reload()`）
+
+`LocalizationManager` 将当前 locale、区域文化、可用语言列表与已链接表集合封装为不可变快照；`Initialize()`、`SetLocale(...)` 与 `Reload()` 会先构建完整新快照再通过 `Volatile.Write` 原子替换，确保并发读取线程永远不会观测到半加载状态或跨版本撕裂数据。
+
 ## 核心 API 与契约
 
 | API | 命名空间 | 职责 | 线程模型与所有权 |
 | --- | --- | --- | --- |
-| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | 实现 `ITableLocalizationService`（`ILocalizationService`）与 `ILifecycle`，扫描语言目录并缓存 `ILocalizationTable`。 | 不含内部锁；请在 UI/宿主线程初始化与切换语言。 |
-| `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | 读取原始本地化文本，并自动执行跨键/跨表回退。 | `GetText` 缺失时抛出 `LocalizationTableNotFoundException` 或 `LocalizationKeyNotFoundException`；`TryGetText` 捕获 `LocalizationException` 返回 `false`。 |
+| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | 实现 `ITableLocalizationService`（`ILocalizationService`）与 `ILifecycle`，支持 `ILocalizationTableSource`、BCP-47 回退链与 CLDR 复数规则。 | 基于不可变快照的无锁并发读取；`Initialize`、`SetLocale`、`Reload`、`Destroy` 内部串行化并原子发布快照。 |
+| `ILocalizationTableSource` / `FileLocalizationTableSource` / `InMemoryLocalizationTableSource` / `JsonLocalizationTableSource` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 文件目录、内存字典、原始 JSON 字符串与自定义本地化表数据源契约及内置实现。 | 基于源生成 `LocalizationJsonContext`，AOT 安全；统一拒绝路径穿越 locale 代码。 |
+| `Bcp47LocaleFallbackChain` | `GFramework.Core.Localization` | 将 BCP-47 标签展开为有序回退链并衔接 `FallbackLanguage`。 | 无状态、线程安全。 |
+| `IPluralRuleResolver` / `CldrPluralRuleResolver` / `LocalizationPluralCategory` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 为整数与小数解析 CLDR 基数复数分类（`Zero`/`One`/`Two`/`Few`/`Many`/`Other`）。 | 无状态、线程安全、零反射。 |
+| `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | 读取原始本地化文本，并自动执行跨键/跨表回退。 | `GetText` 缺失时抛出 `LocalizationTableNotFoundException` 或 `LocalizationKeyNotFoundException`；`TryGetText` 未命中时返回 `false`。 |
 | `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | 返回链式 `ILocalizationString`（`WithVariable`、`WithVariables`、`Format`、`GetRaw`、`Exists`）。 | 键缺失时 `GetRaw()` / `Format()` 返回 `"[Table.Key]"` 占位符而不抛异常。 |
-| `SetLocale(locale)` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` | 切换活动语言、更新 `CurrentLocale` 与 `CurrentCulture`，并广播 `LocaleChangedEventArgs`。 | 单个订阅者异常会被隔离；视图关闭时请使用 `-=` 解绑同一处理器引用。 |
+| `SetLocale(locale)` / `Reload()` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 切换语言或热重载表集合并原子替换快照，语言变化时广播 `LocaleChangedEventArgs`。 | 单个订阅者异常会被隔离；视图关闭时请使用 `-=` 解绑同一处理器引用。 |
 | `LocalizedMessage` / `LocalizedMessageArg` | `GFramework.Core.Abstractions.Localization` | 面向延迟翻译的不可变、引擎无关结构化消息与参数联合值。 | 不可变值/记录类型，线程安全，使用序数结构相等性。 |
 
 ## 常见陷阱与最佳实践

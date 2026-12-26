@@ -166,7 +166,8 @@ PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localizati
 ### `GodotAudioService`、`GodotUiAudioBinder` 与 `ProceduralAudio`
 
 - **`GodotAudioService`**：挂载到根宿主以复用分组 SFX 声道池（限流、优先级抢占、同音效并发上限 `MaxConcurrentSameCue`、音高与音量分贝抖动 `PitchJitter` / `VolumeJitterDb`）、等功率双声道 BGM 交叉淡入与环境音铺底（`TryLoadBgm` / `TryLoadAmbient`）。
-- **`GodotUiAudioBinder`**：通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定整个 UI 子树下按钮的悬停与点击音效。
+- **`GodotUiAudioBinder`**：通过 `GodotUiAudioBinder.AttachTree(rootControl, audio)` 幂等绑定整个 UI 子树下按钮的悬停（`MouseEntered`）、焦点进入（`FocusEntered`，通过 `GodotUiAudioOptions.FocusCueId` / `EnableFocusAudio` 配置）与点击音效。
+- **`GodotLocalizedControlBinder`**：将 `Label`、`Button`、`RichTextLabel`、`LinkButton` 或自定义目标绑定到本地化键或 `LocalizedMessage` 提供器，在 `LocaleChanged` 触发时自动刷新并在 `TreeExited` 时自动清理。
 - **`ProceduralAudio`**：`new ProceduralAudio(44100)` 在 Godot 线程生成单声道 PCM16 音频流（扫频、音符序列、噪声与和弦）。调用 `RegisterSfxWithFallback` 传入外部路径与延迟构造工厂，返回值表示是否成功加载外部资源，`out` 参数返回实际采用的音频流；待播放与所有使用者停止后再释放音频流。
 
 ## 音频与设置装配及保存生命周期（`GodotSettings` 与 `GodotSettingsRuntime`） {#settings-runtime}

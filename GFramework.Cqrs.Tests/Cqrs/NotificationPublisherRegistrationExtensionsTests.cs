@@ -83,6 +83,56 @@ internal sealed class NotificationPublisherRegistrationExtensionsTests
     }
 
     /// <summary>
+    ///     验证显式注册内置 <see cref="SequentialContinueOnExceptionNotificationPublisher" /> 后，
+    ///     默认 runtime 基础设施会按顺序继续执行所有处理器并抛出 <see cref="AggregateException" />。
+    /// </summary>
+    [Test]
+    public async Task UseSequentialContinueOnExceptionNotificationPublisher_Should_Continue_And_Aggregate_Exceptions()
+    {
+        var trailingHandler = new RecordingNotificationHandler();
+        var container = new ServiceTestHost();
+        container.Services.UseSequentialContinueOnExceptionNotificationPublisher();
+        container.ExecuteServicesHook(services =>
+        {
+            services.AddSingleton<INotificationHandler<TestNotification>>(new ThrowingNotificationHandler());
+            services.AddSingleton<INotificationHandler<TestNotification>>(trailingHandler);
+        });
+        CqrsTestRuntime.RegisterInfrastructure(container);
+        container.Freeze();
+
+        var context = new CqrsTestHost(container);
+        var aggregate = await Assert.ThrowsAsync<AggregateException>(async () =>
+            await context.PublishAsync(new TestNotification()).ConfigureAwait(false)).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(trailingHandler.WasInvoked, Is.True);
+            Assert.That(aggregate, Is.Not.Null);
+            Assert.That(aggregate!.InnerExceptions, Has.Count.EqualTo(1));
+            Assert.That(aggregate.InnerExceptions[0].Message, Is.EqualTo("boom"));
+            Assert.That(
+                container.GetRequired<INotificationPublisher>(),
+                Is.TypeOf<SequentialContinueOnExceptionNotificationPublisher>());
+        });
+    }
+
+    /// <summary>
+    ///     验证当容器已注册通知发布器时，再次调用
+    ///     <see cref="NotificationPublisherRegistrationExtensions.UseSequentialContinueOnExceptionNotificationPublisher" />
+    ///     会抛出 <see cref="InvalidOperationException" />。
+    /// </summary>
+    [Test]
+    public void UseSequentialContinueOnExceptionNotificationPublisher_Should_Throw_When_Already_Registered()
+    {
+        var container = new ServiceTestHost();
+        container.Services.UseSequentialNotificationPublisher();
+
+        Assert.That(
+            () => container.Services.UseSequentialContinueOnExceptionNotificationPublisher(),
+            Throws.InvalidOperationException.With.Message.Contains(nameof(INotificationPublisher)));
+    }
+
+    /// <summary>
     ///     验证显式传入实例的组合根注册入口会把同一个 publisher 实例绑定到服务集合。
     /// </summary>
     [Test]

@@ -19,10 +19,12 @@ GFramework standardizes application logging on `Microsoft.Extensions.Logging`. S
 
 ## Setup
 
-`GeWuYou.GFramework.Core` already references `Microsoft.Extensions.Logging` and `Microsoft.Extensions.Logging.Console` (targeting `net8.0`, `net9.0`, and `net10.0`):
+`GeWuYou.GFramework.Core` references `Microsoft.Extensions.Logging` (targeting `net8.0`, `net9.0`, and `net10.0`), but does **not** pull `Microsoft.Extensions.Logging.Console` transitively. Standalone apps that use `AddConsole()` or `AddSimpleConsole()` should install `Microsoft.Extensions.Logging.Console` explicitly:
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
+# Optional: add explicitly when using AddConsole() / AddSimpleConsole() in standalone apps
+dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
 ## Minimal Working Example
@@ -66,7 +68,7 @@ public static class LoggingDemo
 }
 ```
 
-When using `Architecture` (as shown in `Samples/MinimalApp`), each `Architecture` instance owns its per-instance `ILoggerFactory` and disposes it during `DestroyAsync()`.
+When using `Architecture` (as shown in `Samples/MinimalApp`), each `Architecture` instance registers `services.AddLogging()` by default and owns its per-instance `ILoggerFactory`, disposing it during `DestroyAsync()`. Add concrete providers (such as `builder.AddConsole()` after referencing `Microsoft.Extensions.Logging.Console`, or an engine/appender provider) inside `ConfigureServices` or pass an explicit `ILoggerFactory` to `Architecture`.
 
 ### Optional Appender Pipeline (Rolling File + JSON)
 

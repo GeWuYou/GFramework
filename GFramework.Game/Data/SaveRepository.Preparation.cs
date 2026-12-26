@@ -50,7 +50,7 @@ public sealed partial class SaveRepository<TSaveData>
     private async Task<PreparedSave<TSaveData>> PrepareLockedAsync(int slot, IReadOnlyList<int>? versionPath,
         CancellationToken cancellationToken)
     {
-        var snapshot = await ((IStorageBackup)GetSlotStorage(slot)).ReadSnapshotAsync(_configuration.SaveFileName, cancellationToken)
+        var snapshot = await GetSlotStorage(slot).ReadSnapshotAsync(_configuration.SaveFileName, cancellationToken)
                 .ConfigureAwait(false);
         var document = ReadDocument(snapshot);
         var catalog = GetCurrentCatalog();

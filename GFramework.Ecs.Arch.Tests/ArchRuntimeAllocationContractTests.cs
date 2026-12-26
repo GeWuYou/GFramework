@@ -1,9 +1,9 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.InteropServices;
 using Arch.Core;
 using GFramework.Ecs.Arch.Abstractions;
-using GFramework.Ecs.Arch.Components;
 using ArchSystem = Arch.System.ISystem<float>;
 
 namespace GFramework.Ecs.Arch.Tests;
@@ -34,7 +34,7 @@ public sealed class ArchRuntimeAllocationContractTests
             Entity trackedEntity = default;
             for (var i = 0; i < entities; i++)
             {
-                var created = world.Create(new Position(i, i * 0.5f), new Velocity(2f, -1f));
+                var created = world.Create(new TestPosition(i, i * 0.5f), new TestVelocity(2f, -1f));
                 if (i == 0)
                 {
                     trackedEntity = created;
@@ -59,12 +59,15 @@ public sealed class ArchRuntimeAllocationContractTests
             }
 
             var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            var finalPositionX = entities == 0 ? 0 : world.Get<Position>(trackedEntity).X;
+            var finalPositionX = entities == 0 ? 0 : world.Get<TestPosition>(trackedEntity).X;
             Assert.Multiple(() =>
             {
                 Assert.That(world.Size, Is.EqualTo(entities));
                 if (entities > 0)
+                {
                     Assert.That(finalPositionX, Is.GreaterThan(0f), "Tracked entity position must advance during Update.");
+                }
+
                 Assert.That(allocated, Is.Zero, "ArchRuntime.Update with statistics disabled must allocate 0 bytes.");
             });
         }
@@ -76,12 +79,62 @@ public sealed class ArchRuntimeAllocationContractTests
     }
 
     /// <summary>
+    ///     测试专用二维位置组件。
+    /// </summary>
+    /// <param name="x">X 轴坐标。</param>
+    /// <param name="y">Y 轴坐标。</param>
+    [StructLayout(LayoutKind.Auto)]
+    private struct TestPosition(float x, float y)
+    {
+        /// <summary>
+        ///     获取或设置 X 轴坐标。
+        /// </summary>
+        public float X
+        {
+            get; set;
+        } = x;
+
+        /// <summary>
+        ///     获取或设置 Y 轴坐标。
+        /// </summary>
+        public float Y
+        {
+            get; set;
+        } = y;
+    }
+
+    /// <summary>
+    ///     测试专用二维速度组件。
+    /// </summary>
+    /// <param name="x">X 轴速度。</param>
+    /// <param name="y">Y 轴速度。</param>
+    [StructLayout(LayoutKind.Auto)]
+    private struct TestVelocity(float x, float y)
+    {
+        /// <summary>
+        ///     获取或设置 X 轴速度。
+        /// </summary>
+        public float X
+        {
+            get; set;
+        } = x;
+
+        /// <summary>
+        ///     获取或设置 Y 轴速度。
+        /// </summary>
+        public float Y
+        {
+            get; set;
+        } = y;
+    }
+
+    /// <summary>
     ///     使用值类型 <see cref="IForEach{T0, T1}" /> 避免闭包捕获分配的测试系统。
     /// </summary>
     /// <param name="world">所属 ECS 世界。</param>
     private sealed class ZeroAllocMovementSystem(World world) : ArchSystem
     {
-        private readonly QueryDescription _query = new QueryDescription().WithAll<Position, Velocity>();
+        private readonly QueryDescription _query = new QueryDescription().WithAll<TestPosition, TestVelocity>();
 
         /// <inheritdoc />
         public void Initialize()
@@ -97,7 +150,7 @@ public sealed class ArchRuntimeAllocationContractTests
         public void Update(in float t)
         {
             var step = new MoveStep(t);
-            world.InlineQuery<MoveStep, Position, Velocity>(in _query, ref step);
+            world.InlineQuery<MoveStep, TestPosition, TestVelocity>(in _query, ref step);
         }
 
         /// <inheritdoc />
@@ -115,10 +168,11 @@ public sealed class ArchRuntimeAllocationContractTests
     ///     零分配实体位置积分值类型访客。
     /// </summary>
     /// <param name="deltaTime">当前帧步长。</param>
-    private readonly struct MoveStep(float deltaTime) : IForEach<Position, Velocity>
+    [StructLayout(LayoutKind.Auto)]
+    private readonly struct MoveStep(float deltaTime) : IForEach<TestPosition, TestVelocity>
     {
         /// <inheritdoc />
-        public void Update(ref Position t0, ref Velocity t1)
+        public void Update(ref TestPosition t0, ref TestVelocity t1)
         {
             t0.X += t1.X * deltaTime;
             t0.Y += t1.Y * deltaTime;

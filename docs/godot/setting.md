@@ -166,7 +166,8 @@ PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localizati
 ### `GodotAudioService`, `GodotUiAudioBinder`, and `ProceduralAudio`
 
 - **`GodotAudioService`**: Attach to your root host for grouped SFX voice pools (per-cue throttling, priority preemption, `MaxConcurrentSameCue`, `PitchJitter` / `VolumeJitterDb`), equal-power dual-voice BGM crossfades, and ambient beds (`TryLoadBgm` / `TryLoadAmbient`).
-- **`GodotUiAudioBinder`**: Wire hover and click sounds across an entire UI subtree idempotently via `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
+- **`GodotUiAudioBinder`**: Wire hover (`MouseEntered`), focus (`FocusEntered`, configured via `GodotUiAudioOptions.FocusCueId` / `EnableFocusAudio`), and click sounds across an entire UI subtree idempotently via `GodotUiAudioBinder.AttachTree(rootControl, audio)`.
+- **`GodotLocalizedControlBinder`**: Bind `Label`, `Button`, `RichTextLabel`, `LinkButton`, or custom targets to `ILocalizationService` keys or `LocalizedMessage` providers with automatic refresh on `LocaleChanged` and cleanup on `TreeExited`.
 - **`ProceduralAudio`**: `new ProceduralAudio(44100)` generates mono PCM16 streams (sweeps, note sequences, noise, chords) on the Godot thread. Use `RegisterSfxWithFallback` with an external path and lazy procedural fallback factory; the boolean return indicates whether the external asset loaded, and the `out` parameter returns the active stream. Release streams only after playback and all consumers have stopped.
 
 ## Compose Settings & Coordinate Shutdown (`GodotSettings` & `GodotSettingsRuntime`) {#settings-runtime}
