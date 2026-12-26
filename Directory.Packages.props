@@ -10,7 +10,7 @@
 
     <ItemGroup>
         <!-- Analyzers & Polyfills -->
-        <PackageVersion Include="Meziantou.Analyzer" Version="3.0.353"/>
+        <PackageVersion Include="Meziantou.Analyzer" Version="3.0.362"/>
         <PackageVersion Include="Meziantou.Polyfill" Version="1.0.174"/>
 
         <!-- .NET 10 Runtime & Extensions -->
