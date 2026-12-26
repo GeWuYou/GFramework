@@ -39,6 +39,11 @@ public static class AnalyzerDiagnosticIds
     public const string ReflectionCategory = "GFramework.Reflection";
 
     /// <summary>
+    ///     Diagnostic category for opt-in simulation determinism guard rules.
+    /// </summary>
+    public const string DeterminismCategory = "GFramework.Determinism";
+
+    /// <summary>
     ///     Single source file exceeds the configured maximum line count.
     /// </summary>
     public const string FileExceedsMaxLines = "GF_Size_001";
@@ -100,4 +105,19 @@ public static class AnalyzerDiagnosticIds
     ///     Code uses forbidden runtime reflection, dynamic dispatch, expression compilation, or reflection-based JSON APIs.
     /// </summary>
     public const string ForbiddenReflectionUsage = "GF_Reflect_001";
+
+    /// <summary>
+    ///     Code calls inline <c>Godot.Control.AddTheme*Override</c> APIs instead of shared theme tokens or variations (opt-in).
+    /// </summary>
+    public const string InlineThemeOverride = "GF_Godot_003";
+
+    /// <summary>
+    ///     Code allocates collections, arrays, or LINQ enumerators inside <c>Godot.Node._Process</c> / <c>_PhysicsProcess</c> (opt-in).
+    /// </summary>
+    public const string ProcessHotPathAllocation = "GF_Godot_004";
+
+    /// <summary>
+    ///     Code calls non-deterministic wall-clock, random, or GUID runtime APIs in a determinism-guarded layer (opt-in).
+    /// </summary>
+    public const string NonDeterministicApiUsage = "GF_Det_001";
 }

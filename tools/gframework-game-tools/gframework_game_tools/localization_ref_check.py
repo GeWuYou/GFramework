@@ -4,12 +4,14 @@
 """Config-driven static C#/JSON localization key reference, format-arity, template, and UI-probe gate."""
 from __future__ import annotations
 
+import argparse
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import re
+import sys
 
-from .localization import LocalizationManifest, load_manifest
+from .localization import LocalizationConfigError, LocalizationManifest, load_manifest
 from .po_codec import LocalizationDiagnostic, parse_dotnet_format, parse_po_file
 
 DEFAULT_SKIP_DIR_SEGMENTS: tuple[str, ...] = ("/obj/", "/bin/", "/.godot/", "/Generated/")
@@ -67,6 +69,8 @@ class LocalizationRefCheckConfig:
     enum_key_families: tuple[EnumKeyFamily, ...] = ()
     ui_probe_file: str | None = None
     extra_regex_key_checks: tuple[RegexKeyCheck, ...] = field(default_factory=tuple)
+    json_key_suffixes: tuple[str, ...] = ("key",)
+    check_unused_keys: bool = False
 
 
 def _add(diags: list[LocalizationDiagnostic], rel: str, line: int, code: str, msg: str) -> None:
@@ -117,16 +121,45 @@ def strip_cs_comments(text: str) -> str:
             if i < n:
                 out.append("  ")
                 i += 2
+        elif ch == "@" and i + 2 < n and text[i + 1] == "$" and text[i + 2] == '"':
+            out.append('@$"')
+            in_str = True
+            verbatim = True
+            i += 3
         elif ch == "@" and i + 1 < n and text[i + 1] == '"':
             out.append('@"')
             in_str = True
             verbatim = True
             i += 2
+        elif ch == '"' and i + 2 < n and text[i:i + 3] == '"""':
+            q_end = i
+            while q_end < n and text[q_end] == '"':
+                q_end += 1
+            q_count = q_end - i
+            close_seq = '"' * q_count
+            end_idx = text.find(close_seq, q_end)
+            end = end_idx + q_count if end_idx != -1 else n
+            out.append(text[i:end])
+            i = end
         elif ch == '"':
             out.append('"')
             in_str = True
             verbatim = False
             i += 1
+        elif ch == "'":
+            out.append("'")
+            i += 1
+            while i < n and text[i] != "\n":
+                if text[i] == "\\" and i + 1 < n:
+                    out.append(text[i])
+                    out.append(text[i + 1])
+                    i += 2
+                    continue
+                out.append(text[i])
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
         else:
             out.append(ch)
             i += 1
@@ -267,6 +300,7 @@ def _check_direct_calls(
     catalog: dict[str, int],
     diags: list[LocalizationDiagnostic],
     reported_missing: set[tuple[str, int, str]],
+    referenced_keys: set[str],
 ) -> int:
     if call_head_re is None:
         return 0
@@ -294,6 +328,7 @@ def _check_direct_calls(
                 reported_missing.add((rel, line, key))
                 _add(diags, rel, line, "L10N101", f"Unresolved localization key '{key}' in {kind}(...).")
                 continue
+            referenced_keys.add(key)
             expected = catalog[key]
             if not pass_through and len(format_args) != expected:
                 _add(
@@ -314,11 +349,15 @@ def _check_indirect_literals(
     catalog: dict[str, int],
     diags: list[LocalizationDiagnostic],
     reported_missing: set[tuple[str, int, str]],
+    referenced_keys: set[str],
 ) -> None:
     for match in ANY_PREFIXED_LITERAL_RE.finditer(clean):
         literal = match.group(1)
         head = literal.split(".", 1)[0]
-        if head not in prefixes or literal in catalog:
+        if head not in prefixes:
+            continue
+        if literal in catalog:
+            referenced_keys.add(literal)
             continue
         line_start = clean.rfind("\n", 0, match.start()) + 1
         before = clean[line_start:match.start()]
@@ -338,6 +377,7 @@ def _check_interpolated_templates(
     enum_hole_suffixes: tuple[str, ...],
     catalog_keys: list[str],
     diags: list[LocalizationDiagnostic],
+    referenced_keys: set[str],
 ) -> int:
     checked = 0
     for match in INTERP_KEY_RE.finditer(clean):
@@ -362,6 +402,8 @@ def _check_interpolated_templates(
         if not matched:
             _add(diags, rel, line, "L10N104", f"Interpolated localization key template $\"{template}\" matches 0 .po entries.")
             continue
+        for m in matched:
+            referenced_keys.add(m.group(0))
         for hole_idx, hole_expr in enumerate(holes):
             token = hole_expr.strip().split(":")[-1].strip().rstrip(")")
             last_ident = re.split(r"[^A-Za-z0-9_]+", token)[-1].lower()
@@ -383,19 +425,24 @@ def _check_interpolated_templates(
 def _check_json_rule_keys(
     root: Path,
     json_rule_files: tuple[str, ...],
+    json_key_suffixes: tuple[str, ...],
     catalog: dict[str, int],
     diags: list[LocalizationDiagnostic],
+    referenced_keys: set[str],
 ) -> int:
     checked = 0
+    lowered_suffixes = tuple(sfx.lower() for sfx in json_key_suffixes)
 
     def walk(obj: object, rel: str, path: str) -> None:
         nonlocal checked
         if isinstance(obj, dict):
             for k, v in obj.items():
-                if k.lower().endswith("key") and isinstance(v, str) and "." in v:
+                if any(k.lower().endswith(sfx) for sfx in lowered_suffixes) and isinstance(v, str) and "." in v:
                     checked += 1
                     if v not in catalog:
                         _add(diags, rel, 1, "L10N103", f"Unresolved JSON localization key '{v}' at {path}.{k}.")
+                    else:
+                        referenced_keys.add(v)
                 walk(v, rel, f"{path}.{k}")
         elif isinstance(obj, list):
             for idx, item in enumerate(obj):
@@ -415,6 +462,7 @@ def _check_enum_and_regex_families(
     parsed_enums: dict[str, tuple[str, list[str]]],
     catalog: dict[str, int],
     diags: list[LocalizationDiagnostic],
+    referenced_keys: set[str],
 ) -> None:
     for family in config.enum_key_families:
         entry = parsed_enums.get(family.enum_name)
@@ -427,6 +475,8 @@ def _check_enum_and_regex_families(
             key = f"{family.prefix}{member}{family.suffix}"
             if key not in catalog:
                 _add(diags, rel, 1, "L10N104", f"Missing localization key '{key}' required by enum {family.enum_name}.{member}.")
+            else:
+                referenced_keys.add(key)
 
     for check in config.extra_regex_key_checks:
         file_path = root / check.rel_file
@@ -445,6 +495,8 @@ def _check_enum_and_regex_families(
                     "L10N104",
                     f"Missing localization key '{key}' for {check.label} '{token}'.",
                 )
+            else:
+                referenced_keys.add(key)
 
 
 def _check_ui_probe_sync(
@@ -500,6 +552,7 @@ def check_localization_references(
     catalog_keys = sorted(catalog)
     diags: list[LocalizationDiagnostic] = []
     reported_missing: set[tuple[str, int, str]] = set()
+    referenced_keys: set[str] = set()
     parsed_enums: dict[str, tuple[str, list[str]]] = {}
 
     call_head_re = _compile_call_head_regex(cfg)
@@ -520,19 +573,153 @@ def check_localization_references(
                 if ident:
                     members.append(ident)
             parsed_enums[em.group(1)] = (rel, members)
-        direct_checked += _check_direct_calls(rel, clean, call_head_re, plural_heads, catalog, diags, reported_missing)
-        _check_indirect_literals(rel, clean, prefixes, non_ui_re, catalog, diags, reported_missing)
+        direct_checked += _check_direct_calls(
+            rel, clean, call_head_re, plural_heads, catalog, diags, reported_missing, referenced_keys,
+        )
+        _check_indirect_literals(rel, clean, prefixes, non_ui_re, catalog, diags, reported_missing, referenced_keys)
         templates_checked += _check_interpolated_templates(
-            rel, clean, prefixes, non_ui_re, cfg.enum_hole_suffixes, catalog_keys, diags,
+            rel, clean, prefixes, non_ui_re, cfg.enum_hole_suffixes, catalog_keys, diags, referenced_keys,
         )
 
-    json_checked = _check_json_rule_keys(root, cfg.json_rule_files, catalog, diags)
-    _check_enum_and_regex_families(root, cfg, parsed_enums, catalog, diags)
+    json_checked = _check_json_rule_keys(root, cfg.json_rule_files, cfg.json_key_suffixes, catalog, diags, referenced_keys)
+    _check_enum_and_regex_families(root, cfg, parsed_enums, catalog, diags, referenced_keys)
     _check_ui_probe_sync(root, cfg.ui_probe_file, prefixes, diags)
+
+    if cfg.check_unused_keys:
+        manifest_rel = manifest_path.relative_to(root).as_posix() if manifest_path.is_relative_to(root) else manifest_path.as_posix()
+        for key in catalog_keys:
+            if key not in referenced_keys:
+                _add(diags, manifest_rel, 1, "L10N106", f"Unused localization key '{key}' has no static C#/JSON reference.")
+
     stats = {
         "csFiles": len(cs_files),
         "directCalls": direct_checked,
         "templates": templates_checked,
         "jsonKeys": json_checked,
+        "referencedKeys": len(referenced_keys),
     }
     return sorted(set(diags)), stats
+
+
+_CONFIG_TUPLE_KEYS = frozenset({
+    "source_dirs",
+    "skip_dir_segments",
+    "call_heads",
+    "plural_call_heads",
+    "enum_hole_suffixes",
+    "json_rule_files",
+    "json_key_suffixes",
+})
+_CONFIG_SCALAR_KEYS = frozenset({"non_ui_context_pattern", "ui_probe_file", "check_unused_keys"})
+_CONFIG_ALLOWED_KEYS = _CONFIG_TUPLE_KEYS | _CONFIG_SCALAR_KEYS | frozenset({
+    "enum_key_families",
+    "extra_regex_key_checks",
+})
+_ENUM_FAMILY_KEYS = frozenset({"prefix", "suffix", "enum_name", "skip_members"})
+_REGEX_CHECK_KEYS = frozenset({"rel_file", "pattern", "key_prefix", "key_suffix", "label"})
+
+
+def _load_ref_check_config(cfg_path: Path) -> dict[str, object]:
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("LocalizationRefCheckConfig JSON root must be an object.")
+    unknown = set(raw) - _CONFIG_ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"Unsupported LocalizationRefCheckConfig field(s): {', '.join(sorted(unknown))}.")
+    cfg_kwargs: dict[str, object] = {}
+    for key in _CONFIG_TUPLE_KEYS:
+        if key in raw:
+            val = raw[key]
+            if not isinstance(val, list):
+                raise ValueError(f"Config field '{key}' must be a JSON array.")
+            cfg_kwargs[key] = tuple(val)
+    for key in _CONFIG_SCALAR_KEYS:
+        if key in raw:
+            cfg_kwargs[key] = raw[key]
+    if "enum_key_families" in raw:
+        items = raw["enum_key_families"]
+        if not isinstance(items, list):
+            raise ValueError("Config field 'enum_key_families' must be a JSON array.")
+        families: list[EnumKeyFamily] = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise ValueError(f"enum_key_families[{idx}] must be a JSON object.")
+            bad_keys = set(item) - _ENUM_FAMILY_KEYS
+            if bad_keys:
+                raise ValueError(f"Unsupported enum_key_families[{idx}] field(s): {', '.join(sorted(bad_keys))}.")
+            skip = item.get("skip_members", ())
+            if not isinstance(skip, (list, tuple)):
+                raise ValueError(f"enum_key_families[{idx}].skip_members must be a JSON array.")
+            families.append(EnumKeyFamily(
+                prefix=str(item["prefix"]),
+                suffix=str(item["suffix"]),
+                enum_name=str(item["enum_name"]),
+                skip_members=frozenset(str(m) for m in skip),
+            ))
+        cfg_kwargs["enum_key_families"] = tuple(families)
+    if "extra_regex_key_checks" in raw:
+        items = raw["extra_regex_key_checks"]
+        if not isinstance(items, list):
+            raise ValueError("Config field 'extra_regex_key_checks' must be a JSON array.")
+        checks: list[RegexKeyCheck] = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise ValueError(f"extra_regex_key_checks[{idx}] must be a JSON object.")
+            bad_keys = set(item) - _REGEX_CHECK_KEYS
+            if bad_keys:
+                raise ValueError(f"Unsupported extra_regex_key_checks[{idx}] field(s): {', '.join(sorted(bad_keys))}.")
+            checks.append(RegexKeyCheck(
+                rel_file=str(item["rel_file"]),
+                pattern=str(item["pattern"]),
+                key_prefix=str(item["key_prefix"]),
+                key_suffix=str(item.get("key_suffix", "")),
+                label=str(item.get("label", "entry")),
+            ))
+        cfg_kwargs["extra_regex_key_checks"] = tuple(checks)
+    return cfg_kwargs
+
+
+def cli_main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for static localization reference validation."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="Repository root directory.")
+    parser.add_argument("--manifest", type=Path, default=Path("scripts/localization/domains.json"), help="Localization manifest path.")
+    parser.add_argument("--config", type=Path, default=None, help="Optional JSON file overriding LocalizationRefCheckConfig fields.")
+    parser.add_argument("--check-unused-keys", action="store_true", help="Report L10N106 for unreferenced catalog keys.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    manifest_path = args.manifest if args.manifest.is_absolute() else root / args.manifest
+    try:
+        cfg_kwargs: dict[str, object] = {}
+        if args.config is not None:
+            cfg_path = args.config if args.config.is_absolute() else root / args.config
+            cfg_kwargs = _load_ref_check_config(cfg_path)
+        if args.check_unused_keys:
+            cfg_kwargs["check_unused_keys"] = True
+        diags, stats = check_localization_references(root, manifest_path, LocalizationRefCheckConfig(**cfg_kwargs))  # type: ignore[arg-type]
+    except (FileNotFoundError, KeyError, LocalizationConfigError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        if args.json:
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"LocalizationRefCheck error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        payload = {
+            "verdict": "pass" if not diags else "fail",
+            "stats": stats,
+            "diagnostics": [
+                {"path": d.file, "line": d.line, "column": d.column, "code": d.code, "message": d.message}
+                for d in diags
+            ],
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        for d in diags:
+            print(d.format_line(), file=sys.stderr)
+        print(
+            f"LocalizationRefCheck: {stats['csFiles']} C# files, {stats['directCalls']} calls, "
+            f"{stats['templates']} templates, {stats['jsonKeys']} JSON keys, {len(diags)} violation(s)."
+        )
+    return 0 if not diags else 1

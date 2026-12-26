@@ -42,6 +42,9 @@ class GameToolsTests(unittest.TestCase):
             command = [sys.executable, str(Path(__file__).with_name("vendor.py")), work, "--version", __version__]
             subprocess.run(command, check=True)
             subprocess.run(command + ["--check"], check=True)
+            license_path = root / "gframework_game_tools" / "LICENSE"
+            self.assertTrue(license_path.is_file())
+            self.assertIn("Apache License", license_path.read_text(encoding="utf-8"))
             source = root / "gframework_game_tools" / "runtime.py"
             original = source.read_bytes()
             source.write_bytes(original.replace(b"\n", b"\r\n"))

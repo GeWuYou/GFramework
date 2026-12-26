@@ -12,6 +12,9 @@ key_apis:
   - "GF_Life_002"
   - "GF_Life_003"
   - "GF_Reflect_001"
+  - "GF_Godot_003"
+  - "GF_Godot_004"
+  - "GF_Det_001"
 difficulty: "intermediate"
 ---
 
@@ -64,7 +67,10 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或显式配置目录 | 禁止在依赖宿主 `SynchronizationContext` 的代码中调用 `ConfigureAwait(false)` |
 | `GF_Godot_001` | `GFramework.Godot` | `Warning` | 编译存在 `Godot.Control` 时启用 | 禁止直接调用 `Control.SetAnchorsPreset`，推荐使用 `SetAnchorsAndOffsetsPreset` 同步更新偏移量 |
 | `GF_Godot_002` | `GFramework.Godot` | `Warning` | 编译存在生成的 `GFramework.Godot.Generated.InputActions` 时启用 | 在 Godot `Input`/`InputEvent`/`InputMap`（含 `GetAxis`/`GetVector`）及自定义辅助方法中禁止硬编码输入动作字符串字面量 |
+| `GF_Godot_003` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 配置 `dotnet_diagnostic.GF_Godot_003.severity = warning\|error` 启用 | 拦截 `Godot.Control.AddTheme*Override` 内联主题覆写，统一走共享 `Theme` / `theme_type_variation`（`GodotInlineThemeOverrideAnalyzer`） |
+| `GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选） | 通过 `.editorconfig` 配置 `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` 启用 | 拦截 `Godot.Node._Process` / `_PhysicsProcess` 热路径中的 `List`/`Dictionary`/`HashSet`/数组创建与 LINQ 分配（`GodotProcessAllocationAnalyzer`） |
 | `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 配置 `gframework_reflection.forbid_reflection = true` 时启用 | 禁止运行时反射（`System.Reflection`、`System.Reflection.Emit`、`Type.Get*`、`Activator.CreateInstance`、`Delegate.DynamicInvoke`/`CreateDelegate`、`LambdaExpression.Compile`）、C# `dynamic` 与反射式 `System.Text.Json`，默认放行基础类型标识检查与可选嵌入式清单资源读取 |
+| `GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选） | 在 `.editorconfig` 中按模拟层路径段启用（例如在 `[src/Simulation/**.cs]` 下配置 `dotnet_diagnostic.GF_Det_001.severity = warning\|error`） | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`/`Today`、`DateTimeOffset.Now`/`UtcNow`、`Guid.NewGuid`、`Environment.TickCount`/`TickCount64` 与 `Stopwatch.GetTimestamp`；分析器本身不识别分层目录，请勿直接对 `[*.cs]` 全局启用，应通过 `.editorconfig` 路径段限定范围（`DeterminismAnalyzer`） |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | 选项取值无法解析时触发 | 显式报告 `.editorconfig` 中非法的 `gframework_size.*` / `gframework_arch.*` / `gframework_godot.*` / `gframework_reflection.*` 值 |
 
 ## `.editorconfig` 配置键 {#options}

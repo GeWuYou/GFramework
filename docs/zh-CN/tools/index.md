@@ -1,6 +1,6 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 1.5.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
+description: "使用 gframework-game-tools 1.6.0（Python 3.11+ 标准库工具箱）与 VS Code 游戏配置扩展。"
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
@@ -18,10 +18,10 @@ difficulty: "intermediate"
 
 GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
-1. **`tools/gframework-game-tools`（`1.5.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式引入游戏仓库，覆盖工具链锁定、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入、多域 gettext `.po` / 字体字形 / 静态引用校验以及产物快照发布。
+1. **`tools/gframework-game-tools`（`1.6.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式（附带 Apache-2.0 `LICENSE` 与 `SHA256SUMS`）引入游戏仓库，覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写以及 UI 主题与边框安全门禁。
 2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
 
-## GFramework 游戏开发工具箱（`1.5.0`） {#game-tools}
+## GFramework 游戏开发工具箱（`1.6.0`） {#game-tools}
 
 `tools/gframework-game-tools` 仅依赖 **Python 3.11+ 标准库**——无需 `pip`、虚拟环境或运行时网络访问。游戏仓库保留对自身 `dev.py` 入口、导出预设、冒烟场景、成功标记与锁文件的完全控制权，同时通过可校验的 vendor 快照复用公共工程基础设施。
 
@@ -29,8 +29,8 @@ GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.5.0)"] -->|"vendor.py /path/to/game/scripts --version 1.5.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
-    GAME -->|"SHA-256 清单"| CHK["vendor.py ... --check (漂移校验)"]
+    UP["tools/gframework-game-tools (v1.6.0)"] -->|"vendor.py /path/to/game/scripts --version 1.6.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
+    GAME -->|"SHA-256 清单 + LICENSE"| CHK["vendor.py ... --check (漂移校验)"]
     GAME --> DEV["游戏自有 dev.py 入口"]
 ```
 
@@ -38,10 +38,10 @@ flowchart LR
 
 ```bash
 # 安装或升级到指定版本的 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 1.5.0
+python3 vendor.py /path/to/game/scripts --version 1.6.0
 
-# 对比已引入文件与上游源码及 SHA-256 清单
-python3 vendor.py /path/to/game/scripts --version 1.5.0 --check
+# 对比已引入文件、LICENSE 与上游源码及 SHA-256 清单
+python3 vendor.py /path/to/game/scripts --version 1.6.0 --check
 ```
 
 在提交到游戏仓库前请先审阅变更 diff。若修改了 `tools/gframework-game-tools` 中的共享模块，请在升级版本号前运行其单元测试：
@@ -55,15 +55,15 @@ python3 -m unittest discover
 不要直接在游戏仓库中魔改已 vendor 的文件；`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的 15 组模块（`1.5.0`） {#modules}
+### 包含的 19 组模块（`1.6.0`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
 | `toolchain` | 固定版本的 .NET / Godot 二进制与导出模板解析，并执行 SHA-512 校验 | 在游戏入口脚本解析工具前先设置 `toolchain.CACHE_NAMESPACE`，按项目隔离本地缓存。 |
-| `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch` · 锁文件 NuGet 还原配置、构建/测试命令、日志标记检查与 Linux 隔离 Xvfb 采集 | 使用 `run_isolated_capture` 在 Linux CI 中执行可复现的无头截图与运行验证。 |
+| `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch`, `run_parallel_tasks`, `execute_check_steps` · 锁文件 NuGet 还原配置、构建/测试命令、并发静态检查与 Linux 隔离 Xvfb 采集 | 使用 `run_isolated_capture` 执行无头截图，使用 `execute_check_steps(..., parallel=True)` 并行运行独立校验步骤。 |
 | `runtime` | 绑定到工作树的本地进程回执、显式任务绑定（`bind`）、subreaper 托管、状态检查与安全停止/销毁 | 防止多工作树并行运行残留孤儿进程，并在任务工作树漏传或错传 `PREVIEW_TASK_ID` 时立即报错拦截。 |
-| `export` | 为 `export_presets.cfg` 临时注入 PE 版本号并运行导出包启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号。 |
-| `quality` | 文件规模治理扫描、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，支持非 C# 资产或仓库级基线治理。 |
+| `export` | 为 `export_presets.cfg` 临时注入 PE 版本号、扩展参数导出（`extra_env`/`extra_export_args`/`skip_import`）、布局校验（`verify_export_layout`）与导出启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号并核验 `.pck` 与同级运行库。 |
+| `quality` | 文件规模治理扫描（支持 `--no-baseline` 零债模式）、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，新项目或模板可直接传 `--no-baseline` 严格按默认上限检查。 |
 | `release` | 1.0 前 / SemVer 稳定发布标签与确定性开发快照版本号计算 | 为 CI 标签与导出版本号注入生成一致的版本字符串。 |
 | `snapshot`、`snapshot_gitea`、`snapshot_release` | Windows x64 构建包校验、zip 打包、Gitea V4 Actions Artifact 上传/保留策略清理与不可变标签/Release 发布 | 在游戏发布脚本中直接接入共享的 `snapshot_cli_main` 入口。 |
 | `ai_editor` | 可选的固定版本 Godot AI 插件安装、工作树局部编辑器配置与 MCP 桥接校验 | 将 AI 编辑器配置隔离在当前工作树，不污染全局用户设置。 |
@@ -73,7 +73,11 @@ python3 -m unittest discover
 | `localization` | 多域 `.po` 清单加载、跨文件去重、语言/域/占位符一致性校验、规范 `Ordinal` 排序、平铺到分域迁移及 `project.godot` `locale/translations` 同步 | 保持 Godot `.po` 本地化词库确定性排序，避免合并冲突与漏翻。 |
 | `font_glyph_check` | 纯 Python TrueType/OpenType `cmap`（Format 4 & 12）读取器、Emoji 禁用守卫与内嵌字体栈字形覆盖校验 | 无需外部字体库即可在 CI 中拦截 `.po` 及规则文案缺字或非法 Emoji。 |
 | `dev_probe` | Linux 隔离 Xvfb 开发探测脚本运行器（`--dev-script` / `--dev-script-file`）与 `GodotDevScriptReport` v1 校验 | 以非交互方式确定性执行调试命令、视口截图、UI 审计与状态导出。 |
-| `localization_ref_check` | 配置驱动的 C#/JSON 本地化键静态引用、格式参数数量、插值模板、枚举族与 UI 探针前缀同步门禁 | 在编译与 CI 阶段提前拦截未定义键名、占位符数量不匹配与过期的原始键检测正则。 |
+| `localization_ref_check` | 配置驱动的 C#/JSON 本地化键静态引用、格式参数数量、插值模板、枚举族、可选未引用键检查（`L10N106`）、UI 探针前缀同步门禁与 `cli_main` | 在编译与 CI 阶段提前拦截未定义键名、占位符数量不匹配与过期的原始键检测正则。 |
+| `localization_hygiene` | C# UI 硬编码文案（`L10N201`）与 `.po` 首尾空白对等性（`L10N202`）静态门禁 | 拦截 `.Text`/`.TooltipText`/`.Title` 等漏本地化字面量与跨语种空白漂移，支持 `l10n-hygiene:ignore` 行级豁免与 `cli_main`。 |
+| `png_io` | 仅依赖标准库的 8 位 PNG 编解码器（`read_png`/`write_png`/`PngImage`） | 支持 RGB/RGBA/灰度/索引色（含 `PLTE`/`tRNS`）零外部依赖像素读取，服务于边框与视觉门禁。 |
+| `ui_theme_gate` | 静态 `.tscn`/`.tres` 主题纪律门禁（`THEME001` 内联覆写、`THEME002` 未声明 `theme_type_variation`、`THEME003` 最小字号） | 防止 UI 场景散落内联样式覆写或引用失效的主题变体，提供 `check_ui_theme_gate` 与 `cli_main`。 |
+| `ui_chrome_gate` | 静态与基于 `png_io` 的 UI 边框/九宫格安全门禁（`UIB001`–`UIB005`） | 检查九宫格边距越界、外缘透明边距防渗色、`StyleBox` 边框/内容边距重叠、`ScrollContainer` 裁切标志与必需材质存在性。 |
 
 ## VS Code 配置工具（`gframework-config-tool`） {#config-tool}
 

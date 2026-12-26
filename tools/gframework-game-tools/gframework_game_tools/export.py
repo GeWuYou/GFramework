@@ -153,6 +153,25 @@ def run_export_smoke_impl(
         print(f"Release opening smoke passed. See {log_path}")
 
 
+def verify_export_layout(artifact: Path, *, required_siblings: tuple[str, ...] = ()) -> None:
+    """Verify an exported executable, its adjacent .pck bundle, and any required sibling files exist and are non-empty."""
+    resolved = artifact.expanduser().resolve()
+    if not resolved.is_file() or resolved.stat().st_size == 0:
+        raise ToolError(f"Exported executable is missing or empty: {resolved}")
+    pack = resolved.with_suffix(".pck")
+    if not pack.is_file() or pack.stat().st_size == 0:
+        raise ToolError(f"Adjacent .pck bundle is missing or empty: {pack}")
+    parent = resolved.parent
+    for rel in required_siblings:
+        candidate = (parent / rel).resolve()
+        if not candidate.is_relative_to(parent):
+            raise ToolError(f"Required sibling path escapes export directory: {rel!r}")
+        if not candidate.is_file():
+            raise ToolError(f"Required exported sibling is missing or not a file: {rel}")
+        if candidate.stat().st_size == 0:
+            raise ToolError(f"Required exported sibling is empty: {rel}")
+
+
 def run_export_command(
     game_dir: Path,
     args,
@@ -164,6 +183,9 @@ def run_export_command(
     native_args_fn: Callable[..., list[str]],
     restore_profile_fn: Callable[..., None],
     execute_fn: Callable[..., str],
+    extra_env: dict[str, str] | None = None,
+    extra_export_args: tuple[str, ...] = (),
+    skip_import: bool = False,
 ) -> None:
     if not (game_dir / "export_presets.cfg").is_file():
         raise ToolError("game/export_presets.cfg is missing; add an explicit export preset first.")
@@ -171,8 +193,9 @@ def run_export_command(
         raise ToolError("Select the configured Windows Desktop or Linux export preset.")
     binary = native_preflight_fn(environment, dotnet, timeout, rebuild=True)
     require_export_templates(args.preset, binary=binary)
-    execute_fn([*native_args_fn(binary, True), "--editor", "--import"], environment,
-               "godot-import", timeout, native=True, mode="import")
+    if not skip_import:
+        execute_fn([*native_args_fn(binary, True), "--editor", "--import"], environment,
+                   "godot-import", timeout, native=True, mode="import")
     # Cached binary scenes can preserve properties dropped by an older Debug assembly.
     converted_scenes = game_dir / ".godot" / "exported"
     if converted_scenes.exists():
@@ -184,6 +207,8 @@ def run_export_command(
     # Godot's internal publish restores again; both environment and root
     # properties keep that restore locked to this configuration/RID graph.
     export_environment = dict(environment, RestoreLockedMode="true")
+    if extra_env:
+        export_environment.update(extra_env)
     if args.version_prefix:
         export_environment["GameVersionPrefix"] = args.version_prefix
     if args.version_suffix:
@@ -201,7 +226,7 @@ def run_export_command(
     destination.parent.mkdir(parents=True, exist_ok=True)
     preset_pe = validated_pe if args.preset == "Windows Desktop" else None
     with temporary_export_preset_version(game_dir / "export_presets.cfg", args.preset, preset_pe, timeout=timeout or 600):
-        execute_fn([*native_args_fn(binary, True), "--export-release", args.preset, str(destination)],
+        execute_fn([*native_args_fn(binary, True), *extra_export_args, "--export-release", args.preset, str(destination)],
                    export_environment, "godot-export", timeout, native=True,
                    ignore_error_patterns=(EXPORT_DUMMY_TEXTURE_LEAK,))
     if not destination.is_file():

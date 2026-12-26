@@ -1,0 +1,301 @@
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+"""Static & PNG-backed UI chrome/border safety gate (UIB001..UIB005, stdlib-only)."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+import sys
+
+from .png_io import read_png
+
+GD_RESOURCE_RE = re.compile(r'^\[gd_resource\b[^\]]*\btype="(?P<type>[^"]+)"')
+ROOT_RESOURCE_RE = re.compile(r"^\[resource\]\s*$")
+SUB_RESOURCE_RE = re.compile(r'^\[sub_resource\s+type="(?P<type>[^"]+)"\s+id="(?P<id>[^"]+)"\]\s*$')
+NODE_HEADER_RE = re.compile(r'^\[node\s+name="(?P<name>[^"]+)"(?:\s+type="(?P<type>[^"]+)")?')
+FLOAT_PROP_RE = re.compile(r"^(?P<key>[a-z0-9_]+)\s*=\s*(?P<val>-?\d+(?:\.\d+)?)\s*$")
+BOOL_PROP_RE = re.compile(r"^(?P<key>[a-z0-9_]+)\s*=\s*(?P<val>true|false)\s*$")
+
+
+@dataclass(frozen=True)
+class UiChromeDiagnostic:
+    """Single UI chrome/border safety diagnostic."""
+
+    path: str
+    line: int
+    code: str
+    message: str
+
+
+@dataclass(frozen=True)
+class NineSliceAssetSpec:
+    """Expected 9-slice margin budget for a chrome PNG asset."""
+
+    rel_path: str
+    margin_left: int
+    margin_top: int
+    margin_right: int
+    margin_bottom: int
+    require_transparent_outer_border: bool = False
+
+
+@dataclass(frozen=True)
+class UiChromeGateConfig:
+    """Configuration for UIB001..UIB005 chrome and container safety checks."""
+
+    resource_dirs: tuple[str, ...] = ("game",)
+    nine_slice_assets: tuple[NineSliceAssetSpec, ...] = ()
+    required_assets: tuple[str, ...] = ()
+    alpha_bleed_threshold: int = 16
+    skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
+
+
+def _has_opaque_outer_edge(image_pixels: bytes, width: int, height: int, threshold: int) -> bool:
+    for x in range(width):
+        if image_pixels[((0 * width) + x) * 4 + 3] > threshold:
+            return True
+        if image_pixels[(((height - 1) * width) + x) * 4 + 3] > threshold:
+            return True
+    for y in range(height):
+        if image_pixels[((y * width) + 0) * 4 + 3] > threshold:
+            return True
+        if image_pixels[((y * width) + (width - 1)) * 4 + 3] > threshold:
+            return True
+    return False
+
+
+def _check_nine_slice_assets(
+    root: Path,
+    cfg: UiChromeGateConfig,
+    diags: list[UiChromeDiagnostic],
+) -> int:
+    checked = 0
+    for spec in cfg.nine_slice_assets:
+        path = root / spec.rel_path
+        if not path.is_file():
+            diags.append(UiChromeDiagnostic(
+                spec.rel_path,
+                1,
+                "UIB005",
+                f"Required 9-slice chrome asset is missing: '{spec.rel_path}'.",
+            ))
+            continue
+        checked += 1
+        try:
+            img = read_png(path)
+        except ValueError as exc:
+            diags.append(UiChromeDiagnostic(spec.rel_path, 1, "UIB001", f"Invalid PNG asset: {exc}"))
+            continue
+        if (
+            spec.margin_left < 0
+            or spec.margin_top < 0
+            or spec.margin_right < 0
+            or spec.margin_bottom < 0
+            or spec.margin_left + spec.margin_right >= img.width
+            or spec.margin_top + spec.margin_bottom >= img.height
+        ):
+            diags.append(UiChromeDiagnostic(
+                spec.rel_path,
+                1,
+                "UIB001",
+                f"9-slice margins (L={spec.margin_left}, R={spec.margin_right}, T={spec.margin_top}, B={spec.margin_bottom}) exceed image dimensions {img.width}x{img.height}.",
+            ))
+        if spec.require_transparent_outer_border and _has_opaque_outer_edge(img.pixels, img.width, img.height, cfg.alpha_bleed_threshold):
+            diags.append(UiChromeDiagnostic(
+                spec.rel_path,
+                1,
+                "UIB002",
+                f"Outer 1px border contains opaque pixels (alpha > {cfg.alpha_bleed_threshold}); add 1px transparent padding to avoid edge clipping.",
+            ))
+    return checked
+
+
+def _flush_stylebox(
+    rel: str,
+    header_line: int,
+    style_type: str,
+    props: dict[str, float],
+    diags: list[UiChromeDiagnostic],
+) -> None:
+    if style_type == "StyleBoxFlat":
+        sides = (
+            ("left", "border_width_left", "content_margin_left"),
+            ("top", "border_width_top", "content_margin_top"),
+            ("right", "border_width_right", "content_margin_right"),
+            ("bottom", "border_width_bottom", "content_margin_bottom"),
+        )
+        for side, border_key, content_key in sides:
+            border = props.get(border_key, 0.0)
+            content = props.get(content_key)
+            if border > 0.0 and content is not None and 0.0 <= content < border:
+                diags.append(UiChromeDiagnostic(
+                    rel,
+                    header_line,
+                    "UIB003",
+                    f"StyleBoxFlat {content_key} ({content:g}) is smaller than {border_key} ({border:g}); content may overlap border on {side} edge.",
+                ))
+    elif style_type == "StyleBoxTexture":
+        sides = (
+            ("left", "texture_margin_left", "content_margin_left"),
+            ("top", "texture_margin_top", "content_margin_top"),
+            ("right", "texture_margin_right", "content_margin_right"),
+            ("bottom", "texture_margin_bottom", "content_margin_bottom"),
+        )
+        for side, tex_key, content_key in sides:
+            tex = props.get(tex_key, 0.0)
+            content = props.get(content_key)
+            if tex > 0.0 and content is not None and 0.0 <= content < tex:
+                diags.append(UiChromeDiagnostic(
+                    rel,
+                    header_line,
+                    "UIB003",
+                    f"StyleBoxTexture {content_key} ({content:g}) is smaller than {tex_key} ({tex:g}); content may overlap 9-slice frame on {side} edge.",
+                ))
+
+
+def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) -> None:
+    root_resource_type: str | None = None
+    current_style: tuple[int, str] | None = None
+    style_props: dict[str, float] = {}
+    current_scroll: tuple[int, str] | None = None
+    scroll_bools: dict[str, bool] = {}
+
+    def flush_all() -> None:
+        nonlocal current_style, style_props, current_scroll, scroll_bools
+        if current_style is not None:
+            _flush_stylebox(rel, current_style[0], current_style[1], style_props, diags)
+            current_style = None
+            style_props = {}
+        if current_scroll is not None:
+            if scroll_bools.get("clip_contents") is False:
+                diags.append(UiChromeDiagnostic(
+                    rel,
+                    current_scroll[0],
+                    "UIB004",
+                    f"ScrollContainer '{current_scroll[1]}' sets clip_contents = false, allowing child content to bleed outside viewport bounds.",
+                ))
+            current_scroll = None
+            scroll_bools = {}
+
+    for line_no, raw in enumerate(text.splitlines(), start=1):
+        stripped = raw.strip()
+        if stripped.startswith("["):
+            flush_all()
+            gd_res = GD_RESOURCE_RE.match(stripped)
+            if gd_res:
+                root_resource_type = gd_res.group("type")
+                continue
+            if ROOT_RESOURCE_RE.match(stripped) and root_resource_type in ("StyleBoxFlat", "StyleBoxTexture"):
+                current_style = (line_no, root_resource_type)
+                continue
+            sub = SUB_RESOURCE_RE.match(stripped)
+            if sub and sub.group("type") in ("StyleBoxFlat", "StyleBoxTexture"):
+                current_style = (line_no, sub.group("type"))
+                continue
+            node = NODE_HEADER_RE.match(stripped)
+            if node and node.group("type") == "ScrollContainer":
+                current_scroll = (line_no, node.group("name"))
+            continue
+
+        if current_style is not None:
+            fm = FLOAT_PROP_RE.match(stripped)
+            if fm:
+                style_props[fm.group("key")] = float(fm.group("val"))
+        elif current_scroll is not None:
+            bm = BOOL_PROP_RE.match(stripped)
+            if bm:
+                scroll_bools[bm.group("key")] = bm.group("val") == "true"
+
+    flush_all()
+
+
+def check_ui_chrome_gate(
+    root: Path,
+    config: UiChromeGateConfig | None = None,
+) -> tuple[list[UiChromeDiagnostic], dict[str, int]]:
+    """Run UIB001..UIB005 border, 9-slice, StyleBox margin, ScrollContainer clipping, and asset presence checks."""
+    cfg = config or UiChromeGateConfig()
+    diags: list[UiChromeDiagnostic] = []
+    assets_checked = _check_nine_slice_assets(root, cfg, diags)
+
+    for rel in cfg.required_assets:
+        if not (root / rel).is_file():
+            diags.append(UiChromeDiagnostic(rel, 1, "UIB005", f"Required UI chrome asset is missing: '{rel}'."))
+
+    resources_scanned = 0
+    for base in cfg.resource_dirs:
+        base_dir = root / base
+        if not base_dir.is_dir():
+            continue
+        for suffix in ("*.tres", "*.tscn"):
+            for path in sorted(base_dir.rglob(suffix)):
+                rel_slash = "/" + path.relative_to(root).as_posix()
+                if any(seg in rel_slash for seg in cfg.skip_dir_segments):
+                    continue
+                resources_scanned += 1
+                rel = path.relative_to(root).as_posix()
+                _scan_resource_file(rel, path.read_text(encoding="utf-8", errors="replace"), diags)
+
+    diags.sort(key=lambda d: (d.path, d.line, d.code, d.message))
+    stats = {"resourcesScanned": resources_scanned, "nineSliceAssetsChecked": assets_checked}
+    return diags, stats
+
+
+def cli_main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for UIB001..UIB005 UI chrome safety checks."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="Repository root directory.")
+    parser.add_argument("--config", type=Path, default=None, help="Optional JSON config file specifying nine_slice_assets, required_assets, and resource_dirs.")
+    parser.add_argument("--resource-dir", action="append", dest="resource_dirs", default=None, help="Directory to scan for .tres/.tscn files.")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    allowed_keys = {"resource_dirs", "required_assets", "alpha_bleed_threshold", "nine_slice_assets"}
+    try:
+        cfg_kwargs: dict[str, object] = {}
+        if args.config is not None:
+            cfg_path = args.config if args.config.is_absolute() else root / args.config
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("UiChromeGateConfig JSON root must be an object.")
+            unknown = set(raw) - allowed_keys
+            if unknown:
+                raise ValueError(f"Unsupported UiChromeGateConfig field(s): {', '.join(sorted(unknown))}.")
+            if "resource_dirs" in raw:
+                cfg_kwargs["resource_dirs"] = tuple(raw["resource_dirs"])
+            if "required_assets" in raw:
+                cfg_kwargs["required_assets"] = tuple(raw["required_assets"])
+            if "alpha_bleed_threshold" in raw:
+                cfg_kwargs["alpha_bleed_threshold"] = int(raw["alpha_bleed_threshold"])
+            if "nine_slice_assets" in raw:
+                cfg_kwargs["nine_slice_assets"] = tuple(NineSliceAssetSpec(**item) for item in raw["nine_slice_assets"])
+        if args.resource_dirs:
+            cfg_kwargs["resource_dirs"] = tuple(args.resource_dirs)
+
+        diags, stats = check_ui_chrome_gate(root, UiChromeGateConfig(**cfg_kwargs))  # type: ignore[arg-type]
+    except (FileNotFoundError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        if args.json:
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"UiChromeGate error: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        payload = {
+            "verdict": "pass" if not diags else "fail",
+            "stats": stats,
+            "diagnostics": [
+                {"path": d.path, "line": d.line, "code": d.code, "message": d.message}
+                for d in diags
+            ],
+        }
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+    else:
+        for d in diags:
+            print(f"{d.path}:{d.line}:1: {d.code} {d.message}", file=sys.stderr)
+        print(f"UiChromeGate: {stats['resourcesScanned']} resources, {stats['nineSliceAssetsChecked']} 9-slice asset(s), {len(diags)} violation(s).")
+    return 0 if not diags else 1
