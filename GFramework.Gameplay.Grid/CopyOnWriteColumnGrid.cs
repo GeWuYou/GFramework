@@ -137,6 +137,24 @@ public sealed class CopyOnWriteColumnGrid<T>
         return _columns[x];
     }
 
+    /// <summary>
+    ///     判断当前网格第 <paramref name="x" /> 列是否与 <paramref name="other" /> 共享同一底层列数组实例（<c>O(1)</c> 引用比较），
+    ///     便于双快照差分扫描跳过未修改列。
+    /// </summary>
+    /// <param name="other">另一份写时复制网格快照。</param>
+    /// <param name="x">列索引。</param>
+    /// <returns>底层列数组为同一引用返回 <see langword="true" />。</returns>
+    public bool SharesColumnWith(CopyOnWriteColumnGrid<T> other, int x)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if ((uint)x >= (uint)Width)
+        {
+            throw new ArgumentOutOfRangeException(nameof(x), x, "Column index is out of bounds.");
+        }
+
+        return (uint)x < (uint)other.Width && ReferenceEquals(_columns[x], other._columns[x]);
+    }
+
     /// <summary>将所有单元格按给定值重新填充（解除共享并复用自有列缓冲）。</summary>
     /// <param name="value">填充值。</param>
     public void Fill(T value)

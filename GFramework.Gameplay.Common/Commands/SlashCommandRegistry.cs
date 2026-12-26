@@ -20,6 +20,22 @@ public sealed class SlashCommandRegistry
     /// <summary>获取按注册顺序排列的全部主命令定义。</summary>
     public IReadOnlyList<SlashCommandDefinition> Definitions => _definitions;
 
+    /// <summary>获取按注册顺序排列的非隐藏主命令定义（适用于帮助页展示）。</summary>
+    /// <returns>所有 <see cref="SlashCommandDefinition.IsHidden" /> 为 <see langword="false" /> 的命令定义列表。</returns>
+    public IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()
+    {
+        var visible = new List<SlashCommandDefinition>(_definitions.Count);
+        for (var i = 0; i < _definitions.Count; i++)
+        {
+            if (!_definitions[i].IsHidden)
+            {
+                visible.Add(_definitions[i]);
+            }
+        }
+
+        return visible;
+    }
+
     /// <summary>
     ///     注册一条斜杠命令及其别名。
     /// </summary>
@@ -122,16 +138,29 @@ public sealed class SlashCommandRegistry
     }
 
     /// <summary>
-    ///     按给定输入前缀返回匹配的候选主命令列表（带前导 <c>/</c>，按 OrdinalIgnoreCase 升序）。
+    ///     按给定输入前缀返回匹配的补全建议列表：
+    ///     若输入处于命令名位置，返回非隐藏主命令列表（带前导 <c>/</c>）；
+    ///     若命令名后已包含空格且目标命令注册了 <see cref="SlashCommandDefinition.ArgumentCompleter" />，返回补全后的完整命令行建议。
     /// </summary>
     /// <param name="prefix">用户输入前缀（可含或不含前导 <c>/</c>）。</param>
-    /// <returns>匹配的补全建议列表。</returns>
+    /// <returns>匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。</returns>
     public IReadOnlyList<string> Complete(string? prefix)
     {
-        var normalized = (prefix ?? string.Empty).Trim().TrimStart('/');
+        var raw = prefix ?? string.Empty;
+        if (TryBuildArgumentCompletions(raw, fullLine: true, out var argSuggestions))
+        {
+            return argSuggestions;
+        }
+
+        var normalized = raw.Trim().TrimStart('/');
         var matches = new List<string>();
         foreach (var def in _definitions)
         {
+            if (def.IsHidden)
+            {
+                continue;
+            }
+
             if (normalized.Length == 0 || def.Name.StartsWith(normalized, StringComparison.OrdinalIgnoreCase))
             {
                 matches.Add("/" + def.Name);
@@ -140,6 +169,131 @@ public sealed class SlashCommandRegistry
 
         matches.Sort(StringComparer.OrdinalIgnoreCase);
         return matches;
+    }
+
+    /// <summary>
+    ///     当输入已包含命令名与空格时，返回当前参数位的原始候选参数列表（不含命令前缀）。
+    /// </summary>
+    /// <param name="input">当前完整命令行输入。</param>
+    /// <returns>按 OrdinalIgnoreCase 升序排列的候选参数列表；不可补全时返回空列表。</returns>
+    public IReadOnlyList<string> CompleteArguments(string? input)
+    {
+        return TryBuildArgumentCompletions(input ?? string.Empty, fullLine: false, out var results)
+            ? results
+            : [];
+    }
+
+    private bool TryBuildArgumentCompletions(string raw, bool fullLine, out IReadOnlyList<string> suggestions)
+    {
+        suggestions = [];
+        var trimmedStart = raw.TrimStart();
+        if (!ContainsWhitespace(trimmedStart))
+        {
+            return false;
+        }
+
+        var trailingSpace = raw.Length > 0 && char.IsWhiteSpace(raw[^1]);
+        if (!TryTokenize(trimmedStart, out var tokens, out _) || tokens.Count == 0)
+        {
+            return false;
+        }
+
+        var commandName = tokens[0].TrimStart('/');
+        if (commandName.Length == 0 || !_lookup.TryGetValue(commandName, out var definition) || definition.ArgumentCompleter is null)
+        {
+            return false;
+        }
+
+        var precedingCount = trailingSpace ? tokens.Count - 1 : Math.Max(0, tokens.Count - 2);
+        var currentArg = trailingSpace || tokens.Count <= 1 ? string.Empty : tokens[^1];
+        var precedingArgs = precedingCount == 0 ? [] : SliceArguments(tokens, precedingCount);
+        var candidates = definition.ArgumentCompleter(precedingArgs, currentArg);
+        if (candidates is null || candidates.Count == 0)
+        {
+            return true;
+        }
+
+        var linePrefix = fullLine ? BuildCommandLinePrefix(tokens[0], precedingArgs) : string.Empty;
+        var results = new List<string>(candidates.Count);
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            var item = candidates[i];
+            if (string.IsNullOrWhiteSpace(item))
+            {
+                continue;
+            }
+
+            if (currentArg.Length > 0 && !item.StartsWith(currentArg, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            results.Add(fullLine ? linePrefix + FormatCompletionToken(item) : item);
+        }
+
+        results.Sort(StringComparer.OrdinalIgnoreCase);
+        suggestions = results;
+        return true;
+    }
+
+    private static string BuildCommandLinePrefix(string commandToken, string[] precedingArgs)
+    {
+        var sb = new StringBuilder();
+        var cmd = commandToken.StartsWith('/') ? commandToken : "/" + commandToken;
+        sb.Append(cmd).Append(' ');
+        for (var i = 0; i < precedingArgs.Length; i++)
+        {
+            sb.Append(FormatCompletionToken(precedingArgs[i])).Append(' ');
+        }
+
+        return sb.ToString();
+    }
+
+    private static bool ContainsWhitespace(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsWhiteSpace(value[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string FormatCompletionToken(string token)
+    {
+        var needsQuoting = token.Length == 0;
+        for (var i = 0; !needsQuoting && i < token.Length; i++)
+        {
+            var ch = token[i];
+            if (char.IsWhiteSpace(ch) || ch is '"' or '\'')
+            {
+                needsQuoting = true;
+            }
+        }
+
+        if (!needsQuoting)
+        {
+            return token;
+        }
+
+        var sb = new StringBuilder(token.Length + 4);
+        sb.Append('"');
+        for (var i = 0; i < token.Length; i++)
+        {
+            var ch = token[i];
+            if (ch is '\\' or '"')
+            {
+                sb.Append('\\');
+            }
+
+            sb.Append(ch);
+        }
+
+        sb.Append('"');
+        return sb.ToString();
     }
 
     /// <summary>

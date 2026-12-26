@@ -141,7 +141,19 @@ public sealed class FixedTimestepClock
     /// <param name="deltaSeconds">外部帧耗时（秒）；负值返回 0。仅启用 DrainOnZeroDelta 时零值可消费已有积压。</param>
     /// <returns>本次推进消费的固定步数。</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="deltaSeconds" /> 为 NaN 或无穷大时抛出。</exception>
-    public int Advance(double deltaSeconds) => AdvanceCore(deltaSeconds, action: null, predicate: null);
+    public int Advance(double deltaSeconds) => AdvanceCore(deltaSeconds, action: null, predicate: null, MaxStepsPerAdvance);
+
+    /// <summary>
+    ///     使用单帧覆写步数上限推进时钟（适用于动态降帧或追帧限流场景），返回本次应当执行的固定步数。
+    /// </summary>
+    /// <param name="deltaSeconds">外部帧耗时（秒）。</param>
+    /// <param name="maxStepsOverride">本次调用允许执行的最大步数（必须大于等于 1）。</param>
+    /// <returns>本次推进消费的固定步数。</returns>
+    public int Advance(double deltaSeconds, int maxStepsOverride)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxStepsOverride, 1);
+        return AdvanceCore(deltaSeconds, action: null, predicate: null, maxStepsOverride);
+    }
 
     /// <summary>逐步回调；暂停时保留余量。</summary>
     /// <param name="deltaSeconds">帧时长（秒），零值仅在开启 DrainOnZeroDelta 后排空积压。</param>
@@ -152,7 +164,19 @@ public sealed class FixedTimestepClock
     public int Advance(double deltaSeconds, Action<double> onStep)
     {
         ArgumentNullException.ThrowIfNull(onStep);
-        return AdvanceCore(deltaSeconds, onStep, predicate: null);
+        return AdvanceCore(deltaSeconds, onStep, predicate: null, MaxStepsPerAdvance);
+    }
+
+    /// <summary>使用单帧覆写步数上限逐步回调；暂停时保留余量。</summary>
+    /// <param name="deltaSeconds">帧时长（秒）。</param>
+    /// <param name="onStep">收到每步秒数的回调。</param>
+    /// <param name="maxStepsOverride">本次调用允许执行的最大步数（必须大于等于 1）。</param>
+    /// <returns>实际执行的步数。</returns>
+    public int Advance(double deltaSeconds, Action<double> onStep, int maxStepsOverride)
+    {
+        ArgumentNullException.ThrowIfNull(onStep);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxStepsOverride, 1);
+        return AdvanceCore(deltaSeconds, onStep, predicate: null, maxStepsOverride);
     }
 
     /// <summary>执行每个固定步。回调返回 false 时停止本帧并保留积压。</summary>
@@ -164,10 +188,22 @@ public sealed class FixedTimestepClock
     public int AdvanceWhile(double deltaSeconds, Func<double, bool> onStep)
     {
         ArgumentNullException.ThrowIfNull(onStep);
-        return AdvanceCore(deltaSeconds, action: null, onStep);
+        return AdvanceCore(deltaSeconds, action: null, onStep, MaxStepsPerAdvance);
     }
 
-    private int AdvanceCore(double deltaSeconds, Action<double>? action, Func<double, bool>? predicate)
+    /// <summary>使用单帧覆写步数上限执行每个固定步；回调返回 false 时停止本帧并保留积压。</summary>
+    /// <param name="deltaSeconds">帧时长（秒）。</param>
+    /// <param name="onStep">收到每步秒数的回调。</param>
+    /// <param name="maxStepsOverride">本次调用允许执行的最大步数（必须大于等于 1）。</param>
+    /// <returns>实际执行的步数。</returns>
+    public int AdvanceWhile(double deltaSeconds, Func<double, bool> onStep, int maxStepsOverride)
+    {
+        ArgumentNullException.ThrowIfNull(onStep);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxStepsOverride, 1);
+        return AdvanceCore(deltaSeconds, action: null, onStep, maxStepsOverride);
+    }
+
+    private int AdvanceCore(double deltaSeconds, Action<double>? action, Func<double, bool>? predicate, int maxSteps)
     {
         ValidateDelta(deltaSeconds);
         if (deltaSeconds < 0 || (deltaSeconds == 0 && !_options.DrainOnZeroDelta) || IsPaused || TimeScale == 0)
@@ -179,7 +215,7 @@ public sealed class FixedTimestepClock
         ValidateDelta(available);
         if (_options.Overflow == FixedTimestepOverflow.ClampBeforeAdvance)
         {
-            available = Math.Min(available, MaxStepsPerAdvance * StepSeconds);
+            available = Math.Min(available, maxSteps * StepSeconds);
         }
 
         // 用本帧起始余额计算每个边界，避免反复相减累积误差。
@@ -187,7 +223,7 @@ public sealed class FixedTimestepClock
         Accumulator = available;
         var tolerance = Math.Max(_options.ToleranceSeconds, Math.Min(StepSeconds * 1e-10, available * 2e-15));
         var steps = 0;
-        while (steps < MaxStepsPerAdvance && Accumulator >= StepSeconds - tolerance)
+        while (steps < maxSteps && Accumulator >= StepSeconds - tolerance)
         {
             TotalSteps = checked(TotalSteps + 1);
             steps++;
@@ -199,7 +235,7 @@ public sealed class FixedTimestepClock
             }
         }
 
-        if (steps == MaxStepsPerAdvance && Accumulator >= StepSeconds - tolerance)
+        if (steps == maxSteps && Accumulator >= StepSeconds - tolerance)
         {
             Accumulator = _options.Overflow == FixedTimestepOverflow.KeepOneStep ? StepSeconds : 0;
         }

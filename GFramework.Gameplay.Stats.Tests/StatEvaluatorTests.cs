@@ -148,4 +148,43 @@ public sealed class StatEvaluatorTests
             Assert.That(trace.Steps[0].OutputValue, Is.EqualTo(15f));
         });
     }
+
+    /// <summary>Consecutive PercentAdd operations stack additively against the pre-run value, and Override replaces the running value.</summary>
+    [Test]
+    public void PercentAddStacksAdditivelyAndOverrideReplacesValue()
+    {
+        ReadOnlySpan<StatOperation> operations =
+        [
+            StatOperation.Add(20f),
+            StatOperation.PercentAdd(0.2f),
+            StatOperation.PercentAdd(0.3f),
+            StatOperation.Multiply(2f),
+            StatOperation.Override(42f),
+        ];
+        ReadOnlySpan<StatOperationSource> sources =
+        [
+            new("flat", "gear.ring", "Equipment"),
+            new("aura_a", "buff.a", "Aura"),
+            new("aura_b", "buff.b", "Aura"),
+            new("crit", "combat.crit", "Combat"),
+            new("freeze_value", "debuff.lock", "Status"),
+        ];
+
+        var evaluated = StatEvaluator.Evaluate(80f, operations);
+        var trace = StatEvaluator.EvaluateWithSourceTrace(80f, operations, sources);
+        var defaultTrace = StatEvaluator.EvaluateWithTrace(80f, operations, default);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(evaluated, Is.EqualTo(42f));
+            Assert.That(trace.FinalValue, Is.EqualTo(42f));
+            Assert.That(defaultTrace.FinalValue, Is.EqualTo(42f));
+            Assert.That(trace.Steps[1].OutputValue, Is.EqualTo(120f));
+            Assert.That(trace.Steps[2].OutputValue, Is.EqualTo(150f));
+            Assert.That(trace.Steps[2].Delta, Is.EqualTo(30f));
+            Assert.That(trace.Steps[3].OutputValue, Is.EqualTo(300f));
+            Assert.That(trace.Steps[4].SourceId, Is.EqualTo("debuff.lock"));
+            Assert.That(trace.Steps[4].Category, Is.EqualTo("Status"));
+        });
+    }
 }

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 
 namespace GFramework.Gameplay.Common;
 
@@ -35,10 +37,37 @@ public static class EmbeddedRules
     /// <exception cref="ArgumentException">资源名为空白。</exception>
     /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
     /// <exception cref="JsonException">内容无法解析为目标类型。</exception>
+    [RequiresUnreferencedCode("JSON serialization and deserialization might require types that cannot be statically analyzed. Use ReadJsonWithTypeInfo<T> instead.")]
+    [RequiresDynamicCode("JSON serialization and deserialization might require types that cannot be statically analyzed and might need runtime code generation. Use ReadJsonWithTypeInfo<T> instead.")]
     public static T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options = null, Action<T>? validate = null)
     {
         using var stream = Open(assembly, name);
         var value = JsonSerializer.Deserialize<T>(stream, options) ??
+            throw new InvalidDataException($"Empty JSON resource: {name}");
+        validate?.Invoke(value);
+        return value;
+    }
+
+    /// <summary>按源生成的 <see cref="JsonTypeInfo{T}" /> 读取规则，兼容 NativeAOT / 裁剪环境，返回前执行领域校验。</summary>
+    /// <typeparam name="T">规则数据类型。</typeparam>
+    /// <param name="assembly">拥有内嵌资源的程序集。</param>
+    /// <param name="name">含命名空间的完整逻辑资源名。</param>
+    /// <param name="jsonTypeInfo">System.Text.Json 源生成类型元数据。</param>
+    /// <param name="validate">可选的应用校验，异常原样传递。</param>
+    /// <returns>非空规则对象。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="assembly" /> 或 <paramref name="jsonTypeInfo" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentException">资源名为空白。</exception>
+    /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
+    /// <exception cref="JsonException">内容无法解析为目标类型。</exception>
+    public static T ReadJsonWithTypeInfo<T>(
+        Assembly assembly,
+        string name,
+        JsonTypeInfo<T> jsonTypeInfo,
+        Action<T>? validate = null)
+    {
+        ArgumentNullException.ThrowIfNull(jsonTypeInfo);
+        using var stream = Open(assembly, name);
+        var value = JsonSerializer.Deserialize(stream, jsonTypeInfo) ??
             throw new InvalidDataException($"Empty JSON resource: {name}");
         validate?.Invoke(value);
         return value;

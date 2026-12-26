@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Generic;
 
 namespace GFramework.Gameplay.Common;
 
@@ -136,5 +137,274 @@ public sealed class DeterministicRandom
     public double NextDouble()
     {
         return (NextUInt64() >> 11) * (1.0 / (1UL << 53));
+    }
+
+    /// <summary>
+    ///     生成位于 <c>[minInclusive, maxExclusive)</c> 内的单精度随机浮点数。
+    /// </summary>
+    /// <param name="minInclusive">包含下界（有限值）。</param>
+    /// <param name="maxExclusive">排他上界（有限值且严格大于下界）。</param>
+    /// <returns>位于区间内的单精度随机值。</returns>
+    public float NextRange(float minInclusive, float maxExclusive)
+    {
+        if (!float.IsFinite(minInclusive))
+        {
+            throw new ArgumentOutOfRangeException(nameof(minInclusive), minInclusive, "Lower bound must be finite.");
+        }
+
+        if (!float.IsFinite(maxExclusive) || maxExclusive <= minInclusive)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxExclusive), maxExclusive, "Upper bound must be finite and greater than lower bound.");
+        }
+
+        var width = (double)maxExclusive - minInclusive;
+        var value = (float)(minInclusive + (NextDouble() * width));
+        return value >= maxExclusive ? MathF.BitDecrement(maxExclusive) : MathF.Max(value, minInclusive);
+    }
+
+    /// <summary>
+    ///     生成位于 <c>[minInclusive, maxExclusive)</c> 内的双精度随机浮点数。
+    /// </summary>
+    /// <param name="minInclusive">包含下界（有限值）。</param>
+    /// <param name="maxExclusive">排他上界（有限值且严格大于下界）。</param>
+    /// <returns>位于区间内的双精度随机值。</returns>
+    public double NextRange(double minInclusive, double maxExclusive)
+    {
+        if (!double.IsFinite(minInclusive))
+        {
+            throw new ArgumentOutOfRangeException(nameof(minInclusive), minInclusive, "Lower bound must be finite.");
+        }
+
+        if (!double.IsFinite(maxExclusive) || maxExclusive <= minInclusive)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maxExclusive), maxExclusive, "Upper bound must be finite and greater than lower bound.");
+        }
+
+        var width = maxExclusive - minInclusive;
+        double value;
+        if (double.IsFinite(width))
+        {
+            value = minInclusive + (NextDouble() * width);
+        }
+        else
+        {
+            var halfMin = minInclusive * 0.5;
+            var halfMax = maxExclusive * 0.5;
+            value = (halfMin + (NextDouble() * (halfMax - halfMin))) * 2.0;
+        }
+
+        return value >= maxExclusive ? Math.BitDecrement(maxExclusive) : Math.Max(value, minInclusive);
+    }
+
+    /// <summary>
+    ///     按给定概率执行伯努利判定（<c>&lt;= 0</c> 恒为 <see langword="false" />，<c>&gt;= 1</c> 恒为 <see langword="true" />）。
+    /// </summary>
+    /// <param name="probability">命中概率（必须非 NaN）。</param>
+    /// <returns>命中返回 <see langword="true" />。</returns>
+    public bool NextChance(double probability)
+    {
+        if (double.IsNaN(probability))
+        {
+            throw new ArgumentOutOfRangeException(nameof(probability), probability, "Probability cannot be NaN.");
+        }
+
+        if (probability <= 0.0)
+        {
+            return false;
+        }
+
+        if (probability >= 1.0)
+        {
+            return true;
+        }
+
+        return NextDouble() < probability;
+    }
+
+    /// <summary>
+    ///     按给定单精度概率执行伯努利判定。
+    /// </summary>
+    /// <param name="probability">命中概率（必须非 NaN）。</param>
+    /// <returns>命中返回 <see langword="true" />。</returns>
+    public bool NextChance(float probability)
+    {
+        if (float.IsNaN(probability))
+        {
+            throw new ArgumentOutOfRangeException(nameof(probability), probability, "Probability cannot be NaN.");
+        }
+
+        if (probability <= 0f)
+        {
+            return false;
+        }
+
+        if (probability >= 1f)
+        {
+            return true;
+        }
+
+        return NextSingle() < probability;
+    }
+
+    /// <summary>
+    ///     从非空只读切片中均匀随机抽取一个元素。
+    /// </summary>
+    /// <typeparam name="T">元素类型。</typeparam>
+    /// <param name="items">候选元素切片。</param>
+    /// <returns>随机抽取的元素。</returns>
+    public T Pick<T>(ReadOnlySpan<T> items)
+    {
+        if (items.IsEmpty)
+        {
+            throw new ArgumentException("Cannot pick from an empty span.", nameof(items));
+        }
+
+        return items[NextInt(items.Length)];
+    }
+
+    /// <summary>
+    ///     从非空只读列表中均匀随机抽取一个元素。
+    /// </summary>
+    /// <typeparam name="T">元素类型。</typeparam>
+    /// <param name="items">候选元素列表。</param>
+    /// <returns>随机抽取的元素。</returns>
+    public T Pick<T>(IReadOnlyList<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+        {
+            throw new ArgumentException("Cannot pick from an empty list.", nameof(items));
+        }
+
+        return items[NextInt(items.Count)];
+    }
+
+    /// <summary>
+    ///     使用 Fisher-Yates 算法原地打乱切片顺序。
+    /// </summary>
+    /// <typeparam name="T">元素类型。</typeparam>
+    /// <param name="items">待打乱的切片。</param>
+    public void Shuffle<T>(Span<T> items)
+    {
+        for (var i = items.Length - 1; i > 0; i--)
+        {
+            var j = NextInt(i + 1);
+            (items[i], items[j]) = (items[j], items[i]);
+        }
+    }
+
+    /// <summary>
+    ///     使用 Fisher-Yates 算法原地打乱列表顺序。
+    /// </summary>
+    /// <typeparam name="T">元素类型。</typeparam>
+    /// <param name="items">待打乱的列表。</param>
+    public void Shuffle<T>(IList<T> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        for (var i = items.Count - 1; i > 0; i--)
+        {
+            var j = NextInt(i + 1);
+            (items[i], items[j]) = (items[j], items[i]);
+        }
+    }
+
+    /// <summary>
+    ///     按非负整数权重分布随机抽取一个索引。
+    /// </summary>
+    /// <param name="weights">非负权重切片（总和必须大于 0）。</param>
+    /// <returns>选中的索引。</returns>
+    public int PickWeightedIndex(ReadOnlySpan<int> weights)
+    {
+        if (weights.IsEmpty)
+        {
+            throw new ArgumentException("Weights cannot be empty.", nameof(weights));
+        }
+
+        long total = 0;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            if (weights[i] < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(weights), weights[i], "Weights cannot be negative.");
+            }
+
+            total += weights[i];
+        }
+
+        if (total <= 0)
+        {
+            throw new ArgumentException("Total weight must be positive.", nameof(weights));
+        }
+
+        var threshold = NextUInt64() % (ulong)total;
+        ulong cumulative = 0;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            if (weights[i] == 0)
+            {
+                continue;
+            }
+
+            cumulative += (ulong)weights[i];
+            if (threshold < cumulative)
+            {
+                return i;
+            }
+        }
+
+        return weights.Length - 1;
+    }
+
+    /// <summary>
+    ///     按非负有限浮点权重分布随机抽取一个索引。
+    /// </summary>
+    /// <param name="weights">非负有限权重切片（总和必须大于 0）。</param>
+    /// <returns>选中的索引。</returns>
+    public int PickWeightedIndex(ReadOnlySpan<float> weights)
+    {
+        if (weights.IsEmpty)
+        {
+            throw new ArgumentException("Weights cannot be empty.", nameof(weights));
+        }
+
+        var total = 0.0;
+        var lastPositive = -1;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            var weight = weights[i];
+            if (!float.IsFinite(weight) || weight < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(weights), weight, "Weights must be finite and non-negative.");
+            }
+
+            if (weight > 0f)
+            {
+                total += weight;
+                lastPositive = i;
+            }
+        }
+
+        if (lastPositive < 0 || total <= 0.0)
+        {
+            throw new ArgumentException("Total weight must be positive.", nameof(weights));
+        }
+
+        var roll = NextDouble() * total;
+        var cumulative = 0.0;
+        for (var i = 0; i < weights.Length; i++)
+        {
+            if (weights[i] <= 0f)
+            {
+                continue;
+            }
+
+            cumulative += weights[i];
+            if (roll < cumulative)
+            {
+                return i;
+            }
+        }
+
+        return lastPositive;
     }
 }

@@ -31,9 +31,12 @@ public sealed class FlatAStarWorkspace
     private readonly int[] _parent;
     private readonly uint[] _seenGen;
     private readonly uint[] _closedGen;
+    private readonly uint[] _goalGen;
+    private GridPoint[] _activeGoalsScratch = new GridPoint[8];
     private ulong[] _heap;
     private int _heapCount;
     private uint _generation;
+    private uint _goalGeneration;
 
     /// <summary>
     ///     为给定尺寸的二维网格分配扁平 A* 寻路工作区。
@@ -53,6 +56,7 @@ public sealed class FlatAStarWorkspace
         _parent = new int[total];
         _seenGen = new uint[total];
         _closedGen = new uint[total];
+        _goalGen = new uint[total];
         _heap = new ulong[Math.Max(64, total)];
     }
 
@@ -289,6 +293,433 @@ public sealed class FlatAStarWorkspace
         }
 
         return TryReconstructPath(ToIndex(goal), buffer, out pathLength);
+    }
+
+    /// <summary>
+    ///     多目标 A* 寻路：查找从 <paramref name="start" /> 到 <paramref name="goals" /> 中任一可通行目标的最短路径并写入列表。
+    /// </summary>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选终点集合（自动忽略越界或不可通行目标）。</param>
+    /// <param name="isPassable">通行性谓词。</param>
+    /// <param name="path">接收路径结果（包含起点与命中的最近终点）的列表。</param>
+    /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
+    /// <param name="preventCornerCutting">是否禁止对角穿角。</param>
+    /// <param name="getStepCost">可选单元代价倍率回调。</param>
+    /// <param name="maxEvaluatedNodes">最大允许评估节点数；0 表示不限制。</param>
+    /// <param name="activeBounds">可选活动矩形范围。</param>
+    /// <returns>找到抵达任一目标的最短路径返回 <see langword="true" />。</returns>
+#pragma warning disable MA0016
+    public bool TryFindPathToAny(
+        GridPoint start,
+        ReadOnlySpan<GridPoint> goals,
+        Func<int, int, bool> isPassable,
+        List<GridPoint> path,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        return TryFindPathToAny(
+            start,
+            goals,
+            InvokeAStarPassable,
+            new AStarDelegates(isPassable, getStepCost),
+            path,
+            allowDiagonal,
+            preventCornerCutting,
+            getStepCost is null ? null : InvokeAStarStepCost,
+            maxEvaluatedNodes,
+            activeBounds);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文执行多目标 A* 寻路并写入列表，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">透传给回调的状态上下文类型。</typeparam>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选目标集合（为空或全部越界/不可通行时返回 <see langword="false" />）。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的状态上下文。</param>
+    /// <param name="path">用于接收路径点序列（含起点与首个抵达的目标点）的输出列表；方法开始时会清空该列表。</param>
+    /// <param name="allowDiagonal">是否允许八方向对角移动，默认 <see langword="false" />。</param>
+    /// <param name="preventCornerCutting">启用对角移动时是否禁止擦墙角穿行，默认 <see langword="true" />。</param>
+    /// <param name="getStepCost">可选地形代价倍率回调（返回正整数倍率，默认全格代价倍率为 1）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许展开节点数；<c>0</c> 表示不限制。</param>
+    /// <param name="activeBounds">可选搜索边界矩形，超出边界的单元格视为不可通行。</param>
+    /// <returns>成功找到抵达任一有效目标的最短路径时返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="path" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxEvaluatedNodes" /> 为负数或 <paramref name="getStepCost" /> 返回非正倍率时抛出。</exception>
+    public bool TryFindPathToAny<TState>(
+        GridPoint start,
+        ReadOnlySpan<GridPoint> goals,
+        Func<int, int, TState, bool> isPassable,
+        TState state,
+        List<GridPoint> path,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, TState, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+#pragma warning restore MA0016
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEvaluatedNodes, 0);
+
+        path.Clear();
+        LastEvaluatedNodeCount = 0;
+
+        if (!TrySearchMultiGoal(
+                start,
+                goals,
+                state,
+                isPassable,
+                allowDiagonal,
+                preventCornerCutting,
+                getStepCost,
+                maxEvaluatedNodes,
+                activeBounds,
+                out var reachedGoalIdx))
+        {
+            return false;
+        }
+
+        ReconstructPath(reachedGoalIdx, path);
+        return true;
+    }
+
+    /// <summary>
+    ///     多目标 A* 寻路并将结果写入调用方 <see cref="Span{T}" /> 缓冲区。
+    ///     当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 <see langword="false" /> 并将 <paramref name="pathLength" /> 置为 <c>0</c>。
+    /// </summary>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选目标集合（为空或全部越界/不可通行时返回 <see langword="false" />）。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的回调。</param>
+    /// <param name="buffer">接收路径点序列的输出缓冲区；容量不足时返回 <see langword="false" /> 且 <paramref name="pathLength" /> 为 <c>0</c>。</param>
+    /// <param name="pathLength">成功时输出写入的路径点数；失败或缓冲区不足时输出 <c>0</c>。</param>
+    /// <param name="allowDiagonal">是否允许八方向对角移动，默认 <see langword="false" />。</param>
+    /// <param name="preventCornerCutting">启用对角移动时是否禁止擦墙角穿行，默认 <see langword="true" />。</param>
+    /// <param name="getStepCost">可选地形代价倍率回调（返回正整数倍率，默认全格代价倍率为 1）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许展开节点数；<c>0</c> 表示不限制。</param>
+    /// <param name="activeBounds">可选搜索边界矩形，超出边界的单元格视为不可通行。</param>
+    /// <returns>找到最短路径且完整写入 <paramref name="buffer" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxEvaluatedNodes" /> 为负数或 <paramref name="getStepCost" /> 返回非正倍率时抛出。</exception>
+    public bool TryFindPathToAny(
+        GridPoint start,
+        ReadOnlySpan<GridPoint> goals,
+        Func<int, int, bool> isPassable,
+        Span<GridPoint> buffer,
+        out int pathLength,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        return TryFindPathToAny(
+            start,
+            goals,
+            InvokeAStarPassable,
+            new AStarDelegates(isPassable, getStepCost),
+            buffer,
+            out pathLength,
+            allowDiagonal,
+            preventCornerCutting,
+            getStepCost is null ? null : InvokeAStarStepCost,
+            maxEvaluatedNodes,
+            activeBounds);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文执行多目标 A* 寻路并写入 <see cref="Span{T}" /> 缓冲区，避免闭包分配。
+    ///     当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 <see langword="false" /> 并将 <paramref name="pathLength" /> 置为 <c>0</c>。
+    /// </summary>
+    /// <typeparam name="TState">透传给回调的状态上下文类型。</typeparam>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选目标集合（为空或全部越界/不可通行时返回 <see langword="false" />）。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的状态上下文。</param>
+    /// <param name="buffer">接收路径点序列的输出缓冲区；容量不足时返回 <see langword="false" /> 且 <paramref name="pathLength" /> 为 <c>0</c>。</param>
+    /// <param name="pathLength">成功时输出写入的路径点数；失败或缓冲区不足时输出 <c>0</c>。</param>
+    /// <param name="allowDiagonal">是否允许八方向对角移动，默认 <see langword="false" />。</param>
+    /// <param name="preventCornerCutting">启用对角移动时是否禁止擦墙角穿行，默认 <see langword="true" />。</param>
+    /// <param name="getStepCost">可选地形代价倍率回调（返回正整数倍率，默认全格代价倍率为 1）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许展开节点数；<c>0</c> 表示不限制。</param>
+    /// <param name="activeBounds">可选搜索边界矩形，超出边界的单元格视为不可通行。</param>
+    /// <returns>找到最短路径且完整写入 <paramref name="buffer" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxEvaluatedNodes" /> 为负数或 <paramref name="getStepCost" /> 返回非正倍率时抛出。</exception>
+    public bool TryFindPathToAny<TState>(
+        GridPoint start,
+        ReadOnlySpan<GridPoint> goals,
+        Func<int, int, TState, bool> isPassable,
+        TState state,
+        Span<GridPoint> buffer,
+        out int pathLength,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, TState, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxEvaluatedNodes, 0);
+
+        pathLength = 0;
+        LastEvaluatedNodeCount = 0;
+
+        if (!TrySearchMultiGoal(
+                start,
+                goals,
+                state,
+                isPassable,
+                allowDiagonal,
+                preventCornerCutting,
+                getStepCost,
+                maxEvaluatedNodes,
+                activeBounds,
+                out var reachedGoalIdx))
+        {
+            return false;
+        }
+
+        return TryReconstructPath(reachedGoalIdx, buffer, out pathLength);
+    }
+
+    private bool TrySearchMultiGoal<TState>(
+        GridPoint start,
+        ReadOnlySpan<GridPoint> goals,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        bool allowDiagonal,
+        bool preventCornerCutting,
+        Func<int, int, TState, int>? getStepCost,
+        int maxEvaluatedNodes,
+        GridRect? activeBounds,
+        out int reachedGoalIdx)
+    {
+        reachedGoalIdx = -1;
+        var fullBounds = new GridRect(0, 0, Width, Height);
+        var bounds = activeBounds.HasValue ? activeBounds.Value.Intersect(fullBounds) : fullBounds;
+        if (bounds.IsEmpty || !bounds.Contains(start) || !isPassable(start.X, start.Y, state) || goals.IsEmpty)
+        {
+            return false;
+        }
+
+        var goalGen = NextGoalGeneration();
+        var validGoalCount = CollectValidGoals(goals, bounds, state, isPassable, goalGen);
+        if (validGoalCount == 0)
+        {
+            return false;
+        }
+
+        var startIdx = ToIndex(start);
+        if (_goalGen[startIdx] == goalGen)
+        {
+            _parent[startIdx] = -1;
+            reachedGoalIdx = startIdx;
+            return true;
+        }
+
+        return SearchMultiGoalCore(
+            start,
+            startIdx,
+            validGoalCount,
+            goalGen,
+            state,
+            isPassable,
+            bounds,
+            allowDiagonal,
+            preventCornerCutting,
+            getStepCost,
+            maxEvaluatedNodes,
+            out reachedGoalIdx);
+    }
+
+    private int CollectValidGoals<TState>(
+        ReadOnlySpan<GridPoint> goals,
+        GridRect bounds,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        uint goalGen)
+    {
+        var count = 0;
+        for (var i = 0; i < goals.Length; i++)
+        {
+            var g = goals[i];
+            if (!bounds.Contains(g) || !isPassable(g.X, g.Y, state))
+            {
+                continue;
+            }
+
+            var idx = ToIndex(g);
+            if (_goalGen[idx] == goalGen)
+            {
+                continue;
+            }
+
+            _goalGen[idx] = goalGen;
+            if (count == _activeGoalsScratch.Length)
+            {
+                Array.Resize(ref _activeGoalsScratch, checked(_activeGoalsScratch.Length * 2));
+            }
+
+            _activeGoalsScratch[count++] = g;
+        }
+
+        return count;
+    }
+
+    private bool SearchMultiGoalCore<TState>(
+        GridPoint start,
+        int startIdx,
+        int validGoalCount,
+        uint goalGen,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        GridRect bounds,
+        bool allowDiagonal,
+        bool preventCornerCutting,
+        Func<int, int, TState, int>? getStepCost,
+        int maxEvaluatedNodes,
+        out int reachedGoalIdx)
+    {
+        reachedGoalIdx = -1;
+        var gen = NextGeneration();
+        _heapCount = 0;
+        var dirCount = allowDiagonal ? 8 : 4;
+
+        _seenGen[startIdx] = gen;
+        _gScore[startIdx] = 0;
+        _parent[startIdx] = -1;
+        HeapPush(ComputeMultiGoalHeuristic(start.X, start.Y, validGoalCount, allowDiagonal), startIdx);
+
+        while (_heapCount > 0)
+        {
+            var current = HeapPop();
+            if (_closedGen[current] == gen)
+            {
+                continue;
+            }
+
+            _closedGen[current] = gen;
+            LastEvaluatedNodeCount++;
+            if (_goalGen[current] == goalGen)
+            {
+                reachedGoalIdx = current;
+                return true;
+            }
+
+            if (maxEvaluatedNodes > 0 && LastEvaluatedNodeCount >= maxEvaluatedNodes)
+            {
+                return false;
+            }
+
+            ExpandNeighborsMultiGoal(
+                current,
+                validGoalCount,
+                state,
+                isPassable,
+                bounds,
+                dirCount,
+                allowDiagonal,
+                preventCornerCutting,
+                getStepCost,
+                gen);
+        }
+
+        return false;
+    }
+
+    private void ExpandNeighborsMultiGoal<TState>(
+        int current,
+        int validGoalCount,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
+        GridRect bounds,
+        int dirCount,
+        bool allowDiagonal,
+        bool preventCornerCutting,
+        Func<int, int, TState, int>? getStepCost,
+        uint gen)
+    {
+        var x = current % Width;
+        var y = current / Width;
+        var currentG = _gScore[current];
+        var minX = bounds.X;
+        var minY = bounds.Y;
+        var boundsWidth = (uint)bounds.Width;
+        var boundsHeight = (uint)bounds.Height;
+
+        for (var dir = 0; dir < dirCount; dir++)
+        {
+            var dx = NeighborDx[dir];
+            var dy = NeighborDy[dir];
+            var nx = x + dx;
+            var ny = y + dy;
+            if ((uint)(nx - minX) >= boundsWidth || (uint)(ny - minY) >= boundsHeight)
+            {
+                continue;
+            }
+
+            var nIdx = (ny * Width) + nx;
+            if (_closedGen[nIdx] == gen || !isPassable(nx, ny, state))
+            {
+                continue;
+            }
+
+            if (dir >= 4 && preventCornerCutting && (!isPassable(x + dx, y, state) || !isPassable(x, y + dy, state)))
+            {
+                continue;
+            }
+
+            var stepCost = ComputeStepCost(dir, nx, ny, state, getStepCost);
+            var tentativeG = checked(currentG + stepCost);
+            if (_seenGen[nIdx] == gen && tentativeG >= _gScore[nIdx])
+            {
+                continue;
+            }
+
+            _seenGen[nIdx] = gen;
+            _gScore[nIdx] = tentativeG;
+            _parent[nIdx] = current;
+
+            var fScore = checked(tentativeG + ComputeMultiGoalHeuristic(nx, ny, validGoalCount, allowDiagonal));
+            HeapPush(fScore, nIdx);
+        }
+    }
+
+    private int ComputeMultiGoalHeuristic(int x, int y, int validGoalCount, bool allowDiagonal)
+    {
+        var best = int.MaxValue;
+        for (var i = 0; i < validGoalCount; i++)
+        {
+            var g = _activeGoalsScratch[i];
+            var h = ComputeHeuristic(x, y, g.X, g.Y, allowDiagonal);
+            if (h < best)
+            {
+                best = h;
+            }
+        }
+
+        return best;
+    }
+
+    private uint NextGoalGeneration()
+    {
+        var next = unchecked(_goalGeneration + 1);
+        if (next == 0)
+        {
+            Array.Clear(_goalGen);
+            next = 1;
+        }
+
+        _goalGeneration = next;
+        return next;
     }
 
     private bool TryValidateEndpoints<TState>(

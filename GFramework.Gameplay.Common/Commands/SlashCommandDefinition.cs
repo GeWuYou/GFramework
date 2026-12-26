@@ -93,4 +93,19 @@ public sealed class SlashCommandDefinition
     {
         get;
     }
+
+    /// <summary>获取或初始化该命令是否对默认命令补全与帮助列表隐藏（仍可通过 <see cref="SlashCommandRegistry.Execute" /> 直接调用）。</summary>
+    public bool IsHidden
+    {
+        get; init;
+    }
+
+    /// <summary>
+    ///     获取或初始化可选的参数自动补全委托：
+    ///     入参为当前命令已输入的前置参数列表与正在输入的当前参数前缀，返回匹配的候选参数文本列表。
+    /// </summary>
+    public Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? ArgumentCompleter
+    {
+        get; init;
+    }
 }

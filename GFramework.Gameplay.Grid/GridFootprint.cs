@@ -45,6 +45,127 @@ public readonly record struct GridFootprint(int Width, int Height)
         return (origin.X + (Width * 0.5f), origin.Y + (Height * 0.5f));
     }
 
+    /// <summary>判断连续网格坐标 <c>(x, y)</c> 是否落在占地矩形 <c>[origin.X, origin.X + Width] × [origin.Y, origin.Y + Height]</c> 内。</summary>
+    /// <param name="origin">左上角锚点坐标。</param>
+    /// <param name="x">连续横坐标。</param>
+    /// <param name="y">连续纵坐标。</param>
+    /// <returns>落在矩形内（含边界）返回 <see langword="true" />。</returns>
+    public bool ContainsContinuous(GridPoint origin, float x, float y)
+    {
+        EnsureValid();
+        return x >= origin.X && x <= origin.X + Width && y >= origin.Y && y <= origin.Y + Height;
+    }
+
+    /// <summary>计算连续坐标点 <c>(x, y)</c> 到该占地矩形边界的最短欧氏距离（落在矩形内返回 <c>0</c>）。</summary>
+    /// <param name="origin">左上角锚点坐标。</param>
+    /// <param name="x">连续横坐标。</param>
+    /// <param name="y">连续纵坐标。</param>
+    /// <returns>最短欧氏距离。</returns>
+    public float EuclideanDistanceToContinuous(GridPoint origin, float x, float y)
+    {
+        EnsureValid();
+        var cx = Math.Clamp(x, origin.X, origin.X + Width);
+        var cy = Math.Clamp(y, origin.Y, origin.Y + Height);
+        var dx = x - cx;
+        var dy = y - cy;
+        return MathF.Sqrt((dx * dx) + (dy * dy));
+    }
+
+    /// <summary>
+    ///     检测圆心位于 <c>(x, y)</c>、半径为 <paramref name="radius" /> 的圆形实体是否与该占地矩形重叠；
+    ///     若重叠则输出将圆推出矩形所需的最小分离位移向量 <c>(pushX, pushY)</c>。
+    /// </summary>
+    /// <param name="origin">占地左上角坐标。</param>
+    /// <param name="x">圆心连续横坐标。</param>
+    /// <param name="y">圆心连续纵坐标。</param>
+    /// <param name="radius">圆形半径（非负有限数）。</param>
+    /// <param name="pushX">输出的 X 轴最小分离位移。</param>
+    /// <param name="pushY">输出的 Y 轴最小分离位移。</param>
+    /// <returns>存在重叠并计算出分离向量返回 <see langword="true" />。</returns>
+    public bool TryResolveOverlapSeparation(
+        GridPoint origin,
+        float x,
+        float y,
+        float radius,
+        out float pushX,
+        out float pushY)
+    {
+        EnsureValid();
+        if (!float.IsFinite(x) || !float.IsFinite(y) || !float.IsFinite(radius) || radius < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Coordinates and radius must be finite and non-negative.");
+        }
+
+        float minX = origin.X;
+        float minY = origin.Y;
+        float maxX = origin.X + Width;
+        float maxY = origin.Y + Height;
+
+        var cx = Math.Clamp(x, minX, maxX);
+        var cy = Math.Clamp(y, minY, maxY);
+        var dx = x - cx;
+        var dy = y - cy;
+        var distSq = (dx * dx) + (dy * dy);
+
+        if (distSq > 0f)
+        {
+            if (distSq >= radius * radius)
+            {
+                pushX = 0f;
+                pushY = 0f;
+                return false;
+            }
+
+            var dist = MathF.Sqrt(distSq);
+            var pen = radius - dist;
+            pushX = (dx / dist) * pen;
+            pushY = (dy / dist) * pen;
+            return true;
+        }
+
+        // 圆心位于矩形内部或恰好在边界上：沿最近边向外推出并附带半径距离。
+        ResolveInteriorSeparation(minX, minY, maxX, maxY, x, y, radius, out pushX, out pushY);
+        return true;
+    }
+
+    private static void ResolveInteriorSeparation(
+        float minX,
+        float minY,
+        float maxX,
+        float maxY,
+        float x,
+        float y,
+        float radius,
+        out float pushX,
+        out float pushY)
+    {
+        var toLeft = x - minX;
+        var toRight = maxX - x;
+        var toTop = y - minY;
+        var toBottom = maxY - y;
+        var minEdge = MathF.Min(MathF.Min(toLeft, toRight), MathF.Min(toTop, toBottom));
+        if (minEdge == toLeft)
+        {
+            pushX = -(toLeft + radius);
+            pushY = 0f;
+        }
+        else if (minEdge == toRight)
+        {
+            pushX = toRight + radius;
+            pushY = 0f;
+        }
+        else if (minEdge == toTop)
+        {
+            pushX = 0f;
+            pushY = -(toTop + radius);
+        }
+        else
+        {
+            pushX = 0f;
+            pushY = toBottom + radius;
+        }
+    }
+
     /// <summary>按行优先顺序枚举以 <paramref name="origin" /> 为左上角的所有占用格。</summary>
     /// <param name="origin">左上角锚点坐标。</param>
     /// <returns>占用单元格坐标序列。</returns>

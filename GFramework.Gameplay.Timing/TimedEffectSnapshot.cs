@@ -1,0 +1,23 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+namespace GFramework.Core.Time;
+
+/// <summary>
+///     单个定时状态效果的可序列化快照。
+/// </summary>
+/// <typeparam name="TKey">效果键类型。</typeparam>
+/// <param name="Key">效果唯一键。</param>
+/// <param name="Stacks">当前叠加层数。</param>
+/// <param name="MaxStacks">允许的最大层数。</param>
+/// <param name="RemainingSeconds">当前剩余持续秒数。</param>
+/// <param name="IntervalSeconds">周期触发间隔秒数；0 表示无周期回调。</param>
+/// <param name="IntervalAccumulatorSeconds">当前周期触发已累计秒数。</param>
+public readonly record struct TimedEffectSnapshot<TKey>(
+    TKey Key,
+    int Stacks,
+    int MaxStacks,
+    double RemainingSeconds,
+    double IntervalSeconds,
+    double IntervalAccumulatorSeconds)
+    where TKey : notnull;

@@ -14,4 +14,11 @@ public enum StatOperationKind
     Minimum,
     /// <summary>Keeps the larger of the current value and the operand.</summary>
     Maximum,
+    /// <summary>
+    ///     Applies an additive percentage modifier relative to the value at the start of a consecutive
+    ///     <see cref="PercentAdd" /> run (e.g., consecutive <c>+0.2</c> and <c>+0.3</c> yield <c>+50%</c> total).
+    /// </summary>
+    PercentAdd,
+    /// <summary>Replaces the current value directly with the operand.</summary>
+    Override,
 }
