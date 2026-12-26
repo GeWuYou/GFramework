@@ -19,6 +19,7 @@ public sealed class GodotButtonFeedback : IDisposable
     private Callable? _tweenFinishedCallable;
     private long _tweenGeneration;
     private Vector2 _pivot;
+    private Vector2 _appliedPivotCompensation;
     private bool _disabled;
     private bool _down;
     private bool _disposed;
@@ -39,6 +40,7 @@ public sealed class GodotButtonFeedback : IDisposable
         button.FocusEntered += Update;
         button.FocusExited += Update;
         button.VisibilityChanged += Update;
+        button.Resized += OnResized;
         button.Draw += CheckDisabled;
         button.TreeExiting += Reset;
     }
@@ -69,6 +71,17 @@ public sealed class GodotButtonFeedback : IDisposable
     {
         _down = false;
         Update();
+    }
+
+    private void OnResized()
+    {
+        if (_disposed || !_resting.HasValue || !GodotObject.IsInstanceValid(_button))
+        {
+            return;
+        }
+
+        // 悬停或按压期间按钮尺寸变化时保持缩放枢轴居中，避免锚点漂移。
+        SetPivot(_button.Size * 0.5f);
     }
 
     private void CheckDisabled()
@@ -126,6 +139,7 @@ public sealed class GodotButtonFeedback : IDisposable
         {
             _resting = _button.Scale;
             _pivot = _button.PivotOffset;
+            _appliedPivotCompensation = Vector2.Zero;
             SetPivot(_button.Size * 0.5f);
         }
 
@@ -157,17 +171,26 @@ public sealed class GodotButtonFeedback : IDisposable
         self._tweenFinishedCallable = null;
         if (factor == 1f && GodotObject.IsInstanceValid(self._button))
         {
-            self.SetPivot(self._pivot);
+            self.RestorePivot();
             self._resting = null;
         }
     }
 
     private void SetPivot(Vector2 pivot)
     {
-        // 修改旋转中心时补偿局部变换产生的平移，不覆盖容器期间的重新布局。
+        // 修改旋转中心时补偿局部变换产生的平移，并累计补偿量以便反馈结束时精确撤销而不覆盖外部布局更新。
         var before = _button.GetTransform().Origin;
         _button.PivotOffset = pivot;
-        _button.Position += before - _button.GetTransform().Origin;
+        var compensation = before - _button.GetTransform().Origin;
+        _button.Position += compensation;
+        _appliedPivotCompensation += compensation;
+    }
+
+    private void RestorePivot()
+    {
+        _button.PivotOffset = _pivot;
+        _button.Position -= _appliedPivotCompensation;
+        _appliedPivotCompensation = Vector2.Zero;
     }
 
     private void StopTween()
@@ -198,7 +221,11 @@ public sealed class GodotButtonFeedback : IDisposable
         if (_resting.HasValue && GodotObject.IsInstanceValid(_button))
         {
             _button.Scale = _resting.Value;
-            SetPivot(_pivot);
+            RestorePivot();
+        }
+        else
+        {
+            _appliedPivotCompensation = Vector2.Zero;
         }
 
         _resting = null;
@@ -227,6 +254,7 @@ public sealed class GodotButtonFeedback : IDisposable
         _button.FocusEntered -= Update;
         _button.FocusExited -= Update;
         _button.VisibilityChanged -= Update;
+        _button.Resized -= OnResized;
         _button.Draw -= CheckDisabled;
         _button.TreeExiting -= Reset;
         Reset();

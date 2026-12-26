@@ -188,6 +188,45 @@ public sealed class GodotUiMotionTests
         });
     }
 
+    /// <summary>
+    ///     验证折叠动画在中途反向展开时保留原始静止透明度，并在取消缩放类动效时返回待恢复的原始缩放。
+    /// </summary>
+    [Test]
+    public void MotionTrackState_CollapsibleReversal_Should_PreserveOriginalRestingAlpha()
+    {
+        var state = new GodotUiMotionTrackState();
+        var canceled = new List<object>();
+        var restingColor = new Color(0.85f, 0.9f, 1f, 0.9f);
+        var popupToken = new object();
+        var collapseToken = new object();
+        var expandToken = new object();
+
+        // 先启动弹出动效，随后立即切入折叠，应取消弹出并返回原始静止缩放 Vector2.One。
+        _ = state.BeginPopupOrStagger(restingColor, canceled.Add);
+        state.AttachActive(popupToken);
+
+        var (collapseResting, restoredScale) = state.BeginCollapsible(new Color(0.85f, 0.9f, 1f, 0.4f), canceled.Add);
+        state.AttachActive(collapseToken);
+
+        // 模拟折叠淡出至 alpha=0.2 时立即反向展开。
+        var midFadeColor = new Color(0.85f, 0.9f, 1f, 0.2f);
+        var (expandResting, secondScale) = state.BeginCollapsible(midFadeColor, canceled.Add);
+        state.AttachActive(expandToken);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(collapseResting, Is.EqualTo(restingColor));
+            Assert.That(restoredScale, Is.EqualTo(Vector2.One));
+            Assert.That(expandResting, Is.EqualTo(restingColor));
+            Assert.That(secondScale, Is.Null);
+            Assert.That(canceled, Is.EqualTo((object[])[popupToken, collapseToken]));
+            Assert.That(state.RestingModulate, Is.EqualTo(restingColor));
+        });
+
+        state.CompleteIfCurrent(expandToken);
+        Assert.That(state.RestingModulate, Is.Null);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference<object> WeakTarget, Action HeldCallback, long Generation)
         AttachWeakTargetWithProductionCallback(

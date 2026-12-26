@@ -170,7 +170,9 @@ public sealed partial class UiService
         await CleanupEntryAsync(entry, errors).ConfigureAwait(true);
         TryAction(RecomputePresentation, errors);
         if (entry.Active || entry.Options.Modal)
-            TryAction(() => _host.RestoreFocus(entry.FocusBookmark), errors);
+        {
+            TryAction(() => RestoreOrFallbackFocus(entry.FocusBookmark), errors);
+        }
         if (errors.Count != 0)
         {
             var exception = new AggregateException("UI close failed after owned resources were reclaimed.", errors);
@@ -181,6 +183,24 @@ public sealed partial class UiService
             entry.Dialog?.Cancel(cancelled);
         else
             entry.Dialog?.Finish(accepted, value);
+    }
+
+    /// <summary>Restores the closed view's bookmark when still focusable; otherwise falls back to the frontmost active view.</summary>
+    private void RestoreOrFallbackFocus(object? bookmark)
+    {
+        if (bookmark is not null)
+        {
+            _host.RestoreFocus(bookmark);
+        }
+
+        if (_host.CaptureFocus() is null)
+        {
+            var topActive = InFrontOrder().FirstOrDefault(static item => item.Active);
+            if (topActive is not null)
+            {
+                _host.Focus(topActive.View);
+            }
+        }
     }
 
     /// <summary>Cleans every requested instance even if a preceding callback or native release fails.</summary>

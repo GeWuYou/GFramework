@@ -75,6 +75,10 @@ public sealed partial class GodotVisualShadersTests
             Assert.That(code, Does.Contain("uniform vec4 flash_color : source_color = vec4(1.0, 1.0, 1.0, 1.0);"));
             Assert.That(code, Does.Contain("uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;"));
             Assert.That(code, Does.Contain("vec3(0.68)"));
+            Assert.That(code, Does.Contain("length(light_dir) > 0.0001"));
+            Assert.That(code, Does.Contain("ndoth > 0.0001"));
+            Assert.That(GodotVisualShaders.EntityTintRimFlashShaderCode, Does.Contain("uniform vec4 region_uv_rect = vec4(0.0, 0.0, 1.0, 1.0);"));
+            Assert.That(GodotVisualShaders.DualLayerAdditiveGlowShaderCode, Does.Contain("radial > 0.0001 ? pow(radial, softness) : 0.0;"));
         });
     }
 

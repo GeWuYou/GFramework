@@ -13,9 +13,10 @@ namespace GFramework.Godot.Typography;
 /// </summary>
 public sealed class GodotLocaleFontStack : IDisposable
 {
-    private readonly List<Action<string>> _bindings = [];
+    private readonly List<VariationBinding> _bindings = [];
     private ILocalizationService? _localization;
     private string _currentLocale = string.Empty;
+    private bool _hasSyncedLocale;
 
     /// <summary>获取最近一次应用的语言代码。</summary>
     public string CurrentLocale => _currentLocale;
@@ -71,11 +72,16 @@ public sealed class GodotLocaleFontStack : IDisposable
         ArgumentNullException.ThrowIfNull(defaultOrder);
 
         var loader = fontLoader ?? LoadFontResource;
-        void Apply(string locale) => ApplyVariationOrder(variation, ResolveFallbackOrder(locale, defaultOrder, localeOverrides), loader);
-        _bindings.Add(Apply);
-        if (!string.IsNullOrEmpty(_currentLocale))
+        var binding = new VariationBinding(
+            new WeakReference<FontVariation>(variation),
+            defaultOrder,
+            localeOverrides,
+            loader);
+        _bindings.Add(binding);
+        if (_hasSyncedLocale &&
+            ApplyVariationOrder(variation, ResolveFallbackOrder(_currentLocale, defaultOrder, localeOverrides), loader))
         {
-            Apply(_currentLocale);
+            binding.SyncedLocale = _currentLocale;
         }
     }
 
@@ -99,14 +105,34 @@ public sealed class GodotLocaleFontStack : IDisposable
         _localization = null;
     }
 
-    /// <summary>按指定语言代码立即同步所有已注册字体槽位。</summary>
+    /// <summary>按指定语言代码立即同步所有已注册字体槽位；对尚未成功应用的槽位保留同语言重试能力。</summary>
     /// <param name="locale">目标语言代码。</param>
     public void SyncLocale(string locale)
     {
-        _currentLocale = locale ?? string.Empty;
-        for (var i = 0; i < _bindings.Count; i++)
+        var normalized = locale ?? string.Empty;
+        _currentLocale = normalized;
+        _hasSyncedLocale = true;
+        for (var i = _bindings.Count - 1; i >= 0; i--)
         {
-            _bindings[i](_currentLocale);
+            var binding = _bindings[i];
+            if (!binding.VariationRef.TryGetTarget(out var variation) || !GodotObject.IsInstanceValid(variation))
+            {
+                _bindings.RemoveAt(i);
+                continue;
+            }
+
+            if (string.Equals(binding.SyncedLocale, normalized, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (ApplyVariationOrder(
+                    variation,
+                    ResolveFallbackOrder(normalized, binding.DefaultOrder, binding.LocaleOverrides),
+                    binding.FontLoader))
+            {
+                binding.SyncedLocale = normalized;
+            }
         }
     }
 
@@ -138,14 +164,14 @@ public sealed class GodotLocaleFontStack : IDisposable
         !string.IsNullOrWhiteSpace(path) && ResourceLoader.Exists(path) ? ResourceLoader.Load<Font>(path) : null;
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot FontVariation BaseFont and Fallbacks.")]
-    private static void ApplyVariationOrder(
+    private static bool ApplyVariationOrder(
         FontVariation variation,
         IReadOnlyList<string> paths,
         Func<string, Font?> fontLoader)
     {
         if (!GodotObject.IsInstanceValid(variation))
         {
-            return;
+            return false;
         }
 
         var loaded = new List<Font>(paths.Count);
@@ -159,7 +185,7 @@ public sealed class GodotLocaleFontStack : IDisposable
 
         if (loaded.Count == 0)
         {
-            return;
+            return false;
         }
 
         variation.BaseFont = loaded[0];
@@ -170,5 +196,27 @@ public sealed class GodotLocaleFontStack : IDisposable
         }
 
         variation.Fallbacks = fallbacks;
+        return true;
+    }
+
+    private sealed class VariationBinding(
+        WeakReference<FontVariation> variationRef,
+        IReadOnlyList<string> defaultOrder,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? localeOverrides,
+        Func<string, Font?> fontLoader)
+    {
+        public WeakReference<FontVariation> VariationRef { get; } = variationRef;
+
+        public IReadOnlyList<string> DefaultOrder { get; } = defaultOrder;
+
+        public IReadOnlyDictionary<string, IReadOnlyList<string>>? LocaleOverrides { get; } = localeOverrides;
+
+        public Func<string, Font?> FontLoader { get; } = fontLoader;
+
+        public string? SyncedLocale
+        {
+            get;
+            set;
+        }
     }
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.IO;
@@ -14,10 +15,16 @@ namespace GFramework.Godot.Testing;
 ///     在 Godot 场景树与渲染视口帧缓冲上执行自动化 UI 可读性审计：覆盖空屏、非祖先重叠、视口裁切、
 ///     文本截断、未本地化键名/禁用词、过小按钮目标、HUD 占屏比与 WCAG 2.1 像素对比度采样。
 /// </summary>
+/// <remarks>
+///     场景树遍历与视口截图读取必须在 Godot 主线程执行；内部正则表达式缓存为线程安全且带上限（128 条）的不可变只读
+///     <see cref="Regex" /> 实例集合，超出上限的模式会直接按需编译且不写入缓存，避免长生命周期内存增长。
+/// </remarks>
 [ExcludeFromCodeCoverage(Justification = "Traverses live Godot SceneTree Controls and Viewport framebuffer Images.")]
 public static class GodotUiReadabilityProbe
 {
     private const int ImageSampleAxis = 32;
+    private const int MaxCachedRegexCount = 128;
+    private static readonly ConcurrentDictionary<string, Regex> _regexCache = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     对指定节点子树与当前视口图像执行完整可读性检查并返回结构化条目。
@@ -364,7 +371,7 @@ public static class GodotUiReadabilityProbe
         var count = 0;
         foreach (var control in controls)
         {
-            if (control is not (Label or BaseButton or LineEdit or OptionButton) ||
+            if (control is not (Label or BaseButton or LineEdit or OptionButton or RichTextLabel) ||
                 ignoredNames.Contains(control.Name.ToString()) ||
                 IsInsideNamedSubtree(control, ignoredSubtrees) ||
                 HasScrollContainerAncestor(control))
@@ -656,13 +663,30 @@ public static class GodotUiReadabilityProbe
         var list = new List<Regex>(patterns.Count);
         for (var i = 0; i < patterns.Count; i++)
         {
-            if (!string.IsNullOrWhiteSpace(patterns[i]))
+            var pattern = patterns[i];
+            if (!string.IsNullOrWhiteSpace(pattern))
             {
-                list.Add(new Regex(patterns[i], RegexOptions.Compiled, TimeSpan.FromSeconds(1)));
+                list.Add(GetOrCompileRegex(pattern));
             }
         }
 
         return list;
+    }
+
+    private static Regex GetOrCompileRegex(string pattern)
+    {
+        if (_regexCache.TryGetValue(pattern, out var cached))
+        {
+            return cached;
+        }
+
+        var compiled = new Regex(pattern, RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+        if (_regexCache.Count < MaxCachedRegexCount)
+        {
+            _regexCache.TryAdd(pattern, compiled);
+        }
+
+        return compiled;
     }
 
     private static HashSet<string> BuildNameSet(IReadOnlyCollection<string> names)

@@ -21,6 +21,7 @@ public sealed class GodotSettingsRuntime(Func<CancellationToken, Task> initializ
     private Task? _writing;
     private bool _initialized;
     private bool _dirty;
+    private long _discardGeneration;
     private bool _stopping;
     private bool _disposed;
 
@@ -79,6 +80,17 @@ public sealed class GodotSettingsRuntime(Func<CancellationToken, Task> initializ
         return _initializing ?? FlushAsync();
     }
 
+    /// <summary>放弃尚未落盘的挂起修改标记，使后续 <see cref="FlushAsync" /> 或 <see cref="DisposeAsync" /> 可在明确放弃重试时完成资源释放。</summary>
+    /// <remarks>
+    ///     若存在在途保存，本次放弃不会取消正在执行的写入，但该次写入失败时不会重新标脏已放弃的数据；
+    ///     在调用本方法之后新产生的 <see cref="RequestSaveAsync" /> 修改仍会保留待保存状态。
+    /// </remarks>
+    public void DiscardPending()
+    {
+        _discardGeneration++;
+        _dirty = false;
+    }
+
     /// <summary>停止并在成功后释放独占资源。保存失败时保留资源供调用者重试。</summary>
     /// <returns>停止与释放的异步操作。</returns>
     public async ValueTask DisposeAsync()
@@ -110,6 +122,7 @@ public sealed class GodotSettingsRuntime(Func<CancellationToken, Task> initializ
 
     private async Task RunAsync(TaskCompletionSource completion, bool initialize, CancellationToken cancellationToken)
     {
+        var attemptDiscardGeneration = _discardGeneration;
         try
         {
             if (initialize)
@@ -122,6 +135,7 @@ public sealed class GodotSettingsRuntime(Func<CancellationToken, Task> initializ
             {
                 while (_dirty)
                 {
+                    attemptDiscardGeneration = _discardGeneration;
                     _dirty = false;
                     await _save().ConfigureAwait(true);
                 }
@@ -131,12 +145,20 @@ public sealed class GodotSettingsRuntime(Func<CancellationToken, Task> initializ
         }
         catch (OperationCanceledException error)
         {
-            _dirty = !initialize;
+            if (!initialize && _discardGeneration == attemptDiscardGeneration)
+            {
+                _dirty = true;
+            }
+
             completion.SetCanceled(error.CancellationToken);
         }
         catch (Exception error)
         {
-            _dirty = !initialize;
+            if (!initialize && _discardGeneration == attemptDiscardGeneration)
+            {
+                _dirty = true;
+            }
+
             completion.SetException(error);
         }
         finally

@@ -115,8 +115,8 @@ public sealed class GodotInputBindingStore : IInputBindingStore, IInputDeviceTra
     /// <inheritdoc />
     public InputActionBinding GetBindings(string actionName)
     {
-        ReloadFromBackend();
-        return _state.GetBindings(actionName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(actionName);
+        return CreateActionBinding(actionName);
     }
 
     /// <inheritdoc />

@@ -37,7 +37,10 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     ///     <c>VersionedDocumentStore&lt;T&gt;</c>）时，可省略 <paramref name="serializer" />。
     /// </remarks>
     /// <param name="serializer">可选的对象序列化器实例；仅调用类型化对象读写或 <see cref="DeserializeSnapshot{T}" /> 时必需。</param>
-    /// <param name="lockManager">可选的锁管理器，用于依赖注入。</param>
+    /// <param name="lockManager">
+    ///     可选的锁管理器，用于依赖注入。传入外部共享锁管理器时，存储操作保留原始规范化键与大小写，
+    ///     以完全兼容按相同键加锁的外部调用方；省略时由内部私有锁管理器自动折叠重复路径分隔符并在 Windows 上归并大小写。
+    /// </param>
     public GodotFileStorage(ISerializer? serializer = null, IAsyncKeyLockManager? lockManager = null)
         : this(serializer, lockManager, ProjectSettings.GlobalizePath)
     {
@@ -91,7 +94,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         // Resolve user:// before awaiting so native path access stays on the caller's Godot thread.
         var logicalPath = ToAbsolutePath(key);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
-        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        var lockKey = ResolveLockKey(logicalPath, path);
+        var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         return new StorageSnapshot(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false));
     }
@@ -112,7 +116,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         cancellationToken.ThrowIfCancellationRequested();
         var logicalPath = ToAbsolutePath(key);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
-        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        var lockKey = ResolveLockKey(logicalPath, path);
+        var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var bytes = snapshot.ToArray();
@@ -129,7 +134,8 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         cancellationToken.ThrowIfCancellationRequested();
         var logicalPath = ToAbsolutePath(key);
         var path = ResolveSnapshotPath(logicalPath, nameof(key));
-        var pathLock = await _lockManager.AcquireLockAsync(logicalPath, cancellationToken).ConfigureAwait(false);
+        var lockKey = ResolveLockKey(logicalPath, path);
+        var pathLock = await _lockManager.AcquireLockAsync(lockKey, cancellationToken).ConfigureAwait(false);
         await using var configuredPathLock = pathLock.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var bytes = snapshot.ToArray();
@@ -151,6 +157,38 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
     {
         // Resolve Godot paths on the caller's thread; managed file I/O can then run after the lock is acquired.
         return path.IsUserPath() ? _globalizePath(path) : path;
+    }
+
+    /// <summary>
+    ///     计算路径锁键：外部注入共享锁管理器时保持原始路径键语义以兼容外部持锁方；
+    ///     使用内部私有锁管理器时折叠 Godot 虚拟路径中的冗余分隔符，并在 Windows 上归并大小写，且不改变底层文件定位路径。
+    /// </summary>
+    private string ResolveLockKey(string logicalPath, string physicalPath)
+    {
+        if (!_ownsLockManager)
+        {
+            return logicalPath;
+        }
+
+        var canonical = logicalPath.IsGodotPath()
+            ? CanonicalizeGodotVirtualLockKey(logicalPath)
+            : Path.GetFullPath(physicalPath);
+        return OperatingSystem.IsWindows()
+            ? canonical.ToUpperInvariant()
+            : canonical;
+    }
+
+    private static string CanonicalizeGodotVirtualLockKey(string godotPath)
+    {
+        var schemeEnd = godotPath.IndexOf("://", StringComparison.Ordinal) + 3;
+        var prefix = godotPath[..schemeEnd];
+        var rest = godotPath[schemeEnd..];
+        while (rest.Contains("//", StringComparison.Ordinal))
+        {
+            rest = rest.Replace("//", "/", StringComparison.Ordinal);
+        }
+
+        return prefix + rest.TrimStart('/');
     }
 
     #region Delete
@@ -181,7 +219,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         var path = ToAbsolutePath(key);
         ThrowIfReadOnly(path);
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
@@ -232,7 +270,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         if (key.Contains("..", StringComparison.Ordinal))
             throw new ArgumentException("Storage key cannot contain '..'", nameof(key));
 
-        // Godot 虚拟路径直接使用 FileAccess 支持
+        // Godot 虚拟路径保留原键交由 Godot 解析，不改写实际定位目标。
         if (key.IsGodotPath())
             return key;
 
@@ -277,7 +315,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
@@ -348,7 +386,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         ObjectDisposedException.ThrowIf(_disposed, this);
         var path = ToAbsolutePath(key);
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {
@@ -582,7 +620,7 @@ public sealed class GodotFileStorage : IStorage, IStorageBackup, IExclusiveSnaps
         ThrowIfReadOnly(path);
         var activeSerializer = RequireSerializer();
         var physicalPath = ResolveFilePath(path);
-        var pathLock = await _lockManager.AcquireLockAsync(path).ConfigureAwait(false);
+        var pathLock = await _lockManager.AcquireLockAsync(ResolveLockKey(path, physicalPath)).ConfigureAwait(false);
 
         await using (pathLock.ConfigureAwait(false))
         {

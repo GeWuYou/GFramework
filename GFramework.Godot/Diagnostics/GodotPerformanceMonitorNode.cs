@@ -41,6 +41,7 @@ public partial class GodotPerformanceMonitorNode : Node
     private string? _sessionLogFilePath;
     private bool _sessionHeaderCaptured;
     private string? _capturedSessionHeader;
+    private int _mainThreadId;
 
     /// <summary>
     ///     初始化 Godot 运行时性能监控节点，并生成默认的进程级会话标识符与启动时间戳。
@@ -211,6 +212,7 @@ public partial class GodotPerformanceMonitorNode : Node
     /// <inheritdoc />
     public override void _Ready()
     {
+        _mainThreadId = System.Environment.CurrentManagedThreadId;
         ProcessMode = ProcessModeEnum.Always;
         AttachAlertSubscription();
         if (_suppressOnFocusLoss && !_applicationFocused)
@@ -403,17 +405,27 @@ public partial class GodotPerformanceMonitorNode : Node
     /// </remarks>
     public void SampleEngineGauges()
     {
-        _monitor.SetGauge("time.process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
-        _monitor.SetGauge("time.physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
-        _monitor.SetGauge("render.draw_calls", Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame));
-        _monitor.SetGauge("render.primitives", Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame));
-        _monitor.SetGauge("render.video_mem_bytes", Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed));
-        _monitor.SetGauge("godot.objects", Performance.GetMonitor(Performance.Monitor.ObjectCount));
-        _monitor.SetGauge("godot.nodes", Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
-        _monitor.SetGauge("godot.resources", Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
-        _monitor.SetGauge("godot.orphan_nodes", Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount));
-        _monitor.SetGauge("memory.static_bytes", Performance.GetMonitor(Performance.Monitor.MemoryStatic));
+        if (IsOnMainThread())
+        {
+            _monitor.SetGauge("time.process_ms", Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000.0);
+            _monitor.SetGauge("time.physics_ms", Performance.GetMonitor(Performance.Monitor.TimePhysicsProcess) * 1000.0);
+            _monitor.SetGauge("render.draw_calls", Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame));
+            _monitor.SetGauge("render.primitives", Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame));
+            _monitor.SetGauge("render.video_mem_bytes", Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed));
+            _monitor.SetGauge("godot.objects", Performance.GetMonitor(Performance.Monitor.ObjectCount));
+            _monitor.SetGauge("godot.nodes", Performance.GetMonitor(Performance.Monitor.ObjectNodeCount));
+            _monitor.SetGauge("godot.resources", Performance.GetMonitor(Performance.Monitor.ObjectResourceCount));
+            _monitor.SetGauge("godot.orphan_nodes", Performance.GetMonitor(Performance.Monitor.ObjectOrphanNodeCount));
+            _monitor.SetGauge("memory.static_bytes", Performance.GetMonitor(Performance.Monitor.MemoryStatic));
+        }
+
         RecordManagedMemoryGauges(_monitor);
+    }
+
+    private bool IsOnMainThread()
+    {
+        var mainId = Volatile.Read(ref _mainThreadId);
+        return mainId == 0 || mainId == System.Environment.CurrentManagedThreadId;
     }
 
     /// <summary>
@@ -473,7 +485,7 @@ public partial class GodotPerformanceMonitorNode : Node
             return;
         }
 
-        if (EmitGodotWarnings)
+        if (EmitGodotWarnings && IsOnMainThread())
         {
             GD.PushWarning(line);
         }

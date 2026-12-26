@@ -33,6 +33,22 @@ internal static class VersionedDocumentStoreLocks
 
     private static string NormalizeLockKey(string key)
     {
-        return key.Trim().Replace('\\', '/');
+        var normalized = key.Trim().Replace('\\', '/');
+        while (normalized.Contains("//", StringComparison.Ordinal))
+        {
+            normalized = normalized.Replace("//", "/", StringComparison.Ordinal);
+        }
+
+        // 保留 Godot 虚拟路径前缀中的双斜杠语义（user://、res://），仅折叠后续冗余分隔符。
+        if (normalized.StartsWith("user:/", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = "user://" + normalized["user:/".Length..];
+        }
+        else if (normalized.StartsWith("res:/", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = "res://" + normalized["res:/".Length..];
+        }
+
+        return OperatingSystem.IsWindows() ? normalized.ToUpperInvariant() : normalized;
     }
 }

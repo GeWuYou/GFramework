@@ -237,12 +237,17 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     }
 
     /// <summary>
-    ///     等待场景树推进一个逻辑帧。
+    ///     等待场景树推进一个逻辑帧；若节点已离树则立即返回。
     /// </summary>
     /// <returns>表示下一帧到达的任务。</returns>
     protected async Task NextFrameAsync()
     {
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!IsInsideTree() || GetTree() is not { } tree)
+        {
+            return;
+        }
+
+        await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
     }
 
     /// <summary>
@@ -318,6 +323,15 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
 
     private void QuitTree(int exitCode)
     {
-        GetTree().Quit(exitCode);
+        if (IsInsideTree() && GetTree() is { } tree)
+        {
+            tree.Quit(exitCode);
+            return;
+        }
+
+        if (Engine.GetMainLoop() is SceneTree mainTree)
+        {
+            mainTree.Quit(exitCode);
+        }
     }
 }

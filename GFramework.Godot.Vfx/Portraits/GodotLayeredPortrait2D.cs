@@ -14,8 +14,16 @@ namespace GFramework.Godot.Vfx.Portraits;
 ///     薄 Godot 4.8 分层立绘渲染适配控件：将纯托管 <see cref="PortraitRigSpec" /> 与 <see cref="LayeredMeshDeformer" />
 ///     驱动至按深度排列的 <see cref="Polygon2D" /> 网格节点，并支持无障碍减少动态、静态底图模式与扫光着色器调制。
 /// </summary>
+/// <remarks>
+///     <para>
+///         <strong>线程与共享材质所有权：</strong>本控件及其内部复用的静态加法混合材质（<see cref="CanvasItemMaterial" />）
+///         仅允许在 Godot 主线程访问。纯加法图层共享同一只读 <see cref="CanvasItemMaterial" /> 实例以减少材质切换开销，
+///         调用方不得修改该共享材质属性或手动销毁它；若原生实例失效，控件会在下一次 <see cref="Configure" /> 时在主线程重建。
+///     </para>
+/// </remarks>
 public partial class GodotLayeredPortrait2D : Control
 {
+    private static CanvasItemMaterial? _sharedAdditiveMaterial;
     private readonly PortraitStageController _controller = new();
     private readonly List<LayerBinding> _layers = [];
     private Node2D? _stage;
@@ -89,16 +97,18 @@ public partial class GodotLayeredPortrait2D : Control
         }
 
         UpdateStageTransform();
-        ApplyPose(useStaticPose: _controller.UseStaticPose);
+        var useStaticPose = _controller.UseStaticPose;
+        ApplyPose(useStaticPose);
+        _controller.MarkPoseApplied(useStaticPose);
     }
 
     /// <summary>
-    ///     按给定时间步长推进循环相位，并刷新全部图层网格顶点、透明度调制与扫光着色器相位。
+    ///     按给定时间步长推进循环相位，并仅在位姿变化时刷新全部图层网格顶点、透明度调制与扫光着色器相位。
     /// </summary>
     /// <param name="deltaSeconds">帧间隔时间（秒）。</param>
     public void Advance(double deltaSeconds)
     {
-        if (_layers.Count == 0 || !_controller.TryAdvance(deltaSeconds, out var useStaticPose))
+        if (_layers.Count == 0 || !_controller.TryAdvanceIfDirty(deltaSeconds, out var useStaticPose))
         {
             return;
         }
@@ -213,13 +223,23 @@ public partial class GodotLayeredPortrait2D : Control
 
         if (materialKind == PortraitStageController.LayerMaterialKind.Additive)
         {
-            polygonNode.Material = new CanvasItemMaterial
+            polygonNode.Material = GetSharedAdditiveMaterial();
+        }
+
+        return null;
+    }
+
+    private static CanvasItemMaterial GetSharedAdditiveMaterial()
+    {
+        if (_sharedAdditiveMaterial is null || !GodotObject.IsInstanceValid(_sharedAdditiveMaterial))
+        {
+            _sharedAdditiveMaterial = new CanvasItemMaterial
             {
                 BlendMode = CanvasItemMaterial.BlendModeEnum.Add,
             };
         }
 
-        return null;
+        return _sharedAdditiveMaterial;
     }
 
     private void UpdateStageTransform()

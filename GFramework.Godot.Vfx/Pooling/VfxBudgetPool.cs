@@ -78,23 +78,41 @@ public sealed class VfxBudgetPool
     }
 
     /// <summary>
+    ///     回收所有到期时间小于等于 <paramref name="nowMsec" /> 的活跃槽位，并将被回收槽位下标写入调用方缓冲区（零堆分配）。
+    /// </summary>
+    /// <param name="nowMsec">当前单调时钟毫秒值。</param>
+    /// <param name="expiredIndices">用于接收本次回收槽位下标的目标切片；若长度不足则只写入前 <c>expiredIndices.Length</c> 个下标（所有到期槽位仍会被回收）。</param>
+    /// <returns>实际写入 <paramref name="expiredIndices" /> 的槽位数量。</returns>
+    public int ExpireAt(ulong nowMsec, Span<int> expiredIndices)
+    {
+        var written = 0;
+        for (var i = 0; i < _slots.Length; i++)
+        {
+            if (_slots[i].Active && _slots[i].ExpiresAtMsec <= nowMsec)
+            {
+                _slots[i] = default;
+                if (written < expiredIndices.Length)
+                {
+                    expiredIndices[written++] = i;
+                }
+            }
+        }
+
+        return written;
+    }
+
+    /// <summary>
     ///     回收所有到期时间小于等于 <paramref name="nowMsec" /> 的活跃槽位。
     /// </summary>
     /// <param name="nowMsec">当前单调时钟毫秒值。</param>
     /// <returns>本次被回收的槽位下标数组。</returns>
     public int[] ExpireAt(ulong nowMsec)
     {
-        var expired = new List<int>();
-        for (var i = 0; i < _slots.Length; i++)
-        {
-            if (_slots[i].Active && _slots[i].ExpiresAtMsec <= nowMsec)
-            {
-                _slots[i] = default;
-                expired.Add(i);
-            }
-        }
-
-        return [.. expired];
+        var buffer = _slots.Length <= 128
+            ? stackalloc int[_slots.Length]
+            : new int[_slots.Length];
+        var count = ExpireAt(nowMsec, buffer);
+        return count == 0 ? [] : buffer[..count].ToArray();
     }
 
     /// <summary>
@@ -143,7 +161,7 @@ public sealed class VfxBudgetPool
             return false;
         }
 
-        _ = ExpireAt(nowMsec);
+        _ = ExpireAt(nowMsec, []);
 
         var clampedDensity = float.IsFinite(density) ? Math.Clamp(density, 0f, 1f) : 0f;
         var hasPolicy = _policies.TryGetValue(request.EffectId, out var policy);

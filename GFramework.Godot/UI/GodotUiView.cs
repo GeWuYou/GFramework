@@ -115,6 +115,12 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
         {
             foreach (var item in EnumerateControls(Control))
             {
+                if (item.MouseFilter == Control.MouseFilterEnum.Ignore &&
+                    item.FocusMode == Control.FocusModeEnum.None)
+                {
+                    continue;
+                }
+
                 if (!_input.ContainsKey(item))
                     _input[item] = (item.MouseFilter, item.FocusMode);
                 item.MouseFilter = Control.MouseFilterEnum.Ignore;
@@ -142,14 +148,23 @@ public sealed class GodotUiView : IUiView, IUiActionTarget, IUiOptionsAwareView
             Control.QueueFree();
         return ValueTask.CompletedTask;
     }
-    /// <summary>Visits native controls without changing their authored processing flags.</summary>
+    /// <summary>Visits native controls in pre-order using an explicit stack without recursive iterator allocations.</summary>
     [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot Control/Node native runtime.")]
     internal static IEnumerable<Control> EnumerateControls(Node node)
     {
-        if (node is Control control)
-            yield return control;
-        foreach (var child in node.GetChildren())
-            foreach (var descendant in EnumerateControls(child))
-                yield return descendant;
+        var stack = new Stack<Node>();
+        stack.Push(node);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current is Control control)
+                yield return control;
+
+            var childCount = current.GetChildCount();
+            for (var i = childCount - 1; i >= 0; i--)
+            {
+                stack.Push(current.GetChild(i));
+            }
+        }
     }
 }

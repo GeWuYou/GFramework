@@ -16,7 +16,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
     private static readonly AcceptanceFlagSpec[] BuiltInSpecs =
     [
         new("--smoke", RequiresValue: false, TriggersIsolation: true),
-        new("--capture", RequiresValue: false, TriggersIsolation: true),
+        new("--capture", RequiresValue: true, TriggersIsolation: true),
         new("--capture-dir", RequiresValue: true, TriggersIsolation: true),
     ];
 
@@ -62,6 +62,7 @@ public sealed class GodotAcceptance : IAcceptanceContext
     {
         var lookup = BuildSpecLookup(specs);
         var errors = new List<string>();
+        var seenFlags = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < _arguments.Length; i++)
         {
             var token = _arguments[i];
@@ -80,6 +81,11 @@ public sealed class GodotAcceptance : IAcceptanceContext
             {
                 errors.Add($"Unknown acceptance flag '{token}'.");
                 continue;
+            }
+
+            if (!seenFlags.Add(token))
+            {
+                errors.Add($"Duplicate acceptance flag '{token}'.");
             }
 
             if (spec.RequiresValue)

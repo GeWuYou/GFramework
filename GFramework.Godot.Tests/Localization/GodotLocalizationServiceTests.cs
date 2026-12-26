@@ -247,9 +247,115 @@ public sealed class GodotLocalizationServiceTests
         });
     }
 
+    /// <summary>
+    ///     验证 <see cref="GodotLocalizationService" /> 构造同步后端语言、在复合模板中执行已注册格式化器并隔离事件订阅方异常。
+    /// </summary>
+    [Test]
+    public void Service_Should_SyncCtorLocaleExecuteFormattersAndIsolateLocaleChangedErrors()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            Entries =
+            {
+                ["l10n.gold"] = "Gold: {0:compact}",
+                ["l10n.flag"] = "Status: {0:if:ON|OFF}",
+                ["l10n.standard"] = "Value: {0:N0}",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
+            backend);
+
+        // 首次翻译查询前懒同步后端语言，确保构造期可在无原生引擎环境下安全装配且首次翻译语言一致。
+        _ = service.Get("l10n.gold", 1500);
+        Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+
+        var secondListenerInvoked = false;
+        service.LocaleChanged += (_, _) => throw new InvalidOperationException("listener boom");
+        service.LocaleChanged += (_, _) => secondListenerInvoked = true;
+
+        Assert.DoesNotThrow(() => service.SetLocale("en"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(secondListenerInvoked, Is.True);
+            Assert.That(service.Get("l10n.gold", 1500), Is.EqualTo("Gold: 1.5K"));
+            Assert.That(service.Get("l10n.flag", true), Is.EqualTo("Status: ON"));
+            Assert.That(service.Get("l10n.flag", false), Is.EqualTo("Status: OFF"));
+            Assert.That(service.Get("l10n.standard", 12345), Is.EqualTo("Value: 12,345"));
+        });
+    }
+
+    /// <summary>
+    ///     验证首次后端语言同步抛出异常时不会错误标记已同步，后端恢复后下一次查询会重试并完成同步。
+    /// </summary>
+    [Test]
+    public void Get_WhenInitialBackendSyncThrows_Should_RetrySynchronizationAfterRecovery()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            ThrowOnNextSetLocale = true,
+            Entries =
+            {
+                ["l10n.greeting"] = "你好",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
+            backend);
+
+        Assert.Throws<InvalidOperationException>(() => service.Get("l10n.greeting"));
+        Assert.That(backend.GetLocale(), Is.EqualTo("en"));
+
+        var text = service.Get("l10n.greeting");
+        Assert.Multiple(() =>
+        {
+            Assert.That(text, Is.EqualTo("你好"));
+            Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+            Assert.That(backend.SetLocaleHistory, Is.EqualTo((string[])["zh_CN"]));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotLocalizationService.TryGet" /> 在首次语言同步失败时遵守不抛异常契约并返回 <see langword="false" />，
+    ///     同时保留未同步状态供后续重试。
+    /// </summary>
+    [Test]
+    public void TryGet_WhenInitialBackendSyncThrows_Should_ReturnFalseAndRetryAfterRecovery()
+    {
+        var backend = new FakeTranslationBackend("en")
+        {
+            ThrowOnNextSetLocale = true,
+            Entries =
+            {
+                ["l10n.greeting"] = "你好",
+            },
+        };
+        var service = new GodotLocalizationService(
+            new GodotLocalizationOptions { DefaultLocale = "zh_CN", LocalizationMap = new LocalizationMap() },
+            backend);
+
+        var firstFound = service.TryGet("l10n.greeting", out var firstText);
+        var secondFound = service.TryGet("l10n.greeting", out var secondText);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(firstFound, Is.False);
+            Assert.That(firstText, Is.Empty);
+            Assert.That(secondFound, Is.True);
+            Assert.That(secondText, Is.EqualTo("你好"));
+            Assert.That(backend.GetLocale(), Is.EqualTo("zh_CN"));
+        });
+    }
+
     private sealed class FakeTranslationBackend(string initialLocale) : IGodotTranslationBackend
     {
         private string _locale = initialLocale;
+
+        public bool ThrowOnNextSetLocale
+        {
+            get;
+            set;
+        }
 
         public Dictionary<string, string> Entries { get; } = new(StringComparer.Ordinal);
 
@@ -259,6 +365,12 @@ public sealed class GodotLocalizationServiceTests
 
         public void SetLocale(string locale)
         {
+            if (ThrowOnNextSetLocale)
+            {
+                ThrowOnNextSetLocale = false;
+                throw new InvalidOperationException("Transient translation backend failure.");
+            }
+
             _locale = locale;
             SetLocaleHistory.Add(locale);
         }

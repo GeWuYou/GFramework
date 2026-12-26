@@ -26,6 +26,7 @@ public sealed class AudioAmbientFader(
     private float _activeTargetGainDb;
     private float _requestedTargetGainDb;
     private float _level;
+    private float _lastAppliedVolumeDb = float.NaN;
 
     /// <summary>
     ///     获取调用方最新请求的环境音轨。
@@ -81,9 +82,11 @@ public sealed class AudioAmbientFader(
                 _sink.StopAmbient();
                 _activeTrack = RequestedTrack;
                 _activeTargetGainDb = _requestedTargetGainDb;
+                _lastAppliedVolumeDb = float.NaN;
                 if (_activeTrack is not null)
                 {
                     _sink.StartAmbient(_activeTrack, _silentDb);
+                    _lastAppliedVolumeDb = _silentDb;
                 }
             }
         }
@@ -95,7 +98,11 @@ public sealed class AudioAmbientFader(
         var volumeDb = _level <= SilenceLevelThreshold || _activeTrack is null
             ? _silentDb
             : AudioGainMath.GainToDb(_level * AudioGainMath.DbToLinear(_activeTargetGainDb), _silentDb);
-        _sink.SetAmbientVolumeDb(volumeDb);
+        if (float.IsNaN(_lastAppliedVolumeDb) || MathF.Abs(volumeDb - _lastAppliedVolumeDb) >= 0.001f)
+        {
+            _sink.SetAmbientVolumeDb(volumeDb);
+            _lastAppliedVolumeDb = volumeDb;
+        }
     }
 
     /// <summary>
@@ -108,7 +115,9 @@ public sealed class AudioAmbientFader(
         _activeTargetGainDb = 0f;
         _requestedTargetGainDb = 0f;
         _level = 0f;
+        _lastAppliedVolumeDb = float.NaN;
         _sink.StopAmbient();
         _sink.SetAmbientVolumeDb(_silentDb);
+        _lastAppliedVolumeDb = _silentDb;
     }
 }

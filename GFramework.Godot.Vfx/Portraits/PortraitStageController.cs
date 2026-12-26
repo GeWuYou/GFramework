@@ -15,13 +15,27 @@ namespace GFramework.Godot.Vfx.Portraits;
 internal sealed class PortraitStageController
 {
     private double _phase;
+    private bool _reducedMotion;
+    private bool _showStaticMaster;
+    private bool _hasAppliedPose;
+    private bool _lastAppliedStatic;
+    private double _lastAppliedPhase = double.NaN;
+    private int _lastAppliedSpecSignature;
 
     /// <summary>
     ///     获取或设置是否启用无障碍减少动态模式（启用时锁定在静态默认位姿并隐藏闭眼层）。
     /// </summary>
     public bool ReducedMotion
     {
-        get; set;
+        get => _reducedMotion;
+        set
+        {
+            if (_reducedMotion != value)
+            {
+                _reducedMotion = value;
+                _hasAppliedPose = false;
+            }
+        }
     }
 
     /// <summary>
@@ -29,7 +43,15 @@ internal sealed class PortraitStageController
     /// </summary>
     public bool ShowStaticMaster
     {
-        get; set;
+        get => _showStaticMaster;
+        set
+        {
+            if (_showStaticMaster != value)
+            {
+                _showStaticMaster = value;
+                _hasAppliedPose = false;
+            }
+        }
     }
 
     /// <summary>
@@ -61,6 +83,7 @@ internal sealed class PortraitStageController
 
             var wrapped = value - Math.Floor(value);
             _phase = wrapped >= 1.0d ? 0.0d : wrapped;
+            _hasAppliedPose = false;
         }
     }
 
@@ -114,6 +137,7 @@ internal sealed class PortraitStageController
         ArgumentNullException.ThrowIfNull(spec);
         Rig = spec;
         _phase = 0.0d;
+        _hasAppliedPose = false;
     }
 
     /// <summary>
@@ -122,6 +146,72 @@ internal sealed class PortraitStageController
     public void Clear()
     {
         Rig = null;
+        _hasAppliedPose = false;
+    }
+
+    /// <summary>
+    ///     记录当前骨架的最近一次已渲染位姿状态，供 <see cref="TryAdvanceIfDirty" /> 跳过静止/暂停帧的冗余网格上传。
+    /// </summary>
+    /// <param name="useStaticPose">最近一次应用时是否使用静态默认位姿。</param>
+    public void MarkPoseApplied(bool useStaticPose)
+    {
+        _hasAppliedPose = true;
+        _lastAppliedStatic = useStaticPose;
+        _lastAppliedPhase = _phase;
+        _lastAppliedSpecSignature = ComputeSpecSignature(Rig);
+    }
+
+    /// <summary>
+    ///     推进循环相位并仅在位姿或可变图层渲染规范相对上次渲染状态发生变化时返回 <see langword="true" />，
+    ///     避免静止模式或暂停状态下每帧重复计算形变与跨互操作写入 <c>Polygon2D.Polygon</c>。
+    /// </summary>
+    /// <param name="deltaSeconds">帧间隔时间（秒）。</param>
+    /// <param name="useStaticPose">输出当前帧是否应渲染静态默认位姿。</param>
+    /// <returns>需要重新提交顶点/透明度/扫光参数时返回 <see langword="true" />；位姿与规范未变时返回 <see langword="false" />。</returns>
+    public bool TryAdvanceIfDirty(double deltaSeconds, out bool useStaticPose)
+    {
+        if (!TryAdvance(deltaSeconds, out useStaticPose))
+        {
+            return false;
+        }
+
+        var currentSignature = ComputeSpecSignature(Rig);
+        if (_hasAppliedPose &&
+            _lastAppliedStatic == useStaticPose &&
+            _lastAppliedSpecSignature == currentSignature &&
+            (useStaticPose || Math.Abs(_phase - _lastAppliedPhase) <= 1e-12d))
+        {
+            return false;
+        }
+
+        MarkPoseApplied(useStaticPose);
+        return true;
+    }
+
+    private static int ComputeSpecSignature(PortraitRigSpec? rig)
+    {
+        if (rig is null)
+        {
+            return 0;
+        }
+
+        var hash = new HashCode();
+        hash.Add(rig.CanvasWidth);
+        hash.Add(rig.CanvasHeight);
+        hash.Add(rig.LoopDurationSeconds);
+        var layers = rig.Layers;
+        hash.Add(layers.Count);
+        for (var i = 0; i < layers.Count; i++)
+        {
+            var layer = layers[i];
+            hash.Add(layer.Kind);
+            hash.Add(layer.Opacity);
+            hash.Add(layer.Blink);
+            hash.Add(layer.Pulse);
+            hash.Add(layer.Glint);
+        }
+
+        return hash.ToHashCode();
     }
 
     /// <summary>

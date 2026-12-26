@@ -10,11 +10,13 @@ namespace GFramework.Godot.UI;
 ///     基于纯 <see cref="Control" /> 的可主题化确认对话框，避免原生 <see cref="ConfirmationDialog" /> 弹出子窗口破坏全屏样式与聚焦。
 /// </summary>
 [ExcludeFromCodeCoverage(Justification = "Requires live Godot Control and SceneTree runtime.")]
-public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
+public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGodotUiInitialFocus
 {
     private readonly ConfirmDialogArgs _args;
     private readonly UiDialogContext<bool> _context;
     private readonly GodotConfirmDialogOptions _options;
+    private PanelContainer? _panel;
+    private Label? _messageLabel;
     private Button? _confirmButton;
     private Button? _cancelButton;
     private bool _completed;
@@ -41,10 +43,23 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
     }
 
     /// <inheritdoc />
+    public Control? GetInitialFocusControl() => _args.IsDestructive ? _cancelButton : _confirmButton;
+
+    /// <inheritdoc />
     public override void _Ready()
     {
-        var initialFocus = _args.IsDestructive ? _cancelButton : _confirmButton;
-        initialFocus?.GrabFocus();
+        UpdateResponsiveWidth();
+        GetInitialFocusControl()?.GrabFocus();
+    }
+
+    /// <inheritdoc />
+    public override void _Notification(int what)
+    {
+        base._Notification(what);
+        if (what == NotificationResized)
+        {
+            UpdateResponsiveWidth();
+        }
     }
 
     /// <inheritdoc />
@@ -67,7 +82,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
 
     private void BuildVisualTree()
     {
-        var minWidth = MathF.Max(260f, _options.MinWidth);
+        var (minWidth, wrapWidth) = ComputeDialogWidths(availableViewportWidth: 0f);
         var panel = new PanelContainer
         {
             Name = "ConfirmDialogPanel",
@@ -75,6 +90,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
             MouseFilter = MouseFilterEnum.Stop,
         };
         panel.AddThemeStyleboxOverride("panel", _options.PanelStyle ?? CreateDefaultPanelStyle());
+        _panel = panel;
         AddChild(panel);
 
         var root = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -82,13 +98,45 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
         panel.AddChild(root);
 
         var titleLabel = CreateTitleLabel();
-        var messageLabel = CreateMessageLabel(MathF.Max(minWidth, _options.MaxWidth) - 40f);
+        var messageLabel = CreateMessageLabel(wrapWidth);
+        _messageLabel = messageLabel;
         var buttonsRow = BuildButtonsRow(out _cancelButton, out _confirmButton);
 
         root.AddChild(titleLabel);
         root.AddChild(messageLabel);
         root.AddChild(buttonsRow);
         _options.CustomizeControls?.Invoke(panel, titleLabel, messageLabel, _confirmButton, _cancelButton);
+    }
+
+    private void UpdateResponsiveWidth()
+    {
+        if (!IsInsideTree() || _panel is null || !GodotObject.IsInstanceValid(_panel))
+        {
+            return;
+        }
+
+        var viewportWidth = GetViewportRect().Size.X;
+        var (minWidth, wrapWidth) = ComputeDialogWidths(viewportWidth);
+        _panel.CustomMinimumSize = new Vector2(minWidth, _panel.CustomMinimumSize.Y);
+        if (_messageLabel is not null && GodotObject.IsInstanceValid(_messageLabel))
+        {
+            _messageLabel.CustomMinimumSize = new Vector2(wrapWidth, _messageLabel.CustomMinimumSize.Y);
+        }
+    }
+
+    private (float MinWidth, float WrapWidth) ComputeDialogWidths(float availableViewportWidth)
+    {
+        var configuredMin = MathF.Max(260f, _options.MinWidth);
+        var configuredMax = MathF.Max(configuredMin, _options.MaxWidth);
+        if (availableViewportWidth > 80f)
+        {
+            var maxAllowed = MathF.Max(220f, availableViewportWidth - 40f);
+            configuredMax = MathF.Min(configuredMax, maxAllowed);
+            configuredMin = MathF.Min(configuredMin, configuredMax);
+        }
+
+        var wrapWidth = MathF.Max(180f, configuredMax - 40f);
+        return (configuredMin, wrapWidth);
     }
 
     private Label CreateTitleLabel()
@@ -159,8 +207,24 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget
             button.ThemeTypeVariation = themeVariation;
         }
 
-        button.Pressed += () => _ = CompleteAsync(accepted, CancellationToken.None);
+        button.Pressed += () => _ = CompleteFromButtonAsync(accepted);
         return button;
+    }
+
+    private async Task CompleteFromButtonAsync(bool accepted)
+    {
+        try
+        {
+            await CompleteAsync(accepted, CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // 对话框关闭取消属于预期控制流。
+        }
+        catch (Exception ex)
+        {
+            GD.PushError($"[GodotConfirmDialog] Dialog completion failed: {ex}");
+        }
     }
 
     private async Task CompleteAsync(bool accepted, CancellationToken cancellationToken)
