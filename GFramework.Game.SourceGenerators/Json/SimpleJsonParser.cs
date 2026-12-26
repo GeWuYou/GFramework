@@ -98,8 +98,8 @@ internal static class SimpleJsonParser
 
             return Current switch
             {
-                '{' => ParseObject(depth + 1),
-                '[' => ParseArray(depth + 1),
+                '{' => ParseContainerObject(depth),
+                '[' => ParseContainerArray(depth),
                 '"' => ParseStringElement(),
                 't' => ParseLiteral("true", SimpleJsonValueKind.True),
                 'f' => ParseLiteral("false", SimpleJsonValueKind.False),
@@ -108,6 +108,28 @@ internal static class SimpleJsonParser
                 _ => throw CreateException(
                     FormattableString.Invariant($"Unexpected character '{Current}' while reading JSON value.")),
             };
+        }
+
+        private SimpleJsonElement ParseContainerObject(int depth)
+        {
+            if (depth >= MaxDepth)
+            {
+                throw CreateException(
+                    FormattableString.Invariant($"Maximum JSON nesting depth of {MaxDepth} exceeded."));
+            }
+
+            return ParseObject(depth + 1);
+        }
+
+        private SimpleJsonElement ParseContainerArray(int depth)
+        {
+            if (depth >= MaxDepth)
+            {
+                throw CreateException(
+                    FormattableString.Invariant($"Maximum JSON nesting depth of {MaxDepth} exceeded."));
+            }
+
+            return ParseArray(depth + 1);
         }
 
         /// <summary>

@@ -96,8 +96,8 @@ public static class ExtensionsDemo
 `ToCompactString()` 与 `ToDisplayString()` 会对数值进行舍入和单位缩写，仅适用于界面展示。领域计算与持久化存档应始终保存原始精确数值。
 :::
 
-::: warning `WithFallbackAsync` 会捕获所有异常
-`Task<T>.WithFallbackAsync(Func<Exception, T>)` 会捕获包括 `OperationCanceledException` 在内的全部异常。若希望保留协作式取消传播，请在回退回调中检查 `ex is OperationCanceledException` 并重新抛出，或改用更细粒度的取消处理。
+::: tip `WithFallbackAsync` 会保留取消传播
+`Task<T>.WithFallbackAsync(Func<Exception, T>)` 会直接向上传播 `OperationCanceledException`，不会将其吞入回退函数。若还需要在等待期间响应外部取消令牌，请使用 `WithFallbackAsync(Func<Exception, T>, CancellationToken)` 重载。
 :::
 
 ::: tip 零分配网格邻域查询

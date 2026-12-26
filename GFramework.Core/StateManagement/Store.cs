@@ -92,6 +92,8 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     ///     当前批处理中是否有待发送的最终状态通知。
     /// </summary>
     private bool _hasPendingBatchNotification;
+    private readonly Queue<(Action<TState>[] Listeners, TState State)> _pendingNotifications = new();
+    private bool _isDrainingNotifications;
 
     /// <summary>
     ///     当前历史游标位置。
@@ -223,9 +225,6 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     {
         ArgumentNullException.ThrowIfNull(action);
 
-        Action<TState>[] listenersSnapshot = [];
-        TState notificationState = default!;
-        var hasNotification = false;
         var enteredDispatchScope = false;
 
         lock (_dispatchGate)
@@ -244,7 +243,14 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
                 // 不占用状态锁，让读取、订阅和注册操作只在需要访问共享状态时短暂阻塞。
                 ExecuteDispatchPipeline(context, middlewaresSnapshot, reducersSnapshot, stateComparerSnapshot);
 
-                hasNotification = TryCommitDispatchResult(context, out listenersSnapshot, out notificationState);
+                var hasNotification = TryCommitDispatchResult(context, out var listenersSnapshot, out var notificationState);
+                if (hasNotification && listenersSnapshot.Length > 0)
+                {
+                    lock (_lock)
+                    {
+                        _pendingNotifications.Enqueue((listenersSnapshot, notificationState));
+                    }
+                }
             }
             finally
             {
@@ -255,12 +261,7 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
             }
         }
 
-        if (!hasNotification)
-        {
-            return;
-        }
-
-        NotifyListeners(listenersSnapshot, notificationState);
+        DrainPendingNotifications();
     }
 
     /// <summary>
@@ -325,9 +326,6 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
 
         lock (_dispatchGate)
         {
-            Action<TState>[] listenersSnapshot = [];
-            TState notificationState = default!;
-
             lock (_lock)
             {
                 if (_batchDepth == 0)
@@ -346,15 +344,58 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
             {
                 lock (_lock)
                 {
-                    listenersSnapshot = CompleteBatchLocked(out notificationState);
+                    var listenersSnapshot = CompleteBatchLocked(out var notificationState);
+                    if (listenersSnapshot.Length > 0)
+                    {
+                        _pendingNotifications.Enqueue((listenersSnapshot, notificationState));
+                    }
                 }
             }
+        }
 
-            // 在释放 _dispatchGate 之前完成本批次通知，防止并发线程的后续 Dispatch 抢先通知更新状态导致监听器乱序。
-            if (listenersSnapshot.Length > 0)
+        // 在释放 _dispatchGate 之后按提交顺序排空通知，既避免监听器等待其他线程 Dispatch 时死锁，又保证跨线程通知单调有序。
+        DrainPendingNotifications();
+    }
+
+    private void DrainPendingNotifications()
+    {
+        lock (_lock)
+        {
+            if (_isDrainingNotifications)
             {
-                NotifyListeners(listenersSnapshot, notificationState);
+                return;
             }
+
+            _isDrainingNotifications = true;
+        }
+
+        try
+        {
+            while (true)
+            {
+                (Action<TState>[] Listeners, TState State) next;
+                lock (_lock)
+                {
+                    if (_pendingNotifications.Count == 0)
+                    {
+                        _isDrainingNotifications = false;
+                        return;
+                    }
+
+                    next = _pendingNotifications.Dequeue();
+                }
+
+                NotifyListeners(next.Listeners, next.State);
+            }
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                _isDrainingNotifications = false;
+            }
+
+            throw;
         }
     }
 

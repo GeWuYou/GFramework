@@ -534,10 +534,10 @@ public class PauseStackManagerTests
 
         Assert.That(pauseNotificationStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
 
-        // 在 Push 的暂停通知仍在执行期间并发清空唯一暂停；恢复通知必须串行排在暂停通知之后，
-        // 不能抢先到达并在随后被旧的暂停通知覆盖。
+        // 在 Push 的暂停通知仍在执行期间并发清空唯一暂停；单派发者队列允许 ClearGroup 立即返回，
+        // 并由当前活动派发者在暂停通知结束后顺序补发恢复通知，避免持锁回调或乱序覆盖。
         var clearTask = Task.Run(() => _manager.ClearGroup(PauseGroup.Global));
-        Assert.That(clearTask.Wait(TimeSpan.FromMilliseconds(100)), Is.False);
+        Assert.That(clearTask.Wait(TimeSpan.FromSeconds(2)), Is.True);
 
         releasePauseNotification.Set();
         Assert.That(Task.WaitAll([pushTask, clearTask], TimeSpan.FromSeconds(5)), Is.True);
@@ -565,7 +565,7 @@ public class PauseStackManagerTests
         Assert.That(resumeNotificationStarted.Wait(TimeSpan.FromSeconds(2)), Is.True);
 
         var repushTask = Task.Run(() => _manager.Push("ConcurrentRepush", PauseGroup.Global));
-        Assert.That(repushTask.Wait(TimeSpan.FromMilliseconds(100)), Is.False);
+        Assert.That(repushTask.Wait(TimeSpan.FromSeconds(2)), Is.True);
 
         releaseResumeNotification.Set();
         Assert.That(Task.WaitAll([popTask, repushTask], TimeSpan.FromSeconds(5)), Is.True);
@@ -609,10 +609,40 @@ public class PauseStackManagerTests
         });
     }
 
+    /// <summary>
+    ///     测试当处理器在收到某分组通知时同步等待另一线程操作另一暂停组，不会因为持锁回调而发生跨组死锁。
+    /// </summary>
+    [Test]
+    public void NotifyHandlers_HandlerWaitingForOtherThreadCrossGroupPush_ShouldNotDeadlock()
+    {
+        var observed = new List<(PauseGroup Group, bool IsPaused)>();
+        var handler = new CallbackPauseHandler(priority: 1, (group, isPaused) =>
+        {
+            observed.Add((group, isPaused));
+            if (group == PauseGroup.Global && isPaused)
+            {
+                var crossGroupTask = Task.Run(() => _manager.Push("AudioPause", PauseGroup.Audio));
+                Assert.That(crossGroupTask.Wait(TimeSpan.FromSeconds(2)), Is.True);
+            }
+        });
+
+        _manager.RegisterHandler(handler);
+        _manager.Push("GlobalPause", PauseGroup.Global);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_manager.IsPaused(PauseGroup.Global), Is.True);
+            Assert.That(_manager.IsPaused(PauseGroup.Audio), Is.True);
+            Assert.That(observed, Is.EqualTo([(PauseGroup.Global, true), (PauseGroup.Audio, true)]));
+        });
+    }
+
     private sealed class CallbackPauseHandler(int priority, Action<PauseGroup, bool> callback) : IPauseHandler
     {
+        /// <inheritdoc />
         public int Priority => priority;
 
+        /// <inheritdoc />
         public void OnPauseStateChanged(PauseGroup group, bool isPaused) => callback(group, isPaused);
     }
 

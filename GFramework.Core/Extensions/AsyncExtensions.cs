@@ -58,20 +58,22 @@ public static class AsyncExtensions
 
         try
         {
-            // 使用 WaitAsync 兜底：即使目标任务忽略取消令牌，也能在超时或外部取消时按时返回。
-            return await task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            // 使用 WaitAsync(linkedCts.Token) 兜底：既在非协作任务忽略令牌时按 linkedCts.CancelAfter 准时超时，
+            // 又能让上游任务自身抛出的 TimeoutException 原样传播而不被误判为本层等待超时，且不阻塞等待取消回调。
+            return await task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         }
-        catch (TimeoutException ex)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await linkedCts.CancelAsync().ConfigureAwait(false);
             ObserveFaultedTask(task);
-            throw CreateTimeoutException(timeout, ex);
+            throw ex is TaskCanceledException
+                ? new TaskCanceledException(ex.Message, ex, cancellationToken)
+                : new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested
                                                   && linkedCts.IsCancellationRequested)
         {
             // linkedCts 触发但外部未取消 → 超时
+            ObserveFaultedTask(task);
             throw CreateTimeoutException(timeout, ex);
         }
     }
@@ -113,18 +115,19 @@ public static class AsyncExtensions
 
         try
         {
-            await task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
+            await task.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         }
-        catch (TimeoutException ex)
+        catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await linkedCts.CancelAsync().ConfigureAwait(false);
             ObserveFaultedTask(task);
-            throw CreateTimeoutException(timeout, ex);
+            throw ex is TaskCanceledException
+                ? new TaskCanceledException(ex.Message, ex, cancellationToken)
+                : new OperationCanceledException(ex.Message, ex, cancellationToken);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested
                                                   && linkedCts.IsCancellationRequested)
         {
+            ObserveFaultedTask(task);
             throw CreateTimeoutException(timeout, ex);
         }
     }
@@ -166,7 +169,8 @@ public static class AsyncExtensions
 
     /// <summary>
     ///     为任务添加带取消感知的失败回退机制。
-    ///     当任务本身被取消或 <paramref name="cancellationToken" /> 已请求取消时，不会执行回退函数，而是传播取消异常。
+    ///     当任务本身被取消或等待期间 <paramref name="cancellationToken" /> 被取消时传播 <see cref="OperationCanceledException" />；
+    ///     若传入任务在调用时已处于失败完成状态且 <paramref name="cancellationToken" /> 已取消，则跳过回退并保留原任务异常。
     /// </summary>
     /// <typeparam name="T">任务结果类型</typeparam>
     /// <param name="task">要执行的任务</param>
@@ -174,7 +178,7 @@ public static class AsyncExtensions
     /// <param name="cancellationToken">外部取消令牌</param>
     /// <returns>任务结果或回退值</returns>
     /// <exception cref="ArgumentNullException">当 task 或 fallback 为 null 时抛出</exception>
-    /// <exception cref="OperationCanceledException">当任务或外部取消令牌触发取消时抛出</exception>
+    /// <exception cref="OperationCanceledException">当任务或等待期间外部取消令牌触发取消时抛出</exception>
     public static async Task<T> WithFallbackAsync<T>(
         this Task<T> task,
         Func<Exception, T> fallback,

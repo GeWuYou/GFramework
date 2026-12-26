@@ -37,21 +37,29 @@ services.AddRuntimePerformanceMonitor(options =>
 services.AddDiagnosticBundleWriter();
 ```
 
-To record crashes and abnormal exits across sessions, initialize `DiagnosticSessionJournal` at startup:
+To record crashes and abnormal exits across sessions, keep `DiagnosticSessionJournal` alive for the full application lifetime and update it from your exception and shutdown handlers:
 
 ```csharp
-using var journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
-var previousUnclean = journal.StartSession(appVersion);
+// Keep _journal alive on your application/host root until the process exits:
+_journal = new DiagnosticSessionJournal(diagnosticsRootPath, maxRetainedSessions: 5);
+var previousUnclean = _journal.StartSession(appVersion);
 if (previousUnclean is not null)
 {
     // The previous run exited abnormally; prompt the player to export a diagnostic bundle or archive it automatically.
 }
 
-// Write a sanitized crash report thread-safely on unhandled exceptions (never throws):
-journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
+// In your unhandled exception handler (thread-safe, never throws):
+void OnUnhandledException(Exception exception)
+{
+    _journal.WriteCrashReport(exception, contextSummary: "scene=gameplay");
+}
 
-// Mark clean exit before shutdown (Dispose releases the active session lock):
-journal.MarkCleanShutdown();
+// In your clean shutdown handler (Dispose releases the active session lock):
+void OnApplicationExiting()
+{
+    _journal.MarkCleanShutdown();
+    _journal.Dispose();
+}
 ```
 
 Record frame deltas and optional scopes inside the main loop:

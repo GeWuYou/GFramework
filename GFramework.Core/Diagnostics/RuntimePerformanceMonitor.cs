@@ -82,6 +82,9 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private readonly Dictionary<string, int> _gaugeIndex = new(StringComparer.Ordinal);
     private readonly Queue<PerformanceAlert> _alertHistory;
     private readonly List<WeakReference<ThreadScopeStack>> _registeredThreadStacks = [];
+    // 仅在线程栈存在未释放活动帧（Depth > 0）时短暂强引用该栈，防止工作线程退出后在跨线程 Dispose 前被 GC 回收；
+    // 栈排空归零后即移出集合，保留已退出空闲线程栈可被 GC 回收的能力。
+    private readonly HashSet<ThreadScopeStack> _activeThreadStacks = [];
 
     private ScopeSlot[] _scopeSlots = new ScopeSlot[InitialSlotCapacity];
     private int _scopeCount;
@@ -304,10 +307,12 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             RegisterThreadStack(stack);
         }
 
+        var becameActive = false;
         lock (stack.Sync)
         {
             if (stack.Depth < stack.Frames.Length)
             {
+                becameActive = stack.Depth == 0;
                 stack.Frames[stack.Depth++] = new ScopeStackFrame
                 {
                     Monitor = this,
@@ -318,7 +323,23 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             }
             else
             {
-                stack.OverflowDepth++;
+                // 栈满时淘汰最旧帧以腾出栈顶空间，防止重复遗弃内层作用域导致当前线程永久停留在溢出分支。
+                Array.Copy(stack.Frames, 1, stack.Frames, 0, stack.Frames.Length - 1);
+                stack.Frames[^1] = new ScopeStackFrame
+                {
+                    Monitor = this,
+                    ScopeName = scopeName,
+                    StartTimestamp = startTimestamp,
+                    ChildTicks = 0L,
+                };
+            }
+        }
+
+        if (becameActive)
+        {
+            lock (_sync)
+            {
+                _activeThreadStacks.Add(stack);
             }
         }
     }
@@ -453,8 +474,22 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
                 stack.Frames[matchIndex - 1].ChildTicks += elapsed;
             }
 
+            var becameEmpty = stack.Depth == 0 && stack.OverflowDepth == 0;
             exclusive = Math.Max(0L, elapsed - childTicks);
+            if (becameEmpty)
+            {
+                ReleaseActiveThreadStack(stack);
+            }
+
             return true;
+        }
+    }
+
+    private void ReleaseActiveThreadStack(ThreadScopeStack stack)
+    {
+        lock (_sync)
+        {
+            _activeThreadStacks.Remove(stack);
         }
     }
 
