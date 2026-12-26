@@ -170,6 +170,7 @@ public sealed class RuntimePerformanceMonitorHardeningTests
     ///     验证短生命周期工作线程退出后，其线程作用域栈仅被弱引用持有并在快照阶段被清理，避免长期运行累积泄漏。
     /// </summary>
     [Test]
+    [NonParallelizable]
     public void RegisteredThreadStacks_WhenWorkerThreadsExit_ShouldBeWeaklyHeldAndPrunedOnSnapshot()
     {
         var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions

@@ -35,6 +35,9 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     private readonly ILogger _logger = logger ?? NullLogger<PauseStackManager>.Instance;
     private readonly Dictionary<PauseGroup, List<PauseEntry>> _pauseStacks = [];
     private readonly Dictionary<PauseGroup, bool> _notifiedPausedStates = [];
+    // 仅在 _notifyGate 保护下读写，用于拦截同线程重入通知（例如处理器回调内调用 ClearGroup/Push/Pop），
+    // 将重入引发的状态变更留给最外层通知循环按序收敛，避免后续处理器收到已过期的旧状态。
+    private readonly HashSet<PauseGroup> _activeNotifyingGroups = [];
     private readonly Dictionary<Guid, PauseEntry> _tokenMap = [];
     private volatile bool _disposed;
 
@@ -595,36 +598,48 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
         // 通过专用通知门闩串行派发且不持有 _lock，既避免死锁，又防止并发 Push/Pop 产生乱序通知导致处理器停留在错误状态。
         lock (_notifyGate)
         {
-            while (true)
+            if (!_activeNotifyingGroups.Add(group))
             {
-                bool targetIsPaused;
-                IPauseHandler[] handlersSnapshot;
-                lock (_lock)
+                return;
+            }
+
+            try
+            {
+                while (true)
                 {
-                    if (_disposed)
+                    bool targetIsPaused;
+                    IPauseHandler[] handlersSnapshot;
+                    lock (_lock)
                     {
-                        return;
+                        if (_disposed)
+                        {
+                            return;
+                        }
+
+                        targetIsPaused = IsPausedInternal(group);
+                        var lastNotified = _notifiedPausedStates.TryGetValue(group, out var notified) && notified;
+                        if (targetIsPaused == lastNotified)
+                        {
+                            return;
+                        }
+
+                        _notifiedPausedStates[group] = targetIsPaused;
+                        handlersSnapshot = _handlersSnapshot;
                     }
 
-                    targetIsPaused = IsPausedInternal(group);
-                    var lastNotified = _notifiedPausedStates.TryGetValue(group, out var notified) && notified;
-                    if (targetIsPaused == lastNotified)
+                    if (_logger.IsEnabled(LogLevel.Debug))
                     {
-                        return;
+                        _logger.LogDebug("Notifying handlers: Group={Group}, IsPaused={IsPaused}", group, targetIsPaused);
                     }
 
-                    _notifiedPausedStates[group] = targetIsPaused;
-                    handlersSnapshot = _handlersSnapshot;
+                    // 在 _lock 外遍历快照并通知处理器与事件订阅者
+                    NotifyHandlersSnapshot(group, targetIsPaused, handlersSnapshot, isDestroying: false);
+                    RaisePauseStateChanged(group, targetIsPaused);
                 }
-
-                if (_logger.IsEnabled(LogLevel.Debug))
-                {
-                    _logger.LogDebug("Notifying handlers: Group={Group}, IsPaused={IsPaused}", group, targetIsPaused);
-                }
-
-                // 在 _lock 外遍历快照并通知处理器与事件订阅者
-                NotifyHandlersSnapshot(group, targetIsPaused, handlersSnapshot, isDestroying: false);
-                RaisePauseStateChanged(group, targetIsPaused);
+            }
+            finally
+            {
+                _activeNotifyingGroups.Remove(group);
             }
         }
     }

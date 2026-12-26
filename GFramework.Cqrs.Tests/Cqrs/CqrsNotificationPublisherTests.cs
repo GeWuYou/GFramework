@@ -119,10 +119,11 @@ internal sealed class CqrsNotificationPublisherTests
     }
 
     /// <summary>
-    ///     验证 dispatcher 在首次发布时解析通知发布器后，会复用同一实例并停止继续查询容器。
+    ///     验证缺少 <see cref="CqrsLifetimeRegistry" /> 生命周期元数据时（直接通过 <see cref="CqrsRuntimeFactory.CreateRuntime(IServiceProvider, INotificationPublisher?)" /> 构造），
+    ///     dispatcher 不会盲目缓存未知生命周期的通知发布器，而是每次发布按容器解析，防止错误复用 Transient 实例。
     /// </summary>
     [Test]
-    public async Task PublishAsync_Should_Cache_Resolved_NotificationPublisher_After_First_Publish()
+    public async Task PublishAsync_Should_Not_Cache_NotificationPublisher_When_LifetimeRegistry_Is_Missing()
     {
         var firstPublisher = new TrackingNotificationPublisher();
         var secondPublisher = new TrackingNotificationPublisher();
@@ -140,8 +141,8 @@ internal sealed class CqrsNotificationPublisherTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(firstPublisher.PublishCallCount, Is.EqualTo(2));
-            Assert.That(secondPublisher.PublishCallCount, Is.Zero);
+            Assert.That(firstPublisher.PublishCallCount, Is.EqualTo(1));
+            Assert.That(secondPublisher.PublishCallCount, Is.EqualTo(1));
         });
     }
 

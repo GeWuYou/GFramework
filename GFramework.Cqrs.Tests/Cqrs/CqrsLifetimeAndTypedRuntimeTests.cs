@@ -617,6 +617,36 @@ public sealed class CqrsLifetimeAndTypedRuntimeTests
         });
     }
 
+    /// <summary>
+    ///     Verifies <see cref="CqrsRuntimeFactory.CreateRuntime(IServiceProvider)" /> without <c>AddCqrsRuntime</c>
+    ///     (where no <see cref="CqrsLifetimeRegistry" /> is registered) does not cache a Transient
+    ///     <see cref="INotificationPublisher" /> across publishes.
+    /// </summary>
+    [Test]
+    public async Task NotificationPublisher_WithoutLifetimeRegistry_ResolvesTransientFreshPerPublish()
+    {
+        var instances = 0;
+        var observedIds = new List<int>();
+        var services = new ServiceCollection();
+        services.AddSingleton<INotificationHandler<CachedNotification>>(_ => new CachedNotificationHandler([]));
+        services.AddTransient<INotificationPublisher>(_ =>
+            new CountingNotificationPublisher(Interlocked.Increment(ref instances), observedIds));
+
+        var provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            var runtime = CqrsRuntimeFactory.CreateRuntime(provider);
+            await runtime.PublishAsync(new CachedNotification("d1")).ConfigureAwait(false);
+            await runtime.PublishAsync(new CachedNotification("d2")).ConfigureAwait(false);
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(instances, Is.EqualTo(2));
+            Assert.That(observedIds, Is.EqualTo([1, 2]));
+        });
+    }
+
     private static async Task<int> PublishTwiceWithLifetimeAsync(
         ServiceLifetime publisherLifetime,
         List<int>? observedIds)

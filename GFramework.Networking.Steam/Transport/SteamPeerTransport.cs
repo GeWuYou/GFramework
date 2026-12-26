@@ -845,7 +845,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _activeDrainEnforceBudget = false;
         try
         {
-            _backend.ReceiveMessages(connection, _receivePayloadCallback);
+            _backend.ReceiveAllPendingMessages(connection, _receivePayloadCallback);
         }
         finally
         {

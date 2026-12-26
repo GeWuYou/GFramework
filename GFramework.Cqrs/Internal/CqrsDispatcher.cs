@@ -583,8 +583,9 @@ internal sealed partial class CqrsDispatcher(
 
     /// <summary>
     ///     判断当前容器中的 <see cref="INotificationPublisher" /> 注册是否允许在 dispatcher 生命周期内缓存。
-    ///     仅显式传入实例、未注册策略（内置默认发布器）或全部为 <see cref="ServiceLifetime.Singleton" /> 时允许缓存；
-    ///     Transient 与 Scoped 发布器必须每次按当前 DI 生命周期重新解析。
+    ///     仅显式传入实例，或 <see cref="CqrsLifetimeRegistry" /> 明确确认未注册策略（内置默认发布器）或全部为
+    ///     <see cref="ServiceLifetime.Singleton" /> 时允许缓存；缺少生命周期元数据时（例如直接经由
+    ///     <see cref="CqrsRuntimeFactory.CreateRuntime(IServiceProvider, INotificationPublisher?)" /> 构造）默认按次解析，防止错误复用 Transient 发布器。
     /// </summary>
     /// <returns>允许缓存返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
     private bool CanCacheNotificationPublisher()
@@ -594,7 +595,7 @@ internal sealed partial class CqrsDispatcher(
             return true;
         }
 
-        return _lifetimeRegistry is null ||
+        return _lifetimeRegistry is not null &&
                _lifetimeRegistry.CanCacheEnumerableService(
                    typeof(INotificationPublisher),
                    openGenericServiceType: null,
@@ -617,17 +618,16 @@ internal sealed partial class CqrsDispatcher(
             return _notificationPublisher;
         }
 
-        var canCache = CanCacheNotificationPublisher();
-        if (canCache)
+        // 仅当发布器已被确认为 Singleton，或容器未注册任何发布器而回退到内置默认发布器时才会写入缓存；
+        // 因此命中缓存即可安全复用，无需再次探测容器。
+        var cachedPublisher = Volatile.Read(ref _resolvedNotificationPublisher);
+        if (cachedPublisher is not null)
         {
-            var cachedPublisher = Volatile.Read(ref _resolvedNotificationPublisher);
-            if (cachedPublisher is not null)
-            {
-                return cachedPublisher;
-            }
+            return cachedPublisher;
         }
 
         var registeredPublishers = ResolveServices(EnumerableNotificationPublisherType);
+        var isFallbackDefault = registeredPublishers.Count == 0;
         var resolvedNotificationPublisher = registeredPublishers.Count switch
         {
             0 => new SequentialNotificationPublisher(),
@@ -636,7 +636,7 @@ internal sealed partial class CqrsDispatcher(
                 $"Multiple {typeof(INotificationPublisher).FullName} instances are registered. Remove duplicate notification publisher strategies before publishing notifications."),
         };
 
-        if (!canCache)
+        if (!isFallbackDefault && !CanCacheNotificationPublisher())
         {
             return resolvedNotificationPublisher;
         }

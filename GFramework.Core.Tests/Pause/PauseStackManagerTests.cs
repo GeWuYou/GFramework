@@ -578,6 +578,45 @@ public class PauseStackManagerTests
     }
 
     /// <summary>
+    ///     测试当处理器 A 在收到暂停通知时同步调用 <see cref="PauseStackManager.ClearGroup" /> 重入修改状态时，
+    ///     重入通知不会抢先覆盖外层循环，处理器 B 最终会按顺序收到 <see langword="true" /> 与 <see langword="false" /> 且不会停留在过期暂停状态。
+    /// </summary>
+    [Test]
+    public void NotifyHandlers_ReentrantClearGroupInFirstHandler_ShouldConvergeAllHandlersToResumed()
+    {
+        var handlerAStates = new List<bool>();
+        var handlerBStates = new List<bool>();
+        var handlerA = new CallbackPauseHandler(priority: 1, (group, isPaused) =>
+        {
+            handlerAStates.Add(isPaused);
+            if (isPaused)
+            {
+                _manager.ClearGroup(group);
+            }
+        });
+        var handlerB = new CallbackPauseHandler(priority: 2, (_, isPaused) => handlerBStates.Add(isPaused));
+
+        _manager.RegisterHandler(handlerA);
+        _manager.RegisterHandler(handlerB);
+
+        _manager.Push("ReentrantClear", PauseGroup.Global);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_manager.IsPaused(PauseGroup.Global), Is.False);
+            Assert.That(handlerAStates, Is.EqualTo([true, false]));
+            Assert.That(handlerBStates, Is.EqualTo([true, false]));
+        });
+    }
+
+    private sealed class CallbackPauseHandler(int priority, Action<PauseGroup, bool> callback) : IPauseHandler
+    {
+        public int Priority => priority;
+
+        public void OnPauseStateChanged(PauseGroup group, bool isPaused) => callback(group, isPaused);
+    }
+
+    /// <summary>
     /// 测试用的在 Pop 阶段抛出 <see cref="ObjectDisposedException" /> 的管理器替身。
     /// </summary>
     private sealed class DisposedOnPopPauseManager : IPauseStackManager

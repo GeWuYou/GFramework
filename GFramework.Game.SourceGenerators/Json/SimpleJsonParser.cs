@@ -44,6 +44,9 @@ internal static class SimpleJsonParser
         return root;
     }
 
+    /// <summary>
+    ///     封装单次 JSON 解析过程中的只读输入游标与行列位置追踪状态。
+    /// </summary>
     private struct ParserState
     {
         private readonly string _json;
@@ -51,6 +54,10 @@ internal static class SimpleJsonParser
         private int _line;
         private int _column;
 
+        /// <summary>
+        ///     使用完整 JSON 文本初始化解析游标，起始位置为第 1 行第 1 列。
+        /// </summary>
+        /// <param name="json">非空原始 JSON 文本。</param>
         internal ParserState(string json)
         {
             _json = json;
@@ -59,10 +66,22 @@ internal static class SimpleJsonParser
             _column = 1;
         }
 
+        /// <summary>
+        ///     指示当前游标是否已到达或越过输入文本末尾。
+        /// </summary>
         internal readonly bool IsAtEnd => _position >= _json.Length;
 
+        /// <summary>
+        ///     获取当前游标位置的字符。调用方在读取前必须确认 <see cref="IsAtEnd" /> 为 <see langword="false" />。
+        /// </summary>
         internal readonly char Current => _json[_position];
 
+        /// <summary>
+        ///     从当前游标位置解析一个 JSON 值节点。
+        /// </summary>
+        /// <param name="depth">当前嵌套容器深度（根节点为 0；每进入一层对象或数组递增 1，超过 <see cref="MaxDepth" /> 时抛出异常）。</param>
+        /// <returns>解析得到的只读 JSON 值节点。</returns>
+        /// <exception cref="SimpleJsonException">输入提前结束、遇到非法起始字符或嵌套深度超过 <see cref="MaxDepth" /> 时抛出。</exception>
         internal SimpleJsonElement ParseValue(int depth)
         {
             if (depth > MaxDepth)
@@ -91,6 +110,9 @@ internal static class SimpleJsonParser
             };
         }
 
+        /// <summary>
+        ///     推进游标以跳过 RFC 8259 定义的空白字符（空格、制表符、回车、换行）并同步维护行列号。
+        /// </summary>
         internal void SkipWhitespace()
         {
             while (!IsAtEnd)
@@ -106,6 +128,11 @@ internal static class SimpleJsonParser
             }
         }
 
+        /// <summary>
+        ///     构造附带当前 1-based 行号与列号的 <see cref="SimpleJsonException" />。
+        /// </summary>
+        /// <param name="message">不含位置后缀的错误说明。</param>
+        /// <returns>包含位置上下文的解析异常实例。</returns>
         internal readonly SimpleJsonException CreateException(string message)
         {
             return new SimpleJsonException(

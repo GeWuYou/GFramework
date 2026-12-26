@@ -386,15 +386,27 @@ public sealed class SteamworksSocketsBackend : ISteamSocketsBackend
     /// <inheritdoc />
     public void ReceiveMessages(uint connection, int maxMessages, Action<byte[]> onPayload)
     {
+        var limit = maxMessages > 0
+            ? Math.Min(maxMessages, _maxMessagesPerReceive)
+            : _maxMessagesPerReceive;
+        ReceiveMessagesCore(connection, limit, onPayload);
+    }
+
+    /// <inheritdoc />
+    public void ReceiveAllPendingMessages(uint connection, Action<byte[]> onPayload)
+    {
+        ReceiveMessagesCore(connection, maxMessages: null, onPayload);
+    }
+
+    private void ReceiveMessagesCore(uint connection, int? maxMessages, Action<byte[]> onPayload)
+    {
         ArgumentNullException.ThrowIfNull(onPayload);
         if (_disposed || connection == 0)
         {
             return;
         }
 
-        var remaining = maxMessages > 0
-            ? Math.Min(maxMessages, _maxMessagesPerReceive)
-            : _maxMessagesPerReceive;
+        var remaining = maxMessages ?? int.MaxValue;
         var usingSharedBuffer = !_receiveBufferInUse;
         var buffer = usingSharedBuffer ? _receiveBuffer : new IntPtr[_receiveBuffer.Length];
         if (usingSharedBuffer)
@@ -414,22 +426,12 @@ public sealed class SteamworksSocketsBackend : ISteamSocketsBackend
                 }
 
                 var clampedCount = Math.Min(count, batchLimit);
-                remaining -= clampedCount;
-                try
+                if (maxMessages.HasValue)
                 {
-                    for (var index = 0; index < clampedCount; index++)
-                    {
-                        var data = CopyAndReleaseNativeMessage(buffer, index);
-                        if (data is not null && !_disposed)
-                        {
-                            onPayload(data);
-                        }
-                    }
+                    remaining -= clampedCount;
                 }
-                finally
-                {
-                    ReleaseRemainingNativeMessages(buffer, clampedCount);
-                }
+
+                DeliverNativeBatch(buffer, clampedCount, onPayload);
 
                 if (clampedCount < batchLimit)
                 {
@@ -443,6 +445,25 @@ public sealed class SteamworksSocketsBackend : ISteamSocketsBackend
             {
                 _receiveBufferInUse = false;
             }
+        }
+    }
+
+    private void DeliverNativeBatch(IntPtr[] buffer, int clampedCount, Action<byte[]> onPayload)
+    {
+        try
+        {
+            for (var index = 0; index < clampedCount; index++)
+            {
+                var data = CopyAndReleaseNativeMessage(buffer, index);
+                if (data is not null && !_disposed)
+                {
+                    onPayload(data);
+                }
+            }
+        }
+        finally
+        {
+            ReleaseRemainingNativeMessages(buffer, clampedCount);
         }
     }
 

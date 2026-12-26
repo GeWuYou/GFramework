@@ -75,6 +75,38 @@ public sealed class SteamworksSocketsBackendTests
     }
 
     /// <summary>
+    ///     验证断连前排空接口 <see cref="SteamworksSocketsBackend.ReceiveAllPendingMessages" /> 会按有界原生批次循环排空
+    ///     超过单次轮询上限（如 300 条）的全部已到达报文，避免截断断连前已入队的可靠消息。
+    /// </summary>
+    [Test]
+    public void ReceiveAllPendingMessages_ShouldDrainEntireBacklogInBoundedNativeBatches()
+    {
+        var native = new FakeNativeSockets();
+        for (var i = 0; i < 300; i++)
+        {
+            native.EnqueueMessage(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"final-{i}")));
+        }
+
+        using var backend = new SteamworksSocketsBackend(
+            onDisposed: null,
+            maxMessagesPerReceive: 256,
+            maxMessageSizeBytes: 4096,
+            native: native);
+
+        var drained = new List<string>();
+        backend.ReceiveAllPendingMessages(10u, payload => drained.Add(Encoding.UTF8.GetString(payload)));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(drained, Has.Count.EqualTo(300));
+            Assert.That(drained[0], Is.EqualTo("final-0"));
+            Assert.That(drained[^1], Is.EqualTo("final-299"));
+            Assert.That(native.RemainingMessageCount, Is.EqualTo(0));
+            Assert.That(native.ReleasedMessageIds, Has.Count.EqualTo(300));
+        });
+    }
+
+    /// <summary>
     ///     验证超出单条消息上限的原生载荷在分配托管数组之前即被拒绝，且原生消息句柄仍被可靠释放，
     ///     同批次内其余合法消息正常投递。
     /// </summary>

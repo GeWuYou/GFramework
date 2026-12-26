@@ -122,6 +122,16 @@ public interface ISteamSocketsBackend : IDisposable
     }
 
     /// <summary>
+    ///     在连接关闭前按有界原生批次循环排空已到达的全部入站载荷，避免截断断连前已入队的可靠报文。
+    /// </summary>
+    /// <param name="connection">目标连接句柄。</param>
+    /// <param name="onPayload">针对每条入站载荷触发的回调。</param>
+    void ReceiveAllPendingMessages(uint connection, Action<byte[]> onPayload)
+    {
+        ReceiveMessages(connection, onPayload);
+    }
+
+    /// <summary>
     ///     在调用线程排空全部排队的连接状态变更事件。
     /// </summary>
     /// <param name="onEvent">针对每条状态事件触发的回调。</param>

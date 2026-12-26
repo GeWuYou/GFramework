@@ -323,11 +323,11 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
     {
         ArgumentNullException.ThrowIfNull(batchAction);
 
-        Action<TState>[] listenersSnapshot = [];
-        TState notificationState = default!;
-
         lock (_dispatchGate)
         {
+            Action<TState>[] listenersSnapshot = [];
+            TState notificationState = default!;
+
             lock (_lock)
             {
                 if (_batchDepth == 0)
@@ -346,40 +346,52 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
             {
                 lock (_lock)
                 {
-                    if (_batchDepth == 0)
-                    {
-                        Debug.Fail("Batch depth is already zero during RunInBatch cleanup.");
-                    }
-                    else
-                    {
-                        _batchDepth--;
-                        if (_batchDepth == 0)
-                        {
-                            var batchInitialState = _batchInitialState;
-                            _batchInitialState = default!;
-                            if (_hasPendingBatchNotification)
-                            {
-                                var finalBatchState = _pendingBatchState;
-                                _pendingBatchState = default!;
-                                _hasPendingBatchNotification = false;
-
-                                // 仅当最外层批处理结束后的净状态相对进入批处理前确实发生变化时才通知监听器。
-                                if (!_stateComparer.Equals(batchInitialState, finalBatchState))
-                                {
-                                    notificationState = finalBatchState;
-                                    listenersSnapshot = SnapshotListenersForNotification(notificationState);
-                                }
-                            }
-                        }
-                    }
+                    listenersSnapshot = CompleteBatchLocked(out notificationState);
                 }
             }
+
+            // 在释放 _dispatchGate 之前完成本批次通知，防止并发线程的后续 Dispatch 抢先通知更新状态导致监听器乱序。
+            if (listenersSnapshot.Length > 0)
+            {
+                NotifyListeners(listenersSnapshot, notificationState);
+            }
+        }
+    }
+
+    private Action<TState>[] CompleteBatchLocked(out TState notificationState)
+    {
+        notificationState = default!;
+        if (_batchDepth == 0)
+        {
+            Debug.Fail("Batch depth is already zero during RunInBatch cleanup.");
+            return [];
         }
 
-        if (listenersSnapshot.Length > 0)
+        _batchDepth--;
+        if (_batchDepth != 0)
         {
-            NotifyListeners(listenersSnapshot, notificationState);
+            return [];
         }
+
+        var batchInitialState = _batchInitialState;
+        _batchInitialState = default!;
+        if (!_hasPendingBatchNotification)
+        {
+            return [];
+        }
+
+        var finalBatchState = _pendingBatchState;
+        _pendingBatchState = default!;
+        _hasPendingBatchNotification = false;
+
+        // 仅当最外层批处理结束后的净状态相对进入批处理前确实发生变化时才通知监听器。
+        if (_stateComparer.Equals(batchInitialState, finalBatchState))
+        {
+            return [];
+        }
+
+        notificationState = finalBatchState;
+        return SnapshotListenersForNotification(notificationState);
     }
 
     /// <summary>

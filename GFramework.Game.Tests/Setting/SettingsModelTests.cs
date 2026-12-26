@@ -653,7 +653,7 @@ public sealed class SettingsModelTests
 
     /// <summary>
     ///     验证所有 5 个内置设置数据类型经由真实 <see cref="JsonSerializer" /> 序列化与反序列化后，
-    ///     具备 <c>private set</c> 的 <c>Version</c> 与 <c>LastModified</c> 均通过 <c>[JsonInclude]</c> 完整保留。
+    ///     具有公开 setter 的 <c>Version</c> 与 <c>LastModified</c> 均完整保留。
     /// </summary>
     [Test]
     public void BuiltInSettings_JsonSerializer_ShouldRoundTripVersionAndLastModified()
