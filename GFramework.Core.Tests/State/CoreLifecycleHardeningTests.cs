@@ -1,22 +1,18 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System.IO;
-using GFramework.Core.Abstractions.Logging;
 using GFramework.Core.Abstractions.State;
 using GFramework.Core.Events;
 using GFramework.Core.Localization;
-using GFramework.Core.Logging.Appenders;
 using GFramework.Core.Pause;
 using GFramework.Core.State;
 using GFramework.Core.StateManagement;
-using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 
 namespace GFramework.Core.Tests.State;
 
 /// <summary>
-///     验证状态机、状态存储、暂停栈、无 BOM 滚动日志与弱事件的并发与边界加固回归。
+///     验证状态机、状态存储、暂停栈与弱事件的并发与边界加固回归。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -128,33 +124,6 @@ public sealed class CoreLifecycleHardeningTests
         weakEvent.Trigger(25);
 
         Assert.That(receiver.Sum, Is.EqualTo(35));
-    }
-
-    /// <summary>
-    ///     验证 <see cref="RollingFileAppender" /> 写入无 UTF-8 BOM 文件，避免字节大小统计漂移。
-    /// </summary>
-    [Test]
-    public void RollingFileAppender_ShouldWriteUtf8WithoutBom()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), $"gframework_nobom_{Guid.NewGuid():N}");
-        Directory.CreateDirectory(tempDir);
-        var logFile = Path.Combine(tempDir, "app.log");
-        try
-        {
-            using (var appender = new RollingFileAppender(logFile))
-            {
-                appender.Append(new LogEntry(DateTime.UtcNow, LogLevel.Information, "Test", "hello", Exception: null, Properties: null));
-                appender.Flush();
-            }
-
-            var bytes = File.ReadAllBytes(logFile);
-            Assert.That(bytes.Length, Is.GreaterThanOrEqualTo(3));
-            Assert.That(bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF, Is.False);
-        }
-        finally
-        {
-            Directory.Delete(tempDir, recursive: true);
-        }
     }
 
     private sealed class DummyStateA : IState

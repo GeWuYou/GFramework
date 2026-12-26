@@ -13,7 +13,7 @@ namespace GFramework.Game.Tests.Config;
 ///     验证 <see cref="YamlConfigLoader" /> 热重载在高频连续写入与并发释放下的令牌与门锁生命周期安全性。
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class YamlConfigLoaderHotReloadHardeningTests
 {
     /// <summary>

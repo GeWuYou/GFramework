@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine.Async;
 
@@ -287,17 +288,55 @@ public sealed partial class CoroutineScheduler
         CollectReadyAsyncFrames(stageIndex, isPaused);
         CollectReadyAsyncPredicates(stageIndex, isPaused);
 
+        Exception? firstError = null;
+        List<Exception>? extraErrors = null;
         try
         {
-            for (var i = 0; i < _asyncCanceledSnapshot.Count; i++)
+            SettleCanceledSnapshot(ref firstError, ref extraErrors);
+            SettleFaultedSnapshot(ref firstError, ref extraErrors);
+            SettleReadySnapshot(ref firstError, ref extraErrors);
+        }
+        finally
+        {
+            _asyncCanceledSnapshot.Clear();
+            _asyncFaultedSnapshot.Clear();
+            _asyncReadySnapshot.Clear();
+        }
+
+        if (extraErrors is not null)
+        {
+            throw new AggregateException(extraErrors);
+        }
+
+        if (firstError is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstError).Throw();
+        }
+    }
+
+    private void SettleCanceledSnapshot(ref Exception? firstError, ref List<Exception>? extraErrors)
+    {
+        for (var i = 0; i < _asyncCanceledSnapshot.Count; i++)
+        {
+            var waiter = _asyncCanceledSnapshot[i];
+            try
             {
-                var waiter = _asyncCanceledSnapshot[i];
                 waiter.TrySetCanceled(waiter.CancellationToken);
             }
-
-            for (var i = 0; i < _asyncFaultedSnapshot.Count; i++)
+            catch (Exception ex)
             {
-                var (waiter, error) = _asyncFaultedSnapshot[i];
+                RecordSettlementError(ex, ref firstError, ref extraErrors);
+            }
+        }
+    }
+
+    private void SettleFaultedSnapshot(ref Exception? firstError, ref List<Exception>? extraErrors)
+    {
+        for (var i = 0; i < _asyncFaultedSnapshot.Count; i++)
+        {
+            var (waiter, error) = _asyncFaultedSnapshot[i];
+            try
+            {
                 if (IsDisposed)
                 {
                     waiter.TrySetCanceled(waiter.CancellationToken);
@@ -307,10 +346,20 @@ public sealed partial class CoroutineScheduler
                     waiter.TrySetException(error);
                 }
             }
-
-            for (var i = 0; i < _asyncReadySnapshot.Count; i++)
+            catch (Exception ex)
             {
-                var waiter = _asyncReadySnapshot[i];
+                RecordSettlementError(ex, ref firstError, ref extraErrors);
+            }
+        }
+    }
+
+    private void SettleReadySnapshot(ref Exception? firstError, ref List<Exception>? extraErrors)
+    {
+        for (var i = 0; i < _asyncReadySnapshot.Count; i++)
+        {
+            var waiter = _asyncReadySnapshot[i];
+            try
+            {
                 if (IsDisposed || waiter.CancellationToken.IsCancellationRequested)
                 {
                     waiter.TrySetCanceled(waiter.CancellationToken);
@@ -320,13 +369,23 @@ public sealed partial class CoroutineScheduler
                     waiter.TrySetCompleted();
                 }
             }
+            catch (Exception ex)
+            {
+                RecordSettlementError(ex, ref firstError, ref extraErrors);
+            }
         }
-        finally
+    }
+
+    private static void RecordSettlementError(Exception error, ref Exception? firstError, ref List<Exception>? extraErrors)
+    {
+        if (firstError is null)
         {
-            _asyncCanceledSnapshot.Clear();
-            _asyncFaultedSnapshot.Clear();
-            _asyncReadySnapshot.Clear();
+            firstError = error;
+            return;
         }
+
+        extraErrors ??= [firstError];
+        extraErrors.Add(error);
     }
 
     private void CollectExpiredAsyncTimers(int stageIndex, bool isPaused)

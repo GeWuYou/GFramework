@@ -262,33 +262,18 @@ public class UnifiedSettingsDataRepository(
 
             cancellationToken.ThrowIfCancellationRequested();
             var key = UnifiedKey;
-            UnifiedSettingsFile? loaded = null;
+            UnifiedSettingsFile? resolved = null;
 
             if (await Storage.ExistsAsync(key).ConfigureAwait(false))
             {
-                try
-                {
-                    loaded = await Storage.ReadAsync<UnifiedSettingsFile>(key).ConfigureAwait(false);
-                }
-                catch when (_options.AutoBackup)
-                {
-                    loaded = await TryReadBackupAsync(key).ConfigureAwait(false);
-                    if (loaded is null)
-                    {
-                        throw;
-                    }
-                }
+                resolved = await ReadPrimaryOrBackupAsync(key).ConfigureAwait(false);
             }
-
-            if (loaded is null && _options.AutoBackup)
+            else if (_options.AutoBackup)
             {
-                loaded = await TryReadBackupAsync(key).ConfigureAwait(false);
+                resolved = await TryReadValidBackupAsync(key).ConfigureAwait(false);
             }
 
-            _file = loaded is null
-                ? new UnifiedSettingsFile { Version = 1 }
-                : CloneFile(loaded);
-
+            _file = resolved ?? new UnifiedSettingsFile { Version = 1 };
             _loaded = true;
         }
         finally
@@ -297,7 +282,36 @@ public class UnifiedSettingsDataRepository(
         }
     }
 
-    private async Task<UnifiedSettingsFile?> TryReadBackupAsync(string primaryKey)
+    private async Task<UnifiedSettingsFile?> ReadPrimaryOrBackupAsync(string primaryKey)
+    {
+        try
+        {
+            var loaded = await Storage.ReadAsync<UnifiedSettingsFile>(primaryKey).ConfigureAwait(false);
+            if (loaded is null)
+            {
+                return _options.AutoBackup ? await TryReadValidBackupAsync(primaryKey).ConfigureAwait(false) : null;
+            }
+
+            if (loaded.Sections is null)
+            {
+                throw new InvalidDataException($"Unified settings file '{primaryKey}' contains a null Sections map.");
+            }
+
+            return CloneFile(loaded);
+        }
+        catch when (_options.AutoBackup)
+        {
+            var backup = await TryReadValidBackupAsync(primaryKey).ConfigureAwait(false);
+            if (backup is not null)
+            {
+                return backup;
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<UnifiedSettingsFile?> TryReadValidBackupAsync(string primaryKey)
     {
         var backupKey = $"{primaryKey}.backup";
         if (!await Storage.ExistsAsync(backupKey).ConfigureAwait(false))
@@ -307,7 +321,13 @@ public class UnifiedSettingsDataRepository(
 
         try
         {
-            return await Storage.ReadAsync<UnifiedSettingsFile>(backupKey).ConfigureAwait(false);
+            var backup = await Storage.ReadAsync<UnifiedSettingsFile>(backupKey).ConfigureAwait(false);
+            if (backup?.Sections is null)
+            {
+                return null;
+            }
+
+            return CloneFile(backup);
         }
         catch
         {

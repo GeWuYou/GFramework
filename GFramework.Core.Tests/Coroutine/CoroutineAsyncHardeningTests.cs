@@ -23,10 +23,14 @@ public sealed class CoroutineAsyncHardeningTests
     {
         using var scheduler = new CoroutineScheduler(new FakeTimeSource());
         var throwingTask = scheduler.WaitNextFrameAsync();
+        var siblingTask = scheduler.WaitNextFrameAsync();
         throwingTask.ConfigureAwait(false).GetAwaiter().OnCompleted(() => throw new InvalidOperationException("inline boom"));
 
         Assert.Throws<InvalidOperationException>(() =>
             scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016));
+
+        Assert.That(siblingTask.IsCompletedSuccessfully, Is.True, "同帧其它等待器不应因前序续体异常而永久挂起");
+        await siblingTask.ConfigureAwait(false);
 
         var nextWait = scheduler.WaitFramesAsync(2);
         scheduler.Update(CoroutineExecutionStage.Update, 0.016, 0.016);

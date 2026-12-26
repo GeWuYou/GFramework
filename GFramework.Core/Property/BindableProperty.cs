@@ -185,34 +185,39 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
             throw;
         }
 
-        T latestValue = default!;
-        var hasLatest = false;
-        lock (_lock)
+        // 保持 pending 挂接状态直到所有并发写入按序排空，随后在同一锁内原子切换为正式订阅，防止较早的重放值晚于新实时通知到达。
+        while (true)
         {
-            _pendingRegistrations?.Remove(pending);
-            _mOnValueChanged += action;
-            if (pending.HasLatest)
+            T nextValue;
+            lock (_lock)
             {
-                latestValue = pending.LatestValue;
-                hasLatest = true;
-            }
-        }
+                if (!pending.HasLatest)
+                {
+                    _pendingRegistrations?.Remove(pending);
+                    _mOnValueChanged += action;
+                    break;
+                }
 
-        var unRegister = new BindablePropertyUnRegister<T>(this, action);
-        if (hasLatest)
-        {
+                nextValue = pending.LatestValue;
+                pending.HasLatest = false;
+            }
+
             try
             {
-                action(latestValue);
+                action(nextValue);
             }
             catch
             {
-                unRegister.Dispose();
+                lock (_lock)
+                {
+                    _pendingRegistrations?.Remove(pending);
+                }
+
                 throw;
             }
         }
 
-        return unRegister;
+        return new BindablePropertyUnRegister<T>(this, action);
     }
 
     /// <summary>
@@ -274,9 +279,15 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
         return Value?.ToString() ?? string.Empty;
     }
 
+    /// <summary>
+    ///     追踪 <see cref="RegisterWithInitValue" /> 初始回调执行期间并发写入的最新已提交值。
+    /// </summary>
     private sealed class PendingRegistration
     {
+        /// <summary>指示自上次读取以来是否捕获到新的已提交写入。</summary>
         internal bool HasLatest;
+
+        /// <summary>最近一次并发写入提交的值，仅在 <see cref="HasLatest" /> 为 <see langword="true" /> 时有效。</summary>
         internal T LatestValue = default!;
     }
 }
