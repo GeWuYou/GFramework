@@ -40,8 +40,10 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
                 BindNodeSignalAttributeMetadataName,
                 static (node, _) => node is MethodDeclarationSyntax,
                 static (ctx, cancellationToken) => Transform(ctx, cancellationToken))
+            .Where(static item => item.HasValue)
+            .Select(static (item, _) => item!.Value)
             .Collect()
-            .Select(static (items, _) => ToEquatableModels(items));
+            .Select(static (items, _) => new EquatableArray<MethodAnalysisModel>(items));
 
         context.RegisterSourceOutput(models, static (spc, items) => EmitSources(spc, items));
 
@@ -49,27 +51,6 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(
             diagnostics.Combine(context.CompilationProvider),
             static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
-    }
-
-    private static EquatableArray<MethodAnalysisModel> ToEquatableModels(
-        ImmutableArray<MethodAnalysisModel?> items)
-    {
-        if (items.IsDefaultOrEmpty)
-            return EquatableArray<MethodAnalysisModel>.Empty;
-
-        ImmutableArray<MethodAnalysisModel>.Builder? builder = null;
-        foreach (var item in items)
-        {
-            if (!item.HasValue)
-                continue;
-
-            builder ??= ImmutableArray.CreateBuilder<MethodAnalysisModel>(items.Length);
-            builder.Add(item.Value);
-        }
-
-        return builder is null
-            ? EquatableArray<MethodAnalysisModel>.Empty
-            : new EquatableArray<MethodAnalysisModel>(builder.ToImmutable());
     }
 
     private static MethodAnalysisModel? Transform(
@@ -174,6 +155,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
 
         return new TypeAnalysisInfo(
             typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            typeSymbol.GetStableHintName("BindNodeSignal.g.cs"),
             typeSymbol.Name,
             typeSymbol.GetNamespace(),
             genericParameters,
@@ -285,7 +267,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
         if (bindings.Count == 0)
             return;
 
-        context.AddSource(GetHintNameFromTypeKey(typeInfo.TypeKey), GenerateSource(typeInfo, bindings));
+        context.AddSource(typeInfo.HintName, GenerateSource(typeInfo, bindings));
     }
 
     private static ImmutableArray<DiagnosticInfo> CollectDiagnostics(
@@ -718,17 +700,6 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
             .AppendLine("        }");
     }
 
-    private static string GetHintNameFromTypeKey(string typeKey)
-    {
-        return typeKey
-            .Replace("global::", string.Empty)
-            .Replace('<', '_')
-            .Replace('>', '_')
-            .Replace(',', '_')
-            .Replace(" ", string.Empty)
-            .Replace('.', '_') + ".BindNodeSignal.g.cs";
-    }
-
     private static List<List<MethodAnalysisModel>> GroupByTypeKey(EquatableArray<MethodAnalysisModel> items)
     {
         var groupMap = new Dictionary<string, List<MethodAnalysisModel>>(StringComparer.Ordinal);
@@ -755,6 +726,7 @@ public sealed class BindNodeSignalGenerator : IIncrementalGenerator
 
     private readonly record struct TypeAnalysisInfo(
         string TypeKey,
+        string HintName,
         string TypeName,
         string? NamespaceName,
         string GenericParameters,

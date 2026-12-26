@@ -52,7 +52,7 @@ internal sealed class GameModLoadContext : AssemblyLoadContext
         if (resolved is not null)
         {
             var relative = Path.GetRelativePath(_package.RootPath, resolved).Replace('\\', '/');
-            return LoadFromAssemblyPath(_package.GetFilePath(relative));
+            return LoadAssemblyFromPackagePath(_package.GetFilePath(relative));
         }
         // A NuGet dependency can legitimately supply a newer package version of a framework library.
         // Private resolution precedes genuine platform fallback, following the standard .NET plugin pattern.
@@ -60,6 +60,12 @@ internal sealed class GameModLoadContext : AssemblyLoadContext
             return null;
         throw new FileNotFoundException("Private mod dependency was not found inside its package, and is not explicitly shared: " + name);
     }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2026",
+        Justification = "Dynamic mod assembly loading is explicitly gated behind GameModHost.PrepareAsync which carries RequiresUnreferencedCode.")]
+    private Assembly LoadAssemblyFromPackagePath(string path) => LoadFromAssemblyPath(path);
     /// <inheritdoc />
     protected override nint LoadUnmanagedDll(string unmanagedDllName)
     {

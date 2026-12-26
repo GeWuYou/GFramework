@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -40,19 +41,32 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
 
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
         context.EnableConcurrentExecution();
-        context.RegisterSyntaxTreeAction(ValidateSyntaxTreeOptions);
-        context.RegisterSymbolAction(AnalyzeNamedType, SymbolKind.NamedType);
+        context.RegisterCompilationStartAction(OnCompilationStart);
     }
 
-    private static void ValidateSyntaxTreeOptions(SyntaxTreeAnalysisContext context)
+    private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
+    {
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
+        var treePolicyCache = new ConcurrentDictionary<SyntaxTree, TreeSizeOptions>();
+
+        startContext.RegisterSyntaxTreeAction(ctx => ValidateSyntaxTreeOptions(ctx, generatedTreeCache));
+        startContext.RegisterSymbolAction(
+            ctx => AnalyzeNamedType(ctx, generatedTreeCache, treePolicyCache),
+            SymbolKind.NamedType);
+    }
+
+    private static void ValidateSyntaxTreeOptions(
+        SyntaxTreeAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         var tree = context.Tree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        var optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+        if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, generatedTreeCache, context.CancellationToken))
         {
             return;
         }
 
+        var options = optionsProvider.GetOptions(tree);
         // gframework_size.count_mode validation is owned by FileSizeAnalyzer to avoid duplicate GF_Config_001 reports.
         _ = AnalyzerOptionsReader.ReadOptionalLimit(
             options,
@@ -66,7 +80,10 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
             context.ReportDiagnostic);
     }
 
-    private static void AnalyzeNamedType(SymbolAnalysisContext context)
+    private static void AnalyzeNamedType(
+        SymbolAnalysisContext context,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
+        ConcurrentDictionary<SyntaxTree, TreeSizeOptions> treePolicyCache)
     {
         if (context.Symbol is not INamedTypeSymbol namedType
             || namedType.DeclaringSyntaxReferences.Length < 2)
@@ -77,6 +94,7 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         var declarations = CollectNonGeneratedDeclarations(
             namedType.DeclaringSyntaxReferences,
             context.Options.AnalyzerConfigOptionsProvider,
+            generatedTreeCache,
             context.CancellationToken);
         var distinctTrees = CountDistinctTrees(declarations);
         if (declarations.Count < 2 || distinctTrees < 2)
@@ -85,13 +103,16 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         }
 
         SortDeterministically(declarations, namedType.Name);
-        CheckDeclarationPolicies(context, namedType, declarations, distinctTrees);
+        CheckDeclarationPolicies(context, namedType, declarations, distinctTrees, treePolicyCache);
     }
 
     /// <summary>Evaluate each distinct policy once per symbol and cache line counts by mode.</summary>
     private static void CheckDeclarationPolicies(
-        SymbolAnalysisContext context, INamedTypeSymbol namedType,
-        List<TypeDeclarationSyntax> declarations, int distinctTrees)
+        SymbolAnalysisContext context,
+        INamedTypeSymbol namedType,
+        List<TypeDeclarationSyntax> declarations,
+        int distinctTrees,
+        ConcurrentDictionary<SyntaxTree, TreeSizeOptions> treePolicyCache)
     {
         // Every hand-written part can have its own directory policy. Anchor each violation in
         // its own scope so a permissive or suppressed primary file cannot mask a stricter part.
@@ -100,12 +121,14 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
         foreach (var declaration in declarations)
         {
             var tree = declaration.SyntaxTree;
-            var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-            var (maxLines, maxFiles) = ReadLimits(options, tree);
+            var treeOptions = GetTreeSizeOptions(tree, context.Options.AnalyzerConfigOptionsProvider, treePolicyCache);
+            var maxLines = treeOptions.MaxLines;
+            var maxFiles = treeOptions.MaxFiles;
             if (!maxLines.HasValue && !maxFiles.HasValue)
                 continue;
 
-            var mode = AnalyzerOptionsReader.ReadLineCountMode(options, tree, reportDiagnostic: null);
+            var mode = treeOptions.Mode;
+            var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
             var (severity, bulk) = GetSeverityScope(context, tree, options);
             var policy = (maxLines, maxFiles, mode, severity, bulk);
             if (severity == ReportDiagnostic.Suppress || seen.Contains(policy))
@@ -144,6 +167,27 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
             seen.Add(policy);
         }
     }
+
+    private static TreeSizeOptions GetTreeSizeOptions(
+        SyntaxTree tree,
+        AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, TreeSizeOptions> treePolicyCache)
+    {
+        if (treePolicyCache.TryGetValue(tree, out var cached))
+        {
+            return cached;
+        }
+
+        var options = optionsProvider.GetOptions(tree);
+        var (maxLines, maxFiles) = ReadLimits(options, tree);
+        var mode = AnalyzerOptionsReader.ReadLineCountMode(options, tree, reportDiagnostic: null);
+        var resolved = new TreeSizeOptions(maxLines, maxFiles, mode);
+        treePolicyCache.TryAdd(tree, resolved);
+        return resolved;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private readonly record struct TreeSizeOptions(int? MaxLines, int? MaxFiles, LineCountMode Mode);
 
     /// <summary>Group equivalent scopes without overriding Roslyn's own severity filtering.</summary>
     private static (ReportDiagnostic Severity, string? Bulk) GetSeverityScope(
@@ -189,14 +233,14 @@ public sealed class PartialTypeSizeAnalyzer : DiagnosticAnalyzer
     private static List<TypeDeclarationSyntax> CollectNonGeneratedDeclarations(
         ImmutableArray<SyntaxReference> references,
         AnalyzerConfigOptionsProvider optionsProvider,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache,
         CancellationToken cancellationToken)
     {
         var result = new List<TypeDeclarationSyntax>(references.Length);
         foreach (var reference in references)
         {
             var tree = reference.SyntaxTree;
-            var options = optionsProvider.GetOptions(tree);
-            if (GeneratedCodeHelper.IsGeneratedCode(tree, options, cancellationToken))
+            if (GeneratedCodeHelper.IsGeneratedCode(tree, optionsProvider, generatedTreeCache, cancellationToken))
             {
                 continue;
             }

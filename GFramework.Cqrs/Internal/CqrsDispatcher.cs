@@ -149,6 +149,8 @@ internal sealed partial class CqrsDispatcher(
                         return PublishFromNotificationSlot(createdEntry, notification, cancellationToken);
                     }
                 }
+
+                return PublishTypedUncachedAsync(notification, cancellationToken);
             }
 
             return PublishDynamicAsync(notification, notificationType, cancellationToken);
@@ -173,7 +175,7 @@ internal sealed partial class CqrsDispatcher(
     {
         var dispatchBinding = NotificationDispatchBindings.GetOrAdd(
             notificationType,
-            static cachedNotificationType => CreateNotificationDispatchBinding(cachedNotificationType));
+            CreateNotificationDispatchBinding);
         var handlers = ResolveServices(dispatchBinding.EnumerableHandlerType);
 
         if (handlers.Count == 0)
@@ -366,7 +368,9 @@ internal sealed partial class CqrsDispatcher(
             return cached;
         }
 
-        var hasRegistration = HasRegistration(provider, behaviorType);
+        var hasRegistration = (_lifetimeRegistry is not null &&
+                               _lifetimeRegistry.HasAnyRegistration(behaviorType, typeof(IPipelineBehavior<,>))) ||
+                              HasRegistration(provider, behaviorType);
         StoreBehaviorPresence(_requestBehaviorPresenceCache, behaviorType, hasRegistration);
         return hasRegistration;
     }
@@ -445,7 +449,9 @@ internal sealed partial class CqrsDispatcher(
             return cached;
         }
 
-        var hasRegistration = HasRegistration(provider, behaviorType);
+        var hasRegistration = (_lifetimeRegistry is not null &&
+                               _lifetimeRegistry.HasAnyRegistration(behaviorType, typeof(IStreamPipelineBehavior<,>))) ||
+                              HasRegistration(provider, behaviorType);
         StoreBehaviorPresence(_streamBehaviorPresenceCache, behaviorType, hasRegistration);
         return hasRegistration;
     }
@@ -577,7 +583,19 @@ internal sealed partial class CqrsDispatcher(
             return isService.IsService(serviceType);
 
         // 兜底路径仅面向未实现 IServiceProviderIsService 的自定义 provider；
-        // 该探测会物化实例，调用方负责其资源责任。
+        // 在不支持动态代码的 AOT 环境下直接保守返回 true，交由强类型路径解析避免触发 MakeGenericType。
+        if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+            return true;
+
+        return HasRegistrationViaDynamicGetServices(currentProvider, serviceType);
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+        "AOT",
+        "IL3050",
+        Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported and only used for custom providers without IServiceProviderIsService.")]
+    private static bool HasRegistrationViaDynamicGetServices(IServiceProvider currentProvider, Type serviceType)
+    {
         return currentProvider.GetServices(serviceType).Any();
     }
 

@@ -1,0 +1,48 @@
+<!--
+  Copyright (c) 2026 GeWuYou
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <PackageId>GeWuYou.$(AssemblyName)</PackageId>
+        <Authors>gewuyou</Authors>
+        <Product>GeWuYou.GFramework.Godot.All</Product>
+        <Description>Meta-package that aggregates the Godot 4.8 .NET GFramework runtime stack (Godot, Godot.Vfx, Godot.Yaml, Godot.Networking) together with Godot.SourceGenerators and GFramework.Analyzers for one-line consumer adoption.</Description>
+        <Copyright>Copyright © 2025-2026 GeWuYou</Copyright>
+        <RepositoryUrl>https://github.com/GeWuYou/GFramework</RepositoryUrl>
+        <PackageProjectUrl>https://github.com/GeWuYou/GFramework</PackageProjectUrl>
+        <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+        <PackageTags>game;framework;godot;vfx;yaml;networking;metapackage</PackageTags>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <IncludeSymbols>false</IncludeSymbols>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <TargetFramework>net10.0</TargetFramework>
+        <EnableDefaultItems>false</EnableDefaultItems>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <EnableNETAnalyzers>true</EnableNETAnalyzers>
+        <!-- This package is a pure consumer meta-package that aggregates the Godot 4.8 .NET bundle. -->
+        <NoPackageAnalysis>false</NoPackageAnalysis>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <None Include="README.md" Pack="true" PackagePath=""/>
+        <None Include="..\packaging\_._" Pack="true" PackagePath="lib/net10.0/_._"/>
+    </ItemGroup>
+
+    <!--
+    面向 Godot 4.8 .NET 消费工程的一站式聚合包：
+    显式聚合 Godot 运行时模块，并通过 PrivateAssets="none" 将生成器与分析器资产流传递至消费者工程。
+    -->
+    <ItemGroup>
+        <ProjectReference Include="..\GFramework.Godot\GFramework.Godot.csproj"/>
+        <ProjectReference Include="..\GFramework.Godot.Vfx\GFramework.Godot.Vfx.csproj"/>
+        <ProjectReference Include="..\GFramework.Godot.Yaml\GFramework.Godot.Yaml.csproj"/>
+        <ProjectReference Include="..\GFramework.Godot.Networking\GFramework.Godot.Networking.csproj"/>
+        <ProjectReference Include="..\GFramework.Godot.SourceGenerators\GFramework.Godot.SourceGenerators.csproj"
+                          PrivateAssets="none"/>
+        <ProjectReference Include="..\GFramework.Analyzers\GFramework.Analyzers.csproj"
+                          PrivateAssets="none"/>
+    </ItemGroup>
+</Project>

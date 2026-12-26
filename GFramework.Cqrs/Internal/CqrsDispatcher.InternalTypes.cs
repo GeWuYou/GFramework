@@ -129,7 +129,10 @@ internal sealed partial class CqrsDispatcher
     ///     保存通知分发路径所需的服务类型与强类型调用委托。
     ///     该绑定把“容器解析哪个服务类型”与“如何调用处理器”聚合到同一缓存项中。
     /// </summary>
-    private sealed class NotificationDispatchBinding(Type handlerType, NotificationInvoker invoker)
+    private sealed class NotificationDispatchBinding(
+        Type handlerType,
+        Type enumerableHandlerType,
+        NotificationInvoker invoker)
     {
         /// <summary>
         ///     获取通知处理器在容器中的服务类型。
@@ -139,7 +142,7 @@ internal sealed partial class CqrsDispatcher
         /// <summary>
         ///     获取用于批量解析通知处理器的 <see cref="IEnumerable{T}" /> 服务类型。
         /// </summary>
-        public Type EnumerableHandlerType { get; } = typeof(IEnumerable<>).MakeGenericType(handlerType);
+        public Type EnumerableHandlerType { get; } = enumerableHandlerType;
 
         /// <summary>
         ///     获取执行通知处理器的强类型调用委托。
@@ -161,14 +164,17 @@ internal sealed partial class CqrsDispatcher
     private sealed class StreamDispatchBinding<TResponse>(
         Type handlerType,
         Type behaviorType,
-        Type requestType,
+        Type enumerableBehaviorType,
         StreamInvoker<TResponse> streamInvoker,
+        StreamPipelineInvoker<TResponse>? pipelineInvoker,
+        Type? requestType = null,
         bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 stream pipeline executor 形状，缓存项只保存委托与数量信息，
         // 不会跨建流缓存 handler 或 behavior 实例。若不同请求持续出现新的行为数量组合，字典会随之增长。
         private readonly ConcurrentDictionary<int, StreamPipelineExecutor<TResponse>> _pipelineExecutors = new();
-        private readonly StreamPipelineInvoker<TResponse> _pipelineInvoker = CreateStreamPipelineInvoker<TResponse>(requestType);
+        private readonly Type? _requestType = requestType;
+        private StreamPipelineInvoker<TResponse>? _pipelineInvoker = pipelineInvoker;
 
         /// <summary>
         ///     获取流式请求处理器在容器中的服务类型。
@@ -183,7 +189,7 @@ internal sealed partial class CqrsDispatcher
         /// <summary>
         ///     获取用于批量解析 stream pipeline 行为的 <see cref="IEnumerable{T}" /> 服务类型。
         /// </summary>
-        public Type EnumerableBehaviorType { get; } = typeof(IEnumerable<>).MakeGenericType(behaviorType);
+        public Type EnumerableBehaviorType { get; } = enumerableBehaviorType;
 
         /// <summary>
         ///     获取执行流式请求处理器的调用委托。
@@ -202,10 +208,21 @@ internal sealed partial class CqrsDispatcher
         public StreamPipelineExecutor<TResponse> GetPipelineExecutor(int behaviorCount)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(behaviorCount);
+            var resolvedInvoker = ResolvePipelineInvoker();
             return _pipelineExecutors.GetOrAdd<StreamPipelineExecutorFactoryState<TResponse>>(
                 behaviorCount,
                 static (count, state) => CreateStreamPipelineExecutor(count, state.PipelineInvoker),
-                new StreamPipelineExecutorFactoryState<TResponse>(_pipelineInvoker));
+                new StreamPipelineExecutorFactoryState<TResponse>(resolvedInvoker));
+        }
+
+        private StreamPipelineInvoker<TResponse> ResolvePipelineInvoker()
+        {
+            var existing = Volatile.Read(ref _pipelineInvoker);
+            if (existing is not null)
+                return existing;
+
+            var created = CreateStreamPipelineInvoker<TResponse>(_requestType!);
+            return Interlocked.CompareExchange(ref _pipelineInvoker, created, comparand: null) ?? created;
         }
 
         /// <summary>
@@ -226,15 +243,18 @@ internal sealed partial class CqrsDispatcher
     private sealed class RequestDispatchBinding<TResponse>(
         Type handlerType,
         Type behaviorType,
+        Type enumerableBehaviorType,
         RequestInvoker<TResponse> requestInvoker,
-        Type requestType,
+        RequestPipelineInvoker<TResponse>? pipelineInvoker,
+        Type? requestType = null,
         bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 pipeline executor 形状，GetPipelineExecutor 通过 ConcurrentDictionary
         // 的 GetOrAdd 支持并发读写。缓存项只保存委托形状，不保留 handler/behavior 实例；若行为数量组合持续增长，
         // 字典会随之增长且当前实现不提供回收。
         private readonly ConcurrentDictionary<int, RequestPipelineExecutor<TResponse>> _pipelineExecutors = new();
-        private readonly RequestPipelineInvoker<TResponse> _pipelineInvoker = CreateRequestPipelineInvoker<TResponse>(requestType);
+        private readonly Type? _requestType = requestType;
+        private RequestPipelineInvoker<TResponse>? _pipelineInvoker = pipelineInvoker;
 
         /// <summary>
         ///     获取请求处理器在容器中的服务类型。
@@ -249,7 +269,7 @@ internal sealed partial class CqrsDispatcher
         /// <summary>
         ///     获取用于批量解析 pipeline 行为的 <see cref="IEnumerable{T}" /> 服务类型。
         /// </summary>
-        public Type EnumerableBehaviorType { get; } = typeof(IEnumerable<>).MakeGenericType(behaviorType);
+        public Type EnumerableBehaviorType { get; } = enumerableBehaviorType;
 
         /// <summary>
         ///     获取直接调用请求处理器的强类型委托。
@@ -268,10 +288,21 @@ internal sealed partial class CqrsDispatcher
         public RequestPipelineExecutor<TResponse> GetPipelineExecutor(int behaviorCount)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(behaviorCount);
+            var resolvedInvoker = ResolvePipelineInvoker();
             return _pipelineExecutors.GetOrAdd<RequestPipelineExecutorFactoryState<TResponse>>(
                 behaviorCount,
                 static (count, state) => CreateRequestPipelineExecutor(count, state.PipelineInvoker),
-                new RequestPipelineExecutorFactoryState<TResponse>(_pipelineInvoker));
+                new RequestPipelineExecutorFactoryState<TResponse>(resolvedInvoker));
+        }
+
+        private RequestPipelineInvoker<TResponse> ResolvePipelineInvoker()
+        {
+            var existing = Volatile.Read(ref _pipelineInvoker);
+            if (existing is not null)
+                return existing;
+
+            var created = CreateRequestPipelineInvoker<TResponse>(_requestType!);
+            return Interlocked.CompareExchange(ref _pipelineInvoker, created, comparand: null) ?? created;
         }
 
         /// <summary>

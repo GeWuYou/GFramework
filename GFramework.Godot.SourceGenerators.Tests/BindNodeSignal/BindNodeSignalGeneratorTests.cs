@@ -173,7 +173,7 @@ public class BindNodeSignalGeneratorTests
 
         await GeneratorTest<BindNodeSignalGenerator>.RunAsync(
             source,
-            ("TestApp_Hud.BindNodeSignal.g.cs", ExpectedLifecycleBindings)).ConfigureAwait(false);
+            ("TestApp.Hud.BindNodeSignal.g.cs", ExpectedLifecycleBindings)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -237,7 +237,7 @@ public class BindNodeSignalGeneratorTests
 
         await GeneratorTest<BindNodeSignalGenerator>.RunAsync(
             source,
-            ("TestApp_Hud.BindNodeSignal.g.cs", expected)).ConfigureAwait(false);
+            ("TestApp.Hud.BindNodeSignal.g.cs", expected)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -425,7 +425,7 @@ public class BindNodeSignalGeneratorTests
 
         await GeneratorTest<BindNodeSignalGenerator>.RunAsync(
             source,
-            ("TestApp_Hud.BindNodeSignal.g.cs", ExpectedBaseFieldBindingsWithValidityGuard)).ConfigureAwait(false);
+            ("TestApp.Hud.BindNodeSignal.g.cs", ExpectedBaseFieldBindingsWithValidityGuard)).ConfigureAwait(false);
     }
 
     /// <summary>

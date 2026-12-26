@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using GFramework.Game.Abstractions.Content;
 using GFramework.Game.Abstractions.Modding;
@@ -45,6 +46,8 @@ public sealed class GameModHost : IAsyncDisposable
     /// <param name="options">Game-owned code policy, shared APIs and optional adapters.</param>
     /// <param name="cancellationToken">Cancels admission and fingerprint IO.</param>
     /// <returns>A prepared host; call StartAsync only after native resources are prepared.</returns>
+    [RequiresUnreferencedCode("Dynamic code mod loading inspects and activates types from external assemblies that cannot be statically analyzed for trimming.")]
+    [RequiresDynamicCode("Dynamic code mod loading loads external assemblies at runtime and is not supported under NativeAOT.")]
     public static async Task<GameModHost> PrepareAsync(ContentLoadPlan plan, GameModHostOptions options,
         CancellationToken cancellationToken = default)
     {
@@ -77,10 +80,11 @@ public sealed class GameModHost : IAsyncDisposable
                 var context = new GameModLoadContext(pack, path, shared);
                 var assembly = context.LoadFromAssemblyPath(path);
                 var type = assembly.GetType(code.EntryType, throwOnError: true, ignoreCase: false)!;
+                var entryConstructor = type.GetConstructor(Type.EmptyTypes);
                 if (!type.IsPublic || type.IsAbstract || type.ContainsGenericParameters ||
-                    !typeof(IGameMod).IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) is null)
+                    !typeof(IGameMod).IsAssignableFrom(type) || entryConstructor is null)
                     throw new InvalidOperationException("The exact entry type must be public, concrete and implement IGameMod with a public parameterless constructor.");
-                host._mods.Add(new LoadedMod(pack, type));
+                host._mods.Add(new LoadedMod(pack, entryConstructor));
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -114,7 +118,7 @@ public sealed class GameModHost : IAsyncDisposable
                         try
                         {
                             mod.Context.Configure(_options, _extensions);
-                            mod.Instance = (IGameMod)Activator.CreateInstance(mod.EntryType)!;
+                            mod.Instance = (IGameMod)mod.EntryConstructor.Invoke(parameters: null);
                             await mod.Instance.InitializeAsync(mod.Context, cancellationToken).ConfigureAwait(true);
                             await mod.Instance.StartAsync(cancellationToken).ConfigureAwait(true);
                         }
@@ -247,22 +251,22 @@ public sealed class GameModHost : IAsyncDisposable
     private static ContentLoadException Failure(string code, ContentPack pack, string detail, Exception? inner = null)
         => new(new ContentLoadDiagnostic { Code = code, PackId = pack.Manifest.Id, PackVersion = pack.Manifest.Version, Detail = detail }, inner);
 
-    /// <summary>Records the process-lifetime entry type and at most one entered lifecycle scope.</summary>
+    /// <summary>Records the process-lifetime entry constructor and at most one entered lifecycle scope.</summary>
     private sealed class LoadedMod
     {
-        /// <summary>Captures immutable public package identity and the validated entry type.</summary>
-        internal LoadedMod(ContentPack pack, Type entryType)
+        /// <summary>Captures immutable public package identity and the validated entry constructor.</summary>
+        internal LoadedMod(ContentPack pack, ConstructorInfo entryConstructor)
         {
             Stamp = new ContentPackStamp(pack.Manifest.Id, pack.Manifest.Version, pack.Fingerprint);
-            EntryType = entryType;
+            EntryConstructor = entryConstructor;
         }
         /// <summary>Gets the approved package identity.</summary>
         internal ContentPackStamp Stamp
         {
             get;
         }
-        /// <summary>Gets the exact validated mod type.</summary>
-        internal Type EntryType
+        /// <summary>Gets the validated parameterless constructor for the mod entry type.</summary>
+        internal ConstructorInfo EntryConstructor
         {
             get;
         }

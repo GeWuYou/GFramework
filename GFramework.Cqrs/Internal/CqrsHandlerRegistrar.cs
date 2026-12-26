@@ -40,12 +40,16 @@ internal static partial class CqrsHandlerRegistrar
     private static readonly WeakKeyCache<Type, IReadOnlyList<Type>> SupportedHandlerInterfacesCache =
         new();
 
+    private const string ReflectionDiscoveryWarning =
+        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.";
+
     /// <summary>
     ///     扫描指定程序集并注册所有 CQRS 请求/通知/流式处理器。
     /// </summary>
     /// <param name="services">目标容器。</param>
     /// <param name="assemblies">要扫描的程序集集合。</param>
     /// <param name="logger">日志记录器。</param>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     public static void RegisterHandlers(
         IServiceCollection services,
         IEnumerable<Assembly> assemblies,
@@ -84,6 +88,7 @@ internal static partial class CqrsHandlerRegistrar
     ///     <paramref name="services" />、<paramref name="registryType" /> 或 <paramref name="logger" /> 为 <see langword="null" />。
     /// </exception>
     /// <exception cref="InvalidOperationException">指定 registry 类型不满足 generated registry 运行时契约。</exception>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     internal static void RegisterGeneratedRegistry(
         IServiceCollection services,
         Type registryType,
@@ -122,6 +127,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <param name="assembly">当前要处理的程序集。</param>
     /// <param name="logger">日志记录器。</param>
     /// <returns>生成注册器的使用结果。</returns>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static GeneratedRegistrationResult TryRegisterGeneratedHandlers(
         IServiceCollection services,
         Assembly assembly,
@@ -134,7 +140,7 @@ internal static partial class CqrsHandlerRegistrar
             var assemblyMetadata = AssemblyMetadataCache.GetOrAdd(
                 assembly,
                 logger,
-                static (key, state) => AnalyzeAssemblyRegistrationMetadata(key, state));
+                AnalyzeAssemblyRegistrationMetadata);
             var registryTypes = assemblyMetadata.RegistryTypes;
 
             if (registryTypes.Count == 0)
@@ -166,6 +172,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <summary>
     ///     注册单个程序集里的所有 CQRS 处理器映射。
     /// </summary>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static void RegisterAssemblyHandlers(
         IServiceCollection services,
         Assembly assembly,
@@ -234,6 +241,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <param name="logger">日志记录器。</param>
     /// <param name="registries">成功激活后的 registry 实例。</param>
     /// <returns>当全部 registry 都可安全激活时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static bool TryCreateGeneratedRegistries(
         IReadOnlyList<Type> registryTypes,
         string assemblyName,
@@ -264,6 +272,7 @@ internal static partial class CqrsHandlerRegistrar
     /// <param name="logger">日志记录器。</param>
     /// <param name="registry">激活成功后的 registry 实例。</param>
     /// <returns>当 registry 可安全使用时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    [RequiresUnreferencedCode(ReflectionDiscoveryWarning)]
     private static bool TryCreateGeneratedRegistry(
         Type registryType,
         string assemblyName,

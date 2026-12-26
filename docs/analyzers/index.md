@@ -58,22 +58,34 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 
 | Rule ID | Category | Default severity | Activation | Summary |
 | --- | --- | --- | --- | --- |
-| `GF_Size_001` | `GFramework.Size` | `Warning` | Active when `gframework_size.max_file_lines > 0` | Enforces per-file line count ceilings for non-generated C# files (physical lines matching `wc -l` by default) |
-| `GF_Size_002` | `GFramework.Size` | `Warning` | Explicit aggregate limits or inherited file ceiling | Aggregates symbol-level lines and file count across multi-file `partial` types |
-| `GF_Size_003` | `GFramework.Size` | `Warning` | Enabled by default | Rejects mechanical numbered split filenames such as `Foo.Part1.cs` or `Foo_part2.cs` |
-| `GF_Size_004` | `GFramework.Size` | `Warning` | Add `<AdditionalFiles Include="GFramework.Partials.txt" />` to an ItemGroup | List one metadata name and relative source path per line, e.g. `Demo.Run\|Logic/Run.cs`. The analyzer checks exact non-generated declaration paths relative to the manifest. |
-| `GF_Arch_001` | `GFramework.Architecture` | `Error` | Active when `gframework_arch.forbidden_namespaces` is non-empty | Checks `using` directives, signatures, generic type arguments, and operations against forbidden namespace patterns |
-| `GF_Arch_002` | `GFramework.Architecture` | `Warning` | Enabled automatically when `GFramework.Core.Abstractions` is referenced | Forbids accessing `IArchitecture.Services` or injecting/resolving container interfaces outside composition roots |
-| `GF_Life_001` | `GFramework.Lifecycle` | `Error` | Active when `IResourceManager` / `IResourceHandle<T>` exist in compilation | Rejects discarded `Acquire`/`AcquireAsync`/`Retain` leases and inline `.Resource` dereferences |
-| `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | Active when `IEventBus` / `IPauseStackManager` exist in compilation | Flags discarded `Subscribe`/`SubscribeWithContext`/`PauseScope`/`Push` handles (explicit `_ =` discards are allowed) |
-| `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | Inside `Godot.Node`, `SceneBehaviorBase<T>`, `IGodotUiLifecycle`, `GodotUiView`, `IAsyncArchitectureHost`, or configured files | Flags `ConfigureAwait(false)` where continuations must preserve the host `SynchronizationContext` |
-| `GF_Godot_001` | `GFramework.Godot` | `Warning` | Active when `Godot.Control` exists in compilation | Flags bare `Control.SetAnchorsPreset` calls and recommends `SetAnchorsAndOffsetsPreset` |
-| `GF_Godot_002` | `GFramework.Godot` | `Warning` | Active when generated `GFramework.Godot.Generated.InputActions` exists in compilation | Flags hardcoded input action string literals in Godot `Input`/`InputEvent`/`InputMap` APIs (including `GetAxis`/`GetVector`) and configured helper methods |
-| `GF_Godot_003` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_003.severity = warning\|error` in `.editorconfig` | Flags inline `Godot.Control.AddTheme*Override` calls so UI stays aligned with shared `Theme` / `theme_type_variation` tokens (`GodotInlineThemeOverrideAnalyzer`) |
-| `GF_Godot_004` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` in `.editorconfig` | Flags `List`/`Dictionary`/`HashSet`, array, and LINQ allocations inside `Godot.Node._Process` / `_PhysicsProcess` overrides (`GodotProcessAllocationAnalyzer`) |
-| `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | Active when `gframework_reflection.forbid_reflection = true` | Forbids runtime reflection (`System.Reflection`, `System.Reflection.Emit`, `Type.Get*`, `Activator.CreateInstance`, `Delegate.DynamicInvoke`/`CreateDelegate`, `LambdaExpression.Compile`), C# `dynamic`, and reflection-based `System.Text.Json` while allowing basic type identity checks and optional embedded manifest resources |
-| `GF_Det_001` | `GFramework.Determinism` | `Disabled` (opt-in) | Enable under simulation path sections via `.editorconfig` (e.g. `[src/Simulation/**.cs]` with `dotnet_diagnostic.GF_Det_001.severity = warning\|error`) | Flags `System.Random`, `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `Guid.NewGuid`, `Environment.TickCount`/`TickCount64`, and `Stopwatch.GetTimestamp` in files where it is enabled; the analyzer does not infer layers automatically, so scope it via `.editorconfig` path globs (`DeterminismAnalyzer`) |
-| `GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*`, `gframework_arch.*`, `gframework_godot.*`, or `gframework_reflection.*` `.editorconfig` values |
+| <a id="gf-size-001"></a>`GF_Size_001` | `GFramework.Size` | `Warning` | Active when `gframework_size.max_file_lines > 0` | Enforces per-file line count ceilings for non-generated C# files (physical lines matching `wc -l` by default) |
+| <a id="gf-size-002"></a>`GF_Size_002` | `GFramework.Size` | `Warning` | Explicit aggregate limits or inherited file ceiling | Aggregates symbol-level lines and file count across multi-file `partial` types |
+| <a id="gf-size-003"></a>`GF_Size_003` | `GFramework.Size` | `Warning` | Enabled by default | Rejects mechanical numbered split filenames such as `Foo.Part1.cs` or `Foo_part2.cs` |
+| <a id="gf-size-004"></a>`GF_Size_004` | `GFramework.Size` | `Warning` | Add `<AdditionalFiles Include="GFramework.Partials.txt" />` to an ItemGroup | List one metadata name and relative source path per line, e.g. `Demo.Run\|Logic/Run.cs`. The analyzer checks exact non-generated declaration paths relative to the manifest. |
+| <a id="gf-arch-001"></a>`GF_Arch_001` | `GFramework.Architecture` | `Error` | Active when `gframework_arch.forbidden_namespaces` is non-empty | Checks `using` directives, signatures, generic type arguments, and operations against forbidden namespace patterns |
+| <a id="gf-arch-002"></a>`GF_Arch_002` | `GFramework.Architecture` | `Warning` | Enabled automatically when `GFramework.Core.Abstractions` is referenced | Forbids accessing `IArchitecture.Services` or injecting/resolving container interfaces outside composition roots |
+| <a id="gf-life-001"></a>`GF_Life_001` | `GFramework.Lifecycle` | `Error` | Active when `IResourceManager` / `IResourceHandle<T>` exist in compilation | Rejects discarded `Acquire`/`AcquireAsync`/`Retain` leases and inline `.Resource` dereferences |
+| <a id="gf-life-002"></a>`GF_Life_002` | `GFramework.Lifecycle` | `Warning` | Active when `IEventBus` / `IEvent` / `IReadonlyBindableProperty<T>` / `IPauseStackManager` exist in compilation | Flags discarded `Subscribe`/`SubscribeWithContext`/`IEvent.Register`/`IReadonlyBindableProperty<T>.Register*`/`PauseScope`/`Push` handles (explicit `_ =` discards are allowed) |
+| <a id="gf-life-003"></a>`GF_Life_003` | `GFramework.Lifecycle` | `Warning` | Inside `Godot.Node`, `SceneBehaviorBase<T>`, `IGodotUiLifecycle`, `GodotUiView`, `IAsyncArchitectureHost`, or configured files | Flags `ConfigureAwait(false)` where continuations must preserve the host `SynchronizationContext` |
+| <a id="gf-godot-001"></a>`GF_Godot_001` | `GFramework.Godot` | `Warning` | Active when `Godot.Control` exists in compilation | Flags bare `Control.SetAnchorsPreset` calls and recommends `SetAnchorsAndOffsetsPreset` |
+| <a id="gf-godot-002"></a>`GF_Godot_002` | `GFramework.Godot` | `Warning` | Active when generated `GFramework.Godot.Generated.InputActions` exists in compilation | Flags hardcoded input action string literals in Godot `Input`/`InputEvent`/`InputMap` APIs (including `GetAxis`/`GetVector`) and configured helper methods |
+| <a id="gf-godot-003"></a>`GF_Godot_003` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_003.severity = warning\|error` or `GodotStrict` preset | Flags inline `Godot.Control.AddTheme*Override` calls so UI stays aligned with shared `Theme` / `theme_type_variation` tokens (`GodotInlineThemeOverrideAnalyzer`) |
+| <a id="gf-godot-004"></a>`GF_Godot_004` | `GFramework.Godot` | `Disabled` (opt-in) | Enable via `dotnet_diagnostic.GF_Godot_004.severity = warning\|error` or `GodotStrict` preset | Flags `List`/`Dictionary`/`HashSet`, `Godot.Collections.*`, `StringBuilder`, array, and LINQ allocations inside `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` and `Godot.CanvasItem._Draw` overrides (`GodotProcessAllocationAnalyzer`) |
+| <a id="gf-reflect-001"></a>`GF_Reflect_001` | `GFramework.Reflection` | `Warning` | Active when `gframework_reflection.forbid_reflection = true` or `CoreAot` preset | Forbids runtime reflection (`System.Reflection`, `System.Reflection.Emit`, `Type.Get*`, `Activator.CreateInstance`, `Delegate.DynamicInvoke`/`CreateDelegate`, `LambdaExpression.Compile`), C# `dynamic`, and reflection-based `System.Text.Json` while allowing basic type identity checks and optional embedded manifest resources |
+| <a id="gf-det-001"></a>`GF_Det_001` | `GFramework.Determinism` | `Disabled` (opt-in) | Enable under simulation path sections via `.editorconfig` or `CoreAot` preset | Flags `System.Random`, `DateTime.Now`/`UtcNow`/`Today`, `DateTimeOffset.Now`/`UtcNow`, `TimeProvider.System`, `Guid.NewGuid`/`CreateVersion7`, `RandomNumberGenerator`, `Environment.TickCount`/`TickCount64`, `Stopwatch` creation/`StartNew`/`GetTimestamp`/`GetElapsedTime`, and Godot `GD.Rand*` / `Godot.RandomNumberGenerator` / `Godot.Time` (`DeterminismAnalyzer`) |
+| <a id="gf-config-001"></a>`GF_Config_001` | `GFramework.Configuration` | `Warning` | Triggered on unparseable option values | Reports invalid `gframework_size.*`, `gframework_arch.*`, `gframework_godot.*`, or `gframework_reflection.*` `.editorconfig` values |
+
+## Built-in Roslyn code fixes {#codefixes}
+
+`GeWuYou.GFramework.Analyzers` ships 5 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies:
+
+| Diagnostic ID | Automated fix |
+| --- | --- |
+| `GF_Godot_001` | Rewrites `SetAnchorsPreset(...)` to `SetAnchorsAndOffsetsPreset(...)` (dropping the incompatible legacy `keepOffsets` boolean argument when present) |
+| `GF_Godot_002` | Replaces hardcoded input action string literals with `InputActions.<Constant>` (or `global::GFramework.Godot.Generated.InputActions.<Constant>` when the namespace is not imported) |
+| `GF_Life_002` | Offers explicit discard (`_ = ...;`) and unique local variable capture (`var handle = ...;`) |
+| `GF_Life_003` | Removes `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)` or adds `ConfigureAwaitOptions.ContinueOnCapturedContext` when other flags such as `SuppressThrowing` are set |
+| `GF_Common_Class_001` | Inserts the missing `partial` modifier on source-generator target classes, `record`s, and `record struct`s |
 
 ## `.editorconfig` options {#options}
 
@@ -100,6 +112,20 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 Each directory's limits and counting mode apply to the whole type. A permissive primary file cannot hide violations in another directory. Generated code is excluded. Treat these limits as safeguards. When a feature owns separate state or has its own update or reset cycle, extract a focused type with explicit operations.
 
 ## Quick-adoption presets {#presets}
+
+### Opt-in `.globalconfig` presets (`GodotStrict` and `CoreAot`) {#preset-globalconfig}
+
+`GeWuYou.GFramework.Analyzers` ships two opt-in `.globalconfig` presets wired via `buildTransitive/GeWuYou.GFramework.Analyzers.targets`. Leaving `GFrameworkAnalyzerPreset` unset injects no preset files and preserves all default behaviors. Both presets set `global_level = -10` so project `.editorconfig` overrides always take precedence.
+
+```xml
+<PropertyGroup>
+  <!-- Choose GodotStrict, CoreAot, or combine them with a semicolon: GodotStrict;CoreAot -->
+  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+</PropertyGroup>
+```
+
+- **`GodotStrict`**: Promotes `GF_Arch_002`, `GF_Life_001..003`, `GF_Config_001`, and `GF_Godot_001` to `error`, and activates `GF_Godot_002`, `GF_Godot_003` (inline theme overrides), and `GF_Godot_004` (hot-path allocations) at `warning`.
+- **`CoreAot`**: Enables `gframework_reflection.forbid_reflection = true` (`GF_Reflect_001` at `error`), activates `GF_Det_001` (`warning`), and enforces `GF_Arch_001..002`, `GF_Life_001..002`, and `GF_Config_001` at `error`.
 
 ### Minimal safety preset (zero-config defaults) {#preset-minimal}
 

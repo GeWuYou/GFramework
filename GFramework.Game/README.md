@@ -8,6 +8,8 @@
 
 `GFramework.Game` 会安装 `GFramework.Core` 和 `GFramework.Game.Abstractions`，并提供 `VersionedDocumentStore<T>`（支持指纹守卫写入 `SaveGuardedAsync`、独占新建 `IExclusiveSnapshotStorage`、可选后台 `OffloadSerialization` 与指纹守卫删除 `DeleteGuardedAsync`）、`GuardedDocumentSlot<T>`、`SaveCatalogStore<TEntry, TPayload>`、`GuardedSaveWorkflow<TProfile, TCheckpoint>`、`InMemoryStorage`、`DefaultSettingsLocationProvider`、支持损坏文件只读锁存（`DataRepositoryOptions.LatchReadOnlyOnCorruptLoad`）的 `UnifiedSettingsDataRepository`、`AccessibilitySettings`、`SettingsDraftController<TDraft>`、`SettingsModel<TRepository>` 合并保存（`RequestSaveAsync` / `FlushAsync`）、`InputBindingStore`、`SceneTransitionCoordinator`（`AddSceneTransitionCoordinator`）以及支持延迟容器解析的 `AddGameUi(Action<UiRegistry, IServiceProvider>, ...)`。共享接口的项目可直接引用契约包。需要从 JSON Schema 生成配置类型时加入 `GFramework.Game.SourceGenerators`，需要将场景、UI 或存储接到 Godot 时选择 `GFramework.Godot`，需要为代码模组提供 Harmony 补丁时加入 `GFramework.Game.Harmony`。
 
+`GFramework.Game` 已启用 `IsAotCompatible`（并向 `GFramework.Game.Abstractions` 声明裁剪与 AOT 元数据）：`JsonSaveDocumentCodec` 支持注入 `IJsonTypeInfoResolver` / `JsonSerializerContext` 与自定义 `JsonSerializerOptions`，`GFramework.Game.Serializer.JsonSerializer` 优先使用 `JsonTypeInfo` 零反射路径，`ContentPackDiscovery` 使用源生成上下文解析清单，设置快照克隆不再依赖 `Expression.Compile()`；运行时代码模组加载入口 `GameModHost.PrepareAsync` 已显式标注 `[RequiresUnreferencedCode]` 与 `[RequiresDynamicCode]`。
+
 [查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/game/)
 
 ## English
@@ -15,6 +17,8 @@
 Add typed configuration, content packs, mods, saves, settings, input, scenes, and UI to a game. Install Game and compose the services and host adapters your project requires.
 
 `GFramework.Game` brings in `GFramework.Core` and `GFramework.Game.Abstractions`, and provides `VersionedDocumentStore<T>` (with guarded save `SaveGuardedAsync`, atomic exclusive creation via `IExclusiveSnapshotStorage`, optional background `OffloadSerialization`, and fingerprint-guarded delete `DeleteGuardedAsync`), `GuardedDocumentSlot<T>`, `SaveCatalogStore<TEntry, TPayload>`, `GuardedSaveWorkflow<TProfile, TCheckpoint>`, `InMemoryStorage`, `DefaultSettingsLocationProvider`, `UnifiedSettingsDataRepository` with corrupt-load read-only latching (`DataRepositoryOptions.LatchReadOnlyOnCorruptLoad`), `AccessibilitySettings`, `SettingsDraftController<TDraft>`, coalesced settings saving on `SettingsModel<TRepository>` (`RequestSaveAsync` / `FlushAsync`), `InputBindingStore`, `SceneTransitionCoordinator` (`AddSceneTransitionCoordinator`), and deferred route registration via `AddGameUi(Action<UiRegistry, IServiceProvider>, ...)`. Reference the contract package directly from a project that shares interfaces. Add `GFramework.Game.SourceGenerators` for typed configuration from JSON Schema, use `GFramework.Godot` for Godot scene, UI, or storage adapters, and add `GFramework.Game.Harmony` for code mod patches.
+
+`GFramework.Game` ships with `IsAotCompatible` enabled (with trim/AOT assembly metadata on `GFramework.Game.Abstractions`): `JsonSaveDocumentCodec` accepts an `IJsonTypeInfoResolver` / `JsonSerializerContext` or `JsonSerializerOptions`, `GFramework.Game.Serializer.JsonSerializer` prefers `JsonTypeInfo` without reflection, `ContentPackDiscovery` parses manifests via a source-generated context, and settings snapshot cloning no longer relies on `Expression.Compile()`. Dynamic code mod loading via `GameModHost.PrepareAsync` is explicitly annotated with `[RequiresUnreferencedCode]` and `[RequiresDynamicCode]`.
 
 [Read the guide](https://gewuyou.github.io/GFramework/game/)
 

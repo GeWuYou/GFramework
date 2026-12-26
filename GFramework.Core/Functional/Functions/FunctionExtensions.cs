@@ -245,6 +245,10 @@ public static class FunctionExtensions
     /// var result = lazy.Value; // 首次访问时才执行
     /// </code>
     /// </example>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2091",
+        Justification = "Lazy<TResult> is always constructed with an explicit Func<TResult> factory and never invokes TResult's parameterless constructor.")]
     public static Lazy<TResult> Defer<TResult>(this Func<TResult> func)
     {
         ArgumentNullException.ThrowIfNull(func);
@@ -266,6 +270,10 @@ public static class FunctionExtensions
     /// var result2 = once(); // 1 (不会再次执行)
     /// </code>
     /// </example>
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2091",
+        Justification = "Lazy<TResult> is always constructed with an explicit Func<TResult> factory and never invokes TResult's parameterless constructor.")]
     public static Func<TResult> Once<TResult>(this Func<TResult> func)
     {
         ArgumentNullException.ThrowIfNull(func);

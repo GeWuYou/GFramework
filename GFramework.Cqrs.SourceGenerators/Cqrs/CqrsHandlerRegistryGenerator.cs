@@ -73,37 +73,19 @@ isEnabledByDefault: true);
         var generationEnvironment = context.CompilationProvider
             .Select(static (compilation, _) => CreateGenerationEnvironment(compilation));
 
-        // Restrict semantic analysis to type declarations that can actually contribute implemented interfaces.
+        // Restrict semantic analysis to type declarations that can actually contribute implemented interfaces,
+        // and filter non-matching candidates before Collect() so unrelated syntax edits do not churn caching.
         var handlerCandidates = context.SyntaxProvider.CreateSyntaxProvider(
                 static (node, _) => IsHandlerCandidate(node),
                 static (syntaxContext, _) => TransformHandlerCandidate(syntaxContext))
+            .Where(static candidate => candidate.HasValue)
+            .Select(static (candidate, _) => candidate!.Value)
             .Collect()
-            .Select(static (candidates, _) => ToEquatableCandidates(candidates));
+            .Select(static (candidates, _) => new EquatableArray<HandlerCandidateAnalysis>(candidates));
 
         context.RegisterSourceOutput(
             generationEnvironment.Combine(handlerCandidates),
             static (productionContext, pair) => Execute(productionContext, pair.Left, pair.Right));
-    }
-
-    private static EquatableArray<HandlerCandidateAnalysis> ToEquatableCandidates(
-        ImmutableArray<HandlerCandidateAnalysis?> candidates)
-    {
-        if (candidates.IsDefaultOrEmpty)
-            return EquatableArray<HandlerCandidateAnalysis>.Empty;
-
-        ImmutableArray<HandlerCandidateAnalysis>.Builder? builder = null;
-        foreach (var candidate in candidates)
-        {
-            if (!candidate.HasValue)
-                continue;
-
-            builder ??= ImmutableArray.CreateBuilder<HandlerCandidateAnalysis>();
-            builder.Add(candidate.Value);
-        }
-
-        return builder is null
-            ? EquatableArray<HandlerCandidateAnalysis>.Empty
-            : new EquatableArray<HandlerCandidateAnalysis>(builder.ToImmutable());
     }
 
     private static GenerationEnvironment CreateGenerationEnvironment(Compilation compilation)

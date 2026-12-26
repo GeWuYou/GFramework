@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using GFramework.Analyzers.Diagnostics;
 using GFramework.Analyzers.Helpers;
@@ -12,12 +13,16 @@ using Microsoft.CodeAnalysis.Operations;
 namespace GFramework.Analyzers.Godot;
 
 /// <summary>
-///     Opt-in analyzer (<c>GF_Godot_004</c>, disabled by default) flagging obvious collection, array, and LINQ
-///     heap allocations directly inside <c>Godot.Node._Process</c> and <c>_PhysicsProcess</c> overrides.
+///     Opt-in analyzer (<c>GF_Godot_004</c>, disabled by default) flagging obvious collection,
+///     <c>Godot.Collections.*</c>, <c>StringBuilder</c>, array, and LINQ heap allocations directly inside
+///     <c>Godot.Node._Process</c>, <c>_PhysicsProcess</c>, <c>_Input</c>, <c>_UnhandledInput</c>, and
+///     <c>Godot.CanvasItem._Draw</c> overrides.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 {
+    private const string GodotCollectionsNamespace = "Godot.Collections";
+
     private static readonly ImmutableHashSet<string> AlwaysAllocatingEnumerableMethods = ImmutableHashSet.Create(
         StringComparer.Ordinal,
         "Aggregate",
@@ -111,52 +116,36 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext startContext)
     {
-        var compilation = startContext.Compilation;
-        var nodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
-        if (nodeSymbol is null)
+        var symbols = HotPathSymbols.Create(startContext.Compilation);
+        if (symbols.NodeSymbol is null && symbols.CanvasItemSymbol is null)
         {
             return;
         }
 
-        var listSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.List`1");
-        var dictSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.Dictionary`2");
-        var setSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.HashSet`1");
-        var enumerableSymbol = compilation.GetTypeByMetadataName("System.Linq.Enumerable");
-        var spanSymbol = compilation.GetTypeByMetadataName("System.Span`1");
-        var readOnlySpanSymbol = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1");
-        var genericEnumerableSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1");
-        var readOnlyCollectionSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyCollection`1");
-        var readOnlyListSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyList`1");
+        var generatedTreeCache = new ConcurrentDictionary<SyntaxTree, bool>();
 
         startContext.RegisterOperationBlockStartAction(blockContext =>
         {
             if (blockContext.OwningSymbol is not IMethodSymbol method
-                || !OverridesGodotProcessCallback(method, nodeSymbol))
+                || !OverridesGodotHotPathCallback(method, symbols))
             {
                 return;
             }
 
             var methodName = method.Name;
             blockContext.RegisterOperationAction(
-                ctx => AnalyzeObjectCreation(ctx, methodName, listSymbol, dictSymbol, setSymbol),
+                ctx => AnalyzeObjectCreation(ctx, methodName, symbols, generatedTreeCache),
                 OperationKind.ObjectCreation);
             blockContext.RegisterOperationAction(
-                ctx => AnalyzeArrayCreation(ctx, methodName),
+                ctx => AnalyzeArrayCreation(ctx, methodName, generatedTreeCache),
                 OperationKind.ArrayCreation);
             blockContext.RegisterOperationAction(
-                ctx => AnalyzeCollectionExpression(
-                    ctx,
-                    methodName,
-                    spanSymbol,
-                    readOnlySpanSymbol,
-                    genericEnumerableSymbol,
-                    readOnlyCollectionSymbol,
-                    readOnlyListSymbol),
+                ctx => AnalyzeCollectionExpression(ctx, methodName, symbols, generatedTreeCache),
                 OperationKind.CollectionExpression);
-            if (enumerableSymbol is not null)
+            if (symbols.EnumerableSymbol is not null)
             {
                 blockContext.RegisterOperationAction(
-                    ctx => AnalyzeLinqInvocation(ctx, methodName, enumerableSymbol),
+                    ctx => AnalyzeLinqInvocation(ctx, methodName, symbols.EnumerableSymbol, generatedTreeCache),
                     OperationKind.Invocation);
             }
         });
@@ -165,9 +154,8 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeObjectCreation(
         OperationAnalysisContext context,
         string methodName,
-        INamedTypeSymbol? listSymbol,
-        INamedTypeSymbol? dictSymbol,
-        INamedTypeSymbol? setSymbol)
+        HotPathSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IObjectCreationOperation creation
             || creation.IsImplicit
@@ -181,18 +169,41 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        var original = createdType.OriginalDefinition;
-        if (!SymbolEqualityComparer.Default.Equals(original, listSymbol)
-            && !SymbolEqualityComparer.Default.Equals(original, dictSymbol)
-            && !SymbolEqualityComparer.Default.Equals(original, setSymbol))
+        if (!IsTrackedHeapAllocationType(createdType, symbols))
         {
             return;
         }
 
-        ReportIfNotGenerated(context, creation.Syntax, createdType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat), methodName);
+        ReportIfNotGenerated(
+            context,
+            creation.Syntax,
+            createdType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat),
+            methodName,
+            generatedTreeCache);
     }
 
-    private static void AnalyzeArrayCreation(OperationAnalysisContext context, string methodName)
+    private static bool IsTrackedHeapAllocationType(INamedTypeSymbol createdType, HotPathSymbols symbols)
+    {
+        var original = createdType.OriginalDefinition;
+        if (SymbolEqualityComparer.Default.Equals(original, symbols.ListSymbol)
+            || SymbolEqualityComparer.Default.Equals(original, symbols.DictionarySymbol)
+            || SymbolEqualityComparer.Default.Equals(original, symbols.HashSetSymbol)
+            || SymbolEqualityComparer.Default.Equals(original, symbols.StringBuilderSymbol))
+        {
+            return true;
+        }
+
+        return createdType.IsReferenceType
+               && string.Equals(
+                   SymbolAnalysisHelper.GetFullNamespace(createdType.ContainingNamespace),
+                   GodotCollectionsNamespace,
+                   StringComparison.Ordinal);
+    }
+
+    private static void AnalyzeArrayCreation(
+        OperationAnalysisContext context,
+        string methodName,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IArrayCreationOperation arrayCreation
             || IsInsideNestedFunction(arrayCreation))
@@ -211,17 +222,14 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         }
 
         var typeName = arrayCreation.Type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "array";
-        ReportIfNotGenerated(context, arrayCreation.Syntax, typeName, methodName);
+        ReportIfNotGenerated(context, arrayCreation.Syntax, typeName, methodName, generatedTreeCache);
     }
 
     private static void AnalyzeCollectionExpression(
         OperationAnalysisContext context,
         string methodName,
-        INamedTypeSymbol? spanSymbol,
-        INamedTypeSymbol? readOnlySpanSymbol,
-        INamedTypeSymbol? genericEnumerableSymbol,
-        INamedTypeSymbol? readOnlyCollectionSymbol,
-        INamedTypeSymbol? readOnlyListSymbol)
+        HotPathSymbols symbols,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not ICollectionExpressionOperation collectionExpr
             || collectionExpr.IsImplicit
@@ -239,16 +247,16 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         if (targetType is INamedTypeSymbol namedTarget)
         {
             var original = namedTarget.OriginalDefinition;
-            if (SymbolEqualityComparer.Default.Equals(original, spanSymbol)
-                || SymbolEqualityComparer.Default.Equals(original, readOnlySpanSymbol))
+            if (SymbolEqualityComparer.Default.Equals(original, symbols.SpanSymbol)
+                || SymbolEqualityComparer.Default.Equals(original, symbols.ReadOnlySpanSymbol))
             {
                 return;
             }
 
             if (collectionExpr.Elements.Length == 0
-                && (SymbolEqualityComparer.Default.Equals(original, genericEnumerableSymbol)
-                    || SymbolEqualityComparer.Default.Equals(original, readOnlyCollectionSymbol)
-                    || SymbolEqualityComparer.Default.Equals(original, readOnlyListSymbol)))
+                && (SymbolEqualityComparer.Default.Equals(original, symbols.GenericEnumerableSymbol)
+                    || SymbolEqualityComparer.Default.Equals(original, symbols.ReadOnlyCollectionSymbol)
+                    || SymbolEqualityComparer.Default.Equals(original, symbols.ReadOnlyListSymbol)))
             {
                 return;
             }
@@ -259,13 +267,14 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         }
 
         var typeName = targetType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
-        ReportIfNotGenerated(context, collectionExpr.Syntax, typeName, methodName);
+        ReportIfNotGenerated(context, collectionExpr.Syntax, typeName, methodName, generatedTreeCache);
     }
 
     private static void AnalyzeLinqInvocation(
         OperationAnalysisContext context,
         string methodName,
-        INamedTypeSymbol enumerableSymbol)
+        INamedTypeSymbol enumerableSymbol,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         if (context.Operation is not IInvocationOperation invocation
             || IsInsideNestedFunction(invocation))
@@ -284,7 +293,7 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        ReportIfNotGenerated(context, invocation.Syntax, "Enumerable." + target.Name, methodName);
+        ReportIfNotGenerated(context, invocation.Syntax, "Enumerable." + target.Name, methodName, generatedTreeCache);
     }
 
     private static bool IsAllocatingEnumerableMethod(IMethodSymbol target)
@@ -297,7 +306,7 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         return PredicateAllocatingEnumerableMethods.Contains(target.Name) && target.Parameters.Length > 1;
     }
 
-    private static bool OverridesGodotProcessCallback(IMethodSymbol method, INamedTypeSymbol nodeSymbol)
+    private static bool OverridesGodotHotPathCallback(IMethodSymbol method, HotPathSymbols symbols)
     {
         if (!method.IsOverride)
         {
@@ -306,17 +315,50 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 
         for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
         {
-            if (SymbolEqualityComparer.Default.Equals(current.ContainingType, nodeSymbol)
-                && current.Parameters.Length == 1
-                && current.Parameters[0].Type.SpecialType == SpecialType.System_Double
-                && (string.Equals(current.Name, "_Process", StringComparison.Ordinal)
-                    || string.Equals(current.Name, "_PhysicsProcess", StringComparison.Ordinal)))
+            if (IsGodotProcessOverride(current, symbols)
+                || IsGodotInputOverride(current, symbols)
+                || IsGodotDrawOverride(current, symbols))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static bool IsGodotProcessOverride(IMethodSymbol overriddenMethod, HotPathSymbols symbols)
+    {
+        return symbols.NodeSymbol is not null
+               && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.NodeSymbol)
+               && overriddenMethod.Parameters.Length == 1
+               && overriddenMethod.Parameters[0].Type.SpecialType == SpecialType.System_Double
+               && (string.Equals(overriddenMethod.Name, "_Process", StringComparison.Ordinal)
+                   || string.Equals(overriddenMethod.Name, "_PhysicsProcess", StringComparison.Ordinal));
+    }
+
+    private static bool IsGodotInputOverride(IMethodSymbol overriddenMethod, HotPathSymbols symbols)
+    {
+        return symbols.NodeSymbol is not null
+               && symbols.InputEventSymbol is not null
+               && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.NodeSymbol)
+               && overriddenMethod.Parameters.Length == 1
+               && SymbolEqualityComparer.Default.Equals(overriddenMethod.Parameters[0].Type, symbols.InputEventSymbol)
+               && (string.Equals(overriddenMethod.Name, "_Input", StringComparison.Ordinal)
+                   || string.Equals(overriddenMethod.Name, "_UnhandledInput", StringComparison.Ordinal));
+    }
+
+    private static bool IsGodotDrawOverride(IMethodSymbol overriddenMethod, HotPathSymbols symbols)
+    {
+        if (!string.Equals(overriddenMethod.Name, "_Draw", StringComparison.Ordinal)
+            || overriddenMethod.Parameters.Length != 0)
+        {
+            return false;
+        }
+
+        return (symbols.CanvasItemSymbol is not null
+                && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.CanvasItemSymbol))
+               || (symbols.NodeSymbol is not null
+                   && SymbolEqualityComparer.Default.Equals(overriddenMethod.ContainingType, symbols.NodeSymbol));
     }
 
     private static bool IsInsideNestedFunction(IOperation operation)
@@ -332,11 +374,19 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    private static void ReportIfNotGenerated(OperationAnalysisContext context, SyntaxNode syntax, string allocationName, string methodName)
+    private static void ReportIfNotGenerated(
+        OperationAnalysisContext context,
+        SyntaxNode syntax,
+        string allocationName,
+        string methodName,
+        ConcurrentDictionary<SyntaxTree, bool> generatedTreeCache)
     {
         var tree = syntax.SyntaxTree;
-        var options = context.Options.AnalyzerConfigOptionsProvider.GetOptions(tree);
-        if (GeneratedCodeHelper.IsGeneratedCode(tree, options, context.CancellationToken))
+        if (GeneratedCodeHelper.IsGeneratedCode(
+                tree,
+                context.Options.AnalyzerConfigOptionsProvider,
+                generatedTreeCache,
+                context.CancellationToken))
         {
             return;
         }
@@ -346,5 +396,108 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             syntax.GetLocation(),
             allocationName,
             methodName));
+    }
+
+    private sealed class HotPathSymbols
+    {
+        private HotPathSymbols(Compilation compilation)
+        {
+            NodeSymbol = compilation.GetTypeByMetadataName("Godot.Node");
+            CanvasItemSymbol = compilation.GetTypeByMetadataName("Godot.CanvasItem");
+            InputEventSymbol = compilation.GetTypeByMetadataName("Godot.InputEvent");
+            ListSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.List`1");
+            DictionarySymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.Dictionary`2");
+            HashSetSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.HashSet`1");
+            StringBuilderSymbol = compilation.GetTypeByMetadataName("System.Text.StringBuilder");
+            EnumerableSymbol = compilation.GetTypeByMetadataName("System.Linq.Enumerable");
+            SpanSymbol = compilation.GetTypeByMetadataName("System.Span`1");
+            ReadOnlySpanSymbol = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1");
+            GenericEnumerableSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1");
+            ReadOnlyCollectionSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyCollection`1");
+            ReadOnlyListSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyList`1");
+        }
+
+        /// <summary>Gets <c>Godot.Node</c>.</summary>
+        public INamedTypeSymbol? NodeSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.CanvasItem</c>.</summary>
+        public INamedTypeSymbol? CanvasItemSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>Godot.InputEvent</c>.</summary>
+        public INamedTypeSymbol? InputEventSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Collections.Generic.List&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? ListSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Collections.Generic.Dictionary&lt;TKey, TValue&gt;</c>.</summary>
+        public INamedTypeSymbol? DictionarySymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Collections.Generic.HashSet&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? HashSetSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Text.StringBuilder</c>.</summary>
+        public INamedTypeSymbol? StringBuilderSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Linq.Enumerable</c>.</summary>
+        public INamedTypeSymbol? EnumerableSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Span&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? SpanSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.ReadOnlySpan&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? ReadOnlySpanSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Collections.Generic.IEnumerable&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? GenericEnumerableSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Collections.Generic.IReadOnlyCollection&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? ReadOnlyCollectionSymbol
+        {
+            get;
+        }
+
+        /// <summary>Gets <c>System.Collections.Generic.IReadOnlyList&lt;T&gt;</c>.</summary>
+        public INamedTypeSymbol? ReadOnlyListSymbol
+        {
+            get;
+        }
+
+        /// <summary>Resolves hot-path allocation symbols once per compilation.</summary>
+        /// <param name="compilation">The active compilation.</param>
+        /// <returns>The resolved symbol bundle.</returns>
+        public static HotPathSymbols Create(Compilation compilation) => new(compilation);
     }
 }

@@ -45,7 +45,7 @@ public sealed class GodotSourceGeneratorsTargetsTests
                 "GFrameworkEnsureGodotProjectAdditionalFile",
                 StringComparison.Ordinal));
         var existingFilter = document.Descendants(ns + "_GFrameworkExistingGodotProjectFile").SingleOrDefault();
-        var additionalFile = document.Descendants(ns + "AdditionalFiles").SingleOrDefault();
+        var additionalFile = ensureTarget?.Descendants(ns + "AdditionalFiles").SingleOrDefault();
         var validateTarget = document.Descendants(ns + "Target")
             .SingleOrDefault(element => string.Equals(
                 element.Attribute("Name")?.Value,
@@ -78,6 +78,59 @@ public sealed class GodotSourceGeneratorsTargetsTests
             Assert.That(compilerVisibleProperties, Does.Contain("GFrameworkLocalizationNamespace"));
             Assert.That(compilerVisibleProperties, Does.Contain("GFrameworkLocalizationDefaultLocale"));
         });
+    }
+
+    /// <summary>
+    ///     验证 <c>.tscn</c>、<c>.tres</c> 与 <c>.po</c> 自动收集开关默认关闭（opt-in），
+    ///     且对应目标排除构建产物目录与已显式声明的 <c>AdditionalFiles</c>。
+    /// </summary>
+    [Test]
+    public void Targets_ShouldKeepSceneResourceAndLocalizationAdditionalFilesOptIn()
+    {
+        var document = LoadTargetsDocument();
+        var ns = document.Root!.Name.Namespace;
+
+        var scenesToggle = document.Descendants(ns + "GFrameworkAutoIncludeGodotScenes").SingleOrDefault();
+        var resourcesToggle = document.Descendants(ns + "GFrameworkAutoIncludeGodotResources").SingleOrDefault();
+        var localizationToggle = document.Descendants(ns + "GFrameworkAutoIncludeGodotLocalization").SingleOrDefault();
+        var scenesGlob = document.Descendants(ns + "GFrameworkGodotScenesGlob").SingleOrDefault();
+        var resourcesGlob = document.Descendants(ns + "GFrameworkGodotResourcesGlob").SingleOrDefault();
+        var localizationGlob = document.Descendants(ns + "GFrameworkGodotLocalizationGlob").SingleOrDefault();
+
+        var scenesTarget = FindTarget(document, ns, "GFrameworkEnsureGodotSceneAdditionalFiles");
+        var resourcesTarget = FindTarget(document, ns, "GFrameworkEnsureGodotResourceAdditionalFiles");
+        var localizationTarget = FindTarget(document, ns, "GFrameworkEnsureGodotLocalizationAdditionalFiles");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(scenesToggle?.Value, Is.EqualTo("false"));
+            Assert.That(resourcesToggle?.Value, Is.EqualTo("false"));
+            Assert.That(localizationToggle?.Value, Is.EqualTo("false"));
+            Assert.That(scenesGlob?.Value, Is.EqualTo("**/*.tscn"));
+            Assert.That(resourcesGlob?.Value, Is.EqualTo("**/*.tres"));
+            Assert.That(localizationGlob?.Value, Is.EqualTo("**/*.po"));
+
+            AssertOptInTargetContract(scenesTarget, ns, "GFrameworkAutoIncludeGodotScenes");
+            AssertOptInTargetContract(resourcesTarget, ns, "GFrameworkAutoIncludeGodotResources");
+            AssertOptInTargetContract(localizationTarget, ns, "GFrameworkAutoIncludeGodotLocalization");
+        });
+    }
+
+    private static XElement? FindTarget(XDocument document, XNamespace ns, string name)
+    {
+        return document.Descendants(ns + "Target")
+            .SingleOrDefault(element => string.Equals(element.Attribute("Name")?.Value, name, StringComparison.Ordinal));
+    }
+
+    private static void AssertOptInTargetContract(XElement? target, XNamespace ns, string toggleName)
+    {
+        Assert.That(target, Is.Not.Null);
+        Assert.That(target!.Attribute("Condition")?.Value, Does.Contain(toggleName));
+        var candidateItem = target.Descendants().FirstOrDefault(e => e.Name.LocalName.StartsWith("_GFrameworkCandidate", StringComparison.Ordinal));
+        Assert.That(candidateItem, Is.Not.Null);
+        Assert.That(candidateItem!.Attribute("Exclude")?.Value, Does.Contain("@(AdditionalFiles)"));
+        Assert.That(candidateItem.Attribute("Exclude")?.Value, Does.Contain(".godot/**"));
+        Assert.That(target.Descendants(ns + "AdditionalFiles").SingleOrDefault(), Is.Not.Null);
     }
 
     private static XDocument LoadTargetsDocument()

@@ -39,6 +39,8 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
                 AutoRegisterExportedCollectionsAttributeMetadataName,
                 static (node, _) => node is ClassDeclarationSyntax,
                 static (syntaxContext, cancellationToken) => Transform(syntaxContext, cancellationToken))
+            .Where(static entry => entry.HasValue)
+            .Select(static (entry, _) => entry!.Value)
             .Collect()
             .Select(static (entries, _) => DeduplicateModels(entries));
 
@@ -96,24 +98,19 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
                 : AutoRegisterModel.FromDiagnostics(typeKey, collectedDiagnostics);
         }
 
-        var ns = typeSymbol.ContainingNamespace.IsGlobalNamespace
-            ? null
-            : typeSymbol.ContainingNamespace.ToDisplayString();
-
         return new AutoRegisterModel(
             typeKey,
-            typeSymbol.Name,
-            typeSymbol.TypeParameters.Length,
-            ns,
-            GetTypeDeclarationKeyword(typeSymbol),
-            GetTypeDeclarationName(typeSymbol),
-            ExtractTypeConstraints(typeSymbol),
+            typeSymbol.GetStableHintName("AutoRegisterExportedCollections.g.cs"),
+            typeSymbol.GetNamespace(),
+            typeSymbol.ResolvePartialDeclarationKeyword(),
+            typeSymbol.GetTypeDeclarationName(),
+            typeSymbol.ResolveGenericConstraints("    "),
             registrations,
             collectedDiagnostics);
     }
 
     private static EquatableArray<AutoRegisterModel> DeduplicateModels(
-        ImmutableArray<AutoRegisterModel?> entries)
+        ImmutableArray<AutoRegisterModel> entries)
     {
         if (entries.IsDefaultOrEmpty)
             return EquatableArray<AutoRegisterModel>.Empty;
@@ -123,11 +120,11 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
 
         foreach (var entry in entries)
         {
-            if (!entry.HasValue || !seenKeys.Add(entry.Value.TypeKey))
+            if (!seenKeys.Add(entry.TypeKey))
                 continue;
 
             builder ??= ImmutableArray.CreateBuilder<AutoRegisterModel>(entries.Length);
-            builder.Add(entry.Value);
+            builder.Add(entry);
         }
 
         return builder is null
@@ -160,7 +157,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             if (model.Registrations.IsDefaultOrEmpty)
                 continue;
 
-            context.AddSource(GetHintName(model), GenerateSource(model));
+            context.AddSource(model.HintName, GenerateSource(model));
         }
     }
 
@@ -593,85 +590,6 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
         return builder.ToString();
     }
 
-    private static string GetHintName(AutoRegisterModel model)
-    {
-        // Keep namespace dots and CLR generic arity (`N) intact so A.B_C vs A_B.C and Host<T> vs Host_1 never collide.
-        var typeSegment = model.TypeArity > 0
-            ? $"{model.TypeName}`{model.TypeArity.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-            : model.TypeName;
-        var prefix = model.NamespaceName is null
-            ? typeSegment
-            : $"{model.NamespaceName}.{typeSegment}";
-        return $"{prefix}.AutoRegisterExportedCollections.g.cs";
-    }
-
-    private static string GetTypeDeclarationKeyword(INamedTypeSymbol typeSymbol)
-    {
-        return typeSymbol switch
-        {
-            { IsRecord: true, TypeKind: TypeKind.Struct } => "partial record struct",
-            { IsRecord: true } => "partial record",
-            { TypeKind: TypeKind.Struct } => "partial struct",
-            { TypeKind: TypeKind.Class } => "partial class",
-            { TypeKind: TypeKind.Interface } => "partial interface",
-            _ => throw new NotSupportedException($"Unsupported type: {typeSymbol.TypeKind}"),
-        };
-    }
-
-    private static string GetTypeDeclarationName(INamedTypeSymbol typeSymbol)
-    {
-        if (typeSymbol.TypeParameters.Length == 0)
-            return typeSymbol.Name;
-
-        return
-            $"{typeSymbol.Name}<{string.Join(", ", typeSymbol.TypeParameters.Select(static parameter => parameter.Name))}>";
-    }
-
-    private static EquatableArray<string> ExtractTypeConstraints(INamedTypeSymbol typeSymbol)
-    {
-        if (typeSymbol.TypeParameters.Length == 0)
-            return EquatableArray<string>.Empty;
-
-        ImmutableArray<string>.Builder? lines = null;
-        foreach (var typeParameter in typeSymbol.TypeParameters)
-        {
-            var constraints = new List<string>();
-
-            if (typeParameter.HasReferenceTypeConstraint)
-            {
-                constraints.Add(
-                    typeParameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated
-                        ? "class?"
-                        : "class");
-            }
-
-            if (typeParameter.HasNotNullConstraint)
-                constraints.Add("notnull");
-
-            // unmanaged implies the value-type constraint and must replace struct in generated constraints.
-            if (typeParameter.HasUnmanagedTypeConstraint)
-                constraints.Add("unmanaged");
-            else if (typeParameter.HasValueTypeConstraint)
-                constraints.Add("struct");
-
-            foreach (var constraint in typeParameter.ConstraintTypes)
-                constraints.Add(constraint.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-
-            if (typeParameter.HasConstructorConstraint)
-                constraints.Add("new()");
-
-            if (constraints.Count == 0)
-                continue;
-
-            lines ??= ImmutableArray.CreateBuilder<string>();
-            lines.Add($"    where {typeParameter.Name} : {string.Join(", ", constraints)}");
-        }
-
-        return lines is null
-            ? EquatableArray<string>.Empty
-            : new EquatableArray<string>(lines.ToImmutable());
-    }
-
     private readonly record struct RegistrationSpec(
         string CollectionMemberName,
         string RegistryMemberName,
@@ -679,8 +597,7 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
 
     private readonly record struct AutoRegisterModel(
         string TypeKey,
-        string TypeName,
-        int TypeArity,
+        string HintName,
         string? NamespaceName,
         string DeclarationKeyword,
         string DeclarationName,
@@ -695,7 +612,6 @@ public sealed class AutoRegisterExportedCollectionsGenerator : IIncrementalGener
             return new AutoRegisterModel(
                 typeKey,
                 string.Empty,
-                TypeArity: 0,
                 NamespaceName: null,
                 string.Empty,
                 string.Empty,

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.SourceGenerators.Common.Extensions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -105,6 +106,6 @@ public abstract class AttributeEnumGeneratorBase : IIncrementalGenerator
     /// <returns>生成文件的提示名称</returns>
     protected virtual string GetHintName(INamedTypeSymbol symbol)
     {
-        return $"{symbol.Name}.g.cs";
+        return symbol.GetStableHintName("g.cs");
     }
 }

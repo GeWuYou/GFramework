@@ -12,11 +12,22 @@ public static class AnalyzerDiagnostics
 {
     private const string HelpLinkBase = "https://gewuyou.github.io/GFramework/analyzers/";
 
+    /// <summary>
+    ///     Builds the official documentation anchor URI for a specific analyzer rule identifier.
+    /// </summary>
+    /// <param name="ruleId">The diagnostic identifier (for example <c>GF_Life_002</c>).</param>
+    /// <returns>The documentation URL with its lowercase hyphenated rule anchor.</returns>
+    public static string BuildHelpLinkUri(string ruleId)
+    {
+        return string.Concat(HelpLinkBase, "#", ruleId.ToLowerInvariant().Replace('_', '-'));
+    }
+
     /// <summary>Reports a malformed or outdated opt-in source inventory.</summary>
     public static readonly DiagnosticDescriptor PartialFileBaseline = new(
         AnalyzerDiagnosticIds.PartialFileBaseline, "Check partial type file inventory",
         "Partial file baseline: {0}", AnalyzerDiagnosticIds.SizeCategory,
-        DiagnosticSeverity.Warning, isEnabledByDefault: true, helpLinkUri: HelpLinkBase,
+        DiagnosticSeverity.Warning, isEnabledByDefault: true,
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.PartialFileBaseline),
         customTags: [WellKnownDiagnosticTags.CompilationEnd]);
 
     /// <summary>
@@ -30,7 +41,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Keep individual C# source files focused and below the configured layer line ceiling.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.FileExceedsMaxLines));
 
     /// <summary>
     ///     Diagnostic reported when a multi-file partial type exceeds configured aggregate line or file limits.
@@ -43,7 +54,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Split overly large multi-file partial types into collaborating domain types rather than hiding growth across partial files.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.PartialTypeExceedsLimit));
 
     /// <summary>
     ///     Diagnostic reported when a C# file uses a mechanical numbered split filename.
@@ -56,7 +67,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Split large files along semantic domain or responsibility boundaries instead of numbered parts.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.MechanicalSplitFileName));
 
     /// <summary>
     ///     Diagnostic reported when code references a namespace forbidden by <c>gframework_arch.forbidden_namespaces</c>.
@@ -69,7 +80,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Preserve architectural layer boundaries configured via gframework_arch.forbidden_namespaces in .editorconfig.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ForbiddenNamespaceDependency));
 
     /// <summary>
     ///     Diagnostic reported when code outside a composition root resolves from or injects a DI container.
@@ -82,7 +93,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Business and presentation types should receive dependencies explicitly rather than resolving services through IArchitecture.Services or IServiceProvider.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ServiceLocatorOutsideCompositionRoot));
 
     /// <summary>
     ///     Diagnostic reported when a resource lease handle is discarded or dereferenced without capture.
@@ -95,10 +106,10 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
         description: "Resource handles hold manager reference counts until disposed; failing to capture the handle permanently leaks the lease.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.UncapturedResourceLease));
 
     /// <summary>
-    ///     Diagnostic reported when an event subscription or pause scope handle is silently discarded.
+    ///     Diagnostic reported when an event subscription, bindable-property registration, or pause scope handle is silently discarded.
     /// </summary>
     public static readonly DiagnosticDescriptor DiscardedLifecycleHandle = new(
         id: AnalyzerDiagnosticIds.DiscardedLifecycleHandle,
@@ -107,8 +118,8 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.LifecycleCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Ignoring event subscription or pause handles leaks subscriptions or permanently holds pause stack frames.",
-        helpLinkUri: HelpLinkBase);
+        description: "Ignoring IEventBus, IEvent, IReadonlyBindableProperty, or IPauseStackManager handles leaks subscriptions or permanently holds pause stack frames.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.DiscardedLifecycleHandle));
 
     /// <summary>
     ///     Diagnostic reported when <c>ConfigureAwait(false)</c> is called inside a synchronization-context-bound type.
@@ -121,7 +132,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Godot.Node subclasses, SceneBehaviorBase<T> subclasses, IGodotUiLifecycle implementations, GodotUiView, IAsyncArchitectureHost implementations, and files marked require_synchronization_context must not drop the host synchronization context.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ConfigureAwaitFalseInHostContext));
 
     /// <summary>
     ///     Diagnostic reported when an <c>.editorconfig</c> option for <c>GFramework.Analyzers</c> cannot be parsed.
@@ -134,7 +145,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Fix invalid gframework_size.*, gframework_arch.*, gframework_godot.*, or gframework_reflection.* .editorconfig option values so rules do not silently fail to apply.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InvalidConfigurationOption));
 
     /// <summary>
     ///     Diagnostic reported when code calls <c>Godot.Control.SetAnchorsPreset</c> instead of <c>SetAnchorsAndOffsetsPreset</c>.
@@ -147,7 +158,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "SetAnchorsPreset retains stale offsets on programmatic controls and can collapse or misalign fullscreen overlays and modal containers.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.BareSetAnchorsPreset));
 
     /// <summary>
     ///     Diagnostic reported when a hardcoded string literal matches a generated <c>InputActions</c> constant.
@@ -160,7 +171,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "When GFramework.Godot.Generated.InputActions is available, reference its compile-time constants to prevent typo drift.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.HardcodedInputAction));
 
     /// <summary>
     ///     Diagnostic reported when code uses runtime reflection, dynamic dispatch, expression compilation,
@@ -174,7 +185,7 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Runtime reflection, dynamic dispatch, expression compilation, and reflection-based JSON serialization harm startup performance, refactor safety, and AOT compatibility. Prefer compile-time source generation, generic contracts, or explicit typed alternatives; exempt specific files via .editorconfig only when strictly necessary.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ForbiddenReflectionUsage));
 
     /// <summary>
     ///     Opt-in diagnostic reported when UI code applies inline <c>Control.AddTheme*Override</c> calls instead of theme tokens/variations.
@@ -187,20 +198,20 @@ public static class AnalyzerDiagnostics
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
         description: "Opt-in rule: inline AddTheme*Override calls scatter visual styling across scripts and bypass global theme/high-contrast updates.",
-        helpLinkUri: HelpLinkBase);
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.InlineThemeOverride));
 
     /// <summary>
-    ///     Opt-in diagnostic reported when <c>Godot.Node._Process</c> or <c>_PhysicsProcess</c> performs obvious heap allocations.
+    ///     Opt-in diagnostic reported when Godot per-frame or input/draw hot-path callbacks perform obvious heap allocations.
     /// </summary>
     public static readonly DiagnosticDescriptor ProcessHotPathAllocation = new(
         id: AnalyzerDiagnosticIds.ProcessHotPathAllocation,
-        title: "Avoid per-frame heap allocations inside _Process or _PhysicsProcess",
+        title: "Avoid per-frame heap allocations inside Godot hot-path callbacks",
         messageFormat: "Avoid allocating '{0}' inside '{1}'; reuse preallocated fields or stack/span buffers on per-frame hot paths",
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: allocating collections, arrays, or LINQ enumerators inside _Process/_PhysicsProcess causes avoidable GC pauses.",
-        helpLinkUri: HelpLinkBase);
+        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, arrays, or LINQ enumerators inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_Draw causes avoidable GC pauses.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ProcessHotPathAllocation));
 
     /// <summary>
     ///     Opt-in diagnostic reported when code calls non-deterministic wall-clock, random, or GUID APIs.
@@ -212,6 +223,6 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.DeterminismCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: wall-clock timestamps, System.Random, and Guid.NewGuid break replayability, lockstep simulation, and deterministic tests.",
-        helpLinkUri: HelpLinkBase);
+        description: "Opt-in rule: wall-clock timestamps, TimeProvider.System, Stopwatch, System.Random, RandomNumberGenerator, Guid.NewGuid/CreateVersion7, and Godot GD.Rand*/RandomNumberGenerator/Time break replayability, lockstep simulation, and deterministic tests.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.NonDeterministicApiUsage));
 }

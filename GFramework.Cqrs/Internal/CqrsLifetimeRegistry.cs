@@ -109,7 +109,7 @@ internal sealed class CqrsLifetimeRegistry
 
         // Explicit IEnumerable<T> registrations (e.g., factory delegates) bypass individual element
         // descriptors and may carry their own lifetime or return arbitrary instances.
-        if (snapshot.Contains(typeof(IEnumerable<>).MakeGenericType(closedServiceType)))
+        if (snapshot.HasExplicitEnumerableRegistration(closedServiceType))
             return false;
 
         if (snapshot.TryGet(closedServiceType, out var closedSummary) &&
@@ -142,7 +142,7 @@ internal sealed class CqrsLifetimeRegistry
         if (!snapshot.IsComplete)
             return true;
 
-        if (snapshot.Contains(closedServiceType))
+        if (snapshot.Contains(closedServiceType) || snapshot.HasExplicitEnumerableRegistration(closedServiceType))
             return true;
 
         return openGenericServiceType is not null && snapshot.Contains(openGenericServiceType);
@@ -194,18 +194,25 @@ internal sealed class CqrsLifetimeRegistry
         }
     }
 
-    private sealed class Snapshot(Dictionary<Type, ServiceLifetimeSummary> entries, bool isComplete)
+    private sealed class Snapshot(
+        Dictionary<Type, ServiceLifetimeSummary> entries,
+        HashSet<Type>? explicitEnumerableElementTypes,
+        bool isComplete)
     {
         private const int MaxCopyAttempts = 4;
 
         /// <summary>表示因服务集合持续并发修改而回退的不完整快照（fail-closed）。</summary>
-        public static Snapshot Incomplete { get; } = new([], isComplete: false);
+        public static Snapshot Incomplete { get; } = new([], explicitEnumerableElementTypes: null, isComplete: false);
 
         /// <summary>获取该快照是否完整捕获了全部服务描述符。</summary>
         public bool IsComplete { get; } = isComplete;
 
         /// <summary>判断快照中是否包含指定服务类型的注册摘要。</summary>
         public bool Contains(Type serviceType) => entries.ContainsKey(serviceType);
+
+        /// <summary>判断是否显式注册了 <c>IEnumerable&lt;elementType&gt;</c> 服务，避免运行时调用 <c>MakeGenericType</c>。</summary>
+        public bool HasExplicitEnumerableRegistration(Type elementType) =>
+            explicitEnumerableElementTypes is not null && explicitEnumerableElementTypes.Contains(elementType);
 
         /// <summary>尝试获取指定服务类型的注册生命周期摘要。</summary>
         public bool TryGet(Type serviceType, out ServiceLifetimeSummary summary) =>
@@ -215,16 +222,17 @@ internal sealed class CqrsLifetimeRegistry
         public static Snapshot Build(IServiceCollection? services)
         {
             if (services is null)
-                return new Snapshot([], isComplete: true);
+                return new Snapshot([], explicitEnumerableElementTypes: null, isComplete: true);
 
             // 使用防御性拷贝重试抵御组合根被并发修改时的竞态；若持续冲突则安全降级为不完整快照（fail-closed）。
             if (!TryCopyDescriptors(services, out var descriptors))
                 return Incomplete;
 
             if (descriptors.Length == 0)
-                return new Snapshot([], isComplete: true);
+                return new Snapshot([], explicitEnumerableElementTypes: null, isComplete: true);
 
             var map = new Dictionary<Type, ServiceLifetimeSummary>(descriptors.Length);
+            HashSet<Type>? explicitEnumerableElements = null;
             for (var i = 0; i < descriptors.Length; i++)
             {
                 var descriptor = descriptors[i];
@@ -232,6 +240,13 @@ internal sealed class CqrsLifetimeRegistry
                     continue;
 
                 var serviceType = descriptor.ServiceType;
+                if (serviceType.IsGenericType &&
+                    !serviceType.IsGenericTypeDefinition &&
+                    serviceType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+                {
+                    (explicitEnumerableElements ??= []).Add(serviceType.GetGenericArguments()[0]);
+                }
+
                 var lifetime = descriptor.Lifetime;
                 if (map.TryGetValue(serviceType, out var existing))
                 {
@@ -247,7 +262,7 @@ internal sealed class CqrsLifetimeRegistry
                 }
             }
 
-            return new Snapshot(map, isComplete: true);
+            return new Snapshot(map, explicitEnumerableElements, isComplete: true);
         }
 
         private static bool TryCopyDescriptors(IServiceCollection services, out ServiceDescriptor[] descriptors)

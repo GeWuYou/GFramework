@@ -419,7 +419,7 @@ internal sealed partial class CqrsDispatcher
                 }
             }
 
-            return SendAsync<TResponse>(request, cancellationToken);
+            return SendTypedUncached<TRequest, TResponse>(request, cancellationToken);
         }
         catch (OperationCanceledException exception)
         {
@@ -462,7 +462,127 @@ internal sealed partial class CqrsDispatcher
             }
         }
 
-        return CreateStream<TResponse>(request, cancellationToken);
+        return CreateStreamTypedUncached<TRequest, TResponse>(request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     在无法缓存到 dense slot（如 Transient / Collectible 或无生命周期快照）时，仍沿编译期强类型路径执行请求分发，
+    ///     全程避免 <see cref="Type.MakeGenericType" />、<see cref="MethodInfo.MakeGenericMethod" /> 与值类型装箱；
+    ///     当绑定携带 generated/custom invoker 描述符时优先按 <c>binding.HandlerType</c> 解析处理器并沿用该调用器。
+    /// </summary>
+    private ValueTask<TResponse> SendTypedUncached<TRequest, TResponse>(
+        TRequest request,
+        CancellationToken cancellationToken)
+        where TRequest : IRequest<TResponse>
+    {
+        var binding = GetTypedRequestDispatchBinding<TRequest, TResponse>();
+        if (binding.HasGeneratedInvoker || binding.HandlerType != typeof(IRequestHandler<TRequest, TResponse>))
+        {
+            var generatedHandler = ResolveGeneratedRequestHandler<TRequest, TResponse>(binding)
+                                   ?? throw new InvalidOperationException(
+                                       $"No CQRS request handler registered for {typeof(TRequest).FullName}.");
+            if (!HasRequestBehaviorRegistration(typeof(IPipelineBehavior<TRequest, TResponse>)))
+                return binding.RequestInvoker(generatedHandler, request, cancellationToken);
+
+            var generatedBehaviors = ResolveTypedServices<IPipelineBehavior<TRequest, TResponse>>(provider);
+            if (generatedBehaviors.Length == 0)
+                return binding.RequestInvoker(generatedHandler, request, cancellationToken);
+
+            return BuildGeneratedTypedRequestDelegate<TRequest, TResponse>(
+                generatedHandler,
+                binding.RequestInvoker,
+                generatedBehaviors)(request, cancellationToken);
+        }
+
+        var handler = provider.GetService<IRequestHandler<TRequest, TResponse>>()
+                      ?? throw new InvalidOperationException(
+                          $"No CQRS request handler registered for {typeof(TRequest).FullName}.");
+        if (!HasRequestBehaviorRegistration(typeof(IPipelineBehavior<TRequest, TResponse>)))
+            return handler.Handle(request, cancellationToken);
+
+        var behaviors = ResolveTypedServices<IPipelineBehavior<TRequest, TResponse>>(provider);
+        if (behaviors.Length == 0)
+            return handler.Handle(request, cancellationToken);
+
+        return BuildDirectTypedRequestDelegate(handler, behaviors)(request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     在无法缓存到 dense slot 时，沿编译期强类型路径创建流式响应，全程避免反射与值类型装箱；
+    ///     当绑定携带 generated/custom invoker 描述符时优先按 <c>binding.HandlerType</c> 解析处理器并沿用该调用器。
+    /// </summary>
+    private IAsyncEnumerable<TResponse> CreateStreamTypedUncached<TRequest, TResponse>(
+        TRequest request,
+        CancellationToken cancellationToken)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        var binding = GetTypedStreamDispatchBinding<TRequest, TResponse>();
+        if (binding.HasGeneratedInvoker || binding.HandlerType != typeof(IStreamRequestHandler<TRequest, TResponse>))
+        {
+            var generatedHandler = ResolveGeneratedStreamHandler<TRequest, TResponse>(binding)
+                                   ?? throw new InvalidOperationException(
+                                       $"No CQRS stream handler registered for {typeof(TRequest).FullName}.");
+            if (!HasStreamBehaviorRegistration(typeof(IStreamPipelineBehavior<TRequest, TResponse>)))
+                return binding.StreamInvoker(generatedHandler, request, cancellationToken);
+
+            var generatedBehaviors = ResolveTypedServices<IStreamPipelineBehavior<TRequest, TResponse>>(provider);
+            if (generatedBehaviors.Length == 0)
+                return binding.StreamInvoker(generatedHandler, request, cancellationToken);
+
+            return BuildGeneratedTypedStreamDelegate<TRequest, TResponse>(
+                generatedHandler,
+                binding.StreamInvoker,
+                generatedBehaviors)(request, cancellationToken);
+        }
+
+        var handler = provider.GetService<IStreamRequestHandler<TRequest, TResponse>>()
+                      ?? throw new InvalidOperationException(
+                          $"No CQRS stream handler registered for {typeof(TRequest).FullName}.");
+        if (!HasStreamBehaviorRegistration(typeof(IStreamPipelineBehavior<TRequest, TResponse>)))
+            return handler.Handle(request, cancellationToken);
+
+        var behaviors = ResolveTypedServices<IStreamPipelineBehavior<TRequest, TResponse>>(provider);
+        if (behaviors.Length == 0)
+            return handler.Handle(request, cancellationToken);
+
+        return BuildDirectTypedStreamDelegate(handler, behaviors)(request, cancellationToken);
+    }
+
+    /// <summary>
+    ///     在通知类型无法缓存到 dense slot 时，沿编译期强类型路径解析并发布通知，避免反射构造泛型。
+    /// </summary>
+    private ValueTask PublishTypedUncachedAsync<TNotification>(
+        TNotification notification,
+        CancellationToken cancellationToken)
+        where TNotification : INotification
+    {
+        _ = GetTypedNotificationDispatchBinding<TNotification>();
+        var handlers = ResolveTypedServices<INotificationHandler<TNotification>>(provider);
+        if (handlers.Length == 0)
+        {
+            if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+            {
+                logger.LogDebug("No CQRS notification handler registered for {NotificationType}.", typeof(TNotification).FullName);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        var publisher = ResolveNotificationPublisher();
+        var customInvoker = ResolveCustomNotificationInvoker(typeof(TNotification));
+        if (customInvoker is not null)
+        {
+            return publisher is SequentialNotificationPublisher
+                ? PublishSequentialAsync(notification, handlers, customInvoker, cancellationToken)
+                : publisher.PublishAsync(CreateNotificationPublishContext(notification, handlers, customInvoker), cancellationToken);
+        }
+
+        return publisher switch
+        {
+            SequentialNotificationPublisher => PublishTypedSequentialAsync(notification, handlers, cancellationToken),
+            TaskWhenAllNotificationPublisher => PublishTypedTaskWhenAllAsync(notification, handlers, cancellationToken),
+            _ => publisher.PublishAsync(CreateTypedNotificationPublishContext(notification, handlers), cancellationToken),
+        };
     }
 
     private bool TryPopulateTypedRequestSlot<TRequest, TResponse>(
@@ -477,44 +597,44 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
+        // Resolve the binding before checking lifetimes so generated invokers targeting concrete handler services
+        // are validated and resolved against binding.HandlerType rather than assuming IRequestHandler<,>.
+        var binding = GetTypedRequestDispatchBinding<TRequest, TResponse>();
         var dispatcherLifetime = registry.DispatcherLifetime;
-        var handlerType = typeof(IRequestHandler<TRequest, TResponse>);
+        var interfaceHandlerType = typeof(IRequestHandler<TRequest, TResponse>);
         var behaviorType = typeof(IPipelineBehavior<TRequest, TResponse>);
 
-        if (!registry.CanCacheSingleService(handlerType, typeof(IRequestHandler<,>), dispatcherLifetime) ||
+        if (!CanCacheTypedHandler(registry, binding.HandlerType, interfaceHandlerType, typeof(IRequestHandler<,>), dispatcherLifetime) ||
             !registry.CanCacheEnumerableService(behaviorType, typeof(IPipelineBehavior<,>), dispatcherLifetime))
         {
             fastDelegate = null;
             return false;
         }
 
-        var handler = provider.GetService<IRequestHandler<TRequest, TResponse>>();
-        if (handler is null || IsCollectibleType(handler.GetType()))
+        var useGeneratedInvoker = binding.HasGeneratedInvoker || binding.HandlerType != interfaceHandlerType;
+        var handlerObj = useGeneratedInvoker
+            ? ResolveGeneratedRequestHandler<TRequest, TResponse>(binding)
+            : provider.GetService<IRequestHandler<TRequest, TResponse>>();
+        if (handlerObj is null || IsCollectibleType(handlerObj.GetType()))
         {
             fastDelegate = null;
             return false;
         }
 
-        // Also keep the binding/presence caches populated for existing introspection contracts.
-        var binding = GetRequestDispatchBinding<TResponse>(typeof(TRequest));
         _ = HasRequestBehaviorRegistration(behaviorType);
 
-        if (!registry.HasAnyRegistration(behaviorType, typeof(IPipelineBehavior<,>)))
-        {
-            fastDelegate = BuildTypedRequestDelegate(handler, binding, []);
-            StoreSlot(ref _requestSlots, slotId, fastDelegate);
-            return true;
-        }
-
-        var behaviors = ResolveTypedNonNullArray(
-            provider.GetService<IEnumerable<IPipelineBehavior<TRequest, TResponse>>>());
-        if (HasCollectibleItem(behaviors))
+        var behaviors = registry.HasAnyRegistration(behaviorType, typeof(IPipelineBehavior<,>))
+            ? ResolveTypedServices<IPipelineBehavior<TRequest, TResponse>>(provider)
+            : [];
+        if (behaviors.Length > 0 && HasCollectibleItem(behaviors))
         {
             fastDelegate = null;
             return false;
         }
 
-        fastDelegate = BuildTypedRequestDelegate(handler, binding, behaviors);
+        fastDelegate = useGeneratedInvoker
+            ? BuildGeneratedTypedRequestDelegate<TRequest, TResponse>(handlerObj, binding.RequestInvoker, behaviors)
+            : BuildDirectTypedRequestDelegate((IRequestHandler<TRequest, TResponse>)handlerObj, behaviors);
         StoreSlot(ref _requestSlots, slotId, fastDelegate);
         return true;
     }
@@ -531,45 +651,104 @@ internal sealed partial class CqrsDispatcher
             return false;
         }
 
+        // Resolve the binding before checking lifetimes so generated invokers targeting concrete handler services
+        // are validated and resolved against binding.HandlerType rather than assuming IStreamRequestHandler<,>.
+        var binding = GetTypedStreamDispatchBinding<TRequest, TResponse>();
         var dispatcherLifetime = registry.DispatcherLifetime;
-        var handlerType = typeof(IStreamRequestHandler<TRequest, TResponse>);
+        var interfaceHandlerType = typeof(IStreamRequestHandler<TRequest, TResponse>);
         var behaviorType = typeof(IStreamPipelineBehavior<TRequest, TResponse>);
 
-        if (!registry.CanCacheSingleService(handlerType, typeof(IStreamRequestHandler<,>), dispatcherLifetime) ||
+        if (!CanCacheTypedHandler(registry, binding.HandlerType, interfaceHandlerType, typeof(IStreamRequestHandler<,>), dispatcherLifetime) ||
             !registry.CanCacheEnumerableService(behaviorType, typeof(IStreamPipelineBehavior<,>), dispatcherLifetime))
         {
             fastDelegate = null;
             return false;
         }
 
-        var handler = provider.GetService<IStreamRequestHandler<TRequest, TResponse>>();
-        if (handler is null || IsCollectibleType(handler.GetType()))
+        var useGeneratedInvoker = binding.HasGeneratedInvoker || binding.HandlerType != interfaceHandlerType;
+        var handlerObj = useGeneratedInvoker
+            ? ResolveGeneratedStreamHandler<TRequest, TResponse>(binding)
+            : provider.GetService<IStreamRequestHandler<TRequest, TResponse>>();
+        if (handlerObj is null || IsCollectibleType(handlerObj.GetType()))
         {
             fastDelegate = null;
             return false;
         }
 
-        var binding = GetStreamDispatchBinding<TResponse>(typeof(TRequest));
         _ = HasStreamBehaviorRegistration(behaviorType);
 
-        if (!registry.HasAnyRegistration(behaviorType, typeof(IStreamPipelineBehavior<,>)))
-        {
-            fastDelegate = BuildTypedStreamDelegate(handler, binding, []);
-            StoreSlot(ref _streamSlots, slotId, fastDelegate);
-            return true;
-        }
-
-        var behaviors = ResolveTypedNonNullArray(
-            provider.GetService<IEnumerable<IStreamPipelineBehavior<TRequest, TResponse>>>());
-        if (HasCollectibleItem(behaviors))
+        var behaviors = registry.HasAnyRegistration(behaviorType, typeof(IStreamPipelineBehavior<,>))
+            ? ResolveTypedServices<IStreamPipelineBehavior<TRequest, TResponse>>(provider)
+            : [];
+        if (behaviors.Length > 0 && HasCollectibleItem(behaviors))
         {
             fastDelegate = null;
             return false;
         }
 
-        fastDelegate = BuildTypedStreamDelegate(handler, binding, behaviors);
+        fastDelegate = useGeneratedInvoker
+            ? BuildGeneratedTypedStreamDelegate<TRequest, TResponse>(handlerObj, binding.StreamInvoker, behaviors)
+            : BuildDirectTypedStreamDelegate((IStreamRequestHandler<TRequest, TResponse>)handlerObj, behaviors);
         StoreSlot(ref _streamSlots, slotId, fastDelegate);
         return true;
+    }
+
+    /// <summary>
+    ///     Resolves a request handler for a binding with a generated or custom invoker, querying
+    ///     <c>binding.HandlerType</c> first and falling back to <see cref="IRequestHandler{TRequest, TResponse}" /> when distinct.
+    /// </summary>
+    private object? ResolveGeneratedRequestHandler<TRequest, TResponse>(RequestDispatchBinding<TResponse> binding)
+        where TRequest : IRequest<TResponse>
+    {
+        var handler = provider.GetService(binding.HandlerType);
+        if (handler is null && binding.HandlerType != typeof(IRequestHandler<TRequest, TResponse>))
+        {
+            handler = provider.GetService<IRequestHandler<TRequest, TResponse>>();
+        }
+
+        return handler;
+    }
+
+    /// <summary>
+    ///     Resolves a stream handler for a binding with a generated or custom invoker, querying
+    ///     <c>binding.HandlerType</c> first and falling back to <see cref="IStreamRequestHandler{TRequest, TResponse}" /> when distinct.
+    /// </summary>
+    private object? ResolveGeneratedStreamHandler<TRequest, TResponse>(StreamDispatchBinding<TResponse> binding)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        var handler = provider.GetService(binding.HandlerType);
+        if (handler is null && binding.HandlerType != typeof(IStreamRequestHandler<TRequest, TResponse>))
+        {
+            handler = provider.GetService<IStreamRequestHandler<TRequest, TResponse>>();
+        }
+
+        return handler;
+    }
+
+    /// <summary>
+    ///     Determines whether the resolved handler registration for a typed slot can be safely cached for
+    ///     <paramref name="dispatcherLifetime" />, honoring concrete <paramref name="bindingHandlerType" /> registrations.
+    /// </summary>
+    private static bool CanCacheTypedHandler(
+        CqrsLifetimeRegistry registry,
+        Type bindingHandlerType,
+        Type interfaceHandlerType,
+        Type openGenericHandlerType,
+        ServiceLifetime dispatcherLifetime)
+    {
+        if (bindingHandlerType == interfaceHandlerType)
+        {
+            return registry.CanCacheSingleService(interfaceHandlerType, openGenericHandlerType, dispatcherLifetime);
+        }
+
+        // Prefer the concrete registration's lifetime whenever present; only inspect the interface registration
+        // when resolution will fall back to the interface service type.
+        if (registry.HasAnyRegistration(bindingHandlerType, openGenericServiceType: null))
+        {
+            return registry.CanCacheSingleService(bindingHandlerType, openGenericServiceType: null, dispatcherLifetime);
+        }
+
+        return registry.CanCacheSingleService(interfaceHandlerType, openGenericHandlerType, dispatcherLifetime);
     }
 
     private bool TryPopulateNotificationSlot<TNotification>(
@@ -607,6 +786,7 @@ internal sealed partial class CqrsDispatcher
         }
 
         var storedPublisher = mode == CqrsDirectNotificationMode.Sequential ? null : publisher;
+        _ = GetTypedNotificationDispatchBinding<TNotification>();
 
         if (!registry.HasAnyRegistration(handlerType, typeof(INotificationHandler<>)))
         {
@@ -618,8 +798,7 @@ internal sealed partial class CqrsDispatcher
             return true;
         }
 
-        var handlers = ResolveTypedNonNullArray(
-            provider.GetService<IEnumerable<INotificationHandler<TNotification>>>());
+        var handlers = ResolveTypedServices<INotificationHandler<TNotification>>(provider);
         if (HasCollectibleItem(handlers))
         {
             entry = null;
@@ -996,23 +1175,13 @@ internal sealed partial class CqrsDispatcher
 
         Func<object, CancellationToken, ValueTask<TResponse>>? cachedInvoker = null;
         var registry = _lifetimeRegistry;
-        if (registry is not null)
+        if (registry is not null && RuntimeFeature.IsDynamicCodeSupported)
         {
             var dispatcherLifetime = registry.DispatcherLifetime;
             if (registry.CanCacheSingleService(binding.HandlerType, typeof(IRequestHandler<,>), dispatcherLifetime) &&
                 registry.CanCacheEnumerableService(binding.BehaviorType, typeof(IPipelineBehavior<,>), dispatcherLifetime))
             {
-                var factory = PrewiredRequestFactoryMethodDefinition.MakeGenericMethod(requestType, typeof(TResponse));
-                try
-                {
-                    cachedInvoker = (Func<object, CancellationToken, ValueTask<TResponse>>?)factory.Invoke(
-                        this,
-                        [binding, hasBehaviorRegistration]);
-                }
-                catch (TargetInvocationException exception) when (exception.InnerException is not null)
-                {
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
-                }
+                cachedInvoker = TryCreatePolymorphicRequestInvoker<TResponse>(requestType, binding, hasBehaviorRegistration);
             }
         }
 
@@ -1021,29 +1190,61 @@ internal sealed partial class CqrsDispatcher
         return slot;
     }
 
+    [UnconditionalSuppressMessage(
+        "AOT",
+        "IL3050:RequiresDynamicCode",
+        Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; polymorphic slot prewiring is skipped under NativeAOT while typed ICqrsTypedRuntime paths remain prewired without reflection.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2060:MakeGenericMethod",
+        Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; polymorphic slot prewiring invokes the static closed-signature CreatePolymorphicRequestSlotCore helper without dynamic member lookup.")]
+    private Func<object, CancellationToken, ValueTask<TResponse>>? TryCreatePolymorphicRequestInvoker<TResponse>(
+        Type requestType,
+        RequestDispatchBinding<TResponse> binding,
+        bool hasBehaviorRegistration)
+    {
+        var factory = PrewiredRequestFactoryMethodDefinition.MakeGenericMethod(requestType, typeof(TResponse));
+        try
+        {
+            return (Func<object, CancellationToken, ValueTask<TResponse>>?)factory.Invoke(
+                this,
+                [binding, hasBehaviorRegistration]);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            return null;
+        }
+    }
+
     private Func<object, CancellationToken, ValueTask<TResponse>>? CreatePolymorphicRequestSlotCore<TRequest, TResponse>(
         RequestDispatchBinding<TResponse> binding,
         bool hasBehaviorRegistration)
         where TRequest : IRequest<TResponse>
     {
-        var handler = provider.GetService<IRequestHandler<TRequest, TResponse>>();
-        if (handler is null || IsCollectibleType(handler.GetType()))
+        var useGeneratedInvoker = binding.HasGeneratedInvoker ||
+                                  binding.HandlerType != typeof(IRequestHandler<TRequest, TResponse>);
+        var handlerObj = useGeneratedInvoker
+            ? ResolveGeneratedRequestHandler<TRequest, TResponse>(binding)
+            : provider.GetService<IRequestHandler<TRequest, TResponse>>();
+        if (handlerObj is null || IsCollectibleType(handlerObj.GetType()))
             return null;
 
-        Func<TRequest, CancellationToken, ValueTask<TResponse>> typedInvoker;
+        IPipelineBehavior<TRequest, TResponse>[] behaviors;
         if (!hasBehaviorRegistration)
         {
-            typedInvoker = BuildTypedRequestDelegate(handler, binding, []);
+            behaviors = [];
         }
         else
         {
-            var behaviors = ResolveTypedNonNullArray(
-                provider.GetService<IEnumerable<IPipelineBehavior<TRequest, TResponse>>>());
+            behaviors = ResolveTypedServices<IPipelineBehavior<TRequest, TResponse>>(provider);
             if (HasCollectibleItem(behaviors))
                 return null;
-
-            typedInvoker = BuildTypedRequestDelegate(handler, binding, behaviors);
         }
+
+        var typedInvoker = useGeneratedInvoker
+            ? BuildGeneratedTypedRequestDelegate<TRequest, TResponse>(handlerObj, binding.RequestInvoker, behaviors)
+            : BuildDirectTypedRequestDelegate((IRequestHandler<TRequest, TResponse>)handlerObj, behaviors);
 
         // Populate the typed dense slot too so subsequent typed calls hit immediately.
         var slotId = TypedRequestSlot<TRequest, TResponse>.SlotId;
@@ -1070,23 +1271,13 @@ internal sealed partial class CqrsDispatcher
 
         Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? cachedInvoker = null;
         var registry = _lifetimeRegistry;
-        if (registry is not null)
+        if (registry is not null && RuntimeFeature.IsDynamicCodeSupported)
         {
             var dispatcherLifetime = registry.DispatcherLifetime;
             if (registry.CanCacheSingleService(binding.HandlerType, typeof(IStreamRequestHandler<,>), dispatcherLifetime) &&
                 registry.CanCacheEnumerableService(binding.BehaviorType, typeof(IStreamPipelineBehavior<,>), dispatcherLifetime))
             {
-                var factory = PrewiredStreamFactoryMethodDefinition.MakeGenericMethod(requestType, typeof(TResponse));
-                try
-                {
-                    cachedInvoker = (Func<object, CancellationToken, IAsyncEnumerable<TResponse>>?)factory.Invoke(
-                        this,
-                        [binding, hasBehaviorRegistration]);
-                }
-                catch (TargetInvocationException exception) when (exception.InnerException is not null)
-                {
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
-                }
+                cachedInvoker = TryCreatePolymorphicStreamInvoker<TResponse>(requestType, binding, hasBehaviorRegistration);
             }
         }
 
@@ -1095,29 +1286,61 @@ internal sealed partial class CqrsDispatcher
         return slot;
     }
 
+    [UnconditionalSuppressMessage(
+        "AOT",
+        "IL3050:RequiresDynamicCode",
+        Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; polymorphic slot prewiring is skipped under NativeAOT while typed ICqrsTypedRuntime paths remain prewired without reflection.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2060:MakeGenericMethod",
+        Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; polymorphic slot prewiring invokes the static closed-signature CreatePolymorphicStreamSlotCore helper without dynamic member lookup.")]
+    private Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? TryCreatePolymorphicStreamInvoker<TResponse>(
+        Type requestType,
+        StreamDispatchBinding<TResponse> binding,
+        bool hasBehaviorRegistration)
+    {
+        var factory = PrewiredStreamFactoryMethodDefinition.MakeGenericMethod(requestType, typeof(TResponse));
+        try
+        {
+            return (Func<object, CancellationToken, IAsyncEnumerable<TResponse>>?)factory.Invoke(
+                this,
+                [binding, hasBehaviorRegistration]);
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+            return null;
+        }
+    }
+
     private Func<object, CancellationToken, IAsyncEnumerable<TResponse>>? CreatePolymorphicStreamSlotCore<TRequest, TResponse>(
         StreamDispatchBinding<TResponse> binding,
         bool hasBehaviorRegistration)
         where TRequest : IStreamRequest<TResponse>
     {
-        var handler = provider.GetService<IStreamRequestHandler<TRequest, TResponse>>();
-        if (handler is null || IsCollectibleType(handler.GetType()))
+        var useGeneratedInvoker = binding.HasGeneratedInvoker ||
+                                  binding.HandlerType != typeof(IStreamRequestHandler<TRequest, TResponse>);
+        var handlerObj = useGeneratedInvoker
+            ? ResolveGeneratedStreamHandler<TRequest, TResponse>(binding)
+            : provider.GetService<IStreamRequestHandler<TRequest, TResponse>>();
+        if (handlerObj is null || IsCollectibleType(handlerObj.GetType()))
             return null;
 
-        Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> typedInvoker;
+        IStreamPipelineBehavior<TRequest, TResponse>[] behaviors;
         if (!hasBehaviorRegistration)
         {
-            typedInvoker = BuildTypedStreamDelegate(handler, binding, []);
+            behaviors = [];
         }
         else
         {
-            var behaviors = ResolveTypedNonNullArray(
-                provider.GetService<IEnumerable<IStreamPipelineBehavior<TRequest, TResponse>>>());
+            behaviors = ResolveTypedServices<IStreamPipelineBehavior<TRequest, TResponse>>(provider);
             if (HasCollectibleItem(behaviors))
                 return null;
-
-            typedInvoker = BuildTypedStreamDelegate(handler, binding, behaviors);
         }
+
+        var typedInvoker = useGeneratedInvoker
+            ? BuildGeneratedTypedStreamDelegate<TRequest, TResponse>(handlerObj, binding.StreamInvoker, behaviors)
+            : BuildDirectTypedStreamDelegate((IStreamRequestHandler<TRequest, TResponse>)handlerObj, behaviors);
 
         var slotId = TypedStreamSlot<TRequest, TResponse>.SlotId;
         if (slotId >= 0)
@@ -1126,24 +1349,37 @@ internal sealed partial class CqrsDispatcher
         return new PrewiredStreamEntry<TRequest, TResponse>(typedInvoker).InvokeObject;
     }
 
-    private static Func<TRequest, CancellationToken, ValueTask<TResponse>> BuildTypedRequestDelegate<TRequest, TResponse>(
+    private static Func<TRequest, CancellationToken, ValueTask<TResponse>> BuildDirectTypedRequestDelegate<TRequest, TResponse>(
         IRequestHandler<TRequest, TResponse> handler,
-        RequestDispatchBinding<TResponse> binding,
         IPipelineBehavior<TRequest, TResponse>[] behaviors)
         where TRequest : IRequest<TResponse>
     {
-        // Preserve any registered custom/generated invoker even when caching the terminal step.
-        MessageHandlerDelegate<TRequest, TResponse> terminalDelegate = binding.HasGeneratedInvoker
-            ? new TerminalRequestStep<TRequest, TResponse>(handler, binding.RequestInvoker).InvokeAsync
-            : new CachedTerminalRequestStep<TRequest, TResponse>(handler).InvokeAsync;
-
         if (behaviors.Length == 0)
-        {
-            return binding.HasGeneratedInvoker
-                ? terminalDelegate.Invoke
-                : handler.Handle;
-        }
+            return handler.Handle;
 
+        return WrapTypedRequestBehaviors(
+            new CachedTerminalRequestStep<TRequest, TResponse>(handler).InvokeAsync,
+            behaviors);
+    }
+
+    private static Func<TRequest, CancellationToken, ValueTask<TResponse>> BuildGeneratedTypedRequestDelegate<TRequest, TResponse>(
+        object handler,
+        RequestInvoker<TResponse> requestInvoker,
+        IPipelineBehavior<TRequest, TResponse>[] behaviors)
+        where TRequest : IRequest<TResponse>
+    {
+        var terminal = new TerminalRequestStep<TRequest, TResponse>(handler, requestInvoker);
+        if (behaviors.Length == 0)
+            return terminal.InvokeAsync;
+
+        return WrapTypedRequestBehaviors(terminal.InvokeAsync, behaviors);
+    }
+
+    private static Func<TRequest, CancellationToken, ValueTask<TResponse>> WrapTypedRequestBehaviors<TRequest, TResponse>(
+        MessageHandlerDelegate<TRequest, TResponse> terminalDelegate,
+        IPipelineBehavior<TRequest, TResponse>[] behaviors)
+        where TRequest : IRequest<TResponse>
+    {
         var next = terminalDelegate;
         for (var i = behaviors.Length - 1; i >= 1; i--)
         {
@@ -1154,24 +1390,37 @@ internal sealed partial class CqrsDispatcher
         return head.InvokeAsync;
     }
 
-    private static Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> BuildTypedStreamDelegate<TRequest, TResponse>(
+    private static Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> BuildDirectTypedStreamDelegate<TRequest, TResponse>(
         IStreamRequestHandler<TRequest, TResponse> handler,
-        StreamDispatchBinding<TResponse> binding,
         IStreamPipelineBehavior<TRequest, TResponse>[] behaviors)
         where TRequest : IStreamRequest<TResponse>
     {
-        // Preserve any registered custom/generated invoker even when caching the terminal step.
-        StreamMessageHandlerDelegate<TRequest, TResponse> terminalDelegate = binding.HasGeneratedInvoker
-            ? new TerminalStreamStep<TRequest, TResponse>(handler, binding.StreamInvoker).Invoke
-            : new CachedTerminalStreamStep<TRequest, TResponse>(handler).Invoke;
-
         if (behaviors.Length == 0)
-        {
-            return binding.HasGeneratedInvoker
-                ? terminalDelegate.Invoke
-                : handler.Handle;
-        }
+            return handler.Handle;
 
+        return WrapTypedStreamBehaviors(
+            new CachedTerminalStreamStep<TRequest, TResponse>(handler).Invoke,
+            behaviors);
+    }
+
+    private static Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> BuildGeneratedTypedStreamDelegate<TRequest, TResponse>(
+        object handler,
+        StreamInvoker<TResponse> streamInvoker,
+        IStreamPipelineBehavior<TRequest, TResponse>[] behaviors)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        var terminal = new TerminalStreamStep<TRequest, TResponse>(handler, streamInvoker);
+        if (behaviors.Length == 0)
+            return terminal.Invoke;
+
+        return WrapTypedStreamBehaviors(terminal.Invoke, behaviors);
+    }
+
+    private static Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> WrapTypedStreamBehaviors<TRequest, TResponse>(
+        StreamMessageHandlerDelegate<TRequest, TResponse> terminalDelegate,
+        IStreamPipelineBehavior<TRequest, TResponse>[] behaviors)
+        where TRequest : IStreamRequest<TResponse>
+    {
         var next = terminalDelegate;
         for (var i = behaviors.Length - 1; i >= 1; i--)
         {
@@ -1180,6 +1429,31 @@ internal sealed partial class CqrsDispatcher
 
         var head = new StreamPipelineStep<TRequest, TResponse>(behaviors[0], next);
         return head.Invoke;
+    }
+
+    private static T[] ResolveTypedServices<T>(IServiceProvider currentProvider)
+        where T : class
+    {
+        var raw = currentProvider.GetService(typeof(IEnumerable<T>));
+        if (raw is null)
+            return [];
+
+        if (raw is IEnumerable<T> typed)
+            return ResolveTypedNonNullArray(typed);
+
+        if (raw is System.Collections.IEnumerable untyped)
+        {
+            var list = new List<T>();
+            foreach (var item in untyped)
+            {
+                if (item is T typedItem)
+                    list.Add(typedItem);
+            }
+
+            return list.Count == 0 ? [] : [.. list];
+        }
+
+        return [];
     }
 
     private static T[] ResolveTypedNonNullArray<T>(IEnumerable<T>? resolved)

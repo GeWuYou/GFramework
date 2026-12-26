@@ -19,15 +19,41 @@
 | `GF_Arch_001` | `GFramework.Architecture` | `Error` | 源码引用了当前层 `gframework_arch.forbidden_namespaces` 禁止的命名空间 |
 | `GF_Arch_002` | `GFramework.Architecture` | `Warning` | 组合根之外访问 `IArchitecture.Services` 或注入/解析服务容器 |
 | `GF_Life_001` | `GFramework.Lifecycle` | `Error` | 丢弃或未捕获即解引用 `IResourceManager.Acquire*` / `IResourceHandle<T>.Retain` |
-| `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 丢弃 `IEventBus.Subscribe*` 或 `IPauseStackManager.PauseScope` / `Push` 返回句柄 |
+| `GF_Life_002` | `GFramework.Lifecycle` | `Warning` | 丢弃 `IEventBus.Subscribe*`、`IEvent.Register`、`IReadonlyBindableProperty<T>.Register*` 或 `IPauseStackManager.PauseScope` / `Push` 返回句柄 |
 | `GF_Life_003` | `GFramework.Lifecycle` | `Warning` | 在 `Godot.Node`、`SceneBehaviorBase<T>`、`IGodotUiLifecycle`、`GodotUiView`、`IAsyncArchitectureHost` 或启用同步上下文约束的文件中调用 `ConfigureAwait(false)` |
 | `GF_Godot_001` | `GFramework.Godot` | `Warning` | 在 `Godot.Control` 上直接调用 `SetAnchorsPreset`（推荐改用 `SetAnchorsAndOffsetsPreset`） |
 | `GF_Godot_002` | `GFramework.Godot` | `Warning` | 已生成 `InputActions` 时在 Godot 输入 API 或已配置辅助方法中硬编码输入动作字符串字面量 |
 | `GF_Godot_003` | `GFramework.Godot` | `Disabled`（可选启用） | 拦截 `Godot.Control.AddTheme*Override` 内联主题覆写，引导改用共享 `Theme` / `theme_type_variation` |
-| `GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选启用） | 拦截 `Godot.Node._Process` / `_PhysicsProcess` 热路径中的集合、数组与 LINQ 堆分配 |
+| `GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选启用） | 拦截 `Godot.Node._Process` / `_PhysicsProcess` / `_Input` / `_UnhandledInput` 与 `CanvasItem._Draw` 热路径中的集合、`Godot.Collections.*`、`StringBuilder`、数组与 LINQ 堆分配 |
 | `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 在启用 `gframework_reflection.forbid_reflection = true` 的文件中禁止运行时反射、`dynamic`、表达式树编译与反射式 `System.Text.Json` |
-| `GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选启用） | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`、`DateTimeOffset.Now`/`UtcNow`、`Guid.NewGuid`、`Environment.TickCount`/`TickCount64` 与 `Stopwatch.GetTimestamp`（需通过 `.editorconfig` 路径段限定模拟层范围） |
+| `GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选启用） | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`、`DateTimeOffset.Now`/`UtcNow`、`TimeProvider.System`、`Guid.NewGuid`/`CreateVersion7`、`RandomNumberGenerator`、`Environment.TickCount`/`TickCount64`、`Stopwatch` 及 Godot `GD.Rand*` / `Godot.RandomNumberGenerator` / `Godot.Time`（需通过 `.editorconfig` 路径段或预设限定范围） |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*`、`gframework_arch.*`、`gframework_godot.*` 或 `gframework_reflection.*` 取值非法 |
+
+### 内置 Roslyn CodeFix 快速修复
+
+包内直接随分析器提供 5 个零运行时依赖的 `CodeFixProvider`：
+
+| 诊断 ID | 快速修复行为 |
+| --- | --- |
+| `GF_Godot_001` | 将 `SetAnchorsPreset(...)` 重写为 `SetAnchorsAndOffsetsPreset(...)`（自动移除不兼容的旧 `keepOffsets` 布尔实参） |
+| `GF_Godot_002` | 将硬编码输入动作字符串字面量替换为生成的 `InputActions.<Constant>` |
+| `GF_Life_002` | 提供显式丢弃（`_ = ...;`）或捕获到局部不冲突变量（`var handle = ...;`）两种修复动作 |
+| `GF_Life_003` | 移除 `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)`，或对含其他标志位的调用补齐 `ConfigureAwaitOptions.ContinueOnCapturedContext` |
+| `GF_Common_Class_001` | 为缺失 `partial` 的类、`record` 或 `record struct` 声明补充 `partial` 修饰符 |
+
+### 按需启用的 `.globalconfig` 预设
+
+包内通过 `buildTransitive/GeWuYou.GFramework.Analyzers.targets` 提供两套按需开启的全局预设（未配置 `GFrameworkAnalyzerPreset` 时不注入任何文件，与现有默认行为零冲突）：
+
+- **`GodotStrict`**：面向 Godot .NET 宿主/表现层工程，将核心架构与生命周期规则提升为 `error`，并启用全部 `GF_Godot_001..004` 守卫。
+- **`CoreAot`**：面向纯 C# / NativeAOT / 模拟核心库，开启 `gframework_reflection.forbid_reflection = true`（`GF_Reflect_001` 设为 `error`）、启用 `GF_Det_001`（`warning`）并强化架构与生命周期守卫。
+
+```xml
+<PropertyGroup>
+  <!-- 可选值：GodotStrict、CoreAot，或分号组合 GodotStrict;CoreAot -->
+  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+</PropertyGroup>
+```
 
 `GF_Size_001` 检查单个文件，`GF_Size_002` 检查同一类型的全部手写声明。要在构建中阻止超限，请分别将两项设为 `error`。只配置 `max_file_lines` 时，聚合行数沿用这个值。升级后原来通过的多文件类型可能收到新诊断。显式设置任一分部选项后按该组设置执行，例如仅设 `max_partial_files = 1` 可以限制每个类型只有一份手写源文件，仍允许生成器添加代码。显式的 `0` 或 `none` 关闭对应限制。
 
@@ -58,7 +84,9 @@ gframework_reflection.forbid_reflection = false
 
 Configurable compile-time Roslyn analyzers for C# and Godot projects covering single-file and multi-file `partial` type size budgets, namespace layer boundaries, composition-root discipline, and GFramework lifecycle/synchronization-context safety.
 
-`GeWuYou.GFramework.Analyzers` is a pure build-time analyzer package (`PrivateAssets="all"`) with no runtime payload and no transitive runtime dependencies. Framework and engine symbols are discovered dynamically from the compilation, so it can be adopted independently across GFramework versions or standalone C# projects.
+`GeWuYou.GFramework.Analyzers` is a pure build-time analyzer and code-fix package (`PrivateAssets="all"`) with no runtime payload and no transitive runtime dependencies. Framework and engine symbols are discovered dynamically from the compilation, so it can be adopted independently across GFramework versions or standalone C# projects.
+
+Built-in Roslyn `CodeFixProvider`s cover `GF_Godot_001`, `GF_Godot_002`, `GF_Life_002`, `GF_Life_003`, and `GF_Common_Class_001`. Opt-in `.globalconfig` presets (`GodotStrict` and `CoreAot`) can be enabled via `<GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>` or `<GFrameworkAnalyzerPreset>CoreAot</GFrameworkAnalyzerPreset>` without affecting zero-config defaults.
 
 `GF_Size_001` checks each file. `GF_Size_002` checks the combined handwritten declarations of a type. Set both severities to `error` to block builds. When only `max_file_lines` is configured, the aggregate line limit inherits that value. Existing multi-file types may therefore receive new diagnostics on upgrade. Setting either partial option selects the explicit aggregate policy. For example, setting only `max_partial_files = 1` allows one handwritten file plus generated code. An explicit `0` or `none` disables the corresponding limit.
 

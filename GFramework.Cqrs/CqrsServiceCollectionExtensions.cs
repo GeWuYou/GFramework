@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Cqrs.Internal;
@@ -168,7 +169,10 @@ public static class CqrsServiceCollectionExtensions
     /// <param name="services">The composition root.</param>
     /// <param name="lifetime">Transient by default; scoped dependencies require a scoped runtime.</param>
     /// <returns>The original collection.</returns>
-    public static IServiceCollection AddCqrsPipelineBehavior<TBehavior>(
+    public static IServiceCollection AddCqrsPipelineBehavior<
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicConstructors)]
+    TBehavior>(
         this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Transient)
         where TBehavior : class => services.AddCqrsPipelineBehavior(typeof(TBehavior), lifetime);
 
@@ -178,8 +182,12 @@ public static class CqrsServiceCollectionExtensions
     /// <param name="lifetime">The DI lifetime; no scope is implicitly created.</param>
     /// <returns>The original collection.</returns>
     /// <exception cref="ArgumentException">The type, mapping or lifetime is invalid.</exception>
-    public static IServiceCollection AddCqrsPipelineBehavior(this IServiceCollection services,
-        Type behaviorType, ServiceLifetime lifetime = ServiceLifetime.Transient) =>
+    public static IServiceCollection AddCqrsPipelineBehavior(
+        this IServiceCollection services,
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicConstructors)]
+        Type behaviorType,
+        ServiceLifetime lifetime = ServiceLifetime.Transient) =>
         RegisterPipelineBehavior(services, behaviorType, typeof(IPipelineBehavior<,>), lifetime);
 
     /// <summary>Registers a closed stream behavior with an explicit DI lifetime.</summary>
@@ -187,7 +195,10 @@ public static class CqrsServiceCollectionExtensions
     /// <param name="services">The composition root.</param>
     /// <param name="lifetime">Transient by default; the caller scope must cover the complete enumeration.</param>
     /// <returns>The original collection.</returns>
-    public static IServiceCollection AddCqrsStreamPipelineBehavior<TBehavior>(
+    public static IServiceCollection AddCqrsStreamPipelineBehavior<
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicConstructors)]
+    TBehavior>(
         this IServiceCollection services, ServiceLifetime lifetime = ServiceLifetime.Transient)
         where TBehavior : class => services.AddCqrsStreamPipelineBehavior(typeof(TBehavior), lifetime);
 
@@ -197,8 +208,12 @@ public static class CqrsServiceCollectionExtensions
     /// <param name="lifetime">The explicit DI lifetime.</param>
     /// <returns>The original collection.</returns>
     /// <exception cref="ArgumentException">The type, mapping or lifetime is invalid.</exception>
-    public static IServiceCollection AddCqrsStreamPipelineBehavior(this IServiceCollection services,
-        Type behaviorType, ServiceLifetime lifetime = ServiceLifetime.Transient) =>
+    public static IServiceCollection AddCqrsStreamPipelineBehavior(
+        this IServiceCollection services,
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicConstructors)]
+        Type behaviorType,
+        ServiceLifetime lifetime = ServiceLifetime.Transient) =>
         RegisterPipelineBehavior(services, behaviorType, typeof(IStreamPipelineBehavior<,>), lifetime);
 
     /// <summary>
@@ -209,6 +224,8 @@ public static class CqrsServiceCollectionExtensions
     /// <param name="assembly">包含 CQRS 处理器或生成注册器的程序集。</param>
     /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="assembly" /> 为 <see langword="null" />。</exception>
+    [RequiresUnreferencedCode(
+        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
     public static IServiceCollection AddCqrsHandlersFromAssembly(this IServiceCollection services, Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
@@ -225,6 +242,8 @@ public static class CqrsServiceCollectionExtensions
     /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="assemblies" /> 为 <see langword="null" />。</exception>
     /// <exception cref="ArgumentNullException"><paramref name="assemblies" /> 中存在 <see langword="null" /> 元素。</exception>
+    [RequiresUnreferencedCode(
+        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
     public static IServiceCollection AddCqrsHandlersFromAssemblies(
         this IServiceCollection services,
         IEnumerable<Assembly> assemblies)
@@ -246,8 +265,13 @@ public static class CqrsServiceCollectionExtensions
     }
 
     /// <summary>Validates the complete mapping before adding any descriptors to the collection.</summary>
-    private static IServiceCollection RegisterPipelineBehavior(IServiceCollection services, Type behaviorType,
-        Type contract, ServiceLifetime lifetime)
+    private static IServiceCollection RegisterPipelineBehavior(
+        IServiceCollection services,
+        [DynamicallyAccessedMembers(
+            DynamicallyAccessedMemberTypes.Interfaces | DynamicallyAccessedMemberTypes.PublicConstructors)]
+        Type behaviorType,
+        Type contract,
+        ServiceLifetime lifetime)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(behaviorType);
@@ -286,6 +310,8 @@ public static class CqrsServiceCollectionExtensions
     ///     注册阶段日志优先复用服务集合中已登记的标准 <see cref="Microsoft.Extensions.Logging.ILoggerFactory" />
     ///     实例；不存在时回退到空实现，注册期诊断默认静默。
     /// </summary>
+    [RequiresUnreferencedCode(
+        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
     private static ICqrsRegistrationService ResolveRegistrationService(IServiceCollection services)
     {
         var existingRegistrationService = services

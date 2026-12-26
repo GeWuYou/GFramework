@@ -69,13 +69,13 @@ public sealed partial class SchemaConfigGenerator : IIncrementalGenerator
         });
 
         var collectedSchemas = schemaFiles
+            .Where(static result => result.Schema is not null)
+            .Select(static (result, _) => result.Schema!)
             .Collect()
-            .Select(static (items, _) => new EquatableArray<SchemaParseResult>(items));
+            .Select(static (items, _) => new EquatableArray<SchemaFileSpec>(items));
         context.RegisterSourceOutput(collectedSchemas, static (productionContext, results) =>
         {
             var schemas = results
-                .Where(static result => result.Schema is not null)
-                .Select(static result => result.Schema!)
                 .OrderBy(static schema => schema.TableRegistrationName, StringComparer.Ordinal)
                 .ToArray();
 

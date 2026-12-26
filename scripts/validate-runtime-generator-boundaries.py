@@ -38,6 +38,14 @@ RUNTIME_PROJECTS = (
     "GFramework.Networking.Steam",
     "GFramework.Godot.Networking",
     "GFramework.Godot.Vfx",
+    "GFramework.Testing",
+)
+
+# Consumer-facing meta-packages intentionally aggregate runtime modules together with
+# compile-time generators/analyzers for final consumer projects. They are excluded from
+# RUNTIME_PROJECTS and separately verified to ship no compiled C# build output.
+CONSUMER_META_BUNDLES = (
+    "GFramework.Godot.All",
 )
 
 FORBIDDEN_ATTRIBUTE_NAMES = (
@@ -384,6 +392,51 @@ def validate_solution_self_package_references(repo_root: Path = REPO_ROOT) -> li
     return violations
 
 
+def validate_consumer_meta_bundles() -> list[Violation]:
+    """Ensure consumer meta-bundles ship no C# source files or build output while aggregating build-time tools."""
+    violations: list[Violation] = []
+
+    for project_name in CONSUMER_META_BUNDLES:
+        project_file = get_project_file(project_name)
+        if not project_file.is_file():
+            violations.append(
+                Violation(
+                    location=str(project_file.relative_to(REPO_ROOT)),
+                    message="consumer meta-bundle project file not found",
+                )
+            )
+            continue
+
+        tree = ET.parse(project_file)
+        include_build_output = None
+        for element in tree.getroot().iter():
+            if get_local_name(element.tag) == "IncludeBuildOutput":
+                include_build_output = get_xml_text(element).casefold()
+                break
+
+        if include_build_output != "false":
+            violations.append(
+                Violation(
+                    location=str(project_file.relative_to(REPO_ROOT)),
+                    message="consumer meta-bundle must set <IncludeBuildOutput>false</IncludeBuildOutput>",
+                )
+            )
+
+        source_root = get_source_root(project_name)
+        if source_root is not None and source_root.is_dir():
+            for cs_file in sorted(source_root.rglob("*.cs")):
+                if any(part in {"bin", "obj"} for part in cs_file.parts):
+                    continue
+                violations.append(
+                    Violation(
+                        location=str(cs_file.relative_to(REPO_ROOT)),
+                        message="consumer meta-bundle must not contain C# source files",
+                    )
+                )
+
+    return violations
+
+
 def print_violations(violations: list[Violation]) -> None:
     for violation in violations:
         print(f"- {violation.location}: {violation.message}")
@@ -395,6 +448,7 @@ def main() -> int:
     violations: list[Violation] = []
     violations.extend(validate_project_references())
     violations.extend(validate_source_attributes())
+    violations.extend(validate_consumer_meta_bundles())
     violations.extend(validate_solution_self_package_references())
 
     if args.package_dir is not None:

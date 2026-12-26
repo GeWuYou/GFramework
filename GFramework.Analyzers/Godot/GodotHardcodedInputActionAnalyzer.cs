@@ -22,6 +22,11 @@ namespace GFramework.Analyzers.Godot;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
 {
+    /// <summary>
+    ///     Diagnostic property key storing the matching <c>InputActions</c> constant field name for code fixes.
+    /// </summary>
+    internal const string ActionFieldNamePropertyKey = "ActionFieldName";
+
     private static readonly ImmutableHashSet<string> BuiltInInputMethodNames = ImmutableHashSet.Create(
         StringComparer.Ordinal,
         "IsActionPressed",
@@ -138,9 +143,11 @@ public sealed class GodotHardcodedInputActionAnalyzer : DiagnosticAnalyzer
 
             if (actionMap.TryGetValue(literal, out var fieldName))
             {
+                var properties = ImmutableDictionary<string, string?>.Empty.Add(ActionFieldNamePropertyKey, fieldName);
                 context.ReportDiagnostic(Diagnostic.Create(
                     AnalyzerDiagnostics.HardcodedInputAction,
                     location,
+                    properties,
                     literal,
                     fieldName));
             }

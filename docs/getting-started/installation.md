@@ -1,7 +1,7 @@
 ---
 title: "Installation & Packages"
 description: "Complete NuGet package catalog, decision tree, target frameworks, source generators, analyzers, and Godot 4.8 migration guide."
-packages: ["GeWuYou.GFramework", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Analyzers"]
+packages: ["GeWuYou.GFramework", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Analyzers"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
 key_apis: ["EnableGFrameworkGlobalUsings", "GFrameworkExcludedUsing", "Architecture", "GodotGameHost"]
 difficulty: "beginner"
@@ -16,7 +16,9 @@ GFramework publishes focused NuGet packages under the `GeWuYou.GFramework.*` pre
 ```mermaid
 flowchart TD
     Start["What are you building?"] --> Q1{"Need Godot 4.8 .NET engine integration?"}
-    Q1 -- "Yes (net10.0)" --> Godot["Install GeWuYou.GFramework.Godot"]
+    Q1 -- "Yes (net10.0)" --> GodotChoice{"Want the full Godot bundle in one package?"}
+    GodotChoice -- "Yes (all-in-one)" --> GodotAll["Install GeWuYou.GFramework.Godot.All"]
+    GodotChoice -- "No (modular)" --> Godot["Install GeWuYou.GFramework.Godot"]
     Godot --> GodotOpt["Optional: Godot.Yaml / Godot.Vfx / Godot.SourceGenerators / Analyzers"]
     Godot --> GodotNet{"Need multiplayer?"}
     GodotNet -- "ENet" --> AddEnet["Add GeWuYou.GFramework.Networking + Godot.Networking"]
@@ -48,12 +50,14 @@ flowchart TD
 | `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | None (standalone) | Grid coordinates and distance calculations |
 | `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | None (standalone) | Embedded JSON data loading and lightweight event buffers |
 | `GeWuYou.GFramework.Godot` | `net10.0` | `Game`, `Game.Abstractions`, `Core.Abstractions` | Godot 4.8 `.NET` host (`GodotGameHost`), main-thread `IGameDispatcher`, scene/UI/splash mounting, InputMap, signal binding, node pools, Godot storage/settings/logging |
+| `GeWuYou.GFramework.Godot.All` | `net10.0` | `Godot`, `Godot.Vfx`, `Godot.Yaml`, `Godot.Networking`, `Godot.SourceGenerators`, `Analyzers` | Consumer-facing Godot 4.8 `.NET` meta-package aggregating the full Godot runtime stack, source generators, and analyzers in one package reference |
 | `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `Godot`, `Game.Yaml` | Optional Godot `res://` / `user://` YAML config loader (`GodotYamlConfigLoader`) with editor hot reload and exported-build runtime cache synchronization |
 | `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `Godot`, `Gameplay.Common` | Optional Godot 4.8 VFX, sprite-sheet manifests, act choreography, hitstop/camera trauma, floating text, budgeted VFX pooling, `gl_compatibility` shaders, and zero-SDK layered mesh portraits |
 | `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `Core`, `Ecs.Arch.Abstractions` | Arch ECS runtime (`ArchEcsModule`, `ArchRuntime`, `AddArch`) with 3-phase update and deterministic teardown |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `Networking.Abstractions` | Engine-independent host seat authority, zero-reflection JSON packet framing codecs, and in-memory loopback transport |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `Networking.Abstractions` | Standalone Godot 4.8 ENet peer transport adapter without mutating `SceneTree` multiplayer state |
 | `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `Networking.Abstractions` | Engine-independent Steamworks peer transport, lobby platform, native library resolver, and local loopback test runtime |
+| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `Core`, `Core.Abstractions`, `Game`, `Game.Abstractions` | Test-framework-agnostic, AOT-compatible test doubles and harnesses (`TestArchitectureHarness`, `ManualTimeSource`, fault-injectable `InMemoryStorage`, `EventRecorder<TEvent>`, `InMemorySettingsRepository`) |
 
 ### Contract Packages (`.Abstractions`)
 
@@ -90,10 +94,16 @@ dotnet add package GeWuYou.GFramework.Core
 # Or full non-engine stack (Core + Cqrs + Game)
 dotnet add package GeWuYou.GFramework
 
-# Or Godot 4.8 .NET project (brings in Game + Core)
+# Or Godot 4.8 .NET all-in-one bundle (Godot + Vfx + Yaml + Networking + SourceGenerators + Analyzers)
+dotnet add package GeWuYou.GFramework.Godot.All
+
+# Or modular Godot 4.8 .NET project (brings in Game + Core)
 dotnet add package GeWuYou.GFramework.Godot
 dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 dotnet add package GeWuYou.GFramework.Analyzers
+
+# Test project helper package (test-framework agnostic, AOT-compatible)
+dotnet add package GeWuYou.GFramework.Testing
 ```
 
 `Game` transitively brings in `Core`, and `Godot` transitively brings in `Game` (and `Core`). `Cqrs`, `Game.Yaml`, `Godot.Yaml`, `Godot.Vfx`, `Ecs.Arch`, `Networking`, `Godot.Networking`, and `Networking.Steam` are explicitly opt-in (the meta-package `GeWuYou.GFramework` aggregates `Core`, `Cqrs`, `Game`, and `Game.Yaml`).
@@ -102,8 +112,8 @@ dotnet add package GeWuYou.GFramework.Analyzers
 
 | Component | Requirement | Notes |
 | --- | --- | --- |
-| Non-Godot runtime packages | `net8.0`, `net9.0`, or `net10.0` | Includes `Core`, `Cqrs`, `Game`, `Game.Yaml`, `Game.Harmony`, `Gameplay.*`, `Ecs.Arch`, `Networking`, `Networking.Steam`, and `GeWuYou.GFramework` |
-| Godot integration packages | `net10.0` + **Godot .NET 4.8** | Applies to `GeWuYou.GFramework.Godot`, `GeWuYou.GFramework.Godot.Yaml`, `GeWuYou.GFramework.Godot.Vfx`, and `GeWuYou.GFramework.Godot.Networking` |
+| Non-Godot runtime packages | `net8.0`, `net9.0`, or `net10.0` | Includes `Core`, `Cqrs`, `Game`, `Game.Yaml`, `Game.Harmony`, `Gameplay.*`, `Ecs.Arch`, `Networking`, `Networking.Steam`, `Testing`, and `GeWuYou.GFramework` |
+| Godot integration packages | `net10.0` + **Godot .NET 4.8** | Applies to `GeWuYou.GFramework.Godot`, `GeWuYou.GFramework.Godot.All`, `GeWuYou.GFramework.Godot.Yaml`, `GeWuYou.GFramework.Godot.Vfx`, and `GeWuYou.GFramework.Godot.Networking` |
 | Building this repository / running `Samples/` | .NET SDK `10.0.403` (or newer patch in the `10.0.4xx` feature band) | Enforced by repository root `global.json` (`rollForward: "latestPatch"`) |
 | Standalone Python dev tools (`tools/gframework-game-tools`) | Python 3.11+ (standard library only) | Optional; see [Developer Tools](../tools/index.md) |
 

@@ -37,16 +37,16 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         var models = context.SyntaxProvider.ForAttributeWithMetadataName(
-            AutoSceneAttributeMetadataName,
-            static (node, _) => node is ClassDeclarationSyntax,
-            static (syntaxContext, cancellationToken) => Transform(syntaxContext, cancellationToken));
+                AutoSceneAttributeMetadataName,
+                static (node, _) => node is ClassDeclarationSyntax,
+                static (syntaxContext, cancellationToken) => Transform(syntaxContext, cancellationToken))
+            .Where(static model => model.HasValue)
+            .Select(static (model, _) => model!.Value);
 
         context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
 
         var diagnostics = models
-            .SelectMany(static (model, _) => model.HasValue
-                ? model.Value.Diagnostics.AsImmutableArray()
-                : []);
+            .SelectMany(static (model, _) => model.Diagnostics.AsImmutableArray());
         context.RegisterSourceOutput(
             diagnostics.Combine(context.CompilationProvider),
             static (spc, pair) => spc.ReportDiagnostic(pair.Left.ToDiagnostic(pair.Right)));
@@ -77,31 +77,22 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
             return AutoSceneModel.FromDiagnostics(new EquatableArray<DiagnosticInfo>(diagnostics.ToImmutable()));
         }
 
-        var ns = typeSymbol.ContainingNamespace.IsGlobalNamespace
-            ? null
-            : typeSymbol.ContainingNamespace.ToDisplayString();
-
         return new AutoSceneModel(
-            typeSymbol.Name,
-            typeSymbol.TypeParameters.Length,
-            ns,
-            GetTypeDeclarationKeyword(typeSymbol),
-            GetTypeDeclarationName(typeSymbol),
-            ExtractTypeConstraints(typeSymbol),
+            typeSymbol.GetStableHintName("AutoScene.g.cs"),
+            typeSymbol.GetNamespace(),
+            typeSymbol.ResolvePartialDeclarationKeyword(),
+            typeSymbol.GetTypeDeclarationName(),
+            typeSymbol.ResolveGenericConstraints("    "),
             key,
             EquatableArray<DiagnosticInfo>.Empty);
     }
 
-    private static void EmitSource(SourceProductionContext context, AutoSceneModel? nullableModel)
+    private static void EmitSource(SourceProductionContext context, AutoSceneModel model)
     {
-        if (!nullableModel.HasValue)
-            return;
-
-        var model = nullableModel.Value;
         if (model.SceneKey is null)
             return;
 
-        context.AddSource(GetHintName(model), GenerateSource(model));
+        context.AddSource(model.HintName, GenerateSource(model));
     }
 
     private static bool CanGenerateForType(
@@ -202,81 +193,6 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
         return builder.ToString();
     }
 
-    private static string GetHintName(AutoSceneModel model)
-    {
-        // Keep namespace dots and CLR generic arity (`N) intact so A.B_C vs A_B.C and SceneHost<T> vs SceneHost_1 never collide.
-        var typeSegment = model.TypeArity > 0
-            ? $"{model.TypeName}`{model.TypeArity.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-            : model.TypeName;
-        var prefix = model.NamespaceName is null
-            ? typeSegment
-            : $"{model.NamespaceName}.{typeSegment}";
-        return $"{prefix}.AutoScene.g.cs";
-    }
-
-    private static string GetTypeDeclarationKeyword(INamedTypeSymbol typeSymbol)
-    {
-        return typeSymbol.IsRecord
-            ? typeSymbol.TypeKind == TypeKind.Struct ? "partial record struct" : "partial record"
-            : typeSymbol.TypeKind == TypeKind.Struct
-                ? "partial struct"
-                : "partial class";
-    }
-
-    private static string GetTypeDeclarationName(INamedTypeSymbol typeSymbol)
-    {
-        if (typeSymbol.TypeParameters.Length == 0)
-            return typeSymbol.Name;
-
-        return
-            $"{typeSymbol.Name}<{string.Join(", ", typeSymbol.TypeParameters.Select(static parameter => parameter.Name))}>";
-    }
-
-    private static EquatableArray<string> ExtractTypeConstraints(INamedTypeSymbol typeSymbol)
-    {
-        if (typeSymbol.TypeParameters.Length == 0)
-            return EquatableArray<string>.Empty;
-
-        ImmutableArray<string>.Builder? lines = null;
-        foreach (var typeParameter in typeSymbol.TypeParameters)
-        {
-            var constraints = new List<string>();
-
-            if (typeParameter.HasReferenceTypeConstraint)
-            {
-                constraints.Add(
-                    typeParameter.ReferenceTypeConstraintNullableAnnotation == NullableAnnotation.Annotated
-                        ? "class?"
-                        : "class");
-            }
-
-            if (typeParameter.HasNotNullConstraint)
-                constraints.Add("notnull");
-
-            // unmanaged implies the value-type constraint and must replace struct in generated constraints.
-            if (typeParameter.HasUnmanagedTypeConstraint)
-                constraints.Add("unmanaged");
-            else if (typeParameter.HasValueTypeConstraint)
-                constraints.Add("struct");
-
-            foreach (var constraint in typeParameter.ConstraintTypes)
-                constraints.Add(constraint.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-
-            if (typeParameter.HasConstructorConstraint)
-                constraints.Add("new()");
-
-            if (constraints.Count == 0)
-                continue;
-
-            lines ??= ImmutableArray.CreateBuilder<string>();
-            lines.Add($"    where {typeParameter.Name} : {string.Join(", ", constraints)}");
-        }
-
-        return lines is null
-            ? EquatableArray<string>.Empty
-            : new EquatableArray<string>(lines.ToImmutable());
-    }
-
     private static bool CollectGeneratedMemberConflicts(
         ImmutableArray<DiagnosticInfo>.Builder diagnostics,
         INamedTypeSymbol typeSymbol,
@@ -312,8 +228,7 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
     }
 
     private readonly record struct AutoSceneModel(
-        string TypeName,
-        int TypeArity,
+        string HintName,
         string? NamespaceName,
         string DeclarationKeyword,
         string DeclarationName,
@@ -325,7 +240,6 @@ public sealed class AutoSceneGenerator : IIncrementalGenerator
         {
             return new AutoSceneModel(
                 string.Empty,
-                TypeArity: 0,
                 NamespaceName: null,
                 string.Empty,
                 string.Empty,

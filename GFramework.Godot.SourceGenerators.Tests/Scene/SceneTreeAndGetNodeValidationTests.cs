@@ -202,7 +202,8 @@ public sealed class SceneTreeAndGetNodeValidationTests
             """;
 
         var result = AdditionalTextGeneratorTestDriver.Run<SceneTreeGenerator>(Stubs + "\n" + source);
-        Assert.That(result.Diagnostics.Select(static d => d.Id), Does.Contain("GF_Godot_SceneTree_003"));
+        var missingDiag = result.Diagnostics.Single(static d => string.Equals(d.Id, "GF_Godot_SceneTree_003", StringComparison.Ordinal));
+        Assert.That(missingDiag.Location, Is.Not.EqualTo(Location.None));
     }
 
     /// <summary>
@@ -247,13 +248,15 @@ public sealed class SceneTreeAndGetNodeValidationTests
 
         var generated = AdditionalTextGeneratorTestDriver.ToGeneratedSourceMap(result).Values.Single();
         var missingDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_007", StringComparison.Ordinal)).ToArray();
-        var diagIds = result.Diagnostics.Select(static d => d.Id).ToArray();
+        var mismatchDiags = result.Diagnostics.Where(static d => string.Equals(d.Id, "GF_Godot_GetNode_008", StringComparison.Ordinal)).ToArray();
         Assert.Multiple(() =>
         {
             Assert.That(generated, Does.Contain("_missingOptional = GetNodeOrNull<global::Godot.Button>(\"%MissingOptional\")"));
             Assert.That(missingDiags.Length, Is.EqualTo(1));
             Assert.That(missingDiags[0].GetMessage(), Does.Contain("_missingRequired"));
-            Assert.That(diagIds, Does.Contain("GF_Godot_GetNode_008"));
+            Assert.That(missingDiags[0].Location.SourceTree, Is.Not.Null);
+            Assert.That(mismatchDiags.Length, Is.EqualTo(1));
+            Assert.That(mismatchDiags[0].Location.SourceTree, Is.Not.Null);
         });
     }
 

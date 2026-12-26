@@ -95,38 +95,30 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             genericConstraints = new EquatableArray<string>([.. generics.Constraints]);
         }
 
-        // 仅在错误路径采集源码位置，避免有效文件行号变动触发增量缓存失效。
-        var needsLocation = isNested || !isPartial || !derivesFromNode || hasNodesConflict || hasContainerConflict;
+        // 仅在错误路径或无文件路径的内存语法树采集源码位置，避免有效磁盘文件行号变动触发增量缓存失效。
+        var sourceFilePath = TscnSceneParser.NormalizePath(classDecl.SyntaxTree.FilePath);
+        var needsLocation = isNested || !isPartial || !derivesFromNode || hasNodesConflict || hasContainerConflict
+                            || string.IsNullOrEmpty(sourceFilePath);
         var errorLocation = needsLocation ? LocationInfo.From(classDecl.Identifier.GetLocation()) : null;
 
         return new SceneTreeTargetModel(
-            typeSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            typeSymbol.GetStableHintName(string.Empty),
+            typeSymbol.GetStableHintName("SceneTree.g.cs"),
             typeSymbol.Name,
             typeSymbol.GetNamespace(),
             genericParameters,
             genericConstraints,
-            TscnSceneParser.NormalizePath(classDecl.SyntaxTree.FilePath),
+            sourceFilePath,
             explicitScenePath,
             uniqueNamesOnly,
             typeSymbol.IsSealed,
-            IsPubliclyAccessible(typeSymbol),
+            typeSymbol.IsPubliclyAccessible(),
             isNested,
             isPartial,
             derivesFromNode,
             hasNodesConflict,
             hasContainerConflict,
             errorLocation);
-    }
-
-    private static bool IsPubliclyAccessible(INamedTypeSymbol symbol)
-    {
-        for (var current = symbol; current is not null; current = current.ContainingType)
-        {
-            if (current.DeclaredAccessibility != Accessibility.Public)
-                return false;
-        }
-
-        return true;
     }
 
     private static NodeScriptCandidate? TransformNodeScriptCandidate(
@@ -147,7 +139,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             symbol.Name,
             symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
             TscnSceneParser.NormalizePath(classDecl.SyntaxTree.FilePath),
-            IsPubliclyAccessible(symbol));
+            symbol.IsPubliclyAccessible());
     }
 
     private static EquatableArray<string> CollectKnownGodotNodeTypes(Compilation compilation)
@@ -193,7 +185,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
                 : $" for '{target.ExplicitScenePath}'";
             context.ReportDiagnostic(Diagnostic.Create(
                 SceneTreeDiagnostics.SceneFileNotFound,
-                Location.None,
+                ResolveFallbackSourceLocation(target),
                 target.TypeName,
                 hint));
             return;
@@ -203,7 +195,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         {
             context.ReportDiagnostic(Diagnostic.Create(
                 SceneTreeDiagnostics.AmbiguousSceneFile,
-                Location.None,
+                ResolveFallbackSourceLocation(target),
                 target.TypeName,
                 string.Join(", ", matches.Select(static m => m.FilePath))));
             return;
@@ -213,7 +205,19 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         var godotTypeSet = new HashSet<string>(knownGodotTypes, StringComparer.Ordinal);
         var properties = BuildNodeProperties(context, selectedScene, target.UniqueNamesOnly, nodeScripts, godotTypeSet);
         var source = EmitSource(target, selectedScene, properties);
-        context.AddSource(GetHintName(target.TypeKey), SourceText.From(source, Encoding.UTF8));
+        context.AddSource(target.HintName, SourceText.From(source, Encoding.UTF8));
+    }
+
+    private static Location ResolveFallbackSourceLocation(SceneTreeTargetModel target)
+    {
+        if (target.ErrorLocation.HasValue)
+        {
+            return target.ErrorLocation.Value.ToLocation();
+        }
+
+        return string.IsNullOrEmpty(target.SourceFilePath)
+            ? Location.None
+            : CreateFileLocationInfo(target.SourceFilePath).ToLocation();
     }
 
     private static bool ValidateTargetGuards(SourceProductionContext context, SceneTreeTargetModel target)
@@ -285,7 +289,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
                 continue;
 
             var baseId = SanitizeIdentifier(node.Name);
-            var identifier = ResolveUniqueIdentifier(context, counts, node.Name, baseId);
+            var identifier = ResolveUniqueIdentifier(context, counts, scene.FilePath, node.Name, baseId);
             var fieldName = "_node_" + identifier;
             var lookupPath = node.IsUniqueName ? "%" + node.Name : node.RelativePath;
             var (typeName, isTypePublic) = ResolveNodeType(node, nodeScripts, godotTypes);
@@ -442,6 +446,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
     private static string ResolveUniqueIdentifier(
         SourceProductionContext context,
         Dictionary<string, int> counts,
+        string sceneFilePath,
         string originalName,
         string baseIdentifier)
     {
@@ -455,7 +460,7 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
         counts[baseIdentifier] = count;
         context.ReportDiagnostic(Diagnostic.Create(
             SceneTreeDiagnostics.NodeIdentifierCollision,
-            Location.None,
+            CreateFileLocationInfo(sceneFilePath).ToLocation(),
             originalName,
             baseIdentifier));
 
@@ -514,35 +519,17 @@ public sealed class SceneTreeGenerator : IIncrementalGenerator
             : char.ToUpperInvariant(token[0]) + token.Substring(1));
     }
 
-    private static string GetHintName(string typeKey)
+    private static LocationInfo CreateFileLocationInfo(string filePath)
     {
-        var sanitized = typeKey
-            .Replace("global::", string.Empty)
-            .Replace('<', '_')
-            .Replace('>', '_')
-            .Replace(',', '_')
-            .Replace(" ", string.Empty)
-            .Replace('.', '_');
-        var hash = ComputeFnv1a32(typeKey).ToString("x8", CultureInfo.InvariantCulture);
-        return $"{sanitized}_{hash}.SceneTree.g.cs";
-    }
-
-    private static uint ComputeFnv1a32(string text)
-    {
-        const uint offsetBasis = 2166136261u;
-        const uint prime = 16777619u;
-        var hash = offsetBasis;
-        foreach (var ch in text)
-        {
-            hash ^= ch;
-            hash *= prime;
-        }
-
-        return hash;
+        return new LocationInfo(
+            filePath,
+            TextSpan.FromBounds(0, 0),
+            new LinePositionSpan(new LinePosition(0, 0), new LinePosition(0, 0)));
     }
 
     private readonly record struct SceneTreeTargetModel(
-        string TypeKey,
+        string TypeMetadataName,
+        string HintName,
         string TypeName,
         string? NamespaceName,
         string GenericParameters,

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (c) 2026 GeWuYou
+  SPDX-License-Identifier: Apache-2.0
+-->
+
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+    <!--
+    Opt-in global analyzer presets (GodotStrict, CoreAot).
+    When GFrameworkAnalyzerPreset is unset or empty, zero preset files are injected so existing defaults stay untouched.
+    Consumers may specify a single preset (e.g. GodotStrict) or a semicolon-delimited list (e.g. GodotStrict;CoreAot).
+    -->
+    <PropertyGroup>
+        <_GFrameworkNormalizedPresets Condition="'$(GFrameworkAnalyzerPreset)' != ''">;$([System.String]::Copy('$(GFrameworkAnalyzerPreset)').Replace(' ', ''));</_GFrameworkNormalizedPresets>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_GFrameworkNormalizedPresets)' != ''">
+        <EditorConfigFiles Include="$(MSBuildThisFileDirectory)../presets/GodotStrict.globalconfig"
+                           Condition="$(_GFrameworkNormalizedPresets.IndexOf(';GodotStrict;', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0"/>
+        <EditorConfigFiles Include="$(MSBuildThisFileDirectory)../presets/CoreAot.globalconfig"
+                           Condition="$(_GFrameworkNormalizedPresets.IndexOf(';CoreAot;', System.StringComparison.OrdinalIgnoreCase)) &gt;= 0"/>
+    </ItemGroup>
+</Project>

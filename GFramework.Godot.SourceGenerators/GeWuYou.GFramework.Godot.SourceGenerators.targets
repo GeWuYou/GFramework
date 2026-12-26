@@ -19,6 +19,15 @@
         -->
         <GFrameworkGodotProjectFile Condition="'$(GFrameworkGodotProjectFile)' == ''">project.godot</GFrameworkGodotProjectFile>
         <!--
+        .tscn / .tres / .po 自动收集默认关闭（opt-in），避免不使用对应源生成器的工程承担额外的 AdditionalFiles I/O。
+        -->
+        <GFrameworkAutoIncludeGodotScenes Condition="'$(GFrameworkAutoIncludeGodotScenes)' == ''">false</GFrameworkAutoIncludeGodotScenes>
+        <GFrameworkGodotScenesGlob Condition="'$(GFrameworkGodotScenesGlob)' == ''">**/*.tscn</GFrameworkGodotScenesGlob>
+        <GFrameworkAutoIncludeGodotResources Condition="'$(GFrameworkAutoIncludeGodotResources)' == ''">false</GFrameworkAutoIncludeGodotResources>
+        <GFrameworkGodotResourcesGlob Condition="'$(GFrameworkGodotResourcesGlob)' == ''">**/*.tres</GFrameworkGodotResourcesGlob>
+        <GFrameworkAutoIncludeGodotLocalization Condition="'$(GFrameworkAutoIncludeGodotLocalization)' == ''">false</GFrameworkAutoIncludeGodotLocalization>
+        <GFrameworkGodotLocalizationGlob Condition="'$(GFrameworkGodotLocalizationGlob)' == ''">**/*.po</GFrameworkGodotLocalizationGlob>
+        <!--
         当前生成器按文件名识别 project.godot，因此允许调整相对路径，
         但不支持把目标文件重命名为其他文件名。
         派生路径在目标执行阶段计算，确保 Directory.Build.targets 对 GFrameworkGodotProjectFile 的覆盖生效。
@@ -64,6 +73,39 @@
         </PropertyGroup>
         <Warning Condition="Exists('$(_GFrameworkGodotProjectFilePath)') and '$(_GFrameworkGodotProjectFileNameLower)' != 'project.godot'"
                  Text="GFrameworkGodotProjectFile can change the relative path, but the file name must remain 'project.godot'; otherwise GodotProjectMetadataGenerator will ignore the file."/>
+    </Target>
+
+    <!-- 按需启用 .tscn 场景文件收集，供 [SceneTree] 与 [GetNode] 场景校验使用。 -->
+    <Target Name="GFrameworkEnsureGodotSceneAdditionalFiles"
+            BeforeTargets="AssignTargetPaths;CoreCompile"
+            Condition="'$(GFrameworkAutoIncludeGodotScenes)' == 'true'">
+        <ItemGroup>
+            <_GFrameworkCandidateGodotScenes Include="$(GFrameworkGodotScenesGlob)"
+                                             Exclude=".godot/**;bin/**;obj/**;@(AdditionalFiles)"/>
+            <AdditionalFiles Include="@(_GFrameworkCandidateGodotScenes)"/>
+        </ItemGroup>
+    </Target>
+
+    <!-- 按需启用 .tres 资源文件收集，供 AudioBusLayout 音频总线常量生成使用。 -->
+    <Target Name="GFrameworkEnsureGodotResourceAdditionalFiles"
+            BeforeTargets="AssignTargetPaths;CoreCompile"
+            Condition="'$(GFrameworkAutoIncludeGodotResources)' == 'true'">
+        <ItemGroup>
+            <_GFrameworkCandidateGodotResources Include="$(GFrameworkGodotResourcesGlob)"
+                                                Exclude=".godot/**;bin/**;obj/**;@(AdditionalFiles)"/>
+            <AdditionalFiles Include="@(_GFrameworkCandidateGodotResources)"/>
+        </ItemGroup>
+    </Target>
+
+    <!-- 按需启用 .po 本地化目录收集，供强类型 LocalizationKeys / TypedLocalizationAccessor 生成使用。 -->
+    <Target Name="GFrameworkEnsureGodotLocalizationAdditionalFiles"
+            BeforeTargets="AssignTargetPaths;CoreCompile"
+            Condition="'$(GFrameworkAutoIncludeGodotLocalization)' == 'true'">
+        <ItemGroup>
+            <_GFrameworkCandidateGodotLocalization Include="$(GFrameworkGodotLocalizationGlob)"
+                                                   Exclude=".godot/**;bin/**;obj/**;@(AdditionalFiles)"/>
+            <AdditionalFiles Include="@(_GFrameworkCandidateGodotLocalization)"/>
+        </ItemGroup>
     </Target>
 
     <!-- Ensure the analyzers are loaded -->
