@@ -32,6 +32,7 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
     private bool _isListening;
     private double _elapsed;
     private double _nextBroadcastAt;
+    private bool _hasPendingRoomsChanged;
     private bool _disposed;
 
     /// <summary>
@@ -187,7 +188,8 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
     /// </summary>
     public void Stop()
     {
-        var hadRooms = _rooms.Count > 0;
+        var shouldNotify = _rooms.Count > 0 || _hasPendingRoomsChanged;
+        _hasPendingRoomsChanged = false;
         _rooms.Clear();
         _beaconProvider = null;
         _roomKeySelector = null;
@@ -195,7 +197,7 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
         _isListening = false;
         _backend.Close();
 
-        if (hadRooms)
+        if (shouldNotify)
         {
             RoomsChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -241,7 +243,11 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
 
     private void PollIncomingAndExpire()
     {
-        var changed = false;
+        if (ExpireTimedOutRooms())
+        {
+            _hasPendingRoomsChanged = true;
+        }
+
         for (var i = 0; i < _options.MaxPacketsPerPoll; i++)
         {
             if (!_backend.TryReceivePacket(out var senderIp, out var frame))
@@ -260,17 +266,33 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
                 key = senderIp;
             }
 
+            var isExisting = _rooms.TryGetValue(key, out var existing);
+            if (!isExisting && _rooms.Count >= _options.MaxDiscoveredRooms)
+            {
+                continue;
+            }
+
             var updated = new LanDiscoveredRoom<TBeacon>(key, senderIp, beacon, _elapsed);
-            if (!_rooms.TryGetValue(key, out var existing) ||
-                !string.Equals(existing.HostIp, senderIp, StringComparison.Ordinal) ||
+            if (!isExisting ||
+                !string.Equals(existing!.HostIp, senderIp, StringComparison.Ordinal) ||
                 !_beaconComparer.Equals(existing.Beacon, beacon))
             {
-                changed = true;
+                _hasPendingRoomsChanged = true;
             }
 
             _rooms[key] = updated;
         }
 
+        if (_hasPendingRoomsChanged)
+        {
+            _hasPendingRoomsChanged = false;
+            RoomsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private bool ExpireTimedOutRooms()
+    {
+        // 先淘汰过期房间，避免陈旧条目占满 MaxDiscoveredRooms 配额而阻挡新房间入队。
         _expiredKeys.Clear();
         foreach (var pair in _rooms)
         {
@@ -280,20 +302,17 @@ public sealed class GodotLanDiscovery<TBeacon> : IDisposable where TBeacon : cla
             }
         }
 
-        if (_expiredKeys.Count > 0)
+        if (_expiredKeys.Count == 0)
         {
-            for (var i = 0; i < _expiredKeys.Count; i++)
-            {
-                _rooms.Remove(_expiredKeys[i]);
-            }
-
-            changed = true;
+            return false;
         }
 
-        if (changed)
+        for (var i = 0; i < _expiredKeys.Count; i++)
         {
-            RoomsChanged?.Invoke(this, EventArgs.Empty);
+            _rooms.Remove(_expiredKeys[i]);
         }
+
+        return true;
     }
 
     private bool TryUnwrapFrame(byte[] frame, out ReadOnlyMemory<byte> payload)

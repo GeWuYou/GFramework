@@ -35,6 +35,7 @@ public sealed class SlashCommandRegistry
             throw new InvalidOperationException($"Slash command '{definition.Name}' is already registered.");
         }
 
+        var seenAliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var alias in definition.Aliases)
         {
             var normalizedAlias = alias?.Trim().TrimStart('/') ?? string.Empty;
@@ -44,7 +45,8 @@ public sealed class SlashCommandRegistry
             }
 
             if (_lookup.ContainsKey(normalizedAlias) ||
-                string.Equals(normalizedAlias, definition.Name, StringComparison.OrdinalIgnoreCase))
+                string.Equals(normalizedAlias, definition.Name, StringComparison.OrdinalIgnoreCase) ||
+                !seenAliases.Add(normalizedAlias))
             {
                 throw new InvalidOperationException($"Slash command alias '{normalizedAlias}' conflicts with an existing command.");
             }

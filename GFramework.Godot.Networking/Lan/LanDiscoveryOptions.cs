@@ -46,6 +46,11 @@ public sealed class LanDiscoveryOptions
     public int MaxPacketBytes { get; set; } = 4096;
 
     /// <summary>
+    ///     客机同时跟踪的活跃局域网房间上限，防止伪造广播无限膨胀内存，默认 <c>64</c>。
+    /// </summary>
+    public int MaxDiscoveredRooms { get; set; } = 64;
+
+    /// <summary>
     ///     是否显式禁用局域网套接字（例如在无头冒烟或隔离验收模式下设置为 <see langword="true" />）。
     /// </summary>
     public bool Disabled
@@ -92,6 +97,11 @@ public sealed class LanDiscoveryOptions
         if (MaxPacketBytes < 16)
         {
             throw new InvalidOperationException("MaxPacketBytes must be at least 16.");
+        }
+
+        if (MaxDiscoveredRooms <= 0)
+        {
+            throw new InvalidOperationException("MaxDiscoveredRooms must be positive.");
         }
     }
 }

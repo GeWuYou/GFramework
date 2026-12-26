@@ -22,6 +22,7 @@ internal static class HpaBorderPortalExtractor
     /// <param name="leftClusterX">左侧簇列号。</param>
     /// <param name="clusterY">簇行号。</param>
     /// <param name="output">接收新入口对的输出列表（调用前会被清空）。</param>
+    /// <param name="previousScratch">调用方复用的旧入口快照缓冲列表，避免每次边界提取分配临时数组。</param>
     /// <returns>若新入口对序列与调用前原有内容存在差异则返回 <see langword="true" />。</returns>
     public static bool ExtractVerticalBorder(
         byte[] costs,
@@ -31,10 +32,11 @@ internal static class HpaBorderPortalExtractor
         int maxEntranceWidth,
         int leftClusterX,
         int clusterY,
-        List<HpaPortalPair> output)
+        List<HpaPortalPair> output,
+        List<HpaPortalPair> previousScratch)
     {
-        var previousCount = output.Count;
-        var previous = previousCount > 0 ? output.ToArray() : [];
+        previousScratch.Clear();
+        previousScratch.AddRange(output);
         output.Clear();
 
         var xLeft = ((leftClusterX + 1) * clusterSize) - 1;
@@ -53,7 +55,9 @@ internal static class HpaBorderPortalExtractor
             maxEntranceWidth,
             output);
 
-        return !SequenceEquals(previous, output);
+        var changed = !SequenceEquals(previousScratch, output);
+        previousScratch.Clear();
+        return changed;
     }
 
     /// <summary>
@@ -66,6 +70,7 @@ internal static class HpaBorderPortalExtractor
     /// <param name="clusterX">簇列号。</param>
     /// <param name="topClusterY">上侧簇行号。</param>
     /// <param name="output">接收新入口对的输出列表（调用前会被清空）。</param>
+    /// <param name="previousScratch">调用方复用的旧入口快照缓冲列表，避免每次边界提取分配临时数组。</param>
     /// <returns>若新入口对序列与调用前原有内容存在差异则返回 <see langword="true" />。</returns>
     public static bool ExtractHorizontalBorder(
         byte[] costs,
@@ -74,10 +79,11 @@ internal static class HpaBorderPortalExtractor
         int maxEntranceWidth,
         int clusterX,
         int topClusterY,
-        List<HpaPortalPair> output)
+        List<HpaPortalPair> output,
+        List<HpaPortalPair> previousScratch)
     {
-        var previousCount = output.Count;
-        var previous = previousCount > 0 ? output.ToArray() : [];
+        previousScratch.Clear();
+        previousScratch.AddRange(output);
         output.Clear();
 
         var yTop = ((topClusterY + 1) * clusterSize) - 1;
@@ -96,7 +102,9 @@ internal static class HpaBorderPortalExtractor
             maxEntranceWidth,
             output);
 
-        return !SequenceEquals(previous, output);
+        var changed = !SequenceEquals(previousScratch, output);
+        previousScratch.Clear();
+        return changed;
     }
 
     private static void ScanRun(
@@ -214,14 +222,14 @@ internal static class HpaBorderPortalExtractor
         return costA + costB;
     }
 
-    private static bool SequenceEquals(HpaPortalPair[] previous, List<HpaPortalPair> current)
+    private static bool SequenceEquals(List<HpaPortalPair> previous, List<HpaPortalPair> current)
     {
-        if (previous.Length != current.Count)
+        if (previous.Count != current.Count)
         {
             return false;
         }
 
-        for (var i = 0; i < previous.Length; i++)
+        for (var i = 0; i < previous.Count; i++)
         {
             if (previous[i] != current[i])
             {

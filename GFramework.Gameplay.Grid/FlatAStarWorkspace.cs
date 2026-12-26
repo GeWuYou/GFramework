@@ -24,6 +24,8 @@ public sealed class FlatAStarWorkspace
 
     private static readonly int[] NeighborDx = [1, -1, 0, 0, 1, 1, -1, -1];
     private static readonly int[] NeighborDy = [0, 0, 1, -1, 1, -1, 1, -1];
+    private static readonly Func<int, int, AStarDelegates, bool> InvokeAStarPassable = static (x, y, d) => d.IsPassable(x, y);
+    private static readonly Func<int, int, AStarDelegates, int> InvokeAStarStepCost = static (x, y, d) => d.GetStepCost!(x, y);
 
     private readonly int[] _gScore;
     private readonly int[] _parent;
@@ -105,6 +107,51 @@ public sealed class FlatAStarWorkspace
         Func<int, int, int>? getStepCost = null,
         int maxEvaluatedNodes = 0,
         GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
+        return TryFindPath(
+            start,
+            goal,
+            InvokeAStarPassable,
+            new AStarDelegates(isPassable, getStepCost),
+            path,
+            allowDiagonal,
+            preventCornerCutting,
+            getStepCost is null ? null : InvokeAStarStepCost,
+            maxEvaluatedNodes,
+            activeBounds);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文查找最短路径并写入调用方列表，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goal">终点坐标。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="path">接收路径结果的调用方列表。</param>
+    /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
+    /// <param name="preventCornerCutting">允许对角移动时是否禁止斜穿墙角。</param>
+    /// <param name="getStepCost">可选的无状态单元代价倍率回调（返回值必须 <c>&gt;= 1</c>）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许评估节点数；为 0 表示不限制。</param>
+    /// <param name="activeBounds">可选活动矩形范围；未指定时覆盖整张网格。</param>
+    /// <returns>若找到合法路径则返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="path" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxEvaluatedNodes" /> 小于 0，或 <paramref name="getStepCost" /> 返回值小于 1 时抛出。
+    /// </exception>
+    public bool TryFindPath<TState>(
+        GridPoint start,
+        GridPoint goal,
+        Func<int, int, TState, bool> isPassable,
+        TState state,
+        List<GridPoint> path,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, TState, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
 #pragma warning restore MA0016
     {
         ArgumentNullException.ThrowIfNull(isPassable);
@@ -114,7 +161,7 @@ public sealed class FlatAStarWorkspace
         path.Clear();
         LastEvaluatedNodeCount = 0;
 
-        if (!TryValidateEndpoints(start, goal, isPassable, activeBounds, out var bounds))
+        if (!TryValidateEndpoints(start, goal, state, isPassable, activeBounds, out var bounds))
         {
             return false;
         }
@@ -125,7 +172,7 @@ public sealed class FlatAStarWorkspace
             return true;
         }
 
-        if (!SearchCore(start, goal, isPassable, bounds, allowDiagonal, preventCornerCutting, getStepCost, maxEvaluatedNodes))
+        if (!SearchCore(start, goal, state, isPassable, bounds, allowDiagonal, preventCornerCutting, getStepCost, maxEvaluatedNodes))
         {
             return false;
         }
@@ -166,12 +213,60 @@ public sealed class FlatAStarWorkspace
         GridRect? activeBounds = null)
     {
         ArgumentNullException.ThrowIfNull(isPassable);
+        return TryFindPath(
+            start,
+            goal,
+            InvokeAStarPassable,
+            new AStarDelegates(isPassable, getStepCost),
+            buffer,
+            out pathLength,
+            allowDiagonal,
+            preventCornerCutting,
+            getStepCost is null ? null : InvokeAStarStepCost,
+            maxEvaluatedNodes,
+            activeBounds);
+    }
+
+    /// <summary>
+    ///     使用显式状态上下文查找最短路径并写入调用方 <see cref="Span{T}" /> 缓冲区，避免闭包分配。
+    /// </summary>
+    /// <typeparam name="TState">调用方上下文状态类型。</typeparam>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goal">终点坐标。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的上下文状态。</param>
+    /// <param name="buffer">接收路径结果的目标缓冲区。</param>
+    /// <param name="pathLength">成功时输出写入的坐标数量；失败时为 0。</param>
+    /// <param name="allowDiagonal">是否允许 8 方向对角移动。</param>
+    /// <param name="preventCornerCutting">允许对角移动时是否禁止斜穿墙角。</param>
+    /// <param name="getStepCost">可选的无状态单元代价倍率回调（返回值必须 <c>&gt;= 1</c>）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许评估节点数；为 0 表示不限制。</param>
+    /// <param name="activeBounds">可选活动矩形范围；未指定时覆盖整张网格。</param>
+    /// <returns>若找到合法路径且缓冲区足以容纳则返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="maxEvaluatedNodes" /> 小于 0，或 <paramref name="getStepCost" /> 返回值小于 1 时抛出。
+    /// </exception>
+    public bool TryFindPath<TState>(
+        GridPoint start,
+        GridPoint goal,
+        Func<int, int, TState, bool> isPassable,
+        TState state,
+        Span<GridPoint> buffer,
+        out int pathLength,
+        bool allowDiagonal = false,
+        bool preventCornerCutting = true,
+        Func<int, int, TState, int>? getStepCost = null,
+        int maxEvaluatedNodes = 0,
+        GridRect? activeBounds = null)
+    {
+        ArgumentNullException.ThrowIfNull(isPassable);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxEvaluatedNodes, 0);
 
         pathLength = 0;
         LastEvaluatedNodeCount = 0;
 
-        if (!TryValidateEndpoints(start, goal, isPassable, activeBounds, out var bounds))
+        if (!TryValidateEndpoints(start, goal, state, isPassable, activeBounds, out var bounds))
         {
             return false;
         }
@@ -188,7 +283,7 @@ public sealed class FlatAStarWorkspace
             return true;
         }
 
-        if (!SearchCore(start, goal, isPassable, bounds, allowDiagonal, preventCornerCutting, getStepCost, maxEvaluatedNodes))
+        if (!SearchCore(start, goal, state, isPassable, bounds, allowDiagonal, preventCornerCutting, getStepCost, maxEvaluatedNodes))
         {
             return false;
         }
@@ -196,10 +291,11 @@ public sealed class FlatAStarWorkspace
         return TryReconstructPath(ToIndex(goal), buffer, out pathLength);
     }
 
-    private bool TryValidateEndpoints(
+    private bool TryValidateEndpoints<TState>(
         GridPoint start,
         GridPoint goal,
-        Func<int, int, bool> isPassable,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
         GridRect? activeBounds,
         out GridRect bounds)
     {
@@ -210,17 +306,18 @@ public sealed class FlatAStarWorkspace
             return false;
         }
 
-        return isPassable(start.X, start.Y) && isPassable(goal.X, goal.Y);
+        return isPassable(start.X, start.Y, state) && isPassable(goal.X, goal.Y, state);
     }
 
-    private bool SearchCore(
+    private bool SearchCore<TState>(
         GridPoint start,
         GridPoint goal,
-        Func<int, int, bool> isPassable,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
         GridRect bounds,
         bool allowDiagonal,
         bool preventCornerCutting,
-        Func<int, int, int>? getStepCost,
+        Func<int, int, TState, int>? getStepCost,
         int maxEvaluatedNodes)
     {
         var gen = NextGeneration();
@@ -258,6 +355,7 @@ public sealed class FlatAStarWorkspace
             ExpandNeighbors(
                 current,
                 goal,
+                state,
                 isPassable,
                 bounds,
                 dirCount,
@@ -270,15 +368,16 @@ public sealed class FlatAStarWorkspace
         return false;
     }
 
-    private void ExpandNeighbors(
+    private void ExpandNeighbors<TState>(
         int current,
         GridPoint goal,
-        Func<int, int, bool> isPassable,
+        TState state,
+        Func<int, int, TState, bool> isPassable,
         GridRect bounds,
         int dirCount,
         bool allowDiagonal,
         bool preventCornerCutting,
-        Func<int, int, int>? getStepCost,
+        Func<int, int, TState, int>? getStepCost,
         uint gen)
     {
         var x = current % Width;
@@ -301,18 +400,18 @@ public sealed class FlatAStarWorkspace
             }
 
             var nIdx = (ny * Width) + nx;
-            if (_closedGen[nIdx] == gen || !isPassable(nx, ny))
+            if (_closedGen[nIdx] == gen || !isPassable(nx, ny, state))
             {
                 continue;
             }
 
             // 防穿角：对角移动前检查两侧正交邻格，避免实体穿过对角墙缝。
-            if (dir >= 4 && preventCornerCutting && (!isPassable(x + dx, y) || !isPassable(x, y + dy)))
+            if (dir >= 4 && preventCornerCutting && (!isPassable(x + dx, y, state) || !isPassable(x, y + dy, state)))
             {
                 continue;
             }
 
-            var stepCost = ComputeStepCost(dir, nx, ny, getStepCost);
+            var stepCost = ComputeStepCost(dir, nx, ny, state, getStepCost);
             var tentativeG = checked(currentG + stepCost);
             if (_seenGen[nIdx] == gen && tentativeG >= _gScore[nIdx])
             {
@@ -328,7 +427,7 @@ public sealed class FlatAStarWorkspace
         }
     }
 
-    private static int ComputeStepCost(int dir, int nx, int ny, Func<int, int, int>? getStepCost)
+    private static int ComputeStepCost<TState>(int dir, int nx, int ny, TState state, Func<int, int, TState, int>? getStepCost)
     {
         var baseCost = dir >= 4 ? DiagonalCost : StraightCost;
         if (getStepCost is null)
@@ -336,7 +435,7 @@ public sealed class FlatAStarWorkspace
             return baseCost;
         }
 
-        var multiplier = getStepCost(nx, ny);
+        var multiplier = getStepCost(nx, ny, state);
         if (multiplier < 1)
         {
             throw new ArgumentOutOfRangeException(
@@ -347,6 +446,11 @@ public sealed class FlatAStarWorkspace
 
         return checked(baseCost * multiplier);
     }
+
+    /// <summary>
+    ///     封装非泛型 <c>TryFindPath</c> 调用方委托的值类型状态适配器，避免闭包分配。
+    /// </summary>
+    private readonly record struct AStarDelegates(Func<int, int, bool> IsPassable, Func<int, int, int>? GetStepCost);
 
     private void ReconstructPath(int goalIdx, List<GridPoint> path)
     {

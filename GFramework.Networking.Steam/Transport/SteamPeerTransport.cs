@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
 using GFramework.Networking.Abstractions.Transport;
@@ -35,6 +36,8 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private const int SupersededByReconnectReasonCode = 1004;
     private const string SupersededByReconnectReason = "superseded_by_reconnect";
+    private static readonly ReadOnlyCollection<int> EmptyPeers = Array.AsReadOnly(Array.Empty<int>());
+    private static readonly ReadOnlyCollection<int> HostOnlyPeers = Array.AsReadOnly([NetworkingConstants.HostPeerId]);
 
     private readonly IPacketCodec<TEnvelope> _codec;
     private readonly ISteamSocketsBackend _backend;
@@ -46,12 +49,15 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     private readonly Dictionary<ulong, uint> _steamIdToConn = [];
     private readonly Dictionary<uint, Queue<byte[]>> _deferredInbound = [];
     private readonly HashSet<uint> _pendingConnections = [];
-    private readonly HashSet<uint> _evictedConnections = [];
+    private readonly Dictionary<uint, LinkedListNode<uint>> _evictedConnections = [];
+    private readonly LinkedList<uint> _evictedOrder = new();
+    private readonly Queue<int> _pendingLocalDisconnects = new();
     private readonly HashSet<int> _connectedPeers = [];
     private readonly List<KeyValuePair<int, uint>> _broadcastScratch = [];
     private readonly List<KeyValuePair<uint, int>> _pollScratch = [];
     private readonly Action<SteamSocketEvent> _handleSocketEventCallback;
     private readonly Action<byte[]> _receivePayloadCallback;
+    private ReadOnlyCollection<int>? _connectedPeersSnapshot;
     private bool _broadcastScratchInUse;
     private bool _pollScratchInUse;
     private uint _activeDrainConnection;
@@ -140,14 +146,24 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     }
 
     /// <inheritdoc />
-    public int? RemotePeerId => _isHost
-        ? (_connectedPeers.Count > 0 ? _connectedPeers.Min() : null)
-        : _remotePeerId;
+    public int? RemotePeerId
+    {
+        get
+        {
+            if (!_isHost)
+            {
+                return _remotePeerId;
+            }
+
+            var peers = GetHostConnectedPeersSnapshot();
+            return peers.Count > 0 ? peers[0] : null;
+        }
+    }
 
     /// <inheritdoc />
     public IReadOnlyCollection<int> ConnectedPeers => _isHost
-        ? _connectedPeers.Order().ToArray()
-        : (_wasConnected ? [NetworkingConstants.HostPeerId] : []);
+        ? GetHostConnectedPeersSnapshot()
+        : (_wasConnected ? HostOnlyPeers : EmptyPeers);
 
     /// <inheritdoc />
     public string EndpointAddress => _isHost
@@ -161,6 +177,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     ///     获取当前允许接入的最大远程客机数量。
     /// </summary>
     public int MaxClients => _maxClients;
+
+    /// <summary>
+    ///     获取当前保留的已驱逐连接句柄历史条目数量（用于回归测试验证历史队列有界性）。
+    /// </summary>
+    internal int EvictedHistoryCount => _evictedOrder.Count;
 
     /// <summary>
     ///     尝试获取指定对等体底层 SDR 连接的实时发送队列积压、延迟与吞吐诊断快照。
@@ -367,6 +388,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     public void Poll(double deltaSeconds = 0.0)
     {
         if (_disposed || !IsActive)
+        {
+            return;
+        }
+
+        if (_isHost && !DrainPendingLocalDisconnects())
         {
             return;
         }
@@ -609,7 +635,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         UntrackConnectionSteamId(conn);
         _deferredInbound.Remove(conn);
         _connectedPeers.Remove(peerId);
+        _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;
+        TrackEvictedConnection(conn);
+        _pendingLocalDisconnects.Enqueue(peerId);
         _backend.CloseConnection(conn, 1000, "peer_disconnected", enableLinger: !force);
     }
 
@@ -625,7 +654,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         UntrackConnectionSteamId(conn);
         _deferredInbound.Remove(conn);
         _connectedPeers.Remove(peerId);
+        _connectedPeersSnapshot = null;
         _wasConnected = _connectedPeers.Count > 0;
+        TrackEvictedConnection(conn);
+        _pendingLocalDisconnects.Enqueue(peerId);
         _backend.FlushMessages(conn);
         _backend.CloseConnection(conn, 1000, "peer_disconnected_flush", enableLinger: true);
     }
@@ -868,7 +900,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
         if (_codec.TryDecode(payload, out var envelope, out var error) && envelope is not null)
         {
-            MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(senderPeerId, envelope));
+            MessageReceived?.Invoke(this, new PeerMessageReceivedEventArgs<TEnvelope>(senderPeerId, envelope, payload.Length));
         }
         else
         {
@@ -905,7 +937,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         if (socketEvent.ListenSocketHandle == 0 &&
             !_pendingConnections.Contains(socketEvent.ConnectionHandle) &&
             !_connToPeer.ContainsKey(socketEvent.ConnectionHandle) &&
-            !_evictedConnections.Contains(socketEvent.ConnectionHandle))
+            !_evictedConnections.ContainsKey(socketEvent.ConnectionHandle))
         {
             return;
         }
@@ -934,7 +966,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         }
 
         // 若后端复用了曾被驱逐的连接句柄，新的 Connecting 事件代表全新的入站连接生命周期。
-        _evictedConnections.Remove(connectionHandle);
+        UntrackEvictedConnection(connectionHandle);
 
         // 当同一远端 SteamID 在主机感知旧句柄超时前发起重连时，必须先驱逐旧连接再校验名额上限，
         // 避免满房主机因陈旧句柄占坑而以 room_full 拒绝原对等体重连。
@@ -973,14 +1005,14 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         return !_disposed &&
                _isHost &&
                _listenSocket != 0 &&
-               !_evictedConnections.Contains(connectionHandle) &&
+               !_evictedConnections.ContainsKey(connectionHandle) &&
                (socketEvent.ListenSocketHandle == 0 || socketEvent.ListenSocketHandle == _listenSocket);
     }
 
     private void EvictStaleHostConnection(uint staleHandle)
     {
         // 记录已驱逐句柄，防止事件队列中尚未消费的滞后 Connected 事件将已关闭句柄复活为在线对等体。
-        _evictedConnections.Add(staleHandle);
+        TrackEvictedConnection(staleHandle);
         if (_pendingConnections.Remove(staleHandle))
         {
             UntrackConnectionSteamId(staleHandle);
@@ -1001,6 +1033,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _peerToConn.Remove(removedPeerId);
         _deferredInbound.Remove(staleHandle);
         _connectedPeers.Remove(removedPeerId);
+        _connectedPeersSnapshot = null;
         UntrackConnectionSteamId(staleHandle);
         _wasConnected = _connectedPeers.Count > 0;
         _backend.CloseConnection(
@@ -1015,13 +1048,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     private void HandleHostConnected(SteamSocketEvent socketEvent)
     {
         var connectionHandle = socketEvent.ConnectionHandle;
-        if (_evictedConnections.Contains(connectionHandle))
-        {
-            return;
-        }
-
-        _pendingConnections.Remove(connectionHandle);
-        if (!TryEvictStaleConnectionForSteamId(socketEvent))
+        if (_evictedConnections.ContainsKey(connectionHandle))
         {
             return;
         }
@@ -1036,6 +1063,18 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             return;
         }
 
+        // 仅允许当前处于已接受待握手状态（_pendingConnections）的连接晋升为在线对等体，
+        // 防止驱逐历史按容量上限淘汰后，滞后的旧句柄 Connected 事件复活已关闭连接或误驱逐新句柄。
+        if (!_pendingConnections.Remove(connectionHandle))
+        {
+            return;
+        }
+
+        if (!TryEvictStaleConnectionForSteamId(socketEvent))
+        {
+            return;
+        }
+
         if (_connectedPeers.Count >= _maxClients)
         {
             UntrackConnectionSteamId(connectionHandle);
@@ -1047,6 +1086,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _connToPeer[connectionHandle] = peerId;
         _peerToConn[peerId] = connectionHandle;
         _connectedPeers.Add(peerId);
+        _connectedPeersSnapshot = null;
         if (socketEvent.RemoteSteamId != 0 && !_connToSteamId.ContainsKey(connectionHandle))
         {
             TrackConnectionSteamId(connectionHandle, socketEvent.RemoteSteamId);
@@ -1058,7 +1098,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private void HandleHostDisconnected(SteamSocketEvent socketEvent)
     {
-        if (_evictedConnections.Remove(socketEvent.ConnectionHandle))
+        if (UntrackEvictedConnection(socketEvent.ConnectionHandle))
         {
             return;
         }
@@ -1088,6 +1128,7 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
                     _peerToConn.Remove(peerId);
                     _deferredInbound.Remove(socketEvent.ConnectionHandle);
                     _connectedPeers.Remove(peerId);
+                    _connectedPeersSnapshot = null;
                     _wasConnected = _connectedPeers.Count > 0;
                     removedPeerId = peerId;
                     shouldNotify = drainCompleted;
@@ -1251,7 +1292,10 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _deferredInbound.Clear();
         _pendingConnections.Clear();
         _evictedConnections.Clear();
+        _evictedOrder.Clear();
+        _pendingLocalDisconnects.Clear();
         _connectedPeers.Clear();
+        _connectedPeersSnapshot = null;
         _broadcastScratch.Clear();
         _pollScratch.Clear();
 
@@ -1272,6 +1316,75 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         _wasConnected = false;
         _connectingElapsed = 0.0;
         _remotePeerId = null;
+    }
+
+    private bool DrainPendingLocalDisconnects()
+    {
+        var listenSocket = _listenSocket;
+        while (!_disposed && _isHost && _listenSocket == listenSocket && _pendingLocalDisconnects.Count > 0)
+        {
+            var peerId = _pendingLocalDisconnects.Dequeue();
+            var detail = _options.PeerDisconnectedDetail;
+            PeerDisconnected?.Invoke(
+                this,
+                new PeerDisconnectedEventArgs(peerId, PeerDisconnectReason.ClosedLocally, detail));
+            if (!_disposed && _isHost && _listenSocket == listenSocket)
+            {
+                Disconnected?.Invoke(
+                    this,
+                    new TransportDisconnectedEventArgs(PeerDisconnectReason.ClosedLocally, detail, peerId));
+            }
+        }
+
+        return !_disposed && IsActive;
+    }
+
+    private void TrackEvictedConnection(uint connectionHandle)
+    {
+        if (_evictedConnections.ContainsKey(connectionHandle))
+        {
+            return;
+        }
+
+        var node = _evictedOrder.AddLast(connectionHandle);
+        _evictedConnections[connectionHandle] = node;
+        var cap = Math.Max(64, _options.MaxSupportedClients * 8);
+        while (_evictedOrder.Count > cap && _evictedOrder.First is { } oldest)
+        {
+            _evictedOrder.RemoveFirst();
+            _evictedConnections.Remove(oldest.Value);
+        }
+    }
+
+    private bool UntrackEvictedConnection(uint connectionHandle)
+    {
+        if (!_evictedConnections.Remove(connectionHandle, out var node))
+        {
+            return false;
+        }
+
+        _evictedOrder.Remove(node);
+        return true;
+    }
+
+    private ReadOnlyCollection<int> GetHostConnectedPeersSnapshot()
+    {
+        if (_connectedPeersSnapshot is not null)
+        {
+            return _connectedPeersSnapshot;
+        }
+
+        if (_connectedPeers.Count == 0)
+        {
+            _connectedPeersSnapshot = EmptyPeers;
+            return EmptyPeers;
+        }
+
+        var snapshot = new int[_connectedPeers.Count];
+        _connectedPeers.CopyTo(snapshot);
+        Array.Sort(snapshot);
+        _connectedPeersSnapshot = Array.AsReadOnly(snapshot);
+        return _connectedPeersSnapshot;
     }
 
     private void FireDisposedOnce()

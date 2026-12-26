@@ -75,9 +75,25 @@ public sealed class ArchRuntime : IArchRuntime
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>Runs all BeforeUpdate, then all Update, then all AfterUpdate callbacks.</summary>
+    /// <param name="deltaTime">The host frame step (must be finite and non-negative).</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="deltaTime" /> is negative or non-finite (<see cref="float.NaN" />,
+    ///     <see cref="float.PositiveInfinity" />, or <see cref="float.NegativeInfinity" />).
+    ///     Validation runs before changing runtime state, so the runtime stays usable and callers can retry with a valid value.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     The runtime is accessed from a non-owning thread, reentered during execution, or has previously failed.
+    /// </exception>
+    /// <remarks>
+    ///     Execution failures inside system callbacks transition the runtime to a failed state where only <see cref="Stop" /> is permitted.
+    ///     Invalid <paramref name="deltaTime" /> rejection does not fail the runtime and may be retried with a valid value.
+    ///     Calls before <see cref="Initialize" /> or after <see cref="Stop" /> do no work.
+    /// </remarks>
     public void Update(float deltaTime)
     {
+        if (!float.IsFinite(deltaTime) || deltaTime < 0f)
+            throw new ArgumentOutOfRangeException(nameof(deltaTime), deltaTime, "Delta time must be finite and non-negative.");
         CheckThreadAndReentrancy();
         if (_state == RuntimeState.Failed)
             throw new InvalidOperationException("The Arch runtime failed; only Stop is permitted.");

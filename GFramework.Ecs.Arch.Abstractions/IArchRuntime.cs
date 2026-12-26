@@ -14,8 +14,20 @@ public interface IArchRuntime
     void Initialize();
 
     /// <summary>Runs all BeforeUpdate, then all Update, then all AfterUpdate callbacks.</summary>
-    /// <param name="deltaTime">The host frame step.</param>
-    /// <remarks>Failure propagates and permits only cleanup. Calls before startup or after stop do no work.</remarks>
+    /// <param name="deltaTime">The host frame step (must be finite and non-negative).</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    ///     <paramref name="deltaTime" /> is negative or non-finite (<see cref="float.NaN" />,
+    ///     <see cref="float.PositiveInfinity" />, or <see cref="float.NegativeInfinity" />).
+    ///     Validation occurs before mutating runtime state, leaving the runtime usable for a subsequent call with a valid value.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     The runtime is accessed from a non-owning thread, reentered during execution, or has previously entered a failed state.
+    /// </exception>
+    /// <remarks>
+    ///     System execution failures propagate, transition the runtime to a failed state, and permit only cleanup (<see cref="Stop" />).
+    ///     Parameter rejection on invalid <paramref name="deltaTime" /> does not fail the runtime; callers may retry with a valid value.
+    ///     Calls before startup or after stop do no work.
+    /// </remarks>
     void Update(float deltaTime);
 
     /// <summary>Stops attempted systems in reverse order, aggregating errors without disposing dependencies.</summary>

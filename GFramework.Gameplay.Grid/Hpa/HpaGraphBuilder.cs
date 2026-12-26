@@ -28,6 +28,7 @@ internal sealed class HpaGraphBuilder
     private readonly bool[] _needsRebuild;
     private readonly List<HpaPortalPair>[] _verticalBorders;
     private readonly List<HpaPortalPair>[] _horizontalBorders;
+    private readonly List<HpaPortalPair> _borderScratch = new(8);
     private readonly HpaClusterCache[] _clusters;
     private readonly HpaIntraClusterDijkstra _dijkstra;
     private int _dirtyClusterCount;
@@ -194,6 +195,12 @@ internal sealed class HpaGraphBuilder
 
     private void RefreshDirtyBorders()
     {
+        RefreshDirtyVerticalBorders();
+        RefreshDirtyHorizontalBorders();
+    }
+
+    private void RefreshDirtyVerticalBorders()
+    {
         for (var cy = 0; cy < _clusterRows; cy++)
         {
             for (var cx = 0; cx < _clusterCols - 1; cx++)
@@ -214,7 +221,8 @@ internal sealed class HpaGraphBuilder
                     _maxEntranceWidth,
                     cx,
                     cy,
-                    _verticalBorders[borderIdx]);
+                    _verticalBorders[borderIdx],
+                    _borderScratch);
 
                 if (changed)
                 {
@@ -223,7 +231,10 @@ internal sealed class HpaGraphBuilder
                 }
             }
         }
+    }
 
+    private void RefreshDirtyHorizontalBorders()
+    {
         for (var cy = 0; cy < _clusterRows - 1; cy++)
         {
             for (var cx = 0; cx < _clusterCols; cx++)
@@ -243,7 +254,8 @@ internal sealed class HpaGraphBuilder
                     _maxEntranceWidth,
                     cx,
                     cy,
-                    _horizontalBorders[borderIdx]);
+                    _horizontalBorders[borderIdx],
+                    _borderScratch);
 
                 if (changed)
                 {
@@ -347,7 +359,6 @@ internal sealed class HpaGraphBuilder
         var nodeY = new int[totalNodes];
         var nodeCluster = new int[totalNodes];
         var clusterNodes = new int[totalNodes];
-        var crossEdges = CreateEdgeLists(totalNodes);
 
         for (var c = 0; c < _clusterCount; c++)
         {
@@ -363,9 +374,7 @@ internal sealed class HpaGraphBuilder
             }
         }
 
-        PopulateCrossEdges(clusterNodeOffsets, crossEdges);
-
-        var (edgeOffsets, edgeTargets, edgeWeights) = PackEdges(clusterNodeOffsets, crossEdges, totalNodes);
+        var (edgeOffsets, edgeTargets, edgeWeights) = PackEdges(clusterNodeOffsets, totalNodes);
         var costSnapshot = new byte[_costs.Length];
         Array.Copy(_costs, costSnapshot, _costs.Length);
 
@@ -387,71 +396,12 @@ internal sealed class HpaGraphBuilder
             edgeWeights);
     }
 
-    private void PopulateCrossEdges(int[] clusterNodeOffsets, List<HpaCrossEdgeRecord>[] crossEdges)
-    {
-        for (var cy = 0; cy < _clusterRows; cy++)
-        {
-            for (var cx = 0; cx < _clusterCols - 1; cx++)
-            {
-                var left = (cy * _clusterCols) + cx;
-                var right = left + 1;
-                var pairs = _verticalBorders[(cy * (_clusterCols - 1)) + cx];
-                AddBorderCrossEdges(left, right, pairs, clusterNodeOffsets, crossEdges);
-            }
-        }
-
-        for (var cy = 0; cy < _clusterRows - 1; cy++)
-        {
-            for (var cx = 0; cx < _clusterCols; cx++)
-            {
-                var top = (cy * _clusterCols) + cx;
-                var bottom = top + _clusterCols;
-                var pairs = _horizontalBorders[(cy * _clusterCols) + cx];
-                AddBorderCrossEdges(top, bottom, pairs, clusterNodeOffsets, crossEdges);
-            }
-        }
-    }
-
-    private void AddBorderCrossEdges(
-        int clusterA,
-        int clusterB,
-        List<HpaPortalPair> pairs,
-        int[] clusterNodeOffsets,
-        List<HpaCrossEdgeRecord>[] crossEdges)
-    {
-        var cacheA = _clusters[clusterA];
-        var cacheB = _clusters[clusterB];
-        var offsetA = clusterNodeOffsets[clusterA];
-        var offsetB = clusterNodeOffsets[clusterB];
-
-        for (var i = 0; i < pairs.Count; i++)
-        {
-            var pair = pairs[i];
-            var globalA = offsetA + cacheA.LocalByCell[(pair.YA * _width) + pair.XA];
-            var globalB = offsetB + cacheB.LocalByCell[(pair.YB * _width) + pair.XB];
-
-            var costA = _costs[(pair.YA * _width) + pair.XA];
-            var costB = _costs[(pair.YB * _width) + pair.XB];
-
-            crossEdges[globalA].Add(new HpaCrossEdgeRecord(globalB, costB));
-            crossEdges[globalB].Add(new HpaCrossEdgeRecord(globalA, costA));
-        }
-    }
-
-    private (int[] Offsets, int[] Targets, int[] Weights) PackEdges(
-        int[] clusterNodeOffsets,
-        List<HpaCrossEdgeRecord>[] crossEdges,
-        int totalNodes)
+    private (int[] Offsets, int[] Targets, int[] Weights) PackEdges(int[] clusterNodeOffsets, int totalNodes)
     {
         var edgeOffsets = new int[totalNodes + 1];
         var degree = new int[totalNodes];
-        var totalEdges = 0;
 
-        for (var u = 0; u < totalNodes; u++)
-        {
-            degree[u] = crossEdges[u].Count;
-        }
-
+        AccumulateCrossEdgeDegrees(clusterNodeOffsets, degree);
         for (var c = 0; c < _clusterCount; c++)
         {
             var baseNode = clusterNodeOffsets[c];
@@ -462,6 +412,7 @@ internal sealed class HpaGraphBuilder
             }
         }
 
+        var totalEdges = 0;
         for (var u = 0; u < totalNodes; u++)
         {
             edgeOffsets[u] = totalEdges;
@@ -474,17 +425,7 @@ internal sealed class HpaGraphBuilder
         var cursor = new int[totalNodes];
         Array.Copy(edgeOffsets, cursor, totalNodes);
 
-        for (var u = 0; u < totalNodes; u++)
-        {
-            var list = crossEdges[u];
-            for (var i = 0; i < list.Count; i++)
-            {
-                var slot = cursor[u]++;
-                edgeTargets[slot] = list[i].Target;
-                edgeWeights[slot] = list[i].Weight;
-            }
-        }
-
+        WriteCrossEdges(clusterNodeOffsets, cursor, edgeTargets, edgeWeights);
         for (var c = 0; c < _clusterCount; c++)
         {
             var baseNode = clusterNodeOffsets[c];
@@ -499,6 +440,100 @@ internal sealed class HpaGraphBuilder
         }
 
         return (edgeOffsets, edgeTargets, edgeWeights);
+    }
+
+    private void AccumulateCrossEdgeDegrees(int[] clusterNodeOffsets, int[] degree)
+    {
+        for (var cy = 0; cy < _clusterRows; cy++)
+        {
+            for (var cx = 0; cx < _clusterCols - 1; cx++)
+            {
+                var left = (cy * _clusterCols) + cx;
+                CountBorderDegrees(left, left + 1, _verticalBorders[(cy * (_clusterCols - 1)) + cx], clusterNodeOffsets, degree);
+            }
+        }
+
+        for (var cy = 0; cy < _clusterRows - 1; cy++)
+        {
+            for (var cx = 0; cx < _clusterCols; cx++)
+            {
+                var top = (cy * _clusterCols) + cx;
+                CountBorderDegrees(top, top + _clusterCols, _horizontalBorders[(cy * _clusterCols) + cx], clusterNodeOffsets, degree);
+            }
+        }
+    }
+
+    private void CountBorderDegrees(
+        int clusterA,
+        int clusterB,
+        List<HpaPortalPair> pairs,
+        int[] clusterNodeOffsets,
+        int[] degree)
+    {
+        var cacheA = _clusters[clusterA];
+        var cacheB = _clusters[clusterB];
+        var offsetA = clusterNodeOffsets[clusterA];
+        var offsetB = clusterNodeOffsets[clusterB];
+
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            var pair = pairs[i];
+            degree[offsetA + cacheA.LocalByCell[(pair.YA * _width) + pair.XA]]++;
+            degree[offsetB + cacheB.LocalByCell[(pair.YB * _width) + pair.XB]]++;
+        }
+    }
+
+    private void WriteCrossEdges(int[] clusterNodeOffsets, int[] cursor, int[] edgeTargets, int[] edgeWeights)
+    {
+        for (var cy = 0; cy < _clusterRows; cy++)
+        {
+            for (var cx = 0; cx < _clusterCols - 1; cx++)
+            {
+                var left = (cy * _clusterCols) + cx;
+                WriteBorderEdges(left, left + 1, _verticalBorders[(cy * (_clusterCols - 1)) + cx], clusterNodeOffsets, cursor, edgeTargets, edgeWeights);
+            }
+        }
+
+        for (var cy = 0; cy < _clusterRows - 1; cy++)
+        {
+            for (var cx = 0; cx < _clusterCols; cx++)
+            {
+                var top = (cy * _clusterCols) + cx;
+                WriteBorderEdges(top, top + _clusterCols, _horizontalBorders[(cy * _clusterCols) + cx], clusterNodeOffsets, cursor, edgeTargets, edgeWeights);
+            }
+        }
+    }
+
+    private void WriteBorderEdges(
+        int clusterA,
+        int clusterB,
+        List<HpaPortalPair> pairs,
+        int[] clusterNodeOffsets,
+        int[] cursor,
+        int[] edgeTargets,
+        int[] edgeWeights)
+    {
+        var cacheA = _clusters[clusterA];
+        var cacheB = _clusters[clusterB];
+        var offsetA = clusterNodeOffsets[clusterA];
+        var offsetB = clusterNodeOffsets[clusterB];
+
+        for (var i = 0; i < pairs.Count; i++)
+        {
+            var pair = pairs[i];
+            var cellA = (pair.YA * _width) + pair.XA;
+            var cellB = (pair.YB * _width) + pair.XB;
+            var globalA = offsetA + cacheA.LocalByCell[cellA];
+            var globalB = offsetB + cacheB.LocalByCell[cellB];
+
+            var slotA = cursor[globalA]++;
+            edgeTargets[slotA] = globalB;
+            edgeWeights[slotA] = _costs[cellB];
+
+            var slotB = cursor[globalB]++;
+            edgeTargets[slotB] = globalA;
+            edgeWeights[slotB] = _costs[cellA];
+        }
     }
 
     private void MarkCellDirty(int x, int y)
@@ -578,17 +613,6 @@ internal sealed class HpaGraphBuilder
         for (var i = 0; i < count; i++)
         {
             lists[i] = new List<HpaPortalPair>(4);
-        }
-
-        return lists;
-    }
-
-    private static List<HpaCrossEdgeRecord>[] CreateEdgeLists(int count)
-    {
-        var lists = new List<HpaCrossEdgeRecord>[count];
-        for (var i = 0; i < count; i++)
-        {
-            lists[i] = new List<HpaCrossEdgeRecord>(2);
         }
 
         return lists;
