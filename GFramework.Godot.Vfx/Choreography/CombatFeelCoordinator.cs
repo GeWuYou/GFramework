@@ -107,5 +107,6 @@ public sealed class CombatFeelCoordinator(
     {
         _hitstop.Reset();
         _trauma.Reset();
+        _density.Reset();
     }
 }

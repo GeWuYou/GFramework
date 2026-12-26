@@ -210,6 +210,10 @@ public sealed class GodotLocaleFontStack : IDisposable
         if (control is RichTextLabel)
         {
             control.AddThemeFontSizeOverride("normal_font_size", size);
+            control.AddThemeFontSizeOverride("bold_font_size", size);
+            control.AddThemeFontSizeOverride("italics_font_size", size);
+            control.AddThemeFontSizeOverride("bold_italics_font_size", size);
+            control.AddThemeFontSizeOverride("mono_font_size", size);
         }
         else
         {

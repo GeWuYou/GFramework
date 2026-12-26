@@ -29,6 +29,7 @@ public partial class GodotToastStack : CanvasLayer
     public GodotToastStack(int maxVisible, double defaultDurationSeconds = 3.0)
     {
         _controller = new ToastQueueController(maxVisible, defaultDurationSeconds);
+        _controller.Changed += OnControllerChanged;
         Layer = 90;
         ProcessMode = ProcessModeEnum.Always;
     }
@@ -70,10 +71,13 @@ public partial class GodotToastStack : CanvasLayer
     /// <inheritdoc />
     public override void _Process(double delta)
     {
-        if (_controller.Update(delta))
-        {
-            RebuildCards();
-        }
+        _controller.Update(delta);
+    }
+
+    /// <inheritdoc />
+    public override void _ExitTree()
+    {
+        _controller.Changed -= OnControllerChanged;
     }
 
     /// <summary>显示一条轻提示消息。</summary>
@@ -88,21 +92,21 @@ public partial class GodotToastStack : CanvasLayer
         double? durationSeconds = null,
         string? deduplicationKey = null)
     {
-        var message = _controller.Enqueue(text, severity, durationSeconds, deduplicationKey);
-        if (message is not null)
-        {
-            RebuildCards();
-        }
-
-        return message;
+        return _controller.Enqueue(text, severity, durationSeconds, deduplicationKey);
     }
+
+    /// <summary>按消息 ID 关闭指定轻提示并刷新卡片。</summary>
+    /// <param name="id">目标消息 ID。</param>
+    /// <returns>找到并关闭返回 <see langword="true" />。</returns>
+    public bool Dismiss(long id) => _controller.Dismiss(id);
 
     /// <summary>清空全部当前显示的轻提示。</summary>
     public void ClearAll()
     {
         _controller.Clear();
-        RebuildCards();
     }
+
+    private void OnControllerChanged(object? sender, EventArgs e) => RebuildCards();
 
     private void RebuildCards()
     {

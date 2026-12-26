@@ -33,6 +33,9 @@ public sealed class ToastQueueController
         _defaultDurationSeconds = defaultDurationSeconds;
     }
 
+    /// <summary>当活跃消息列表发生新增、刷新、过期、关闭或清空时触发。</summary>
+    public event EventHandler? Changed;
+
     /// <summary>获取当前活跃轻提示列表只读视图（按入队顺序排列）。</summary>
     public IReadOnlyList<ToastMessage> ActiveMessages => _active;
 
@@ -72,6 +75,7 @@ public sealed class ToastQueueController
                         RepeatCount = _active[i].RepeatCount + 1,
                     };
                     _active[i] = updated;
+                    Changed?.Invoke(this, EventArgs.Empty);
                     return updated;
                 }
             }
@@ -91,6 +95,7 @@ public sealed class ToastQueueController
             string.IsNullOrWhiteSpace(deduplicationKey) ? null : deduplicationKey,
             RepeatCount: 1);
         _active.Add(message);
+        Changed?.Invoke(this, EventArgs.Empty);
         return message;
     }
 
@@ -122,6 +127,11 @@ public sealed class ToastQueueController
             }
         }
 
+        if (removedAny)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
         return removedAny;
     }
 
@@ -135,6 +145,7 @@ public sealed class ToastQueueController
             if (_active[i].Id == id)
             {
                 _active.RemoveAt(i);
+                Changed?.Invoke(this, EventArgs.Empty);
                 return true;
             }
         }
@@ -143,5 +154,14 @@ public sealed class ToastQueueController
     }
 
     /// <summary>清空全部活跃轻提示。</summary>
-    public void Clear() => _active.Clear();
+    public void Clear()
+    {
+        if (_active.Count == 0)
+        {
+            return;
+        }
+
+        _active.Clear();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
 }

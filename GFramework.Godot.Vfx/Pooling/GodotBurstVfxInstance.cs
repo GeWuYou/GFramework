@@ -16,7 +16,7 @@ namespace GFramework.Godot.Vfx.Pooling;
 public partial class GodotBurstVfxInstance : GodotVfxInstance
 {
     private readonly List<GpuParticles2D> _gpuEmitters = [];
-    private readonly List<CpuParticles2D> _cpuEmitters = [];
+    private readonly List<(CpuParticles2D Emitter, int BaseAmount)> _cpuEmitters = [];
     private bool _emittersCached;
 
     /// <summary>获取或设置当无障碍减少动态或拥挤度降低时的最小粒子发射比例（默认 <c>0.25f</c>）。</summary>
@@ -59,13 +59,14 @@ public partial class GodotBurstVfxInstance : GodotVfxInstance
 
         for (var i = 0; i < _cpuEmitters.Count; i++)
         {
-            var emitter = _cpuEmitters[i];
+            var (emitter, baseAmount) = _cpuEmitters[i];
             if (!GodotObject.IsInstanceValid(emitter))
             {
                 continue;
             }
 
             emitter.OneShot = true;
+            emitter.Amount = Math.Max(1, (int)MathF.Round(baseAmount * ratio, MidpointRounding.ToEven));
             emitter.Restart();
             emitter.Emitting = true;
         }
@@ -84,9 +85,10 @@ public partial class GodotBurstVfxInstance : GodotVfxInstance
 
         for (var i = 0; i < _cpuEmitters.Count; i++)
         {
-            if (GodotObject.IsInstanceValid(_cpuEmitters[i]))
+            var emitter = _cpuEmitters[i].Emitter;
+            if (GodotObject.IsInstanceValid(emitter))
             {
-                _cpuEmitters[i].Emitting = false;
+                emitter.Emitting = false;
             }
         }
 
@@ -113,7 +115,7 @@ public partial class GodotBurstVfxInstance : GodotVfxInstance
             }
             else if (child is CpuParticles2D cpu)
             {
-                _cpuEmitters.Add(cpu);
+                _cpuEmitters.Add((cpu, Math.Max(1, cpu.Amount)));
             }
 
             CollectRecursive(child);

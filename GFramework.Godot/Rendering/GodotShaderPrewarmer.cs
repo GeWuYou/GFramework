@@ -18,6 +18,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
     private int _framesOnCurrent;
     private int _framesPerMaterial = 2;
     private bool _running;
+    private bool _subscribedPostDraw;
 
     /// <summary>获取已完成预热的材质数量。</summary>
     public int CompletedCount => _currentIndex;
@@ -57,6 +58,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
 
         if (_pending.Count == 0)
         {
+            StopPrewarmSubscription();
             _running = false;
             PrewarmCompleted?.Invoke(this, EventArgs.Empty);
             return;
@@ -66,13 +68,20 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         _quad!.Material = _pending[0];
         _quad.Visible = true;
         _running = true;
+        EnsurePostDrawSubscribed();
     }
 
     /// <inheritdoc />
-    public override void _Process(double delta)
+    public override void _ExitTree()
+    {
+        StopPrewarmSubscription();
+    }
+
+    private void OnFramePostDraw()
     {
         if (!_running)
         {
+            StopPrewarmSubscription();
             return;
         }
 
@@ -89,6 +98,7 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         if (_currentIndex >= _pending.Count)
         {
             _running = false;
+            StopPrewarmSubscription();
             if (_quad is not null && GodotObject.IsInstanceValid(_quad))
             {
                 _quad.Material = null;
@@ -103,6 +113,28 @@ public partial class GodotShaderPrewarmer : CanvasLayer
         {
             _quad.Material = _pending[_currentIndex];
         }
+    }
+
+    private void EnsurePostDrawSubscribed()
+    {
+        if (_subscribedPostDraw)
+        {
+            return;
+        }
+
+        RenderingServer.FramePostDraw += OnFramePostDraw;
+        _subscribedPostDraw = true;
+    }
+
+    private void StopPrewarmSubscription()
+    {
+        if (!_subscribedPostDraw)
+        {
+            return;
+        }
+
+        RenderingServer.FramePostDraw -= OnFramePostDraw;
+        _subscribedPostDraw = false;
     }
 
     private void EnsureQuad()

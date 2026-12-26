@@ -156,6 +156,7 @@ public static class GodotUiReadabilityProbe
         var ignoredSubtrees = BuildNameSet(options.IgnoredSubtreeNames);
         var controls = CollectVisibleControls(scopeRoot, visibleRect, options.SkipScrollClippedControls);
         var labels = controls.OfType<Label>().ToList();
+        var richTextLabels = controls.OfType<RichTextLabel>().ToList();
         var buttons = controls.OfType<BaseButton>().ToList();
 
         var overlaps = CheckOverlaps(controls, ignored, ignoredSubtrees, options, issues);
@@ -165,7 +166,7 @@ public static class GodotUiReadabilityProbe
         var smallButtons = CheckSmallButtons(buttons, options.MinButtonWidth, options.MinButtonHeight, issues);
         var contrast = EvaluateLabelContrast(labels, image, visibleRect, options, issues);
         var hudCoverage = ComputeHudCoverage(scopeRoot, visibleRect, options.HudRegionNames);
-        EvaluateOptInReadabilityAssertions(labels, buttons, hudCoverage, options, issues);
+        EvaluateOptInReadabilityAssertions(labels, richTextLabels, buttons, hudCoverage, options, issues);
 
         return new UiAuditScreenEntry(
             ScreenId: screenId,
@@ -659,8 +660,18 @@ public static class GodotUiReadabilityProbe
         return UiReadabilityAnalyzer.ComputeHudCoveragePercent(rects, visibleRect);
     }
 
+    private static readonly string[] RichTextFontSizeKeys =
+    [
+        "normal_font_size",
+        "bold_font_size",
+        "italics_font_size",
+        "bold_italics_font_size",
+        "mono_font_size",
+    ];
+
     private static void EvaluateOptInReadabilityAssertions(
         List<Label> labels,
+        List<RichTextLabel> richTextLabels,
         List<BaseButton> buttons,
         double hudCoverage,
         UiReadabilityOptions options,
@@ -677,7 +688,58 @@ public static class GodotUiReadabilityProbe
         }
 
         EvaluateLabelOptInAssertions(labels, options, issues);
+        EvaluateRichTextOptInAssertions(richTextLabels, options, issues);
         EvaluateButtonOptInAssertions(buttons, options, issues);
+    }
+
+    private static void EvaluateRichTextOptInAssertions(
+        List<RichTextLabel> richTextLabels,
+        UiReadabilityOptions options,
+        List<UiReadabilityIssue> issues)
+    {
+        for (var i = 0; i < richTextLabels.Count; i++)
+        {
+            var rtl = richTextLabels[i];
+            var parsed = rtl.GetParsedText();
+            if (string.IsNullOrWhiteSpace(parsed))
+            {
+                continue;
+            }
+
+            if (options.MinFontSizePx is not null)
+            {
+                var minObserved = int.MaxValue;
+                for (var k = 0; k < RichTextFontSizeKeys.Length; k++)
+                {
+                    var fontSize = rtl.GetThemeFontSize(RichTextFontSizeKeys[k]);
+                    if (fontSize > 0 && fontSize < minObserved)
+                    {
+                        minObserved = fontSize;
+                    }
+                }
+
+                if (minObserved < int.MaxValue && UiReadabilityAnalyzer.IsFontSizeTooSmall(minObserved, options.MinFontSizePx))
+                {
+                    issues.Add(new UiReadabilityIssue(
+                        "warning",
+                        "font_too_small",
+                        rtl.Name.ToString(),
+                        string.Create(CultureInfo.InvariantCulture,
+                            $"RichTextLabel '{rtl.Name}' font size {minObserved}px is below minimum {options.MinFontSizePx}px.")));
+                }
+            }
+
+            if (rtl.AutowrapMode == TextServer.AutowrapMode.Off &&
+                UiReadabilityAnalyzer.IsLineLengthExceeded(parsed, options.MaxTextLineLengthChars))
+            {
+                issues.Add(new UiReadabilityIssue(
+                    "warning",
+                    "line_too_long",
+                    rtl.Name.ToString(),
+                    string.Create(CultureInfo.InvariantCulture,
+                        $"RichTextLabel '{rtl.Name}' unwrapped line exceeds {options.MaxTextLineLengthChars} characters.")));
+            }
+        }
     }
 
     private static void EvaluateLabelOptInAssertions(

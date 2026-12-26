@@ -169,4 +169,35 @@ public sealed class GodotUiAndInputExtensionsTests
             Assert.That(cache.GetPrimaryLabel("interact"), Is.EqualTo("Q"));
         });
     }
+
+    /// <summary>验证 TypewriterRevealState 按 Unicode 标量值计数（匹配代理对 Emoji）以及 ToastQueueController.Changed 事件。</summary>
+    [Test]
+    public void TypewriterUnicodeRunesAndToastChangedEvent_Should_MatchExpectedBehavior()
+    {
+        var typewriter = new TypewriterRevealState
+        {
+            CharactersPerSecond = 10.0,
+            SentencePauseSeconds = 0.0,
+            ClausePauseSeconds = 0.0,
+        };
+        typewriter.Start("😀A");
+        Assert.That(typewriter.TotalCharacters, Is.EqualTo(2));
+        _ = typewriter.Advance(0.25);
+
+        var toast = new ToastQueueController(maxVisible: 2, defaultDurationSeconds: 5.0);
+        var changedEvents = 0;
+        toast.Changed += (_, _) => changedEvents++;
+        var msg = toast.Enqueue("hello");
+        Assert.That(msg, Is.Not.Null);
+        var dismissed = toast.Dismiss(msg!.Id);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(typewriter.VisibleCharacters, Is.EqualTo(2));
+            Assert.That(typewriter.IsCompleted, Is.True);
+            Assert.That(dismissed, Is.True);
+            Assert.That(changedEvents, Is.EqualTo(2));
+            Assert.That(toast.ActiveMessages, Is.Empty);
+        });
+    }
 }

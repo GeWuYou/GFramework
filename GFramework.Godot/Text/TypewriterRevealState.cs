@@ -1,14 +1,17 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
+
 namespace GFramework.Godot.Text;
 
 /// <summary>
-///     纯托管逐字打字机揭示状态机：按字符速率与中英文标点停顿推进可见字符计数，支持无障碍减少动态瞬间揭示与手动快进跳过。
+///     纯托管逐字打字机揭示状态机：按 Unicode 标量值（<see cref="Rune" />）速率与中英文标点停顿推进可见字符计数，
+///     与 Godot <c>VisibleCharacters</c> 口径保持一致，并支持无障碍减少动态瞬间揭示与手动快进跳过。
 /// </summary>
 public sealed class TypewriterRevealState
 {
-    private string _plainText = string.Empty;
+    private Rune[] _runes = [];
     private double _charBudget;
     private double _pauseRemaining;
 
@@ -21,8 +24,8 @@ public sealed class TypewriterRevealState
     /// <summary>获取或设置句中停顿标点（如 <c>, ; : ， ； ：</c>）额外停顿秒数（默认 <c>0.08</c> 秒）。</summary>
     public double ClausePauseSeconds { get; set; } = 0.08;
 
-    /// <summary>获取当前纯文本总字符数。</summary>
-    public int TotalCharacters => _plainText.Length;
+    /// <summary>获取当前纯文本总 Unicode 字符数。</summary>
+    public int TotalCharacters => _runes.Length;
 
     /// <summary>获取当前已揭示的可见字符数。</summary>
     public int VisibleCharacters
@@ -32,20 +35,34 @@ public sealed class TypewriterRevealState
     }
 
     /// <summary>获取当前文本是否已全部揭示完毕。</summary>
-    public bool IsCompleted => VisibleCharacters >= _plainText.Length;
+    public bool IsCompleted => VisibleCharacters >= _runes.Length;
 
     /// <summary>获取当前揭示进度（<c>[0, 1]</c>）。</summary>
-    public float Progress => _plainText.Length == 0 ? 1f : Math.Clamp((float)VisibleCharacters / _plainText.Length, 0f, 1f);
+    public float Progress => _runes.Length == 0 ? 1f : Math.Clamp((float)VisibleCharacters / _runes.Length, 0f, 1f);
 
     /// <summary>开启一段新文本的逐字揭示；若 <paramref name="instant" /> 为 <see langword="true" />（如减少动态开启）则立即全部显示。</summary>
-    /// <param name="plainText">待揭示的纯文本内容（用于计算总字数与标点停顿）。</param>
+    /// <param name="plainText">待揭示的纯文本内容（按 Unicode 码点计数以匹配 Godot <c>VisibleCharacters</c>）。</param>
     /// <param name="instant">是否立即全部揭示。</param>
     public void Start(string? plainText, bool instant = false)
     {
-        _plainText = plainText ?? string.Empty;
+        if (string.IsNullOrEmpty(plainText))
+        {
+            _runes = [];
+        }
+        else
+        {
+            var list = new List<Rune>(plainText.Length);
+            foreach (var rune in plainText.EnumerateRunes())
+            {
+                list.Add(rune);
+            }
+
+            _runes = [.. list];
+        }
+
         _charBudget = 0.0;
         _pauseRemaining = 0.0;
-        VisibleCharacters = instant ? _plainText.Length : 0;
+        VisibleCharacters = instant ? _runes.Length : 0;
     }
 
     /// <summary>立即跳过剩余动画并展示全部字符。</summary>
@@ -57,7 +74,7 @@ public sealed class TypewriterRevealState
             return false;
         }
 
-        VisibleCharacters = _plainText.Length;
+        VisibleCharacters = _runes.Length;
         _charBudget = 0.0;
         _pauseRemaining = 0.0;
         return true;
@@ -88,14 +105,14 @@ public sealed class TypewriterRevealState
         var cps = double.IsFinite(CharactersPerSecond) && CharactersPerSecond > 0.0 ? CharactersPerSecond : 42.0;
         _charBudget += remainingDelta * cps;
         var revealed = 0;
-        while (_charBudget >= 1.0 && VisibleCharacters < _plainText.Length)
+        while (_charBudget >= 1.0 && VisibleCharacters < _runes.Length)
         {
             _charBudget -= 1.0;
-            var ch = _plainText[VisibleCharacters];
+            var rune = _runes[VisibleCharacters];
             VisibleCharacters++;
             revealed++;
-            var pause = GetPunctuationPause(ch);
-            if (pause > 0.0 && VisibleCharacters < _plainText.Length)
+            var pause = GetPunctuationPause(rune);
+            if (pause > 0.0 && VisibleCharacters < _runes.Length)
             {
                 _pauseRemaining = pause;
                 _charBudget = 0.0;
@@ -106,7 +123,7 @@ public sealed class TypewriterRevealState
         return revealed;
     }
 
-    private double GetPunctuationPause(char ch) => ch switch
+    private double GetPunctuationPause(Rune rune) => rune.Value switch
     {
         '.' or '!' or '?' or '。' or '！' or '？' or '…' => Math.Max(0.0, SentencePauseSeconds),
         ',' or ';' or ':' or '，' or '；' or '：' or '、' => Math.Max(0.0, ClausePauseSeconds),

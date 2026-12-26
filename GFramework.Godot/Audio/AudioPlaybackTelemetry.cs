@@ -6,6 +6,10 @@ namespace GFramework.Godot.Audio;
 /// <summary>
 ///     纯托管音频播放遥测计数器：记录音效准入/拒绝、按声道组计数与并发声道峰值，用于性能监控与诊断包导出。
 /// </summary>
+/// <remarks>
+///     <b>线程安全约定</b>：本类型非线程安全，所有记录（<see cref="RecordAdmitted" /> / <see cref="RecordRejected" />）、
+///     快照捕获（<see cref="CaptureSnapshot" />）与重置（<see cref="Reset" />）操作须在 Godot 主线程或由调用方通过外部同步串行调用。
+/// </remarks>
 public sealed class AudioPlaybackTelemetry
 {
     private readonly Dictionary<string, long> _admittedByGroup = new(StringComparer.Ordinal);

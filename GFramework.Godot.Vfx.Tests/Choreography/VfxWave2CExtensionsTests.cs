@@ -100,10 +100,24 @@ public sealed class VfxWave2CExtensionsTests
 
         var oneShot = new PixelRegionAnimator(frames, fps: 10.0, loop: false);
         oneShot.Update(0.50);
+        var singleFrame = new PixelRegionAnimator([new Rect2(0, 0, 16, 16)], fps: 10.0, loop: false);
+        singleFrame.Update(0.05);
+        var finishedEarly = singleFrame.IsFinished;
+        singleFrame.Update(0.06);
+
+        var coordinator = new CombatFeelCoordinator();
+        coordinator.TriggerImpact(0.5f, eventWeight: 20);
+        _ = coordinator.Step(0.1, activeEntityCount: 50);
+        Assert.That(coordinator.Density, Is.GreaterThan(0f));
+        coordinator.Reset();
+
         Assert.Multiple(() =>
         {
             Assert.That(oneShot.CurrentFrameIndex, Is.EqualTo(2));
             Assert.That(oneShot.IsFinished, Is.True);
+            Assert.That(finishedEarly, Is.False);
+            Assert.That(singleFrame.IsFinished, Is.True);
+            Assert.That(coordinator.Density, Is.Zero);
             Assert.That(GodotMultiMesh2DBuffer.ComputeNextCapacity(64, 130), Is.EqualTo(256));
         });
     }

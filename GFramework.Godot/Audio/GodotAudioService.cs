@@ -616,7 +616,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         var extraGainDb = cueOptions?.GainDb ?? 0f;
         if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
         {
-            return PlayCueAtSpatial2D(cueId, worldPosition, spatial, extraGainDb);
+            return PlayCueAtSpatial2D(cueId, worldPosition, spatial, extraGainDb, cueOptions);
         }
 
         var merged = new AudioCueOptions
@@ -703,12 +703,13 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
             spatialOptions);
         if (spatial.IsCulled)
         {
+            _telemetry.RecordRejected();
             return false;
         }
 
         if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
         {
-            return PlayCueAtSpatial2D(cueId, worldPosition, spatial, gainDbOffset);
+            return PlayCueAtSpatial2D(cueId, worldPosition, spatial, gainDbOffset, cueOptions: null);
         }
 
         return PlayCue(cueId, new AudioCueOptions
@@ -718,32 +719,41 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         });
     }
 
-    private bool PlayCueAtSpatial2D(string cueId, Vector2 worldPosition, AudioSpatialResult spatial, float gainDbOffset)
+    private bool PlayCueAtSpatial2D(
+        string cueId,
+        Vector2 worldPosition,
+        AudioSpatialResult spatial,
+        float gainDbOffset,
+        AudioCueOptions? cueOptions)
     {
         if (_spatial2DVoicePool is null || string.IsNullOrEmpty(cueId) || !HasSfx(cueId))
         {
+            _telemetry.RecordRejected();
             return false;
         }
 
         var hasDef = _catalog.TryGetDefinition(cueId, out var def);
-        var logicalVoiceGroup = hasDef ? def!.VoiceGroup : AudioVoiceGroups.Combat;
+        var logicalVoiceGroup = !string.IsNullOrWhiteSpace(cueOptions?.VoiceGroup)
+            ? cueOptions!.VoiceGroup!
+            : (hasDef ? def!.VoiceGroup : AudioVoiceGroups.Combat);
         var request = new AudioCuePlayRequest(
             cueId,
             Spatial2DVoiceGroupName,
-            hasDef ? def!.Priority : 0,
-            hasDef ? def!.MinIntervalMsec : 0UL,
+            cueOptions?.Priority ?? (hasDef ? def!.Priority : 0),
+            cueOptions?.MinIntervalMsec ?? (hasDef ? def!.MinIntervalMsec : 0UL),
             (hasDef ? def!.GainDb : 0f) + gainDbOffset + spatial.GainDbOffset,
-            hasDef ? def!.PitchJitter : 0f,
-            hasDef ? def!.BusOverride : null)
+            cueOptions?.PitchJitter ?? (hasDef ? def!.PitchJitter : 0f),
+            cueOptions?.BusOverride ?? (hasDef ? def!.BusOverride : null))
         {
-            VolumeJitterDb = hasDef ? def!.VolumeJitterDb : 0f,
-            MaxConcurrentSameCue = hasDef ? def!.MaxConcurrentSameCue : 0,
+            VolumeJitterDb = cueOptions?.VolumeJitterDb ?? (hasDef ? def!.VolumeJitterDb : 0f),
+            MaxConcurrentSameCue = cueOptions?.MaxConcurrentSameCue ?? (hasDef ? def!.MaxConcurrentSameCue : 0),
             Pan = spatial.Pan,
         };
 
         if (!_spatial2DVoicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbJitter) ||
             !TryResolveStream(cueId, out var stream))
         {
+            _telemetry.RecordRejected();
             return false;
         }
 
@@ -755,6 +765,7 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         }
 
         AdmittedCueCount++;
+        _telemetry.RecordAdmitted(logicalVoiceGroup, CountActiveSfxVoices());
         CueAdmitted?.Invoke(this, new AudioCueAdmittedEventArgs(
             request.CueId,
             logicalVoiceGroup,
@@ -1134,6 +1145,14 @@ public partial class GodotAudioService(GodotAudioServiceOptions options) : Node,
         for (var i = 0; i < _sfxPool.Length; i++)
         {
             if (GodotObject.IsInstanceValid(_sfxPool[i]) && _sfxPool[i].Playing)
+            {
+                active++;
+            }
+        }
+
+        for (var i = 0; i < _spatial2DPool.Length; i++)
+        {
+            if (GodotObject.IsInstanceValid(_spatial2DPool[i]) && _spatial2DPool[i].Playing)
             {
                 active++;
             }

@@ -9,6 +9,11 @@ namespace GFramework.Godot.Input;
 ///     动作键帽标签缓存：订阅 <see cref="IInputBindingStore.BindingsChanged" /> 并在热路径以 <c>O(1)</c> 返回格式化后的主按键提示文本，
 ///     避免每帧重复解析绑定编码与拼接字符串。
 /// </summary>
+/// <remarks>
+///     <b>线程安全约定</b>：本类型非线程安全，读取、手动失效（<see cref="Invalidate" />）、<see cref="IInputBindingStore.BindingsChanged" /> 回调
+///     以及 <see cref="Dispose" /> 均须在 Godot 主线程或由调用方通过外部锁串行执行。
+///     调用 <see cref="Dispose" /> 后继续调用 <see cref="GetPrimaryLabel" /> 将抛出 <see cref="ObjectDisposedException" />。
+/// </remarks>
 public sealed class GodotInputActionLabelCache : IDisposable
 {
     private readonly IInputBindingStore _store;

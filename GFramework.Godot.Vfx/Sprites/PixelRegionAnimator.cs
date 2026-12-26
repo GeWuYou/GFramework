@@ -121,8 +121,25 @@ public sealed class PixelRegionAnimator
     /// <returns>本帧发生了帧索引切换时返回 <see langword="true" />。</returns>
     public bool Update(double deltaSeconds)
     {
-        if (_frames.Count <= 1 || IsFinished || !double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0)
+        if (IsFinished || !double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0)
         {
+            return false;
+        }
+
+        if (_frames.Count == 1)
+        {
+            if (Loop)
+            {
+                return false;
+            }
+
+            _accumulator += deltaSeconds;
+            if (_accumulator >= _frameDurationSeconds)
+            {
+                _accumulator = 0.0;
+                IsFinished = true;
+            }
+
             return false;
         }
 
