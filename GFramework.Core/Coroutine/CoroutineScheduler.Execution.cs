@@ -78,6 +78,10 @@ public sealed partial class CoroutineScheduler
             _wokenWaiters.Clear();
             _inUpdateLoop = false;
             _updateSnapshot.Clear();
+            _asyncCanceledSnapshot.Clear();
+            _asyncFaultedSnapshot.Clear();
+            _asyncReadySnapshot.Clear();
+            _asyncPredicateEvalSnapshot.Clear();
             _updating = false;
             if (_statistics is { } statistics)
             {
@@ -167,7 +171,7 @@ public sealed partial class CoroutineScheduler
         raceGroup?.Register(handle);
         if (cancellationToken.CanBeCanceled)
         {
-            slot.CancellationRegistration = cancellationToken.Register(
+            slot.CancellationRegistration = cancellationToken.UnsafeRegister(
                 PendingKillCallback,
                 new PendingKillState(_pendingKills, handle));
         }
@@ -373,7 +377,7 @@ public sealed partial class CoroutineScheduler
         {
             return;
         }
-        var registration = cancellationToken.Register(
+        var registration = cancellationToken.UnsafeRegister(
             PendingKillCallback,
             new PendingKillState(_pendingKills, handle));
         (slot.AdditionalCancellationRegistrations ??= []).Add(registration);

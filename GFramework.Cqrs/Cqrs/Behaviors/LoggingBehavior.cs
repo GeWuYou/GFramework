@@ -38,6 +38,7 @@ namespace GFramework.Cqrs.Cqrs.Behaviors;
 public sealed class LoggingBehavior<TRequest, TResponse>(ILogger<LoggingBehavior<TRequest, TResponse>>? logger = null) : IPipelineBehavior<TRequest, TResponse>
     where TRequest : IRequest<TResponse>
 {
+    private static readonly string RequestName = typeof(TRequest).Name;
     private readonly ILogger _logger = logger ?? NullLogger<LoggingBehavior<TRequest, TResponse>>.Instance;
 
     /// <summary>
@@ -47,46 +48,98 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILogger<LoggingBehavior
     /// <param name="next">后续处理委托。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>请求处理结果。</returns>
-    public async ValueTask<TResponse> Handle(
+    public ValueTask<TResponse> Handle(
         TRequest message,
         MessageHandlerDelegate<TRequest, TResponse> next,
         CancellationToken cancellationToken)
     {
-        var requestName = typeof(TRequest).Name;
-        var start = Stopwatch.GetTimestamp();
+        var debugEnabled = _logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug);
+        var warningEnabled = _logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning);
+        var errorEnabled = _logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Error);
 
-        if (_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+        if (!debugEnabled && !warningEnabled && !errorEnabled)
         {
-            _logger.LogDebug("Handling {RequestName}", requestName);
+            return next(message, cancellationToken);
         }
 
+        var start = Stopwatch.GetTimestamp();
+        if (debugEnabled)
+        {
+            CqrsBehaviorLog.HandlingRequest(_logger, RequestName);
+        }
+
+        ValueTask<TResponse> nextTask;
         try
         {
-            var response = await next(message, cancellationToken).ConfigureAwait(false);
-
-            var elapsed = Stopwatch.GetElapsedTime(start);
-            if (_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+            nextTask = next(message, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            if (warningEnabled)
             {
-                _logger.LogDebug("Handled {RequestName} successfully in {ElapsedMilliseconds} ms", requestName, elapsed.TotalMilliseconds);
+                CqrsBehaviorLog.RequestCancelled(_logger, RequestName);
+            }
+
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (errorEnabled)
+            {
+                CqrsBehaviorLog.RequestFailed(_logger, ex, RequestName, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+
+            throw;
+        }
+
+        if (nextTask.IsCompletedSuccessfully)
+        {
+            if (debugEnabled)
+            {
+                var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                CqrsBehaviorLog.HandledRequest(_logger, RequestName, elapsedMs);
+            }
+
+            return nextTask;
+        }
+
+        return AwaitAndLogAsync(nextTask, start, debugEnabled, warningEnabled, errorEnabled);
+    }
+
+    private async ValueTask<TResponse> AwaitAndLogAsync(
+        ValueTask<TResponse> nextTask,
+        long start,
+        bool debugEnabled,
+        bool warningEnabled,
+        bool errorEnabled)
+    {
+        try
+        {
+            var response = await nextTask.ConfigureAwait(false);
+            if (debugEnabled)
+            {
+                var elapsedMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                CqrsBehaviorLog.HandledRequest(_logger, RequestName, elapsedMs);
             }
 
             return response;
         }
         catch (OperationCanceledException)
         {
-            if (_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+            if (warningEnabled)
             {
-                _logger.LogWarning("Handling {RequestName} was cancelled", requestName);
+                CqrsBehaviorLog.RequestCancelled(_logger, RequestName);
             }
+
             throw;
         }
         catch (Exception ex)
         {
-            var elapsed = Stopwatch.GetElapsedTime(start);
-            if (_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Error))
+            if (errorEnabled)
             {
-                _logger.LogError(ex, "Error handling {RequestName} after {ElapsedMilliseconds} ms", requestName, elapsed.TotalMilliseconds);
+                CqrsBehaviorLog.RequestFailed(_logger, ex, RequestName, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
             }
+
             throw;
         }
     }

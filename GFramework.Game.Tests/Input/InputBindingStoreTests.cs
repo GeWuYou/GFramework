@@ -322,6 +322,150 @@ public sealed class InputBindingStoreTests
         Assert.That(store.GetBindings("other").Bindings, Is.EqualTo([second, first]));
     }
 
+    /// <summary>
+    ///     验证 <see cref="InputBindingStore.ApplyOverrides" /> 在混合字典中跳过单条保留键而不是丢弃其余合法覆盖。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_WhenMixedValidAndReserved_ShouldApplyValidEntries()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyD = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var keyEsc = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194305", "Escape");
+
+        var store = new InputBindingStore(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("move_left", [keyA]),
+                new InputActionBinding("move_right", [keyD]),
+            ]),
+            new InputRebindOptions
+            {
+                AllowedActions = ["move_left", "move_right"],
+                IsReserved = static binding => string.Equals(binding.Code, "key:4194305", StringComparison.Ordinal),
+            });
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["move_left"] = keyEsc,
+            ["move_right"] = keyQ,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("move_left").Bindings[0].Code, Is.EqualTo("key:65"));
+            Assert.That(store.GetBindings("move_right").Bindings[0].Code, Is.EqualTo("key:81"));
+        });
+    }
+
+    /// <summary>
+    ///     验证混合导入跳过保留键时，保留该动作已有的自定义绑定而不是将其重置为默认值。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_WhenMixedValidAndReserved_ShouldPreserveExistingCustomBindingOnSkippedAction()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyD = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D");
+        var keyQ = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:81", "Q");
+        var keyE = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:69", "E");
+        var keyEsc = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194305", "Escape");
+
+        var store = new InputBindingStore(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("move_left", [keyA]),
+                new InputActionBinding("move_right", [keyD]),
+            ]),
+            new InputRebindOptions
+            {
+                AllowedActions = ["move_left", "move_right"],
+                IsReserved = static binding => string.Equals(binding.Code, "key:4194305", StringComparison.Ordinal),
+            });
+
+        _ = store.TrySetPrimaryBinding("move_left", keyQ);
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["move_left"] = keyEsc,
+            ["move_right"] = keyE,
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("move_left").Bindings[0].Code, Is.EqualTo("key:81"));
+            Assert.That(store.GetBindings("move_right").Bindings[0].Code, Is.EqualTo("key:69"));
+        });
+    }
+
+    /// <summary>
+    ///     验证多键模式下与默认主绑定相同的冗余覆盖不会剥离其他动作的默认次绑定，
+    ///     且 <see cref="InputBindingStore.ExportOverrides" /> 与重新加载保持严格往返一致。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_MultiBinding_DefaultPrimaryOverride_PreservesDefaultSecondariesAndRoundTrips()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyC = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:67", "C");
+        var keyX = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:88", "X");
+        var defaults = new InputBindingSnapshot(
+        [
+            new InputActionBinding("a", [keyA, keyX]),
+            new InputActionBinding("b", [keyX]),
+            new InputActionBinding("c", [keyC, keyX]),
+        ]);
+
+        var store = new InputBindingStore(defaults);
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["b"] = keyX,
+        });
+
+        var exported = store.ExportOverrides();
+        var restored = new InputBindingStore(defaults);
+        restored.ApplyOverrides(exported);
+
+        string[] expectedA = ["key:65", "key:88"];
+        string[] expectedC = ["key:67", "key:88"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(exported, Is.Empty);
+            Assert.That(store.GetBindings("a").Bindings.Select(static b => b.Code), Is.EqualTo(expectedA));
+            Assert.That(restored.GetBindings("a").Bindings.Select(static b => b.Code), Is.EqualTo(expectedA));
+            Assert.That(restored.GetBindings("b").Bindings[0].Code, Is.EqualTo("key:88"));
+            Assert.That(restored.GetBindings("c").Bindings.Select(static b => b.Code), Is.EqualTo(expectedC));
+        });
+    }
+
+    /// <summary>
+    ///     验证多键模式下 <see cref="InputBindingStore.ApplyOverrides" /> 会剥离其他允许动作中被占用的次级绑定，防止双触发遮蔽。
+    /// </summary>
+    [Test]
+    public void ApplyOverrides_MultiBinding_ShouldPruneShadowedSecondaryBindings()
+    {
+        var keyA = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:65", "A");
+        var keyD = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:68", "D");
+        var keyLeft = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:4194319", "Left");
+
+        var store = new InputBindingStore(
+            new InputBindingSnapshot(
+            [
+                new InputActionBinding("move_left", [keyA, keyLeft]),
+                new InputActionBinding("move_right", [keyD]),
+            ]));
+
+        store.ApplyOverrides(new Dictionary<string, InputBindingDescriptor>(StringComparer.Ordinal)
+        {
+            ["move_right"] = keyLeft,
+        });
+
+        string[] expectedMoveLeft = ["key:65"];
+        Assert.Multiple(() =>
+        {
+            Assert.That(store.GetBindings("move_right").Bindings[0].Code, Is.EqualTo("key:4194319"));
+            Assert.That(store.GetBindings("move_left").Bindings.Select(static b => b.Code), Is.EqualTo(expectedMoveLeft));
+        });
+    }
+
     private static InputBindingStore CreateStore()
     {
         return new InputBindingStore(

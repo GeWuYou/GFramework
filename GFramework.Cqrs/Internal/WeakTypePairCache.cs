@@ -124,7 +124,7 @@ internal sealed class WeakTypePairCache<TValue>
     }
 
     private static bool ShouldReverse(Type primaryType, Type secondaryType) =>
-        !primaryType.Assembly.IsCollectible && secondaryType.Assembly.IsCollectible;
+        !primaryType.IsCollectible && secondaryType.IsCollectible;
 
     private sealed class SecondaryCache
     {
@@ -138,7 +138,7 @@ internal sealed class WeakTypePairCache<TValue>
 
         public TValue GetOrAdd<TState>(Type key, TState state, Func<Type, TState, TValue> valueFactory)
         {
-            if (key.Assembly.IsCollectible)
+            if (key.IsCollectible)
             {
                 var weak = Volatile.Read(ref _collectible);
                 if (weak is null)
@@ -176,7 +176,7 @@ internal sealed class WeakTypePairCache<TValue>
 
         public bool TryGetValue(Type key, out TValue? value)
         {
-            if (key.Assembly.IsCollectible)
+            if (key.IsCollectible)
             {
                 var weak = Volatile.Read(ref _collectible);
                 if (weak is not null)

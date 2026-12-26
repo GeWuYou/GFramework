@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
+using GFramework.Core.Events;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Core.Diagnostics;
@@ -57,7 +58,8 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private GaugeSlot[] _gaugeSlots = new GaugeSlot[InitialSlotCapacity];
     private int _gaugeCount;
 
-    private RuntimePerformanceOptions _options;
+    private volatile RuntimePerformanceOptions _options;
+    private int _suppressionCount;
     private int _ringHead;
     private int _ringCount;
     private double _ringSumMs;
@@ -126,19 +128,17 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     }
 
     /// <inheritdoc />
-    public bool IsSuppressed
+    public bool IsSuppressed => Volatile.Read(ref _suppressionCount) > 0;
+
+    /// <inheritdoc />
+    public bool IsDetailedScopeSamplingActive
     {
         get
         {
-            lock (_sync)
-            {
-                return _suppressions.Count > 0;
-            }
+            var options = _options;
+            return options.Enabled && options.DetailedScopesEnabled && Volatile.Read(ref _suppressionCount) == 0;
         }
     }
-
-    /// <inheritdoc />
-    public bool IsDetailedScopeSamplingActive => _options.Enabled && _options.DetailedScopesEnabled && _suppressions.Count == 0;
 
     /// <inheritdoc />
     public void Configure(Action<RuntimePerformanceOptions> configure)
@@ -250,7 +250,8 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     /// <inheritdoc />
     public void RecordScope(string scopeName, long elapsedTimestampTicks)
     {
-        if (!_options.Enabled || !_options.DetailedScopesEnabled || elapsedTimestampTicks <= 0 || string.IsNullOrEmpty(scopeName))
+        var options = _options;
+        if (!options.Enabled || !options.DetailedScopesEnabled || elapsedTimestampTicks <= 0 || string.IsNullOrEmpty(scopeName))
         {
             return;
         }
@@ -296,6 +297,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         lock (_sync)
         {
             _suppressions.Add(reason);
+            Volatile.Write(ref _suppressionCount, _suppressions.Count);
             _sustainedBadSeconds = 0.0;
         }
     }
@@ -310,11 +312,15 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 
         lock (_sync)
         {
-            if (_suppressions.Remove(reason) && _suppressions.Count == 0)
+            if (_suppressions.Remove(reason))
             {
-                _graceFramesRemaining = 2;
-                _sustainedBadSeconds = 0.0;
-                _gcBaselineInitialized = false;
+                Volatile.Write(ref _suppressionCount, _suppressions.Count);
+                if (_suppressions.Count == 0)
+                {
+                    _graceFramesRemaining = 2;
+                    _sustainedBadSeconds = 0.0;
+                    _gcBaselineInitialized = false;
+                }
             }
         }
     }
@@ -322,16 +328,24 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     /// <inheritdoc />
     public void RecordFrame(double frameDeltaSeconds)
     {
-        if (!_options.Enabled || !double.IsFinite(frameDeltaSeconds) || frameDeltaSeconds < 0.0)
+        var initialOptions = _options;
+        if (!initialOptions.Enabled || !double.IsFinite(frameDeltaSeconds) || frameDeltaSeconds < 0.0)
         {
             return;
         }
 
-        PerformanceAlert? pendingAlert;
+        PerformanceAlert? firstAlert = null;
+        List<PerformanceAlert>? extraAlerts = null;
         bool shouldAutoLog;
         lock (_sync)
         {
-            var inStartupWarmup = _totalFrames == 0 && _startupWarmupFramesConsumed < _options.StartupWarmupFrames;
+            var options = _options;
+            if (!options.Enabled)
+            {
+                return;
+            }
+
+            var inStartupWarmup = _totalFrames == 0 && _startupWarmupFramesConsumed < options.StartupWarmupFrames;
             if (_suppressions.Count > 0 || inStartupWarmup || _graceFramesRemaining > 0)
             {
                 if (_suppressions.Count == 0)
@@ -357,19 +371,38 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             PushFrameToRingLocked(frameMs);
             var (topScopeName, topScopeMs) = CommitCurrentFrameScopesLocked();
             UpdateGcMetricsLocked();
-            pendingAlert = EvaluateAlertsLocked(frameDeltaSeconds, frameMs, topScopeName, topScopeMs);
-            shouldAutoLog = _options.AutoLogWarnings;
+            EvaluateAlertsLocked(frameDeltaSeconds, frameMs, topScopeName, topScopeMs, ref firstAlert, ref extraAlerts);
+            shouldAutoLog = options.AutoLogWarnings;
         }
 
-        if (pendingAlert is { } alert)
+        if (firstAlert is { } alert)
         {
-            if (shouldAutoLog)
+            DispatchAlert(alert, shouldAutoLog);
+            if (extraAlerts is not null)
+            {
+                for (var i = 0; i < extraAlerts.Count; i++)
+                {
+                    DispatchAlert(extraAlerts[i], shouldAutoLog);
+                }
+            }
+        }
+    }
+
+    private void DispatchAlert(PerformanceAlert alert, bool shouldAutoLog)
+    {
+        if (shouldAutoLog)
+        {
+            try
             {
                 _logger?.LogWarning("{PerformanceAlert}", alert.Message);
             }
-
-            AlertRaised?.Invoke(this, new PerformanceAlertEventArgs(alert));
+            catch
+            {
+                // 隔离自动警告日志写入异常，确保已进入冷却的当前告警及后续复合告警仍能通知所有订阅方。
+            }
         }
+
+        ObserverNotification.Notify(AlertRaised, this, new PerformanceAlertEventArgs(alert), _logger);
     }
 
     /// <inheritdoc />
@@ -632,14 +665,17 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         _lastAllocatedBytes = alloc;
     }
 
-    private PerformanceAlert? EvaluateAlertsLocked(
+    private void EvaluateAlertsLocked(
         double frameDeltaSeconds,
         double frameMs,
         string topScopeName,
-        double topScopeMs)
+        double topScopeMs,
+        ref PerformanceAlert? firstAlert,
+        ref List<PerformanceAlert>? extraAlerts)
     {
+        var options = _options;
         var avgMs = _ringCount > 0 ? _ringSumMs / _ringCount : frameMs;
-        if (_ringCount >= 15 && avgMs >= _options.SustainedAvgFrameMs)
+        if (_ringCount >= 15 && avgMs >= options.SustainedAvgFrameMs)
         {
             _sustainedBadSeconds += frameDeltaSeconds;
         }
@@ -648,43 +684,56 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             _sustainedBadSeconds = 0.0;
         }
 
-        if (frameMs >= _options.SevereSpikeFrameMs && _elapsedSeconds - _lastSpikeAlertAt >= _options.SpikeAlertCooldownSeconds)
+        // 严重帧尖刺与普通帧尖刺共享同一帧耗维度，二者互斥；其余独立维度（持续退化、阶段超预算、GC 尖刺）各自独立评估，
+        // 避免同帧并发发生时高优先级帧尖刺吞掉 GC 或阶段归因告警计数。
+        if (frameMs >= options.SevereSpikeFrameMs && _elapsedSeconds - _lastSpikeAlertAt >= options.SpikeAlertCooldownSeconds)
         {
             _lastSpikeAlertAt = _elapsedSeconds;
-            return RecordAlertLocked(PerformanceAlertKind.SevereFrameSpike, frameMs, avgMs, topScopeName, topScopeMs);
+            AppendAlert(RecordAlertLocked(PerformanceAlertKind.SevereFrameSpike, frameMs, avgMs, topScopeName, topScopeMs), ref firstAlert, ref extraAlerts);
         }
-
-        if (frameMs >= _options.SpikeFrameMs && _elapsedSeconds - _lastSpikeAlertAt >= _options.SpikeAlertCooldownSeconds)
+        else if (frameMs >= options.SpikeFrameMs && _elapsedSeconds - _lastSpikeAlertAt >= options.SpikeAlertCooldownSeconds)
         {
             _lastSpikeAlertAt = _elapsedSeconds;
-            return RecordAlertLocked(PerformanceAlertKind.FrameSpike, frameMs, avgMs, topScopeName, topScopeMs);
+            AppendAlert(RecordAlertLocked(PerformanceAlertKind.FrameSpike, frameMs, avgMs, topScopeName, topScopeMs), ref firstAlert, ref extraAlerts);
         }
 
-        if (_sustainedBadSeconds >= _options.SustainedDurationSeconds &&
-            _elapsedSeconds - _lastSustainedAlertAt >= _options.SustainedAlertCooldownSeconds)
+        if (_sustainedBadSeconds >= options.SustainedDurationSeconds &&
+            _elapsedSeconds - _lastSustainedAlertAt >= options.SustainedAlertCooldownSeconds)
         {
             _lastSustainedAlertAt = _elapsedSeconds;
             _sustainedBadSeconds = 0.0;
-            return RecordAlertLocked(PerformanceAlertKind.SustainedDegradation, frameMs, avgMs, topScopeName, topScopeMs);
+            AppendAlert(RecordAlertLocked(PerformanceAlertKind.SustainedDegradation, frameMs, avgMs, topScopeName, topScopeMs), ref firstAlert, ref extraAlerts);
         }
 
-        if (_options.DetailedScopesEnabled &&
-            topScopeMs >= _options.ScopeBudgetMs &&
-            _elapsedSeconds - _lastScopeAlertAt >= _options.SpikeAlertCooldownSeconds)
+        if (options.DetailedScopesEnabled &&
+            topScopeMs >= options.ScopeBudgetMs &&
+            _elapsedSeconds - _lastScopeAlertAt >= options.SpikeAlertCooldownSeconds)
         {
             _lastScopeAlertAt = _elapsedSeconds;
-            return RecordAlertLocked(PerformanceAlertKind.ScopeBudgetExceeded, frameMs, avgMs, topScopeName, topScopeMs);
+            AppendAlert(RecordAlertLocked(PerformanceAlertKind.ScopeBudgetExceeded, frameMs, avgMs, topScopeName, topScopeMs), ref firstAlert, ref extraAlerts);
         }
 
-        if (_options.GcTrackingEnabled &&
-            (_gc2Delta > 0 || _allocatedBytesLastFrame >= _options.GcAllocAlertBytesPerFrame) &&
-            _elapsedSeconds - _lastGcAlertAt >= _options.SpikeAlertCooldownSeconds)
+        if (options.GcTrackingEnabled &&
+            (_gc2Delta > 0 || _allocatedBytesLastFrame >= options.GcAllocAlertBytesPerFrame) &&
+            _elapsedSeconds - _lastGcAlertAt >= options.SpikeAlertCooldownSeconds)
         {
             _lastGcAlertAt = _elapsedSeconds;
-            return RecordAlertLocked(PerformanceAlertKind.GcSpike, frameMs, avgMs, topScopeName, topScopeMs);
+            AppendAlert(RecordAlertLocked(PerformanceAlertKind.GcSpike, frameMs, avgMs, topScopeName, topScopeMs), ref firstAlert, ref extraAlerts);
+        }
+    }
+
+    private static void AppendAlert(
+        PerformanceAlert alert,
+        ref PerformanceAlert? firstAlert,
+        ref List<PerformanceAlert>? extraAlerts)
+    {
+        if (firstAlert is null)
+        {
+            firstAlert = alert;
+            return;
         }
 
-        return null;
+        (extraAlerts ??= new List<PerformanceAlert>(3)).Add(alert);
     }
 
     private PerformanceAlert RecordAlertLocked(

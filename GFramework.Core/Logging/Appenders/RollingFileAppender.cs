@@ -15,6 +15,7 @@ namespace GFramework.Core.Logging.Appenders;
 /// </summary>
 public sealed class RollingFileAppender : ILogAppender, IDisposable
 {
+    private static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private readonly string _baseFilePath;
     private readonly ILogFilter? _filter;
     private readonly ILogFormatter _formatter;
@@ -225,7 +226,8 @@ public sealed class RollingFileAppender : ILogAppender, IDisposable
     /// </summary>
     private void InitializeWriter()
     {
-        _writer = new StreamWriter(_baseFilePath, append: true, Encoding.UTF8)
+        // 使用无 BOM UTF-8，避免每次轮转新文件头写入 3 字节 BOM 导致 _currentSize 统计偏移。
+        _writer = new StreamWriter(_baseFilePath, append: true, Utf8NoBom)
         {
             AutoFlush = true,
         };

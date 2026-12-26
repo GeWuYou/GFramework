@@ -20,9 +20,16 @@ namespace GFramework.Core.Pause;
 public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAsyncDestroyable
 {
     private readonly List<IPauseHandler> _handlers = [];
-    private readonly ReaderWriterLockSlim _lock = new();
+    private IPauseHandler[] _handlersSnapshot = [];
+#if NET9_0_OR_GREATER
+    // 使用无需 Dispose 的专用锁，消除并发读与 DestroyAsync 之间的 ReaderWriterLockSlim 释放竞态。
+    private readonly System.Threading.Lock _lock = new();
+#else
+    // net8.0 目标回退到无需 Dispose 的 object 锁，保持多目标兼容性。
+    private readonly object _lock = new();
+#endif
     private readonly ILogger _logger = logger ?? NullLogger<PauseStackManager>.Instance;
-    private readonly Dictionary<PauseGroup, Stack<PauseEntry>> _pauseStacks = [];
+    private readonly Dictionary<PauseGroup, List<PauseEntry>> _pauseStacks = [];
     private readonly Dictionary<Guid, PauseEntry> _tokenMap = [];
     private volatile bool _disposed;
 
@@ -52,7 +59,6 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
         }
 
         NotifyDestroyedGroups(destroySnapshot.Value);
-        _lock.Dispose();
         GC.SuppressFinalize(this);
 
         return ValueTask.CompletedTask;
@@ -72,10 +78,9 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     public PauseToken Push(string reason, PauseGroup group = PauseGroup.Global)
     {
         PauseToken token;
-        bool shouldNotify = false;
+        bool shouldNotify;
 
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
@@ -91,11 +96,11 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             if (!_pauseStacks.TryGetValue(group, out var stack))
             {
-                stack = new Stack<PauseEntry>();
+                stack = [];
                 _pauseStacks[group] = stack;
             }
 
-            stack.Push(entry);
+            stack.Add(entry);
             _tokenMap[entry.TokenId] = entry;
 
             if (_logger.IsEnabled(LogLevel.Debug))
@@ -107,10 +112,6 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             // 状态变化检测：从未暂停 → 暂停
             shouldNotify = !wasPaused;
-        }
-        finally
-        {
-            _lock.ExitWriteLock();
         }
 
         // 在锁外通知处理器，避免死锁
@@ -150,15 +151,10 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// <returns>如果该组处于暂停状态则返回true，否则返回false。</returns>
     public bool IsPaused(PauseGroup group = PauseGroup.Global)
     {
-        _lock.EnterReadLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
             return IsPausedInternal(group);
-        }
-        finally
-        {
-            _lock.ExitReadLock();
         }
     }
 
@@ -169,15 +165,10 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// <returns>暂停深度，0表示未暂停。</returns>
     public int GetPauseDepth(PauseGroup group = PauseGroup.Global)
     {
-        _lock.EnterReadLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
             return _pauseStacks.TryGetValue(group, out var stack) ? stack.Count : 0;
-        }
-        finally
-        {
-            _lock.ExitReadLock();
         }
     }
 
@@ -188,19 +179,21 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// <returns>包含所有暂停原因的只读列表。</returns>
     public IReadOnlyList<string> GetPauseReasons(PauseGroup group = PauseGroup.Global)
     {
-        _lock.EnterReadLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
-            if (!_pauseStacks.TryGetValue(group, out var stack))
+            if (!_pauseStacks.TryGetValue(group, out var stack) || stack.Count == 0)
                 return [];
 
-            return [.. stack.Select(e => e.Reason)];
-        }
-        finally
-        {
-            _lock.ExitReadLock();
+            // 保持与栈遍历一致的 LIFO 顺序（最新推入的原因在前）。
+            var reasons = new string[stack.Count];
+            for (var i = 0; i < stack.Count; i++)
+            {
+                reasons[i] = stack[stack.Count - 1 - i].Reason;
+            }
+
+            return reasons;
         }
     }
 
@@ -225,10 +218,9 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// <param name="group">要清空的暂停组。</param>
     public void ClearGroup(PauseGroup group)
     {
-        bool shouldNotify = false;
+        bool shouldNotify;
 
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
@@ -250,10 +242,6 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             // 状态变化检测
             shouldNotify = wasPaused;
         }
-        finally
-        {
-            _lock.ExitWriteLock();
-        }
 
         // 在锁外通知处理器，避免死锁
         if (shouldNotify)
@@ -269,8 +257,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     {
         List<PauseGroup> pausedGroups;
 
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
@@ -283,10 +270,6 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             _logger.LogWarning("Cleared all pauses for all groups");
         }
-        finally
-        {
-            _lock.ExitWriteLock();
-        }
 
         // 在锁外通知所有之前暂停的组，避免死锁
         foreach (var group in pausedGroups)
@@ -297,27 +280,24 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
     /// <summary>
     /// 注册一个暂停处理器，用于监听暂停状态的变化。
+    /// 处理器优先级在注册时采集并排序；若后续变更优先级，需先注销再重新注册。
     /// </summary>
     /// <param name="handler">要注册的暂停处理器。</param>
     public void RegisterHandler(IPauseHandler handler)
     {
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
             if (!_handlers.Contains(handler))
             {
                 _handlers.Add(handler);
+                _handlersSnapshot = BuildSortedHandlerSnapshotLocked();
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     _logger.LogDebug("Registered pause handler: {HandlerType}", handler.GetType().Name);
                 }
             }
-        }
-        finally
-        {
-            _lock.ExitWriteLock();
         }
     }
 
@@ -327,22 +307,18 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// <param name="handler">要注销的暂停处理器。</param>
     public void UnregisterHandler(IPauseHandler handler)
     {
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
             if (_handlers.Remove(handler))
             {
+                _handlersSnapshot = BuildSortedHandlerSnapshotLocked();
                 if (_logger.IsEnabled(LogLevel.Debug))
                 {
                     _logger.LogDebug("Unregistered pause handler: {HandlerType}", handler.GetType().Name);
                 }
             }
-        }
-        finally
-        {
-            _lock.ExitWriteLock();
         }
     }
 
@@ -370,8 +346,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// </remarks>
     private DestroySnapshot? TryBeginDestroy()
     {
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             if (_disposed)
             {
@@ -381,19 +356,16 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             _disposed = true;
 
             var pausedGroups = CollectPausedGroups();
-            var handlersSnapshot = CreateHandlerSnapshot();
+            var handlersSnapshot = _handlersSnapshot;
 
             _pauseStacks.Clear();
             _tokenMap.Clear();
             _handlers.Clear();
+            _handlersSnapshot = [];
 
             _logger.LogDebug("PauseStackManager destroyed");
 
             return new DestroySnapshot(pausedGroups, handlersSnapshot);
-        }
-        finally
-        {
-            _lock.ExitWriteLock();
         }
     }
 
@@ -426,8 +398,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     /// </remarks>
     private PopResult TryPopEntry(PauseToken token)
     {
-        _lock.EnterWriteLock();
-        try
+        lock (_lock)
         {
             ThrowIfDisposed();
 
@@ -453,41 +424,26 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
             return new PopResult(Found: true, wasPaused && stack.Count == 0, entry.Group);
         }
-        finally
-        {
-            _lock.ExitWriteLock();
-        }
     }
 
     /// <summary>
-    /// 从指定暂停栈中移除目标令牌，并保持其他暂停请求的原始顺序。
+    /// 从指定暂停栈中原地移除目标令牌，并保持其他暂停请求的原始顺序。
     /// </summary>
-    /// <param name="stack">要修改的暂停栈。</param>
+    /// <param name="stack">要修改的暂停列表（尾部为栈顶）。</param>
     /// <param name="tokenId">目标令牌标识。</param>
     /// <returns>如果找到了目标令牌则返回 <see langword="true" />。</returns>
-    private static bool RemoveEntryFromStack(Stack<PauseEntry> stack, Guid tokenId)
+    private static bool RemoveEntryFromStack(List<PauseEntry> stack, Guid tokenId)
     {
-        var tempStack = new Stack<PauseEntry>();
-        var found = false;
-
-        while (stack.Count > 0)
+        for (var i = stack.Count - 1; i >= 0; i--)
         {
-            var current = stack.Pop();
-            if (current.TokenId == tokenId)
+            if (stack[i].TokenId == tokenId)
             {
-                found = true;
-                break;
+                stack.RemoveAt(i);
+                return true;
             }
-
-            tempStack.Push(current);
         }
 
-        while (tempStack.Count > 0)
-        {
-            stack.Push(tempStack.Pop());
-        }
-
-        return found;
+        return false;
     }
 
     /// <summary>
@@ -502,12 +458,19 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
     }
 
     /// <summary>
-    /// 按优先级创建处理器快照，确保锁外通知仍保持确定性顺序。
+    /// 按优先级重建不可变处理器快照，在注册/注销时预先排序以消除状态切换热路径分配。
     /// </summary>
     /// <returns>已按优先级排序的处理器快照。</returns>
-    private IPauseHandler[] CreateHandlerSnapshot()
+    private IPauseHandler[] BuildSortedHandlerSnapshotLocked()
     {
-        return [.. _handlers.OrderBy(handler => handler.Priority)];
+        if (_handlers.Count == 0)
+        {
+            return [];
+        }
+
+        var snapshot = _handlers.ToArray();
+        Array.Sort(snapshot, static (left, right) => left.Priority.CompareTo(right.Priority));
+        return snapshot;
     }
 
     /// <summary>
@@ -581,16 +544,16 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             _logger.LogDebug("Notifying handlers: Group={Group}, IsPaused={IsPaused}", group, isPaused);
         }
 
-        // 在锁内获取处理器快照，避免并发修改异常
+        // 在锁内同时核对销毁状态与预排序不可变快照，避免并发销毁后发出过期暂停事件。
         IPauseHandler[] handlersSnapshot;
-        _lock.EnterReadLock();
-        try
+        lock (_lock)
         {
-            handlersSnapshot = CreateHandlerSnapshot();
-        }
-        finally
-        {
-            _lock.ExitReadLock();
+            if (_disposed)
+            {
+                return;
+            }
+
+            handlersSnapshot = _handlersSnapshot;
         }
 
         // 在锁外遍历快照并通知处理器

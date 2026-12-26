@@ -172,6 +172,70 @@ public sealed class PoolOwnershipTests
         Assert.That(item.DestroyCount, Is.EqualTo(1));
     }
 
+    /// <summary>降低最大容量会立即裁剪超出上限的空闲对象，且拒绝负数容量与负数预热数量。</summary>
+    [Test]
+    public void SetMaxCapacity_And_Prewarm_ShouldValidateBoundsAndTrimExcessIdleItems()
+    {
+        var pool = new ProbePool();
+        Assert.Throws<ArgumentOutOfRangeException>(() => pool.SetMaxCapacity("bullet", -1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => pool.Prewarm("bullet", -1));
+
+        pool.Prewarm("bullet", 5);
+        pool.SetMaxCapacity("bullet", 2);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(2));
+            Assert.That(pool.GetStatistics("bullet").TotalDestroyed, Is.EqualTo(3));
+        });
+    }
+
+    /// <summary>Clear 清空空闲对象后应保留已配置的 MaxCapacity，确保旧借出对象归还时仍受容量限制。</summary>
+    [Test]
+    public void Clear_ShouldPreserveConfiguredMaxCapacity_ForLateReleases()
+    {
+        var pool = new ProbePool();
+        pool.SetMaxCapacity("bullet", 1);
+        var first = pool.Acquire("bullet");
+        var second = pool.Acquire("bullet");
+
+        pool.Clear();
+        pool.Release("bullet", first);
+        pool.Release("bullet", second);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(1));
+            Assert.That(second.DestroyCount, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>在有限容量池的 OnAcquire 中调用 Clear 后再抛异常，不得将 ActiveCount 扣减为负数。</summary>
+    [Test]
+    public void Clear_InsideFailingOnAcquire_ShouldNotDriveActiveCountNegative()
+    {
+        var pool = new ProbePool();
+        pool.SetMaxCapacity("bullet", 2);
+        pool.OnAcquireAction = _ =>
+        {
+            pool.Clear();
+            throw new InvalidOperationException("acquire failed after clear");
+        };
+
+        Assert.Throws<InvalidOperationException>(() => pool.Acquire("bullet"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(pool.GetActiveCount("bullet"), Is.Zero);
+            Assert.That(pool.GetStatistics("bullet").ActiveCount, Is.Zero);
+        });
+
+        pool.OnAcquireAction = null;
+        var next = pool.Acquire("bullet");
+        Assert.That(pool.GetActiveCount("bullet"), Is.EqualTo(1));
+        pool.Release("bullet", next);
+        Assert.That(pool.GetActiveCount("bullet"), Is.Zero);
+    }
+
     /// <summary>Creates independently owned items with optional acquisition failure.</summary>
     private sealed class ProbePool : AbstractObjectPoolSystem<string, ProbeItem>
     {

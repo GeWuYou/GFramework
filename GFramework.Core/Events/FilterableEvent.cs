@@ -17,6 +17,7 @@ namespace GFramework.Core.Events;
 public sealed class FilterableEvent<T>(EventStatistics? statistics = null)
 {
     private readonly List<IEventFilter<T>> _filters = [];
+    private IEventFilter<T>[] _filtersSnapshot = [];
 #if NET9_0_OR_GREATER
     // net9.0 及以上目标使用专用 Lock，以满足分析器对专用同步原语的建议。
     private readonly System.Threading.Lock _lock = new();
@@ -65,27 +66,33 @@ public sealed class FilterableEvent<T>(EventStatistics? statistics = null)
         // 记录发布统计
         _statistics?.RecordPublish(typeof(T).Name);
 
-        // 在单个锁中快照过滤器和监听器
+        // 在单个锁中读取不可变过滤器快照和监听器引用，避免触发热路径分配数组
         Action<T>? handlers;
         IEventFilter<T>[] filtersSnapshot;
 
         lock (_lock)
         {
-            filtersSnapshot = _filters.Count > 0 ? [.. _filters] : [];
+            filtersSnapshot = _filtersSnapshot;
             handlers = _onEvent;
         }
 
-        // 在锁外执行过滤逻辑
-        // 事件被过滤，不触发监听器
-        if (filtersSnapshot.Any(filter => filter.ShouldFilter(data)))
-            return;
+        // 在锁外执行过滤逻辑，避免 LINQ 闭包分配
+        for (var i = 0; i < filtersSnapshot.Length; i++)
+        {
+            if (filtersSnapshot[i].ShouldFilter(data))
+            {
+                return;
+            }
+        }
 
         if (handlers == null)
             return;
 
-        // 在锁外调用监听器，避免死锁
-        foreach (var handler in handlers.GetInvocationList().Cast<Action<T>>())
+        // 在锁外调用监听器，避免死锁与 Cast<T>() 迭代器分配
+        var invocationList = handlers.GetInvocationList();
+        for (var i = 0; i < invocationList.Length; i++)
         {
+            var handler = (Action<T>)invocationList[i];
             try
             {
                 handler(data);
@@ -108,6 +115,7 @@ public sealed class FilterableEvent<T>(EventStatistics? statistics = null)
         lock (_lock)
         {
             _filters.Add(filter);
+            _filtersSnapshot = [.. _filters];
         }
     }
 
@@ -119,7 +127,10 @@ public sealed class FilterableEvent<T>(EventStatistics? statistics = null)
     {
         lock (_lock)
         {
-            _filters.Remove(filter);
+            if (_filters.Remove(filter))
+            {
+                _filtersSnapshot = _filters.Count > 0 ? [.. _filters] : [];
+            }
         }
     }
 
@@ -131,6 +142,7 @@ public sealed class FilterableEvent<T>(EventStatistics? statistics = null)
         lock (_lock)
         {
             _filters.Clear();
+            _filtersSnapshot = [];
         }
     }
 

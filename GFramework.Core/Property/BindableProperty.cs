@@ -34,6 +34,16 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     private Action<T>? _mOnValueChanged;
 
     /// <summary>
+    ///     在 <see cref="RegisterWithInitValue" /> 初始回调执行期间用于追踪并发写入的临时列表；稳态下保持为 <see langword="null" /> 以免额外分配。
+    /// </summary>
+    private List<PendingRegistration>? _pendingRegistrations;
+
+    /// <summary>
+    ///     实例级自定义比较器；未通过 <see cref="WithComparer" /> 配置时为 <see langword="null" />。
+    /// </summary>
+    private Func<T, T, bool>? _instanceComparer;
+
+    /// <summary>
     ///     存储属性实际值的受保护字段
     /// </summary>
     protected T MValue = defaultValue;
@@ -44,10 +54,12 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     private static readonly Func<T, T, bool> DefaultComparer = static (a, b) => EqualityComparer<T>.Default.Equals(a, b);
 
     /// <summary>
-    ///     获取或设置属性值比较器，默认使用 <see cref="EqualityComparer{T}.Default" /> 进行相等性比较
+    ///     获取或设置属性值比较器，默认使用 <see cref="EqualityComparer{T}.Default" /> 进行相等性比较。
+    ///     修改该静态属性会影响同一封闭类型 <typeparamref name="T" /> 下所有未配置实例比较器的属性，请改用 <see cref="WithComparer" />。
     /// </summary>
+    [Obsolete("Use WithComparer on individual BindableProperty<T> instances instead of mutating the shared static Comparer.")]
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "MA0018",
-        Justification = "The public comparison policy is intentionally stored per closed property value type; moving it changes both API and state isolation.")]
+        Justification = "Retained as an obsolete static default for backward compatibility; new callers use instance-scoped WithComparer.")]
     public static Func<T, T, bool> Comparer { get; set; } = DefaultComparer;
 
     /// <summary>
@@ -62,7 +74,10 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
 
             lock (_lock)
             {
-                var comparer = Comparer;
+#pragma warning disable CS0618 // 兼容未调用实例 WithComparer 的旧调用方所设置的静态默认比较器
+                var usingLegacyStaticComparer = _instanceComparer is null;
+                var comparer = _instanceComparer ?? Comparer ?? DefaultComparer;
+#pragma warning restore CS0618
                 if (ReferenceEquals(comparer, DefaultComparer))
                 {
                     if (EqualityComparer<T>.Default.Equals(value, MValue))
@@ -70,17 +85,26 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
                 }
                 else
                 {
-                    // 使用 default(T) 替代 null 比较，避免 SonarQube 警告
-                    if (EqualityComparer<T>.Default.Equals(value, default!) &&
-                        EqualityComparer<T>.Default.Equals(MValue, default!))
+                    // 两个引用均为空时直接视为相等；旧静态 Comparer 保留对 null 写入跳过比较器的兼容语义，
+                    // 而实例比较器与值类型（含 default(T)）始终交由自定义比较器判定。
+                    if (value is null && MValue is null)
                         return;
 
-                    // 若新值与旧值相等则不执行后续操作
-                    if (!EqualityComparer<T>.Default.Equals(value, default!) && comparer(value, MValue))
+                    if (!(usingLegacyStaticComparer && value is null) && comparer(value, MValue))
                         return;
                 }
 
                 SetValue(value);
+                if (_pendingRegistrations is { Count: > 0 } pendingRegistrations)
+                {
+                    for (var i = 0; i < pendingRegistrations.Count; i++)
+                    {
+                        var pending = pendingRegistrations[i];
+                        pending.LatestValue = value;
+                        pending.HasLatest = true;
+                    }
+                }
+
                 callback = _mOnValueChanged;
             }
 
@@ -132,20 +156,70 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     }
 
     /// <summary>
-    ///     注册属性值变化事件回调，并立即调用回调函数传递当前值
+    ///     注册属性值变化事件回调，并立即调用回调函数传递当前值。
+    ///     若初始回调执行期间发生并发写入，会在正式注册后补发最新值以防止更新丢失。
     /// </summary>
     /// <param name="action">属性值变化时的回调函数</param>
     /// <returns>可用于取消注册的接口</returns>
     public IDisposable RegisterWithInitValue(Action<T> action)
     {
+        ArgumentNullException.ThrowIfNull(action);
+
+        var pending = new PendingRegistration();
         T currentValue;
         lock (_lock)
         {
             currentValue = MValue;
+            (_pendingRegistrations ??= []).Add(pending);
         }
 
-        action(currentValue);
-        return Register(action);
+        try
+        {
+            action(currentValue);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                _pendingRegistrations?.Remove(pending);
+            }
+
+            throw;
+        }
+
+        // 保持 pending 挂接状态直到所有并发写入按序排空，随后在同一锁内原子切换为正式订阅，防止较早的重放值晚于新实时通知到达。
+        while (true)
+        {
+            T nextValue;
+            lock (_lock)
+            {
+                if (!pending.HasLatest)
+                {
+                    _pendingRegistrations?.Remove(pending);
+                    _mOnValueChanged += action;
+                    break;
+                }
+
+                nextValue = pending.LatestValue;
+                pending.HasLatest = false;
+            }
+
+            try
+            {
+                action(nextValue);
+            }
+            catch
+            {
+                lock (_lock)
+                {
+                    _pendingRegistrations?.Remove(pending);
+                }
+
+                throw;
+            }
+        }
+
+        return new BindablePropertyUnRegister<T>(this, action);
     }
 
     /// <summary>
@@ -161,13 +235,19 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     }
 
     /// <summary>
-    ///     设置自定义比较器
+    ///     为当前属性实例设置自定义比较器，不影响其他 <see cref="BindableProperty{T}" /> 实例。
     /// </summary>
     /// <param name="comparer">用于比较两个值是否相等的函数</param>
     /// <returns>当前可绑定属性实例</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="comparer" /> 为 <see langword="null" />。</exception>
     public BindableProperty<T> WithComparer(Func<T, T, bool> comparer)
     {
-        Comparer = comparer;
+        ArgumentNullException.ThrowIfNull(comparer);
+        lock (_lock)
+        {
+            _instanceComparer = comparer;
+        }
+
         return this;
     }
 
@@ -199,5 +279,17 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
     public override string ToString()
     {
         return Value?.ToString() ?? string.Empty;
+    }
+
+    /// <summary>
+    ///     追踪 <see cref="RegisterWithInitValue" /> 初始回调执行期间并发写入的最新已提交值。
+    /// </summary>
+    private sealed class PendingRegistration
+    {
+        /// <summary>指示自上次读取以来是否捕获到新的已提交写入。</summary>
+        internal bool HasLatest;
+
+        /// <summary>最近一次并发写入提交的值，仅在 <see cref="HasLatest" /> 为 <see langword="true" /> 时有效。</summary>
+        internal T LatestValue = default!;
     }
 }

@@ -214,16 +214,33 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     /// <inheritdoc />
     public bool TryGetText(string table, string key, out string text)
     {
-        try
+        if (TryGetTableEntry(table, key, out text))
         {
-            text = GetText(table, key);
             return true;
         }
-        catch (LocalizationException)
+
+        text = string.Empty;
+        return false;
+    }
+
+    private bool TryGetTableEntry(string tableName, string key, out string text)
+    {
+        if (string.IsNullOrEmpty(tableName) || key is null)
         {
             text = string.Empty;
             return false;
         }
+
+        if (_tables.TryGetValue(_currentLocale, out var languageTables)
+            && languageTables.TryGetValue(tableName, out var localizationTable)
+            && localizationTable.ContainsKey(key))
+        {
+            text = localizationTable.GetRawText(key);
+            return true;
+        }
+
+        text = string.Empty;
+        return false;
     }
 
     /// <inheritdoc />
@@ -429,8 +446,10 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
     private static Dictionary<string, string> LoadJsonFile(string filePath)
     {
         var json = File.ReadAllText(filePath);
-        var data = JsonSerializer.Deserialize<Dictionary<string, string>>(json);
-        return data ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        var data = JsonSerializer.Deserialize(json, LocalizationJsonContext.Default.DictionaryStringString);
+        return data is null
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(data, StringComparer.Ordinal);
     }
 
     private static CultureInfo GetCultureInfo(string languageCode)

@@ -19,7 +19,9 @@ public class BindablePropertyTests
     [TearDown]
     public void TearDown()
     {
+#pragma warning disable CS0618 // 测试旧版静态默认比较器兼容性后的状态清理
         BindableProperty<string>.Comparer = (a, b) => a?.Equals(b, StringComparison.Ordinal) ?? b == null;
+#pragma warning restore CS0618
     }
 
     /// <summary>
@@ -128,13 +130,15 @@ public class BindablePropertyTests
         var comparerWasCalled = false;
         var comparisonResult = false;
 
-        // 设置自定义比较器
+        // 设置自定义比较器（验证旧版静态默认比较器向后兼容性）
+#pragma warning disable CS0618
         BindableProperty<string>.Comparer = (a, b) =>
         {
             comparerWasCalled = true;
             comparisonResult = a.Length == b.Length;
             return comparisonResult;
         };
+#pragma warning restore CS0618
 
         var property = new BindableProperty<string>("test");
         var count = 0;
@@ -353,5 +357,55 @@ public class BindablePropertyTests
         Assert.That(exceptions, Is.Empty);
         Assert.That(receivedValues.Count, Is.EqualTo(threadCount));
         Assert.That(receivedValues.TrueForAll(v => v == 42), Is.True, "所有初始值都应该是42");
+    }
+
+    /// <summary>
+    ///     验证实例级 <see cref="BindableProperty{T}.WithComparer" /> 互不污染，且对值类型 <c>default(T)</c> 仍正确调用自定义比较器。
+    /// </summary>
+    [Test]
+    public void WithComparer_Should_BeIsolatedPerInstance_AndEvaluateDefaultValueTypes()
+    {
+        var epsilonProp = new BindableProperty<float>(1e-5f)
+            .WithComparer(static (a, b) => MathF.Abs(a - b) < 1e-4f);
+        var exactProp = new BindableProperty<float>(1e-5f);
+
+        var epsilonNotifications = 0;
+        var exactNotifications = 0;
+        epsilonProp.Register(_ => epsilonNotifications++);
+        exactProp.Register(_ => exactNotifications++);
+
+        epsilonProp.Value = 0f;
+        exactProp.Value = 0f;
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(epsilonNotifications, Is.Zero, "容差比较器在写入 0f（default(float)）时应判定相等而不触发事件");
+            Assert.That(exactNotifications, Is.EqualTo(1), "兄弟实例不应被 WithComparer 的实例比较器污染");
+            Assert.Throws<ArgumentNullException>(() => epsilonProp.WithComparer(null!));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="BindableProperty{T}.RegisterWithInitValue" /> 在初始回调执行期间发生并发写入时会补发最新值。
+    /// </summary>
+    [Test]
+    public void RegisterWithInitValue_WhenUpdatedDuringInitialCallback_ShouldReplayLatestValue()
+    {
+        var property = new BindableProperty<int>(1);
+        var observed = new List<int>();
+        var firstCall = true;
+
+        using var subscription = property.RegisterWithInitValue(value =>
+        {
+            observed.Add(value);
+            if (firstCall)
+            {
+                firstCall = false;
+                property.Value = 2;
+            }
+        });
+
+        int[] expected = [1, 2];
+        Assert.That(observed, Is.EqualTo(expected));
     }
 }
