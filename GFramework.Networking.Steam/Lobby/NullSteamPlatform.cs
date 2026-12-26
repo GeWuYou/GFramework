@@ -112,6 +112,24 @@ public sealed class NullSteamPlatform : ISteamPlatform
     }
 
     /// <inheritdoc />
+    public string? GetCurrentGameLanguage() => null;
+
+    /// <inheritdoc />
+    public bool? IsLobbyMember(ulong lobbyId, ulong steamId) => null;
+
+    /// <inheritdoc />
+    public bool IsSubscribedApp(uint appId) => false;
+
+    /// <inheritdoc />
+    public bool OpenStoreOverlay(uint appId) => false;
+
+    /// <inheritdoc />
+    public bool SetStat(string statName, int value, bool storeStats = true) => false;
+
+    /// <inheritdoc />
+    public bool SetStat(string statName, float value, bool storeStats = true) => false;
+
+    /// <inheritdoc />
     public Task<SteamLobbyOperationResult> CreateLobbyAsync(
         int maxMembers,
         SteamLobbyVisibility visibility,

@@ -68,6 +68,109 @@ public sealed class ZipDiagnosticBundleWriter : IDiagnosticBundleWriter
     }
 
     /// <summary>
+    ///     按给定体积预算写入诊断压缩包；当首次压缩体积超出预算时，依次按配置移除低优先级前缀条目并截断大日志条目尾部，
+    ///     保障核心快照与卡顿数据优先保留。
+    /// </summary>
+    /// <param name="outputPath">目标 ZIP 文件路径。</param>
+    /// <param name="entries">待写入的诊断条目集合。</param>
+    /// <param name="budgetOptions">可选体积预算与裁剪策略；为 <see langword="null" /> 时使用默认 512 KiB 预算策略。</param>
+    /// <returns>最终生成的压缩包字节数。</returns>
+    /// <exception cref="ArgumentException"><paramref name="outputPath" /> 为空或条目路径非法/重复时抛出。</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="entries" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">预算上限不大于 0 时抛出。</exception>
+    public long WriteZipWithBudget(
+        string outputPath,
+        IEnumerable<DiagnosticBundleEntry> entries,
+        DiagnosticBundleBudgetOptions? budgetOptions = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        var options = budgetOptions ?? new DiagnosticBundleBudgetOptions();
+        if (options.MaxBundleBytes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(budgetOptions),
+                options.MaxBundleBytes,
+                "MaxBundleBytes must be greater than zero.");
+        }
+
+        var workingEntries = new List<DiagnosticBundleEntry>(entries);
+        var bytes = WriteZip(outputPath, workingEntries);
+        if (bytes <= options.MaxBundleBytes)
+        {
+            return bytes;
+        }
+
+        if (options.DroppablePrefixes is { Count: > 0 } prefixes)
+        {
+            for (var p = 0; p < prefixes.Count && bytes > options.MaxBundleBytes; p++)
+            {
+                var prefix = prefixes[p];
+                if (string.IsNullOrWhiteSpace(prefix))
+                {
+                    continue;
+                }
+
+                var removed = workingEntries.RemoveAll(entry =>
+                    NormalizeEntryPath(entry.EntryPath).StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (removed > 0)
+                {
+                    bytes = WriteZip(outputPath, workingEntries);
+                }
+            }
+        }
+
+        if (bytes <= options.MaxBundleBytes || options.TrimmableEntryPaths is not { Count: > 0 } trimmable)
+        {
+            return bytes;
+        }
+
+        var maxTailChars = Math.Max(1024, options.FallbackTailMaxChars);
+        return TrimTrimmableEntries(workingEntries, trimmable, maxTailChars)
+            ? WriteZip(outputPath, workingEntries)
+            : bytes;
+    }
+
+    private static bool TrimTrimmableEntries(
+        List<DiagnosticBundleEntry> workingEntries,
+        IReadOnlyList<string> trimmable,
+        int maxTailChars)
+    {
+        var modified = false;
+        for (var i = 0; i < workingEntries.Count; i++)
+        {
+            var normalized = NormalizeEntryPath(workingEntries[i].EntryPath);
+            if (!MatchesAnyPath(normalized, trimmable))
+            {
+                continue;
+            }
+
+            var content = workingEntries[i].Content ?? string.Empty;
+            if (content.Length > maxTailChars)
+            {
+                workingEntries[i] = new DiagnosticBundleEntry(workingEntries[i].EntryPath, content[^maxTailChars..]);
+                modified = true;
+            }
+        }
+
+        return modified;
+    }
+
+    private static bool MatchesAnyPath(string normalizedPath, IReadOnlyList<string> candidates)
+    {
+        for (var i = 0; i < candidates.Count; i++)
+        {
+            if (string.Equals(normalizedPath, candidates[i], StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     ///     校验并规范化压缩包内相对路径，拒绝空路径、绝对路径与目录穿越段。
     /// </summary>
     /// <param name="entryPath">原始条目路径。</param>

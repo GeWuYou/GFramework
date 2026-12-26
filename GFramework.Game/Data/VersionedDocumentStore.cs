@@ -76,6 +76,18 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     }
 
     /// <summary>
+    ///     获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 <see langword="false" />）。
+    /// </summary>
+    /// <remarks>
+    ///     启用时调用方必须确保传入 <see cref="SaveAsync" /> 或 <see cref="SaveGuardedAsync" /> 的对象在后台序列化完成前不再被并发修改。
+    /// </remarks>
+    public bool OffloadSerialization
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
     ///     异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。
     /// </summary>
     /// <param name="cancellationToken">取消令牌。</param>
@@ -157,7 +169,9 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         // 在进入共享键锁与指纹校验前完成序列化，避免序列化期间阻塞并发访问或在校验后、写入前出现替换窗口。
-        var serialized = _serialize(value);
+        var serialized = OffloadSerialization
+            ? await Task.Run(() => _serialize(value), cancellationToken).ConfigureAwait(false)
+            : _serialize(value);
         var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes(serialized));
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);

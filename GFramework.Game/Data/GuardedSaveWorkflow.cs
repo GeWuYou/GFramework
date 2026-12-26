@@ -7,7 +7,7 @@ namespace GFramework.Game.Data;
 
 /// <summary>
 ///     协调主档案（Profile）与局内断点（Checkpoint）两个 <see cref="GuardedDocumentSlot{T}" /> 的单文件守卫存档工作流，
-///     统一管理加载、恢复确认状态、受保护保存与断点清理，避免游戏侧重复编排双槽状态机。
+///     统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、双阶段结算与断点清理，避免游戏侧重复编排双槽状态机。
 /// </summary>
 /// <typeparam name="TProfile">主档案业务模型类型。</typeparam>
 /// <typeparam name="TCheckpoint">局内断点业务模型类型。</typeparam>
@@ -25,6 +25,16 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private readonly GuardedDocumentSlot<TProfile> _profileSlot = profileSlot ?? throw new ArgumentNullException(nameof(profileSlot));
     private readonly GuardedDocumentSlot<TCheckpoint> _checkpointSlot = checkpointSlot ?? throw new ArgumentNullException(nameof(checkpointSlot));
     private readonly bool _ownsSlots = ownsSlots;
+#if NET9_0_OR_GREATER
+    private readonly Lock _autoSaveSync = new();
+#else
+    private readonly object _autoSaveSync = new();
+#endif
+    private long _checkpointGeneration;
+    private Task _pendingAutoSave = Task.CompletedTask;
+    private bool _isAutoSaveDraining;
+    private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted)? _queuedAutoSave;
+    private bool _hasPendingCheckpointCleanup;
     private bool _disposed;
 
     /// <summary>
@@ -48,6 +58,31 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     public TCheckpoint? Checkpoint => _checkpointSlot.Value;
 
     /// <summary>
+    ///     获取当前局内断点会话代际编号；每次调用 <see cref="BeginSessionAsync" />、<see cref="ClearCheckpointAsync" /> 或
+    ///     <see cref="SettleAsync" /> 都会递增，使旧局内仍在队列中的自动存档自动失效。
+    /// </summary>
+    public long CheckpointGeneration => Volatile.Read(ref _checkpointGeneration);
+
+    /// <summary>
+    ///     获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。
+    /// </summary>
+    public Task PendingAutoSaveTask
+    {
+        get
+        {
+            lock (_autoSaveSync)
+            {
+                return _pendingAutoSave;
+            }
+        }
+    }
+
+    /// <summary>
+    ///     获取上一轮双阶段结算是否因主档案已提交但断点清理失败而仍存在待重试的断点清理。
+    /// </summary>
+    public bool HasPendingCheckpointCleanup => _hasPendingCheckpointCleanup;
+
+    /// <summary>
     ///     获取当前是否存在有效的局内断点文档。
     /// </summary>
     public bool HasValidCheckpoint => _checkpointSlot.Observed is { IsValid: true };
@@ -66,6 +101,57 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     ///     获取主档案或断点中是否任一项需要玩家确认恢复。
     /// </summary>
     public bool AnyRequiresRecovery => ProfileRequiresRecovery || CheckpointRequiresRecovery;
+
+    /// <summary>
+    ///     开启新的一局存档会话：递增断点代际、丢弃尚未执行的旧局自动存档队列并等待在途写入结束。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>新的断点会话代际编号。</returns>
+    public async Task<long> BeginSessionAsync(CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Task inFlight;
+        long generation;
+        lock (_autoSaveSync)
+        {
+            generation = Interlocked.Increment(ref _checkpointGeneration);
+            _queuedAutoSave = null;
+            inFlight = _pendingAutoSave;
+        }
+
+        await inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
+        _hasPendingCheckpointCleanup = false;
+        return generation;
+    }
+
+    /// <summary>
+    ///     将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照，
+    ///     且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。
+    /// </summary>
+    /// <param name="checkpoint">待自动保存的局内断点对象。</param>
+    /// <param name="onCompleted">可选完成回调（无论成功、冲突或失败都会通知结果）。</param>
+    /// <returns>表示当前自动存档排空批次的任务。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="checkpoint" /> 为 <see langword="null" /> 时抛出。</exception>
+    public Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(checkpoint);
+
+        lock (_autoSaveSync)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var generation = Volatile.Read(ref _checkpointGeneration);
+            if (_isAutoSaveDraining)
+            {
+                _queuedAutoSave = (generation, checkpoint, onCompleted);
+                return _pendingAutoSave;
+            }
+
+            _isAutoSaveDraining = true;
+            _pendingAutoSave = DrainAutoSaveAsync(generation, checkpoint, onCompleted);
+            return _pendingAutoSave;
+        }
+    }
 
     /// <summary>
     ///     顺序读取并刷新主档案槽与局内断点槽的当前状态与指纹。
@@ -114,16 +200,82 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     /// <summary>
+    ///     执行双阶段安全结算：先递增断点代际并等待在途自动存档结束，第一阶段持久化主档案；
+    ///     仅在主档案保存成功后，第二阶段再按需清理局内断点。若清理失败则标记 <see cref="HasPendingCheckpointCleanup" /> 供调用方安全重试。
+    /// </summary>
+    /// <param name="profile">结算后的最新主档案对象。</param>
+    /// <param name="clearCheckpoint">主档案保存成功后是否清理局内断点（默认 <see langword="true" />）。</param>
+    /// <param name="confirmRecovery">是否确认覆盖损坏或不兼容文档。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>包含主档案保存结果与可选断点清理结果的双阶段结算结果。</returns>
+    public async Task<GuardedSettlementResult> SettleAsync(
+        TProfile profile,
+        bool clearCheckpoint = true,
+        bool confirmRecovery = false,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        Task inFlight;
+        lock (_autoSaveSync)
+        {
+            Interlocked.Increment(ref _checkpointGeneration);
+            _queuedAutoSave = null;
+            inFlight = _pendingAutoSave;
+        }
+
+        await inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        var profileResult = await _profileSlot.SaveAsync(profile, confirmRecovery, cancellationToken)
+            .ConfigureAwait(false);
+        if (profileResult.Status != DocumentSaveStatus.Saved)
+        {
+            return new GuardedSettlementResult(profileResult);
+        }
+
+        if (!clearCheckpoint)
+        {
+            _hasPendingCheckpointCleanup = false;
+            return new GuardedSettlementResult(profileResult);
+        }
+
+        var deleteResult = await ClearCheckpointCoreAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
+        _hasPendingCheckpointCleanup = !deleteResult.Succeeded;
+        return new GuardedSettlementResult(profileResult, deleteResult);
+    }
+
+    /// <summary>
     ///     在确认断点指纹未发生外部变更后安全删除当前局内断点；若断点本身已缺失则视为成功无操作。
     /// </summary>
     /// <param name="confirmRecovery">已明确确认清理损坏或不兼容断点时传 <see langword="true" />。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>删除结果。</returns>
-    public Task<DocumentDeleteResult> ClearCheckpointAsync(
+    public async Task<DocumentDeleteResult> ClearCheckpointAsync(
         bool confirmRecovery = false,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        Task inFlight;
+        lock (_autoSaveSync)
+        {
+            Interlocked.Increment(ref _checkpointGeneration);
+            _queuedAutoSave = null;
+            inFlight = _pendingAutoSave;
+        }
+
+        await inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var result = await ClearCheckpointCoreAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            _hasPendingCheckpointCleanup = false;
+        }
+
+        return result;
+    }
+
+    private Task<DocumentDeleteResult> ClearCheckpointCoreAsync(bool confirmRecovery, CancellationToken cancellationToken)
+    {
         if (_checkpointSlot.Status == DocumentLoadStatus.Missing)
         {
             return Task.FromResult(new DocumentDeleteResult(Succeeded: true));
@@ -132,15 +284,72 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         return _checkpointSlot.DeleteObservedAsync(confirmRecovery, cancellationToken);
     }
 
+    private async Task DrainAutoSaveAsync(
+        long initialGeneration,
+        TCheckpoint initialCheckpoint,
+        Action<DocumentSaveResult>? initialCompleted)
+    {
+        var current = (Generation: initialGeneration, Checkpoint: initialCheckpoint, OnCompleted: initialCompleted);
+        try
+        {
+            while (true)
+            {
+                if (!_disposed && Volatile.Read(ref _checkpointGeneration) == current.Generation)
+                {
+                    DocumentSaveResult? result = null;
+                    try
+                    {
+                        result = await _checkpointSlot.SaveAsync(current.Checkpoint).ConfigureAwait(false);
+                    }
+                    catch (ObjectDisposedException) when (_disposed)
+                    {
+                        break;
+                    }
+
+                    if (!_disposed && result is not null)
+                    {
+                        current.OnCompleted?.Invoke(result);
+                    }
+                }
+
+                lock (_autoSaveSync)
+                {
+                    if (_disposed || _queuedAutoSave is not { } next)
+                    {
+                        _queuedAutoSave = null;
+                        _isAutoSaveDraining = false;
+                        return;
+                    }
+
+                    _queuedAutoSave = null;
+                    current = next;
+                }
+            }
+        }
+        finally
+        {
+            lock (_autoSaveSync)
+            {
+                _isAutoSaveDraining = false;
+                _queuedAutoSave = null;
+            }
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        lock (_autoSaveSync)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _queuedAutoSave = null;
         }
 
-        _disposed = true;
         if (_ownsSlots)
         {
             _profileSlot.Dispose();

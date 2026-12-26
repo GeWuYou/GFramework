@@ -57,4 +57,17 @@ public class DataRepositoryOptions
     ///     当该值为 <see langword="true" /> 时，<c>SaveAllAsync</c> 只会发出批量事件，不会重复发出每个条目的单项保存事件。
     /// </remarks>
     public bool EnableEvents { get; set; } = true;
+
+    /// <summary>
+    ///     获取或设置在统一设置文件（含备份）全部损坏或读取失败时，是否自动锁存只读降级模式（默认 <see langword="false" />）。
+    /// </summary>
+    /// <remarks>
+    ///     启用后，损坏加载不再抛出异常，而是以空默认值在内存运行并跳过后续持久化写入，防止用默认配置覆盖磁盘上仍待排查或恢复的原文件；
+    ///     调用方可通过显式清除只读锁存恢复写入。
+    /// </remarks>
+    public bool LatchReadOnlyOnCorruptLoad
+    {
+        get;
+        set;
+    }
 }

@@ -22,15 +22,36 @@ namespace GFramework.Core.Diagnostics;
 public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 {
     private const int InitialSlotCapacity = 32;
+    private const int MaxScopeStackDepth = 32;
     private static readonly double TicksToMs = 1000.0 / Stopwatch.Frequency;
+
+    [ThreadStatic]
+    private static ScopeStackFrame[]? _threadScopeStack;
+
+    [ThreadStatic]
+    private static int _threadScopeDepth;
+
+    [ThreadStatic]
+    private static int _threadScopeOverflowDepth;
+
+    private struct ScopeStackFrame
+    {
+        public RuntimePerformanceMonitor Monitor;
+        public string ScopeName;
+        public long ChildTicks;
+    }
 
     private struct ScopeSlot
     {
         public string Name;
         public long CurrentFrameTicks;
+        public long CurrentFrameExclusiveTicks;
         public double LastMs;
         public double TotalMs;
         public double MaxMs;
+        public double ExclusiveLastMs;
+        public double ExclusiveTotalMs;
+        public double ExclusiveMaxMs;
         public long SampleCount;
     }
 
@@ -80,6 +101,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private int _lastGc2;
     private long _lastAllocatedBytes;
     private bool _gcBaselineInitialized;
+    private bool _allocBaselineInitialized;
     private int _gc0Delta;
     private int _gc1Delta;
     private int _gc2Delta;
@@ -162,9 +184,14 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             var wasEnabled = _options.Enabled;
             _options = next;
 
-            if (!_options.GcTrackingEnabled || wasEnabled != _options.Enabled)
+            if ((!_options.GcTrackingEnabled && !_options.AlwaysTrackGcDeltas) || wasEnabled != _options.Enabled)
             {
                 _gcBaselineInitialized = false;
+            }
+
+            if (!_options.GcTrackingEnabled || wasEnabled != _options.Enabled)
+            {
+                _allocBaselineInitialized = false;
             }
 
             if (!_options.Enabled || wasEnabled != _options.Enabled)
@@ -203,6 +230,23 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             return default;
         }
 
+        var stack = _threadScopeStack ??= new ScopeStackFrame[MaxScopeStackDepth];
+        var depth = _threadScopeDepth;
+        if (depth < stack.Length)
+        {
+            stack[depth] = new ScopeStackFrame
+            {
+                Monitor = this,
+                ScopeName = scopeName,
+                ChildTicks = 0L,
+            };
+            _threadScopeDepth = depth + 1;
+        }
+        else
+        {
+            _threadScopeOverflowDepth++;
+        }
+
         return new PerformanceScopeToken(this, scopeName, Stopwatch.GetTimestamp());
     }
 
@@ -210,10 +254,57 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     public void EndScope(string scopeName, long startTimestamp)
     {
         var elapsed = Stopwatch.GetTimestamp() - startTimestamp;
+        var exclusive = PopScopeExclusiveTicks(scopeName, elapsed);
         if (elapsed > 0)
         {
-            RecordScope(scopeName, elapsed);
+            RecordScopeCore(scopeName, elapsed, exclusive);
         }
+    }
+
+    private long PopScopeExclusiveTicks(string scopeName, long elapsed)
+    {
+        if (_threadScopeOverflowDepth > 0)
+        {
+            _threadScopeOverflowDepth--;
+            return elapsed;
+        }
+
+        var stack = _threadScopeStack;
+        var depth = _threadScopeDepth;
+        if (stack is null || depth <= 0)
+        {
+            return elapsed;
+        }
+
+        var matchIndex = -1;
+        for (var i = depth - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(stack[i].Monitor, this) &&
+                string.Equals(stack[i].ScopeName, scopeName, StringComparison.Ordinal))
+            {
+                matchIndex = i;
+                break;
+            }
+        }
+
+        if (matchIndex < 0)
+        {
+            return elapsed;
+        }
+
+        var childTicks = stack[matchIndex].ChildTicks;
+        for (var i = matchIndex; i < depth; i++)
+        {
+            stack[i] = default;
+        }
+
+        _threadScopeDepth = matchIndex;
+        if (matchIndex > 0 && ReferenceEquals(stack[matchIndex - 1].Monitor, this) && elapsed > 0)
+        {
+            stack[matchIndex - 1].ChildTicks += elapsed;
+        }
+
+        return Math.Max(0L, elapsed - childTicks);
     }
 
     /// <summary>
@@ -229,6 +320,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             Enabled = source.Enabled,
             DetailedScopesEnabled = source.DetailedScopesEnabled,
             GcTrackingEnabled = source.GcTrackingEnabled,
+            AlwaysTrackGcDeltas = source.AlwaysTrackGcDeltas,
             AutoLogWarnings = source.AutoLogWarnings,
             RollingWindowFrames = Math.Clamp(source.RollingWindowFrames, 16, 1200),
             SpikeFrameMs = NormalizePositive(source.SpikeFrameMs, 33.3, 4.0),
@@ -250,8 +342,13 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     /// <inheritdoc />
     public void RecordScope(string scopeName, long elapsedTimestampTicks)
     {
+        RecordScopeCore(scopeName, elapsedTimestampTicks, elapsedTimestampTicks);
+    }
+
+    private void RecordScopeCore(string scopeName, long inclusiveTicks, long exclusiveTicks)
+    {
         var options = _options;
-        if (!options.Enabled || !options.DetailedScopesEnabled || elapsedTimestampTicks <= 0 || string.IsNullOrEmpty(scopeName))
+        if (!options.Enabled || !options.DetailedScopesEnabled || inclusiveTicks <= 0 || string.IsNullOrEmpty(scopeName))
         {
             return;
         }
@@ -263,7 +360,8 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
                 idx = RegisterScopeSlotLocked(scopeName);
             }
 
-            _scopeSlots[idx].CurrentFrameTicks += elapsedTimestampTicks;
+            _scopeSlots[idx].CurrentFrameTicks += inclusiveTicks;
+            _scopeSlots[idx].CurrentFrameExclusiveTicks += Math.Max(0L, exclusiveTicks);
         }
     }
 
@@ -410,44 +508,59 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         lock (_sync)
         {
-            Array.Clear(_frameMsRing);
-            _ringHead = 0;
-            _ringCount = 0;
-            _ringSumMs = 0.0;
-            _lastFrameMs = 0.0;
-            _totalFrames = 0;
-            _totalAlerts = 0;
-            _elapsedSeconds = 0.0;
-            _sustainedBadSeconds = 0.0;
-            _lastSpikeAlertAt = double.NegativeInfinity;
-            _lastSustainedAlertAt = double.NegativeInfinity;
-            _lastScopeAlertAt = double.NegativeInfinity;
-            _lastGcAlertAt = double.NegativeInfinity;
-            _startupWarmupFramesConsumed = 0;
-            _gcBaselineInitialized = false;
-            _gc0Delta = 0;
-            _gc1Delta = 0;
-            _gc2Delta = 0;
-            _allocatedBytesLastFrame = 0;
-            _totalGc0 = 0;
-            _totalGc1 = 0;
-            _totalGc2 = 0;
-            _peakAllocatedBytesPerFrame = 0;
-            _totalAllocatedBytes = 0;
-            _frameSpikeAlertCount = 0;
-            _severeFrameSpikeAlertCount = 0;
-            _sustainedDegradationAlertCount = 0;
-            _scopeBudgetAlertCount = 0;
-            _gcSpikeAlertCount = 0;
-            _alertHistory.Clear();
-            for (var i = 0; i < _scopeCount; i++)
-            {
-                _scopeSlots[i].CurrentFrameTicks = 0;
-                _scopeSlots[i].LastMs = 0.0;
-                _scopeSlots[i].TotalMs = 0.0;
-                _scopeSlots[i].MaxMs = 0.0;
-                _scopeSlots[i].SampleCount = 0;
-            }
+            ResetCountersLocked();
+            ResetScopesLocked();
+        }
+    }
+
+    private void ResetCountersLocked()
+    {
+        Array.Clear(_frameMsRing);
+        _ringHead = 0;
+        _ringCount = 0;
+        _ringSumMs = 0.0;
+        _lastFrameMs = 0.0;
+        _totalFrames = 0;
+        _totalAlerts = 0;
+        _elapsedSeconds = 0.0;
+        _sustainedBadSeconds = 0.0;
+        _lastSpikeAlertAt = double.NegativeInfinity;
+        _lastSustainedAlertAt = double.NegativeInfinity;
+        _lastScopeAlertAt = double.NegativeInfinity;
+        _lastGcAlertAt = double.NegativeInfinity;
+        _startupWarmupFramesConsumed = 0;
+        _gcBaselineInitialized = false;
+        _allocBaselineInitialized = false;
+        _gc0Delta = 0;
+        _gc1Delta = 0;
+        _gc2Delta = 0;
+        _allocatedBytesLastFrame = 0;
+        _totalGc0 = 0;
+        _totalGc1 = 0;
+        _totalGc2 = 0;
+        _peakAllocatedBytesPerFrame = 0;
+        _totalAllocatedBytes = 0;
+        _frameSpikeAlertCount = 0;
+        _severeFrameSpikeAlertCount = 0;
+        _sustainedDegradationAlertCount = 0;
+        _scopeBudgetAlertCount = 0;
+        _gcSpikeAlertCount = 0;
+        _alertHistory.Clear();
+    }
+
+    private void ResetScopesLocked()
+    {
+        for (var i = 0; i < _scopeCount; i++)
+        {
+            _scopeSlots[i].CurrentFrameTicks = 0;
+            _scopeSlots[i].CurrentFrameExclusiveTicks = 0;
+            _scopeSlots[i].LastMs = 0.0;
+            _scopeSlots[i].TotalMs = 0.0;
+            _scopeSlots[i].MaxMs = 0.0;
+            _scopeSlots[i].ExclusiveLastMs = 0.0;
+            _scopeSlots[i].ExclusiveTotalMs = 0.0;
+            _scopeSlots[i].ExclusiveMaxMs = 0.0;
+            _scopeSlots[i].SampleCount = 0;
         }
     }
 
@@ -585,6 +698,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         for (var i = 0; i < _scopeCount; i++)
         {
             _scopeSlots[i].CurrentFrameTicks = 0;
+            _scopeSlots[i].CurrentFrameExclusiveTicks = 0;
         }
     }
 
@@ -595,19 +709,30 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         for (var i = 0; i < _scopeCount; i++)
         {
             var ticks = _scopeSlots[i].CurrentFrameTicks;
+            var exclusiveTicks = _scopeSlots[i].CurrentFrameExclusiveTicks;
             _scopeSlots[i].CurrentFrameTicks = 0;
+            _scopeSlots[i].CurrentFrameExclusiveTicks = 0;
             if (ticks <= 0)
             {
                 _scopeSlots[i].LastMs = 0.0;
+                _scopeSlots[i].ExclusiveLastMs = 0.0;
                 continue;
             }
 
             var ms = ticks * TicksToMs;
+            var exclusiveMs = exclusiveTicks * TicksToMs;
             _scopeSlots[i].LastMs = ms;
             _scopeSlots[i].TotalMs += ms;
             if (ms > _scopeSlots[i].MaxMs)
             {
                 _scopeSlots[i].MaxMs = ms;
+            }
+
+            _scopeSlots[i].ExclusiveLastMs = exclusiveMs;
+            _scopeSlots[i].ExclusiveTotalMs += exclusiveMs;
+            if (exclusiveMs > _scopeSlots[i].ExclusiveMaxMs)
+            {
+                _scopeSlots[i].ExclusiveMaxMs = exclusiveMs;
             }
 
             _scopeSlots[i].SampleCount++;
@@ -623,7 +748,8 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
 
     private void UpdateGcMetricsLocked()
     {
-        if (!_options.GcTrackingEnabled)
+        var trackAlloc = _options.GcTrackingEnabled;
+        if (!trackAlloc && !_options.AlwaysTrackGcDeltas)
         {
             return;
         }
@@ -631,37 +757,56 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
         var g0 = GC.CollectionCount(0);
         var g1 = GC.CollectionCount(1);
         var g2 = GC.CollectionCount(2);
-        var alloc = GC.GetTotalAllocatedBytes(precise: false);
         if (!_gcBaselineInitialized)
         {
             _lastGc0 = g0;
             _lastGc1 = g1;
             _lastGc2 = g2;
-            _lastAllocatedBytes = alloc;
             _gc0Delta = 0;
             _gc1Delta = 0;
             _gc2Delta = 0;
-            _allocatedBytesLastFrame = 0;
             _gcBaselineInitialized = true;
+            UpdateAllocationMetricsLocked(trackAlloc, forceResetBaseline: true);
             return;
         }
 
         _gc0Delta = Math.Max(0, g0 - _lastGc0);
         _gc1Delta = Math.Max(0, g1 - _lastGc1);
         _gc2Delta = Math.Max(0, g2 - _lastGc2);
-        _allocatedBytesLastFrame = Math.Max(0L, alloc - _lastAllocatedBytes);
         _totalGc0 += _gc0Delta;
         _totalGc1 += _gc1Delta;
         _totalGc2 += _gc2Delta;
+        _lastGc0 = g0;
+        _lastGc1 = g1;
+        _lastGc2 = g2;
+        UpdateAllocationMetricsLocked(trackAlloc, forceResetBaseline: false);
+    }
+
+    private void UpdateAllocationMetricsLocked(bool trackAlloc, bool forceResetBaseline)
+    {
+        if (!trackAlloc)
+        {
+            _allocBaselineInitialized = false;
+            _allocatedBytesLastFrame = 0;
+            return;
+        }
+
+        var alloc = GC.GetTotalAllocatedBytes(precise: false);
+        if (forceResetBaseline || !_allocBaselineInitialized)
+        {
+            _lastAllocatedBytes = alloc;
+            _allocBaselineInitialized = true;
+            _allocatedBytesLastFrame = 0;
+            return;
+        }
+
+        _allocatedBytesLastFrame = Math.Max(0L, alloc - _lastAllocatedBytes);
         _totalAllocatedBytes += _allocatedBytesLastFrame;
         if (_allocatedBytesLastFrame > _peakAllocatedBytesPerFrame)
         {
             _peakAllocatedBytesPerFrame = _allocatedBytesLastFrame;
         }
 
-        _lastGc0 = g0;
-        _lastGc1 = g1;
-        _lastGc2 = g2;
         _lastAllocatedBytes = alloc;
     }
 
@@ -803,7 +948,12 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
                 slot.LastMs,
                 slot.TotalMs / slot.SampleCount,
                 slot.MaxMs,
-                slot.SampleCount));
+                slot.SampleCount)
+            {
+                ExclusiveLastMs = slot.ExclusiveLastMs,
+                ExclusiveAverageMs = slot.ExclusiveTotalMs / slot.SampleCount,
+                ExclusiveMaxMs = slot.ExclusiveMaxMs,
+            });
         }
 
         list.Sort(static (a, b) => b.AverageMs.CompareTo(a.AverageMs));
