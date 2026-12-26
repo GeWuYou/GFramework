@@ -12,7 +12,7 @@ namespace GFramework.Cqrs.Tests.Cqrs;
 ///     <see cref="CqrsRuntimeModule" /> 的无反射 AOT 友好重载。
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class CqrsAotTypedDispatchTests
 {
     /// <summary>

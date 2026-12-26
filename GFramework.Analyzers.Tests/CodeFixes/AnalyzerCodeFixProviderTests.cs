@@ -328,6 +328,48 @@ public sealed class AnalyzerCodeFixProviderTests
     }
 
     /// <summary>
+    ///     Verifies <see cref="DiscardedLifecycleHandleCodeFixProvider" /> preserves leading preprocessor directives
+    ///     and comments when wrapping an embedded statement in a block.
+    /// </summary>
+    [Test]
+    public async Task DiscardedLifecycleHandleCodeFix_PreservesLeadingDirectivesWhenWrappingEmbeddedStatement()
+    {
+        const string source = """
+            using System;
+            using GFramework.Core.Abstractions.Events;
+
+            namespace Sample.Client;
+
+            public sealed class DirectiveHooks
+            {
+                public void Wire(IEventBus bus, bool enabled)
+                {
+                    if (enabled)
+            #if true
+                        // Keep directive and comment intact.
+                        bus.Subscribe<int>(_ => { });
+            #endif
+                }
+            }
+            """;
+
+        var captured = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<SubscriptionAndPauseAnalyzer, DiscardedLifecycleHandleCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/DirectiveHooks.cs", source)],
+                "game/DirectiveHooks.cs",
+                actionIndex: 1)
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(captured, Does.Contain("#if true"));
+            Assert.That(captured, Does.Contain("// Keep directive and comment intact."));
+            Assert.That(captured, Does.Contain("#endif"));
+            Assert.That(captured, Does.Contain("var handle = bus.Subscribe<int>(_ => { });"));
+        });
+    }
+
+    /// <summary>
     ///     Verifies <see cref="DiscardedLifecycleHandleCodeFixProvider" /> avoids names occupied in enclosing outer blocks,
     ///     same-block locals, lambda parameters, and pattern designations so the captured local never causes CS0136.
     /// </summary>

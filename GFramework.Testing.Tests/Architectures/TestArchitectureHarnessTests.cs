@@ -15,10 +15,10 @@ using NUnit.Framework;
 namespace GFramework.Testing.Tests.Architectures;
 
 /// <summary>
-///     Unit tests verifying <see cref="TestArchitectureHarness" /> lifecycle, registration, lookup, and disposal behavior.
+///     Integration tests verifying <see cref="TestArchitectureHarness" /> lifecycle, registration, lookup, and disposal behavior.
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class TestArchitectureHarnessTests
 {
     /// <summary>

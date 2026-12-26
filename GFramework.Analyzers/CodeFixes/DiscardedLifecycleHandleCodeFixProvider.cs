@@ -160,6 +160,7 @@ public sealed class DiscardedLifecycleHandleCodeFixProvider : CodeFixProvider
         }
 
         return SyntaxFactory.Block(SyntaxFactory.SingletonList<StatementSyntax>(localStatement))
+            .WithLeadingTrivia(leadingTrivia)
             .WithTrailingTrivia(trailingTrivia)
             .WithAdditionalAnnotations(Formatter.Annotation);
     }
