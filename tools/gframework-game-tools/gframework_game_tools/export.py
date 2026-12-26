@@ -166,9 +166,9 @@ def verify_export_layout(artifact: Path, *, required_siblings: tuple[str, ...] =
         candidate = (parent / rel).resolve()
         if not candidate.is_relative_to(parent):
             raise ToolError(f"Required sibling path escapes export directory: {rel!r}")
-        if not candidate.exists():
-            raise ToolError(f"Required exported sibling is missing: {rel}")
-        if candidate.is_file() and candidate.stat().st_size == 0:
+        if not candidate.is_file():
+            raise ToolError(f"Required exported sibling is missing or not a file: {rel}")
+        if candidate.stat().st_size == 0:
             raise ToolError(f"Required exported sibling is empty: {rel}")
 
 

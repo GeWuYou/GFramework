@@ -11,12 +11,13 @@ from pathlib import Path
 import re
 import sys
 
-from .localization import load_manifest
+from .localization import LocalizationConfigError, load_manifest
 from .localization_ref_check import DEFAULT_SKIP_DIR_SEGMENTS, strip_cs_comments
 from .po_codec import LocalizationDiagnostic, parse_po_file
+from .toolchain import ToolError
 
-UI_TEXT_ASSIGN_RE = re.compile(
-    r"\.(?P<prop>Text|TooltipText|Title|PlaceholderText|DialogText)\s*=\s*\"(?P<val>(?:[^\"\\\r\n]|\\.)+)\""
+UI_TEXT_ASSIGN_HEAD_RE = re.compile(
+    r"(?:(?:\.)|(?:[{,]\s*))(?P<prop>Text|TooltipText|Title|PlaceholderText|DialogText)\s*=\s*(?!=)"
 )
 HAN_RE = re.compile(r"[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]")
 ALPHA_WORD_RE = re.compile(r"[A-Za-z]{2,}")
@@ -50,6 +51,101 @@ def _line_of(text: str, offset: int) -> int:
     return text.count("\n", 0, offset) + 1
 
 
+def _parse_cs_string_literal(text: str, pos: int) -> tuple[str, int] | None:
+    """Parse a C# regular, verbatim, or interpolated string literal starting at ``pos``.
+
+    For interpolated strings, ``{...}`` expression holes are replaced by a space so only static
+    display text is returned for hygiene inspection.
+    """
+    n = len(text)
+    if pos >= n:
+        return None
+    verbatim = False
+    interpolated = False
+    if text.startswith('$@"', pos) or text.startswith('@$"', pos):
+        verbatim = True
+        interpolated = True
+        i = pos + 3
+    elif text.startswith('@"', pos):
+        verbatim = True
+        i = pos + 2
+    elif text.startswith('$"', pos):
+        interpolated = True
+        i = pos + 2
+    elif text[pos] == '"':
+        i = pos + 1
+    else:
+        return None
+
+    buf: list[str] = []
+    while i < n:
+        ch = text[i]
+        if interpolated and ch == "{":
+            if i + 1 < n and text[i + 1] == "{":
+                buf.append("{")
+                i += 2
+                continue
+            depth = 1
+            i += 1
+            while i < n and depth > 0:
+                hc = text[i]
+                if hc == '"':
+                    i += 1
+                    while i < n:
+                        if text[i] == "\\" and i + 1 < n:
+                            i += 2
+                            continue
+                        if text[i] == '"':
+                            i += 1
+                            break
+                        i += 1
+                    continue
+                if hc == "'":
+                    i += 1
+                    while i < n and text[i] != "\n":
+                        if text[i] == "\\" and i + 1 < n:
+                            i += 2
+                            continue
+                        if text[i] == "'":
+                            i += 1
+                            break
+                        i += 1
+                    continue
+                if hc == "{":
+                    depth += 1
+                elif hc == "}":
+                    depth -= 1
+                i += 1
+            buf.append(" ")
+            continue
+        if interpolated and ch == "}" and i + 1 < n and text[i + 1] == "}":
+            buf.append("}")
+            i += 2
+            continue
+        if verbatim:
+            if ch == '"':
+                if i + 1 < n and text[i + 1] == '"':
+                    buf.append('"')
+                    i += 2
+                    continue
+                return "".join(buf), i + 1
+            buf.append(ch)
+            i += 1
+        else:
+            if ch == "\\" and i + 1 < n:
+                buf.append(ch)
+                buf.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                return "".join(buf), i + 1
+            if ch in ("\r", "\n"):
+                return None
+            buf.append(ch)
+            i += 1
+    return None
+
+
 def _check_cs_ui_literals(
     root: Path,
     cfg: LocalizationHygieneConfig,
@@ -69,11 +165,14 @@ def _check_cs_ui_literals(
             raw_lines = raw.splitlines()
             clean = strip_cs_comments(raw)
             rel = cs_path.relative_to(root).as_posix()
-            for match in UI_TEXT_ASSIGN_RE.finditer(clean):
-                line = _line_of(clean, match.start())
+            for match in UI_TEXT_ASSIGN_HEAD_RE.finditer(clean):
+                parsed = _parse_cs_string_literal(clean, match.end())
+                if parsed is None:
+                    continue
+                val, _ = parsed
+                line = _line_of(clean, match.start("prop"))
                 if 1 <= line <= len(raw_lines) and IGNORE_MARKER in raw_lines[line - 1]:
                     continue
-                val = match.group("val")
                 if _is_ignored_literal(val, cfg.allow_key_prefixes):
                     continue
                 has_han = bool(HAN_RE.search(val))
@@ -85,7 +184,7 @@ def _check_cs_ui_literals(
                     line,
                     1,
                     "L10N201",
-                    f"Hardcoded UI display text assigned to .{prop} = \"{val}\"; use a localization key instead.",
+                    f"Hardcoded UI display text assigned to {prop} = \"{val.strip()}\"; use a localization key instead.",
                 ))
     return scanned
 
@@ -95,7 +194,7 @@ def _check_po_hygiene(
     manifest_path: Path | None,
     diags: list[LocalizationDiagnostic],
 ) -> int:
-    if manifest_path is None or not manifest_path.is_file():
+    if manifest_path is None:
         return 0
     manifest = load_manifest(manifest_path)
     by_locale: dict[str, dict[str, tuple[str, int, str]]] = {}
@@ -170,7 +269,14 @@ def cli_main(argv: list[str] | None = None) -> int:
         source_dirs=tuple(args.source_dirs) if args.source_dirs else ("game",),
         check_ascii_words=not args.han_only,
     )
-    diags, stats = check_localization_hygiene(root, manifest_path, cfg)
+    try:
+        diags, stats = check_localization_hygiene(root, manifest_path, cfg)
+    except (FileNotFoundError, LocalizationConfigError, OSError, ValueError, ToolError) as exc:
+        if args.json:
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"LocalizationHygiene error: {exc}", file=sys.stderr)
+        return 1
     if args.json:
         payload = {
             "verdict": "pass" if not diags else "fail",

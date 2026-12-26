@@ -21,9 +21,11 @@ public sealed class GodotInlineThemeOverrideAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> OverrideMethods = ImmutableHashSet.Create(
         StringComparer.Ordinal,
         "AddThemeColorOverride",
+        "AddThemeConstantOverride",
+        "AddThemeFontOverride",
         "AddThemeFontSizeOverride",
-        "AddThemeStyleboxOverride",
-        "AddThemeConstantOverride");
+        "AddThemeIconOverride",
+        "AddThemeStyleboxOverride");
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics

@@ -12,10 +12,10 @@ import re
 import sys
 
 THEME_OVERRIDE_RE = re.compile(
-    r"^(?P<key>theme_override_(?:colors|font_sizes|styles)/[A-Za-z0-9_]+)\s*=\s*(?P<val>.+)$"
+    r"^(?P<key>theme_override_(?:colors|constants|fonts|font_sizes|icons|styles)/[A-Za-z0-9_]+)\s*=\s*(?P<val>.+)$"
 )
-VARIATION_ASSIGN_RE = re.compile(r'^theme_type_variation\s*=\s*"(?P<name>[^"]+)"\s*$')
-TRES_VARIATION_DECL_RE = re.compile(r"^(?P<name>[A-Za-z0-9_]+)/base_type\s*=\s*\"[^\"]+\"\s*$")
+VARIATION_ASSIGN_RE = re.compile(r'^theme_type_variation\s*=\s*&?"(?P<name>[^"]+)"\s*$')
+TRES_VARIATION_DECL_RE = re.compile(r'^(?P<name>[A-Za-z0-9_]+)/base_type\s*=\s*&?"[^"]+"\s*$')
 TRES_FONT_SIZE_RE = re.compile(r"^(?:[A-Za-z0-9_]+/)?(?:font_sizes/[A-Za-z0-9_]+|default_font_size)\s*=\s*(?P<size>\d+)\s*$")
 TSCN_FONT_SIZE_RE = re.compile(r"^theme_override_font_sizes/[A-Za-z0-9_]+\s*=\s*(?P<size>\d+)\s*$")
 
@@ -51,7 +51,7 @@ def _parse_theme_files(
     for rel in cfg.theme_files:
         path = root / rel
         if not path.is_file():
-            continue
+            raise FileNotFoundError(f"Configured theme file does not exist: {rel}")
         scanned += 1
         for line_no, raw in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
             stripped = raw.strip()
@@ -153,7 +153,14 @@ def cli_main(argv: list[str] | None = None) -> int:
         max_inline_overrides_per_scene=args.max_inline_overrides,
         min_font_size_px=args.min_font_size,
     )
-    diags, stats = check_ui_theme_gate(args.root.resolve(), cfg)
+    try:
+        diags, stats = check_ui_theme_gate(args.root.resolve(), cfg)
+    except (FileNotFoundError, OSError) as exc:
+        if args.json:
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"UiThemeGate error: {exc}", file=sys.stderr)
+        return 1
     if args.json:
         payload = {
             "verdict": "pass" if not diags else "fail",

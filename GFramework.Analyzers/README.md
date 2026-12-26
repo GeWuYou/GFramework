@@ -26,7 +26,7 @@
 | `GF_Godot_003` | `GFramework.Godot` | `Disabled`（可选启用） | 拦截 `Godot.Control.AddTheme*Override` 内联主题覆写，引导改用共享 `Theme` / `theme_type_variation` |
 | `GF_Godot_004` | `GFramework.Godot` | `Disabled`（可选启用） | 拦截 `Godot.Node._Process` / `_PhysicsProcess` 热路径中的集合、数组与 LINQ 堆分配 |
 | `GF_Reflect_001` | `GFramework.Reflection` | `Warning` | 在启用 `gframework_reflection.forbid_reflection = true` 的文件中禁止运行时反射、`dynamic`、表达式树编译与反射式 `System.Text.Json` |
-| `GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选启用） | 在纯逻辑/帧同步层拦截 `System.Random`、`DateTime.Now`/`UtcNow`、`DateTimeOffset.Now`/`UtcNow`、`Guid.NewGuid`、`Environment.TickCount`/`TickCount64` 与 `Stopwatch.GetTimestamp` |
+| `GF_Det_001` | `GFramework.Determinism` | `Disabled`（可选启用） | 拦截启用范围内的 `System.Random`、`DateTime.Now`/`UtcNow`、`DateTimeOffset.Now`/`UtcNow`、`Guid.NewGuid`、`Environment.TickCount`/`TickCount64` 与 `Stopwatch.GetTimestamp`（需通过 `.editorconfig` 路径段限定模拟层范围） |
 | `GF_Config_001` | `GFramework.Configuration` | `Warning` | `.editorconfig` 中的 `gframework_size.*`、`gframework_arch.*`、`gframework_godot.*` 或 `gframework_reflection.*` 取值非法 |
 
 `GF_Size_001` 检查单个文件，`GF_Size_002` 检查同一类型的全部手写声明。要在构建中阻止超限，请分别将两项设为 `error`。只配置 `max_file_lines` 时，聚合行数沿用这个值。升级后原来通过的多文件类型可能收到新诊断。显式设置任一分部选项后按该组设置执行，例如仅设 `max_partial_files = 1` 可以限制每个类型只有一份手写源文件，仍允许生成器添加代码。显式的 `0` 或 `none` 关闭对应限制。

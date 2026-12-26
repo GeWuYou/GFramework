@@ -18,6 +18,78 @@ namespace GFramework.Analyzers.Godot;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 {
+    private static readonly ImmutableHashSet<string> AlwaysAllocatingEnumerableMethods = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "Aggregate",
+        "AggregateBy",
+        "All",
+        "Append",
+        "Average",
+        "Cast",
+        "Chunk",
+        "Concat",
+        "CountBy",
+        "DefaultIfEmpty",
+        "Distinct",
+        "DistinctBy",
+        "Except",
+        "ExceptBy",
+        "GroupBy",
+        "GroupJoin",
+        "Index",
+        "Intersect",
+        "IntersectBy",
+        "Join",
+        "LeftJoin",
+        "Max",
+        "MaxBy",
+        "Min",
+        "MinBy",
+        "OfType",
+        "Order",
+        "OrderBy",
+        "OrderByDescending",
+        "OrderDescending",
+        "Prepend",
+        "Range",
+        "Repeat",
+        "Reverse",
+        "RightJoin",
+        "Select",
+        "SelectMany",
+        "SequenceEqual",
+        "Shuffle",
+        "Skip",
+        "SkipLast",
+        "SkipWhile",
+        "Sum",
+        "Take",
+        "TakeLast",
+        "TakeWhile",
+        "ThenBy",
+        "ThenByDescending",
+        "ToArray",
+        "ToDictionary",
+        "ToHashSet",
+        "ToList",
+        "ToLookup",
+        "Union",
+        "UnionBy",
+        "Where",
+        "Zip");
+
+    private static readonly ImmutableHashSet<string> PredicateAllocatingEnumerableMethods = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "Any",
+        "Count",
+        "First",
+        "FirstOrDefault",
+        "Last",
+        "LastOrDefault",
+        "LongCount",
+        "Single",
+        "SingleOrDefault");
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics
     {
@@ -50,14 +122,16 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         var dictSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.Dictionary`2");
         var setSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.HashSet`1");
         var enumerableSymbol = compilation.GetTypeByMetadataName("System.Linq.Enumerable");
+        var spanSymbol = compilation.GetTypeByMetadataName("System.Span`1");
+        var readOnlySpanSymbol = compilation.GetTypeByMetadataName("System.ReadOnlySpan`1");
+        var genericEnumerableSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IEnumerable`1");
+        var readOnlyCollectionSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyCollection`1");
+        var readOnlyListSymbol = compilation.GetTypeByMetadataName("System.Collections.Generic.IReadOnlyList`1");
 
         startContext.RegisterOperationBlockStartAction(blockContext =>
         {
             if (blockContext.OwningSymbol is not IMethodSymbol method
-                || !method.IsOverride
-                || (!string.Equals(method.Name, "_Process", StringComparison.Ordinal)
-                    && !string.Equals(method.Name, "_PhysicsProcess", StringComparison.Ordinal))
-                || !DerivesFrom(method.ContainingType, nodeSymbol))
+                || !OverridesGodotProcessCallback(method, nodeSymbol))
             {
                 return;
             }
@@ -69,6 +143,16 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             blockContext.RegisterOperationAction(
                 ctx => AnalyzeArrayCreation(ctx, methodName),
                 OperationKind.ArrayCreation);
+            blockContext.RegisterOperationAction(
+                ctx => AnalyzeCollectionExpression(
+                    ctx,
+                    methodName,
+                    spanSymbol,
+                    readOnlySpanSymbol,
+                    genericEnumerableSymbol,
+                    readOnlyCollectionSymbol,
+                    readOnlyListSymbol),
+                OperationKind.CollectionExpression);
             if (enumerableSymbol is not null)
             {
                 blockContext.RegisterOperationAction(
@@ -85,7 +169,9 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol? dictSymbol,
         INamedTypeSymbol? setSymbol)
     {
-        if (context.Operation is not IObjectCreationOperation creation || creation.IsImplicit)
+        if (context.Operation is not IObjectCreationOperation creation
+            || creation.IsImplicit
+            || IsInsideNestedFunction(creation))
         {
             return;
         }
@@ -108,13 +194,72 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeArrayCreation(OperationAnalysisContext context, string methodName)
     {
-        if (context.Operation is not IArrayCreationOperation arrayCreation || arrayCreation.IsImplicit)
+        if (context.Operation is not IArrayCreationOperation arrayCreation
+            || IsInsideNestedFunction(arrayCreation))
         {
             return;
         }
 
+        if (arrayCreation.IsImplicit)
+        {
+            if (arrayCreation.Initializer is null
+                || arrayCreation.Initializer.IsImplicit
+                || arrayCreation.Initializer.ElementValues.Length == 0)
+            {
+                return;
+            }
+        }
+
         var typeName = arrayCreation.Type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "array";
         ReportIfNotGenerated(context, arrayCreation.Syntax, typeName, methodName);
+    }
+
+    private static void AnalyzeCollectionExpression(
+        OperationAnalysisContext context,
+        string methodName,
+        INamedTypeSymbol? spanSymbol,
+        INamedTypeSymbol? readOnlySpanSymbol,
+        INamedTypeSymbol? genericEnumerableSymbol,
+        INamedTypeSymbol? readOnlyCollectionSymbol,
+        INamedTypeSymbol? readOnlyListSymbol)
+    {
+        if (context.Operation is not ICollectionExpressionOperation collectionExpr
+            || collectionExpr.IsImplicit
+            || IsInsideNestedFunction(collectionExpr))
+        {
+            return;
+        }
+
+        var targetType = collectionExpr.Type;
+        if (targetType is null)
+        {
+            return;
+        }
+
+        if (targetType is INamedTypeSymbol namedTarget)
+        {
+            var original = namedTarget.OriginalDefinition;
+            if (SymbolEqualityComparer.Default.Equals(original, spanSymbol)
+                || SymbolEqualityComparer.Default.Equals(original, readOnlySpanSymbol))
+            {
+                return;
+            }
+
+            if (collectionExpr.Elements.Length == 0
+                && (SymbolEqualityComparer.Default.Equals(original, genericEnumerableSymbol)
+                    || SymbolEqualityComparer.Default.Equals(original, readOnlyCollectionSymbol)
+                    || SymbolEqualityComparer.Default.Equals(original, readOnlyListSymbol)))
+            {
+                return;
+            }
+        }
+        else if (collectionExpr.Elements.Length == 0 && targetType is IArrayTypeSymbol)
+        {
+            return;
+        }
+
+        var typeName = targetType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat);
+        ReportIfNotGenerated(context, collectionExpr.Syntax, typeName, methodName);
     }
 
     private static void AnalyzeLinqInvocation(
@@ -122,17 +267,69 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
         string methodName,
         INamedTypeSymbol enumerableSymbol)
     {
-        if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
+        if (context.Operation is not IInvocationOperation invocation
+            || IsInsideNestedFunction(invocation))
         {
             return;
         }
 
-        if (!SymbolEqualityComparer.Default.Equals(invocation.TargetMethod.ContainingType, enumerableSymbol))
+        var target = invocation.TargetMethod;
+        if (!SymbolEqualityComparer.Default.Equals(target.ContainingType, enumerableSymbol))
         {
             return;
         }
 
-        ReportIfNotGenerated(context, invocation.Syntax, "Enumerable." + invocation.TargetMethod.Name, methodName);
+        if (!IsAllocatingEnumerableMethod(target))
+        {
+            return;
+        }
+
+        ReportIfNotGenerated(context, invocation.Syntax, "Enumerable." + target.Name, methodName);
+    }
+
+    private static bool IsAllocatingEnumerableMethod(IMethodSymbol target)
+    {
+        if (AlwaysAllocatingEnumerableMethods.Contains(target.Name))
+        {
+            return true;
+        }
+
+        return PredicateAllocatingEnumerableMethods.Contains(target.Name) && target.Parameters.Length > 1;
+    }
+
+    private static bool OverridesGodotProcessCallback(IMethodSymbol method, INamedTypeSymbol nodeSymbol)
+    {
+        if (!method.IsOverride)
+        {
+            return false;
+        }
+
+        for (var current = method.OverriddenMethod; current is not null; current = current.OverriddenMethod)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current.ContainingType, nodeSymbol)
+                && current.Parameters.Length == 1
+                && current.Parameters[0].Type.SpecialType == SpecialType.System_Double
+                && (string.Equals(current.Name, "_Process", StringComparison.Ordinal)
+                    || string.Equals(current.Name, "_PhysicsProcess", StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideNestedFunction(IOperation operation)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is IAnonymousFunctionOperation or ILocalFunctionOperation)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void ReportIfNotGenerated(OperationAnalysisContext context, SyntaxNode syntax, string allocationName, string methodName)
@@ -149,18 +346,5 @@ public sealed class GodotProcessAllocationAnalyzer : DiagnosticAnalyzer
             syntax.GetLocation(),
             allocationName,
             methodName));
-    }
-
-    private static bool DerivesFrom(INamedTypeSymbol? type, INamedTypeSymbol baseType)
-    {
-        for (var current = type; current is not null; current = current.BaseType)
-        {
-            if (SymbolEqualityComparer.Default.Equals(current, baseType))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -28,9 +28,11 @@ public sealed class GodotOptInAnalyzersTests
             public class Control : Node
             {
                 public void AddThemeColorOverride(string name, object color) { }
-                public void AddThemeFontSizeOverride(string name, int size) { }
-                public void AddThemeStyleboxOverride(string name, object style) { }
                 public void AddThemeConstantOverride(string name, int constant) { }
+                public void AddThemeFontOverride(string name, object font) { }
+                public void AddThemeFontSizeOverride(string name, int size) { }
+                public void AddThemeIconOverride(string name, object icon) { }
+                public void AddThemeStyleboxOverride(string name, object style) { }
                 public string ThemeTypeVariation { get; set; } = string.Empty;
             }
 
@@ -52,7 +54,11 @@ public sealed class GodotOptInAnalyzersTests
                     public void Style(Button button)
                     {
                         button.AddThemeColorOverride("font_color", new object());
+                        button.AddThemeConstantOverride("separation", 4);
+                        button.AddThemeFontOverride("font", new object());
                         button.AddThemeFontSizeOverride("font_size", 16);
+                        button.AddThemeIconOverride("icon", new object());
+                        button.AddThemeStyleboxOverride("normal", new object());
                         button.ThemeTypeVariation = "PrimaryButton";
                     }
                 }
@@ -76,7 +82,7 @@ public sealed class GodotOptInAnalyzersTests
         Assert.Multiple(() =>
         {
             Assert.That(defaultDiags, Is.Empty);
-            Assert.That(enabledDiags, Has.Length.EqualTo(2));
+            Assert.That(enabledDiags, Has.Length.EqualTo(6));
             Assert.That(enabledDiags.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.InlineThemeOverride));
         });
     }
@@ -134,6 +140,76 @@ public sealed class GodotOptInAnalyzersTests
         {
             Assert.That(defaultDiags, Is.Empty);
             Assert.That(enabledDiags, Has.Length.EqualTo(3));
+            Assert.That(enabledDiags.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.ProcessHotPathAllocation));
+        });
+    }
+
+    private const string MultiLevelProcessSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Linq;
+        using Godot;
+
+        namespace SampleGame
+        {
+            public class BaseActor : Node
+            {
+                public virtual void _Process(int customCount) { }
+            }
+
+            public sealed class MultiLevelEnemy : BaseActor
+            {
+                private readonly List<int> _reusable = new();
+                private Func<List<int>>? _factory;
+
+                public override void _Process(double delta)
+                {
+                    int[] initArr = { 1, 2 };
+                    int[] colArr = [1, 2];
+                    var query = from x in _reusable where x > 0 select x + 1;
+
+                    // Non-allocating paths must NOT trigger GF_Godot_004:
+                    var emptySeq = Enumerable.Empty<int>();
+                    var asEnum = _reusable.AsEnumerable();
+                    ReadOnlySpan<int> span = [1, 2];
+                    int[] emptyArr = [];
+                    _factory ??= static () => new List<int>();
+
+                    if (initArr.Length + colArr.Length + span.Length + emptyArr.Length < 0
+                        && query is not null && emptySeq is not null && asEnum is not null)
+                    {
+                        _reusable.Clear();
+                    }
+                }
+
+                public override void _Process(int customCount)
+                {
+                    var okList = new List<int>();
+                    _reusable.AddRange(okList);
+                }
+            }
+        }
+        """;
+
+    /// <summary>Verifies GF_Godot_004 catches array initializers, collection expressions, and query syntax while skipping allocation-free and nested-lambda paths.</summary>
+    [Test]
+    public async Task ProcessAllocationAnalyzer_HandlesInitializersCollectionExpressionsQuerySyntaxAndNonAllocatingPaths()
+    {
+        const string editorConfig = """
+            root = true
+
+            [*.cs]
+            dotnet_diagnostic.GF_Godot_004.severity = warning
+            """;
+
+        var enabledDiags = await AnalyzerTestRunner.AnalyzeAsync<GodotProcessAllocationAnalyzer>(
+            [("GodotStubs.cs", GodotStubs), ("MultiLevelEnemy.cs", MultiLevelProcessSource)],
+            editorConfig);
+
+        Assert.Multiple(() =>
+        {
+            // initArr (1) + colArr (1) + query Where (1) + query Select (1) = 4
+            Assert.That(enabledDiags, Has.Length.EqualTo(4));
             Assert.That(enabledDiags.Select(static d => d.Id), Has.All.EqualTo(AnalyzerDiagnosticIds.ProcessHotPathAllocation));
         });
     }

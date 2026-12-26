@@ -48,6 +48,7 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
         startContext.RegisterOperationAction(ctx => AnalyzeObjectCreation(ctx, symbols), OperationKind.ObjectCreation);
         startContext.RegisterOperationAction(ctx => AnalyzePropertyReference(ctx, symbols), OperationKind.PropertyReference);
         startContext.RegisterOperationAction(ctx => AnalyzeInvocation(ctx, symbols), OperationKind.Invocation);
+        startContext.RegisterOperationAction(ctx => AnalyzeMethodReference(ctx, symbols), OperationKind.MethodReference);
     }
 
     private static void AnalyzeObjectCreation(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
@@ -65,7 +66,9 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzePropertyReference(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
     {
-        if (context.Operation is not IPropertyReferenceOperation propRef || propRef.IsImplicit)
+        if (context.Operation is not IPropertyReferenceOperation propRef
+            || propRef.IsImplicit
+            || IsInsideNameOf(propRef))
         {
             return;
         }
@@ -80,27 +83,71 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeInvocation(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
     {
-        if (context.Operation is not IInvocationOperation invocation || invocation.IsImplicit)
+        if (context.Operation is not IInvocationOperation invocation
+            || invocation.IsImplicit
+            || IsInsideNameOf(invocation))
         {
             return;
         }
 
-        var method = invocation.TargetMethod;
+        if (TryGetForbiddenMethodName(invocation.TargetMethod, symbols, out var apiName))
+        {
+            ReportIfNotGenerated(context, invocation.Syntax, apiName);
+        }
+    }
+
+    private static void AnalyzeMethodReference(OperationAnalysisContext context, KnownDeterminismSymbols symbols)
+    {
+        if (context.Operation is not IMethodReferenceOperation methodRef
+            || methodRef.IsImplicit
+            || IsInsideNameOf(methodRef))
+        {
+            return;
+        }
+
+        if (TryGetForbiddenMethodName(methodRef.Method, symbols, out var apiName))
+        {
+            ReportIfNotGenerated(context, methodRef.Syntax, apiName);
+        }
+    }
+
+    private static bool TryGetForbiddenMethodName(
+        IMethodSymbol method,
+        KnownDeterminismSymbols symbols,
+        out string apiName)
+    {
         var containing = method.ContainingType;
         if (symbols.Guid is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.Guid)
             && string.Equals(method.Name, "NewGuid", StringComparison.Ordinal))
         {
-            ReportIfNotGenerated(context, invocation.Syntax, "Guid.NewGuid");
-            return;
+            apiName = "Guid.NewGuid";
+            return true;
         }
 
         if (symbols.Stopwatch is not null
             && SymbolEqualityComparer.Default.Equals(containing, symbols.Stopwatch)
             && string.Equals(method.Name, "GetTimestamp", StringComparison.Ordinal))
         {
-            ReportIfNotGenerated(context, invocation.Syntax, "Stopwatch.GetTimestamp");
+            apiName = "Stopwatch.GetTimestamp";
+            return true;
         }
+
+        apiName = string.Empty;
+        return false;
+    }
+
+    private static bool IsInsideNameOf(IOperation operation)
+    {
+        for (var current = operation.Parent; current is not null; current = current.Parent)
+        {
+            if (current is INameOfOperation)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsForbiddenProperty(INamedTypeSymbol containing, string name, KnownDeterminismSymbols symbols)
@@ -168,12 +215,35 @@ public sealed class DeterminismAnalyzer : DiagnosticAnalyzer
             Stopwatch = stopwatch;
         }
 
-        public INamedTypeSymbol? Random { get; }
-        public INamedTypeSymbol? DateTime { get; }
-        public INamedTypeSymbol? DateTimeOffset { get; }
-        public INamedTypeSymbol? Guid { get; }
-        public INamedTypeSymbol? Environment { get; }
-        public INamedTypeSymbol? Stopwatch { get; }
+        public INamedTypeSymbol? Random
+        {
+            get;
+        }
+
+        public INamedTypeSymbol? DateTime
+        {
+            get;
+        }
+
+        public INamedTypeSymbol? DateTimeOffset
+        {
+            get;
+        }
+
+        public INamedTypeSymbol? Guid
+        {
+            get;
+        }
+
+        public INamedTypeSymbol? Environment
+        {
+            get;
+        }
+
+        public INamedTypeSymbol? Stopwatch
+        {
+            get;
+        }
 
         public bool HasAny =>
             Random is not null

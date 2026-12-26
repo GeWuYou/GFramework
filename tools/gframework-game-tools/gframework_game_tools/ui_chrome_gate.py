@@ -13,6 +13,8 @@ import sys
 
 from .png_io import read_png
 
+GD_RESOURCE_RE = re.compile(r'^\[gd_resource\b[^\]]*\btype="(?P<type>[^"]+)"')
+ROOT_RESOURCE_RE = re.compile(r"^\[resource\]\s*$")
 SUB_RESOURCE_RE = re.compile(r'^\[sub_resource\s+type="(?P<type>[^"]+)"\s+id="(?P<id>[^"]+)"\]\s*$')
 NODE_HEADER_RE = re.compile(r'^\[node\s+name="(?P<name>[^"]+)"(?:\s+type="(?P<type>[^"]+)")?')
 FLOAT_PROP_RE = re.compile(r"^(?P<key>[a-z0-9_]+)\s*=\s*(?P<val>-?\d+(?:\.\d+)?)\s*$")
@@ -156,6 +158,7 @@ def _flush_stylebox(
 
 
 def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) -> None:
+    root_resource_type: str | None = None
     current_style: tuple[int, str] | None = None
     style_props: dict[str, float] = {}
     current_scroll: tuple[int, str] | None = None
@@ -182,6 +185,13 @@ def _scan_resource_file(rel: str, text: str, diags: list[UiChromeDiagnostic]) ->
         stripped = raw.strip()
         if stripped.startswith("["):
             flush_all()
+            gd_res = GD_RESOURCE_RE.match(stripped)
+            if gd_res:
+                root_resource_type = gd_res.group("type")
+                continue
+            if ROOT_RESOURCE_RE.match(stripped) and root_resource_type in ("StyleBoxFlat", "StyleBoxTexture"):
+                current_style = (line_no, root_resource_type)
+                continue
             sub = SUB_RESOURCE_RE.match(stripped)
             if sub and sub.group("type") in ("StyleBoxFlat", "StyleBoxTexture"):
                 current_style = (line_no, sub.group("type"))
@@ -245,22 +255,35 @@ def cli_main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     root = args.root.resolve()
-    cfg_kwargs: dict[str, object] = {}
-    if args.config is not None:
-        cfg_path = args.config if args.config.is_absolute() else root / args.config
-        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        if "resource_dirs" in raw:
-            cfg_kwargs["resource_dirs"] = tuple(raw["resource_dirs"])
-        if "required_assets" in raw:
-            cfg_kwargs["required_assets"] = tuple(raw["required_assets"])
-        if "alpha_bleed_threshold" in raw:
-            cfg_kwargs["alpha_bleed_threshold"] = int(raw["alpha_bleed_threshold"])
-        if "nine_slice_assets" in raw:
-            cfg_kwargs["nine_slice_assets"] = tuple(NineSliceAssetSpec(**item) for item in raw["nine_slice_assets"])
-    if args.resource_dirs:
-        cfg_kwargs["resource_dirs"] = tuple(args.resource_dirs)
+    allowed_keys = {"resource_dirs", "required_assets", "alpha_bleed_threshold", "nine_slice_assets"}
+    try:
+        cfg_kwargs: dict[str, object] = {}
+        if args.config is not None:
+            cfg_path = args.config if args.config.is_absolute() else root / args.config
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                raise ValueError("UiChromeGateConfig JSON root must be an object.")
+            unknown = set(raw) - allowed_keys
+            if unknown:
+                raise ValueError(f"Unsupported UiChromeGateConfig field(s): {', '.join(sorted(unknown))}.")
+            if "resource_dirs" in raw:
+                cfg_kwargs["resource_dirs"] = tuple(raw["resource_dirs"])
+            if "required_assets" in raw:
+                cfg_kwargs["required_assets"] = tuple(raw["required_assets"])
+            if "alpha_bleed_threshold" in raw:
+                cfg_kwargs["alpha_bleed_threshold"] = int(raw["alpha_bleed_threshold"])
+            if "nine_slice_assets" in raw:
+                cfg_kwargs["nine_slice_assets"] = tuple(NineSliceAssetSpec(**item) for item in raw["nine_slice_assets"])
+        if args.resource_dirs:
+            cfg_kwargs["resource_dirs"] = tuple(args.resource_dirs)
 
-    diags, stats = check_ui_chrome_gate(root, UiChromeGateConfig(**cfg_kwargs))  # type: ignore[arg-type]
+        diags, stats = check_ui_chrome_gate(root, UiChromeGateConfig(**cfg_kwargs))  # type: ignore[arg-type]
+    except (FileNotFoundError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        if args.json:
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"UiChromeGate error: {exc}", file=sys.stderr)
+        return 1
     if args.json:
         payload = {
             "verdict": "pass" if not diags else "fail",

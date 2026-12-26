@@ -10,6 +10,9 @@ import struct
 import zlib
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+MAX_PNG_DIMENSION = 16384
+MAX_PNG_PIXELS = 64 * 1024 * 1024
+MAX_PNG_RAW_BYTES = 256 * 1024 * 1024
 _CHANNELS_BY_COLOR_TYPE = {
     0: 1,  # Grayscale
     2: 3,  # Truecolor (RGB)
@@ -197,8 +200,27 @@ def read_png(source: Path | bytes) -> PngImage:
     if not ihdr_seen or not iend_seen or not idat_parts:
         raise ValueError("PNG image is missing required IHDR, IDAT, or IEND chunks.")
 
-    raw = zlib.decompress(b"".join(idat_parts))
+    if width > MAX_PNG_DIMENSION or height > MAX_PNG_DIMENSION:
+        raise ValueError(
+            f"PNG dimensions {width}x{height} exceed maximum allowed {MAX_PNG_DIMENSION}x{MAX_PNG_DIMENSION}."
+        )
+    if width * height > MAX_PNG_PIXELS:
+        raise ValueError(f"PNG pixel count {width * height} exceeds maximum allowed {MAX_PNG_PIXELS}.")
     bpp = _CHANNELS_BY_COLOR_TYPE[color_type]
+    expected_raw = height * (width * bpp + 1)
+    if expected_raw > MAX_PNG_RAW_BYTES:
+        raise ValueError(f"PNG uncompressed payload size {expected_raw} exceeds maximum allowed {MAX_PNG_RAW_BYTES}.")
+
+    decompressor = zlib.decompressobj()
+    try:
+        raw = decompressor.decompress(b"".join(idat_parts), expected_raw + 1)
+        if len(raw) <= expected_raw:
+            raw += decompressor.flush(expected_raw + 1 - len(raw))
+    except zlib.error as exc:
+        raise ValueError(f"Invalid PNG compressed IDAT payload: {exc}") from exc
+    if len(raw) > expected_raw or decompressor.unconsumed_tail or not decompressor.eof:
+        raise ValueError(f"Decompressed PNG payload exceeds expected length {expected_raw}.")
+
     unfiltered = _unfilter_scanlines(raw, width, height, bpp)
     rgba = _to_rgba8(unfiltered, width, height, color_type, palette, trns)
     return PngImage(width=width, height=height, pixels=rgba)

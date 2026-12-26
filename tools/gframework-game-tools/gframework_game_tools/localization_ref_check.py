@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import sys
 
-from .localization import LocalizationManifest, load_manifest
+from .localization import LocalizationConfigError, LocalizationManifest, load_manifest
 from .po_codec import LocalizationDiagnostic, parse_dotnet_format, parse_po_file
 
 DEFAULT_SKIP_DIR_SEGMENTS: tuple[str, ...] = ("/obj/", "/bin/", "/.godot/", "/Generated/")
@@ -66,11 +66,11 @@ class LocalizationRefCheckConfig:
     non_ui_context_pattern: str = r"(?:BeginScope|BeginPerfScope)\s*\([^)\n]*$|\bId\s*:\s*$"
     enum_hole_suffixes: tuple[str, ...] = DEFAULT_ENUM_HOLE_SUFFIXES
     json_rule_files: tuple[str, ...] = ()
-    json_key_suffixes: tuple[str, ...] = ("key",)
-    check_unused_keys: bool = False
     enum_key_families: tuple[EnumKeyFamily, ...] = ()
     ui_probe_file: str | None = None
     extra_regex_key_checks: tuple[RegexKeyCheck, ...] = field(default_factory=tuple)
+    json_key_suffixes: tuple[str, ...] = ("key",)
+    check_unused_keys: bool = False
 
 
 def _add(diags: list[LocalizationDiagnostic], rel: str, line: int, code: str, msg: str) -> None:
@@ -121,6 +121,11 @@ def strip_cs_comments(text: str) -> str:
             if i < n:
                 out.append("  ")
                 i += 2
+        elif ch == "@" and i + 2 < n and text[i + 1] == "$" and text[i + 2] == '"':
+            out.append('@$"')
+            in_str = True
+            verbatim = True
+            i += 3
         elif ch == "@" and i + 1 < n and text[i + 1] == '"':
             out.append('@"')
             in_str = True
@@ -131,6 +136,20 @@ def strip_cs_comments(text: str) -> str:
             in_str = True
             verbatim = False
             i += 1
+        elif ch == "'":
+            out.append("'")
+            i += 1
+            while i < n and text[i] != "\n":
+                if text[i] == "\\" and i + 1 < n:
+                    out.append(text[i])
+                    out.append(text[i + 1])
+                    i += 2
+                    continue
+                out.append(text[i])
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
         else:
             out.append(ch)
             i += 1
@@ -572,6 +591,84 @@ def check_localization_references(
     return sorted(set(diags)), stats
 
 
+_CONFIG_TUPLE_KEYS = frozenset({
+    "source_dirs",
+    "skip_dir_segments",
+    "call_heads",
+    "plural_call_heads",
+    "enum_hole_suffixes",
+    "json_rule_files",
+    "json_key_suffixes",
+})
+_CONFIG_SCALAR_KEYS = frozenset({"non_ui_context_pattern", "ui_probe_file", "check_unused_keys"})
+_CONFIG_ALLOWED_KEYS = _CONFIG_TUPLE_KEYS | _CONFIG_SCALAR_KEYS | frozenset({
+    "enum_key_families",
+    "extra_regex_key_checks",
+})
+_ENUM_FAMILY_KEYS = frozenset({"prefix", "suffix", "enum_name", "skip_members"})
+_REGEX_CHECK_KEYS = frozenset({"rel_file", "pattern", "key_prefix", "key_suffix", "label"})
+
+
+def _load_ref_check_config(cfg_path: Path) -> dict[str, object]:
+    raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise ValueError("LocalizationRefCheckConfig JSON root must be an object.")
+    unknown = set(raw) - _CONFIG_ALLOWED_KEYS
+    if unknown:
+        raise ValueError(f"Unsupported LocalizationRefCheckConfig field(s): {', '.join(sorted(unknown))}.")
+    cfg_kwargs: dict[str, object] = {}
+    for key in _CONFIG_TUPLE_KEYS:
+        if key in raw:
+            val = raw[key]
+            if not isinstance(val, list):
+                raise ValueError(f"Config field '{key}' must be a JSON array.")
+            cfg_kwargs[key] = tuple(val)
+    for key in _CONFIG_SCALAR_KEYS:
+        if key in raw:
+            cfg_kwargs[key] = raw[key]
+    if "enum_key_families" in raw:
+        items = raw["enum_key_families"]
+        if not isinstance(items, list):
+            raise ValueError("Config field 'enum_key_families' must be a JSON array.")
+        families: list[EnumKeyFamily] = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise ValueError(f"enum_key_families[{idx}] must be a JSON object.")
+            bad_keys = set(item) - _ENUM_FAMILY_KEYS
+            if bad_keys:
+                raise ValueError(f"Unsupported enum_key_families[{idx}] field(s): {', '.join(sorted(bad_keys))}.")
+            skip = item.get("skip_members", ())
+            if not isinstance(skip, (list, tuple)):
+                raise ValueError(f"enum_key_families[{idx}].skip_members must be a JSON array.")
+            families.append(EnumKeyFamily(
+                prefix=str(item["prefix"]),
+                suffix=str(item["suffix"]),
+                enum_name=str(item["enum_name"]),
+                skip_members=frozenset(str(m) for m in skip),
+            ))
+        cfg_kwargs["enum_key_families"] = tuple(families)
+    if "extra_regex_key_checks" in raw:
+        items = raw["extra_regex_key_checks"]
+        if not isinstance(items, list):
+            raise ValueError("Config field 'extra_regex_key_checks' must be a JSON array.")
+        checks: list[RegexKeyCheck] = []
+        for idx, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise ValueError(f"extra_regex_key_checks[{idx}] must be a JSON object.")
+            bad_keys = set(item) - _REGEX_CHECK_KEYS
+            if bad_keys:
+                raise ValueError(f"Unsupported extra_regex_key_checks[{idx}] field(s): {', '.join(sorted(bad_keys))}.")
+            checks.append(RegexKeyCheck(
+                rel_file=str(item["rel_file"]),
+                pattern=str(item["pattern"]),
+                key_prefix=str(item["key_prefix"]),
+                key_suffix=str(item.get("key_suffix", "")),
+                label=str(item.get("label", "entry")),
+            ))
+        cfg_kwargs["extra_regex_key_checks"] = tuple(checks)
+    return cfg_kwargs
+
+
 def cli_main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for static localization reference validation."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -584,20 +681,20 @@ def cli_main(argv: list[str] | None = None) -> int:
 
     root = args.root.resolve()
     manifest_path = args.manifest if args.manifest.is_absolute() else root / args.manifest
-    cfg_kwargs: dict[str, object] = {}
-    if args.config is not None:
-        cfg_path = args.config if args.config.is_absolute() else root / args.config
-        raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-        for key in ("source_dirs", "skip_dir_segments", "call_heads", "plural_call_heads", "enum_hole_suffixes", "json_rule_files", "json_key_suffixes"):
-            if key in raw:
-                cfg_kwargs[key] = tuple(raw[key])
-        for key in ("non_ui_context_pattern", "ui_probe_file", "check_unused_keys"):
-            if key in raw:
-                cfg_kwargs[key] = raw[key]
-    if args.check_unused_keys:
-        cfg_kwargs["check_unused_keys"] = True
-
-    diags, stats = check_localization_references(root, manifest_path, LocalizationRefCheckConfig(**cfg_kwargs))  # type: ignore[arg-type]
+    try:
+        cfg_kwargs: dict[str, object] = {}
+        if args.config is not None:
+            cfg_path = args.config if args.config.is_absolute() else root / args.config
+            cfg_kwargs = _load_ref_check_config(cfg_path)
+        if args.check_unused_keys:
+            cfg_kwargs["check_unused_keys"] = True
+        diags, stats = check_localization_references(root, manifest_path, LocalizationRefCheckConfig(**cfg_kwargs))  # type: ignore[arg-type]
+    except (FileNotFoundError, KeyError, LocalizationConfigError, OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        if args.json:
+            print(json.dumps({"verdict": "fail", "error": str(exc), "stats": {}, "diagnostics": []}, indent=2, ensure_ascii=False))
+        else:
+            print(f"LocalizationRefCheck error: {exc}", file=sys.stderr)
+        return 1
     if args.json:
         payload = {
             "verdict": "pass" if not diags else "fail",
