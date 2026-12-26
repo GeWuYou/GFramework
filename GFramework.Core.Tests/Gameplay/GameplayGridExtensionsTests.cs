@@ -110,6 +110,21 @@ public sealed class GameplayGridExtensionsTests
         });
     }
 
+    /// <summary>验证 supercover 视线模式会阻断任何被线段穿过的单侧不透明墙格。</summary>
+    [Test]
+    public void GridLineOfSight_Supercover_Should_BlockSingleWallCrossedBySegment()
+    {
+        static bool IsSingleWall(int x, int y) => x == 1 && y == 1;
+
+        var los = GridLineOfSight.HasLineOfSight(
+            new GridPoint(0, 0),
+            new GridPoint(2, 1),
+            IsSingleWall,
+            supercover: true);
+
+        Assert.That(los, Is.False);
+    }
+
     /// <summary>验证连续占地包含检测、距离计算、圆推离分离向量与写时复制列共享查询。</summary>
     [Test]
     public void GridFootprintContinuousAndCowSharesColumn_Should_WorkAccurately()
@@ -154,6 +169,39 @@ public sealed class GameplayGridExtensionsTests
         });
     }
 
+    /// <summary>验证多目标 A* 在空目标、越界目标、不可达目标及 Span 缓冲区不足时均返回 false 且清零输出。</summary>
+    [Test]
+    public void FlatAStarWorkspace_TryFindPathToAny_Should_HandleEmptyBlockedOutOfBoundsUnreachableAndShortBuffer()
+    {
+        var astar = new FlatAStarWorkspace(6, 6);
+        var path = new List<GridPoint> { new(1, 1) };
+        static bool HasWallAtX2(int x, int _) => x != 2;
+
+        var emptyOk = astar.TryFindPathToAny(new GridPoint(0, 0), [], static (_, _) => true, path);
+        var oobOk = astar.TryFindPathToAny(new GridPoint(0, 0), [new GridPoint(99, 99)], static (_, _) => true, path);
+        var blockedGoalOk = astar.TryFindPathToAny(new GridPoint(0, 0), [new GridPoint(2, 0)], HasWallAtX2, path);
+        var unreachableOk = astar.TryFindPathToAny(new GridPoint(0, 0), [new GridPoint(5, 0)], HasWallAtX2, path);
+
+        Span<GridPoint> shortBuf = stackalloc GridPoint[2];
+        var shortBufOk = astar.TryFindPathToAny(new GridPoint(0, 0), [new GridPoint(4, 0)], static (_, _) => true, shortBuf, out var shortLen);
+
+        Span<GridPoint> fitBuf = stackalloc GridPoint[8];
+        var fitBufOk = astar.TryFindPathToAny(new GridPoint(0, 0), [new GridPoint(4, 0)], static (_, _) => true, fitBuf, out var fitLen);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(emptyOk, Is.False);
+            Assert.That(path, Is.Empty);
+            Assert.That(oobOk, Is.False);
+            Assert.That(blockedGoalOk, Is.False);
+            Assert.That(unreachableOk, Is.False);
+            Assert.That(shortBufOk, Is.False);
+            Assert.That(shortLen, Is.Zero);
+            Assert.That(fitBufOk, Is.True);
+            Assert.That(fitLen, Is.EqualTo(5));
+        });
+    }
+
     /// <summary>验证流场中心差分平滑烘焙、局部区域重烘焙以及加权流场增量开放区域与全量重算一致。</summary>
     [Test]
     public void FlowFieldWorkspace_CenteredDiffPartialBakeAndWeightedOpenRegions_Should_MatchFullCompute()
@@ -187,6 +235,46 @@ public sealed class GameplayGridExtensionsTests
                     Assert.That(incremental.GetDistance(x, y), Is.EqualTo(reference.GetDistance(x, y)), $"Mismatch at ({x},{y})");
                 }
             }
+        });
+    }
+
+    /// <summary>验证加权流场中心差分不指向阻挡墙格，且 OpenRegionsWeighted 仅变更进入代价时仍失效旧方向缓存。</summary>
+    [Test]
+    public void FlowFieldWorkspace_CenteredDiffShouldNotPointIntoWallAndInvalidateOnCostChange()
+    {
+        var wallGrid = new FlowFieldWorkspace(3, 3);
+        wallGrid.ComputeWeighted(
+            [new GridPoint(2, 2)],
+            static (x, y) => !(x == 2 && y == 0),
+            static (_, _) => 1);
+        wallGrid.BakeDirections(useCenteredDifference: true);
+        Assert.That(wallGrid.TryGetBakedDirection(1, 0, out var wx, out var wy), Is.True);
+        Assert.Multiple(() =>
+        {
+            Assert.That(wx, Is.LessThanOrEqualTo(0f));
+            Assert.That(wy, Is.GreaterThan(0f));
+        });
+
+        var leftCost = 5;
+        int DynamicCost(int x, int y) => (x, y) switch
+        {
+            (0, 1) => leftCost,
+            (1, 0) => 3,
+            _ => 1,
+        };
+
+        var costGrid = new FlowFieldWorkspace(3, 3);
+        ReadOnlySpan<GridPoint> fourGoals = [new(0, 1), new(1, 0), new(2, 1), new(1, 2)];
+        costGrid.ComputeWeighted(fourGoals, static (_, _) => true, DynamicCost);
+        costGrid.BakeDirections(useCenteredDifference: true);
+        Assert.That(costGrid.HasBakedDirections, Is.True);
+
+        leftCost = 4;
+        var updated = costGrid.OpenRegionWeighted(new GridRect(0, 1, 1, 1), static (_, _) => true, DynamicCost);
+        Assert.Multiple(() =>
+        {
+            Assert.That(updated, Is.Zero);
+            Assert.That(costGrid.HasBakedDirections, Is.False);
         });
     }
 }

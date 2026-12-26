@@ -270,7 +270,7 @@ public static class BoundedExpressionEvaluator
 
         public double ParseRoot()
         {
-            var result = ParseTernary();
+            var result = ParseTernary(evaluate: true);
             if (Current.Kind != TokenKind.End)
             {
                 throw new FormatException($"Unexpected token '{Current.Text}'.");
@@ -279,21 +279,22 @@ public static class BoundedExpressionEvaluator
             return result;
         }
 
-        private double ParseTernary()
+        private double ParseTernary(bool evaluate)
         {
             EnterDepth();
             try
             {
-                var cond = ParseOr();
+                var cond = ParseOr(evaluate);
                 if (!Match(TokenKind.Question))
                 {
                     return cond;
                 }
 
-                var whenTrue = ParseTernary();
+                var condTrue = evaluate && Math.Abs(cond) > 0.0;
+                var whenTrue = ParseTernary(evaluate && condTrue);
                 Expect(TokenKind.Colon, "Expected ':' in ternary expression.");
-                var whenFalse = ParseTernary();
-                return Math.Abs(cond) > 0.0 ? whenTrue : whenFalse;
+                var whenFalse = ParseTernary(evaluate && !condTrue);
+                return condTrue ? whenTrue : whenFalse;
             }
             finally
             {
@@ -301,38 +302,45 @@ public static class BoundedExpressionEvaluator
             }
         }
 
-        private double ParseOr()
+        private double ParseOr(bool evaluate)
         {
-            var left = ParseAnd();
+            var left = ParseAnd(evaluate);
             while (Match(TokenKind.Or))
             {
-                var right = ParseAnd();
-                left = (Math.Abs(left) > 0.0 || Math.Abs(right) > 0.0) ? 1.0 : 0.0;
+                var leftTrue = evaluate && Math.Abs(left) > 0.0;
+                var right = ParseAnd(evaluate && !leftTrue);
+                left = (leftTrue || (evaluate && Math.Abs(right) > 0.0)) ? 1.0 : 0.0;
             }
 
             return left;
         }
 
-        private double ParseAnd()
+        private double ParseAnd(bool evaluate)
         {
-            var left = ParseEquality();
+            var left = ParseEquality(evaluate);
             while (Match(TokenKind.And))
             {
-                var right = ParseEquality();
-                left = (Math.Abs(left) > 0.0 && Math.Abs(right) > 0.0) ? 1.0 : 0.0;
+                var leftTrue = evaluate && Math.Abs(left) > 0.0;
+                var right = ParseEquality(leftTrue);
+                left = (leftTrue && Math.Abs(right) > 0.0) ? 1.0 : 0.0;
             }
 
             return left;
         }
 
-        private double ParseEquality()
+        private double ParseEquality(bool evaluate)
         {
-            var left = ParseComparison();
+            var left = ParseComparison(evaluate);
             while (Current.Kind is TokenKind.Equal or TokenKind.NotEqual)
             {
                 var op = Current.Kind;
                 _pos++;
-                var right = ParseComparison();
+                var right = ParseComparison(evaluate);
+                if (!evaluate)
+                {
+                    continue;
+                }
+
                 var eq = Math.Abs(left - right) <= 1e-9;
                 left = (op == TokenKind.Equal ? eq : !eq) ? 1.0 : 0.0;
             }
@@ -340,14 +348,19 @@ public static class BoundedExpressionEvaluator
             return left;
         }
 
-        private double ParseComparison()
+        private double ParseComparison(bool evaluate)
         {
-            var left = ParseAdditive();
+            var left = ParseAdditive(evaluate);
             while (Current.Kind is TokenKind.Less or TokenKind.LessOrEqual or TokenKind.Greater or TokenKind.GreaterOrEqual)
             {
                 var op = Current.Kind;
                 _pos++;
-                var right = ParseAdditive();
+                var right = ParseAdditive(evaluate);
+                if (!evaluate)
+                {
+                    continue;
+                }
+
                 left = op switch
                 {
                     TokenKind.Less => left < right ? 1.0 : 0.0,
@@ -360,28 +373,38 @@ public static class BoundedExpressionEvaluator
             return left;
         }
 
-        private double ParseAdditive()
+        private double ParseAdditive(bool evaluate)
         {
-            var left = ParseMultiplicative();
+            var left = ParseMultiplicative(evaluate);
             while (Current.Kind is TokenKind.Plus or TokenKind.Minus)
             {
                 var op = Current.Kind;
                 _pos++;
-                var right = ParseMultiplicative();
+                var right = ParseMultiplicative(evaluate);
+                if (!evaluate)
+                {
+                    continue;
+                }
+
                 left = op == TokenKind.Plus ? left + right : left - right;
             }
 
             return left;
         }
 
-        private double ParseMultiplicative()
+        private double ParseMultiplicative(bool evaluate)
         {
-            var left = ParseUnary();
+            var left = ParseUnary(evaluate);
             while (Current.Kind is TokenKind.Star or TokenKind.Slash or TokenKind.Percent)
             {
                 var op = Current.Kind;
                 _pos++;
-                var right = ParseUnary();
+                var right = ParseUnary(evaluate);
+                if (!evaluate)
+                {
+                    continue;
+                }
+
                 if (op == TokenKind.Star)
                 {
                     left *= right;
@@ -399,27 +422,29 @@ public static class BoundedExpressionEvaluator
             return left;
         }
 
-        private double ParseUnary()
+        private double ParseUnary(bool evaluate)
         {
             EnterDepth();
             try
             {
                 if (Match(TokenKind.Plus))
                 {
-                    return ParseUnary();
+                    return ParseUnary(evaluate);
                 }
 
                 if (Match(TokenKind.Minus))
                 {
-                    return -ParseUnary();
+                    var inner = ParseUnary(evaluate);
+                    return evaluate ? -inner : 0.0;
                 }
 
                 if (Match(TokenKind.Bang))
                 {
-                    return Math.Abs(ParseUnary()) > 0.0 ? 0.0 : 1.0;
+                    var inner = ParseUnary(evaluate);
+                    return evaluate ? (Math.Abs(inner) > 0.0 ? 0.0 : 1.0) : 0.0;
                 }
 
-                return ParsePrimary();
+                return ParsePrimary(evaluate);
             }
             finally
             {
@@ -427,18 +452,18 @@ public static class BoundedExpressionEvaluator
             }
         }
 
-        private double ParsePrimary()
+        private double ParsePrimary(bool evaluate)
         {
             if (Current.Kind == TokenKind.Number)
             {
                 var val = Current.NumberValue;
                 _pos++;
-                return val;
+                return evaluate ? val : 0.0;
             }
 
             if (Match(TokenKind.LParen))
             {
-                var inner = ParseTernary();
+                var inner = ParseTernary(evaluate);
                 Expect(TokenKind.RParen, "Expected ')' after sub-expression.");
                 return inner;
             }
@@ -449,7 +474,12 @@ public static class BoundedExpressionEvaluator
                 _pos++;
                 if (Match(TokenKind.LParen))
                 {
-                    return ParseFunctionCall(name);
+                    return ParseFunctionCall(name, evaluate);
+                }
+
+                if (!evaluate)
+                {
+                    return 0.0;
                 }
 
                 var resolved = resolver?.Invoke(name);
@@ -464,58 +494,58 @@ public static class BoundedExpressionEvaluator
             throw new FormatException($"Unexpected token '{Current.Text}'.");
         }
 
-        private double ParseFunctionCall(string name)
+        private double ParseFunctionCall(string name, bool evaluate)
         {
             var args = new List<double>(3);
             if (!Match(TokenKind.RParen))
             {
                 do
                 {
-                    args.Add(ParseTernary());
+                    args.Add(ParseTernary(evaluate));
                 }
                 while (Match(TokenKind.Comma));
 
                 Expect(TokenKind.RParen, $"Expected ')' after arguments to '{name}'.");
             }
 
-            return EvaluateFunction(name, args);
+            return EvaluateFunction(name, args, evaluate);
         }
 
-        private static double EvaluateFunction(string name, List<double> args)
+        private static double EvaluateFunction(string name, List<double> args, bool evaluate)
         {
             if (string.Equals(name, "abs", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return Math.Abs(args[0]);
+                return evaluate ? Math.Abs(args[0]) : 0.0;
             }
 
             if (string.Equals(name, "floor", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return Math.Floor(args[0]);
+                return evaluate ? Math.Floor(args[0]) : 0.0;
             }
 
             if (string.Equals(name, "ceil", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return Math.Ceiling(args[0]);
+                return evaluate ? Math.Ceiling(args[0]) : 0.0;
             }
 
             if (string.Equals(name, "round", StringComparison.OrdinalIgnoreCase) && args.Count == 1)
             {
-                return Math.Round(args[0], MidpointRounding.AwayFromZero);
+                return evaluate ? Math.Round(args[0], MidpointRounding.AwayFromZero) : 0.0;
             }
 
             if (string.Equals(name, "min", StringComparison.OrdinalIgnoreCase) && args.Count == 2)
             {
-                return Math.Min(args[0], args[1]);
+                return evaluate ? Math.Min(args[0], args[1]) : 0.0;
             }
 
             if (string.Equals(name, "max", StringComparison.OrdinalIgnoreCase) && args.Count == 2)
             {
-                return Math.Max(args[0], args[1]);
+                return evaluate ? Math.Max(args[0], args[1]) : 0.0;
             }
 
             if (string.Equals(name, "clamp", StringComparison.OrdinalIgnoreCase) && args.Count == 3)
             {
-                return Math.Clamp(args[0], args[1], args[2]);
+                return evaluate ? Math.Clamp(args[0], args[1], args[2]) : 0.0;
             }
 
             throw new FormatException($"Unsupported function '{name}' with {args.Count} argument(s).");

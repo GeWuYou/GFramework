@@ -99,7 +99,7 @@ origin.WriteNeighbors(neighbors); // 按右(4,4)、左(2,4)、下(3,5)、上(3,3
 | `DeterministicRandom` | 基于 SplitMix64 的轻量 PRNG，支持 `CaptureState()` / `RestoreState(DeterministicRandomState)` 无损恢复 | 零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`，并提供 `NextRange`、`NextChance`、`Pick`、`Shuffle` 与 `PickWeightedIndex`；**非**加密安全 |
 | `ShuffleBag<T>` | 基于 Fisher-Yates 与 `DeterministicRandom` 的无放回随机抽取袋 | 支持跨轮防连续重复（`avoidConsecutiveRepeat: true`）、`Reset(ulong? seed)` 与 `CaptureState()` / `RestoreState(ShuffleBagState)` 无损快照恢复 |
 | `EventBuffer` | `EventBuffer.Drain<T>(IList<T>)` 将有序事件列表提取为独立 `T[]` 并清空原列表（复用容量） | 由会话外层负责同步 |
-| `EmbeddedRules` | 通过 `ReadBytes` 与 `ReadJson<T>`（支持 AOT 源生成 `JsonTypeInfo<T>` 重载）读取程序集内嵌规则资源 | 不持有流或全局状态；资源缺失或为空时抛 `InvalidDataException` |
+| `EmbeddedRules` | 通过 `ReadBytes`、`ReadJson<T>` 与 AOT 友好的 `ReadJsonWithTypeInfo<T>` 读取程序集内嵌规则资源 | 不持有流或全局状态；资源缺失或为空时抛 `InvalidDataException` |
 | `FrameBudgetOptions` | `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按刷新率自动推导帧预算降级/恢复阈值 | 配合 `FrameBudgetGovernor` 适配 30/60/120/144 Hz 屏幕 |
 | `BoundedExpressionEvaluator` | 纯 C#、AOT 兼容且带语法深度与词元上限的数学/比较/布尔表达式求值器 | 防止恶意或畸形公式耗尽栈空间或 CPU |
 | `SlashCommandRegistry` | 斜杠命令解析与自动补全注册表（`SlashCommandDefinition` 支持 `IsHidden` 与 `ArgumentCompleter`） | 提供 `GetVisibleDefinitions`、`Complete` 与 `CompleteArguments` |

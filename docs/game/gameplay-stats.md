@@ -58,7 +58,7 @@ When multiple buffs or potions in the same category do not stack (for example, "
 | Method | Allocation behavior | Intended call site |
 | --- | --- | --- |
 | `StatEvaluator.Evaluate(baseValue, ReadOnlySpan<StatOperation>)` | **Zero heap allocations** on the successful path (pair with `stackalloc` or reused scratch buffers) | Combat ticks, AI scoring, physics/movement loops |
-| `StatEvaluator.EvaluateWithTrace(baseValue, ReadOnlySpan<StatOperation>, ReadOnlySpan<string?> labels = default)` / `ReadOnlySpan<StatOperationSource> sources` | Allocates an immutable `StatEvaluationTrace` and `StatTraceEntry[]` (throws `ArgumentException` if non-empty `labels`/`sources` length differs from `operations`; `StatOperationSource` also populates `SourceId` and `Category`) | Character sheets, stat tooltips, debug inspectors |
+| `StatEvaluator.EvaluateWithTrace(baseValue, ReadOnlySpan<StatOperation>, ReadOnlySpan<string?> labels = default)` / `StatEvaluator.EvaluateWithSourceTrace(..., ReadOnlySpan<StatOperationSource> sources)` | Allocates an immutable `StatEvaluationTrace` and `StatTraceEntry[]` (throws `ArgumentException` if non-empty `labels`/`sources` length differs from `operations`; `StatOperationSource` also populates `SourceId` and `Category`) | Character sheets, stat tooltips, debug inspectors |
 
 ## Runnable sample: Turn-based equipment and potions
 
@@ -78,9 +78,9 @@ See the [TurnBasedStats sample guide](../../Samples/TurnBasedStats/README.md) fo
 
 | Type | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
-| `StatEvaluator` | `GFramework.Gameplay.Stats` | Stateless `Evaluate` and `EvaluateWithTrace` | Pure static methods; completely thread-safe |
+| `StatEvaluator` | `GFramework.Gameplay.Stats` | Stateless `Evaluate`, `EvaluateWithTrace`, and `EvaluateWithSourceTrace` | Pure static methods; completely thread-safe |
 | `StatOperation` | `GFramework.Gameplay.Stats` | `readonly record struct` (`Kind`, `Operand`) with `Add`, `PercentAdd`, `Multiply`, `Override`, `Min`, `Max` helpers | Value type (`Sequential` layout) |
-| `StatOperationSource` | `GFramework.Gameplay.Stats` | `readonly record struct` providing structured `Label`, `SourceId`, and `Category` for `EvaluateWithTrace` | Value type |
+| `StatOperationSource` | `GFramework.Gameplay.Stats` | `readonly record struct` providing structured `Label`, `SourceId`, and `Category` for `EvaluateWithSourceTrace` | Value type |
 | `StatEvaluationTrace` | `GFramework.Gameplay.Stats` | Immutable `BaseValue`, `FinalValue`, and `IReadOnlyList<StatTraceEntry> Steps` | Safe to cache or share across threads |
 | `StatTraceEntry` | `GFramework.Gameplay.Stats` | `readonly record struct` recording `Index`, `Operation`, `InputValue`, `OutputValue`, `Delta`, and optional `Label`, `SourceId`, `Category` | Value type |
 

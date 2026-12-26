@@ -25,21 +25,27 @@ public sealed partial class GameplayCommonExtensionsTests
     [JsonSerializable(typeof(EmbeddedRuleDocument))]
     private sealed partial class TestRulesJsonContext : JsonSerializerContext;
 
-    /// <summary>验证源生成 JsonTypeInfo 重载可无反射读取内嵌 JSON 并执行校验回调。</summary>
+    /// <summary>验证源生成 JsonTypeInfo 重载可无反射读取内嵌 JSON 且不与传统 null options 重载产生歧义。</summary>
     [Test]
-    public void EmbeddedRules_ReadJsonWithJsonTypeInfo_Should_DeserializeAndValidate()
+    public void EmbeddedRules_ReadJsonWithTypeInfo_Should_DeserializeAndValidate()
     {
         var validated = false;
-        var doc = EmbeddedRules.ReadJson(
+        var doc = EmbeddedRules.ReadJsonWithTypeInfo(
             typeof(GameplayCommonExtensionsTests).Assembly,
             "Tests.Rules.json",
             TestRulesJsonContext.Default.EmbeddedRuleDocument,
             d => validated = string.Equals(d.Steps, "20", StringComparison.Ordinal));
+        var legacyNullOptions = EmbeddedRules.ReadJson<EmbeddedRuleDocument>(
+            typeof(GameplayCommonExtensionsTests).Assembly,
+            "Tests.Rules.json",
+            options: null,
+            validate: static _ => { });
 
         Assert.Multiple(() =>
         {
             Assert.That(doc.Steps, Is.EqualTo("20"));
             Assert.That(validated, Is.True);
+            Assert.That(legacyNullOptions.Steps, Is.EqualTo("20"));
         });
     }
 
@@ -76,6 +82,38 @@ public sealed partial class GameplayCommonExtensionsTests
             Assert.That(valuesA, Does.Contain(picked));
             Assert.That(rngA.NextChance(0.0), Is.False);
             Assert.That(rngA.NextChance(1.0), Is.True);
+        });
+    }
+
+    /// <summary>验证超大有限浮点区间不会因差值溢出而坍缩到上界附近。</summary>
+    [Test]
+    public void DeterministicRandom_NextRange_Should_HandleWideFiniteBoundsWithoutOverflow()
+    {
+        var rng = new DeterministicRandom(777UL);
+        var sawNegativeFloat = false;
+        var sawNegativeDouble = false;
+
+        for (var i = 0; i < 64; i++)
+        {
+            var f = rng.NextRange(-3e38f, 3e38f);
+            var d = rng.NextRange(-1.5e308, 1.5e308);
+            Assert.That(float.IsFinite(f) && f >= -3e38f && f < 3e38f, Is.True);
+            Assert.That(double.IsFinite(d) && d >= -1.5e308 && d < 1.5e308, Is.True);
+            if (f < 0f)
+            {
+                sawNegativeFloat = true;
+            }
+
+            if (d < 0.0)
+            {
+                sawNegativeDouble = true;
+            }
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sawNegativeFloat, Is.True);
+            Assert.That(sawNegativeDouble, Is.True);
         });
     }
 
@@ -147,6 +185,27 @@ public sealed partial class GameplayCommonExtensionsTests
         });
     }
 
+    /// <summary>验证三元运算与短路逻辑不会求值被跳过分支中的除零或未定义变量。</summary>
+    [Test]
+    public void BoundedExpressionEvaluator_Should_ShortCircuitTernaryAndBooleanOperators()
+    {
+        var vars = new Dictionary<string, double>(StringComparer.Ordinal)
+        {
+            ["armor"] = 0.0,
+        };
+
+        var guardedTernary = BoundedExpressionEvaluator.Evaluate("armor != 0 ? 10 / armor : 0", vars);
+        var guardedAnd = BoundedExpressionEvaluator.Evaluate("armor != 0 && 10 / armor > 1", vars);
+        var guardedOr = BoundedExpressionEvaluator.Evaluate("armor == 0 || missing_var > 1", vars);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(guardedTernary, Is.EqualTo(0.0));
+            Assert.That(guardedAnd, Is.EqualTo(0.0));
+            Assert.That(guardedOr, Is.EqualTo(1.0));
+        });
+    }
+
     /// <summary>验证斜杠命令支持隐藏标志过滤与参数自动补全。</summary>
     [Test]
     public void SlashCommandRegistry_Should_HideMarkedCommandsAndCompleteArguments()
@@ -184,5 +243,37 @@ public sealed partial class GameplayCommonExtensionsTests
             Assert.That(rawArgCompletions, Is.EqualTo((string[])["archer", "artisan"]));
             Assert.That(execHidden.Succeeded, Is.True);
         });
+    }
+
+    /// <summary>验证包含引号、反斜杠与制表符的补全建议可安全转义并被 Execute 无损回读。</summary>
+    [Test]
+    public void SlashCommandRegistry_Complete_Should_EscapeQuotesTabsAndBackslashesForRoundTrip()
+    {
+        string? received = null;
+        var registry = new SlashCommandRegistry()
+            .Register(new SlashCommandDefinition(
+                "say",
+                "/say <text>",
+                "Echo",
+                args =>
+                {
+                    received = args[0];
+                    return SlashCommandResult.Ok(args[0]);
+                },
+                minArguments: 1)
+            {
+                ArgumentCompleter = static (_, _) =>
+                    ["O'Brien", "a\tb", "dir\\quote\"name"],
+            });
+
+        var completions = registry.Complete("/say ");
+        Assert.That(completions, Has.Count.EqualTo(3));
+
+        foreach (var line in completions)
+        {
+            var res = registry.Execute(line);
+            Assert.That(res.Succeeded, Is.True, $"Failed to execute completed line: {line}");
+            Assert.That(received, Is.AnyOf("O'Brien", "a\tb", "dir\\quote\"name"));
+        }
     }
 }

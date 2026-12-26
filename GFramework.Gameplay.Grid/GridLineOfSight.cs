@@ -22,7 +22,7 @@ public static class GridLineOfSight
     /// <param name="from">起点格。</param>
     /// <param name="to">终点格。</param>
     /// <param name="isOpaque">判定单元格 <c>(x, y)</c> 是否阻挡视线的谓词。</param>
-    /// <param name="supercover">为 <see langword="true" /> 时在对角跨步处同时检查两侧正交邻格，防止视线穿墙缝。</param>
+    /// <param name="supercover">为 <see langword="true" /> 时使用精确整数超覆盖 DDA 遍历线段穿过的全部中间格（含精确经过格角时的两侧邻格），防止视线擦角穿墙。</param>
     /// <returns>无阻挡返回 <see langword="true" />。</returns>
     public static bool HasLineOfSight(
         GridPoint from,
@@ -36,6 +36,16 @@ public static class GridLineOfSight
             return true;
         }
 
+        return supercover
+            ? HasSupercoverLineOfSight(from, to, isOpaque)
+            : HasBresenhamLineOfSight(from, to, isOpaque);
+    }
+
+    private static bool HasBresenhamLineOfSight(
+        GridPoint from,
+        GridPoint to,
+        Func<int, int, bool> isOpaque)
+    {
         var x = from.X;
         var y = from.Y;
         var dx = Math.Abs(to.X - from.X);
@@ -47,25 +57,13 @@ public static class GridLineOfSight
         while (true)
         {
             var e2 = err * 2;
-            var stepX = e2 > -dy;
-            var stepY = e2 < dx;
-            if (supercover && stepX && stepY)
-            {
-                var side1Opaque = (x + sx != to.X || y != to.Y) && isOpaque(x + sx, y);
-                var side2Opaque = (x != to.X || y + sy != to.Y) && isOpaque(x, y + sy);
-                if (side1Opaque && side2Opaque)
-                {
-                    return false;
-                }
-            }
-
-            if (stepX)
+            if (e2 > -dy)
             {
                 err -= dy;
                 x += sx;
             }
 
-            if (stepY)
+            if (e2 < dx)
             {
                 err += dx;
                 y += sy;
@@ -81,6 +79,68 @@ public static class GridLineOfSight
                 return false;
             }
         }
+    }
+
+    private static bool HasSupercoverLineOfSight(
+        GridPoint from,
+        GridPoint to,
+        Func<int, int, bool> isOpaque)
+    {
+        var dx = Math.Abs((long)to.X - from.X);
+        var dy = Math.Abs((long)to.Y - from.Y);
+        if (dx == 0 || dy == 0)
+        {
+            return HasBresenhamLineOfSight(from, to, isOpaque);
+        }
+
+        var x = from.X;
+        var y = from.Y;
+        var sx = from.X < to.X ? 1 : -1;
+        var sy = from.Y < to.Y ? 1 : -1;
+        var tMaxX = dy;
+        var tMaxY = dx;
+        var tDeltaX = 2L * dy;
+        var tDeltaY = 2L * dx;
+
+        while (x != to.X || y != to.Y)
+        {
+            if (tMaxX < tMaxY)
+            {
+                x += sx;
+                tMaxX += tDeltaX;
+            }
+            else if (tMaxY < tMaxX)
+            {
+                y += sy;
+                tMaxY += tDeltaY;
+            }
+            else
+            {
+                var side1Blocked = (x + sx != to.X || y != to.Y) && isOpaque(x + sx, y);
+                var side2Blocked = (x != to.X || y + sy != to.Y) && isOpaque(x, y + sy);
+                if (side1Blocked || side2Blocked)
+                {
+                    return false;
+                }
+
+                x += sx;
+                y += sy;
+                tMaxX += tDeltaX;
+                tMaxY += tDeltaY;
+            }
+
+            if (x == to.X && y == to.Y)
+            {
+                return true;
+            }
+
+            if (isOpaque(x, y))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>

@@ -84,6 +84,52 @@ public sealed class GameplayTimingExtensionsTests
         });
     }
 
+    /// <summary>验证 RefreshDuration 保留原有层数、极小周期被拒绝、以及周期回调中移除或刷新效果安全无异常。</summary>
+    [Test]
+    public void TimedEffectTracker_Should_PreserveStacksOnRefreshRejectTinyIntervalAndHandleReentrantCallbacks()
+    {
+        var tracker = new TimedEffectTracker<string>(StringComparer.Ordinal);
+        tracker.Apply("shield", durationSeconds: 2.0, TimedEffectStackPolicy.RefreshDuration, stacks: 1, maxStacks: 5);
+        tracker.Apply("shield", durationSeconds: 4.0, TimedEffectStackPolicy.RefreshDuration, stacks: 3, maxStacks: 5);
+        Assert.That(tracker.GetStacks("shield"), Is.EqualTo(1));
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            tracker.Apply("tiny", durationSeconds: 1.0, intervalSeconds: 1e-12));
+
+        tracker.Apply("dispel_self", durationSeconds: 3.0, intervalSeconds: 1.0);
+        tracker.Apply("refresh_self", durationSeconds: 1.5, intervalSeconds: 1.0);
+
+        var dispelledExpired = false;
+        tracker.Tick(
+            2.0,
+            onPeriodicTick: (key, _) =>
+            {
+                if (string.Equals(key, "dispel_self", StringComparison.Ordinal))
+                {
+                    tracker.Remove("dispel_self");
+                }
+                else if (string.Equals(key, "refresh_self", StringComparison.Ordinal))
+                {
+                    tracker.Apply("refresh_self", durationSeconds: 5.0, TimedEffectStackPolicy.RefreshDuration);
+                }
+            },
+            onExpired: key =>
+            {
+                if (string.Equals(key, "dispel_self", StringComparison.Ordinal))
+                {
+                    dispelledExpired = true;
+                }
+            });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(tracker.HasEffect("dispel_self"), Is.False);
+            Assert.That(dispelledExpired, Is.False);
+            Assert.That(tracker.HasEffect("refresh_self"), Is.True);
+            Assert.That(tracker.GetRemaining("refresh_self"), Is.EqualTo(5.0).Within(1e-6));
+        });
+    }
+
     /// <summary>验证行动时钟的确定性平局决胜、非破坏性前瞻预览与快照恢复。</summary>
     [Test]
     public void ActionClock_Should_ScheduleDeterministicallyAndPeekWithoutMutating()

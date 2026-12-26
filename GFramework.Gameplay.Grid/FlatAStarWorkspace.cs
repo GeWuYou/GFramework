@@ -337,6 +337,20 @@ public sealed class FlatAStarWorkspace
     /// <summary>
     ///     使用显式状态上下文执行多目标 A* 寻路并写入列表，避免闭包分配。
     /// </summary>
+    /// <typeparam name="TState">透传给回调的状态上下文类型。</typeparam>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选目标集合（为空或全部越界/不可通行时返回 <see langword="false" />）。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的状态上下文。</param>
+    /// <param name="path">用于接收路径点序列（含起点与首个抵达的目标点）的输出列表；方法开始时会清空该列表。</param>
+    /// <param name="allowDiagonal">是否允许八方向对角移动，默认 <see langword="false" />。</param>
+    /// <param name="preventCornerCutting">启用对角移动时是否禁止擦墙角穿行，默认 <see langword="true" />。</param>
+    /// <param name="getStepCost">可选地形代价倍率回调（返回正整数倍率，默认全格代价倍率为 1）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许展开节点数；<c>0</c> 表示不限制。</param>
+    /// <param name="activeBounds">可选搜索边界矩形，超出边界的单元格视为不可通行。</param>
+    /// <returns>成功找到抵达任一有效目标的最短路径时返回 <see langword="true" />，否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 或 <paramref name="path" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxEvaluatedNodes" /> 为负数或 <paramref name="getStepCost" /> 返回非正倍率时抛出。</exception>
     public bool TryFindPathToAny<TState>(
         GridPoint start,
         ReadOnlySpan<GridPoint> goals,
@@ -378,7 +392,21 @@ public sealed class FlatAStarWorkspace
 
     /// <summary>
     ///     多目标 A* 寻路并将结果写入调用方 <see cref="Span{T}" /> 缓冲区。
+    ///     当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 <see langword="false" /> 并将 <paramref name="pathLength" /> 置为 <c>0</c>。
     /// </summary>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选目标集合（为空或全部越界/不可通行时返回 <see langword="false" />）。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的回调。</param>
+    /// <param name="buffer">接收路径点序列的输出缓冲区；容量不足时返回 <see langword="false" /> 且 <paramref name="pathLength" /> 为 <c>0</c>。</param>
+    /// <param name="pathLength">成功时输出写入的路径点数；失败或缓冲区不足时输出 <c>0</c>。</param>
+    /// <param name="allowDiagonal">是否允许八方向对角移动，默认 <see langword="false" />。</param>
+    /// <param name="preventCornerCutting">启用对角移动时是否禁止擦墙角穿行，默认 <see langword="true" />。</param>
+    /// <param name="getStepCost">可选地形代价倍率回调（返回正整数倍率，默认全格代价倍率为 1）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许展开节点数；<c>0</c> 表示不限制。</param>
+    /// <param name="activeBounds">可选搜索边界矩形，超出边界的单元格视为不可通行。</param>
+    /// <returns>找到最短路径且完整写入 <paramref name="buffer" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxEvaluatedNodes" /> 为负数或 <paramref name="getStepCost" /> 返回非正倍率时抛出。</exception>
     public bool TryFindPathToAny(
         GridPoint start,
         ReadOnlySpan<GridPoint> goals,
@@ -407,8 +435,24 @@ public sealed class FlatAStarWorkspace
     }
 
     /// <summary>
-    ///     使用显式状态上下文执行多目标 A* 寻路并写入 <see cref="Span{T}" /> 缓冲区。
+    ///     使用显式状态上下文执行多目标 A* 寻路并写入 <see cref="Span{T}" /> 缓冲区，避免闭包分配。
+    ///     当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 <see langword="false" /> 并将 <paramref name="pathLength" /> 置为 <c>0</c>。
     /// </summary>
+    /// <typeparam name="TState">透传给回调的状态上下文类型。</typeparam>
+    /// <param name="start">起点坐标。</param>
+    /// <param name="goals">候选目标集合（为空或全部越界/不可通行时返回 <see langword="false" />）。</param>
+    /// <param name="isPassable">判定单元格 <c>(x, y)</c> 是否可通行的无状态回调。</param>
+    /// <param name="state">透传给回调的状态上下文。</param>
+    /// <param name="buffer">接收路径点序列的输出缓冲区；容量不足时返回 <see langword="false" /> 且 <paramref name="pathLength" /> 为 <c>0</c>。</param>
+    /// <param name="pathLength">成功时输出写入的路径点数；失败或缓冲区不足时输出 <c>0</c>。</param>
+    /// <param name="allowDiagonal">是否允许八方向对角移动，默认 <see langword="false" />。</param>
+    /// <param name="preventCornerCutting">启用对角移动时是否禁止擦墙角穿行，默认 <see langword="true" />。</param>
+    /// <param name="getStepCost">可选地形代价倍率回调（返回正整数倍率，默认全格代价倍率为 1）。</param>
+    /// <param name="maxEvaluatedNodes">最大允许展开节点数；<c>0</c> 表示不限制。</param>
+    /// <param name="activeBounds">可选搜索边界矩形，超出边界的单元格视为不可通行。</param>
+    /// <returns>找到最短路径且完整写入 <paramref name="buffer" /> 时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="isPassable" /> 为空时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxEvaluatedNodes" /> 为负数或 <paramref name="getStepCost" /> 返回非正倍率时抛出。</exception>
     public bool TryFindPathToAny<TState>(
         GridPoint start,
         ReadOnlySpan<GridPoint> goals,

@@ -157,8 +157,9 @@ public sealed class DeterministicRandom
             throw new ArgumentOutOfRangeException(nameof(maxExclusive), maxExclusive, "Upper bound must be finite and greater than lower bound.");
         }
 
-        var value = minInclusive + (NextSingle() * (maxExclusive - minInclusive));
-        return value >= maxExclusive ? MathF.BitDecrement(maxExclusive) : value;
+        var width = (double)maxExclusive - minInclusive;
+        var value = (float)(minInclusive + (NextDouble() * width));
+        return value >= maxExclusive ? MathF.BitDecrement(maxExclusive) : MathF.Max(value, minInclusive);
     }
 
     /// <summary>
@@ -179,8 +180,20 @@ public sealed class DeterministicRandom
             throw new ArgumentOutOfRangeException(nameof(maxExclusive), maxExclusive, "Upper bound must be finite and greater than lower bound.");
         }
 
-        var value = minInclusive + (NextDouble() * (maxExclusive - minInclusive));
-        return value >= maxExclusive ? Math.BitDecrement(maxExclusive) : value;
+        var width = maxExclusive - minInclusive;
+        double value;
+        if (double.IsFinite(width))
+        {
+            value = minInclusive + (NextDouble() * width);
+        }
+        else
+        {
+            var halfMin = minInclusive * 0.5;
+            var halfMax = maxExclusive * 0.5;
+            value = (halfMin + (NextDouble() * (halfMax - halfMin))) * 2.0;
+        }
+
+        return value >= maxExclusive ? Math.BitDecrement(maxExclusive) : Math.Max(value, minInclusive);
     }
 
     /// <summary>

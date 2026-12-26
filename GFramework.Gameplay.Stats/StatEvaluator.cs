@@ -90,7 +90,7 @@ public static class StatEvaluator
     ///     <paramref name="sources" /> is non-empty and its length does not match <paramref name="operations" />.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">An operation kind is unrecognized.</exception>
-    public static StatEvaluationTrace EvaluateWithTrace(
+    public static StatEvaluationTrace EvaluateWithSourceTrace(
         float baseValue,
         ReadOnlySpan<StatOperation> operations,
         ReadOnlySpan<StatOperationSource> sources)

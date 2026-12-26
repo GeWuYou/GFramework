@@ -37,8 +37,8 @@ public static class EmbeddedRules
     /// <exception cref="ArgumentException">资源名为空白。</exception>
     /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
     /// <exception cref="JsonException">内容无法解析为目标类型。</exception>
-    [RequiresUnreferencedCode("JSON serialization and deserialization might require types that cannot be statically analyzed. Use the overload that takes a JsonTypeInfo<T> instead.")]
-    [RequiresDynamicCode("JSON serialization and deserialization might require types that cannot be statically analyzed and might need runtime code generation. Use the overload that takes a JsonTypeInfo<T> instead.")]
+    [RequiresUnreferencedCode("JSON serialization and deserialization might require types that cannot be statically analyzed. Use ReadJsonWithTypeInfo<T> instead.")]
+    [RequiresDynamicCode("JSON serialization and deserialization might require types that cannot be statically analyzed and might need runtime code generation. Use ReadJsonWithTypeInfo<T> instead.")]
     public static T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options = null, Action<T>? validate = null)
     {
         using var stream = Open(assembly, name);
@@ -59,7 +59,7 @@ public static class EmbeddedRules
     /// <exception cref="ArgumentException">资源名为空白。</exception>
     /// <exception cref="InvalidDataException">资源不存在或无有效数据。</exception>
     /// <exception cref="JsonException">内容无法解析为目标类型。</exception>
-    public static T ReadJson<T>(
+    public static T ReadJsonWithTypeInfo<T>(
         Assembly assembly,
         string name,
         JsonTypeInfo<T> jsonTypeInfo,

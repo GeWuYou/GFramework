@@ -58,7 +58,7 @@ var trace = StatEvaluator.EvaluateWithTrace(
 | 方法 | 堆分配行为 | 适用调用点 |
 | --- | --- | --- |
 | `StatEvaluator.Evaluate(baseValue, ReadOnlySpan<StatOperation>)` | 成功路径**零堆分配**（可配合 `stackalloc` 或复用缓冲数组） | 战斗帧步进、AI 评分、物理/移动热循环 |
-| `StatEvaluator.EvaluateWithTrace(baseValue, ReadOnlySpan<StatOperation>, ReadOnlySpan<string?> labels = default)` / `ReadOnlySpan<StatOperationSource> sources` | 分配不可变 `StatEvaluationTrace` 与 `StatTraceEntry[]`（非空 `labels` / `sources` 长度与 `operations` 不一致时抛 `ArgumentException`；`StatOperationSource` 额外填充 `SourceId` 与 `Category`） | 角色属性面板、悬停提示 Tooltip、调试检视器 |
+| `StatEvaluator.EvaluateWithTrace(baseValue, ReadOnlySpan<StatOperation>, ReadOnlySpan<string?> labels = default)` / `StatEvaluator.EvaluateWithSourceTrace(..., ReadOnlySpan<StatOperationSource> sources)` | 分配不可变 `StatEvaluationTrace` 与 `StatTraceEntry[]`（非空 `labels` / `sources` 长度与 `operations` 不一致时抛 `ArgumentException`；`StatOperationSource` 额外填充 `SourceId` 与 `Category`） | 角色属性面板、悬停提示 Tooltip、调试检视器 |
 
 ## 可运行示例：回合制装备与药剂
 
@@ -78,9 +78,9 @@ dotnet run --project Samples/TurnBasedStats -c Release
 
 | 类型 | 命名空间 | 职责 | 线程与所有权 |
 | --- | --- | --- | --- |
-| `StatEvaluator` | `GFramework.Gameplay.Stats` | 无状态 `Evaluate` 与 `EvaluateWithTrace` | 纯静态方法，完全线程安全 |
+| `StatEvaluator` | `GFramework.Gameplay.Stats` | 无状态 `Evaluate`、`EvaluateWithTrace` 与 `EvaluateWithSourceTrace` | 纯静态方法，完全线程安全 |
 | `StatOperation` | `GFramework.Gameplay.Stats` | `readonly record struct`（`Kind`、`Operand`），附带 `Add`、`PercentAdd`、`Multiply`、`Override`、`Min`、`Max` 工厂 | 值类型（`Sequential` 布局） |
-| `StatOperationSource` | `GFramework.Gameplay.Stats` | `readonly record struct`，为 `EvaluateWithTrace` 提供结构化的 `Label`、`SourceId` 与 `Category` | 值类型 |
+| `StatOperationSource` | `GFramework.Gameplay.Stats` | `readonly record struct`，为 `EvaluateWithSourceTrace` 提供结构化的 `Label`、`SourceId` 与 `Category` | 值类型 |
 | `StatEvaluationTrace` | `GFramework.Gameplay.Stats` | 不可变结果，包含 `BaseValue`、`FinalValue` 与 `IReadOnlyList<StatTraceEntry> Steps` | 可安全缓存与跨线程共享 |
 | `StatTraceEntry` | `GFramework.Gameplay.Stats` | `readonly record struct`，记录 `Index`、`Operation`、`InputValue`、`OutputValue`、`Delta` 以及可选 `Label`、`SourceId`、`Category` | 值类型 |
 

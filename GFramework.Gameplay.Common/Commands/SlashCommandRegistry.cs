@@ -187,8 +187,7 @@ public sealed class SlashCommandRegistry
     {
         suggestions = [];
         var trimmedStart = raw.TrimStart();
-        var firstSpace = trimmedStart.IndexOf(' ', StringComparison.Ordinal);
-        if (firstSpace < 0)
+        if (!ContainsWhitespace(trimmedStart))
         {
             return false;
         }
@@ -250,9 +249,51 @@ public sealed class SlashCommandRegistry
         return sb.ToString();
     }
 
+    private static bool ContainsWhitespace(string value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            if (char.IsWhiteSpace(value[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static string FormatCompletionToken(string token)
     {
-        return token.Contains(' ', StringComparison.Ordinal) ? $"\"{token}\"" : token;
+        var needsQuoting = token.Length == 0;
+        for (var i = 0; !needsQuoting && i < token.Length; i++)
+        {
+            var ch = token[i];
+            if (char.IsWhiteSpace(ch) || ch is '"' or '\'')
+            {
+                needsQuoting = true;
+            }
+        }
+
+        if (!needsQuoting)
+        {
+            return token;
+        }
+
+        var sb = new StringBuilder(token.Length + 4);
+        sb.Append('"');
+        for (var i = 0; i < token.Length; i++)
+        {
+            var ch = token[i];
+            if (ch is '\\' or '"')
+            {
+                sb.Append('\\');
+            }
+
+            sb.Append(ch);
+        }
+
+        sb.Append('"');
+        return sb.ToString();
     }
 
     /// <summary>

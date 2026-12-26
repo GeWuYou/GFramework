@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace GFramework.Core.Time;
 
@@ -27,6 +28,9 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         public double IntervalAccumulator;
     }
 
+    /// <summary>周期触发效果允许的最小正间隔秒数（1 微秒），防止极小间隔在浮点容差下无限触发。</summary>
+    public const double MinimumIntervalSeconds = 1e-6;
+
     /// <summary>获取当前生效中的状态效果数量。</summary>
     public int ActiveCount => _entries.Count;
 
@@ -36,7 +40,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
     /// <param name="policy">重复施加时的叠加/续期策略。</param>
     /// <param name="stacks">本次施加层数（至少为 1）。</param>
     /// <param name="maxStacks">允许的最大层数（至少为 1）。</param>
-    /// <param name="intervalSeconds">可选周期触发间隔秒数（0 表示非周期效果）。</param>
+    /// <param name="intervalSeconds">可选周期触发间隔秒数（0 表示非周期效果；正数必须大于等于 <see cref="MinimumIntervalSeconds" />）。</param>
     public void Apply(
         TKey key,
         double durationSeconds,
@@ -46,7 +50,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         double intervalSeconds = 0.0)
     {
         ValidatePositiveFinite(durationSeconds, nameof(durationSeconds));
-        ValidateNonNegativeFinite(intervalSeconds, nameof(intervalSeconds));
+        ValidateInterval(intervalSeconds, nameof(intervalSeconds));
         ArgumentOutOfRangeException.ThrowIfLessThan(stacks, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(maxStacks, 1);
 
@@ -72,11 +76,9 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         {
             case TimedEffectStackPolicy.RefreshDuration:
                 entry.Remaining = Math.Max(entry.Remaining, durationSeconds);
-                entry.Stacks = Math.Min(Math.Max(entry.Stacks, clampedStacks), entry.MaxStacks);
                 break;
             case TimedEffectStackPolicy.ExtendDuration:
                 entry.Remaining += durationSeconds;
-                entry.Stacks = Math.Min(Math.Max(entry.Stacks, clampedStacks), entry.MaxStacks);
                 break;
             case TimedEffectStackPolicy.AddStackAndRefresh:
                 entry.Stacks = Math.Min(entry.Stacks + stacks, entry.MaxStacks);
@@ -138,37 +140,74 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
             return 0;
         }
 
-        var expiredCount = 0;
-        for (var i = _entries.Count - 1; i >= 0; i--)
+        var keys = new TKey[_entries.Count];
+        for (var i = 0; i < keys.Length; i++)
         {
-            var entry = _entries[i];
-            var effectiveDelta = Math.Min(deltaSeconds, entry.Remaining);
-            entry.Remaining -= deltaSeconds;
+            keys[i] = _entries[i].Key;
+        }
 
-            if (entry.Interval > 0.0)
+        var expiredCount = 0;
+        for (var i = 0; i < keys.Length; i++)
+        {
+            if (TickSingleEffect(keys[i], deltaSeconds, onPeriodicTick, onExpired))
             {
-                entry.IntervalAccumulator += effectiveDelta;
-                while (entry.IntervalAccumulator + 1e-12 >= entry.Interval)
-                {
-                    entry.IntervalAccumulator = Math.Max(0.0, entry.IntervalAccumulator - entry.Interval);
-                    onPeriodicTick?.Invoke(entry.Key, entry.Stacks);
-                }
-            }
-
-            if (entry.Remaining <= 0.0)
-            {
-                var expiredKey = entry.Key;
-                RemoveAtSwapBack(i);
-                onExpired?.Invoke(expiredKey);
                 expiredCount++;
-            }
-            else
-            {
-                _entries[i] = entry;
             }
         }
 
         return expiredCount;
+    }
+
+    private bool TickSingleEffect(
+        TKey key,
+        double deltaSeconds,
+        Action<TKey, int>? onPeriodicTick,
+        Action<TKey>? onExpired)
+    {
+        if (!_indexByKey.TryGetValue(key, out var idx))
+        {
+            return false;
+        }
+
+        var entry = _entries[idx];
+        var effectiveDelta = Math.Min(deltaSeconds, entry.Remaining);
+        entry.Remaining -= deltaSeconds;
+        if (entry.Interval > 0.0)
+        {
+            entry.IntervalAccumulator += effectiveDelta;
+        }
+
+        _entries[idx] = entry;
+
+        while (entry.Interval > 0.0)
+        {
+            var tolerance = Math.Min(1e-12, entry.Interval * 1e-9);
+            if (entry.IntervalAccumulator <= 0.0 || entry.IntervalAccumulator + tolerance < entry.Interval)
+            {
+                break;
+            }
+
+            entry.IntervalAccumulator = Math.Max(0.0, entry.IntervalAccumulator - entry.Interval);
+            var tickStacks = entry.Stacks;
+            _entries[idx] = entry;
+            onPeriodicTick?.Invoke(key, tickStacks);
+
+            if (!_indexByKey.TryGetValue(key, out idx))
+            {
+                return false;
+            }
+
+            entry = _entries[idx];
+        }
+
+        if (entry.Remaining <= 0.0)
+        {
+            RemoveAtSwapBack(idx);
+            onExpired?.Invoke(key);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>判断指定状态效果当前是否处于激活状态。</summary>
@@ -226,7 +265,9 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
 
             var maxStacks = Math.Max(1, s.MaxStacks);
             var stacks = Math.Clamp(s.Stacks, 1, maxStacks);
-            var interval = double.IsFinite(s.IntervalSeconds) && s.IntervalSeconds > 0.0 ? s.IntervalSeconds : 0.0;
+            var interval = double.IsFinite(s.IntervalSeconds) && s.IntervalSeconds >= MinimumIntervalSeconds
+                ? s.IntervalSeconds
+                : 0.0;
             var acc = double.IsFinite(s.IntervalAccumulatorSeconds) && s.IntervalAccumulatorSeconds > 0.0
                 ? s.IntervalAccumulatorSeconds
                 : 0.0;
@@ -263,6 +304,18 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         if (!double.IsFinite(value) || value <= 0.0)
         {
             throw new ArgumentOutOfRangeException(paramName, value, "Value must be finite and positive.");
+        }
+    }
+
+    private static void ValidateInterval(double value, string paramName)
+    {
+        ValidateNonNegativeFinite(value, paramName);
+        if (value > 0.0 && value < MinimumIntervalSeconds)
+        {
+            throw new ArgumentOutOfRangeException(
+                paramName,
+                value,
+                string.Create(CultureInfo.InvariantCulture, $"Positive interval must be at least {MinimumIntervalSeconds} seconds."));
         }
     }
 

@@ -22,7 +22,7 @@ var trace = StatEvaluator.EvaluateWithTrace(
     ["Weapon", "Aura"]);
 ~~~
 
-The result is 21. Each operation consumes the previous result. `StatOperation.Add`, `PercentAdd` (additive stacking across consecutive `PercentAdd` entries), `Multiply`, `Override`, `Min`, and `Max` construct operations concisely, while `StatEvaluator.EvaluateWithTrace` records per-step inputs, outputs, deltas, and optional labels or structured `StatOperationSource` (`Label`, `SourceId`, `Category`) metadata without affecting the zero-allocation `Evaluate` hot path (Native AOT compatible). For strongest-only effects, evaluate that group first using Minimum or Maximum and pass the result to the rest of the calculation. The game owns eligibility, duration, timing and rule order. Values use ordinary single-precision floating-point behavior.
+The result is 21. Each operation consumes the previous result. `StatOperation.Add`, `PercentAdd` (additive stacking across consecutive `PercentAdd` entries), `Multiply`, `Override`, `Min`, and `Max` construct operations concisely, while `StatEvaluator.EvaluateWithTrace` and `StatEvaluator.EvaluateWithSourceTrace` record per-step inputs, outputs, deltas, and optional labels or structured `StatOperationSource` (`Label`, `SourceId`, `Category`) metadata without affecting the zero-allocation `Evaluate` hot path (Native AOT compatible). For strongest-only effects, evaluate that group first using Minimum or Maximum and pass the result to the rest of the calculation. The game owns eligibility, duration, timing and rule order. Values use ordinary single-precision floating-point behavior.
 
 See the [turn-based equipment and potion sample](../Samples/TurnBasedStats/README.md)
 and the [adoption guide](../docs/zh-CN/game/gameplay-stats.md).

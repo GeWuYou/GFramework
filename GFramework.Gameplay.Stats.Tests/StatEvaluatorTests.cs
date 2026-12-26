@@ -171,12 +171,14 @@ public sealed class StatEvaluatorTests
         ];
 
         var evaluated = StatEvaluator.Evaluate(80f, operations);
-        var trace = StatEvaluator.EvaluateWithTrace(80f, operations, sources);
+        var trace = StatEvaluator.EvaluateWithSourceTrace(80f, operations, sources);
+        var defaultTrace = StatEvaluator.EvaluateWithTrace(80f, operations, default);
 
         Assert.Multiple(() =>
         {
             Assert.That(evaluated, Is.EqualTo(42f));
             Assert.That(trace.FinalValue, Is.EqualTo(42f));
+            Assert.That(defaultTrace.FinalValue, Is.EqualTo(42f));
             Assert.That(trace.Steps[1].OutputValue, Is.EqualTo(120f));
             Assert.That(trace.Steps[2].OutputValue, Is.EqualTo(150f));
             Assert.That(trace.Steps[2].Delta, Is.EqualTo(30f));

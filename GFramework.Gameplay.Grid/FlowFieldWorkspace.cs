@@ -585,13 +585,45 @@ public sealed class FlowFieldWorkspace
             return (0f, 0f);
         }
 
-        var left = GetEffectiveNeighborDistance(x - 1, y, current);
-        var right = GetEffectiveNeighborDistance(x + 1, y, current);
-        var up = GetEffectiveNeighborDistance(x, y - 1, current);
-        var down = GetEffectiveNeighborDistance(x, y + 1, current);
+        var currentIdx = (y * Width) + x;
+        var wallFallback = _isWeightedField ? (long)current + _cellEntryCosts![currentIdx] : current;
+        var leftPassable = TryGetEffectiveNeighborDistance(x - 1, y, out var left);
+        var rightPassable = TryGetEffectiveNeighborDistance(x + 1, y, out var right);
+        var upPassable = TryGetEffectiveNeighborDistance(x, y - 1, out var up);
+        var downPassable = TryGetEffectiveNeighborDistance(x, y + 1, out var down);
+
+        if (!leftPassable)
+        {
+            left = wallFallback;
+        }
+
+        if (!rightPassable)
+        {
+            right = wallFallback;
+        }
+
+        if (!upPassable)
+        {
+            up = wallFallback;
+        }
+
+        if (!downPassable)
+        {
+            down = wallFallback;
+        }
 
         var gx = (float)(left - right);
         var gy = (float)(up - down);
+        if ((gx > 0f && !rightPassable) || (gx < 0f && !leftPassable))
+        {
+            gx = 0f;
+        }
+
+        if ((gy > 0f && !downPassable) || (gy < 0f && !upPassable))
+        {
+            gy = 0f;
+        }
+
         var lenSq = (gx * gx) + (gy * gy);
         if (lenSq <= 1e-6f)
         {
@@ -602,21 +634,24 @@ public sealed class FlowFieldWorkspace
         return (gx * invLen, gy * invLen);
     }
 
-    private long GetEffectiveNeighborDistance(int nx, int ny, int fallbackDistance)
+    private bool TryGetEffectiveNeighborDistance(int nx, int ny, out long effectiveDistance)
     {
         if ((uint)nx >= (uint)Width || (uint)ny >= (uint)Height)
         {
-            return fallbackDistance;
+            effectiveDistance = 0;
+            return false;
         }
 
         var nIdx = (ny * Width) + nx;
         var nd = _distances[nIdx];
         if (nd == UnreachableDistance)
         {
-            return fallbackDistance;
+            effectiveDistance = 0;
+            return false;
         }
 
-        return _isWeightedField ? (long)_cellEntryCosts![nIdx] + nd : nd;
+        effectiveDistance = _isWeightedField ? (long)_cellEntryCosts![nIdx] + nd : nd;
+        return true;
     }
 
     private int RunWeightedRelaxation<TState>(
@@ -644,7 +679,13 @@ public sealed class FlowFieldWorkspace
 
             var x = index % Width;
             var y = index / Width;
+            var previousEntryCost = _cellEntryCosts![index];
             var entryCost = ValidateAndStoreEntryCost(index, x, y, state, getStepCost, maxStepCost);
+            if (entryCost != previousEntryCost)
+            {
+                InvalidateBakedDirections();
+            }
+
             var nextDist = (long)poppedDist + entryCost;
 
             for (var dir = 0; dir < 4; dir++)
