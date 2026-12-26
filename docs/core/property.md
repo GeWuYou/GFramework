@@ -91,7 +91,8 @@ Use `Register(Action<T>)` instead of `RegisterWithInitValue(Action<T>)` when you
 | `SetValueWithoutEvent(T newValue)` | `GFramework.Core.Abstractions.Property` | Replaces the underlying value without invoking subscribers. | Thread-safe; useful during deserialization or silent resets. |
 | `Register(Action<T>)` / `RegisterWithInitValue(Action<T>)` | `GFramework.Core.Abstractions.Property` | Registers a change callback and returns an `IDisposable` (`BindablePropertyUnRegister<T>`). | Caller owns the returned `IDisposable` and must dispose it (or call `UnRegister`) when the subscriber's lifetime ends. |
 | `IReadonlyBindableProperty<out T>` | `GFramework.Core.Abstractions.Property` | Covariant read-only view implementing `IEvent` for views and queries. | Prevents consumers from mutating state directly. |
-| `BindableProperty<T>.Comparer` / `WithComparer(...)` | `GFramework.Core.Property` | Equality predicate used to suppress redundant notifications (defaults to `EqualityComparer<T>.Default`). | Stored as a static property per closed type `T`; affects all `BindableProperty<T>` instances of that exact type. |
+| `WithComparer(...)` | `GFramework.Core.Property` | Configures an instance-scoped equality predicate used to suppress redundant notifications (defaults to `EqualityComparer<T>.Default`). | Stored per `BindableProperty<T>` instance; mutating it does not affect other instances of the same type `T`. |
+| `BindableProperty<T>.Comparer` *(Obsolete)* | `GFramework.Core.Property` | Legacy static fallback equality predicate per closed type `T` used only when an instance has not called `WithComparer(...)`. | Stored as a static property per closed type `T`; marked `[Obsolete]` — prefer instance-level `WithComparer(...)`. |
 
 ## Pitfalls & Best Practices
 
@@ -103,8 +104,8 @@ Failing to dispose the `IDisposable` returned by `Register` or `RegisterWithInit
 Callbacks execute synchronously on the thread that assigns `Value`. If a background worker updates a `BindableProperty<T>` observed by a UI control (for example, a Godot `Node`), marshal the UI update onto the engine's main thread or ensure mutations happen on the engine thread.
 :::
 
-::: warning Static Comparer Scope
-`BindableProperty<T>.Comparer` (also set by `WithComparer`) is a `static` property per closed generic type `T`. Avoid mutating it for primitive types like `int` or `string` in shared libraries, because it alters equality checks for every `BindableProperty<T>` of that type in the process. For custom per-instance equality logic, use a dedicated wrapper value type or [Shared State](./state-management.md) (`Store<TState>` with an instance `IEqualityComparer<TState>`).
+::: warning Instance vs. Obsolete Static Comparer
+Use `WithComparer(...)` to configure custom equality per `BindableProperty<T>` instance — it only affects that instance and does not leak to other properties of the same type `T`. The legacy static `BindableProperty<T>.Comparer` property is marked `[Obsolete]` and retained only as a fallback for instances without an instance comparer; avoid mutating it for primitive types like `int` or `string` in shared libraries.
 :::
 
 ::: tip Prefer Read-Only Interfaces at Boundaries

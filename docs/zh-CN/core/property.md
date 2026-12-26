@@ -90,7 +90,8 @@ public static class ScoreDemo
 | `SetValueWithoutEvent(T newValue)` | `GFramework.Core.Abstractions.Property` | 替换底层值且不触发事件通知。 | 线程安全；适合反序列化加载或静默重置。 |
 | `Register(Action<T>)` / `RegisterWithInitValue(Action<T>)` | `GFramework.Core.Abstractions.Property` | 注册变更回调并返回 `IDisposable`（`BindablePropertyUnRegister<T>`）。 | 调用方拥有返回的 `IDisposable`，必须在订阅方退出生命周期时释放（或调用 `UnRegister`）。 |
 | `IReadonlyBindableProperty<out T>` | `GFramework.Core.Abstractions.Property` | 协变只读视图，继承 `IEvent`，供 UI 与查询侧使用。 | 防止消费端直接修改状态。 |
-| `BindableProperty<T>.Comparer` / `WithComparer(...)` | `GFramework.Core.Property` | 用于过滤重复通知的相等比较委托（默认为 `EqualityComparer<T>.Default`）。 | 按封闭泛型类型 `T` 静态存储，会影响进程内所有同类型 `BindableProperty<T>` 实例。 |
+| `WithComparer(...)` | `GFramework.Core.Property` | 为当前属性实例配置用于过滤重复通知的相等比较委托（默认为 `EqualityComparer<T>.Default`）。 | 按 `BindableProperty<T>` 实例独立存储，不影响同类型 `T` 的其他属性实例。 |
+| `BindableProperty<T>.Comparer`（已弃用） | `GFramework.Core.Property` | 仅在实例未调用 `WithComparer(...)` 时生效的封闭泛型类型 `T` 静态默认回退比较器。 | 按封闭泛型类型 `T` 静态存储；已标记 `[Obsolete]`，新代码应统一改用实例级 `WithComparer(...)`。 |
 
 ## 常见陷阱与最佳实践
 
@@ -102,8 +103,8 @@ public static class ScoreDemo
 回调会在对 `Value` 赋值的同一线程上同步执行。若后台线程更新了驱动原生 UI（如 Godot `Node`）的 `BindableProperty<T>`，必须将界面刷新派发回引擎主线程，或约定仅在引擎线程写入该属性。
 :::
 
-::: warning 静态比较器的作用范围
-`BindableProperty<T>.Comparer`（以及 `WithComparer`）是按封闭泛型类型 `T` 共享的 `static` 属性。不要在公共库中修改 `int`、`string` 等通用类型的比较器，否则会影响同进程中所有该类型的属性实例。若需要按实例定制比较逻辑，请封装专用值类型或使用[集中状态](./state-management.md)（支持实例级 `IEqualityComparer<TState>` 的 `Store<TState>`）。
+::: warning 实例比较器与已弃用静态比较器回退
+自定义相等比较请优先在单个实例上调用 `WithComparer(...)`，它仅作用于当前 `BindableProperty<T>` 实例，不会串扰同类型 `T` 的其他属性。历史静态属性 `BindableProperty<T>.Comparer` 已标记 `[Obsolete]`，仅作为未配置实例比较器时的兼容回退；避免在公共库中修改 `int`、`string` 等通用类型的静态比较器。
 :::
 
 ::: tip 在边界优先暴露只读接口
