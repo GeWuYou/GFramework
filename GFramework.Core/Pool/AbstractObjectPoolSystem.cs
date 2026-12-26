@@ -155,7 +155,7 @@ public abstract class AbstractObjectPoolSystem<TKey, TObject>
                 obj.OnPoolDestroy();
             }
 
-            if (poolInfo.MaxCapacity == 0)
+            if (poolInfo.MaxCapacity == 0 && poolInfo.ActiveCount == 0)
             {
                 (removableKeys ??= []).Add(pair.Key);
             }
@@ -165,7 +165,6 @@ public abstract class AbstractObjectPoolSystem<TKey, TObject>
                 poolInfo.TotalAcquired = 0;
                 poolInfo.TotalReleased = 0;
                 poolInfo.TotalDestroyed = 0;
-                poolInfo.ActiveCount = 0;
             }
         }
 

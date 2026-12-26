@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
+using Microsoft.Extensions.Logging;
 using NUnit.Framework;
 
 namespace GFramework.Core.Tests.Diagnostics;
@@ -69,5 +70,71 @@ public sealed class RuntimePerformanceMonitorHardeningTests
 
         Assert.DoesNotThrow(() => monitor.RecordFrame(0.050));
         Assert.That(secondNotified, Is.EqualTo(1));
+    }
+
+    /// <summary>
+    ///     验证自动警告日志器仅在首次写入抛异常时，当前告警及同帧其余复合告警仍正常触发 <see cref="RuntimePerformanceMonitor.AlertRaised" />。
+    /// </summary>
+    [Test]
+    public void RecordFrame_WhenAutoWarningLoggerThrowsOnFirstWrite_ShouldStillNotifyAllAlerts()
+    {
+        var logger = new ThrowOnceWarningLogger();
+        var monitor = new RuntimePerformanceMonitor(
+            new RuntimePerformanceOptions
+            {
+                Enabled = true,
+                DetailedScopesEnabled = true,
+                GcTrackingEnabled = false,
+                AutoLogWarnings = true,
+                StartupWarmupFrames = 0,
+                SpikeFrameMs = 30.0,
+                SevereSpikeFrameMs = 50.0,
+                ScopeBudgetMs = 10.0,
+            },
+            logger);
+
+        var raisedKinds = new List<PerformanceAlertKind>();
+        monitor.AlertRaised += (_, e) => raisedKinds.Add(e.Alert.Kind);
+
+        var twentyMsTicks = (long)(Stopwatch.Frequency * 0.020);
+        monitor.RecordScope("simulation.step", twentyMsTicks);
+
+        Assert.DoesNotThrow(() => monitor.RecordFrame(0.060));
+        Assert.Multiple(() =>
+        {
+            Assert.That(raisedKinds, Does.Contain(PerformanceAlertKind.SevereFrameSpike));
+            Assert.That(raisedKinds, Does.Contain(PerformanceAlertKind.ScopeBudgetExceeded));
+            Assert.That(logger.WarningCalls, Is.EqualTo(2));
+        });
+    }
+
+    private sealed class ThrowOnceWarningLogger : ILogger
+    {
+        public int WarningCalls
+        {
+            get;
+            private set;
+        }
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                WarningCalls++;
+                if (WarningCalls == 1)
+                {
+                    throw new InvalidOperationException("transient logger failure");
+                }
+            }
+        }
     }
 }

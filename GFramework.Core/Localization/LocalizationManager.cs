@@ -225,7 +225,7 @@ public class LocalizationManager : ITableLocalizationService, ILifecycle
 
     private bool TryGetTableEntry(string tableName, string key, out string text)
     {
-        if (string.IsNullOrEmpty(tableName) || string.IsNullOrEmpty(key))
+        if (string.IsNullOrEmpty(tableName) || key is null)
         {
             text = string.Empty;
             return false;

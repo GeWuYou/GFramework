@@ -4,6 +4,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
+using System.Threading;
 using GFramework.Game.Config;
 using NUnit.Framework;
 
@@ -56,7 +57,8 @@ public sealed class YamlConfigLoaderHotReloadHardeningTests
                 hotReload.Dispose();
             }
 
-            await Task.Delay(80).ConfigureAwait(false);
+            using var drainTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await YamlConfigLoader.WaitForHotReloadIdleAsync(hotReload, drainTimeout.Token).ConfigureAwait(false);
             Assert.That(failures.OfType<ObjectDisposedException>(), Is.Empty);
         }
         finally

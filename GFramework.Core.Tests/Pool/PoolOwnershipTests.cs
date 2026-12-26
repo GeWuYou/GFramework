@@ -210,6 +210,32 @@ public sealed class PoolOwnershipTests
         });
     }
 
+    /// <summary>在有限容量池的 OnAcquire 中调用 Clear 后再抛异常，不得将 ActiveCount 扣减为负数。</summary>
+    [Test]
+    public void Clear_InsideFailingOnAcquire_ShouldNotDriveActiveCountNegative()
+    {
+        var pool = new ProbePool();
+        pool.SetMaxCapacity("bullet", 2);
+        pool.OnAcquireAction = _ =>
+        {
+            pool.Clear();
+            throw new InvalidOperationException("acquire failed after clear");
+        };
+
+        Assert.Throws<InvalidOperationException>(() => pool.Acquire("bullet"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(pool.GetActiveCount("bullet"), Is.Zero);
+            Assert.That(pool.GetStatistics("bullet").ActiveCount, Is.Zero);
+        });
+
+        pool.OnAcquireAction = null;
+        var next = pool.Acquire("bullet");
+        Assert.That(pool.GetActiveCount("bullet"), Is.EqualTo(1));
+        pool.Release("bullet", next);
+        Assert.That(pool.GetActiveCount("bullet"), Is.Zero);
+    }
+
     /// <summary>Creates independently owned items with optional acquisition failure.</summary>
     private sealed class ProbePool : AbstractObjectPoolSystem<string, ProbeItem>
     {

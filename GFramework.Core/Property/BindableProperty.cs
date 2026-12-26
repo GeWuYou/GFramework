@@ -75,6 +75,7 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
             lock (_lock)
             {
 #pragma warning disable CS0618 // 兼容未调用实例 WithComparer 的旧调用方所设置的静态默认比较器
+                var usingLegacyStaticComparer = _instanceComparer is null;
                 var comparer = _instanceComparer ?? Comparer ?? DefaultComparer;
 #pragma warning restore CS0618
                 if (ReferenceEquals(comparer, DefaultComparer))
@@ -84,11 +85,12 @@ public class BindableProperty<T>(T defaultValue = default!, ILogger? observerLog
                 }
                 else
                 {
-                    // 两个引用均为空时直接视为相等；值类型（含 default(T)）及非全空引用均交由自定义比较器判定。
+                    // 两个引用均为空时直接视为相等；旧静态 Comparer 保留对 null 写入跳过比较器的兼容语义，
+                    // 而实例比较器与值类型（含 default(T)）始终交由自定义比较器判定。
                     if (value is null && MValue is null)
                         return;
 
-                    if (comparer(value, MValue))
+                    if (!(usingLegacyStaticComparer && value is null) && comparer(value, MValue))
                         return;
                 }
 

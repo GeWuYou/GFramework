@@ -280,6 +280,7 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
 
     /// <summary>
     /// 注册一个暂停处理器，用于监听暂停状态的变化。
+    /// 处理器优先级在注册时采集并排序；若后续变更优先级，需先注销再重新注册。
     /// </summary>
     /// <param name="handler">要注册的暂停处理器。</param>
     public void RegisterHandler(IPauseHandler handler)
@@ -543,10 +544,15 @@ public class PauseStackManager(ILogger? logger = null) : IPauseStackManager, IAs
             _logger.LogDebug("Notifying handlers: Group={Group}, IsPaused={IsPaused}", group, isPaused);
         }
 
-        // 在锁内获取预排序不可变快照，避免并发修改异常及热路径分配
+        // 在锁内同时核对销毁状态与预排序不可变快照，避免并发销毁后发出过期暂停事件。
         IPauseHandler[] handlersSnapshot;
         lock (_lock)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
             handlersSnapshot = _handlersSnapshot;
         }
 

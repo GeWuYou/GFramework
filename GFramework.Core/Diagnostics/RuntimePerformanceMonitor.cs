@@ -392,7 +392,14 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     {
         if (shouldAutoLog)
         {
-            _logger?.LogWarning("{PerformanceAlert}", alert.Message);
+            try
+            {
+                _logger?.LogWarning("{PerformanceAlert}", alert.Message);
+            }
+            catch
+            {
+                // 隔离自动警告日志写入异常，确保已进入冷却的当前告警及后续复合告警仍能通知所有订阅方。
+            }
         }
 
         ObserverNotification.Notify(AlertRaised, this, new PerformanceAlertEventArgs(alert), _logger);

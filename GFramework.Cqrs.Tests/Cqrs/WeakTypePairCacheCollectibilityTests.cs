@@ -33,6 +33,7 @@ public sealed class WeakTypePairCacheCollectibilityTests
         }
 
         Assert.That(weakAssembly.IsAlive, Is.False);
+        GC.KeepAlive(cache);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -53,6 +54,6 @@ public sealed class WeakTypePairCacheCollectibilityTests
         _ = cache.GetOrAdd(typeof(string), wrappedType, static (_, _) => new object());
         _ = cache.GetOrAdd(wrappedType, typeof(int), static (_, _) => new object());
 
-        return new WeakReference(dynamicAssembly);
+        return new WeakReference(payloadType.Assembly);
     }
 }

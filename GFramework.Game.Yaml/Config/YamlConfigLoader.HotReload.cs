@@ -17,6 +17,18 @@ namespace GFramework.Game.Config;
 public sealed partial class YamlConfigLoader
 {
     /// <summary>
+    ///     等待指定热重载会话当前所有在途后台重载任务结束，供测试确定性观察终态。
+    /// </summary>
+    /// <param name="session">热重载会话实例。</param>
+    /// <param name="cancellationToken">等待超时或取消令牌。</param>
+    /// <returns>所有在途后台任务退出时完成的任务。</returns>
+    internal static Task WaitForHotReloadIdleAsync(IDisposable session, CancellationToken cancellationToken = default)
+    {
+        return session is HotReloadSession hotReloadSession
+            ? hotReloadSession.WaitForIdleAsync(cancellationToken)
+            : Task.CompletedTask;
+    }
+    /// <summary>
     ///     封装开发期热重载所需的文件监听与按表重载逻辑。
     ///     该会话只影响通过当前加载器注册的表，不尝试接管注册表中的其他来源数据。
     /// </summary>
@@ -41,11 +53,13 @@ public sealed partial class YamlConfigLoader
         private readonly IConfigRegistry _registry;
         // 使用会话级串行门保护跨表依赖图读写与整批重验提交，避免多表并发重载破坏 _dependenciesByTable 与注册表一致性。
         private readonly SemaphoreSlim _reloadGate = new(1, 1);
+        private readonly CancellationTokenSource _sessionCts = new();
         private readonly Dictionary<string, CancellationTokenSource> _reloadTokens = new(StringComparer.Ordinal);
         private readonly string _rootPath;
         private readonly List<FileSystemWatcher> _watchers = [];
         private int _activeReloadTasks;
         private bool _disposed;
+        private TaskCompletionSource? _drainCompletion;
         private bool _reloadGateDisposed;
 
         /// <summary>
@@ -100,7 +114,6 @@ public sealed partial class YamlConfigLoader
         {
             List<FileSystemWatcher> watchersToDispose;
             List<CancellationTokenSource> reloadTokensToCancel;
-            var shouldDisposeReloadGate = false;
 
             lock (_gate)
             {
@@ -110,16 +123,32 @@ public sealed partial class YamlConfigLoader
                 }
 
                 _disposed = true;
+                // 占住一个合成活动引用，确保取消会话令牌期间后台任务不会并发释放 _sessionCts 或 _reloadGate。
+                _activeReloadTasks++;
                 watchersToDispose = [.. _watchers];
                 _watchers.Clear();
                 reloadTokensToCancel = [.. _reloadTokens.Values];
                 _reloadTokens.Clear();
-                if (_activeReloadTasks == 0 && !_reloadGateDisposed)
+            }
+
+            try
+            {
+                CancelReloadTokens(reloadTokensToCancel);
+                foreach (var watcher in watchersToDispose)
                 {
-                    _reloadGateDisposed = true;
-                    shouldDisposeReloadGate = true;
+                    watcher.Dispose();
                 }
             }
+            finally
+            {
+                ReleaseActiveTaskAndMaybeDisposeSession();
+            }
+        }
+
+        private void CancelReloadTokens(List<CancellationTokenSource> reloadTokensToCancel)
+        {
+            // 先触发会话级取消，确保所有已从字典替换但尚未取消的旧任务也会在关闭时立即取消。
+            _sessionCts.Cancel();
 
             // 仅取消在途令牌，释放所有权归属各自后台任务的 finally，避免并发 Cancel/Dispose 引发 ObjectDisposedException。
             foreach (var reloadToken in reloadTokensToCancel)
@@ -133,16 +162,57 @@ public sealed partial class YamlConfigLoader
                     // 后台任务可能已在锁外完成并释放该令牌。
                 }
             }
+        }
 
-            foreach (var watcher in watchersToDispose)
+        private void ReleaseActiveTaskAndMaybeDisposeSession()
+        {
+            var shouldDisposeSessionResources = false;
+            TaskCompletionSource? drainCompletion = null;
+            lock (_gate)
             {
-                watcher.Dispose();
+                _activeReloadTasks--;
+                if (_activeReloadTasks == 0)
+                {
+                    drainCompletion = _drainCompletion;
+                    _drainCompletion = null;
+                }
+
+                if (_disposed && _activeReloadTasks == 0 && !_reloadGateDisposed)
+                {
+                    _reloadGateDisposed = true;
+                    shouldDisposeSessionResources = true;
+                }
             }
 
-            if (shouldDisposeReloadGate)
+            if (shouldDisposeSessionResources)
             {
                 _reloadGate.Dispose();
+                _sessionCts.Dispose();
             }
+
+            drainCompletion?.TrySetResult();
+        }
+
+        /// <summary>
+        ///     等待当前所有已排队的后台热重载任务结束并进入空闲态，供测试确定性观察终态。
+        /// </summary>
+        /// <param name="cancellationToken">等待超时或取消令牌。</param>
+        /// <returns>全部后台任务退出后完成的任务。</returns>
+        internal Task WaitForIdleAsync(CancellationToken cancellationToken = default)
+        {
+            Task waitTask;
+            lock (_gate)
+            {
+                if (_activeReloadTasks == 0)
+                {
+                    return Task.CompletedTask;
+                }
+
+                _drainCompletion ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waitTask = _drainCompletion.Task;
+            }
+
+            return waitTask.WaitAsync(cancellationToken);
         }
 
 
@@ -222,7 +292,7 @@ public sealed partial class YamlConfigLoader
                 }
 
                 _reloadTokens.TryGetValue(tableName, out previousTokenSource);
-                reloadTokenSource = new CancellationTokenSource();
+                reloadTokenSource = CancellationTokenSource.CreateLinkedTokenSource(_sessionCts.Token);
                 _reloadTokens[tableName] = reloadTokenSource;
                 _activeReloadTasks++;
             }
@@ -255,6 +325,10 @@ public sealed partial class YamlConfigLoader
             {
                 // 新事件会替换旧任务；取消属于正常防抖行为。
             }
+            catch (Exception exception)
+            {
+                InvokeReloadFailed(tableName, exception);
+            }
             finally
             {
                 CompleteReloadTask(tableName, reloadTokenSource);
@@ -263,7 +337,6 @@ public sealed partial class YamlConfigLoader
 
         private void CompleteReloadTask(string tableName, CancellationTokenSource reloadTokenSource)
         {
-            var shouldDisposeReloadGate = false;
             lock (_gate)
             {
                 if (_reloadTokens.TryGetValue(tableName, out var currentTokenSource) &&
@@ -271,20 +344,10 @@ public sealed partial class YamlConfigLoader
                 {
                     _reloadTokens.Remove(tableName);
                 }
-
-                _activeReloadTasks--;
-                if (_disposed && _activeReloadTasks == 0 && !_reloadGateDisposed)
-                {
-                    _reloadGateDisposed = true;
-                    shouldDisposeReloadGate = true;
-                }
             }
 
             reloadTokenSource.Dispose();
-            if (shouldDisposeReloadGate)
-            {
-                _reloadGate.Dispose();
-            }
+            ReleaseActiveTaskAndMaybeDisposeSession();
         }
 
         private async Task ReloadTableAsync(string tableName, CancellationToken cancellationToken)
@@ -294,10 +357,11 @@ public sealed partial class YamlConfigLoader
                 return;
             }
 
-            await _reloadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
-
+            var gateAcquired = false;
             try
             {
+                await _reloadGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                gateAcquired = true;
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var affectedTableNames = GetAffectedTableNames(tableName);
@@ -332,7 +396,17 @@ public sealed partial class YamlConfigLoader
             }
             finally
             {
-                _reloadGate.Release();
+                if (gateAcquired)
+                {
+                    try
+                    {
+                        _reloadGate.Release();
+                    }
+                    catch (Exception exception)
+                    {
+                        InvokeReloadFailed(tableName, exception);
+                    }
+                }
             }
         }
 

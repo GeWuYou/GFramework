@@ -126,11 +126,30 @@ public sealed class AsyncLogAppender : ILogAppender
         else
         {
             _ = _processingTask.ContinueWith(
-                static (_, state) => ((AsyncLogAppender)state!).DisposeInnerResources(),
+                DisposeInnerResourcesDeferred,
                 this,
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
+        }
+    }
+
+    private static void DisposeInnerResourcesDeferred(Task _, object? state)
+    {
+        var appender = (AsyncLogAppender)state!;
+        try
+        {
+            appender.DisposeInnerResources();
+        }
+        catch (Exception ex)
+        {
+            // 默认未配置处理器时回退到 stderr，保持与同步释放路径一致的故障可见性。
+            if (appender._processingErrorHandler is null)
+            {
+                Console.Error.WriteLine($"Log appender disposal failed: {ex.Message}");
+            }
+
+            appender.ReportProcessingError(ex);
         }
     }
 

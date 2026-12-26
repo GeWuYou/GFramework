@@ -382,21 +382,39 @@ public sealed class ResourceManager : IResourceManager
             strategy = _releaseStrategy;
         }
 
-        // 在锁外执行用户释放策略，避免自定义策略内部获取外部锁时形成 AB-BA 死锁。
-        if (!strategy.ShouldRelease(key.Path, 0))
-            return null;
-
-        // 策略返回后重新加锁复核所有不变量，确保期间未发生新租约、预留、固定、替换或策略变更。
-        lock (_gate)
+        while (true)
         {
-            if (operation.Entry == null || operation.Entry.LeaseCount != 0 ||
-                !_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, operation) ||
-                (!_closed && (!ReferenceEquals(_releaseStrategy, strategy) || operation.Reservations != 0 || operation.Pinned)))
+            // 在锁外执行用户释放策略，避免自定义策略内部获取外部锁时形成 AB-BA 死锁。
+            if (!strategy.ShouldRelease(key.Path, 0))
                 return null;
 
-            _entries.Remove(key);
-            TrackRelease();
-            return operation.Entry;
+            // 策略返回后重新加锁复核所有不变量；若仅释放策略被并发替换，则切换至最新策略并在锁外重新评估。
+            lock (_gate)
+            {
+                if (operation.Entry == null || operation.Entry.LeaseCount != 0 ||
+                    !_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, operation))
+                    return null;
+
+                if (_closed)
+                {
+                    _entries.Remove(key);
+                    TrackRelease();
+                    return operation.Entry;
+                }
+
+                if (operation.Reservations != 0 || operation.Pinned)
+                    return null;
+
+                if (!ReferenceEquals(_releaseStrategy, strategy))
+                {
+                    strategy = _releaseStrategy;
+                    continue;
+                }
+
+                _entries.Remove(key);
+                TrackRelease();
+                return operation.Entry;
+            }
         }
     }
 

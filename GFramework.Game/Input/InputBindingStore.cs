@@ -144,10 +144,12 @@ public sealed class InputBindingStore : IInputBindingStore
                 continue;
             }
 
-            // 默认主键相同也可能已移除次键。保留这项覆盖，重新加载时才能再次收敛到单键。
+            // 默认主键相同也可能已移除次键，或在多键模式下剥离了其他允许动作的被遮蔽次键。
+            // 保留这项覆盖，重新加载时才能完整复现次键收敛或遮蔽清理结果。
             var trimmed = _singleBinding && _currentBindings[actionName].Count == 1 &&
                           _defaultBindings.TryGetValue(actionName, out var defaults) && defaults.Count > 1;
-            if (trimmed || defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
+            var prunedShadowedSecondary = !_singleBinding && HasPrunedShadowedSecondaryBinding(actionName, currentPrimary);
+            if (trimmed || prunedShadowedSecondary || defaultPrimary is null || !AreEquivalent(currentPrimary, defaultPrimary))
             {
                 overrides[actionName] = currentPrimary;
             }
@@ -162,7 +164,7 @@ public sealed class InputBindingStore : IInputBindingStore
         ArgumentNullException.ThrowIfNull(overrides);
 
         var validOverrides = new List<KeyValuePair<string, InputBindingDescriptor>>();
-        var skippedReserved = false;
+        HashSet<string>? skippedReservedActions = null;
         foreach (var pair in overrides.OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
             if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
@@ -182,21 +184,21 @@ public sealed class InputBindingStore : IInputBindingStore
 
             if (IsReservedBinding(pair.Value))
             {
-                // 跳过单条非法保留键而不是提前中止全部有效覆盖；若整批无任何有效项则保持当前自定义键不被清空。
-                skippedReserved = true;
+                // 跳过单条非法保留键并保护该动作既有绑定，同时继续应用其余合法覆盖。
+                (skippedReservedActions ??= new HashSet<string>(StringComparer.Ordinal)).Add(pair.Key);
                 continue;
             }
 
             validOverrides.Add(pair);
         }
 
-        if (skippedReserved && validOverrides.Count == 0)
+        if (skippedReservedActions is not null && validOverrides.Count == 0)
         {
             return;
         }
 
         var before = ExportSnapshot();
-        ResetScopedActionsToDefaults();
+        ResetScopedActionsToDefaults(skippedReservedActions);
 
         foreach (var pair in validOverrides)
         {
@@ -205,13 +207,15 @@ public sealed class InputBindingStore : IInputBindingStore
 
         if (!_singleBinding && validOverrides.Count > 0)
         {
-            PruneShadowedSecondaryBindings(validOverrides);
+            PruneShadowedSecondaryBindings(validOverrides, skippedReservedActions);
         }
 
         NotifyIfChanged(before);
     }
 
-    private void PruneShadowedSecondaryBindings(List<KeyValuePair<string, InputBindingDescriptor>> appliedOverrides)
+    private void PruneShadowedSecondaryBindings(
+        List<KeyValuePair<string, InputBindingDescriptor>> appliedOverrides,
+        HashSet<string>? preservedActions)
     {
         for (var i = 0; i < appliedOverrides.Count; i++)
         {
@@ -225,6 +229,7 @@ public sealed class InputBindingStore : IInputBindingStore
             {
                 if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
                     !IsActionAllowed(pair.Key) ||
+                    (preservedActions is not null && preservedActions.Contains(pair.Key)) ||
                     pair.Value.Count <= 1)
                 {
                     continue;
@@ -240,6 +245,52 @@ public sealed class InputBindingStore : IInputBindingStore
                 }
             }
         }
+    }
+
+    private bool HasPrunedShadowedSecondaryBinding(string ownerAction, InputBindingDescriptor primaryBinding)
+    {
+        if (primaryBinding.BindingKind == InputBindingKind.Unbound)
+        {
+            return false;
+        }
+
+        foreach (var pair in _defaultBindings)
+        {
+            if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
+                !IsActionAllowed(pair.Key) ||
+                pair.Value.Count <= 1)
+            {
+                continue;
+            }
+
+            if (!ContainsSecondaryBinding(pair.Value, primaryBinding))
+            {
+                continue;
+            }
+
+            if (!_currentBindings.TryGetValue(pair.Key, out var current) ||
+                !ContainsSecondaryBinding(current, primaryBinding))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool ContainsSecondaryBinding(
+        List<InputBindingDescriptor> bindings,
+        InputBindingDescriptor target)
+    {
+        for (var i = 1; i < bindings.Count; i++)
+        {
+            if (AreEquivalent(bindings[i], target))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc />
@@ -491,14 +542,27 @@ public sealed class InputBindingStore : IInputBindingStore
         }
     }
 
-    private void ResetScopedActionsToDefaults()
+    private void ResetScopedActionsToDefaults(HashSet<string>? preservedActions = null)
     {
         if (_allowedActions is null)
         {
-            _currentBindings.Clear();
-            foreach (var pair in _defaultBindings)
+            if (preservedActions is null || preservedActions.Count == 0)
             {
-                _currentBindings[pair.Key] = [.. pair.Value];
+                _currentBindings.Clear();
+                foreach (var pair in _defaultBindings)
+                {
+                    _currentBindings[pair.Key] = [.. pair.Value];
+                }
+
+                return;
+            }
+
+            foreach (var actionName in _currentBindings.Keys.Union(_defaultBindings.Keys, StringComparer.Ordinal).ToArray())
+            {
+                if (!preservedActions.Contains(actionName))
+                {
+                    ResetActionCore(actionName);
+                }
             }
 
             return;
@@ -506,7 +570,10 @@ public sealed class InputBindingStore : IInputBindingStore
 
         foreach (var actionName in _allowedActions)
         {
-            ResetActionCore(actionName);
+            if (preservedActions is null || !preservedActions.Contains(actionName))
+            {
+                ResetActionCore(actionName);
+            }
         }
     }
 
