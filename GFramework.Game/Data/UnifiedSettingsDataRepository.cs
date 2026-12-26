@@ -11,6 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+using System.Collections.Concurrent;
 using GFramework.Core.Abstractions.Serializer;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Core.Events;
@@ -40,15 +41,37 @@ public class UnifiedSettingsDataRepository(
     DataRepositoryOptions? options = null,
     string fileName = "settings.json",
     Action<object>? publishEvent = null, ILogger? observerLogger = null)
-    : ISettingsDataRepository
+    : ISettingsDataRepository, IDisposable
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly DataRepositoryOptions _options = options ?? new DataRepositoryOptions();
-    private readonly Dictionary<string, Type> _typeRegistry = new(StringComparer.Ordinal);
-    private UnifiedSettingsFile? _file;
-    private bool _loaded;
+    private readonly ConcurrentDictionary<string, Type> _typeRegistry = new(StringComparer.Ordinal);
+    private volatile UnifiedSettingsFile? _file;
+    private volatile bool _loaded;
+    private int _disposed;
     private readonly IRuntimeTypeSerializer _serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
     private readonly IStorage _storage = storage ?? throw new ArgumentNullException(nameof(storage));
+
+    /// <summary>
+    ///     释放仓库持有的异步互斥信号量。
+    /// </summary>
+    public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    ///     释放受托管资源。
+    /// </summary>
+    /// <param name="disposing">为 <see langword="true" /> 时释放同步原语。</param>
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            _lock.Dispose();
+        }
+    }
 
     private IStorage Storage => _storage;
 
@@ -76,7 +99,8 @@ public class UnifiedSettingsDataRepository(
         cancellationToken.ThrowIfCancellationRequested();
         await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         var key = location.Key;
-        var result = _file!.Sections.TryGetValue(key, out var raw) ? Serializer.Deserialize<T>(raw) : new T();
+        var currentFile = File;
+        var result = currentFile.Sections.TryGetValue(key, out var raw) ? Serializer.Deserialize<T>(raw) : new T();
         if (_options.EnableEvents)
             ObserverNotification.Notify(publishEvent, (object)new DataLoadedEvent<T>(result), observerLogger);
         return result;
@@ -238,16 +262,56 @@ public class UnifiedSettingsDataRepository(
 
             cancellationToken.ThrowIfCancellationRequested();
             var key = UnifiedKey;
+            UnifiedSettingsFile? loaded = null;
 
-            _file = await Storage.ExistsAsync(key).ConfigureAwait(false)
-                ? await Storage.ReadAsync<UnifiedSettingsFile>(key).ConfigureAwait(false)
-                : new UnifiedSettingsFile { Version = 1 };
+            if (await Storage.ExistsAsync(key).ConfigureAwait(false))
+            {
+                try
+                {
+                    loaded = await Storage.ReadAsync<UnifiedSettingsFile>(key).ConfigureAwait(false);
+                }
+                catch when (_options.AutoBackup)
+                {
+                    loaded = await TryReadBackupAsync(key).ConfigureAwait(false);
+                    if (loaded is null)
+                    {
+                        throw;
+                    }
+                }
+            }
+
+            if (loaded is null && _options.AutoBackup)
+            {
+                loaded = await TryReadBackupAsync(key).ConfigureAwait(false);
+            }
+
+            _file = loaded is null
+                ? new UnifiedSettingsFile { Version = 1 }
+                : CloneFile(loaded);
 
             _loaded = true;
         }
         finally
         {
             _lock.Release();
+        }
+    }
+
+    private async Task<UnifiedSettingsFile?> TryReadBackupAsync(string primaryKey)
+    {
+        var backupKey = $"{primaryKey}.backup";
+        if (!await Storage.ExistsAsync(backupKey).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await Storage.ReadAsync<UnifiedSettingsFile>(backupKey).ConfigureAwait(false);
+        }
+        catch
+        {
+            return null;
         }
     }
 

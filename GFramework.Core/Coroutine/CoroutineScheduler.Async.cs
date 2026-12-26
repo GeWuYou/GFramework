@@ -26,6 +26,8 @@ public sealed partial class CoroutineScheduler
     private readonly ConcurrentQueue<PendingAsyncCancel> _pendingAsyncCancels = new();
     private readonly List<PooledFrameValueTaskSource> _asyncReadySnapshot = [];
     private readonly List<PooledFrameValueTaskSource> _asyncCanceledSnapshot = [];
+    private readonly List<(PooledFrameValueTaskSource Source, Exception Error)> _asyncFaultedSnapshot = [];
+    private readonly List<(PooledFrameValueTaskSource Source, int Generation)> _asyncPredicateEvalSnapshot = [];
     private List<(AsyncTimerEntry Entry, double WakeTime)>? _asyncTimerCompactionBuffer;
     private List<(AsyncTimerEntry Entry, double WakeTime)>? _asyncTimerDeferredBuffer;
 
@@ -181,6 +183,13 @@ public sealed partial class CoroutineScheduler
             return ValueTask.FromException(exception);
         }
 
+        if (IsDisposed)
+        {
+            return cancellationToken.IsCancellationRequested
+                ? ValueTask.FromCanceled(cancellationToken)
+                : ValueTask.FromCanceled(new CancellationToken(canceled: true));
+        }
+
         var waiter = RentAsyncWaiter();
         waiter.Initialize(
             this,
@@ -246,7 +255,7 @@ public sealed partial class CoroutineScheduler
             return;
         }
 
-        waiter.CancellationRegistration = cancellationToken.Register(
+        waiter.CancellationRegistration = cancellationToken.UnsafeRegister(
             PendingAsyncCancelCallback,
             new PendingAsyncCancelState(_pendingAsyncCancels, waiter, waiter.Generation));
     }
@@ -278,28 +287,46 @@ public sealed partial class CoroutineScheduler
         CollectReadyAsyncFrames(stageIndex, isPaused);
         CollectReadyAsyncPredicates(stageIndex, isPaused);
 
-        for (var i = 0; i < _asyncCanceledSnapshot.Count; i++)
+        try
         {
-            var waiter = _asyncCanceledSnapshot[i];
-            waiter.TrySetCanceled(waiter.CancellationToken);
-        }
-
-        _asyncCanceledSnapshot.Clear();
-
-        for (var i = 0; i < _asyncReadySnapshot.Count; i++)
-        {
-            var waiter = _asyncReadySnapshot[i];
-            if (waiter.CancellationToken.IsCancellationRequested)
+            for (var i = 0; i < _asyncCanceledSnapshot.Count; i++)
             {
+                var waiter = _asyncCanceledSnapshot[i];
                 waiter.TrySetCanceled(waiter.CancellationToken);
             }
-            else
+
+            for (var i = 0; i < _asyncFaultedSnapshot.Count; i++)
             {
-                waiter.TrySetCompleted();
+                var (waiter, error) = _asyncFaultedSnapshot[i];
+                if (IsDisposed)
+                {
+                    waiter.TrySetCanceled(waiter.CancellationToken);
+                }
+                else
+                {
+                    waiter.TrySetException(error);
+                }
+            }
+
+            for (var i = 0; i < _asyncReadySnapshot.Count; i++)
+            {
+                var waiter = _asyncReadySnapshot[i];
+                if (IsDisposed || waiter.CancellationToken.IsCancellationRequested)
+                {
+                    waiter.TrySetCanceled(waiter.CancellationToken);
+                }
+                else
+                {
+                    waiter.TrySetCompleted();
+                }
             }
         }
-
-        _asyncReadySnapshot.Clear();
+        finally
+        {
+            _asyncCanceledSnapshot.Clear();
+            _asyncFaultedSnapshot.Clear();
+            _asyncReadySnapshot.Clear();
+        }
     }
 
     private void CollectExpiredAsyncTimers(int stageIndex, bool isPaused)
@@ -408,47 +435,88 @@ public sealed partial class CoroutineScheduler
     private void CollectReadyAsyncPredicates(int stageIndex, bool isPaused)
     {
         ref var queue = ref _asyncPredicateQueues[stageIndex];
-        var node = queue.Head;
-        while (node != null)
+        if (queue.Count == 0)
         {
-            var next = node.Next;
-            if (IsEnrolledInCurrentTick(node))
-            {
-                node = next;
-                continue;
-            }
+            return;
+        }
 
-            if (node.CancellationToken.IsCancellationRequested)
+        _asyncPredicateEvalSnapshot.Clear();
+        for (var node = queue.Head; node != null; node = node.Next)
+        {
+            _asyncPredicateEvalSnapshot.Add((node, node.Generation));
+        }
+
+        try
+        {
+            for (var i = 0; i < _asyncPredicateEvalSnapshot.Count; i++)
+            {
+                if (IsDisposed)
+                {
+                    break;
+                }
+
+                var (node, generation) = _asyncPredicateEvalSnapshot[i];
+                EvaluateAsyncPredicateNode(ref queue, node, generation, isPaused);
+            }
+        }
+        finally
+        {
+            _asyncPredicateEvalSnapshot.Clear();
+        }
+    }
+
+    private void EvaluateAsyncPredicateNode(
+        ref AsyncWaiterQueue queue,
+        PooledFrameValueTaskSource node,
+        int generation,
+        bool isPaused)
+    {
+        if (node.Detached || node.Completed || node.Generation != generation || IsEnrolledInCurrentTick(node))
+        {
+            return;
+        }
+
+        if (node.CancellationToken.IsCancellationRequested)
+        {
+            queue.Remove(node);
+            node.Detached = true;
+            _asyncCanceledSnapshot.Add(node);
+            return;
+        }
+
+        if (isPaused && !node.IgnorePause)
+        {
+            return;
+        }
+
+        var predicate = node.Predicate;
+        if (predicate is null)
+        {
+            return;
+        }
+
+        bool matched;
+        try
+        {
+            matched = predicate();
+        }
+        catch (Exception exception)
+        {
+            if (!node.Detached && !node.Completed && node.Generation == generation)
             {
                 queue.Remove(node);
                 node.Detached = true;
-                _asyncCanceledSnapshot.Add(node);
-            }
-            else if (!isPaused || node.IgnorePause)
-            {
-                bool matched;
-                try
-                {
-                    matched = node.Predicate!();
-                }
-                catch (Exception exception)
-                {
-                    queue.Remove(node);
-                    node.Detached = true;
-                    node.TrySetException(exception);
-                    node = next;
-                    continue;
-                }
-
-                if (matched)
-                {
-                    queue.Remove(node);
-                    node.Detached = true;
-                    _asyncReadySnapshot.Add(node);
-                }
+                _asyncFaultedSnapshot.Add((node, exception));
             }
 
-            node = next;
+            return;
+        }
+
+        if (matched && !IsDisposed && !node.Detached && !node.Completed && node.Generation == generation)
+        {
+            queue.Remove(node);
+            node.Detached = true;
+            _asyncReadySnapshot.Add(node);
         }
     }
 

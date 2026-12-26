@@ -162,6 +162,7 @@ public sealed class InputBindingStore : IInputBindingStore
         ArgumentNullException.ThrowIfNull(overrides);
 
         var validOverrides = new List<KeyValuePair<string, InputBindingDescriptor>>();
+        var skippedReserved = false;
         foreach (var pair in overrides.OrderBy(static item => item.Key, StringComparer.Ordinal))
         {
             if (string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || !IsActionAllowed(pair.Key))
@@ -181,10 +182,17 @@ public sealed class InputBindingStore : IInputBindingStore
 
             if (IsReservedBinding(pair.Value))
             {
-                return;
+                // 跳过单条非法保留键而不是提前中止全部有效覆盖；若整批无任何有效项则保持当前自定义键不被清空。
+                skippedReserved = true;
+                continue;
             }
 
             validOverrides.Add(pair);
+        }
+
+        if (skippedReserved && validOverrides.Count == 0)
+        {
+            return;
         }
 
         var before = ExportSnapshot();
@@ -195,7 +203,43 @@ public sealed class InputBindingStore : IInputBindingStore
             ApplyPrimaryBindingDirect(pair.Key, pair.Value);
         }
 
+        if (!_singleBinding && validOverrides.Count > 0)
+        {
+            PruneShadowedSecondaryBindings(validOverrides);
+        }
+
         NotifyIfChanged(before);
+    }
+
+    private void PruneShadowedSecondaryBindings(List<KeyValuePair<string, InputBindingDescriptor>> appliedOverrides)
+    {
+        for (var i = 0; i < appliedOverrides.Count; i++)
+        {
+            var (ownerAction, primaryBinding) = appliedOverrides[i];
+            if (primaryBinding.BindingKind == InputBindingKind.Unbound)
+            {
+                continue;
+            }
+
+            foreach (var pair in _currentBindings)
+            {
+                if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
+                    !IsActionAllowed(pair.Key) ||
+                    pair.Value.Count <= 1)
+                {
+                    continue;
+                }
+
+                // 仅剥离其他允许动作的次级绑定（索引 >= 1），防止默认次键静默遮蔽或双触发新主键。
+                for (var j = pair.Value.Count - 1; j >= 1; j--)
+                {
+                    if (AreEquivalent(pair.Value[j], primaryBinding))
+                    {
+                        pair.Value.RemoveAt(j);
+                    }
+                }
+            }
+        }
     }
 
     /// <inheritdoc />

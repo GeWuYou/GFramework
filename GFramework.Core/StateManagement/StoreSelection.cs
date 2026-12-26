@@ -179,10 +179,26 @@ public sealed class StoreSelection<TState, TSelected>(
 
         if (hasPendingValue)
         {
-            action(pendingValue!);
+            ReplayPendingValueOrUnregister(subscription, action, pendingValue!);
         }
 
         return new Subscription(() => UnRegister(subscription));
+    }
+
+    private void ReplayPendingValueOrUnregister(
+        SelectionListenerSubscription subscription,
+        Action<TSelected> action,
+        TSelected pendingValue)
+    {
+        try
+        {
+            action(pendingValue);
+        }
+        catch
+        {
+            UnRegister(subscription);
+            throw;
+        }
     }
 
     /// <summary>
@@ -299,9 +315,7 @@ public sealed class StoreSelection<TState, TSelected>(
                     listener.HasPendingValue = true;
                 }
 
-                listenersSnapshot = [.. _listeners
-                    .Where(listener => listener.IsSubscribed && listener.IsActive)
-                    .Select(listener => listener.Listener)];
+                listenersSnapshot = CollectActiveListenersLocked();
                 shouldNotify = listenersSnapshot.Length > 0;
             }
         }
@@ -324,7 +338,7 @@ public sealed class StoreSelection<TState, TSelected>(
     private void OnStoreChanged(TState state)
     {
         var selectedValue = _selector(state);
-        Action<TSelected>[] listenersSnapshot = [];
+        Action<TSelected>[] listenersSnapshot;
 
         lock (_lock)
         {
@@ -350,15 +364,43 @@ public sealed class StoreSelection<TState, TSelected>(
                 listener.HasPendingValue = true;
             }
 
-            listenersSnapshot = [.. _listeners
-                .Where(listener => listener.IsSubscribed && listener.IsActive)
-                .Select(listener => listener.Listener)];
+            listenersSnapshot = CollectActiveListenersLocked();
         }
 
         foreach (var listener in listenersSnapshot)
         {
             ObserverNotification.Notify(listener, selectedValue, observerLogger);
         }
+    }
+
+    private Action<TSelected>[] CollectActiveListenersLocked()
+    {
+        var activeCount = 0;
+        for (var i = 0; i < _listeners.Count; i++)
+        {
+            if (_listeners[i].IsSubscribed && _listeners[i].IsActive)
+            {
+                activeCount++;
+            }
+        }
+
+        if (activeCount == 0)
+        {
+            return [];
+        }
+
+        var snapshot = new Action<TSelected>[activeCount];
+        var writeIndex = 0;
+        for (var i = 0; i < _listeners.Count; i++)
+        {
+            var entry = _listeners[i];
+            if (entry.IsSubscribed && entry.IsActive)
+            {
+                snapshot[writeIndex++] = entry.Listener;
+            }
+        }
+
+        return snapshot;
     }
 
     /// <summary>

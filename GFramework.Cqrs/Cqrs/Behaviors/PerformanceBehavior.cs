@@ -38,6 +38,7 @@ public sealed class PerformanceBehavior<TRequest, TResponse>(ILogger<Performance
     where TRequest : IRequest<TResponse>
 {
     private const double SlowRequestThresholdMilliseconds = 500;
+    private static readonly string RequestName = typeof(TRequest).Name;
 
     private readonly ILogger _logger = logger ?? NullLogger<PerformanceBehavior<TRequest, TResponse>>.Instance;
 
@@ -48,29 +49,55 @@ public sealed class PerformanceBehavior<TRequest, TResponse>(ILogger<Performance
     /// <param name="next">后续处理委托。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>请求处理结果。</returns>
-    public async ValueTask<TResponse> Handle(
+    public ValueTask<TResponse> Handle(
         TRequest message,
         MessageHandlerDelegate<TRequest, TResponse> next,
         CancellationToken cancellationToken)
     {
-        var start = Stopwatch.GetTimestamp();
+        if (!_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
+        {
+            return next(message, cancellationToken);
+        }
 
+        var start = Stopwatch.GetTimestamp();
+        ValueTask<TResponse> nextTask;
         try
         {
-            return await next(message, cancellationToken).ConfigureAwait(false);
+            nextTask = next(message, cancellationToken);
+        }
+        catch
+        {
+            ReportIfSlow(start);
+            throw;
+        }
+
+        if (nextTask.IsCompletedSuccessfully)
+        {
+            ReportIfSlow(start);
+            return nextTask;
+        }
+
+        return AwaitAndMeasureAsync(nextTask, start);
+    }
+
+    private async ValueTask<TResponse> AwaitAndMeasureAsync(ValueTask<TResponse> nextTask, long start)
+    {
+        try
+        {
+            return await nextTask.ConfigureAwait(false);
         }
         finally
         {
-            var elapsed = Stopwatch.GetElapsedTime(start);
+            ReportIfSlow(start);
+        }
+    }
 
-            if (elapsed.TotalMilliseconds > SlowRequestThresholdMilliseconds)
-            {
-                var requestName = typeof(TRequest).Name;
-                if (_logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Warning))
-                {
-                    _logger.LogWarning("Long Running Request: {RequestName} ({ElapsedMilliseconds:F2} ms)", requestName, elapsed.TotalMilliseconds);
-                }
-            }
+    private void ReportIfSlow(long start)
+    {
+        var elapsedMilliseconds = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if (elapsedMilliseconds > SlowRequestThresholdMilliseconds)
+        {
+            CqrsBehaviorLog.LongRunningRequest(_logger, RequestName, elapsedMilliseconds);
         }
     }
 }

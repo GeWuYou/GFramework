@@ -297,12 +297,12 @@ public sealed class ResourceManager : IResourceManager
     /// <summary>Publishes ownership before waking waiters; a manager closed during loading releases it immediately.</summary>
     private void PublishLoad((Type Type, string Path) key, LoadOperation operation, ResourceCacheEntry entry)
     {
-        ResourceCacheEntry? released;
         lock (_gate)
         {
             operation.Entry = entry;
-            released = DetachIfEligible(key, operation);
         }
+
+        var released = TryDetachIfEligible(key, operation);
         ReleaseAfterClose(released);
         operation.Completion.TrySetResult(entry);
     }
@@ -334,46 +334,70 @@ public sealed class ResourceManager : IResourceManager
     /// <summary>Ends an acquisition even after cancellation; orphaned auto-release loads can then be released.</summary>
     private void FinishReservation((Type Type, string Path) key, LoadOperation operation)
     {
-        ResourceCacheEntry? released;
         lock (_gate)
         {
             operation.Reservations--;
-            released = DetachIfEligible(key, operation);
         }
+
+        var released = TryDetachIfEligible(key, operation);
         ReleaseAfterClose(released);
     }
 
     /// <summary>Releases exactly one lease and, when eligible, detaches before calling external code.</summary>
     private void ReleaseLease((Type Type, string Path) key, LoadOperation operation, ResourceCacheEntry entry)
     {
-        ResourceCacheEntry? released;
         lock (_gate)
         {
             entry.LeaseCount--;
-            released = DetachIfEligible(key, operation);
         }
+
+        var released = TryDetachIfEligible(key, operation);
         if (released is not null)
             ReleaseTracked(released);
     }
 
-    /// <summary>Detaches only the current identity; stale release callbacks cannot affect a later load of the same key.</summary>
-    private ResourceCacheEntry? DetachIfEligible((Type Type, string Path) key, LoadOperation operation)
+    /// <summary>
+    ///     Detaches only the current identity while evaluating user <see cref="IResourceReleaseStrategy" /> callbacks
+    ///     strictly outside <see cref="_gate" /> to prevent AB-BA deadlocks with external locks.
+    /// </summary>
+    private ResourceCacheEntry? TryDetachIfEligible((Type Type, string Path) key, LoadOperation operation)
     {
-        if (operation.Entry == null || operation.Entry.LeaseCount != 0 ||
-            !_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, operation))
+        IResourceReleaseStrategy strategy;
+        lock (_gate)
+        {
+            if (operation.Entry == null || operation.Entry.LeaseCount != 0 ||
+                !_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, operation))
+                return null;
+
+            if (_closed)
+            {
+                _entries.Remove(key);
+                TrackRelease();
+                return operation.Entry;
+            }
+
+            if (operation.Reservations != 0 || operation.Pinned)
+                return null;
+
+            strategy = _releaseStrategy;
+        }
+
+        // 在锁外执行用户释放策略，避免自定义策略内部获取外部锁时形成 AB-BA 死锁。
+        if (!strategy.ShouldRelease(key.Path, 0))
             return null;
-        if (!_closed && (operation.Reservations != 0 || operation.Pinned ||
-                         !_releaseStrategy.ShouldRelease(key.Path, 0)))
-            return null;
-        // A custom policy is application code. Recheck after it runs so even a reentrant policy cannot
-        // release an entry which acquired a new lease or was replaced while the policy was deciding.
-        if (operation.Entry.LeaseCount != 0 ||
-            !_entries.TryGetValue(key, out current) || !ReferenceEquals(current, operation) ||
-            (!_closed && (operation.Reservations != 0 || operation.Pinned)))
-            return null;
-        _entries.Remove(key);
-        TrackRelease();
-        return operation.Entry;
+
+        // 策略返回后重新加锁复核所有不变量，确保期间未发生新租约、预留、固定、替换或策略变更。
+        lock (_gate)
+        {
+            if (operation.Entry == null || operation.Entry.LeaseCount != 0 ||
+                !_entries.TryGetValue(key, out var current) || !ReferenceEquals(current, operation) ||
+                (!_closed && (!ReferenceEquals(_releaseStrategy, strategy) || operation.Reservations != 0 || operation.Pinned)))
+                return null;
+
+            _entries.Remove(key);
+            TrackRelease();
+            return operation.Entry;
+        }
     }
 
     /// <summary>Collects releasable ownership before invoking loaders, so one failure cannot skip other resources.</summary>

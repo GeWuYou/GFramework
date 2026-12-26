@@ -27,6 +27,7 @@ public sealed class AsyncLogAppender : ILogAppender
     private readonly Action<Exception>? _processingErrorHandler;
     private readonly Task _processingTask;
     private int _disposed;
+    private int _innerResourcesDisposed;
     private long _droppedCount;
     private int _pendingCount;
 
@@ -101,21 +102,45 @@ public sealed class AsyncLogAppender : ILogAppender
             completedGracefully = true;
         }
 
-        if (!completedGracefully)
+        var completed = completedGracefully;
+        if (!completed)
         {
             _cts.Cancel();
 
             try
             {
-                _processingTask.Wait(2000, CancellationToken.None);
+                completed = _processingTask.Wait(2000, CancellationToken.None);
             }
             catch (AggregateException)
             {
                 // 关闭阶段的取消或后台异常不阻断资源回收。
+                completed = true;
             }
         }
 
-        // 释放内部 Appender
+        // 仅在后台消费任务确认退出后再释放内部 Appender 与 CTS，防止超时后触发并发 Use-After-Dispose。
+        if (completed)
+        {
+            DisposeInnerResources();
+        }
+        else
+        {
+            _ = _processingTask.ContinueWith(
+                static (_, state) => ((AsyncLogAppender)state!).DisposeInnerResources(),
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    private void DisposeInnerResources()
+    {
+        if (Interlocked.Exchange(ref _innerResourcesDisposed, 1) != 0)
+        {
+            return;
+        }
+
         if (_innerAppender is IDisposable disposable)
         {
             disposable.Dispose();

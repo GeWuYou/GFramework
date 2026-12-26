@@ -430,7 +430,15 @@ public sealed partial class Store<TState> : IStore<TState>, IStoreDiagnostics<TS
 
         if (hasPendingState)
         {
-            listener(pendingState!);
+            try
+            {
+                listener(pendingState!);
+            }
+            catch
+            {
+                UnSubscribe(subscription);
+                throw;
+            }
         }
 
         return new Subscription(() => UnSubscribe(subscription));

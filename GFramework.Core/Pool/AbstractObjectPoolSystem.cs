@@ -138,20 +138,44 @@ public abstract class AbstractObjectPoolSystem<TKey, TObject>
     }
 
     /// <summary>
-    ///     清空所有对象池，销毁所有池中的对象并清理池容器
+    ///     清空所有对象池中的空闲对象并重置计数统计；已配置的 <see cref="PoolInfo.MaxCapacity" /> 限制会被保留，
+    ///     以确保此前借出对象稍后归还时仍遵守容量上限。
     /// </summary>
     public void Clear()
     {
-        // 遍历所有对象池，调用每个对象的销毁方法
-        foreach (var poolInfo in Pools.Values)
+        List<TKey>? removableKeys = null;
+
+        // 遍历所有对象池，销毁空闲对象并保留配置好的容量上限
+        foreach (var pair in Pools)
         {
-            foreach (var obj in poolInfo.Stack)
+            var poolInfo = pair.Value;
+            while (poolInfo.Stack.Count > 0)
             {
+                var obj = poolInfo.Stack.Pop();
                 obj.OnPoolDestroy();
+            }
+
+            if (poolInfo.MaxCapacity == 0)
+            {
+                (removableKeys ??= []).Add(pair.Key);
+            }
+            else
+            {
+                poolInfo.TotalCreated = 0;
+                poolInfo.TotalAcquired = 0;
+                poolInfo.TotalReleased = 0;
+                poolInfo.TotalDestroyed = 0;
+                poolInfo.ActiveCount = 0;
             }
         }
 
-        Pools.Clear();
+        if (removableKeys is not null)
+        {
+            for (var i = 0; i < removableKeys.Count; i++)
+            {
+                Pools.Remove(removableKeys[i]);
+            }
+        }
     }
 
     /// <summary>
@@ -175,12 +199,15 @@ public abstract class AbstractObjectPoolSystem<TKey, TObject>
     }
 
     /// <summary>
-    ///     设置指定池的最大容量
+    ///     设置指定池的最大容量，并立即裁剪超出新上限的空闲缓存对象。
     /// </summary>
     /// <param name="key">对象池的键</param>
-    /// <param name="maxCapacity">池中保留的最大对象数量。超过此数量时，释放的对象将被销毁而不是放回池中。设置为 0 表示无限制。</param>
+    /// <param name="maxCapacity">池中保留的最大对象数量。超过此数量时，多余对象将被销毁。设置为 0 表示无限制。</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxCapacity" /> 小于 0。</exception>
     public void SetMaxCapacity(TKey key, int maxCapacity)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxCapacity);
+
         if (!Pools.TryGetValue(key, out var poolInfo))
         {
             poolInfo = new PoolInfo();
@@ -188,15 +215,33 @@ public abstract class AbstractObjectPoolSystem<TKey, TObject>
         }
 
         poolInfo.MaxCapacity = maxCapacity;
+
+        if (maxCapacity > 0)
+        {
+            while (poolInfo.Stack.Count > maxCapacity)
+            {
+                var excess = poolInfo.Stack.Pop();
+                excess.OnPoolDestroy();
+                poolInfo.TotalDestroyed++;
+            }
+        }
     }
 
     /// <summary>
-    ///     预热对象池，提前创建指定数量的对象
+    ///     预热对象池，按显式指定的 <paramref name="count" /> 提前创建并初始化空闲对象。
+    ///     <see cref="PoolInfo.MaxCapacity" /> 约束归还上限而不截断显式预热数量。
     /// </summary>
     /// <param name="key">对象池的键</param>
     /// <param name="count">要预创建的对象数量</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count" /> 小于 0。</exception>
     public void Prewarm(TKey key, int count)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (count == 0)
+        {
+            return;
+        }
+
         if (!Pools.TryGetValue(key, out var poolInfo))
         {
             poolInfo = new PoolInfo();
@@ -207,7 +252,25 @@ public abstract class AbstractObjectPoolSystem<TKey, TObject>
         {
             var obj = Create(key);
             poolInfo.TotalCreated++;
-            obj.OnRelease();
+            try
+            {
+                obj.OnRelease();
+            }
+            catch (Exception releaseError)
+            {
+                try
+                {
+                    obj.OnPoolDestroy();
+                    poolInfo.TotalDestroyed++;
+                }
+                catch (Exception destroyError)
+                {
+                    throw new AggregateException("Pool prewarm release and cleanup failed.", releaseError, destroyError);
+                }
+
+                throw;
+            }
+
             poolInfo.Stack.Push(obj);
         }
     }

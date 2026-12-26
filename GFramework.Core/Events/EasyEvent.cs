@@ -10,7 +10,7 @@ namespace GFramework.Core.Events;
 /// </summary>
 public class EasyEvent
 {
-    private Action? _mOnEvent = () => { };
+    private Action? _mOnEvent;
 
     /// <summary>
     ///     注册事件回调函数

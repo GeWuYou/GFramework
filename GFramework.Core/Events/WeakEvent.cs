@@ -62,27 +62,37 @@ public sealed class WeakEvent<T>(EventStatistics? statistics = null)
     /// <param name="value">Notification value.</param>
     public void Trigger(T value)
     {
-        Action<T>[] callbacks;
+        InvocationSnapshot[] snapshot;
+        var liveCount = 0;
         lock (_gate)
         {
-            var alive = new List<Action<T>>();
-            _registrations.RemoveAll(entry =>
+            var count = _registrations.Count;
+            snapshot = count > 0 ? new InvocationSnapshot[count] : [];
+            var writeIndex = 0;
+            for (var i = 0; i < count; i++)
             {
-                var callback = entry.GetCallback();
-                if (callback is null)
-                    return true;
-                alive.Add(callback);
-                return false;
-            });
-            callbacks = [.. alive];
+                var entry = _registrations[i];
+                if (entry.TryCaptureInvocation(out var invocation))
+                {
+                    _registrations[writeIndex++] = entry;
+                    snapshot[liveCount++] = invocation;
+                }
+            }
+
+            if (writeIndex < count)
+            {
+                _registrations.RemoveRange(writeIndex, count - writeIndex);
+            }
+
             UpdateStatistics();
         }
+
         statistics?.RecordPublish(typeof(T).Name);
-        foreach (var callback in callbacks)
+        for (var i = 0; i < liveCount; i++)
         {
             try
             {
-                callback(value);
+                snapshot[i].Invoke(value);
                 statistics?.RecordHandle();
             }
             catch { statistics?.RecordFailure(); throw; }
@@ -102,11 +112,44 @@ public sealed class WeakEvent<T>(EventStatistics? statistics = null)
     /// <summary>Update the local count while registry mutations remain serialized.</summary>
     private void UpdateStatistics() => statistics?.UpdateListenerCount(typeof(T).Name, _registrations.Count);
 
+    private readonly struct InvocationSnapshot
+    {
+        private readonly Action<object, T>? _openInvoker;
+        private readonly object? _target;
+        private readonly Action<T>? _directHandler;
+
+        public InvocationSnapshot(Action<T> directHandler)
+        {
+            _directHandler = directHandler;
+        }
+
+        public InvocationSnapshot(Action<object, T> openInvoker, object target)
+        {
+            _openInvoker = openInvoker;
+            _target = target;
+        }
+
+        public void Invoke(T value)
+        {
+            if (_directHandler is not null)
+            {
+                _directHandler(value);
+                return;
+            }
+
+            _openInvoker!(_target!, value);
+        }
+    }
+
     /// <summary>Store method identity separately from the weak target so a transient delegate is not the lifetime anchor.</summary>
     private sealed class Registration
     {
+        private static readonly MethodInfo OpenInvokerBuilderDefinition =
+            typeof(Registration).GetMethod(nameof(CreateOpenInvokerCore), BindingFlags.NonPublic | BindingFlags.Static)!;
+
         private readonly MethodInfo _method;
         private readonly WeakReference<object>? _target;
+        private readonly Action<object, T>? _openInvoker;
         private readonly Action<T>? _staticHandler;
 
         /// <summary>Record callback metadata without rooting instance targets.</summary>
@@ -114,25 +157,76 @@ public sealed class WeakEvent<T>(EventStatistics? statistics = null)
         {
             _method = handler.Method;
             if (handler.Target is { } target)
+            {
                 _target = new WeakReference<object>(target);
+                // 在注册阶段一次性构建开放实例调用器，消除每次 Trigger 热路径上的反射与委托分配，
+                // 且将调用器随 Registration 生命周期回收，不通过静态字典钉死可回收程序集。
+                _openInvoker = TryBuildOpenInvoker(_method);
+            }
             else
+            {
                 _staticHandler = handler;
+            }
         }
 
         /// <summary>Whether the target still exists or the callback is static.</summary>
         public bool IsAlive => _staticHandler is not null || _target!.TryGetTarget(out _);
 
         /// <summary>Temporarily root a live instance during the current publication.</summary>
-        public Action<T>? GetCallback()
+        public bool TryCaptureInvocation(out InvocationSnapshot snapshot)
         {
             if (_staticHandler is not null)
-                return _staticHandler;
-            return _target!.TryGetTarget(out var target) ? _method.CreateDelegate<Action<T>>(target) : null;
+            {
+                snapshot = new InvocationSnapshot(_staticHandler);
+                return true;
+            }
+
+            if (!_target!.TryGetTarget(out var target))
+            {
+                snapshot = default;
+                return false;
+            }
+
+            if (_openInvoker is not null)
+            {
+                snapshot = new InvocationSnapshot(_openInvoker, target);
+                return true;
+            }
+
+            snapshot = new InvocationSnapshot(_method.CreateDelegate<Action<T>>(target));
+            return true;
         }
 
         /// <summary>Compare method and target identity for explicit callback removal.</summary>
         public bool Matches(Action<T> handler) => _method == handler.Method &&
             (handler.Target is null ? _staticHandler is not null :
                 _target is not null && _target.TryGetTarget(out var target) && ReferenceEquals(target, handler.Target));
+
+        private static Action<object, T>? TryBuildOpenInvoker(MethodInfo method)
+        {
+            var declaringType = method.DeclaringType;
+            if (declaringType is null || declaringType.IsValueType || method.IsStatic)
+            {
+                return null;
+            }
+
+            try
+            {
+                return (Action<object, T>)OpenInvokerBuilderDefinition
+                    .MakeGenericMethod(declaringType)
+                    .Invoke(null, [method])!;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static Action<object, T> CreateOpenInvokerCore<TTarget>(MethodInfo method)
+            where TTarget : class
+        {
+            var openDelegate = method.CreateDelegate<Action<TTarget, T>>();
+            return (target, value) => openDelegate((TTarget)target, value);
+        }
     }
 }

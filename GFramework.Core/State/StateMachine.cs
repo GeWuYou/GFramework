@@ -171,9 +171,9 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
             lock (_gate)
             {
                 EnsureRunning();
-                _frozen = true;
                 if (!_states.TryGetValue(typeof(T), out target!))
                     throw new InvalidOperationException($"State {typeof(T).Name} is not registered.");
+                _frozen = true;
             }
             return await TransitionAsync(target, returning: false, cancellationToken).ConfigureAwait(true);
         }

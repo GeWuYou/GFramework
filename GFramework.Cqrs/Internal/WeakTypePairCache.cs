@@ -124,7 +124,41 @@ internal sealed class WeakTypePairCache<TValue>
     }
 
     private static bool ShouldReverse(Type primaryType, Type secondaryType) =>
-        !primaryType.Assembly.IsCollectible && secondaryType.Assembly.IsCollectible;
+        !IsCollectibleType(primaryType) && IsCollectibleType(secondaryType);
+
+    /// <summary>
+    ///     递归判断类型及其泛型实参、元素类型是否来自可回收程序集，防止通过非可回收外层泛型类型将可回收 ALC 钉死在强引用字典中。
+    /// </summary>
+    private static bool IsCollectibleType(Type type)
+    {
+        if (type.Assembly.IsCollectible)
+        {
+            return true;
+        }
+
+        if (type.IsGenericType)
+        {
+            var arguments = type.GetGenericArguments();
+            for (var i = 0; i < arguments.Length; i++)
+            {
+                if (IsCollectibleType(arguments[i]))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (type.HasElementType)
+        {
+            var elementType = type.GetElementType();
+            if (elementType is not null && IsCollectibleType(elementType))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private sealed class SecondaryCache
     {
@@ -138,7 +172,7 @@ internal sealed class WeakTypePairCache<TValue>
 
         public TValue GetOrAdd<TState>(Type key, TState state, Func<Type, TState, TValue> valueFactory)
         {
-            if (key.Assembly.IsCollectible)
+            if (IsCollectibleType(key))
             {
                 var weak = Volatile.Read(ref _collectible);
                 if (weak is null)
@@ -176,7 +210,7 @@ internal sealed class WeakTypePairCache<TValue>
 
         public bool TryGetValue(Type key, out TValue? value)
         {
-            if (key.Assembly.IsCollectible)
+            if (IsCollectibleType(key))
             {
                 var weak = Volatile.Read(ref _collectible);
                 if (weak is not null)
