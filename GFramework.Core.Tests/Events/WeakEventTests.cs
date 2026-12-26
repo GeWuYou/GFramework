@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using GFramework.Core.Events;
 
 namespace GFramework.Core.Tests.Events;
@@ -231,6 +232,66 @@ public sealed class WeakEventTests
 
         Assert.That(listener.ReceivedCount, Is.EqualTo(2));
         GC.KeepAlive(listener);
+    }
+
+    /// <summary>
+    ///     验证在支持动态代码的运行时上，稳态 <see cref="WeakEvent{T}.Trigger" /> 对单个与多个存活实例监听器均不产生托管堆分配。
+    /// </summary>
+    [Test]
+    [NonParallelizable]
+    public void WeakEvent_SteadyStateTrigger_ShouldAllocateZeroBytes()
+    {
+        var payload = new TestEvent { Message = "Steady" };
+
+        // Single-listener steady-state path (stack-local snapshot + cached open invoker).
+        var singleEvent = new WeakEvent<TestEvent>();
+        var singleListener = new EventListener();
+        using var singleSubscription = singleEvent.Register(singleListener.OnEvent);
+        singleEvent.Trigger(payload);
+
+        var singleBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++)
+        {
+            singleEvent.Trigger(payload);
+        }
+
+        var singleAllocated = GC.GetAllocatedBytesForCurrentThread() - singleBefore;
+
+        // Multi-listener steady-state path (pooled snapshot + cached open invokers).
+        var multiEvent = new WeakEvent<TestEvent>();
+        var listener1 = new EventListener();
+        var listener2 = new EventListener();
+        var listener3 = new EventListener();
+        using var sub1 = multiEvent.Register(listener1.OnEvent);
+        using var sub2 = multiEvent.Register(listener2.OnEvent);
+        using var sub3 = multiEvent.Register(listener3.OnEvent);
+        multiEvent.Trigger(payload);
+
+        var multiBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++)
+        {
+            multiEvent.Trigger(payload);
+        }
+
+        var multiAllocated = GC.GetAllocatedBytesForCurrentThread() - multiBefore;
+
+        GC.KeepAlive(singleListener);
+        GC.KeepAlive(listener1);
+        GC.KeepAlive(listener2);
+        GC.KeepAlive(listener3);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(singleListener.ReceivedCount, Is.EqualTo(1_001));
+            Assert.That(listener1.ReceivedCount, Is.EqualTo(1_001));
+            Assert.That(listener2.ReceivedCount, Is.EqualTo(1_001));
+            Assert.That(listener3.ReceivedCount, Is.EqualTo(1_001));
+            if (RuntimeFeature.IsDynamicCodeSupported)
+            {
+                Assert.That(singleAllocated, Is.Zero, "WeakEvent single-listener steady-state Trigger must allocate 0 bytes.");
+                Assert.That(multiAllocated, Is.Zero, "WeakEvent multi-listener steady-state Trigger must allocate 0 bytes.");
+            }
+        });
     }
 
     private static int StaticReceivedCount;

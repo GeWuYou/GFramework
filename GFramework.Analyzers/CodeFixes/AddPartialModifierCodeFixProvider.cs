@@ -67,71 +67,99 @@ public sealed class AddPartialModifierCodeFixProvider : CodeFixProvider
         context.RegisterCodeFix(
             CodeAction.Create(
                 Title,
-                cancellationToken => AddPartialModifierAsync(context.Document, typeDeclaration, cancellationToken),
+                cancellationToken => AddPartialModifiersAsync(context.Document, typeDeclaration, cancellationToken),
                 equivalenceKey: nameof(AddPartialModifierCodeFixProvider)),
             diagnostic);
     }
 
-    private static async Task<Document> AddPartialModifierAsync(
+    private static async Task<Solution> AddPartialModifiersAsync(
         Document document,
-        TypeDeclarationSyntax typeDeclaration,
-        CancellationToken cancellationToken)
-    {
-        var root = await document.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        if (root is null)
-        {
-            return document;
-        }
-
-        var targets = await CollectNonPartialDeclarationsInDocumentAsync(
-            document,
-            root,
-            typeDeclaration,
-            cancellationToken).ConfigureAwait(false);
-        if (targets.Count == 0)
-        {
-            return document;
-        }
-
-        var updatedRoot = root.ReplaceNodes(targets, static (original, _) => InsertPartialModifier(original));
-        return document.WithSyntaxRoot(updatedRoot);
-    }
-
-    private static async Task<List<TypeDeclarationSyntax>> CollectNonPartialDeclarationsInDocumentAsync(
-        Document document,
-        SyntaxNode root,
         TypeDeclarationSyntax primaryDeclaration,
         CancellationToken cancellationToken)
     {
-        var targets = new List<TypeDeclarationSyntax>();
-        if (!HasPartialModifier(primaryDeclaration))
+        var solution = document.Project.Solution;
+        var targetsByDocument = await CollectNonPartialDeclarationsAsync(
+            document,
+            solution,
+            primaryDeclaration,
+            cancellationToken).ConfigureAwait(false);
+        if (targetsByDocument.Count == 0)
         {
-            targets.Add(primaryDeclaration);
-            return targets;
+            return solution;
         }
 
-        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-        var symbol = semanticModel?.GetDeclaredSymbol(primaryDeclaration, cancellationToken);
-        if (symbol is null)
+        var updatedSolution = solution;
+        foreach (var entry in targetsByDocument)
         {
-            return targets;
-        }
-
-        foreach (var syntaxRef in symbol.DeclaringSyntaxReferences)
-        {
-            if (syntaxRef.SyntaxTree != root.SyntaxTree)
+            var targetDocument = updatedSolution.GetDocument(entry.Key);
+            if (targetDocument is null)
             {
                 continue;
             }
 
-            if (await syntaxRef.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is TypeDeclarationSyntax sibling
-                && !HasPartialModifier(sibling))
+            var root = await targetDocument.GetSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            if (root is null)
             {
-                targets.Add(sibling);
+                continue;
+            }
+
+            var updatedRoot = root.ReplaceNodes(
+                entry.Value,
+                static (_, rewritten) => InsertPartialModifier(rewritten));
+            updatedSolution = updatedSolution.WithDocumentSyntaxRoot(entry.Key, updatedRoot);
+        }
+
+        return updatedSolution;
+    }
+
+    private static async Task<Dictionary<DocumentId, HashSet<TypeDeclarationSyntax>>> CollectNonPartialDeclarationsAsync(
+        Document document,
+        Solution solution,
+        TypeDeclarationSyntax primaryDeclaration,
+        CancellationToken cancellationToken)
+    {
+        var targetsByDocument = new Dictionary<DocumentId, HashSet<TypeDeclarationSyntax>>();
+
+        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        var symbol = semanticModel?.GetDeclaredSymbol(primaryDeclaration, cancellationToken);
+        if (symbol is not null)
+        {
+            foreach (var syntaxRef in symbol.DeclaringSyntaxReferences)
+            {
+                var targetDocument = solution.GetDocument(syntaxRef.SyntaxTree);
+                if (targetDocument is null)
+                {
+                    continue;
+                }
+
+                if (await syntaxRef.GetSyntaxAsync(cancellationToken).ConfigureAwait(false) is TypeDeclarationSyntax declaration
+                    && !HasPartialModifier(declaration))
+                {
+                    AddTarget(targetsByDocument, targetDocument.Id, declaration);
+                }
             }
         }
 
-        return targets;
+        if (!HasPartialModifier(primaryDeclaration))
+        {
+            AddTarget(targetsByDocument, document.Id, primaryDeclaration);
+        }
+
+        return targetsByDocument;
+    }
+
+    private static void AddTarget(
+        Dictionary<DocumentId, HashSet<TypeDeclarationSyntax>> targetsByDocument,
+        DocumentId documentId,
+        TypeDeclarationSyntax declaration)
+    {
+        if (!targetsByDocument.TryGetValue(documentId, out var declarations))
+        {
+            declarations = [];
+            targetsByDocument[documentId] = declarations;
+        }
+
+        declarations.Add(declaration);
     }
 
     private static bool HasPartialModifier(TypeDeclarationSyntax declaration)

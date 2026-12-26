@@ -1,7 +1,6 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
-using System;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
@@ -26,6 +25,8 @@ namespace GFramework.Analyzers.CodeFixes;
 public sealed class GodotHardcodedInputActionCodeFixProvider : CodeFixProvider
 {
     private const string GeneratedNamespace = "GFramework.Godot.Generated";
+    private const string GeneratedTypeName = "InputActions";
+    private const string GeneratedTypeMetadataName = GeneratedNamespace + "." + GeneratedTypeName;
 
     /// <inheritdoc />
     public override ImmutableArray<string> FixableDiagnosticIds
@@ -86,47 +87,35 @@ public sealed class GodotHardcodedInputActionCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        var expressionText = IsGeneratedNamespaceInScope(root, literal)
-            ? string.Concat("InputActions.", fieldName)
-            : string.Concat("global::", GeneratedNamespace, ".InputActions.", fieldName);
+        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        var expressionText = CanUseShortInputActionsName(semanticModel, literal)
+            ? string.Concat(GeneratedTypeName, ".", fieldName)
+            : string.Concat("global::", GeneratedTypeMetadataName, ".", fieldName);
         var replacement = SyntaxFactory.ParseExpression(expressionText).WithTriviaFrom(literal);
 
         return document.WithSyntaxRoot(root.ReplaceNode(literal, replacement));
     }
 
-    private static bool IsGeneratedNamespaceInScope(SyntaxNode root, SyntaxNode targetNode)
+    private static bool CanUseShortInputActionsName(SemanticModel? semanticModel, SyntaxNode targetNode)
     {
-        if (root is CompilationUnitSyntax compilationUnit
-            && HasNamespaceImport(compilationUnit.Usings))
+        if (semanticModel is null)
         {
-            return true;
+            return false;
         }
 
-        foreach (var namespaceDecl in targetNode.Ancestors().OfType<BaseNamespaceDeclarationSyntax>())
+        var expectedType = semanticModel.Compilation.GetTypeByMetadataName(GeneratedTypeMetadataName);
+        if (expectedType is null)
         {
-            if (string.Equals(namespaceDecl.Name.ToString(), GeneratedNamespace, StringComparison.Ordinal)
-                || HasNamespaceImport(namespaceDecl.Usings))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
-    }
-
-    private static bool HasNamespaceImport(SyntaxList<UsingDirectiveSyntax> usings)
-    {
-        foreach (var directive in usings)
+        var symbols = semanticModel.LookupSymbols(targetNode.SpanStart, name: GeneratedTypeName);
+        if (symbols.Length != 1)
         {
-            if (directive.Alias is null
-                && !directive.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)
-                && directive.Name is not null
-                && string.Equals(directive.Name.ToString(), GeneratedNamespace, StringComparison.Ordinal))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
+        var resolved = symbols[0] is IAliasSymbol alias ? alias.Target : symbols[0];
+        return SymbolEqualityComparer.Default.Equals(resolved, expectedType);
     }
 }

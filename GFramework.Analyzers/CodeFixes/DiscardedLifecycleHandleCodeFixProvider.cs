@@ -15,6 +15,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Formatting;
 
 namespace GFramework.Analyzers.CodeFixes;
 
@@ -91,9 +92,15 @@ public sealed class DiscardedLifecycleHandleCodeFixProvider : CodeFixProvider
         }
 
         var leadingTrivia = statement.GetLeadingTrivia();
+        var discardToken = SyntaxFactory.Identifier(
+            SyntaxTriviaList.Empty,
+            SyntaxKind.UnderscoreToken,
+            "_",
+            "_",
+            SyntaxTriviaList.Empty);
         var assignment = SyntaxFactory.AssignmentExpression(
             SyntaxKind.SimpleAssignmentExpression,
-            SyntaxFactory.IdentifierName("_").WithTrailingTrivia(SyntaxFactory.Space),
+            SyntaxFactory.IdentifierName(discardToken).WithTrailingTrivia(SyntaxFactory.Space),
             SyntaxFactory.Token(SyntaxKind.EqualsToken).WithTrailingTrivia(SyntaxFactory.Space),
             statement.Expression.WithoutLeadingTrivia());
 
@@ -115,7 +122,8 @@ public sealed class DiscardedLifecycleHandleCodeFixProvider : CodeFixProvider
             return document;
         }
 
-        var localName = ChooseUniqueLocalName(statement);
+        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+        var localName = ChooseUniqueLocalName(statement, semanticModel);
         var leadingTrivia = statement.GetLeadingTrivia();
         var trailingTrivia = statement.SemicolonToken.TrailingTrivia;
 
@@ -132,31 +140,50 @@ public sealed class DiscardedLifecycleHandleCodeFixProvider : CodeFixProvider
             .WithVariables(SyntaxFactory.SingletonSeparatedList(declarator));
 
         var localStatement = SyntaxFactory.LocalDeclarationStatement(declaration)
-            .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken).WithTrailingTrivia(trailingTrivia))
-            .WithLeadingTrivia(leadingTrivia);
+            .WithSemicolonToken(SyntaxFactory.Token(SyntaxKind.SemicolonToken));
+        var replacement = FormatCaptureStatement(statement, localStatement, leadingTrivia, trailingTrivia);
 
-        return document.WithSyntaxRoot(root.ReplaceNode(statement, localStatement));
+        return document.WithSyntaxRoot(root.ReplaceNode(statement, replacement));
     }
 
-    private static string ChooseUniqueLocalName(ExpressionStatementSyntax statement)
+    private static StatementSyntax FormatCaptureStatement(
+        ExpressionStatementSyntax originalStatement,
+        LocalDeclarationStatementSyntax localStatement,
+        SyntaxTriviaList leadingTrivia,
+        SyntaxTriviaList trailingTrivia)
     {
-        var scope = statement.Ancestors().OfType<BlockSyntax>().FirstOrDefault()
-                    ?? (SyntaxNode?)statement.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault()
-                    ?? statement.Parent;
-
-        var existingNames = new HashSet<string>(StringComparer.Ordinal);
-        if (scope is not null)
+        if (originalStatement.Parent is BlockSyntax or SwitchSectionSyntax or GlobalStatementSyntax)
         {
-            foreach (var declarator in scope.DescendantNodes().OfType<VariableDeclaratorSyntax>())
-            {
-                existingNames.Add(declarator.Identifier.ValueText);
-            }
+            return localStatement
+                .WithSemicolonToken(localStatement.SemicolonToken.WithTrailingTrivia(trailingTrivia))
+                .WithLeadingTrivia(leadingTrivia);
+        }
 
-            foreach (var parameter in scope.AncestorsAndSelf().OfType<BaseMethodDeclarationSyntax>()
-                         .SelectMany(static m => m.ParameterList.Parameters))
+        return SyntaxFactory.Block(SyntaxFactory.SingletonList<StatementSyntax>(localStatement))
+            .WithTrailingTrivia(trailingTrivia)
+            .WithAdditionalAnnotations(Formatter.Annotation);
+    }
+
+    private static string ChooseUniqueLocalName(
+        ExpressionStatementSyntax statement,
+        SemanticModel? semanticModel)
+    {
+        var existingNames = new HashSet<string>(StringComparer.Ordinal);
+        if (semanticModel is not null)
+        {
+            foreach (var symbol in semanticModel.LookupSymbols(statement.SpanStart))
             {
-                existingNames.Add(parameter.Identifier.ValueText);
+                if (symbol.Name is { Length: > 0 } symbolName)
+                {
+                    existingNames.Add(symbolName);
+                }
             }
+        }
+
+        var scopeRoot = FindDeclarationScopeRoot(statement);
+        if (scopeRoot is not null)
+        {
+            CollectDeclaredNames(scopeRoot, existingNames);
         }
 
         if (!existingNames.Contains("handle"))
@@ -171,5 +198,45 @@ public sealed class DiscardedLifecycleHandleCodeFixProvider : CodeFixProvider
         }
 
         return string.Concat("handle", index.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static SyntaxNode? FindDeclarationScopeRoot(ExpressionStatementSyntax statement)
+    {
+        var member = statement.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+        if (member is GlobalStatementSyntax globalStatement)
+        {
+            return globalStatement.Parent;
+        }
+
+        return member
+            ?? (SyntaxNode?)statement.Ancestors().OfType<BlockSyntax>().LastOrDefault()
+            ?? statement.Parent;
+    }
+
+    private static void CollectDeclaredNames(SyntaxNode scopeRoot, HashSet<string> existingNames)
+    {
+        foreach (var node in scopeRoot.DescendantNodesAndSelf())
+        {
+            var name = node switch
+            {
+                VariableDeclaratorSyntax declarator => declarator.Identifier.ValueText,
+                ParameterSyntax parameter => parameter.Identifier.ValueText,
+                SingleVariableDesignationSyntax designation => designation.Identifier.ValueText,
+                ForEachStatementSyntax forEach => forEach.Identifier.ValueText,
+                CatchDeclarationSyntax catchDecl => catchDecl.Identifier.ValueText,
+                LocalFunctionStatementSyntax localFunction => localFunction.Identifier.ValueText,
+                FromClauseSyntax fromClause => fromClause.Identifier.ValueText,
+                LetClauseSyntax letClause => letClause.Identifier.ValueText,
+                JoinClauseSyntax joinClause => joinClause.Identifier.ValueText,
+                JoinIntoClauseSyntax joinIntoClause => joinIntoClause.Identifier.ValueText,
+                QueryContinuationSyntax queryContinuation => queryContinuation.Identifier.ValueText,
+                _ => null,
+            };
+
+            if (name is { Length: > 0 })
+            {
+                existingNames.Add(name);
+            }
+        }
     }
 }

@@ -132,17 +132,21 @@ public sealed class EnumExtensionsGenerator : IIncrementalGenerator
         }
 
         var segments = new Stack<string>();
-        segments.Push(symbol.Name);
+        segments.Push(EscapeNestedNameSegment(symbol.Name));
         for (var current = symbol.ContainingType; current is not null; current = current.ContainingType)
         {
+            var escapedName = EscapeNestedNameSegment(current.Name);
             var segment = current.Arity > 0
-                ? $"{current.Name}_{current.Arity.ToString(CultureInfo.InvariantCulture)}"
-                : current.Name;
+                ? $"{escapedName}_{current.Arity.ToString(CultureInfo.InvariantCulture)}"
+                : escapedName;
             segments.Push(segment);
         }
 
-        return string.Join("_", segments) + "Extensions";
+        return string.Join("__", segments) + "_NestedExtensions";
     }
+
+    private static string EscapeNestedNameSegment(string segment) =>
+        segment.Replace("_", "_0");
 
     private static (string TypeParameters, EquatableArray<string> Constraints) ExtractEnclosingGenerics(
         INamedTypeSymbol symbol)

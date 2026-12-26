@@ -85,10 +85,18 @@ public sealed class SynchronizationContextCodeFixProvider : CodeFixProvider
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
         var constantValue = semanticModel?.GetConstantValue(argument.Expression, cancellationToken) ?? default;
 
-        if (ShouldRemoveConfigureAwait(argument.Expression, constantValue))
+        if (IsZeroContextArgument(argument.Expression, constantValue))
         {
-            var unwrapped = memberAccess.Expression.WithTriviaFrom(invocation);
-            return document.WithSyntaxRoot(root.ReplaceNode(invocation, unwrapped));
+            if (IsDirectlyAwaited(invocation))
+            {
+                var unwrapped = memberAccess.Expression.WithTriviaFrom(invocation);
+                return document.WithSyntaxRoot(root.ReplaceNode(invocation, unwrapped));
+            }
+
+            var preservedArgument = IsConfigureAwaitOptionsArgument(constantValue)
+                ? BuildContinueOnCapturedContextExpression(argument.Expression).WithTriviaFrom(argument.Expression)
+                : SyntaxFactory.LiteralExpression(SyntaxKind.TrueLiteralExpression).WithTriviaFrom(argument.Expression);
+            return document.WithSyntaxRoot(root.ReplaceNode(argument.Expression, preservedArgument));
         }
 
         var capturedFlag = BuildContinueOnCapturedContextExpression(argument.Expression);
@@ -102,7 +110,18 @@ public sealed class SynchronizationContextCodeFixProvider : CodeFixProvider
         return document.WithSyntaxRoot(root.ReplaceNode(argument.Expression, combined));
     }
 
-    private static bool ShouldRemoveConfigureAwait(ExpressionSyntax argumentExpression, Optional<object?> constantValue)
+    private static bool IsDirectlyAwaited(InvocationExpressionSyntax invocation)
+    {
+        SyntaxNode? current = invocation;
+        while (current.Parent is ParenthesizedExpressionSyntax parenthesized)
+        {
+            current = parenthesized;
+        }
+
+        return current.Parent is AwaitExpressionSyntax;
+    }
+
+    private static bool IsZeroContextArgument(ExpressionSyntax argumentExpression, Optional<object?> constantValue)
     {
         if (constantValue.HasValue)
         {
@@ -119,6 +138,9 @@ public sealed class SynchronizationContextCodeFixProvider : CodeFixProvider
 
         return argumentExpression.IsKind(SyntaxKind.FalseLiteralExpression);
     }
+
+    private static bool IsConfigureAwaitOptionsArgument(Optional<object?> constantValue) =>
+        constantValue.HasValue && constantValue.Value is int;
 
     private static ExpressionSyntax BuildContinueOnCapturedContextExpression(ExpressionSyntax existingArgument)
     {

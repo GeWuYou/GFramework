@@ -1,6 +1,7 @@
 // Copyright (c) 2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Linq;
@@ -12,6 +13,7 @@ using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace GFramework.Analyzers.CodeFixes;
 
@@ -96,17 +98,79 @@ public sealed class GodotControlAnchorCodeFixProvider : CodeFixProvider
             _ => invocation.Expression,
         };
 
-        var updatedInvocation = invocation.WithExpression(updatedExpression);
+        var semanticModel = await document.GetSemanticModelAsync(cancellationToken).ConfigureAwait(false);
 
         // SetAnchorsPreset(LayoutPreset, bool keepOffsets) has an incompatible 2nd parameter compared to
-        // SetAnchorsAndOffsetsPreset(LayoutPreset, LayoutPresetMode, int); drop the legacy bool argument.
-        if (updatedInvocation.ArgumentList.Arguments.Count == 2)
-        {
-            var presetArg = updatedInvocation.ArgumentList.Arguments[0].WithoutTrailingTrivia();
-            updatedInvocation = updatedInvocation.WithArgumentList(
-                updatedInvocation.ArgumentList.WithArguments(SyntaxFactory.SingletonSeparatedList(presetArg)));
-        }
+        // SetAnchorsAndOffsetsPreset(LayoutPreset, LayoutPresetMode, int); preserve only the preset argument.
+        var updatedArgumentList = RewriteArgumentList(invocation, semanticModel, cancellationToken);
+        var updatedInvocation = invocation
+            .WithExpression(updatedExpression)
+            .WithArgumentList(updatedArgumentList);
 
         return document.WithSyntaxRoot(root.ReplaceNode(invocation, updatedInvocation));
+    }
+
+    private static ArgumentListSyntax RewriteArgumentList(
+        InvocationExpressionSyntax invocation,
+        SemanticModel? semanticModel,
+        CancellationToken cancellationToken)
+    {
+        if (invocation.ArgumentList.Arguments.Count < 2)
+        {
+            return invocation.ArgumentList;
+        }
+
+        var presetArgument = FindPresetArgument(invocation, semanticModel, cancellationToken);
+        if (presetArgument is null)
+        {
+            return invocation.ArgumentList;
+        }
+
+        var normalizedPresetArgument = presetArgument
+            .WithNameColon(null)
+            .WithLeadingTrivia(SyntaxTriviaList.Empty)
+            .WithTrailingTrivia(SyntaxTriviaList.Empty);
+
+        return invocation.ArgumentList.WithArguments(
+            SyntaxFactory.SingletonSeparatedList(normalizedPresetArgument));
+    }
+
+    private static ArgumentSyntax? FindPresetArgument(
+        InvocationExpressionSyntax invocation,
+        SemanticModel? semanticModel,
+        CancellationToken cancellationToken)
+    {
+        if (semanticModel?.GetOperation(invocation, cancellationToken) is IInvocationOperation operation)
+        {
+            var namedPreset = operation.Arguments.FirstOrDefault(static arg =>
+                !arg.IsImplicit
+                && arg.Parameter is not null
+                && string.Equals(arg.Parameter.Name, "preset", StringComparison.Ordinal));
+            if (namedPreset?.Syntax is ArgumentSyntax namedSyntax)
+            {
+                return namedSyntax;
+            }
+
+            var ordinalZero = operation.Arguments.FirstOrDefault(static arg =>
+                !arg.IsImplicit
+                && arg.Parameter is { Ordinal: 0 });
+            if (ordinalZero?.Syntax is ArgumentSyntax ordinalSyntax)
+            {
+                return ordinalSyntax;
+            }
+        }
+
+        var syntaxArgs = invocation.ArgumentList.Arguments;
+        var explicitNamed = syntaxArgs.FirstOrDefault(static arg =>
+            arg.NameColon is not null
+            && string.Equals(arg.NameColon.Name.Identifier.ValueText, "preset", StringComparison.Ordinal));
+        if (explicitNamed is not null)
+        {
+            return explicitNamed;
+        }
+
+        return syntaxArgs.FirstOrDefault(static arg =>
+            arg.NameColon is null
+            || !string.Equals(arg.NameColon.Name.Identifier.ValueText, "keepOffsets", StringComparison.Ordinal));
     }
 }

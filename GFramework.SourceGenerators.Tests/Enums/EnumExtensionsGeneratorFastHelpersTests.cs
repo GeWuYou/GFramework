@@ -304,13 +304,13 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
                     var aOk = OuterA.Status.Ready.IsReady()
                         && !OuterA.Status.Ready.IsIn(null)
                         && OuterA.Status.Done.IsIn(OuterA.Status.Ready, OuterA.Status.Done)
-                        && OuterA_StatusExtensions.GetValues().Length == 2;
+                        && OuterA__Status_NestedExtensions.GetValues().Length == 2;
                     var bOk = OuterB.Status.Waiting.IsWaiting()
-                        && OuterB_StatusExtensions.TryParseFast((string?)null, out _) == false
-                        && OuterB_StatusExtensions.GetValues().Length == 2;
+                        && OuterB__Status_NestedExtensions.TryParseFast((string?)null, out _) == false
+                        && OuterB__Status_NestedExtensions.GetValues().Length == 2;
                     var gOk = GenericBox<string>.Mode.Fast.IsFast()
                         && GenericBox<string>.Mode.Safe.IsIn(GenericBox<string>.Mode.Fast, GenericBox<string>.Mode.Safe)
-                        && GenericBox_1_ModeExtensions.GetValues<string>().Length == 2;
+                        && GenericBox_1__Mode_NestedExtensions.GetValues<string>().Length == 2;
                     return $"{aOk},{bOk},{gOk},{PrivateOwner.Touch()}";
                 }
             }
@@ -338,6 +338,101 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         Assert.That(result, Is.EqualTo("True,True,True,0"));
     }
 
+    private const string TopLevelAndNestedUnderscoreCollisionSource = """
+        #nullable enable
+        using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+        namespace SampleApp
+        {
+            [GenerateEnumExtensions(GenerateFastHelpers = true)]
+            public enum Outer_Status
+            {
+                TopA,
+                TopB,
+            }
+
+            public sealed class Outer
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum Status
+                {
+                    NestedA,
+                    NestedB,
+                    NestedC,
+                }
+            }
+
+            public sealed class A
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum B_C
+                {
+                    First,
+                }
+            }
+
+            public sealed class A_B
+            {
+                [GenerateEnumExtensions(GenerateFastHelpers = true)]
+                public enum C
+                {
+                    Second,
+                    Third,
+                }
+            }
+
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    var topOk = Outer_Status.TopA.IsTopA()
+                        && Outer_Status.TopB.ToStringFast() == "TopB"
+                        && Outer_StatusExtensions.GetValues().Length == 2
+                        && Outer_StatusExtensions.TryParseFast("TopA", out var topParsed)
+                        && topParsed == Outer_Status.TopA;
+                    var nestedOk = Outer.Status.NestedA.IsNestedA()
+                        && Outer.Status.NestedC.ToStringFast() == "NestedC"
+                        && Outer__Status_NestedExtensions.GetValues().Length == 3
+                        && Outer__Status_NestedExtensions.TryParseFast("NestedB", out var nestedParsed)
+                        && nestedParsed == Outer.Status.NestedB;
+                    var splitOneOk = A.B_C.First.IsFirst()
+                        && A__B_0C_NestedExtensions.GetValues().Length == 1;
+                    var splitTwoOk = A_B.C.Second.IsSecond()
+                        && A_0B__C_NestedExtensions.GetValues().Length == 2;
+                    return $"{topOk},{nestedOk},{splitOneOk},{splitTwoOk}";
+                }
+            }
+        }
+        """;
+
+    /// <summary>
+    ///     验证同命名空间内顶层带下划线枚举（如 <c>Outer_Status</c>）、嵌套枚举（如 <c>Outer.Status</c>）以及不同下划线切分嵌套枚举
+    ///     （如 <c>A.B_C</c> 与 <c>A_B.C</c>）在启用 <c>GenerateFastHelpers</c> 时不会发生扩展类名或无参 <c>GetValues()</c> 冲突。
+    /// </summary>
+    [Test]
+    public void TopLevelUnderscoreAndNestedEnums_ShouldNotCollideWithFastHelpers()
+    {
+        _ = CreateDriver(TopLevelAndNestedUnderscoreCollisionSource, out var outputCompilation, out var diagnostics);
+        Assert.That(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var compilerDiagnostics = outputCompilation
+            .GetDiagnostics()
+            .Where(static d => d.Severity == DiagnosticSeverity.Error)
+            .ToArray();
+        Assert.That(
+            compilerDiagnostics,
+            Is.Empty,
+            string.Join(Environment.NewLine, compilerDiagnostics.Select(static d => d.ToString())));
+
+        var result = CompileAndRunProbe(TopLevelAndNestedUnderscoreCollisionSource);
+        Assert.That(result, Is.EqualTo("True,True,True,True"));
+    }
+
+    /// <summary>
+    ///     运行 <see cref="EnumExtensionsGenerator" />、编译生成结果并执行 <c>SampleApp.Probe.Run()</c> 返回结果字符串。
+    /// </summary>
+    /// <param name="source">包含目标枚举与 <c>SampleApp.Probe</c> 的测试源码。</param>
+    /// <returns><c>SampleApp.Probe.Run()</c> 的返回值。</returns>
     private static string CompileAndRunProbe(string source)
     {
         _ = CreateDriver(source, out var outputCompilation, out var generatorDiagnostics);
@@ -356,6 +451,13 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         return (string)method.Invoke(obj: null, parameters: null)!;
     }
 
+    /// <summary>
+    ///     使用内联特性桩与测试源码创建 Roslyn 编译并运行 <see cref="EnumExtensionsGenerator" />。
+    /// </summary>
+    /// <param name="source">测试消费端源码。</param>
+    /// <param name="outputCompilation">运行生成器后的输出编译。</param>
+    /// <param name="diagnostics">生成器产生的诊断集合。</param>
+    /// <returns>执行后的 <see cref="GeneratorDriver" /> 实例。</returns>
     private static GeneratorDriver CreateDriver(
         string source,
         out Compilation outputCompilation,
@@ -375,6 +477,10 @@ public sealed class EnumExtensionsGeneratorFastHelpersTests
         return driver;
     }
 
+    /// <summary>
+    ///     从当前运行时受信任平台程序集加载内存编译所需的元数据引用。
+    /// </summary>
+    /// <returns>不可变元数据引用数组。</returns>
     private static ImmutableArray<MetadataReference> CreateReferences()
     {
         var trustedAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?

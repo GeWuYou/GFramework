@@ -286,4 +286,262 @@ public sealed class AnalyzerCodeFixProviderTests
             Assert.That(fixedRecord, Does.Contain("public readonly partial record struct MissingPartialRecordStruct"));
         });
     }
+
+    /// <summary>
+    ///     Verifies <see cref="DiscardedLifecycleHandleCodeFixProvider" /> wraps embedded statements (such as single-line
+    ///     <see langword="if" /> bodies) in a block when capturing the returned handle into a local variable.
+    /// </summary>
+    [Test]
+    public async Task DiscardedLifecycleHandleCodeFix_WrapsEmbeddedStatementInBlockWhenCapturing()
+    {
+        const string source = """
+            using System;
+            using GFramework.Core.Abstractions.Events;
+
+            namespace Sample.Client;
+
+            public sealed class EmbeddedHooks
+            {
+                public void Wire(IEventBus bus, bool enabled)
+                {
+                    if (enabled)
+                        bus.Subscribe<int>(_ => { });
+                }
+            }
+            """;
+
+        var captured = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<SubscriptionAndPauseAnalyzer, DiscardedLifecycleHandleCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/EmbeddedHooks.cs", source)],
+                "game/EmbeddedHooks.cs",
+                actionIndex: 1)
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(captured, Does.Contain("if (enabled)"));
+            Assert.That(captured, Does.Contain("var handle = bus.Subscribe<int>(_ => { });"));
+            Assert.That(
+                captured,
+                Does.Match(@"if \(enabled\)\s*\{\s*var handle = bus\.Subscribe<int>\(_ => \{ \}\);\s*\}"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="DiscardedLifecycleHandleCodeFixProvider" /> avoids names occupied in enclosing outer blocks,
+    ///     same-block locals, lambda parameters, and pattern designations so the captured local never causes CS0136.
+    /// </summary>
+    [Test]
+    public async Task DiscardedLifecycleHandleCodeFix_AvoidsOuterBlockAndNestedScopeShadowing()
+    {
+        const string source = """
+            using System;
+            using GFramework.Core.Abstractions.Events;
+
+            namespace Sample.Client;
+
+            public sealed class ScopedHooks
+            {
+                public void Wire(IEventBus bus, bool enabled, object payload)
+                {
+                    var handle = 0;
+                    _ = handle;
+                    if (enabled)
+                    {
+                        var handle2 = 1;
+                        _ = handle2;
+                        bus.Subscribe<int>(handle3 => { _ = handle3; });
+                    }
+
+                    if (payload is int handle4)
+                    {
+                        _ = handle4;
+                    }
+                }
+            }
+            """;
+
+        var captured = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<SubscriptionAndPauseAnalyzer, DiscardedLifecycleHandleCodeFixProvider>(
+                [("stubs/Lifecycle.g.cs", GFrameworkTestStubs.LifecycleStubs), ("game/ScopedHooks.cs", source)],
+                "game/ScopedHooks.cs",
+                actionIndex: 1)
+            .ConfigureAwait(false);
+
+        Assert.That(captured, Does.Contain("var handle5 = bus.Subscribe<int>(handle3 => { _ = handle3; });"));
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="GodotControlAnchorCodeFixProvider" /> resolves named arguments semantically so reversed
+    ///     <c>SetAnchorsPreset(keepOffsets: true, preset: ...)</c> calls preserve the <c>preset</c> argument.
+    /// </summary>
+    [Test]
+    public async Task GodotControlAnchorCodeFix_HandlesReversedNamedArguments()
+    {
+        const string source = """
+            using Godot;
+
+            namespace SampleUi;
+
+            public sealed class NamedArgOverlay
+            {
+                public void Apply(PanelContainer panel)
+                {
+                    panel.SetAnchorsPreset(keepOffsets: true, preset: Control.LayoutPreset.FullRect);
+                }
+            }
+            """;
+
+        var fixedSource = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<GodotControlAnchorAnalyzer, GodotControlAnchorCodeFixProvider>(
+                [("stubs/Godot.g.cs", GodotCodeFixStubs), ("ui/NamedArgOverlay.cs", source)],
+                "ui/NamedArgOverlay.cs")
+            .ConfigureAwait(false);
+
+        Assert.That(fixedSource, Does.Contain("panel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);"));
+        Assert.That(fixedSource, Does.Not.Contain("keepOffsets"));
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="AddPartialModifierCodeFixProvider" /> updates non-partial declarations across other
+    ///     documents in the solution when the diagnostic is reported on an already-<see langword="partial" /> file.
+    /// </summary>
+    [Test]
+    public async Task AddPartialModifierCodeFix_AddsPartialAcrossMultipleDocuments()
+    {
+        const string partialFile = """
+            namespace Sample;
+
+            public partial class SplitHost
+            {
+                private int _field;
+            }
+            """;
+
+        const string missingPartialFile = """
+            namespace Sample;
+
+            public class SplitHost
+            {
+                public int Value { get; set; }
+            }
+            """;
+
+        var fieldIndex = partialFile.IndexOf("_field", StringComparison.Ordinal);
+        var updatedFiles = await CodeFixTestRunner
+            .ApplySyntheticDiagnosticFixToSolutionAsync<AddPartialModifierCodeFixProvider>(
+                [("Sample/SplitHost.PartA.cs", partialFile), ("Sample/SplitHost.PartB.cs", missingPartialFile)],
+                "Sample/SplitHost.PartA.cs",
+                AddPartialModifierCodeFixProvider.ClassMustBePartialDiagnosticId,
+                new TextSpan(fieldIndex, "_field".Length))
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(updatedFiles["Sample/SplitHost.PartA.cs"], Does.Contain("public partial class SplitHost"));
+            Assert.That(updatedFiles["Sample/SplitHost.PartA.cs"], Does.Not.Contain("partial partial"));
+            Assert.That(updatedFiles["Sample/SplitHost.PartB.cs"], Does.Contain("public partial class SplitHost"));
+        });
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="GodotHardcodedInputActionCodeFixProvider" /> emits the fully qualified
+    ///     <c>global::GFramework.Godot.Generated.InputActions.*</c> reference when a local variable shadows
+    ///     <c>InputActions</c> even though the generated namespace is imported.
+    /// </summary>
+    [Test]
+    public async Task GodotHardcodedInputActionCodeFix_UsesGlobalQualificationWhenInputActionsIsShadowed()
+    {
+        const string source = """
+            using GFramework.Godot.Generated;
+            using Godot;
+
+            namespace SampleUi;
+
+            public sealed class ShadowedInputChecks
+            {
+                public bool IsPaused()
+                {
+                    var InputActions = "shadow";
+                    _ = InputActions;
+                    return Input.IsActionPressed("battle_pause");
+                }
+            }
+            """;
+
+        var fixedSource = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<GodotHardcodedInputActionAnalyzer, GodotHardcodedInputActionCodeFixProvider>(
+                [("stubs/Godot.g.cs", GodotCodeFixStubs), ("ui/ShadowedInputChecks.cs", source)],
+                "ui/ShadowedInputChecks.cs")
+            .ConfigureAwait(false);
+
+        Assert.That(
+            fixedSource,
+            Does.Contain("Input.IsActionPressed(global::GFramework.Godot.Generated.InputActions.BattlePause)"));
+    }
+
+    /// <summary>
+    ///     Verifies <see cref="SynchronizationContextCodeFixProvider" /> preserves the <c>ConfiguredTaskAwaitable</c>
+    ///     expression type in non-awaited contexts by rewriting <c>ConfigureAwait(false)</c> to
+    ///     <c>ConfigureAwait(true)</c> and <c>ConfigureAwait(ConfigureAwaitOptions.None)</c> to
+    ///     <c>ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext)</c>.
+    /// </summary>
+    [Test]
+    public async Task SynchronizationContextCodeFix_PreservesConfiguredTaskAwaitableInNonAwaitedContext()
+    {
+        const string boolSource = """
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class NonAwaitedBoolNode : Node
+            {
+                public ConfiguredTaskAwaitable CreatePending(Task task)
+                {
+                    ConfiguredTaskAwaitable pending = task.ConfigureAwait(false);
+                    return pending;
+                }
+            }
+            """;
+
+        const string optionsSource = """
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+            using Godot;
+
+            namespace Sample.Client;
+
+            public sealed class NonAwaitedOptionsNode : Node
+            {
+                public ConfiguredTaskAwaitable CreatePending(Task task)
+                {
+                    ConfiguredTaskAwaitable pending = task.ConfigureAwait(ConfigureAwaitOptions.None);
+                    return pending;
+                }
+            }
+            """;
+
+        var fixedBool = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<SynchronizationContextAnalyzer, SynchronizationContextCodeFixProvider>(
+                [("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs), ("game/NonAwaitedBoolNode.cs", boolSource)],
+                "game/NonAwaitedBoolNode.cs")
+            .ConfigureAwait(false);
+
+        var fixedOptions = await CodeFixTestRunner
+            .ApplyAnalyzerFixAsync<SynchronizationContextAnalyzer, SynchronizationContextCodeFixProvider>(
+                [("stubs/Godot.g.cs", GFrameworkTestStubs.GodotStubs), ("game/NonAwaitedOptionsNode.cs", optionsSource)],
+                "game/NonAwaitedOptionsNode.cs")
+            .ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(fixedBool, Does.Contain("ConfiguredTaskAwaitable pending = task.ConfigureAwait(true);"));
+            Assert.That(
+                fixedOptions,
+                Does.Contain(
+                    "ConfiguredTaskAwaitable pending = task.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext);"));
+        });
+    }
 }

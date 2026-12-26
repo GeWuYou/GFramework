@@ -36,6 +36,7 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
     private readonly List<ManualTimer> _timers = [];
     private DateTimeOffset _startUtc;
     private long _elapsedTicks;
+    private double _fractionalTicks;
     private double _currentTime;
     private double _deltaTime;
     private int _frameCount;
@@ -190,11 +191,33 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
     /// <exception cref="ArgumentOutOfRangeException">
     ///     <paramref name="seconds" /> is negative, <see cref="double.NaN" />, or infinite.
     /// </exception>
+    /// <remarks>
+    ///     Sub-tick fractional remainders are carried across calls so repeated fractional steps (for example
+    ///     three steps of <c>1.0 / 3.0</c> seconds) keep <see cref="CurrentTime" />, <see cref="GetTimestamp" />,
+    ///     <see cref="GetUtcNow" />, and scheduled timers strictly synchronized without cumulative tick loss.
+    /// </remarks>
     public void Advance(double seconds)
     {
         ValidateNonNegativeSeconds(seconds, nameof(seconds));
-        var ticks = ConvertSecondsToTicks(seconds);
-        AdvanceCore(seconds, ticks);
+
+        long targetTicks;
+        lock (_syncRoot)
+        {
+            var exactDeltaTicks = (seconds * TimeSpan.TicksPerSecond) + _fractionalTicks;
+            var wholeTicks = exactDeltaTicks <= 0
+                ? 0L
+                : checked((long)Math.Round(exactDeltaTicks, MidpointRounding.AwayFromZero));
+            targetTicks = checked(_elapsedTicks + wholeTicks);
+            var nextFractionalTicks = exactDeltaTicks - wholeTicks;
+
+            _elapsedTicks = targetTicks;
+            _fractionalTicks = nextFractionalTicks;
+            _deltaTime = seconds;
+            _currentTime = (_elapsedTicks + _fractionalTicks) / TimeSpan.TicksPerSecond;
+            _frameCount++;
+        }
+
+        FireDueTimers(targetTicks);
     }
 
     /// <summary>
@@ -210,7 +233,17 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
             throw new ArgumentOutOfRangeException(nameof(duration), duration, "Duration cannot be negative.");
         }
 
-        AdvanceCore(duration.TotalSeconds, duration.Ticks);
+        long targetTicks;
+        lock (_syncRoot)
+        {
+            targetTicks = checked(_elapsedTicks + duration.Ticks);
+            _elapsedTicks = targetTicks;
+            _deltaTime = duration.TotalSeconds;
+            _currentTime = (_elapsedTicks + _fractionalTicks) / TimeSpan.TicksPerSecond;
+            _frameCount++;
+        }
+
+        FireDueTimers(targetTicks);
     }
 
     /// <summary>
@@ -259,9 +292,14 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
     }
 
     /// <summary>
-    ///     Resets elapsed time, frame count, and active timers back to zero.
+    ///     Resets elapsed time, frame count, and active timers back to zero, disposing all previously created timer handles.
     /// </summary>
     /// <param name="startUtc">Optional replacement UTC start timestamp; preserves the existing start when <see langword="null" />.</param>
+    /// <remarks>
+    ///     Existing timer handles created before the reset are marked disposed so subsequent <see cref="ITimer.Change" />
+    ///     calls return <see langword="false" /> and <see cref="IDisposable.Dispose" /> / <see cref="IAsyncDisposable.DisposeAsync" />
+    ///     remain idempotent.
+    /// </remarks>
     public void Reset(DateTimeOffset? startUtc = null)
     {
         lock (_syncRoot)
@@ -272,9 +310,16 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
             }
 
             _elapsedTicks = 0;
+            _fractionalTicks = 0;
             _currentTime = 0;
             _deltaTime = 0;
             _frameCount = 0;
+
+            for (var i = 0; i < _timers.Count; i++)
+            {
+                _timers[i].MarkDisposedLocked();
+            }
+
             _timers.Clear();
         }
     }
@@ -300,21 +345,6 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
         }
 
         return timer;
-    }
-
-    private void AdvanceCore(double seconds, long ticks)
-    {
-        long targetTicks;
-        lock (_syncRoot)
-        {
-            targetTicks = checked(_elapsedTicks + ticks);
-            _deltaTime = seconds;
-            _currentTime += seconds;
-            _frameCount++;
-            _elapsedTicks = targetTicks;
-        }
-
-        FireDueTimers(targetTicks);
     }
 
     private void FireDueTimers(long targetTicks)
@@ -407,11 +437,6 @@ public sealed class ManualTimeSource : TimeProvider, ITimeSource, ITimeProvider
                 interval,
                 "Timer interval must be non-negative or Timeout.InfiniteTimeSpan.");
         }
-    }
-
-    private static long ConvertSecondsToTicks(double seconds)
-    {
-        return checked((long)Math.Round(seconds * TimeSpan.TicksPerSecond, MidpointRounding.AwayFromZero));
     }
 
     /// <summary>

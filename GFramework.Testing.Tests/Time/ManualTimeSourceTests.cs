@@ -196,6 +196,82 @@ public sealed class ManualTimeSourceTests
     }
 
     /// <summary>
+    ///     Verifies <see cref="ManualTimeSource.Reset" /> marks all previously created timer handles as disposed
+    ///     so subsequent <see cref="ITimer.Change" /> calls return <see langword="false" /> and disposal stays idempotent.
+    /// </summary>
+    [Test]
+    public async Task Reset_Should_MarkClearedTimerHandlesDisposed()
+    {
+        var clock = new ManualTimeSource();
+        var fired = 0;
+        var timer = clock.CreateTimer(_ => fired++, state: null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+
+        clock.Reset();
+
+        var delayedChange = timer.Change(TimeSpan.FromMilliseconds(100), Timeout.InfiniteTimeSpan);
+        var immediateChange = timer.Change(TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+
+        // Disposal must remain idempotent after Reset already invalidated the handle.
+        timer.Dispose();
+        await timer.DisposeAsync().ConfigureAwait(false);
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(delayedChange, Is.False);
+            Assert.That(immediateChange, Is.False);
+            Assert.That(fired, Is.Zero);
+        });
+    }
+
+    /// <summary>
+    ///     Verifies repeated fractional <see cref="ManualTimeSource.Advance(double)" /> calls preserve sub-tick remainders
+    ///     so <c>3 x (1.0 / 3.0)</c> advances by exactly <see cref="TimeSpan.TicksPerSecond" /> ticks and fires a 1-second timer.
+    /// </summary>
+    [Test]
+    public void Advance_RepeatedFractionalSteps_Should_FireOneSecondTimerAndStaySynchronized()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var clock = new ManualTimeSource(start);
+        var oneSecondFired = 0;
+        using var oneSecondTimer = clock.CreateTimer(
+            _ => oneSecondFired++,
+            state: null,
+            TimeSpan.FromSeconds(1),
+            Timeout.InfiniteTimeSpan);
+
+        clock.StepFrames(3, 1.0 / 3.0);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clock.CurrentTime, Is.EqualTo(1.0).Within(1e-12));
+            Assert.That(clock.GetTimestamp(), Is.EqualTo(TimeSpan.TicksPerSecond));
+            Assert.That(clock.GetUtcNow(), Is.EqualTo(start.AddSeconds(1)));
+            Assert.That(oneSecondFired, Is.EqualTo(1));
+        });
+
+        // Also verify higher-frequency fractional frames (60 FPS) after Reset clears fractional carry cleanly.
+        clock.Reset(start);
+        var sixtyFpsFired = 0;
+        using var sixtyFpsTimer = clock.CreateTimer(
+            _ => sixtyFpsFired++,
+            state: null,
+            TimeSpan.FromSeconds(1),
+            Timeout.InfiniteTimeSpan);
+
+        clock.StepFrames(60, 1.0 / 60.0);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(clock.CurrentTime, Is.EqualTo(1.0).Within(1e-12));
+            Assert.That(clock.GetTimestamp(), Is.EqualTo(TimeSpan.TicksPerSecond));
+            Assert.That(clock.GetUtcNow(), Is.EqualTo(start.AddSeconds(1)));
+            Assert.That(sixtyFpsFired, Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
     ///     Verifies <see cref="TimeProviderTimeSource" /> consumes <see cref="ManualTimeSource" /> seamlessly.
     /// </summary>
     [Test]

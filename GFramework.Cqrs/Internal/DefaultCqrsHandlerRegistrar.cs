@@ -22,11 +22,6 @@ namespace GFramework.Cqrs.Internal;
 /// </param>
 [method: RequiresUnreferencedCode(
         "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
-/// <summary>
-///     默认的 CQRS 处理器注册器实现。
-///     该适配器把标准 <see cref="IServiceCollection" /> 上的 handler 接入入口转发到现有注册流水线，
-///     使组合根只依赖 <see cref="ICqrsHandlerRegistrar" /> 抽象。
-/// </summary>
 internal sealed class DefaultCqrsHandlerRegistrar(IServiceCollection services, ILogger? logger = null) : ICqrsHandlerRegistrar
 {
     private readonly IServiceCollection _services = services ?? throw new ArgumentNullException(nameof(services));
