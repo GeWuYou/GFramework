@@ -18,6 +18,9 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
     /// <summary>Optional per-instance notification statistics.</summary>
     public IEventStatistics? Statistics => _statistics;
 
+    /// <summary>Number of event-type channels currently retained in the bus (used for diagnostics and pruning verification).</summary>
+    internal int ActiveChannelCount => _channels.Count;
+
     /// <inheritdoc />
     public void Publish<T>(T value, EventPropagation propagation = EventPropagation.All)
     {
@@ -76,15 +79,20 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
 
     private Subscription SubscribeRegistration<T>(Registration<T> registration)
     {
-        var channel = (Channel<T>)_channels.GetOrAdd(
-            typeof(T),
-            static (_, owner) => new Channel<T>(count => owner._statistics?.UpdateListenerCount(typeof(T).FullName ?? typeof(T).Name, count)),
-            this);
-        channel.Add(registration);
-        return new Subscription(() =>
+        while (true)
         {
-            channel.Remove(registration);
-        });
+            var channel = (Channel<T>)_channels.GetOrAdd(
+                typeof(T),
+                static (_, owner) => new Channel<T>(count => owner._statistics?.UpdateListenerCount(typeof(T).FullName ?? typeof(T).Name, count)),
+                this);
+            if (channel.TryAdd(registration))
+            {
+                return new Subscription(() =>
+                {
+                    channel.Remove(registration, _channels);
+                });
+            }
+        }
     }
 
     /// <summary>Reference identity allows independently detaching duplicate delegates.</summary>
@@ -110,26 +118,36 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
 #endif
         private readonly List<Registration<T>> _registrations = [];
         private volatile Registration<T>[] _snapshot = [];
+        private bool _removed;
 
         /// <summary>Number of active registrations.</summary>
         public int Count => _snapshot.Length;
 
-        /// <summary>Insert a registration in stable descending priority order and publish a new snapshot.</summary>
-        public void Add(Registration<T> registration)
+        /// <summary>
+        ///     Insert a registration in stable descending priority order and publish a new snapshot.
+        ///     Returns <see langword="false" /> if this channel has already been pruned so the caller can retry against a fresh channel.
+        /// </summary>
+        public bool TryAdd(Registration<T> registration)
         {
             lock (_gate)
             {
+                if (_removed)
+                {
+                    return false;
+                }
+
                 var insertIndex = _registrations.Count;
                 while (insertIndex > 0 && _registrations[insertIndex - 1].Priority < registration.Priority)
                     insertIndex--;
                 _registrations.Insert(insertIndex, registration);
                 _snapshot = [.. _registrations];
                 countChanged(_registrations.Count);
+                return true;
             }
         }
 
-        /// <summary>Detach this exact registration and publish a new snapshot.</summary>
-        public void Remove(Registration<T> registration)
+        /// <summary>Detach this exact registration, publish a new snapshot, and prune the channel from <paramref name="channels" /> when empty.</summary>
+        public void Remove(Registration<T> registration, ConcurrentDictionary<Type, object> channels)
         {
             lock (_gate)
             {
@@ -138,9 +156,15 @@ public sealed class EventBus(bool enableStatistics = false) : IEventBus
                 {
                     _registrations.RemoveAt(index);
                     _snapshot = _registrations.Count == 0 ? [] : [.. _registrations];
-                }
+                    countChanged(_registrations.Count);
 
-                countChanged(_registrations.Count);
+                    if (_registrations.Count == 0 && !_removed)
+                    {
+                        // Mark removed before detaching from the dictionary so concurrent subscribers retry on a fresh channel.
+                        _removed = true;
+                        channels.TryRemove(new KeyValuePair<Type, object>(typeof(T), this));
+                    }
+                }
             }
         }
 

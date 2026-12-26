@@ -56,35 +56,58 @@ public class UnifiedSettingsDataRepository(
     private readonly IStorage _storage = storage ?? throw new ArgumentNullException(nameof(storage));
 
     /// <summary>
-    ///     获取当前仓库是否因损坏加载而处于只读保护锁存状态（锁存期间所有保存与删除均仅更新内存而不覆写磁盘文件）。
+    ///     获取当前仓库是否因损坏加载而处于只读保护锁存状态。
     /// </summary>
+    /// <remarks>
+    ///     处于锁存状态期间，<see cref="SaveAsync{T}" />、<see cref="SaveAllAsync" /> 与 <see cref="DeleteAsync" />
+    ///     均会抛出 <see cref="InvalidOperationException" />，且不会修改内存缓存或覆写底层存储文件，
+    ///     直至调用方显式调用 <see cref="ClearReadOnlyLatch" />。
+    ///     属性读取为线程安全的易失读。
+    /// </remarks>
     public bool IsReadOnlyLatched => _readOnlyLatched;
 
     /// <summary>
-    ///     获取触发只读保护锁存时的最近一次加载异常；未触发或已清除时为 <see langword="null" />。
+    ///     获取触发只读保护锁存时的最近一次加载异常；未触发或已通过 <see cref="ClearReadOnlyLatch" /> 清除时为 <see langword="null" />。
     /// </summary>
+    /// <remarks>
+    ///     属性读取为线程安全的易失读，并在仓库内部互斥锁保护下与 <see cref="IsReadOnlyLatched" /> 同步更新。
+    /// </remarks>
     public Exception? LastLoadFailure => Volatile.Read(ref _lastLoadFailure);
 
     /// <summary>
-    ///     显式解除只读保护锁存，允许后续保存重新落盘。
+    ///     在仓库内部互斥锁保护下显式解除只读保护锁存，允许后续保存与删除重新落盘。
     /// </summary>
     /// <param name="reloadFromStorage">
     ///     为 <see langword="true" />（默认）时清空内存缓存使下次读写从存储重新加载（适用于用户已手工修复磁盘文件）；
     ///     为 <see langword="false" /> 时保留当前内存快照并允许用新设置覆写磁盘（适用于玩家确认重置设置，同时避免空快照覆盖已有备份）。
     /// </param>
+    /// <remarks>
+    ///     该方法会同步获取仓库内部互斥信号量以串行化锁存状态与内存缓存的重置，确保不会与并发加载、保存或删除操作产生竞态。
+    /// </remarks>
+    /// <exception cref="ObjectDisposedException">当前仓库实例已释放时抛出。</exception>
     public void ClearReadOnlyLatch(bool reloadFromStorage = true)
     {
-        _readOnlyLatched = false;
-        Volatile.Write(ref _lastLoadFailure, null);
-        if (reloadFromStorage)
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        _lock.Wait();
+        try
         {
-            _loaded = false;
-            _file = null;
-            _skipNextEmptyBackup = false;
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            _readOnlyLatched = false;
+            Volatile.Write(ref _lastLoadFailure, null);
+            if (reloadFromStorage)
+            {
+                _loaded = false;
+                _file = null;
+                _skipNextEmptyBackup = false;
+            }
+            else
+            {
+                _skipNextEmptyBackup = true;
+            }
         }
-        else
+        finally
         {
-            _skipNextEmptyBackup = true;
+            _lock.Release();
         }
     }
 
@@ -113,9 +136,6 @@ public class UnifiedSettingsDataRepository(
 
     private IRuntimeTypeSerializer Serializer => _serializer;
 
-    private UnifiedSettingsFile File =>
-        _file ?? throw new InvalidOperationException("UnifiedSettingsFile not set.");
-
     private string UnifiedKey => GetUnifiedKey();
 
     // =========================
@@ -133,9 +153,8 @@ public class UnifiedSettingsDataRepository(
         where T : class, IData, new()
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        var currentFile = await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         var key = location.Key;
-        var currentFile = File;
         T result;
         if (currentFile.Sections.TryGetValue(key, out var raw))
         {
@@ -145,8 +164,7 @@ public class UnifiedSettingsDataRepository(
             }
             catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
             {
-                Volatile.Write(ref _lastLoadFailure, ex);
-                _readOnlyLatched = true;
+                await LatchReadOnlyAsync(ex).ConfigureAwait(false);
                 result = new T();
             }
         }
@@ -172,7 +190,6 @@ public class UnifiedSettingsDataRepository(
         where T : class, IData
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         await MutateAndPersistAsync(file => file.Sections[location.Key] = Serializer.Serialize(data), cancellationToken)
             .ConfigureAwait(false);
 
@@ -191,8 +208,8 @@ public class UnifiedSettingsDataRepository(
     public async Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
-        return File.Sections.ContainsKey(location.Key);
+        var currentFile = await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        return currentFile.Sections.ContainsKey(location.Key);
     }
 
     /// <summary>
@@ -204,14 +221,13 @@ public class UnifiedSettingsDataRepository(
     public async Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
         var removed = false;
 
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var currentFile = File;
+            var currentFile = await EnsureLoadedLockedAsync(cancellationToken).ConfigureAwait(false);
             var nextFile = CloneFile(currentFile);
             removed = nextFile.Sections.Remove(location.Key);
             if (!removed)
@@ -243,7 +259,6 @@ public class UnifiedSettingsDataRepository(
         IEnumerable<(IDataLocation location, IData data)> dataList, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
         var valueTuples = dataList.ToList();
 
@@ -268,11 +283,11 @@ public class UnifiedSettingsDataRepository(
     public async Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
+        var currentFile = await EnsureLoadedAsync(cancellationToken).ConfigureAwait(false);
 
         var result = new Dictionary<string, IData>(StringComparer.Ordinal);
 
-        foreach (var (key, raw) in File.Sections)
+        foreach (var (key, raw) in currentFile.Sections)
         {
             if (!_typeRegistry.TryGetValue(key, out var type))
                 continue;
@@ -284,8 +299,7 @@ public class UnifiedSettingsDataRepository(
             }
             catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
             {
-                Volatile.Write(ref _lastLoadFailure, ex);
-                _readOnlyLatched = true;
+                await LatchReadOnlyAsync(ex).ConfigureAwait(false);
             }
         }
 
@@ -308,45 +322,82 @@ public class UnifiedSettingsDataRepository(
     // =========================
 
     /// <summary>
-    ///     确保数据已从存储中加载到缓存
+    ///     确保数据已从存储中加载到缓存，并返回当前已提交快照的本地引用。
     /// </summary>
     /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
-    private async Task EnsureLoadedAsync(CancellationToken cancellationToken)
+    /// <returns>当前统一设置文件快照。</returns>
+    private async Task<UnifiedSettingsFile> EnsureLoadedAsync(CancellationToken cancellationToken)
     {
-        if (_loaded)
-            return;
+        var existing = _file;
+        if (_loaded && existing is not null)
+        {
+            return existing;
+        }
 
         await _lock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_loaded)
-                return;
+            return await EnsureLoadedLockedAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            var key = UnifiedKey;
-            UnifiedSettingsFile? resolved = null;
+    /// <summary>
+    ///     在调用方已持有 <see cref="_lock" /> 的前提下确保统一文件已加载。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>当前统一设置文件快照。</returns>
+    private async Task<UnifiedSettingsFile> EnsureLoadedLockedAsync(CancellationToken cancellationToken)
+    {
+        if (_loaded && _file is not null)
+        {
+            return _file;
+        }
 
-            if (await Storage.ExistsAsync(key).ConfigureAwait(false))
+        cancellationToken.ThrowIfCancellationRequested();
+        var key = UnifiedKey;
+        UnifiedSettingsFile? resolved = null;
+
+        if (await Storage.ExistsAsync(key).ConfigureAwait(false))
+        {
+            try
             {
-                try
-                {
-                    resolved = await ReadPrimaryOrBackupAsync(key).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
-                {
-                    Volatile.Write(ref _lastLoadFailure, ex);
-                    _readOnlyLatched = true;
-                    resolved = new UnifiedSettingsFile { Version = 1 };
-                }
+                resolved = await ReadPrimaryOrBackupAsync(key).ConfigureAwait(false);
             }
-            else if (_options.AutoBackup)
+            catch (Exception ex) when (_options.LatchReadOnlyOnCorruptLoad && ex is not OperationCanceledException)
             {
-                resolved = await TryReadValidBackupAsync(key, latchOnCorrupt: _options.LatchReadOnlyOnCorruptLoad)
-                    .ConfigureAwait(false);
+                Volatile.Write(ref _lastLoadFailure, ex);
+                _readOnlyLatched = true;
+                resolved = new UnifiedSettingsFile { Version = 1 };
             }
+        }
+        else if (_options.AutoBackup)
+        {
+            resolved = await TryReadValidBackupAsync(key, latchOnCorrupt: _options.LatchReadOnlyOnCorruptLoad)
+                .ConfigureAwait(false);
+        }
 
-            _file = resolved ?? new UnifiedSettingsFile { Version = 1 };
-            _loaded = true;
+        var loadedFile = resolved ?? new UnifiedSettingsFile { Version = 1 };
+        _file = loadedFile;
+        _loaded = true;
+        return loadedFile;
+    }
+
+    private async Task LatchReadOnlyAsync(Exception failure)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        await _lock.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            Volatile.Write(ref _lastLoadFailure, failure);
+            _readOnlyLatched = true;
         }
         finally
         {
@@ -433,7 +484,7 @@ public class UnifiedSettingsDataRepository(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var currentFile = File;
+            var currentFile = await EnsureLoadedLockedAsync(cancellationToken).ConfigureAwait(false);
             var nextFile = CloneFile(currentFile);
 
             // 先在副本上计算“下一份已提交状态”，只有底层持久化成功后才交换缓存，

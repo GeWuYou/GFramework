@@ -7,11 +7,13 @@ using GFramework.Game.Abstractions.Storage;
 namespace GFramework.Game.Storage;
 
 /// <summary>
-///     提供带有作用域前缀的存储包装器，将所有键都加上指定的前缀
+///     提供带有作用域前缀的存储包装器，将所有键都加上指定的前缀。
+///     当底层存储实现 <see cref="IStorageBackup" /> 或 <see cref="IExclusiveSnapshotStorage" /> 时，
+///     将对应快照读写与原子排他创建操作按作用域前缀委托给底层存储。
 /// </summary>
 /// <param name="inner">内部的实际存储实现</param>
 /// <param name="prefix">用于所有键的前缀字符串</param>
-public sealed class ScopedStorage(IStorage inner, string prefix) : IScopedStorage, IStorageBackup
+public sealed class ScopedStorage(IStorage inner, string prefix) : IScopedStorage, IStorageBackup, IExclusiveSnapshotStorage
 {
     /// <summary>
     ///     检查指定键是否存在
@@ -159,9 +161,32 @@ public sealed class ScopedStorage(IStorage inner, string prefix) : IScopedStorag
     public Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken = default) =>
         GetBackupStorage().WriteSnapshotAsync(Key(key), snapshot, cancellationToken);
 
+    /// <inheritdoc />
+    public Task<bool> TryCreateSnapshotAsync(
+        string key,
+        StorageSnapshot snapshot,
+        CancellationToken cancellationToken = default) =>
+        GetExclusiveSnapshotStorage().TryCreateSnapshotAsync(Key(key), snapshot, cancellationToken);
+
+    /// <summary>
+    ///     指示底层存储是否实际支持无损快照备份能力（<see cref="IStorageBackup" />）。
+    /// </summary>
+    internal bool SupportsSnapshotBackup =>
+        inner is ScopedStorage nested ? nested.SupportsSnapshotBackup : inner is IStorageBackup;
+
+    /// <summary>
+    ///     指示底层存储是否实际支持原子排他创建快照能力（<see cref="IExclusiveSnapshotStorage" />）。
+    /// </summary>
+    internal bool SupportsExclusiveSnapshot =>
+        inner is ScopedStorage nested ? nested.SupportsExclusiveSnapshot : inner is IExclusiveSnapshotStorage;
+
     /// <summary>Fails before recovery when the caller's inner storage has no optional lossless backup support.</summary>
     private IStorageBackup GetBackupStorage() => inner as IStorageBackup ??
         throw new NotSupportedException("The underlying storage does not support lossless snapshots.");
+
+    /// <summary>Fails when the caller's inner storage has no optional exclusive snapshot creation support.</summary>
+    private IExclusiveSnapshotStorage GetExclusiveSnapshotStorage() => inner as IExclusiveSnapshotStorage ??
+        throw new NotSupportedException("The underlying storage does not support exclusive snapshot creation.");
 
     /// <summary>
     ///     为给定的键添加前缀

@@ -377,4 +377,57 @@ public sealed class GodotDiagnosticsFormattingTests
             writer.FlushAndStop();
         }
     }
+
+    /// <summary>
+    ///     验证 <see cref="AsyncSessionLogWriter.FlushAsync" /> 与 <see cref="AsyncSessionLogWriter.RequestStop" />
+    ///     均可在不阻塞调用线程的情况下完成刷盘与后台停止。
+    /// </summary>
+    [Test]
+    [Category("Unit")]
+    public async Task AsyncSessionLogWriter_FlushAsyncAndRequestStop_ShouldNotBlockCallerAsync()
+    {
+        var written = new List<string>();
+        using var gate = new ManualResetEventSlim(initialState: false);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer = new AsyncSessionLogWriter(
+            (_, line) =>
+            {
+                if (string.Equals(line, "blocked-stop", StringComparison.Ordinal))
+                {
+                    started.TrySetResult();
+                    gate.Wait(TimeSpan.FromSeconds(5));
+                }
+
+                lock (written)
+                {
+                    written.Add(line);
+                }
+            },
+            capacity: 4);
+
+        try
+        {
+            writer.Enqueue("dir", "async-1");
+            writer.Enqueue("dir", "async-2");
+            var flushed = await writer.FlushAsync(timeoutMs: 5000).ConfigureAwait(false);
+            Assert.Multiple(() =>
+            {
+                Assert.That(flushed, Is.True);
+                Assert.That(written, Is.EqualTo(["async-1", "async-2"]));
+            });
+
+            writer.Enqueue("dir", "blocked-stop");
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5), CancellationToken.None).ConfigureAwait(false);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            writer.RequestStop(timeoutMs: 2000);
+            sw.Stop();
+            Assert.That(sw.ElapsedMilliseconds, Is.LessThan(500));
+        }
+        finally
+        {
+            gate.Set();
+            writer.FlushAndStop();
+        }
+    }
 }

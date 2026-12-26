@@ -6,6 +6,7 @@ using GFramework.Core.Abstractions.Events;
 using GFramework.Core.Coroutine;
 using GFramework.Core.Events;
 using GFramework.Core.Pool;
+using GFramework.Core.Time;
 
 namespace GFramework.Core.Tests.Performance;
 
@@ -40,6 +41,127 @@ public sealed class CoreAllocationContractTests
 
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.That(allocated, Is.Zero, "StringBuilderPool steady-state Rent/Return must allocate 0 bytes.");
+    }
+
+    /// <summary>
+    ///     验证 <see cref="StringBuilderPool.RentScoped" /> 零分配值类型作用域在稳态循环下不产生托管堆分配。
+    /// </summary>
+    [Test]
+    public void StringBuilderPool_SteadyStateRentScoped_ShouldAllocateZeroBytes()
+    {
+        using (var warmup = StringBuilderPool.RentScoped(256))
+        {
+            warmup.Value.Append("tick");
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1_000; i++)
+        {
+            using var scope = StringBuilderPool.RentScoped(256);
+            scope.Value.Append("tick");
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero, "StringBuilderPool steady-state RentScoped must allocate 0 bytes.");
+    }
+
+    /// <summary>
+    ///     验证 <see cref="ActionClock{TActorId}" /> 稳态推进与前瞻预览不产生托管堆分配。
+    /// </summary>
+    [Test]
+    public void ActionClock_SteadyStateAdvanceAndPeek_ShouldAllocateZeroBytes()
+    {
+        var clock = new ActionClock<int>();
+        clock.Register(1, speed: 50.0);
+        clock.Register(2, speed: 35.0);
+        clock.Register(3, speed: 20.0);
+        Span<int> preview = stackalloc int[4];
+
+        // 预热前瞻缓冲与分层 JIT。
+        for (var i = 0; i < 16; i++)
+        {
+            _ = clock.PeekTurnOrder(preview);
+            _ = clock.AdvanceToNextActor(out _, out _);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 128; i++)
+        {
+            _ = clock.PeekTurnOrder(preview);
+            _ = clock.AdvanceToNextActor(out _, out _);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.Zero, "ActionClock steady-state PeekTurnOrder/AdvanceToNextActor must allocate 0 bytes.");
+    }
+
+    /// <summary>
+    ///     验证 <see cref="TimedEffectTracker{TKey}" /> 在稳态周期步进下不产生托管堆分配。
+    /// </summary>
+    [Test]
+    public void TimedEffectTracker_SteadyStateTick_ShouldAllocateZeroBytes()
+    {
+        var tracker = new TimedEffectTracker<int>();
+        tracker.Apply(1, durationSeconds: 1_000.0, intervalSeconds: 1.0);
+        tracker.Apply(2, durationSeconds: 1_000.0, intervalSeconds: 0.5);
+        var periodicTicks = 0;
+        void RecordPeriodicTick(int _1, int _2) => periodicTicks++;
+        Action<int, int> onTick = RecordPeriodicTick;
+
+        // 预热内部键快照缓冲与委托调用路径。
+        for (var i = 0; i < 16; i++)
+        {
+            _ = tracker.Tick(0.1, onPeriodicTick: onTick);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 128; i++)
+        {
+            _ = tracker.Tick(0.1, onPeriodicTick: onTick);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Multiple(() =>
+        {
+            Assert.That(periodicTicks, Is.GreaterThan(0));
+            Assert.That(allocated, Is.Zero, "TimedEffectTracker steady-state Tick must allocate 0 bytes.");
+        });
+    }
+
+    /// <summary>
+    ///     验证启用统计的 <see cref="CoroutineScheduler" /> 在稳态帧更新下以 O(1) 增量统计保持零托管堆分配。
+    /// </summary>
+    [Test]
+    public void CoroutineScheduler_WithStatisticsEnabled_SteadyStateUpdate_ShouldAllocateZeroBytes()
+    {
+        using var scheduler = new CoroutineScheduler(new FixedStepTimeSource(), initialCapacity: 64, enableStatistics: true);
+        for (var i = 0; i < 32; i++)
+        {
+            var handle = scheduler.Run(Repeat(WaitingInstruction), priority: (CoroutinePriority)(i % 5));
+            if ((i & 1) == 0)
+            {
+                scheduler.Pause(handle);
+            }
+        }
+
+        for (var tick = 0; tick < 32; tick++)
+        {
+            scheduler.Update();
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var tick = 0; tick < 256; tick++)
+        {
+            scheduler.Update();
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Multiple(() =>
+        {
+            Assert.That(scheduler.Statistics!.ActiveCount, Is.EqualTo(32));
+            Assert.That(scheduler.Statistics!.PausedCount, Is.EqualTo(16));
+            Assert.That(allocated, Is.Zero, "CoroutineScheduler steady-state Update with statistics must allocate 0 bytes.");
+        });
     }
 
     /// <summary>

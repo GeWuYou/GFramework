@@ -376,4 +376,56 @@ public sealed class CoroutineStatisticsTests
             Assert.That(scheduler.Statistics.GetCountByPriority(CoroutinePriority.High), Is.Zero);
         });
     }
+
+    /// <summary>验证父子嵌套协程在暂停、子级独立暂停、恢复与终止时增量 PausedCount 始终准确。</summary>
+    [Test]
+    public void PausedCount_ShouldTrackNestedParentChildPauseResumeAndKillIncrementally()
+    {
+        using var scheduler = new CoroutineScheduler(new FakeTimeSource(), enableStatistics: true);
+        CoroutineHandle childHandle = default;
+        CoroutineHandle grandchildHandle = default;
+
+        static IEnumerator<IYieldInstruction> WaitDelay()
+        {
+            yield return new Delay(100);
+        }
+        IEnumerator<IYieldInstruction> Child(CoroutineContext ctx)
+        {
+            grandchildHandle = ctx.RunChild(WaitDelay(), cancellationToken: ctx.CancellationToken);
+            yield return new Delay(100);
+        }
+
+        IEnumerator<IYieldInstruction> Parent(CoroutineContext ctx)
+        {
+            childHandle = ctx.RunChild(Child, cancellationToken: ctx.CancellationToken);
+            yield return new Delay(100);
+        }
+
+        var parentHandle = scheduler.Run(Parent);
+        Assert.That(scheduler.Statistics!.ActiveCount, Is.EqualTo(3));
+        Assert.That(scheduler.Statistics.PausedCount, Is.Zero);
+
+        scheduler.Pause(parentHandle);
+        Assert.That(scheduler.Statistics.PausedCount, Is.EqualTo(3));
+
+        // 祖先已暂停时再单独暂停子协程，不应重复计入有效暂停数。
+        scheduler.Pause(childHandle);
+        Assert.That(scheduler.Statistics.PausedCount, Is.EqualTo(3));
+
+        // 恢复父协程后，子协程自身仍暂停，故子与孙保持有效暂停。
+        scheduler.Resume(parentHandle);
+        Assert.That(scheduler.Statistics.PausedCount, Is.EqualTo(2));
+
+        scheduler.Resume(childHandle);
+        Assert.That(scheduler.Statistics.PausedCount, Is.Zero);
+
+        scheduler.Pause(parentHandle);
+        scheduler.Kill(grandchildHandle);
+        Assert.That(scheduler.Statistics.ActiveCount, Is.EqualTo(2));
+        Assert.That(scheduler.Statistics.PausedCount, Is.EqualTo(2));
+
+        scheduler.Kill(parentHandle);
+        Assert.That(scheduler.Statistics.ActiveCount, Is.Zero);
+        Assert.That(scheduler.Statistics.PausedCount, Is.Zero);
+    }
 }

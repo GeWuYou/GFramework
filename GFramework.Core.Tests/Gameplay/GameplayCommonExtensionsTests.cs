@@ -117,6 +117,54 @@ public sealed partial class GameplayCommonExtensionsTests
         });
     }
 
+    /// <summary>验证加权抽样拒绝非法权重、正确跳过尾部零权重，并在非 2 的幂总权重下保持确定性与均衡分布。</summary>
+    [Test]
+    public void DeterministicRandom_PickWeightedIndex_Should_ValidateWeightsAndSampleWithoutEdgeBias()
+    {
+        var rngA = new DeterministicRandom(987654321UL);
+        var rngB = new DeterministicRandom(987654321UL);
+
+        Assert.Multiple(() =>
+        {
+            Assert.Throws<ArgumentException>(() => rngA.PickWeightedIndex(ReadOnlySpan<int>.Empty));
+            Assert.Throws<ArgumentException>(() => rngA.PickWeightedIndex((ReadOnlySpan<int>)[0, 0, 0]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => rngA.PickWeightedIndex((ReadOnlySpan<int>)[1, -1]));
+            Assert.Throws<ArgumentException>(() => rngA.PickWeightedIndex(ReadOnlySpan<float>.Empty));
+            Assert.Throws<ArgumentException>(() => rngA.PickWeightedIndex((ReadOnlySpan<float>)[0f, 0f]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => rngA.PickWeightedIndex((ReadOnlySpan<float>)[1f, float.NaN]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => rngA.PickWeightedIndex((ReadOnlySpan<float>)[1f, float.PositiveInfinity]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => rngA.PickWeightedIndex((ReadOnlySpan<float>)[1f, -0.5f]));
+        });
+
+        ReadOnlySpan<int> trailingZeroInts = [5, 0, 0];
+        ReadOnlySpan<float> trailingZeroFloats = [2.5f, 0f, 0f];
+        for (var i = 0; i < 64; i++)
+        {
+            Assert.That(rngA.PickWeightedIndex(trailingZeroInts), Is.Zero);
+            Assert.That(rngA.PickWeightedIndex(trailingZeroFloats), Is.Zero);
+        }
+
+        // 重置两个同种子流验证非 2 的幂总权重的确定性无偏采样。
+        rngA = new DeterministicRandom(2026UL);
+        rngB = new DeterministicRandom(2026UL);
+        ReadOnlySpan<int> equalThree = [1, 1, 1];
+        var counts = new int[3];
+        for (var i = 0; i < 3000; i++)
+        {
+            var idxA = rngA.PickWeightedIndex(equalThree);
+            var idxB = rngB.PickWeightedIndex(equalThree);
+            Assert.That(idxA, Is.EqualTo(idxB));
+            counts[idxA]++;
+        }
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(counts[0], Is.InRange(850, 1150));
+            Assert.That(counts[1], Is.InRange(850, 1150));
+            Assert.That(counts[2], Is.InRange(850, 1150));
+        });
+    }
+
     /// <summary>验证无放回抽取袋在捕获与恢复状态后输出完全一致的后续序列。</summary>
     [Test]
     public void ShuffleBag_CaptureAndRestoreState_Should_ReproduceExactSequence()

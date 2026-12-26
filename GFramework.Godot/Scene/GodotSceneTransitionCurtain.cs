@@ -14,6 +14,14 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     private bool _skip;
     private bool _showTip;
     private CancellationTokenSource? _lifetime;
+    private string? _cachedShaderProgressParameterName;
+    private StringName? _cachedShaderProgressParameter;
+
+    /// <summary>初始化标准转场遮罩，默认启用 <see cref="Node.ProcessModeEnum.Always" /> 以保证场景树暂停期间仍可安全过渡。</summary>
+    protected GodotSceneTransitionCurtain()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+    }
 
     /// <summary>拦截输入的全屏控件。</summary>
     protected abstract Control Curtain
@@ -35,13 +43,30 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     /// <param name="progress">零到一之间的遮罩进度。</param>
     protected virtual void SetProgress(float progress)
     {
-        if (!string.IsNullOrWhiteSpace(ShaderProgressParameter) && Curtain.Material is ShaderMaterial material)
+        if (ResolveShaderProgressParameterName() is { } parameterName && Curtain.Material is ShaderMaterial material)
         {
-            material.SetShaderParameter(ShaderProgressParameter, progress);
+            material.SetShaderParameter(parameterName, progress);
             return;
         }
 
         Curtain.Modulate = new Color(Curtain.Modulate, progress);
+    }
+
+    private StringName? ResolveShaderProgressParameterName()
+    {
+        var parameter = ShaderProgressParameter;
+        if (string.IsNullOrWhiteSpace(parameter))
+        {
+            return null;
+        }
+
+        if (!string.Equals(_cachedShaderProgressParameterName, parameter, StringComparison.Ordinal))
+        {
+            _cachedShaderProgressParameterName = parameter;
+            _cachedShaderProgressParameter = new StringName(parameter);
+        }
+
+        return _cachedShaderProgressParameter;
     }
 
     /// <summary>闭幕时间。</summary>
@@ -70,7 +95,7 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
             _skip = true;
         }
 
-        GetViewport().SetInputAsHandled();
+        GetViewport()?.SetInputAsHandled();
     }
 
     /// <inheritdoc />
@@ -187,7 +212,10 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         setter(from);
-        var tween = CreateTween().SetEase(Tween.EaseType.InOut).SetTrans(Tween.TransitionType.Cubic);
+        var tween = CreateTween()
+            .SetPauseMode(Tween.TweenPauseMode.Process)
+            .SetEase(Tween.EaseType.InOut)
+            .SetTrans(Tween.TransitionType.Cubic);
         var finishedCallable = Callable.From(() => done.TrySetResult());
         try
         {

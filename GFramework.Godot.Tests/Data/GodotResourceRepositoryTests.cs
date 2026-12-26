@@ -68,6 +68,44 @@ public sealed class GodotResourceRepositoryTests
     }
 
     /// <summary>
+    ///     验证导出产物 <c>.remap</c> 后缀剥离与资源扩展名过滤逻辑。
+    /// </summary>
+    [Test]
+    public void TryNormalizeResourceEntryName_ShouldStripRemapAndFilterUnsupportedEntries()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName("hero.tres", out var tres),
+                Is.True);
+            Assert.That(tres, Is.EqualTo("hero.tres"));
+
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName("hero.tres.remap", out var tresRemap),
+                Is.True);
+            Assert.That(tresRemap, Is.EqualTo("hero.tres"));
+
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName("boss.RES.REMAP", out var resRemap),
+                Is.True);
+            Assert.That(resRemap, Is.EqualTo("boss.RES"));
+
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName("scene.tscn.remap", out _),
+                Is.False);
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName(".remap", out _),
+                Is.False);
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName("icon.png", out _),
+                Is.False);
+            Assert.That(
+                GodotResourceRepository<string, StubResource>.TryNormalizeResourceEntryName("   ", out _),
+                Is.False);
+        });
+    }
+
+    /// <summary>
     ///     创建无需 Godot 原生引擎初始化的托管资源壳实例，并禁用终结器以避免原生对象析构崩溃。
     /// </summary>
     /// <param name="key">资源键。</param>

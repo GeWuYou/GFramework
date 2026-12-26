@@ -185,6 +185,13 @@ public interface IHostSeatAuthority
     bool TrySetReconnectToken(int seat, string token);
 
     /// <summary>
+    ///     吊销指定远程席位当前保留的断线重连令牌，使该席位不再接受旧令牌重连，并在离线时恢复为可普通接入的空位。
+    /// </summary>
+    /// <param name="seat">远程席位编号。</param>
+    /// <returns>该席位原先存在重连令牌并成功吊销时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    bool RevokeReconnectToken(int seat);
+
+    /// <summary>
     ///     校验断线重连令牌并将新连入的远程对等体重新绑定到原离线席位。
     /// </summary>
     /// <param name="newPeerId">新建立连接的远程对等体标识。</param>

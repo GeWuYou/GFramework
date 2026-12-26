@@ -10,6 +10,9 @@ namespace GFramework.Godot.UI;
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GodotUiInputBridge : Node
 {
+    private string? _cachedCancelAction;
+    private StringName? _cachedCancelActionName;
+
     /// <summary>Gets or sets the service belonging to this scene tree.</summary>
     public IUiService Service { get; set; } = null!;
     /// <summary>Gets or sets the native action name used for Back.</summary>
@@ -29,9 +32,18 @@ public partial class GodotUiInputBridge : Node
     /// <param name="inputEvent">Native input event.</param>
     public override void _UnhandledInput(InputEvent inputEvent)
     {
-        if (!inputEvent.IsActionPressed(CancelAction) || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
+        if (Service is null || RunAction is null || string.IsNullOrWhiteSpace(CancelAction))
             return;
-        GetViewport().SetInputAsHandled();
+
+        if (!string.Equals(_cachedCancelAction, CancelAction, StringComparison.Ordinal))
+        {
+            _cachedCancelAction = CancelAction;
+            _cachedCancelActionName = new StringName(CancelAction);
+        }
+
+        if (!inputEvent.IsActionPressed(_cachedCancelActionName!) || inputEvent.IsEcho() || Service.Snapshot.IsStopping)
+            return;
+        GetViewport()?.SetInputAsHandled();
         RunAction(async () =>
         {
             if (!await Service.DispatchActionAsync(UiInputAction.Cancel).ConfigureAwait(true) && UnhandledCancelAsync is not null)

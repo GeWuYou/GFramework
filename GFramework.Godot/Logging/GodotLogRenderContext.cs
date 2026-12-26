@@ -15,10 +15,15 @@ namespace GFramework.Godot.Logging;
 /// <param name="Message">The formatted log message body.</param>
 /// <param name="Color">The Godot BBCode color name resolved for <paramref name="Level"/>.</param>
 /// <param name="Properties">The preformatted structured property suffix, or an empty string when none exist.</param>
+/// <param name="EscapeBbCode">
+///     When <see langword="true" />, escapes BBCode brackets in formatted category text after alignment/abbreviation
+///     so truncated categories cannot break <c>GD.PrintRich</c> markup.
+/// </param>
 internal readonly record struct GodotLogRenderContext(
     DateTime Timestamp,
     LogLevel Level,
     string Category,
     string Message,
     string Color,
-    string Properties);
+    string Properties,
+    bool EscapeBbCode = false);

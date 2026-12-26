@@ -81,11 +81,25 @@ public sealed partial class ContentCatalogLoader
         }
         // Discovery and preparation are distinct IO phases. Refuse publication when an installer or
         // editor changed any input in between; a save must never record a fingerprint for other data.
+        await VerifyPackageFingerprintsAsync(plan, cancellationToken).ConfigureAwait(false);
+        return new ContentCatalog(plan, new ReadOnlyDictionary<string, IConfigTable>(tables), rows.Keys.ToHashSet(),
+            new ReadOnlyDictionary<ContentReference, IReadOnlyList<ContentSource>>(sources.ToDictionary(
+                static pair => pair.Key, static pair => (IReadOnlyList<ContentSource>)pair.Value.AsReadOnly())),
+            new ReadOnlyDictionary<(ContentReference Reference, string Field), ContentSource>(fields));
+    }
+
+    private static async Task VerifyPackageFingerprintsAsync(ContentLoadPlan plan, CancellationToken cancellationToken)
+    {
         foreach (var package in plan.Packages)
         {
             try
             {
-                var fingerprint = await ContentPackDiscovery.ComputeFingerprintAsync(package.RootPath, cancellationToken)
+                if (!package.IsFingerprintComputed)
+                    throw new IOException("Package fingerprint was skipped during discovery; enable and rediscover before loading content.");
+                var fingerprint = await ContentPackDiscovery.ComputeFingerprintAsync(
+                        package.RootPath,
+                        package.MaxFullHashResourcePackBytes,
+                        cancellationToken)
                     .ConfigureAwait(false);
                 if (!string.Equals(fingerprint, package.Fingerprint, StringComparison.Ordinal))
                     throw new IOException("Package files changed after discovery; restart discovery before loading content.");
@@ -102,10 +116,6 @@ public sealed partial class ContentCatalogLoader
                 }, exception);
             }
         }
-        return new ContentCatalog(plan, new ReadOnlyDictionary<string, IConfigTable>(tables), rows.Keys.ToHashSet(),
-            new ReadOnlyDictionary<ContentReference, IReadOnlyList<ContentSource>>(sources.ToDictionary(
-                static pair => pair.Key, static pair => (IReadOnlyList<ContentSource>)pair.Value.AsReadOnly())),
-            new ReadOnlyDictionary<(ContentReference Reference, string Field), ContentSource>(fields));
     }
 
     private async Task ApplyFileAsync(ContentPack pack, string file, Dictionary<ContentReference, JsonObject> rows,

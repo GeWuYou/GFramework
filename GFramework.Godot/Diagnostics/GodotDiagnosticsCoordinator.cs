@@ -34,7 +34,9 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     private readonly bool _skipEngineLogCollection;
     private readonly int _maxExportedRecentSessions;
     private readonly DiagnosticSessionJournal _journal;
-    private bool _disposed;
+    private int _disposed;
+
+    private bool IsDisposed => Volatile.Read(ref _disposed) != 0;
 
     /// <summary>
     ///     初始化跨会话诊断协调器并开启当前会话记录。
@@ -79,6 +81,9 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     /// <summary>获取当前会话产物目录的物理路径。</summary>
     public string SessionDirectory => _journal.SessionDirectory;
 
+    /// <summary>获取默认性能告警日志目录（<c>{RootDirectory}/perf_logs</c>）的物理路径。</summary>
+    public string PerfLogsDirectory => Path.Combine(_rootDirectory, "perf_logs");
+
     /// <summary>获取检测到的最近一次异常退出会话元数据；上次正常退出或无历史会话时为 <see langword="null" />。</summary>
     public DiagnosticSessionMetadata? PreviousUncleanSession
     {
@@ -113,7 +118,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     /// <returns>写入成功返回 <see langword="true" />；已释放或发生 I/O 异常返回 <see langword="false" />。</returns>
     public bool TryWriteArtifact(string relativeFileName, string content)
     {
-        if (_disposed)
+        if (IsDisposed)
         {
             return false;
         }
@@ -123,7 +128,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             _ = _journal.WriteArtifact(relativeFileName, content);
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ObjectDisposedException)
         {
             return false;
         }
@@ -132,9 +137,14 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     /// <summary>写入崩溃报告并同步向结构化诊断事件缓冲记录一条 Fatal 事件。</summary>
     /// <param name="exception">未捕获异常对象。</param>
     /// <param name="contextSummary">可选上下文描述。</param>
-    /// <returns>成功落盘返回 <see langword="true" />。</returns>
+    /// <returns>成功落盘返回 <see langword="true" />；协调器已释放时返回 <see langword="false" />。</returns>
     public bool WriteCrashReport(Exception? exception, string? contextSummary = null)
     {
+        if (IsDisposed)
+        {
+            return false;
+        }
+
         if (exception is not null)
         {
             RecordEvent("Crash", "Fatal", $"{contextSummary ?? "unhandled"}: {exception.GetType().Name}: {exception.Message}");
@@ -144,7 +154,15 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     }
 
     /// <summary>标记当前会话为正常退出，避免下次启动误判为异常崩溃。</summary>
-    public void MarkCleanShutdown() => _journal.MarkCleanShutdown();
+    public void MarkCleanShutdown()
+    {
+        if (IsDisposed)
+        {
+            return;
+        }
+
+        _journal.MarkCleanShutdown();
+    }
 
     /// <summary>将检测到的上次异常退出会话格式化为单行摘要文本；无异常会话时返回 <see langword="null" />。</summary>
     /// <returns>脱敏后的单行异常退出说明或 <see langword="null" />。</returns>
@@ -164,9 +182,10 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     /// <summary>
     ///     采集当前与前一次 Godot 引擎日志尾部、自 <paramref name="previousLogByteOffset" /> 之后的增量引擎日志切片，
     ///     以及最近历史会话产物与对应性能告警日志，并追加至目标条目列表。
+    ///     在 Godot 主线程中建议优先调用非阻塞的 <see cref="AppendEngineAndRecentSessionEntriesAsync" />。
     /// </summary>
     /// <param name="entries">待追加条目的列表。</param>
-    /// <param name="monitorNode">可选性能监控节点；提供时在采集前先刷盘会话告警日志。</param>
+    /// <param name="monitorNode">可选性能监控节点；提供时按其 <see cref="GodotPerformanceMonitorNode.LogDirectoryPath" /> 对齐性能告警日志目录。</param>
     /// <param name="logsDirectoryOverride">可选 Godot 引擎日志目录覆盖路径（便于无引擎单元测试）。</param>
     /// <param name="previousLogByteOffset">上次导出记录的活动引擎日志字节偏移。</param>
     /// <param name="currentLogByteLength">输出本次读取后的活动引擎日志字节总长。</param>
@@ -174,6 +193,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     /// <param name="maxCurrentLogTailBytes">当前活动日志最大尾部字节数（默认 256 KiB）。</param>
     /// <param name="maxPreviousLogTailBytes">前一次轮转日志及历史会话日志最大尾部字节数（默认 128 KiB）。</param>
     /// <param name="maxDeltaLogSliceBytes">本次增量引擎日志切片最大字节数（默认 64 KiB）。</param>
+    /// <exception cref="ObjectDisposedException">协调器已释放时抛出。</exception>
     public void AppendEngineAndRecentSessionEntries(
         ICollection<DiagnosticBundleEntry> entries,
         GodotPerformanceMonitorNode? monitorNode,
@@ -186,7 +206,8 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         int maxDeltaLogSliceBytes = DefaultMaxDeltaLogSliceBytes)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        monitorNode?.FlushLogWriter();
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+
         AppendEngineLogs(
             entries,
             logsDirectoryOverride,
@@ -197,7 +218,55 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             maxCurrentLogTailBytes,
             maxPreviousLogTailBytes,
             maxDeltaLogSliceBytes);
-        AppendRecentSessions(entries, maxPreviousLogTailBytes);
+        AppendRecentSessions(entries, maxPreviousLogTailBytes, monitorNode?.LogDirectoryPath);
+    }
+
+    /// <summary>
+    ///     非阻塞异步刷盘性能监控节点日志后，采集当前与前一次 Godot 引擎日志及最近历史会话产物。
+    /// </summary>
+    /// <param name="entries">待追加条目的列表。</param>
+    /// <param name="monitorNode">可选性能监控节点；提供时在采集前异步刷盘并复用其日志目录配置。</param>
+    /// <param name="logsDirectoryOverride">可选 Godot 引擎日志目录覆盖路径。</param>
+    /// <param name="previousLogByteOffset">上次导出记录的活动引擎日志字节偏移。</param>
+    /// <param name="maxCurrentLogTailBytes">当前活动日志最大尾部字节数（默认 256 KiB）。</param>
+    /// <param name="maxPreviousLogTailBytes">前一次轮转日志及历史会话日志最大尾部字节数（默认 128 KiB）。</param>
+    /// <param name="maxDeltaLogSliceBytes">本次增量引擎日志切片最大字节数（默认 64 KiB）。</param>
+    /// <param name="flushTimeoutMs">等待性能日志异步刷盘的最大毫秒数（默认 1000 毫秒）。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>包含本次读取后的活动引擎日志字节总长与增量切片的结果元组。</returns>
+    /// <exception cref="ObjectDisposedException">协调器已释放时抛出。</exception>
+    public async Task<(long CurrentLogByteLength, string LogDeltaSlice)> AppendEngineAndRecentSessionEntriesAsync(
+        ICollection<DiagnosticBundleEntry> entries,
+        GodotPerformanceMonitorNode? monitorNode,
+        string? logsDirectoryOverride,
+        long previousLogByteOffset,
+        int maxCurrentLogTailBytes = DefaultMaxCurrentLogTailBytes,
+        int maxPreviousLogTailBytes = DefaultMaxPreviousLogTailBytes,
+        int maxDeltaLogSliceBytes = DefaultMaxDeltaLogSliceBytes,
+        int flushTimeoutMs = 1000,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+        if (monitorNode is not null)
+        {
+            _ = await monitorNode.FlushLogWriterAsync(flushTimeoutMs, cancellationToken).ConfigureAwait(false);
+        }
+
+        ObjectDisposedException.ThrowIf(IsDisposed, this);
+        AppendEngineLogs(
+            entries,
+            logsDirectoryOverride,
+            _skipEngineLogCollection,
+            previousLogByteOffset,
+            out var currentLogByteLength,
+            out var logDeltaSlice,
+            maxCurrentLogTailBytes,
+            maxPreviousLogTailBytes,
+            maxDeltaLogSliceBytes);
+        AppendRecentSessions(entries, maxPreviousLogTailBytes, monitorNode?.LogDirectoryPath);
+        return (currentLogByteLength, logDeltaSlice);
     }
 
     /// <summary>
@@ -219,6 +288,11 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         string? outputDirectoryOverride = null)
     {
         ArgumentNullException.ThrowIfNull(entries);
+        if (IsDisposed)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, "Coordinator has been disposed.", 0L, exportIndex);
+        }
+
         try
         {
             var safePrefix = SanitizeFileNamePrefix(fileNamePrefix);
@@ -263,12 +337,18 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         ArgumentNullException.ThrowIfNull(captureEntries);
         ArgumentNullException.ThrowIfNull(onCompleted);
 
+        if (IsDisposed)
+        {
+            onCompleted(new GodotDiagnosticExportResult(Succeeded: false, string.Empty, "Coordinator has been disposed.", 0L, exportIndex));
+            return;
+        }
+
         IReadOnlyList<DiagnosticBundleEntry> captured;
         try
         {
             captured = captureEntries();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or ObjectDisposedException)
         {
             onCompleted(new GodotDiagnosticExportResult(Succeeded: false, string.Empty, ex.Message, 0L, exportIndex));
             return;
@@ -290,12 +370,11 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         _journal.Dispose();
     }
 
@@ -343,13 +422,17 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         }
     }
 
-    private void AppendRecentSessions(ICollection<DiagnosticBundleEntry> entries, int maxPreviousLogTailBytes)
+    private void AppendRecentSessions(
+        ICollection<DiagnosticBundleEntry> entries,
+        int maxPreviousLogTailBytes,
+        string? perfLogsDirectoryOverride)
     {
         if (_maxExportedRecentSessions <= 0)
         {
             return;
         }
 
+        var perfLogsDirectory = ResolvePerfLogsDirectory(perfLogsDirectoryOverride);
         var recentSessions = _journal.EnumerateRecentSessions(_maxExportedRecentSessions, excludeCurrent: true);
         for (var i = 0; i < recentSessions.Count; i++)
         {
@@ -361,7 +444,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
                 entries.Add(new DiagnosticBundleEntry($"recent_sessions/{sid}/{artifactName}", sanitized));
             }
 
-            var perfLog = TryReadSessionPerfWarnings(sid, maxPreviousLogTailBytes);
+            var perfLog = TryReadSessionPerfWarnings(perfLogsDirectory, sid, maxPreviousLogTailBytes);
             if (!string.IsNullOrEmpty(perfLog))
             {
                 entries.Add(new DiagnosticBundleEntry($"recent_sessions/{sid}/perf_warnings.log", perfLog));
@@ -369,9 +452,22 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         }
     }
 
-    private string? TryReadSessionPerfWarnings(string sessionId, int maxBytes)
+    /// <summary>
+    ///     将监控节点配置的性能告警日志目录与协调器默认目录统一规范化。
+    /// </summary>
+    /// <param name="perfLogsDirectoryOverride">监控节点可选自定义日志目录。</param>
+    /// <returns>规范化后的性能告警日志目录物理路径。</returns>
+    internal string ResolvePerfLogsDirectory(string? perfLogsDirectoryOverride)
     {
-        var path = Path.Combine(_rootDirectory, "perf_logs", $"perf_session_{sessionId}.log");
+        return string.IsNullOrWhiteSpace(perfLogsDirectoryOverride)
+            ? PerfLogsDirectory
+            : Path.GetFullPath(perfLogsDirectoryOverride);
+    }
+
+    private static string? TryReadSessionPerfWarnings(string perfLogsDirectory, string sessionId, int maxBytes)
+    {
+        var safeSessionId = GodotPerformanceMonitorNode.SanitizeSessionId(sessionId);
+        var path = Path.Combine(perfLogsDirectory, $"perf_session_{safeSessionId}.log");
         if (!File.Exists(path))
         {
             return null;
@@ -387,11 +483,17 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         }
     }
 
-    private static string? ResolveLogsDirectory(string? logsDirectoryOverride, bool skipDefaultEngineLogs)
+    /// <summary>
+    ///     解析本次采集应使用的引擎日志目录；优先使用显式覆盖路径，其次在未跳过采集时解析 Godot 文件日志配置目录或默认 <c>user://logs</c>。
+    /// </summary>
+    /// <param name="logsDirectoryOverride">显式覆盖的引擎日志目录。</param>
+    /// <param name="skipDefaultEngineLogs">是否跳过默认引擎日志目录采集。</param>
+    /// <returns>解析后的日志目录物理路径；跳过采集时返回 <see langword="null" />。</returns>
+    internal static string? ResolveLogsDirectory(string? logsDirectoryOverride, bool skipDefaultEngineLogs)
     {
         if (!string.IsNullOrWhiteSpace(logsDirectoryOverride))
         {
-            return logsDirectoryOverride;
+            return Path.GetFullPath(logsDirectoryOverride);
         }
 
         if (skipDefaultEngineLogs)
@@ -403,7 +505,25 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     }
 
     [ExcludeFromCodeCoverage(Justification = "Calls live Godot ProjectSettings.GlobalizePath.")]
-    private static string GlobalizeDefaultLogsDirectory() => ProjectSettings.GlobalizePath("user://logs");
+    private static string GlobalizeDefaultLogsDirectory()
+    {
+        const string logPathSetting = "debug/file_logging/log_path";
+        if (ProjectSettings.HasSetting(logPathSetting))
+        {
+            var configured = ProjectSettings.GetSetting(logPathSetting).AsString();
+            if (!string.IsNullOrWhiteSpace(configured))
+            {
+                var globalizedLogFile = ProjectSettings.GlobalizePath(configured);
+                var configuredDir = Path.GetDirectoryName(globalizedLogFile);
+                if (!string.IsNullOrWhiteSpace(configuredDir))
+                {
+                    return configuredDir;
+                }
+            }
+        }
+
+        return ProjectSettings.GlobalizePath("user://logs");
+    }
 
     private static string TrimUtf8Tail(string text, int maxBytes)
     {

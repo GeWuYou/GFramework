@@ -484,6 +484,13 @@ public sealed class GodotEnetPeerTransportTests
             set;
         }
 
+        /// <summary>获取或设置在调用 <see cref="DisconnectPeer" /> 时触发的可选回调（用于模拟同步重入）。</summary>
+        public Action<int, bool>? OnDisconnectPeer
+        {
+            get;
+            set;
+        }
+
         public Error CreateServerError { get; set; } = Error.Ok;
 
         public Error CreateClientError { get; set; } = Error.Ok;
@@ -556,6 +563,7 @@ public sealed class GodotEnetPeerTransportTests
         public void DisconnectPeer(int peerId, bool force)
         {
             DisconnectedCalls.Add((peerId, force));
+            OnDisconnectPeer?.Invoke(peerId, force);
         }
 
         public void DisconnectPeerLater(int peerId)
@@ -629,6 +637,97 @@ public sealed class GodotEnetPeerTransportTests
         Assert.That(clientFailures, Has.Count.EqualTo(1));
         Assert.That(clientFailures[0].TargetPeerId, Is.EqualTo(NetworkingConstants.HostPeerId));
         Assert.That(clientFailures[0].ErrorCode, Is.EqualTo("payload_too_large"));
+    }
+
+    /// <summary>
+    ///     验证强制断开对等体时会先更新内部追踪集合再调用底层断开接口，
+    ///     确保同步重入回调看到一致状态、不重复触发断连事件且新对等体可立即复用释放的席位。
+    /// </summary>
+    [Test]
+    public void DisconnectPeerForce_ShouldUntrackBeforeBackendCallToGuardReentrantCallbacks()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        using var host = new GodotEnetPeerTransport<string>(CreateCodec(), () => backend);
+
+        var disconnectEvents = new List<(int PeerId, PeerDisconnectReason Reason)>();
+        var peerConnectedDuringDisconnect = false;
+        var seenPeersInsideDisconnect = Array.Empty<int>();
+        host.PeerDisconnected += (_, e) => disconnectEvents.Add((e.PeerId, e.Reason));
+        host.PeerConnected += (_, e) =>
+        {
+            if (e.PeerId == 3)
+            {
+                peerConnectedDuringDisconnect = true;
+            }
+        };
+
+        Assert.That(host.StartHost(7791, maxClients: 1), Is.EqualTo(Error.Ok));
+        backend.RaisePeerConnected(2);
+
+        backend.OnDisconnectPeer = (peerId, force) =>
+        {
+            if (peerId == 2 && force)
+            {
+                seenPeersInsideDisconnect = [.. host.ConnectedPeers];
+                // 模拟底层在强制断开回调中同步触发断连与新对等体连入。
+                backend.RaisePeerDisconnected(2);
+                backend.RaisePeerConnected(3);
+            }
+        };
+
+        host.DisconnectPeer(2, force: true);
+        host.Poll();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(seenPeersInsideDisconnect, Is.Empty);
+            Assert.That(peerConnectedDuringDisconnect, Is.True);
+            Assert.That(host.ConnectedPeers, Is.EqualTo((int[])[3]));
+            Assert.That(disconnectEvents, Is.EqualTo([(2, PeerDisconnectReason.ClosedLocally)]));
+        });
+    }
+
+    /// <summary>
+    ///     验证 <see cref="GodotEnetPeerTransport{TEnvelope}.SetMaxClients" /> 严格执行连接上限、
+    ///     拒绝主机保留 ID 与越界配置，并在释放后抛出 <see cref="ObjectDisposedException" />。
+    /// </summary>
+    [Test]
+    public void SetMaxClients_ShouldStrictlyEnforceLoweredLimitAndRejectDisposedOrInvalidCalls()
+    {
+        var backend = new FakeGodotEnetPeerBackend();
+        var host = new GodotEnetPeerTransport<string>(
+            CreateCodec(),
+            () => backend,
+            new GodotEnetTransportOptions { MaxSupportedClients = 4 });
+
+        Assert.That(host.StartHost(7792, maxClients: 2), Is.EqualTo(Error.Ok));
+        Assert.That(host.MaxClients, Is.EqualTo(2));
+
+        // 主机保留 ID 1 不应被误识别为远程客户端。
+        backend.RaisePeerConnected(NetworkingConstants.HostPeerId);
+        Assert.That(host.ConnectedPeers, Is.Empty);
+
+        backend.RaisePeerConnected(2);
+        backend.RaisePeerConnected(3);
+        host.SetMaxClients(1);
+        Assert.That(host.MaxClients, Is.EqualTo(1));
+
+        // 当前已有 2 名已连入客户端，降低上限至 1 后新客户端 4 必须被拒；
+        // 即使断开 1 名后仍剩余 1 名（已达上限 1），客户端 5 仍必须被拒。
+        backend.RaisePeerConnected(4);
+        backend.RaisePeerDisconnected(3);
+        backend.RaisePeerConnected(5);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(host.ConnectedPeers, Is.EqualTo((int[])[2]));
+            Assert.That(backend.DisconnectedCalls, Is.EqualTo([(4, true), (5, true)]));
+            Assert.Throws<ArgumentOutOfRangeException>(() => host.SetMaxClients(0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => host.SetMaxClients(5));
+        });
+
+        host.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => host.SetMaxClients(1));
     }
 
     private sealed record SentPacketRecord(

@@ -23,6 +23,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     private readonly SteamPlatformOptions _options;
     private readonly Action _shutdownSteamApi;
     private readonly List<SteamworksSocketsBackend> _activeBackends = [];
+    private readonly Dictionary<SteamworksSocketsBackend, Action> _activeTransportClosers = [];
     private readonly ConcurrentDictionary<IDisposable, byte> _activeCallResults = new();
     private readonly SemaphoreSlim _lobbyListGate = new(1, 1);
     private readonly LobbyOwnershipCoordinator _lobbyOwnership = new();
@@ -397,6 +398,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             backend,
             resolvedOptions,
             () => LeaveLobby(lobbyId));
+        _activeTransportClosers[backend] = transport.Close;
         if (!transport.StartHost(LocalSteamId, maxClients))
         {
             transport.Dispose();
@@ -427,6 +429,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
             backend,
             resolvedOptions,
             () => LeaveLobby(lobbyId));
+        _activeTransportClosers[backend] = transport.Close;
         if (!transport.JoinHost(hostSteamId))
         {
             transport.Dispose();
@@ -568,12 +571,19 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
     private void DisposeActiveBackends()
     {
-        // 在 SteamAPI.Shutdown 之前主动关闭并失效全部活跃后端，确保后续 transport.Dispose() 不再触碰原生接口。
+        // 在 SteamAPI.Shutdown 之前先关闭已追踪传输再失效全部活跃后端，
+        // 确保传输状态立即转入非活跃且后续 transport.Dispose() 不再触碰原生接口。
         foreach (var backend in _activeBackends.ToArray())
         {
+            if (_activeTransportClosers.Remove(backend, out var closeTransport))
+            {
+                closeTransport();
+            }
+
             backend.Dispose();
         }
 
+        _activeTransportClosers.Clear();
         _activeBackends.Clear();
     }
 
@@ -599,6 +609,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
     private void OnBackendDisposed(SteamworksSocketsBackend backend)
     {
+        _activeTransportClosers.Remove(backend);
         _activeBackends.Remove(backend);
     }
 

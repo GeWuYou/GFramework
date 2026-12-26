@@ -85,22 +85,40 @@ public partial class GodotWorldTextOverlay : Node2D
             }
 
             var fontSize = System.Math.Clamp((int)System.MathF.Round(BaseFontSize * entry.Scale, System.MidpointRounding.AwayFromZero), 8, 96);
-            var pos = ToLocal(entry.WorldPosition);
+            var centerPos = ToLocal(entry.WorldPosition);
+            var measuredWidth = font.GetStringSize(entry.DisplayText, HorizontalAlignment.Left, width: -1f, fontSize).X;
+            var drawPos = ComputeCenteredDrawOrigin(centerPos, measuredWidth);
             var alpha = entry.Alpha;
             if (DrawShadow)
             {
                 DrawString(
                     font,
-                    pos + new Vector2(1.5f, 1.5f),
+                    drawPos + new Vector2(1.5f, 1.5f),
                     entry.DisplayText,
-                    HorizontalAlignment.Center,
+                    HorizontalAlignment.Left,
                     width: -1f,
                     fontSize,
                     new Color(0f, 0f, 0f, 0.78f * alpha));
             }
 
             var fg = new Color(entry.Color.R, entry.Color.G, entry.Color.B, entry.Color.A * alpha);
-            DrawString(font, pos, entry.DisplayText, HorizontalAlignment.Center, width: -1f, fontSize, fg);
+            DrawString(font, drawPos, entry.DisplayText, HorizontalAlignment.Left, width: -1f, fontSize, fg);
         }
+    }
+
+    /// <summary>
+    ///     依据测量得到的文本宽度计算使文本水平居中于 <paramref name="centerPosition" /> 的基线左端绘制坐标。
+    /// </summary>
+    /// <param name="centerPosition">期望文本水平对齐的中心点坐标。</param>
+    /// <param name="measuredWidth">由字体测量得到的渲染宽度（像素）。</param>
+    /// <returns>供 <c>CanvasItem.DrawString</c> 使用的水平居中起始坐标。</returns>
+    internal static Vector2 ComputeCenteredDrawOrigin(Vector2 centerPosition, float measuredWidth)
+    {
+        if (!float.IsFinite(measuredWidth) || measuredWidth <= 0f)
+        {
+            return centerPosition;
+        }
+
+        return new Vector2(centerPosition.X - (measuredWidth * 0.5f), centerPosition.Y);
     }
 }

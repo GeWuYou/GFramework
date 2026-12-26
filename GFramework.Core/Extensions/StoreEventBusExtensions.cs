@@ -55,25 +55,28 @@ public static class StoreEventBusExtensions
     }
 
     /// <summary>
-    ///     将 Store 的每次 dispatch 结果桥接到 EventBus。
-    ///     该桥接通过中间件实现，因此即使某次分发未改变状态，也会发布对应的 dispatch 事件。
+    ///     将 Store 的每次已提交 dispatch 结果桥接到 EventBus。
+    ///     事件严格在 Store 状态与历史提交完成并释放内部锁之后发布，
+    ///     因此订阅者读取到的始终是已提交状态且可安全触发后续分发；即使某次分发未改变状态也会发布对应事件，
+    ///     而中间件或 reducer 抛出异常导致未提交的分发不会发布事件。
     /// </summary>
     /// <typeparam name="TState">状态树的根状态类型。</typeparam>
     /// <param name="store">源 Store。</param>
     /// <param name="eventBus">目标事件总线。</param>
-    /// <returns>用于移除 dispatch 桥接中间件的句柄。</returns>
+    /// <returns>用于移除 dispatch 桥接的句柄。</returns>
     public static IDisposable BridgeDispatchesToEventBus<TState>(this Store<TState> store, IEventBus eventBus)
     {
         ArgumentNullException.ThrowIfNull(store);
 
         ArgumentNullException.ThrowIfNull(eventBus);
 
-        return store.RegisterMiddleware(new DispatchEventBusMiddleware<TState>(eventBus));
+        return store.RegisterPostCommitDispatchObserver(dispatchRecord =>
+            eventBus.Publish(new StoreDispatchedEvent<TState>(dispatchRecord)));
     }
 
     /// <summary>
     ///     将 Store 的状态变化桥接到 EventBus。
-    ///     该桥接复用 Store 的订阅通知语义，因此只会在状态真正变化时发布事件。
+    ///     该桥接复用 Store 的订阅通知语义，严格在状态提交并释放内部锁之后发布事件，且只会在状态真正变化时发布。
     /// </summary>
     /// <typeparam name="TState">状态树的根状态类型。</typeparam>
     /// <param name="store">源 Store。</param>
@@ -88,37 +91,5 @@ public static class StoreEventBusExtensions
 
         return store.Subscribe(state =>
             eventBus.Publish(new StoreStateChangedEvent<TState>(state, DateTimeOffset.UtcNow)));
-    }
-
-    /// <summary>
-    ///     用于把 dispatch 结果桥接到 EventBus 的内部中间件。
-    ///     选择中间件而不是改写 Store 核心提交流程，是为了把兼容层成本保持在可选扩展中。
-    /// </summary>
-    /// <typeparam name="TState">状态树的根状态类型。</typeparam>
-    private sealed class DispatchEventBusMiddleware<TState>(IEventBus eventBus) : IStoreMiddleware<TState>
-    {
-        /// <summary>
-        ///     目标事件总线。
-        /// </summary>
-        private readonly IEventBus _eventBus = eventBus ?? throw new ArgumentNullException(nameof(eventBus));
-
-        /// <summary>
-        ///     执行后续 dispatch 管线，并在结束后把分发结果发送到 EventBus。
-        /// </summary>
-        /// <param name="context">当前分发上下文。</param>
-        /// <param name="next">后续管线。</param>
-        public void Invoke(StoreDispatchContext<TState> context, Action next)
-        {
-            next();
-
-            var dispatchRecord = new StoreDispatchRecord<TState>(
-                context.Action,
-                context.PreviousState,
-                context.NextState,
-                context.HasStateChanged,
-                context.DispatchedAt);
-
-            _eventBus.Publish(new StoreDispatchedEvent<TState>(dispatchRecord));
-        }
     }
 }

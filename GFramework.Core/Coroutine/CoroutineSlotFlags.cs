@@ -37,4 +37,6 @@ internal enum CoroutineSlotFlags : ushort
     CancellationRequested = 1 << 12,
     /// <summary>槽位停泊在推模式事件等待指令上，不位于活跃队列。</summary>
     ParkedOnPushWait = 1 << 13,
+    /// <summary>槽位因自身或存活祖先被暂停而处于有效暂停态，用于 O(1) 暂停查询与增量统计。</summary>
+    EffectivePaused = 1 << 14,
 }

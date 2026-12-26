@@ -11,6 +11,8 @@ namespace GFramework.Godot.Camera;
 /// </summary>
 public partial class GodotTopDownCamera2D : Camera2D
 {
+    private const int MaxCachedActionNames = 32;
+    private readonly Dictionary<string, StringName> _actionNameCache = new(StringComparer.Ordinal);
     private GodotTopDownCameraOptions _options = new();
     private Rect2 _worldBounds = new(0f, 0f, 1600f, 1200f);
     private float _minZoom = 0.50f;
@@ -155,16 +157,18 @@ public partial class GodotTopDownCamera2D : Camera2D
 
     /// <inheritdoc />
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
+    public override void _EnterTree()
+    {
+        BindWindow();
+    }
+
+    /// <inheritdoc />
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
     public override void _Ready()
     {
         Enabled = true;
         PositionSmoothingEnabled = false;
-        _boundWindow = GetWindow();
-        if (_boundWindow is not null)
-        {
-            _boundWindow.MouseEntered += OnWindowMouseEntered;
-            _boundWindow.MouseExited += OnWindowMouseExited;
-        }
+        BindWindow();
     }
 
     /// <inheritdoc />
@@ -172,10 +176,40 @@ public partial class GodotTopDownCamera2D : Camera2D
     public override void _ExitTree()
     {
         CancelSmoothPan();
+        UnbindWindow();
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
+    private void BindWindow()
+    {
+        var window = GetWindow();
+        if (ReferenceEquals(_boundWindow, window) &&
+            _boundWindow is not null &&
+            GodotObject.IsInstanceValid(_boundWindow))
+        {
+            return;
+        }
+
+        UnbindWindow();
+        if (window is not null && GodotObject.IsInstanceValid(window))
+        {
+            _boundWindow = window;
+            _boundWindow.MouseEntered += OnWindowMouseEntered;
+            _boundWindow.MouseExited += OnWindowMouseExited;
+        }
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Window runtime.")]
+    private void UnbindWindow()
+    {
         if (_boundWindow is not null)
         {
-            _boundWindow.MouseEntered -= OnWindowMouseEntered;
-            _boundWindow.MouseExited -= OnWindowMouseExited;
+            if (GodotObject.IsInstanceValid(_boundWindow))
+            {
+                _boundWindow.MouseEntered -= OnWindowMouseEntered;
+                _boundWindow.MouseExited -= OnWindowMouseExited;
+            }
+
             _boundWindow = null;
         }
     }
@@ -283,7 +317,7 @@ public partial class GodotTopDownCamera2D : Camera2D
 
         _panTween = CreateTween();
         _panTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
-        _panTween.TweenProperty(this, "position", clamped, durationSeconds);
+        _panTween.TweenProperty(this, CachedPaths.Position, clamped, durationSeconds);
     }
 
     /// <summary>立即设置相机世界坐标与缩放倍率。</summary>
@@ -320,8 +354,8 @@ public partial class GodotTopDownCamera2D : Camera2D
         _panTween = CreateTween();
         _panTween.SetParallel(parallel: true);
         _panTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.InOut);
-        _panTween.TweenProperty(this, "position", clampedPos, durationSeconds);
-        _panTween.TweenProperty(this, "zoom", zoomVec, durationSeconds);
+        _panTween.TweenProperty(this, CachedPaths.Position, clampedPos, durationSeconds);
+        _panTween.TweenProperty(this, CachedPaths.Zoom, zoomVec, durationSeconds);
     }
 
     /// <summary>获取当前相机在世界坐标系中的可见矩形。</summary>
@@ -451,14 +485,35 @@ public partial class GodotTopDownCamera2D : Camera2D
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Input state.")]
-    private static bool IsPanInputPressed(string? actionName, Key fallbackKey)
+    private bool IsPanInputPressed(string? actionName, Key fallbackKey)
     {
-        if (!string.IsNullOrWhiteSpace(actionName) && InputMap.HasAction(actionName))
+        if (!string.IsNullOrWhiteSpace(actionName))
         {
-            return global::Godot.Input.IsActionPressed(actionName);
+            var cachedAction = GetCachedActionName(actionName);
+            if (InputMap.HasAction(cachedAction))
+            {
+                return global::Godot.Input.IsActionPressed(cachedAction);
+            }
         }
 
         return global::Godot.Input.IsKeyPressed(fallbackKey);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Allocates Godot StringName in live Godot runtime.")]
+    private StringName GetCachedActionName(string actionName)
+    {
+        if (_actionNameCache.TryGetValue(actionName, out var cached))
+        {
+            return cached;
+        }
+
+        var created = new StringName(actionName);
+        if (_actionNameCache.Count < MaxCachedActionNames)
+        {
+            _actionNameCache[actionName] = created;
+        }
+
+        return created;
     }
 
     [ExcludeFromCodeCoverage(Justification = "Reads live Godot Window and Viewport state.")]
@@ -471,13 +526,20 @@ public partial class GodotTopDownCamera2D : Camera2D
         }
 
         var window = GetWindow();
-        if (window is null || !window.HasFocus())
+        if (window is null || !GodotObject.IsInstanceValid(window) || !window.HasFocus())
         {
             _edgePanHoldTime = 0f;
             return;
         }
 
-        var edgeVec = ComputeEdgePanVector(GetViewport().GetMousePosition(), GetViewportRect().Size, _options.EdgePanMarginPx);
+        var viewport = GetViewport();
+        if (viewport is null || !GodotObject.IsInstanceValid(viewport))
+        {
+            _edgePanHoldTime = 0f;
+            return;
+        }
+
+        var edgeVec = ComputeEdgePanVector(viewport.GetMousePosition(), GetViewportRect().Size, _options.EdgePanMarginPx);
         if (edgeVec == Vector2.Zero)
         {
             _edgePanHoldTime = 0f;
@@ -573,4 +635,14 @@ public partial class GodotTopDownCamera2D : Camera2D
 
     [ExcludeFromCodeCoverage(Justification = "Mutates live Godot Camera2D Position.")]
     private void ClampToBounds() => Position = ClampPosition(Position, _worldBounds, _options.BoundsPaddingPx);
+
+    [ExcludeFromCodeCoverage(Justification = "Allocates Godot NodePath in live Godot runtime.")]
+    private static class CachedPaths
+    {
+        /// <summary>相机位置属性路径。</summary>
+        public static readonly NodePath Position = new(Node2D.PropertyName.Position);
+
+        /// <summary>相机缩放属性路径。</summary>
+        public static readonly NodePath Zoom = new(Camera2D.PropertyName.Zoom);
+    }
 }

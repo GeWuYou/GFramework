@@ -38,6 +38,8 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     private Button? _clearButton;
     private Button? _closeButton;
     private IReadOnlyList<GodotDebugConsoleSuggestion> _currentSuggestions = [];
+    private string? _cachedToggleAction;
+    private StringName? _cachedToggleActionName;
 
     /// <summary>当控制台打开或关闭状态发生变化时触发；订阅方可通过 <see cref="IsOpen" /> 读取最新状态。</summary>
     public event EventHandler? OpenStateChanged;
@@ -338,7 +340,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     {
         if (Visible && ShouldConsumeMouseInInput(@event))
         {
-            GetViewport().SetInputAsHandled();
+            GetViewport()?.SetInputAsHandled();
             return;
         }
 
@@ -350,13 +352,13 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         if (IsToggleTriggered(@event, keyEvent))
         {
             Toggle();
-            GetViewport().SetInputAsHandled();
+            GetViewport()?.SetInputAsHandled();
             return;
         }
 
         if (Visible && HandleOpenKeyInput(keyEvent))
         {
-            GetViewport().SetInputAsHandled();
+            GetViewport()?.SetInputAsHandled();
         }
     }
 
@@ -365,7 +367,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     {
         if (Visible && @event is InputEventMouseButton or InputEventMouseMotion)
         {
-            GetViewport().SetInputAsHandled();
+            GetViewport()?.SetInputAsHandled();
         }
     }
 
@@ -417,7 +419,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
 
         if (!string.IsNullOrWhiteSpace(_options.ToggleActionName))
         {
-            return @event.IsActionPressed(_options.ToggleActionName);
+            return @event.IsActionPressed(ResolveToggleActionName(_options.ToggleActionName));
         }
 
         var isFunctionToggle = keyEvent.Keycode == Key.F10 || keyEvent.PhysicalKeycode == Key.F10;
@@ -528,7 +530,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             CustomMinimumSize = new Vector2(480f, 260f),
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
-        panel.AddThemeStyleboxOverride("panel", CreateDefaultPanelStyle());
+        panel.AddThemeStyleboxOverride(CachedNames.Panel, CreateDefaultPanelStyle());
         inputShield.AddChild(panel);
         _panel = panel;
 
@@ -537,7 +539,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
             SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
             SizeFlagsVertical = Control.SizeFlags.ExpandFill,
         };
-        rootCol.AddThemeConstantOverride("separation", 8);
+        rootCol.AddThemeConstantOverride(CachedNames.Separation, 8);
         panel.AddChild(rootCol);
 
         rootCol.AddChild(BuildHeaderRow());
@@ -549,7 +551,7 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
     private HBoxContainer BuildHeaderRow()
     {
         var row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        row.AddThemeConstantOverride("separation", 6);
+        row.AddThemeConstantOverride(CachedNames.Separation, 6);
         _titleLabel = new Label { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         row.AddChild(_titleLabel);
 
@@ -841,5 +843,25 @@ public partial class GodotDebugConsoleOverlay : CanvasLayer
         style.SetBorderWidthAll(1);
         style.SetCornerRadiusAll(4);
         return style;
+    }
+
+    private StringName ResolveToggleActionName(string actionName)
+    {
+        if (!string.Equals(_cachedToggleAction, actionName, StringComparison.Ordinal))
+        {
+            _cachedToggleAction = actionName;
+            _cachedToggleActionName = new StringName(actionName);
+        }
+
+        return _cachedToggleActionName!;
+    }
+
+    private static class CachedNames
+    {
+        /// <summary>面板样式盒主题名。</summary>
+        public static readonly StringName Panel = new("panel");
+
+        /// <summary>容器子项间距主题常量名。</summary>
+        public static readonly StringName Separation = new("separation");
     }
 }

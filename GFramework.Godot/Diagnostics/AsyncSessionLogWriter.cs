@@ -18,31 +18,37 @@ internal sealed class AsyncSessionLogWriter
 
     private sealed class WriterState(Channel<LogWorkItem> channel, CancellationTokenSource cts)
     {
+        /// <summary>获取日志写入通道。</summary>
         public Channel<LogWorkItem> Channel
         {
             get;
         } = channel;
 
+        /// <summary>获取后台消费取消令牌源。</summary>
         public CancellationTokenSource Cts
         {
             get;
         } = cts;
 
+        /// <summary>获取或设置后台消费任务。</summary>
         public Task WriterTask
         {
             get; set;
         } = Task.CompletedTask;
 
+        /// <summary>获取或设置已入队的最新序号。</summary>
         public long EnqueuedSequence
         {
             get; set;
         }
 
+        /// <summary>获取或设置已落盘的最新序号。</summary>
         public long ProcessedSequence
         {
             get; set;
         }
 
+        /// <summary>获取等待指定序号落盘的刷盘等待者列表。</summary>
         public List<(long TargetSequence, TaskCompletionSource Signal)> FlushWaiters
         {
             get;
@@ -155,6 +161,89 @@ internal sealed class AsyncSessionLogWriter
     }
 
     /// <summary>
+    ///     非阻塞异步等待当前活动写入器已入队的全部日志完成落盘，适用于 Godot 主线程诊断导出路径。
+    /// </summary>
+    /// <param name="timeoutMs">最多等待毫秒数。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>在超时前完成刷盘或队列本就空闲时返回 <see langword="true" />；超时或取消时返回 <see langword="false" />。</returns>
+    public async Task<bool> FlushAsync(int timeoutMs = 1000, CancellationToken cancellationToken = default)
+    {
+        if (!TryRegisterFlushWaiter(out var state, out var writerTask, out var signal)
+            || state is null
+            || writerTask is null
+            || signal is null)
+        {
+            return true;
+        }
+
+        var boundedTimeout = Math.Max(0, timeoutMs);
+        using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        try
+        {
+            var completionTask = Task.WhenAny(signal.Task, writerTask);
+            var timeoutTask = Task.Delay(boundedTimeout, delayCts.Token);
+            var finished = await Task.WhenAny(completionTask, timeoutTask).ConfigureAwait(false);
+            if (ReferenceEquals(finished, completionTask))
+            {
+                await delayCts.CancelAsync().ConfigureAwait(false);
+                return true;
+            }
+
+            return signal.Task.IsCompleted || writerTask.IsCompleted;
+        }
+        catch (OperationCanceledException)
+        {
+            return signal.Task.IsCompleted || writerTask.IsCompleted;
+        }
+        finally
+        {
+            RemovePendingWaiter(state, signal);
+        }
+    }
+
+    /// <summary>
+    ///     非阻塞关闭当前活动写入器通道并在后台限定时间内排空剩余日志后停止，不阻塞调用线程（适用于 <c>_ExitTree</c> 主线程清理）。
+    /// </summary>
+    /// <param name="timeoutMs">后台最多等待刷盘的毫秒数。</param>
+    public void RequestStop(int timeoutMs = 500)
+    {
+        WriterState? state;
+        lock (_sync)
+        {
+            state = _activeWriter;
+            _activeWriter = null;
+        }
+
+        if (state is null)
+        {
+            return;
+        }
+
+        state.Channel.Writer.TryComplete();
+        var boundedTimeout = Math.Max(0, timeoutMs);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var delayTask = Task.Delay(boundedTimeout, CancellationToken.None);
+                var finished = await Task.WhenAny(state.WriterTask, delayTask).ConfigureAwait(false);
+                if (!ReferenceEquals(finished, state.WriterTask))
+                {
+                    await state.Cts.CancelAsync().ConfigureAwait(false);
+                }
+            }
+            catch (ObjectDisposedException)
+            {
+                // 后台写入循环已完成退出并释放取消令牌源。
+            }
+            catch (OperationCanceledException)
+            {
+                // 忽略退出刷盘阶段的取消异常。
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>
     ///     关闭当前活动写入器通道并在限定时间内等待其排空剩余日志后停止；旧写入器若超时仍在收尾，其生命周期与后续新启动的写入器完全隔离。
     /// </summary>
     /// <param name="timeoutMs">退出阶段最多等待刷盘的毫秒数。</param>
@@ -191,6 +280,56 @@ internal sealed class AsyncSessionLogWriter
         catch (ObjectDisposedException)
         {
             // 后台线程已先一步完成退出并释放取消令牌源。
+        }
+    }
+
+    private bool TryRegisterFlushWaiter(
+        out WriterState? state,
+        out Task writerTask,
+        out TaskCompletionSource? signal)
+    {
+        lock (_sync)
+        {
+            state = _activeWriter;
+            if (state is null || state.WriterTask.IsCompleted)
+            {
+                writerTask = Task.CompletedTask;
+                signal = null;
+                return false;
+            }
+
+            var targetSequence = state.EnqueuedSequence;
+            if (state.ProcessedSequence >= targetSequence)
+            {
+                writerTask = Task.CompletedTask;
+                signal = null;
+                return false;
+            }
+
+            writerTask = state.WriterTask;
+            signal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            state.FlushWaiters.Add((targetSequence, signal));
+            return true;
+        }
+    }
+
+    private void RemovePendingWaiter(WriterState state, TaskCompletionSource signal)
+    {
+        if (signal.Task.IsCompleted)
+        {
+            return;
+        }
+
+        lock (_sync)
+        {
+            for (var i = state.FlushWaiters.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(state.FlushWaiters[i].Signal, signal))
+                {
+                    state.FlushWaiters.RemoveAt(i);
+                    break;
+                }
+            }
         }
     }
 

@@ -206,4 +206,99 @@ public class RollingFileAppenderTests
             Assert.That(new FileInfo(_testFilePath).Length, Is.LessThanOrEqualTo(250));
         });
     }
+
+    /// <summary>
+    ///     验证轮转失败时按有界指数退避抑制高频重试，并在底层错误恢复后重置退避窗口。
+    /// </summary>
+    [Test]
+    public void Append_WhenRollFails_ShouldApplyBoundedExponentialBackoffAndResetOnRecovery()
+    {
+        var clock = new FakeTimeProvider();
+        var shouldFailMove = true;
+        var moveAttempts = 0;
+
+        void ControlledMove(string source, string destination)
+        {
+            moveAttempts++;
+            if (shouldFailMove)
+            {
+                throw new IOException("Simulated disk/permission error during roll.");
+            }
+
+            File.Move(source, destination);
+        }
+
+        var retryOptions = new RollingFileAppender.RollRetryOptions(
+            clock,
+            InitialBackoff: TimeSpan.FromSeconds(1),
+            MaxBackoff: TimeSpan.FromSeconds(3),
+            MoveFile: ControlledMove);
+        using var appender = new RollingFileAppender(_testFilePath, 64, 3, formatter: null, filter: null, retryOptions);
+
+        // 首次超限触发轮转失败并进入 1s 退避窗口；窗口内多次追加不得热循环重试。
+        appender.Append(CreateEntry(new string('A', 70)));
+        appender.Append(CreateEntry("trigger-1"));
+        clock.Advance(TimeSpan.FromMilliseconds(900));
+        for (var i = 0; i < 5; i++)
+        {
+            appender.Append(CreateEntry("during-backoff-1"));
+        }
+
+        Assert.That(moveAttempts, Is.EqualTo(1));
+        Assert.That(appender.ConsecutiveRollFailures, Is.EqualTo(1));
+
+        // 达到 1s 后重试失败（退避倍增至 2s），达到 2s 后再次失败（退避钳制至 MaxBackoff = 3s）。
+        clock.Advance(TimeSpan.FromMilliseconds(100));
+        appender.Append(CreateEntry("trigger-2"));
+        clock.Advance(TimeSpan.FromMilliseconds(1900));
+        appender.Append(CreateEntry("during-backoff-2"));
+        Assert.That(moveAttempts, Is.EqualTo(2));
+
+        clock.Advance(TimeSpan.FromMilliseconds(100));
+        appender.Append(CreateEntry("trigger-3"));
+        clock.Advance(TimeSpan.FromMilliseconds(2900));
+        appender.Append(CreateEntry("during-backoff-3"));
+        Assert.That(moveAttempts, Is.EqualTo(3));
+
+        // 恢复文件移动并跨过 3s 上限后，轮转成功并重置失败计数。
+        shouldFailMove = false;
+        clock.Advance(TimeSpan.FromMilliseconds(100));
+        appender.Append(CreateEntry("trigger-recover"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(moveAttempts, Is.EqualTo(4));
+            Assert.That(appender.ConsecutiveRollFailures, Is.Zero);
+        });
+    }
+
+    private static LogEntry CreateEntry(string text) => new(
+        DateTime.UtcNow,
+        LogLevel.Information,
+        "TestLogger",
+        text,
+        Exception: null,
+        Properties: null);
+
+    /// <summary>
+    ///     确定性可推进时间源，用于在无阻塞的情况下精确验证滚动日志退避窗口。
+    /// </summary>
+    private sealed class FakeTimeProvider : TimeProvider
+    {
+        private long _timestamp;
+
+        /// <inheritdoc />
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        /// <inheritdoc />
+        public override long GetTimestamp() => _timestamp;
+
+        /// <summary>
+        ///     将单调时间戳向前推进指定时长。
+        /// </summary>
+        /// <param name="delta">要推进的时长。</param>
+        public void Advance(TimeSpan delta)
+        {
+            _timestamp += delta.Ticks;
+        }
+    }
 }

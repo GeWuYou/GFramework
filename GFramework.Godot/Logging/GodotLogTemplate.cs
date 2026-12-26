@@ -138,7 +138,7 @@ internal sealed class GodotLogTemplate
     {
         return key switch
         {
-            "category" => static (builder, context) => builder.Append(context.Category),
+            "category" => static (builder, context) => AppendCategory(builder, context.Category, context.EscapeBbCode),
             "color" => static (builder, context) => builder.Append(context.Color),
             "level" => static (builder, context) => builder.Append(context.Level),
             "message" => static (builder, context) => builder.Append(context.Message),
@@ -196,23 +196,34 @@ internal sealed class GodotLogTemplate
     {
         if (format.Length < 2)
         {
-            return static (builder, context) => builder.Append(context.Category);
+            return static (builder, context) => AppendCategory(builder, context.Category, context.EscapeBbCode);
         }
 
         var alignment = format[0];
         if (alignment is not 'l' and not 'r')
         {
-            return static (builder, context) => builder.Append(context.Category);
+            return static (builder, context) => AppendCategory(builder, context.Category, context.EscapeBbCode);
         }
 
         if (!int.TryParse(format[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var width) || width <= 0)
         {
-            return static (builder, context) => builder.Append(context.Category);
+            return static (builder, context) => AppendCategory(builder, context.Category, context.EscapeBbCode);
         }
 
         return alignment == 'l'
-            ? (builder, context) => builder.Append(GetFormattedCategory(context.Category, format, width, padLeft: false))
-            : (builder, context) => builder.Append(GetFormattedCategory(context.Category, format, width, padLeft: true));
+            ? (builder, context) => AppendCategory(
+                builder,
+                GetFormattedCategory(context.Category, format, width, padLeft: false),
+                context.EscapeBbCode)
+            : (builder, context) => AppendCategory(
+                builder,
+                GetFormattedCategory(context.Category, format, width, padLeft: true),
+                context.EscapeBbCode);
+    }
+
+    private static void AppendCategory(StringBuilder builder, string value, bool escapeBbCode)
+    {
+        builder.Append(escapeBbCode ? GodotLogAppender.EscapeBbCode(value) : value);
     }
 
     /// <summary>

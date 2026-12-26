@@ -210,6 +210,20 @@ public partial class GodotPerformanceMonitorNode : Node
     }
 
     /// <inheritdoc />
+    public override void _EnterTree()
+    {
+        _mainThreadId = System.Environment.CurrentManagedThreadId;
+        AttachAlertSubscription();
+        if (_suppressOnFocusLoss && !_applicationFocused)
+        {
+            ApplyFocusSuppression();
+        }
+
+        _lastProcessTimestamp = _monitor.IsEnabled ? Stopwatch.GetTimestamp() : 0;
+        SetProcess(_monitor.IsEnabled);
+    }
+
+    /// <inheritdoc />
     public override void _Ready()
     {
         _mainThreadId = System.Environment.CurrentManagedThreadId;
@@ -229,7 +243,8 @@ public partial class GodotPerformanceMonitorNode : Node
     {
         ReleaseFocusSuppression();
         DetachAlertSubscription();
-        _asyncLogWriter.FlushAndStop();
+        // 使用非阻塞后台停止与排空，避免场景卸载或退出树时阻塞 Godot 主线程。
+        _asyncLogWriter.RequestStop();
     }
 
     /// <inheritdoc />
@@ -357,11 +372,23 @@ public partial class GodotPerformanceMonitorNode : Node
 
     /// <summary>
     ///     在指定超时时间内安全刷盘当前已入队的会话告警日志，且保持后台写入通道持续可用（后续告警仍可正常落盘，且不会淘汰队列中的告警日志）。
+    ///     若在 Godot 主线程调用，请优先使用非阻塞的 <see cref="FlushLogWriterAsync" />。
     /// </summary>
     /// <param name="timeoutMs">最多等待后台刷盘完成的毫秒数（默认 1000 毫秒）。</param>
     public void FlushLogWriter(int timeoutMs = 1000)
     {
         _ = _asyncLogWriter.Flush(timeoutMs);
+    }
+
+    /// <summary>
+    ///     非阻塞异步刷盘当前已入队的会话告警日志，避免在 Godot 主线程上同步等待磁盘 I/O。
+    /// </summary>
+    /// <param name="timeoutMs">最多等待后台刷盘完成的毫秒数（默认 1000 毫秒）。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>在超时前完成刷盘或队列空闲返回 <see langword="true" />；超时或取消返回 <see langword="false" />。</returns>
+    public Task<bool> FlushLogWriterAsync(int timeoutMs = 1000, CancellationToken cancellationToken = default)
+    {
+        return _asyncLogWriter.FlushAsync(timeoutMs, cancellationToken);
     }
 
     private void ApplyStartupWarmupFramesIfConfigured()

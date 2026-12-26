@@ -173,6 +173,13 @@ internal sealed class CoroutineSlot
         set => SetFlag(CoroutineSlotFlags.ParkedOnPushWait, value);
     }
 
+    /// <summary>Whether this slot is effectively paused via its own <see cref="Paused" /> flag or a paused ancestor.</summary>
+    internal bool EffectivePaused
+    {
+        get => GetFlag(CoroutineSlotFlags.EffectivePaused);
+        set => SetFlag(CoroutineSlotFlags.EffectivePaused, value);
+    }
+
     /// <summary>
     ///     重置所有字段并清空全部引用，避免池化槽位泄露枚举器、委托、作用域或集合引用。
     /// </summary>

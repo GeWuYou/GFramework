@@ -309,10 +309,12 @@ public sealed class DeterministicRandom
     }
 
     /// <summary>
-    ///     按非负整数权重分布随机抽取一个索引。
+    ///     按非负整数权重分布使用无偏拒绝采样随机抽取一个索引。
     /// </summary>
     /// <param name="weights">非负权重切片（总和必须大于 0）。</param>
-    /// <returns>选中的索引。</returns>
+    /// <returns>选中的正权重元素索引。</returns>
+    /// <exception cref="ArgumentException"><paramref name="weights" /> 为空或权重总和为 0 时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">任意权重小于 0 时抛出。</exception>
     public int PickWeightedIndex(ReadOnlySpan<int> weights)
     {
         if (weights.IsEmpty)
@@ -320,46 +322,55 @@ public sealed class DeterministicRandom
             throw new ArgumentException("Weights cannot be empty.", nameof(weights));
         }
 
-        long total = 0;
+        ulong total = 0;
+        var lastPositive = -1;
         for (var i = 0; i < weights.Length; i++)
         {
-            if (weights[i] < 0)
+            var weight = weights[i];
+            if (weight < 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(weights), weights[i], "Weights cannot be negative.");
+                throw new ArgumentOutOfRangeException(nameof(weights), weight, "Weights cannot be negative.");
             }
 
-            total += weights[i];
+            if (weight > 0)
+            {
+                total = checked(total + (ulong)weight);
+                lastPositive = i;
+            }
         }
 
-        if (total <= 0)
+        if (lastPositive < 0 || total == 0)
         {
             throw new ArgumentException("Total weight must be positive.", nameof(weights));
         }
 
-        var threshold = NextUInt64() % (ulong)total;
+        var threshold = NextUInt64Unbiased(total);
         ulong cumulative = 0;
         for (var i = 0; i < weights.Length; i++)
         {
-            if (weights[i] == 0)
+            var weight = weights[i];
+            if (weight == 0)
             {
                 continue;
             }
 
-            cumulative += (ulong)weights[i];
+            cumulative += (ulong)weight;
             if (threshold < cumulative)
             {
                 return i;
             }
         }
 
-        return weights.Length - 1;
+        return lastPositive;
     }
 
     /// <summary>
-    ///     按非负有限浮点权重分布随机抽取一个索引。
+    ///     按非负有限浮点权重分布随机抽取一个索引（双精度累加以消除单精度和舍入漂移）。
     /// </summary>
     /// <param name="weights">非负有限权重切片（总和必须大于 0）。</param>
-    /// <returns>选中的索引。</returns>
+    /// <returns>选中的正权重元素索引。</returns>
+    /// <exception cref="ArgumentException"><paramref name="weights" /> 为空或权重总和不为有限正数时抛出。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">任意权重为负数、<see cref="float.NaN" /> 或无穷大时抛出。</exception>
     public int PickWeightedIndex(ReadOnlySpan<float> weights)
     {
         if (weights.IsEmpty)
@@ -384,7 +395,7 @@ public sealed class DeterministicRandom
             }
         }
 
-        if (lastPositive < 0 || total <= 0.0)
+        if (lastPositive < 0 || !double.IsFinite(total) || total <= 0.0)
         {
             throw new ArgumentException("Total weight must be positive.", nameof(weights));
         }
@@ -393,12 +404,13 @@ public sealed class DeterministicRandom
         var cumulative = 0.0;
         for (var i = 0; i < weights.Length; i++)
         {
-            if (weights[i] <= 0f)
+            var weight = weights[i];
+            if (weight <= 0f)
             {
                 continue;
             }
 
-            cumulative += weights[i];
+            cumulative += weight;
             if (roll < cumulative)
             {
                 return i;
@@ -406,5 +418,18 @@ public sealed class DeterministicRandom
         }
 
         return lastPositive;
+    }
+
+    private ulong NextUInt64Unbiased(ulong bound)
+    {
+        var threshold = (0UL - bound) % bound;
+        while (true)
+        {
+            var sample = NextUInt64();
+            if (sample >= threshold)
+            {
+                return sample % bound;
+            }
+        }
     }
 }

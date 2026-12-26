@@ -198,4 +198,53 @@ public class StringBuilderPoolTests
         // Assert
         Assert.DoesNotThrow(() => Task.WaitAll(tasks));
     }
+
+    /// <summary>
+    ///     验证归还大量实例时对象池严格遵守最大保留数量上限，避免突发借还后无限堆积。
+    /// </summary>
+    [Test]
+    public void Return_Should_EnforceMaxRetainedCountCap()
+    {
+        var burstCount = StringBuilderPool.MaxRetainedCount + 32;
+        var rented = new System.Text.StringBuilder[burstCount];
+        for (var i = 0; i < burstCount; i++)
+        {
+            rented[i] = new System.Text.StringBuilder(256);
+            rented[i].Append("burst");
+        }
+
+        for (var i = 0; i < burstCount; i++)
+        {
+            StringBuilderPool.Return(rented[i]);
+            Assert.That(rented[i].Length, Is.Zero);
+        }
+
+        Assert.That(StringBuilderPool.RetainedCount, Is.LessThanOrEqualTo(StringBuilderPool.MaxRetainedCount));
+    }
+
+    /// <summary>
+    ///     验证零分配值类型作用域 <see cref="StringBuilderPool.RentScoped" /> 在释放时归还构建器，并安全处理默认空作用域。
+    /// </summary>
+    [Test]
+    public void RentScoped_Should_ReturnBuilderOnDisposeAndHandleDefaultScope()
+    {
+        System.Text.StringBuilder captured;
+        string built;
+        using (var scope = StringBuilderPool.RentScoped(256))
+        {
+            captured = scope.Value;
+            captured.Append("ZeroAlloc");
+            built = captured.ToString();
+        }
+
+        var defaultScope = default(StringBuilderPool.RentScope);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(built, Is.EqualTo("ZeroAlloc"));
+            Assert.That(captured.Length, Is.Zero);
+            Assert.DoesNotThrow(() => defaultScope.Dispose());
+            Assert.Throws<InvalidOperationException>(() => _ = defaultScope.Value);
+        });
+    }
 }

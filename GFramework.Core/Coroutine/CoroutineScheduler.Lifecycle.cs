@@ -174,6 +174,11 @@ public sealed partial class CoroutineScheduler
         _queues[stageIndex, (int)slot.Priority].Remove(slot);
         _stageCounts[stageIndex]--;
         _stagePauseCounts[stageIndex, slot.IgnorePause ? 1 : 0]--;
+        if (slot.EffectivePaused)
+        {
+            slot.EffectivePaused = false;
+            _effectivePausedCount--;
+        }
         RemoveFromIndex(_tagIndex, slot.Tag, handle);
         RemoveFromIndex(_groupIndex, slot.Group, handle);
         CancelParkedTimer(slot);

@@ -246,6 +246,11 @@ public sealed partial class CoroutineScheduler
         if (TryGetSlot(slot.Parent, out var parentSlot))
         {
             (parentSlot.Children ??= []).Add(slot.Handle);
+            if (parentSlot.EffectivePaused)
+            {
+                slot.EffectivePaused = true;
+                _effectivePausedCount++;
+            }
         }
         var stageIndex = (int)slot.Stage;
         _stageCounts[stageIndex]++;
@@ -807,6 +812,14 @@ public sealed partial class CoroutineScheduler
 
     private void SuspendDescendantTimers(CoroutineSlot root)
     {
+        if (root.EffectivePaused)
+        {
+            // 已受暂停祖先影响时，当前槽位与其子树均已计入有效暂停并挂起定时器。
+            return;
+        }
+
+        root.EffectivePaused = true;
+        _effectivePausedCount++;
         SuspendSingleTimer(root);
         if (root.Children is not { Count: > 0 })
         {
@@ -824,11 +837,13 @@ public sealed partial class CoroutineScheduler
         {
             while (stack.TryPop(out var handle))
             {
-                if (!TryGetSlot(handle, out var descendant))
+                if (!TryGetSlot(handle, out var descendant) || descendant.EffectivePaused)
                 {
                     continue;
                 }
 
+                descendant.EffectivePaused = true;
+                _effectivePausedCount++;
                 SuspendSingleTimer(descendant);
                 if (descendant.Children is { Count: > 0 } children)
                 {
@@ -869,6 +884,18 @@ public sealed partial class CoroutineScheduler
 
     private void ResumeDescendantTimers(CoroutineSlot root)
     {
+        if (TryGetSlot(root.Parent, out var parent) && parent.EffectivePaused)
+        {
+            // 祖先仍处于暂停态，解除当前槽位自身暂停标记后有效暂停态与子树保持不变。
+            return;
+        }
+
+        if (root.EffectivePaused)
+        {
+            root.EffectivePaused = false;
+            _effectivePausedCount--;
+        }
+
         ResumeSingleTimer(root);
         if (root.Children is not { Count: > 0 })
         {
@@ -889,6 +916,12 @@ public sealed partial class CoroutineScheduler
                 if (!TryGetSlot(handle, out var descendant) || descendant.Paused)
                 {
                     continue;
+                }
+
+                if (descendant.EffectivePaused)
+                {
+                    descendant.EffectivePaused = false;
+                    _effectivePausedCount--;
                 }
 
                 ResumeSingleTimer(descendant);

@@ -63,7 +63,7 @@ public abstract class SceneBehaviorBase<T>(T owner, string key) : ISceneBehavior
 
     // Retain the first pre-pause state through repeated calls and callback failures.
     // Only successful restoration consumes the snapshot, allowing compensating resume.
-    private (bool Process, bool Physics, bool Input)? _pausedProcessing;
+    private (Node.ProcessModeEnum ProcessMode, bool Process, bool Physics, bool Input)? _pausedProcessing;
 
     #region ISceneBehavior 实现
 
@@ -139,22 +139,33 @@ public abstract class SceneBehaviorBase<T>(T owner, string key) : ISceneBehavior
     /// <summary>
     ///     异步处理场景暂停逻辑。
     ///     当场景被其他场景覆盖或失去焦点时调用。
-    ///     首次暂停保存节点原有的处理开关；重复暂停及业务回调失败保留同一快照。
+    ///     首次暂停保存节点原有的 <see cref="Node.ProcessMode" /> 与处理开关；重复暂停及业务回调失败保留同一快照。
     /// </summary>
     /// <param name="cancellationToken">Cancellation of host preparation; cleanup receives an uncancelled token.</param>
     /// <returns>表示暂停操作完成的ValueTask。</returns>
     public virtual async ValueTask OnPauseAsync(CancellationToken cancellationToken = default)
     {
-        _pausedProcessing ??= (Owner.IsProcessing(), Owner.IsPhysicsProcessing(), Owner.IsProcessingInput());
+        if (GodotObject.IsInstanceValid(Owner) && !Owner.IsQueuedForDeletion())
+        {
+            _pausedProcessing ??= (
+                Owner.ProcessMode,
+                Owner.IsProcessing(),
+                Owner.IsPhysicsProcessing(),
+                Owner.IsProcessingInput());
+        }
 
         if (_scene != null)
-            // 暂停后紧接着会修改 Owner 的处理开关，必须回到 Godot 主线程继续执行。
+            // 暂停后紧接着会修改 Owner 的处理模式与开关，必须回到 Godot 主线程继续执行。
             await _scene.OnPauseAsync(cancellationToken).ConfigureAwait(true);
 
-        // 暂停处理
-        Owner.SetProcess(enable: false);
-        Owner.SetPhysicsProcess(enable: false);
-        Owner.SetProcessInput(enable: false);
+        // 通过 Disabled 暂停整个场景子树，同时保留原始 ProcessMode 供恢复时还原。
+        if (GodotObject.IsInstanceValid(Owner) && !Owner.IsQueuedForDeletion())
+        {
+            Owner.ProcessMode = Node.ProcessModeEnum.Disabled;
+            Owner.SetProcess(enable: false);
+            Owner.SetPhysicsProcess(enable: false);
+            Owner.SetProcessInput(enable: false);
+        }
 
         _isActive = false;
     }
@@ -162,7 +173,7 @@ public abstract class SceneBehaviorBase<T>(T owner, string key) : ISceneBehavior
     /// <summary>
     ///     异步处理场景恢复逻辑。
     ///     当场景重新获得焦点或从暂停状态恢复时调用。
-    ///     业务恢复成功后还原暂停前的处理开关；没有快照时保持当前原生设置。
+    ///     业务恢复成功后还原暂停前的 <see cref="Node.ProcessMode" /> 与处理开关；没有快照时保持当前原生设置。
     /// </summary>
     /// <param name="cancellationToken">Cancellation of host preparation; cleanup receives an uncancelled token.</param>
     /// <returns>表示恢复操作完成的ValueTask。</returns>
@@ -175,8 +186,12 @@ public abstract class SceneBehaviorBase<T>(T owner, string key) : ISceneBehavior
             // Keep processing paused until business resume succeeds on the native host context.
             await _scene.OnResumeAsync(cancellationToken).ConfigureAwait(true);
 
+        if (Owner.IsInvalidNode())
+            return;
+
         if (_pausedProcessing is { } processing)
         {
+            Owner.ProcessMode = processing.ProcessMode;
             Owner.SetProcess(processing.Process);
             Owner.SetPhysicsProcess(processing.Physics);
             Owner.SetProcessInput(processing.Input);

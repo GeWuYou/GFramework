@@ -19,7 +19,7 @@ namespace GFramework.Core.Logging.Appenders;
 ///         <c>processingErrorHandler</c> 回调。
 ///     </para>
 /// </remarks>
-public sealed class AsyncLogAppender : ILogAppender
+public sealed class AsyncLogAppender : ILogAppender, IAsyncDisposable
 {
     private readonly Channel<QueueItem> _channel;
     private readonly CancellationTokenSource _cts;
@@ -134,6 +134,64 @@ public sealed class AsyncLogAppender : ILogAppender
         }
     }
 
+    /// <summary>
+    ///     异步释放资源：关闭日志通道并异步等待后台消费者排空与刷新队列，避免阻塞调用线程。
+    ///     与 <see cref="Dispose" /> 共享幂等关闭门控；若内部输出器实现 <see cref="IAsyncDisposable" /> 将优先异步释放。
+    /// </summary>
+    /// <returns>表示异步排空与释放完成的任务。</returns>
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _channel.Writer.TryComplete();
+
+        var completed = await WaitForProcessingAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        if (!completed)
+        {
+            await _cts.CancelAsync().ConfigureAwait(false);
+            completed = await WaitForProcessingAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        }
+
+        if (completed)
+        {
+            await DisposeInnerResourcesAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            _ = _processingTask.ContinueWith(
+                DisposeInnerResourcesDeferred,
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    private async Task<bool> WaitForProcessingAsync(TimeSpan timeout)
+    {
+        try
+        {
+            await _processingTask.WaitAsync(timeout, _cts.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException)
+        {
+            return true;
+        }
+        catch (Exception)
+        {
+            // 关闭阶段后台异常已在 ProcessLogsAsync 中上报，不阻断资源回收。
+            return true;
+        }
+    }
+
     private static void DisposeInnerResourcesDeferred(Task _, object? state)
     {
         var appender = (AsyncLogAppender)state!;
@@ -160,12 +218,41 @@ public sealed class AsyncLogAppender : ILogAppender
             return;
         }
 
-        if (_innerAppender is IDisposable disposable)
+        try
         {
-            disposable.Dispose();
+            if (_innerAppender is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }
+        finally
+        {
+            _cts.Dispose();
+        }
+    }
+
+    private async ValueTask DisposeInnerResourcesAsync()
+    {
+        if (Interlocked.Exchange(ref _innerResourcesDisposed, 1) != 0)
+        {
+            return;
         }
 
-        _cts.Dispose();
+        try
+        {
+            if (_innerAppender is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+            }
+            else if (_innerAppender is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }
+        finally
+        {
+            _cts.Dispose();
+        }
     }
 
     /// <summary>

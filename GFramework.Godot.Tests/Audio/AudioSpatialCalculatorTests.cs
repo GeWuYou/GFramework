@@ -74,4 +74,24 @@ public sealed class AudioSpatialCalculatorTests
             Assert.That(beyond.IsCulled, Is.True);
         });
     }
+
+    /// <summary>
+    ///     验证 <see cref="GodotAudioService.ResolveSpatial2DMaxDistance" /> 正确同步 <see cref="AudioSpatialOptions.MaxDistance" />，
+    ///     并在未开启超距剔除时扩展听距以避免原生 2D 播放器过早截断远距声音。
+    /// </summary>
+    [Test]
+    public void ResolveSpatial2DMaxDistance_ShouldSyncOptionsAndAvoidPrematureCullWhenDisabled()
+    {
+        var culledOptions = new AudioSpatialOptions { MaxDistance = 1200f, CullBeyondMaxDistance = true };
+        var nonCulledOptions = new AudioSpatialOptions { MaxDistance = 1600f, CullBeyondMaxDistance = false };
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(GodotAudioService.ResolveSpatial2DMaxDistance(spatialOptions: null, 2400f, 500f), Is.EqualTo(2400f));
+            Assert.That(GodotAudioService.ResolveSpatial2DMaxDistance(spatialOptions: null, float.NaN, 500f), Is.EqualTo(2000f));
+            Assert.That(GodotAudioService.ResolveSpatial2DMaxDistance(culledOptions, 2000f, 800f), Is.EqualTo(1200f));
+            Assert.That(GodotAudioService.ResolveSpatial2DMaxDistance(nonCulledOptions, 2000f, 900f), Is.EqualTo(1600f));
+            Assert.That(GodotAudioService.ResolveSpatial2DMaxDistance(nonCulledOptions, 2000f, 2500f), Is.EqualTo(2501f));
+        });
+    }
 }

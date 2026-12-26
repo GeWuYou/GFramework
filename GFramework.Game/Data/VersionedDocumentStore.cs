@@ -5,6 +5,7 @@ using System.Text;
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Storage;
+using GFramework.Game.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -361,7 +362,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         {
             if (requireMissing)
             {
-                if (_storage is IExclusiveSnapshotStorage exclusive)
+                if (TryGetExclusiveSnapshotStorage(_storage, out var exclusive))
                 {
                     var created = await exclusive.TryCreateSnapshotAsync(_key, snapshot, cancellationToken)
                         .ConfigureAwait(false);
@@ -411,5 +412,25 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         {
             return new DocumentSaveResult(DocumentSaveStatus.Conflict);
         }
+    }
+
+    private static bool TryGetExclusiveSnapshotStorage(
+        IStorage storage,
+        out IExclusiveSnapshotStorage exclusive)
+    {
+        if (storage is ScopedStorage scoped && !scoped.SupportsExclusiveSnapshot)
+        {
+            exclusive = null!;
+            return false;
+        }
+
+        if (storage is IExclusiveSnapshotStorage candidate)
+        {
+            exclusive = candidate;
+            return true;
+        }
+
+        exclusive = null!;
+        return false;
     }
 }

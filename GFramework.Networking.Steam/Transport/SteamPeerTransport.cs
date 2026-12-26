@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using GFramework.Networking.Abstractions.Transport;
 using GFramework.Networking.Steam.Lobby;
 
@@ -114,14 +115,16 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
     /// <inheritdoc />
     public bool IsHost => _isHost;
 
-    /// <inheritdoc />
-    public bool IsActive => !_disposed && (_isHost ? _listenSocket != 0 : _clientConnection != 0);
+    private bool IsBackendDisposed => _backend is SteamworksSocketsBackend { IsDisposed: true };
 
     /// <inheritdoc />
-    public bool IsConnected => _isHost ? _connectedPeers.Count > 0 : _wasConnected;
+    public bool IsActive => !_disposed && !IsBackendDisposed && (_isHost ? _listenSocket != 0 : _clientConnection != 0);
 
     /// <inheritdoc />
-    public bool CanReconnect => !_disposed && !_isHost && !IsActive && _targetHostSteamId != 0;
+    public bool IsConnected => !_disposed && !IsBackendDisposed && (_isHost ? _connectedPeers.Count > 0 : _wasConnected);
+
+    /// <inheritdoc />
+    public bool CanReconnect => !_disposed && !IsBackendDisposed && !_isHost && !IsActive && _targetHostSteamId != 0;
 
     /// <inheritdoc />
     public PeerConnectionState ConnectionState
@@ -131,6 +134,11 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
             if (_disposed)
             {
                 return PeerConnectionState.Disposed;
+            }
+
+            if (IsBackendDisposed)
+            {
+                return PeerConnectionState.Disconnected;
             }
 
             if (IsConnected)
@@ -690,7 +698,12 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
 
     private bool TryHandleConnectTimeout(double deltaSeconds)
     {
-        _connectingElapsed += Math.Max(0.0, deltaSeconds);
+        if (!double.IsFinite(deltaSeconds) || deltaSeconds <= 0.0)
+        {
+            return false;
+        }
+
+        _connectingElapsed += deltaSeconds;
         if (_connectingElapsed < _options.ConnectTimeoutSeconds)
         {
             return false;
@@ -1163,15 +1176,17 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         var hadPeer = _connToPeer.TryGetValue(socketEvent.ConnectionHandle, out var existingPeerId);
         var removedPeerId = 0;
         var shouldNotify = false;
-        var drainCompleted = false;
+        Exception? drainException = null;
         try
         {
             if (hadPeer)
             {
                 DrainAllConnectionMessagesBeforeDisconnect(socketEvent.ConnectionHandle, existingPeerId);
             }
-
-            drainCompleted = true;
+        }
+        catch (Exception ex)
+        {
+            drainException = ex;
         }
         finally
         {
@@ -1187,19 +1202,23 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
                     _connectedPeersSnapshot = null;
                     _wasConnected = _connectedPeers.Count > 0;
                     removedPeerId = peerId;
-                    shouldNotify = drainCompleted;
+                    shouldNotify = true;
                 }
             }
         }
 
-        if (!shouldNotify)
+        // 即使断连前冲刷报文期间业务回调抛错，也必须发出断连通知以免上层席位或会话状态永久悬挂。
+        if (shouldNotify)
         {
-            return;
+            var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
+            var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
+            RaiseHostPeerDisconnected(removedPeerId, transportErrorCode, diagnosticReason);
         }
 
-        var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
-        var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
-        RaiseHostPeerDisconnected(removedPeerId, transportErrorCode, diagnosticReason);
+        if (drainException is not null)
+        {
+            ExceptionDispatchInfo.Capture(drainException).Throw();
+        }
     }
 
     private void RaiseHostPeerDisconnected(int peerId, int? transportErrorCode, string? diagnosticReason)
@@ -1255,15 +1274,17 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
         var wasConnected = _wasConnected;
         var dropped = _clientConnection;
         var shouldNotify = false;
-        var drainCompleted = false;
+        Exception? drainException = null;
         try
         {
             if (wasConnected && dropped != 0)
             {
                 DrainAllConnectionMessagesBeforeDisconnect(dropped, NetworkingConstants.HostPeerId);
             }
-
-            drainCompleted = true;
+        }
+        catch (Exception ex)
+        {
+            drainException = ex;
         }
         finally
         {
@@ -1275,27 +1296,31 @@ public sealed class SteamPeerTransport<TEnvelope> : IPeerTransport<TEnvelope>,
                 _remotePeerId = null;
                 _deferredInbound.Remove(dropped);
                 _backend.CloseConnection(dropped, socketEvent.EndReason, socketEvent.DebugReason, enableLinger: false);
-                shouldNotify = drainCompleted;
+                shouldNotify = true;
             }
         }
 
-        if (!shouldNotify)
+        // 即使断连前冲刷报文期间业务回调抛错，也必须发出客机断连通知以免上层停留在已连接态。
+        if (shouldNotify)
         {
-            return;
+            var disconnectReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
+            var detail = wasConnected ? _options.HostDisconnectedDetail : _options.ConnectFailedDetail;
+            var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
+            var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
+            Disconnected?.Invoke(
+                this,
+                new TransportDisconnectedEventArgs(
+                    disconnectReason,
+                    detail,
+                    wasConnected ? NetworkingConstants.HostPeerId : null,
+                    transportErrorCode,
+                    diagnosticReason));
         }
 
-        var disconnectReason = wasConnected ? PeerDisconnectReason.HostDisconnected : PeerDisconnectReason.ConnectFailed;
-        var detail = wasConnected ? _options.HostDisconnectedDetail : _options.ConnectFailedDetail;
-        var transportErrorCode = socketEvent.EndReason != 0 ? socketEvent.EndReason : (int?)null;
-        var diagnosticReason = !string.IsNullOrWhiteSpace(socketEvent.DebugReason) ? socketEvent.DebugReason : null;
-        Disconnected?.Invoke(
-            this,
-            new TransportDisconnectedEventArgs(
-                disconnectReason,
-                detail,
-                wasConnected ? NetworkingConstants.HostPeerId : null,
-                transportErrorCode,
-                diagnosticReason));
+        if (drainException is not null)
+        {
+            ExceptionDispatchInfo.Capture(drainException).Throw();
+        }
     }
 
     private int AllocatePeerId()

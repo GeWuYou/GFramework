@@ -15,7 +15,9 @@ using GFramework.Core.Abstractions.Storage;
 using GFramework.Core.Events;
 using GFramework.Game.Abstractions.Data.Events;
 using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Storage;
 using GFramework.Game.Extensions;
+using GFramework.Game.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Game.Data;
@@ -173,7 +175,7 @@ public class DataRepository(IStorage storage, DataRepositoryOptions? options = n
         cancellationToken.ThrowIfCancellationRequested();
         var key = location.ToStorageKey();
 
-        await BackupIfNeededAsync<T>(key).ConfigureAwait(false);
+        await BackupIfNeededAsync<T>(key, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         await Storage.WriteAsync(key, data).ConfigureAwait(false);
 
@@ -184,10 +186,13 @@ public class DataRepository(IStorage storage, DataRepositoryOptions? options = n
     }
 
     /// <summary>
-    ///     在覆盖旧值前为当前存储键创建备份。
+    ///     在覆盖旧值前为当前存储键创建备份；当底层存储支持 <see cref="IStorageBackup" /> 时直接复制原始字节快照以实现无损备份，
+    ///     否则回退到按当前类型的读写备份。
     /// </summary>
+    /// <typeparam name="T">当前保存的目标数据类型。</typeparam>
     /// <param name="key">即将被覆盖的存储键。</param>
-    private async Task BackupIfNeededAsync<T>(string key)
+    /// <param name="cancellationToken">取消令牌。</param>
+    private async Task BackupIfNeededAsync<T>(string key, CancellationToken cancellationToken)
         where T : class, IData
     {
         if (!_options.AutoBackup || !await Storage.ExistsAsync(key).ConfigureAwait(false))
@@ -196,8 +201,34 @@ public class DataRepository(IStorage storage, DataRepositoryOptions? options = n
         }
 
         var backupKey = $"{key}.backup";
+        if (TryGetBackupStorage(Storage, out var backupStorage))
+        {
+            // 保留原始字节内容（包含未知字段、旧格式或损坏文本），避免按当前 DTO 重序列化导致信息丢失或备份中断。
+            var snapshot = await backupStorage.ReadSnapshotAsync(key, cancellationToken).ConfigureAwait(false);
+            await backupStorage.WriteSnapshotAsync(backupKey, snapshot, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var existing = await Storage.ReadAsync<T>(key).ConfigureAwait(false);
         await Storage.WriteAsync(backupKey, existing).ConfigureAwait(false);
+    }
+
+    private static bool TryGetBackupStorage(IStorage storage, out IStorageBackup backupStorage)
+    {
+        if (storage is ScopedStorage scoped && !scoped.SupportsSnapshotBackup)
+        {
+            backupStorage = null!;
+            return false;
+        }
+
+        if (storage is IStorageBackup candidate)
+        {
+            backupStorage = candidate;
+            return true;
+        }
+
+        backupStorage = null!;
+        return false;
     }
 
 }

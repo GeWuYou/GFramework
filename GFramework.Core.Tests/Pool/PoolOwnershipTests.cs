@@ -156,20 +156,76 @@ public sealed class PoolOwnershipTests
         Assert.That(first.ReleaseCount, Is.Zero);
     }
 
-    /// <summary>Prewarm retains its existing explicit-count behavior regardless of the return capacity.</summary>
+    /// <summary>Prewarm caps newly created idle items at the configured max capacity and preserves return limits.</summary>
     [Test]
-    public void Prewarm_PreservesExplicitCountAndReturnCapacity()
+    public void Prewarm_RespectsConfiguredMaxCapacity()
     {
         var pool = new ProbePool();
         pool.SetMaxCapacity("bullet", 2);
         pool.Prewarm("bullet", 5);
-        Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(5));
+        Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(2));
+        Assert.That(pool.GetStatistics("bullet").TotalCreated, Is.EqualTo(2));
 
-        var item = pool.Acquire("bullet");
-        pool.Release("bullet", item);
+        // 再次预热已满容量的池不应继续创建或堆积对象。
+        pool.Prewarm("bullet", 3);
+        Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(2));
+        Assert.That(pool.GetStatistics("bullet").TotalCreated, Is.EqualTo(2));
 
-        Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(4));
-        Assert.That(item.DestroyCount, Is.EqualTo(1));
+        var first = pool.Acquire("bullet");
+        var second = pool.Acquire("bullet");
+        var third = pool.Acquire("bullet");
+        pool.Release("bullet", first);
+        pool.Release("bullet", second);
+        pool.Release("bullet", third);
+
+        Assert.That(pool.GetPoolSize("bullet"), Is.EqualTo(2));
+        Assert.That(third.DestroyCount, Is.EqualTo(1));
+    }
+
+    /// <summary>Clear 应隔离单个空闲对象的销毁异常，确保其余空闲对象与其他池键均完成销毁和清理。</summary>
+    [Test]
+    public void Clear_WhenOnPoolDestroyThrows_ShouldIsolateErrorsAndClearRemainingItems()
+    {
+        var pool = new ProbePool();
+        var healthyA = pool.Acquire("a");
+        pool.FailDestroy = true;
+        var failingA = pool.Acquire("a");
+        var failingB = pool.Acquire("b");
+        pool.FailDestroy = false;
+        var healthyB = pool.Acquire("b");
+
+        pool.Release("a", healthyA);
+        pool.Release("a", failingA);
+        pool.Release("b", failingB);
+        pool.Release("b", healthyB);
+
+        var aggregate = Assert.Throws<AggregateException>(() => pool.Clear());
+        Assert.Multiple(() =>
+        {
+            Assert.That(aggregate!.InnerExceptions, Has.Count.EqualTo(2));
+            Assert.That(healthyA.DestroyCount, Is.EqualTo(1));
+            Assert.That(failingA.DestroyCount, Is.EqualTo(1));
+            Assert.That(failingB.DestroyCount, Is.EqualTo(1));
+            Assert.That(healthyB.DestroyCount, Is.EqualTo(1));
+            Assert.That(pool.GetPoolSize("a"), Is.Zero);
+            Assert.That(pool.GetPoolSize("b"), Is.Zero);
+        });
+
+        // 仅单个对象销毁失败时应保留原始异常类型，同时仍销毁同池其他健康对象。
+        var singleHealthy = pool.Acquire("c");
+        pool.FailDestroy = true;
+        var singleFailing = pool.Acquire("c");
+        pool.FailDestroy = false;
+        pool.Release("c", singleHealthy);
+        pool.Release("c", singleFailing);
+
+        Assert.Throws<InvalidOperationException>(() => pool.Clear());
+        Assert.Multiple(() =>
+        {
+            Assert.That(singleHealthy.DestroyCount, Is.EqualTo(1));
+            Assert.That(singleFailing.DestroyCount, Is.EqualTo(1));
+            Assert.That(pool.GetPoolSize("c"), Is.Zero);
+        });
     }
 
     /// <summary>降低最大容量会立即裁剪超出上限的空闲对象，且拒绝负数容量与负数预热数量。</summary>

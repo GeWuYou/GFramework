@@ -152,6 +152,11 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     /// <inheritdoc />
     public int EndpointPort => _isHost ? _hostListenPort : _lastHostPort;
 
+    /// <summary>
+    ///     获取当前允许同时连入的最大远程客户端数上限。
+    /// </summary>
+    public int MaxClients => _maxClients;
+
     /// <inheritdoc />
     public event EventHandler<PeerConnectedEventArgs>? PeerConnected;
 
@@ -215,9 +220,11 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     ///     在主机运行期间动态调整后续接纳新客户端的数量上限（不会主动踢出已连入对等体）。
     /// </summary>
     /// <param name="maxClients">新的客户端上限（1..MaxSupportedClients）。</param>
+    /// <exception cref="ObjectDisposedException">传输实例已被释放时抛出。</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxClients" /> 超出有效范围时抛出。</exception>
     public void SetMaxClients(int maxClients)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         ValidateMaxClients(maxClients);
         _maxClients = maxClients;
     }
@@ -370,23 +377,23 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
     /// <inheritdoc />
     public void DisconnectPeer(int peerId, bool force = false)
     {
-        if (!_isHost || _backend is null || !_connectedPeers.Contains(peerId))
+        var backend = _backend;
+        if (!_isHost || backend is null || !_connectedPeers.Contains(peerId))
         {
             return;
         }
 
-        _backend.DisconnectPeer(peerId, force);
-        if (!force)
+        if (force)
         {
-            return;
+            // 先从追踪集合中移除对等体并入队强制断连通知，再调用底层断开接口，
+            // 确保若底层同步重入 PeerDisconnected/PeerConnected 回调时看到一致状态且不重复派发断连事件。
+            _connectedPeers.Remove(peerId);
+            _connectedPeersSnapshot = null;
+            _wasConnected = _connectedPeers.Count > 0;
+            _pendingForcedDisconnectPeers.Enqueue(peerId);
         }
 
-        // Godot's ENetMultiplayerPeer does not emit peer_disconnected when force == true;
-        // release local seat capacity immediately and queue the disconnect callback for Poll().
-        _connectedPeers.Remove(peerId);
-        _connectedPeersSnapshot = null;
-        _wasConnected = _connectedPeers.Count > 0;
-        _pendingForcedDisconnectPeers.Enqueue(peerId);
+        backend.DisconnectPeer(peerId, force);
     }
 
     /// <inheritdoc />
@@ -786,7 +793,8 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
     private void OnHostPeerConnected(object? sender, GodotEnetPeerEventArgs e)
     {
-        if (e.PeerId is < 1 or > int.MaxValue)
+        var backend = _backend;
+        if (_disposed || !_isHost || backend is null || e.PeerId is <= NetworkingConstants.HostPeerId or > int.MaxValue)
         {
             return;
         }
@@ -799,7 +807,7 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
         if (_connectedPeers.Count >= _maxClients)
         {
-            _backend?.DisconnectPeer(peerId, force: true);
+            backend.DisconnectPeer(peerId, force: true);
             return;
         }
 
@@ -815,12 +823,12 @@ public sealed class GodotEnetPeerTransport<TEnvelope> : IPeerTransport<TEnvelope
 
     private void OnHostPeerDisconnected(object? sender, GodotEnetPeerEventArgs e)
     {
-        if (e.PeerId is < 1 or > int.MaxValue)
+        var backend = _backend;
+        if (_disposed || !_isHost || backend is null || e.PeerId is <= NetworkingConstants.HostPeerId or > int.MaxValue)
         {
             return;
         }
 
-        var backend = _backend;
         var peerId = (int)e.PeerId;
         if (!_connectedPeers.Contains(peerId))
         {

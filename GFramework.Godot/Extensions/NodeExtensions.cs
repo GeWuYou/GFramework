@@ -56,27 +56,34 @@ public static class NodeExtensions
     }
 
     /// <summary>
-    ///     如果节点尚未进入场景树，则等待 ready 信号。
-    ///     如果已经在场景树中，则立刻返回。
+    ///     如果节点尚未完成就绪，则等待 <see cref="Node.SignalName.Ready" /> 信号；
+    ///     若节点已就绪、已失效、已加入删除队列或在就绪前离开场景树，则立即返回而不永久挂起。
     /// </summary>
-    /// <param name="node">要等待其准备就绪的节点</param>
-    /// <returns>表示异步操作的任务</returns>
+    /// <param name="node">要等待其准备就绪的节点。</param>
+    /// <returns>表示异步操作的任务。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="node" /> 为 <see langword="null" /> 时抛出。</exception>
     public static async Task WaitUntilReadyAsync(this Node node)
     {
-        if (!node.IsInsideTree())
-            await node.ToSignal(node, Node.SignalName.Ready);
+        ArgumentNullException.ThrowIfNull(node);
+        _ = await WaitUntilReadyCoreAsync(node).ConfigureAwait(true);
     }
 
     /// <summary>
-    ///     如果节点尚未进入场景树，则等待 ready 信号后执行回调函数。
-    ///     如果已经在场景树中，则立即执行回调函数。
+    ///     如果节点尚未完成就绪，则等待 <see cref="Node.SignalName.Ready" /> 信号后执行回调函数。
+    ///     若节点已就绪则立即执行回调；若节点已失效、已加入删除队列或在就绪前离开场景树，则直接跳过回调而不永久挂起。
     /// </summary>
-    /// <param name="node">要等待其准备就绪的节点</param>
-    /// <param name="callback">节点准备就绪后要执行的回调函数</param>
+    /// <param name="node">要等待其准备就绪的节点。</param>
+    /// <param name="callback">节点准备就绪后要执行的回调函数。</param>
+    /// <exception cref="ArgumentNullException"><paramref name="node" /> 或 <paramref name="callback" /> 为 <see langword="null" /> 时抛出。</exception>
     public static void WaitUntilReady(this Node node, Action callback)
     {
-        // 检查节点是否已经在场景树中
-        if (node.IsInsideTree())
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(callback);
+
+        if (!GodotObject.IsInstanceValid(node) || node.IsQueuedForDeletion())
+            return;
+
+        if (node.IsNodeReady())
         {
             callback();
             return;
@@ -85,40 +92,84 @@ public static class NodeExtensions
         _ = WaitAsync();
         return;
 
-        // 异步等待节点准备就绪并执行回调
+        // 异步等待节点准备就绪并仅在成功就绪且节点仍有效时执行回调
         async Task WaitAsync()
         {
-            await node.ToSignal(node, Node.SignalName.Ready);
-            callback();
+            if (await WaitUntilReadyCoreAsync(node).ConfigureAwait(true))
+                callback();
+        }
+    }
+
+    private static async Task<bool> WaitUntilReadyCoreAsync(Node node)
+    {
+        if (!GodotObject.IsInstanceValid(node) || node.IsQueuedForDeletion())
+            return false;
+
+        if (node.IsNodeReady())
+            return true;
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var onReady = Callable.From(() => completion.TrySetResult(true));
+        var onExiting = Callable.From(() => completion.TrySetResult(false));
+
+        node.Connect(Node.SignalName.Ready, onReady, (uint)GodotObject.ConnectFlags.OneShot);
+        node.Connect(Node.SignalName.TreeExiting, onExiting, (uint)GodotObject.ConnectFlags.OneShot);
+
+        try
+        {
+            if (!GodotObject.IsInstanceValid(node) || node.IsQueuedForDeletion())
+                return false;
+
+            if (node.IsNodeReady())
+                return true;
+
+            var becameReady = await completion.Task.ConfigureAwait(true);
+            return becameReady && GodotObject.IsInstanceValid(node) && !node.IsQueuedForDeletion();
+        }
+        finally
+        {
+            if (GodotObject.IsInstanceValid(node))
+            {
+                if (node.IsConnected(Node.SignalName.Ready, onReady))
+                    node.Disconnect(Node.SignalName.Ready, onReady);
+
+                if (node.IsConnected(Node.SignalName.TreeExiting, onExiting))
+                    node.Disconnect(Node.SignalName.TreeExiting, onExiting);
+            }
         }
     }
 
 
     /// <summary>
     ///     检查节点是否有效：
-    ///     1. 非 null
+    ///     1. 非 <see langword="null" />
     ///     2. Godot 实例仍然存在（未被释放）
-    ///     3. 已经加入 SceneTree
+    ///     3. 未加入删除队列
+    ///     4. 已经加入 SceneTree
     /// </summary>
+    /// <param name="node">待检查的节点。</param>
+    /// <returns>节点有效且在场景树中时返回 <see langword="true" />。</returns>
     public static bool IsValidNode(this Node? node)
     {
         return node is not null &&
                GodotObject.IsInstanceValid(node) &&
+               !node.IsQueuedForDeletion() &&
                node.IsInsideTree();
     }
 
     /// <summary>
     ///     检查节点是否无效：
-    ///     1. 为 null，或者
+    ///     1. 为 <see langword="null" />，或者
     ///     2. Godot 实例已被释放，或者
-    ///     3. 尚未加入 SceneTree
-    ///     返回 true 表示该节点不可用。
+    ///     3. 已加入删除队列，或者
+    ///     4. 尚未加入 SceneTree
+    ///     返回 <see langword="true" /> 表示该节点不可用。
     /// </summary>
+    /// <param name="node">待检查的节点。</param>
+    /// <returns>节点不可用时返回 <see langword="true" />。</returns>
     public static bool IsInvalidNode(this Node? node)
     {
-        return node is null ||
-               !GodotObject.IsInstanceValid(node) ||
-               !node.IsInsideTree();
+        return !node.IsValidNode();
     }
 
     /// <summary>
@@ -171,10 +222,9 @@ public static class NodeExtensions
         if (node.GetNodeOrNull<T>(path) is { } found)
             return found;
 
-        // 创建新节点并添加到父节点
-        var created = new T();
+        // 在加入场景树前先设置 Name，确保 _EnterTree/_Ready 期间节点路径即已稳定
+        var created = new T { Name = path };
         node.AddChild(created);
-        created.Name = path;
         return created;
     }
 
@@ -186,8 +236,10 @@ public static class NodeExtensions
     /// <returns>异步任务</returns>
     public static async Task AddChildXAsync(this Node parent, Node child)
     {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(child);
         parent.AddChild(child);
-        await child.WaitUntilReadyAsync().ConfigureAwait(false);
+        await child.WaitUntilReadyAsync().ConfigureAwait(true);
     }
 
     /// <summary>

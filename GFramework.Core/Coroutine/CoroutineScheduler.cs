@@ -70,6 +70,7 @@ public sealed partial class CoroutineScheduler : IDisposable
     private bool _clearing;
     private int _executingCount;
     private bool _processingTerminations;
+    private int _effectivePausedCount;
 
     /// <summary>Creates a runtime. The default host supports only its default phase; multi-phase hosts explicitly declare all phases they drive.</summary>
     /// <param name="timeSource">Scaled source used by the parameterless update API.</param>
@@ -857,24 +858,9 @@ public sealed partial class CoroutineScheduler : IDisposable
         }
     }
 
-    private bool IsPaused(CoroutineSlot slot)
-    {
-        if (slot.Paused)
-        {
-            return true;
-        }
-        while (TryGetSlot(slot.Parent, out var parent))
-        {
-            if (parent.Paused)
-            {
-                return true;
-            }
-            slot = parent;
-        }
-        return false;
-    }
+    private static bool IsPaused(CoroutineSlot slot) => slot.EffectivePaused;
 
-    private CoroutineSnapshot CreateSnapshot(CoroutineSlot slot)
+    private static CoroutineSnapshot CreateSnapshot(CoroutineSlot slot)
     {
         var lifetime = Stopwatch.GetElapsedTime(slot.StartedTimestamp).TotalMilliseconds;
         return new CoroutineSnapshot(slot.Handle, IsPaused(slot) ? CoroutineState.Paused : CoroutineState.Running,
@@ -889,15 +875,8 @@ public sealed partial class CoroutineScheduler : IDisposable
         {
             return;
         }
-        var paused = 0;
-        foreach (var slot in _active.Values)
-        {
-            if (IsPaused(slot))
-            {
-                paused++;
-            }
-        }
+
         _statistics.ActiveCount = ActiveCoroutineCount;
-        _statistics.PausedCount = paused;
+        _statistics.PausedCount = _effectivePausedCount;
     }
 }

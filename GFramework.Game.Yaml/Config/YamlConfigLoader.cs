@@ -38,6 +38,7 @@ public sealed partial class YamlConfigLoader : IConfigLoader
         new(StringComparer.Ordinal);
 
     private readonly List<IYamlTableRegistration> _registrations = [];
+    private readonly HashSet<string> _registeredTableNames = new(StringComparer.Ordinal);
     private readonly string _rootPath;
 
     /// <summary>
@@ -228,6 +229,7 @@ public sealed partial class YamlConfigLoader : IConfigLoader
     ///     当 <paramref name="tableName" /> 或 <paramref name="relativePath" /> 为 null、空字符串或空白字符串时抛出。
     /// </exception>
     /// <exception cref="ArgumentNullException">当 <paramref name="keySelector" /> 为 null 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">当同名配置表 <paramref name="tableName" /> 已注册时抛出。</exception>
     public YamlConfigLoader RegisterTable<TKey, TValue>(
         string tableName,
         string relativePath,
@@ -260,6 +262,7 @@ public sealed partial class YamlConfigLoader : IConfigLoader
     ///     为 null、空字符串或空白字符串时抛出。
     /// </exception>
     /// <exception cref="ArgumentNullException">当 <paramref name="keySelector" /> 为 null 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">当同名配置表 <paramref name="tableName" /> 已注册时抛出。</exception>
     public YamlConfigLoader RegisterTable<TKey, TValue>(
         string tableName,
         string relativePath,
@@ -290,6 +293,9 @@ public sealed partial class YamlConfigLoader : IConfigLoader
     ///     当 <paramref name="options" /> 内的 <see cref="YamlConfigTableRegistrationOptions{TKey, TValue}.TableName" />、
     ///     <see cref="YamlConfigTableRegistrationOptions{TKey, TValue}.RelativePath" /> 或
     ///     <see cref="YamlConfigTableRegistrationOptions{TKey, TValue}.SchemaRelativePath" /> 为 null、空字符串或空白字符串时抛出。
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    ///     当 <paramref name="options" /> 指定的 <see cref="YamlConfigTableRegistrationOptions{TKey, TValue}.TableName" /> 已注册时抛出。
     /// </exception>
     public YamlConfigLoader RegisterTable<TKey, TValue>(YamlConfigTableRegistrationOptions<TKey, TValue> options)
         where TKey : notnull
@@ -329,6 +335,11 @@ public sealed partial class YamlConfigLoader : IConfigLoader
             throw new ArgumentException(
                 SchemaRelativePathCannotBeNullOrWhiteSpaceMessage,
                 nameof(schemaRelativePath));
+        }
+
+        if (!_registeredTableNames.Add(tableName))
+        {
+            throw new InvalidOperationException($"Config table '{tableName}' is already registered.");
         }
 
         _registrations.Add(

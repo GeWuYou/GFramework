@@ -4,7 +4,9 @@
 using System.Text;
 using System.Threading;
 using GFramework.Core.Abstractions.Storage;
+using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.Storage;
+using GFramework.Game.Data;
 using GFramework.Game.Storage;
 
 namespace GFramework.Game.Tests.Storage;
@@ -117,6 +119,62 @@ public sealed class ScopedStorageTests
         await Assert.ThrowsAsync<NotSupportedException>(() => scoped.ReadSnapshotAsync("k")).ConfigureAwait(false);
         Assert.Throws<NotSupportedException>(() => scoped.DeserializeSnapshot<string>(snapshot));
         await Assert.ThrowsAsync<NotSupportedException>(() => scoped.WriteSnapshotAsync("k", snapshot)).ConfigureAwait(false);
+        await Assert.ThrowsAsync<NotSupportedException>(() => scoped.TryCreateSnapshotAsync("k", snapshot)).ConfigureAwait(false);
+    }
+
+    /// <summary>验证底层存储实现 IExclusiveSnapshotStorage 时正确按作用域前缀委托原子排他创建。</summary>
+    [Test]
+    public async Task ExclusiveSnapshotOperations_WhenSupported_DelegateWithPrefixedKey()
+    {
+        var inner = new InMemoryStorage();
+        var scoped = new ScopedStorage(inner, "slot1");
+        var nested = (ScopedStorage)scoped.Scope("nested");
+        var first = new StorageSnapshot(Encoding.UTF8.GetBytes("{\"v\":1}"));
+        var second = new StorageSnapshot(Encoding.UTF8.GetBytes("{\"v\":2}"));
+
+        var createdFirst = await scoped.TryCreateSnapshotAsync("save", first, CancellationToken.None).ConfigureAwait(false);
+        var createdDuplicate = await scoped.TryCreateSnapshotAsync("save", second, CancellationToken.None).ConfigureAwait(false);
+        var createdNested = await nested.TryCreateSnapshotAsync("checkpoint", first, CancellationToken.None).ConfigureAwait(false);
+
+        var storedMain = await inner.ReadSnapshotAsync("slot1/save", CancellationToken.None).ConfigureAwait(false);
+        var storedNested = await inner.ReadSnapshotAsync("slot1/nested/checkpoint", CancellationToken.None).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(createdFirst, Is.True);
+            Assert.That(createdDuplicate, Is.False);
+            Assert.That(createdNested, Is.True);
+            Assert.That(storedMain.ReadText(), Is.EqualTo("{\"v\":1}"));
+            Assert.That(storedNested.ReadText(), Is.EqualTo("{\"v\":1}"));
+        });
+    }
+
+    /// <summary>验证底层存储仅实现 IStorageBackup 而未实现 IExclusiveSnapshotStorage 时，TryCreateSnapshotAsync 抛出 NotSupportedException，但 VersionedDocumentStore 仍可平滑降级建档。</summary>
+    [Test]
+    public async Task VersionedDocumentStore_WithScopedStorage_ShouldForwardOrFallbackExclusiveCreate()
+    {
+        var backupOnly = new RecordingBackupStorage();
+        var scopedBackupOnly = new ScopedStorage(backupOnly, "legacy");
+        var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes("v1"));
+
+        await Assert.ThrowsAsync<NotSupportedException>(
+            () => scopedBackupOnly.TryCreateSnapshotAsync("doc", snapshot)).ConfigureAwait(false);
+
+        using var store = new VersionedDocumentStore<string>(
+            scopedBackupOnly,
+            "doc",
+            static value => value,
+            static raw => DocumentParseResult.Valid(raw));
+        var missing = new DocumentLoadResult<string>(DocumentLoadStatus.Missing, default);
+
+        var saved = await store.SaveGuardedAsync("hello", missing).ConfigureAwait(false);
+        var stored = await backupOnly.ReadSnapshotAsync("legacy/doc").ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(saved.Status, Is.EqualTo(DocumentSaveStatus.Saved));
+            Assert.That(stored.ReadText(), Is.EqualTo("hello"));
+        });
     }
 
     /// <summary>记录全部键与快照写入的内存测试存储实现。</summary>

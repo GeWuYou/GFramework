@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using GFramework.Core.Abstractions.StateManagement;
 using GFramework.Core.Events;
 using Microsoft.Extensions.Logging;
 
@@ -18,5 +19,18 @@ public sealed partial class Store<TState>
     {
         foreach (var listener in listenersSnapshot)
             ObserverNotification.Notify(listener, state, _observerLogger);
+    }
+
+    /// <summary>Notifies post-commit dispatch observers outside locks after the state and history commit has completed.</summary>
+    /// <param name="observersSnapshot">Dispatch observers captured when the dispatch was committed.</param>
+    /// <param name="dispatchRecord">The committed dispatch record.</param>
+    private void NotifyDispatchObservers(
+        Action<StoreDispatchRecord<TState>>[] observersSnapshot,
+        StoreDispatchRecord<TState> dispatchRecord)
+    {
+        foreach (var observer in observersSnapshot)
+        {
+            ObserverNotification.Notify(observer, dispatchRecord, _observerLogger);
+        }
     }
 }
