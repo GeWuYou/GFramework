@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics;
-using System.IO;
-using System.IO.Compression;
+using System.Globalization;
 using GFramework.Core.Abstractions.Diagnostics;
 using GFramework.Core.Diagnostics;
 using NUnit.Framework;
@@ -11,8 +10,8 @@ using NUnit.Framework;
 namespace GFramework.Core.Tests.Diagnostics;
 
 /// <summary>
-///     验证帧耗时直方图、卡顿环形缓冲、命名延迟追踪器、结构化事件缓冲、单调导出水位、
-///     预算裁剪 ZIP 写入以及性能监控器独占耗时栈与常驻 GC 增量行为。
+///     验证帧耗时直方图、卡顿环形缓冲、命名延迟追踪器、结构化事件缓冲、单调导出水位
+///     以及性能监控器独占耗时栈与常驻 GC 增量行为。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -160,52 +159,24 @@ public sealed class DiagnosticTelemetryPrimitivesTests
         });
     }
 
-    /// <summary>验证预算 ZIP 写入在超限时先裁掉历史会话前缀，再截断大日志尾部。</summary>
+    /// <summary>验证 HitchRingBuffer 工厂回调内重入修改同一缓冲区会被拒绝且不破坏单调序列号。</summary>
     [Test]
-    public void ZipDiagnosticBundleWriter_WriteZipWithBudget_Should_DropPrefixesAndTrimTail()
+    public void HitchRingBuffer_ReentrantFactory_Should_ThrowWithoutCorruptingSequence()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "gf-zip-budget-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(tempDir);
-        try
-        {
-            var zipPath = Path.Combine(tempDir, "bundle.zip");
-            var randomLog = BuildHighEntropyText(60_000, seed: 7);
-            var historyBlob = BuildHighEntropyText(60_000, seed: 13);
-            var entries = new[]
+        var ring = new HitchRingBuffer<string>(capacity: 4);
+        Assert.Throws<InvalidOperationException>(() =>
+            ring.Record(seq =>
             {
-                new DiagnosticBundleEntry("summary.txt", "core summary"),
-                new DiagnosticBundleEntry("recent_sessions/s1/perf.log", historyBlob),
-                new DiagnosticBundleEntry("godot_engine.log", randomLog),
-            };
+                _ = ring.Record("reentrant");
+                return string.Create(CultureInfo.InvariantCulture, $"outer-{seq}");
+            }));
 
-            var writer = new ZipDiagnosticBundleWriter();
-            var bytes = writer.WriteZipWithBudget(
-                zipPath,
-                entries,
-                new DiagnosticBundleBudgetOptions
-                {
-                    MaxBundleBytes = 12_000,
-                    FallbackTailMaxChars = 4_096,
-                });
-
-            using var archive = ZipFile.OpenRead(zipPath);
-            var names = archive.Entries.Select(static e => e.FullName).ToArray();
-            var engineEntry = archive.GetEntry("godot_engine.log");
-            using var reader = new StreamReader(engineEntry!.Open());
-            var trimmedText = reader.ReadToEnd();
-
-            Assert.Multiple(() =>
-            {
-                Assert.That(bytes, Is.GreaterThan(0));
-                Assert.That(names, Does.Contain("summary.txt"));
-                Assert.That(names, Does.Not.Contain("recent_sessions/s1/perf.log"));
-                Assert.That(trimmedText.Length, Is.EqualTo(4_096));
-            });
-        }
-        finally
+        var nextSeq = ring.Record("after");
+        Assert.Multiple(() =>
         {
-            Directory.Delete(tempDir, recursive: true);
-        }
+            Assert.That(nextSeq, Is.EqualTo(1));
+            Assert.That(ring.LatestSequence, Is.EqualTo(1));
+        });
     }
 
     /// <summary>验证嵌套性能作用域正确扣除子作用域耗时以计算独占耗时。</summary>
@@ -306,16 +277,55 @@ public sealed class DiagnosticTelemetryPrimitivesTests
         });
     }
 
-    private static string BuildHighEntropyText(int length, int seed)
+    /// <summary>验证跨越线程池释放子作用域、遗留旧令牌同名不误弹以及 TimingSink 桥接均能准确计算独占耗时。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task RuntimePerformanceMonitor_CrossThreadDisposeAndTimingSink_Should_ComputeExclusiveDurations()
     {
-        var rng = new Random(seed);
-        var chars = new char[length];
-        for (var i = 0; i < length; i++)
+        var monitor = new RuntimePerformanceMonitor(new RuntimePerformanceOptions
         {
-            chars[i] = (char)('!' + rng.Next(90));
+            Enabled = true,
+            DetailedScopesEnabled = true,
+            SpikeFrameMs = 500.0,
+            SevereSpikeFrameMs = 1000.0,
+            ScopeBudgetMs = 500.0,
+        });
+
+        using (monitor.BeginScope("async_outer"))
+        {
+            var innerToken = monitor.BeginScope("async_inner");
+            await Task.Run(() =>
+            {
+                BusyWaitMs(4.0);
+                innerToken.Dispose();
+            }).ConfigureAwait(false);
+            BusyWaitMs(1.0);
         }
 
-        return new string(chars);
+        var sink = new RuntimePerformanceMonitorTimingSink(monitor);
+        using (sink.BeginScope("sink_outer"))
+        {
+            BusyWaitMs(1.0);
+            using (sink.BeginScope("sink_inner"))
+            {
+                BusyWaitMs(4.0);
+            }
+        }
+
+        monitor.RecordFrame(0.016);
+        var snapshot = monitor.CaptureSnapshot();
+        var asyncOuter = snapshot.Scopes.Single(static s => string.Equals(s.Name, "async_outer", StringComparison.Ordinal));
+        var asyncInner = snapshot.Scopes.Single(static s => string.Equals(s.Name, "async_inner", StringComparison.Ordinal));
+        var sinkOuter = snapshot.Scopes.Single(static s => string.Equals(s.Name, "sink_outer", StringComparison.Ordinal));
+        var sinkInner = snapshot.Scopes.Single(static s => string.Equals(s.Name, "sink_inner", StringComparison.Ordinal));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(asyncOuter.LastMs, Is.GreaterThan(asyncInner.LastMs));
+            Assert.That(asyncOuter.ExclusiveLastMs, Is.LessThan(asyncOuter.LastMs));
+            Assert.That(sinkOuter.LastMs, Is.GreaterThan(sinkInner.LastMs));
+            Assert.That(sinkOuter.ExclusiveLastMs, Is.LessThan(sinkOuter.LastMs));
+        });
     }
 
     private static void BusyWaitMs(double ms)

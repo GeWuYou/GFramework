@@ -26,18 +26,26 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private static readonly double TicksToMs = 1000.0 / Stopwatch.Frequency;
 
     [ThreadStatic]
-    private static ScopeStackFrame[]? _threadScopeStack;
+    private static ThreadScopeStack? _currentThreadScopeStack;
 
-    [ThreadStatic]
-    private static int _threadScopeDepth;
-
-    [ThreadStatic]
-    private static int _threadScopeOverflowDepth;
+    private sealed class ThreadScopeStack
+    {
+#if NET9_0_OR_GREATER
+        public readonly Lock Sync = new();
+#else
+        public readonly object Sync = new();
+#endif
+        public readonly ScopeStackFrame[] Frames = new ScopeStackFrame[MaxScopeStackDepth];
+        public int Depth;
+        public int OverflowDepth;
+        public RuntimePerformanceMonitor? RegisteredMonitor;
+    }
 
     private struct ScopeStackFrame
     {
         public RuntimePerformanceMonitor Monitor;
         public string ScopeName;
+        public long StartTimestamp;
         public long ChildTicks;
     }
 
@@ -73,6 +81,7 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
     private readonly Dictionary<string, int> _scopeIndex = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _gaugeIndex = new(StringComparer.Ordinal);
     private readonly Queue<PerformanceAlert> _alertHistory;
+    private readonly List<ThreadScopeStack> _registeredThreadStacks = [];
 
     private ScopeSlot[] _scopeSlots = new ScopeSlot[InitialSlotCapacity];
     private int _scopeCount;
@@ -230,81 +239,207 @@ public sealed class RuntimePerformanceMonitor : IRuntimePerformanceMonitor
             return default;
         }
 
-        var stack = _threadScopeStack ??= new ScopeStackFrame[MaxScopeStackDepth];
-        var depth = _threadScopeDepth;
-        if (depth < stack.Length)
+        var startTimestamp = Stopwatch.GetTimestamp();
+        PushScopeFrameOnCurrentThread(scopeName, startTimestamp);
+        return new PerformanceScopeToken(this, scopeName, startTimestamp);
+    }
+
+    /// <summary>
+    ///     为外部计时桥接（如 <see cref="RuntimePerformanceMonitorTimingSink" />）压入当前线程作用域帧，使其参与嵌套独占耗时统计。
+    /// </summary>
+    /// <param name="scopeName">作用域名称。</param>
+    /// <param name="startTimestamp">起始高精度计时器刻度。</param>
+    internal void EnterExternalScope(string scopeName, long startTimestamp)
+    {
+        if (!IsDetailedScopeSamplingActive || string.IsNullOrEmpty(scopeName))
         {
-            stack[depth] = new ScopeStackFrame
-            {
-                Monitor = this,
-                ScopeName = scopeName,
-                ChildTicks = 0L,
-            };
-            _threadScopeDepth = depth + 1;
-        }
-        else
-        {
-            _threadScopeOverflowDepth++;
+            return;
         }
 
-        return new PerformanceScopeToken(this, scopeName, Stopwatch.GetTimestamp());
+        PushScopeFrameOnCurrentThread(scopeName, startTimestamp);
+    }
+
+    /// <summary>
+    ///     结束由 <see cref="EnterExternalScope" /> 压入的外部作用域并提交包含/独占耗时；若栈中无匹配帧则按普通 <see cref="RecordScope" /> 记入。
+    /// </summary>
+    /// <param name="scopeName">作用域名称。</param>
+    /// <param name="elapsedTicks">已流逝的高精度计时器刻度。</param>
+    internal void ExitExternalScope(string scopeName, long elapsedTicks)
+    {
+        if (elapsedTicks <= 0 || string.IsNullOrEmpty(scopeName))
+        {
+            return;
+        }
+
+        var exclusive = PopScopeExclusiveTicks(scopeName, startTimestamp: 0L, matchTimestamp: false, elapsedTicks);
+        RecordScopeCore(scopeName, elapsedTicks, exclusive);
     }
 
     /// <inheritdoc />
     public void EndScope(string scopeName, long startTimestamp)
     {
         var elapsed = Stopwatch.GetTimestamp() - startTimestamp;
-        var exclusive = PopScopeExclusiveTicks(scopeName, elapsed);
+        var exclusive = PopScopeExclusiveTicks(scopeName, startTimestamp, matchTimestamp: true, elapsed);
         if (elapsed > 0)
         {
             RecordScopeCore(scopeName, elapsed, exclusive);
         }
     }
 
-    private long PopScopeExclusiveTicks(string scopeName, long elapsed)
+    private void PushScopeFrameOnCurrentThread(string scopeName, long startTimestamp)
     {
-        if (_threadScopeOverflowDepth > 0)
+        var stack = _currentThreadScopeStack;
+        if (stack is null)
         {
-            _threadScopeOverflowDepth--;
-            return elapsed;
+            stack = new ThreadScopeStack();
+            _currentThreadScopeStack = stack;
         }
 
-        var stack = _threadScopeStack;
-        var depth = _threadScopeDepth;
-        if (stack is null || depth <= 0)
+        if (!ReferenceEquals(stack.RegisteredMonitor, this))
         {
-            return elapsed;
+            RegisterThreadStack(stack);
         }
 
-        var matchIndex = -1;
-        for (var i = depth - 1; i >= 0; i--)
+        lock (stack.Sync)
         {
-            if (ReferenceEquals(stack[i].Monitor, this) &&
-                string.Equals(stack[i].ScopeName, scopeName, StringComparison.Ordinal))
+            if (stack.Depth < stack.Frames.Length)
             {
-                matchIndex = i;
-                break;
+                stack.Frames[stack.Depth++] = new ScopeStackFrame
+                {
+                    Monitor = this,
+                    ScopeName = scopeName,
+                    StartTimestamp = startTimestamp,
+                    ChildTicks = 0L,
+                };
+            }
+            else
+            {
+                stack.OverflowDepth++;
+            }
+        }
+    }
+
+    private void RegisterThreadStack(ThreadScopeStack stack)
+    {
+        lock (_sync)
+        {
+            if (!_registeredThreadStacks.Contains(stack))
+            {
+                _registeredThreadStacks.Add(stack);
+            }
+
+            stack.RegisteredMonitor = this;
+        }
+    }
+
+    private long PopScopeExclusiveTicks(string scopeName, long startTimestamp, bool matchTimestamp, long elapsed)
+    {
+        var currentStack = _currentThreadScopeStack;
+        if (currentStack is not null &&
+            TryPopFromStack(currentStack, scopeName, startTimestamp, matchTimestamp, allowOverflowPop: true, elapsed, out var exclusive))
+        {
+            return exclusive;
+        }
+
+        if (!matchTimestamp)
+        {
+            return elapsed;
+        }
+
+        // 跨线程释放（如跨越 await 在另一线程池线程 Dispose）时，在已登记线程栈中定位原帧并安全清理。
+        lock (_sync)
+        {
+            for (var i = 0; i < _registeredThreadStacks.Count; i++)
+            {
+                var candidate = _registeredThreadStacks[i];
+                if (ReferenceEquals(candidate, currentStack))
+                {
+                    continue;
+                }
+
+                if (TryPopFromStack(candidate, scopeName, startTimestamp, matchTimestamp: true, allowOverflowPop: false, elapsed, out var remoteExclusive))
+                {
+                    return remoteExclusive;
+                }
             }
         }
 
-        if (matchIndex < 0)
+        return elapsed;
+    }
+
+    private bool TryPopFromStack(
+        ThreadScopeStack stack,
+        string scopeName,
+        long startTimestamp,
+        bool matchTimestamp,
+        bool allowOverflowPop,
+        long elapsed,
+        out long exclusive)
+    {
+        lock (stack.Sync)
         {
-            return elapsed;
+            if (allowOverflowPop && stack.OverflowDepth > 0)
+            {
+                stack.OverflowDepth--;
+                if (stack.OverflowDepth == 0 && stack.Depth > 0 && elapsed > 0)
+                {
+                    ref var lastTracked = ref stack.Frames[stack.Depth - 1];
+                    if (ReferenceEquals(lastTracked.Monitor, this))
+                    {
+                        lastTracked.ChildTicks += elapsed;
+                    }
+                }
+
+                exclusive = elapsed;
+                return true;
+            }
+
+            var matchIndex = FindMatchingFrameIndex(stack, scopeName, startTimestamp, matchTimestamp);
+            if (matchIndex < 0)
+            {
+                exclusive = elapsed;
+                return false;
+            }
+
+            var childTicks = stack.Frames[matchIndex].ChildTicks;
+            for (var i = matchIndex; i < stack.Depth; i++)
+            {
+                stack.Frames[i] = default;
+            }
+
+            stack.Depth = matchIndex;
+            if (matchIndex > 0 && ReferenceEquals(stack.Frames[matchIndex - 1].Monitor, this) && elapsed > 0)
+            {
+                stack.Frames[matchIndex - 1].ChildTicks += elapsed;
+            }
+
+            exclusive = Math.Max(0L, elapsed - childTicks);
+            return true;
+        }
+    }
+
+    private int FindMatchingFrameIndex(
+        ThreadScopeStack stack,
+        string scopeName,
+        long startTimestamp,
+        bool matchTimestamp)
+    {
+        for (var i = stack.Depth - 1; i >= 0; i--)
+        {
+            ref readonly var frame = ref stack.Frames[i];
+            if (!ReferenceEquals(frame.Monitor, this) ||
+                !string.Equals(frame.ScopeName, scopeName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!matchTimestamp || frame.StartTimestamp == startTimestamp)
+            {
+                return i;
+            }
         }
 
-        var childTicks = stack[matchIndex].ChildTicks;
-        for (var i = matchIndex; i < depth; i++)
-        {
-            stack[i] = default;
-        }
-
-        _threadScopeDepth = matchIndex;
-        if (matchIndex > 0 && ReferenceEquals(stack[matchIndex - 1].Monitor, this) && elapsed > 0)
-        {
-            stack[matchIndex - 1].ChildTicks += elapsed;
-        }
-
-        return Math.Max(0L, elapsed - childTicks);
+        return -1;
     }
 
     /// <summary>

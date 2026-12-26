@@ -34,7 +34,6 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     private readonly bool _skipEngineLogCollection;
     private readonly int _maxExportedRecentSessions;
     private readonly DiagnosticSessionJournal _journal;
-    private readonly ZipDiagnosticBundleWriter _zipWriter = new();
     private bool _disposed;
 
     /// <summary>
@@ -231,10 +230,10 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             var stamp = generatedUtc.ToUniversalTime().ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
             var fileName = string.Create(CultureInfo.InvariantCulture, $"{safePrefix}_{stamp}_e{exportIndex}.zip");
             var zipPath = Path.Combine(targetDir, fileName);
-            var bytes = _zipWriter.WriteZipWithBudget(zipPath, entries, budgetOptions);
+            var bytes = ZipDiagnosticBundleWriter.WriteZipWithBudget(zipPath, entries, budgetOptions);
             return new GodotDiagnosticExportResult(Succeeded: true, zipPath, fileName, bytes, exportIndex);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, ex.Message, 0L, exportIndex);
         }
@@ -328,13 +327,14 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         if (currentLog is not null && !string.IsNullOrEmpty(currentLog.Content))
         {
             entries.Add(new DiagnosticBundleEntry("godot_engine.log", currentLog.Content));
-            deltaSlice = GodotEngineLogCollector.ReadSliceSince(
-                resolvedLogsDir,
-                previousByteOffset,
-                out currentByteLength,
-                Math.Max(1024, maxDeltaLogSliceBytes),
-                sanitize: true);
         }
+
+        deltaSlice = GodotEngineLogCollector.ReadSliceSince(
+            resolvedLogsDir,
+            previousByteOffset,
+            out currentByteLength,
+            Math.Max(1024, maxDeltaLogSliceBytes),
+            sanitize: true);
 
         if (previousLog is not null && !string.IsNullOrEmpty(previousLog.Content))
         {

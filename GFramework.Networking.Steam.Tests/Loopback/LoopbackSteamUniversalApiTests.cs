@@ -15,7 +15,7 @@ namespace GFramework.Networking.Steam.Tests.Loopback;
 ///     在 <see cref="LoopbackSteamPlatform" />、<see cref="NullSteamPlatform" /> 与未初始化 <see cref="SteamworksPlatform" /> 上的行为契约。
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class LoopbackSteamUniversalApiTests
 {
     /// <summary>验证回环平台支持语言、大厅成员判定、App 订阅、商店页 Overlay 与整数/浮点统计写入。</summary>

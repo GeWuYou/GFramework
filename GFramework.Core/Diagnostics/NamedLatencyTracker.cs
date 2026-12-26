@@ -147,6 +147,12 @@ public sealed class NamedLatencyTracker
         }
     }
 
+    /// <summary>
+    ///     结束由 <see cref="BeginOperation(string)" /> 开启的计时作用域，并将自 <paramref name="startTimestamp" />
+    ///     起经过的耗时（毫秒）提交至当前追踪器；耗时非正时忽略。
+    /// </summary>
+    /// <param name="operationName">操作名称标识。</param>
+    /// <param name="startTimestamp">开始计时时采集的 <see cref="Stopwatch.GetTimestamp" /> 刻度。</param>
     internal void EndOperation(string operationName, long startTimestamp)
     {
         var elapsedTicks = Stopwatch.GetTimestamp() - startTimestamp;

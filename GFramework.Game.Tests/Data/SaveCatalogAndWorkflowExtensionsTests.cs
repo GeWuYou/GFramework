@@ -206,7 +206,8 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
         var location = new DataLocation("accessibility");
         var loaded = await repo.LoadAsync<AccessibilitySettings>(location).ConfigureAwait(false);
         loaded.ReducedMotion = true;
-        await repo.SaveAsync(location, loaded).ConfigureAwait(false);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() => repo.SaveAsync(location, loaded))
+            .ConfigureAwait(false);
 
         var stillCorrupt = (await storage.ReadSnapshotAsync("settings.json").ConfigureAwait(false)).ReadText();
         Assert.Multiple(() =>
@@ -216,13 +217,95 @@ public sealed class SaveCatalogAndWorkflowExtensionsTests
             Assert.That(stillCorrupt, Is.EqualTo(corruptPayload));
         });
 
-        repo.ClearReadOnlyLatch();
+        repo.ClearReadOnlyLatch(reloadFromStorage: false);
         await repo.SaveAsync(location, loaded).ConfigureAwait(false);
         var persisted = (await storage.ReadSnapshotAsync("settings.json").ConfigureAwait(false)).ReadText();
         Assert.Multiple(() =>
         {
             Assert.That(repo.IsReadOnlyLatched, Is.False);
             Assert.That(persisted, Does.Contain("accessibility"));
+        });
+    }
+
+    /// <summary>验证新目录实例未显式 LoadCatalogAsync 即保存时保留已有槽位，且拒绝跨槽位共享同一载荷键。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task SaveCatalogStore_Should_AutoLoadExistingCatalogAndRejectSharedPayloadKey()
+    {
+        var storage = new InMemoryStorage();
+        SaveCatalogStore<TestCatalogEntry, TestCheckpoint> CreateStore() => new(
+            storage,
+            "catalog.json",
+            entries => string.Join('\n', entries.Select(static e => $"{e.SlotId}|{e.PayloadKey}|{e.Label}")),
+            raw =>
+            {
+                var list = new List<TestCatalogEntry>();
+                foreach (var line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = line.Split('|');
+                    list.Add(new TestCatalogEntry(parts[0], parts[1], parts[2]));
+                }
+
+                return DocumentParseResult.Valid(list);
+            },
+            static e => e.SlotId,
+            static e => e.PayloadKey,
+            static p => p.Floor.ToString(CultureInfo.InvariantCulture),
+            static raw => int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var floor)
+                ? DocumentParseResult.Valid(new TestCheckpoint(floor))
+                : DocumentParseResult.Corrupt<TestCheckpoint>("bad floor"));
+
+        using (var first = CreateStore())
+        {
+            Assert.That(await first.SaveSlotAsync(new TestCatalogEntry("s1", "slot_1.json", "Slot 1"), new TestCheckpoint(1)).ConfigureAwait(false), Is.True);
+        }
+
+        using var second = CreateStore();
+        Assert.That(await second.SaveSlotAsync(new TestCatalogEntry("s2", "slot_2.json", "Slot 2"), new TestCheckpoint(2)).ConfigureAwait(false), Is.True);
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            second.SaveSlotAsync(new TestCatalogEntry("s3", "slot_1.json", "Alias"), new TestCheckpoint(3)))
+            .ConfigureAwait(false);
+
+        var loadedS1 = await second.LoadSlotAsync("s1").ConfigureAwait(false);
+        var loadedS2 = await second.LoadSlotAsync("s2").ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(loadedS1.Status, Is.EqualTo(SaveCatalogSlotStatus.Valid));
+            Assert.That(loadedS1.Payload, Is.EqualTo(new TestCheckpoint(1)));
+            Assert.That(loadedS2.Status, Is.EqualTo(SaveCatalogSlotStatus.Valid));
+            Assert.That(loadedS2.Payload, Is.EqualTo(new TestCheckpoint(2)));
+        });
+    }
+
+    /// <summary>验证自动存档回调抛异常不会永久阻塞后续会话启动，且重试待清理断点拒绝删除新会话断点。</summary>
+    /// <returns>异步测试任务。</returns>
+    [Test]
+    public async Task GuardedSaveWorkflow_FailedAutoSaveAndStaleCleanupRetry_Should_StaySafe()
+    {
+        var storage = new InMemoryStorage();
+        var profileSlot = new GuardedDocumentSlot<TestProfile>(
+            storage, "profile.json",
+            static p => p.Gold.ToString(CultureInfo.InvariantCulture),
+            static raw => DocumentParseResult.Valid(new TestProfile(int.Parse(raw, CultureInfo.InvariantCulture))));
+        var checkpointSlot = new GuardedDocumentSlot<TestCheckpoint>(
+            storage, "checkpoint.json",
+            static c => c.Floor.ToString(CultureInfo.InvariantCulture),
+            static raw => DocumentParseResult.Valid(new TestCheckpoint(int.Parse(raw, CultureInfo.InvariantCulture))));
+
+        using var workflow = new GuardedSaveWorkflow<TestProfile, TestCheckpoint>(profileSlot, checkpointSlot);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+        _ = await workflow.BeginSessionAsync().ConfigureAwait(false);
+
+        _ = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            workflow.EnqueueAutoSave(new TestCheckpoint(1), static _ => throw new InvalidOperationException("boom")))
+            .ConfigureAwait(false);
+
+        var nextGen = await workflow.BeginSessionAsync().ConfigureAwait(false);
+        await workflow.EnqueueAutoSave(new TestCheckpoint(2)).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(nextGen, Is.GreaterThan(1));
+            Assert.That(workflow.Checkpoint, Is.EqualTo(new TestCheckpoint(2)));
         });
     }
 

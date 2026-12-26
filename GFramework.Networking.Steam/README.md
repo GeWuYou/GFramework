@@ -14,7 +14,7 @@ Steam 传输实现可选的 `IPeerBroadcastReport<TEnvelope>`，提供主机广�
 
 - `Native/`：`SteamworksNativeResolver`，负责跨平台预加载 `steam_api` 原生库、按安全顺序初始化内置解析器，并提供 `VerifyNativeBindingsLoadable()` 供 CI 烟测。
 - `Transport/`：`SteamPeerTransport<TEnvelope>`、`SteamPeerTransportOptions`、`SteamSocketConfigOptions`、`SteamConnectionDiagnostics`、`ISteamSocketsBackend`、`SteamworksSocketsBackend`、`SteamConnectionState` 与 `SteamSocketEvent`。
-- `Lobby/`：`ISteamPlatform`、`SteamworksPlatform`、`NullSteamPlatform`、`SteamPlatformOptions`、`SteamLobbyQueryOptions`、`SteamLobbySnapshot` 与 `SteamEndpointAddress`。
+- `Lobby/`：`ISteamPlatform`（含大厅生命周期、启动加入请求消费、商店/网页 Overlay、语言查询、统计/成就与 Steam Cloud 文件读写）、`SteamworksPlatform`、`NullSteamPlatform`、`SteamPlatformOptions`、`SteamLobbyQueryOptions`、`SteamLobbySnapshot` 与 `SteamEndpointAddress`。
 - `Loopback/`：`LoopbackSteamPlatform`、`LoopbackSteamSocketsBackend` 与 `LoopbackSteamOptions`，支持无 Steam 客户端环境下的单进程与双进程自动化联机验收。
 
 ### 最小接入路径
@@ -42,7 +42,7 @@ The Steam transport implements the optional `IPeerBroadcastReport<TEnvelope>` ca
 
 - `Native/`: `SteamworksNativeResolver`, preloading native `steam_api` binaries across platforms, initializing the built-in resolver in safe static-constructor order, and exposing `VerifyNativeBindingsLoadable()` for CI smoke verification.
 - `Transport/`: `SteamPeerTransport<TEnvelope>`, `SteamPeerTransportOptions`, `SteamSocketConfigOptions`, `SteamConnectionDiagnostics`, `ISteamSocketsBackend`, `SteamworksSocketsBackend`, `SteamConnectionState`, and `SteamSocketEvent`.
-- `Lobby/`: `ISteamPlatform`, `SteamworksPlatform`, `NullSteamPlatform`, `SteamPlatformOptions`, `SteamLobbyQueryOptions`, `SteamLobbySnapshot`, and `SteamEndpointAddress`.
+- `Lobby/`: `ISteamPlatform` (lobby lifecycle, pending launch-join consumption, store/web overlay helpers, game language query, stats/achievements, and Steam Cloud file I/O), `SteamworksPlatform`, `NullSteamPlatform`, `SteamPlatformOptions`, `SteamLobbyQueryOptions`, `SteamLobbySnapshot`, and `SteamEndpointAddress`.
 - `Loopback/`: `LoopbackSteamPlatform`, `LoopbackSteamSocketsBackend`, and `LoopbackSteamOptions` for deterministic single-process and multi-process automated multiplayer verification without a live Steam client.
 
 ### Minimal Adoption Path

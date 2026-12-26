@@ -3,7 +3,7 @@ title: "应用 Godot 设置"
 description: "在 Godot 主线程应用并持久化音频、三态窗口图形、多域 gettext 本地化与输入重绑设置。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap"]
+key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap"]
 difficulty: "intermediate"
 ---
 
@@ -25,6 +25,7 @@ difficulty: "intermediate"
   - 已有独立可变显示配置时，可使用 `GodotGraphicsSettings.ForData(data, options)`，在主窗口生命周期内复用同一个应用器，修改数据后在主线程调用 `Apply()`。
 - **`GodotInputBindingsSettings`**：将 `InputBindingsSettings` 桥接到 `IInputBindingStore`（如 `GodotInputBindingStore`），在 `ApplyAsync` 应用已保存覆盖，并在玩家重绑后通过 `SyncFromStore()` 回写模型。
 - **`GodotLocalizationSettings` 与 `LocalizationMap`**：默认 `LocalizationMap` 同时接受显示名（`简体中文`、`English`）与标准 locale 码（如 `zh_CN`、`zh-CN`、`en`、`en_US`）。
+- **`GodotAccessibilitySettings`**：将 `AccessibilitySettings` 应用到 Godot 运行时，同步更新 `GodotUiMotion.GlobalReducedMotion`，并可通过可选 `onApplied` 回调联动界面缩放、字号、高对比度、闪光减弱与镜头震动强度。
 
 ## 持久化与同步输入重绑设置 {#input-rebind-persistence}
 
@@ -196,6 +197,7 @@ static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem 
 | `GodotSettingsRuntime` | `GFramework.Godot.Setting` | Godot 主线程 | 协调单次初始化、合并写入、可重试刷新与按序停止释放。 |
 | `GodotAudioSettings` | `GFramework.Godot.Setting` | Godot 主线程 | 将 `AudioSettings` 应用到 `AudioServer` 总线，支持基准分贝偏移与失焦静音。 |
 | `GodotGraphicsSettings` | `GFramework.Godot.Setting` | Godot 主线程 | 应用三态 `WindowDisplayMode`、几何恢复、可用区夹取、`VSync`、`MaxFps` 与 UI 缩放。 |
+| `GodotAccessibilitySettings` | `GFramework.Godot.Setting` | Godot 主线程 | 应用无障碍偏好（同步 `GodotUiMotion.GlobalReducedMotion` 并驱动自定义应用回调）。 |
 | `GodotLocalizationService` | `GFramework.Godot.Localization` | Godot 主线程 | 同步 `TranslationServer`、`.NET` `CultureInfo`、`LocaleChanged` 与 `LocalizedMessage`。 |
 | `GodotAudioService` | `GFramework.Godot.Audio` | Godot 主线程 | 分组 SFX 声道池、等功率双声道 BGM 交叉淡入与环境音播放。 |
 

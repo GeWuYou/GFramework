@@ -32,9 +32,10 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
 #endif
     private long _checkpointGeneration;
     private Task _pendingAutoSave = Task.CompletedTask;
-    private bool _isAutoSaveDraining;
+    private TaskCompletionSource? _activeBatchTcs;
+    private long _activeBatchId;
     private (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted)? _queuedAutoSave;
-    private bool _hasPendingCheckpointCleanup;
+    private (long Generation, string? ExpectedFingerprint)? _pendingCheckpointCleanup;
     private bool _disposed;
 
     /// <summary>
@@ -78,9 +79,9 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     /// <summary>
-    ///     获取上一轮双阶段结算是否因主档案已提交但断点清理失败而仍存在待重试的断点清理。
+    ///     获取上一轮双阶段结算是否因主档案已提交但断点清理未完成而仍存在待重试的断点清理。
     /// </summary>
-    public bool HasPendingCheckpointCleanup => _hasPendingCheckpointCleanup;
+    public bool HasPendingCheckpointCleanup => _pendingCheckpointCleanup.HasValue;
 
     /// <summary>
     ///     获取当前是否存在有效的局内断点文档。
@@ -120,7 +121,6 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         }
 
         await inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
-        _hasPendingCheckpointCleanup = false;
         return generation;
     }
 
@@ -137,20 +137,27 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(checkpoint);
 
+        TaskCompletionSource tcs;
+        long batchId;
+        long generation;
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var generation = Volatile.Read(ref _checkpointGeneration);
-            if (_isAutoSaveDraining)
+            generation = Volatile.Read(ref _checkpointGeneration);
+            if (_activeBatchTcs is not null)
             {
                 _queuedAutoSave = (generation, checkpoint, onCompleted);
                 return _pendingAutoSave;
             }
 
-            _isAutoSaveDraining = true;
-            _pendingAutoSave = DrainAutoSaveAsync(generation, checkpoint, onCompleted);
-            return _pendingAutoSave;
+            tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            batchId = ++_activeBatchId;
+            _activeBatchTcs = tcs;
+            _pendingAutoSave = tcs.Task;
         }
+
+        _ = DrainAutoSaveAsync(batchId, tcs, generation, checkpoint, onCompleted);
+        return tcs.Task;
     }
 
     /// <summary>
@@ -218,9 +225,10 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         ArgumentNullException.ThrowIfNull(profile);
 
         Task inFlight;
+        long settlementGeneration;
         lock (_autoSaveSync)
         {
-            Interlocked.Increment(ref _checkpointGeneration);
+            settlementGeneration = Interlocked.Increment(ref _checkpointGeneration);
             _queuedAutoSave = null;
             inFlight = _pendingAutoSave;
         }
@@ -236,13 +244,55 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
 
         if (!clearCheckpoint)
         {
-            _hasPendingCheckpointCleanup = false;
+            _pendingCheckpointCleanup = null;
             return new GuardedSettlementResult(profileResult);
         }
 
+        if (Volatile.Read(ref _checkpointGeneration) != settlementGeneration)
+        {
+            return new GuardedSettlementResult(profileResult, new DocumentDeleteResult(Succeeded: false) { Conflict = true });
+        }
+
+        _pendingCheckpointCleanup = (settlementGeneration, _checkpointSlot.Observed?.Fingerprint);
         var deleteResult = await ClearCheckpointCoreAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
-        _hasPendingCheckpointCleanup = !deleteResult.Succeeded;
+        if (deleteResult.Succeeded)
+        {
+            _pendingCheckpointCleanup = null;
+        }
+
         return new GuardedSettlementResult(profileResult, deleteResult);
+    }
+
+    /// <summary>
+    ///     仅当待清理结算记录绑定的断点指纹仍与当前观察断点一致时，安全重试该次结算遗留的断点清理；
+    ///     若新会话已写入新断点，则返回冲突而不删除未结算的新进度。
+    /// </summary>
+    /// <param name="confirmRecovery">已明确确认清理损坏或不兼容断点时传 <see langword="true" />。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>重试删除结果。</returns>
+    public async Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(
+        bool confirmRecovery = false,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_pendingCheckpointCleanup is not { } pending)
+        {
+            return new DocumentDeleteResult(Succeeded: true);
+        }
+
+        var currentFingerprint = _checkpointSlot.Observed?.Fingerprint;
+        if (!string.Equals(currentFingerprint, pending.ExpectedFingerprint, StringComparison.Ordinal))
+        {
+            return new DocumentDeleteResult(Succeeded: false) { Conflict = true };
+        }
+
+        var result = await ClearCheckpointCoreAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            _pendingCheckpointCleanup = null;
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -268,7 +318,7 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
         var result = await ClearCheckpointCoreAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
         if (result.Succeeded)
         {
-            _hasPendingCheckpointCleanup = false;
+            _pendingCheckpointCleanup = null;
         }
 
         return result;
@@ -285,39 +335,28 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     }
 
     private async Task DrainAutoSaveAsync(
+        long batchId,
+        TaskCompletionSource batchTcs,
         long initialGeneration,
         TCheckpoint initialCheckpoint,
         Action<DocumentSaveResult>? initialCompleted)
     {
         var current = (Generation: initialGeneration, Checkpoint: initialCheckpoint, OnCompleted: initialCompleted);
+        Exception? batchException = null;
         try
         {
             while (true)
             {
-                if (!_disposed && Volatile.Read(ref _checkpointGeneration) == current.Generation)
+                if (!await ExecuteAutoSaveItemAsync(current).ConfigureAwait(false))
                 {
-                    DocumentSaveResult? result = null;
-                    try
-                    {
-                        result = await _checkpointSlot.SaveAsync(current.Checkpoint).ConfigureAwait(false);
-                    }
-                    catch (ObjectDisposedException) when (_disposed)
-                    {
-                        break;
-                    }
-
-                    if (!_disposed && result is not null)
-                    {
-                        current.OnCompleted?.Invoke(result);
-                    }
+                    break;
                 }
 
                 lock (_autoSaveSync)
                 {
                     if (_disposed || _queuedAutoSave is not { } next)
                     {
-                        _queuedAutoSave = null;
-                        _isAutoSaveDraining = false;
+                        ReleaseActiveBatchLocked(batchId);
                         return;
                     }
 
@@ -326,14 +365,64 @@ public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>(
                 }
             }
         }
+        catch (Exception ex)
+        {
+            batchException = ex;
+        }
         finally
         {
             lock (_autoSaveSync)
             {
-                _isAutoSaveDraining = false;
-                _queuedAutoSave = null;
+                ReleaseActiveBatchLocked(batchId);
+            }
+
+            if (batchException is not null)
+            {
+                batchTcs.TrySetException(batchException);
+            }
+            else
+            {
+                batchTcs.TrySetResult();
             }
         }
+    }
+
+    private async Task<bool> ExecuteAutoSaveItemAsync(
+        (long Generation, TCheckpoint Checkpoint, Action<DocumentSaveResult>? OnCompleted) item)
+    {
+        if (_disposed || Volatile.Read(ref _checkpointGeneration) != item.Generation)
+        {
+            return !_disposed;
+        }
+
+        DocumentSaveResult? result;
+        try
+        {
+            result = await _checkpointSlot.SaveAsync(item.Checkpoint).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException) when (_disposed)
+        {
+            return false;
+        }
+
+        if (!_disposed && result is not null)
+        {
+            item.OnCompleted?.Invoke(result);
+        }
+
+        return !_disposed;
+    }
+
+    private void ReleaseActiveBatchLocked(long batchId)
+    {
+        if (_activeBatchId != batchId)
+        {
+            return;
+        }
+
+        _activeBatchTcs = null;
+        _queuedAutoSave = null;
+        _pendingAutoSave = Task.CompletedTask;
     }
 
     /// <inheritdoc />

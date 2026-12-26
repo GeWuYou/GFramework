@@ -24,6 +24,7 @@ public sealed class HitchRingBuffer<TSample>
     private int _head;
     private int _count;
     private long _nextSequence;
+    private bool _inFactory;
 
     /// <summary>
     ///     使用指定容量初始化有界卡顿样本环形缓冲区。
@@ -69,6 +70,7 @@ public sealed class HitchRingBuffer<TSample>
     {
         lock (_sync)
         {
+            EnsureNotInFactoryLocked();
             var seq = ++_nextSequence;
             WriteLocked(seq, sample);
             return seq;
@@ -78,19 +80,29 @@ public sealed class HitchRingBuffer<TSample>
     /// <summary>
     ///     先分配单调递增序列号，再通过工厂委托构造携带该序列号的样本并写入缓冲区。
     /// </summary>
-    /// <param name="sampleFactory">接收已分配序列号并返回样本的委托。</param>
+    /// <param name="sampleFactory">接收已分配序列号并返回样本的委托（禁止在回调内重入修改同一缓冲区）。</param>
     /// <returns>写入后的样本实例。</returns>
     /// <exception cref="ArgumentNullException"><paramref name="sampleFactory" /> 为 <see langword="null" /> 时抛出。</exception>
+    /// <exception cref="InvalidOperationException">在工厂回调执行期间重入修改同一缓冲区时抛出。</exception>
     public TSample Record(Func<long, TSample> sampleFactory)
     {
         ArgumentNullException.ThrowIfNull(sampleFactory);
         lock (_sync)
         {
-            var seq = _nextSequence + 1;
-            var sample = sampleFactory(seq);
-            _nextSequence = seq;
-            WriteLocked(seq, sample);
-            return sample;
+            EnsureNotInFactoryLocked();
+            _inFactory = true;
+            try
+            {
+                var seq = _nextSequence + 1;
+                var sample = sampleFactory(seq);
+                _nextSequence = seq;
+                WriteLocked(seq, sample);
+                return sample;
+            }
+            finally
+            {
+                _inFactory = false;
+            }
         }
     }
 
@@ -170,6 +182,7 @@ public sealed class HitchRingBuffer<TSample>
     {
         lock (_sync)
         {
+            EnsureNotInFactoryLocked();
             Array.Clear(_ring);
             _head = 0;
             _count = 0;
@@ -177,6 +190,14 @@ public sealed class HitchRingBuffer<TSample>
             {
                 _nextSequence = 0;
             }
+        }
+    }
+
+    private void EnsureNotInFactoryLocked()
+    {
+        if (_inFactory)
+        {
+            throw new InvalidOperationException("Re-entrant modification of HitchRingBuffer inside sampleFactory is not supported.");
         }
     }
 

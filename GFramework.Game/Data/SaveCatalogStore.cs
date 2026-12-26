@@ -3,6 +3,7 @@
 
 using GFramework.Core.Abstractions.Storage;
 using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Abstractions.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace GFramework.Game.Data;
@@ -30,6 +31,7 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     private readonly ILogger? _logger;
     private readonly GuardedDocumentSlot<List<TEntry>> _catalogSlot;
     private List<TEntry> _entries = [];
+    private bool _catalogLoaded;
     private bool _disposed;
 
     /// <summary>
@@ -96,6 +98,7 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         _entries = loaded.Status == DocumentLoadStatus.Valid && loaded.Value is not null
             ? [.. loaded.Value]
             : [];
+        _catalogLoaded = true;
         return loaded.Status;
     }
 
@@ -121,16 +124,19 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
     }
 
     /// <summary>
-    ///     写入或覆盖指定槽位：先原子持久化独立载荷文档，成功后再更新并持久化目录索引；
-    ///     若目录落盘失败则回滚内存目录列表以保持一致性。
+    ///     写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属，
+    ///     先原子持久化独立载荷文档，再更新并持久化目录索引；若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。
     /// </summary>
     /// <param name="entry">待登记或更新的目录条目。</param>
     /// <param name="payload">对应的槽位完整载荷。</param>
+    /// <param name="confirmRecovery">仅当调用方已明确确认覆盖损坏或不兼容的目录/载荷文档时传 <see langword="true" />。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>载荷与目录均持久化成功返回 <see langword="true" />。</returns>
+    /// <exception cref="InvalidOperationException">目标载荷键已被另一不同槽位占用时抛出。</exception>
     public async Task<bool> SaveSlotAsync(
         TEntry entry,
         TPayload payload,
+        bool confirmRecovery = false,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -144,10 +150,22 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
             throw new ArgumentException("Catalog entry must provide non-empty slot id and payload key.", nameof(entry));
         }
 
+        await EnsureCatalogLoadedAsync(cancellationToken).ConfigureAwait(false);
+        ValidatePayloadKeyOwnership(slotId, payloadKey);
+        if (!CanWriteCatalog(confirmRecovery))
+        {
+            return false;
+        }
+
+        var existingIndex = FindEntryIndex(slotId);
+        var previousEntry = existingIndex >= 0 ? _entries[existingIndex] : null;
+        var (hadPreviousPayload, previousPayload) = await TryCapturePayloadSnapshotAsync(payloadKey, cancellationToken)
+            .ConfigureAwait(false);
+
         using (var payloadSlot = CreatePayloadSlot(payloadKey))
         {
             _ = await payloadSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
-            var savedPayload = await payloadSlot.SaveAsync(payload, confirmRecovery: true, cancellationToken)
+            var savedPayload = await payloadSlot.SaveAsync(payload, confirmRecovery, cancellationToken)
                 .ConfigureAwait(false);
             if (savedPayload.Status != DocumentSaveStatus.Saved)
             {
@@ -155,33 +173,15 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
             }
         }
 
-        var existingIndex = FindEntryIndex(slotId);
-        var previousEntry = existingIndex >= 0 ? _entries[existingIndex] : null;
-        if (existingIndex >= 0)
-        {
-            _entries[existingIndex] = entry;
-        }
-        else
-        {
-            _entries.Add(entry);
-        }
-
-        if (await PersistCatalogAsync(cancellationToken).ConfigureAwait(false))
-        {
-            return true;
-        }
-
-        // 目录写盘失败时回滚内存目录项。
-        if (existingIndex >= 0 && previousEntry is not null)
-        {
-            _entries[existingIndex] = previousEntry;
-        }
-        else if (existingIndex < 0 && _entries.Count > 0)
-        {
-            _entries.RemoveAt(_entries.Count - 1);
-        }
-
-        return false;
+        return await CommitEntryUpdateAsync(
+            entry,
+            existingIndex,
+            previousEntry,
+            payloadKey,
+            hadPreviousPayload,
+            previousPayload,
+            confirmRecovery,
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。</summary>
@@ -193,6 +193,7 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        await EnsureCatalogLoadedAsync(cancellationToken).ConfigureAwait(false);
         var entry = FindEntry(slotId);
         if (entry is null)
         {
@@ -221,6 +222,7 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        await EnsureCatalogLoadedAsync(cancellationToken).ConfigureAwait(false);
         var map = new Dictionary<string, SaveCatalogSlotStatus>(_entries.Count, StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < _entries.Count; i++)
         {
@@ -234,23 +236,39 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
 
     /// <summary>
     ///     安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件；
-    ///     若目录更新失败则还原内存条目并保留底层载荷文件。
+    ///     若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。
     /// </summary>
     /// <param name="slotId">槽位唯一标识。</param>
+    /// <param name="confirmRecovery">仅当调用方已明确确认删除损坏或不兼容文档时传 <see langword="true" />。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>成功移除并持久化目录返回 <see langword="true" />。</returns>
-    public async Task<bool> DeleteSlotAsync(string slotId, CancellationToken cancellationToken = default)
+    public async Task<bool> DeleteSlotAsync(
+        string slotId,
+        bool confirmRecovery = false,
+        CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        await EnsureCatalogLoadedAsync(cancellationToken).ConfigureAwait(false);
         var index = FindEntryIndex(slotId);
-        if (index < 0)
+        if (index < 0 || !CanWriteCatalog(confirmRecovery))
         {
             return false;
         }
 
         var removed = _entries[index];
         _entries.RemoveAt(index);
-        if (!await PersistCatalogAsync(cancellationToken).ConfigureAwait(false))
+        bool persisted;
+        try
+        {
+            persisted = await PersistCatalogAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            _entries.Insert(index, removed);
+            throw;
+        }
+
+        if (!persisted)
         {
             _entries.Insert(index, removed);
             return false;
@@ -279,6 +297,171 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         _catalogSlot.Dispose();
     }
 
+    private async Task<bool> CommitEntryUpdateAsync(
+        TEntry entry,
+        int existingIndex,
+        TEntry? previousEntry,
+        string payloadKey,
+        bool hadPreviousPayload,
+        StorageSnapshot? previousPayload,
+        bool confirmRecovery,
+        CancellationToken cancellationToken)
+    {
+        if (existingIndex >= 0)
+        {
+            _entries[existingIndex] = entry;
+        }
+        else
+        {
+            _entries.Add(entry);
+        }
+
+        bool persisted;
+        try
+        {
+            persisted = await PersistCatalogAsync(confirmRecovery, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            RestoreInMemoryEntry(existingIndex, previousEntry);
+            await TryRollbackPayloadAsync(payloadKey, hadPreviousPayload, previousPayload).ConfigureAwait(false);
+            throw;
+        }
+
+        if (!persisted)
+        {
+            RestoreInMemoryEntry(existingIndex, previousEntry);
+            await TryRollbackPayloadAsync(payloadKey, hadPreviousPayload, previousPayload).ConfigureAwait(false);
+            return false;
+        }
+
+        await TryDeleteSupersededPayloadAsync(previousEntry, payloadKey, cancellationToken)
+            .ConfigureAwait(false);
+        return true;
+    }
+
+    private void RestoreInMemoryEntry(int existingIndex, TEntry? previousEntry)
+    {
+        if (existingIndex >= 0 && previousEntry is not null)
+        {
+            _entries[existingIndex] = previousEntry;
+        }
+        else if (existingIndex < 0 && _entries.Count > 0)
+        {
+            _entries.RemoveAt(_entries.Count - 1);
+        }
+    }
+
+    private async Task EnsureCatalogLoadedAsync(CancellationToken cancellationToken)
+    {
+        if (!_catalogLoaded)
+        {
+            _ = await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private bool CanWriteCatalog(bool confirmRecovery)
+    {
+        if (_catalogSlot.Observed is null || _catalogSlot.Status == DocumentLoadStatus.ReadFailed)
+        {
+            return false;
+        }
+
+        return _catalogSlot.Observed.CanWriteWithoutConfirmation ||
+               (confirmRecovery && _catalogSlot.Observed.RequiresRecoveryConfirmation);
+    }
+
+    private void ValidatePayloadKeyOwnership(string slotId, string payloadKey)
+    {
+        var normalizedTarget = NormalizeStorageKey(payloadKey);
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var existingSlotId = _getSlotId(_entries[i]);
+            if (string.Equals(existingSlotId, slotId, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(NormalizeStorageKey(_getPayloadKey(_entries[i])), normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    $"Payload key '{payloadKey}' is already owned by slot '{existingSlotId}'.");
+            }
+        }
+    }
+
+    private async Task<(bool Existed, StorageSnapshot? Snapshot)> TryCapturePayloadSnapshotAsync(
+        string payloadKey,
+        CancellationToken cancellationToken)
+    {
+        if (_storage is not IStorageBackup backup)
+        {
+            return (false, null);
+        }
+
+        if (!await _storage.ExistsAsync(payloadKey).ConfigureAwait(false))
+        {
+            return (false, null);
+        }
+
+        var snapshot = await backup.ReadSnapshotAsync(payloadKey, cancellationToken).ConfigureAwait(false);
+        return (true, snapshot);
+    }
+
+    private async Task TryRollbackPayloadAsync(
+        string payloadKey,
+        bool hadPreviousPayload,
+        StorageSnapshot? previousPayload)
+    {
+        try
+        {
+            if (hadPreviousPayload && previousPayload is not null && _storage is IStorageBackup backup)
+            {
+                await backup.WriteSnapshotAsync(payloadKey, previousPayload, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+            else if (!hadPreviousPayload)
+            {
+                await _storage.DeleteAsync(payloadKey).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex, "Best-effort rollback of payload '{PayloadKey}' failed.", payloadKey);
+        }
+    }
+
+    private async Task TryDeleteSupersededPayloadAsync(
+        TEntry? previousEntry,
+        string newPayloadKey,
+        CancellationToken cancellationToken)
+    {
+        if (previousEntry is null)
+        {
+            return;
+        }
+
+        var oldPayloadKey = _getPayloadKey(previousEntry);
+        if (string.IsNullOrWhiteSpace(oldPayloadKey) ||
+            string.Equals(NormalizeStorageKey(oldPayloadKey), NormalizeStorageKey(newPayloadKey), StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            using var oldSlot = CreatePayloadSlot(oldPayloadKey);
+            _ = await oldSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
+            _ = await oldSlot.DeleteObservedAsync(confirmRecovery: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger?.LogWarning(ex, "Best-effort cleanup of superseded payload '{PayloadKey}' failed.", oldPayloadKey);
+        }
+    }
+
+    private static string NormalizeStorageKey(string key) => key.Trim().Replace('\\', '/');
+
     private int FindEntryIndex(string slotId)
     {
         for (var i = 0; i < _entries.Count; i++)
@@ -292,14 +475,9 @@ public sealed class SaveCatalogStore<TEntry, TPayload> : IDisposable
         return -1;
     }
 
-    private async Task<bool> PersistCatalogAsync(CancellationToken cancellationToken)
+    private async Task<bool> PersistCatalogAsync(bool confirmRecovery, CancellationToken cancellationToken)
     {
-        if (_catalogSlot.Observed is null)
-        {
-            _ = await _catalogSlot.LoadAsync(cancellationToken).ConfigureAwait(false);
-        }
-
-        var saved = await _catalogSlot.SaveAsync([.. _entries], confirmRecovery: true, cancellationToken)
+        var saved = await _catalogSlot.SaveAsync([.. _entries], confirmRecovery, cancellationToken)
             .ConfigureAwait(false);
         return saved.Status == DocumentSaveStatus.Saved;
     }

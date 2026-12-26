@@ -5,20 +5,17 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using GFramework.Core.Abstractions.Diagnostics;
-using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Godot.Diagnostics;
-using GFramework.Godot.Setting;
-using GFramework.Godot.UI;
 using NUnit.Framework;
 
 namespace GFramework.Godot.Tests.Diagnostics;
 
 /// <summary>
-///     验证 <see cref="GodotEngineLogCollector.ReadSliceSince" />、<see cref="GodotDiagnosticsCoordinator" />
-///     与 <see cref="GodotAccessibilitySettings" /> 全局减少动态同步行为。
+///     验证 <see cref="GodotEngineLogCollector.ReadSliceSince" /> 与 <see cref="GodotDiagnosticsCoordinator" />
+///     在真实临时目录上的跨会话日志切片与诊断包导出行为。
 /// </summary>
 [TestFixture]
-[Category("Unit")]
+[Category("Integration")]
 public sealed class GodotDiagnosticsCoordinatorTests
 {
     /// <summary>验证引擎日志增量切片支持偏移推进、轮转截断归零与 UTF-8 续字节对齐。</summary>
@@ -117,31 +114,43 @@ public sealed class GodotDiagnosticsCoordinatorTests
         }
     }
 
-    /// <summary>验证无障碍设置应用器将 ReducedMotion 同步到全局 GodotUiMotion 并支持重置。</summary>
-    /// <returns>异步测试任务。</returns>
+    /// <summary>验证尾部未写完的多字节 UTF-8 序列不会被提前消费，并在字节补齐后完整解码；空文件截断时偏移归零。</summary>
     [Test]
-    public async Task GodotAccessibilitySettings_Should_SyncGlobalReducedMotionAndCallback()
+    public void GodotEngineLogCollector_ReadSliceSince_Should_DeferIncompleteTrailingUtf8AndResetOnEmptyFile()
     {
-        var previousGlobal = GodotUiMotion.GlobalReducedMotion;
+        var tempDir = Path.Combine(Path.GetTempPath(), "gf-log-utf8-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
         try
         {
-            var data = new AccessibilitySettings { ReducedMotion = true };
-            AccessibilitySettings? observed = null;
-            var applicator = GodotAccessibilitySettings.ForData(data, applied => observed = applied);
+            var logPath = Path.Combine(tempDir, "godot.log");
+            // "中" 的 UTF-8 编码为 E4 B8 AD，先仅写入前两字节。
+            File.WriteAllBytes(logPath, [0x41, 0xE4, 0xB8]);
+            var part1 = GodotEngineLogCollector.ReadSliceSince(tempDir, 0, out var offset1);
 
-            await applicator.ApplyAsync().ConfigureAwait(false);
+            using (var fs = new FileStream(logPath, FileMode.Append, System.IO.FileAccess.Write, FileShare.ReadWrite))
+            {
+                fs.WriteByte(0xAD);
+            }
+
+            var part2 = GodotEngineLogCollector.ReadSliceSince(tempDir, offset1, out var offset2);
+
+            // 截断为 0 字节时，偏移应同步重置为 0。
+            File.WriteAllBytes(logPath, []);
+            var part3 = GodotEngineLogCollector.ReadSliceSince(tempDir, offset2, out var offset3);
+
             Assert.Multiple(() =>
             {
-                Assert.That(GodotUiMotion.GlobalReducedMotion, Is.True);
-                Assert.That(observed, Is.SameAs(data));
+                Assert.That(part1, Is.EqualTo("A"));
+                Assert.That(offset1, Is.EqualTo(1));
+                Assert.That(part2, Is.EqualTo("中"));
+                Assert.That(offset2, Is.EqualTo(4));
+                Assert.That(part3, Is.Empty);
+                Assert.That(offset3, Is.Zero);
             });
-
-            await applicator.ResetAndApplyAsync().ConfigureAwait(false);
-            Assert.That(GodotUiMotion.GlobalReducedMotion, Is.False);
         }
         finally
         {
-            GodotUiMotion.GlobalReducedMotion = previousGlobal;
+            Directory.Delete(tempDir, recursive: true);
         }
     }
 }

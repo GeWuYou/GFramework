@@ -118,7 +118,8 @@ public static class GodotEngineLogCollector
 
         try
         {
-            var raw = ReadRawSliceFromFile(logPath, previousByteOffset, maxSliceBytes, out currentByteLength);
+            var raw = ReadRawSliceFromFile(logPath, previousByteOffset, maxSliceBytes, out var consumedByteOffset);
+            currentByteLength = consumedByteOffset;
             if (raw.Length == 0)
             {
                 return string.Empty;
@@ -136,20 +137,21 @@ public static class GodotEngineLogCollector
         string logPath,
         long previousByteOffset,
         int maxSliceBytes,
-        out long currentByteLength)
+        out long consumedByteOffset)
     {
         using var fs = new FileStream(logPath, FileMode.Open, System.IO.FileAccess.Read, FileShare.ReadWrite);
-        currentByteLength = fs.Length;
-        var start = previousByteOffset >= 0 && previousByteOffset <= currentByteLength ? previousByteOffset : 0L;
-        var unread = currentByteLength - start;
+        var fileLength = fs.Length;
+        var start = previousByteOffset >= 0 && previousByteOffset <= fileLength ? previousByteOffset : 0L;
+        var unread = fileLength - start;
         if (unread <= 0)
         {
+            consumedByteOffset = fileLength;
             return string.Empty;
         }
 
         if (unread > maxSliceBytes)
         {
-            start = currentByteLength - maxSliceBytes;
+            start = fileLength - maxSliceBytes;
             unread = maxSliceBytes;
         }
 
@@ -169,6 +171,7 @@ public static class GodotEngineLogCollector
 
         if (totalRead <= 0)
         {
+            consumedByteOffset = start;
             return string.Empty;
         }
 
@@ -182,9 +185,44 @@ public static class GodotEngineLogCollector
             }
         }
 
-        return offset >= totalRead
+        // 并发追加写入时，若末尾恰好落入未写完的多字节 UTF-8 字符中间，保留这些尾部字节留待下次完整读取。
+        var incompleteTailBytes = CountTrailingIncompleteUtf8Bytes(buffer, offset, totalRead);
+        var end = totalRead - incompleteTailBytes;
+        consumedByteOffset = start + end;
+        return offset >= end
             ? string.Empty
-            : System.Text.Encoding.UTF8.GetString(buffer, offset, totalRead - offset);
+            : System.Text.Encoding.UTF8.GetString(buffer, offset, end - offset);
+    }
+
+    private static int CountTrailingIncompleteUtf8Bytes(byte[] buffer, int offset, int length)
+    {
+        var available = length - offset;
+        if (available <= 0)
+        {
+            return 0;
+        }
+
+        var scanLimit = Math.Min(available, 4);
+        var tailIndex = length - 1;
+        var continuations = 0;
+        while (continuations < scanLimit - 1 && (buffer[tailIndex] & 0xC0) == 0x80)
+        {
+            continuations++;
+            tailIndex--;
+        }
+
+        var lead = buffer[tailIndex];
+        var expectedBytes = lead switch
+        {
+            < 0x80 => 1,
+            >= 0xC2 and <= 0xDF => 2,
+            >= 0xE0 and <= 0xEF => 3,
+            >= 0xF0 and <= 0xF4 => 4,
+            _ => 1,
+        };
+
+        var presentBytes = continuations + 1;
+        return presentBytes < expectedBytes ? presentBytes : 0;
     }
 
     /// <summary>

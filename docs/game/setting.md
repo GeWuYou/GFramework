@@ -3,7 +3,7 @@ title: "Player settings"
 description: "Load, migrate, apply, and coalesce writes for audio, graphics, localization, and input binding preferences."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["SettingsModel<TRepository>", "SettingsSystem", "DefaultSettingsLocationProvider", "UnifiedSettingsDataRepository", "AudioSettings", "GraphicsSettings", "LocalizationSettings", "InputBindingsSettings"]
+key_apis: ["SettingsModel<TRepository>", "SettingsSystem", "SettingsDraftController<TDraft>", "DefaultSettingsLocationProvider", "UnifiedSettingsDataRepository", "AudioSettings", "GraphicsSettings", "LocalizationSettings", "InputBindingsSettings", "AccessibilitySettings"]
 difficulty: "beginner"
 ---
 
@@ -21,6 +21,7 @@ GFramework separates **settings state & persistence** (`SettingsModel<TRepositor
 | `GraphicsSettings` | `graphics` | Resolution, window/fullscreen mode, VSync, quality options |
 | `LocalizationSettings` | `localization` | Selected culture / language code |
 | `InputBindingsSettings` | `input_bindings` | Player-customized action overrides paired with [Input bindings](./input.md) |
+| `AccessibilitySettings` | `accessibility` | `ReducedMotion`, `ReducedFlash`, `ScreenShakeScale`, `UiScale`, `HighContrast`, `TextScaleIndex`, `ShowDamageNumbers`, and `EnableTypewriterText` |
 
 `DefaultSettingsLocationProvider` strips a trailing `Settings` suffix and converts the type name to `snake_case` automatically, while letting you override individual keys via `.Register<T>("custom_key")`.
 
@@ -77,6 +78,8 @@ Whenever applicators touch engine objects (such as Godot audio buses or `Display
 
 - To support detached snapshot capture during `SaveAllAsync` / `RequestSaveAsync`, custom `ISettingsData` types must implement either `ICloneable` or have a public parameterless constructor plus `ILoadableFrom<T>.LoadFrom(...)`.
 - `SettingsSystem.ApplyAllAsync` runs every registered applicator and aggregates any failures into an `AggregateException` so one failing section does not block independent sections from applying.
+- For settings menus that support live preview, cancel/revert, and explicit commit, use `SettingsDraftController<TDraft>` (`BeginEdit`, `Update`, `PreviewAsync`, `CommitAsync`, `CancelAsync`, `IsDirty`) to isolate unconfirmed edits from committed settings.
+- When `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` is configured, `UnifiedSettingsDataRepository` latches read-only (`IsReadOnlyLatched`) upon encountering a corrupt file or section and throws `InvalidOperationException` on writes until `ClearReadOnlyLatch(...)` is called after explicit recovery confirmation.
 
 ## Key APIs and contracts
 
@@ -84,6 +87,7 @@ Whenever applicators touch engine objects (such as Godot audio buses or `Display
 | --- | --- | --- | --- |
 | `SettingsModel<TRepository>` | `GFramework.Game.Setting` | Owns `ISettingsData` instances, migrations, applicators, and coalesced save cycles | Inject host `IGameDispatcher` for thread-safe snapshot capture |
 | `SettingsSystem` | `GFramework.Game.Setting` | Coordinates `ApplyAllAsync`, `ApplyAsync<T>`, `SaveAllAsync`, `RequestSaveAsync`, `FlushAsync`, `ResetAllAsync` | Dispatches applicators onto `IGameDispatcher` |
+| `SettingsDraftController<TDraft>` | `GFramework.Game.Setting` | Manages settings drafts, live previews, dirty tracking, and cancel/revert flows | Host UI thread; supports custom comparer and cloner delegates |
 | `DefaultSettingsLocationProvider` | `GFramework.Game.Data` | Maps `ISettingsData` types to `snake_case` keys with optional `.Register<T>(key)` overrides | Thread-safe cached lookups |
 | `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | Reads and writes multiple settings sections inside one file | Requires `IStorage` backed by `IRuntimeTypeSerializer` |
 
