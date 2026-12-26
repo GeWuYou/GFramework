@@ -388,6 +388,8 @@ class Wave2DGameToolsTests(unittest.TestCase):
             cs.write_text(
                 'var quote = \'"\';\n'
                 '// label.Text = "Commented Out";\n'
+                'const string rawExample = """new Label { Text = "Play Game" }""";\n'
+                'const string strExample = "label.Text = \\"Sample\\";";\n'
                 'label.Text = "Play Game";\n'
                 'var init = new Label { Text = "Start Run", TooltipText = @"Hover Tip" };\n'
                 'score.Text = $"Score: {points}";\n'

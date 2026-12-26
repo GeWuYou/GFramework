@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_right
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -146,6 +147,128 @@ def _parse_cs_string_literal(text: str, pos: int) -> tuple[str, int] | None:
     return None
 
 
+def _collect_cs_literal_spans(text: str) -> list[tuple[int, int]]:
+    """Return sorted ``(start, end)`` spans of C# string and char literals in comment-stripped code."""
+    spans: list[tuple[int, int]] = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch in ("$", '"'):
+            j = i
+            while j < n and text[j] == "$":
+                j += 1
+            if j + 2 < n and text[j:j + 3] == '"""':
+                q_start = j
+                while j < n and text[j] == '"':
+                    j += 1
+                q_count = j - q_start
+                close_seq = '"' * q_count
+                end_idx = text.find(close_seq, j)
+                end = end_idx + q_count if end_idx != -1 else n
+                spans.append((i, end))
+                i = end
+                continue
+        if text.startswith('$@"', i) or text.startswith('@$"', i):
+            start = i
+            i += 3
+            while i < n:
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            spans.append((start, i))
+            continue
+        if text.startswith('@"', i):
+            start = i
+            i += 2
+            while i < n:
+                if text[i] == '"':
+                    if i + 1 < n and text[i + 1] == '"':
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            spans.append((start, i))
+            continue
+        if text.startswith('$"', i) or ch == '"':
+            start = i
+            interpolated = text.startswith('$"', i)
+            i += 2 if interpolated else 1
+            while i < n:
+                c = text[i]
+                if interpolated and c == "{":
+                    if i + 1 < n and text[i + 1] == "{":
+                        i += 2
+                        continue
+                    depth = 1
+                    i += 1
+                    while i < n and depth > 0:
+                        hc = text[i]
+                        if hc == '"':
+                            i += 1
+                            while i < n:
+                                if text[i] == "\\" and i + 1 < n:
+                                    i += 2
+                                    continue
+                                if text[i] == '"':
+                                    i += 1
+                                    break
+                                i += 1
+                            continue
+                        if hc == "'":
+                            i += 1
+                            while i < n and text[i] != "\n":
+                                if text[i] == "\\" and i + 1 < n:
+                                    i += 2
+                                    continue
+                                if text[i] == "'":
+                                    i += 1
+                                    break
+                                i += 1
+                            continue
+                        if hc == "{":
+                            depth += 1
+                        elif hc == "}":
+                            depth -= 1
+                        i += 1
+                    continue
+                if c == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if c == '"':
+                    i += 1
+                    break
+                if c == "\n":
+                    break
+                i += 1
+            spans.append((start, i))
+            continue
+        if ch == "'":
+            start = i
+            i += 1
+            while i < n and text[i] != "\n":
+                if text[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if text[i] == "'":
+                    i += 1
+                    break
+                i += 1
+            spans.append((start, i))
+            continue
+        i += 1
+    return spans
+
+
+def _is_inside_spans(offset: int, starts: list[int], spans: list[tuple[int, int]]) -> bool:
+    idx = bisect_right(starts, offset) - 1
+    return idx >= 0 and spans[idx][0] <= offset < spans[idx][1]
+
+
 def _check_cs_ui_literals(
     root: Path,
     cfg: LocalizationHygieneConfig,
@@ -164,8 +287,12 @@ def _check_cs_ui_literals(
             raw = cs_path.read_text(encoding="utf-8")
             raw_lines = raw.splitlines()
             clean = strip_cs_comments(raw)
+            literal_spans = _collect_cs_literal_spans(clean)
+            literal_starts = [s for s, _ in literal_spans]
             rel = cs_path.relative_to(root).as_posix()
             for match in UI_TEXT_ASSIGN_HEAD_RE.finditer(clean):
+                if _is_inside_spans(match.start("prop"), literal_starts, literal_spans):
+                    continue
                 parsed = _parse_cs_string_literal(clean, match.end())
                 if parsed is None:
                     continue

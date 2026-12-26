@@ -131,6 +131,16 @@ def strip_cs_comments(text: str) -> str:
             in_str = True
             verbatim = True
             i += 2
+        elif ch == '"' and i + 2 < n and text[i:i + 3] == '"""':
+            q_end = i
+            while q_end < n and text[q_end] == '"':
+                q_end += 1
+            q_count = q_end - i
+            close_seq = '"' * q_count
+            end_idx = text.find(close_seq, q_end)
+            end = end_idx + q_count if end_idx != -1 else n
+            out.append(text[i:end])
+            i = end
         elif ch == '"':
             out.append('"')
             in_str = True
