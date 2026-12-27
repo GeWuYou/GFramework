@@ -97,6 +97,25 @@ public static class NotificationPublisherRegistrationExtensions
     }
 
     /// <summary>
+    ///     将内置 <see cref="SequentialContinueOnExceptionNotificationPublisher" /> 注册为当前容器唯一的 notification publisher 策略。
+    /// </summary>
+    /// <param name="services">目标依赖注入容器。</param>
+    /// <returns>同一个 <paramref name="services" />，便于在组合根中继续链式配置。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="InvalidOperationException">
+    ///     当前服务集合已存在 <see cref="INotificationPublisher" /> 注册，无法再切换为另一个策略。
+    /// </exception>
+    /// <remarks>
+    ///     该策略按注册顺序逐个执行所有处理器，并在某个处理器抛出异常后继续执行剩余处理器，
+    ///     最终将收集到的所有异常聚合为 <see cref="AggregateException" /> 抛出。
+    /// </remarks>
+    public static IServiceCollection UseSequentialContinueOnExceptionNotificationPublisher(
+        this IServiceCollection services)
+    {
+        return UseNotificationPublisher(services, new SequentialContinueOnExceptionNotificationPublisher());
+    }
+
+    /// <summary>
     ///     在组合根阶段阻止多个 notification publisher 策略同时注册，避免 runtime 创建时出现歧义。
     /// </summary>
     /// <param name="services">当前正在配置的依赖注入容器。</param>

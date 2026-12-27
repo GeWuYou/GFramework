@@ -3,7 +3,7 @@ title: "Mount Godot UI"
 description: "Register native Control PackedScene views, pass typed arguments, manage view-lifetime subscriptions, and use Godot UI motion and readability utilities."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe", "GodotThemeTokens", "GodotStyleBoxFactory", "GodotToastStack", "GodotAnchoredPopover", "GodotUiAffordance", "GodotLocaleFontStack", "RichTextMarkup", "GodotTypewriterReveal", "SubViewportBakeGate", "GodotShaderPrewarmer", "GodotTopDownCamera2D"]
+key_apis: ["GodotUiRoot", "GodotUiView", "GodotUiRegistrationExtensions", "IGodotUiLifecycle", "IGodotUiActivation", "GodotUiInputBridge", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "GodotLocalizedControlBinder", "GodotUiMotion", "GodotButtonFeedback", "GodotSurfaceMotion", "GodotFpsOverlay", "GodotUiReadabilityProbe", "GodotThemeTokens", "GodotStyleBoxFactory", "GodotToastStack", "GodotAnchoredPopover", "GodotUiAffordance", "GodotLocaleFontStack", "RichTextMarkup", "GodotTypewriterReveal", "SubViewportBakeGate", "GodotShaderPrewarmer", "GodotTopDownCamera2D"]
 difficulty: "intermediate"
 ---
 
@@ -58,7 +58,10 @@ Build views from regular `Control` scenes. Pages receive arguments and actions a
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
 
-Use `GodotUiInputBridge` to route unhandled native cancel input (`ui_cancel` by default) to `IUiService.DispatchActionAsync(UiInputAction.Cancel)`, with an optional `UnhandledCancelAsync` fallback (for example opening a pause menu during gameplay). `GodotUiInputBridge` sets `ProcessMode = ProcessModeEnum.Always` so cancel navigation still works while gameplay is paused.
+Use `GodotUiInputBridge` to route unhandled native cancel input (`ui_cancel` by default) to `IUiService.DispatchActionAsync(UiInputAction.Cancel)`, with an optional `UnhandledCancelAsync` fallback (for example opening a pause menu during gameplay). `GodotUiInputBridge` sets `ProcessMode = ProcessModeEnum.Always` so cancel navigation still works while gameplay is paused, and also provides:
+- **Focus recovery**: Automatically restores focus to the last valid focused `Control` (or `FocusRecoveryFallback`) when keyboard/gamepad navigation arrives while `GuiGetFocusOwner()` is `null` (`EnableFocusRecovery`).
+- **Controller-family detection & dynamic glyphs**: Detects `KeyboardMouse`, `Xbox`, `PlayStation`, `Nintendo`, `SteamDeck`, and `GenericGamepad` via `GodotControllerFamilyDetector`, raises `ControllerFamilyChanged`, implements `IInputDeviceTracker`, and resolves prompt glyph keys via `GodotInputGlyphResolver` (`ResolveGlyphKey`).
+- **Stick deadzone shaping & decoupled timing hooks**: Shapes axial/radial stick readings with `GodotStickDeadzoneShaper` (`ShapeAxis` / `ShapeStick`) and exposes lightweight `RecordBufferedInput` / `ShouldAllowCoyoteAction` / `BufferedActions` callbacks compatible with input buffering and coyote-time systems without introducing extra package dependencies.
 
 ## View lifecycle {#view-lifecycle}
 
@@ -123,6 +126,8 @@ Call `GodotUiMotion` (`AnimateEntrance`, `AnimatePopup`, `StaggerReveal`, `Pulse
 - **Font scaling, BBCode escaping & typewriter reveal**: `GodotLocaleFontStack` exposes `CurrentTextScale`, `ComputeScaledFontSize`, `ResolveLocaleFamily`, `RegisterFontScaleTarget`, and `ApplyTextScale`; `RichTextMarkup.EscapeBbcode` prevents accidental BBCode injection; `TypewriterRevealState` / `GodotTypewriterReveal` (with `TypewriterCharactersRevealedEventArgs`) drive `GodotUiMotion.GlobalReducedMotion`-aware text reveal.
 - **Offscreen baking, shader prewarming & top-down camera**: `SubViewportBakeGate` and `ThrottledSubViewportController` bake or throttle offscreen `SubViewport` updates on demand; `GodotMsaaProbe` checks MSAA support on the active renderer; `GodotShaderPrewarmer` (with `ShaderPrewarmProgressEventArgs`) prewarms shader materials across loading frames; `GodotTopDownCamera2D` and `GodotTopDownCameraOptions` add cursor-anchored zoom (`ZoomTowardCursor` / `ComputeCursorAnchoredZoomPosition`), `IgnoreWheelOverGui`, and rebindable pan actions (`PanUpAction`/`PanDownAction`/`PanLeftAction`/`PanRightAction`).
 - **Console selection pause**: `GodotDebugConsoleOverlay` pauses output auto-scroll while the user holds an active text selection.
+- **Safe-area container (`GodotSafeAreaContainer` & `GodotSafeAreaCalculator`)**: A `MarginContainer`-derived control applying `DisplayServer.GetDisplaySafeArea()` insets with optional `ExtraPadding`, per-edge toggles (`ApplyLeft`/`ApplyTop`/`ApplyRight`/`ApplyBottom`), viewport scaling (`ScaleToViewport`), and automatic refresh on viewport resize.
+- **Localized control binder (`GodotLocalizedControlBinder`)**: Binds `Label`, `Button`, `RichTextLabel`, `LinkButton`, or custom targets (`BindCustom` / `BindMessage`) to `ILocalizationService` keys, refreshing automatically on `LocaleChanged` and cleaning up on `TreeExited` or invalid instance pruning.
 
 ::: tip Keep Readability Audits Deterministic
 Run `GodotUiReadabilityProbe.InspectScreen` after awaiting `GodotAcceptance.WaitFramesAsync` (or `RenderingServer.FramePostDraw`) with `ReducedMotion = true` so mid-animation fade-ins do not cause false low-contrast or blank-frame errors.
@@ -148,7 +153,9 @@ The helper applies the host viewport's stretch scale and pixel bounds to the ren
 | `GodotUiView` | `GFramework.Godot.UI` | Godot main thread | Owned lease around `Control`; `DisposeAsync()` calls `QueueFree()`. |
 | `GodotUiRegistrationExtensions` | `GFramework.Godot.UI` | Composition root (factory runs on main thread) | Frees detached node on type mismatch or bind failure. |
 | `IGodotUiLifecycle` | `GFramework.Godot.UI` | Godot main thread | Optional interface on `Control` scripts for `OpenAsync` / `CloseAsync`. |
-| `GodotUiInputBridge` | `GFramework.Godot.UI` | Godot main thread (`ProcessMode.Always`) | Node child on host; delegates actions through `RunAction`. |
+| `GodotUiInputBridge` | `GFramework.Godot.UI` | Godot main thread (`ProcessMode.Always`) | Node child on host; delegates Cancel via `RunAction`, recovers focus, tracks `GodotControllerFamily`, resolves glyphs, shapes sticks, and bridges optional buffering/coyote callbacks. |
+| `GodotSafeAreaContainer` | `GFramework.Godot.UI` | Godot main thread | `MarginContainer` subscribing to viewport `SizeChanged` and detaching on `_ExitTree`. |
+| `GodotLocalizedControlBinder` | `GFramework.Godot.Localization` | Godot main thread | Implements `IDisposable`; unsubscribes from `LocaleChanged` on `Dispose()` and auto-unbinds controls on `TreeExited`. |
 | `GodotUiMotion` | `GFramework.Godot.UI` | Godot main thread (in-tree controls) | Static helper; respects `ReducedMotion`. |
 | `GodotButtonFeedback` | `GFramework.Godot.UI` | Godot main thread | Disposable binding cached per `BaseButton`; resets on `TreeExiting`. |
 | `GodotSurfaceMotion` | `GFramework.Godot.UI` | Godot main thread | Disposable per tree lifetime; auto-disposes on `TreeExiting`. |

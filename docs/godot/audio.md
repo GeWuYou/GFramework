@@ -16,6 +16,7 @@ difficulty: "intermediate"
 - **Pure-managed layered DSP (`ProceduralPcmSynth`)**: Synthesizes PolyBLEP oscillators, FM, filtered noise, modal struck resonators, and Karplus-Strong plucks with zero Godot dependency so waveforms can be unit-tested directly and wrapped via `ProceduralAudio.SynthesizeRecipe`.
 - **2D spatial attenuation & engine-agnostic contract**: `AudioSpatialCalculator` computes distance gain attenuation and stereo pan, while `GodotAudioService` implements `IAudioCuePlayer` so pure C# gameplay code can trigger semantic cue IDs without referencing Godot types.
 - **Bus effects, voice-group fadeout & telemetry**: `AudioBusEffectState` and `GodotAudioBusEffectsController` drive smooth low-pass muffling transitions (automatically bypassed when open); `GodotAudioService` adds `LoadAudioManifestFromPath`, `FadeOutVoiceGroup`, an `AudioCueOptions`-based `PlayCueAt` overload, and `Telemetry` (`AudioPlaybackTelemetry` / `AudioPlaybackTelemetrySnapshot`) for admission/rejection counts and per-group peak active voices.
+- **UI button audio binding (`GodotUiAudioBinder`)**: Idempotently wires hover (`MouseEntered`), keyboard/gamepad focus (`FocusEntered`, controlled via `GodotUiAudioOptions.FocusCueId`, `FocusMinIntervalMsec`, and `EnableFocusAudio`), click (`Pressed`), and disabled-click feedback across UI subtrees.
 
 ## Manifest-Driven Multi-Variant Registration
 

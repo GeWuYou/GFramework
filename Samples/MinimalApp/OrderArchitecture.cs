@@ -3,6 +3,7 @@
 
 using GFramework.Core.Architectures;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace MinimalApp;
 
@@ -16,6 +17,9 @@ internal sealed class OrderArchitecture : Architecture
     /// <param name="services">当前架构将构建和拥有的服务集合。</param>
     protected override void ConfigureServices(IServiceCollection services)
     {
+        // v4.0 起 GFramework.Core 不再默认绑定控制台日志提供程序，控制台宿主按需显式注册。
+        services.AddLogging(builder => builder.AddSimpleConsole());
+
         // 普通服务：无角色标记、无 ContextAware、无基类要求。
         services.AddSingleton<OrderService>();
         services.AddSingleton<OrderProcessor>();

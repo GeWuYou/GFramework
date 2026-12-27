@@ -82,11 +82,30 @@ public sealed class SettingsSystem : ISettingsSystem
 
     /// <inheritdoc />
     public async Task ResetAsync<T>(CancellationToken cancellationToken = default)
-        where T : class, ISettingsData, IResetApplyAbleSettings, new()
+        where T : class, ISettingsData, new()
     {
         cancellationToken.ThrowIfCancellationRequested();
         _model.Reset<T>();
-        await ApplyAsync<T>(cancellationToken).ConfigureAwait(false);
+
+        var errors = new List<Exception>();
+        foreach (var applicator in _model.AllApplicators())
+        {
+            if (applicator.DataType != typeof(T))
+            {
+                continue;
+            }
+
+            var error = await TryApplyAsync(applicator, cancellationToken).ConfigureAwait(false);
+            if (error is not null)
+            {
+                errors.Add(error);
+            }
+        }
+
+        if (errors.Count != 0)
+        {
+            throw new AggregateException("Settings application failed.", errors);
+        }
     }
 
     /// <summary>Publishes application results while allowing independent applicators to continue after failure.</summary>

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 
 namespace GFramework.Networking.Steam.Lobby;
@@ -60,6 +61,9 @@ public sealed class NullSteamPlatform : ISteamPlatform
     public ulong ActiveLobbyId => 0;
 
     /// <inheritdoc />
+    public ISteamRemoteStorage RemoteStorage => NullSteamRemoteStorage.Instance;
+
+    /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested
     {
         add
@@ -72,6 +76,28 @@ public sealed class NullSteamPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated
+    {
+        add
+        {
+        }
+        remove
+        {
+        }
+    }
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged
+    {
+        add
+        {
+        }
+        remove
+        {
+        }
+    }
+
+    /// <inheritdoc />
+    public event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived
     {
         add
         {
@@ -102,6 +128,19 @@ public sealed class NullSteamPlatform : ISteamPlatform
     }
 
     /// <inheritdoc />
+    public bool SetRichPresenceKey(string key, string? value) => false;
+
+    /// <inheritdoc />
+    public void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens = null)
+    {
+    }
+
+    /// <inheritdoc />
+    public void ClearRichPresenceKeys(IEnumerable<string> keys)
+    {
+    }
+
+    /// <inheritdoc />
     public void UnlockAchievement(string achievementId)
     {
     }
@@ -110,6 +149,19 @@ public sealed class NullSteamPlatform : ISteamPlatform
     public void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)
     {
     }
+
+    /// <inheritdoc />
+    public bool GetAchievement(string achievementId, out bool achieved)
+    {
+        achieved = false;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public bool ClearAchievement(string achievementId, bool storeStats = true) => false;
+
+    /// <inheritdoc />
+    public bool IndicateAchievementProgress(string achievementId, uint currentProgress, uint maxProgress) => false;
 
     /// <inheritdoc />
     public string? GetCurrentGameLanguage() => null;
@@ -128,6 +180,28 @@ public sealed class NullSteamPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public bool SetStat(string statName, float value, bool storeStats = true) => false;
+
+    /// <inheritdoc />
+    public bool TryGetStat(string statName, out int value)
+    {
+        value = 0;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public bool TryGetStat(string statName, out float value)
+    {
+        value = 0f;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public void EnsureRelayNetworkAccess()
+    {
+    }
+
+    /// <inheritdoc />
+    public SteamRelayNetworkStatus GetRelayNetworkStatus() => SteamRelayNetworkStatus.Unavailable;
 
     /// <inheritdoc />
     public Task<SteamLobbyOperationResult> CreateLobbyAsync(
@@ -179,6 +253,12 @@ public sealed class NullSteamPlatform : ISteamPlatform
     public void LeaveLobby(ulong lobbyId)
     {
     }
+
+    /// <inheritdoc />
+    public Task<bool> SendLobbyChatMessageAsync(
+        ulong lobbyId,
+        string message,
+        CancellationToken cancellationToken = default) => Task.FromResult(false);
 
     /// <inheritdoc />
     public bool OpenInviteOverlay(ulong lobbyId)

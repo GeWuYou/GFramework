@@ -127,6 +127,7 @@ Channel locks protect only subscription list mutations; `EventBus` does **not** 
 | `IEventBus.SubscribeWithContext<T>(handler, priority)` | `GFramework.Core.Abstractions.Events` | Subscribes `Action<EventContext<T>>` with `MarkAsHandled()` | `EventContext<T>` is scoped to one publication |
 | `SubscriptionScope` | `GFramework.Core.Events` | Collects `IDisposable` tokens and disposes them in reverse order | Thread-safe `Add`/`Dispose`; immediately disposes tokens added post-disposal |
 | `EventListenerScope<TEvent>` | `GFramework.Core.Events` | Lightweight single-type listener capturing `IsTriggered` / `EventData` | Dispose when done; useful in tests and short-lived probes |
+| `EasyEvents` | `GFramework.Core.Events` | Instance-scoped container of typed `IEvent` objects (`AddEvent<T>()`, `GetEvent<T>()`, `GetOrAddEvent<T>()`) | Thread-safe per instance; v4.0 removed the hidden static global `MGlobalEvents` singleton—prefer DI-injected `IEventBus` or an explicit `EasyEvents` instance |
 | `EventBus.Statistics` (`IEventStatistics`) | `GFramework.Core.Events` / `Abstractions` | Per-instance publish, handle, failure, and listener metrics | Non-null only when constructed with `enableStatistics: true` |
 
 ## Common pitfalls {#pitfalls}

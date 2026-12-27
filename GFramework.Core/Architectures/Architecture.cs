@@ -191,8 +191,8 @@ public abstract class Architecture : IArchitecture
         var descriptions = new ServiceCollection();
         if (_loggerFactory is null)
         {
-            // Keep standard AddLogging configuration effective; DI creates and owns the default factory.
-            descriptions.AddLogging(builder => builder.AddConsole());
+            // Register standard logging abstractions; host apps opt into concrete providers (such as Console) explicitly.
+            descriptions.AddLogging();
         }
         else
         {

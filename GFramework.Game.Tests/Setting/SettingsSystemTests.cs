@@ -121,7 +121,7 @@ public sealed class SettingsSystemTests
         second.Verify(value => value.ApplyAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>验证 SettingsSystem 构造函数拒绝空模型，并验证 ApplyAsync 与 ResetAsync 的成功/失败契约。</summary>
+    /// <summary>验证 SettingsSystem 构造函数拒绝空模型，并验证 ApplyAsync 与 ResetAsync 对合并类型的成功/失败契约。</summary>
     [Test]
     public async Task ApplyAsync_And_ResetAsync_ShouldCoordinateModelAndPropagateFailures()
     {
@@ -130,7 +130,7 @@ public sealed class SettingsSystemTests
         var calls = new List<string>();
         var target = new ResettableTestSettings(calls);
         var model = new Mock<ISettingsModel>();
-        model.Setup(m => m.GetApplicator<ResettableTestSettings>()).Returns(target);
+        model.Setup(m => m.AllApplicators()).Returns([target]);
         model.Setup(m => m.Reset<ResettableTestSettings>()).Callback(() => calls.Add("reset"));
         var system = new SettingsSystem(model.Object);
 
@@ -140,6 +140,72 @@ public sealed class SettingsSystemTests
         var failingTarget = new FailingResettableSettings();
         model.Setup(m => m.GetApplicator<FailingResettableSettings>()).Returns(failingTarget);
         await Assert.CatchAsync<AggregateException>(() => system.ApplyAsync<FailingResettableSettings>()).ConfigureAwait(false);
+    }
+
+    /// <summary>验证 ResetAsync 支持独立的数据类型，仅重置目标数据并应用匹配 DataType 的应用器。</summary>
+    [Test]
+    public async Task ResetAsync_WithSeparateDataAndApplicator_ResetsDataAndAppliesOnlyMatchingApplicators()
+    {
+        var calls = new List<string>();
+        var matchingApplicator = new SeparateSettingsApplicator(calls, "matching");
+        var unrelatedApplicator = new Mock<IResetApplyAbleSettings>(MockBehavior.Strict);
+        unrelatedApplicator.SetupGet(value => value.DataType).Returns(typeof(ResettableTestSettings));
+
+        var model = new Mock<ISettingsModel>();
+        model.Setup(value => value.Reset<SeparateSettingsData>()).Callback(() => calls.Add("reset"));
+        model.Setup(value => value.AllApplicators()).Returns([matchingApplicator, unrelatedApplicator.Object]);
+        var system = new SettingsSystem(model.Object);
+
+        await system.ResetAsync<SeparateSettingsData>().ConfigureAwait(false);
+
+        Assert.That(calls, Is.EqualTo(["reset", "apply:matching"]));
+        unrelatedApplicator.Verify(value => value.ApplyAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>验证 ResetAsync 在没有匹配应用器时只重置数据，不触发无关应用器且不抛错。</summary>
+    [Test]
+    public async Task ResetAsync_WithoutMatchingApplicator_OnlyResetsData()
+    {
+        var resetCalled = false;
+        var unrelated = new Mock<IResetApplyAbleSettings>(MockBehavior.Strict);
+        unrelated.SetupGet(value => value.DataType).Returns(typeof(ResettableTestSettings));
+
+        var model = new Mock<ISettingsModel>();
+        model.Setup(value => value.Reset<SeparateSettingsData>()).Callback(() => resetCalled = true);
+        model.Setup(value => value.AllApplicators()).Returns([unrelated.Object]);
+        var system = new SettingsSystem(model.Object);
+
+        await system.ResetAsync<SeparateSettingsData>().ConfigureAwait(false);
+
+        Assert.That(resetCalled, Is.True);
+        unrelated.Verify(value => value.ApplyAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>验证多个匹配应用器共享同一数据类型时，即使前者失败后续应用器仍继续执行并聚合异常。</summary>
+    [Test]
+    public async Task ResetAsync_WhenMatchingApplicatorFails_ContinuesRemainingAndAggregatesErrors()
+    {
+        var calls = new List<string>();
+        var failing = new Mock<IResetApplyAbleSettings>();
+        failing.SetupGet(value => value.DataType).Returns(typeof(SeparateSettingsData));
+        failing.Setup(value => value.ApplyAsync(It.IsAny<CancellationToken>()))
+            .Returns(Task.FromException(new InvalidOperationException("first-failed")));
+        var succeeding = new SeparateSettingsApplicator(calls, "second");
+
+        var model = new Mock<ISettingsModel>();
+        model.Setup(value => value.Reset<SeparateSettingsData>()).Callback(() => calls.Add("reset"));
+        model.Setup(value => value.AllApplicators()).Returns([failing.Object, succeeding]);
+        var system = new SettingsSystem(model.Object);
+
+        var exception = await Assert.CatchAsync<AggregateException>(
+            () => system.ResetAsync<SeparateSettingsData>()).ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception, Is.Not.Null);
+            Assert.That(exception!.InnerExceptions, Has.Count.EqualTo(1));
+            Assert.That(calls, Is.EqualTo(["reset", "apply:second"]));
+        });
     }
 
     /// <summary>同时实现设置数据与应用器的测试辅助类型。</summary>
@@ -238,6 +304,53 @@ public sealed class SettingsSystemTests
                 throw new InvalidOperationException("Test host did not stop.");
             _callbacks.Dispose();
         }
+    }
+
+    /// <summary>仅实现设置数据的独立测试数据模型，不实现应用器接口。</summary>
+    private sealed class SeparateSettingsData : ISettingsData
+    {
+        /// <inheritdoc />
+        public int Version => 1;
+
+        /// <inheritdoc />
+        public DateTime LastModified => DateTime.UtcNow;
+
+        /// <summary>获取或设置示例配置值。</summary>
+        public int Level { get; set; } = 1;
+
+        /// <inheritdoc />
+        public void LoadFrom(ISettingsData source)
+        {
+            if (source is SeparateSettingsData other)
+            {
+                Level = other.Level;
+            }
+        }
+
+        /// <inheritdoc />
+        public void Reset() => Level = 1;
+    }
+
+    /// <summary>绑定到独立数据类型的测试应用器。</summary>
+    private sealed class SeparateSettingsApplicator(List<string> calls, string name) : IResetApplyAbleSettings
+    {
+        private readonly SeparateSettingsData _data = new();
+
+        /// <inheritdoc />
+        public ISettingsData Data => _data;
+
+        /// <inheritdoc />
+        public Type DataType => typeof(SeparateSettingsData);
+
+        /// <inheritdoc />
+        public Task ApplyAsync(CancellationToken cancellationToken = default)
+        {
+            calls.Add($"apply:{name}");
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public void Reset() => _data.Reset();
     }
 
     /// <summary>Concrete target type for the generic lookup regression.</summary>

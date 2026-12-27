@@ -3,6 +3,8 @@
 
 using System.Collections.Generic;
 using GFramework.Networking.Steam.Lobby;
+using GFramework.Networking.Steam.Storage;
+using GFramework.Networking.Steam.Transport;
 
 namespace GFramework.Networking.Steam.Loopback;
 
@@ -52,4 +54,10 @@ public sealed class LoopbackSteamOptions
     {
         get; init;
     }
+
+    /// <summary>获取或初始化回环模拟 Steam Cloud 的总存储配额（字节），默认 100 MiB。</summary>
+    public ulong CloudQuotaBytes { get; init; } = InMemorySteamRemoteStorage.DefaultQuotaBytes;
+
+    /// <summary>获取或初始化回环模式初始化完成后的模拟 SDR 中继可用性状态，默认 <see cref="SteamRelayNetworkAvailability.Current" />。</summary>
+    public SteamRelayNetworkAvailability SimulatedRelayAvailability { get; init; } = SteamRelayNetworkAvailability.Current;
 }

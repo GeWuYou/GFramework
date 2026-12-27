@@ -79,15 +79,17 @@ public sealed class DataRepositoryBackupTests
     }
 
     /// <summary>
-    ///     验证底层存储未实现 <see cref="IStorageBackup" />（含被 <see cref="ScopedStorage" /> 包装的场景）时，
-    ///     仍回退到按当前类型的读写备份而不抛出 <see cref="NotSupportedException" />。
+    ///     验证底层存储未实现 <see cref="IStorageBackup" />（含经 <see cref="ScopedStorage.Create" /> 包装的场景）时，
+    ///     不暴露 <see cref="IStorageBackup" /> 且自动回退到按当前类型的读写备份。
     /// </summary>
     /// <returns>表示异步测试完成的任务。</returns>
     [Test]
     public async Task SaveAsync_WithPlainAndScopedPlainStorage_ShouldFallbackToTypedBackup()
     {
         var plainStorage = new PlainDictionaryStorage();
-        var scopedStorage = new ScopedStorage(plainStorage, "ns");
+        var scopedStorage = ScopedStorage.Create(plainStorage, "ns");
+        Assert.That(scopedStorage, Is.Not.InstanceOf<IStorageBackup>());
+
         var repository = new DataRepository(
             scopedStorage,
             new DataRepositoryOptions { AutoBackup = true, EnableEvents = false });
@@ -104,6 +106,34 @@ public sealed class DataRepositoryBackupTests
             Assert.That(current.Value, Is.EqualTo(8));
             Assert.That(backup.Value, Is.EqualTo(7));
         });
+    }
+
+    /// <summary>
+    ///     验证支持 <see cref="IStorageBackup" /> 的底层存储经 <see cref="ScopedStorage.Create" /> 包装后，
+    ///     <see cref="DataRepository" /> 仍执行无损原始字节快照备份。
+    /// </summary>
+    /// <returns>表示异步测试完成的任务。</returns>
+    [Test]
+    public async Task SaveAsync_WithScopedBackupStorage_ShouldPreserveRawPayloadLosslessly()
+    {
+        var inner = new InMemoryStorage(new JsonSerializer());
+        const string originalRaw = "{\"Value\":3,\"UnknownField\":\"keep\"}";
+        await inner.WriteSnapshotAsync(
+            "ns/options",
+            new StorageSnapshot(Encoding.UTF8.GetBytes(originalRaw))).ConfigureAwait(false);
+
+        var scoped = ScopedStorage.Create(inner, "ns");
+        Assert.That(scoped, Is.InstanceOf<BackupScopedStorage>());
+
+        var repository = new DataRepository(
+            scoped,
+            new DataRepositoryOptions { AutoBackup = true, EnableEvents = false });
+        var location = new TestDataLocation("options");
+
+        await repository.SaveAsync(location, new TestSimpleData { Value = 15 }).ConfigureAwait(false);
+        var backupSnapshot = await inner.ReadSnapshotAsync("ns/options.backup").ConfigureAwait(false);
+
+        Assert.That(backupSnapshot.ReadText(), Is.EqualTo(originalRaw));
     }
 
     private sealed class PlainDictionaryStorage : IStorage

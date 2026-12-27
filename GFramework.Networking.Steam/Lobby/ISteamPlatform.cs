@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 
 namespace GFramework.Networking.Steam.Lobby;
@@ -71,11 +72,23 @@ public interface ISteamPlatform : IDisposable
         get;
     }
 
+    /// <summary>获取当前平台关联的 Steam Cloud（Remote Storage）底层存储访问入口。</summary>
+    ISteamRemoteStorage RemoteStorage
+    {
+        get;
+    }
+
     /// <summary>当玩家接受好友邀请或从好友列表发起加入大厅请求时在轮询线程触发。</summary>
     event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
 
     /// <summary>当 Steam Overlay 打开或关闭时触发。</summary>
     event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated;
+
+    /// <summary>当活跃大厅中有成员加入、离开、断线或被移出时在轮询线程触发。</summary>
+    event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged;
+
+    /// <summary>当活跃大厅收到聊天消息时在轮询线程触发。</summary>
+    event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived;
 
     /// <summary>在宿主主线程初始化底层 Steamworks 或回环模拟运行时。</summary>
     void Initialize();
@@ -91,6 +104,26 @@ public interface ISteamPlatform : IDisposable
     /// <param name="detail">可选附加详情。</param>
     void SetRichPresenceStatus(string statusKey, string? detail = null);
 
+    /// <summary>
+    ///     非破坏性地写入或移除单个 Rich Presence 键值对；将 <paramref name="value" /> 设为
+    ///     <see langword="null" /> 或空字符串时仅移除该键而不影响其他键。
+    /// </summary>
+    /// <param name="key">Rich Presence 键名。</param>
+    /// <param name="value">目标值；为 <see langword="null" /> 或空字符串时移除该键。</param>
+    /// <returns>操作已受理返回 <see langword="true" />；平台不可用或键为空返回 <see langword="false" />。</returns>
+    bool SetRichPresenceKey(string key, string? value);
+
+    /// <summary>
+    ///     非破坏性地更新 <c>steam_display</c> 本地化展示令牌及可选替换键值，保留 <c>connect</c>、<c>status</c> 与其他外部键。
+    /// </summary>
+    /// <param name="displayToken">Steamworks 后台配置的本地化展示令牌（如 <c>#Status_InMatch</c>）。</param>
+    /// <param name="tokens">可选的模板替换键值字典。</param>
+    void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens = null);
+
+    /// <summary>非破坏性地批量移除指定 Rich Presence 键，不影响未列出的其他键。</summary>
+    /// <param name="keys">待移除的键集合。</param>
+    void ClearRichPresenceKeys(IEnumerable<string> keys);
+
     /// <summary>在平台可用时解锁并持久化单项 Steam 成就。</summary>
     /// <param name="achievementId">Steamworks 后台配置的成就 API 名称。</param>
     void UnlockAchievement(string achievementId);
@@ -98,6 +131,25 @@ public interface ISteamPlatform : IDisposable
     /// <summary>在平台可用时批量同步本地已解锁的 Steam 成就标识集合。</summary>
     /// <param name="achievementIds">已解锁成就的 API 名称集合。</param>
     void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds);
+
+    /// <summary>读取指定 Steam 成就的解锁状态。</summary>
+    /// <param name="achievementId">Steamworks 后台配置的成就 API 名称。</param>
+    /// <param name="achieved">输出是否已解锁。</param>
+    /// <returns>查询成功返回 <see langword="true" />；平台不可用或查询失败返回 <see langword="false" />。</returns>
+    bool GetAchievement(string achievementId, out bool achieved);
+
+    /// <summary>清除指定 Steam 成就的解锁状态（常用于开发测试或存档重置），并可选立即提交持久化。</summary>
+    /// <param name="achievementId">Steamworks 后台配置的成就 API 名称。</param>
+    /// <param name="storeStats">是否在清除后立即调用 <c>StoreStats</c> 持久化（默认 <see langword="true" />）。</param>
+    /// <returns>清除成功返回 <see langword="true" />；平台不可用或名称为空返回 <see langword="false" />。</returns>
+    bool ClearAchievement(string achievementId, bool storeStats = true);
+
+    /// <summary>向 Steam 客户端报告指定成就的当前进度，触发原生进度弹窗提示。</summary>
+    /// <param name="achievementId">Steamworks 后台配置的成就 API 名称。</param>
+    /// <param name="currentProgress">当前已完成进度值。</param>
+    /// <param name="maxProgress">成就解锁所需最大进度值（必须大于 0 且不小于 <paramref name="currentProgress" />）。</param>
+    /// <returns>提交成功返回 <see langword="true" />；平台不可用或参数非法返回 <see langword="false" />。</returns>
+    bool IndicateAchievementProgress(string achievementId, uint currentProgress, uint maxProgress);
 
     /// <summary>获取 Steam 客户端为当前应用配置的语言标识（不可用或未就绪时返回 <see langword="null" />）。</summary>
     /// <returns>Steam 语言代码（如 <c>schinese</c>、<c>english</c>）或 <see langword="null" />。</returns>
@@ -132,6 +184,25 @@ public interface ISteamPlatform : IDisposable
     /// <param name="storeStats">是否在设置成功后立即调用 <c>StoreStats</c> 持久化（默认 <see langword="true" />）。</param>
     /// <returns>设置成功返回 <see langword="true" />；平台不可用、名称为空或值非有限返回 <see langword="false" />。</returns>
     bool SetStat(string statName, float value, bool storeStats = true);
+
+    /// <summary>尝试读取指定整数型 Steam 用户统计项。</summary>
+    /// <param name="statName">Steamworks 后台配置的统计 API 名称。</param>
+    /// <param name="value">输出读取到的整数值。</param>
+    /// <returns>读取成功返回 <see langword="true" />；平台不可用、名称为空或统计项不存在返回 <see langword="false" />。</returns>
+    bool TryGetStat(string statName, out int value);
+
+    /// <summary>尝试读取指定浮点型 Steam 用户统计项。</summary>
+    /// <param name="statName">Steamworks 后台配置的统计 API 名称。</param>
+    /// <param name="value">输出读取到的浮点值。</param>
+    /// <returns>读取成功返回 <see langword="true" />；平台不可用、名称为空或统计项不存在返回 <see langword="false" />。</returns>
+    bool TryGetStat(string statName, out float value);
+
+    /// <summary>触发或确保 Steam Datagram Relay（SDR）中继网络访问已开始初始化。</summary>
+    void EnsureRelayNetworkAccess();
+
+    /// <summary>查询当前 Steam Datagram Relay（SDR）中继网络就绪状态快照。</summary>
+    /// <returns>包含总体可用性、配置可用性与测速状态的 <see cref="SteamRelayNetworkStatus" />。</returns>
+    SteamRelayNetworkStatus GetRelayNetworkStatus();
 
     /// <summary>按指定人数上限、可见性与初始键值元数据异步创建 Steam 大厅。</summary>
     /// <param name="maxMembers">大厅最大成员数量（至少为 2）。</param>
@@ -184,6 +255,16 @@ public interface ISteamPlatform : IDisposable
     /// <summary>离开指定大厅并清理 Rich Presence 中的 <c>connect</c> 字段。</summary>
     /// <param name="lobbyId">目标 64 位大厅 ID。</param>
     void LeaveLobby(ulong lobbyId);
+
+    /// <summary>向指定活跃 Steam 大厅广播一条 UTF-8 聊天消息。</summary>
+    /// <param name="lobbyId">目标 64 位大厅 ID。</param>
+    /// <param name="message">待发送的非空消息正文。</param>
+    /// <param name="cancellationToken">可选取消令牌。</param>
+    /// <returns>发送成功返回 <see langword="true" />；平台不可用、参数无效或超长返回 <see langword="false" />。</returns>
+    Task<bool> SendLobbyChatMessageAsync(
+        ulong lobbyId,
+        string message,
+        CancellationToken cancellationToken = default);
 
     /// <summary>打开 Steam Overlay 好友邀请面板（在本地模拟模式下发送广播邀请）。</summary>
     /// <param name="lobbyId">目标 64 位大厅 ID。</param>

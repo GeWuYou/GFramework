@@ -31,15 +31,18 @@ GFramework 将**构建本仓库源码**与**在外部项目消费 NuGet 包**清
 关键观察点：
 
 1. **单一框架依赖**：工程仅引用 `GFramework.Core`，不会被动引入 CQRS、Game、Godot 或任何源码生成器。
-2. **标准 `.NET` 日志**：显式引用 `Microsoft.Extensions.Logging` 与 `Microsoft.Extensions.Logging.Console`，用于 `Program.cs` 中的纯标准 DI 路径。
+2. **显式 `.NET` 控制台日志**：自 `v4.0` 起，`GeWuYou.GFramework.Core` 不再传递依赖 `Microsoft.Extensions.Logging.Console`。控制台应用需显式安装该包，并在 `Program.cs` 的纯标准 DI 路径与 `OrderArchitecture.ConfigureServices` 中注册 `AddSimpleConsole()`（或 `AddConsole()`）。
 3. **显式编译卫生**：启用 `<Nullable>enable</Nullable>` 与 `<ImplicitUsings>disable</ImplicitUsings>`，确保每个命名空间与可空性都清晰可见。
 
 ::: info 独立新建项目配置
-在你自己的独立项目中，用以下命令替代 `<ProjectReference Include="..\..\GFramework.Core\GFramework.Core.csproj" />`：
+在你自己的独立控制台项目中，用以下命令替代 `<ProjectReference Include="..\..\GFramework.Core\GFramework.Core.csproj" />`：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
+dotnet add package Microsoft.Extensions.Logging.Console
 ```
+
+若宿主是 Godot（使用 `GodotLoggerProvider`）或其他非控制台应用，可省略 `Microsoft.Extensions.Logging.Console`。
 :::
 
 ## 验证方式 {#verify}

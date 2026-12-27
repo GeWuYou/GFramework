@@ -54,6 +54,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     routePrefixes: ['guides/'],
     items: [
       ['任务速查与接入指南', 'Task Index & Guides', 'guides/index'],
+      ['v4.0.0 迁移指南', 'v4.0.0 Migration Guide', 'guides/migration-v4'],
       ['v3.0.0 迁移指南', 'v3.0.0 Migration Guide', 'guides/migration-v3']
     ]
   },

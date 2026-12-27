@@ -53,4 +53,27 @@ internal static partial class CqrsBehaviorLog
     /// <param name="elapsedMilliseconds">实际耗时（毫秒）。</param>
     [LoggerMessage(Level = LogLevel.Warning, Message = "Long Running Request: {RequestName} ({ElapsedMilliseconds:F2} ms)")]
     internal static partial void LongRunningRequest(ILogger logger, string requestName, double elapsedMilliseconds);
+
+    /// <summary>
+    ///     记录慢请求自定义回调执行失败的警告日志。
+    /// </summary>
+    /// <param name="logger">目标日志记录器。</param>
+    /// <param name="exception">回调抛出的异常实例。</param>
+    /// <param name="requestName">请求类型名。</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Slow request callback failed for {RequestName}")]
+    internal static partial void SlowRequestCallbackFailed(ILogger logger, Exception exception, string requestName);
+
+    /// <summary>
+    ///     记录自定义观测回调执行失败的警告日志。
+    /// </summary>
+    /// <param name="logger">目标日志记录器。</param>
+    /// <param name="exception">观察者抛出的异常实例。</param>
+    /// <param name="requestName">请求类型名。</param>
+    /// <param name="callbackName">发生异常的观察者回调名称。</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "CQRS observer callback {CallbackName} failed for {RequestName}")]
+    internal static partial void ObserverCallbackFailed(
+        ILogger logger,
+        Exception exception,
+        string requestName,
+        string callbackName);
 }

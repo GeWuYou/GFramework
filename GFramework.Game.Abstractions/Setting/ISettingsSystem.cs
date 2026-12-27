@@ -47,12 +47,12 @@ public interface ISettingsSystem
     Task FlushAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     重置指定类型的设置
+    ///     重置指定类型的设置数据，并重新应用所有关联到该数据类型的已注册应用器。
     /// </summary>
-    /// <typeparam name="T">设置类型，必须继承自class并实现IPersistentApplyAbleSettings接口</typeparam>
-    /// <returns>表示异步操作的任务</returns>
+    /// <typeparam name="T">设置数据类型，必须为实现 <see cref="ISettingsData" /> 且具备无参构造函数的引用类型。</typeparam>
+    /// <returns>表示异步操作的任务。</returns>
     /// <param name="cancellationToken">Cancels admission and cancellable waits; accepted writes and cleanup are awaited to completion.</param>
-    Task ResetAsync<T>(CancellationToken cancellationToken = default) where T : class, ISettingsData, IResetApplyAbleSettings, new();
+    Task ResetAsync<T>(CancellationToken cancellationToken = default) where T : class, ISettingsData, new();
 
     /// <summary>
     ///     重置所有设置

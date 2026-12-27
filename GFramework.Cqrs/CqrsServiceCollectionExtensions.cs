@@ -4,6 +4,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using GFramework.Cqrs.Abstractions.Cqrs;
+using GFramework.Cqrs.Cqrs.Behaviors;
 using GFramework.Cqrs.Internal;
 using GFramework.Cqrs.Notification;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -215,6 +216,110 @@ public static class CqrsServiceCollectionExtensions
         Type behaviorType,
         ServiceLifetime lifetime = ServiceLifetime.Transient) =>
         RegisterPipelineBehavior(services, behaviorType, typeof(IStreamPipelineBehavior<,>), lifetime);
+
+    /// <summary>
+    ///     注册内置 <see cref="PerformanceBehavior{TRequest, TResponse}" /> 及其 <see cref="PerformanceBehaviorOptions" /> 配置。
+    /// </summary>
+    /// <param name="services">目标服务集合。</param>
+    /// <param name="configure">
+    ///     可选的性能监控配置委托；提供时会创建并登记新的 <see cref="PerformanceBehaviorOptions" /> 单例，
+    ///     为 <see langword="null" /> 时保留已有注册或补充默认单例配置。
+    /// </param>
+    /// <param name="lifetime">管道行为的 DI 生命周期；默认为 <see cref="ServiceLifetime.Transient" />。</param>
+    /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> 不是有效的枚举值。</exception>
+    public static IServiceCollection AddCqrsPerformanceBehavior(
+        this IServiceCollection services,
+        Action<PerformanceBehaviorOptions>? configure = null,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        if (configure is not null)
+        {
+            var options = new PerformanceBehaviorOptions();
+            configure(options);
+            services.AddSingleton(options);
+        }
+        else
+        {
+            services.TryAddSingleton<PerformanceBehaviorOptions>();
+        }
+
+        return services.AddCqrsPipelineBehavior(typeof(PerformanceBehavior<,>), lifetime);
+    }
+
+    /// <summary>
+    ///     注册内置 <see cref="ObservabilityBehavior{TRequest, TResponse}" />，启用零外部依赖的追踪、指标与
+    ///     <see cref="ICqrsObserver" /> 回调管线。
+    /// </summary>
+    /// <param name="services">目标服务集合。</param>
+    /// <param name="lifetime">管道行为的 DI 生命周期；默认为 <see cref="ServiceLifetime.Transient" />。</param>
+    /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> 不是有效的枚举值。</exception>
+    public static IServiceCollection AddCqrsObservability(
+        this IServiceCollection services,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        return services.AddCqrsPipelineBehavior(typeof(ObservabilityBehavior<,>), lifetime);
+    }
+
+    /// <summary>
+    ///     向容器追加一个基于类型激活的 <see cref="ICqrsObserver" /> 观察者实现。
+    /// </summary>
+    /// <typeparam name="TObserver">观察者实现类型。</typeparam>
+    /// <param name="services">目标服务集合。</param>
+    /// <param name="lifetime">观察者的 DI 生命周期；默认为 <see cref="ServiceLifetime.Singleton" />。</param>
+    /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> 为 <see langword="null" />。</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> 不是有效的枚举值。</exception>
+    public static IServiceCollection AddCqrsObserver<
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TObserver>(
+        this IServiceCollection services,
+        ServiceLifetime lifetime = ServiceLifetime.Singleton)
+        where TObserver : class, ICqrsObserver
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(ICqrsObserver), typeof(TObserver), lifetime));
+        return services;
+    }
+
+    /// <summary>
+    ///     向容器追加一个预先构造的 <see cref="ICqrsObserver" /> 单例观察者实例。
+    /// </summary>
+    /// <param name="services">目标服务集合。</param>
+    /// <param name="observer">要注册的观察者实例。</param>
+    /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="services" /> 或 <paramref name="observer" /> 为 <see langword="null" />。
+    /// </exception>
+    public static IServiceCollection AddCqrsObserver(
+        this IServiceCollection services,
+        ICqrsObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(observer);
+
+        services.AddSingleton(observer);
+        return services;
+    }
 
     /// <summary>
     ///     从指定程序集显式注册 CQRS 处理器。

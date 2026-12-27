@@ -18,7 +18,7 @@ namespace GFramework.Game.Data;
 public sealed partial class SaveRepository<TSaveData> : ISaveRepository<TSaveData> where TSaveData : class, new()
 {
     private readonly SaveConfiguration _configuration;
-    private readonly ScopedStorage _rootStorage;
+    private readonly BackupScopedStorage _rootStorage;
     private readonly SaveRepositoryOptions<TSaveData> _options;
     private readonly ISaveDocumentCodec _codec;
     private readonly IReadOnlyDictionary<string, ModSavePolicy> _modPolicies;
@@ -46,7 +46,7 @@ public sealed partial class SaveRepository<TSaveData> : ISaveRepository<TSaveDat
             ArgumentNullException.ThrowIfNull(options.Content.CurrentCatalog, nameof(options));
         _configuration = configuration;
         _options = options;
-        _rootStorage = new ScopedStorage(storage, configuration.SaveRoot);
+        _rootStorage = (BackupScopedStorage)ScopedStorage.Create(storage, configuration.SaveRoot);
         var policies = new Dictionary<string, ModSavePolicy>(StringComparer.Ordinal);
         foreach (var policy in options.ModPolicies)
         {
@@ -221,10 +221,10 @@ public sealed partial class SaveRepository<TSaveData> : ISaveRepository<TSaveDat
         _options.Content.CurrentCatalog() ?? throw new InvalidOperationException("The current content catalog is unavailable.");
 
     /// <summary>Creates a slot scope after rejecting negative or malformed layouts at the storage boundary.</summary>
-    private ScopedStorage GetSlotStorage(int slot)
+    private BackupScopedStorage GetSlotStorage(int slot)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(slot);
-        return new ScopedStorage(_rootStorage, _configuration.SaveSlotPrefix + slot.ToString(CultureInfo.InvariantCulture));
+        return (BackupScopedStorage)_rootStorage.Scope(_configuration.SaveSlotPrefix + slot.ToString(CultureInfo.InvariantCulture));
     }
 
     /// <summary>Gets the repository-lifetime operation gate for one slot.</summary>

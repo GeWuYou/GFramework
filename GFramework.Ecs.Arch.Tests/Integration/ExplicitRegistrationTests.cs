@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using Arch.Core;
-using GFramework.Ecs.Arch.Abstractions;
 using GFramework.Core.Architectures;
-using GFramework.Ecs.Arch.Components;
+using GFramework.Ecs.Arch.Abstractions;
 using GFramework.Ecs.Arch.Extensions;
-using GFramework.Ecs.Arch.Systems;
+using GFramework.Ecs.Arch.Tests.Ecs;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GFramework.Ecs.Arch.Tests.Integration;
@@ -22,14 +21,14 @@ public sealed class ExplicitRegistrationTests
     {
         await using var first = new TestArchitecture(services => services.AddArch());
         await using var second = new TestArchitecture(services => services.AddArch());
-        await first.InitializeAsync();
-        await second.InitializeAsync();
+        await first.InitializeAsync().ConfigureAwait(false);
+        await second.InitializeAsync().ConfigureAwait(false);
         var firstWorld = first.Services.GetRequiredService<World>();
         var secondWorld = second.Services.GetRequiredService<World>();
         Assert.That(firstWorld, Is.SameAs(first.Services.GetRequiredService<World>()));
         Assert.That(firstWorld, Is.Not.SameAs(secondWorld));
-        await first.DestroyAsync();
-        var entity = secondWorld.Create(new Position(1, 2));
+        await first.DestroyAsync().ConfigureAwait(false);
+        var entity = secondWorld.Create(new TestMotionFixture.Position(1, 2));
         Assert.That(secondWorld.IsAlive(entity), Is.True);
     }
 
@@ -40,10 +39,11 @@ public sealed class ExplicitRegistrationTests
         await using var architecture = new TestArchitecture(services =>
         {
             services.AddArch();
-            services.AddSingleton<global::Arch.System.ISystem<float>, MovementSystem>();
+            services.AddSingleton<global::Arch.System.ISystem<float>, TestMotionFixture.MovementSystem>();
         });
-        await architecture.InitializeAsync();
-        Assert.That(architecture.Services.GetRequiredService<global::Arch.System.ISystem<float>>() is ArchSystemAdapter<float> adapter ? adapter.World : null,
+        await architecture.InitializeAsync().ConfigureAwait(false);
+        Assert.That(
+            architecture.Services.GetRequiredService<global::Arch.System.ISystem<float>>() is ArchSystemAdapter<float> adapter ? adapter.World : null,
             Is.SameAs(architecture.Services.GetRequiredService<World>()));
     }
 
@@ -59,10 +59,10 @@ public sealed class ExplicitRegistrationTests
             services.AddSingleton<global::Arch.System.ISystem<float>>(provider => first = new StartedSystem(provider.GetRequiredService<World>()));
             services.AddSingleton<global::Arch.System.ISystem<float>>(provider => second = new FailingSystem(provider.GetRequiredService<World>()));
         });
-        await Assert.ThrowsAsync<InvalidOperationException>(() => architecture.InitializeAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => architecture.InitializeAsync()).ConfigureAwait(false);
         Assert.That(first!.Stops, Is.EqualTo(1));
         Assert.That(second!.Stops, Is.EqualTo(1));
-        await architecture.DestroyAsync();
+        await architecture.DestroyAsync().ConfigureAwait(false);
         Assert.That(first.Stops, Is.EqualTo(1));
     }
 
@@ -71,7 +71,7 @@ public sealed class ExplicitRegistrationTests
     public async Task DisabledModuleDoesNotCreateWorld()
     {
         await using var architecture = new TestArchitecture(services => services.AddModule(new ArchEcsModule(enabled: false)));
-        await architecture.InitializeAsync();
+        await architecture.InitializeAsync().ConfigureAwait(false);
         Assert.That(architecture.Services.GetService<World>(), Is.Null);
     }
 
@@ -86,7 +86,8 @@ public sealed class ExplicitRegistrationTests
         {
             first.Initialize();
             second.Initialize();
-            Assert.That(first.Services.GetRequiredService<IArchRuntime>(),
+            Assert.That(
+                first.Services.GetRequiredService<IArchRuntime>(),
                 Is.Not.SameAs(second.Services.GetRequiredService<IArchRuntime>()));
         }
         finally
@@ -116,6 +117,7 @@ public sealed class ExplicitRegistrationTests
     }
 
     /// <summary>A native system records ownership without depending on the optional adapter base.</summary>
+    /// <param name="world">The composition-root owned world.</param>
     private sealed class OwnedNativeSystem(World world) : global::Arch.System.BaseSystem<World, float>(world),
         GFramework.Core.Abstractions.Lifecycle.IDestroyable
     {
@@ -124,38 +126,46 @@ public sealed class ExplicitRegistrationTests
         {
             get; private set;
         }
+
         /// <summary>Whether business work has stopped.</summary>
         public bool Stopped
         {
             get; private set;
         }
+
         /// <summary>Whether disposal could still use the provider-owned World.</summary>
         public bool WorldWasAliveAtDispose
         {
             get; private set;
         }
+
         /// <inheritdoc />
         public override void Update(in float t)
         {
         }
+
         /// <inheritdoc />
         public void Destroy() => Stopped = true;
+
         /// <inheritdoc />
         public override void Dispose()
         {
             DisposeCalls++;
-            var entity = World.Create(new Position(1, 1));
+            var entity = World.Create(new TestMotionFixture.Position(1, 1));
             WorldWasAliveAtDispose = World.IsAlive(entity);
         }
     }
 
     /// <summary>A production architecture with only fixture descriptions.</summary>
+    /// <param name="configure">Delegate registering fixture services.</param>
     private sealed class TestArchitecture(Action<IServiceCollection> configure) : Architecture
     {
         /// <inheritdoc />
         protected override void ConfigureServices(IServiceCollection services) => configure(services);
     }
+
     /// <summary>A system recording business stop independently of final resource cleanup.</summary>
+    /// <param name="world">The composition-root owned world.</param>
     private class StartedSystem(World world) : ArchSystemAdapter<float>(world)
     {
         /// <summary>The number of business stop callbacks.</summary>
@@ -163,10 +173,13 @@ public sealed class ExplicitRegistrationTests
         {
             get; private set;
         }
+
         /// <inheritdoc />
         protected override void OnArchStopped() => Stops++;
     }
+
     /// <summary>A system that fails after activation and therefore still owes stop.</summary>
+    /// <param name="world">The composition-root owned world.</param>
     private sealed class FailingSystem(World world) : StartedSystem(world)
     {
         /// <inheritdoc />

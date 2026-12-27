@@ -3,7 +3,7 @@ title: "Object Pools"
 description: "Reuse resettable reference objects by key with strict borrow tracking, bounded capacities, and StringBuilder pooling."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["AbstractObjectPoolSystem<TKey, TObject>", "IObjectPoolSystem<TKey, TObject>", "IPoolableObject", "PoolStatistics", "StringBuilderPool"]
+key_apis: ["ObjectPool<T>", "PooledObject<T>", "AbstractObjectPoolSystem<TKey, TObject>", "IObjectPoolSystem<TKey, TObject>", "IPoolableObject", "PoolStatistics", "StringBuilderPool"]
 difficulty: "beginner"
 ---
 
@@ -17,6 +17,7 @@ Use keyed object pools when profiling shows measurable GC pressure or constructi
 
 | Tool | Best For | Threading Model |
 | --- | --- | --- |
+| `ObjectPool<T>` & `PooledObject<T>` | Standalone generic object pooling for any reference type (no `IPoolableObject` requirement), with capacity cap and zero-alloc `using` rent scope | Configurable: thread-safe (`threadSafe: true`, default) or lock-free single-threaded (`threadSafe: false`) |
 | `AbstractObjectPoolSystem<TKey, TObject>` | Keyed gameplay objects implementing `IPoolableObject` | Single owner thread (or externally synchronized by host) |
 | `StringBuilderPool` | Short-lived string formatting without repeated buffer allocations | Thread-safe (`ConcurrentBag<StringBuilder>`, max retained capacity `4096`, max retained count `64`) |
 | `ArrayPoolExtensions.GetScoped` | Temporary typed buffers (`ref struct ScopedArray<T>`) | Thread-safe via `ArrayPool<T>.Shared` |
@@ -99,6 +100,27 @@ public static class PoolDemo
 }
 ```
 
+### Generic `ObjectPool<T>` and `PooledObject<T>`
+
+When you want to pool any reference type (such as `List<T>`, reusable buffers, or custom state objects) without subclassing `AbstractObjectPoolSystem` or implementing `IPoolableObject`, use `ObjectPool<T>` together with the value-type `PooledObject<T>` rent scope:
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Core.Pool;
+
+using var listPool = new ObjectPool<List<int>>(
+    createFunc: () => new List<int>(capacity: 16),
+    onRelease: static list => list.Clear(),
+    maxCapacity: 32,
+    threadSafe: true);
+
+using (var scope = listPool.Get(out var scratch))
+{
+    scratch.Add(10);
+    scratch.Add(20);
+} // Automatically returned and cleared on scope exit.
+```
+
 ## Borrowing Rules {#ownership}
 
 - **Exact reference and key tracking**: `Release(key, obj)` checks `_borrowed` using reference equality and verifies `key` matches the key used in `Acquire(key)`. Returning an unborrowed object, returning twice, or returning under a different key throws `InvalidOperationException` without modifying pool state or invoking `OnRelease`.
@@ -112,6 +134,7 @@ public static class PoolDemo
 
 | API | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
+| `ObjectPool<T>` / `PooledObject<T>` | `GFramework.Core.Pool` | Generic object pool with `Get()`, `Get(out T)`, `GetScoped()`, `Release(T)`, `Prewarm(int)`, `Clear()`, `GetStatistics()`, `Dispose()`, optional `onGet`/`onRelease`/`onDestroy`, and `maxCapacity`. | Configurable `threadSafe` (`true` by default; callbacks execute outside internal locks to prevent reentrant deadlocks). Rejects double releases with `InvalidOperationException`. |
 | `IPoolableObject` | `GFramework.Core.Abstractions.Pool` | Lifecycle hooks: `OnAcquire()`, `OnRelease()`, `OnPoolDestroy()`. | Must leave the object clean and reusable after `OnRelease()`. |
 | `AbstractObjectPoolSystem<TKey, TObject>` | `GFramework.Core.Pool` | Base class implementing `IObjectPoolSystem<TKey, TObject>` and `ILifecycle`. | Not thread-safe; single owner thread required. `Create(TKey)` must return a fresh unborrowed instance. |
 | `Acquire(key)` / `Release(key, obj)` | `GFramework.Core.Abstractions.Pool` | Borrows or returns one instance for `key`. | Strictly one return per borrow with the original key. |

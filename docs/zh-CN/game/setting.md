@@ -78,6 +78,7 @@ await settingsSystem.FlushAsync().ConfigureAwait(false);
 
 - 自定义 `ISettingsData` 类型为了在 `SaveAllAsync` / `RequestSaveAsync` 时安全生成脱离快照，需要实现 `ICloneable`，或者同时具备公开无参构造函数与 `ILoadableFrom<T>.LoadFrom(...)`。
 - `SettingsSystem.ApplyAllAsync` 会依次执行每个已注册的 applicator，并将全部失败汇总为 `AggregateException`，避免单个分区失败阻断其余独立分区的应用。
+- `SettingsSystem.ResetAsync<T>` 仅要求 `where T : class, ISettingsData, new()`：先调用 `ISettingsModel.Reset<T>()` 重置目标数据，再遍历并重新应用所有 `DataType == typeof(T)` 的已注册应用器，完整支持“数据与应用器分离”及“合一实现”两种模式。
 - 当设置界面支持“实时预览 + 取消回滚 + 确认提交”时，可使用 `SettingsDraftController<TDraft>` 维护基准快照与草稿副本，提供 `IsDirty` 脏状态检测、`BeginEdit`、`Update`、`PreviewAsync`、`CommitAsync` 与 `CancelAsync` 能力，避免未确认修改污染已提交状态。
 - 当配置了 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` 时，`UnifiedSettingsDataRepository` 在读取到损坏文件或损坏分区后会锁存只读状态（`IsReadOnlyLatched`）并在写入时抛出 `InvalidOperationException`，防止自动保存用默认值覆盖受损设置；玩家确认恢复后再调用 `ClearReadOnlyLatch(...)` 解锁。
 
@@ -86,7 +87,7 @@ await settingsSystem.FlushAsync().ConfigureAwait(false);
 | 类型 | 命名空间 | 职责 | 线程与所有权 |
 | --- | --- | --- | --- |
 | `SettingsModel<TRepository>` | `GFramework.Game.Setting` | 持有 `ISettingsData` 实例、版本迁移、applicator 与合并保存周期 | 注入宿主 `IGameDispatcher` 以保证快照捕获线程安全 |
-| `SettingsSystem` | `GFramework.Game.Setting` | 编排 `ApplyAllAsync`、`ApplyAsync<T>`、`SaveAllAsync`、`RequestSaveAsync`、`FlushAsync`、`ResetAllAsync` | 通过 `IGameDispatcher` 派发各 applicator |
+| `SettingsSystem` | `GFramework.Game.Setting` | 编排 `ApplyAllAsync`、`ApplyAsync<T>`、`SaveAllAsync`、`RequestSaveAsync`、`FlushAsync`、`ResetAsync<T>`、`ResetAllAsync` | 通过 `IGameDispatcher` 派发各 applicator |
 | `SettingsDraftController<TDraft>` | `GFramework.Game.Setting` | 管理设置草稿、实时预览、脏状态比较与取消回滚 | 在 UI 宿主线程使用；支持自定义比较器与克隆委托 |
 | `DefaultSettingsLocationProvider` | `GFramework.Game.Data` | 按 `snake_case` 约定派生分区键，支持 `.Register<T>(key)` 显式覆盖 | 线程安全并缓存解析结果 |
 | `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 将多个设置分区读写到同一持久化文件 | 底层 `IStorage` 需搭配 `IRuntimeTypeSerializer` |

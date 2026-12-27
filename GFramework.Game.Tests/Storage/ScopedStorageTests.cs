@@ -12,7 +12,8 @@ using GFramework.Game.Storage;
 namespace GFramework.Game.Tests.Storage;
 
 /// <summary>
-///     验证 <see cref="ScopedStorage" /> 的键前缀拼接、嵌套作用域、同步/异步委托与快照备份契约。
+///     验证 <see cref="ScopedStorage" />、<see cref="BackupScopedStorage" /> 与
+///     <see cref="ExclusiveBackupScopedStorage" /> 的键前缀拼接、嵌套作用域与严格里氏替换能力契约。
 /// </summary>
 [TestFixture]
 [Category("Unit")]
@@ -87,12 +88,48 @@ public sealed class ScopedStorageTests
         Assert.That(scoped.Read<int>("rootKey"), Is.EqualTo(7));
     }
 
-    /// <summary>验证底层存储实现 IStorageBackup 时正确委托快照读写与反序列化。</summary>
+    /// <summary>验证基础 ScopedStorage 与 ScopedStorage.Create 严格按底层能力返回精确类型，绝不伪造可选接口。</summary>
+    [Test]
+    public void Create_AndConstructors_ShouldStrictlyRespectInnerCapabilities()
+    {
+        var plain = new Mock<IStorage>().Object;
+        var backupOnly = new RecordingBackupStorage();
+        var full = new InMemoryStorage();
+
+        var plainScoped = ScopedStorage.Create(plain, "plain");
+        var backupScoped = ScopedStorage.Create(backupOnly, "backup");
+        var fullScoped = ScopedStorage.Create(full, "full");
+        var directPlain = new ScopedStorage(full, "direct");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(plainScoped, Is.Not.InstanceOf<IStorageBackup>());
+            Assert.That(plainScoped, Is.Not.InstanceOf<IExclusiveSnapshotStorage>());
+            Assert.That(directPlain, Is.Not.InstanceOf<IStorageBackup>());
+            Assert.That(directPlain, Is.Not.InstanceOf<IExclusiveSnapshotStorage>());
+
+            Assert.That(backupScoped, Is.InstanceOf<BackupScopedStorage>());
+            Assert.That(backupScoped, Is.InstanceOf<IStorageBackup>());
+            Assert.That(backupScoped, Is.Not.InstanceOf<IExclusiveSnapshotStorage>());
+            Assert.That(backupScoped.Scope("child"), Is.InstanceOf<BackupScopedStorage>());
+            Assert.That(backupScoped.Scope("child"), Is.Not.InstanceOf<IExclusiveSnapshotStorage>());
+
+            Assert.That(fullScoped, Is.InstanceOf<ExclusiveBackupScopedStorage>());
+            Assert.That(fullScoped, Is.InstanceOf<IStorageBackup>());
+            Assert.That(fullScoped, Is.InstanceOf<IExclusiveSnapshotStorage>());
+            Assert.That(fullScoped.Scope("child"), Is.InstanceOf<ExclusiveBackupScopedStorage>());
+
+            Assert.Throws<ArgumentException>(() => _ = new BackupScopedStorage(plain, "plain"));
+            Assert.Throws<ArgumentException>(() => _ = new ExclusiveBackupScopedStorage(backupOnly, "backup"));
+        });
+    }
+
+    /// <summary>验证底层存储实现 IStorageBackup 时 BackupScopedStorage 正确委托快照读写与反序列化。</summary>
     [Test]
     public async Task BackupOperations_WhenSupported_DelegateWithPrefixedKey()
     {
         var inner = new RecordingBackupStorage();
-        var scoped = new ScopedStorage(inner, "backup");
+        var scoped = (BackupScopedStorage)ScopedStorage.Create(inner, "backup");
         var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes("{\"value\":99}"));
 
         await scoped.WriteSnapshotAsync("state", snapshot, CancellationToken.None).ConfigureAwait(false);
@@ -108,27 +145,13 @@ public sealed class ScopedStorageTests
         });
     }
 
-    /// <summary>验证底层存储未实现 IStorageBackup 时快照操作立即抛出 NotSupportedException。</summary>
-    [Test]
-    public async Task BackupOperations_WhenUnsupported_ThrowNotSupportedException()
-    {
-        var inner = new Mock<IStorage>();
-        var scoped = new ScopedStorage(inner.Object, "plain");
-        var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes("{}"));
-
-        await Assert.ThrowsAsync<NotSupportedException>(() => scoped.ReadSnapshotAsync("k")).ConfigureAwait(false);
-        Assert.Throws<NotSupportedException>(() => scoped.DeserializeSnapshot<string>(snapshot));
-        await Assert.ThrowsAsync<NotSupportedException>(() => scoped.WriteSnapshotAsync("k", snapshot)).ConfigureAwait(false);
-        await Assert.ThrowsAsync<NotSupportedException>(() => scoped.TryCreateSnapshotAsync("k", snapshot)).ConfigureAwait(false);
-    }
-
-    /// <summary>验证底层存储实现 IExclusiveSnapshotStorage 时正确按作用域前缀委托原子排他创建。</summary>
+    /// <summary>验证底层存储同时实现 IExclusiveSnapshotStorage 时正确按作用域前缀委托原子排他创建。</summary>
     [Test]
     public async Task ExclusiveSnapshotOperations_WhenSupported_DelegateWithPrefixedKey()
     {
         var inner = new InMemoryStorage();
-        var scoped = new ScopedStorage(inner, "slot1");
-        var nested = (ScopedStorage)scoped.Scope("nested");
+        var scoped = (ExclusiveBackupScopedStorage)ScopedStorage.Create(inner, "slot1");
+        var nested = (ExclusiveBackupScopedStorage)scoped.Scope("nested");
         var first = new StorageSnapshot(Encoding.UTF8.GetBytes("{\"v\":1}"));
         var second = new StorageSnapshot(Encoding.UTF8.GetBytes("{\"v\":2}"));
 
@@ -149,16 +172,18 @@ public sealed class ScopedStorageTests
         });
     }
 
-    /// <summary>验证底层存储仅实现 IStorageBackup 而未实现 IExclusiveSnapshotStorage 时，TryCreateSnapshotAsync 抛出 NotSupportedException，但 VersionedDocumentStore 仍可平滑降级建档。</summary>
+    /// <summary>验证仅实现 IStorageBackup 的底层存储经 ScopedStorage.Create 包装后不暴露 IExclusiveSnapshotStorage，且 VersionedDocumentStore 平滑建档。</summary>
     [Test]
-    public async Task VersionedDocumentStore_WithScopedStorage_ShouldForwardOrFallbackExclusiveCreate()
+    public async Task VersionedDocumentStore_WithBackupOnlyScopedStorage_ShouldFallbackWithoutNotSupportedException()
     {
         var backupOnly = new RecordingBackupStorage();
-        var scopedBackupOnly = new ScopedStorage(backupOnly, "legacy");
-        var snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes("v1"));
+        var scopedBackupOnly = ScopedStorage.Create(backupOnly, "legacy");
 
-        await Assert.ThrowsAsync<NotSupportedException>(
-            () => scopedBackupOnly.TryCreateSnapshotAsync("doc", snapshot)).ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(scopedBackupOnly, Is.InstanceOf<IStorageBackup>());
+            Assert.That(scopedBackupOnly, Is.Not.InstanceOf<IExclusiveSnapshotStorage>());
+        });
 
         using var store = new VersionedDocumentStore<string>(
             scopedBackupOnly,

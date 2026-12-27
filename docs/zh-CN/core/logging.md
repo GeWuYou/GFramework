@@ -19,10 +19,12 @@ GFramework 统一采用标准 `Microsoft.Extensions.Logging` 作为应用日志�
 
 ## 安装
 
-`GeWuYou.GFramework.Core` 已内置引用 `Microsoft.Extensions.Logging` 与 `Microsoft.Extensions.Logging.Console`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+`GeWuYou.GFramework.Core` 引用 `Microsoft.Extensions.Logging`（支持 `net8.0`、`net9.0` 与 `net10.0`），但**不再传递依赖** `Microsoft.Extensions.Logging.Console`。需要使用 `AddConsole()` 或 `AddSimpleConsole()` 的独立宿主应用应显式安装该包：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
+# 可选：独立应用使用 AddConsole() / AddSimpleConsole() 时显式添加
+dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
 ## 最小可运行示例
@@ -66,7 +68,7 @@ public static class LoggingDemo
 }
 ```
 
-使用 `Architecture` 时（参见 `Samples/MinimalApp`），每个 `Architecture` 实例会拥有各自的 `ILoggerFactory`，并在 `DestroyAsync()` 时自动释放。
+使用 `Architecture` 时（参见 `Samples/MinimalApp`），每个 `Architecture` 实例默认注册 `services.AddLogging()` 并拥有各自的 `ILoggerFactory`，在 `DestroyAsync()` 时自动释放。如需控制台输出或其他提供程序，请在应用项目中显式引用 `Microsoft.Extensions.Logging.Console` 并在 `ConfigureServices` 中调用 `services.AddLogging(builder => builder.AddConsole())`，或向 `Architecture` 传入外部 `ILoggerFactory`。
 
 ### 可选 Appender 管线（滚动文件 + JSON）
 

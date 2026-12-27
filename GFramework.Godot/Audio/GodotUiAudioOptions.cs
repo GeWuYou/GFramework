@@ -14,6 +14,16 @@ public sealed class GodotUiAudioOptions
     public string HoverCueId { get; set; } = "ui.hover";
 
     /// <summary>
+    ///     获取或设置默认控件获得焦点（<see cref="Control.FocusEntered" />）时的音效键，默认 <c>"ui.focus"</c>。
+    /// </summary>
+    public string FocusCueId { get; set; } = "ui.focus";
+
+    /// <summary>
+    ///     获取或设置是否启用控件获得焦点音效，默认 <see langword="true" />。
+    /// </summary>
+    public bool EnableFocusAudio { get; set; } = true;
+
+    /// <summary>
     ///     获取或设置默认按钮点击音效键，默认 <c>"ui.click"</c>。
     /// </summary>
     public string ClickCueId { get; set; } = "ui.click";
@@ -32,6 +42,11 @@ public sealed class GodotUiAudioOptions
     ///     获取或设置悬停音效的最小限流间隔（毫秒），默认 <c>70</c>。
     /// </summary>
     public ulong HoverMinIntervalMsec { get; set; } = 70;
+
+    /// <summary>
+    ///     获取或设置焦点音效的最小限流间隔（毫秒），默认 <c>70</c>。
+    /// </summary>
+    public ulong FocusMinIntervalMsec { get; set; } = 70;
 
     /// <summary>
     ///     获取或设置点击音效的最小限流间隔（毫秒），默认 <c>45</c>。

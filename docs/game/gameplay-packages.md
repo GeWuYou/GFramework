@@ -3,7 +3,7 @@ title: "Standalone Gameplay Packages"
 description: "Adopt zero-engine, zero-container C# gameplay rule libraries for ordered stats, fixed-step timing, integer grids, and deterministic helpers."
 packages: ["GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
 host: ".NET 8/9/10"
-key_apis: ["StatEvaluator", "FixedTimestepClock", "FixedTimestepOptions", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry"]
+key_apis: ["StatEvaluator", "StatContainer", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace", "GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry"]
 difficulty: "beginner"
 ---
 
@@ -13,10 +13,10 @@ The `GFramework.Gameplay.*` packages have **zero dependencies** on any game engi
 
 | Package | Namespace | Responsibility |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | Ordered, zero-allocation numeric modifier evaluation (`PercentAdd` additive runs, `Override`, structured `StatOperationSource` trace, Native AOT compatible; see [Gameplay Stat Evaluation](./gameplay-stats.md)) |
-| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | Deterministic fixed-step accumulator (`FixedTimestepClock`), `CooldownSet<TKey>`, `TimedEffectTracker<TKey>`, and turn/ATB `ActionClock<TActorId>` (Native AOT compatible) |
+| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | Ordered, zero-allocation numeric modifier evaluation (`StatEvaluator`) and stateful bucketed, dirty-cached `StatContainer` with handle/source tracking and immutable `StatContainerSnapshot` (Native AOT compatible; see [Gameplay Stat Evaluation](./gameplay-stats.md)) |
+| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | Deterministic fixed-step accumulator (`FixedTimestepClock`), `CooldownSet<TKey>`, `TimedEffectTracker<TKey>`, turn/ATB `ActionClock<TActorId>`, `InputBuffer` / `InputBuffer<TAction>`, and `CoyoteTime` (Native AOT compatible) |
 | `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | `GridPoint`, continuous `GridFootprint` geometry/separation, `CircleSpanCache`, `UniformSpatialHashGrid<TItem>`, `SparseRowGrid<T>`, `GridLineOfSight` + `GridVisibilityMask`, multi-goal `FlatAStarWorkspace`, and weighted incremental `FlowFieldWorkspace` |
-| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | AOT `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom` (`NextRange`/`NextChance`/`Pick`/`Shuffle`/`PickWeightedIndex`), snapshot-capable `ShuffleBag<T>`, `FrameBudgetOptions.ForRefreshRate`, `BoundedExpressionEvaluator`, and `SlashCommandRegistry` |
+| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | Hierarchical `GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`, AOT `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom` (`NextRange`/`NextChance`/`Pick`/`Shuffle`/`PickWeightedIndex`), snapshot-capable `ShuffleBag<T>`, `FrameBudgetOptions.ForRefreshRate`, `BoundedExpressionEvaluator`, and `SlashCommandRegistry` |
 
 ::: tip Namespace note for `Gameplay.Timing`
 `GeWuYou.GFramework.Gameplay.Timing` intentionally preserves the `GFramework.Core.Time` namespace for `FixedTimestepClock`, `FixedTimestepOptions`, `FixedTimestepOverflow`, and `FixedTimestepState` to maintain compatibility across core and standalone consumers.
@@ -24,7 +24,31 @@ The `GFramework.Gameplay.*` packages have **zero dependencies** on any game engi
 
 ## Stats (`GeWuYou.GFramework.Gameplay.Stats`)
 
-Evaluate ordered `StatOperation` sequences (`Add`, `Multiply`, `Min`, `Max`) with zero heap allocations on `StatEvaluator.Evaluate`, or capture per-step deltas and source labels for tooltips with `StatEvaluator.EvaluateWithTrace`.
+Evaluate ordered `StatOperation` sequences (`Add`, `PercentAdd`, `Multiply`, `Min`, `Max`, `Override`) with zero heap allocations on `StatEvaluator.Evaluate`, or capture per-step deltas and structured `StatOperationSource` provenance with `StatEvaluator.EvaluateWithTrace` / `EvaluateWithSourceTrace`.
+
+For entity-owned stat sheets, `StatContainer` layers bucketed modifier ordering, per-stat dirty-flag caching, handle-based removal (`StatModifierHandle`), source-based bulk cleanup (`ClearSource`), trace capture (`EvaluateWithTrace`), and immutable `StatContainerSnapshot` export directly over `StatEvaluator`:
+
+```csharp
+using GFramework.Gameplay.Stats;
+
+var stats = new StatContainer();
+stats.SetBaseValue("Attack", 100f);
+
+var sword = stats.AddModifier(
+    "Attack",
+    StatOperation.Add(20f),
+    new StatOperationSource("Iron Sword", SourceId: "gear.sword", Category: "Equipment"));
+stats.AddModifier(
+    "Attack",
+    StatOperation.PercentAdd(0.25f),
+    new StatOperationSource("Battle Shout", SourceId: "buff.shout", Category: "Buff"));
+
+float attack = stats.GetValue("Attack", out StatEvaluationTrace trace); // 150
+StatContainerSnapshot snapshot = stats.CaptureSnapshot();
+
+stats.RemoveModifier(sword);
+stats.ClearSource("buff.shout");
+```
 
 See [Gameplay Stat Evaluation](./gameplay-stats.md) for the complete guide and the runnable `Samples/TurnBasedStats` walkthrough.
 
@@ -57,10 +81,28 @@ clock.RestoreState(snapshot);
   - `KeepOneStep`: Retains up to one full step of backlog after hitting `MaxStepsPerAdvance`.
   - `ClampBeforeAdvance`: Clamps available time to `MaxStepsPerAdvance * StepSeconds` before stepping.
 - **Threading**: `FixedTimestepClock` has no internal locks; drive it from the simulation's owning thread or outer synchronization boundary. Per-call `maxStepsOverride` overloads let callers override the step cap for specific ticks.
-- **Cooldowns, Timed Effects & Action Clocks (`GFramework.Core.Time`)**:
+- **Cooldowns, Timed Effects, Action Clocks, Input Buffering & Coyote Time (`GFramework.Core.Time`)**:
   - `CooldownSet<TKey>` (`CooldownSnapshot<TKey>`): deterministic cooldown start, extend, reduce, tick, and snapshot restore.
   - `TimedEffectTracker<TKey>` (`TimedEffectStackPolicy`, `TimedEffectSnapshot<TKey>`): stack policies, max-stack clamping, periodic DoT/HoT tick callbacks, expiry callbacks, and lossless snapshots.
   - `ActionClock<TActorId>` (`ActionClockActorState<TActorId>`): deterministic turn-based/ATB energy gauge scheduler with turn order prediction and snapshot persistence.
+  - `InputBuffer` / `InputBuffer<TAction>`: retains recent action presses for a configurable expiration window (`Buffer`, `TryConsume`, `HasBuffered`, `GetRemaining`, `Advance`, `Clear`).
+  - `CoyoteTime`: tracks a grace window after leaving ground/state (`MarkGrounded`, `LeaveGround`, `Advance`, `TryConsume`, `Reset`) while preventing repeated resets in midair or double-triggers after consumption.
+
+```csharp
+using GFramework.Core.Time;
+
+var inputBuffer = new InputBuffer(defaultDurationSeconds: 0.12);
+var coyote = new CoyoteTime(duration: 0.10, initiallyGrounded: true);
+
+coyote.LeaveGround();
+coyote.Advance(0.04);
+inputBuffer.Buffer("jump");
+
+if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
+{
+    // Execute responsive ledge jump once
+}
+```
 
 ## Integer grids (`GeWuYou.GFramework.Gameplay.Grid`)
 
@@ -106,6 +148,7 @@ loadedMask.RestoreState(snapshot); // Validates dimensions, array length, and ce
 
 | Type | Purpose | Key contracts |
 | --- | --- | --- |
+| `GameplayTag` / `GameplayTagSet` / `GameplayTagQuery` | Canonical dot-separated hierarchical tags (`Status.Debuff.Burn`), O(1) reference-counted tag sets, and composable `RequireAll`/`RequireAny`/`BlockAny` + `And`/`Or`/`Not` queries (`GameplayTagQueryBuilder`) | Zero-allocation span validation (`IsValid`/`TryParse`), exact vs. hierarchical matching, and full Native AOT compatibility |
 | `DeterministicSeed` | Cross-process, cross-architecture stable seed hashing (`FNV-1a` + `Murmur3`/`SplitMix64` finalizers) | Unlike `string.GetHashCode()`, `FromString`, `FromString64`, `Combine`, and `Combine64` produce identical seeds across restarts and platforms |
 | `DeterministicRandom` | Lightweight SplitMix64 PRNG with lossless `CaptureState()` / `RestoreState(DeterministicRandomState)` | Zero-allocation `NextUInt64`, unbiased `NextInt`, `NextSingle`, `NextDouble`, plus `NextRange`, `NextChance`, `Pick`, `Shuffle`, and `PickWeightedIndex`; **not** cryptographically secure |
 | `ShuffleBag<T>` | Fisher-Yates draw-without-replacement bag backed by `DeterministicRandom` | Supports `avoidConsecutiveRepeat: true` across refills, `Reset(ulong? seed)`, and lossless `CaptureState()` / `RestoreState(ShuffleBagState)` |
@@ -137,6 +180,23 @@ string nextTrack = tracks.Next();
 // Drain ordered domain events after a simulation tick
 var pending = new List<string> { "spawned", "scored" };
 string[] batch = EventBuffer.Drain(pending);
+
+// Hierarchical gameplay tags, reference-counted sets, and composable queries
+var alive = GameplayTag.Parse("State.Alive");
+var burn = GameplayTag.Parse("Status.Debuff.Burn");
+var debuff = GameplayTag.Parse("Status.Debuff");
+
+var tags = new GameplayTagSet();
+tags.Add(alive);
+tags.Add(burn, count: 2);
+
+var canCleanse = GameplayTagQuery.CreateBuilder()
+    .RequireAll(alive)
+    .RequireAny(debuff)
+    .BlockAny(GameplayTag.Parse("Status.Immune"))
+    .Build();
+
+bool eligible = canCleanse.Matches(tags); // true (burn matches ancestor Status.Debuff)
 ```
 
 ::: warning `DeterministicRandom` is not cryptographic

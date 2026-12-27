@@ -1,6 +1,11 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Lifecycle;
 using GFramework.Core.Abstractions.State;
 using GFramework.Core.Events;
@@ -8,12 +13,18 @@ using Microsoft.Extensions.Logging;
 
 namespace GFramework.Core.State;
 
-/// <summary>A standalone state machine with serialized transitions, explicit failures and bounded successful history.</summary>
+/// <summary>A standalone state machine with serialized transitions, hierarchical states, typed payloads, queued transitions, explicit failures and bounded successful history.</summary>
 /// <remarks>Construct states with their dependencies before registration. Callbacks run outside metadata locks and retain
 /// the calling synchronization context. Hosts own thread dispatch and states' IDisposable resources.
-/// A callback may not await another operation on this machine: reentry fails instead of deadlocking.</remarks>
-public class StateMachine : IStateMachine, IAsyncDestroyable
+/// A callback may not await another operation on this machine: reentry fails instead of deadlocking.
+/// Use <see cref="QueueTransition{TState}(bool)" /> to schedule follow-up transitions safely from within callbacks.</remarks>
+public partial class StateMachine : IStateMachine, IAsyncDestroyable
 {
+    /// <summary>
+    ///     Gets the default maximum number of queued transitions drained during a single transition or drain operation.
+    /// </summary>
+    public const int DefaultMaxQueuedTransitionDepth = 32;
+
 #if NET9_0_OR_GREATER
     private readonly System.Threading.Lock _gate = new();
 #else
@@ -22,9 +33,12 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     private readonly SemaphoreSlim _operation = new(1, 1);
     private readonly AsyncLocal<CallbackScope?> _callbackScope = new();
     private readonly Dictionary<Type, IState> _states = [];
+    private readonly List<IState> _activeHierarchy = [];
     private readonly List<IState> _history = [];
     private readonly List<IState> _started = [];
+    private readonly Queue<QueuedTransition> _queuedTransitions = new();
     private readonly int _maxHistorySize;
+    private readonly int _maxQueuedTransitionDepth;
     private readonly ILogger? _observerLogger;
     private IState? _current;
     private Exception? _fault;
@@ -34,11 +48,17 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     /// <summary>Create a machine retaining at most the requested number of successful previous states.</summary>
     /// <param name="maxHistorySize">Nonnegative history capacity; zero disables history.</param>
     /// <param name="observerLogger">Optional diagnostics for isolated state observers; defaults to Trace.</param>
-    public StateMachine(int maxHistorySize = 10, ILogger? observerLogger = null)
+    /// <param name="maxQueuedTransitionDepth">Positive limit on sequential queued transitions drained in one operation to guard against infinite transition loops.</param>
+    public StateMachine(
+        int maxHistorySize = 10,
+        ILogger? observerLogger = null,
+        int maxQueuedTransitionDepth = DefaultMaxQueuedTransitionDepth)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxHistorySize);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxQueuedTransitionDepth);
         _maxHistorySize = maxHistorySize;
         _observerLogger = observerLogger;
+        _maxQueuedTransitionDepth = maxQueuedTransitionDepth;
     }
 
     /// <inheritdoc />
@@ -47,7 +67,33 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
         get
         {
             lock (_gate)
+            {
                 return _current;
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<IState> ActiveStateHierarchy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _activeHierarchy];
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public int QueuedTransitionCount
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _queuedTransitions.Count;
+            }
         }
     }
 
@@ -57,7 +103,9 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
         get
         {
             lock (_gate)
+            {
                 return _fault;
+            }
         }
     }
 
@@ -68,12 +116,16 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     public IStateMachine Register(IState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        ValidateHierarchicalRegistration(state);
         lock (_gate)
         {
             EnsureConfigurable();
             if (!_states.TryAdd(state.GetType(), state))
+            {
                 throw new InvalidOperationException("A concrete state type can only be registered once.");
+            }
         }
+
         return this;
     }
 
@@ -88,38 +140,69 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
     }
 
     /// <inheritdoc />
+    public bool IsInState<TState>() where TState : IState => IsInState(typeof(TState));
+
+    /// <inheritdoc />
+    public bool IsInState(Type stateType)
+    {
+        ArgumentNullException.ThrowIfNull(stateType);
+        lock (_gate)
+        {
+            for (var index = 0; index < _activeHierarchy.Count; index++)
+            {
+                if (_activeHierarchy[index].GetType() == stateType)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <inheritdoc />
     public bool IsRegistered<T>() where T : IState
     {
         lock (_gate)
+        {
             return _states.ContainsKey(typeof(T));
+        }
     }
 
     /// <inheritdoc />
     public T? GetState<T>() where T : class, IState
     {
         lock (_gate)
+        {
             return _states.TryGetValue(typeof(T), out var state) ? state as T : null;
+        }
     }
 
     /// <inheritdoc />
     public IEnumerable<Type> GetRegisteredStateTypes()
     {
         lock (_gate)
+        {
             return [.. _states.Keys];
+        }
     }
 
     /// <inheritdoc />
     public IState? GetPreviousState()
     {
         lock (_gate)
+        {
             return _history.Count == 0 ? null : _history[^1];
+        }
     }
 
     /// <inheritdoc />
     public IReadOnlyList<IState> GetStateHistory()
     {
         lock (_gate)
+        {
             return [.. _history.AsEnumerable().Reverse()];
+        }
     }
 
     /// <inheritdoc />
@@ -130,124 +213,234 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
         {
             EnsureRunning();
             if (_operation.CurrentCount == 0)
+            {
                 throw new InvalidOperationException("Cannot clear history during a state operation.");
+            }
+
             _history.Clear();
         }
     }
 
     /// <inheritdoc />
-    public async Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken = default) where T : IState
+    public Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken = default) where T : IState =>
+        CanChangeToAsync<T>(allowSelfTransition: false, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<bool> CanChangeToAsync<T>(
+        bool allowSelfTransition,
+        CancellationToken cancellationToken = default) where T : IState
     {
         RejectReentry();
         if (!_operation.Wait(0, cancellationToken))
+        {
             await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+
         try
         {
             IState? target;
+            List<IState> oldChain;
+            List<IState>? newChain = null;
             lock (_gate)
             {
                 EnsureRunning();
                 _states.TryGetValue(typeof(T), out target);
+                oldChain = [.. _activeHierarchy];
+                if (target is not null)
+                {
+                    newChain = ResolveHierarchyLocked(target);
+                }
             }
-            if (target is null)
+
+            if (target is null || newChain is null)
+            {
                 return false;
-            var current = Current;
-            if (ReferenceEquals(current, target))
+            }
+
+            var current = oldChain.Count == 0 ? null : oldChain[^1];
+            var isSelfTransition = ReferenceEquals(current, target);
+            if (isSelfTransition && !allowSelfTransition)
+            {
                 return false;
-            return await GuardAsync(current, target, cancellationToken).ConfigureAwait(true);
+            }
+
+            var lcaLength = ComputeLcaLength(oldChain, newChain, isSelfTransition);
+            return await GuardHierarchyAsync(oldChain, lcaLength, target, cancellationToken).ConfigureAwait(true);
         }
-        finally { _operation.Release(); }
+        finally
+        {
+            _operation.Release();
+        }
     }
 
     /// <inheritdoc />
-    public async Task<bool> ChangeToAsync<T>(CancellationToken cancellationToken = default) where T : IState
-    {
-        RejectReentry();
-        if (!_operation.Wait(0, cancellationToken))
-            await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
-        try
-        {
-            IState target;
-            lock (_gate)
-            {
-                EnsureRunning();
-                if (!_states.TryGetValue(typeof(T), out target!))
-                    throw new InvalidOperationException($"State {typeof(T).Name} is not registered.");
-                _frozen = true;
-            }
-            return await TransitionAsync(target, returning: false, cancellationToken).ConfigureAwait(true);
-        }
-        finally { _operation.Release(); }
-    }
+    public Task<bool> ChangeToAsync<T>(CancellationToken cancellationToken = default) where T : IState =>
+        ChangeToAsync<T>(allowSelfTransition: false, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> ChangeToAsync<T>(
+        bool allowSelfTransition,
+        CancellationToken cancellationToken = default) where T : IState =>
+        ChangeToCoreAsync(typeof(T), allowSelfTransition, payloadInvoker: null, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<bool> ChangeToAsync<TState, TPayload>(
+        TPayload payload,
+        bool allowSelfTransition = false,
+        CancellationToken cancellationToken = default) where TState : IState =>
+        ChangeToCoreAsync(
+            typeof(TState),
+            allowSelfTransition,
+            new PayloadEntryInvoker<TPayload>(payload),
+            cancellationToken);
 
     /// <inheritdoc />
     public async Task<bool> GoBackAsync(CancellationToken cancellationToken = default)
     {
         RejectReentry();
         if (!_operation.Wait(0, cancellationToken))
+        {
             await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+
         try
         {
             IState? target;
+            List<IState>? newChain = null;
             lock (_gate)
             {
                 EnsureRunning();
+                ValidateHierarchyTopologyLocked();
                 _frozen = true;
                 target = _history.Count == 0 ? null : _history[^1];
+                if (target is not null)
+                {
+                    newChain = ResolveHierarchyLocked(target);
+                }
             }
-            return target is not null &&
-                await TransitionAsync(target, returning: true, cancellationToken).ConfigureAwait(true);
+
+            if (target is null || newChain is null)
+            {
+                return false;
+            }
+
+            var succeeded = await TransitionAsync(
+                target,
+                newChain,
+                returning: true,
+                allowSelfTransition: false,
+                payloadInvoker: null,
+                cancellationToken).ConfigureAwait(true);
+
+            _ = await DrainQueuedTransitionsAsync(cancellationToken).ConfigureAwait(true);
+            return succeeded;
         }
-        finally { _operation.Release(); }
+        finally
+        {
+            _operation.Release();
+        }
     }
 
-    /// <summary>Perform guard, exit and entry, then commit history and notify observers.</summary>
-    private async Task<bool> TransitionAsync(IState next, bool returning, CancellationToken token)
+    private async Task<bool> ChangeToCoreAsync(
+        Type targetType,
+        bool allowSelfTransition,
+        IPayloadEntryInvoker? payloadInvoker,
+        CancellationToken cancellationToken)
     {
-        var old = Current;
-        if (ReferenceEquals(old, next))
+        RejectReentry();
+        if (!_operation.Wait(0, cancellationToken))
+        {
+            await _operation.WaitAsync(cancellationToken).ConfigureAwait(true);
+        }
+
+        try
+        {
+            IState target;
+            List<IState> newChain;
+            lock (_gate)
+            {
+                EnsureRunning();
+                if (!_states.TryGetValue(targetType, out target!))
+                {
+                    throw new InvalidOperationException($"State {targetType.Name} is not registered.");
+                }
+
+                ValidatePayloadSupport(target, payloadInvoker);
+                ValidateHierarchyTopologyLocked();
+                newChain = ResolveHierarchyLocked(target);
+                _frozen = true;
+            }
+
+            var succeeded = await TransitionAsync(
+                target,
+                newChain,
+                returning: false,
+                allowSelfTransition,
+                payloadInvoker,
+                cancellationToken).ConfigureAwait(true);
+
+            _ = await DrainQueuedTransitionsAsync(cancellationToken).ConfigureAwait(true);
+            return succeeded;
+        }
+        finally
+        {
+            _operation.Release();
+        }
+    }
+
+    /// <summary>Perform guard, LCA exit and entry, then commit history and notify observers.</summary>
+    private async Task<bool> TransitionAsync(
+        IState next,
+        IReadOnlyList<IState> newChain,
+        bool returning,
+        bool allowSelfTransition,
+        IPayloadEntryInvoker? payloadInvoker,
+        CancellationToken token)
+    {
+        List<IState> oldChain;
+        lock (_gate)
+        {
+            oldChain = [.. _activeHierarchy];
+        }
+
+        var old = oldChain.Count == 0 ? null : oldChain[^1];
+        var isSelfTransition = ReferenceEquals(old, next);
+        if (isSelfTransition && !allowSelfTransition)
+        {
             return false;
+        }
+
         token.ThrowIfCancellationRequested();
+        var lcaLength = ComputeLcaLength(
+            oldChain,
+            newChain,
+            isSelfTransition,
+            hasPayload: payloadInvoker is not null);
         var callbackScope = new CallbackScope();
         _callbackScope.Value = callbackScope;
         try
         {
-            var canTransition = old switch
+            if (!await EvaluateGuardsWithinScopeAsync(oldChain, lcaLength, next, token).ConfigureAwait(true))
             {
-                null => true,
-                IAsyncState asyncOld => await GuardWithinScopeAsync(asyncOld, next, token).ConfigureAwait(true),
-                _ => GuardSyncWithinScope(old, next, token),
-            };
-            if (!canTransition)
                 return false;
+            }
+
             token.ThrowIfCancellationRequested();
             try
             {
-                if (old is IAsyncState asyncExit)
-                    await asyncExit.OnExitAsync(next, token).ConfigureAwait(true);
-                else
-                    old?.OnExit(next);
-
-                lock (_gate)
-                {
-                    _current = next;
-                    // Entry can partially acquire resources; terminal cleanup includes the attempted state.
-                    if (!ContainsReference(_started, next))
-                        _started.Add(next);
-                }
-
-                if (next is IAsyncState asyncEnter)
-                    await asyncEnter.OnEnterAsync(old, token).ConfigureAwait(true);
-                else
-                    next.OnEnter(old);
-
-                CommitHistoryAndNotify(old, next, returning);
+                await ExitStatesAsync(oldChain, lcaLength, next, token).ConfigureAwait(true);
+                await EnterStatesAsync(newChain, lcaLength, old, payloadInvoker, token).ConfigureAwait(true);
+                CommitHistoryAndNotify(old, next, returning, isSelfTransition);
                 return true;
             }
             catch (Exception error)
             {
                 lock (_gate)
+                {
                     _fault ??= error;
+                    _queuedTransitions.Clear();
+                }
+
                 throw;
             }
         }
@@ -258,17 +451,21 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
         }
     }
 
-    private void CommitHistoryAndNotify(IState? old, IState next, bool returning)
+    private void CommitHistoryAndNotify(IState? old, IState next, bool returning, bool isSelfTransition)
     {
         lock (_gate)
         {
             if (returning)
+            {
                 _history.RemoveAt(_history.Count - 1);
-            else if (old is not null && _maxHistorySize > 0)
+            }
+            else if (!isSelfTransition && old is not null && _maxHistorySize > 0)
             {
                 _history.Add(old);
                 if (_history.Count > _maxHistorySize)
+                {
                     _history.RemoveAt(0);
+                }
             }
         }
 
@@ -281,191 +478,4 @@ public class StateMachine : IStateMachine, IAsyncDestroyable
                 _observerLogger);
         }
     }
-
-    /// <summary>Invoke a guard with reentry protection and expose callback failures.</summary>
-    private async Task<bool> GuardAsync(IState? current, IState target, CancellationToken token)
-    {
-        if (current is null)
-            return true;
-        var callbackScope = new CallbackScope();
-        _callbackScope.Value = callbackScope;
-        try
-        {
-            return current is IAsyncState asyncState
-                ? await GuardWithinScopeAsync(asyncState, target, token).ConfigureAwait(true)
-                : GuardSyncWithinScope(current, target, token);
-        }
-        finally
-        {
-            callbackScope.Deactivate();
-            _callbackScope.Value = null;
-        }
-    }
-
-    private async Task<bool> GuardWithinScopeAsync(IAsyncState current, IState target, CancellationToken token)
-    {
-        try
-        {
-            return await current.CanTransitionToAsync(target, token).ConfigureAwait(true);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            // A canceled guard has not changed state; cancellation must not poison the machine.
-            throw;
-        }
-        catch (Exception error)
-        {
-            lock (_gate)
-                _fault ??= error;
-            throw;
-        }
-    }
-
-    private bool GuardSyncWithinScope(IState current, IState target, CancellationToken token)
-    {
-        try
-        {
-            return current.CanTransitionTo(target);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-            // A canceled guard has not changed state; cancellation must not poison the machine.
-            throw;
-        }
-        catch (Exception error)
-        {
-            lock (_gate)
-                _fault ??= error;
-            throw;
-        }
-    }
-
-    private static bool ContainsReference(List<IState> states, IState target)
-    {
-        for (var i = 0; i < states.Count; i++)
-        {
-            if (ReferenceEquals(states[i], target))
-                return true;
-        }
-
-        return false;
-    }
-
-    /// <summary>Select the asynchronous exit callback, including terminal exit.</summary>
-    private static Task ExitAsync(IState? state, IState? to, CancellationToken token)
-    {
-        if (state is IAsyncState asyncState)
-            return asyncState.OnExitAsync(to, token);
-        state?.OnExit(to);
-        return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public ValueTask StopAsync()
-    {
-        RejectReentry();
-        TaskCompletionSource completion;
-        lock (_gate)
-        {
-            if (_stopTask is not null)
-                return new ValueTask(_stopTask);
-            completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _stopTask = completion.Task;
-            _frozen = true;
-        }
-        _ = CompleteStopAsync(completion);
-        return new ValueTask(completion.Task);
-    }
-
-    /// <summary>Wait for the active operation, then attempt every started state's business cleanup.</summary>
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1816",
-        Justification = "Business stop and DisposeAsync share one terminal task; finalization is suppressed only after the shared cleanup succeeds.")]
-    private async Task CompleteStopAsync(TaskCompletionSource completion)
-    {
-        await _operation.WaitAsync().ConfigureAwait(true);
-        var callbackScope = new CallbackScope();
-        _callbackScope.Value = callbackScope;
-        var errors = new List<Exception>();
-        try
-        {
-            try
-            {
-                await ExitAsync(Current, to: null, CancellationToken.None).ConfigureAwait(true);
-            }
-            catch (Exception error) { errors.Add(error); }
-            for (var index = _started.Count - 1; index >= 0; index--)
-            {
-                try
-                {
-                    if (_started[index] is IAsyncDestroyable asyncState)
-                        await asyncState.DestroyAsync().ConfigureAwait(true);
-                    else if (_started[index] is IDestroyable state)
-                        state.Destroy();
-                }
-                catch (Exception error) { errors.Add(error); }
-            }
-            lock (_gate)
-            {
-                _current = null;
-                _history.Clear();
-                _states.Clear();
-                _started.Clear();
-                StateChanged = null;
-            }
-        }
-        finally
-        {
-            callbackScope.Deactivate();
-            _callbackScope.Value = null;
-            _operation.Release();
-        }
-        if (errors.Count == 0)
-        {
-            GC.SuppressFinalize(this);
-            completion.TrySetResult();
-        }
-        else
-            completion.TrySetException(new AggregateException("State cleanup failed.", errors));
-    }
-
-    /// <inheritdoc />
-    public ValueTask DestroyAsync() => StopAsync();
-
-    /// <inheritdoc />
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA1816",
-        Justification = "Successful shared stop completion suppresses finalization while this entrypoint preserves cached terminal task identity.")]
-    public ValueTask DisposeAsync() => StopAsync();
-
-    /// <summary>Reject registration changes once an operation has fixed the machine's topology.</summary>
-    private void EnsureConfigurable()
-    {
-        EnsureRunning();
-        if (_frozen)
-            throw new InvalidOperationException("State registration is frozen.");
-    }
-
-    /// <summary>Reject operations after stop starts or a callback has failed.</summary>
-    private void EnsureRunning()
-    {
-        ObjectDisposedException.ThrowIf(_stopTask is not null, nameof(StateMachine));
-        if (_fault is not null)
-            throw new InvalidOperationException("The state machine has faulted; stop it before creating another.", _fault);
-    }
-
-    /// <summary>Waiting for this machine from its own callback would deadlock.</summary>
-    private void RejectReentry()
-    {
-        if (_callbackScope.Value is { IsActive: true })
-            throw new InvalidOperationException("State callbacks cannot reenter their own state machine.");
-    }
-    /// <summary>Inherited execution contexts share this lifetime marker rather than copying a permanent boolean.</summary>
-    private sealed class CallbackScope
-    {
-        private int _active = 1;
-        /// <summary>Whether the originating callback still owns the operation boundary.</summary>
-        public bool IsActive => Volatile.Read(ref _active) != 0;
-        /// <summary>Allow captured child contexts to issue later operations after the callback returns.</summary>
-        public void Deactivate() => Interlocked.Exchange(ref _active, 0);
-    }
-
 }

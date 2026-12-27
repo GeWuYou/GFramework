@@ -4,7 +4,6 @@
 using Arch.Core;
 using Arch.System;
 using GFramework.Core.Abstractions.Lifecycle;
-using GFramework.Ecs.Arch.Components;
 
 namespace GodotIntegration;
 
@@ -12,7 +11,7 @@ namespace GodotIntegration;
 /// <param name="world">The provider-owned World; this system does not dispose it.</param>
 internal sealed class DemoEcsSystem(World world) : BaseSystem<World, float>(world), IDestroyable
 {
-    private QueryDescription _query = new QueryDescription().WithAll<Position, Velocity>();
+    private QueryDescription _query = new QueryDescription().WithAll<DemoPosition, DemoVelocity>();
     /// <summary>The number of native pre-update callbacks.</summary>
     public int BeforeCalls
     {
@@ -39,7 +38,7 @@ internal sealed class DemoEcsSystem(World world) : BaseSystem<World, float>(worl
     public override void Update(in float t)
     {
         var delta = t;
-        World.Query(in _query, (ref Position position, ref Velocity velocity) =>
+        World.Query(in _query, (ref DemoPosition position, ref DemoVelocity velocity) =>
         {
             position.X += velocity.X * delta;
             position.Y += velocity.Y * delta;

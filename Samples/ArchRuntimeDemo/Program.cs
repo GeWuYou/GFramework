@@ -10,7 +10,6 @@ using Arch.Core;
 using Arch.System;
 using GFramework.Ecs.Arch;
 using GFramework.Ecs.Arch.Abstractions;
-using GFramework.Ecs.Arch.Components;
 
 // #region native-runtime
 // Direct construction borrows the World/system; their using declarations are the sole final owners.

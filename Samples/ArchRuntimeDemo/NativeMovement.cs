@@ -3,7 +3,6 @@
 
 using Arch.Core;
 using Arch.System;
-using GFramework.Ecs.Arch.Components;
 
 namespace ArchRuntimeDemo;
 

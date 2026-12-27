@@ -3,7 +3,7 @@ title: "Game Text Localization"
 description: "Load per-language JSON text tables with fallback resolution, dynamic variable formatters, language-change subscriptions, and deferred structured messages."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
+key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "ILocalizationTableSource", "FileLocalizationTableSource", "InMemoryLocalizationTableSource", "JsonLocalizationTableSource", "Bcp47LocaleFallbackChain", "IPluralRuleResolver", "CldrPluralRuleResolver", "LocalizationPluralCategory", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
 difficulty: "beginner"
 ---
 
@@ -164,14 +164,55 @@ string Translate(LocalizedMessage message)
 Console.WriteLine(Translate(logEntry)); // "Alice used Health Potion (x3)"
 ```
 
+## Custom Table Sources, BCP-47 Fallbacks, CLDR Pluralization & Atomic Reload {#v4-capabilities}
+
+### Pluggable Table Sources (`ILocalizationTableSource`)
+
+By default, `LocalizationManager(config)` reads `<LocalizationPath>/<locale>/*.json` through `FileLocalizationTableSource`. You can plug in any custom `ILocalizationTableSource`—including `InMemoryLocalizationTableSource` (tests/runtime overrides) or `JsonLocalizationTableSource` (embedded resources or remote JSON payloads, parsed via the AOT-safe `LocalizationJsonContext`):
+
+```csharp
+var source = new InMemoryLocalizationTableSource()
+    .AddTable("en", "ui", new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["title"] = "Adventure",
+        ["ok"] = "OK",
+    })
+    .SetEntry("zh-Hans", "ui", "title", "冒险")
+    .SetEntry("zh-Hans-CN", "ui", "ok", "确定");
+
+var manager = LocalizationManager.FromSource(
+    source,
+    new LocalizationConfig { DefaultLanguage = "en", FallbackLanguage = "en" });
+manager.Initialize();
+```
+
+### BCP-47 Locale Fallback Chain
+
+When loading a locale such as `zh-Hans-CN`, `LocalizationManager` expands `Bcp47LocaleFallbackChain.Build(locale, config.FallbackLanguage)` into `zh-Hans-CN` -> `zh-Hans` -> `zh` -> `FallbackLanguage` and links each level's `LocalizationTable` to its parent fallback table. Missing keys or entire missing tables transparently fall back down the chain.
+
+### CLDR Pluralization (`IPluralRuleResolver` / `CldrPluralRuleResolver`)
+
+`LocalizationManager` resolves Unicode CLDR cardinal categories (`LocalizationPluralCategory`: `Zero`, `One`, `Two`, `Few`, `Many`, `Other`) via `CldrPluralRuleResolver.Default` (or a custom `IPluralRuleResolver`):
+
+- **Convention-based keys**: `manager.GetPlural("bag.apples", count, count)` resolves `bag.apples.{category}` (falling back to `bag.apples.other`, then `bag.apples`).
+- **Explicit category map**: `manager.GetPlural(categoryKeyMap, count, count)`.
+- **Inline CLDR templates**: `PluralFormatter` supports both legacy `{count:plural:item|items}` and CLDR keyed categories `{count:plural:zero=none|one=1 item|few=a few|many=many|other=items}`.
+
+### Atomic Snapshot Reload (`Reload()`)
+
+`LocalizationManager` stores its active locale, culture, available locales, and linked tables in an immutable snapshot swapped atomically via `Volatile.Write` during `Initialize()`, `SetLocale(...)`, and `Reload()`. Concurrent readers never observe partially reloaded tables or mismatched locale/table pairs.
+
 ## Key API & Contract
 
 | API | Namespace | Responsibility | Threading & Ownership |
 | --- | --- | --- | --- |
-| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | Implements `ITableLocalizationService` (`ILocalizationService`) and `ILifecycle`; scans language directories and caches `ILocalizationTable` instances. | Not internally locked; initialize and switch languages on the UI/host thread. |
-| `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | Reads raw localized text with automatic fallback resolution. | `GetText` throws `LocalizationTableNotFoundException` or `LocalizationKeyNotFoundException`; `TryGetText` returns `false` on `LocalizationException`. |
+| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | Implements `ITableLocalizationService` (`ILocalizationService`) and `ILifecycle`; loads tables from an `ILocalizationTableSource` with BCP-47 fallback chains and CLDR pluralization. | Lock-free concurrent reads via immutable atomic snapshots; `Initialize`, `SetLocale`, `Reload`, and `Destroy` are serialized internally. |
+| `ILocalizationTableSource` / `FileLocalizationTableSource` / `InMemoryLocalizationTableSource` / `JsonLocalizationTableSource` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | Pluggable table sources for filesystem directories, in-memory dictionaries, raw JSON strings, or custom loaders. | AOT-safe JSON deserialization via `LocalizationJsonContext`; locale codes are validated against path traversal. |
+| `Bcp47LocaleFallbackChain` | `GFramework.Core.Localization` | Expands a BCP-47 tag into an ordered fallback chain ending at `FallbackLanguage`. | Pure, stateless, thread-safe helper. |
+| `IPluralRuleResolver` / `CldrPluralRuleResolver` / `LocalizationPluralCategory` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | Resolves CLDR cardinal plural categories (`Zero`, `One`, `Two`, `Few`, `Many`, `Other`) for integers and decimals. | Stateless, thread-safe, reflection-free. |
+| `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | Reads raw localized text with automatic fallback resolution. | `GetText` throws `LocalizationTableNotFoundException` or `LocalizationKeyNotFoundException`; `TryGetText` returns `false` when missing. |
 | `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | Returns a fluent `ILocalizationString` (`WithVariable`, `WithVariables`, `Format`, `GetRaw`, `Exists`). | Missing keys return `"[Table.Key]"` from `GetRaw()` / `Format()` instead of throwing. |
-| `SetLocale(locale)` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` | Switches the active locale, updates `CurrentLocale` and `CurrentCulture`, and broadcasts `LocaleChangedEventArgs`. | Subscribers must unsubscribe (`-=`) with the same handler when views close; callback exceptions are isolated. |
+| `SetLocale(locale)` / `Reload()` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | Switches locales or hot-reloads tables by atomically swapping the active snapshot and raising `LocaleChangedEventArgs`. | Subscribers must unsubscribe (`-=`) with the same handler when views close; callback exceptions are isolated. |
 | `LocalizedMessage` / `LocalizedMessageArg` | `GFramework.Core.Abstractions.Localization` | Immutable, engine-neutral structured messages and argument unions for deferred translation. | Thread-safe immutable value/record types with ordinal structural equality. |
 
 ## Pitfalls & Best Practices
