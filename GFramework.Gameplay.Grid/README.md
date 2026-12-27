@@ -31,3 +31,14 @@ Install directly in pure C# simulation libraries with no engine or DI requiremen
 ```bash
 dotnet add package GeWuYou.GFramework.Gameplay.Grid
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Gameplay.Grid;
+
+var mask = new GridVisibilityMask(width: 32, height: 32);
+mask.BeginFrame();
+mask.RevealFieldOfView(new GridPoint(8, 8), radius: 6, isOpaque: (x, y) => false);
+VisibilityCellState state = mask.GetState(10, 8); // VisibilityCellState.Visible
+```

@@ -27,3 +27,23 @@ Built on `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Game.Yaml`, keeping 
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.Yaml
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Config;
+using GFramework.Godot.Config;
+
+var loader = new GodotYamlConfigLoader(new GodotYamlConfigLoaderOptions
+{
+    SourceRootPath = "res://",
+    TableSources = [new GodotYamlConfigTableSource("items", "config/items")],
+    ConfigureLoader = yaml => yaml.RegisterTable<string, ItemConfig>("items", "config/items", x => x.Id),
+});
+await loader.LoadAsync(new ConfigRegistry());
+
+public sealed class ItemConfig
+{
+    public string Id { get; init; } = string.Empty;
+}
+```

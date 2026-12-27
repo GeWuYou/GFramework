@@ -23,3 +23,16 @@ Generates types at build time while `GeWuYou.GFramework.Game` and `GeWuYou.GFram
 ```bash
 dotnet add package GeWuYou.GFramework.Game.SourceGenerators
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Config;
+using GFramework.Game.Config.Generated;
+
+// Include schemas in your .csproj: <AdditionalFiles Include="schemas\**\*.schema.json" />
+var registry = new ConfigRegistry();
+var loader = new YamlConfigLoader("config")
+    .RegisterAllGeneratedConfigTables();
+await loader.LoadAsync(registry);
+```

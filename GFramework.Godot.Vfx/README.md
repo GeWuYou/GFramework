@@ -33,3 +33,14 @@ Depends only on `GodotSharp`, `GeWuYou.GFramework.Godot`, and `GeWuYou.GFramewor
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.Vfx
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Godot.Vfx.Choreography;
+
+var trauma = new CameraTraumaController();
+trauma.AddTrauma(0.6f, reducedMotion: false);
+CameraShakeSample sample = trauma.Step(deltaSeconds: 1.0 / 60.0);
+// Apply sample.OffsetX, sample.OffsetY, and sample.RotationRadians to your Camera2D.
+```

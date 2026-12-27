@@ -35,3 +35,19 @@ Depends on `GeWuYou.GFramework.Game` (and transitively `Core`). For a one-line G
 ```bash
 dotnet add package GeWuYou.GFramework.Godot
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Godot.Data;
+using Godot;
+
+public static class SceneLoaderExample
+{
+    public static async Task<Node> LoadOverlayAsync(Node parent, CancellationToken ct = default)
+    {
+        var loader = new GodotThreadedResourceLoader();
+        return await loader.LoadSceneAdditiveAsync("res://scenes/overlay.tscn", parent, cancellationToken: ct);
+    }
+}
+```

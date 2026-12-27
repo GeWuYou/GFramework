@@ -29,3 +29,20 @@ Depends only on `GodotSharp` and `GeWuYou.GFramework.Networking.Abstractions`, k
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.Networking
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Godot.Networking.Enet;
+using GFramework.Networking.Abstractions.Transport;
+
+public static class EnetHostBootstrap
+{
+    public static GodotEnetPeerTransport<TEnvelope> Start<TEnvelope>(IPacketCodec<TEnvelope> codec, int port)
+    {
+        var transport = new GodotEnetPeerTransport<TEnvelope>(codec);
+        transport.StartHost(port, maxClients: 4);
+        return transport; // Call transport.Poll(delta) each frame.
+    }
+}
+```

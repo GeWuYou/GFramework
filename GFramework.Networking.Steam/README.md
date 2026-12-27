@@ -33,3 +33,14 @@ Depends only on `GeWuYou.GFramework.Networking.Abstractions` and `Steamworks.NET
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Steam
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Networking.Steam.Storage;
+
+var remote = new InMemorySteamRemoteStorage(); // Replace with SteamworksRemoteStorage in production.
+var storage = new SteamCloudStorage(remote, keyPrefix: "saves");
+storage.Write("slot1.json", "{\"level\":1}");
+string payload = storage.Read<string>("slot1.json");
+```

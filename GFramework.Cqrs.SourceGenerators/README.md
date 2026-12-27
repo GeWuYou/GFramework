@@ -24,3 +24,21 @@ Install both `GeWuYou.GFramework.Cqrs` and this package in the assembly that dec
 dotnet add package GeWuYou.GFramework.Cqrs
 dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Cqrs;
+using GFramework.Cqrs.Abstractions.Cqrs;
+using GFramework.Generated.Cqrs;
+using Microsoft.Extensions.DependencyInjection;
+
+[assembly: GenerateCqrsMediator]
+
+public static class CqrsBootstrap
+{
+    public static IServiceCollection Register(IServiceCollection services) =>
+        services.AddCqrsRuntime()
+            .AddCqrsHandlers(CqrsRegistration.CreateRegistry());
+}
+```

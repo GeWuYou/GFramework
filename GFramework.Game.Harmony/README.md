@@ -23,3 +23,17 @@ Built on the mod host in `GeWuYou.GFramework.Game`. Install this package only in
 ```bash
 dotnet add package GeWuYou.GFramework.Game.Harmony
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Harmony;
+using GFramework.Game.Modding;
+
+var options = new GameModHostOptions
+{
+    GameId = "my-game",
+    CodeApiVersion = "1.0.0",
+    Extensions = [new HarmonyModExtension()],
+};
+```

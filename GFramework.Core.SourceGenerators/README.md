@@ -29,3 +29,18 @@ Build-time incremental generator package with bundled attributes. Projects using
 ```bash
 dotnet add package GeWuYou.GFramework.Core.SourceGenerators
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Core.SourceGenerators.Abstractions.Bases;
+using GFramework.Core.SourceGenerators.Abstractions.Enums;
+
+[GenerateEnumExtensions(GenerateFastHelpers = true)]
+public enum GamePhase { Boot, Playing, Paused }
+
+[Priority(10)]
+public partial class CombatSystem { }
+// Generates GamePhaseExtensions (IsPlaying, ToStringFast, TryParseFast, ...)
+// and CombatSystem : IPrioritized { public int Priority => 10; }.
+```

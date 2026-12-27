@@ -29,3 +29,20 @@ Depends only on `GeWuYou.GFramework.Core.Abstractions` (for `LocalizedMessage`).
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Abstractions
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Networking.Abstractions.Authority;
+using GFramework.Networking.Abstractions.Transport;
+
+public sealed class CommandRouter<TEnvelope>(IPeerTransport<TEnvelope> transport, IHostSeatAuthority authority)
+{
+    public void Bind(Action<int, TEnvelope> onSeatCommand) =>
+        transport.MessageReceived += (_, e) =>
+        {
+            if (authority.TryGetSeatForPeer(e.SenderPeerId, out int seat))
+                onSeatCommand(seat, e.Envelope);
+        };
+}
+```

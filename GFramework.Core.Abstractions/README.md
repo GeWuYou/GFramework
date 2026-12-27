@@ -31,3 +31,15 @@ Reference this package in shared libraries; install `GeWuYou.GFramework.Core` in
 ```bash
 dotnet add package GeWuYou.GFramework.Core.Abstractions
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Core.Abstractions.Events;
+
+public sealed class CombatNotifier(IEventBus bus)
+{
+    public IDisposable OnDamage(Action<int> handler) => bus.Subscribe(handler, priority: 10);
+    public void ReportDamage(int amount) => bus.Publish(amount);
+}
+```

@@ -23,3 +23,16 @@ Declare ECS host dependencies in shared libraries or tests, then install `GeWuYo
 ```bash
 dotnet add package GeWuYou.GFramework.Ecs.Arch.Abstractions
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Ecs.Arch.Abstractions;
+
+public sealed class SimulationLoop(IArchRuntime runtime)
+{
+    public void Start() => runtime.Initialize();
+    public void Tick(float deltaTime) => runtime.Update(deltaTime);
+    public void Shutdown() => runtime.Stop();
+}
+```

@@ -31,3 +31,19 @@ Install only when your game loads YAML tables or YAML content packs; JSON-only p
 ```bash
 dotnet add package GeWuYou.GFramework.Game.Yaml
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Config;
+
+var registry = new ConfigRegistry();
+var loader = new YamlConfigLoader("config")
+    .RegisterTable<string, ItemConfig>("items", "items", item => item.Id);
+await loader.LoadAsync(registry);
+
+public sealed class ItemConfig
+{
+    public string Id { get; init; } = string.Empty;
+}
+```

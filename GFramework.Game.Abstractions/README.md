@@ -31,3 +31,17 @@ Reference this package in shared libraries; install `GeWuYou.GFramework.Game` fo
 ```bash
 dotnet add package GeWuYou.GFramework.Game.Abstractions
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Abstractions.UI;
+
+public sealed class MenuNavigator(IUiService ui)
+{
+    public static readonly UiRoute MainMenu = new("main_menu");
+
+    public Task<UiOperationResult> OpenMainMenuAsync(CancellationToken ct = default)
+        => ui.PushAsync(MainMenu, ct);
+}
+```

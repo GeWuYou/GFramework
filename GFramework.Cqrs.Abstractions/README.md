@@ -23,3 +23,17 @@ Reference this package in shared message projects. Install `GeWuYou.GFramework.C
 ```bash
 dotnet add package GeWuYou.GFramework.Cqrs.Abstractions
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Cqrs.Abstractions.Cqrs;
+
+public sealed record GrantGoldCommand(int Amount) : IRequest<int>;
+
+public sealed class GrantGoldHandler : IRequestHandler<GrantGoldCommand, int>
+{
+    public ValueTask<int> Handle(GrantGoldCommand request, CancellationToken cancellationToken)
+        => ValueTask.FromResult(request.Amount);
+}
+```

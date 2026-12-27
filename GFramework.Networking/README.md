@@ -31,3 +31,16 @@ Depends only on `GeWuYou.GFramework.Networking.Abstractions` with zero third-par
 ```bash
 dotnet add package GeWuYou.GFramework.Networking
 ```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Networking.Authority;
+
+var authority = new HostSeatAuthority(maxSeats: 4, maxSupportedSeats: 4);
+if (authority.TryAttachRemotePeer(peerId: 2, out int seat))
+{
+    int generation = authority.BeginMatch();
+    authority.TryGetSeatForPeer(peerId: 2, out int verifiedSeat); // seat == verifiedSeat == 2
+}
+```
