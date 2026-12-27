@@ -1,18 +1,44 @@
-# Gameplay Grid
+# GeWuYou.GFramework.Gameplay.Grid
 
-Grid coordinates, spatial indexing, distance fields, and pathfinding for .NET 8, 9 and 10. Install GeWuYou.GFramework.Gameplay.Grid directly in a pure C# project. No engine, DI container or startup registration is required.
+[简体中文](#简体中文) · [English](#english)
 
-- `GridPoint`, `GridRect`, `GridFootprint`, and `CircleSpanCache`: integer coordinates, bounds clipping, continuous containment/distance/overlap separation (`ContainsContinuous`, `EuclideanDistanceToContinuous`, `TryResolveOverlapSeparation`), multi-cell footprints, and cached integer-radius disk row spans (`CircleRowSpan`).
-- `SparseGridIndex<TEntity>`, `UniformSpatialHashGrid<TItem>`, `SparseRowGrid<T>`, and `CopyOnWriteColumnGrid<T>` (including `SharesColumnWith`): sparse footprint occupancy indexing, zero-allocation uniform spatial hashing, lazy row-allocated sparse grids, and copy-on-write column storage.
-- `GridLineOfSight` and `GridVisibilityMask`: pure C# Bresenham/Supercover line-of-sight, symmetric recursive shadowcasting FOV, and reusable tri-state visibility masks (`VisibilityCellState`: `Unexplored`, `Explored`, `Visible`) with deterministic `CaptureState()` / `RestoreState(GridVisibilityMaskState)` save-and-restore support (validating width, height, cell count, and enum values).
-- `FlowFieldWorkspace`: reusable multi-source orthogonal BFS distance field with optional `activeBounds` clipping, weighted Dial's algorithm (`ComputeWeighted`), zero-allocation incremental relaxation (`OpenRegion` / `OpenRegions` and weighted `OpenRegionWeighted` / `OpenRegionsWeighted`), smooth bilinear direction sampling, and optional cached direction baking (full or partial `GridRect` with optional centered-difference gradients via `BakeDirections`).
-- `FlatAStarWorkspace`: reusable flat-array A* pathfinder with generation-stamped resets and a 64-bit packed binary min-heap. Supports 4-way and 8-way movement, multi-goal search (`TryFindPathToAny`), corner-cutting prevention, custom integer step costs, node evaluation budgets, `activeBounds` clipping, and `List<GridPoint>` / `Span<GridPoint>` output overloads with zero steady-state heap allocations.
-- `HierarchicalGridPathfinder` & `HierarchicalPathQueryWorkspace`: pure C# AOT-compatible HPA* (Hierarchical A*) 4-way weighted grid pathfinder (`byte` cost: `0` = blocked, `1..255` = step cost). Splits large grids into clusters, extracts optimal shared-border entrances, packs directed intra-cluster and cross-cluster edges into an immutable CSR snapshot with incremental `RebuildDirtyClusters()` support, and serves lock-free concurrent read-only queries with zero steady-state heap allocations per caller-owned workspace.
+## 简体中文
 
-## Pathfinding Selection Guide
+面向 .NET 8/9/10 的零引擎、纯 C# 网格坐标、空间索引、视野遮罩与稳态零分配寻路包，适合策略战棋、塔防、Roguelike 与 RTS 地图模拟。
 
-- Use `FlowFieldWorkspace` when many units share a few goals.
-- Use `FlatAStarWorkspace` for small-to-medium grids, exact global optimality, or 8-way movement with corner-cutting rules.
-- Use `HierarchicalGridPathfinder` for high-frequency, long-distance point-to-point queries across large 4-way weighted grids.
+- **坐标与空间索引**：`GridPoint`、`GridRect`、`GridFootprint`、`CircleSpanCache`，以及 `UniformSpatialHashGrid<TItem>`、`SparseGridIndex<TEntity>`、`SparseRowGrid<T>` 与 `CopyOnWriteColumnGrid<T>`。
+- **视线与战争迷雾**：`GridLineOfSight`（Bresenham / Supercover / 对称阴影投射）与支持快照存档的 `GridVisibilityMask`（`Unexplored` / `Explored` / `Visible`）。
+- **稳态零分配寻路**：多单位共享目标用 `FlowFieldWorkspace`，中小地图精确 4/8 向寻路用 `FlatAStarWorkspace`，超大型 4 向加权地图高频点对点查询用 `HierarchicalGridPathfinder`（HPA* + 增量脏簇重建）。
 
-See [Simulation and rules](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/core/utility.md).
+可独立安装在纯 C# 逻辑层，不依赖引擎、DI 容器或启动注册。
+
+[玩法模块手册](https://gewuyou.github.io/GFramework/zh-CN/game/gameplay-packages.html)
+
+## English
+
+Standalone, engine-free grid coordinates, spatial indexing, line-of-sight/FOV masks, and steady-state zero-allocation pathfinding for .NET 8, 9, and 10—built for tactics, tower defense, roguelike, and RTS simulations.
+
+- **Coordinates & spatial indexes**: `GridPoint`, `GridRect`, `GridFootprint`, `CircleSpanCache`, `UniformSpatialHashGrid<TItem>`, `SparseGridIndex<TEntity>`, `SparseRowGrid<T>`, and `CopyOnWriteColumnGrid<T>`.
+- **LOS & fog of war**: `GridLineOfSight` (Bresenham, Supercover, symmetric shadowcasting) and saveable `GridVisibilityMask` (`Unexplored`, `Explored`, `Visible`).
+- **Zero-allocation pathfinding**: choose `FlowFieldWorkspace` for many units sharing goals, `FlatAStarWorkspace` for exact 4/8-way paths on small-to-medium grids, or `HierarchicalGridPathfinder` (HPA* with incremental dirty-cluster rebuilds) for long-range queries on large weighted grids.
+
+Install directly in pure C# simulation libraries with no engine or DI requirement.
+
+[Gameplay Packages Manual](https://gewuyou.github.io/GFramework/game/gameplay-packages.html)
+
+## 安装 · Install
+
+```bash
+dotnet add package GeWuYou.GFramework.Gameplay.Grid
+```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Gameplay.Grid;
+
+var mask = new GridVisibilityMask(width: 32, height: 32);
+mask.BeginFrame();
+mask.RevealFieldOfView(new GridPoint(8, 8), radius: 6, isOpaque: (x, y) => false);
+VisibilityCellState state = mask.GetState(10, 8); // VisibilityCellState.Visible
+```

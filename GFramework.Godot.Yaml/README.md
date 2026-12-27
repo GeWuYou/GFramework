@@ -1,24 +1,26 @@
-# Godot.Yaml
+# GeWuYou.GFramework.Godot.Yaml
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-基于 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Game.Yaml` 的可选 Godot `res://` / `user://` YAML 配置加载适配器。仅当 Godot 工程需要加载 YAML 配置表时安装本包；`GeWuYou.GFramework.Godot` 核心包默认不依赖 `YamlDotNet`。
+为 Godot 4.8 `.NET` 工程提供可选的 `res://` 与 `user://` YAML 配置表加载适配器，在编辑器模式支持直接读取与热重载，在导出构建中自动完成运行期缓存同步。
 
-- `GodotYamlConfigLoader`（命名空间 `GFramework.Godot.Config`）：支持编辑器模式直接文件读取与热重载，以及导出构建运行期缓存同步
-- `GodotYamlConfigLoaderOptions` 与配置表源描述符
+- `GodotYamlConfigLoader` 与 `GodotYamlConfigLoaderOptions`（`GFramework.Godot.Config`）。
 
-[Godot 接入指南](https://gewuyou.github.io/GFramework/zh-CN/godot/) · [内容包与 YAML 指南](https://gewuyou.github.io/GFramework/zh-CN/game/content-packs) · [v3.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v3)
+基于 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Game.Yaml` 构建，保持核心 `GeWuYou.GFramework.Godot` 不传递依赖 `YamlDotNet`；也已包含在 `GeWuYou.GFramework.Godot.All` 中。
+
+[Godot 接入总览](https://gewuyou.github.io/GFramework/zh-CN/godot/index.html) · [配置系统手册](https://gewuyou.github.io/GFramework/zh-CN/game/config-system.html) · [内容包指南](https://gewuyou.github.io/GFramework/zh-CN/game/content-packs.html)
 
 ## English
 
-Optional Godot `res://` / `user://` YAML configuration loader adapter built on `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Game.Yaml`. Install this package only when a Godot project loads YAML configuration tables; `GeWuYou.GFramework.Godot` itself stays free of `YamlDotNet`.
+Optional Godot 4.8 `.NET` adapter for loading YAML config tables from `res://` and `user://`, supporting direct reads and hot reload in the editor plus runtime cache synchronization in exported builds.
 
-- `GodotYamlConfigLoader` (`GFramework.Godot.Config`): editor-mode direct filesystem loading with hot reload and exported-build runtime cache synchronization
-- `GodotYamlConfigLoaderOptions` and table source descriptors
+- `GodotYamlConfigLoader` and `GodotYamlConfigLoaderOptions` (`GFramework.Godot.Config`).
 
-[Godot integration](https://gewuyou.github.io/GFramework/godot/) · [Content packs & YAML guide](https://gewuyou.github.io/GFramework/game/content-packs) · [v3.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v3)
+Built on `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Game.Yaml`, keeping core `GeWuYou.GFramework.Godot` free of `YamlDotNet`. Also included in `GeWuYou.GFramework.Godot.All`.
+
+[Godot Guide](https://gewuyou.github.io/GFramework/godot/index.html) · [Config System Manual](https://gewuyou.github.io/GFramework/game/config-system.html) · [Content Packs Guide](https://gewuyou.github.io/GFramework/game/content-packs.html)
 
 ## 安装 · Install
 
@@ -26,4 +28,22 @@ Optional Godot `res://` / `user://` YAML configuration loader adapter built on `
 dotnet add package GeWuYou.GFramework.Godot.Yaml
 ```
 
-[查看 Godot 中文指南](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/godot/index.md) · [查看 v3.0.0 迁移说明](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/guides/migration-v3.md)。
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Config;
+using GFramework.Godot.Config;
+
+var loader = new GodotYamlConfigLoader(new GodotYamlConfigLoaderOptions
+{
+    SourceRootPath = "res://",
+    TableSources = [new GodotYamlConfigTableSource("items", "config/items")],
+    ConfigureLoader = yaml => yaml.RegisterTable<string, ItemConfig>("items", "config/items", x => x.Id),
+});
+await loader.LoadAsync(new ConfigRegistry());
+
+public sealed class ItemConfig
+{
+    public string Id { get; init; } = string.Empty;
+}
+```

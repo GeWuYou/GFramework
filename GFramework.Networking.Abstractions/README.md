@@ -1,39 +1,49 @@
-# Networking.Abstractions
+# GeWuYou.GFramework.Networking.Abstractions
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-提供引擎无关的对等传输（`IPeerTransport<TEnvelope>`）、报文编解码（`IPacketCodec<TEnvelope>`）与主机席位权威（`IHostSeatAuthority`）契约，面向 `netstandard2.1` 且不引入任何具体传输实现或引擎依赖。
+为纯领域与协议共享库提供引擎无关的对等传输、报文编解码与主机席位权威契约，面向 `netstandard2.1` 且不引入任何具体传输实现或引擎依赖。
 
-`GFramework.Networking.Abstractions` 仅依赖 `GFramework.Core.Abstractions` 的 `LocalizedMessage` 契约，用于在断连通知与协议边界传递可延迟本地化的结构化消息。共享领域工程可只引用本包，宿主再按需安装 `GFramework.Networking`、`GFramework.Godot.Networking` 或 `GFramework.Networking.Steam`。
+- **传输与编解码（`Transport/`）**：`IPeerTransport<TEnvelope>`、可选逐目标广播报告 `IPeerBroadcastReport<TEnvelope>`、`IPacketCodec<TEnvelope>` 与断连事件契约。
+- **主机权威（`Authority/`）**：`IHostSeatAuthority`、席位名册条目、断线重连拒因与战后确认屏障状态。
 
-需要辨别广播中哪些对等体已提交时，可检测可选的 `IPeerBroadcastReport<TEnvelope>` 并读取 `PeerSendOutcome`。继续使用 `IPeerTransport<TEnvelope>.TrySend` 可只取汇总结果。
+仅依赖 `GeWuYou.GFramework.Core.Abstractions`（用于断连通知的 `LocalizedMessage`）。共享库引用本包，宿主再按需安装 `Networking`、`Godot.Networking` 或 `Networking.Steam`。
 
-### 主要目录
-
-- `Transport/`：对等传输接口、编解码接口、断连原因枚举与传输事件参数。
-- `Authority/`：主机席位权威接口、席位名册条目、断线重连拒因与战后确认屏障状态。
-
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/abstractions/networking-abstractions.html)
+[网络抽象契约参考](https://gewuyou.github.io/GFramework/zh-CN/abstractions/networking-abstractions.html) · [网络联机总览](https://gewuyou.github.io/GFramework/zh-CN/networking/index.html)
 
 ## English
 
-Provides engine-independent peer transport (`IPeerTransport<TEnvelope>`), packet codec (`IPacketCodec<TEnvelope>`), and host seat authority (`IHostSeatAuthority`) contracts targeting `netstandard2.1` with no transport runtime or engine dependency.
+Engine-independent `netstandard2.1` contracts for peer transport, packet codecs, and host seat authority with no runtime transport or engine dependency.
 
-`GFramework.Networking.Abstractions` depends only on `GFramework.Core.Abstractions` for `LocalizedMessage`, allowing disconnect notices to carry structured localization payloads across pure domain and protocol boundaries. Reference this package from shared projects and install `GFramework.Networking`, `GFramework.Godot.Networking`, or `GFramework.Networking.Steam` in the host as needed.
+- **Transport & codecs (`Transport/`)**: `IPeerTransport<TEnvelope>`, optional per-peer `IPeerBroadcastReport<TEnvelope>`, `IPacketCodec<TEnvelope>`, and disconnect event contracts.
+- **Host authority (`Authority/`)**: `IHostSeatAuthority`, seat roster entries, reconnect rejection reasons, and post-match confirmation barriers.
 
-Detect the optional `IPeerBroadcastReport<TEnvelope>` capability to read a `PeerSendOutcome` per attempted peer. Use `IPeerTransport<TEnvelope>.TrySend` when an aggregate result is sufficient.
+Depends only on `GeWuYou.GFramework.Core.Abstractions` (for `LocalizedMessage`). Reference this package in shared libraries and install `Networking`, `Godot.Networking`, or `Networking.Steam` in the host.
 
-### Main Subdirectories
-
-- `Transport/`: peer transport and packet codec interfaces, disconnect reason enum, and transport event arguments.
-- `Authority/`: host seat authority interface, roster entries, reconnect rejection reasons, and post-match confirmation barrier state.
-
-[Read the guide](https://gewuyou.github.io/GFramework/abstractions/networking-abstractions.html)
+[Networking Abstractions Reference](https://gewuyou.github.io/GFramework/abstractions/networking-abstractions.html) · [Networking Overview](https://gewuyou.github.io/GFramework/networking/index.html)
 
 ## 安装 · Install
 
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Abstractions
+```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using System;
+using GFramework.Networking.Abstractions.Authority;
+using GFramework.Networking.Abstractions.Transport;
+
+public sealed class CommandRouter<TEnvelope>(IPeerTransport<TEnvelope> transport, IHostSeatAuthority authority)
+{
+    public void Bind(Action<int, TEnvelope> onSeatCommand) =>
+        transport.MessageReceived += (_, e) =>
+        {
+            if (authority.TryGetSeatForPeer(e.SenderPeerId, out int seat))
+                onSeatCommand(seat, e.Envelope);
+        };
+}
 ```

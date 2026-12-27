@@ -1,32 +1,68 @@
 ---
 title: "Godot 集成"
-description: "将 GFramework 的场景、UI、输入、音频、设置、协程与存档接入 Godot 4.8 .NET（net10.0）。"
-packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
+description: "通过 GeWuYou.GFramework.Godot.All 与 GodotStrict 预设，将场景、UI、输入、音频、资源、渲染、相机与存档稳妥接入 Godot 4.8 .NET（net10.0）。"
+packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotUiRoot", "GodotSceneFactory", "GodotFileStorage", "GodotInputBindingStore", "GodotSettings"]
+key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
 difficulty: "beginner"
 ---
 
 # Godot 集成 {#overview}
 
-`GeWuYou.GFramework.Godot` 将 GFramework 的引擎无关运行时（`GeWuYou.GFramework.Core` 与 `GeWuYou.GFramework.Game`）适配到 **Godot 4.8 .NET（`net10.0`）**。它负责桥接 Godot 的 `SceneTree`、`Control` 视图、`PackedScene` 资产、`InputMap`、`AudioServer`、`TranslationServer` 与 `user://` / `res://` 存储，同时让你的领域规则保持纯 C# 并可独立进行单元测试。
+在 Godot 4.8 `.NET` 里把原型跑起来很快，但一旦进入正式开发，真正拖慢进度的往往是同一批“胶水问题”：场景切换后事件订阅漏释放、暂停界面弹出来却按不回游戏、手柄切进来后 UI 焦点丢在虚空、首战放技能时着色器编译突然掉帧、不同分辨率与异形屏把 HUD 挤出边缘。
 
-::: info 包与目标框架要求
-- **`GeWuYou.GFramework.Godot`** 目标框架为 **`net10.0`**，需搭配 **Godot 4.8 .NET**（`GodotSharp`）使用。
-- **`GeWuYou.GFramework.Godot.Networking`** 同样面向 **`net10.0`**，提供不侵入 `SceneTree` 联机状态的独立 Godot ENet 传输适配。
-- **`GeWuYou.GFramework.Godot.Vfx`** 同样面向 **`net10.0`**，作为独立可选包提供精灵图集清单、动作节拍编排、局部顿帧与震屏、预算化特效池与 `gl_compatibility` 着色器。
-- 非 Godot 核心包（`GeWuYou.GFramework.Core`、`GeWuYou.GFramework.Game` 等）多目标支持 `net8.0;net9.0;net10.0`，因此纯领域逻辑与单元测试工程无需引用任何 Godot 依赖。
+`GeWuYou.GFramework.Godot` 系列包把 GFramework 的纯 C# 领域运行时（`Core` 与 `Game`）接到 Godot 原生节点体系上——让你的规则、存档、状态机与数值可以脱离引擎做毫秒级单元测试，同时用一套经过实战打磨的薄适配层管住 `SceneTree`、`Control`、`PackedScene`、`InputMap`、`AudioServer`、`RenderingServer` 与 `user://` / `res://` 路径。
+
+## 一行装包与编译器护栏 {#quick-install}
+
+如果你正在开发一个完整的 **Godot 4.8 `.NET`（`net10.0`）** 游戏工程，最省心的起点是安装一站式聚合元包 **`GeWuYou.GFramework.Godot.All`**，并从第 1 天起开启 **`GodotStrict`** 静态分析器预设：
+
+```bash
+dotnet add package GeWuYou.GFramework.Godot.All
+```
+
+```xml
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- 开启 GodotStrict：在编译期拦住句柄泄漏、主线程 ConfigureAwait(false) 与 _Process 热路径分配 -->
+    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
+  </ItemGroup>
+</Project>
+```
+
+::: info 聚合包里包含什么，何时改用细粒度包？
+- **`GeWuYou.GFramework.Godot.All`** 不包含自身运行时 DLL，它一次性聚合 `Godot`、`Godot.Vfx`、`Godot.Yaml`、`Godot.Networking`、`Godot.SourceGenerators` 与 `GFramework.Analyzers`（均面向 `net10.0` 或编译期 `netstandard2.0`）。
+- **纯领域类库与单元测试工程不要装 `Godot.All`**：继续只引用 `GeWuYou.GFramework.Core`、`GeWuYou.GFramework.Game` 或 `.Abstractions`（支持 `net8.0;net9.0;net10.0`），确保业务测试无需启动 Godot。
+- 如果只需要基础宿主与 UI/场景/音频适配而不需要特效、YAML 或联机，也可以单独安装 `GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Analyzers`。
 :::
 
-## 核心线程与所有权约定
+## 按当前阶段选阅读路径 {#path-chooser}
 
-接入各子系统前，请始终遵循以下三条 Godot 适配层不变量：
+你不需要一口气读完所有手册。按当下手头要解决的问题直接切入：
 
-| 约定 | 原因 | 推荐做法 |
+| 你现在最想解决什么 | 推荐起点 | 你会拿到什么 |
 | --- | --- | --- |
-| **Godot 主线程亲和性** | `Node`、`Control`、`SceneTree`、`InputMap`、`AudioServer`、`DisplayServer` 与 `ProjectSettings.GlobalizePath` 均非线程安全。 | 在 `_Ready()` 捕获 `SynchronizationContext.Current` 构建 `SynchronizationContextGameDispatcher`（或直接继承 `GodotGameHost`），并将同一个 `IGameDispatcher` 传给 UI、场景与设置服务。 |
-| **先停服务再释放根节点** | 打开中的页面、场景行为、暂停作用域与在途存档均依赖存活的 `GodotUiRoot`、`SceneRoot` 与 `IGameDispatcher`。 | 在 `QueueFree()` 或 `GetTree().Quit()` 之前，始终先等待 `UiService.StopAsync()`、`SceneRouter.StopAsync()`、`GodotSettingsRuntime.StopAsync()` 或 `Architecture.DestroyAsync()` 完成。 |
-| **借用原生根节点** | 场景树中的宿主节点归 Godot 所有；框架服务借用已挂载根节点，并负责管理由工厂实例化的子视图。 | 启动服务前先将 `GodotUiRoot` 与场景容器挂入宿主节点；工厂回调创建的 `PackedScene` 根节点保持未挂载状态，交由服务统一挂载与回收。 |
+| 第一次在 Godot 4.8 中跑通 GFramework | [最小 Godot 接入教程](../tutorials/godot-integration.md) · [制作 Godot 完整小游戏](../tutorials/godot-complete-project.md) | 可直接运行的工程骨架、启动关闭顺序与无头自检 |
+| 搭好主线程调度、组合根与生命周期边界 | [Godot 宿主装配](./architecture.md) | `GodotGameHost`、`AddGodotGameRuntime` 与优雅停机顺序 |
+| 做页面栈、模态框、手柄焦点恢复、安全区与多语言 | [挂载 Godot UI](./ui.md) · [UI 输入与组件](./ui-components.md) | `GodotUiRoot`、`GodotUiInputBridge`、`GodotSafeAreaContainer`、`GodotLocalizedControlBinder` |
+| 解决加载卡顿、背景流式切场与材质编译掉帧 | [加载 Godot 资源](./resource.md) · [Godot 渲染与视口](./rendering.md) | `GodotThreadedResourceLoader`、`GodotShaderPrewarmer`、`SubViewportBakeGate` |
+| 做多变体音效、UI 焦点/悬停音效与程序化 SFX | [Godot 音频服务与程序化音效](./audio.md) | `GodotAudioService`、`GodotUiAudioBinder`、`ProceduralAudio` |
+| 做俯视策略镜头、鼠标锚点缩放与可配置震屏 | [Godot 相机与镜头震动](./camera.md) · [视觉特效与打击感编排](./vfx.md) | `GodotTopDownCamera2D`、`CameraTraumaController`、`CombatFeelCoordinator` |
+
+## 三条必须守住的 Godot 适配不变量 {#invariants}
+
+接入任何子系统之前，先记住以下三条底层约定——绝大多数线上偶发崩溃和关闭期报错都源自违背了其中之一：
+
+| 约定 | 为什么重要 | 正确做法 |
+| --- | --- | --- |
+| **Godot 主线程亲和性** | `Node`、`Control`、`SceneTree`、`InputMap`、`AudioServer` 与 `DisplayServer` 都不是线程安全的。 | 在 `_Ready()` 中捕获主线程 `SynchronizationContext`（或直接继承 `GodotGameHost`），把同一个 `IGameDispatcher` 交给 UI、场景与设置服务；节点异步代码严禁写 `.ConfigureAwait(false)`。 |
+| **先停服务，再拆场景树** | 打开中的页面、场景行为、暂停栈与异步保存都依赖存活的根节点与主线程调度器。 | 在 `QueueFree()` 或 `GetTree().Quit()` 前，先 `await` 完成 `UiService.StopAsync()`、`SceneRouter.StopAsync()`、`GodotSettingsRuntime.StopAsync()` 或 `Architecture.DestroyAsync()`。 |
+| **宿主借用根节点，工厂移交游离节点** | 场景树里的容器节点归 Godot 所有，而路由实例化的子场景由框架负责挂载与释放。 | 先把 `GodotUiRoot` 与场景容器挂入宿主，再启动服务；工厂回调返回尚未 `AddChild` 的游离 `Control` / `Node`，交由服务统一托管与 `QueueFree()`。 |
 
 ```mermaid
 flowchart LR
@@ -36,37 +72,40 @@ flowchart LR
     Dispatcher --> Runtime["AddGodotGameRuntime (UiService + SceneRouter)"]
     Runtime --> UiRoot
     Runtime --> SceneRoot
-    Host --> Infra["存储 / 设置 / InputMap / 暂停 / 协程"]
+    Host --> Infra["音频 / 资源 / 渲染 / 相机 / 设置 / 存储 / 协程"]
 ```
 
-## 适配能力导航
+## 全量手册导航 {#manual-map}
 
-按需查阅对应子系统的原生适配指南：
+### 宿主、场景与交互 {#map-host-ui}
 
-| 功能领域 | 指南 | 核心 API |
+| 功能领域 | 手册 | 核心 API |
 | --- | --- | --- |
 | 宿主装配与隔离验收 | [Godot 宿主装配](./architecture.md) | `GodotGameHost`、`GodotHostLifecycle`、`AddGodotGameRuntime`、`GodotAcceptance` |
-| 原生 UI 与可读性探针 | [挂载 Godot UI](./ui.md) | `GodotUiRoot`、`RegisterGodotScene`、`IGodotUiLifecycle`、`GodotUiMotion`、`GodotUiReadabilityProbe` |
-| 场景路由与开屏覆盖层 | [挂载 Godot 场景](./scene.md) | `GodotSceneRegistry`、`GodotSceneFactory`、`GodotSceneTransitionCurtain`、`GodotSplashOverlay` |
-| 输入与按键重绑 | [适配 Godot InputMap](./input.md) | `GodotInputBindingStore`、`InputRebindOptions`、`GodotInputBindingsSettings` |
-| 设置、音频与本地化 | [应用 Godot 设置](./setting.md) · [音频服务与程序化音效](./audio.md) | `GodotSettings`、`GodotAudioService`、`AudioCueCatalog`、`ProceduralPcmSynth`、`GodotLocalizationService` |
-| 视觉特效、编排与着色器 | [视觉特效、打击感编排与着色器](./vfx.md) | `SpriteSheetManifestParser`、`ActTimelinePlayer`、`HitstopController`、`CameraTraumaController`、`VfxBudgetPool`、`GodotVfxService`、`GodotVisualShaders` |
-| 读写路径与诊断包 | [Godot 读写路径](./storage.md) | `GodotFileStorage`、`StorageSnapshot`、`res://` 与 `user://` |
-| 资源仓储与资产缓存 | [加载 Godot 资源](./resource.md) | `GodotResourceRepository<TKey, TResource>`、`GodotAssetCache` |
-| 场景树暂停与信号 | [暂停](./pause.md) · [信号](./signal.md) | `GodotPauseHandler`、`SignalFluentExtensions`、`SignalBuilder` |
-| 协程与节点对象池 | [协程](./coroutine.md) · [节点池](./pool.md) | `Timing`、`Segment`、`CoroutineNodeExtensions`、`AbstractNodePoolSystem<TKey, TNode>` |
-| 日志与运行时扩展 | [日志](./logging.md) · [扩展方法](./extensions.md) | `GodotLog`、`NodeExtensions`、`GodotPathExtensions`、`SubscriptionExtensions` |
-| 可运行参考示例 | [Godot 运行示例](./runtime-sample.md) | `Samples/GodotIntegration` 交互与无头自检套件 |
+| 场景路由与转场开屏 | [挂载 Godot 场景](./scene.md) | `GodotSceneRegistry`、`GodotSceneFactory`、`GodotSceneTransitionCurtain`、`GodotSplashOverlay` |
+| UI 路由与生命周期 | [挂载 Godot UI](./ui.md) | `GodotUiRoot`、`GodotUiView`、`RegisterGodotScene`、`IGodotUiLifecycle`、`IGodotUiInitialFocus` |
+| UI 输入桥接与常用组件 | [UI 输入与组件](./ui-components.md) | `GodotUiInputBridge`、`GodotSafeAreaContainer`、`GodotLocalizedControlBinder`、`GodotConfirmDialog`、`GodotToastStack`、`GodotAnchoredPopover`、`GodotUiMotion` |
+| 输入映射与键位重绑 | [适配 Godot InputMap](./input.md) | `GodotInputBindingStore`、`InputRebindOptions`、`GodotInputBindingsSettings` |
+| 场景树暂停与信号连接 | [暂停](./pause.md) · [信号](./signal.md) | `GodotPauseHandler`、`SignalFluentExtensions`、`SignalBuilder` |
 
-::: tip 从最小可运行场景开始
-如果你是首次将 GFramework 接入 Godot，建议先运行[最小 Godot 接入教程](../tutorials/godot-integration.md)，确认 Godot 4.8 .NET 工具链正常并观察 `QuickStartArchitecture` 的启动与关闭顺序，再按需扩展其余模块。
-:::
+### 视听、渲染、资源与基础设施 {#map-runtime}
 
-## 下一步
+| 功能领域 | 手册 | 核心 API |
+| --- | --- | --- |
+| 音频服务、UI 音效与程序化 SFX | [Godot 音频服务与程序化音效](./audio.md) | `GodotAudioService`、`GodotAudioServiceOptions`、`GodotUiAudioBinder`、`ProceduralAudio`、`GodotAudioSettings` |
+| 资源目录、资产缓存与线程加载 | [加载 Godot 资源](./resource.md) | `GodotResourceRepository`、`GodotAssetCache`、`GodotThreadedResourceLoader`、`GodotThreadedLoadProgress` |
+| 着色器预热、MSAA 与子视口 | [Godot 渲染与视口](./rendering.md) | `GodotShaderPrewarmer`、`GodotMsaaProbe`、`GodotSubViewportResolution`、`SubViewportBakeGate`、`ThrottledSubViewportController`、`GodotMultiMesh2DBuffer` |
+| 俯视相机与创伤震屏 | [Godot 相机与镜头震动](./camera.md) | `GodotTopDownCamera2D`、`GodotTopDownCameraOptions`、`CameraTraumaController`、`CombatFeelCoordinator` |
+| 视觉特效、打击感编排与着色器 | [视觉特效、打击感编排与着色器](./vfx.md) | `SpriteSheetManifestParser`、`ActTimelinePlayer`、`HitstopController`、`VfxBudgetPool`、`GodotVisualShaders` |
+| 设置应用、存储路径与诊断 | [应用 Godot 设置](./setting.md) · [Godot 读写路径](./storage.md) | `GodotSettings`、`GodotAccessibilitySettings`、`GodotLocalizationService`、`GodotFileStorage` |
+| 协程、节点池、日志与扩展 | [协程](./coroutine.md) · [节点池](./pool.md) · [日志](./logging.md) · [扩展方法](./extensions.md) | `Timing`、`AbstractNodePoolSystem`、`GodotLog`、`NodeExtensions` |
+| 可运行参考示例 | [运行 Godot 示例](./runtime-sample.md) | `Samples/GodotIntegration` 交互与无头自检套件 |
+
+## 下一步 {#next-steps}
 
 <NextStepCards :columns="2" :items='[
-  { "title": "Godot 宿主装配", "description": "了解主线程调度器、GodotGameHost 生命周期、AddGodotGameRuntime 与隔离验收测试。", "href": "/godot/architecture", "badge": "推荐入口" },
-  { "title": "最小 Godot 接入教程", "description": "构建并运行 QuickStart.tscn，体验类型化页面、确认框与无头自检。", "href": "/tutorials/godot-integration", "badge": "教程" },
-  { "title": "挂载 Godot UI", "description": "注册 PackedScene 页面与对话框、管理视图订阅以及无障碍动效。", "href": "/godot/ui", "badge": "UI" },
-  { "title": "运行 Godot 示例", "description": "体验启动、暂停、按键重绑、存档继续与命令行自检流程。", "href": "/godot/runtime-sample", "badge": "示例" }
+  { "title": "Godot 宿主装配", "description": "掌握主线程调度、GodotGameHost 生命周期与优雅停机顺序。", "href": "/godot/architecture", "badge": "推荐入口" },
+  { "title": "挂载 Godot UI", "description": "用普通 Control PackedScene 注册类型化页面、弹窗与生命周期订阅。", "href": "/godot/ui", "badge": "UI 架构" },
+  { "title": "UI 输入与组件", "description": "接入焦点恢复、控制器家族识别、安全区容器、多语言绑定与确认/提示组件。", "href": "/godot/ui-components", "badge": "v4.0 新页" },
+  { "title": "加载 Godot 资源", "description": "按需选择资源目录、渲染热路径资产缓存与后台多线程异步加载。", "href": "/godot/resource", "badge": "资源" }
 ]' />

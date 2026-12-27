@@ -251,6 +251,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
         items: [
           ['挂载 Godot 场景与开屏', 'Mount Godot Scenes & Splash', 'godot/scene'],
           ['挂载 Godot UI', 'Mount Godot UI', 'godot/ui'],
+          ['UI 输入桥接与通用组件', 'UI Input Bridge & Components', 'godot/ui-components'],
           ['适配 Godot InputMap', 'Adapt Godot InputMap', 'godot/input'],
           ['连接 Godot 信号', 'Connect Godot Signals', 'godot/signal'],
           ['暂停 Godot 场景树', 'Pause the Godot Scene Tree', 'godot/pause']
@@ -266,6 +267,8 @@ export const DOC_SECTIONS: readonly DocSection[] = [
           ['Godot 读写路径', 'Godot Storage Paths', 'godot/storage'],
           ['应用 Godot 设置与本地化', 'Apply Godot Settings & Localization', 'godot/setting'],
           ['Godot 音频服务与程序化音效', 'Godot Audio Service & Procedural SFX', 'godot/audio'],
+          ['渲染优化、着色器预热与视口控制', 'Rendering, Shader Prewarm & SubViewports', 'godot/rendering'],
+          ['2D 俯视角镜头与震屏系统', '2D Camera Framing & Trauma Shake', 'godot/camera'],
           ['Godot 视觉特效与打击感编排', 'Godot VFX, Choreography & Shaders', 'godot/vfx'],
           ['输出到 Godot 控制台', 'Log to the Godot Console', 'godot/logging'],
           ['Godot 扩展方法', 'Godot Extensions', 'godot/extensions']
@@ -291,7 +294,10 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     en: 'Networking (ENet / Steam)',
     routePrefixes: ['networking/'],
     items: [
-      ['联机网络与传输适配', 'Networking & Transports', 'networking/index']
+      ['联机网络概览与传输选型', 'Networking Overview & Transports', 'networking/index'],
+      ['主机席位权威、重连与同步', 'Host Seat Authority, Reconnect & Sync', 'networking/authority'],
+      ['ENet 传输、局域网发现与 Godot 桥接', 'ENet Transport, LAN Discovery & Godot Bridge', 'networking/enet-lan'],
+      ['Steam 平台、大厅、云存档与 SDR', 'Steam Platform, Lobbies, Cloud & SDR', 'networking/steam']
     ]
   },
   {
@@ -418,8 +424,8 @@ export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
     id: 'godot',
     zhTitle: 'Godot 4.8 集成与实战教程',
     enTitle: 'Godot 4.8 Integration & Tutorials',
-    zhDescription: 'Godot.All 一站式装配、异步资源加载、UI 输入桥接与手柄图标、安全区容器、实时本地化绑定、音频/VFX 与完整 Godot 教程。',
-    enDescription: 'Godot.All composition, threaded resource loading, UI input bridge & controller glyphs, safe-area container, live control localization, audio/VFX, and full Godot tutorials.',
+    zhDescription: 'Godot.All 一站式装配、异步资源加载、UI 输入桥接与手柄图标、安全区容器、实时本地化绑定、渲染预热、2D 镜头/震屏、音频/VFX 与完整 Godot 教程。',
+    enDescription: 'Godot.All composition, threaded resource loading, UI input bridge & controller glyphs, safe-area container, live control localization, shader prewarming, 2D camera/trauma, audio/VFX, and full Godot tutorials.',
     routePrefixes: ['godot/'],
     exactRoutes: [
       'tutorials/godot-integration',

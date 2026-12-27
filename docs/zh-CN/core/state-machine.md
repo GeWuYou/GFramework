@@ -1,39 +1,51 @@
 ---
-title: "异步状态机"
-description: "按顺序编排同步与异步状态切换、分层状态（HFSM）、强类型切换载荷、可重入切换队列、显式自切换、守卫校验、有界回退历史、故障隔离与可取消的确定性停止清理。"
+title: "异步状态机（HFSM）"
+description: "用 StateMachine 串行编排同步与异步模式切换，掌握 v4.0 分层状态（HFSM）、零反射强类型载荷、安全可重入 QueueTransition、显式自切换与可取消的 StopAsync。"
+doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
-key_apis: ["StateMachine", "IStateMachine", "IState", "IAsyncState", "IHierarchicalState", "IPayloadState", "IAsyncPayloadState", "StateBase", "AsyncStateBase", "StateChangedEvent"]
+host: "any-dotnet"
+key_apis: ["StateMachine", "IStateMachine", "IState", "IAsyncState", "IHierarchicalState", "IPayloadState<TPayload>", "IAsyncPayloadState<TPayload>", "StateBase", "AsyncStateBase", "StateChangedEvent"]
 difficulty: "intermediate"
 ---
 
-# 异步状态机 {#overview}
+# 异步状态机（HFSM） {#overview}
 
-`StateMachine` 用于编排互斥的运行模式（如启动加载、标题菜单、对局进行、结算界面），其中离开或进入状态可能需要异步准备、父子分层生命周期、强类型切换载荷、守卫检查与有序清理。所有切换都严格串行执行，避免并发请求导致退出与进入钩子交错运行。
+几乎所有中型以上的游戏都会在“模式切换”上栽跟头：玩家在关卡加载到一半时连续点了两次“返回主菜单”，导致两个异步切换协程交错执行，把场景和音频彻底搅乱；或者你在 `OnEnter` 里刚检查完条件就顺手调了一次 `ChangeToAsync`，当场把自己锁死在信号量上；又或者战斗里拆出了“准备—出招—结算”三个子状态，每次切换却不得不把共享的战斗 HUD 和 BGM 拆掉重建一遍。
 
-## 适用场景
+`StateMachine`（`GFramework.Core.State.StateMachine`）用串行门闩把所有状态切换排成一条确定性的单行道，并在 v4.0 补齐了真实游戏最常用的四件套：**最小公共祖先（LCA）分层状态机（HFSM）**、**零反射强类型切换载荷**、**回调内安全可重入的 `QueueTransition` 队列**，以及**显式自切换与可取消的停机清理**。
 
-当应用或游戏子系统需要在明确生命周期状态之间按顺序执行退出与进入逻辑时，使用 `StateMachine`。如果需求是依赖帧循环或计时器的跨帧流程，请使用[协程调度](./coroutine.md)；如果仅需管理不可变数据快照而无状态生命周期钩子，请使用[集中状态](./state-management.md)。
+## 何时使用与何时不用 {#when-to-use}
 
-| 需求 | 推荐抽象 |
+先确认你的问题是不是“互斥生命周期模式”：
+
+- **适合使用 `StateMachine` 的场景**：
+  - 游戏大流程（启动加载 → 标题菜单 → 关卡加载 → 对局进行 → 结算界面），离开和进入涉及异步资源准备、守卫拦截与确定性清理。
+  - 具有共享父生命周期的嵌套子模式（例如 `MatchRoot` 下挂 `StageLoading`、`StageActive`、`StagePause`，兄弟切换期间 `MatchRoot` 保持激活）。
+  - 进入目标状态时必须携带强类型启动参数（例如把关卡 ID、难度或对手配置直接传给加载状态，而不是塞进共享可变字段里）。
+- **不适合使用 `StateMachine` 的场景**：
+  - 依赖每帧倒计时或动画等待的时序脚本：改用 [协程调度](./coroutine.md)。
+  - 只需保存不可变状态快照、没有进入/退出副作用：改用 [集中状态管理](./state-management.md)。
+  - 只有开/关两个布尔值的简单开关：一个 `bool` 或 `BindableProperty<bool>` 就够了。
+
+| 需求 | 推荐基类 / 接口 |
 | --- | --- |
-| 同步状态钩子（`OnEnter`、`OnExit`、`CanTransitionTo`） | `IState` / `StateBase` |
-| 异步资源准备、场景切换或可取消守卫检查 | `IAsyncState` / `AsyncStateBase` |
-| 支持最小公共祖先（LCA）进出语义的父子分层状态 | `IHierarchicalState` |
-| 零反射、NativeAOT 安全的强类型切换载荷 | `IPayloadState<in TPayload>` / `IAsyncPayloadState<in TPayload>` |
-| 在 `StopAsync` 时按逆序执行业务清理 | 在状态上实现 `IAsyncDestroyable` 或 `IDestroyable` |
+| 同步进入、退出与守卫检查 | `IState` / `StateBase` |
+| 异步资源加载、场景切换或可取消守卫 | `IAsyncState` / `AsyncStateBase` |
+| 支持最小公共祖先（LCA）进出的父子分层状态 | `IHierarchicalState` |
+| 零反射、NativeAOT 安全的强类型进入载荷 | `IPayloadState<in TPayload>` / `IAsyncPayloadState<in TPayload>` |
+| 在 `StopAsync` 时按逆序执行业务收尾 | 在状态上同时实现 `IAsyncDestroyable` 或 `IDestroyable` |
 
-## 安装
+## 安装 {#install}
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0`、`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
 ```
 
-## 切换 {#transitions}
+## 串行切换、守卫与自切换 {#transitions}
 
-在发起首次切换之前注册所有具体状态类型；首次有效切换或 `StopAsync` 会校验分层拓扑并冻结注册表。每次切换通过内部信号量（`SemaphoreSlim(1, 1)`）串行化执行，并保留调用方的 `SynchronizationContext`。
+在发起第一次切换前，通过 `Register(state)` 把所有具体状态类型注册进 `StateMachine`。第一次有效切换或调用 `StopAsync` 时，状态机会校验整个分层拓扑并冻结注册表。所有切换都由内部 `SemaphoreSlim(1, 1)` 串行化，并保留调用方的 `SynchronizationContext`。
 
 ```mermaid
 stateDiagram-v2
@@ -54,52 +66,54 @@ stateDiagram-v2
     Stopped --> [*]
 ```
 
-`StateMachine` 保证的核心切换语义：
+理解这四条切换契约，就能避开绝大多数边界问题：
 
-- **同态与显式自切换**：默认（`allowSelfTransition: false`）下，切换到当前已激活状态直接返回 `false`，不修改 `Current` 或历史记录。显式传入 `allowSelfTransition: true` 时，会先校验退出守卫，再对活动叶子状态依次执行 `OnExit` / `OnExitAsync` 与 `OnEnter` / `OnEnterAsync`（或载荷进入），不重复压入历史栈，并触发 `StateChanged`。
-- **取消与故障边界**：
-  - 若 `CancellationToken` 在**退出旧状态之前**被取消（包括等待串行门闩期间、`CanTransitionToAsync` 内或排队切换之间），会抛出 `OperationCanceledException`，且**不会**污染状态机（`Fault` 保持为 `null`）。
-  - 一旦进入 `OnExit` / `OnExitAsync` 阶段，任何抛出的异常（包括退出或进入阶段的取消）都会将首个异常写入 `Fault`、清空待执行队列，使状态机进入终态故障模式，之后仅允许执行 `StopAsync` / `DisposeAsync`。
-- **部分进入清理追踪**：每个即将进入的状态会在调用 `OnEnter` / `OnEnterAsync` 之前加入 `ActiveStateHierarchy` 与已启动列表，确保即使中途失败，`StopAsync` 仍会对其及已进入的父状态执行清理。
-- **有界历史与回退**：`maxHistorySize` 限制保留的历史条目上限（`0` 表示禁用历史）。`GoBackAsync` 同样经过守卫、退出与进入流程，仅在切换成功后才弹出历史栈顶。
+- **默认幂等与 opt-in 显式自切换（`allowSelfTransition`）**：默认情况下（`allowSelfTransition: false`），切换到当前已经激活的状态会直接返回 `false`，不触发退出/进入也不写历史。当你需要“重新进入同一关或刷新同一战斗阶段”时，显式传入 `allowSelfTransition: true`：状态机会先跑退出守卫，再对当前叶子状态依次执行 `OnExit*` 与 `OnEnter*`（支持新载荷），不重复压入历史栈，并触发 `StateChanged`。
+- **取消与故障的清晰分界**：
+  - 只要 `CancellationToken` 在**退出旧状态之前**触发（等信号量、跑异步守卫 `CanTransitionToAsync` 或排队切换间隙），状态机抛出 `OperationCanceledException` 但保持健康（`Fault == null`），可继续正常切换。
+  - 一旦进入 `OnExit*` 或 `OnEnter*`，任何抛出的异常（包括中途取消）都会把首个异常记入 `Fault`、清空待执行队列并把状态机锁定在故障态——之后只允许调用 `StopAsync` / `DisposeAsync` 做收尾。
+- **部分进入依然受清理保护**：每个目标状态会在调用 `OnEnter*` 之前登记进 `ActiveStateHierarchy` 与已启动列表，保证哪怕进入中途失败，`StopAsync` 仍会为它及已进入的父状态执行退出与销毁。
+- **有界回退历史**：通过构造参数 `maxHistorySize` 限制历史深度（`0` 表示禁用）。`GoBackAsync` 同样经过守卫与完整退出/进入流程，只在切换真正成功后才弹出历史栈顶。
 
 ## 分层状态（HFSM）{#hierarchy}
 
-实现 `IHierarchicalState` 并在 `ParentStateType` 中返回已注册父状态的 `Type`，即可在完全兼容扁平状态的前提下构建父子分层状态树：
+在子状态上实现 `IHierarchicalState`，让 `ParentStateType` 返回已注册父状态的 `Type`，即可在完全兼容扁平状态的同时组建父子状态树：
 
 - **最小公共祖先（LCA）进出顺序**：
-  - 同一父状态下的兄弟切换（`CombatRoot/CombatIdle` -> `CombatRoot/CombatAttack`）仅退出 `CombatIdle` 并进入 `CombatAttack`，**不会**退出或重入 `CombatRoot`。
-  - 跨分支切换（`CombatRoot/CombatIdle` -> `MenuRoot/MenuSettings`）按由内而外退出旧分支（`CombatIdle` -> `CombatRoot`），再按由外而内进入新分支（`MenuRoot` -> `MenuSettings`）。
-  - 分层叶子自切换（对 `CombatRoot/CombatIdle` 传入 `allowSelfTransition: true`）仅退出并重入叶子 `CombatIdle`，保持 `CombatRoot` 处于激活态。
-- **活动层级查询**：通过 `ActiveStateHierarchy` 获取自根到叶子的活动状态快照，或通过 `IsInState<TState>()` / `IsInState(Type)` 检查某个具体状态是否为当前状态或其任意激活祖先。
-- **拓扑校验**：`Register` 会立即拒绝自指父状态与非 `IState` 父类型；多节点循环依赖与缺失父状态会在冻结或进入故障前抛出 `InvalidOperationException`。
+  - **兄弟切换**（`MatchRoot/StageLoading` → `MatchRoot/StageActive`）：只退出 `StageLoading`、进入 `StageActive`，公共祖先 `MatchRoot` 保持激活，战斗 HUD 与 BGM 不会抖动重建。
+  - **跨分支切换**（`MatchRoot/StageActive` → `MenuRoot/MenuSettings`）：按由内而外退出旧分支（`StageActive` → `MatchRoot`），再按由外而内进入新分支（`MenuRoot` → `MenuSettings`）。
+  - **分层叶子自切换**（对 `MatchRoot/StageActive` 传 `allowSelfTransition: true`）：只重入叶子 `StageActive`，父状态 `MatchRoot` 丝毫不受打扰。
+- **实时层级查询**：`ActiveStateHierarchy` 返回自根到叶子的活动状态快照；`IsInState<TState>()` / `IsInState(Type)` 可判断某个具体状态是否为当前叶子或其任意激活祖先（例如判断当前是否正处于 `MatchRoot` 对局内）。
+- **拓扑防错**：`Register` 会立刻拒绝自指父状态与非 `IState` 父类型；多节点环形父链或缺失父状态会在冻结前抛出 `InvalidOperationException`。
 
 ## 强类型切换载荷 {#payloads}
 
-在目标状态上实现 `IPayloadState<in TPayload>`（同步）或 `IAsyncPayloadState<in TPayload>`（异步，两者并存时优先调用异步），并通过 `ChangeToAsync<TState, TPayload>(payload, allowSelfTransition, cancellationToken)` 发起切换：
+不要再为了把“下一关配置”传给加载状态而去写共享全局字段了。让目标状态实现 `IPayloadState<in TPayload>`（同步）或 `IAsyncPayloadState<in TPayload>`（异步，两者并存时优先异步），再调用 `ChangeToAsync<TState, TPayload>(payload, allowSelfTransition, cancellationToken)`：
 
-- 载荷分发完全依赖编译期泛型类型检查，**零反射**，全面兼容 NativeAOT 与裁剪（`IsAotCompatible=true`）。
-- 逆变 `in TPayload` 支持将派生载荷安全传递给接收基类载荷的状态。
-- 当目标状态不支持所传载荷类型时，会在退出旧状态之前抛出 `InvalidOperationException`，且不会污染 `Fault`。
-- 携带载荷进入分层叶子状态时，新进入的祖先状态执行常规 `OnEnter` / `OnEnterAsync`，叶子目标接收强类型载荷。
+- **零反射、NativeAOT 安全**：载荷分发完全依靠编译期泛型约束与类型检查，无反射调用。
+- **支持逆变（`in TPayload`）**：接收基类或接口载荷的状态，可以直接接收更具体的派生载荷。
+- **切换前校验**：如果目标状态不支持所传载荷类型，会在退出旧状态之前就抛出 `InvalidOperationException`，且不会污染 `Fault`。
+- **与 HFSM 无缝配合**：带载荷进入分层叶子状态时，新进入的祖先状态按常规走 `OnEnter*`，叶子目标收到强类型 `payload`。
 
 ## 安全可重入切换队列 {#queued-transitions}
 
-在状态回调内部直接调用 `ChangeToAsync`、`GoBackAsync`、`CanChangeToAsync`、`ClearHistory`、`ProcessQueuedTransitionsAsync` 或 `StopAsync` 会抛出 `InvalidOperationException` 以避免死锁。若需在 `OnEnter*`、`OnExit*`、`CanTransitionTo*` 或 `StateChanged` 观察者中安全安排后续切换，请使用：
+游戏里很常见一种需求：“进入 `StageLoadingState` 加载完资源后，立刻自动切进 `StageActiveState`”。如果你在 `OnEnterAsync` 里直接 `await machine.ChangeToAsync<StageActiveState>()`，会立刻撞上重入保护抛出 `InvalidOperationException`（用来避免自死锁）。
+
+正确做法是在回调内部调用 **`QueueTransition`** 家族方法：
 
 - `QueueTransition<TState>(bool allowSelfTransition = false)`
 - `QueueTransition<TState, TPayload>(TPayload payload, bool allowSelfTransition = false)`
 - `QueueTransition(Type targetStateType, bool allowSelfTransition = false)`
 
-排队请求严格按 FIFO 顺序执行：
+排队切换遵循 FIFO 顺序：
 
-- 在切换进行中入队的请求，会在当前切换提交历史并通知观察者后自动依次排空。
-- 在空闲状态下入队的请求不会启动火并忘（fire-and-forget）后台任务；调用并等待 `ProcessQueuedTransitionsAsync(cancellationToken)` 即可确定性执行并返回成功切换的次数。
-- `maxQueuedTransitionDepth`（默认 `StateMachine.DefaultMaxQueuedTransitionDepth = 32`）防止无限乒乓循环：超过上限时自动清空失控队列并抛出 `InvalidOperationException`。
+- **切换进行中入队**：在当前切换提交历史并通知 `StateChanged` 后自动按 FIFO 依次排空，你不需要额外触发。
+- **空闲时入队**：不会悄悄启动 fire-and-forget 后台任务；在合适时机 `await machine.ProcessQueuedTransitionsAsync(cancellationToken)` 即可确定性排空，并返回成功切换的次数。
+- **防无限乒乓守卫**：默认 `maxQueuedTransitionDepth = 32`（`StateMachine.DefaultMaxQueuedTransitionDepth`）。一旦两个状态互相无限排队，超过深度上限会清空失控队列并抛出 `InvalidOperationException`。
 
-## 最小可运行示例
+## 实战示例：带载荷的分层关卡流转 {#example}
 
-在注册前通过构造函数注入依赖，同一状态机可混合注册扁平、分层、载荷、同步（`StateBase`）与异步（`AsyncStateBase`）状态：
+下面这个完整示例把 HFSM（`MatchRootState` 作为共享父状态）、异步强类型载荷（`StagePayload`）、回调内安全排队（`QueueTransition<StageActiveState>`）、显式自切换（重开当前关卡）以及可取消停机（`StopAsync`）串在了一起：
 
 ```csharp
 using System;
@@ -113,7 +127,7 @@ public sealed record StagePayload(string StageId, int Difficulty);
 
 public sealed class MatchRootState : StateBase
 {
-    public override void OnEnter(IState? from) => Console.WriteLine("Entered MatchRoot");
+    public override void OnEnter(IState? from) => Console.WriteLine("Entered MatchRoot (HUD & BGM ready)");
     public override void OnExit(IState? to) => Console.WriteLine("Exited MatchRoot");
 }
 
@@ -122,8 +136,8 @@ public sealed class StageLoadingState(StateMachine machine)
 {
     public Type? ParentStateType => typeof(MatchRootState);
 
-    public override async Task OnEnterAsync(IState? from, CancellationToken cancellationToken = default)
-        => await Task.CompletedTask;
+    public override Task OnEnterAsync(IState? from, CancellationToken cancellationToken = default)
+        => Task.CompletedTask;
 
     public async Task OnEnterAsync(
         IState? from,
@@ -132,7 +146,7 @@ public sealed class StageLoadingState(StateMachine machine)
     {
         await Task.Delay(50, cancellationToken);
         Console.WriteLine($"Loaded {payload.StageId} (difficulty {payload.Difficulty})");
-        // 在回调内安全排队后续切换，避免直接重入 ChangeToAsync。
+        // 在回调内用 QueueTransition 安全排队，切勿直接重入 ChangeToAsync。
         machine.QueueTransition<StageActiveState>();
     }
 }
@@ -155,67 +169,71 @@ public static class StateMachineDemo
             .Register(new StageLoadingState(machine))
             .Register(new StageActiveState());
 
-        // 进入 MatchRoot -> StageLoading(payload)，随后自动排空切换至 StageActive，
-        // 期间基于 LCA 保持 MatchRoot 激活。
+        // 1. 进入 MatchRoot -> StageLoading(payload)，随后自动排空切换至 StageActive，
+        //    期间基于 LCA 保持 MatchRoot 处于激活态。
         await machine.ChangeToAsync<StageLoadingState, StagePayload>(
             new StagePayload("arena-01", 2),
             cancellationToken: cancellationToken);
 
         Console.WriteLine($"In MatchRoot: {machine.IsInState<MatchRootState>()}");
 
-        // 显式自切换仅重入 StageActive，不会退出 MatchRoot。
+        // 2. 显式自切换仅重入 StageActive，不退出 MatchRoot。
         await machine.ChangeToAsync<StageActiveState>(allowSelfTransition: true, cancellationToken);
 
-        // 按由内而外顺序退出 StageActive -> MatchRoot，并逆序销毁已启动状态。
+        // 3. 按由内而外顺序退出 StageActive -> MatchRoot，并逆序清理所有已启动状态。
         await machine.StopAsync(cancellationToken);
     }
 }
 ```
 
-## 故障与停止 {#shutdown}
+## 故障隔离与可取消停机 {#shutdown}
 
-当状态回调在切换期间抛出异常时，可通过 `machine.Fault` 读取首个捕获的异常。进入故障状态后，所有后续切换、守卫查询、入队与历史清理都会抛出 `InvalidOperationException`，调用方应等待 `StopAsync()` 清理完毕后再创建替代实例。
+当状态机因回调异常进入故障态时，`machine.Fault` 保存首个异常，所有后续切换、守卫查询、入队和历史清理都会抛出 `InvalidOperationException`。你应当等待 `StopAsync()` 清理完毕，再按需创建新的状态机实例。
 
-调用 `StopAsync(CancellationToken)`（`DisposeAsync()` 与 `DestroyAsync()` 调用 `StopAsync(CancellationToken.None)` 并共享同一个终结 `Task`）会依次完成：
+调用 `StopAsync(CancellationToken)`（无参 `DisposeAsync()` 与 `DestroyAsync()` 转发到 `StopAsync(CancellationToken.None)` 并共享同一个终结任务）按以下步骤收尾：
 
-1. 若 `cancellationToken` 在调用时已取消，立即返回已取消的 `ValueTask`，不会提前停止状态机。
-2. 冻结状态机并等待当前正在执行的切换结束；若在等待期间取消，当前调用方会收到 `OperationCanceledException`，而共享的终结清理会在进行中的切换结束后继续安全完成。
-3. 按**由内而外（叶子到根）**顺序以 `to: null` 和 `CancellationToken.None` 退出 `ActiveStateHierarchy` 中的所有状态（终结清理不会被取消）。
-4. 按**逆序**遍历每一个曾经开始进入的状态，调用 `IAsyncDestroyable.DestroyAsync()`（优先）或 `IDestroyable.Destroy()`。
-5. 清空 `Current`、`ActiveStateHierarchy`、历史记录、状态注册表、待执行队列与 `StateChanged` 订阅者；若任何清理步骤抛出异常，所有错误会汇总为 `AggregateException`。
+1. **预取消检查**：如果传入的 `cancellationToken` 在调用时就已经取消，立刻返回已取消的 `ValueTask`，不会误停正在运行的状态机。
+2. **等待在途切换**：冻结状态机并等待当前正在执行的切换完成。如果等待期间 `cancellationToken` 被取消，当前等待方收到 `OperationCanceledException`，但后台的共享终结清理仍会在在途切换结束后安全跑完。
+3. **由内而外退出活动层级**：按叶子到根的顺序以 `to: null` 和 `CancellationToken.None` 退出 `ActiveStateHierarchy` 中的每个状态（终结清理不受取消中断）。
+4. **逆序业务销毁**：按逆序对所有曾经进入过的状态调用 `IAsyncDestroyable.DestroyAsync()`（优先）或 `IDestroyable.Destroy()`。
+5. **清空引用与异常聚合**：清空 `Current`、`ActiveStateHierarchy`、历史、注册表、队列与 `StateChanged` 订阅者；多处清理错误会聚合为 `AggregateException`。
 
-已注册的状态实例属于**借用对象**：`StateMachine` 只执行业务清理钩子（`OnExit*` 与 `Destroy*`），绝不自动释放状态对象的 `IDisposable` / `IAsyncDisposable` 资源，底层资源释放仍归创建者或 DI 容器所有。
+::: info 借用对象所有权
+注册进 `StateMachine` 的状态实例属于**借用对象**：`StateMachine` 只调用业务钩子（`OnExit*` 与 `Destroy*`），**绝不**释放状态实现的 `IDisposable` / `IAsyncDisposable`。底层资源释放仍由创建方或 DI 容器负责。
+:::
 
-## 核心 API 与契约
+## 核心 API 与契约 {#api-reference}
 
-| API | 命名空间 | 职责 | 线程模型与所有权 |
+| API | 命名空间 | 职责 | 线程与所有权契约 |
 | --- | --- | --- | --- |
-| `StateMachine(int maxHistorySize = 10, ILogger? observerLogger = null, int maxQueuedTransitionDepth = 32)` | `GFramework.Core.State` | 实现 `IStateMachine` 与 `IAsyncDestroyable` 的独立串行状态机。 | 使用 `SemaphoreSlim` 串行化操作；保留调用方 `SynchronizationContext`；隔离 `StateChanged` 观察者异常。 |
-| `Register(IState)` / `Unregister<T>()` | `GFramework.Core.Abstractions.State` | 在首次切换前注册或移除唯一的具体状态类型。 | 立即拒绝自指父状态与非 `IState` 父类型；冻结后修改或重复注册抛出 `InvalidOperationException`。 |
-| `ActiveStateHierarchy` / `IsInState<TState>()` / `IsInState(Type)` | `GFramework.Core.Abstractions.State` | 查询自根到叶子的活动状态层级与祖先归属。 | 锁保护下返回快照；按具体状态类型精确匹配。 |
-| `ChangeToAsync<T>(bool allowSelfTransition, CancellationToken)` | `GFramework.Core.Abstractions.State` | 依次执行分层守卫、LCA 进出、提交历史、`StateChanged` 通知与 FIFO 队列排空。 | `allowSelfTransition` 默认为 `false`；回调内直接重入抛出 `InvalidOperationException`。 |
-| `ChangeToAsync<TState, TPayload>(TPayload, bool allowSelfTransition = false, CancellationToken)` | `GFramework.Core.Abstractions.State` | 零反射进入实现 `IAsyncPayloadState<TPayload>` 或 `IPayloadState<TPayload>` 的目标状态。 | 在退出旧状态前校验载荷兼容性；完全兼容 NativeAOT。 |
-| `CanChangeToAsync<T>(bool allowSelfTransition, CancellationToken)` | `GFramework.Core.Abstractions.State` | 校验注册状态、自切换开关与待退出层级守卫，不修改当前状态。 | 与切换操作串行；守卫被取消不会污染状态机。 |
-| `QueueTransition<TState>(...)` / `QueueTransition<TState, TPayload>(...)` / `QueueTransition(Type, ...)` / `ProcessQueuedTransitionsAsync(CancellationToken)` | `GFramework.Core.Abstractions.State` | 安全可重入 FIFO 切换队列与空闲显式排空入口。 | 可在状态回调与 `StateChanged` 内安全调用；受 `maxQueuedTransitionDepth` 死循环守卫保护。 |
-| `GoBackAsync(CancellationToken)` / `GetStateHistory()` / `ClearHistory()` | `GFramework.Core.Abstractions.State` | 导航或查看有界成功历史（按最近优先顺序）。 | 切换进行中或回调内调用 `ClearHistory()` 会抛出异常。 |
-| `StopAsync(CancellationToken)` / `DisposeAsync()` | `GFramework.Core.Abstractions.State` | 幂等终结停机、由内而外退出活动层级并逆序清理所有已启动状态。 | 尊重预取消与等待取消；无取消参数的 `StopAsync()` 与 `DisposeAsync()` 共享同一终结 `Task`。 |
+| `StateMachine(maxHistorySize = 10, observerLogger = null, maxQueuedTransitionDepth = 32)` | `GFramework.Core.State` | 实现 `IStateMachine` 与 `IAsyncDestroyable` 的独立串行状态机 | `SemaphoreSlim` 串行化；保留调用方 `SynchronizationContext`；隔离 `StateChanged` 观察者异常 |
+| `Register(IState)` / `Unregister<T>()` | `GFramework.Core.Abstractions.State` | 在首次切换前注册或移除唯一的具体状态类型 | 立即拒绝自指父状态与非 `IState` 父类型；冻结后修改抛出 `InvalidOperationException` |
+| `ActiveStateHierarchy` / `IsInState<TState>()` / `IsInState(Type)` | `GFramework.Core.Abstractions.State` | 查询自根到叶子的活动层级与祖先归属 | 锁保护下返回快照；按具体类型精确匹配 |
+| `ChangeToAsync<T>(bool allowSelfTransition, CancellationToken)` | `GFramework.Core.Abstractions.State` | 执行守卫、LCA 进出、历史记录、`StateChanged` 与队列排空 | `allowSelfTransition` 默认 `false`；回调内直接重入抛出 `InvalidOperationException` |
+| `ChangeToAsync<TState, TPayload>(payload, allowSelfTransition = false, ct)` | `GFramework.Core.Abstractions.State` | 零反射进入 `IAsyncPayloadState<TPayload>` 或 `IPayloadState<TPayload>` | 退出旧状态前校验载荷兼容性；全面兼容 NativeAOT |
+| `QueueTransition<TState>(...)` / `QueueTransition<TState, TPayload>(...)` / `ProcessQueuedTransitionsAsync(ct)` | `GFramework.Core.Abstractions.State` | 回调内可重入 FIFO 队列与空闲显式排空 | 受 `maxQueuedTransitionDepth` 死循环守卫保护 |
+| `GoBackAsync(ct)` / `GetStateHistory()` / `ClearHistory()` | `GFramework.Core.Abstractions.State` | 有界成功历史导航与查看（最近优先） | 切换进行中或回调内调用 `ClearHistory()` 会抛出异常 |
+| `StopAsync(CancellationToken)` / `DisposeAsync()` | `GFramework.Core.Abstractions.State` | 幂等终结停机、由内而外退出并逆序清理已启动状态 | 尊重预取消与等待取消；无参停止与 `DisposeAsync()` 共享同一终结任务 |
 
-## 常见陷阱与最佳实践
+## 常见踩坑 {#pitfalls}
 
-::: warning 在状态回调内使用 `QueueTransition` 替代直接重入
-在 `OnEnter*`、`OnExit*` 或 `CanTransitionTo*` 内直接调用 `ChangeToAsync`、`GoBackAsync`、`CanChangeToAsync`、`ClearHistory`、`ProcessQueuedTransitionsAsync` 或 `StopAsync` 会立即抛出 `InvalidOperationException`（避免死锁）。请在回调内调用 `QueueTransition` 安全排队后续切换。
+::: warning 在 `OnEnter` / `OnExit` 回调里直接 `await ChangeToAsync` 会立即抛异常
+在 `OnEnter*`、`OnExit*`、`CanTransitionTo*` 或 `StateChanged` 内部直接调用 `ChangeToAsync`、`GoBackAsync`、`CanChangeToAsync`、`ClearHistory`、`ProcessQueuedTransitionsAsync` 或 `StopAsync` 会立即抛出 `InvalidOperationException` 以防止自死锁。请一律改用 `QueueTransition(...)`。
 :::
 
-::: warning 引擎线程亲和性
-`StateMachine` 在异步等待点保留调用方的 `SynchronizationContext`（`ConfigureAwait(true)`）。涉及引擎节点或原生 UI 的切换应从引擎主线程发起，以保证后续回调回到主线程执行。
+::: warning 引擎主线程亲和性不要被 `ConfigureAwait(false)` 破坏
+`StateMachine` 在异步等待点默认保留调用方的 `SynchronizationContext`。如果状态钩子要操作 Godot 场景树或 UI 节点，请从引擎主线程发起 `ChangeToAsync`，并且不要在状态方法内部随意加 `ConfigureAwait(false)`。
 :::
 
-::: tip `AsyncStateBase` 需通过异步入口运行
-直接调用 `AsyncStateBase` 的同步 `IState` 显式接口成员会抛出 `NotSupportedException`。通过 `StateMachine` 运行时，框架会自动优先调用 `IAsyncState` 与 `IAsyncPayloadState<TPayload>` 异步方法。
+::: tip `AsyncStateBase` 必须通过异步状态机入口驱动
+直接调用 `AsyncStateBase` 的同步 `IState` 显式接口成员会抛出 `NotSupportedException`。通过 `StateMachine` 运行时，框架会自动优先调用 `IAsyncState` 与 `IAsyncPayloadState<TPayload>` 的异步方法。
 :::
 
-## 相关主题
+## 下一步 {#next-steps}
 
-- [异步状态机教程](../tutorials/state-machine-tutorial.md) — 面向游戏流程的完整状态机实战演练。
-- [协程调度](./coroutine.md) — 基于宿主帧循环的定时与条件等待流程。
-- [暂停请求](./pause.md) — 与状态切换解耦的菜单与过场暂停管理。
+<NextStepCards :columns="2" :items='[
+  {"title":"异步状态机教程","description":"跟着实战教程一步步搭出带守卫与异步加载的游戏模式流程。","href":"/tutorials/state-machine-tutorial.html","badge":"教程"},
+  {"title":"协程调度","description":"处理依赖帧循环和计时器的跨帧游戏演出与延时逻辑。","href":"/core/coroutine.html","badge":"时序"},
+  {"title":"暂停请求","description":"把菜单与过场暂停从状态切换逻辑中解耦出来。","href":"/core/pause.html","badge":"流程"},
+  {"title":"应用装配与生命周期","description":"把 StateMachine 通过 AddComponent<IStateMachine> 接入组合根自动启停。","href":"/core/architecture.html","badge":"装配"}
+]' />

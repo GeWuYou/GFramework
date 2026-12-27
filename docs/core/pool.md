@@ -1,38 +1,125 @@
 ---
 title: "Object Pools"
-description: "Reuse resettable reference objects by key with strict borrow tracking, bounded capacities, and StringBuilder pooling."
+description: "Reuse high-churn reference objects with v4.0 generic ObjectPool<T> and zero-allocation PooledObject<T> scopes, thread-safe vs single-threaded modes, duplicate-return protection, StringBuilderPool.RentScoped, and keyed pools—while avoiding over-pooling pitfalls."
+doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
-key_apis: ["ObjectPool<T>", "PooledObject<T>", "AbstractObjectPoolSystem<TKey, TObject>", "IObjectPoolSystem<TKey, TObject>", "IPoolableObject", "PoolStatistics", "StringBuilderPool"]
+host: "any-dotnet"
+key_apis: ["ObjectPool<T>", "PooledObject<T>", "StringBuilderPool", "AbstractObjectPoolSystem<TKey, TObject>", "IObjectPoolSystem<TKey, TObject>", "IPoolableObject", "PoolStatistics"]
 difficulty: "beginner"
 ---
 
 # Object Pools {#overview}
 
-`AbstractObjectPoolSystem<TKey, TObject>` manages keyed object pools for reusable reference types implementing `IPoolableObject`. Every borrowed instance is tracked by reference identity (`ReferenceEqualityComparer.Instance`) together with its original key so double returns, wrong-key returns, or foreign objects can never corrupt the idle stack.
+In bullet-hell shooters, action RPG damage popups, or dense particle bursts, allocating and discarding thousands of buffer-backed reference objects every second eventually pushes Gen0/Gen1 GC into visible frame hitches. Yet pooling everything blindly backfires just as fast: over-pooling tiny short-lived objects rarely speeds anything up, and invites nasty bugs like stale fields leaking between enemies or returning the same instance twice and handing it to two callers at once.
 
-## When to Use
+`GFramework.Core.Pool` provides three focused pooling primitives: the v4.0 generic **`ObjectPool<T>`** (paired with zero-allocation **`PooledObject<T>`** `using` scopes), **`StringBuilderPool`** for hot-path string formatting, and **`AbstractObjectPoolSystem<TKey, TObject>`** for keyed pools. Every pool tracks active rentals strictly by reference identity so duplicate returns and foreign instances fail fast during development.
 
-Use keyed object pools when profiling shows measurable GC pressure or construction cost from frequently spawned and recycled objects (such as projectiles, damage popups, or transient combat effects). For temporary text assembly, use `StringBuilderPool`; for temporary arrays, use `ArrayPool<T>.Shared.GetScoped(...)` from [General Extensions](./extensions.md); for shared immutable assets, use [Resource Leases](./resource.md).
+## When to Use vs When Not to Use {#when-to-use}
 
-| Tool | Best For | Threading Model |
+Always profile before adding a pool:
+
+- **Pool these objects:**
+  - **Objects with expensive construction or internal backing buffers**: `List<T>`, `Dictionary<TKey, TValue>`, `StringBuilder`, pathfinding workspaces, network packet buffers, or multi-collection projectile contexts.
+  - **High-churn hot paths** (hundreds to thousands of rentals per second) where profiling (`dotnet-trace` or allocation counters) confirms measurable GC pressure.
+- **Do NOT pool these objects (anti-pattern!):**
+  - **Tiny short-lived objects** (small DTOs, 2–3 field event payloads, infrequent UI click records): .NET's bump-pointer Gen0 allocator takes only a few CPU instructions and beats pool locking, active-set tracking, field reset logic, and Gen2 promotion overhead.
+  - **Value types (`struct` / `readonly record struct`)**: already stack-allocated or stored inline; they never belong in a reference object pool.
+  - **Shared read-only assets** (textures, audio banks, config blobs): multiple consumers share them concurrently, so use reference-counted [Resource Leases](./resource.md) instead.
+
+| Tool | Best Fit | Threading Model |
 | --- | --- | --- |
-| `ObjectPool<T>` & `PooledObject<T>` | Standalone generic object pooling for any reference type (no `IPoolableObject` requirement), with capacity cap and zero-alloc `using` rent scope | Configurable: thread-safe (`threadSafe: true`, default) or lock-free single-threaded (`threadSafe: false`) |
-| `AbstractObjectPoolSystem<TKey, TObject>` | Keyed gameplay objects implementing `IPoolableObject` | Single owner thread (or externally synchronized by host) |
-| `StringBuilderPool` | Short-lived string formatting without repeated buffer allocations | Thread-safe (`ConcurrentBag<StringBuilder>`, max retained capacity `4096`, max retained count `64`) |
-| `ArrayPoolExtensions.GetScoped` | Temporary typed buffers (`ref struct ScopedArray<T>`) | Thread-safe via `ArrayPool<T>.Shared` |
+| `ObjectPool<T>` + `PooledObject<T>` | Any reference type (no `IPoolableObject` required), with capacity cap, `onGet`/`onRelease`/`onDestroy` hooks, and `using` auto-return | Configurable: thread-safe (default `threadSafe: true`, callbacks run outside lock) or lock-free single-threaded (`threadSafe: false`) |
+| `StringBuilderPool` | High-frequency combat logs, HUD strings, and formatting | Thread-safe (retains up to `64` builders, drops capacities above `4096`) |
+| `AbstractObjectPoolSystem<TKey, TObject>` | Keyed business objects implementing `IPoolableObject` | Single owning thread (or explicit host synchronization) |
+| `ArrayPool<T>.Shared.GetScoped(...)` | Temporary typed array buffers (see [Extensions](./extensions.md)) | Thread-safe |
 
-## Setup
+## Installation {#install}
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net8.0`, `net9.0`, `net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
 ```
 
-## Minimal Working Example
+## Generic Pooling: `ObjectPool<T>` and `PooledObject<T>` {#generic-pool}
 
-Implement `IPoolableObject` to prepare borrowed state in `OnAcquire`, clean mutable state in `OnRelease`, and dispose final resources in `OnPoolDestroy`. Derive from `AbstractObjectPoolSystem<TKey, TObject>` and override `Create(TKey)`:
+New in v4.0, `ObjectPool<T>` pools any reference type (`List<int>`, `HashSet<Entity>`, scratch buffers) without requiring base classes or interface implementations.
+
+Pairing it with the readonly value-type scope `PooledObject<T>` (via `GetScoped()` or `Get(out var value)`) keeps the borrow–return cycle **zero-allocation on the managed heap** and guarantees `onRelease` cleanup runs automatically when exiting the `using` block:
+
+```csharp
+using System;
+using System.Collections.Generic;
+using GFramework.Core.Pool;
+
+using var hitListPool = new ObjectPool<List<int>>(
+    createFunc: () => new List<int>(capacity: 32),
+    onRelease: static list => list.Clear(),
+    maxCapacity: 16,
+    threadSafe: false); // Disable locking when confined to the main simulation thread
+
+hitListPool.Prewarm(4);
+
+// Style 1: GetScoped() — access the borrowed instance through lease.Value
+using (var lease = hitListPool.GetScoped())
+{
+    lease.Value.Add(101);
+    lease.Value.Add(202);
+    Console.WriteLine($"Hits collected: {lease.Value.Count}");
+} // Automatically invokes onRelease and returns to pool
+
+// Style 2: Get(out var scratch) — bind the borrowed variable directly
+using (hitListPool.Get(out var scratch))
+{
+    scratch.Add(303);
+    Console.WriteLine($"Second pass: {scratch.Count}");
+}
+```
+
+### Thread-Safe vs Single-Threaded Modes
+
+- **`threadSafe: true` (default)**: Built for background jobs, networking threads, or shared worker buffers. The internal lock wraps only the brief stack/tracking updates—**`createFunc`, `onGet`, `onRelease`, and `onDestroy` all run outside the lock**, eliminating re-entrant deadlocks.
+- **`threadSafe: false`**: Skips locking completely for single-threaded hot loops (such as a per-frame main-thread collision scratch list). Callers must guarantee single-threaded access.
+
+### Duplicate-Return and Foreign-Object Protection
+
+`ObjectPool<T>` tracks both active rentals and inactive pooled instances by reference identity (`ReferenceEqualityComparer.Instance`):
+
+- Returning the same instance twice, returning an object never borrowed from this pool, or returning an instance that was already retired due to capacity or disposal throws **`InvalidOperationException`** immediately instead of corrupting the idle stack.
+- If `onRelease` throws, the object stays checked out as an active rental rather than entering the idle stack in a half-reset state; if `onGet` throws, the instance is retired cleanly via `onDestroy` with no phantom active count.
+
+## Hot-Path String Formatting: `StringBuilderPool` {#string-builder-pool}
+
+Avoid repeated `char[]` buffer allocations when building combat logs, HUD banners, or debug overlays:
+
+```csharp
+using System;
+using GFramework.Core.Pool;
+
+// 1. Hot-path choice: RentScoped() returns readonly struct RentScope (zero heap allocation)
+using (var hotSb = StringBuilderPool.RentScoped(capacity: 128))
+{
+    hotSb.Value.Append("Wave ").Append(3).Append(" cleared!");
+    Console.WriteLine(hotSb.Value.ToString());
+}
+
+// 2. When passing across scopes or guarding aliased disposal: GetScoped() returns ScopedStringBuilder
+using (var safeSb = StringBuilderPool.GetScoped())
+{
+    safeSb.Value.Append("Combat log entry");
+    Console.WriteLine(safeSb.Value.ToString());
+}
+```
+
+When a returned builder's `Capacity` exceeds `4096`—or the pool already retains `64` builders—`StringBuilderPool.Return` drops it for GC collection so one giant log line never pins megabytes forever.
+
+::: warning Never copy value-type scope structs
+Both `PooledObject<T>` and `StringBuilderPool.RentScope` are readonly `struct`s meant strictly for local `using var lease = ...;` blocks. **Do not** copy them into another variable or pass them by value where both copies might call `Dispose()`. For cross-scope handles, use `StringBuilderPool.GetScoped()` or manage explicit `Get()` / `Release(item)` pairs on `ObjectPool<T>`.
+:::
+
+## Keyed Pools: `AbstractObjectPoolSystem<TKey, TObject>` {#keyed-pool}
+
+When you need separate idle stacks per key (such as `"arrow"`, `"fireball"`, `"ice_shard"`) and want pooled classes to own their lifecycle hooks via `IPoolableObject`, subclass `AbstractObjectPoolSystem<TKey, TObject>`:
 
 ```csharp
 using System;
@@ -45,10 +132,7 @@ public sealed class Projectile(string kind) : IPoolableObject
     public int Speed { get; set; }
     public bool IsActive { get; private set; }
 
-    public void OnAcquire()
-    {
-        IsActive = true;
-    }
+    public void OnAcquire() => IsActive = true;
 
     public void OnRelease()
     {
@@ -56,10 +140,7 @@ public sealed class Projectile(string kind) : IPoolableObject
         Speed = 0;
     }
 
-    public void OnPoolDestroy()
-    {
-        IsActive = false;
-    }
+    public void OnPoolDestroy() => IsActive = false;
 }
 
 public sealed class ProjectilePool : AbstractObjectPoolSystem<string, Projectile>
@@ -67,7 +148,7 @@ public sealed class ProjectilePool : AbstractObjectPoolSystem<string, Projectile
     protected override Projectile Create(string key) => new(key);
 }
 
-public static class PoolDemo
+public static class KeyedPoolDemo
 {
     public static void Run()
     {
@@ -79,85 +160,59 @@ public static class PoolDemo
         Projectile arrow = pool.Acquire("arrow");
         arrow.Speed = 120;
 
-        // Return the object once using the exact key it was acquired with.
+        // Return exactly once using the same key that acquired it.
         pool.Release("arrow", arrow);
 
         PoolStatistics stats = pool.GetStatistics("arrow");
         Console.WriteLine($"Available: {stats.AvailableCount}, Active: {stats.ActiveCount}, Created: {stats.TotalCreated}");
-
-        // Zero-allocation value-type scope for hot paths (do not copy or double-dispose RentScope).
-        using var hotSb = StringBuilderPool.RentScoped();
-        hotSb.Value.Append("Shot ").Append(arrow.Kind);
-        Console.WriteLine(hotSb.Value.ToString());
-
-        // Reference-type scope when an alias-safe disposable handle is needed across boundaries.
-        using var sb = StringBuilderPool.GetScoped();
-        sb.Value.Append("Done ").Append(arrow.Kind);
-        Console.WriteLine(sb.Value.ToString());
 
         pool.Destroy();
     }
 }
 ```
 
-### Generic `ObjectPool<T>` and `PooledObject<T>`
+## Borrowing Rules and Exception Safety {#ownership}
 
-When you want to pool any reference type (such as `List<T>`, reusable buffers, or custom state objects) without subclassing `AbstractObjectPoolSystem` or implementing `IPoolableObject`, use `ObjectPool<T>` together with the value-type `PooledObject<T>` rent scope:
+Both `ObjectPool<T>` and `AbstractObjectPoolSystem<TKey, TObject>` enforce consistent ownership guarantees:
 
-```csharp
-using System.Collections.Generic;
-using GFramework.Core.Pool;
+- **Relinquish ownership on release**: Once `Release` returns (or `PooledObject<T>` exits `using`), the next `Get` / `Acquire` can immediately hand that exact instance to another caller. Never touch an instance after returning it.
+- **Wrong-key & duplicate-return checks**: `AbstractObjectPoolSystem` verifies both reference identity and the originating key, throwing `InvalidOperationException` on wrong-key or duplicate returns.
+- **Capacity caps and retirement**: Returning an instance when the idle stack is already at `maxCapacity` (`0` = unbounded) invokes `onDestroy` / `OnPoolDestroy()` immediately instead of pushing it back.
+- **`Clear()` and `Dispose()` / `Destroy()` scope**: Destroys every currently **idle** instance and clears the idle stack while preserving active-rental tracking so late returns are cleanly retired rather than re-pooled.
 
-using var listPool = new ObjectPool<List<int>>(
-    createFunc: () => new List<int>(capacity: 16),
-    onRelease: static list => list.Clear(),
-    maxCapacity: 32,
-    threadSafe: true);
+## Key API and Contracts {#api-reference}
 
-using (var scope = listPool.Get(out var scratch))
-{
-    scratch.Add(10);
-    scratch.Add(20);
-} // Automatically returned and cleared on scope exit.
-```
-
-## Borrowing Rules {#ownership}
-
-- **Exact reference and key tracking**: `Release(key, obj)` checks `_borrowed` using reference equality and verifies `key` matches the key used in `Acquire(key)`. Returning an unborrowed object, returning twice, or returning under a different key throws `InvalidOperationException` without modifying pool state or invoking `OnRelease`.
-- **Single owner thread**: `AbstractObjectPoolSystem<TKey, TObject>` does not take internal locks. Perform `Acquire`, `Release`, `Prewarm`, `Clear`, and `Destroy` on one owner thread (such as the engine main thread), or synchronize access in the host.
-- **Exception safety on `OnAcquire`**: If `OnAcquire()` throws, the pool decrements `ActiveCount`, calls `OnPoolDestroy()` to retire the broken instance (aggregating errors into `AggregateException` if cleanup also throws), and rethrows—never leaving a phantom borrow.
-- **Exception safety on `OnRelease`**: If `OnRelease()` throws, the instance is **not** pushed back to the idle stack; it remains recorded as borrowed so the caller can fix the state and retry returning it.
-- **`Clear()` and `Destroy()` scope**: `Clear()` (also invoked by `Destroy()`) calls `OnPoolDestroy()` on every currently **idle** instance and clears idle stacks, while keeping tracking records for still-outstanding borrows so late returns are still validated against their original keys.
-- **Capacity capping**: `SetMaxCapacity(key, maxCapacity)` caps retained idle instances (`0` means unlimited). When a returned instance exceeds `MaxCapacity`, `OnPoolDestroy()` is invoked immediately instead of pushing it onto the stack.
-
-## Key API & Contract
-
-| API | Namespace | Responsibility | Threading & Ownership |
+| API | Namespace | Responsibility | Threading & Ownership Contract |
 | --- | --- | --- | --- |
-| `ObjectPool<T>` / `PooledObject<T>` | `GFramework.Core.Pool` | Generic object pool with `Get()`, `Get(out T)`, `GetScoped()`, `Release(T)`, `Prewarm(int)`, `Clear()`, `GetStatistics()`, `Dispose()`, optional `onGet`/`onRelease`/`onDestroy`, and `maxCapacity`. | Configurable `threadSafe` (`true` by default; callbacks execute outside internal locks to prevent reentrant deadlocks). Rejects double releases with `InvalidOperationException`. |
-| `IPoolableObject` | `GFramework.Core.Abstractions.Pool` | Lifecycle hooks: `OnAcquire()`, `OnRelease()`, `OnPoolDestroy()`. | Must leave the object clean and reusable after `OnRelease()`. |
-| `AbstractObjectPoolSystem<TKey, TObject>` | `GFramework.Core.Pool` | Base class implementing `IObjectPoolSystem<TKey, TObject>` and `ILifecycle`. | Not thread-safe; single owner thread required. `Create(TKey)` must return a fresh unborrowed instance. |
-| `Acquire(key)` / `Release(key, obj)` | `GFramework.Core.Abstractions.Pool` | Borrows or returns one instance for `key`. | Strictly one return per borrow with the original key. |
-| `Prewarm(key, count)` / `SetMaxCapacity(key, maxCapacity)` | `GFramework.Core.Abstractions.Pool` | Pre-allocates idle instances (`Create` -> `OnRelease` -> push) or sets max idle retention. | Base prewarming and capacity on measured construction cost. |
-| `GetStatistics(key)` / `GetPoolSize(key)` / `GetActiveCount(key)` | `GFramework.Core.Abstractions.Pool` | Reports `AvailableCount`, `ActiveCount`, `MaxCapacity`, `TotalCreated`, `TotalAcquired`, `TotalReleased`, `TotalDestroyed`. | Read on the owner thread. |
-| `StringBuilderPool` | `GFramework.Core.Pool` | `Rent(capacity)`, `Return(builder)`, zero-allocation `RentScoped(capacity)` (`readonly struct RentScope`), and `GetScoped(capacity)` (`ScopedStringBuilder`). | Thread-safe pool; caps retained builders at `64` and drops buffers larger than `4096` chars. Never copy `RentScope` or dispose a copied value; use `GetScoped` if you need an alias-safe handle. |
+| `ObjectPool<T>` / `PooledObject<T>` | `GFramework.Core.Pool` | Generic pool (`Get`, `Get(out T)`, `GetScoped`, `Release`, `Prewarm`, `Clear`, `GetStatistics`, `Dispose`) | `threadSafe` defaults to `true` (callbacks run outside lock); rejects duplicate/foreign returns; `PooledObject<T>` is a zero-alloc readonly struct |
+| `StringBuilderPool` | `GFramework.Core.Pool` | `Rent`, `Return`, zero-alloc `RentScoped` (`RentScope`), and reference-wrapped `GetScoped` (`ScopedStringBuilder`) | Thread-safe; caps retained count at `64` and retained capacity at `4096` |
+| `AbstractObjectPoolSystem<TKey, TObject>` | `GFramework.Core.Pool` | Keyed `IObjectPoolSystem<TKey, TObject>` + `ILifecycle` base class | Single owning thread; `Create(TKey)` must return a fresh unpooled instance |
+| `IPoolableObject` | `GFramework.Core.Abstractions.Pool` | `OnAcquire()`, `OnRelease()`, and `OnPoolDestroy()` lifecycle hooks | `OnRelease()` must reset all mutable fields for safe reuse |
+| `PoolStatistics` | `GFramework.Core.Abstractions.Pool` | Snapshot of `AvailableCount`, `ActiveCount`, `MaxCapacity`, `TotalCreated`, `TotalAcquired`, `TotalReleased`, `TotalDestroyed` | Reflects point-in-time pool telemetry |
 
-## Pitfalls & Best Practices
+## Common Pitfalls {#pitfalls}
 
-::: warning Never Use an Object After Returning It
-Once `Release(key, obj)` succeeds, another caller may receive the exact same reference from `Acquire(key)`. Clear references to returned instances immediately to avoid subtle cross-entity aliasing bugs.
+::: warning Touching an object after release causes cross-entity "ghost corruption"
+If any field still holds a reference to a released projectile or `List<int>` and mutates it, the next entity borrowing that instance inherits corrupted state. Null out local fields immediately on release, or keep lifetimes tightly scoped inside `using var lease = pool.GetScoped();`.
 :::
 
-::: warning Never Reuse an Existing Reference Inside `Create(TKey)`
-`Create(TKey)` must return a newly constructed instance that is not currently borrowed. Returning an already-borrowed instance throws `InvalidOperationException`.
+::: warning Don't pool tiny 10-byte short-lived objects
+Unless profiling shows a real GC allocation spike, allocating tiny short-lived objects with `new` is faster, simpler, and far less bug-prone than pooling them. Reserve pools for buffer-backed, expensive-to-construct, or multi-thousand-per-second hot objects.
 :::
 
-::: tip Engine Node Pools
-For Godot scenes and `Node` instances that require scene-tree attachment/detachment, see [Godot Node Pools](../godot/pool.md).
+::: warning `createFunc` / `Create(TKey)` must always construct a brand-new instance
+Returning an instance that is already pooled or actively borrowed throws `InvalidOperationException` immediately.
 :::
 
-## Related Topics
+::: tip Pooling Godot nodes and packed scenes?
+For `Node` instances that attach to and detach from the Godot scene tree, see [Godot Node Pools](../godot/pool.md).
+:::
 
-- [Godot Node Pools](../godot/pool.md) — Engine-specific pooling for Godot nodes and packed scenes.
-- [Resource Leases](./resource.md) — Reference-counted sharing for loaded immutable assets.
-- [General Extensions](./extensions.md) — `ArrayPool<T>.Shared.GetScoped` for temporary arrays.
+## Next Steps {#next-steps}
+
+<NextStepCards :columns="2" :items='[
+  {"title":"Godot Node Pools","description":"Engine-specific pooling for Godot nodes and PackedScene instances.","href":"/godot/pool.html","badge":"Godot"},
+  {"title":"Resource Leases","description":"Use reference-counted ResourceManager handles for shared read-only assets.","href":"/core/resource.html","badge":"Resources"},
+  {"title":"Extensions","description":"Reuse temporary typed arrays with ArrayPool<T>.Shared.GetScoped.","href":"/core/extensions.html","badge":"Performance"},
+  {"title":"Runtime Performance Boundaries","description":"Review allocation budgets and benchmark verification across core hot paths.","href":"/core/runtime-performance.html","badge":"Performance"}
+]' />

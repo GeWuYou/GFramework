@@ -1,36 +1,28 @@
-# Godot.Networking
+# GeWuYou.GFramework.Godot.Networking
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-为 Godot .NET 4.8（`net10.0`）项目提供独立的 ENet UDP 传输适配器（`GodotEnetPeerTransport<TEnvelope>`），实现 `GFramework.Networking.Abstractions` 的 `IPeerTransport<TEnvelope>` 契约。
+为 Godot 4.8 `.NET`（`net10.0`）提供独立的 ENet UDP 对等传输与局域网广播发现适配器，实现 `IPeerTransport<TEnvelope>` 且绝不触碰 `SceneTree.Multiplayer` 全局状态。
 
-该适配器自主管理 `ENetMultiplayerPeer` 生命周期，绝不修改 `SceneTree.Multiplayer` 全局多人状态，内置超 MTU 自动升级可靠信道、客户端建连超时、断连前冲刷已到达报文与客户端快速重连能力。`GFramework.Godot.Networking` 仅依赖 `GodotSharp` 与 `GFramework.Networking.Abstractions`，不会向 `GFramework.Godot` 引入网络依赖。
+- **独立 ENet 传输（`Enet/`）**：`GodotEnetPeerTransport<TEnvelope>` 自管 `ENetMultiplayerPeer` 生命周期，内置超 MTU 自动升级可靠信道、建连超时、断连前冲刷、快速重连（`IsConnecting` / `CanReconnect`）以及逐目标广播结果 `IPeerBroadcastReport<TEnvelope>`（每次广播仅编码一次）。
+- **局域网发现（`Lan/`）**：`GodotLanDiscovery<TBeacon>`、`LanDiscoveryOptions`、`LanDiscoveredRoom<TBeacon>` 与 `LanAddressResolver`。
 
-主机可通过 `IPeerBroadcastReport<TEnvelope>` 取得 ENet 广播的逐目标提交结果。每次广播只编码一次。
+仅依赖 `GodotSharp` 与 `GeWuYou.GFramework.Networking.Abstractions`，不会向 `GeWuYou.GFramework.Godot` 引入网络依赖，也包含在 `GeWuYou.GFramework.Godot.All` 中。
 
-### 主要目录
-
-- `Enet/`：`GodotEnetPeerTransport<TEnvelope>`、`GodotEnetTransportOptions`、`IGodotEnetPeerBackend`、`GodotEnetPeerBackend`。
-- `Lan/`：`GodotLanDiscovery<TBeacon>`、`LanDiscoveryOptions`、`LanDiscoveredRoom<TBeacon>`、`LanAddressResolver`、`IGodotUdpDiscoveryBackend`、`GodotUdpDiscoveryBackend`。
-
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/networking/) · [从 Godot 4.7 / 1.x 升级](https://gewuyou.github.io/GFramework/zh-CN/getting-started/installation.html#migration-godot-4-8)（Godot 4.7 或 `net8.0` / `net9.0` 项目请固定 `1.5.x`）
+[ENet 与局域网联机手册](https://gewuyou.github.io/GFramework/zh-CN/networking/enet-lan.html) · [网络联机总览](https://gewuyou.github.io/GFramework/zh-CN/networking/index.html)
 
 ## English
 
-Provides a standalone Godot .NET 4.8 (`net10.0`) ENet UDP transport adapter (`GodotEnetPeerTransport<TEnvelope>`) implementing `IPeerTransport<TEnvelope>` from `GFramework.Networking.Abstractions`.
+Standalone Godot 4.8 `.NET` (`net10.0`) ENet UDP peer transport and LAN room discovery implementing `IPeerTransport<TEnvelope>` without mutating `SceneTree.Multiplayer`.
 
-The adapter owns its `ENetMultiplayerPeer` instance without touching `SceneTree.Multiplayer`, and includes automatic reliable upgrade for packets exceeding MTU thresholds, client connect timeouts, pre-disconnect packet draining, and client reconnect support. `GFramework.Godot.Networking` depends only on `GodotSharp` and `GFramework.Networking.Abstractions`, keeping `GFramework.Godot` free of networking dependencies.
+- **Standalone ENet transport (`Enet/`)**: `GodotEnetPeerTransport<TEnvelope>` owns its `ENetMultiplayerPeer` with automatic reliable upgrade above MTU, connect timeouts, pre-disconnect draining, client reconnect (`IsConnecting` / `CanReconnect`), and single-encode per-peer `IPeerBroadcastReport<TEnvelope>`.
+- **LAN discovery (`Lan/`)**: `GodotLanDiscovery<TBeacon>`, `LanDiscoveryOptions`, `LanDiscoveredRoom<TBeacon>`, and `LanAddressResolver`.
 
-Hosts can use `IPeerBroadcastReport<TEnvelope>` to get the submission outcome for each attempted ENet peer. The transport encodes the envelope once per broadcast.
+Depends only on `GodotSharp` and `GeWuYou.GFramework.Networking.Abstractions`, keeping `GeWuYou.GFramework.Godot` free of networking dependencies. Also included in `GeWuYou.GFramework.Godot.All`.
 
-### Main Subdirectories
-
-- `Enet/`: `GodotEnetPeerTransport<TEnvelope>`, `GodotEnetTransportOptions`, `IGodotEnetPeerBackend`, `GodotEnetPeerBackend`.
-- `Lan/`: `GodotLanDiscovery<TBeacon>`, `LanDiscoveryOptions`, `LanDiscoveredRoom<TBeacon>`, `LanAddressResolver`, `IGodotUdpDiscoveryBackend`, `GodotUdpDiscoveryBackend`.
-
-[Read the guide](https://gewuyou.github.io/GFramework/networking/) · [Upgrading from Godot 4.7 / 1.x](https://gewuyou.github.io/GFramework/getting-started/installation.html#migration-godot-4-8) (pin `1.5.x` on Godot 4.7 or `net8.0` / `net9.0`)
+[ENet & LAN Networking Manual](https://gewuyou.github.io/GFramework/networking/enet-lan.html) · [Networking Overview](https://gewuyou.github.io/GFramework/networking/index.html)
 
 ## 安装 · Install
 
@@ -38,4 +30,27 @@ Hosts can use `IPeerBroadcastReport<TEnvelope>` to get the submission outcome fo
 dotnet add package GeWuYou.GFramework.Godot.Networking
 ```
 
-Use `IsConnecting` for a pending client handshake and `CanReconnect` for a disconnected endpoint. See [connection states](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/networking/index.md).
+## 最小示例 · Minimal Example
+
+```csharp
+using System;
+using GFramework.Godot.Networking.Enet;
+using GFramework.Networking.Abstractions.Transport;
+using Godot;
+
+public static class EnetHostBootstrap
+{
+    public static GodotEnetPeerTransport<TEnvelope> Start<TEnvelope>(IPacketCodec<TEnvelope> codec, int port)
+    {
+        var transport = new GodotEnetPeerTransport<TEnvelope>(codec);
+        var error = transport.StartHost(port, maxClients: 4);
+        if (error != Error.Ok)
+        {
+            transport.Dispose();
+            throw new InvalidOperationException($"Failed to start ENet host on port {port}: {error}");
+        }
+
+        return transport; // Call transport.Poll(delta) each frame.
+    }
+}
+```

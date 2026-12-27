@@ -1,32 +1,125 @@
 ---
 title: "独立玩法规则包总览"
-description: "在纯 C# 领域工程或无头模拟中独立使用 Stats、Timing、Grid 与 Common 规则包，零引擎与容器依赖。"
-packages: ["GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
+description: "在纯 C# 领域工程、权威服务端或无头战斗模拟中独立引入 Common、Stats、Timing 与 Grid 玩法规则包，零引擎与容器依赖。"
+packages: ["GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid"]
 host: ".NET 8/9/10"
-key_apis: ["StatEvaluator", "StatContainer", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace", "GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry"]
+key_apis: ["GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "EventBuffer", "EmbeddedRules", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry", "StatContainer", "StatEvaluator", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace"]
 difficulty: "beginner"
 ---
 
 # 独立玩法规则包总览 {#overview}
 
-`GFramework.Gameplay.*` 系列包对游戏引擎、DI 容器、序列化框架和源码生成器均为**零依赖**，面向 `net8.0;net9.0;net10.0` 纯 CLR 值与类型，适合直接引入无头战斗模拟、权威联机服务器、单元测试与共享规则库。
+做玩法原型或核心战斗逻辑时，最让人头疼的往往不是算法有多难，而是这些基础构件总被死死绑在引擎节点里：动作游戏的输入缓冲与土狼时间写死在 `CharacterBody2D` 里，导致没法写纯 C# 单测；RPG 的属性叠乘和状态标签散落在十几个脚本里，加一个“免疫灼烧”就要改五个 `if`；战棋或弹幕游戏的空间哈希、视野迷雾和随机种子一换平台结果就漂移，回放完全对不上。
 
-| NuGet 包 | 命名空间 | 职责 |
+`GFramework.Gameplay.*` 四个独立规则包把这些高频玩法基建抽成了**零引擎、零 DI 容器、零序列化框架依赖**的纯 .NET 8/9/10 类库，且全面兼容 NativeAOT。你可以把它们直接放进核心领域库、权威联机服务端、单元测试工程，甚至在完全不用 `Architecture` 容器的项目里单独安装使用。
+
+## 何时使用与何时不要用 {#when-to-use}
+
+- **什么时候用**：
+  - 你想把战斗数值、技能冷却、手感窗口、随机抽取、网格寻路或视野迷雾放进**纯 C# 领域层**，做到毫秒级单元测试和确定性回放；
+  - 你需要一份既能在 Godot 客户端跑预测、又能在独立服务端跑权威模拟的共享规则代码。
+- **什么时候不要用**：
+  - 如果你的 2D 碰撞查询只有 5 个物体，或者直接交给 Godot 的物理引擎就够了，没必要再手动维护一套 `UniformSpatialHashGrid<TItem>`；
+  - 不要把 `DeterministicRandom` 当成安全随机数来生成会话密钥或重连令牌（安全令牌请用[主机席位权威](../networking/authority.md)）。
+
+## 四个独立包全景 {#package-overview}
+
+| NuGet 包 | 公开命名空间 | 核心解决的游戏问题 |
 | --- | --- | --- |
-| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | 有序、零堆分配的数值修饰求值（`StatEvaluator`）以及带分桶排序、按属性脏标记缓存、句柄/来源清理与不可变快照的有状态属性容器 `StatContainer`（支持 Native AOT；见[游戏属性求值](./gameplay-stats.md)） |
-| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | 确定性固定步长时钟（`FixedTimestepClock`）、冷却集合（`CooldownSet<TKey>`）、定时状态效果追踪（`TimedEffectTracker<TKey>`）、回合/ATB 行动时钟（`ActionClock<TActorId>`）、输入缓冲（`InputBuffer` / `InputBuffer<TAction>`）与土狼时间窗口（`CoyoteTime`），支持 Native AOT |
-| `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | 整数坐标 `GridPoint`、连续几何/分离 `GridFootprint`、圆盘行跨度缓存 `CircleSpanCache`、均匀空间哈希 `UniformSpatialHashGrid<TItem>`、惰性稀疏行网格 `SparseRowGrid<T>`、视线/视野 `GridLineOfSight` + `GridVisibilityMask`、多目标 A* `FlatAStarWorkspace` 与加权增量流场 `FlowFieldWorkspace` |
-| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | 层级玩法标签（`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`）、AOT 源生成 `EmbeddedRules`、`EventBuffer`、`DeterministicSeed`、`DeterministicRandom`（含 `NextRange`/`NextChance`/`Pick`/`Shuffle`/`PickWeightedIndex`）、可快照 `ShuffleBag<T>`、`FrameBudgetOptions.ForRefreshRate`、有界表达式求值 `BoundedExpressionEvaluator` 与带隐藏/参数补全的 `SlashCommandRegistry` |
+| `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | 层级玩法标签（`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`）、跨平台稳定随机种子与可快照 PRNG（`DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>`）、事件排空、内嵌规则、帧预算、有界公式与斜杠命令 |
+| `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | 有状态分桶属性容器（`StatContainer`）与零堆分配数值求值（`StatEvaluator`），支持按来源批量清理与明细追踪（深入用法见[游戏属性求值](./gameplay-stats.md)） |
+| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | 确定性固定步长时钟（`FixedTimestepClock`）、动作手感窗口（`InputBuffer` / `CoyoteTime`）、技能冷却（`CooldownSet<TKey>`）、定时状态效果（`TimedEffectTracker<TKey>`）与回合/ATB 行动条（`ActionClock<TActorId>`） |
+| `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | 正交坐标与连续几何、零稳态分配空间哈希（`UniformSpatialHashGrid<TItem>`）、三态视野迷雾（`GridVisibilityMask`）、视线/FOV、多目标 A* 与增量流场 |
 
-::: tip `Gameplay.Timing` 的命名空间约定
-`GeWuYou.GFramework.Gameplay.Timing` 有意保留 `GFramework.Core.Time` 作为 `FixedTimestepClock`、`FixedTimestepOptions`、`FixedTimestepOverflow` 与 `FixedTimestepState` 的公开命名空间，以兼容核心层与独立消费方。
+::: tip 注意 `Gameplay.Timing` 的命名空间
+`GeWuYou.GFramework.Gameplay.Timing` 有意保留 `GFramework.Core.Time` 作为公开命名空间，以便与核心层以及独立消费方无缝共享时钟与计时类型。
 :::
 
-## 属性求值（`GeWuYou.GFramework.Gameplay.Stats`）
+## 通用玩法工具与层级标签（`GFramework.Gameplay.Common`） {#common}
 
-按调用方决定的顺序组合 `StatOperation`（`Add`、`PercentAdd`、`Multiply`、`Min`、`Max`、`Override`）：热路径 `StatEvaluator.Evaluate` 保持零堆分配，UI 面板或检视器需要展示每步增量与来源标签时可调用 `StatEvaluator.EvaluateWithTrace` 或 `EvaluateWithSourceTrace`。
+### 层级玩法标签：`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery` {#gameplay-tags}
 
-对于实体级属性面板，可直接使用基于 `StatEvaluator` 构建的有状态分桶属性容器 `StatContainer`，提供基础值管理、句柄追踪（`StatModifierHandle`）、按来源批量移除（`ClearSource`）、按属性粒度的脏标记缓存、明细追踪（`EvaluateWithTrace`）以及不可变快照导出（`StatContainerSnapshot`）：
+当你的角色状态从“眩晕、中毒”膨胀到“控制类减益、元素类持续伤害、免疫所有减益”时，用一堆 `bool` 字段或扁平枚举很快就会失控。v4.0 新增的层级标签系统用点分路径（如 `Status.Debuff.Burn`）表达从属关系：
+
+- **`GameplayTag`**：不可变值类型，严格区分大小写（ASCII 字母、数字、`_`、`-`），提供零分配的 `IsValid(ReadOnlySpan<char>)` 与 `TryParse`。
+- **`GameplayTagSet`**：带**引用计数**的标签容器，精确查找（`HasExactTag`）与层级祖先查找（`HasTag`）均为 `O(1)`。添加 `Status.Debuff.Burn` 后，`HasTag("Status.Debuff")` 自动为 `true`；两个来源分别施加灼烧再移除其一时，只要引用计数未归零，标签依然存在。
+- **`GameplayTagQuery` / `GameplayTagQueryBuilder`**：把复杂的技能释放或驱散条件声明成可复用的不可变查询对象，支持 `RequireAll`、`RequireAny`、`BlockAny` 以及嵌套组合。
+
+```csharp
+using GFramework.Gameplay.Common;
+
+var alive = GameplayTag.Parse("State.Alive");
+var burn = GameplayTag.Parse("Status.Debuff.Burn");
+var debuff = GameplayTag.Parse("Status.Debuff");
+var immune = GameplayTag.Parse("Status.Immune");
+
+var actorTags = new GameplayTagSet();
+actorTags.Add(alive);
+actorTags.Add(burn, count: 2); // 两层灼烧来源叠加
+
+// 只有“存活 + 身上有任何 Debuff + 未处于免疫态”才允许被驱散
+var canCleanse = GameplayTagQuery.CreateBuilder()
+    .RequireAll(alive)
+    .RequireAny(debuff)
+    .BlockAny(immune)
+    .Build();
+
+bool eligible = canCleanse.Matches(actorTags); // true（Burn 匹配祖先标签 Status.Debuff）
+```
+
+### 确定性随机与无放回抽取：`DeterministicRandom` 与 `ShuffleBag<T>` {#deterministic-random}
+
+.NET 的 `string.GetHashCode()` 每次重启进程都会随机化，不能拿来做关卡种子；`System.Random` 也不支持把内部状态直接序列化进局内断点存档。
+
+- **`DeterministicSeed`**：基于 `FNV-1a` + `Murmur3`/`SplitMix64` 的稳定种子派生（`FromString`、`FromString64`、`Combine`、`Combine64`），跨重启、跨平台输出完全一致。
+- **`DeterministicRandom`**：基于 SplitMix64 的轻量 PRNG，提供零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`，以及贴合玩法的 `NextRange`、`NextChance`、`Pick`、`Shuffle`、`PickWeightedIndex`，并可通过 `CaptureState()` / `RestoreState(...)` 无损存入断点存档。
+- **`ShuffleBag<T>`**：无放回抽取袋（特别适合随机 BGM、语音台词、Roguelike 遭遇池），支持 `avoidConsecutiveRepeat: true` 防止跨轮连续抽到同一项，同样支持完整状态快照恢复。
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Gameplay.Common;
+
+// 按子系统确定性派生种子，避免战利品随机消耗影响地图生成
+int worldSeed = DeterministicSeed.FromString("expedition-042");
+int lootSeed = DeterministicSeed.Combine(worldSeed, "loot", 3);
+
+var rng = new DeterministicRandom(lootSeed);
+var savedState = rng.CaptureState();
+int firstRoll = rng.NextInt(1, 101);
+
+// 读档或回放时精准还原随机序列
+rng.RestoreState(savedState);
+int replayRoll = rng.NextInt(1, 101); // 与 firstRoll 完全一致
+
+// 无放回抽取袋：整轮播完再洗牌，且不与上一轮最后一个重复
+var voiceLines = new ShuffleBag<string>(
+    ["charge_01", "charge_02", "charge_03"],
+    seed: (ulong)lootSeed,
+    avoidConsecutiveRepeat: true);
+string line = voiceLines.Next();
+
+// 在模拟步末一次性排空本帧产生的有序领域事件
+var pendingEvents = new List<string> { "enemy_spawned", "wave_cleared" };
+string[] drained = EventBuffer.Drain(pendingEvents);
+```
+
+### `Gameplay.Common` 中的其他轻量工具 {#common-extras}
+
+- **`EmbeddedRules`**：通过 `ReadBytes`、`ReadJson<T>` 与 AOT 友好的 `ReadJsonWithTypeInfo<T>` 读取程序集内嵌规则资源。
+- **`FrameBudgetOptions` / `FrameBudgetGovernor`**：通过 `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按 30/60/120/144 Hz 屏幕自动推导帧预算降级与恢复阈值。
+- **`BoundedExpressionEvaluator`**：纯 C#、AOT 兼容且带语法深度与词元数上限的公式求值器，防止畸形模组公式打爆栈或 CPU。
+- **`SlashCommandRegistry`**：斜杠命令解析与自动补全注册表，支持隐藏命令（`IsHidden`）与参数补全（`ArgumentCompleter`）。
+
+## 有状态属性容器与求值（`GFramework.Gameplay.Stats`） {#stats}
+
+当角色同时穿着装备、挂着百分比增益光环、又吃到减速上限和锁定覆写时，手写公式极易把顺序算错，而且卸下装备时很难把多条关联修饰一次性清干净。
+
+v4.0 的 **`StatContainer`** 建立在零堆分配的 `StatEvaluator` 之上，把实体级属性管理收敛成一套干净 API：
+
+- **默认分桶求值阶段**：无需手动编号，默认按 `Add (100)` → `PercentAdd (200)` → `Multiply (300)` → `Maximum (400)` → `Minimum (500)` → `Override (600)` 确定性排序，同桶按插入顺序稳定排列。
+- **按属性脏标记缓存**：只有改了基础值或增删修饰的属性才会重新求值。
+- **句柄与来源双轨清理**：单条修饰可凭 `StatModifierHandle` 移除；整件装备或整个 Buff 可凭 `ClearSource(sourceId)` 跨多条属性一键清空。
+- **明细追踪与不可变快照**：给 UI 面板展示伤害公式拆解时调用 `GetValue("Attack", out StatEvaluationTrace trace)`；存档或同步网络状态时调用 `CaptureSnapshot()`。
 
 ```csharp
 using GFramework.Gameplay.Stats;
@@ -34,27 +127,60 @@ using GFramework.Gameplay.Stats;
 var stats = new StatContainer();
 stats.SetBaseValue("Attack", 100f);
 
-var sword = stats.AddModifier(
+var swordHandle = stats.AddModifier(
     "Attack",
     StatOperation.Add(20f),
     new StatOperationSource("Iron Sword", SourceId: "gear.sword", Category: "Equipment"));
+
 stats.AddModifier(
     "Attack",
     StatOperation.PercentAdd(0.25f),
     new StatOperationSource("Battle Shout", SourceId: "buff.shout", Category: "Buff"));
 
-float attack = stats.GetValue("Attack", out StatEvaluationTrace trace); // 150
+// (100 + 20) * (1 + 0.25) = 150，同时输出每一步明细供 UI Tooltip 展示
+float finalAttack = stats.GetValue("Attack", out StatEvaluationTrace trace);
 StatContainerSnapshot snapshot = stats.CaptureSnapshot();
 
-stats.RemoveModifier(sword);
+// 卸下武器或驱散 Buff 时精确清理
+stats.RemoveModifier(swordHandle);
 stats.ClearSource("buff.shout");
 ```
 
-完整指南与 `Samples/TurnBasedStats` 示例见[游戏属性求值](./gameplay-stats.md)。
+完整公式规则与 `Samples/TurnBasedStats` 实战示例见[游戏属性求值](./gameplay-stats.md)。
 
-## 固定步长时钟（`GeWuYou.GFramework.Gameplay.Timing`）
+## 确定性时间、手感窗口与状态计时（`GFramework.Gameplay.Timing`） {#timing}
 
-`FixedTimestepClock` 将可变帧耗时稳定切片为确定性固定逻辑步长，并通过追帧上限防止卡顿后的“死亡螺旋”。
+### 输入缓冲与土狼时间：`InputBuffer` & `CoyoteTime` {#input-buffer-coyote}
+
+动作与平台游戏“手感好不好”，十有八九取决于那 100 毫秒：玩家在落地前早按了 3 帧跳跃键（需要**输入缓冲**记住这次意图），或者刚走出平台边缘晚按了 2 帧（需要**土狼时间**宽容一小段离地窗口）。v4.0 把这两项手感基建做成了纯 C# 计时器：
+
+- **`InputBuffer` / `InputBuffer<TAction>`**：在可配置窗口期内记住动作请求，支持 `Buffer`、`TryConsume`、`HasBuffered`、`GetRemaining`、`Advance` 与 `Clear`。
+- **`CoyoteTime`**：精确管理离地宽容窗口（`MarkGrounded`、`LeaveGround`、`Advance`、`TryConsume`、`Reset`）。在空中重复调用 `LeaveGround()` 不会重置倒计时；消费成功后会立刻锁死窗口直到下次重新 `MarkGrounded()`，彻底杜绝空中二段白嫖跳。
+
+```csharp
+using GFramework.Core.Time;
+
+var inputBuffer = new InputBuffer(defaultDurationSeconds: 0.12);
+var coyote = new CoyoteTime(duration: 0.10, initiallyGrounded: true);
+
+// 角色刚踏出悬崖，40ms 后玩家才按下跳跃
+coyote.LeaveGround();
+coyote.Advance(0.04);
+inputBuffer.Buffer("jump");
+
+// 宽容窗口与输入缓冲重叠：干净触发一次跳跃并立即消耗双方窗口
+if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
+{
+    // 施加起跳速度
+}
+```
+
+### 固定步长、冷却、持续效果与行动时钟 {#clocks-and-trackers}
+
+- **`FixedTimestepClock`**：把可变渲染帧间隔切片为固定逻辑步长（如 `1.0 / 60.0`），通过 `MaxStepsPerAdvance` 与 `FixedTimestepOverflow`（`DropOverflow`、`KeepOneStep`、`ClampBeforeAdvance`）防止卡顿后的死亡螺旋，并暴露 `[0, 1]` 的 `InterpolationAlpha` 给渲染插值。支持 `CaptureState()` / `RestoreState(...)`。
+- **`CooldownSet<TKey>`**：确定性管理技能或交互冷却（`Start`、`StartOrExtend`、`Reduce`、`Tick` 与快照恢复），稳态 `Tick` 零堆分配。
+- **`TimedEffectTracker<TKey>`**：管理带层数上限、叠加策略（`RefreshDuration`、`ExtendDuration`、`AddStackAndRefresh`、`Replace`）与周期性 DoT/HoT 触发回调的状态效果，支持无损快照恢复。
+- **`ActionClock<TActorId>`**：回合制 / ATB 能量条调度器，按单位速度累积能量至 `ActionThreshold`，内置确定性平局决胜与 `PeekTurnOrder` 行动顺序前瞻。
 
 ```csharp
 using GFramework.Core.Time;
@@ -64,148 +190,82 @@ var clock = new FixedTimestepClock(new FixedTimestepOptions
     StepSeconds = 1.0 / 60.0,
     MaxStepsPerAdvance = 4,
     MaxDeltaSeconds = 0.25,
-    Overflow = FixedTimestepOverflow.DropOverflow
+    Overflow = FixedTimestepOverflow.DropOverflow,
 });
 
-int executed = clock.Advance(frameDeltaSeconds, dt => StepSimulation(dt));
-double alpha = clock.InterpolationAlpha; // [0, 1] 渲染插值比例
+var cooldowns = new CooldownSet<string>();
+var effects = new TimedEffectTracker<string>();
+var turnClock = new ActionClock<string>(actionThreshold: 100.0);
 
-// 为局内断点存档或确定性回放捕获/恢复时钟状态
-FixedTimestepState snapshot = clock.CaptureState();
-clock.RestoreState(snapshot);
-```
+cooldowns.Start("dash", 1.5);
+effects.Apply(
+    "poison",
+    durationSeconds: 6.0,
+    policy: TimedEffectStackPolicy.AddStackAndRefresh,
+    stacks: 1,
+    maxStacks: 5,
+    intervalSeconds: 1.0);
+turnClock.Register("hero", speed: 12.0);
+turnClock.Register("boss", speed: 9.0);
 
-- **推进方式**：`Advance(delta)` 返回应执行步数；`Advance(delta, Action<double>)` 逐步回调；`AdvanceWhile(delta, Func<double, bool>)` 可在对局结束或暂停时提前中止本帧并保留剩余积压。
-- **积压溢出策略（`FixedTimestepOverflow`）**：
-  - `DropOverflow`（默认）：余量不足一步时保留，超出 `MaxStepsPerAdvance` 的多余积压丢弃。
-  - `KeepOneStep`：触及追帧上限后最多保留一个完整步长的余量。
-  - `ClampBeforeAdvance`：在推进前就将可用时长限制为 `MaxStepsPerAdvance * StepSeconds`。
-- **线程约束**：`FixedTimestepClock` 不含内部锁，应由模拟会话在单一线程或外层同步边界内驱动；亦可通过带 `maxStepsOverride` 的重载在特定帧临时覆盖最大步数。
-- **冷却、状态效果、行动条、输入缓冲与土狼时间（`GFramework.Core.Time`）**：
-  - `CooldownSet<TKey>`（`CooldownSnapshot<TKey>`）：确定性管理技能/交互冷却的启动、延长、缩减、步进与快照恢复。
-  - `TimedEffectTracker<TKey>`（`TimedEffectStackPolicy` / `TimedEffectSnapshot<TKey>`）：支持叠加策略、最大层数钳制、周期性 DoT/HoT 触发回调、过期通知与无损快照恢复。
-  - `ActionClock<TActorId>`（`ActionClockActorState<TActorId>`）：确定性回合制/ATB 能量条调度器，支持速度、行动顺序预测与快照持久化。
-  - `InputBuffer` / `InputBuffer<TAction>`：在过期时间窗口内缓存动作输入，支持 `Buffer`、`TryConsume`、`HasBuffered`、`GetRemaining`、`Advance` 与 `Clear`。
-  - `CoyoteTime`：离地/离态宽容窗口计时器，提供 `MarkGrounded`、`LeaveGround`、`Advance`、`TryConsume` 与 `Reset`，保证空中重复离地不重置计时、消费后在重新落地前关闭窗口。
-
-```csharp
-using GFramework.Core.Time;
-
-var inputBuffer = new InputBuffer(defaultDurationSeconds: 0.12);
-var coyote = new CoyoteTime(duration: 0.10, initiallyGrounded: true);
-
-coyote.LeaveGround();
-coyote.Advance(0.04);
-inputBuffer.Buffer("jump");
-
-if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
+int steps = clock.Advance(deltaSeconds: 0.05, dt =>
 {
-    // 在宽容窗口与输入缓冲重叠期触发一次顺手跳跃
-}
+    cooldowns.Tick(dt);
+    effects.Tick(dt);
+});
 ```
 
-## 正交网格坐标（`GeWuYou.GFramework.Gameplay.Grid`）
+## 空间索引、视野迷雾与寻路（`GFramework.Gameplay.Grid`） {#grid}
 
-`GridPoint` 是采用 `Sequential` 布局的 `readonly record struct`，适用于二维战棋、塔防与瓦片地图，所有坐标与距离运算均采用 `checked` 检查，极端坐标会抛出 `OverflowException` 而不会静默回绕。
+做战棋、塔防、生存建造或大群割草游戏时，每帧分配一堆列表和坐标对象会让 GC 卡成幻灯片。`GFramework.Gameplay.Grid` 面向热路径设计了一套零稳态分配的网格基建：
 
-```csharp
-using System;
-using GFramework.Gameplay.Grid;
-
-var origin = new GridPoint(3, 4);
-var target = origin.Offset(2, -1); // (5, 3)
-
-int manhattan = origin.ManhattanTo(target);         // 3
-int chebyshev = origin.ChebyshevTo(target);         // 2
-int distSq = origin.DistanceSquaredTo(target);      // 5
-
-Span<GridPoint> neighbors = stackalloc GridPoint[4];
-origin.WriteNeighbors(neighbors); // 按右(4,4)、左(2,4)、下(3,5)、上(3,3)顺序写入
-```
-
-`WriteNeighbors(Span<GridPoint>)` 按固定顺序（右、左、下、上）直接写入调用方提供的缓冲区，不产生数组分配。
-
-进阶空间索引、视野与寻路能力：
-- **连续几何与预计算圆盘**：`GridFootprint` 提供连续点包含（`ContainsContinuous`）、欧氏距离（`EuclideanDistanceToContinuous`）与重叠分离向量（`TryResolveOverlapSeparation`）；`CircleSpanCache.GetRowSpans(radius)` 按整数半径缓存对称 `CircleRowSpan` 行跨度。
-- **稀疏网格与均匀空间哈希**：`UniformSpatialHashGrid<TItem>` 采用代际清空的桶头数组与扁平节点池实现零稳态分配半径/矩形查询；`SparseRowGrid<T>` 按行惰性分配稀疏覆盖层；`CopyOnWriteColumnGrid<T>.SharesColumnWith` 支持快速检测列共享状态。
-- **视线与三态视野迷雾**：`GridLineOfSight` 提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（FOV），配合 `GridVisibilityMask`（`VisibilityCellState`：`Unexplored` / `Explored` / `Visible`）实现零分配帧级视野刷新；支持通过 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损持久化与恢复探索迷雾（`RestoreState` 会严格校验宽高、`Cells.Length == Width * Height` 以及枚举值合法性，不匹配时直接拒绝且不破坏现有状态）：
-
-```csharp
-var mask = new GridVisibilityMask(width: 32, height: 32);
-mask.BeginFrame();
-mask.MarkVisible(4, 5);
-
-GridVisibilityMaskState snapshot = mask.CaptureState();
-
-var loadedMask = new GridVisibilityMask(width: 32, height: 32);
-loadedMask.RestoreState(snapshot); // 校验尺寸、数组长度与枚举值合法性后再恢复
-```
-- **多目标寻路与加权增量流场**：`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到最近目标点；`FlowFieldWorkspace` 支持中心差分方向烘焙（`BakeDirections(bool)` 与局部 `BakeDirections(GridRect, bool)`）以及加权区域开放增量松弛（`OpenRegionWeighted` / `OpenRegionsWeighted`）。
-
-## 确定性模拟工具（`GeWuYou.GFramework.Gameplay.Common`）
-
-`GeWuYou.GFramework.Gameplay.Common` 提供纯 C# 领域模拟常用的轻量工具集：
-
-| 类型 | 用途 | 核心契约 |
-| --- | --- | --- |
-| `GameplayTag` / `GameplayTagSet` / `GameplayTagQuery` | 点分层级玩法标签（如 `Status.Debuff.Burn`）、O(1) 引用计数标签容器以及可组合的 `RequireAll`/`RequireAny`/`BlockAny` 与 `And`/`Or`/`Not` 查询（`GameplayTagQueryBuilder`） | 零分配 `ReadOnlySpan<char>` 校验（`IsValid`/`TryParse`）、精确与层级匹配分离、完全兼容 Native AOT |
-| `DeterministicSeed` | 跨进程、跨平台稳定的种子派生与哈希混合（`FNV-1a` + `Murmur3`/`SplitMix64`） | 与 `string.GetHashCode()` 不同，`FromString`、`FromString64`、`Combine` 与 `Combine64` 在重启与不同架构间输出完全一致 |
-| `DeterministicRandom` | 基于 SplitMix64 的轻量 PRNG，支持 `CaptureState()` / `RestoreState(DeterministicRandomState)` 无损恢复 | 零分配 `NextUInt64`、无偏 `NextInt`、`NextSingle`、`NextDouble`，并提供 `NextRange`、`NextChance`、`Pick`、`Shuffle` 与 `PickWeightedIndex`；**非**加密安全 |
-| `ShuffleBag<T>` | 基于 Fisher-Yates 与 `DeterministicRandom` 的无放回随机抽取袋 | 支持跨轮防连续重复（`avoidConsecutiveRepeat: true`）、`Reset(ulong? seed)` 与 `CaptureState()` / `RestoreState(ShuffleBagState)` 无损快照恢复 |
-| `EventBuffer` | `EventBuffer.Drain<T>(IList<T>)` 将有序事件列表提取为独立 `T[]` 并清空原列表（复用容量） | 由会话外层负责同步 |
-| `EmbeddedRules` | 通过 `ReadBytes`、`ReadJson<T>` 与 AOT 友好的 `ReadJsonWithTypeInfo<T>` 读取程序集内嵌规则资源 | 不持有流或全局状态；资源缺失或为空时抛 `InvalidDataException` |
-| `FrameBudgetOptions` | `FrameBudgetOptions.ForRefreshRate(targetFps, ...)` 按刷新率自动推导帧预算降级/恢复阈值 | 配合 `FrameBudgetGovernor` 适配 30/60/120/144 Hz 屏幕 |
-| `BoundedExpressionEvaluator` | 纯 C#、AOT 兼容且带语法深度与词元上限的数学/比较/布尔表达式求值器 | 防止恶意或畸形公式耗尽栈空间或 CPU |
-| `SlashCommandRegistry` | 斜杠命令解析与自动补全注册表（`SlashCommandDefinition` 支持 `IsHidden` 与 `ArgumentCompleter`） | 提供 `GetVisibleDefinitions`、`Complete` 与 `CompleteArguments` |
+- **`GridPoint` / `GridFootprint` / `CircleSpanCache`**：采用 `checked` 算术的正交坐标（`WriteNeighbors(Span<GridPoint>)` 零分配按右、左、下、上写入）、连续几何重叠分离与预计算圆盘行跨度。
+- **`UniformSpatialHashGrid<TItem>`**：使用代际递增的桶头数组与扁平节点数组实现 **`O(1)` 清空**与**零稳态分配**半径/矩形邻近实体查询（`QueryRadius`、`QueryRect`），非常适合大群弹幕、仇恨扫描或群体推挤。
+- **`GridVisibilityMask` + `GridLineOfSight`**：提供 Bresenham / Supercover 视线与八象限对称递归阴影投射视野（FOV）。`GridVisibilityMask` 用帧代际标记实现 `O(1)` 的 `BeginFrame()`——上一帧的 `Visible` 格无需全图扫描就会自动降级为 `Explored`，同时支持 `CaptureState()` / `RestoreState(GridVisibilityMaskState)` 无损保存探索迷雾。
+- **稀疏层与寻路**：`SparseRowGrid<T>` 按行惰性分配稀疏覆盖数据；`FlatAStarWorkspace.TryFindPathToAny` 支持单次搜索到多个候选目标中的最近点；`FlowFieldWorkspace` 支持中心差分方向烘焙与加权增量流场松弛。
 
 ```csharp
 using System.Collections.Generic;
-using GFramework.Gameplay.Common;
+using GFramework.Gameplay.Grid;
 
-// 按子系统确定性派生种子
-int worldSeed = DeterministicSeed.FromString("campaign-alpha");
-int lootSeed = DeterministicSeed.Combine(worldSeed, "loot", 3);
+// 1) 零稳态分配的均匀空间哈希：每帧清空并按半径查找附近敌人
+var spatial = new UniformSpatialHashGrid<int>(cellSize: 64f, bucketCount: 1024, initialCapacity: 256);
+var hits = new List<int>(32);
 
-// 可无损断点存档的确定性随机数
-var rng = new DeterministicRandom(lootSeed);
-var savedRng = rng.CaptureState();
-int roll1 = rng.NextInt(1, 101);
-rng.RestoreState(savedRng);
-int roll1Again = rng.NextInt(1, 101); // 与 roll1 完全一致
+spatial.Clear();
+spatial.Insert(item: 101, x: 120f, y: 80f);
+spatial.Insert(item: 102, x: 145f, y: 92f);
 
-// 无放回抽取袋（随机音轨、提示语、遭遇卡池）
-var tracks = new ShuffleBag<string>(["theme_a", "theme_b", "theme_c"], seed: (ulong)lootSeed, avoidConsecutiveRepeat: true);
-string nextTrack = tracks.Next();
+hits.Clear(); // QueryRadius 不会自动清空调用方列表，便于组合多次查询
+int nearbyCount = spatial.QueryRadius(centerX: 130f, centerY: 85f, radius: 40f, results: hits);
 
-// 在模拟步结束时排空有序领域事件
-var pending = new List<string> { "spawned", "scored" };
-string[] batch = EventBuffer.Drain(pending);
+// 2) 三态视野迷雾：O(1) 帧切换 + 可持久化快照
+var fog = new GridVisibilityMask(width: 32, height: 32);
+fog.BeginFrame();
+fog.RevealCircle(new GridPoint(8, 8), radius: 5);
 
-// 层级玩法标签、引用计数集合与组合查询
-var alive = GameplayTag.Parse("State.Alive");
-var burn = GameplayTag.Parse("Status.Debuff.Burn");
-var debuff = GameplayTag.Parse("Status.Debuff");
-
-var tags = new GameplayTagSet();
-tags.Add(alive);
-tags.Add(burn, count: 2);
-
-var canCleanse = GameplayTagQuery.CreateBuilder()
-    .RequireAll(alive)
-    .RequireAny(debuff)
-    .BlockAny(GameplayTag.Parse("Status.Immune"))
-    .Build();
-
-bool eligible = canCleanse.Matches(tags); // true（burn 匹配祖先标签 Status.Debuff）
+GridVisibilityMaskState fogSnapshot = fog.CaptureState();
+var restoredFog = new GridVisibilityMask(width: 32, height: 32);
+restoredFog.RestoreState(fogSnapshot);
 ```
 
-::: warning `DeterministicRandom` 不可用于安全令牌
-切勿将 `DeterministicRandom` 或 `DeterministicSeed` 用于安全密钥、会话凭证或断线重连令牌。联机重连令牌请使用 [HostSeatAuthority](../networking/index.md#authority)。
+## 常见踩坑 {#common-pitfalls}
+
+::: warning 坑 1：拿 `DeterministicRandom` 生成安全密钥或联机重连令牌
+`DeterministicRandom` 基于 SplitMix64，为确定性回放而生，**绝非加密安全随机数**。任何安全凭证、会话密钥或联机断线重连令牌都请交给 `RandomNumberGenerator` 或[主机席位权威](../networking/authority.md)。
 :::
 
-## 下一步
+- **坑 2：忘记在调用 `UniformSpatialHashGrid.QueryRadius` / `QueryRect` 前清空 `results`**
+  这两个查询方法刻意**不会**自动调用 `results.Clear()`，方便你把多次查询结果合并进同一个复用列表。每帧单次查询前请自己先 `hits.Clear()`，否则结果会无限叠加。
+- **坑 3：跨多线程同时写入同一个玩法容器**
+  为了保证热路径零锁零开销，`StatContainer`、`GameplayTagSet`、`FixedTimestepClock`、`CooldownSet<TKey>`、`UniformSpatialHashGrid<TItem>` 均**不带内部锁**，请在单一模拟线程或外层同步边界内驱动它们。
+- **坑 4：直接比较 `GameplayTag.Value` 而不区分精确匹配与层级匹配**
+  判断实体是否带有某一类状态时请用 `tags.HasTag(GameplayTag.Parse("Status.Debuff"))`（支持祖先匹配）；只有在你确实要判断“精确贴了某一个标签”时才用 `HasExactTag`。
+
+## 下一步 {#next-steps}
 
 <NextStepCards :columns="2" :items='[
-  {"title": "游戏属性求值", "description": "了解零堆分配 Evaluate 与明细追踪 EvaluateWithTrace 的用法与规则组合。", "href": "/game/gameplay-stats", "badge": "属性"},
-  {"title": "Game 层总览", "description": "将独立玩法规则包与类型化配置表、存档、UI 及场景路由组合使用。", "href": "/game/index", "badge": "Game"}
+  {"title": "游戏属性求值（Stats）", "description": "深入掌握 StatEvaluator、StatContainer 分桶排序、明细追踪与 TurnBasedStats 示例。", "href": "/game/gameplay-stats", "badge": "属性"},
+  {"title": "主机席位权威与同步", "description": "了解如何把确定性玩法规则放进权威联机房间，并安全签发重连令牌。", "href": "/networking/authority", "badge": "联机"},
+  {"title": "Game 业务与玩法总览", "description": "将独立规则包与配置表、存档、UI 及场景路由组合到一起。", "href": "/game/index", "badge": "Game"}
 ]' />

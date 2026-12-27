@@ -1,26 +1,30 @@
-# Game.Yaml
+# GeWuYou.GFramework.Game.Yaml
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-为 `GeWuYou.GFramework.Game` 提供可选的 YAML 配置加载、JSON Schema 校验、热重载与多内容包 YAML 补丁加载能力。仅当项目需要读取 YAML 配置表或 YAML 内容包时安装本包；纯 JSON 或代码内置规则项目可直接只引用 `GeWuYou.GFramework.Game`，无需引入 `YamlDotNet`。
+为 `GeWuYou.GFramework.Game` 提供可选的 YAML 配置表加载、JSON Schema 校验、开发期热重载与多内容包 YAML 补丁覆盖能力。
 
-- `YamlConfigLoader`、`GameConfigBootstrap` 与 `GameConfigModule`（命名空间 `GFramework.Game.Config`）
-- `YamlConfigSchemaValidator` 与跨表引用校验
-- `ContentCatalogLoader` 多包 YAML 内容补丁加载（命名空间 `GFramework.Game.Content`）
+- `YamlConfigLoader`、`GameConfigBootstrap` 与 `GameConfigModule`（`GFramework.Game.Config`）
+- `YamlConfigSchemaValidator` 与跨表引用完整性校验
+- `ContentCatalogLoader` 多内容包 YAML 补丁合并（`GFramework.Game.Content`）
 
-[内容包与 YAML 指南](https://gewuyou.github.io/GFramework/zh-CN/game/content-packs) · [v3.0.0 迁移指南](https://gewuyou.github.io/GFramework/zh-CN/guides/migration-v3) · [仓库中文文档](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/game/content-packs.md)
+仅当项目读取 YAML 配置或 YAML 内容包时安装本包；纯 JSON 项目可只依赖 `GeWuYou.GFramework.Game`，无需引入 `YamlDotNet`。Godot 项目可另装 `GeWuYou.GFramework.Godot.Yaml`。
+
+[配置系统手册](https://gewuyou.github.io/GFramework/zh-CN/game/config-system.html) · [内容包指南](https://gewuyou.github.io/GFramework/zh-CN/game/content-packs.html)
 
 ## English
 
-Optional YAML configuration loading, JSON Schema validation, hot reload, and multi-pack YAML content patching for `GeWuYou.GFramework.Game`. Install this package only when your project loads YAML tables or YAML content packs; projects that rely purely on JSON or embedded rules can depend solely on `GeWuYou.GFramework.Game` without pulling `YamlDotNet`.
+Optional YAML table loading, JSON Schema validation, hot reload, and multi-pack YAML content patching for `GeWuYou.GFramework.Game`.
 
 - `YamlConfigLoader`, `GameConfigBootstrap`, and `GameConfigModule` (`GFramework.Game.Config`)
-- `YamlConfigSchemaValidator` and cross-table reference validation
+- `YamlConfigSchemaValidator` with cross-table reference validation
 - `ContentCatalogLoader` for multi-pack YAML content patching (`GFramework.Game.Content`)
 
-[Content packs & YAML guide](https://gewuyou.github.io/GFramework/game/content-packs) · [v3.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v3)
+Install only when your game loads YAML tables or YAML content packs; JSON-only projects can depend solely on `GeWuYou.GFramework.Game` without pulling `YamlDotNet`. For Godot `res://`/`user://` loading, add `GeWuYou.GFramework.Godot.Yaml`.
+
+[Config System Manual](https://gewuyou.github.io/GFramework/game/config-system.html) · [Content Packs Guide](https://gewuyou.github.io/GFramework/game/content-packs.html)
 
 ## 安装 · Install
 
@@ -28,4 +32,18 @@ Optional YAML configuration loading, JSON Schema validation, hot reload, and mul
 dotnet add package GeWuYou.GFramework.Game.Yaml
 ```
 
-[查看 v3.0.0 迁移说明](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/guides/migration-v3.md)。
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Game.Config;
+
+var registry = new ConfigRegistry();
+var loader = new YamlConfigLoader("config")
+    .RegisterTable<string, ItemConfig>("items", "items", item => item.Id);
+await loader.LoadAsync(registry);
+
+public sealed class ItemConfig
+{
+    public string Id { get; init; } = string.Empty;
+}
+```

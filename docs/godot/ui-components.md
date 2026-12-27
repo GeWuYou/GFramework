@@ -1,0 +1,269 @@
+---
+title: "Godot UI Input & Components"
+description: "Wire gamepad focus recovery, controller-family detection, dynamic prompt glyphs, notch-safe layout containers, live control localization, dialogs, toasts, popovers, and reduced-motion UI feedback."
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
+difficulty: "intermediate"
+---
+
+# Godot UI Input & Components {#overview}
+
+Routing pages cleanly is only half the UI story. What makes a Godot game feel *polished* instead of fragile is the cluster of interaction details that always shows up right before shipping:
+
+- A player clicks empty space with the mouse, then presses D-pad down on their controller—and nothing moves because `GuiGetFocusOwner()` is `null`;
+- Someone plugs in a DualSense or plays on Steam Deck, yet prompts still say "Press A";
+- Mobile notches or handheld rounded corners slice off half a corner HUD button;
+- Switching languages in the settings menu leaves half the already-open labels stuck in the previous locale;
+- Every project rebuilds themed confirm dialogs, viewport-clamped popovers, toast stacks, and reduced-motion tweens from scratch.
+
+This manual covers the ready-to-use widgets and input helpers in `GFramework.Godot.UI` and `GFramework.Godot.Localization`. For page/dialog routing, layering, and open-lifetime subscriptions, see [Mount Godot UI](./ui.md).
+
+## When to use—and when not to {#when-to-use}
+
+- **Use them when**: you ship across mouse/keyboard and controllers, deploy to mobile or handheld screens with display cutouts, support live language switching, or want consistent dialogs, toasts, popovers, and accessible UI motion.
+- **Skip them when**:
+  - You are building a desktop-only utility tool with no gamepad support—you do not need `GodotInputGlyphResolver` or `GodotSafeAreaContainer`.
+  - You already authored a bespoke confirm-dialog `PackedScene`—register it directly via `RegisterGodotDialogScene` instead of replacing it with `GodotConfirmDialog`.
+
+## Input bridge, focus recovery & controller glyphs (`GodotUiInputBridge`) {#input-bridge}
+
+Mount `GodotUiInputBridge` under your host node; it automatically sets `ProcessMode = ProcessModeEnum.Always` so Back navigation keeps working while gameplay is paused. All device-family tracking, glyph resolution, deadzone math, and action hooks live inside the pure C# **`GodotUiInputBridgeController`** so you can unit-test them without Godot.
+
+```mermaid
+flowchart LR
+    Input["Godot _Input / _UnhandledInput"] --> Bridge["GodotUiInputBridge (ProcessMode.Always)"]
+    Bridge --> Family["GodotControllerFamilyDetector -> ControllerFamilyChanged"]
+    Family --> Glyph["GodotInputGlyphResolver.ResolveGlyphKey(...)"]
+    Bridge --> Focus["Automatic Focus Recovery (Last Valid Control -> FocusRecoveryFallback)"]
+    Bridge --> Stick["GodotStickDeadzoneShaper (ShapeAxis / ShapeStick)"]
+    Bridge --> Hooks["RecordBufferedInput / ShouldAllowCoyoteAction"]
+    Bridge --> Cancel["ui_cancel -> IUiService.DispatchActionAsync(Cancel) / UnhandledCancelAsync"]
+```
+
+```csharp
+using GFramework.Game.Abstractions.UI;
+using GFramework.Godot.UI;
+using Godot;
+
+public static class UiInputBridgeSetup
+{
+    public static GodotUiInputBridge Attach(
+        Node host,
+        IUiService uiService,
+        Action<Func<Task>> runAction,
+        Func<Task> openPauseMenuAsync,
+        Func<Control?> resolveFallbackFocus)
+    {
+        var bridge = new GodotUiInputBridge
+        {
+            Service = uiService,
+            CancelAction = "ui_cancel",
+            RunAction = runAction,
+            UnhandledCancelAsync = openPauseMenuAsync,
+            EnableFocusRecovery = true,
+            FocusRecoveryFallback = resolveFallbackFocus,
+            StickInnerDeadzone = 0.22f,
+            StickOuterThreshold = 0.95f,
+            StickResponseExponent = 1.4f,
+            BufferedActions = ["jump", "dodge"],
+        };
+
+        // Override prompt glyph keys per family; unregistered pairs fall back to "{prefix}.{actionName}"
+        bridge.GlyphResolver
+            .RegisterGlyph("ui_accept", GodotControllerFamily.Xbox, "xbox.a")
+            .RegisterGlyph("ui_accept", GodotControllerFamily.PlayStation, "ps.cross")
+            .RegisterGlyph("ui_accept", GodotControllerFamily.Nintendo, "nintendo.b")
+            .RegisterGlyph("ui_accept", GodotControllerFamily.SteamDeck, "steamdeck.a")
+            .RegisterDefaultGlyph("ui_accept", "kbm.enter");
+
+        // Refresh button prompt icons whenever the player switches devices
+        bridge.ControllerFamilyChanged += (_, e) =>
+        {
+            var acceptGlyph = bridge.ResolveGlyphKey("ui_accept");
+            GD.Print($"Device switched {e.PreviousFamily} -> {e.CurrentFamily}, glyph={acceptGlyph}");
+        };
+
+        host.AddChild(bridge);
+        return bridge;
+    }
+}
+```
+
+### Input sub-components at a glance {#input-subcomponents}
+
+- **Automatic focus recovery (`EnableFocusRecovery`)**: Whenever a default navigation action (`ui_up`, `ui_down`, `ui_left`, `ui_right`, `ui_focus_next`, `ui_focus_prev`, `ui_accept`) arrives while `GuiGetFocusOwner()` is `null`, the bridge restores focus to the last valid focused control—or falls back to `FocusRecoveryFallback`—and marks the event handled so navigation does not skip past the first item.
+- **Controller-family detection (`GodotControllerFamilyDetector`)**: Inspects Godot joypad name and SDL GUID to distinguish `KeyboardMouse`, `Xbox`, `PlayStation`, `Nintendo`, `SteamDeck`, and `GenericGamepad`, and implements `IInputDeviceTracker` so pure C# layers can query `CurrentDevice`.
+- **Axial & radial stick deadzone shaping (`GodotStickDeadzoneShaper`)**: Offers `ShapeAxis(rawValue, innerDeadzone, outerThreshold, responseExponent)` and direction-preserving radial `ShapeStick(rawInput, ...)`, also exposed directly as `bridge.ShapeAxis` / `bridge.ShapeStick`.
+- **Decoupled input-buffer & coyote-time hooks**: Without adding extra package dependencies, wire `BufferedActions`, `RecordBufferedInput` (`Action<string, double>`), and `ShouldAllowCoyoteAction` (`Func<string, bool>`) into your gameplay buffering or coyote-window system. An internal coordinator deduplicates identical physical presses across `_Input` and `_UnhandledInput`.
+
+## Notch-safe layout container (`GodotSafeAreaContainer`) {#safe-area}
+
+`GodotSafeAreaContainer` extends `MarginContainer`. On entering the tree it queries `DisplayServer.GetDisplaySafeArea()`, scales physical safe insets to your logical viewport when `ScaleToViewport = true`, adds optional `ExtraPadding`, and subscribes to viewport `SizeChanged` (disconnecting cleanly on `_ExitTree`).
+
+```csharp
+using GFramework.Godot.UI;
+using Godot;
+
+public static class SafeHudBuilder
+{
+    public static GodotSafeAreaContainer CreateSafeHudRoot()
+    {
+        var safeArea = new GodotSafeAreaContainer
+        {
+            Name = "HudSafeArea",
+            ExtraPadding = SafeAreaInsets.Uniform(12),
+            ApplyLeft = true,
+            ApplyTop = true,
+            ApplyRight = true,
+            ApplyBottom = true,
+            ScaleToViewport = true,
+        };
+        safeArea.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        safeArea.MouseFilter = Control.MouseFilterEnum.Ignore;
+        return safeArea;
+    }
+}
+```
+
+To unit-test notch and aspect-ratio math without Godot, call the pure C# `GodotSafeAreaCalculator.CalculateInsets` and `GodotSafeAreaCalculator.CalculateScaledInsets` helpers directly (returning immutable `SafeAreaInsets(Left, Top, Right, Bottom)`).
+
+## Live control localization (`GodotLocalizedControlBinder`) {#localized-binder}
+
+Register `Label`, `Button`, `RichTextLabel`, `LinkButton`, or custom targets with `GFramework.Godot.Localization.GodotLocalizedControlBinder`. It applies the active locale immediately, refreshes every bound control automatically when `ILocalizationService.LocaleChanged` fires, and auto-unbinds native controls on `TreeExited` or invalidation.
+
+```csharp
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Godot.Localization;
+using Godot;
+
+public partial class SettingsHeaderView : Control
+{
+    private readonly object _tooltipBindingKey = new();
+    private GodotLocalizedControlBinder? _binder;
+
+    public void BindLocalization(
+        ILocalizationService localization,
+        Label titleLabel,
+        Button resetButton,
+        Func<int> getSlotIndex)
+    {
+        _binder?.Dispose();
+        _binder = new GodotLocalizedControlBinder(localization);
+
+        _binder.BindLabel(titleLabel, "settings.title");
+        _binder.BindButton(resetButton, "settings.reset_all");
+
+        // Use a dedicated key object for TooltipText so it does not overwrite BindLabel above
+        _binder.BindCustom(
+            target: _tooltipBindingKey,
+            key: "settings.slot_header",
+            applyText: text => titleLabel.TooltipText = text,
+            argumentsProvider: () => [getSlotIndex()],
+            isAlive: () => IsInstanceValid(titleLabel));
+    }
+
+    public override void _ExitTree()
+    {
+        _binder?.Dispose();
+        _binder = null;
+    }
+}
+```
+
+## Built-in widgets: confirm dialogs, toasts & popovers {#dialogs-toasts-popovers}
+
+### Two- and three-choice themed confirm dialogs (`GodotConfirmDialog`) {#confirm-dialog}
+
+Godot's native `ConfirmationDialog` spawns a separate OS sub-window that breaks fullscreen theming and controller focus. `GodotConfirmDialog` is a pure `Control` tree implementing both `IUiActionTarget` and `IGodotUiInitialFocus`:
+
+- **Destructive guard**: When `ConfirmDialogArgs.IsDestructive` is `true`, `GetInitialFocusControl()` focuses **Cancel** by default and ignores `UiInputAction.Confirm` shortcut presses.
+- **Two-choice or three-choice**: Register `UiDialogRoute<ConfirmDialogArgs, bool>` via `routes.RegisterGodotConfirmDialog(route, options)`, or register `UiDialogRoute<ConfirmDialogArgs, ConfirmDialogChoice>` with `ConfirmDialogArgs.SecondaryText` for "Save / Don't Save / Cancel" flows (`ConfirmDialogChoice.Confirmed`, `Secondary`, or `Cancelled`).
+
+```csharp
+using GFramework.Game.Abstractions.UI;
+using GFramework.Game.UI;
+using GFramework.Godot.UI;
+
+public static class ConfirmRoutes
+{
+    public static readonly UiDialogRoute<ConfirmDialogArgs, bool> DeleteSave = new("dialog.delete_save");
+    public static readonly UiDialogRoute<ConfirmDialogArgs, ConfirmDialogChoice> UnsavedChanges = new("dialog.unsaved");
+
+    public static void Register(UiRegistry routes)
+    {
+        var options = new GodotConfirmDialogOptions
+        {
+            MinWidth = 420f,
+            MaxWidth = 560f,
+            DestructiveButtonThemeTypeVariation = "DangerButton",
+            SecondaryButtonThemeTypeVariation = "SecondaryButton",
+        };
+
+        routes.RegisterGodotConfirmDialog(DeleteSave, options);
+        routes.RegisterGodotDialog(UnsavedChanges, (args, ctx) => new GodotConfirmDialog(args, ctx, options));
+    }
+}
+```
+
+### Non-blocking toast stack (`GodotToastStack`) {#toast-stack}
+
+`GodotToastStack` is a `CanvasLayer` (`Layer = 90`, `ProcessMode = ProcessModeEnum.Always`) backed by the pure C# `ToastQueueController`, with max visible count, `deduplicationKey` repeat collapsing (e.g., `Progress saved (x3)`), and automatic expiration:
+
+```csharp
+using GFramework.Godot.UI;
+
+public static class ToastUsage
+{
+    public static void NotifySaved(GodotToastStack toasts)
+    {
+        toasts.Show(
+            text: "Progress saved",
+            severity: ToastSeverity.Success,
+            durationSeconds: 2.5,
+            deduplicationKey: "save.success");
+    }
+}
+```
+
+### Viewport-clamped anchored popover (`GodotAnchoredPopover`) {#anchored-popover}
+
+For skill tooltips, context menus, or item comparison cards, `GodotAnchoredPopover` extends `PanelContainer`. Calling `ShowAnchoredTo(anchorControl)` or `ShowAtAnchorRect(rect)` uses `GodotUiLayoutMeasure.ComputeClampedPopoverRect` to flip above/below automatically and clamp inside the viewport, dismissing on outside click or `Escape` (`DismissOnOutsideClick = true`).
+
+## Reduced-motion UI tweens & interaction feedback {#motion-and-feedback}
+
+### Lightweight UI motion (`GodotUiMotion`) {#ui-motion}
+
+Call `GodotUiMotion` **after** a control is inside the scene tree (`_Ready()` or `IGodotUiLifecycle.OpenAsync`):
+
+- `AnimateEntrance(control, reducedMotion)`: Fade + gentle vertical slide (automatically switches to layout-safe scale/fade when `control` is a `Container` child).
+- `AnimatePopup(panel, reducedMotion)`: Centered micro-scale + fade popup.
+- `StaggerReveal(items, reducedMotion)`: Staggered list or card reveal.
+- `PulseHighlight(control, flashColor, baseColor, reducedMotion)`: Brief value-change highlight pulse.
+- `AnimateCollapsible(owner, clipHost, content, expand, ref activeTween, reducedMotion)`: Spring-eased collapsible panel expand/collapse.
+- `CancelAndRestore(control)`: Stop an in-flight tween and cleanly restore resting position, scale, and modulate.
+
+Whenever `reducedMotion` or the process-wide **`GodotUiMotion.GlobalReducedMotion`** flag (synced automatically by `GodotAccessibilitySettings`) is `true`, every entry skips creating `Tween`s and snaps directly to the crisp resting state—respecting motion-sensitive players and keeping smoke tests deterministic.
+
+### Button scale & surface feedback (`GodotButtonFeedback`) {#button-feedback}
+
+`GodotButtonFeedback.Attach(button, hoverScale: 1.025f, pressedScale: 0.97f, reducedMotion: () => GodotUiMotion.GlobalReducedMotion)` adds hover, focus, and press scaling to any `BaseButton` with centered pivot compensation and automatic reset on disable or tree exit. Repeated calls reuse the existing binding (call `Dispose()` before reconfiguring), or pass `render: (hovered, focused, pressed) => ...` to drive custom visuals without scaling.
+
+- **UI button audio**: To wire hover, keyboard/gamepad `FocusEntered`, and click sounds across an entire UI tree automatically, pair this page with `GodotUiAudioBinder` in [Godot Audio Service: Automatic UI button & focus audio](./audio.md#ui-audio).
+- **Theme tokens, typography & readability probing**: Build dark/high-contrast themes in code with `GodotThemeTokens` and `GodotStyleBoxFactory`, add lightweight overlays or reveals with `GodotFpsOverlay`, `GodotSurfaceMotion`, `RichTextMarkup.EscapeBbcode`, and `GodotTypewriterReveal`, and run automated overlap/clipping/WCAG 2.1 contrast audits on live frames with `GodotUiReadabilityProbe`.
+
+## Common pitfalls {#pitfalls}
+
+1. **Mounting `GodotUiInputBridge` without assigning `Service` or `RunAction`**: `_UnhandledInput` returns early if either property is `null`, so pressing Escape appears dead. Always set both `Service` and an exception-observing `RunAction` when attaching the bridge.
+2. **Calling both `BindLabel(label, ...)` and `BindCustom(label, ...)` on the same `GodotLocalizedControlBinder`**: Bindings are keyed by object reference, so a second bind on `label` replaces the first. Use a distinct key object (e.g., `new object()`) as `target` for the tooltip binding and guard it with `isAlive: () => IsInstanceValid(label)`.
+3. **Running `GodotUiReadabilityProbe` mid-fade**: Capturing frames while `GodotUiMotion` is still fading in causes false empty-screen or low-contrast failures. Set `GodotUiMotion.GlobalReducedMotion = true` and wait 1–2 frames before inspecting.
+4. **Enabling all four safe-area edges on a partial-screen panel**: If a `GodotSafeAreaContainer` only hugs the top bar, set `ApplyBottom = false` so the bottom gesture bar inset does not add phantom padding inside an upper panel.
+
+## Where to go next {#next-steps}
+
+<NextStepCards :columns="2" :items='[
+  { "title": "Mount Godot UI", "description": "Review GodotUiRoot, RegisterGodotScene, IGodotUiLifecycle, and page subscription cleanup.", "href": "/godot/ui", "badge": "UI Architecture" },
+  { "title": "Godot Audio Service & Procedural SFX", "description": "Attach hover, FocusEntered, and click cues across UI trees with GodotUiAudioBinder.", "href": "/godot/audio", "badge": "UI Audio" },
+  { "title": "Adapt Godot InputMap", "description": "Support player key rebinding, conflict checks, and InputMap persistence.", "href": "/godot/input", "badge": "InputMap" },
+  { "title": "Apply Godot Settings & Localization", "description": "Connect GodotAccessibilitySettings and live locale switching to your settings screen.", "href": "/godot/setting", "badge": "Settings" }
+]' />
