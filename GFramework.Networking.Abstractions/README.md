@@ -33,6 +33,7 @@ dotnet add package GeWuYou.GFramework.Networking.Abstractions
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System;
 using GFramework.Networking.Abstractions.Authority;
 using GFramework.Networking.Abstractions.Transport;
 

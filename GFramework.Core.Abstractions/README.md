@@ -35,6 +35,7 @@ dotnet add package GeWuYou.GFramework.Core.Abstractions
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System;
 using GFramework.Core.Abstractions.Events;
 
 public sealed class CombatNotifier(IEventBus bus)

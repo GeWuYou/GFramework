@@ -27,6 +27,8 @@ dotnet add package GeWuYou.GFramework.Cqrs.Abstractions
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System.Threading;
+using System.Threading.Tasks;
 using GFramework.Cqrs.Abstractions.Cqrs;
 
 public sealed record GrantGoldCommand(int Amount) : IRequest<int>;

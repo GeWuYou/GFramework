@@ -41,6 +41,8 @@ dotnet add package GeWuYou.GFramework.Core
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System;
+using System.Collections.Generic;
 using GFramework.Core.Events;
 using GFramework.Core.Pool;
 

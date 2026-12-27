@@ -35,6 +35,8 @@ dotnet add package GeWuYou.GFramework.Game.Abstractions
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System.Threading;
+using System.Threading.Tasks;
 using GFramework.Game.Abstractions.UI;
 
 public sealed class MenuNavigator(IUiService ui)

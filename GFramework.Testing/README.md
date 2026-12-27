@@ -37,6 +37,7 @@ dotnet add package GeWuYou.GFramework.Testing
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System.IO;
 using GFramework.Testing.Architectures;
 using GFramework.Testing.Storage;
 using GFramework.Testing.Time;

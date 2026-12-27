@@ -33,15 +33,23 @@ dotnet add package GeWuYou.GFramework.Godot.Networking
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System;
 using GFramework.Godot.Networking.Enet;
 using GFramework.Networking.Abstractions.Transport;
+using Godot;
 
 public static class EnetHostBootstrap
 {
     public static GodotEnetPeerTransport<TEnvelope> Start<TEnvelope>(IPacketCodec<TEnvelope> codec, int port)
     {
         var transport = new GodotEnetPeerTransport<TEnvelope>(codec);
-        transport.StartHost(port, maxClients: 4);
+        var error = transport.StartHost(port, maxClients: 4);
+        if (error != Error.Ok)
+        {
+            transport.Dispose();
+            throw new InvalidOperationException($"Failed to start ENet host on port {port}: {error}");
+        }
+
         return transport; // Call transport.Poll(delta) each frame.
     }
 }

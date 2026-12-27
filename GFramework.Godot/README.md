@@ -39,6 +39,8 @@ dotnet add package GeWuYou.GFramework.Godot
 ## 最小示例 · Minimal Example
 
 ```csharp
+using System.Threading;
+using System.Threading.Tasks;
 using GFramework.Godot.Data;
 using Godot;
 
