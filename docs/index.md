@@ -1,6 +1,6 @@
 ---
 title: GFramework
-description: A modular C# framework for games and Godot 4.8 .NET projects, with AI-ready Markdown and llms.txt documentation.
+description: A modular C# framework for Godot 4.8 .NET and engine-independent game projects (v4.0.0) — single-package Godot.All, NativeAOT core, gameplay packages, test doubles, and Roslyn CodeFixes.
 layout: page
 sidebar: false
 ---
@@ -12,17 +12,17 @@ import DocsHome from './.vitepress/theme/DocsHome.vue'
 <DocsHome>
 <template #minimal>
 
-<<< ../Samples/MinimalApp/Program.cs#minimal-architecture{csharp}
-
-</template>
-<template #cqrs>
-
-<<< ../Samples/CqrsPipelineDemo/Program.cs#scoped-pipeline{csharp}
+<<< ../Samples/MinimalGameLoop/GameArchitecture.cs#game-architecture{csharp}
 
 </template>
 <template #godot>
 
 <<< ../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
+
+</template>
+<template #cqrs>
+
+<<< ../Samples/CqrsPipelineDemo/Program.cs#scoped-pipeline{csharp}
 
 </template>
 <template #config>

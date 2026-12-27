@@ -5,7 +5,7 @@
 import { computed, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
 
-type TabId = 'minimal' | 'cqrs' | 'godot' | 'config'
+type TabId = 'minimal' | 'godot' | 'cqrs' | 'config'
 
 const { lang } = useData()
 const zh = computed(() => lang.value === 'zh-CN')
@@ -14,72 +14,81 @@ const activeTab = ref<TabId>('minimal')
 const copy = computed(() =>
   zh.value
     ? {
-        heading: '面向 C# 与 Godot 的模块化游戏框架',
+        version: 'v4.0.0',
+        versionNote: 'Godot.All 一站式包 · NativeAOT 核心 · Testing 替身 · 5 项 Roslyn 自动修复 →',
+        heading: '为你的 C# 与 Godot 4 游戏，搭一套顺手的模块骨架',
         description:
-          '从零引擎依赖的核心生命周期与规则包起步，按项目需要组合 CQRS、类型化 YAML 配置、版本化存档、场景与 UI 路由、Arch ECS 以及 ENet / Steam 联机。',
-        caps: ['.NET 8 / 9 / 10', 'Godot 4.8 .NET (net10.0)', '源码生成与 AOT 友好', 'Apache-2.0 开源'],
+          '把场景、物理和渲染留给 Godot，把状态流转、事件通信、类型化 YAML 配置、版本化存档和可测试玩法规则交给 GFramework。从零引擎依赖的 NativeAOT 核心起步，项目长到哪一步，就按需装配哪一层。',
+        caps: [
+          'v4.0.0 · .NET 8 / 9 / 10',
+          'Godot.All 一行接入',
+          'NativeAOT 核心',
+          'Testing 测试替身',
+          '5 项 Roslyn 自动修复'
+        ],
         start: '5 分钟快速开始',
-        godot: '接入 Godot 4.8',
-        ai: 'AI 接入 (llms.txt)',
+        install: '安装与选包（Godot.All）',
+        release: '查看 v4.0.0 新特性',
         tabs: [
           {
             id: 'minimal' as TabId,
-            label: '最小组合根',
-            cmd: 'dotnet run --project Samples/MinimalApp -c Release',
+            label: '最小游戏循环',
+            cmd: 'dotnet run --project Samples/MinimalGameLoop -c Release',
             guide: '/getting-started/quick-start.html',
-            guideLabel: '查看快速开始 →'
+            guideLabel: '跟着跑通快速开始 →'
+          },
+          {
+            id: 'godot' as TabId,
+            label: 'Godot 4.8 宿主与 UI',
+            cmd: 'godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn',
+            guide: '/tutorials/godot-integration.html',
+            guideLabel: '查看 Godot 接入教程 →'
           },
           {
             id: 'cqrs' as TabId,
             label: 'CQRS 管道',
             cmd: 'dotnet run --project Samples/CqrsPipelineDemo -c Release',
             guide: '/core/cqrs.html',
-            guideLabel: '查看 CQRS 指南 →'
-          },
-          {
-            id: 'godot' as TabId,
-            label: 'Godot 宿主与 UI',
-            cmd: 'godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn',
-            guide: '/tutorials/godot-integration.html',
-            guideLabel: '查看 Godot 接入 →'
+            guideLabel: '查看 CQRS 手册 →'
           },
           {
             id: 'config' as TabId,
             label: 'YAML + Schema 配置',
             cmd: 'dotnet add package GeWuYou.GFramework.Game.SourceGenerators',
             guide: '/game/config-system.html',
-            guideLabel: '查看配置系统 →'
+            guideLabel: '查看配置系统手册 →'
           }
         ],
         archTitle: '四层模块化架构',
-        archDesc: '每一层保持单向依赖，可单独引用纯 C# 规则包或按需装配完整 Godot 运行时。',
+        archDesc: '严格单向依赖：你可以只引入纯 C# 玩法规则包做单元测试，也可以用 Godot.All 一行装配完整运行时。',
         layers: [
           {
-            kicker: 'Layer 4 · Host Adapters',
-            title: '宿主与传输适配',
+            kicker: 'Layer 4 · Host & Platform',
+            title: '引擎宿主与平台适配',
             nodes: [
-              ['Godot 4.8', '场景 · UI · InputMap · 开屏', '/godot/'],
+              ['Godot 4.8 · Godot.All', '场景 · UI 桥接 · 异步加载 · 安全区 · 音频/VFX', '/godot/'],
               ['Godot.Networking', 'ENet · LAN 发现', '/networking/'],
-              ['Networking.Steam', 'Steam 传输与大厅', '/networking/#steam-transport'],
-              ['Arch ECS', '原生实体系统', '/ecs/']
+              ['Networking.Steam', 'Steam Cloud · SDR · 私有大厅 · 成就', '/networking/#steam-transport'],
+              ['Arch ECS', '多阶段调度 · CommandBuffer', '/ecs/']
             ]
           },
           {
-            kicker: 'Layer 3 · Game Systems',
-            title: '游戏业务与规则包',
+            kicker: 'Layer 3 · Game & Gameplay',
+            title: '游戏系统与独立玩法包',
             nodes: [
-              ['Game', '配置 · 存档 · 场景/UI · Mod', '/game/'],
-              ['Gameplay.Stats', '零分配属性求值', '/game/gameplay-stats.html'],
-              ['Gameplay.Timing / Grid / Common', '独立纯规则包', '/game/gameplay-packages.html'],
+              ['Game', 'YAML 配置 · 严格 LSP 存储 · 版本化存档 · Mod', '/game/'],
+              ['Gameplay.Stats', 'StatContainer · 零分配属性求值', '/game/gameplay-stats.html'],
+              ['Gameplay.Common / Timing / Grid', 'GameplayTag · InputBuffer · CoyoteTime', '/game/gameplay-packages.html'],
               ['Networking', '席位权威与重连协调', '/networking/']
             ]
           },
           {
-            kicker: 'Layer 2 · Core Foundation',
-            title: '引擎无关核心基座',
+            kicker: 'Layer 2 · NativeAOT Core',
+            title: '引擎无关核心与测试基座',
             nodes: [
-              ['Core', '生命周期 · 事件 · 状态机 · 协程 · 资源租约', '/core/'],
-              ['CQRS', '请求 · 通知 · 流与作用域管道', '/core/cqrs.html'],
+              ['Core', '组合根 · 事件 · HFSM 状态机 · 本地化 · 对象池', '/core/'],
+              ['CQRS', '请求 · 通知 · 流与可观测性管道', '/core/cqrs.html'],
+              ['Testing', 'TestArchitectureHarness · ManualTimeSource', '/tutorials/unit-testing.html'],
               ['Abstractions', 'netstandard2.1 轻量契约', '/abstractions/']
             ]
           },
@@ -87,124 +96,133 @@ const copy = computed(() =>
             kicker: 'Layer 1 · Compile-Time & Tools',
             title: '编译期增强与开发工具',
             nodes: [
-              ['Source Generators', '配置 · CQRS · Godot 节点/信号生成', '/source-generators/'],
-              ['Analyzers', '文件规模 · 分层边界 · 租约安全', '/analyzers/'],
+              ['Source Generators', '配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
+              ['Analyzers & CodeFixes', '5 项自动修复 · GodotStrict / CoreAot 预设', '/analyzers/'],
               ['Developer Tools', 'VS Code 插件 · gframework-game-tools', '/tools/']
             ]
           }
         ],
-        pathsTitle: '选择你的起点',
-        pathsDesc: '无论你是初次接触的开发者，还是正在为 AI 编程助手配置文档索引，都能直接定位入口。',
+        pathsTitle: '从最适合你的起点出发',
+        pathsDesc: '像阅读 Godot 官方文档一样循序渐进：先选你正在做的项目形态，再跟着可运行的真实游戏样例动手。',
         paths: [
           {
-            tag: '路线 A · 纯 C# 规则与模拟',
-            title: '从最小 C# 应用理解架构',
-            desc: '零引擎依赖，先用 5 分钟跑通标准 DI、组合根与生命周期，再沿着 7 步教程掌握领域建模。',
+            tag: '路线 A · Godot 4.8 游戏开发',
+            title: '一行接入 Godot.All，跑通完整游戏骨架',
+            desc: '基于 Godot 4.8 .NET（net10.0），从异步场景加载、手柄图标与安全区容器到版本化存档，把工程基础设施一次理顺。',
             links: [
-              ['架构与概念', '/getting-started/architecture-overview.html'],
-              ['7 步基础教程', '/tutorials/basic/']
+              ['安装与选包', '/getting-started/installation.html'],
+              ['制作完整小游戏', '/tutorials/godot-complete-project.html']
             ]
           },
           {
-            tag: '路线 B · Godot 4.8 游戏开发',
-            title: '完整接入原生场景、UI 与存档',
-            desc: '基于 Godot 4.8 .NET（net10.0），从最小页面与确认对话框进阶到完整小游戏与分层工程。',
+            tag: '路线 B · 纯 C# 规则核与单元测试',
+            title: '5 分钟跑通无引擎波次防御循环',
+            desc: '不启动引擎也能验证核心玩法：在 NativeAOT 核心上组合响应式属性、事件总线、输入缓冲、状态机与 Testing 测试替身。',
             links: [
-              ['Godot 最小示例', '/tutorials/godot-integration.html'],
-              ['完整小游戏', '/tutorials/godot-complete-project.html']
+              ['5 分钟快速开始', '/getting-started/quick-start.html'],
+              ['测试游戏规则', '/tutorials/unit-testing.html']
             ]
           },
           {
-            tag: '路线 C · AI Agent 与高效检索',
-            title: '为编码助手提供纯净上下文',
-            desc: '支持双语隔离 llms.txt、6 份按领域切分的低 Token 模块包、单页 .md 镜像与 Context7 规则。',
+            tag: '路线 C · 升级 v4.0 与工程治理',
+            title: '对照清单平滑迁移，开启编译期自动修复',
+            desc: '查看 v4.0.0 五项破坏性清理的 Before/After 对照，并按需开启 GodotStrict / CoreAot 分析器预设与 5 项 Roslyn 一键修复。',
             links: [
-              ['AI 接入指南', '/ai-docs.html'],
-              ['zh-CN/llms.txt', '/zh-CN/llms.txt']
+              ['v4.0.0 迁移指南', '/guides/migration-v4.html'],
+              ['分析器与自动修复', '/analyzers/']
             ]
           }
         ],
-        tasksTitle: '按高频任务直达',
-        tasksDesc: '直接进入目标功能的源码级指南与可编译示例。',
+        tasksTitle: '按游戏开发任务直达手册',
+        tasksDesc: '每个专题都附带真实的适用边界、常见踩坑与可编译代码。',
         tasks: [
-          ['NuGet', '选择 NuGet 包组合', '按纯 C# 或 Godot 4.8 项目快速核对目标框架与依赖关系。', '/getting-started/installation.html'],
-          ['Core', '管理应用启停与所有权', '用标准 DI 与 AddComponent 实现确定性顺序启动和逆序释放。', '/core/architecture.html'],
-          ['CQRS', '编排请求、通知与流管道', '配合源码生成注册表与 Scoped 行为处理业务用例。', '/core/cqrs.html'],
-          ['Game', '定义类型化 YAML 游戏配置', '用 JSON Schema 校验并编译生成强类型配置表与热重载。', '/game/config-system.html'],
-          ['Game', '实现版本化存档与迁移', '支持指纹校验、冲突防护、备份确认提交与跨版本迁移。', '/game/data.html'],
-          ['Godot', '挂载强类型页面与对话框', '在主线程注册 Control 视图、传参获取结果并自动清理订阅。', '/godot/ui.html'],
-          ['Networking', '接入 ENet / Steam 联机', '组合主机席位权威、零反射编解码、断线重连与局域网发现。', '/networking/'],
-          ['Analyzers', '在编译期守卫架构边界', '用 .editorconfig 启用分层命名空间隔离与资源租约静态检查。', '/analyzers/'],
-          ['Tools', '使用开发与本地化校验工具', '集成 VS Code 配置编辑器与 gframework-game-tools 1.6.0 工具箱。', '/tools/']
+          ['Godot.All', '选包与一站式安装', '用一行 Godot.All 启动 Godot 4.8 项目，或按需拆分纯 C# 规则包。', '/getting-started/installation.html'],
+          ['Core', '组合根与确定性启停', '用标准 DI 与 AddComponent 统一编排启动顺序与逆序停机清理。', '/core/architecture.html'],
+          ['Gameplay', '标签、属性与动作手感', '直接复用零引擎依赖的 GameplayTag、StatContainer、InputBuffer 与 CoyoteTime。', '/game/gameplay-packages.html'],
+          ['Game', '类型化 YAML 数值配置', '用 JSON Schema 校验并生成强类型配置表，支持 DLC 与资料模组覆盖。', '/game/config-system.html'],
+          ['Saves', '版本化存档与安全存储', '通过 ScopedStorage.Create、备份快照、校验指纹与迁移链保护玩家存档。', '/game/data.html'],
+          ['Godot UI', '强类型 UI、手柄图标与安全区', '在主线程路由页面与对话框，自动处理焦点恢复、手柄字形与屏幕安全区。', '/godot/ui.html'],
+          ['Testing', '不启动引擎测试游戏逻辑', '使用 TestArchitectureHarness、ManualTimeSource 与可注错内存存储编写确定性测试。', '/tutorials/unit-testing.html'],
+          ['Networking', 'ENet 与 Steam 联机集成', '组合席位权威、局域网发现、Steam Cloud 云存档、私有大厅与 SDR 中继。', '/networking/'],
+          ['Analyzers', '编译期护栏与 5 项自动修复', '一键启用 GodotStrict / CoreAot 预设，用 Roslyn CodeFix 自动修正高频踩坑。', '/analyzers/']
         ]
       }
     : {
-        heading: 'Modular C# framework for games and Godot',
+        version: 'v4.0.0',
+        versionNote: 'Godot.All single package · NativeAOT core · Testing doubles · 5 Roslyn CodeFixes →',
+        heading: 'Modular C# architecture for Godot 4 and .NET games',
         description:
-          'Start with engine-independent lifecycle and pure gameplay packages, then compose CQRS, typed YAML configuration, versioned saves, scene & UI routing, Arch ECS, and ENet / Steam networking as your project grows.',
-        caps: ['.NET 8 / 9 / 10', 'Godot 4.8 .NET (net10.0)', 'Source-Generated & AOT-Friendly', 'Apache-2.0'],
+          'Let Godot handle scenes, physics, and rendering while GFramework structures state, events, typed YAML config, versioned saves, and testable gameplay rules. Start with a NativeAOT-ready core and compose only the layers your game needs.',
+        caps: [
+          'v4.0.0 · .NET 8 / 9 / 10',
+          'Single-Package Godot.All',
+          'NativeAOT Core',
+          'Testing Doubles',
+          '5 Roslyn CodeFixes'
+        ],
         start: '5-Min Quickstart',
-        godot: 'Integrate Godot 4.8',
-        ai: 'AI Docs (llms.txt)',
+        install: 'Install (Godot.All)',
+        release: "What's New in v4.0",
         tabs: [
           {
             id: 'minimal' as TabId,
-            label: 'Composition Root',
-            cmd: 'dotnet run --project Samples/MinimalApp -c Release',
+            label: 'Game Loop',
+            cmd: 'dotnet run --project Samples/MinimalGameLoop -c Release',
             guide: '/getting-started/quick-start.html',
-            guideLabel: 'Read Quickstart →'
+            guideLabel: 'Follow the Quickstart →'
+          },
+          {
+            id: 'godot' as TabId,
+            label: 'Godot 4.8 Host & UI',
+            cmd: 'godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn',
+            guide: '/tutorials/godot-integration.html',
+            guideLabel: 'Read Godot Tutorial →'
           },
           {
             id: 'cqrs' as TabId,
             label: 'CQRS Pipeline',
             cmd: 'dotnet run --project Samples/CqrsPipelineDemo -c Release',
             guide: '/core/cqrs.html',
-            guideLabel: 'Read CQRS Guide →'
-          },
-          {
-            id: 'godot' as TabId,
-            label: 'Godot Host & UI',
-            cmd: 'godot --path Samples/GodotIntegration res://GettingStarted/QuickStart.tscn',
-            guide: '/tutorials/godot-integration.html',
-            guideLabel: 'Read Godot Guide →'
+            guideLabel: 'Read CQRS Manual →'
           },
           {
             id: 'config' as TabId,
             label: 'YAML + Schema Config',
             cmd: 'dotnet add package GeWuYou.GFramework.Game.SourceGenerators',
             guide: '/game/config-system.html',
-            guideLabel: 'Read Config Guide →'
+            guideLabel: 'Read Config Manual →'
           }
         ],
         archTitle: 'Four-Layer Modular Architecture',
-        archDesc: 'Strict one-way dependencies let you adopt standalone C# rule packages or a full Godot runtime.',
+        archDesc: 'Strict one-way dependencies let you adopt standalone C# gameplay packages or install the full Godot 4.8 stack in one line.',
         layers: [
           {
-            kicker: 'Layer 4 · Host Adapters',
-            title: 'Engine & Transport Hosts',
+            kicker: 'Layer 4 · Host & Platform',
+            title: 'Engine & Platform Adapters',
             nodes: [
-              ['Godot 4.8', 'Scenes · UI · InputMap · Splash', '/godot/'],
+              ['Godot 4.8 · Godot.All', 'Scenes · UI Bridge · Threaded Load · Safe Area · Audio/VFX', '/godot/'],
               ['Godot.Networking', 'ENet · LAN Discovery', '/networking/'],
-              ['Networking.Steam', 'Steam Transport & Lobbies', '/networking/#steam-transport'],
-              ['Arch ECS', 'Native Entity Systems', '/ecs/']
+              ['Networking.Steam', 'Steam Cloud · SDR · Private Lobbies · Stats', '/networking/#steam-transport'],
+              ['Arch ECS', 'Phased Scheduling · CommandBuffer', '/ecs/']
             ]
           },
           {
-            kicker: 'Layer 3 · Game Systems',
-            title: 'Game & Gameplay Packages',
+            kicker: 'Layer 3 · Game & Gameplay',
+            title: 'Game Systems & Rule Packages',
             nodes: [
-              ['Game', 'Config · Saves · Scene/UI · Mods', '/game/'],
-              ['Gameplay.Stats', 'Zero-Alloc Stat Evaluation', '/game/gameplay-stats.html'],
-              ['Gameplay.Timing / Grid / Common', 'Standalone Rule Packages', '/game/gameplay-packages.html'],
+              ['Game', 'YAML Config · Strict-LSP Storage · Saves · Mods', '/game/'],
+              ['Gameplay.Stats', 'StatContainer · Zero-Alloc Evaluation', '/game/gameplay-stats.html'],
+              ['Gameplay.Common / Timing / Grid', 'GameplayTag · InputBuffer · CoyoteTime', '/game/gameplay-packages.html'],
               ['Networking', 'Seat Authority & Reconnect', '/networking/']
             ]
           },
           {
-            kicker: 'Layer 2 · Core Foundation',
-            title: 'Engine-Independent Core',
+            kicker: 'Layer 2 · NativeAOT Core',
+            title: 'Engine-Free Core & Testing',
             nodes: [
-              ['Core', 'Lifecycle · Events · StateMachine · Coroutines · Leases', '/core/'],
-              ['CQRS', 'Requests · Notifications · Streams', '/core/cqrs.html'],
+              ['Core', 'Composition · Events · HFSM · Localization · Pools', '/core/'],
+              ['CQRS', 'Requests · Notifications · Streams & Observability', '/core/cqrs.html'],
+              ['Testing', 'TestArchitectureHarness · ManualTimeSource', '/tutorials/unit-testing.html'],
               ['Abstractions', 'netstandard2.1 Contracts', '/abstractions/']
             ]
           },
@@ -212,55 +230,55 @@ const copy = computed(() =>
             kicker: 'Layer 1 · Compile-Time & Tools',
             title: 'Generators, Analyzers & CLI',
             nodes: [
-              ['Source Generators', 'Config · CQRS · Godot Bindings', '/source-generators/'],
-              ['Analyzers', 'Size · Layering · Lease Safety', '/analyzers/'],
+              ['Source Generators', 'Config · CQRS · Godot Node/Signal Bindings', '/source-generators/'],
+              ['Analyzers & CodeFixes', '5 CodeFixes · GodotStrict / CoreAot Presets', '/analyzers/'],
               ['Developer Tools', 'VS Code Extension · gframework-game-tools', '/tools/']
             ]
           }
         ],
-        pathsTitle: 'Choose Your Starting Path',
-        pathsDesc: 'Pick the learning track that matches your project or connect your AI coding assistant directly.',
+        pathsTitle: 'Choose Your Starting Track',
+        pathsDesc: 'Pick the path that fits what you are building today, backed by runnable game examples instead of toy abstractions.',
         paths: [
           {
-            tag: 'Track A · Pure C# Rules & Simulation',
-            title: 'Learn Architecture with a Minimal C# App',
-            desc: 'Zero engine dependencies. Run standard DI and Architecture lifecycle in 5 minutes, then walk through the 7-step series.',
+            tag: 'Track A · Godot 4.8 Games',
+            title: 'Install Godot.All and Ship a Clean Game Skeleton',
+            desc: 'Built for Godot 4.8 .NET (net10.0). Wire threaded scene loading, controller glyphs, safe-area layouts, settings, and versioned saves cleanly.',
             links: [
-              ['Architecture & Concepts', '/getting-started/architecture-overview.html'],
-              ['7-Step C# Tutorial', '/tutorials/basic/']
+              ['Installation & Packages', '/getting-started/installation.html'],
+              ['Build a Complete Game', '/tutorials/godot-complete-project.html']
             ]
           },
           {
-            tag: 'Track B · Godot 4.8 Game Development',
-            title: 'Ship Native Scenes, UI & Versioned Saves',
-            desc: 'Built for Godot 4.8 .NET (net10.0). Move from a minimal page & dialog host to a complete game and layered architecture.',
+            tag: 'Track B · Pure C# Rules & Testing',
+            title: 'Run a Zero-Engine Wave Combat Loop in 5 Minutes',
+            desc: 'Design and unit-test gameplay without launching an editor: combine reactive state, event bus, input buffering, state machines, and test doubles.',
             links: [
-              ['Godot Quickstart', '/tutorials/godot-integration.html'],
-              ['Complete Godot Game', '/tutorials/godot-complete-project.html']
+              ['5-Min Quickstart', '/getting-started/quick-start.html'],
+              ['Test Game Rules', '/tutorials/unit-testing.html']
             ]
           },
           {
-            tag: 'Track C · AI Agents & Fast Retrieval',
-            title: 'Feed Clean Context to Coding Agents',
-            desc: 'Locale-isolated llms.txt, 6 modular topic bundles, source-expanded .md mirrors for every page, and Context7 config.',
+            tag: 'Track C · v4.0 Upgrade & Guardrails',
+            title: 'Migrate Smoothly to v4.0 & Enable CodeFixes',
+            desc: 'Walk through the v4.0.0 Before/After checklist and opt into GodotStrict / CoreAot analyzer presets with 5 built-in Roslyn CodeFixes.',
             links: [
-              ['AI Docs Guide', '/ai-docs.html'],
-              ['llms.txt', '/llms.txt']
+              ['v4.0.0 Migration Guide', '/guides/migration-v4.html'],
+              ['Analyzers & CodeFixes', '/analyzers/']
             ]
           }
         ],
-        tasksTitle: 'Browse by Task',
-        tasksDesc: 'Jump straight into source-verified guides and runnable sample projects.',
+        tasksTitle: 'Jump Straight to a Game-Dev Task',
+        tasksDesc: 'Focused manuals with practical boundaries, common pitfalls, and compiled code.',
         tasks: [
-          ['NuGet', 'Choose NuGet Packages', 'Match target frameworks and packages for C# or Godot 4.8 projects.', '/getting-started/installation.html'],
-          ['Core', 'Compose Lifecycle & Ownership', 'Order startup and reverse shutdown with standard DI and AddComponent.', '/core/architecture.html'],
-          ['CQRS', 'Dispatch Requests & Streams', 'Wire generated handler registries and scoped pipeline behaviors.', '/core/cqrs.html'],
-          ['Game', 'Load Typed YAML Config', 'Validate with JSON Schema, generate typed tables, and hot-reload.', '/game/config-system.html'],
-          ['Game', 'Build Versioned Saves', 'Protect files with SHA-256 fingerprints, backups, and migrations.', '/game/data.html'],
-          ['Godot', 'Mount Typed UI & Dialogs', 'Bind Control scenes on the main thread and clean up subscriptions safely.', '/godot/ui.html'],
-          ['Networking', 'Integrate ENet & Steam', 'Combine host seat authority, zero-reflection codecs, and reconnect guards.', '/networking/'],
-          ['Analyzers', 'Enforce Architecture Rules', 'Guard namespace layering, file size, and resource leases at compile time.', '/analyzers/'],
-          ['Tools', 'Use Dev & Localization Tools', 'Adopt the VS Code config tool and gframework-game-tools 1.6.0.', '/tools/']
+          ['Godot.All', 'Pick Your NuGet Packages', 'Start Godot 4.8 games with one Godot.All reference or keep domain libraries modular.', '/getting-started/installation.html'],
+          ['Core', 'Compose Lifecycle & Ownership', 'Order startup and reverse teardown cleanly with standard DI and AddComponent.', '/core/architecture.html'],
+          ['Gameplay', 'Tags, Stats & Action Feel', 'Reuse engine-free GameplayTag, StatContainer, InputBuffer, and CoyoteTime.', '/game/gameplay-packages.html'],
+          ['Game', 'Drive Balance with YAML', 'Validate data tables via JSON Schema, generate typed accessors, and layer DLC/mods.', '/game/config-system.html'],
+          ['Saves', 'Build Versioned Saves', 'Protect player progress with ScopedStorage.Create, backup snapshots, and migrations.', '/game/data.html'],
+          ['Godot UI', 'Typed UI, Glyphs & Safe Area', 'Route Control scenes on the main thread with focus recovery, controller glyphs, and insets.', '/godot/ui.html'],
+          ['Testing', 'Unit-Test Without Godot', 'Drive deterministic tests with TestArchitectureHarness, ManualTimeSource, and InMemoryStorage.', '/tutorials/unit-testing.html'],
+          ['Networking', 'Ship ENet & Steam Multiplayer', 'Combine host seat authority, LAN discovery, Steam Cloud, private lobbies, and SDR.', '/networking/'],
+          ['Analyzers', 'Guard Architecture at Compile Time', 'Opt into GodotStrict / CoreAot presets and apply 5 built-in Roslyn CodeFixes.', '/analyzers/']
         ]
       }
 )
@@ -279,6 +297,10 @@ function href(path: string): string {
   <main class="docs-home" aria-labelledby="home-heading">
     <section class="docs-hero">
       <div class="docs-hero-intro">
+        <a class="docs-hero-badge" :href="href('/guides/migration-v4.html')">
+          <span class="docs-hero-badge-ver">{{ copy.version }}</span>
+          <span>{{ copy.versionNote }}</span>
+        </a>
         <h1 id="home-heading">{{ copy.heading }}</h1>
         <p class="docs-lede">{{ copy.description }}</p>
         <ul class="docs-caps">
@@ -286,8 +308,8 @@ function href(path: string): string {
         </ul>
         <div class="docs-actions">
           <a class="docs-primary" :href="href('/getting-started/quick-start.html')">{{ copy.start }}</a>
-          <a class="docs-secondary" :href="href('/tutorials/godot-integration.html')">{{ copy.godot }}</a>
-          <a class="docs-ghost" :href="href('/ai-docs.html')">{{ copy.ai }}</a>
+          <a class="docs-secondary" :href="href('/getting-started/installation.html')">{{ copy.install }}</a>
+          <a class="docs-ghost" :href="href('/guides/migration-v4.html')">{{ copy.release }}</a>
         </div>
       </div>
 
@@ -308,8 +330,8 @@ function href(path: string): string {
         </div>
         <div class="docs-example-pane" role="tabpanel">
           <div v-show="activeTab === 'minimal'"><slot name="minimal" /></div>
-          <div v-show="activeTab === 'cqrs'"><slot name="cqrs" /></div>
           <div v-show="activeTab === 'godot'"><slot name="godot" /></div>
+          <div v-show="activeTab === 'cqrs'"><slot name="cqrs" /></div>
           <div v-show="activeTab === 'config'"><slot name="config" /></div>
         </div>
         <div class="docs-example-footer">

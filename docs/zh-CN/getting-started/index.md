@@ -1,38 +1,121 @@
 ---
 title: "入门总览"
-description: "按纯 C# 规则模拟、Godot 4.8 .NET 完整游戏或 AI 辅助开发场景，选择 GFramework 的起步路径。"
-packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot"]
+description: "3 分钟看懂 GFramework v4.0 适合什么游戏、不适合什么场景，并按 Godot 4 游戏开发、纯 .NET 规则核或 v3.x 升级三条路线快速起步。"
+packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Testing"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["Architecture", "AddComponent", "GodotGameHost", "IEventBus", "ICqrsRuntime"]
+key_apis: ["Architecture", "AddComponent", "GodotGameHost", "IEventBus", "StateMachine", "TestArchitectureHarness"]
 difficulty: "beginner"
 ---
 
-# 入门总览 {#overview}
+# 欢迎来到 GFramework v4.0 {#overview}
 
-GFramework 是面向游戏开发与 `.NET` 应用的模块化 C# 框架。所有 NuGet 包遵循严格的单向依赖关系：你可以只引入零引擎依赖的纯 C# 玩法规则包，也可以从标准 DI 应用生命周期起步，或直接组合完整的 Godot 4.8 `.NET` 游戏运行时。
+如果你正在用 **Godot 4（C#）** 或 **纯 .NET** 做一个中小型以上的游戏，大概迟早会遇到同一批头疼的问题：Autoload 单例越写越胖、场景切来切去状态散落一地、暂停菜单叠加设置窗口后时间恢复乱套、存档版本升级怕把玩家旧档读坏，或者想给战斗公式写个单元测试却发现代码死死绑在 `Node` 上跑不起来。
 
-## 按目标选择起点 {#paths}
+**GFramework v4.0** 就是为了把这些“游戏做到中后期一定会撞上的工程难题”提前整理干净而设计的模块化 C# 框架。它不会接管你的引擎，也不会强迫你把每个普通类都改写成框架子类；你需要哪一层，就只引入哪一层。
 
-| 角色或目标 | 推荐安装的包 | 推荐入口 |
+## 3 分钟看懂：适合什么游戏，不适合什么场景 {#fit}
+
+在装包之前，先坦诚地判断一下 GFramework 是否契合你手头这个项目：
+
+| 维度 | 非常适合 GFramework v4.0 | 不一定需要 / 建议保持简单 |
 | --- | --- | --- |
-| 理解四层包边界、生命周期所有权与核心机制选型 | `Core`、`Game`、`Godot`、`Gameplay.*` | [架构与核心概念](./architecture-overview.md) |
-| 5 分钟运行最小 C# 控制台示例 | `GeWuYou.GFramework.Core` | [5 分钟快速开始](./quick-start.md) |
-| 查看完整包目录、目标框架或 Godot 4.7 升级说明 | 任意 GFramework 包 | [安装与选包](./installation.md) |
-| 循序渐进拆解 `Samples/MinimalApp` 的 7 步教程 | `GeWuYou.GFramework.Core` | [第一个 C# 应用（7 步教程）](../tutorials/basic/index.md) |
-| 在 Godot 4.8 中挂载首个强类型场景与 UI 页面 | `GeWuYou.GFramework.Godot` | [接入 Godot](../tutorials/godot-integration.md) |
-| 按开发任务定位公开 API 或将文档固定到发布标签 | 全部模块 | [任务速查与接入指南](../guides/index.md) |
-| 为 AI 编码助手或 MCP 客户端配置低 Token 文档索引 | 全部模块 | [AI 辅助开发与爬取接入](../ai-docs.md) |
+| **项目规模与生命周期** | 完整独立游戏、多场景/多周目/带存档与设置系统的商业项目、需要长期维护或支持 DLC/模组的作品 | 48 小时 Game Jam 原型、单场景几百行代码的小实验（直接写原生 Godot 脚本更快） |
+| **代码与测试诉求** | 希望把核心规则抽成纯 C# 类库、用 `dotnet test` 毫秒级验证战斗/经济/存档逻辑，同时在 Godot 中平滑接线 | 纯 GDScript 团队，或不打算使用 C# 静态类型与自动化测试的项目 |
+| **引擎边界偏好** | 认同“**Godot 管场景、物理和渲染；C# 架构管状态、流程、存档和输入手感**”的清晰分工 | 希望框架把 Godot 节点树完全包掉、做成另一套自研引擎壳的场景 |
+| **运行形态** | Godot 4.8 `.NET` 游戏、纯 `.NET` 确定性模拟/联机权威服、需要 NativeAOT/裁剪的轻量化核心库 | 仍停留在 Godot 3.x 或不打算升级到 Godot 4.8 `.NET`（Godot 4.7 请固定 `1.5.x` 集成包） |
 
-## 快速导航 {#navigation}
-
-<NextStepCards :columns="2" :items='[{"badge":"第 1 步","title":"架构与核心概念","description":"掌握四层包依赖、组合根边界与消息、存档、宿主的核心选型矩阵。","href":"/getting-started/architecture-overview.html"},{"badge":"第 2 步","title":"安装与选包","description":"查阅全部 NuGet 包、目标框架、源码生成器、静态分析器及 Godot 4.8 迁移路径。","href":"/getting-started/installation.html"},{"badge":"第 3 步","title":"5 分钟快速开始","description":"运行 Samples/MinimalApp，对照查看标准 DI 与 Architecture 的启动和优雅关闭。","href":"/getting-started/quick-start.html"},{"badge":"Godot 4.8","title":"接入 Godot","description":"在 Godot 4.8 .NET 中装配 GodotGameHost、强类型 UI 页面、资源索引与主线程调度。","href":"/tutorials/godot-integration.html"}]' />
-
-## 安装前核对 {#prerequisites}
-
-- **非 Godot 运行时包**（`Core`、`Cqrs`、`Game`、`Game.Yaml`、`Game.Harmony`、`Gameplay.*`、`Ecs.Arch`、`Networking`、`Networking.Steam` 与聚合包 `GeWuYou.GFramework`）均支持 `net8.0`、`net9.0` 与 `net10.0`。
-- **Godot 集成包**（`GeWuYou.GFramework.Godot`、`GeWuYou.GFramework.Godot.Yaml`、`GeWuYou.GFramework.Godot.Vfx` 与 `GeWuYou.GFramework.Godot.Networking`）随 **Godot .NET 4.8** 基线仅面向 `net10.0`。
-- **契约包**（`*.Abstractions`）面向 `netstandard2.1`；**源码生成器与静态分析器**面向 `netstandard2.0`，且仅安装在消费项目中。
-
-::: tip Godot 4.7 与 `net8.0` / `net9.0` 兼容说明
-如果你的 Godot 宿主尚未升级到 4.8，请先阅读[从 Godot 4.7 / 1.x 升级](./installation.md#migration-godot-4-8)，确认版本固定策略后再安装包。
+::: tip 一句话判断标准
+如果你的游戏只需要一个角色在单屏里跑跳，原生 Godot 已经足够优雅；一旦你开始写**主菜单 + HUD + 暂停叠加设置 + 版本化存档 + 多输入设备手柄字形 + 脱离引擎可测的核心逻辑**，GFramework v4.0 能帮你省下大量返工时间。
 :::
+
+## 三条起步路线：找到最适合你的起点 {#tracks}
+
+别试图一口气看完所有模块。根据你现在的目标，直接选下面三条路线之一：
+
+### 路线 1：Godot 4.8 .NET 游戏开发（最常见） {#track-godot}
+
+想在 Godot 4.8 C# 工程里开箱即用整套运行时、源码生成器和编译期护栏？
+
+1. 安装一站式聚合包 **`GeWuYou.GFramework.Godot.All`**，并在 `.csproj` 中开启 `<GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>`（详见[安装与选包](./installation.md#godot-one-line)）。
+2. 先花 5 分钟跑一遍纯 C# 的 [5 分钟快速开始](./quick-start.md)，建立对 `Architecture`、响应式状态、`IEventBus` 和 `StateMachine` 的手感。
+3. 接着跟着 [接入 Godot](../tutorials/godot-integration.md) 和 [制作 Godot 小游戏](../tutorials/godot-complete-project.md)，把场景路由、异步加载、手柄输入桥接、设置、存档和零引擎单元测试全部串起来。
+
+### 路线 2：纯 .NET 模拟、服务端或独立规则核 {#track-dotnet}
+
+想写零引擎依赖的战斗数值核、回合制推演器、联机房间权威服，或者要发布 NativeAOT 二进制？
+
+1. 只装 **`GeWuYou.GFramework.Core`**（需要存档/设置/配置再加 `GeWuYou.GFramework.Game`；只需纯算法甚至可以只装零 DI 的 `GeWuYou.GFramework.Gameplay.*`）。
+2. 如果你计划做 NativeAOT 或严格确定性模拟，加上 `GeWuYou.GFramework.Analyzers` 并启用 `<GFrameworkAnalyzerPreset>CoreAot</GFrameworkAnalyzerPreset>`。
+3. 直接从 [5 分钟快速开始](./quick-start.md) 起步，随后按需查阅 [核心系统手册](../core/index.md)、[独立玩法规则包](../game/gameplay-packages.md) 与 [Arch ECS](../ecs/arch.md)。
+
+### 路线 3：从 GFramework v3.x 升级 {#track-upgrade}
+
+已经在项目里用了 v3.x？v4.0 清理了 5 处历史包袱（控制台日志传递依赖、Arch 示例类型、`EasyEvents` 全局静态访问、`ISettingsSystem.ResetAsync<T>` 约束与 `ScopedStorage` 里氏替换层次），并全面开放了 NativeAOT、测试包与 Roslyn CodeFix。
+
+- 直接前往 [v4.0.0 迁移指南](../guides/migration-v4.md)，照着顶部的 6 项升级检查表和 Before/After 代码对照，几分钟就能完成平滑迁移。
+
+## 一张图看懂 GFramework 的职责边界 {#mental-model}
+
+很多新手刚接触框架时最担心的是：“引入 GFramework 之后，是不是连角色移动都要塞进框架里？”**完全不是。** GFramework 推崇非常朴素的分层心智模型：
+
+```mermaid
+flowchart TB
+    subgraph Engine["表现与引擎层（Godot 4.8 节点树 / 控制台宿主）"]
+        Node["角色移动 / 物理碰撞 / 动画与着色器 / 场景树节点"]
+        Host["GodotGameHost / SceneRouter / GodotUiRoot / GodotUiInputBridge"]
+    end
+
+    subgraph App["游戏基础设施层（GFramework.Game + GFramework.Core）"]
+        Flow["Architecture 组合根 / StateMachine 阶段流转 / PauseStackManager"]
+        Infra["IEventBus / BindableProperty / SaveRepository / ISettingsSystem / ConfigRegistry"]
+    end
+
+    subgraph Domain["纯 C# 玩法规则层（零引擎依赖，毫秒级单测）"]
+        Rules["战斗公式 / 波次推进 / 背包经济 / Gameplay.Stats / Gameplay.Timing"]
+        Tests["GeWuYou.GFramework.Testing（TestArchitectureHarness / ManualTimeSource / InMemoryStorage）"]
+    end
+
+    Node -->|"玩家输入与碰撞事实"| Host
+    Host -->|"驱动流程与状态"| Flow
+    Flow -->|"编排持久化与通知"| Infra
+    Flow -->|"调用纯规则"| Rules
+    Infra -.->|"响应式状态 / 事件回推表现"| Node
+    Tests -.->|"不启动引擎直接验证"| Rules
+    Tests -.->|"注入假时间与假存储"| Infra
+```
+
+- **高频率的帧级物理与画面**（比如 `_PhysicsProcess` 里的移动、碰撞盒、粒子动画）留在 Godot 节点里，贴近引擎最快、最直觉。
+- **跨场景的流程、状态、暂停、存档、设置和解耦事件**交给 GFramework，告别到处乱飞的全局静态变量。
+- **核心数值与业务规则**放在纯 C# 类库里，连 Godot 编辑器都不用打开就能跑完几百个单元测试。
+
+## 按目标直达文档 {#paths}
+
+| 你的当前目标 | 推荐安装的包 | 推荐入口 |
+| --- | --- | --- |
+| 5 分钟跑通一个真实可玩的小游戏循环（波次、血量、事件与状态机） | `GeWuYou.GFramework.Core` | [5 分钟快速开始](./quick-start.md) |
+| 一行命令装好 Godot 4.8 全家桶，或查阅完整选包目录 | `GeWuYou.GFramework.Godot.All` | [安装与选包](./installation.md) |
+| 从零搭建一套生产级 Godot 4 项目骨架（含异步加载、手柄、存档与单测） | `GeWuYou.GFramework.Godot.All` | [制作 Godot 小游戏](../tutorials/godot-complete-project.md) |
+| 把四层包依赖、组合根规则和核心机制选型彻底吃透 | 全部模块 | [架构与核心概念](./architecture-overview.md) |
+| 从 v3.x 升级到 v4.0.0 | 现有包升级至 `4.0.0` | [v4.0.0 迁移指南](../guides/migration-v4.md) |
+| 按纯非游戏 DI 宿主视角逐文件拆解 `Samples/MinimalApp` | `GeWuYou.GFramework.Core` | [第一个 C# 应用（7 步教程）](../tutorials/basic/index.md) |
+| 按具体任务速查 API，或为 AI 编码助手配置低 Token 文档索引 | 全部模块 | [任务速查与接入指南](../guides/index.md) · [AI 文档接入](../ai-docs.md) |
+
+## 开始前先核对三件事 {#prerequisites}
+
+1. **非 Godot 运行时包**（`Core`、`Cqrs`、`Game`、`Game.Yaml`、`Game.Harmony`、`Gameplay.*`、`Ecs.Arch`、`Networking`、`Networking.Steam`、`Testing` 与聚合包 `GeWuYou.GFramework`）均支持 `net8.0`、`net9.0` 与 `net10.0`。
+2. **Godot 集成包**（`GeWuYou.GFramework.Godot.All`、`Godot`、`Godot.Yaml`、`Godot.Vfx` 与 `Godot.Networking`）随 **Godot .NET 4.8** 基线面向 `net10.0`。
+3. **契约包**（`*.Abstractions`）面向 `netstandard2.1`；**源码生成器与静态分析器**面向 `netstandard2.0`，仅在最终消费项目中生效。
+
+::: tip 还在用 Godot 4.7 或 `net8.0` / `net9.0`？
+如果你的 Godot 宿主暂时还不打算升级到 4.8，请先看 [从 Godot 4.7 / 1.x 升级](./installation.md#migration-godot-4-8)，确认版本固定策略后再装包。
+:::
+
+## 新手常见踩坑 {#pitfalls}
+
+- **把 `Architecture.Services` 当成全局服务定位器到处传**：`Services` 只应该出现在组合根（比如你的 `GameArchitecture` 或 `GodotGameHost`）里；普通游戏系统请直接用构造函数注入协作依赖。启用 `GeWuYou.GFramework.Analyzers` 后，`GF_Arch_002` 会在编译期帮你守住这条底线。
+- **一上来就把每帧移动逻辑塞进 CQRS 命令或事件总线**：CQRS 适合“开始新局”“购买道具”“保存存档”这类低频、需要校验和审计的业务意图；每帧 60 次的移动输入直接留在 Godot 节点或 ECS 系统里就好。
+- **在纯规则类库里误装了 `GeWuYou.GFramework.Godot.All`**：`Godot.All` 是给最终 Godot 游戏入口工程准备的；如果你把玩法规则抽成了独立类库，规则库只需要引用 `GeWuYou.GFramework.Core.Abstractions` 或 `GeWuYou.GFramework.Gameplay.*`，这样才能零引擎跑单测。
+
+## 下一步 {#navigation}
+
+<NextStepCards :columns="2" :items='[{"badge":"第 1 步","title":"安装与选包","description":"用一行命令引入 GeWuYou.GFramework.Godot.All，或按需挑选最小 NuGet 包组合与分析器预设。","href":"/getting-started/installation.html"},{"badge":"第 2 步","title":"5 分钟快速开始","description":"动手跑通 Samples/MinimalGameLoop：玩家血量与波次状态、战斗事件订阅与状态机流转。","href":"/getting-started/quick-start.html"},{"badge":"Godot 实战","title":"制作 Godot 小游戏","description":"从零串起 Godot 4 场景路由、异步加载、手柄焦点与字形、设置、存档和零引擎单测。","href":"/tutorials/godot-complete-project.html"},{"badge":"v4.0 升级","title":"v4.0.0 迁移指南","description":"对照 5 项破坏性变更与升级检查表，几分钟内从 v3.x 平滑过渡到 v4.0.0。","href":"/guides/migration-v4.html"}]' />
