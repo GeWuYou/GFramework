@@ -113,6 +113,8 @@ jobs:
           key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/nuget.config', '**/*.props', '**/*.targets') }}
       - name: Build affected projects
         run: python3 scripts/ci_run.py build
+      - name: Verify API reference documentation
+        run: python3 scripts/generate-api-docs.py --check --impact-file .local/ci/impact.json
       - name: Pack and validate affected modules
         run: python3 scripts/ci_run.py pack
       - name: Test affected projects sequentially
@@ -124,7 +126,6 @@ jobs:
         run: |
           if jq -e '.full' .local/ci/impact.json > /dev/null; then
             python3 scripts/check_packaged_generators.py .local/ci/packages
-            python3 scripts/generate-api-docs.py --check
           fi
           python3 scripts/stability.py --profile smoke
           dotnet run --project GFramework.Benchmarks -c Release --no-build -- \
@@ -216,6 +217,7 @@ jobs:
         working-directory: docs
         run: |
           bun install --frozen-lockfile
+          bun run test
           bun run build
           bun run check
 

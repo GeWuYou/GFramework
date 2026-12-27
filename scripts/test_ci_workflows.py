@@ -163,6 +163,28 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("uses: oven-sh/setup-bun@", tool)
         self.assertNotIn("bun-version: latest", docs)
 
+    def test_ci_verifies_api_docs_unconditionally_and_runs_docs_tests(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        build_and_test = workflow.split("\n  build-and-test:\n", 1)[1].split("\n  config-tool:\n", 1)[0]
+        docs = workflow.split("\n  docs:\n", 1)[1].split("\n  codeql:\n", 1)[0]
+
+        expected_step = (
+            "      - name: Verify API reference documentation\n"
+            "        run: python3 scripts/generate-api-docs.py --check --impact-file .local/ci/impact.json"
+        )
+        self.assertIn(expected_step, build_and_test)
+        self.assertLess(
+            build_and_test.index("- name: Build affected projects"),
+            build_and_test.index("- name: Verify API reference documentation"),
+        )
+        # Ensure API doc check is no longer gated behind `if jq -e '.full'`
+        full_gate = build_and_test.split("if jq -e '.full'", 1)[1].split("fi", 1)[0]
+        self.assertNotIn("generate-api-docs.py", full_gate)
+
+        # Ensure docs job executes validator unit tests before building the VitePress site
+        self.assertIn("bun run test", docs)
+        self.assertLess(docs.index("bun run test"), docs.index("bun run build"))
+
     def test_lint_errors_cannot_be_reported_as_success(self):
         scan = (ROOT / ".github/workflows/megalinter.yml").read_text()
         config = (ROOT / ".mega-linter.yml").read_text(encoding="utf-8-sig")

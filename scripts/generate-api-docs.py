@@ -2,7 +2,7 @@
 # Copyright (c) 2025-2026 GeWuYou
 # SPDX-License-Identifier: Apache-2.0
 
-"""Generate deterministic, Vue-safe VitePress API reference pages from C# XML docs."""
+"""Generate deterministic, Vue-safe VitePress API reference pages from C# metadata and XML docs."""
 
 from __future__ import annotations
 
@@ -12,11 +12,15 @@ import difflib
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+XML_LANG_ATTR = "{http://www.w3.org/XML/1998/namespace}lang"
 
 TFM_PRIORITY: dict[str, int] = {
     "net10.0": 500,
@@ -99,8 +103,21 @@ TYPE_KIND_LABELS: dict[str, tuple[str, str]] = {
 
 
 @dataclass(frozen=True)
+class ProjectSpec:
+    """Eligible packable library project discovered from repository .csproj files."""
+
+    csproj_rel: str
+    csproj_path: Path
+    package_id: str
+    assembly_name: str
+    slug: str
+    target_frameworks: str
+    description: str
+
+
+@dataclass(frozen=True)
 class PackageSource:
-    """Resolved packable library package and its compiled XML doc file."""
+    """Resolved packable library package and its compiled Release artifacts."""
 
     package_id: str
     assembly_name: str
@@ -109,11 +126,13 @@ class PackageSource:
     tfm: str
     target_frameworks: str
     description: str
+    dll_path: Path | None = None
+    csproj_rel: str = ""
 
 
 @dataclass
 class MemberDoc:
-    """Parsed XML documentation entry for a type member."""
+    """Parsed documentation entry for a visible type member."""
 
     raw_id: str
     kind: str  # constructor | property | method | event | field
@@ -127,7 +146,7 @@ class MemberDoc:
 
 @dataclass
 class TypeDoc:
-    """Parsed XML documentation entry for a CLR type and its members."""
+    """Parsed documentation entry for a visible CLR type and its members."""
 
     raw_id: str
     namespace: str
@@ -136,11 +155,27 @@ class TypeDoc:
     type_params: list[str]
     summary_en: str
     summary_zh: str
-    remarks: str
+    remarks_en: str = ""
+    remarks_zh: str = ""
+    kind: str = ""
+    declaration: str = ""
     members: list[MemberDoc] = field(default_factory=list)
 
     @property
+    def remarks(self) -> str:
+        return self.remarks_en or self.remarks_zh
+
+    @property
     def inferred_kind(self) -> str:
+        if self.kind:
+            lowered = self.kind.lower()
+            if "interface" in lowered:
+                return "interface"
+            if "enum" in lowered:
+                return "enum"
+            if "delegate" in lowered:
+                return "delegate"
+            return "type"
         base_name = self.display_name.split(".")[-1].split("<")[0]
         kinds = {m.kind for m in self.members}
         if (
@@ -160,10 +195,14 @@ class TypeDoc:
 
 @dataclass
 class AssemblyDoc:
-    """Parsed assembly XML documentation grouped by namespace."""
+    """Parsed assembly documentation grouped by namespace."""
 
     package: PackageSource
     namespaces: dict[str, list[TypeDoc]]
+    has_peer_locale_docs_en: bool = False
+    has_peer_locale_docs_zh: bool = False
+    package_description_en: str = ""
+    package_description_zh: str = ""
 
 
 def slugify(value: str) -> str:
@@ -196,6 +235,18 @@ def escape_vue_prose(text: str) -> str:
         .replace("{", "&#123;")
         .replace("}", "&#125;")
     )
+
+
+def escape_vue_preserving_code(text: str) -> str:
+    """Escape Vue/HTML hazards in prose while preserving inline backtick code spans."""
+    parts = re.split(r"(`[^`\n]+`)", text)
+    rendered: list[str] = []
+    for part in parts:
+        if len(part) >= 2 and part.startswith("`") and part.endswith("`"):
+            rendered.append(format_inline_code(part[1:-1]))
+        else:
+            rendered.append(escape_vue_prose(part))
+    return "".join(rendered)
 
 
 def format_inline_code(code: str) -> str:
@@ -244,6 +295,138 @@ def truncate_markdown_safely(text: str, max_len: int) -> str:
         cut = cut[:last_open_code]
     cut = cut.rstrip(" ,;:-")
     return f"{cut}..."
+
+
+def detect_text_locale(text: str) -> str:
+    """Detect locale by script: presence of CJK ideographs -> zh-CN, otherwise en."""
+    return "zh-CN" if CJK_RE.search(text) else "en"
+
+
+def normalize_xml_lang(lang: str | None) -> str | None:
+    """Normalize an xml:lang attribute value to 'en' or 'zh-CN' when recognized."""
+    if not lang:
+        return None
+    norm = lang.strip().lower().replace("_", "-")
+    if not norm:
+        return None
+    if norm.startswith("zh"):
+        return "zh-CN"
+    if norm.startswith("en"):
+        return "en"
+    return None
+
+
+def _format_sidecar_text(raw: str, *, block_paragraphs: bool) -> str:
+    escaped = escape_vue_preserving_code(raw)
+    if block_paragraphs:
+        paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n", escaped)]
+        return "\n\n".join(p for p in paragraphs if p)
+    return re.sub(r"\s+", " ", escaped).strip()
+
+
+def load_translations(docs_dir: Path | None, slug: str) -> dict[str, object]:
+    """Load optional translation sidecar `docs/api-reference/translations/<slug>.json`."""
+    if docs_dir is None:
+        return {}
+    sidecar = docs_dir / "api-reference" / "translations" / f"{slug}.json"
+    if not sidecar.is_file():
+        return {}
+    data = json.loads(sidecar.read_text(encoding="utf-8"))
+    return data if isinstance(data, dict) else {}
+
+
+def resolve_localized_text(
+    xml_elements: list[ET.Element] | ET.Element | None,
+    doc_id: str,
+    locale: str,
+    translations: dict[str, object] | None,
+    *,
+    section: str = "summary",
+    block_paragraphs: bool = True,
+) -> tuple[str, bool]:
+    """Resolve locale-pure documentation text for one doc_id and section.
+
+    Priority:
+      1. Optional translation sidecar (`translations/<slug>.json`)
+      2. Explicit `xml:lang` attribute on XML elements
+      3. Script detection on untagged XML elements (CJK -> zh-CN, else -> en)
+
+    Returns `(rendered_text, peer_locale_only)`. Never leaks foreign-locale prose.
+    """
+    peer_exists = False
+
+    if isinstance(translations, dict):
+        entry = translations.get(doc_id)
+        if isinstance(entry, dict):
+            section_entry = entry.get(section)
+            if isinstance(section_entry, dict):
+                val = section_entry.get(locale)
+                if isinstance(val, str) and val.strip():
+                    return _format_sidecar_text(val, block_paragraphs=block_paragraphs), False
+                if any(isinstance(v, str) and v.strip() for k, v in section_entry.items() if k != locale):
+                    peer_exists = True
+            elif section == "summary":
+                val = entry.get(locale)
+                if isinstance(val, str) and val.strip():
+                    return _format_sidecar_text(val, block_paragraphs=block_paragraphs), False
+                if any(
+                    isinstance(v, str) and v.strip()
+                    for k, v in entry.items()
+                    if k in {"en", "zh-CN"} and k != locale
+                ):
+                    peer_exists = True
+
+    if xml_elements is None:
+        elems: list[ET.Element] = []
+    elif isinstance(xml_elements, ET.Element):
+        elems = [xml_elements]
+    else:
+        elems = list(xml_elements)
+
+    tagged: dict[str, str] = {}
+    untagged: list[str] = []
+    for el in elems:
+        rendered = render_xml_inline(el, block_paragraphs=block_paragraphs)
+        if not rendered:
+            continue
+        lang = normalize_xml_lang(el.get(XML_LANG_ATTR) or el.get("lang"))
+        if lang is not None:
+            tagged.setdefault(lang, rendered)
+        else:
+            untagged.append(rendered)
+
+    if locale in tagged:
+        return tagged[locale], False
+
+    for rendered in untagged:
+        if detect_text_locale(rendered) == locale:
+            return rendered, False
+
+    if tagged or untagged or peer_exists:
+        return "", True
+    return "", False
+
+
+def resolve_package_description(
+    description: str,
+    package_id: str,
+    locale: str,
+    translations: dict[str, object] | None,
+) -> str:
+    """Resolve locale-pure package description without leaking foreign prose."""
+    if isinstance(translations, dict):
+        for key in ("$package", package_id):
+            entry = translations.get(key)
+            if isinstance(entry, dict):
+                val = entry.get(locale)
+                if isinstance(val, str) and val.strip():
+                    return _format_sidecar_text(val, block_paragraphs=True)
+    cleaned = description.strip()
+    if not cleaned:
+        return ""
+    if detect_text_locale(cleaned) == locale:
+        return escape_vue_prose(cleaned)
+    return ""
 
 
 def _make_generic_placeholder_list(arity: int, names: list[str] | None = None) -> str:
@@ -510,8 +693,237 @@ def is_compiler_generated(raw_name: str) -> bool:
     return "<" in raw_name or ">" in raw_name
 
 
-def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
-    """Parse a compiled C# XML documentation file into grouped namespaces and types."""
+def _load_xml_member_map(xml_path: Path) -> dict[str, ET.Element]:
+    """Load XML `<member name='...'>` nodes keyed by exact CLR docId."""
+    tree = ET.parse(xml_path)
+    root = tree.getroot()
+    members_el = root.find("members")
+    if members_el is None:
+        return {}
+    result: dict[str, ET.Element] = {}
+    for node in members_el.findall("member"):
+        raw_id = (node.get("name") or "").strip()
+        if raw_id:
+            result[raw_id] = node
+    return result
+
+
+def _extract_localized_summary_and_remarks(
+    node: ET.Element | None,
+    doc_id: str,
+    translations: dict[str, object] | None,
+    *,
+    block_paragraphs: bool,
+) -> tuple[str, str, str, str, bool, bool]:
+    """Return (summary_en, summary_zh, remarks_en, remarks_zh, peer_en, peer_zh)."""
+    summary_elems = node.findall("summary") if node is not None else []
+    remarks_elems = node.findall("remarks") if node is not None else []
+    has_inheritdoc = node is not None and node.find("inheritdoc") is not None
+
+    summary_en, peer_sum_en = resolve_localized_text(
+        summary_elems, doc_id, "en", translations, section="summary", block_paragraphs=block_paragraphs
+    )
+    summary_zh, peer_sum_zh = resolve_localized_text(
+        summary_elems, doc_id, "zh-CN", translations, section="summary", block_paragraphs=block_paragraphs
+    )
+    if has_inheritdoc and not summary_en and not summary_zh and not peer_sum_en and not peer_sum_zh:
+        summary_en = "Inherited documentation."
+        summary_zh = "继承自基类或接口文档。"
+
+    remarks_en, peer_rem_en = resolve_localized_text(
+        remarks_elems, doc_id, "en", translations, section="remarks", block_paragraphs=block_paragraphs
+    )
+    remarks_zh, peer_rem_zh = resolve_localized_text(
+        remarks_elems, doc_id, "zh-CN", translations, section="remarks", block_paragraphs=block_paragraphs
+    )
+
+    return (
+        summary_en,
+        summary_zh,
+        remarks_en,
+        remarks_zh,
+        peer_sum_en or peer_rem_en,
+        peer_sum_zh or peer_rem_zh,
+    )
+
+
+def _extract_localized_member_docs(
+    node: ET.Element | None,
+    doc_id: str,
+    translations: dict[str, object] | None,
+) -> tuple[str, str, str, str, bool, bool]:
+    """Return (summary_en, summary_zh, returns_en, returns_zh, peer_en, peer_zh)."""
+    summary_elems = node.findall("summary") if node is not None else []
+    returns_elems = node.findall("returns") if node is not None else []
+    has_inheritdoc = node is not None and node.find("inheritdoc") is not None
+
+    summary_en, peer_sum_en = resolve_localized_text(
+        summary_elems, doc_id, "en", translations, section="summary", block_paragraphs=False
+    )
+    summary_zh, peer_sum_zh = resolve_localized_text(
+        summary_elems, doc_id, "zh-CN", translations, section="summary", block_paragraphs=False
+    )
+    if has_inheritdoc and not summary_en and not summary_zh and not peer_sum_en and not peer_sum_zh:
+        summary_en = "Inherited documentation."
+        summary_zh = "继承自基类或接口文档。"
+
+    returns_en, peer_ret_en = resolve_localized_text(
+        returns_elems, doc_id, "en", translations, section="returns", block_paragraphs=False
+    )
+    returns_zh, peer_ret_zh = resolve_localized_text(
+        returns_elems, doc_id, "zh-CN", translations, section="returns", block_paragraphs=False
+    )
+
+    return (
+        summary_en,
+        summary_zh,
+        returns_en,
+        returns_zh,
+        peer_sum_en or peer_ret_en,
+        peer_sum_zh or peer_ret_zh,
+    )
+
+
+def parse_assembly_from_metadata(
+    package: PackageSource,
+    assembly_metadata: dict[str, object],
+    translations: dict[str, object] | None = None,
+) -> AssemblyDoc:
+    """Build AssemblyDoc strictly from extracted assembly metadata joined with XML docs."""
+    xml_map = _load_xml_member_map(package.xml_path)
+    used_anchors: set[str] = set()
+
+    def unique_anchor(prefix: str, seed: str) -> str:
+        base = f"{prefix}-{slugify(seed)}"
+        candidate = base
+        counter = 2
+        while candidate in used_anchors:
+            candidate = f"{base}-{counter}"
+            counter += 1
+        used_anchors.add(candidate)
+        return candidate
+
+    has_peer_en = False
+    has_peer_zh = False
+    namespaces: dict[str, list[TypeDoc]] = {}
+
+    raw_types = assembly_metadata.get("types") or []
+    sorted_type_entries = sorted(
+        raw_types,
+        key=lambda item: (
+            str(item.get("docId") or "").casefold(),
+            str(item.get("docId") or ""),
+        ),
+    )
+
+    for type_meta in sorted_type_entries:
+        doc_id = str(type_meta.get("docId") or "").strip()
+        if not doc_id:
+            continue
+        seed = doc_id[2:] if len(doc_id) >= 2 and doc_id[1] == ":" else doc_id
+        if is_compiler_generated(seed):
+            continue
+
+        ns = str(type_meta.get("namespace") or "").strip() or "(Global)"
+        display_name = str(type_meta.get("displayName") or "").strip() or seed.split(".")[-1]
+        type_params = [str(tp) for tp in (type_meta.get("typeParams") or []) if str(tp).strip()]
+        kind = str(type_meta.get("kind") or "").strip()
+        declaration = str(type_meta.get("declaration") or "").strip()
+
+        node = xml_map.get(doc_id)
+        summary_en, summary_zh, remarks_en, remarks_zh, p_en, p_zh = _extract_localized_summary_and_remarks(
+            node, doc_id, translations, block_paragraphs=True
+        )
+        has_peer_en |= p_en
+        has_peer_zh |= p_zh
+
+        td = TypeDoc(
+            raw_id=doc_id,
+            namespace=ns,
+            display_name=display_name,
+            anchor=unique_anchor("type", seed),
+            type_params=type_params,
+            summary_en=summary_en,
+            summary_zh=summary_zh,
+            remarks_en=remarks_en,
+            remarks_zh=remarks_zh,
+            kind=kind,
+            declaration=declaration,
+        )
+
+        for member_meta in type_meta.get("members") or []:
+            m_doc_id = str(member_meta.get("docId") or "").strip()
+            m_kind = str(member_meta.get("kind") or "method").strip().lower()
+            if m_kind not in MEMBER_KIND_ORDER:
+                m_kind = "method"
+            m_sig = str(member_meta.get("signature") or "").strip()
+            if not m_doc_id or not m_sig:
+                continue
+
+            m_node = xml_map.get(m_doc_id)
+            m_sum_en, m_sum_zh, m_ret_en, m_ret_zh, mp_en, mp_zh = _extract_localized_member_docs(
+                m_node, m_doc_id, translations
+            )
+            has_peer_en |= mp_en
+            has_peer_zh |= mp_zh
+
+            param_elements = (
+                [
+                    (
+                        (p.get("name") or "").strip(),
+                        render_xml_inline(p, block_paragraphs=False),
+                    )
+                    for p in m_node.findall("param")
+                    if (p.get("name") or "").strip()
+                ]
+                if m_node is not None
+                else []
+            )
+
+            td.members.append(
+                MemberDoc(
+                    raw_id=m_doc_id,
+                    kind=m_kind,
+                    signature=m_sig,
+                    summary_en=m_sum_en,
+                    summary_zh=m_sum_zh,
+                    returns_en=m_ret_en,
+                    returns_zh=m_ret_zh,
+                    params=param_elements,
+                )
+            )
+
+        td.members.sort(key=lambda m: (MEMBER_KIND_ORDER[m.kind], m.signature.casefold(), m.raw_id))
+        namespaces.setdefault(td.namespace, []).append(td)
+
+    ordered_namespaces: dict[str, list[TypeDoc]] = {}
+    for ns in sorted(namespaces.keys(), key=lambda s: (s == "(Global)", s.casefold(), s)):
+        ordered_namespaces[ns] = sorted(
+            namespaces[ns],
+            key=lambda t: (t.display_name.casefold(), t.display_name, t.raw_id),
+        )
+
+    return AssemblyDoc(
+        package=package,
+        namespaces=ordered_namespaces,
+        has_peer_locale_docs_en=has_peer_en,
+        has_peer_locale_docs_zh=has_peer_zh,
+        package_description_en=resolve_package_description(package.description, package.package_id, "en", translations),
+        package_description_zh=resolve_package_description(
+            package.description, package.package_id, "zh-CN", translations
+        ),
+    )
+
+
+def parse_xml_doc(
+    package: PackageSource,
+    assembly_metadata: dict[str, object] | None = None,
+    translations: dict[str, object] | None = None,
+) -> AssemblyDoc:
+    """Parse an assembly using metadata + XML docs, or XML-only fallback for fixture tests."""
+    if assembly_metadata is not None:
+        return parse_assembly_from_metadata(package, assembly_metadata, translations=translations)
+
     tree = ET.parse(package.xml_path)
     root = tree.getroot()
     members_el = root.find("members")
@@ -532,7 +944,6 @@ def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
         elif prefix in {"M", "P", "F", "E"}:
             raw_members.append((prefix, body, node))
 
-    # Build helper to split any type full name into (namespace, local_type_path)
     known_type_names = set(raw_types.keys())
 
     def split_namespace_and_type(type_full: str) -> tuple[str, str]:
@@ -551,6 +962,8 @@ def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
 
     type_docs: dict[str, TypeDoc] = {}
     used_anchors: set[str] = set()
+    has_peer_en = False
+    has_peer_zh = False
 
     def unique_anchor(prefix: str, seed: str) -> str:
         base = f"{prefix}-{slugify(seed)}"
@@ -563,42 +976,37 @@ def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
         return candidate
 
     def ensure_type_doc(type_full: str, node: ET.Element | None = None) -> TypeDoc:
+        nonlocal has_peer_en, has_peer_zh
         existing = type_docs.get(type_full)
         if existing is not None:
             return existing
         ns, local_path = split_namespace_and_type(type_full)
+        doc_id = f"T:{type_full}"
         type_params: list[str] = []
-        summary_en = ""
-        summary_zh = ""
-        remarks = ""
         if node is not None:
             type_params = [
                 (tp.get("name") or "").strip()
                 for tp in node.findall("typeparam")
                 if (tp.get("name") or "").strip()
             ]
-            summary_el = node.find("summary")
-            if summary_el is not None:
-                rendered = render_xml_inline(summary_el, block_paragraphs=True)
-                summary_en = rendered
-                summary_zh = rendered
-            elif node.find("inheritdoc") is not None:
-                summary_en = "Inherited documentation."
-                summary_zh = "继承自基类或接口文档。"
-            remarks_el = node.find("remarks")
-            if remarks_el is not None:
-                remarks = render_xml_inline(remarks_el, block_paragraphs=True)
+        summary_en, summary_zh, remarks_en, remarks_zh, p_en, p_zh = _extract_localized_summary_and_remarks(
+            node, doc_id, translations, block_paragraphs=True
+        )
+        has_peer_en |= p_en
+        has_peer_zh |= p_zh
+
         display_name = format_type_display_name(local_path, type_params)
         anchor = unique_anchor("type", type_full)
         td = TypeDoc(
-            raw_id=f"T:{type_full}",
+            raw_id=doc_id,
             namespace=ns,
             display_name=display_name,
             anchor=anchor,
             type_params=type_params,
             summary_en=summary_en,
             summary_zh=summary_zh,
-            remarks=remarks,
+            remarks_en=remarks_en,
+            remarks_zh=remarks_zh,
         )
         type_docs[type_full] = td
         return td
@@ -606,7 +1014,6 @@ def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
     for type_full in sorted(raw_types.keys(), key=lambda s: (s.casefold(), s)):
         ensure_type_doc(type_full, raw_types[type_full])
 
-    # Resolve declaring type for each member using longest known T: prefix
     sorted_known = sorted(known_type_names, key=len, reverse=True)
 
     def resolve_owner(member_full_without_params: str) -> tuple[str, str]:
@@ -694,34 +1101,26 @@ def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
             kind = "field"
             sig = member_name_raw
 
-        summary_el = node.find("summary")
-        if summary_el is not None:
-            m_summary_en = render_xml_inline(summary_el, block_paragraphs=False)
-            m_summary_zh = m_summary_en
-        elif node.find("inheritdoc") is not None:
-            m_summary_en = "Inherited documentation."
-            m_summary_zh = "继承自基类或接口文档。"
-        else:
-            m_summary_en = ""
-            m_summary_zh = ""
-
-        returns_el = node.find("returns")
-        returns_text = render_xml_inline(returns_el, block_paragraphs=False) if returns_el is not None else ""
+        doc_id = f"{prefix}:{body}"
+        m_summary_en, m_summary_zh, m_returns_en, m_returns_zh, mp_en, mp_zh = _extract_localized_member_docs(
+            node, doc_id, translations
+        )
+        has_peer_en |= mp_en
+        has_peer_zh |= mp_zh
 
         owner_doc.members.append(
             MemberDoc(
-                raw_id=f"{prefix}:{body}",
+                raw_id=doc_id,
                 kind=kind,
                 signature=sig,
                 summary_en=m_summary_en,
                 summary_zh=m_summary_zh,
-                returns_en=returns_text,
-                returns_zh=returns_text,
+                returns_en=m_returns_en,
+                returns_zh=m_returns_zh,
                 params=param_elements,
             )
         )
 
-    # Group types by namespace deterministically
     namespaces: dict[str, list[TypeDoc]] = {}
     for td in type_docs.values():
         td.members.sort(key=lambda m: (MEMBER_KIND_ORDER[m.kind], m.signature.casefold(), m.raw_id))
@@ -734,11 +1133,20 @@ def parse_xml_doc(package: PackageSource) -> AssemblyDoc:
             key=lambda t: (t.display_name.casefold(), t.display_name, t.raw_id),
         )
 
-    return AssemblyDoc(package=package, namespaces=ordered_namespaces)
+    return AssemblyDoc(
+        package=package,
+        namespaces=ordered_namespaces,
+        has_peer_locale_docs_en=has_peer_en,
+        has_peer_locale_docs_zh=has_peer_zh,
+        package_description_en=resolve_package_description(package.description, package.package_id, "en", translations),
+        package_description_zh=resolve_package_description(
+            package.description, package.package_id, "zh-CN", translations
+        ),
+    )
 
 
 def render_package_markdown(doc: AssemblyDoc, locale: str) -> str:
-    """Render a deterministic, Vue-safe VitePress Markdown page for one package."""
+    """Render a deterministic, Vue-safe, locale-pure VitePress Markdown page for one package."""
     is_zh = locale == "zh-CN"
     pkg = doc.package
     title = f"{pkg.assembly_name} API 参考" if is_zh else f"{pkg.assembly_name} API Reference"
@@ -762,8 +1170,9 @@ def render_package_markdown(doc: AssemblyDoc, locale: str) -> str:
         "",
     ]
 
-    if pkg.description:
-        lines.append(escape_vue_prose(pkg.description))
+    pkg_desc = doc.package_description_zh if is_zh else doc.package_description_en
+    if pkg_desc:
+        lines.append(pkg_desc)
         lines.append("")
 
     total_types = sum(len(ts) for ts in doc.namespaces.values())
@@ -795,6 +1204,27 @@ def render_package_markdown(doc: AssemblyDoc, locale: str) -> str:
                 "",
             ]
         )
+
+    has_peer_locale_docs = doc.has_peer_locale_docs_zh if is_zh else doc.has_peer_locale_docs_en
+    if has_peer_locale_docs:
+        if is_zh:
+            lines.extend(
+                [
+                    "::: info 源码 XML 注释语言说明",
+                    f"该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/{pkg.slug})或 IDE IntelliSense。",
+                    ":::",
+                    "",
+                ]
+            )
+        else:
+            lines.extend(
+                [
+                    "::: info Source XML documentation language",
+                    f"Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/{pkg.slug}) or IDE IntelliSense for those XML notes.",
+                    ":::",
+                    "",
+                ]
+            )
 
     if not doc.namespaces:
         lines.append("此程序集暂无已记录的公开类型。" if is_zh else "No documented public types were found in this assembly.")
@@ -835,6 +1265,10 @@ def render_package_markdown(doc: AssemblyDoc, locale: str) -> str:
             lines.append(f"### {format_inline_code(td.display_name)} {{#{td.anchor}}}")
             lines.append("")
 
+            if td.declaration:
+                lines.append(format_inline_code(td.declaration))
+                lines.append("")
+
             summary = td.summary_zh if is_zh else td.summary_en
             if summary:
                 for para in summary.split("\n\n"):
@@ -842,12 +1276,13 @@ def render_package_markdown(doc: AssemblyDoc, locale: str) -> str:
                     if bounded:
                         lines.append(bounded)
                         lines.append("")
-            else:
+            elif not td.declaration:
                 lines.append(f"*{kind_label}*")
                 lines.append("")
 
-            if td.remarks:
-                for para in td.remarks.split("\n\n"):
+            remarks = td.remarks_zh if is_zh else td.remarks_en
+            if remarks:
+                for para in remarks.split("\n\n"):
                     bounded = truncate_markdown_safely(para.strip(), 1200)
                     if bounded:
                         lines.append(f"> {bounded}")
@@ -899,7 +1334,9 @@ def render_nav_manifest(packages: list[PackageSource]) -> str:
     for pkg in packages:
         route = f"api-reference/packages/{pkg.slug}"
         label = pkg.assembly_name
-        lines.append(f"  [{json.dumps(label, ensure_ascii=False)}, {json.dumps(label, ensure_ascii=False)}, {json.dumps(route, ensure_ascii=False)}],")
+        lines.append(
+            f"  [{json.dumps(label, ensure_ascii=False)}, {json.dumps(label, ensure_ascii=False)}, {json.dumps(route, ensure_ascii=False)}],"
+        )
     lines.append("]")
     lines.append("")
     return "\n".join(lines)
@@ -915,8 +1352,8 @@ def _csproj_prop(root: ET.Element, name: str) -> str:
     return ""
 
 
-def discover_from_repo(repo_root: Path) -> list[PackageSource]:
-    """Discover packable library projects in `repo_root` and locate Release XML docs."""
+def discover_eligible_projects(repo_root: Path) -> list[ProjectSpec]:
+    """Return every packable library `.csproj` eligible for API reference generation."""
     candidates: list[Path] = []
     root_csproj = repo_root / "GFramework.csproj"
     if root_csproj.is_file():
@@ -925,7 +1362,7 @@ def discover_from_repo(repo_root: Path) -> list[PackageSource]:
         if csproj.is_file():
             candidates.append(csproj)
 
-    packages: list[PackageSource] = []
+    eligible: list[ProjectSpec] = []
     for csproj in candidates:
         try:
             xml_root = ET.fromstring(csproj.read_text(encoding="utf-8-sig"))
@@ -949,38 +1386,75 @@ def discover_from_repo(repo_root: Path) -> list[PackageSource]:
         tfms = _csproj_prop(xml_root, "TargetFrameworks") or _csproj_prop(xml_root, "TargetFramework")
         description = _csproj_prop(xml_root, "Description")
 
-        release_dir = csproj.parent / "bin" / "Release"
-        if not release_dir.is_dir():
-            continue
-
-        xml_candidates: list[tuple[tuple[int, str], str, Path]] = []
-        for tfm_dir in release_dir.iterdir():
-            if not tfm_dir.is_dir():
-                continue
-            xml_file = tfm_dir / f"{assembly_name}.xml"
-            if xml_file.is_file():
-                xml_candidates.append((tfm_rank(tfm_dir.name), tfm_dir.name, xml_file))
-
-        if not xml_candidates:
-            continue
-
-        xml_candidates.sort(key=lambda item: item[0], reverse=True)
-        _, best_tfm, best_xml = xml_candidates[0]
-
-        packages.append(
-            PackageSource(
+        eligible.append(
+            ProjectSpec(
+                csproj_rel=csproj.relative_to(repo_root).as_posix(),
+                csproj_path=csproj,
                 package_id=package_id,
                 assembly_name=assembly_name,
                 slug=slugify(assembly_name),
-                xml_path=best_xml,
-                tfm=best_tfm,
-                target_frameworks=tfms or best_tfm,
+                target_frameworks=tfms,
                 description=description,
             )
         )
 
-    packages.sort(key=lambda p: (p.package_id.casefold(), p.package_id))
-    return packages
+    eligible.sort(key=lambda p: (p.package_id.casefold(), p.package_id))
+    return eligible
+
+
+def resolve_project_artifacts(spec: ProjectSpec) -> PackageSource | None:
+    """Resolve compiled Release `.dll` and `.xml` in the same highest-priority TFM directory."""
+    release_dir = spec.csproj_path.parent / "bin" / "Release"
+    if not release_dir.is_dir():
+        return None
+
+    candidates: list[tuple[tuple[int, str], str, Path, Path]] = []
+    for tfm_dir in release_dir.iterdir():
+        if not tfm_dir.is_dir():
+            continue
+        dll_file = tfm_dir / f"{spec.assembly_name}.dll"
+        xml_file = tfm_dir / f"{spec.assembly_name}.xml"
+        if dll_file.is_file() and xml_file.is_file():
+            candidates.append((tfm_rank(tfm_dir.name), tfm_dir.name, dll_file, xml_file))
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    _, best_tfm, best_dll, best_xml = candidates[0]
+
+    return PackageSource(
+        package_id=spec.package_id,
+        assembly_name=spec.assembly_name,
+        slug=spec.slug,
+        xml_path=best_xml,
+        tfm=best_tfm,
+        target_frameworks=spec.target_frameworks or best_tfm,
+        description=spec.description,
+        dll_path=best_dll,
+        csproj_rel=spec.csproj_rel,
+    )
+
+
+def resolve_repo_packages(eligible: list[ProjectSpec]) -> tuple[list[PackageSource], list[ProjectSpec]]:
+    """Resolve compiled Release artifacts for every eligible project, returning (resolved, missing)."""
+    resolved: list[PackageSource] = []
+    missing: list[ProjectSpec] = []
+    for spec in eligible:
+        pkg = resolve_project_artifacts(spec)
+        if pkg is None:
+            missing.append(spec)
+        else:
+            resolved.append(pkg)
+    resolved.sort(key=lambda p: (p.package_id.casefold(), p.package_id))
+    return resolved, missing
+
+
+def discover_from_repo(repo_root: Path) -> list[PackageSource]:
+    """Discover packable library projects in `repo_root` with compiled Release `.dll` and `.xml`."""
+    eligible = discover_eligible_projects(repo_root)
+    resolved, _ = resolve_repo_packages(eligible)
+    return resolved
 
 
 def discover_from_xml_dir(xml_dir: Path) -> list[PackageSource]:
@@ -999,6 +1473,7 @@ def discover_from_xml_dir(xml_dir: Path) -> list[PackageSource]:
             continue
         assembly_name = (root.findtext("assembly/name") or xml_file.stem).strip()
         package_id = f"GeWuYou.{assembly_name}" if assembly_name.startswith("GFramework") else assembly_name
+        dll_candidate = xml_file.with_suffix(".dll")
         packages.append(
             PackageSource(
                 package_id=package_id,
@@ -1008,24 +1483,142 @@ def discover_from_xml_dir(xml_dir: Path) -> list[PackageSource]:
                 tfm="net10.0",
                 target_frameworks="net10.0",
                 description="",
+                dll_path=dll_candidate if dll_candidate.is_file() else None,
             )
         )
     packages.sort(key=lambda p: (p.package_id.casefold(), p.package_id))
     return packages
 
 
-def build_expected_outputs(packages: list[PackageSource]) -> dict[str, str]:
-    """Compute all expected output files keyed by docs-relative POSIX paths."""
+def index_metadata_payload(payload: dict[str, object]) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, object]]]:
+    """Index extracted assembly metadata by resolved dllPath and assemblyName."""
+    by_dll: dict[str, dict[str, object]] = {}
+    by_name: dict[str, dict[str, object]] = {}
+    assemblies = payload.get("assemblies")
+    if not isinstance(assemblies, list):
+        raise ValueError("Metadata JSON must contain an 'assemblies' array.")
+    for item in assemblies:
+        if not isinstance(item, dict):
+            continue
+        raw_dll = str(item.get("dllPath") or "").strip()
+        if raw_dll:
+            by_dll[raw_dll] = item
+            try:
+                by_dll[str(Path(raw_dll).resolve())] = item
+            except OSError:
+                pass
+        asm_name = str(item.get("assemblyName") or "").strip()
+        if asm_name:
+            by_name[asm_name] = item
+    return by_dll, by_name
+
+
+def lookup_package_metadata(
+    pkg: PackageSource,
+    by_dll: dict[str, dict[str, object]],
+    by_name: dict[str, dict[str, object]],
+) -> dict[str, object] | None:
+    """Look up extracted assembly metadata for `pkg` by dllPath first, then assemblyName."""
+    if pkg.dll_path is not None:
+        resolved_key = str(pkg.dll_path.resolve())
+        if resolved_key in by_dll:
+            return by_dll[resolved_key]
+        raw_key = str(pkg.dll_path)
+        if raw_key in by_dll:
+            return by_dll[raw_key]
+    return by_name.get(pkg.assembly_name)
+
+
+def load_metadata_file(metadata_json_path: Path) -> dict[str, object]:
+    """Load pre-extracted metadata JSON from disk."""
+    data = json.loads(metadata_json_path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("assemblies"), list):
+        raise ValueError(f"Invalid metadata JSON in {metadata_json_path}: expected object with 'assemblies' list.")
+    return data
+
+
+def extract_metadata_via_tool(repo_root: Path, dll_paths: list[Path]) -> dict[str, object]:
+    """Invoke `GFramework.Tools.ApiDocExtractor` on Release DLLs and return parsed JSON."""
+    extractor_dir = repo_root / "GFramework.Tools.ApiDocExtractor"
+    extractor_csproj = extractor_dir / "GFramework.Tools.ApiDocExtractor.csproj"
+    extractor_dll = extractor_dir / "bin" / "Release" / "net10.0" / "GFramework.Tools.ApiDocExtractor.dll"
+
+    if not extractor_dll.is_file():
+        if not extractor_csproj.is_file():
+            raise RuntimeError(
+                f"API metadata extractor project not found at {extractor_csproj}. "
+                "Provide --metadata-json or ensure GFramework.Tools.ApiDocExtractor exists."
+            )
+        build_proc = subprocess.run(
+            ["dotnet", "build", str(extractor_csproj), "-c", "Release", "-v", "quiet", "--nologo"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if build_proc.returncode != 0 or not extractor_dll.is_file():
+            details = (build_proc.stderr or build_proc.stdout).strip()
+            raise RuntimeError(f"Failed to build GFramework.Tools.ApiDocExtractor:\n{details}")
+
+    run_proc = subprocess.run(
+        ["dotnet", str(extractor_dll), *[str(p) for p in dll_paths]],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if run_proc.returncode != 0:
+        details = (run_proc.stderr or run_proc.stdout).strip()
+        raise RuntimeError(f"GFramework.Tools.ApiDocExtractor failed (exit {run_proc.returncode}):\n{details}")
+
+    try:
+        payload = json.loads(run_proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Invalid JSON returned by GFramework.Tools.ApiDocExtractor: {exc}") from exc
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("assemblies"), list):
+        raise RuntimeError("GFramework.Tools.ApiDocExtractor JSON output missing 'assemblies' array.")
+    return payload
+
+
+def build_expected_outputs(
+    packages: list[PackageSource],
+    *,
+    metadata_payload: dict[str, object] | None = None,
+    docs_dir: Path | None = None,
+    include_nav: bool = True,
+) -> dict[str, str]:
+    """Compute expected output files keyed by docs-relative POSIX paths."""
+    by_dll: dict[str, dict[str, object]] = {}
+    by_name: dict[str, dict[str, object]] = {}
+    if metadata_payload is not None:
+        by_dll, by_name = index_metadata_payload(metadata_payload)
+
     expected: dict[str, str] = {}
     for pkg in packages:
-        parsed = parse_xml_doc(pkg)
+        asm_meta: dict[str, object] | None = None
+        if metadata_payload is not None:
+            asm_meta = lookup_package_metadata(pkg, by_dll, by_name)
+            if asm_meta is None:
+                raise RuntimeError(
+                    f"Assembly metadata not found in metadata JSON for {pkg.assembly_name} ({pkg.dll_path or pkg.xml_path})."
+                )
+        translations = load_translations(docs_dir, pkg.slug)
+        parsed = parse_xml_doc(pkg, assembly_metadata=asm_meta, translations=translations)
         expected[f"api-reference/packages/{pkg.slug}.md"] = render_package_markdown(parsed, "en")
         expected[f"zh-CN/api-reference/packages/{pkg.slug}.md"] = render_package_markdown(parsed, "zh-CN")
-    expected[".vitepress/api-reference-nav.mts"] = render_nav_manifest(packages)
+    if include_nav:
+        expected[".vitepress/api-reference-nav.mts"] = render_nav_manifest(packages)
     return expected
 
 
-def check_outputs(docs_dir: Path, expected: dict[str, str]) -> list[str]:
+def check_outputs(
+    docs_dir: Path,
+    expected: dict[str, str],
+    *,
+    check_orphans: bool = True,
+    verify_nav_routes_for: list[PackageSource] | None = None,
+) -> list[str]:
     """Compare expected generated outputs against checked-in files and report drift."""
     issues: list[str] = []
 
@@ -1048,14 +1641,28 @@ def check_outputs(docs_dir: Path, expected: dict[str, str]) -> list[str]:
             snippet = "\n    ".join(diff_lines[:16])
             issues.append(f"STALE: docs/{rel_path}\n    {snippet}")
 
-    for pkg_dir_rel in ("api-reference/packages", "zh-CN/api-reference/packages"):
-        pkg_dir = docs_dir / pkg_dir_rel
-        if not pkg_dir.is_dir():
-            continue
-        for existing in sorted(pkg_dir.glob("*.md")):
-            rel = f"{pkg_dir_rel}/{existing.name}"
-            if rel not in expected:
-                issues.append(f"ORPHAN: docs/{rel}")
+    if verify_nav_routes_for:
+        nav_path = docs_dir / ".vitepress" / "api-reference-nav.mts"
+        if not nav_path.is_file():
+            issues.append("MISSING: docs/.vitepress/api-reference-nav.mts")
+        else:
+            nav_text = nav_path.read_text(encoding="utf-8")
+            for pkg in verify_nav_routes_for:
+                route = f"api-reference/packages/{pkg.slug}"
+                if route not in nav_text:
+                    issues.append(
+                        f"STALE: docs/.vitepress/api-reference-nav.mts (missing route {route})"
+                    )
+
+    if check_orphans:
+        for pkg_dir_rel in ("api-reference/packages", "zh-CN/api-reference/packages"):
+            pkg_dir = docs_dir / pkg_dir_rel
+            if not pkg_dir.is_dir():
+                continue
+            for existing in sorted(pkg_dir.glob("*.md")):
+                rel = f"{pkg_dir_rel}/{existing.name}"
+                if rel not in expected:
+                    issues.append(f"ORPHAN: docs/{rel}")
 
     return issues
 
@@ -1084,6 +1691,32 @@ def write_outputs(docs_dir: Path, expected: dict[str, str]) -> tuple[int, int]:
     return written, removed
 
 
+def _normalize_csproj_rel(raw: str) -> str:
+    norm = raw.strip().replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def _format_missing_projects_error(missing: list[ProjectSpec], *, targeted: bool) -> str:
+    scope = "affected API library project(s)" if targeted else "eligible API library project(s)"
+    lines = [
+        f"Error: Missing compiled Release .dll/.xml artifacts for {len(missing)} {scope}:",
+    ]
+    for spec in missing:
+        lines.append(f"  - {spec.csproj_rel} ({spec.package_id})")
+    if targeted:
+        lines.append(
+            "Build every affected project in Release configuration (or run `dotnet build GFramework.sln -c Release`) before verifying API docs."
+        )
+    else:
+        lines.append(
+            "Refusing to write or delete generated API docs from a partial build. "
+            "Run `dotnet build GFramework.sln -c Release` first to compile all eligible projects."
+        )
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1105,34 +1738,141 @@ def main(argv: list[str] | None = None) -> int:
         help="Target docs directory (default: <root>/docs).",
     )
     parser.add_argument(
+        "--metadata-json",
+        type=Path,
+        default=None,
+        help="Optional pre-extracted metadata JSON from GFramework.Tools.ApiDocExtractor.",
+    )
+    parser.add_argument(
+        "--impact-file",
+        type=Path,
+        default=None,
+        help="Optional ci_impact.py JSON plan for targeted --check verification.",
+    )
+    parser.add_argument(
+        "--projects",
+        nargs="+",
+        default=None,
+        help="Optional repository-relative .csproj paths for targeted --check verification.",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
-        help="Verify checked-in generated API docs match compiled XML docs without writing.",
+        help="Verify checked-in generated API docs match compiled artifacts without writing.",
     )
     args = parser.parse_args(argv)
 
-    root = args.root.resolve()
-    docs_dir = (args.docs_dir if args.docs_dir is not None else root / "docs").resolve()
-
-    packages = (
-        discover_from_xml_dir(args.xml_dir.resolve())
-        if args.xml_dir is not None
-        else discover_from_repo(root)
-    )
-
-    if not packages:
-        source_hint = f"--xml-dir {args.xml_dir}" if args.xml_dir is not None else str(root)
+    if (args.projects or args.impact_file is not None) and not args.check:
         print(
-            f"Error: No compiled XML documentation files found in {source_hint}.\n"
-            "Run `dotnet build GFramework.sln -c Release` first to generate Release XML documentation files.",
+            "Error: --projects and --impact-file are only supported with --check. "
+            "Write mode requires a full build of every eligible project to avoid partial writes or orphan deletions.",
             file=sys.stderr,
         )
         return 1
 
-    expected = build_expected_outputs(packages)
+    if args.xml_dir is not None and (args.projects or args.impact_file is not None):
+        print(
+            "Error: --projects and --impact-file cannot be combined with --xml-dir.",
+            file=sys.stderr,
+        )
+        return 1
+
+    root = args.root.resolve()
+    docs_dir = (args.docs_dir if args.docs_dir is not None else root / "docs").resolve()
+
+    metadata_payload: dict[str, object] | None = None
+    if args.metadata_json is not None:
+        try:
+            metadata_payload = load_metadata_file(args.metadata_json.resolve())
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
+    targeted_mode = False
+    packages: list[PackageSource] = []
+
+    if args.xml_dir is not None:
+        packages = discover_from_xml_dir(args.xml_dir.resolve())
+        if not packages:
+            print(
+                f"Error: No compiled XML documentation files found in --xml-dir {args.xml_dir}.\n"
+                "Run `dotnet build GFramework.sln -c Release` first to generate Release XML documentation files.",
+                file=sys.stderr,
+            )
+            return 1
+    else:
+        eligible = discover_eligible_projects(root)
+        if not eligible:
+            print(
+                f"Error: No eligible packable library projects found in {root}.\n"
+                "Run `dotnet build GFramework.sln -c Release` first to generate Release XML documentation files.",
+                file=sys.stderr,
+            )
+            return 1
+
+        selected_specs = eligible
+        if args.impact_file is not None or args.projects:
+            impact_full = False
+            target_set: set[str] = set()
+
+            if args.impact_file is not None:
+                try:
+                    plan = json.loads(args.impact_file.resolve().read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    print(f"Error: Failed to read impact file {args.impact_file}: {exc}", file=sys.stderr)
+                    return 1
+                if not isinstance(plan, dict):
+                    print(f"Error: Impact file {args.impact_file} must contain a JSON object.", file=sys.stderr)
+                    return 1
+                if plan.get("full"):
+                    impact_full = True
+                else:
+                    for key in ("build_projects", "pack_projects"):
+                        for item in plan.get(key) or []:
+                            target_set.add(_normalize_csproj_rel(str(item)))
+
+            if args.projects:
+                for item in args.projects:
+                    target_set.add(_normalize_csproj_rel(item))
+
+            if not impact_full:
+                targeted_mode = True
+                selected_specs = [spec for spec in eligible if spec.csproj_rel in target_set]
+                if not selected_specs:
+                    print("No affected API library projects; skipping targeted API reference check.")
+                    return 0
+
+        packages, missing = resolve_repo_packages(selected_specs)
+        if missing:
+            print(_format_missing_projects_error(missing, targeted=targeted_mode), file=sys.stderr)
+            return 1
+
+        if metadata_payload is None:
+            dll_paths = [pkg.dll_path for pkg in packages if pkg.dll_path is not None]
+            try:
+                metadata_payload = extract_metadata_via_tool(root, dll_paths)
+            except RuntimeError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+
+    try:
+        expected = build_expected_outputs(
+            packages,
+            metadata_payload=metadata_payload,
+            docs_dir=docs_dir,
+            include_nav=not targeted_mode,
+        )
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
     if args.check:
-        issues = check_outputs(docs_dir, expected)
+        issues = check_outputs(
+            docs_dir,
+            expected,
+            check_orphans=not targeted_mode,
+            verify_nav_routes_for=packages if targeted_mode else None,
+        )
         if issues:
             print(
                 f"API reference documentation check failed with {len(issues)} issue(s):\n"
@@ -1141,8 +1881,9 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        mode_note = "targeted " if targeted_mode else ""
         print(
-            f"API reference documentation check passed: {len(packages)} packages "
+            f"API reference documentation {mode_note}check passed: {len(packages)} packages "
             f"({len(expected)} generated files) are up to date."
         )
         return 0

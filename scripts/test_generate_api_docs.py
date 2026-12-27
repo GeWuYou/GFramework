@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -17,6 +18,7 @@ import unittest
 
 
 SCRIPT_PATH = Path(__file__).resolve().parent / "generate-api-docs.py"
+CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
 
 def _load_module():
@@ -117,6 +119,39 @@ def _extract_anchors(markdown: str) -> list[str]:
     return re.findall(r"\{#([a-zA-Z0-9_-]+)\}", cleaned)
 
 
+def _add_repo_project(
+    root: Path,
+    name: str,
+    props: str,
+    *,
+    built_tfms: list[str] | None = None,
+    create_dll: bool = True,
+    create_xml: bool = True,
+    xml_body: str | None = None,
+) -> Path:
+    """Create a synthetic project directory with optional Release .dll and .xml outputs."""
+    pdir = root / name
+    pdir.mkdir(parents=True, exist_ok=True)
+    csproj = pdir / f"{name}.csproj"
+    csproj.write_text(
+        f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>{props}</PropertyGroup></Project>',
+        encoding="utf-8",
+    )
+    for tfm in built_tfms or []:
+        out = pdir / "bin" / "Release" / tfm
+        out.mkdir(parents=True, exist_ok=True)
+        if create_dll:
+            (out / f"{name}.dll").write_bytes(b"stub-dll")
+        if create_xml:
+            body = xml_body or (
+                f"<doc><assembly><name>{name}</name></assembly><members>"
+                f'<member name="T:{name}.Root"><summary>Root type for {name} ({tfm}).</summary></member>'
+                "</members></doc>"
+            )
+            (out / f"{name}.xml").write_text(body, encoding="utf-8")
+    return csproj
+
+
 class GenerateApiDocsTests(unittest.TestCase):
     def _run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -198,6 +233,19 @@ class GenerateApiDocsTests(unittest.TestCase):
             self.assertEqual(_extract_anchors(en_md), _extract_anchors(zh_md))
 
     def test_vue_template_hazards_are_escaped_everywhere(self):
+        zh_hazard_xml = textwrap.dedent(
+            """\
+            <?xml version="1.0"?>
+            <doc>
+              <assembly><name>GFramework.ZhHazard</name></assembly>
+              <members>
+                <member name="T:GFramework.ZhHazard.Guard">
+                  <summary>确保数量 &lt;= 上限，禁止输出 &lt;T&gt;、&lt;script&gt;alert(1)&lt;/script&gt; 或 {{mustache}}，支持 <c>{{inline_mustache}}</c>。</summary>
+                </member>
+              </members>
+            </doc>
+            """
+        )
         with tempfile.TemporaryDirectory() as tmp:
             xml_path = Path(tmp) / "GFramework.Sample.xml"
             xml_path.write_text(SAMPLE_XML, encoding="utf-8")
@@ -211,23 +259,42 @@ class GenerateApiDocsTests(unittest.TestCase):
                 description="Package with <TKey, TValue>, <=, {{x}}, and <script>bad()</script>.",
             )
             doc = GEN.parse_xml_doc(pkg)
-            for locale in ("en", "zh-CN"):
-                md = GEN.render_package_markdown(doc, locale)
-                # Raw mustache braces must never appear anywhere in rendered markdown
-                self.assertNotIn("{{", md)
-                self.assertNotIn("}}", md)
-                # Outside backtick spans, raw angle brackets / HTML tags must never appear
-                prose = _strip_inline_code_and_fences(md)
-                self.assertNotIn("<script>", prose)
-                self.assertNotIn("<T>", prose)
-                self.assertNotIn("<TKey, TValue>", prose)
-                self.assertNotIn("<=", prose)
-                # Verify escaped forms exist
-                self.assertIn("&lt;script&gt;", md)
-                self.assertIn("&lt;T&gt;", md)
-                self.assertIn("&lt;=", md)
-                self.assertIn("&#123;&#123;mustache&#125;&#125;", md)
-                self.assertIn("<code>&#123;&#123;inline_mustache&#125;&#125;</code>", md)
+            en_md = GEN.render_package_markdown(doc, "en")
+            self.assertNotIn("{{", en_md)
+            self.assertNotIn("}}", en_md)
+            prose_en = _strip_inline_code_and_fences(en_md)
+            self.assertNotIn("<script>", prose_en)
+            self.assertNotIn("<T>", prose_en)
+            self.assertNotIn("<TKey, TValue>", prose_en)
+            self.assertNotIn("<=", prose_en)
+            self.assertIn("&lt;script&gt;", en_md)
+            self.assertIn("&lt;T&gt;", en_md)
+            self.assertIn("&lt;=", en_md)
+            self.assertIn("&#123;&#123;mustache&#125;&#125;", en_md)
+            self.assertIn("<code>&#123;&#123;inline_mustache&#125;&#125;</code>", en_md)
+
+            # Verify Chinese prose Vue template hazards are equally escaped on zh-CN pages
+            zh_xml_path = Path(tmp) / "GFramework.ZhHazard.xml"
+            zh_xml_path.write_text(zh_hazard_xml, encoding="utf-8")
+            zh_pkg = GEN.PackageSource(
+                package_id="GeWuYou.GFramework.ZhHazard",
+                assembly_name="GFramework.ZhHazard",
+                slug="gframework-zhhazard",
+                xml_path=zh_xml_path,
+                tfm="net10.0",
+                target_frameworks="net10.0",
+                description="包含 <TKey, TValue>、<=、{{x}} 与 <script>bad()</script> 的包描述。",
+            )
+            zh_md = GEN.render_package_markdown(GEN.parse_xml_doc(zh_pkg), "zh-CN")
+            self.assertNotIn("{{", zh_md)
+            self.assertNotIn("}}", zh_md)
+            prose_zh = _strip_inline_code_and_fences(zh_md)
+            self.assertNotIn("<script>", prose_zh)
+            self.assertNotIn("<T>", prose_zh)
+            self.assertNotIn("<=", prose_zh)
+            self.assertIn("&lt;script&gt;", zh_md)
+            self.assertIn("&#123;&#123;mustache&#125;&#125;", zh_md)
+            self.assertIn("<code>&#123;&#123;inline_mustache&#125;&#125;</code>", zh_md)
 
     def test_long_generic_method_signature_keeps_balanced_backticks(self):
         long_xml = textwrap.dedent(
@@ -271,6 +338,698 @@ class GenerateApiDocsTests(unittest.TestCase):
                 prose = _strip_inline_code_and_fences(md)
                 self.assertNotIn("<", prose)
                 self.assertNotIn(">", prose)
+
+    def test_metadata_visibility_filtering_and_exact_signatures(self):
+        harmony_xml = textwrap.dedent(
+            """\
+            <?xml version="1.0"?>
+            <doc>
+              <assembly><name>GFramework.Game.Harmony</name></assembly>
+              <members>
+                <member name="T:GFramework.Game.Harmony.HarmonyModExtension">
+                  <summary>Public extension entry point for Harmony mods.</summary>
+                </member>
+                <member name="M:GFramework.Game.Harmony.HarmonyModExtension.TryGet(System.String,System.String@)">
+                  <summary>Looks up a value by key.</summary>
+                  <returns><see langword="true"/> when found.</returns>
+                </member>
+                <member name="M:GFramework.Game.Harmony.HarmonyModExtension.Process(System.ReadOnlySpan{System.Byte}@,System.Int32@,GFramework.Game.Harmony.PatchOptions@,System.String[])">
+                  <summary>Processes incoming buffers with ref modifiers.</summary>
+                </member>
+                <member name="T:GFramework.Game.Harmony.HarmonyEngine">
+                  <summary>Internal engine implementation that must not appear in public docs.</summary>
+                </member>
+                <member name="M:GFramework.Game.Harmony.HarmonyEngine.ApplyInternal">
+                  <summary>Internal helper.</summary>
+                </member>
+                <member name="T:GFramework.Game.Harmony.HarmonyPatchScope">
+                  <summary>Public patch lifecycle scope.</summary>
+                </member>
+                <member name="M:GFramework.Game.Harmony.HarmonyPatchScope.Dispose">
+                  <summary>Releases active patches.</summary>
+                </member>
+                <member name="M:GFramework.Game.Harmony.HarmonyPatchScope.RequireUsable">
+                  <summary>Private guard method that must be excluded.</summary>
+                </member>
+              </members>
+            </doc>
+            """
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            xml_dir = root / "xmls"
+            docs_dir = root / "docs"
+            xml_dir.mkdir()
+            xml_path = xml_dir / "GFramework.Game.Harmony.xml"
+            xml_path.write_text(harmony_xml, encoding="utf-8")
+
+            metadata = {
+                "assemblies": [
+                    {
+                        "assemblyName": "GFramework.Game.Harmony",
+                        "dllPath": str(xml_dir / "GFramework.Game.Harmony.dll"),
+                        "types": [
+                            {
+                                "docId": "T:GFramework.Game.Harmony.HarmonyModExtension",
+                                "namespace": "GFramework.Game.Harmony",
+                                "displayName": "HarmonyModExtension",
+                                "typeParams": [],
+                                "kind": "sealed class",
+                                "declaration": "public sealed class HarmonyModExtension",
+                                "members": [
+                                    {
+                                        "docId": "M:GFramework.Game.Harmony.HarmonyModExtension.TryGet(System.String,System.String@)",
+                                        "kind": "method",
+                                        "signature": "bool TryGet(string key, out string text)",
+                                    },
+                                    {
+                                        "docId": "M:GFramework.Game.Harmony.HarmonyModExtension.Process(System.ReadOnlySpan{System.Byte}@,System.Int32@,GFramework.Game.Harmony.PatchOptions@,System.String[])",
+                                        "kind": "method",
+                                        "signature": "ref readonly PatchResult Process(in ReadOnlySpan<byte> data, ref int cursor, ref readonly PatchOptions options, params string[] tags)",
+                                    },
+                                ],
+                            },
+                            {
+                                "docId": "T:GFramework.Game.Harmony.HarmonyPatchScope",
+                                "namespace": "GFramework.Game.Harmony",
+                                "displayName": "HarmonyPatchScope",
+                                "typeParams": [],
+                                "kind": "sealed class",
+                                "declaration": "public sealed class HarmonyPatchScope : IDisposable",
+                                "members": [
+                                    {
+                                        "docId": "M:GFramework.Game.Harmony.HarmonyPatchScope.Dispose",
+                                        "kind": "method",
+                                        "signature": "void Dispose()",
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ]
+            }
+            meta_path = root / "metadata.json"
+            meta_path.write_text(json.dumps(metadata), encoding="utf-8")
+
+            res = self._run_cli(
+                "--xml-dir",
+                str(xml_dir),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            en_md = (docs_dir / "api-reference/packages/gframework-game-harmony.md").read_text(encoding="utf-8")
+            zh_md = (docs_dir / "zh-CN/api-reference/packages/gframework-game-harmony.md").read_text(encoding="utf-8")
+
+            # Internal type and private method are completely excluded
+            for md in (en_md, zh_md):
+                self.assertNotIn("HarmonyEngine", md)
+                self.assertNotIn("ApplyInternal", md)
+                self.assertNotIn("RequireUsable", md)
+
+                # Exact type declarations and exact C# parameter modifiers & return types are preserved verbatim
+                self.assertIn("`public sealed class HarmonyModExtension`", md)
+                self.assertIn("`public sealed class HarmonyPatchScope : IDisposable`", md)
+                self.assertIn("`bool TryGet(string key, out string text)`", md)
+                self.assertIn(
+                    "`ref readonly PatchResult Process(in ReadOnlySpan<byte> data, ref int cursor, ref readonly PatchOptions options, params string[] tags)`",
+                    md,
+                )
+                self.assertIn("`void Dispose()`", md)
+
+            # XML summary & returns joined by exact docId
+            self.assertIn("Looks up a value by key. Returns: `true` when found.", en_md)
+            self.assertEqual(_extract_anchors(en_md), _extract_anchors(zh_md))
+
+    def test_partial_build_refusal_in_write_mode_preserves_existing_docs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs_dir = root / "docs"
+
+            _add_repo_project(
+                root,
+                "GFramework.Alpha",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=["net10.0"],
+            )
+            # Beta has NO Release build output
+            _add_repo_project(
+                root,
+                "GFramework.Beta",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=[],
+            )
+
+            # Pre-populate existing checked-in docs (must NOT be modified or deleted!)
+            existing_alpha = docs_dir / "api-reference/packages/gframework-alpha.md"
+            existing_beta = docs_dir / "api-reference/packages/gframework-beta.md"
+            existing_nav = docs_dir / ".vitepress/api-reference-nav.mts"
+            existing_alpha.parent.mkdir(parents=True, exist_ok=True)
+            existing_nav.parent.mkdir(parents=True, exist_ok=True)
+            existing_alpha.write_text("# sentinel alpha\n", encoding="utf-8")
+            existing_beta.write_text("# sentinel beta\n", encoding="utf-8")
+            existing_nav.write_text("// sentinel nav\n", encoding="utf-8")
+
+            meta_path = root / "metadata.json"
+            meta_path.write_text(json.dumps({"assemblies": []}), encoding="utf-8")
+
+            res = self._run_cli("--root", str(root), "--docs-dir", str(docs_dir), "--metadata-json", str(meta_path))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("GFramework.Beta/GFramework.Beta.csproj", res.stderr)
+            self.assertIn("dotnet build GFramework.sln -c Release", res.stderr)
+
+            # Existing checked-in files must remain completely untouched
+            self.assertEqual(existing_alpha.read_text(encoding="utf-8"), "# sentinel alpha\n")
+            self.assertEqual(existing_beta.read_text(encoding="utf-8"), "# sentinel beta\n")
+            self.assertEqual(existing_nav.read_text(encoding="utf-8"), "// sentinel nav\n")
+
+            # Also refuse when .xml exists without matching .dll in the same TFM dir
+            _add_repo_project(
+                root,
+                "GFramework.Beta",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=["net10.0"],
+                create_dll=False,
+                create_xml=True,
+            )
+            res_no_dll = self._run_cli("--root", str(root), "--docs-dir", str(docs_dir), "--metadata-json", str(meta_path))
+            self.assertNotEqual(res_no_dll.returncode, 0)
+            self.assertIn("GFramework.Beta/GFramework.Beta.csproj", res_no_dll.stderr)
+
+            # Refuse --projects or --impact-file without --check
+            res_write_targeted = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--projects",
+                "GFramework.Alpha/GFramework.Alpha.csproj",
+            )
+            self.assertNotEqual(res_write_targeted.returncode, 0)
+            self.assertIn("--check", res_write_targeted.stderr)
+
+    def test_targeted_and_full_impact_file_check_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs_dir = root / "docs"
+
+            _add_repo_project(
+                root,
+                "GFramework.Alpha",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=["net10.0"],
+            )
+            _add_repo_project(
+                root,
+                "GFramework.Beta",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=["net10.0"],
+            )
+            _add_repo_project(
+                root,
+                "GFramework.Alpha.Tests",
+                "<IsPackable>false</IsPackable><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=["net10.0"],
+            )
+
+            full_metadata = {
+                "assemblies": [
+                    {
+                        "assemblyName": "GFramework.Alpha",
+                        "dllPath": str((root / "GFramework.Alpha/bin/Release/net10.0/GFramework.Alpha.dll").resolve()),
+                        "types": [
+                            {
+                                "docId": "T:GFramework.Alpha.Root",
+                                "namespace": "GFramework.Alpha",
+                                "displayName": "Root",
+                                "typeParams": [],
+                                "kind": "class",
+                                "declaration": "public class Root",
+                                "members": [],
+                            }
+                        ],
+                    },
+                    {
+                        "assemblyName": "GFramework.Beta",
+                        "dllPath": str((root / "GFramework.Beta/bin/Release/net10.0/GFramework.Beta.dll").resolve()),
+                        "types": [
+                            {
+                                "docId": "T:GFramework.Beta.Root",
+                                "namespace": "GFramework.Beta",
+                                "displayName": "Root",
+                                "typeParams": [],
+                                "kind": "class",
+                                "declaration": "public class Root",
+                                "members": [],
+                            }
+                        ],
+                    },
+                ]
+            }
+            meta_path = root / "metadata.json"
+            meta_path.write_text(json.dumps(full_metadata), encoding="utf-8")
+
+            # Generate full baseline first
+            gen_res = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+            )
+            self.assertEqual(gen_res.returncode, 0, gen_res.stderr)
+
+            # Remove Beta's build outputs to simulate partial PR build where only Alpha was built!
+            (root / "GFramework.Beta/bin/Release/net10.0/GFramework.Beta.dll").unlink()
+            (root / "GFramework.Beta/bin/Release/net10.0/GFramework.Beta.xml").unlink()
+
+            # 1) full: false with only test/sample projects -> skips cleanly with exit 0
+            impact_tests_only = root / "impact-tests-only.json"
+            impact_tests_only.write_text(
+                json.dumps(
+                    {
+                        "full": False,
+                        "build_projects": ["GFramework.Alpha.Tests/GFramework.Alpha.Tests.csproj"],
+                        "pack_projects": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res_skip = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_tests_only),
+            )
+            self.assertEqual(res_skip.returncode, 0, res_skip.stderr)
+            self.assertIn("skipping", res_skip.stdout.lower())
+
+            # 2) full: false with 1 affected library (Alpha) -> succeeds without needing Beta built and without flagging Beta as orphan!
+            impact_alpha = root / "impact-alpha.json"
+            impact_alpha.write_text(
+                json.dumps(
+                    {
+                        "full": False,
+                        "build_projects": [
+                            "GFramework.Alpha/GFramework.Alpha.csproj",
+                            "GFramework.Alpha.Tests/GFramework.Alpha.Tests.csproj",
+                        ],
+                        "pack_projects": ["GFramework.Alpha/GFramework.Alpha.csproj"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res_alpha_ok = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_alpha),
+            )
+            self.assertEqual(res_alpha_ok.returncode, 0, res_alpha_ok.stderr)
+
+            # 2b) Stale affected library page IS detected (still without flagging Beta as orphan)
+            en_alpha = docs_dir / "api-reference/packages/gframework-alpha.md"
+            orig_en_alpha = en_alpha.read_text(encoding="utf-8")
+            en_alpha.write_text(orig_en_alpha + "\nStale drift\n", encoding="utf-8")
+            res_alpha_stale = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_alpha),
+            )
+            self.assertNotEqual(res_alpha_stale.returncode, 0)
+            self.assertIn("STALE: docs/api-reference/packages/gframework-alpha.md", res_alpha_stale.stderr)
+            self.assertNotIn("ORPHAN:", res_alpha_stale.stderr)
+            en_alpha.write_text(orig_en_alpha, encoding="utf-8")
+
+            # 2c) Nav manifest missing affected route IS detected
+            nav_path = docs_dir / ".vitepress/api-reference-nav.mts"
+            orig_nav = nav_path.read_text(encoding="utf-8")
+            nav_path.write_text("// empty\n", encoding="utf-8")
+            res_nav_missing_route = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_alpha),
+            )
+            self.assertNotEqual(res_nav_missing_route.returncode, 0)
+            self.assertIn("api-reference/packages/gframework-alpha", res_nav_missing_route.stderr)
+            nav_path.write_text(orig_nav, encoding="utf-8")
+
+            # 2d) Affected library missing Release build output fails targeted check
+            impact_beta = root / "impact-beta.json"
+            impact_beta.write_text(
+                json.dumps(
+                    {
+                        "full": False,
+                        "build_projects": ["GFramework.Beta/GFramework.Beta.csproj"],
+                        "pack_projects": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            res_beta_missing = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_beta),
+            )
+            self.assertNotEqual(res_beta_missing.returncode, 0)
+            self.assertIn("GFramework.Beta/GFramework.Beta.csproj", res_beta_missing.stderr)
+
+            # 3) full: true requires ALL eligible libraries built
+            impact_full = root / "impact-full.json"
+            impact_full.write_text(
+                json.dumps({"full": True, "build_projects": [], "pack_projects": []}),
+                encoding="utf-8",
+            )
+            res_full_missing = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_full),
+            )
+            self.assertNotEqual(res_full_missing.returncode, 0)
+            self.assertIn("GFramework.Beta/GFramework.Beta.csproj", res_full_missing.stderr)
+
+            # Rebuild Beta and verify full: true detects orphan files
+            _add_repo_project(
+                root,
+                "GFramework.Beta",
+                "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFramework>net10.0</TargetFramework>",
+                built_tfms=["net10.0"],
+            )
+            orphan = docs_dir / "api-reference/packages/gframework-obsolete.md"
+            orphan.write_text("# orphan\n", encoding="utf-8")
+            res_full_orphan = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_full),
+            )
+            self.assertNotEqual(res_full_orphan.returncode, 0)
+            self.assertIn("ORPHAN: docs/api-reference/packages/gframework-obsolete.md", res_full_orphan.stderr)
+            orphan.unlink()
+            res_full_ok = self._run_cli(
+                "--root",
+                str(root),
+                "--docs-dir",
+                str(docs_dir),
+                "--metadata-json",
+                str(meta_path),
+                "--check",
+                "--impact-file",
+                str(impact_full),
+            )
+            self.assertEqual(res_full_ok.returncode, 0, res_full_ok.stderr)
+
+    def test_strict_locale_purity_for_zh_only_en_only_xml_lang_and_sidecar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs_dir = root / "docs"
+
+            # 1) Chinese-only XML -> EN page has ZERO CJK characters + peer link callout; ZH shows Chinese prose
+            zh_only_xml = textwrap.dedent(
+                """\
+                <?xml version="1.0"?>
+                <doc>
+                  <assembly><name>GFramework.ZhOnly</name></assembly>
+                  <members>
+                    <member name="T:GFramework.ZhOnly.ConfigLoader">
+                      <summary>负责从磁盘加载配置。</summary>
+                      <remarks>线程安全实现。</remarks>
+                    </member>
+                    <member name="M:GFramework.ZhOnly.ConfigLoader.Load(System.String)">
+                      <summary>按路径加载配置。</summary>
+                      <returns>返回配置实例。</returns>
+                    </member>
+                  </members>
+                </doc>
+                """
+            )
+            zh_only_path = root / "GFramework.ZhOnly.xml"
+            zh_only_path.write_text(zh_only_xml, encoding="utf-8")
+            zh_only_meta = {
+                "assemblyName": "GFramework.ZhOnly",
+                "types": [
+                    {
+                        "docId": "T:GFramework.ZhOnly.ConfigLoader",
+                        "namespace": "GFramework.ZhOnly",
+                        "displayName": "ConfigLoader",
+                        "typeParams": [],
+                        "kind": "sealed class",
+                        "declaration": "public sealed class ConfigLoader",
+                        "members": [
+                            {
+                                "docId": "M:GFramework.ZhOnly.ConfigLoader.Load(System.String)",
+                                "kind": "method",
+                                "signature": "Config Load(string path)",
+                            }
+                        ],
+                    }
+                ],
+            }
+            zh_only_pkg = GEN.PackageSource(
+                package_id="GeWuYou.GFramework.ZhOnly",
+                assembly_name="GFramework.ZhOnly",
+                slug="gframework-zhonly",
+                xml_path=zh_only_path,
+                tfm="net10.0",
+                target_frameworks="net10.0",
+                description="仅中文的包说明。",
+            )
+            zh_only_doc = GEN.parse_xml_doc(zh_only_pkg, assembly_metadata=zh_only_meta)
+            en_md = GEN.render_package_markdown(zh_only_doc, "en")
+            zh_md = GEN.render_package_markdown(zh_only_doc, "zh-CN")
+
+            self.assertIsNone(CJK_RE.search(en_md), f"EN page leaked CJK:\n{en_md}")
+            self.assertIn("::: info Source XML documentation language", en_md)
+            self.assertIn("(/zh-CN/api-reference/packages/gframework-zhonly)", en_md)
+            self.assertIn("`public sealed class ConfigLoader`", en_md)
+            self.assertIn("| Method | `Config Load(string path)` | — |", en_md)
+
+            self.assertIn("负责从磁盘加载配置。", zh_md)
+            self.assertIn("线程安全实现。", zh_md)
+            self.assertIn("按路径加载配置。 返回：返回配置实例。", zh_md)
+            self.assertIn("仅中文的包说明。", zh_md)
+            self.assertNotIn("::: info 源码 XML 注释语言说明", zh_md)
+
+            # 2) English-only XML -> ZH page omits untranslated English prose + shows peer link callout
+            en_only_xml = textwrap.dedent(
+                """\
+                <?xml version="1.0"?>
+                <doc>
+                  <assembly><name>GFramework.EnOnly</name></assembly>
+                  <members>
+                    <member name="T:GFramework.EnOnly.Router">
+                      <summary>Dispatches application commands safely.</summary>
+                      <remarks>Must be registered as a singleton.</remarks>
+                    </member>
+                    <member name="M:GFramework.EnOnly.Router.Send(System.Object)">
+                      <summary>Publishes one command payload.</summary>
+                      <returns>True when handled.</returns>
+                    </member>
+                  </members>
+                </doc>
+                """
+            )
+            en_only_path = root / "GFramework.EnOnly.xml"
+            en_only_path.write_text(en_only_xml, encoding="utf-8")
+            en_only_meta = {
+                "assemblyName": "GFramework.EnOnly",
+                "types": [
+                    {
+                        "docId": "T:GFramework.EnOnly.Router",
+                        "namespace": "GFramework.EnOnly",
+                        "displayName": "Router",
+                        "typeParams": [],
+                        "kind": "sealed class",
+                        "declaration": "public sealed class Router",
+                        "members": [
+                            {
+                                "docId": "M:GFramework.EnOnly.Router.Send(System.Object)",
+                                "kind": "method",
+                                "signature": "bool Send(object command)",
+                            }
+                        ],
+                    }
+                ],
+            }
+            en_only_pkg = GEN.PackageSource(
+                package_id="GeWuYou.GFramework.EnOnly",
+                assembly_name="GFramework.EnOnly",
+                slug="gframework-enonly",
+                xml_path=en_only_path,
+                tfm="net10.0",
+                target_frameworks="net10.0",
+                description="English package description.",
+            )
+            en_only_doc = GEN.parse_xml_doc(en_only_pkg, assembly_metadata=en_only_meta)
+            en_only_en_md = GEN.render_package_markdown(en_only_doc, "en")
+            en_only_zh_md = GEN.render_package_markdown(en_only_doc, "zh-CN")
+
+            self.assertIn("Dispatches application commands safely.", en_only_en_md)
+            self.assertIn("Must be registered as a singleton.", en_only_en_md)
+            self.assertIn("Publishes one command payload. Returns: True when handled.", en_only_en_md)
+            self.assertNotIn("::: info Source XML documentation language", en_only_en_md)
+
+            self.assertNotIn("Dispatches application commands safely.", en_only_zh_md)
+            self.assertNotIn("Must be registered as a singleton.", en_only_zh_md)
+            self.assertNotIn("Publishes one command payload.", en_only_zh_md)
+            self.assertNotIn("English package description.", en_only_zh_md)
+            self.assertIn("::: info 源码 XML 注释语言说明", en_only_zh_md)
+            self.assertIn("(/api-reference/packages/gframework-enonly)", en_only_zh_md)
+            self.assertIn("| 方法 | `bool Send(object command)` | — |", en_only_zh_md)
+
+            # 3) Explicit xml:lang="en" / xml:lang="zh-CN" renders exact locale on BOTH pages
+            bilingual_xml = textwrap.dedent(
+                """\
+                <?xml version="1.0"?>
+                <doc>
+                  <assembly><name>GFramework.Bilingual</name></assembly>
+                  <members>
+                    <member name="T:GFramework.Bilingual.Bus">
+                      <summary xml:lang="en">Synchronous event bus.</summary>
+                      <summary xml:lang="zh-CN">同步事件总线。</summary>
+                      <remarks xml:lang="en">Thread-confined.</remarks>
+                      <remarks xml:lang="zh-CN">限单线程使用。</remarks>
+                    </member>
+                    <member name="M:GFramework.Bilingual.Bus.Emit">
+                      <summary xml:lang="en">Emits the current event.</summary>
+                      <summary xml:lang="zh-CN">触发当前事件。</summary>
+                      <returns xml:lang="en">Handled count.</returns>
+                      <returns xml:lang="zh-CN">处理数量。</returns>
+                    </member>
+                  </members>
+                </doc>
+                """
+            )
+            bilingual_path = root / "GFramework.Bilingual.xml"
+            bilingual_path.write_text(bilingual_xml, encoding="utf-8")
+            bilingual_pkg = GEN.PackageSource(
+                package_id="GeWuYou.GFramework.Bilingual",
+                assembly_name="GFramework.Bilingual",
+                slug="gframework-bilingual",
+                xml_path=bilingual_path,
+                tfm="net10.0",
+                target_frameworks="net10.0",
+                description="",
+            )
+            bilingual_doc = GEN.parse_xml_doc(bilingual_pkg)
+            bi_en = GEN.render_package_markdown(bilingual_doc, "en")
+            bi_zh = GEN.render_package_markdown(bilingual_doc, "zh-CN")
+
+            self.assertIsNone(CJK_RE.search(bi_en))
+            self.assertIn("Synchronous event bus.", bi_en)
+            self.assertIn("Thread-confined.", bi_en)
+            self.assertIn("Emits the current event. Returns: Handled count.", bi_en)
+            self.assertNotIn("::: info", bi_en)
+
+            self.assertIn("同步事件总线。", bi_zh)
+            self.assertIn("限单线程使用。", bi_zh)
+            self.assertIn("触发当前事件。 返回：处理数量。", bi_zh)
+            self.assertNotIn("Synchronous event bus.", bi_zh)
+            self.assertNotIn("::: info", bi_zh)
+
+            # 4) Translation sidecar docs/api-reference/translations/<slug>.json overrides/fills both locales
+            sidecar_dir = docs_dir / "api-reference" / "translations"
+            sidecar_dir.mkdir(parents=True, exist_ok=True)
+            sidecar = {
+                "T:GFramework.ZhOnly.ConfigLoader": {
+                    "summary": {
+                        "en": "Loads typed configuration from disk.",
+                        "zh-CN": "从磁盘加载类型化配置。",
+                    },
+                    "remarks": {
+                        "en": "Safe for concurrent reads.",
+                        "zh-CN": "支持并发读取。",
+                    },
+                },
+                "M:GFramework.ZhOnly.ConfigLoader.Load(System.String)": {
+                    "summary": {
+                        "en": "Loads a config file by path.",
+                        "zh-CN": "按路径读取配置文件。",
+                    },
+                    "returns": {
+                        "en": "Parsed configuration instance.",
+                        "zh-CN": "解析后的配置实例。",
+                    },
+                },
+            }
+            (sidecar_dir / "gframework-zhonly.json").write_text(
+                json.dumps(sidecar, ensure_ascii=False), encoding="utf-8"
+            )
+            loaded_translations = GEN.load_translations(docs_dir, "gframework-zhonly")
+            sidecar_doc = GEN.parse_xml_doc(
+                zh_only_pkg,
+                assembly_metadata=zh_only_meta,
+                translations=loaded_translations,
+            )
+            sc_en = GEN.render_package_markdown(sidecar_doc, "en")
+            sc_zh = GEN.render_package_markdown(sidecar_doc, "zh-CN")
+
+            self.assertIsNone(CJK_RE.search(sc_en))
+            self.assertIn("Loads typed configuration from disk.", sc_en)
+            self.assertIn("Safe for concurrent reads.", sc_en)
+            self.assertIn("Loads a config file by path. Returns: Parsed configuration instance.", sc_en)
+            self.assertNotIn("::: info", sc_en)
+
+            self.assertIn("从磁盘加载类型化配置。", sc_zh)
+            self.assertIn("支持并发读取。", sc_zh)
+            self.assertIn("按路径读取配置文件。 返回：解析后的配置实例。", sc_zh)
+            self.assertNotIn("::: info", sc_zh)
+
+            # Shorthand sidecar mapping docId -> {"en": "...", "zh-CN": "..."} also works
+            shorthand = {
+                "T:GFramework.ZhOnly.ConfigLoader": {
+                    "en": "Short English summary.",
+                    "zh-CN": "简短中文说明。",
+                }
+            }
+            en_short, peer_en = GEN.resolve_localized_text([], "T:GFramework.ZhOnly.ConfigLoader", "en", shorthand)
+            zh_short, peer_zh = GEN.resolve_localized_text([], "T:GFramework.ZhOnly.ConfigLoader", "zh-CN", shorthand)
+            self.assertEqual((en_short, peer_en), ("Short English summary.", False))
+            self.assertEqual((zh_short, peer_zh), ("简短中文说明。", False))
 
     def test_determinism_nav_manifest_and_check_drift_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -373,58 +1132,53 @@ class GenerateApiDocsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
-            def add_proj(
-                name: str,
-                props: str,
-                tfms: list[str],
-            ) -> None:
-                pdir = root / name
-                pdir.mkdir(parents=True, exist_ok=True)
-                (pdir / f"{name}.csproj").write_text(
-                    f"<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup>{props}</PropertyGroup></Project>",
-                    encoding="utf-8",
-                )
-                for tfm in tfms:
-                    out = pdir / "bin" / "Release" / tfm
-                    out.mkdir(parents=True, exist_ok=True)
-                    (out / f"{name}.xml").write_text(
-                        f"<doc><assembly><name>{name}</name></assembly><members>"
-                        f'<member name="T:{name}.Root"><summary>From {tfm}.</summary></member>'
-                        "</members></doc>",
-                        encoding="utf-8",
-                    )
-
             # Multi-TFM library -> should pick net10.0 over net9.0/net8.0
-            add_proj(
+            _add_repo_project(
+                root,
                 "GFramework.Core",
                 "<PackageId>GeWuYou.$(AssemblyName)</PackageId><TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks><GenerateDocumentationFile>true</GenerateDocumentationFile>",
-                ["net8.0", "net9.0", "net10.0"],
+                built_tfms=["net8.0", "net9.0", "net10.0"],
             )
             # Abstractions library -> netstandard2.1
-            add_proj(
+            _add_repo_project(
+                root,
                 "GFramework.Core.Abstractions",
                 "<PackageId>GeWuYou.$(AssemblyName)</PackageId><GenerateDocumentationFile>true</GenerateDocumentationFile>",
-                ["netstandard2.1"],
+                built_tfms=["netstandard2.1"],
             )
             # Excluded: IsPackable=false
-            add_proj(
+            _add_repo_project(
+                root,
                 "GFramework.Core.Tests",
                 "<IsPackable>false</IsPackable><TargetFramework>net10.0</TargetFramework>",
-                ["net10.0"],
+                built_tfms=["net10.0"],
             )
             # Excluded: IncludeBuildOutput=false (analyzer / generator / meta-package)
-            add_proj(
+            _add_repo_project(
+                root,
                 "GFramework.Analyzers",
                 "<PackageId>GeWuYou.$(AssemblyName)</PackageId><IncludeBuildOutput>false</IncludeBuildOutput><GenerateDocumentationFile>true</GenerateDocumentationFile>",
-                ["netstandard2.0"],
+                built_tfms=["netstandard2.0"],
+            )
+
+            eligible = GEN.discover_eligible_projects(root)
+            self.assertEqual(
+                [(p.csproj_rel, p.package_id) for p in eligible],
+                [
+                    ("GFramework.Core/GFramework.Core.csproj", "GeWuYou.GFramework.Core"),
+                    (
+                        "GFramework.Core.Abstractions/GFramework.Core.Abstractions.csproj",
+                        "GeWuYou.GFramework.Core.Abstractions",
+                    ),
+                ],
             )
 
             discovered = GEN.discover_from_repo(root)
             self.assertEqual(
-                [(p.package_id, p.tfm) for p in discovered],
+                [(p.package_id, p.tfm, p.dll_path is not None) for p in discovered],
                 [
-                    ("GeWuYou.GFramework.Core", "net10.0"),
-                    ("GeWuYou.GFramework.Core.Abstractions", "netstandard2.1"),
+                    ("GeWuYou.GFramework.Core", "net10.0", True),
+                    ("GeWuYou.GFramework.Core.Abstractions", "netstandard2.1", True),
                 ],
             )
 

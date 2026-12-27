@@ -14,265 +14,247 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Game` |
 | 程序集 | `GFramework.Game` |
 | 目标框架 | `net8.0;net9.0;net10.0` |
-| 命名空间数 | 16 |
-| 已记录类型数 | 104 |
+| 命名空间数 | 14 |
+| 已记录类型数 | 80 |
+
+::: info 源码 XML 注释语言说明
+该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-game)或 IDE IntelliSense。
+:::
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
-| [`GFramework.Game.Content`](#ns-gframework-game-content) | 9 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
+| [`GFramework.Game.Content`](#ns-gframework-game-content) | 8 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 32 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
-| [`GFramework.Game.Internal`](#ns-gframework-game-internal) | 2 |
-| [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 10 |
-| [`GFramework.Game.Routing`](#ns-gframework-game-routing) | 1 |
-| [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 6 |
-| [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 5 |
+| [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 4 |
+| [`GFramework.Game.Runtime`](#ns-gframework-game-runtime) | 4 |
+| [`GFramework.Game.Scene`](#ns-gframework-game-scene) | 4 |
 | [`GFramework.Game.Scene.Handler`](#ns-gframework-game-scene-handler) | 2 |
 | [`GFramework.Game.Serializer`](#ns-gframework-game-serializer) | 1 |
-| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 4 |
+| [`GFramework.Game.Setting`](#ns-gframework-game-setting) | 3 |
 | [`GFramework.Game.Setting.Events`](#ns-gframework-game-setting-events) | 7 |
-| [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 7 |
-| [`GFramework.Game.UI`](#ns-gframework-game-ui) | 7 |
+| [`GFramework.Game.Storage`](#ns-gframework-game-storage) | 5 |
+| [`GFramework.Game.UI`](#ns-gframework-game-ui) | 2 |
 
 ## `GFramework.Game.Config` {#ns-gframework-game-config}
 
 ### `ConfigRegistry` {#type-gframework-game-config-configregistry}
 
+`public sealed class ConfigRegistry`
+
 默认配置注册表实现。 该类型负责统一管理按名称注册的配置表，并在消费端提供类型安全的解析入口。 为了支持开发期热重载，注册行为采用覆盖策略而不是拒绝重复名称。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Count` | 获取已注册的配置表数量。 |
-| 方法 | `Clear()` | 清空注册表中的所有配置表。 |
-| 方法 | `GetTable<TKey, TValue>(string name)` | 根据名称获取已注册的配置表，并进行类型验证。 返回：返回类型匹配的配置表实例。 |
-| 方法 | `GetTableNames()` | 获取所有已注册配置表的名称集合，按字典序排序。 返回：返回只读的配置表名称集合。 |
-| 方法 | `HasTable(string name)` | 检查指定名称的配置表是否已注册。 返回：如果配置表已注册则返回 true，否则返回 false。 |
-| 方法 | `RegisterTable<TKey, TValue>(string name, IConfigTable<TKey, TValue> table)` | 注册一个配置表到注册表中。 如果同名的配置表已存在，则会覆盖原有注册以支持热重载。 |
-| 方法 | `RemoveTable(string name)` | 从注册表中移除指定名称的配置表。 返回：如果配置表存在并被成功移除则返回 true，否则返回 false。 |
-| 方法 | `TryGetTable(string name, ref IConfigTable table)` | 尝试根据名称获取原始配置表。 返回：如果找到指定名称的配置表则返回 true，否则返回 false。 |
-| 方法 | `TryGetTable<TKey, TValue>(string name, ref IConfigTable<TKey, TValue> table)` | 尝试根据名称获取配置表，操作失败时不会抛出异常。 返回：如果找到指定名称且类型匹配的配置表则返回 true，否则返回 false。 |
+| 构造函数 | `ConfigRegistry()` | — |
+| 属性 | `int Count { get; }` | 获取已注册的配置表数量。 |
+| 方法 | `bool HasTable(string name)` | 检查指定名称的配置表是否已注册。 返回：如果配置表已注册则返回 true，否则返回 false。 |
+| 方法 | `bool RemoveTable(string name)` | 从注册表中移除指定名称的配置表。 返回：如果配置表存在并被成功移除则返回 true，否则返回 false。 |
+| 方法 | `bool TryGetTable(string name, out IConfigTable table)` | 尝试根据名称获取原始配置表。 返回：如果找到指定名称的配置表则返回 true，否则返回 false。 |
+| 方法 | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue> table)` | 尝试根据名称获取配置表，操作失败时不会抛出异常。 返回：如果找到指定名称且类型匹配的配置表则返回 true，否则返回 false。 |
+| 方法 | `IConfigTable<TKey, TValue> GetTable<TKey, TValue>(string name)` | 根据名称获取已注册的配置表，并进行类型验证。 返回：返回类型匹配的配置表实例。 |
+| 方法 | `IReadOnlyCollection<string> GetTableNames()` | 获取所有已注册配置表的名称集合，按字典序排序。 返回：返回只读的配置表名称集合。 |
+| 方法 | `void Clear()` | 清空注册表中的所有配置表。 |
+| 方法 | `void RegisterTable<TKey, TValue>(string name, IConfigTable<TKey, TValue> table)` | 注册一个配置表到注册表中。 如果同名的配置表已存在，则会覆盖原有注册以支持热重载。 |
 
 ### `InMemoryConfigTable<TKey, TValue>` {#type-gframework-game-config-inmemoryconfigtable-2}
+
+`public sealed class InMemoryConfigTable<TKey, TValue>`
 
 基于内存字典的只读配置表实现。 该实现用于 Runtime MVP 阶段，为加载器和注册表提供稳定的只读查询对象。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `InMemoryConfigTable(IEnumerable<TValue> values, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | 使用配置项序列和主键选择器创建内存配置表。 |
-| 属性 | `Count` | 获取配置表中配置项的数量。 |
-| 属性 | `KeyType` | 获取配置表的主键类型。 |
-| 属性 | `ValueType` | 获取配置表的值类型。 |
-| 方法 | `All()` | 获取配置表中所有配置项的集合。 返回：返回所有配置项值的只读集合。 |
-| 方法 | `ContainsKey(object)` | 继承自基类或接口文档。 |
-| 方法 | `ContainsKey(TKey key)` | 检查指定主键的配置项是否存在于配置表中。 返回：如果配置项已存在则返回 true，否则返回 false。 |
-| 方法 | `Get(TKey key)` | 根据主键获取配置项的值。 返回：返回对应主键的配置项值。 |
-| 方法 | `TryGet(TKey key, ref TValue value)` | 尝试根据主键获取配置项的值，操作失败时不会抛出异常。 返回：如果找到指定主键的配置项则返回 true，否则返回 false。 |
+| 属性 | `int Count { get; }` | 获取配置表中配置项的数量。 |
+| 属性 | `Type KeyType { get; }` | 获取配置表的主键类型。 |
+| 属性 | `Type ValueType { get; }` | 获取配置表的值类型。 |
+| 方法 | `bool ContainsKey(TKey key)` | 检查指定主键的配置项是否存在于配置表中。 返回：如果配置项已存在则返回 true，否则返回 false。 |
+| 方法 | `bool TryGet(TKey key, out TValue value)` | 尝试根据主键获取配置项的值，操作失败时不会抛出异常。 返回：如果找到指定主键的配置项则返回 true，否则返回 false。 |
+| 方法 | `IReadOnlyCollection<TValue> All()` | 获取配置表中所有配置项的集合。 返回：返回所有配置项值的只读集合。 |
+| 方法 | `TValue Get(TKey key)` | 根据主键获取配置项的值。 返回：返回对应主键的配置项值。 |
 
 ## `GFramework.Game.Content` {#ns-gframework-game-content}
 
 ### `ContentCatalog` {#type-gframework-game-content-contentcatalog}
 
-A fully validated, structurally immutable session catalog. Create another session after restart to change content. DTOs are game-owned and must be treated as read-only by consumers.
+`public sealed class ContentCatalog`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentCatalog(ContentLoadPlan, IReadOnlyDictionary<string, IConfigTable>, IReadOnlySet<ContentReference>, IReadOnlyDictionary<ContentReference, IReadOnlyList<ContentSource>>, IReadOnlyDictionary<ValueTuple<ContentRef...` | Publishes a prepared catalog only after all operations and validations succeed. |
-| 属性 | `Packages` | Gets package declarations for diagnostics and explicit save compatibility decisions. |
-| 属性 | `Snapshot` | Gets the exact content set and effective load sequence. |
-| 属性 | `TableNames` | Gets registered table names in stable order. |
-| 方法 | `Contains(ContentReference reference)` | Checks whether a game or save reference resolves in this session. 返回：Whether the referenced row exists. |
-| 方法 | `GetFieldSource(ContentReference reference, string fieldPath)` | Finds the last operation supplying a field; array elements inherit the array's source. 返回：The effective source, or null if no field is known. |
-| 方法 | `GetSources(ContentReference reference)` | Gets every add, replacement, patch or removal contribution to a record. 返回：Contributions in effective application order. |
-| 方法 | `GetTable<T>(string tableName)` | Gets a typed read-only table; content does not select CLR types. 返回：The complete table for this session. |
+| 属性 | `ContentSnapshot Snapshot { get; }` | — |
+| 属性 | `IReadOnlyCollection<string> TableNames { get; }` | — |
+| 属性 | `IReadOnlyList<ContentPack> Packages { get; }` | — |
+| 方法 | `bool Contains(ContentReference reference)` | — |
+| 方法 | `ContentSource GetFieldSource(ContentReference reference, string fieldPath)` | — |
+| 方法 | `IConfigTable<ContentId, T> GetTable<T>(string tableName)` | — |
+| 方法 | `IReadOnlyList<ContentSource> GetSources(ContentReference reference)` | — |
 
 ### `ContentLoadPlan` {#type-gframework-game-content-contentloadplan}
 
-A complete dependency-resolved session plan; native mounting remains the host's responsibility.
+`public sealed class ContentLoadPlan`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentLoadPlan(IEnumerable<ContentPack> packages)` | Captures actual package order after dependency and player-preference resolution. |
-| 属性 | `Packages` | Gets the actual immutable package sequence. |
-| 属性 | `Snapshot` | Gets the exact set and order for save compatibility checks. |
+| 属性 | `ContentSnapshot Snapshot { get; }` | — |
+| 属性 | `IReadOnlyList<ContentPack> Packages { get; }` | — |
 
 ### `ContentPack` {#type-gframework-game-content-contentpack}
 
-A discovered package with scoped file access; paths never grant script execution or host trust.
+`public sealed class ContentPack`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentPack(string rootPath, ContentPackManifest manifest, string fingerprint)` | Creates a package descriptor, normally through discovery. |
-| 构造函数 | `ContentPack(string rootPath, ContentPackManifest manifest, string fingerprint, bool isFingerprintComputed, long maxFullHashResourcePackBytes)` | Creates a package descriptor with explicit discovery fingerprint metadata. |
-| 属性 | `Fingerprint` | Gets the exact discovered file fingerprint, or `ContentPack.DeferredFingerprint` when hashing was skipped. |
-| 属性 | `IsFingerprintComputed` | Gets whether a file fingerprint was computed during discovery (always `false` for skipped disabled packs). |
-| 属性 | `Manifest` | Gets package declarations; these are data, not a trust decision. |
-| 属性 | `MaxFullHashResourcePackBytes` | Gets the opaque `.pck` full-hash byte threshold applied when computing `ContentPack.Fingerprint`. |
-| 属性 | `RootPath` | Gets the physical package root, for host-specific loading only. |
-| 方法 | `GetFilePath(string relativePath)` | Resolves a package-relative file after rejecting rooted paths, traversal and symbolic links. 返回：Validated physical file path. |
-| 方法 | `ReadTextAsync(string relativePath, CancellationToken cancellationToken)` | Reads a bounded data document from this package without interpreting runtime types. 返回：Document text. |
-| 方法 | `RejectLink(string path)` | Rejects filesystem redirects, including links to otherwise valid package files. |
-| 方法 | `ValidateRelativePath(string relativePath)` | Checks a path's portable syntax before any filesystem access. |
-| 字段 | `DeferredFingerprint` | 标记发现阶段因内容包处于禁用状态而跳过指纹计算的占位值； 该值永远不会通过加载期与代码模组宿主（`GameModHost`）的完整性校验。 |
+| 构造函数 | `ContentPack(string rootPath, ContentPackManifest manifest, string fingerprint)` | — |
+| 属性 | `bool IsFingerprintComputed { get; }` | — |
+| 属性 | `ContentPackManifest Manifest { get; }` | — |
+| 属性 | `string Fingerprint { get; }` | — |
+| 属性 | `string RootPath { get; }` | — |
+| 方法 | `string GetFilePath(string relativePath)` | — |
+| 方法 | `Task<string> ReadTextAsync(string relativePath, CancellationToken cancellationToken)` | — |
+| 方法 | `void ValidateRelativePath(string relativePath)` | — |
+| 字段 | `const string DeferredFingerprint` | 标记发现阶段因内容包处于禁用状态而跳过指纹计算的占位值； 该值永远不会通过加载期与代码模组宿主（`GameModHost`）的完整性校验。 |
 
 ### `ContentPackDiscovery` {#type-gframework-game-content-contentpackdiscovery}
 
-Discovers local directory packages and fingerprints enabled packages before resolution.
+`public sealed class ContentPackDiscovery`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentPackDiscovery()` | 使用默认策略创建内容包发现器（对全部已发现内容包计算指纹，并对超过默认阈值的 `.pck` 归档启用有界采样）。 |
 | 构造函数 | `ContentPackDiscovery(ContentPackDiscoveryOptions options)` | 使用指定发现策略创建内容包发现器。 |
-| 方法 | `ComputeFingerprintAsync(string root, CancellationToken cancellationToken)` | Recomputes the installed file snapshot using the default opaque `.pck` threshold. 返回：Canonical SHA-256 fingerprint. |
-| 方法 | `ComputeFingerprintAsync(string root, long maxFullHashResourcePackBytes, CancellationToken cancellationToken)` | 重新计算指定内容包根目录的确定性指纹；所有非 `.pck` 文件始终全量哈希， 超过 `maxFullHashResourcePackBytes` 的不透明 `.pck` 归档使用有界头/中/尾采样。 返回：规范小写 SHA-256 十六进制指纹。 |
-| 方法 | `DiscoverAsync(IEnumerable<string>, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ValidateManifest(ContentPackManifest manifest)` | Validates declarations both for disk discovery and explicit host-created descriptors. |
+| 方法 | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `ContentPackDiscoveryOptions` {#type-gframework-game-content-contentpackdiscoveryoptions}
+
+`public sealed class ContentPackDiscoveryOptions`
 
 控制内容包发现阶段的指纹计算策略，允许跳过禁用包哈希并对超大不透明资源归档采用有界采样指纹。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `EnabledPackIds` | 获取或设置需要在发现阶段计算指纹的已启用内容包 ID 集合； 为 `null` 时对所有发现到的内容包计算指纹。 指定该集合后，未包含在内的禁用包仍会验证清单结构，但跳过文件哈希并标记为延迟指纹（`ContentPack.DeferredFingerprint`）。 |
-| 属性 | `MaxFullHashResourcePackBytes` | 获取或设置不透明 `.pck` 资源归档在发现阶段执行全量字节哈希的大小上限（字节）。 超过该阈值的 `.pck` 文件改为计算确定性的头部/中部/尾部有界采样指纹，避免重复读取超大资源归档； 非 `.pck` 文件（如清单、YAML 配置与托管程序集 DLL）始终执行 100% 全量字节哈希。 设为 `long.MaxValue` 可强制全量哈希所有 `.pck` 文件。 |
-| 字段 | `DefaultMaxFullHashResourcePackBytes` | 默认对不透明 `.pck` 资源归档执行全量字节哈希的最大文件字节数（16 MiB）。 |
-
-### `ContentPackManifestJsonContext` {#type-gframework-game-content-contentpackmanifestjsoncontext}
-
-为 `ContentPackDiscovery` 的清单解析提供 NativeAOT 与裁剪安全的 `Text.Json` 源生成上下文。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ContentPackManifestJsonContext()` | 继承自基类或接口文档。 |
-| 构造函数 | `ContentPackManifestJsonContext(JsonSerializerOptions)` | 继承自基类或接口文档。 |
-| 属性 | `Boolean` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `ContentCodeEntrypoint` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `ContentPackDependency` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `ContentPackManifest` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `ContentVersionRange` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `Default` | The default `JsonSerializerContext` associated with a default `JsonSerializerOptions` instance. |
-| 属性 | `GeneratedSerializerOptions` | The source-generated options associated with this context. |
-| 属性 | `Int32` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `IReadOnlyListContentPackDependency` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `IReadOnlyListString` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 属性 | `String` | Defines the source generated JSON serialization contract metadata for a given type. |
-| 方法 | `GetTypeInfo(Type)` | 继承自基类或接口文档。 |
+| 构造函数 | `ContentPackDiscoveryOptions()` | — |
+| 属性 | `IReadOnlyCollection<string> EnabledPackIds { get; init; }` | 获取或设置需要在发现阶段计算指纹的已启用内容包 ID 集合； 为 `null` 时对所有发现到的内容包计算指纹。 指定该集合后，未包含在内的禁用包仍会验证清单结构，但跳过文件哈希并标记为延迟指纹（`ContentPack.DeferredFingerprint`）。 |
+| 属性 | `long MaxFullHashResourcePackBytes { get; init; }` | 获取或设置不透明 `.pck` 资源归档在发现阶段执行全量字节哈希的大小上限（字节）。 超过该阈值的 `.pck` 文件改为计算确定性的头部/中部/尾部有界采样指纹，避免重复读取超大资源归档； 非 `.pck` 文件（如清单、YAML 配置与托管程序集 DLL）始终执行 100% 全量字节哈希。 设为 `long.MaxValue` 可强制全量哈希所有 `.pck` 文件。 |
+| 字段 | `const long DefaultMaxFullHashResourcePackBytes` | 默认对不透明 `.pck` 资源归档执行全量字节哈希的最大文件字节数（16 MiB）。 |
 
 ### `ContentPackResolver` {#type-gframework-game-content-contentpackresolver}
 
-Resolves one deterministic startup content set. Dependencies always precede their users; player preferences determine the remaining order, and discovery never enables optional content.
+`public static class ContentPackResolver`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile, ContentHostCompatibility host)` | Validates activation and compatibility before constructing an effective load plan. 返回：A complete ordered plan; no package is silently omitted to make it succeed. |
+| 方法 | `ContentLoadPlan Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile, ContentHostCompatibility host)` | — |
 
 ### `ContentVersionRules` {#type-gframework-game-content-contentversionrules}
 
-Validates the deliberately small three-component content version contract.
+`public static class ContentVersionRules`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Contains(string version, ContentVersionRange range)` | Tests a version against inclusive minimum and exclusive maximum bounds. 返回：Whether the version falls within the range. |
-| 方法 | `Parse(string value)` | Parses a canonical release version; prerelease and abbreviated versions are not accepted. 返回：Comparable release version. |
-| 方法 | `Validate(ContentVersionRange range)` | Rejects malformed or empty compatibility ranges before loading any package content. |
+| 方法 | `bool Contains(string version, ContentVersionRange range)` | — |
+| 方法 | `Version Parse(string value)` | — |
+| 方法 | `void Validate(ContentVersionRange range)` | — |
 
 ### `IContentPackSource` {#type-gframework-game-content-icontentpacksource}
 
-Discovers package descriptors without enabling them or loading native resources.
+`public interface IContentPackSource`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | Discovers packages from configured roots; malformed packages remain explicit failures. 返回：Discovered packages; newly discovered optional packages are not implicitly enabled. |
+| 方法 | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | — |
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 
 ### `ContentSaveIssue` {#type-gframework-game-data-contentsaveissue}
 
-Provides a structured difference suitable for a game's load/recovery dialog.
-
-> Creates one content difference.
+`public sealed class ContentSaveIssue`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string packId, ContentReference reference)` | Provides a structured difference suitable for a game's load/recovery dialog. |
-| 属性 | `Blocking` | Gets whether the game must use explicit recovery/import before loading. |
-| 属性 | `Detail` | Gets the explanation for logs or a load dialog. |
-| 属性 | `Kind` | Gets the stable difference category. |
-| 属性 | `PackId` | Gets the affected package identifier. |
-| 属性 | `Reference` | Gets the unresolved content reference. |
+| 构造函数 | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string packId, ContentReference reference)` | — |
+| 属性 | `bool Blocking { get; }` | — |
+| 属性 | `ContentReference Reference { get; }` | — |
+| 属性 | `ContentSaveIssueKind Kind { get; }` | — |
+| 属性 | `string Detail { get; }` | — |
+| 属性 | `string PackId { get; }` | — |
 
 ### `ContentSaveIssueKind` {#type-gframework-game-data-contentsaveissuekind}
 
-Identifies a content difference between a save and the running content session.
+`public enum ContentSaveIssueKind`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 字段 | `AdditionalPack` | A new package is enabled; this is advisory. |
-| 字段 | `IncompatiblePack` | A package version or fingerprint is not declared compatible. |
-| 字段 | `LoadOrderChanged` | The order of retained packages changed; this is advisory. |
-| 字段 | `MissingContent` | A stored content reference no longer resolves. |
-| 字段 | `MissingMetadata` | The envelope lacks content metadata and requires an explicit game-owned recovery decision. |
-| 字段 | `MissingPack` | A previously used package is no longer enabled. |
+| 字段 | `AdditionalPack` | — |
+| 字段 | `IncompatiblePack` | — |
+| 字段 | `LoadOrderChanged` | — |
+| 字段 | `MissingContent` | — |
+| 字段 | `MissingMetadata` | — |
+| 字段 | `MissingPack` | — |
 
 ### `ContentSaveOptions` {#type-gframework-game-data-contentsaveoptions}
 
-Game-owned content policy operating on current-schema documents before CLR DTO conversion. Preparation callbacks must be pure: no world mutation, file writes, or calls to unavailable mod code are permitted.
+`public sealed class ContentSaveOptions`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `CurrentCatalog` | Gets the game's immutable active content session. |
-| 属性 | `EnumerateReferences` | Gets every content reference across current-schema game and mod blocks. |
-| 属性 | `IsPackCompatible` | Gets a compatibility override; otherwise exact stamps or declared old-version ranges apply. |
-| 属性 | `RecoverAsync` | Gets a pure recovery transformation; absent means blocking differences cannot be repaired. |
+| 构造函数 | `ContentSaveOptions()` | — |
+| 属性 | `Func<ContentCatalog> CurrentCatalog { get; init; }` | — |
+| 属性 | `Func<ContentPackStamp, ContentPackStamp, bool> IsPackCompatible { get; init; }` | — |
+| 属性 | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>> RecoverAsync { get; init; }` | — |
+| 属性 | `Func<SaveDocument, IEnumerable<ContentReference>> EnumerateReferences { get; init; }` | — |
 
 ### `ContentSaveReport` {#type-gframework-game-data-contentsavereport}
 
-Read-only source content differences supplied to pure document recovery during preparation. This report does not authorize writes; confirmation applies to the complete immutable prepared candidate.
+`public sealed class ContentSaveReport`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentSaveReport(int, string, ContentSnapshot, ContentSnapshot, IReadOnlyList<ContentSaveIssue>)` | Creates a report issued by one repository instance. |
-| 属性 | `CurrentContent` | Gets the active content session used during preparation. |
-| 属性 | `HasChanges` | Gets whether any blocking or advisory differences were found. |
-| 属性 | `Issues` | Gets all blocking and advisory differences in deterministic order. |
-| 属性 | `RequiresRecovery` | Gets whether ordinary loading is blocked. |
-| 属性 | `SavedContent` | Gets the save's previous content metadata. |
-| 属性 | `Slot` | Gets the inspected slot. |
-| 属性 | `SourceFingerprint` | Gets the exact original serialized-file hash for source diagnostics. |
+| 属性 | `bool HasChanges { get; }` | — |
+| 属性 | `bool RequiresRecovery { get; }` | — |
+| 属性 | `ContentSnapshot CurrentContent { get; }` | — |
+| 属性 | `ContentSnapshot SavedContent { get; }` | — |
+| 属性 | `int Slot { get; }` | — |
+| 属性 | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | — |
+| 属性 | `string SourceFingerprint { get; }` | — |
 
 ### `DataLocation` {#type-gframework-game-data-datalocation}
+
+`public sealed class DataLocation`
 
 不可变的数据位置值对象，描述持久化键、存储介质类别、命名空间与扩展元数据。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `DataLocation(string key, StorageKinds kinds, string namespace, IReadOnlyDictionary<string, string> metadata)` | 初始化一个数据位置描述。 |
-| 属性 | `Key` | 继承自基类或接口文档。 |
-| 属性 | `Kinds` | 继承自基类或接口文档。 |
-| 属性 | `Metadata` | 继承自基类或接口文档。 |
-| 属性 | `Namespace` | 继承自基类或接口文档。 |
+| 属性 | `IReadOnlyDictionary<string, string> Metadata { get; }` | 继承自基类或接口文档。 |
+| 属性 | `StorageKinds Kinds { get; }` | 继承自基类或接口文档。 |
+| 属性 | `string Key { get; }` | 继承自基类或接口文档。 |
+| 属性 | `string Namespace { get; }` | 继承自基类或接口文档。 |
 
 ### `DataRepository` {#type-gframework-game-data-datarepository}
+
+`public class DataRepository`
 
 数据仓库类，用于管理游戏数据的存储和读取。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `DataRepository(IStorage storage, DataRepositoryOptions options, Action<object> publishEvent, ILogger observerLogger)` | 数据仓库类，用于管理游戏数据的存储和读取。 |
-| 方法 | `BackupIfNeededAsync<T>(string key, CancellationToken cancellationToken)` | 在覆盖旧值前为当前存储键创建备份；当底层存储支持 `IStorageBackup` 时直接复制原始字节快照以实现无损备份， 否则回退到按当前类型的读写备份。 |
-| 方法 | `DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步删除指定位置的数据 |
-| 方法 | `ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 检查指定位置的数据是否存在 返回：如果数据存在返回true，否则返回false |
-| 方法 | `LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：加载的数据对象 |
-| 方法 | `RegisterDataType<T>()` | Registers an exact runtime data type for heterogeneous batches using a compiled generic writer. 返回：This repository for composition-time chaining. |
-| 方法 | `SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 异步批量保存多个数据项 |
-| 方法 | `SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 |
-| 方法 | `SaveCoreAsync<T>(IDataLocation location, T data, bool emitSavedEvent, CancellationToken cancellationToken)` | 执行单项保存的共享流程，并根据调用入口决定是否发送单项保存事件。 |
+| 方法 | `DataRepository RegisterDataType<T>()` | — |
+| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步删除指定位置的数据 |
+| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 异步批量保存多个数据项 |
+| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 |
+| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 检查指定位置的数据是否存在 返回：如果数据存在返回true，否则返回false |
+| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：加载的数据对象 |
 
 ### `DefaultSettingsLocationProvider` {#type-gframework-game-data-defaultsettingslocationprovider}
+
+`public sealed class DefaultSettingsLocationProvider`
 
 基于约定的默认设置位置提供者，消除各游戏重复手写设置分区键映射样板。
 
@@ -281,20 +263,24 @@ Read-only source content differences supplied to pure document recovery during p
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `DefaultSettingsLocationProvider(IReadOnlyDictionary<Type, string> overrides, StorageKinds kinds, string namespaceName)` | 初始化默认设置位置提供者。 |
-| 方法 | `GetLocation(Type)` | 继承自基类或接口文档。 |
-| 方法 | `Register(Type type, string key)` | 为指定运行时类型显式注册持久化键名，覆盖默认约定。 返回：当前提供者实例，支持链式调用。 |
-| 方法 | `Register<T>(string key)` | 为指定设置类型显式注册持久化键名，覆盖默认约定。 返回：当前提供者实例，支持链式调用。 |
+| 方法 | `DefaultSettingsLocationProvider Register(Type type, string key)` | 为指定运行时类型显式注册持久化键名，覆盖默认约定。 返回：当前提供者实例，支持链式调用。 |
+| 方法 | `DefaultSettingsLocationProvider Register<T>(string key)` | 为指定设置类型显式注册持久化键名，覆盖默认约定。 返回：当前提供者实例，支持链式调用。 |
+| 方法 | `IDataLocation GetLocation(Type type)` | 继承自基类或接口文档。 |
 
 ### `DocumentStorageExtensions` {#type-gframework-game-data-documentstorageextensions}
+
+`public static class DocumentStorageExtensions`
 
 在一个服务容器中复用同一文档存储与按键锁。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `AddDocumentStorage(IServiceCollection services, IStorage storage)` | 为只公开基本存储接口的工厂结果登记同一个存储及其备份能力。释放仍由调用者负责。 返回：原服务集合。 |
-| 方法 | `AddDocumentStorage<TStorage>(IServiceCollection services, TStorage storage)` | 登记唯一的存储实例。实例由调用者持有并在所有文档停止后释放。 返回：原服务集合。 |
+| 方法 | `IServiceCollection AddDocumentStorage(IServiceCollection services, IStorage storage)` | 为只公开基本存储接口的工厂结果登记同一个存储及其备份能力。释放仍由调用者负责。 返回：原服务集合。 |
+| 方法 | `IServiceCollection AddDocumentStorage<TStorage>(IServiceCollection services, TStorage storage)` | 登记唯一的存储实例。实例由调用者持有并在所有文档停止后释放。 返回：原服务集合。 |
 
 ### `GuardedDocumentSlot<T>` {#type-gframework-game-data-guardeddocumentslot-1}
+
+`public sealed class GuardedDocumentSlot<T>`
 
 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。
 
@@ -303,165 +289,160 @@ Read-only source content differences supplied to pure document recovery during p
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger logger, Func<string, CancellationToken, Task> deleteOverride)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
-| 属性 | `Observed` | 获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。 |
-| 属性 | `Status` | 获取最近一次观察到的文档加载状态；尚未调用 `GuardedDocumentSlot<T>.LoadAsync(CancellationToken)` 前返回 `DocumentLoadStatus.ReadFailed`。 |
-| 属性 | `Value` | 获取最近一次有效加载或保存的文档实例；无效或缺失时为 `null`。 |
-| 方法 | `DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认磁盘内容指纹与最近一次观察完全一致后删除文档，并将槽位重置为 `DocumentLoadStatus.Missing`。 返回：删除结果；若当前并非有效已观察文档（或未确认恢复）或磁盘已被外部改动，则返回 `Conflict = true`。 |
-| 方法 | `Dispose()` | 继承自基类或接口文档。 |
-| 方法 | `LoadAsync(CancellationToken cancellationToken)` | 异步读取并刷新当前观察状态与指纹。 返回：完整加载结果。 |
-| 方法 | `SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据最近一次观察到的文档指纹执行受保护保存，成功后同步更新当前观察值与指纹。 返回：保存结果；若尚未成功读取则返回 `DocumentSaveStatus.WriteFailed`，若未确认恢复则返回 `DocumentSaveStatus.Conflict`。 |
+| 属性 | `DocumentLoadResult<T> Observed { get; }` | 获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。 |
+| 属性 | `DocumentLoadStatus Status { get; }` | 获取最近一次观察到的文档加载状态；尚未调用 `GuardedDocumentSlot<T>.LoadAsync(CancellationToken)` 前返回 `DocumentLoadStatus.ReadFailed`。 |
+| 属性 | `T Value { get; }` | 获取最近一次有效加载或保存的文档实例；无效或缺失时为 `null`。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认磁盘内容指纹与最近一次观察完全一致后删除文档，并将槽位重置为 `DocumentLoadStatus.Missing`。 返回：删除结果；若当前并非有效已观察文档（或未确认恢复）或磁盘已被外部改动，则返回 `Conflict = true`。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并刷新当前观察状态与指纹。 返回：完整加载结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据最近一次观察到的文档指纹执行受保护保存，成功后同步更新当前观察值与指纹。 返回：保存结果；若尚未成功读取则返回 `DocumentSaveStatus.WriteFailed`，若未确认恢复则返回 `DocumentSaveStatus.Conflict`。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
+
+`public readonly struct GuardedSaveLoadSnapshot<TProfile, TCheckpoint>`
 
 表示主档案槽与局内断点槽一次联合加载的不可变快照结果。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GuardedSaveLoadSnapshot(DocumentLoadResult<TProfile> Profile, DocumentLoadResult<TCheckpoint> Checkpoint)` | 表示主档案槽与局内断点槽一次联合加载的不可变快照结果。 |
-| 属性 | `Checkpoint` | 局内断点槽的加载结果。 |
-| 属性 | `Profile` | 主档案槽的加载结果。 |
+| 属性 | `DocumentLoadResult<TCheckpoint> Checkpoint { get; init; }` | 局内断点槽的加载结果。 |
+| 属性 | `DocumentLoadResult<TProfile> Profile { get; init; }` | 主档案槽的加载结果。 |
 
 ### `GuardedSaveWorkflow<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveworkflow-2}
+
+`public sealed class GuardedSaveWorkflow<TProfile, TCheckpoint>`
 
 协调主档案（Profile）与局内断点（Checkpoint）两个 `GuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、双阶段结算与断点清理，避免游戏侧重复编排双槽状态机。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GuardedSaveWorkflow(GuardedDocumentSlot<TProfile> profileSlot, GuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | 协调主档案（Profile）与局内断点（Checkpoint）两个 `GuardedDocumentSlot<T>` 的单文件守卫存档工作流， 统一管理加载、恢复确认状态、受保护保存、代际自动存档合并、双阶段结算与断点清理，避免游戏侧重复编排双槽状态机。 |
-| 属性 | `AnyRequiresRecovery` | 获取主档案或断点中是否任一项需要玩家确认恢复。 |
-| 属性 | `Checkpoint` | 获取最近一次有效加载或保存的局内断点实例。 |
-| 属性 | `CheckpointGeneration` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
-| 属性 | `CheckpointRequiresRecovery` | 获取局内断点槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
-| 属性 | `CheckpointSlot` | 获取底层局内断点守卫槽。 |
-| 属性 | `HasPendingCheckpointCleanup` | 获取上一轮双阶段结算是否因主档案已提交但断点清理未完成而仍存在待重试的断点清理。 |
-| 属性 | `HasValidCheckpoint` | 获取当前是否存在有效的局内断点文档。 |
-| 属性 | `PendingAutoSaveTask` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |
-| 属性 | `Profile` | 获取最近一次有效加载或保存的主档案实例。 |
-| 属性 | `ProfileRequiresRecovery` | 获取主档案槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
-| 属性 | `ProfileSlot` | 获取底层主档案守卫槽。 |
-| 方法 | `BeginSessionAsync(CancellationToken cancellationToken)` | 开启新的一局存档会话：递增断点代际、丢弃尚未执行的旧局自动存档队列并等待在途写入结束。 返回：新的断点会话代际编号。 |
-| 方法 | `ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认断点指纹未发生外部变更后安全删除当前局内断点；若断点本身已缺失则视为成功无操作。 返回：删除结果。 |
-| 方法 | `Dispose()` | 继承自基类或接口文档。 |
-| 方法 | `EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult> onCompleted)` | 将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照， 且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。 返回：表示当前自动存档排空批次的任务。 |
-| 方法 | `LoadAllAsync(CancellationToken cancellationToken)` | 顺序读取并刷新主档案槽与局内断点槽的当前状态与指纹。 返回：包含两个槽位完整加载结果的快照。 |
-| 方法 | `RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当待清理结算记录绑定的会话代际、断点写入版本与观察指纹仍与当前状态一致时，安全重试该次结算遗留的断点清理； 若已开启新会话或写入了新断点（即便内容指纹相同），则返回冲突而不删除未结算的新进度。 返回：重试删除结果。 |
-| 方法 | `SaveCheckpointAsync(TCheckpoint checkpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 依据局内断点槽最近一次观察到的指纹执行受保护保存，并与后台自动存档队列串行化，避免并发写入交错破坏槽位状态。 返回：断点保存结果。 |
-| 方法 | `SaveProfileAsync(TProfile profile, bool confirmRecovery, CancellationToken cancellationToken)` | 依据主档案槽最近一次观察到的指纹执行受保护保存。 返回：主档案保存结果。 |
-| 方法 | `SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 执行双阶段安全结算：先递增断点代际并等待在途自动存档结束，第一阶段持久化主档案； 仅在主档案保存成功后，第二阶段再按需清理局内断点。若清理失败则标记 `GuardedSaveWorkflow<T1, T2>.HasPendingCheckpointCleanup` 供调用方安全重试。 返回：包含主档案保存结果与可选断点清理结果的双阶段结算结果。 |
+| 属性 | `bool AnyRequiresRecovery { get; }` | 获取主档案或断点中是否任一项需要玩家确认恢复。 |
+| 属性 | `bool CheckpointRequiresRecovery { get; }` | 获取局内断点槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
+| 属性 | `bool HasPendingCheckpointCleanup { get; }` | 获取上一轮双阶段结算是否因主档案已提交但断点清理未完成而仍存在待重试的断点清理。 |
+| 属性 | `bool HasValidCheckpoint { get; }` | 获取当前是否存在有效的局内断点文档。 |
+| 属性 | `bool ProfileRequiresRecovery { get; }` | 获取主档案槽是否处于损坏或不兼容版本、需要玩家确认恢复的状态。 |
+| 属性 | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | 获取底层局内断点守卫槽。 |
+| 属性 | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层主档案守卫槽。 |
+| 属性 | `long CheckpointGeneration { get; }` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
+| 属性 | `Task PendingAutoSaveTask { get; }` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |
+| 属性 | `TCheckpoint Checkpoint { get; }` | 获取最近一次有效加载或保存的局内断点实例。 |
+| 属性 | `TProfile Profile { get; }` | 获取最近一次有效加载或保存的主档案实例。 |
+| 方法 | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult> onCompleted)` | 将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照， 且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。 返回：表示当前自动存档排空批次的任务。 |
+| 方法 | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认断点指纹未发生外部变更后安全删除当前局内断点；若断点本身已缺失则视为成功无操作。 返回：删除结果。 |
+| 方法 | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当待清理结算记录绑定的会话代际、断点写入版本与观察指纹仍与当前状态一致时，安全重试该次结算遗留的断点清理； 若已开启新会话或写入了新断点（即便内容指纹相同），则返回冲突而不删除未结算的新进度。 返回：重试删除结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveCheckpointAsync(TCheckpoint checkpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 依据局内断点槽最近一次观察到的指纹执行受保护保存，并与后台自动存档队列串行化，避免并发写入交错破坏槽位状态。 返回：断点保存结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveProfileAsync(TProfile profile, bool confirmRecovery, CancellationToken cancellationToken)` | 依据主档案槽最近一次观察到的指纹执行受保护保存。 返回：主档案保存结果。 |
+| 方法 | `Task<GuardedSaveLoadSnapshot<TProfile, TCheckpoint>> LoadAllAsync(CancellationToken cancellationToken)` | 顺序读取并刷新主档案槽与局内断点槽的当前状态与指纹。 返回：包含两个槽位完整加载结果的快照。 |
+| 方法 | `Task<GuardedSettlementResult> SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 执行双阶段安全结算：先递增断点代际并等待在途自动存档结束，第一阶段持久化主档案； 仅在主档案保存成功后，第二阶段再按需清理局内断点。若清理失败则标记 `GuardedSaveWorkflow<T1, T2>.HasPendingCheckpointCleanup` 供调用方安全重试。 返回：包含主档案保存结果与可选断点清理结果的双阶段结算结果。 |
+| 方法 | `Task<long> BeginSessionAsync(CancellationToken cancellationToken)` | 开启新的一局存档会话：递增断点代际、丢弃尚未执行的旧局自动存档队列并等待在途写入结束。 返回：新的断点会话代际编号。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ### `GuardedSettlementResult` {#type-gframework-game-data-guardedsettlementresult}
+
+`public sealed class GuardedSettlementResult`
 
 双阶段结算（先提交主档案，再按需清理局内断点）的结构化结果。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GuardedSettlementResult(DocumentSaveResult ProfileSaveResult, DocumentDeleteResult CheckpointDeleteResult)` | 双阶段结算（先提交主档案，再按需清理局内断点）的结构化结果。 |
-| 属性 | `CheckpointDeleteResult` | 第二阶段局内断点的清理结果；未请求清理或第一阶段失败时为 `null`。 |
-| 属性 | `FullySettled` | 获取全部请求阶段（含可选断点清理）是否均已完成。 |
-| 属性 | `ProfileSaved` | 获取主档案保存是否成功。 |
-| 属性 | `ProfileSaveResult` | 第一阶段主档案的受保护保存结果。 |
+| 属性 | `bool FullySettled { get; }` | 获取全部请求阶段（含可选断点清理）是否均已完成。 |
+| 属性 | `bool ProfileSaved { get; }` | 获取主档案保存是否成功。 |
+| 属性 | `DocumentDeleteResult CheckpointDeleteResult { get; init; }` | 第二阶段局内断点的清理结果；未请求清理或第一阶段失败时为 `null`。 |
+| 属性 | `DocumentSaveResult ProfileSaveResult { get; init; }` | 第一阶段主档案的受保护保存结果。 |
 
 ### `ISaveDocumentCodec` {#type-gframework-game-data-isavedocumentcodec}
 
-Separates document storage encoding and plain DTO conversion from repository orchestration.
+`public interface ISaveDocumentCodec`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Decode(StorageSnapshot snapshot)` | Decodes and validates an envelope without deserializing its game payload. 返回：A privately owned mutable document. |
-| 方法 | `DeserializeData<T>(JsonObject data)` | Constructs the current DTO only after document transformations have succeeded. 返回：A newly constructed DTO. |
-| 方法 | `Encode(SaveDocument document)` | Encodes a complete document for one atomic storage replacement. 返回：Immutable encoded bytes. |
-| 方法 | `SerializeData<T>(T data)` | Converts a game DTO into plain data without CLR type metadata. 返回：A newly owned JSON object. |
+| 方法 | `JsonObject SerializeData<T>(T data)` | — |
+| 方法 | `SaveDocument Decode(StorageSnapshot snapshot)` | — |
+| 方法 | `StorageSnapshot Encode(SaveDocument document)` | — |
+| 方法 | `T DeserializeData<T>(JsonObject data)` | — |
 
 ### `JsonSaveDocumentCodec` {#type-gframework-game-data-jsonsavedocumentcodec}
 
-Encodes the stable save envelope as UTF-8 JSON using `Text.Json`. Duplicate property names, trailing tokens, and depths beyond 64 are rejected; no file-controlled CLR type activation is used. Unknown payload fields survive conversion.
-
-> For trimmed and NativeAOT builds, construct this codec with a source-generated `JsonSerializerContext` (via `JsonSaveDocumentCodec(IJsonTypeInfoResolver)` or `JsonSaveDocumentCodec.Create(IJsonTypeInfoResolver)`) or a `JsonSerializerOptions` configured with `JsonSerializerOptions.TypeInfoResolver` so payload DTO serialization never falls back to reflection.
+`public sealed class JsonSaveDocumentCodec`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `JsonSaveDocumentCodec()` | Creates a codec using default `Text.Json` payload options. |
-| 构造函数 | `JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)` | Creates a NativeAOT- and trim-safe codec backed by an explicit `IJsonTypeInfoResolver` such as a source-generated `JsonSerializerContext`. |
-| 构造函数 | `JsonSaveDocumentCodec(JsonSerializerOptions options)` | Creates a codec using caller-supplied `JsonSerializerOptions` for payload DTO conversion. |
-| 属性 | `PayloadOptions` | Gets the `JsonSerializerOptions` used for payload DTO conversion. |
-| 方法 | `Create(IJsonTypeInfoResolver typeInfoResolver)` | Creates a NativeAOT- and trim-safe codec backed by the specified `IJsonTypeInfoResolver` or `JsonSerializerContext`. 返回：A configured `JsonSaveDocumentCodec` instance. |
-| 方法 | `Create(JsonSerializerOptions options)` | Creates a codec backed by the specified `JsonSerializerOptions`. 返回：A configured `JsonSaveDocumentCodec` instance. |
-| 方法 | `Decode(StorageSnapshot)` | 继承自基类或接口文档。 |
-| 方法 | `DeserializeData<T>(JsonObject)` | 继承自基类或接口文档。 |
-| 方法 | `Encode(SaveDocument)` | 继承自基类或接口文档。 |
-| 方法 | `ParseStrictJsonObject(string)` | Parses a single UTF-8 JSON object while rejecting duplicate property names and trailing data. |
-| 方法 | `SerializeData<T>(TMethod)` | 继承自基类或接口文档。 |
-| 方法 | `ValidateEnvelopeShape(JsonObject)` | Requires explicit metadata instead of interpreting missing fields through CLR property defaults. |
+| 构造函数 | `JsonSaveDocumentCodec()` | — |
+| 构造函数 | `JsonSaveDocumentCodec(IJsonTypeInfoResolver typeInfoResolver)` | — |
+| 构造函数 | `JsonSaveDocumentCodec(JsonSerializerOptions options)` | — |
+| 属性 | `JsonSerializerOptions PayloadOptions { get; }` | — |
+| 方法 | `JsonObject SerializeData<T>(T data)` | 继承自基类或接口文档。 |
+| 方法 | `JsonSaveDocumentCodec Create(IJsonTypeInfoResolver typeInfoResolver)` | — |
+| 方法 | `JsonSaveDocumentCodec Create(JsonSerializerOptions options)` | — |
+| 方法 | `SaveDocument Decode(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `StorageSnapshot Encode(SaveDocument document)` | 继承自基类或接口文档。 |
+| 方法 | `T DeserializeData<T>(JsonObject data)` | 继承自基类或接口文档。 |
 
 ### `ModSavePolicy` {#type-gframework-game-data-modsavepolicy}
 
-Declares one active mod's independent data schema and pure conversion graph.
+`public sealed class ModSavePolicy`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph migrations)` | Creates an active mod policy. |
-| 属性 | `CurrentVersion` | Gets the current schema version. |
-| 属性 | `Migrations` | Gets the owner's immutable conversion graph. |
-| 属性 | `ModId` | Gets the owning mod ID. |
-| 属性 | `VersionPath` | Gets an optional complete version path to resolve equal shortest routes. |
+| 构造函数 | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph migrations)` | — |
+| 属性 | `int CurrentVersion { get; }` | — |
+| 属性 | `IReadOnlyList<int> VersionPath { get; init; }` | — |
+| 属性 | `SaveMigrationGraph Migrations { get; }` | — |
+| 属性 | `string ModId { get; }` | — |
 
 ### `ModSaveScope` {#type-gframework-game-data-modsavescope}
 
-A mod-bound state capability; the game must expose only the matching handle to each mod.
+`public sealed class ModSaveScope`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ModSaveScope(ModSaveSession, string)` | Creates a handle for an already validated active owner. |
-| 方法 | `Read<T>()` | Reads an independent current-schema state DTO. 返回：Stored data or null when absent. |
-| 方法 | `Write<T>(T data)` | Writes a draft without persisting the enclosing save. |
+| 方法 | `T Read<T>()` | — |
+| 方法 | `void Write<T>(T data)` | — |
 
 ### `ModSaveSession` {#type-gframework-game-data-modsavesession}
 
-Game-owned complete mod snapshot for one run. A loaded session retains that run's unavailable owners; a new session starts empty. A scoped handle can only address its assigned mod namespace. Use on the game's owning thread; persistence takes a deep snapshot and never stores runtime mod objects.
+`public sealed class ModSaveSession`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ModSaveSession(Guid, IEnumerable<KeyValuePair<string, SaveDataBlock>>, IReadOnlyDictionary<string, ModSavePolicy>, ISaveDocumentCodec)` | Creates a private draft, retaining inactive blocks but only exposing active owners. |
-| 属性 | `Owner` | Gets the issuing repository, preventing cross-game draft substitution. |
-| 方法 | `ForMod(string modId)` | Returns a capability bound to one active mod; callers cannot choose another namespace on that handle. 返回：A scoped data handle. |
-| 方法 | `Read<T>(string)` | Returns a fresh DTO for the current owner or null when that owner has not saved any state. |
-| 方法 | `Snapshot()` | Captures all blocks, including unavailable mod data, without sharing mutable state. |
-| 方法 | `Write<T>(string, TMethod)` | Replaces only this active owner's payload; unavailable blocks cannot be implicitly deleted. |
+| 方法 | `ModSaveScope ForMod(string modId)` | — |
 
 ### `PreparedSave<TSaveData>` {#type-gframework-game-data-preparedsave-1}
 
-Immutable approval candidate. Public DTO/document/session access returns independent copies; commit uses the private encoded candidate, never a caller-mutated object. Preparing never persists or activates gameplay.
+`public sealed class PreparedSave<TSaveData>`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PreparedSave(SavePreparationState, ISaveDocumentCodec, IReadOnlyDictionary<string, ModSavePolicy>)` | Captures exact candidate bytes and the inspection inputs. |
-| 属性 | `Candidate` | Gets the private prepared bytes, inaccessible to game mutation. |
-| 属性 | `CurrentContent` | Gets the active session bound to this decision. |
-| 属性 | `Data` | Gets a fresh current DTO; editing it does not change the approved candidate. |
-| 属性 | `Document` | Gets an independent document for inspection. |
-| 属性 | `Issues` | Gets structured original content differences. |
-| 属性 | `MigrationPath` | Gets selected game and mod conversion steps in execution order. |
-| 属性 | `ModState` | Gets an independent mod draft, including opaque data from unavailable mods. |
-| 属性 | `Original` | Gets the original lossless file. |
-| 属性 | `Owner` | Gets the issuing repository identity. |
-| 属性 | `RequiresCommit` | Gets whether transformed or updated metadata must be explicitly committed before ordinary loading. |
-| 属性 | `RequiresConfirmation` | Gets whether downgrade, lossy conversion or content repair needs an explicit player decision. |
-| 属性 | `SavedContent` | Gets the original package stamps for displaying source versions without exposing raw source bytes. |
-| 属性 | `Slot` | Gets the inspected slot. |
-| 属性 | `SourceFingerprint` | Gets the exact source file identity. |
+| 属性 | `bool RequiresCommit { get; }` | — |
+| 属性 | `bool RequiresConfirmation { get; }` | — |
+| 属性 | `ContentSnapshot SavedContent { get; }` | — |
+| 属性 | `int Slot { get; }` | — |
+| 属性 | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | — |
+| 属性 | `IReadOnlyList<SaveMigrationStep> MigrationPath { get; }` | — |
+| 属性 | `ModSaveSession ModState { get; }` | — |
+| 属性 | `SaveDocument Document { get; }` | — |
+| 属性 | `string SourceFingerprint { get; }` | — |
+| 属性 | `TSaveData Data { get; }` | — |
 
 ### `SaveCatalogSlotLoadResult<TEntry, TPayload>` {#type-gframework-game-data-savecatalogslotloadresult-2}
+
+`public sealed class SaveCatalogSlotLoadResult<TEntry, TPayload>`
 
 单个多槽位存档读取结果（隔离单个损坏或过期槽位，不阻断其他健康槽位）。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveCatalogSlotLoadResult(SaveCatalogSlotStatus Status, TEntry Entry, TPayload Payload)` | 单个多槽位存档读取结果（隔离单个损坏或过期槽位，不阻断其他健康槽位）。 |
-| 属性 | `Entry` | 匹配的目录条目（目录缺失时为 `null`）。 |
-| 属性 | `Payload` | 加载成功时的槽位载荷（失败或缺失时为 `null`）。 |
-| 属性 | `Status` | 该槽位的加载状态。 |
+| 属性 | `SaveCatalogSlotStatus Status { get; init; }` | 该槽位的加载状态。 |
+| 属性 | `TEntry Entry { get; init; }` | 匹配的目录条目（目录缺失时为 `null`）。 |
+| 属性 | `TPayload Payload { get; init; }` | 加载成功时的槽位载荷（失败或缺失时为 `null`）。 |
 
 ### `SaveCatalogSlotStatus` {#type-gframework-game-data-savecatalogslotstatus}
+
+`public enum SaveCatalogSlotStatus`
 
 多槽位存档目录中单个槽位载荷的健康与加载状态。
 
@@ -474,6 +455,8 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 
 ### `SaveCatalogStore<TEntry, TPayload>` {#type-gframework-game-data-savecatalogstore-2}
 
+`public sealed class SaveCatalogStore<TEntry, TPayload>`
+
 通用多槽位存档目录与独立槽位载荷协调器： 基于 `GuardedDocumentSlot<T>` 管理一份目录索引文档与多份独立槽位载荷文档， 写入时先落盘载荷再更新目录，删除时先持久化目录再清理载荷，避免出现指向缺失载荷的悬空目录项。
 
 > 线程安全契约：约定在宿主串行流程（如主线程存档协调器）调用；底层文档写入由 `VersionedDocumentStore<T>` 按键串行保护。 调用方保留底层 `IStorage` 的所有权，`SaveCatalogStore<T1, T2>.Dispose()` 仅释放内部目录文档槽。
@@ -481,163 +464,130 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, st...` | 使用共享存储、目录文档键以及目录/载荷编解码委托初始化多槽位存档目录存储器。 |
-| 属性 | `CatalogStatus` | 获取目录文档槽最近一次加载状态。 |
-| 属性 | `Entries` | 获取当前内存缓存的目录条目只读视图。 |
-| 方法 | `DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件； 若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。 返回：成功移除并持久化目录返回 `true`。 |
-| 方法 | `Dispose()` | 继承自基类或接口文档。 |
-| 方法 | `FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
-| 方法 | `InspectAllSlotsAsync(CancellationToken cancellationToken)` | 批量巡检目录内所有槽位的载荷健康状态。 返回：以槽位标识为键、健康状态为值的只读字典。 |
-| 方法 | `LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引。 返回：目录文档加载状态。 |
-| 方法 | `LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
-| 方法 | `SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属， 先原子持久化独立载荷文档，再更新并持久化目录索引；若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。 返回：载荷与目录均持久化成功返回 `true`。 |
+| 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
+| 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目只读视图。 |
+| 方法 | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件； 若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。 返回：成功移除并持久化目录返回 `true`。 |
+| 方法 | `Task<bool> SaveSlotAsync(TEntry entry, TPayload payload, bool confirmRecovery, CancellationToken cancellationToken)` | 写入或覆盖指定槽位：首次操作前自动加载已有目录以防覆盖其他槽位，强制槽位标识与载荷存储键一对一归属， 先原子持久化独立载荷文档，再更新并持久化目录索引；若目录落盘失败或被取消/抛异常，则回滚内存目录并尽力恢复原载荷快照。 返回：载荷与目录均持久化成功返回 `true`。 |
+| 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引。 返回：目录文档加载状态。 |
+| 方法 | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | 批量巡检目录内所有槽位的载荷健康状态。 返回：以槽位标识为键、健康状态为值的只读字典。 |
+| 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
+| 方法 | `TEntry FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ### `SaveCommitResult<TSaveData>` {#type-gframework-game-data-savecommitresult-1}
 
-A committed current save and the lossless original backup location.
+`public sealed class SaveCommitResult<TSaveData>`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveCommitResult(TSaveData, string)` | Creates a completed commit result. |
-| 属性 | `BackupKey` | Gets the slot-relative backup key. |
-| 属性 | `Data` | Gets a fresh game DTO decoded from the approved candidate. |
+| 属性 | `string BackupKey { get; }` | — |
+| 属性 | `TSaveData Data { get; }` | — |
 
 ### `SaveConfiguration` {#type-gframework-game-data-saveconfiguration}
+
+`public sealed class SaveConfiguration`
 
 存档系统配置
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `SaveFileName` | 存档文件名 (如 "save.json") |
-| 属性 | `SaveRoot` | 存档根目录 (如 "user://saves") |
-| 属性 | `SaveSlotPrefix` | 存档槽位前缀 (如 "slot_") |
+| 构造函数 | `SaveConfiguration()` | — |
+| 属性 | `string SaveFileName { get; init; }` | 存档文件名 (如 "save.json") |
+| 属性 | `string SaveRoot { get; init; }` | 存档根目录 (如 "user://saves") |
+| 属性 | `string SaveSlotPrefix { get; init; }` | 存档槽位前缀 (如 "slot_") |
 
 ### `SaveDataBlock` {#type-gframework-game-data-savedatablock}
 
-A versioned plain-data payload. Conversion works on this block before a current CLR DTO exists.
+`public sealed class SaveDataBlock`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Data` | Gets or sets the complete JSON object, including fields unknown to the current DTO. |
-| 属性 | `Version` | Gets or sets the game- or mod-owned schema version. |
-| 方法 | `Clone()` | Creates an independent block for pure preparation or caller-owned inspection. 返回：A deep copy. |
+| 构造函数 | `SaveDataBlock()` | — |
+| 属性 | `int Version { get; set; }` | — |
+| 属性 | `JsonObject Data { get; set; }` | — |
+| 方法 | `SaveDataBlock Clone()` | — |
 
 ### `SaveDocument` {#type-gframework-game-data-savedocument}
 
-Stable outer save envelope. Metadata can be inspected without constructing game DTOs or loading missing mods. Payload versions belong to their game/mod owners; FormatVersion belongs to this envelope codec.
+`public sealed class SaveDocument`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Content` | Gets or sets the effective content set, independently of game data. |
-| 属性 | `FormatVersion` | Gets or sets the envelope format; this implementation understands format 1 only. |
-| 属性 | `Game` | Gets or sets the versioned game payload. |
-| 属性 | `GameId` | Gets or sets the owning game's stable identity. |
-| 属性 | `Mods` | Gets or sets namespaced mod payloads. Unavailable mods remain represented as plain data. |
-| 方法 | `Clone()` | Creates a completely independent document for transformation. 返回：A deep copy without sharing mutable payloads. |
+| 构造函数 | `SaveDocument()` | — |
+| 属性 | `ContentSnapshot Content { get; set; }` | — |
+| 属性 | `IDictionary<string, SaveDataBlock> Mods { get; set; }` | — |
+| 属性 | `int FormatVersion { get; set; }` | — |
+| 属性 | `SaveDataBlock Game { get; set; }` | — |
+| 属性 | `string GameId { get; set; }` | — |
+| 方法 | `SaveDocument Clone()` | — |
 
 ### `SaveMigrationGraph` {#type-gframework-game-data-savemigrationgraph}
 
-Immutable directed schema graph shared by game and mod payloads. Only monotonic routes toward the target are legal. A unique shortest route is selected; equal shortest routes require an explicit version path.
+`public sealed class SaveMigrationGraph`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveMigrationGraph(IEnumerable<SaveMigrationStep> steps)` | Captures all declared edges; later caller collection changes cannot alter this policy. |
-| 方法 | `ConvertAsync(SaveDataBlock, IReadOnlyList<SaveMigrationStep>, CancellationToken)` | Executes only the planned edges on private block copies and verifies every declared output version. |
-| 方法 | `FindShortestPath(int, int)` | Visits each schema node once and counts shortest routes up to two. This avoids enumerating exponentially many paths in a branching schema DAG, including the important missing-target case. |
-| 方法 | `MovesToward(int, int, int)` | Restricts conversion to progress toward the target without overshooting or reversing direction. |
-| 方法 | `Plan(int fromVersion, int toVersion, IReadOnlyList<int> versionPath)` | Plans a deterministic monotonic conversion without running any callbacks. 返回：Immutable selected conversion edges. |
-| 方法 | `ResolveExplicitPath(int, int, IReadOnlyList<int>)` | Validates every explicit edge instead of treating a caller-selected route as trusted configuration. |
+| 构造函数 | `SaveMigrationGraph(IEnumerable<SaveMigrationStep> steps)` | — |
+| 方法 | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int> versionPath)` | — |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
 
-One explicitly implemented schema edge. The callback is a pure document transformation: it must not persist data, mutate a live game, or depend on unavailable mod code. Opposite edges are registered separately.
+`public sealed class SaveMigrationStep`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<SaveDataBlock, CancellationToken, Task<SaveDataBlock>> convertAsync, bool isLossy)` | Creates a forward or backward conversion edge. |
-| 属性 | `ConvertAsync` | Gets the owner-provided pure asynchronous conversion. |
-| 属性 | `Description` | Gets the explanation displayed in preparation results. |
-| 属性 | `FromVersion` | Gets the source schema version. |
-| 属性 | `IsLossy` | Gets whether this conversion can discard information. |
-| 属性 | `ToVersion` | Gets the destination schema version. |
+| 构造函数 | `SaveMigrationStep(int fromVersion, int toVersion, string description, Func<SaveDataBlock, CancellationToken, Task<SaveDataBlock>> convertAsync, bool isLossy)` | — |
+| 属性 | `bool IsLossy { get; }` | — |
+| 属性 | `int FromVersion { get; }` | — |
+| 属性 | `int ToVersion { get; }` | — |
+| 属性 | `string Description { get; }` | — |
 
 ### `SavePreparationRequiredException<TSaveData>` {#type-gframework-game-data-savepreparationrequiredexception-1}
 
-Stops ordinary load when explicit preparation/commit is required; the file remains unchanged.
-
-> Creates a load decision carrying the immutable prepared candidate.
+`public sealed class SavePreparationRequiredException<TSaveData>`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SavePreparationRequiredException(PreparedSave<TSaveData> prepared)` | Stops ordinary load when explicit preparation/commit is required; the file remains unchanged. |
-| 属性 | `Prepared` | Gets the prepared load decision. |
-
-### `SavePreparationState` {#type-gframework-game-data-savepreparationstate}
-
-Groups immutable preparation evidence without a positional constructor spanning unrelated concerns.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `Candidate` | Gets validated candidate bytes. |
-| 属性 | `CurrentContent` | Gets the selected content session. |
-| 属性 | `Issues` | Gets original content diagnostics. |
-| 属性 | `MigrationPath` | Gets selected transformation edges. |
-| 属性 | `Original` | Gets original bytes. |
-| 属性 | `Owner` | Gets the issuing repository. |
-| 属性 | `RequiresCommit` | Gets whether a transformed file must be explicitly committed. |
-| 属性 | `RequiresConfirmation` | Gets whether the full candidate needs a player decision. |
-| 属性 | `Slot` | Gets the inspected slot. |
+| 构造函数 | `SavePreparationRequiredException(PreparedSave<TSaveData> prepared)` | — |
+| 属性 | `PreparedSave<TSaveData> Prepared { get; }` | — |
 
 ### `SaveRepository<TSaveData>` {#type-gframework-game-data-saverepository-1}
 
-Envelope-level content checks, independent of current game DTO construction.
+`public sealed class SaveRepository<TSaveData>`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveRepository(IStorage storage, SaveConfiguration configuration, SaveRepositoryOptions<TSaveData> options)` | Creates an explicitly configured document repository; storage must support lossless atomic snapshots. |
-| 方法 | `BuildContentReport(int, string, SaveDocument, ContentCatalog)` | Collects original package differences and current-schema references without activation or writes. |
-| 方法 | `CollectPackageIssues(ContentSnapshot, ContentCatalog, List<ContentSaveIssue>)` | Compares exact package stamps with explicit host/declaration compatibility and preserves order diagnostics. |
-| 方法 | `CommitPreparedAsync(int slot, PreparedSave<TSaveData> prepared, CancellationToken cancellationToken)` | Commits exactly the candidate shown to and accepted by the caller. The caller must obtain explicit confirmation when RequiresConfirmation is true. No callbacks are rerun and no mutable public DTO is trusted. 返回：The committed DTO and original backup location. |
-| 方法 | `CreateBackupKey(string)` | Creates collision-resistant keys within the selected slot. |
-| 方法 | `CreateModState()` | Creates a new run's empty mod snapshot, independent of any existing slot or prior run. 返回：A game-owned draft for a new session. |
-| 方法 | `DeleteAsync(int, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `EnumerateReferences(SaveDocument)` | Rejects a broken host enumerator instead of silently omitting reference validation. |
-| 方法 | `ExistsAsync(int, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `GetCurrentCatalog()` | Gets the immutable startup catalog; changing the session invalidates preparation. |
-| 方法 | `GetSlotGate(int)` | Gets the repository-lifetime operation gate for one slot. |
-| 方法 | `GetSlotStorage(int)` | Creates a slot scope after rejecting negative or malformed layouts at the storage boundary. |
-| 方法 | `IsPackCompatible(ContentPackStamp, ContentPackStamp, ContentCatalog)` | Accepts exact identity or an explicit compatibility contract; same-version edits never use version ranges. |
-| 方法 | `ListSlotsAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `LoadAsync(int, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `PackStampsEqual(ContentPackStamp, ContentPackStamp)` | Uses ordinal identity for stable comparison across cultures. |
-| 方法 | `PrepareCoreAsync(int, IReadOnlyList<int>, CancellationToken)` | Joins slot admission, pure block conversion and final candidate validation. |
-| 方法 | `PrepareLoadAsync(int slot, CancellationToken cancellationToken)` | Prepares a complete private document without writes or live-world mutation. Conversion and recovery hooks must be pure. Only the successfully transformed document is deserialized as the current game DTO. 返回：An immutable candidate; display its losses before explicitly committing it. |
-| 方法 | `PrepareLoadAsync(int slot, IReadOnlyList<int> versionPath, CancellationToken cancellationToken)` | Prepares using an explicitly selected complete game-version route. 返回：An immutable candidate. |
-| 方法 | `PrepareLockedAsync(int, IReadOnlyList<int>, CancellationToken)` | Prepares a snapshot while the caller owns slot admission, including any existence check. |
-| 方法 | `ReadDocument(StorageSnapshot)` | Decodes outer metadata before any DTO or conversion callback can execute. |
-| 方法 | `RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | Restores exact bytes while first preserving the currently occupied slot in a separate backup. 返回：The displaced file's backup key, or null for an originally empty slot. |
-| 方法 | `SaveAsync(int, TSaveData, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `SaveCoreAsync(int, TSaveData, Dictionary<string, SaveDataBlock>, CancellationToken)` | Writes one run snapshot, or preserves slot mod blocks only for the game-only convenience API. |
-| 方法 | `SaveDocumentAsync(int slot, TSaveData data, ModSaveSession modState, CancellationToken cancellationToken)` | Atomically writes game state and an explicitly captured mod draft together. 返回：Completion after the whole document is committed. |
-| 方法 | `SnapshotsEqual(ContentSnapshot, ContentSnapshot)` | Compares full immutable startup package order and identity. |
-| 方法 | `ValidateApproval(int, PreparedSave<TSaveData>, StorageSnapshot)` | Rejects cross-slot, cross-repository, source-file and target-session substitution. |
-| 方法 | `ValidateBackupKey(string)` | Limits restoration to this slot's namespace. |
-| 方法 | `ValidateDocumentForCurrentGame(SaveDocument)` | Validates plain references first and current business data only after every document transformation. |
+| 构造函数 | `SaveRepository(IStorage storage, SaveConfiguration configuration, SaveRepositoryOptions<TSaveData> options)` | — |
+| 方法 | `ModSaveSession CreateModState()` | — |
+| 方法 | `Task DeleteAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task SaveAsync(int slot, TSaveData data, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task SaveDocumentAsync(int slot, TSaveData data, ModSaveSession modState, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<bool> ExistsAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<int>> ListSlotsAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, IReadOnlyList<int> versionPath, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<SaveCommitResult<TSaveData>> CommitPreparedAsync(int slot, PreparedSave<TSaveData> prepared, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<string> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `SaveRepositoryOptions<TSaveData>` {#type-gframework-game-data-saverepositoryoptions-1}
 
-Explicit immutable-at-composition save policy. No version is inferred by constructing a DTO.
+`public sealed class SaveRepositoryOptions<TSaveData>`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Codec` | Gets the outer document codec and plain DTO converter. |
-| 属性 | `Content` | Gets optional immutable startup content policy. |
-| 属性 | `CurrentVersion` | Gets the schema accepted by the current game. |
-| 属性 | `GameId` | Gets the owning game's stable identity. |
-| 属性 | `Migrations` | Gets separately declared upward and downward game transformations. |
-| 属性 | `ModPolicies` | Gets active mod schema policies; missing owners' blocks are preserved without executing their code. |
-| 属性 | `Validate` | Gets current-DTO business validation performed before any write or game activation. |
+| 构造函数 | `SaveRepositoryOptions()` | — |
+| 属性 | `Action<TSaveData> Validate { get; init; }` | — |
+| 属性 | `ContentSaveOptions Content { get; init; }` | — |
+| 属性 | `int CurrentVersion { get; init; }` | — |
+| 属性 | `IReadOnlyList<ModSavePolicy> ModPolicies { get; init; }` | — |
+| 属性 | `ISaveDocumentCodec Codec { get; init; }` | — |
+| 属性 | `SaveMigrationGraph Migrations { get; init; }` | — |
+| 属性 | `string GameId { get; init; }` | — |
 
 ### `UnifiedSettingsDataRepository` {#type-gframework-game-data-unifiedsettingsdatarepository}
+
+`public class UnifiedSettingsDataRepository`
 
 使用单一文件存储所有设置数据的仓库实现。
 
@@ -646,35 +596,23 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions options, string fileName, Action<object> publishEvent, ILogger observerLogger)` | 使用单一文件存储所有设置数据的仓库实现。 |
-| 属性 | `IsReadOnlyLatched` | 获取当前仓库是否因损坏加载而处于只读保护锁存状态。 |
-| 属性 | `LastLoadFailure` | 获取触发只读保护锁存时的最近一次加载异常；未触发或已通过 `UnifiedSettingsDataRepository.ClearReadOnlyLatch(bool)` 清除时为 `null`。 |
-| 方法 | `ClearReadOnlyLatch(bool reloadFromStorage)` | 在仓库内部互斥锁保护下显式解除只读保护锁存，允许后续保存与删除重新落盘。 |
-| 方法 | `CloneFile(UnifiedSettingsFile source)` | 复制当前统一文件快照，确保未提交修改不会污染内存中的已提交状态。 返回：包含独立 section 映射副本的新快照。 |
-| 方法 | `DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 删除指定位置的数据 返回：异步操作任务 |
-| 方法 | `Dispose()` | 释放仓库持有的异步互斥信号量。 |
-| 方法 | `Dispose(bool disposing)` | 释放受托管资源。 |
-| 方法 | `EnsureLoadedAsync(CancellationToken cancellationToken)` | 确保数据已从存储中加载到缓存，并返回当前已提交快照的本地引用。 返回：当前统一设置文件快照。 |
-| 方法 | `EnsureLoadedLockedAsync(CancellationToken cancellationToken)` | 在调用方已持有 `UnifiedSettingsDataRepository._lock` 的前提下确保统一文件已加载。 返回：当前统一设置文件快照。 |
-| 方法 | `ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 检查指定位置的数据是否存在 返回：如果数据存在则返回true，否则返回false |
-| 方法 | `GetUnifiedKey()` | 获取统一文件的存储键名。 返回：完整的存储键名。 |
-| 方法 | `LoadAllAsync(CancellationToken cancellationToken)` | 加载所有存储的数据项 返回：包含所有数据项的字典，键为数据位置键，值为数据对象 |
-| 方法 | `LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：加载的数据对象 |
-| 方法 | `MutateAndPersistAsync(Action<UnifiedSettingsFile> cancellationToken, CancellationToken mutation)` | 将缓存中的所有数据保存到统一文件 |
-| 方法 | `RegisterDataType(IDataLocation location, Type type)` | 注册数据类型到类型注册表中 |
-| 方法 | `SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 批量保存多个数据项到存储 返回：异步操作任务 |
-| 方法 | `SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 返回：异步操作任务 |
-| 方法 | `WriteUnifiedFileCoreAsync(UnifiedSettingsFile currentFile, UnifiedSettingsFile nextFile)` | 将当前缓存快照写回底层存储，并在需要时创建整个文件的备份。 |
-
-### `UnifiedSettingsFile` {#type-gframework-game-data-unifiedsettingsfile}
-
-统一设置文件类，用于管理应用程序的配置设置 实现了版本控制接口，支持配置文件的版本管理
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `Sections` | 配置节映射，存储不同类型的配置数据。 |
-| 属性 | `Version` | 配置文件版本号，用于版本控制和兼容性检查 |
+| 属性 | `bool IsReadOnlyLatched { get; }` | 获取当前仓库是否因损坏加载而处于只读保护锁存状态。 |
+| 属性 | `Exception LastLoadFailure { get; }` | 获取触发只读保护锁存时的最近一次加载异常；未触发或已通过 `UnifiedSettingsDataRepository.ClearReadOnlyLatch(bool)` 清除时为 `null`。 |
+| 方法 | `string GetUnifiedKey()` | 获取统一文件的存储键名。 返回：完整的存储键名。 |
+| 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 删除指定位置的数据 返回：异步操作任务 |
+| 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 批量保存多个数据项到存储 返回：异步操作任务 |
+| 方法 | `Task SaveAsync<T>(IDataLocation location, T data, CancellationToken cancellationToken)` | 异步保存数据到指定位置 返回：异步操作任务 |
+| 方法 | `Task<bool> ExistsAsync(IDataLocation location, CancellationToken cancellationToken)` | 检查指定位置的数据是否存在 返回：如果数据存在则返回true，否则返回false |
+| 方法 | `Task<IDictionary<string, IData>> LoadAllAsync(CancellationToken cancellationToken)` | 加载所有存储的数据项 返回：包含所有数据项的字典，键为数据位置键，值为数据对象 |
+| 方法 | `Task<T> LoadAsync<T>(IDataLocation location, CancellationToken cancellationToken)` | 异步加载指定位置的数据 返回：加载的数据对象 |
+| 方法 | `void ClearReadOnlyLatch(bool reloadFromStorage)` | 在仓库内部互斥锁保护下显式解除只读保护锁存，允许后续保存与删除重新落盘。 |
+| 方法 | `void Dispose()` | 释放仓库持有的异步互斥信号量。 |
+| 方法 | `void Dispose(bool disposing)` | 释放受托管资源。 |
+| 方法 | `void RegisterDataType(IDataLocation location, Type type)` | 注册数据类型到类型注册表中 |
 
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
+
+`public sealed class VersionedDocumentStore<T>`
 
 面向单文件版本化文档（如战役进度、指挥官档案、局内断点存档）的轻量原子存储协调器。
 
@@ -683,54 +621,50 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger logger, Func<string, CancellationToken, Task> deleteOverride)` | 初始化单文件版本化文档存储。 |
-| 属性 | `OffloadSerialization` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
-| 方法 | `DeleteAsync(CancellationToken cancellationToken)` | 异步删除目标文档。 返回：表示删除是否成功及底层 I/O 错误的结果。 |
-| 方法 | `DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | 在确认当前存储中的文档指纹与 `original` 完全一致后，再执行删除操作， 避免误删外部进程或并发写入替换后的较新文档。 返回：指纹一致且删除成功时返回 `Succeeded = true`；指纹已变化或文件已被外部移除时返回 `Succeeded = false, Conflict = true`；发生 I/O 异常时返回对应 `Error`。 |
-| 方法 | `Dispose()` | 继承自基类或接口文档。 |
-| 方法 | `LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。 返回：包含加载状态、业务值（有效时）、SHA-256 指纹与错误详情的结果。 |
-| 方法 | `SaveAsync(T value, string expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
-| 方法 | `SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。 返回：保存状态以及可用的新指纹或异常。 |
-
-### `VersionedDocumentStoreLocks` {#type-gframework-game-data-versioneddocumentstorelocks}
-
-为共享同一 `IStorage` 实例与文档键的 `VersionedDocumentStore<T>` 提供进程内按键串行化闸门。
-
-> 使用 `ConditionalWeakTable<T1, T2>` 将按键信号量表绑定到存储实例生命周期， 既能防止同一进程内多个文档存储实例针对同一键并发通过相同指纹检查并互相覆盖，也不会在存储释放后滞留内存。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `GetGate(IStorage storage, string key)` | 获取指定存储实例与规范化文档键对应的进程内串行化信号量。 返回：共享的 `SemaphoreSlim` 实例。 |
+| 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | 异步删除目标文档。 返回：表示删除是否成功及底层 I/O 错误的结果。 |
+| 方法 | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | 在确认当前存储中的文档指纹与 `original` 完全一致后，再执行删除操作， 避免误删外部进程或并发写入替换后的较新文档。 返回：指纹一致且删除成功时返回 `Succeeded = true`；指纹已变化或文件已被外部移除时返回 `Succeeded = false, Conflict = true`；发生 I/O 异常时返回对应 `Error`。 |
+| 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。 返回：包含加载状态、业务值（有效时）、SHA-256 指纹与错误详情的结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveAsync(T value, string expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。 返回：保存状态以及可用的新指纹或异常。 |
+| 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Extensions` {#ns-gframework-game-extensions}
 
 ### `DataLocationExtensions` {#type-gframework-game-extensions-datalocationextensions}
 
+`public static class DataLocationExtensions`
+
 提供数据位置相关的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `ToStorageKey(IDataLocation location)` | 将数据位置转换为存储键 返回：格式化的存储键字符串，如果命名空间为空则返回键值，否则返回"命名空间/键值"格式 |
+| 方法 | `string ToStorageKey(IDataLocation location)` | 将数据位置转换为存储键 返回：格式化的存储键字符串，如果命名空间为空则返回键值，否则返回"命名空间/键值"格式 |
 
 ## `GFramework.Game.Input` {#ns-gframework-game-input}
 
 ### `InputBindingDraft` {#type-gframework-game-input-inputbindingdraft}
+
+`public sealed class InputBindingDraft`
 
 输入重绑事务草稿：在隔离的沙箱存储上支持多步键位编辑、冲突互换与恢复默认， 仅在显式调用 `InputBindingDraft.Commit()` 时一次性提交至宿主存储；取消时调用 `InputBindingDraft.Rollback()` 即可无副作用丢弃。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `InputBindingDraft(InputBindingSnapshot defaultSnapshot, InputBindingSnapshot baselineSnapshot, InputRebindOptions options, Action<InputBindingSnapshot> commitAction)` | 使用默认基线、当前快照与可选提交回调创建输入绑定草稿。 |
-| 属性 | `HasPendingChanges` | 获取一个值，指示草稿相对基线快照是否存在未提交修改。 |
-| 方法 | `Commit()` | 将草稿当前状态提交到关联的父存储，并推进基线快照使 `InputBindingDraft.HasPendingChanges` 归零。 返回：若存在变更并已提交返回 `true`；无待提交变更时返回 `false`。 |
-| 方法 | `ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表。 返回：仅包含与默认基线不同的动作主绑定。 |
-| 方法 | `ExportSnapshot()` | 导出草稿当前的完整绑定快照。 返回：当前草稿快照。 |
-| 方法 | `GetBindings(string actionName)` | 获取草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
-| 方法 | `ResetAction(string actionName)` | 将草稿中指定动作恢复为默认绑定。 |
-| 方法 | `ResetAll()` | 将草稿中所有动作恢复为默认绑定。 |
-| 方法 | `Rollback()` | 丢弃所有未提交编辑并将草稿还原至基线快照。 |
-| 方法 | `TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内尝试为指定动作设置主绑定（遵循作用域、保留键与冲突互换策略）。 返回：重绑结果。 |
+| 属性 | `bool HasPendingChanges { get; }` | 获取一个值，指示草稿相对基线快照是否存在未提交修改。 |
+| 方法 | `bool Commit()` | 将草稿当前状态提交到关联的父存储，并推进基线快照使 `InputBindingDraft.HasPendingChanges` 归零。 返回：若存在变更并已提交返回 `true`；无待提交变更时返回 `false`。 |
+| 方法 | `InputActionBinding GetBindings(string actionName)` | 获取草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
+| 方法 | `InputBindingSnapshot ExportSnapshot()` | 导出草稿当前的完整绑定快照。 返回：当前草稿快照。 |
+| 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 在草稿内尝试为指定动作设置主绑定（遵循作用域、保留键与冲突互换策略）。 返回：重绑结果。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 导出草稿相对默认基线的差量覆盖表。 返回：仅包含与默认基线不同的动作主绑定。 |
+| 方法 | `void ResetAction(string actionName)` | 将草稿中指定动作恢复为默认绑定。 |
+| 方法 | `void ResetAll()` | 将草稿中所有动作恢复为默认绑定。 |
+| 方法 | `void Rollback()` | 丢弃所有未提交编辑并将草稿还原至基线快照。 |
 
 ### `InputBindingStore` {#type-gframework-game-input-inputbindingstore}
+
+`public sealed class InputBindingStore`
 
 提供基于内存快照的默认输入绑定存储实现。
 
@@ -740,35 +674,35 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | --- | --- | --- |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | 使用默认快照初始化输入绑定存储。 |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions options)` | 使用默认快照与可选的重绑作用域/保留键选项初始化输入绑定存储。 |
-| 方法 | `ApplyDraft(InputBindingDraft draft)` | 将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 `InputBindingStore.BindingsChanged`）。 |
-| 方法 | `ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor>)` | 继承自基类或接口文档。 |
-| 方法 | `AreBindingListsEqual(IReadOnlyList<InputBindingDescriptor> left, IReadOnlyList<InputBindingDescriptor> right)` | 比较两个绑定列表是否在顺序与字段上完全一致。 返回：完全一致时返回 `true`。 |
-| 方法 | `AreSnapshotsEqual(InputBindingSnapshot left, InputBindingSnapshot right)` | 比较两份输入绑定快照是否在动作集合与每个动作的绑定序列上完全一致。 返回：完全一致时返回 `true`，否则返回 `false`。 |
-| 方法 | `CreateDraft()` | 基于当前绑定快照与默认基线创建一份隔离的事务草稿，供设置界面在确认保存前自由编辑或一键回滚。 返回：可独立修改并在确认后提交回本存储的绑定草稿。 |
-| 方法 | `ExportDefaultSnapshot()` | 导出当前存储记录的默认基线快照。 返回：默认绑定快照。 |
-| 方法 | `ExportOverrides()` | 继承自基类或接口文档。 |
-| 方法 | `ExportSnapshot()` | 继承自基类或接口文档。 |
-| 方法 | `GetBindings(string)` | 继承自基类或接口文档。 |
-| 方法 | `ImportSnapshot(InputBindingSnapshot)` | 继承自基类或接口文档。 |
-| 方法 | `MergeSnapshot(InputBindingSnapshot)` | 继承自基类或接口文档。 |
-| 方法 | `ResetAction(string)` | 继承自基类或接口文档。 |
-| 方法 | `ResetAll()` | 继承自基类或接口文档。 |
-| 方法 | `SetPrimaryBinding(string, InputBindingDescriptor, bool)` | 继承自基类或接口文档。 |
-| 方法 | `SyncFromExternalSnapshot(InputBindingSnapshot snapshot)` | 使用宿主外部快照同步内部镜像，不触发 `InputBindingStore.BindingsChanged` 事件。 |
-| 方法 | `TrySetPrimaryBinding(string, InputBindingDescriptor, bool)` | 继承自基类或接口文档。 |
-| 事件 | `BindingsChanged` | 继承自基类或接口文档。 |
+| 方法 | `InputActionBinding GetBindings(string actionName)` | 继承自基类或接口文档。 |
+| 方法 | `InputBindingDraft CreateDraft()` | 基于当前绑定快照与默认基线创建一份隔离的事务草稿，供设置界面在确认保存前自由编辑或一键回滚。 返回：可独立修改并在确认后提交回本存储的绑定草稿。 |
+| 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
+| 方法 | `InputRebindResult TrySetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
+| 方法 | `IReadOnlyDictionary<string, InputBindingDescriptor> ExportOverrides()` | 继承自基类或接口文档。 |
+| 方法 | `void ApplyDraft(InputBindingDraft draft)` | 将指定草稿的当前绑定快照原子应用到本存储（仅在存在差异时触发一次 `InputBindingStore.BindingsChanged`）。 |
+| 方法 | `void ApplyOverrides(IReadOnlyDictionary<string, InputBindingDescriptor> overrides)` | 继承自基类或接口文档。 |
+| 方法 | `void ImportSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `void MergeSnapshot(InputBindingSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `void ResetAction(string actionName)` | 继承自基类或接口文档。 |
+| 方法 | `void ResetAll()` | 继承自基类或接口文档。 |
+| 方法 | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler BindingsChanged` | 继承自基类或接口文档。 |
 
 ### `InputDeviceTracker` {#type-gframework-game-input-inputdevicetracker}
+
+`public sealed class InputDeviceTracker`
 
 提供可由宿主侧更新的默认输入设备跟踪器。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `InputDeviceTracker()` | 初始化输入设备跟踪器。 |
-| 属性 | `CurrentDevice` | 继承自基类或接口文档。 |
-| 方法 | `Update(InputDeviceContext context)` | 使用新的宿主设备上下文覆盖当前状态。 |
+| 属性 | `InputDeviceContext CurrentDevice { get; }` | 继承自基类或接口文档。 |
+| 方法 | `void Update(InputDeviceContext context)` | 使用新的宿主设备上下文覆盖当前状态。 |
 
 ### `UiInputActionMap` {#type-gframework-game-input-uiinputactionmap}
+
+`public sealed class UiInputActionMap`
 
 提供动作名称到 UI 语义动作的默认映射实现。
 
@@ -776,318 +710,147 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `TryMap(string, ref UiInputAction)` | 继承自基类或接口文档。 |
+| 构造函数 | `UiInputActionMap()` | — |
+| 方法 | `bool TryMap(string actionName, out UiInputAction action)` | 继承自基类或接口文档。 |
 
 ### `UiInputDispatcher` {#type-gframework-game-input-uiinputdispatcher}
 
-Bridges logical input mappings to the standalone UI service's ordered asynchronous dispatch.
-
-> Creates an explicit input bridge; neither dependency requires an Architecture.
+`public sealed class UiInputDispatcher`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiInputDispatcher(IUiInputActionMap actionMap, IUiService service)` | Bridges logical input mappings to the standalone UI service's ordered asynchronous dispatch. |
-| 方法 | `DispatchAsync(string, CancellationToken)` | 继承自基类或接口文档。 |
-
-## `GFramework.Game.Internal` {#ns-gframework-game-internal}
-
-### `VersionedMigrationRunner` {#type-gframework-game-internal-versionedmigrationrunner}
-
-提供版本化数据迁移链的共享执行逻辑。
-
-> 该运行器只负责“按版本号推进”的公共约束，包括： 前向注册校验、缺失链路失败、声明目标版本与实际结果版本一致性，以及避免版本回退或死循环。 它不关心具体存储、日志、回写或异常吞吐策略；这些由调用方负责。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `ApplyMigrationStep<TData, TMigration>(TMigration migration, TData current, int currentVersion, int targetVersion, ref MigrationExecutionContext<TData, TMigration> context)` | 执行单步迁移并验证声明目标版本、结果版本与运行时上限之间的一致性。 返回：迁移后的数据与新版本号。 |
-| 方法 | `EnsureRuntimeVersionIsSupported(int currentVersion, int targetVersion, string subjectName)` | 拒绝比当前运行时更高的数据版本，避免迁移器在未知版本上继续执行。 |
-| 方法 | `GetRequiredMigration<TData, TMigration>(Func<int, TMigration> resolveMigration, int currentVersion, ref MigrationExecutionContext<TData, TMigration> context)` | 解析当前版本必须存在的下一步迁移器，避免在调用循环中重复拼接相同错误。 返回：已解析的迁移器。 |
-| 方法 | `MigrateToTargetVersion<TData, TMigration>(TData data, int targetVersion, Func<TData, int> getVersion, Func<int, TMigration> resolveMigration, Func<TMigration, int> getToVersion, Func<TMigration, TData, TData> applyMig...` | 按目标运行时版本执行连续迁移。 返回：迁移到目标版本后的数据；如果已经是最新版本，则返回原对象。 |
-| 方法 | `ValidateForwardOnlyRegistration(string subjectName, string migrationKind, int fromVersion, int toVersion, string paramName)` | 校验迁移注册是否表示一次有效的前向升级。 |
-| 方法 | `ValidateMigrationResult<TData, TMigration>(int currentVersion, int targetVersion, int migratedVersion, int declaredTargetVersion, ref MigrationExecutionContext<TData, TMigration> context)` | 校验单步迁移结果与声明目标版本一致，并确保版本严格单调递增且不越过运行时版本。 |
-
-### `VersionedMigrationRunner.MigrationExecutionContext<TData, TMigration>` {#type-gframework-game-internal-versionedmigrationrunner-migrationexecutioncontext-2}
-
-复用一次迁移链执行期间不会变化的上下文，避免多个 helper 重复传递同一组委托和消息元数据。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `MigrationExecutionContext(Func<TData, int>, Func<TMigration, int>, Func<TMigration, TData, TData>, string, string)` | 复用一次迁移链执行期间不会变化的上下文，避免多个 helper 重复传递同一组委托和消息元数据。 |
+| 构造函数 | `UiInputDispatcher(IUiInputActionMap actionMap, IUiService service)` | — |
+| 方法 | `Task<bool> DispatchAsync(string actionName, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Modding` {#ns-gframework-game-modding}
 
 ### `CodeModAdmission` {#type-gframework-game-modding-codemodadmission}
 
-Opaque proof that a particular content plan's code packages were approved and loaded by a live host.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `CodeModAdmission(ContentLoadPlan, GameModHost)` | Creates admission only after all packages passed approval. |
-| 方法 | `Validate(ContentLoadPlan)` | Rejects foreign plans and failed/stopped hosts; admission cannot silently bypass mod initialization. |
-
-### `EmptyModServices` {#type-gframework-game-modding-emptymodservices}
-
-Default provider for hosts that expose no game-specific extension services.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `Instance` | Gets the stateless provider. |
-| 方法 | `GetService(Type)` | 继承自基类或接口文档。 |
-
-### `GameModContext` {#type-gframework-game-modding-gamemodcontext}
-
-Owns one mod's subscriptions and extension scopes, independently of shared host service ownership.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `GameModContext(ContentPackStamp, GameModHostOptions)` | Creates identity and services without invoking any mod entrypoint. |
-| 属性 | `Dispatcher` | 继承自基类或接口文档。 |
-| 属性 | `GameId` | 继承自基类或接口文档。 |
-| 属性 | `Logger` | 继承自基类或接口文档。 |
-| 属性 | `Package` | 继承自基类或接口文档。 |
-| 属性 | `Services` | 继承自基类或接口文档。 |
-| 方法 | `Configure(GameModHostOptions, IReadOnlyList<IGameModExtension>)` | Configures host adapters before the mod receives its context. |
-| 方法 | `DisposeAsync()` | 继承自基类或接口文档。 |
-| 方法 | `GetService(Type)` | 继承自基类或接口文档。 |
-| 方法 | `Own(IDisposable)` | 继承自基类或接口文档。 |
-| 方法 | `OwnAsync(IAsyncDisposable)` | 继承自基类或接口文档。 |
-| 方法 | `OwnRegistration(IDisposable)` | 继承自基类或接口文档。 |
-| 方法 | `Track(Func<ValueTask>)` | Serializes registration against shutdown so no accepted resource escapes cleanup. |
+`public sealed class CodeModAdmission`
 
 ### `GameModException` {#type-gframework-game-modding-gamemodexception}
 
-Identifies the exact mod and lifecycle phase that failed without hiding its original exception.
-
-> Creates a package-local lifecycle failure.
+`public sealed class GameModException`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GameModException(string packId, string phase, Exception innerException)` | Identifies the exact mod and lifecycle phase that failed without hiding its original exception. |
-| 属性 | `PackId` | Gets the responsible package. |
-| 属性 | `Phase` | Gets the failed lifecycle phase. |
+| 构造函数 | `GameModException(string packId, string phase, Exception innerException)` | — |
+| 属性 | `string PackId { get; }` | — |
+| 属性 | `string Phase { get; }` | — |
 
 ### `GameModHost` {#type-gframework-game-modding-gamemodhost}
 
-Prepares trusted DLLs once, then starts and stops game-owned extension contracts on the host thread.
-
-> Prepare before native resource loading; start after the catalog and native resources validate. Stop gameplay before stopping this host. Host service providers and dispatcher remain caller-owned. A changed selection or failed startup requires a new process, not an attempted hot reload.
+`public sealed class GameModHost`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GameModHost(ContentLoadPlan, GameModHostOptions, IReadOnlyList<IGameModExtension>)` | Creates a private session that cannot be used until preparation completes. |
-| 属性 | `Admission` | Gets the proof required by ContentCatalogLoader when a plan contains code. |
-| 属性 | `IsStarted` | Gets whether all selected mods reached startup. |
-| 属性 | `IsUsable` | Gets whether admission still belongs to a usable preparing or running session. |
-| 属性 | `Packages` | Gets approved code packages in dependency-resolved order. |
-| 方法 | `ApprovePackageAsync(ContentPack, GameModHostOptions, HashSet<string>, CancellationToken)` | Checks capabilities, trust and actual bytes before any selected mod assembly is loaded. |
-| 方法 | `BuildSharedAssemblies(IReadOnlyList<Assembly>, IReadOnlyList<IGameModExtension>)` | Fixes shared contract identity, refusing conflicting copies before user code can execute. |
-| 方法 | `CleanupOnDispatcherAsync()` | Joins cleanup on the native host thread without abandoning callbacks after cancellation. |
-| 方法 | `DisposeAsync()` | 继承自基类或接口文档。 |
-| 方法 | `Failure(string, ContentPack, string, Exception)` | Builds structured package-local admission diagnostics. |
-| 方法 | `PrepareAsync(ContentLoadPlan plan, GameModHostOptions options, CancellationToken cancellationToken)` | Approves the whole selection before loading any DLL; no mod lifecycle callbacks run here. 返回：A prepared host; call StartAsync only after native resources are prepared. |
-| 方法 | `StartAsync(CancellationToken cancellationToken)` | Initializes and starts selected mods in effective order; partial failure cleans every entered scope. |
-| 方法 | `StopAsync(CancellationToken cancellationToken)` | Stops each entered mod and scope in reverse order, continuing after cleanup failures. |
-
-### `GameModHost.HostState` {#type-gframework-game-modding-gamemodhost-hoststate}
-
-Encodes the single-start process-lifetime state machine.
-
-### `GameModHost.LoadedMod` {#type-gframework-game-modding-gamemodhost-loadedmod}
-
-Records the process-lifetime entry constructor and at most one entered lifecycle scope.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `LoadedMod(ContentPack, ConstructorInfo)` | Captures immutable public package identity and the validated entry constructor. |
-| 属性 | `Context` | Gets or sets the scope as soon as initialization enters, including partial failure. |
-| 属性 | `EntryConstructor` | Gets the validated parameterless constructor for the mod entry type. |
-| 属性 | `Instance` | Gets or sets the instance after constructor admission. |
-| 属性 | `Stamp` | Gets the approved package identity. |
+| 属性 | `bool IsStarted { get; }` | — |
+| 属性 | `CodeModAdmission Admission { get; }` | — |
+| 属性 | `IReadOnlyList<ContentPackStamp> Packages { get; }` | — |
+| 方法 | `Task StartAsync(CancellationToken cancellationToken)` | — |
+| 方法 | `Task StopAsync(CancellationToken cancellationToken)` | — |
+| 方法 | `Task<GameModHost> PrepareAsync(ContentLoadPlan plan, GameModHostOptions options, CancellationToken cancellationToken)` | — |
+| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
 
 ### `GameModHostOptions` {#type-gframework-game-modding-gamemodhostoptions}
 
-Startup-owned mod configuration; configure once before preparing a session.
+`public sealed class GameModHostOptions`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `CodeApiVersion` | Gets the running game's explicitly published code API version. |
-| 属性 | `CreateServices` | Gets an optional per-mod provider, resolved before shared services; its ownership stays with the game. |
-| 属性 | `Dispatcher` | Gets the native host dispatcher; standalone .NET hosts can use InlineGameDispatcher. |
-| 属性 | `Extensions` | Gets optional adapters, such as HarmonyModExtension. |
-| 属性 | `GameId` | Gets the host game identity. |
-| 属性 | `LoggerFactory` | Gets a caller-owned logger factory. |
-| 属性 | `Services` | Gets shared, caller-owned game services. The mod host never disposes this provider. |
-| 属性 | `SharedAssemblies` | Gets host-owned API assemblies shared with all mods; private dependencies remain isolated. |
-| 属性 | `TrustPolicy` | Gets the exact-stamp approval policy. A missing policy denies all code. |
-
-### `GameModLoadContext` {#type-gframework-game-modding-gamemodloadcontext}
-
-Isolates private managed dependencies while preserving explicitly shared host contract identity.
-
-> The context is intentionally non-collectible: trusted code and patching are process-lifetime. Resolver paths remain package-scoped; this boundary is dependency hygiene, not a security sandbox.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `GameModLoadContext(ContentPack, string, IReadOnlyDictionary<string, Assembly>, IReadOnlySet<string>)` | Captures a validated entry path and a fixed host assembly map. |
-| 方法 | `Load(AssemblyName)` | 继承自基类或接口文档。 |
-| 方法 | `LoadUnmanagedDll(string)` | 继承自基类或接口文档。 |
-
-### `GameModPlatformAssemblies` {#type-gframework-game-modding-gamemodplatformassemblies}
-
-Identifies genuine .NET runtime assemblies from runtime-pack metadata, never from application co-location.
-
-> Self-contained hosts put framework and application DLLs together. TPA membership and physical directory therefore cannot identify BCL ownership. Only managed assets declared by the actual NETCore runtime pack qualify.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `Discover()` | Reads the owning runtime metadata for both framework-dependent and self-contained desktop hosts. |
-| 方法 | `Read(IEnumerable<string> platformPaths, IEnumerable<string> dependencyFiles)` | Intersects actual runtime-pack assets with TPA names; package and project assets never become platform. 返回：A complete runtime-name set suitable only for fallback after private package resolution. |
-| 方法 | `ReadRuntimeAssets(JsonElement, HashSet<string>)` | Visits every RID target because a neutral target may contain no runtime assets. |
-
-## `GFramework.Game.Routing` {#ns-gframework-game-routing}
-
-### `RouterCallbackDispatcher` {#type-gframework-game-routing-routercallbackdispatcher}
-
-Marshals framework-owned callbacks without assuming a particular engine or creating a global dispatcher.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `InvokeAsync(SynchronizationContext context, Func<Task> operation)` | Dispatches the whole asynchronous callback onto the original host context. 返回：The callback completion, including cancellation or failure. |
+| 构造函数 | `GameModHostOptions()` | — |
+| 属性 | `Func<ContentPackStamp, bool> TrustPolicy { get; init; }` | — |
+| 属性 | `Func<IGameModContext, IServiceProvider> CreateServices { get; init; }` | — |
+| 属性 | `IGameDispatcher Dispatcher { get; init; }` | — |
+| 属性 | `ILoggerFactory LoggerFactory { get; init; }` | — |
+| 属性 | `IReadOnlyList<Assembly> SharedAssemblies { get; init; }` | — |
+| 属性 | `IReadOnlyList<IGameModExtension> Extensions { get; init; }` | — |
+| 属性 | `IServiceProvider Services { get; init; }` | — |
+| 属性 | `string CodeApiVersion { get; init; }` | — |
+| 属性 | `string GameId { get; init; }` | — |
 
 ## `GFramework.Game.Runtime` {#ns-gframework-game-runtime}
 
 ### `GameRuntimeModule` {#type-gframework-game-runtime-gameruntimemodule}
 
-Configuration-only adapter for ordinary game services and their ordered business shutdown.
+`public sealed class GameRuntimeModule`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GameRuntimeModule(IGameDispatcher dispatcher, Action<IServiceCollection> configure)` | Configuration-only adapter for ordinary game services and their ordered business shutdown. |
-| 方法 | `ConfigureServices(IServiceCollection)` | 继承自基类或接口文档。 |
-
-### `GameRuntimeModule.GameRuntimeLifetime` {#type-gframework-game-runtime-gameruntimemodule-gameruntimelifetime}
-
-Joins scene transitions, UI and scene shutdown before the host is detached; resources remain owned by DI.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `GameRuntimeLifetime(IGameDispatcher, ISceneTransitionCoordinator, IUiService, ISceneRouter, IPauseStackManager)` | Joins scene transitions, UI and scene shutdown before the host is detached; resources remain owned by DI. |
-| 方法 | `AttemptAsync(Func<Task>, List<Exception>)` | Attempts every business stop and retains all errors for the owner. |
-| 方法 | `DestroyAsync()` | 继承自基类或接口文档。 |
+| 构造函数 | `GameRuntimeModule(IGameDispatcher dispatcher, Action<IServiceCollection> configure)` | — |
+| 方法 | `void ConfigureServices(IServiceCollection services)` | 继承自基类或接口文档。 |
 
 ### `GameServiceCollectionExtensions` {#type-gframework-game-runtime-gameservicecollectionextensions}
 
-Composes game services through standard DI without requiring framework component roles.
+`public static class GameServiceCollectionExtensions`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `AddGamePause(IServiceCollection services)` | Registers one provider-owned pause manager, respecting an explicitly registered implementation. 返回：The same collection. |
-| 方法 | `AddGameScenes(IServiceCollection services, ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | Registers one scene navigator whose host and factory remain caller-owned. 返回：The same collection. |
-| 方法 | `AddGameUi(IServiceCollection services, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service with a deferred route configuration callback that receives the built `IServiceProvider`. 返回：The same collection. |
-| 方法 | `AddGameUi(IServiceCollection services, UiRegistry routes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service; its native host and dispatcher remain owned by the caller. 返回：The same collection. |
-| 方法 | `AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain curtain, bool defaultSkipAnimation, IGameDispatcher dispatcher)` | Registers one cross-layer scene transition coordinator, respecting an explicitly registered implementation. 返回：The same collection. |
+| 方法 | `IServiceCollection AddGamePause(IServiceCollection services)` | — |
+| 方法 | `IServiceCollection AddGameScenes(IServiceCollection services, ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | — |
+| 方法 | `IServiceCollection AddGameUi(IServiceCollection services, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost host, IGameDispatcher dispatcher)` | — |
+| 方法 | `IServiceCollection AddGameUi(IServiceCollection services, UiRegistry routes, IUiHost host, IGameDispatcher dispatcher)` | — |
+| 方法 | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain curtain, bool defaultSkipAnimation, IGameDispatcher dispatcher)` | — |
 
 ### `InlineGameDispatcher` {#type-gframework-game-runtime-inlinegamedispatcher}
 
-Executes operations directly for hosts without thread-affine engine objects.
-
-> Do not use this dispatcher to access an engine scene tree from arbitrary threads.
+`public sealed class InlineGameDispatcher`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `InvokeAsync(Func<Task>, CancellationToken)` | 继承自基类或接口文档。 |
+| 构造函数 | `InlineGameDispatcher()` | — |
+| 方法 | `Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `SynchronizationContextGameDispatcher` {#type-gframework-game-runtime-synchronizationcontextgamedispatcher}
 
-Dispatches game operations to an explicitly supplied host synchronization context.
-
-> Create this dispatcher on the host thread. Pending callbacks are cancellable; started callbacks always complete before ownership can be released.
+`public sealed class SynchronizationContextGameDispatcher`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SynchronizationContextGameDispatcher(SynchronizationContext context)` | Dispatches game operations to an explicitly supplied host synchronization context. |
-| 方法 | `InvokeAsync(Func<Task>, CancellationToken)` | 继承自基类或接口文档。 |
-
-### `SynchronizationContextGameDispatcher.PendingOperation` {#type-gframework-game-runtime-synchronizationcontextgamedispatcher-pendingoperation}
-
-Arbitrates cancellation and start without completing ahead of an active callback.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `PendingOperation(Func<Task>, ExecutionContext, CancellationToken)` | Creates a pending callback and registers cancellation before posting. |
-| 属性 | `Completion` | Gets the observed operation task. |
-| 方法 | `CompleteAsync()` | Disposes the cancellation registration only after the operation has settled. |
-| 方法 | `Execute()` | Observes asynchronous callbacks at the synchronization-context boundary. |
-| 方法 | `Fail(Exception)` | Reports posting failures without interfering with an already running callback. |
-| 方法 | `Start()` | Enters the caller's execution context so queue reentrancy markers propagate. |
+| 构造函数 | `SynchronizationContextGameDispatcher(SynchronizationContext context)` | — |
+| 方法 | `Task InvokeAsync(Func<Task> callback, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Scene` {#ns-gframework-game-scene}
 
-### `SceneOperationQueue` {#type-gframework-game-scene-sceneoperationqueue}
-
-Serializes scene callbacks on an explicit host and shares one ordered shutdown task.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `SceneOperationQueue(IGameDispatcher)` | Serializes scene callbacks on an explicit host and shares one ordered shutdown task. |
-| 方法 | `EnsureAdmission()` | Checks synchronous admission without taking ownership of an operation. |
-| 方法 | `RejectReentrancy()` | Prevents a lifecycle hook from waiting behind its own operation. |
-| 方法 | `RunAsync(Func<Task> operation, CancellationToken cancellationToken)` | Accepts a navigation operation while the host is available. 返回：The complete operation task. |
-| 方法 | `RunCoreAsync(Func<Task>, CancellationToken, bool)` | Keeps host and operation ownership until callbacks have actually finished. |
-| 方法 | `StopAsync(Func<Task> cleanup)` | Rejects queued navigation from a callback and closes admission immediately. 返回：The same task on every stop request. |
-
 ### `SceneRouter` {#type-gframework-game-scene-scenerouter}
 
-Default constructor-injected scene navigator. Register optional guards and transitions at composition time, navigate after the host is ready, and await disposal before releasing the root or dispatcher.
+`public sealed class SceneRouter`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | Creates the navigator with optional transition extensions. |
-| 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger<SceneRouter> logger)` | Creates the navigator with standard DI-compatible transition diagnostics. |
+| 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | — |
+| 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger<SceneRouter> logger)` | — |
 
 ### `SceneRouterBase` {#type-gframework-game-scene-scenerouterbase}
 
-Owns a scene stack with explicit factory, root and dispatcher dependencies. Preparation preserves old scenes; destructive cleanup completes even after caller cancellation. Use SceneRouter directly unless a project needs to register custom handlers in a derived type.
+`public abstract class SceneRouterBase`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | Creates an idle router; construction does not attach or load scenes. |
-| 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger logger)` | Creates a navigator whose transition diagnostics use the host-configured logger. |
-| 属性 | `Count` | Gets the number of retained scenes. |
-| 属性 | `Current` | Gets the current scene or null when empty. |
-| 属性 | `CurrentKey` | Gets the current scene identifier. |
-| 属性 | `IsTransitioning` | Gets whether a transition is currently executing. |
-| 属性 | `Stack` | Gets a bottom-to-top snapshot. |
-| 方法 | `AddGuard(IRouteGuard<ISceneBehavior> guard)` | Adds a guard before navigation starts. Lower priority numbers run first. |
-| 方法 | `AttemptAsync(Func<ValueTask>, List<Exception>)` | Collects a callback error without skipping later cleanup. |
-| 方法 | `CanEnterAsync(string, ISceneEnterParam, CancellationToken)` | Checks policies before preparing any target. |
-| 方法 | `CanLeaveAsync(IEnumerable<ISceneBehavior>, CancellationToken)` | Checks leave policies without changing stack ownership. |
-| 方法 | `CleanupSceneAsync(ISceneBehavior, bool, List<Exception>)` | Attempts exit, unload and removal independently using non-cancelable cleanup. |
-| 方法 | `ClearAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ClearCoreAsync(CancellationToken)` | Checks every leave guard before draining any scene. |
-| 方法 | `ClearWithoutGuardsAsync()` | Drains all scenes without resuming scenes which are about to be removed. |
-| 方法 | `CompleteAsync(Task, Func<SceneOperationResult>)` | Returns the outcome after the host operation has actually completed. |
-| 方法 | `CompleteStopAsync()` | Completes the one admitted shutdown before suppressing finalization; failed or reentrant aliases do not suppress it. |
-| 方法 | `Contains(string)` | 继承自基类或接口文档。 |
-| 方法 | `DisposeAsync()` | 继承自基类或接口文档。 |
-| 方法 | `EnterSceneAsync(ISceneBehavior, CancellationToken)` | Compensates a failed pause or enter and restores the previous active scene. |
-| 方法 | `PopAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `PopCoreAsync(CancellationToken)` | Commits a pop only after admission; cleanup and resume then run to completion. |
-| 方法 | `PrepareSceneAsync(string, ISceneEnterParam, CancellationToken)` | Loads a target while retaining the previous stack, reclaiming partial targets on failure. |
-| 方法 | `PushAsync(string, ISceneEnterParam, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `PushCoreAsync(string, ISceneEnterParam, CancellationToken)` | Retains the old scene until the prepared target enters successfully. |
-| 方法 | `RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | Registers middleware around navigation. |
-| 方法 | `RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | Registers a transition notification/effect before navigation starts. |
-| 方法 | `RemoveGuard(IRouteGuard<ISceneBehavior> guard)` | Removes a registered guard. |
-| 方法 | `ReplaceAsync(string, ISceneEnterParam, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ReplaceCoreAsync(string, ISceneEnterParam, CancellationToken)` | Prepares the target before destructive commit of replacement. |
-| 方法 | `StopAsync()` | 继承自基类或接口文档。 |
-| 方法 | `ThrowCleanupErrors(List<Exception>)` | Reports all errors after ownership has been released. |
-| 方法 | `TransitionAsync(string, SceneTransitionType, ISceneEnterParam, Func<Task<SceneOperationResult>>, CancellationToken)` | Serializes transition policy and publishes after-change only for committed changes. |
-| 方法 | `UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | Removes navigation middleware. |
-| 方法 | `UnregisterHandler(ISceneTransitionHandler handler)` | Removes a transition stage handler. |
+| 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | — |
+| 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger logger)` | — |
+| 属性 | `bool IsTransitioning { get; }` | — |
+| 属性 | `IEnumerable<ISceneBehavior> Stack { get; }` | — |
+| 属性 | `int Count { get; }` | — |
+| 属性 | `ISceneBehavior Current { get; }` | — |
+| 属性 | `string CurrentKey { get; }` | — |
+| 方法 | `bool Contains(string sceneKey)` | 继承自基类或接口文档。 |
+| 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
+| 方法 | `Task<SceneOperationResult> ClearAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SceneOperationResult> PopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
+| 方法 | `void AddGuard(IRouteGuard<ISceneBehavior> guard)` | — |
+| 方法 | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | — |
+| 方法 | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | — |
+| 方法 | `void RemoveGuard(IRouteGuard<ISceneBehavior> guard)` | — |
+| 方法 | `void UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | — |
+| 方法 | `void UnregisterHandler(ISceneTransitionHandler handler)` | — |
 
 ### `SceneTransitionCoordinator` {#type-gframework-game-scene-scenetransitioncoordinator}
+
+`public sealed class SceneTransitionCoordinator`
 
 `ISceneTransitionCoordinator` 的默认实现，串行化跨 UI 与场景路由的原子切换过程。
 
@@ -1096,31 +859,33 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SceneTransitionCoordinator(ISceneTransitionCurtain curtain, bool defaultSkipAnimation, ILogger logger, IGameDispatcher dispatcher)` | `ISceneTransitionCoordinator` 的默认实现，串行化跨 UI 与场景路由的原子切换过程。 |
-| 属性 | `IsTransitioning` | 继承自基类或接口文档。 |
-| 方法 | `DisposeAsync()` | 继承自基类或接口文档。 |
-| 方法 | `RunAsync(Func<CancellationToken, Task>, bool, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `RunAsync<T>(Func<CancellationToken, Task<TMethod>>, bool, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `StopAsync()` | 继承自基类或接口文档。 |
+| 属性 | `bool IsTransitioning { get; }` | 继承自基类或接口文档。 |
+| 方法 | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
+| 方法 | `Task<TResult> RunAsync<TResult>(Func<CancellationToken, Task<TResult>> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
 
 ### `SceneTransitionPipeline` {#type-gframework-game-scene-scenetransitionpipeline}
+
+`public class SceneTransitionPipeline`
 
 场景过渡处理器管道，负责管理和执行场景切换扩展点。 提供了处理器的注册、注销和按优先级顺序执行的功能。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SceneTransitionPipeline(ILogger)` | 场景过渡处理器管道，负责管理和执行场景切换扩展点。 提供了处理器的注册、注销和按优先级顺序执行的功能。 |
-| 方法 | `ExecuteAroundAsync(SceneTransitionEvent event, Func<Task> coreAction, CancellationToken cancellationToken)` | 执行 Around 中间件处理器，包裹核心操作。 返回：异步任务。 |
-| 方法 | `ExecuteAsync(SceneTransitionEvent event, SceneTransitionPhases phases, CancellationToken cancellationToken)` | 执行指定阶段的所有处理器。 返回：异步任务。 |
-| 方法 | `LogHandlerStarting(ISceneTransitionHandler handler)` | Defers diagnostic argument evaluation until the configured factory enables stage-start logging. |
-| 方法 | `LogHandlerTimeout(ISceneTransitionHandler handler, int timeoutMs)` | Reports an independently timed-out handler without changing timeout or continuation policy. |
-| 方法 | `RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | 注册 Around 中间件处理器。 |
-| 方法 | `RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | 注册场景过渡处理器。 |
-| 方法 | `UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | 注销 Around 中间件处理器。 |
-| 方法 | `UnregisterHandler(ISceneTransitionHandler handler)` | 注销场景过渡处理器。 |
+| 构造函数 | `SceneTransitionPipeline(ILogger logger)` | 场景过渡处理器管道，负责管理和执行场景切换扩展点。 提供了处理器的注册、注销和按优先级顺序执行的功能。 |
+| 方法 | `Task ExecuteAroundAsync(SceneTransitionEvent event, Func<Task> coreAction, CancellationToken cancellationToken)` | 执行 Around 中间件处理器，包裹核心操作。 返回：异步任务。 |
+| 方法 | `Task ExecuteAsync(SceneTransitionEvent event, SceneTransitionPhases phases, CancellationToken cancellationToken)` | 执行指定阶段的所有处理器。 返回：异步任务。 |
+| 方法 | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | 注册 Around 中间件处理器。 |
+| 方法 | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | 注册场景过渡处理器。 |
+| 方法 | `void UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | 注销 Around 中间件处理器。 |
+| 方法 | `void UnregisterHandler(ISceneTransitionHandler handler)` | 注销场景过渡处理器。 |
 
 ## `GFramework.Game.Scene.Handler` {#ns-gframework-game-scene-handler}
 
 ### `LoggingTransitionHandler` {#type-gframework-game-scene-handler-loggingtransitionhandler}
+
+`public sealed class LoggingTransitionHandler`
 
 日志场景切换处理器，用于记录场景切换的详细信息。
 
@@ -1129,24 +894,29 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `LoggingTransitionHandler(ILogger logger)` | 日志场景切换处理器，用于记录场景切换的详细信息。 |
-| 属性 | `Phases` | 获取处理器处理的场景切换阶段，处理所有阶段。 |
-| 属性 | `Priority` | 获取处理器优先级，数值越大优先级越低（最后执行）。 |
-| 方法 | `HandleAsync(SceneTransitionEvent event, CancellationToken cancellationToken)` | 处理场景切换事件的异步方法。 返回：表示异步操作的任务。 |
+| 属性 | `int Priority { get; }` | 获取处理器优先级，数值越大优先级越低（最后执行）。 |
+| 属性 | `SceneTransitionPhases Phases { get; }` | 获取处理器处理的场景切换阶段，处理所有阶段。 |
+| 方法 | `Task HandleAsync(SceneTransitionEvent event, CancellationToken cancellationToken)` | 处理场景切换事件的异步方法。 返回：表示异步操作的任务。 |
 
 ### `SceneTransitionHandlerBase` {#type-gframework-game-scene-handler-scenetransitionhandlerbase}
+
+`public abstract class SceneTransitionHandlerBase`
 
 场景过渡处理器抽象基类，提供了 ISceneTransitionHandler 接口的默认实现。 派生类只需重写必要的方法即可快速实现自定义处理器。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Phases` | 获取处理器适用的场景过渡阶段。 默认为所有阶段（BeforeChange 和 AfterChange）。 |
-| 属性 | `Priority` | 获取处理器的执行优先级。 派生类必须实现此属性以指定优先级。 |
-| 方法 | `HandleAsync(SceneTransitionEvent event, CancellationToken cancellationToken)` | 异步处理场景过渡事件。 派生类必须实现此方法以定义具体的处理逻辑。 返回：表示处理操作完成的异步任务。 |
-| 方法 | `ShouldHandle(SceneTransitionEvent event, SceneTransitionPhases phases)` | 判断处理器是否应该处理当前场景过渡事件。 默认实现总是返回 true，派生类可以重写此方法以添加自定义过滤逻辑。 返回：默认返回 true，表示总是处理。 |
+| 构造函数 | `SceneTransitionHandlerBase()` | — |
+| 属性 | `int Priority { get; }` | 获取处理器的执行优先级。 派生类必须实现此属性以指定优先级。 |
+| 属性 | `SceneTransitionPhases Phases { get; }` | 获取处理器适用的场景过渡阶段。 默认为所有阶段（BeforeChange 和 AfterChange）。 |
+| 方法 | `bool ShouldHandle(SceneTransitionEvent event, SceneTransitionPhases phases)` | 判断处理器是否应该处理当前场景过渡事件。 默认实现总是返回 true，派生类可以重写此方法以添加自定义过滤逻辑。 返回：默认返回 true，表示总是处理。 |
+| 方法 | `Task HandleAsync(SceneTransitionEvent event, CancellationToken cancellationToken)` | 异步处理场景过渡事件。 派生类必须实现此方法以定义具体的处理逻辑。 返回：表示处理操作完成的异步任务。 |
 
 ## `GFramework.Game.Serializer` {#ns-gframework-game-serializer}
 
 ### `JsonSerializer` {#type-gframework-game-serializer-jsonserializer}
+
+`public sealed class JsonSerializer`
 
 基于 `Text.Json` 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。
 
@@ -1155,16 +925,18 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `JsonSerializer(JsonSerializerOptions options)` | 基于 `Text.Json` 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。 |
-| 属性 | `Converters` | 获取当前序列化器使用的自定义转换器集合。 |
-| 属性 | `Options` | 获取当前序列化器使用的 `JsonSerializerOptions` 配置实例。 |
-| 方法 | `Deserialize(string, Type)` | 继承自基类或接口文档。 |
-| 方法 | `Deserialize<T>(string)` | 继承自基类或接口文档。 |
-| 方法 | `Serialize(object, Type)` | 继承自基类或接口文档。 |
-| 方法 | `Serialize<T>(TMethod)` | 继承自基类或接口文档。 |
+| 属性 | `IList<JsonConverter> Converters { get; }` | 获取当前序列化器使用的自定义转换器集合。 |
+| 属性 | `JsonSerializerOptions Options { get; }` | 获取当前序列化器使用的 `JsonSerializerOptions` 配置实例。 |
+| 方法 | `object Deserialize(string data, Type type)` | 继承自基类或接口文档。 |
+| 方法 | `string Serialize(object obj, Type type)` | 继承自基类或接口文档。 |
+| 方法 | `string Serialize<T>(T value)` | 继承自基类或接口文档。 |
+| 方法 | `T Deserialize<T>(string data)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Setting` {#ns-gframework-game-setting}
 
 ### `SettingsDraftController<TDraft>` {#type-gframework-game-setting-settingsdraftcontroller-1}
+
+`public sealed class SettingsDraftController<TDraft>`
 
 通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供实时预览（如音量滑条）、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交与取消回滚。
 
@@ -1173,149 +945,152 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SettingsDraftController(IEqualityComparer<TDraft> comparer, Func<TDraft, TDraft> cloner)` | 通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供实时预览（如音量滑条）、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交与取消回滚。 |
-| 属性 | `Current` | 获取当前编辑态草稿快照；未开启会话时抛出 `InvalidOperationException`。 |
-| 属性 | `HasActiveDraft` | 获取当前是否处于激活的编辑会话中。 |
-| 属性 | `HasLivePreview` | 获取当前编辑会话期间是否执行过实时预览（取消时需要回滚至基准快照）。 |
-| 属性 | `IsDirty` | 获取当前草稿是否与基准快照存在未保存差异。 |
-| 属性 | `Original` | 获取打开编辑会话时的基准快照；未开启会话时抛出 `InvalidOperationException`。 |
-| 方法 | `BeginEdit(TDraft committedSnapshot)` | 基于给定已提交快照开启或重置一次设置编辑会话。 |
-| 方法 | `CancelAsync(Func<TDraft, CancellationToken, Task> revertPreviewAsync, CancellationToken cancellationToken)` | 放弃当前编辑草稿；若期间触发过实时预览且提供了回滚委托，则先将运行态恢复至 `SettingsDraftController<T>.Original`。 返回：表示异步回滚完成的任务。 |
-| 方法 | `CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | 将当前草稿提交持久化；提交成功后以最新草稿推进基准快照并清除预览与脏标记。 返回：若存在差异或实时预览并完成提交返回 `true`；无变更时跳过提交并返回 `false`。 |
-| 方法 | `PreviewAsync(Func<TDraft, TDraft> mutator, Func<TDraft, CancellationToken, Task> applyPreviewAsync, CancellationToken cancellationToken)` | 更新当前草稿并同步触发实时预览回调（如音量实时试听），标记取消时需要回滚。 返回：表示异步预览完成的任务。 |
-| 方法 | `Update(Func<TDraft, TDraft> mutator)` | 以纯变换委托更新当前草稿快照。 返回：更新后的当前草稿。 |
+| 属性 | `bool HasActiveDraft { get; }` | 获取当前是否处于激活的编辑会话中。 |
+| 属性 | `bool HasLivePreview { get; }` | 获取当前编辑会话期间是否执行过实时预览（取消时需要回滚至基准快照）。 |
+| 属性 | `bool IsDirty { get; }` | 获取当前草稿是否与基准快照存在未保存差异。 |
+| 属性 | `TDraft Current { get; }` | 获取当前编辑态草稿快照；未开启会话时抛出 `InvalidOperationException`。 |
+| 属性 | `TDraft Original { get; }` | 获取打开编辑会话时的基准快照；未开启会话时抛出 `InvalidOperationException`。 |
+| 方法 | `Task CancelAsync(Func<TDraft, CancellationToken, Task> revertPreviewAsync, CancellationToken cancellationToken)` | 放弃当前编辑草稿；若期间触发过实时预览且提供了回滚委托，则先将运行态恢复至 `SettingsDraftController<T>.Original`。 返回：表示异步回滚完成的任务。 |
+| 方法 | `Task PreviewAsync(Func<TDraft, TDraft> mutator, Func<TDraft, CancellationToken, Task> applyPreviewAsync, CancellationToken cancellationToken)` | 更新当前草稿并同步触发实时预览回调（如音量实时试听），标记取消时需要回滚。 返回：表示异步预览完成的任务。 |
+| 方法 | `Task<bool> CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | 将当前草稿提交持久化；提交成功后以最新草稿推进基准快照并清除预览与脏标记。 返回：若存在差异或实时预览并完成提交返回 `true`；无变更时跳过提交并返回 `false`。 |
+| 方法 | `TDraft Update(Func<TDraft, TDraft> mutator)` | 以纯变换委托更新当前草稿快照。 返回：更新后的当前草稿。 |
+| 方法 | `void BeginEdit(TDraft committedSnapshot)` | 基于给定已提交快照开启或重置一次设置编辑会话。 |
 
-### `SettingsModel<T>` {#type-gframework-game-setting-settingsmodel-1}
+### `SettingsModel<TRepository>` {#type-gframework-game-setting-settingsmodel-1}
+
+`public class SettingsModel<TRepository>`
 
 设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsModel(IDataLocationProvider, T, ILogger, Action<object>, IGameDispatcher)` | 设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为 |
-| 属性 | `IsInitialized` | 获取一个布尔值，指示当前对象是否已初始化。 返回：如果对象已初始化则返回 true，否则返回 false。 |
-| 方法 | `AllApplicators()` | 获取所有设置应用器的集合。 返回：返回一个包含所有设置应用器的可枚举集合。 |
-| 方法 | `AllData()` | 获取所有设置数据实例的集合 返回：包含所有ISettingsData实例的可枚举集合 |
-| 方法 | `ApplyAllAsync(CancellationToken cancellationToken)` | 应用所有设置 |
-| 方法 | `ApplySettingsMigration(ISettingsMigration migration, ISettingsData currentData)` | 执行单步设置迁移，并验证迁移结果仍然属于已注册的设置类型。 返回：迁移后的设置数据。 |
-| 方法 | `CaptureSaveItems()` | 在宿主线程上为当前全部设置项生成脱离实时对象的快照元组数组。 返回：包含位置与独立快照副本的数据项数组。 |
-| 方法 | `EnsureCoalescedSaveCycleLocked()` | 在已持有 `SettingsModel<T>._saveCoalesceLock` 的前提下确保存在唯一的活动合并保存循环。 返回：当前活动保存周期的共享完成任务。 |
-| 方法 | `FlushAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
-| 方法 | `GetData<T>()` | 获取指定类型的设置数据实例（唯一实例） 返回：指定类型的设置数据实例 |
-| 方法 | `InitializeAsync(CancellationToken cancellationToken)` | 初始化设置模型： - 加载所有已存在的 Settings Data - 执行必要的迁移 |
-| 方法 | `MigrateIfNeeded(ISettingsData data, ISettingsData latestData)` | 将已加载的设置数据迁移到当前运行时实例声明的目标版本。 返回：迁移后的设置数据；如果无需迁移则返回原对象。 |
-| 方法 | `RegisterApplicator<T>(T applicator)` | 注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。 返回：返回当前 `ISettingsModel` 实例，支持链式调用。 |
-| 方法 | `RegisterMigration(ISettingsMigration migration)` | 注册一个设置迁移对象，并将其与指定的设置类型和版本关联。 返回：返回当前 ISettingsModel 实例，支持链式调用。 |
-| 方法 | `RequestSaveAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Reset<T>()` | 重置指定类型的可重置对象 |
-| 方法 | `ResetAll()` | 重置所有设置 |
-| 方法 | `RunCoalescedSaveLoopAsync(TaskCompletionSource completion)` | 串行消费合并保存修订队列，直至所有新提交的修改均成功持久化，或在写入失败时保留脏修订供后续重试。 |
-| 方法 | `SaveAllAsync(CancellationToken cancellationToken)` | 将所有 Settings Data 持久化。 |
-
-### `SettingsSnapshotCloner` {#type-gframework-game-setting-settingssnapshotcloner}
-
-基于框架显式克隆与加载契约为设置数据构造脱离实时对象的快照克隆委托。
-
-> 优先使用 `ICloneable.Clone()`（并校验返回结果非空、类型匹配且与实时实例引用隔离）； 泛型入口 `SettingsSnapshotCloner.Create<T>()` 直接执行 `new T()` + `ILoadableFrom<T>.LoadFrom(T)`，全程零反射且完全兼容 NativeAOT； 运行时类型入口 `SettingsSnapshotCloner.Create(Type)` 不使用 `Expression.Compile()`，在未实现 `ICloneable` 时 通过公开无参构造函数或值类型默认实例创建副本，并调用 `ILoadableFrom<T>.LoadFrom(T)`； 若两者均不可用，则在捕获快照时抛出 `NotSupportedException`。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `Create(Type dataType)` | 为运行时设置数据类型创建快照克隆委托。 返回：返回与实时对象隔离的快照克隆委托；当类型既未实现 `ICloneable` 也无公开无参构造函数（且非值类型）时，调用将抛出 `NotSupportedException`。 |
-| 方法 | `Create<T>()` | 为泛型无参构造设置数据类型创建快照克隆委托，优先遵循 `ICloneable` 契约。 返回：返回与实时对象隔离的快照克隆委托。 |
+| 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger logger, Action<object> publishEvent, IGameDispatcher dispatcher)` | 设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为 |
+| 属性 | `bool IsInitialized { get; }` | 获取一个布尔值，指示当前对象是否已初始化。 返回：如果对象已初始化则返回 true，否则返回 false。 |
+| 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 获取所有设置应用器的集合。 返回：返回一个包含所有设置应用器的可枚举集合。 |
+| 方法 | `IEnumerable<ISettingsData> AllData()` | 获取所有设置数据实例的集合 返回：包含所有ISettingsData实例的可枚举集合 |
+| 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。 返回：返回当前 `ISettingsModel` 实例，支持链式调用。 |
+| 方法 | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | 注册一个设置迁移对象，并将其与指定的设置类型和版本关联。 返回：返回当前 ISettingsModel 实例，支持链式调用。 |
+| 方法 | `T GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
+| 方法 | `T GetData<T>()` | 获取指定类型的设置数据实例（唯一实例） 返回：指定类型的设置数据实例 |
+| 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 应用所有设置 |
+| 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 初始化设置模型： - 加载所有已存在的 Settings Data - 执行必要的迁移 |
+| 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 将所有 Settings Data 持久化。 |
+| 方法 | `void Reset<T>()` | 重置指定类型的可重置对象 |
+| 方法 | `void ResetAll()` | 重置所有设置 |
 
 ### `SettingsSystem` {#type-gframework-game-setting-settingssystem}
 
-Applies and persists settings through an explicitly supplied model. Notifications are optional constructor dependencies; no architecture or global context is consulted.
+`public sealed class SettingsSystem`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsSystem(ISettingsModel model, Action<object> publishEvent, IGameDispatcher dispatcher, ILogger observerLogger)` | Creates the coordinator without starting I/O or applying settings. |
-| 方法 | `ApplyAllAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ApplyAsync<T>(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `FlushAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `RequestSaveAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ResetAllAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ResetAsync<T>(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `SaveAllAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `TryApplyAsync(ISettingsSection section, CancellationToken cancellationToken)` | Publishes application results while allowing independent applicators to continue after failure. |
+| 构造函数 | `SettingsSystem(ISettingsModel model, Action<object> publishEvent, IGameDispatcher dispatcher, ILogger observerLogger)` | — |
+| 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task ApplyAsync<T>(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task RequestSaveAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task ResetAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task ResetAsync<T>(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task SaveAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Game.Setting.Events` {#ns-gframework-game-setting-events}
 
 ### `SettingsAppliedAllEvent` {#type-gframework-game-setting-events-settingsappliedallevent}
 
+`public sealed class SettingsAppliedAllEvent`
+
 表示所有设置已应用的事件。 此事件通常用于通知系统或组件，所有的设置配置已经完成并生效。
 
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsAppliedAllEvent()` | — |
+
 ### `SettingsAppliedEvent<T>` {#type-gframework-game-setting-events-settingsappliedevent-1}
+
+`public class SettingsAppliedEvent<T>`
 
 表示设置应用完成事件
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsAppliedEvent(T, bool, Exception)` | 表示设置应用完成事件 |
-| 属性 | `ChangedAt` | 获取设置变更的时间戳（UTC时间） |
-| 属性 | `Error` | 获取设置应用过程中发生的错误异常（如果有的话） |
-| 属性 | `Settings` | 获取应用的设置节实例 |
-| 属性 | `SettingsType` | 获取设置类型的Type信息 |
-| 属性 | `Success` | 获取设置应用是否成功的状态 |
-| 属性 | `TypedSettings` | 获取类型化的设置节实例 |
+| 构造函数 | `SettingsAppliedEvent(T settings, bool success, Exception error)` | 表示设置应用完成事件 |
+| 属性 | `bool Success { get; }` | 获取设置应用是否成功的状态 |
+| 属性 | `DateTime ChangedAt { get; }` | 获取设置变更的时间戳（UTC时间） |
+| 属性 | `Exception Error { get; }` | 获取设置应用过程中发生的错误异常（如果有的话） |
+| 属性 | `ISettingsSection Settings { get; }` | 获取应用的设置节实例 |
+| 属性 | `T TypedSettings { get; }` | 获取类型化的设置节实例 |
+| 属性 | `Type SettingsType { get; }` | 获取设置类型的Type信息 |
 
 ### `SettingsApplyingEvent<T>` {#type-gframework-game-setting-events-settingsapplyingevent-1}
+
+`public class SettingsApplyingEvent<T>`
 
 表示设置应用事件的泛型类
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsApplyingEvent(T)` | 表示设置应用事件的泛型类 |
-| 属性 | `ChangedAt` | 获取设置变更的时间戳 |
-| 属性 | `Settings` | 获取设置节基接口实例 |
-| 属性 | `SettingsType` | 获取设置类型的Type信息 |
-| 属性 | `TypedSettings` | 获取类型化的设置对象 |
+| 构造函数 | `SettingsApplyingEvent(T settings)` | 表示设置应用事件的泛型类 |
+| 属性 | `DateTime ChangedAt { get; }` | 获取设置变更的时间戳 |
+| 属性 | `ISettingsSection Settings { get; }` | 获取设置节基接口实例 |
+| 属性 | `T TypedSettings { get; }` | 获取类型化的设置对象 |
+| 属性 | `Type SettingsType { get; }` | 获取设置类型的Type信息 |
 
 ### `SettingsInitializedEvent` {#type-gframework-game-setting-events-settingsinitializedevent}
 
+`public sealed class SettingsInitializedEvent`
+
 表示设置已初始化的事件。 此事件用于通知系统或组件，所有设置已完成初始化。
 
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsInitializedEvent()` | — |
+
 ### `SettingsResetAllEvent` {#type-gframework-game-setting-events-settingsresetallevent}
+
+`public class SettingsResetAllEvent`
 
 表示所有设置重置完成事件
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SettingsResetAllEvent(IEnumerable<ISettingsSection> newSettings)` | 表示所有设置重置完成事件 |
-| 属性 | `ChangedAt` | 获取重置时间 |
-| 属性 | `NewSettings` | 获取重置后的所有设置 |
-| 属性 | `Settings` | 获取设置实例，批量事件中返回 null |
-| 属性 | `SettingsType` | 获取设置类型，固定返回 ISettingsSection |
+| 属性 | `DateTime ChangedAt { get; }` | 获取重置时间 |
+| 属性 | `IReadOnlyCollection<ISettingsSection> NewSettings { get; }` | 获取重置后的所有设置 |
+| 属性 | `ISettingsSection Settings { get; }` | 获取设置实例，批量事件中返回 null |
+| 属性 | `Type SettingsType { get; }` | 获取设置类型，固定返回 ISettingsSection |
 
 ### `SettingsResetEvent<T>` {#type-gframework-game-setting-events-settingsresetevent-1}
+
+`public class SettingsResetEvent<T>`
 
 表示设置重置事件
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsResetEvent(T)` | 表示设置重置事件 |
-| 属性 | `ChangedAt` | 获取重置时间 |
-| 属性 | `NewSettings` | 获取重置后的新设置 |
-| 属性 | `Settings` | 获取设置实例 |
-| 属性 | `SettingsType` | 获取设置类型 |
-| 属性 | `TypedSettings` | 获取类型化的设置实例（返回新设置） |
+| 构造函数 | `SettingsResetEvent(T newSettings)` | 表示设置重置事件 |
+| 属性 | `DateTime ChangedAt { get; }` | 获取重置时间 |
+| 属性 | `ISettingsSection Settings { get; }` | 获取设置实例 |
+| 属性 | `T NewSettings { get; }` | 获取重置后的新设置 |
+| 属性 | `T TypedSettings { get; }` | 获取类型化的设置实例（返回新设置） |
+| 属性 | `Type SettingsType { get; }` | 获取设置类型 |
 
 ### `SettingsSavedAllEvent` {#type-gframework-game-setting-events-settingssavedallevent}
 
+`public sealed class SettingsSavedAllEvent`
+
 表示所有设置已保存的事件。 此事件用于通知系统或组件，所有设置数据已成功保存。
-
-## `GFramework.Game.Storage` {#ns-gframework-game-storage}
-
-### `AtomicFileWriter` {#type-gframework-game-storage-atomicfilewriter}
-
-Writes a complete text file beside its destination before replacing that destination. Storage implementations retain responsibility for serialization and per-path locking.
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `TryCreateExclusiveAsync(string path, byte[] bytes, int bufferSize, CancellationToken cancellationToken)` | 先将完整字节写入同目录临时文件并落盘，再以非覆写排他重命名发布至目标路径；目标已存在时返回 `false` 且不修改原文件。 返回：首次创建并完整发布成功返回 `true`；目标文件已存在返回 `false`。 |
-| 方法 | `WriteAllTextAsync(string path, string content, int bufferSize)` | Writes UTF-8 content to a unique sibling temporary file and replaces the destination only after closing it. 返回：A task that completes after replacement or reports the original write failure. |
-| 方法 | `WriteAsync(string path, Func<Stream, Task> writeAsync, int bufferSize)` | Runs a complete write against a temporary stream and commits it only when the writer succeeds. 返回：A task that preserves the original destination if writing or replacement fails. |
+| 构造函数 | `SettingsSavedAllEvent()` | — |
+
+## `GFramework.Game.Storage` {#ns-gframework-game-storage}
 
 ### `BackupScopedStorage` {#type-gframework-game-storage-backupscopedstorage}
+
+`public class BackupScopedStorage`
 
 支持无损快照备份能力（`IStorageBackup`）的作用域存储包装器。
 
@@ -1325,14 +1100,16 @@ Writes a complete text file beside its destination before replacing that destina
 | --- | --- | --- |
 | 构造函数 | `BackupScopedStorage(IStorage inner, IStorageBackup backup, string prefix)` | 支持无损快照备份能力（`IStorageBackup`）的作用域存储包装器。 |
 | 构造函数 | `BackupScopedStorage(IStorage inner, string prefix)` | 使用同时实现 `IStorage` 与 `IStorageBackup` 的底层存储初始化作用域存储包装器。 |
-| 属性 | `BackupInner` | 获取底层无损快照备份实现。 |
-| 方法 | `DeserializeSnapshot<T>(StorageSnapshot)` | 继承自基类或接口文档。 |
-| 方法 | `ReadSnapshotAsync(string, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `RequireBackup(IStorage inner)` | 校验底层存储实现 `IStorageBackup` 并在不满足时于构造期快速失败。 返回：强类型的 `IStorageBackup` 实例。 |
-| 方法 | `Scope(string)` | 继承自基类或接口文档。 |
-| 方法 | `WriteSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
+| 属性 | `IStorageBackup BackupInner { get; }` | 获取底层无损快照备份实现。 |
+| 方法 | `IStorage Scope(string scope)` | 继承自基类或接口文档。 |
+| 方法 | `IStorageBackup RequireBackup(IStorage inner)` | 校验底层存储实现 `IStorageBackup` 并在不满足时于构造期快速失败。 返回：强类型的 `IStorageBackup` 实例。 |
+| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `ExclusiveBackupScopedStorage` {#type-gframework-game-storage-exclusivebackupscopedstorage}
+
+`public sealed class ExclusiveBackupScopedStorage`
 
 同时支持无损快照备份（`IStorageBackup`）与原子排他创建快照（`IExclusiveSnapshotStorage`） 的作用域存储包装器。
 
@@ -1342,41 +1119,40 @@ Writes a complete text file beside its destination before replacing that destina
 | --- | --- | --- |
 | 构造函数 | `ExclusiveBackupScopedStorage(IStorage inner, IStorageBackup backup, IExclusiveSnapshotStorage exclusive, string prefix)` | 同时支持无损快照备份（`IStorageBackup`）与原子排他创建快照（`IExclusiveSnapshotStorage`） 的作用域存储包装器。 |
 | 构造函数 | `ExclusiveBackupScopedStorage(IStorage inner, string prefix)` | 使用同时实现 `IStorage`、`IStorageBackup` 与 `IExclusiveSnapshotStorage` 的底层存储初始化作用域存储包装器。 |
-| 方法 | `Scope(string)` | 继承自基类或接口文档。 |
-| 方法 | `TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `IStorage Scope(string scope)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `FileStorage` {#type-gframework-game-storage-filestorage}
+
+`public sealed class FileStorage`
 
 基于文件系统的存储实现，实现了IFileStorage接口，支持按key细粒度锁保证线程安全 使用异步安全的锁机制、原子写入和自动清理
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager lockManager)` | 初始化FileStorage实例 |
-| 方法 | `CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录） 返回：表示异步操作的Task |
-| 方法 | `Delete(string key)` | 删除指定键的存储项 |
-| 方法 | `DeleteAsync(string key)` | 异步删除指定键的存储项 返回：表示异步操作的任务 |
-| 方法 | `DeserializeSnapshot<T>(StorageSnapshot)` | 继承自基类或接口文档。 |
-| 方法 | `DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在 返回：如果目录存在则返回true，否则返回false |
-| 方法 | `Dispose()` | 释放资源 |
-| 方法 | `EnsureTrailingSeparator(string path)` | 确保目录路径以目录分隔符结尾，防止同前缀兄弟目录误匹配。 返回：以分隔符结尾的路径。 |
-| 方法 | `Exists(string key)` | 检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
-| 方法 | `ExistsAsync(string key)` | 异步检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
-| 方法 | `IsWithinRoot(string fullPath)` | 判断给定规范路径是否等于存储根目录或位于其子树内。 返回：位于根目录范围内返回 `true`，否则返回 `false`。 |
-| 方法 | `ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称 返回：子目录名称列表 |
-| 方法 | `ListFilesAsync(string path)` | 列举指定路径下的所有文件名称 返回：文件名称列表 |
-| 方法 | `Read<T>(string key)` | 读取指定键的存储项 返回：反序列化后的对象 |
-| 方法 | `Read<T>(string key, T defaultValue)` | 读取指定键的存储项，如果不存在则返回默认值 返回：反序列化后的对象或默认值 |
-| 方法 | `ReadAsync<T>(string key)` | 异步读取指定键的存储项 返回：反序列化后的对象 |
-| 方法 | `ReadSnapshotAsync(string, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ResolveDirectoryPath(string path)` | 解析并校验相对目录路径，确保目标目录严格位于存储根目录内。 返回：规范化的绝对目录路径。 |
-| 方法 | `SanitizeSegment(string segment)` | 清理文件段字符串，将其中的无效文件名字符替换为下划线 返回：清理后的字符串，其中所有无效文件名字符都被替换为下划线 |
-| 方法 | `ToPath(string key)` | 将存储键转换为文件路径 返回：对应的文件路径 |
-| 方法 | `TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Write<T>(string key, T value)` | 写入指定键的存储项 |
-| 方法 | `WriteAsync<T>(string key, T value)` | 异步写入指定键的存储项，使用原子写入防止文件损坏 返回：表示异步操作的任务 |
-| 方法 | `WriteSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `bool Exists(string key)` | 检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
+| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `T Read<T>(string key)` | 读取指定键的存储项 返回：反序列化后的对象 |
+| 方法 | `T Read<T>(string key, T defaultValue)` | 读取指定键的存储项，如果不存在则返回默认值 返回：反序列化后的对象或默认值 |
+| 方法 | `Task CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录） 返回：表示异步操作的Task |
+| 方法 | `Task DeleteAsync(string key)` | 异步删除指定键的存储项 返回：表示异步操作的任务 |
+| 方法 | `Task WriteAsync<T>(string key, T value)` | 异步写入指定键的存储项，使用原子写入防止文件损坏 返回：表示异步操作的任务 |
+| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在 返回：如果目录存在则返回true，否则返回false |
+| 方法 | `Task<bool> ExistsAsync(string key)` | 异步检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
+| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称 返回：子目录名称列表 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 列举指定路径下的所有文件名称 返回：文件名称列表 |
+| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> ReadAsync<T>(string key)` | 异步读取指定键的存储项 返回：反序列化后的对象 |
+| 方法 | `void Delete(string key)` | 删除指定键的存储项 |
+| 方法 | `void Dispose()` | 释放资源 |
+| 方法 | `void Write<T>(string key, T value)` | 写入指定键的存储项 |
 
 ### `InMemoryStorage` {#type-gframework-game-storage-inmemorystorage}
+
+`public sealed class InMemoryStorage`
 
 提供线程安全的内存存储实现，同时实现 `IStorage` 与 `IStorageBackup`， 适用于单元测试与无头冒烟运行时的零磁盘隔离。
 
@@ -1385,27 +1161,29 @@ Writes a complete text file beside its destination before replacing that destina
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `InMemoryStorage(ISerializer serializer)` | 提供线程安全的内存存储实现，同时实现 `IStorage` 与 `IStorageBackup`， 适用于单元测试与无头冒烟运行时的零磁盘隔离。 |
-| 属性 | `Count` | 获取当前存储中的条目数量。 |
-| 方法 | `Clear()` | 清空所有内存条目与虚拟目录记录。 |
-| 方法 | `CreateDirectoryAsync(string)` | 继承自基类或接口文档。 |
-| 方法 | `Delete(string)` | 继承自基类或接口文档。 |
-| 方法 | `DeleteAsync(string)` | 继承自基类或接口文档。 |
-| 方法 | `DeserializeSnapshot<T>(StorageSnapshot)` | 继承自基类或接口文档。 |
-| 方法 | `DirectoryExistsAsync(string)` | 继承自基类或接口文档。 |
-| 方法 | `Exists(string)` | 继承自基类或接口文档。 |
-| 方法 | `ExistsAsync(string)` | 继承自基类或接口文档。 |
-| 方法 | `ListDirectoriesAsync(string)` | 继承自基类或接口文档。 |
-| 方法 | `ListFilesAsync(string)` | 继承自基类或接口文档。 |
-| 方法 | `Read<T>(string)` | 继承自基类或接口文档。 |
-| 方法 | `Read<T>(string, TMethod)` | 继承自基类或接口文档。 |
-| 方法 | `ReadAsync<T>(string)` | 继承自基类或接口文档。 |
-| 方法 | `ReadSnapshotAsync(string, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Write<T>(string, TMethod)` | 继承自基类或接口文档。 |
-| 方法 | `WriteAsync<T>(string, TMethod)` | 继承自基类或接口文档。 |
-| 方法 | `WriteSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
+| 属性 | `int Count { get; }` | 获取当前存储中的条目数量。 |
+| 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
+| 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
+| 方法 | `T Read<T>(string key)` | 继承自基类或接口文档。 |
+| 方法 | `T Read<T>(string key, T defaultValue)` | 继承自基类或接口文档。 |
+| 方法 | `Task CreateDirectoryAsync(string path)` | 继承自基类或接口文档。 |
+| 方法 | `Task DeleteAsync(string key)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteAsync<T>(string key, T value)` | 继承自基类或接口文档。 |
+| 方法 | `Task WriteSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> ExistsAsync(string key)` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> TryCreateSnapshotAsync(string key, StorageSnapshot snapshot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 继承自基类或接口文档。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 继承自基类或接口文档。 |
+| 方法 | `Task<StorageSnapshot> ReadSnapshotAsync(string key, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<T> ReadAsync<T>(string key)` | 继承自基类或接口文档。 |
+| 方法 | `void Clear()` | 清空所有内存条目与虚拟目录记录。 |
+| 方法 | `void Delete(string key)` | 继承自基类或接口文档。 |
+| 方法 | `void Write<T>(string key, T value)` | 继承自基类或接口文档。 |
 
 ### `ScopedStorage` {#type-gframework-game-storage-scopedstorage}
+
+`public class ScopedStorage`
 
 提供带有作用域前缀的基础存储包装器，将所有键都加上指定的前缀。
 
@@ -1414,157 +1192,54 @@ Writes a complete text file beside its destination before replacing that destina
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ScopedStorage(IStorage inner, string prefix)` | 提供带有作用域前缀的基础存储包装器，将所有键都加上指定的前缀。 |
-| 属性 | `Inner` | 获取被包装的底层存储实例。 |
-| 方法 | `Create(IStorage inner, string prefix)` | 根据底层存储实际实现的可选能力接口，创建精确匹配该能力集的作用域存储实例。 返回：底层同时实现 `IStorageBackup` 与 `IExclusiveSnapshotStorage` 时返回 `ExclusiveBackupScopedStorage`；仅实现 `IStorageBackup` 时返回 `BackupScopedStorage`；否则返回仅暴露底层实际能力的作用域包装器。 |
-| 方法 | `CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录）。 返回：表示异步操作的任务。 |
-| 方法 | `Delete(string key)` | 删除指定键。 |
-| 方法 | `DeleteAsync(string key)` | 异步删除指定键。 返回：异步操作任务。 |
-| 方法 | `DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在。 返回：如果目录存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `Exists(string key)` | 检查指定键是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `ExistsAsync(string key)` | 异步检查指定键是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
-| 方法 | `Key(string key)` | 为给定的键添加作用域前缀。 返回：添加前缀后的键。 |
-| 方法 | `ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称。 返回：子目录名称列表。 |
-| 方法 | `ListFilesAsync(string path)` | 列举指定路径下的所有文件名称。 返回：文件名称列表。 |
-| 方法 | `Read<T>(string key)` | 读取指定键的值。 返回：键对应的值。 |
-| 方法 | `Read<T>(string key, T defaultValue)` | 读取指定键的值，如果键不存在则返回默认值。 返回：键对应的值或默认值。 |
-| 方法 | `ReadAsync<T>(string key)` | 异步读取指定键的值。 返回：键对应的值的任务。 |
-| 方法 | `Scope(string scope)` | 在当前作用域下创建一个嵌套子作用域存储实例，并保持当前包装器相同的能力契约。 返回：新的作用域存储实例。 |
-| 方法 | `Write<T>(string key, T value)` | 写入指定键值对。 |
-| 方法 | `WriteAsync<T>(string key, T value)` | 异步写入指定键值对。 返回：表示异步写入完成的任务。 |
-
-### `ScopedStorage.ExclusiveOnlyScopedStorage` {#type-gframework-game-storage-scopedstorage-exclusiveonlyscopedstorage}
-
-仅当底层存储实现 `IExclusiveSnapshotStorage` 而不实现 `IStorageBackup` 时使用的内部作用域包装器。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ExclusiveOnlyScopedStorage(IStorage, IExclusiveSnapshotStorage, string)` | 仅当底层存储实现 `IExclusiveSnapshotStorage` 而不实现 `IStorageBackup` 时使用的内部作用域包装器。 |
-| 方法 | `Scope(string)` | 继承自基类或接口文档。 |
-| 方法 | `TryCreateSnapshotAsync(string, StorageSnapshot, CancellationToken)` | 继承自基类或接口文档。 |
+| 属性 | `IStorage Inner { get; }` | 获取被包装的底层存储实例。 |
+| 方法 | `bool Exists(string key)` | 检查指定键是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
+| 方法 | `IStorage Scope(string scope)` | 在当前作用域下创建一个嵌套子作用域存储实例，并保持当前包装器相同的能力契约。 返回：新的作用域存储实例。 |
+| 方法 | `ScopedStorage Create(IStorage inner, string prefix)` | 根据底层存储实际实现的可选能力接口，创建精确匹配该能力集的作用域存储实例。 返回：底层同时实现 `IStorageBackup` 与 `IExclusiveSnapshotStorage` 时返回 `ExclusiveBackupScopedStorage`；仅实现 `IStorageBackup` 时返回 `BackupScopedStorage`；否则返回仅暴露底层实际能力的作用域包装器。 |
+| 方法 | `string Key(string key)` | 为给定的键添加作用域前缀。 返回：添加前缀后的键。 |
+| 方法 | `T Read<T>(string key)` | 读取指定键的值。 返回：键对应的值。 |
+| 方法 | `T Read<T>(string key, T defaultValue)` | 读取指定键的值，如果键不存在则返回默认值。 返回：键对应的值或默认值。 |
+| 方法 | `Task CreateDirectoryAsync(string path)` | 创建目录（递归创建父目录）。 返回：表示异步操作的任务。 |
+| 方法 | `Task DeleteAsync(string key)` | 异步删除指定键。 返回：异步操作任务。 |
+| 方法 | `Task WriteAsync<T>(string key, T value)` | 异步写入指定键值对。 返回：表示异步写入完成的任务。 |
+| 方法 | `Task<bool> DirectoryExistsAsync(string path)` | 检查指定路径的目录是否存在。 返回：如果目录存在则返回 `true`，否则返回 `false`。 |
+| 方法 | `Task<bool> ExistsAsync(string key)` | 异步检查指定键是否存在。 返回：如果键存在则返回 `true`，否则返回 `false`。 |
+| 方法 | `Task<IReadOnlyList<string>> ListDirectoriesAsync(string path)` | 列举指定路径下的所有子目录名称。 返回：子目录名称列表。 |
+| 方法 | `Task<IReadOnlyList<string>> ListFilesAsync(string path)` | 列举指定路径下的所有文件名称。 返回：文件名称列表。 |
+| 方法 | `Task<T> ReadAsync<T>(string key)` | 异步读取指定键的值。 返回：键对应的值的任务。 |
+| 方法 | `void Delete(string key)` | 删除指定键。 |
+| 方法 | `void Write<T>(string key, T value)` | 写入指定键值对。 |
 
 ## `GFramework.Game.UI` {#ns-gframework-game-ui}
 
-### `IUiDialogCompletion` {#type-gframework-game-ui-iuidialogcompletion}
-
-Completes a typed dialog only after all owned cleanup has finished.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `Cancel(CancellationToken cancellationToken)` | Publishes caller cancellation after reclaiming the dialog. |
-| 方法 | `Fail(Exception exception)` | Publishes a lifecycle or cleanup failure. |
-| 方法 | `Finish(bool accepted, object value)` | Publishes a submitted business value or normal dismissal. |
-
-### `UiDialogCompletion<TResult>` {#type-gframework-game-ui-uidialogcompletion-1}
-
-Keeps dialog result typing at its public boundary without reflection or dynamic activation.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 属性 | `Task` | Gets the shared result task for a single-instance dialog. |
-| 方法 | `Cancel(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Fail(Exception)` | 继承自基类或接口文档。 |
-| 方法 | `Finish(bool, object)` | 继承自基类或接口文档。 |
-
-### `UiRegistration` {#type-gframework-game-ui-uiregistration}
-
-Erases factory argument types only inside the runtime after typed route identity is checked.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `UiRegistration(string Key, object Definition, UiRouteOptions Options, Func<object, UiInstanceHandle, UiService, Func<object, CancellationToken, Task<UiOperationResult>>, CancellationToken, Task<IUiView>> Create, Func<...` | Erases factory argument types only inside the runtime after typed route identity is checked. |
-| 属性 | `Create` | Typed factory adapter. |
-| 属性 | `CreateDialog` | Optional typed dialog completion factory. |
-| 属性 | `Definition` | Exact registered definition object. |
-| 属性 | `Key` | Stable route key. |
-| 属性 | `Options` | Immutable route policies. |
-
 ### `UiRegistry` {#type-gframework-game-ui-uiregistry}
 
-Registers typed view factories at the composition root. A service takes a stable copy, so later registrations cannot change an existing host. Factories must reclaim native objects if they fail before returning a view lease.
+`public sealed class UiRegistry`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Add(UiRegistration)` | Rejects duplicate keys at registration time rather than during gameplay. |
-| 方法 | `CopyRegistrations()` | Copies registrations so an existing service has a deterministic definition set. |
-| 方法 | `Register(UiRoute route, Func<UiViewContext, CancellationToken, Task<IUiView>> factory)` | Registers a page or window that opens without caller arguments. 返回：This registry for composition. |
-| 方法 | `Register<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, Func<TArgs, UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | Registers a dialog whose view submits a typed result through its explicit context. 返回：This registry for composition. |
-| 方法 | `Register<TArgs>(UiRoute<TArgs> route, Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory)` | Registers a page or window with typed arguments and an instance-specific close context. 返回：This registry for composition. |
-| 方法 | `Register<TResult>(UiDialogRoute<TResult> route, Func<UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | Registers a parameterless dialog whose view submits a typed result through its explicit context. 返回：This registry for composition. |
+| 构造函数 | `UiRegistry()` | — |
+| 方法 | `UiRegistry Register(UiRoute route, Func<UiViewContext, CancellationToken, Task<IUiView>> factory)` | — |
+| 方法 | `UiRegistry Register<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, Func<TArgs, UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | — |
+| 方法 | `UiRegistry Register<TArgs>(UiRoute<TArgs> route, Func<TArgs, UiViewContext, CancellationToken, Task<IUiView>> factory)` | — |
+| 方法 | `UiRegistry Register<TResult>(UiDialogRoute<TResult> route, Func<UiDialogContext<TResult>, CancellationToken, Task<IUiView>> factory)` | — |
 
 ### `UiService` {#type-gframework-game-ui-uiservice}
 
-Standalone UI runtime with explicit factories, host, dispatcher and optional pause manager. The runtime owns view leases until close/stop; the host owns native mounting and focus. A task chain orders all mutations, including dialog completion, while waiting for a user's dialog result never holds that chain.
+`public sealed class UiService`
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager pause, ILogger<UiService> logger, IEnumerable<IUiGuard> guards)` | Creates an independent UI host. Dependencies are externally owned; view leases are service-owned. |
-| 属性 | `Snapshot` | 继承自基类或接口文档。 |
-| 方法 | `AppendAsync<T>(Func<CancellationToken, Task<TMethod>>, CancellationToken)` | Links tasks in submission order. A failed predecessor cannot poison later independent requests. |
-| 方法 | `BackAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `BackCoreAsync(CancellationToken)` | Selects one frontmost return target, skipping HUDs while respecting a non-backable modal barrier. |
-| 方法 | `CanCloseAllAsync(IEnumerable<Entry>, CancellationToken)` | Checks every leave guard before changing any member of a multi-view operation. |
-| 方法 | `Captures(UiRouteOptions, UiInputAction)` | Maps semantic actions without depending on any engine event type. |
-| 方法 | `CleanupEntryAsync(Entry, List<Exception>)` | Attempts all cleanup phases exactly once, including when opening only partially succeeded. |
-| 方法 | `ClearAsync(CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `CloseAllCoreAsync(IEnumerable<Entry>)` | Cleans every requested instance even if a preceding callback or native release fails. |
-| 方法 | `CloseAsync(UiInstanceHandle, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `CloseEntryAsync(Entry, bool, object, CancellationToken)` | Removes tracking before callbacks, then restores remaining native and pause state. |
-| 方法 | `CloseGuardedAsync(Entry, bool, object, CancellationToken)` | Applies guarded close once; cleanup after admission is intentionally uncancelled. |
-| 方法 | `CompleteDialogAsync(UiInstanceHandle, object, CancellationToken)` | Queues dialog business completion like every other state mutation. |
-| 方法 | `DispatchActionAsync(UiInputAction, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `DisposeAsync()` | 继承自基类或接口文档。 |
-| 方法 | `Find(UiInstanceHandle)` | Finds one service-owned instance on the mutation dispatcher. |
-| 方法 | `InFrontOrder()` | Orders visible interaction candidates using the same visual ordering passed to the host. |
-| 方法 | `IsOwnAction(UiInstanceHandle)` | Limits inline close permission to the view whose semantic callback is still executing. |
-| 方法 | `ObserveCancellationCleanupAsync(Task)` | Observes cleanup errors; the dialog completion also receives the same failure. |
-| 方法 | `OpenCoreAsync(UiRegistration, UiRouteOptions, object, bool, CancellationToken)` | Prepares a target before changing page history or native interaction. |
-| 方法 | `PrepareAsync(UiRegistration, UiRouteOptions, object, CancellationToken)` | Mounts a hidden lease and opens it before publishing any navigation state. |
-| 方法 | `PublishSnapshot()` | Publishes an immutable state copy for callers on any thread. |
-| 方法 | `PushAsync<T>(UiRoute<TMethod>, TMethod, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `QueueAsync<T>(Func<CancellationToken, Task<TMethod>>, CancellationToken)` | Appends one operation while synchronously closing admission after stop begins. |
-| 方法 | `RecomputePresentation()` | Calculates page visibility, modal interaction barriers and pause requests from one committed state. |
-| 方法 | `RejectReentrancy()` | Rejects self-dependent lifecycle navigation instead of indefinitely waiting behind the current operation. |
-| 方法 | `ReleasePause(Entry)` | Releases the token owned by this exact view, never another view's pause request. |
-| 方法 | `ReplaceAsync<T>(UiRoute<TMethod>, TMethod, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `RequestDialogCancellation(UiInstanceHandle, CancellationToken)` | Observes cancellation cleanup without allowing cancellation callbacks to throw into their caller. |
-| 方法 | `Resolve<T>(UiRoute<TMethod>, UiRouteKind, UiOpenOptions)` | Checks typed definition identity before erasing its factory arguments. |
-| 方法 | `RestoreOrFallbackFocus(object)` | Restores the closed view's bookmark when still focusable; otherwise falls back to the frontmost active view. |
-| 方法 | `RunAfterAsync<T>(Task, Func<CancellationToken, Task<TMethod>>, CancellationToken)` | Joins the predecessor, then executes the complete operation on the explicit host dispatcher. |
-| 方法 | `RunOwnActionCloseAsync(Func<Task<UiOperationResult>>, CancellationToken)` | Allows a semantic callback to close itself while preserving the host dispatcher after context-free awaits. |
-| 方法 | `ShowAsync<T>(UiRoute<TMethod>, TMethod, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ShowAsync<T>(UiRoute<TMethod>, TMethod, UiOpenOptions, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `ShowDialogAsync<T1, T2>(UiDialogRoute<TMethod, TMethod2>, TMethod, CancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `StopAsync()` | 继承自基类或接口文档。 |
-| 方法 | `ThrowOperationFailure(Exception, List<Exception>)` | Preserves standard cancellation when cleanup succeeded, while retaining additional cleanup failures. |
-| 方法 | `ToSnapshot(Entry)` | Copies current state without exposing mutable native objects or runtime collections. |
-| 方法 | `TryAction(Action, List<Exception>)` | Records cleanup errors while preserving later release attempts. |
-| 方法 | `ValidateHandle(UiInstanceHandle)` | Rejects cross-host handles even when the local numeric identity happens to match. |
-
-### `UiService.ActionScope` {#type-gframework-game-ui-uiservice-actionscope}
-
-Revocable capability shared with child execution contexts of one semantic action.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `ActionScope(UiInstanceHandle)` | Revocable capability shared with child execution contexts of one semantic action. |
-| 属性 | `Handle` | Gets the only instance the callback may close inline. |
-| 字段 | `Active` | Tracks callback lifetime so escaped execution contexts cannot mutate later operations. |
-
-### `UiService.Entry` {#type-gframework-game-ui-uiservice-entry}
-
-Holds exactly one view lease and its independent navigation, focus and pause responsibilities.
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 构造函数 | `Entry(UiInstanceHandle, UiRegistration, UiRouteOptions, IUiView, long, IUiDialogCompletion)` | Holds exactly one view lease and its independent navigation, focus and pause responsibilities. |
-| 属性 | `Active` | Gets or sets its committed input eligibility. |
-| 属性 | `Dialog` | Gets its optional typed dialog completion. |
-| 属性 | `FocusBookmark` | Gets or sets its native focus restoration bookmark. |
-| 属性 | `Handle` | Gets the instance identity. |
-| 属性 | `Options` | Gets effective immutable policies for this opened instance. |
-| 属性 | `Order` | Gets or sets its presentation order. |
-| 属性 | `PauseToken` | Gets or sets its pause token. |
-| 属性 | `Released` | Gets or sets whether cleanup already consumed the lease. |
-| 属性 | `Route` | Gets its registered definition. |
-| 属性 | `View` | Gets the owned view lease. |
-| 属性 | `Visible` | Gets or sets its committed visibility. |
+| 构造函数 | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager pause, ILogger<UiService> logger, IEnumerable<IUiGuard> guards)` | — |
+| 属性 | `UiSnapshot Snapshot { get; }` | 继承自基类或接口文档。 |
+| 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
+| 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<DialogResult<TResult>> ShowDialogAsync<TArgs, TResult>(UiDialogRoute<TArgs, TResult> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> BackAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ClearAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> CloseAsync(UiInstanceHandle handle, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions openOptions, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
