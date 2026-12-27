@@ -277,7 +277,12 @@ var backupStorage = new BackupScopedStorage(rootStorage, "user://my_game/saves")
 
 var saves = new SaveRepository<MySaveData>(
     backupStorage,
-    new SaveConfiguration { SaveRoot = "slots" });
+    new SaveConfiguration { SaveRoot = "slots" },
+    new SaveRepositoryOptions<MySaveData>
+    {
+        GameId = "my-game",
+        CurrentVersion = 1,
+    });
 ```
 
 For full snapshot migration (`v1 -> v2`) and lossy-downgrade protection, see [Implement Saves](./save-system.md) and [Migrate Versioned Saves](./data-migration.md).
@@ -312,38 +317,67 @@ dotnet add package GeWuYou.GFramework.Testing
 Notice how **`TestArchitectureHarness`**, **`ManualTimeSource`**, fault-injectable **`InMemoryStorage`**, and **`EventRecorder<TEvent>`** let you verify cooldowns, events, and disk-full save failures deterministically in milliseconds:
 
 ```csharp
+using System;
 using System.IO;
-using GFramework.Core.Abstractions.Events;
+using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Storage;
+using GFramework.Core.Time;
 using GFramework.Game.Serializer;
 using GFramework.Testing.Architectures;
 using GFramework.Testing.Storage;
 using GFramework.Testing.Time;
 using Microsoft.Extensions.DependencyInjection;
+using NUnit.Framework;
 
-public readonly record struct WaveClearedEvent(int WaveNumber);
-
-// 1. Create a deterministic clock and a fault-injectable in-memory storage double
-var clock = new ManualTimeSource();
-var storage = new InMemoryStorage(new JsonSerializer());
-
-// 2. Start a silent, isolated Architecture in one line with automatic async cleanup
-await using var harness = await TestArchitectureHarness.CreateStartedAsync(services =>
+[TestFixture]
+[Category("Integration")]
+public sealed class GameplayRuleTests
 {
-    services.AddSingleton<TimeProvider>(clock);
-    services.AddSingleton<IStorage>(storage);
-});
+    private readonly record struct WaveClearedEvent(int WaveNumber);
 
-// 3. Record published bus events without boilerplate
-using var waveEvents = harness.RecordEvents<WaveClearedEvent>();
-harness.EventBus.Publish(new WaveClearedEvent(WaveNumber: 3));
-// waveEvents.Single().WaveNumber == 3
+    [Test]
+    public async Task WaveCooldownEventAndDiskFullFailure_BehaveDeterministically()
+    {
+        // 1. Create a deterministic clock and a fault-injectable in-memory storage double
+        var clock = new ManualTimeSource();
+        var storage = new InMemoryStorage(new JsonSerializer());
 
-// 4. Advance exactly 60 frames (1 second) with zero Task.Delay flakiness
-clock.StepFrames(count: 60, dt: 1.0 / 60.0);
+        // 2. Start a silent, isolated Architecture in one line with automatic async cleanup
+        await using var harness = await TestArchitectureHarness.CreateStartedAsync(services =>
+        {
+            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton<IStorage>(storage);
+        });
 
-// 5. Inject a one-shot disk-full write failure to verify dirty state is preserved
-storage.FailNext(StorageOperation.Write, new IOException("Disk full"), keyFilter: "slot_1.json");
+        // 3. Record published bus events and verify payload delivery
+        using var waveEvents = harness.RecordEvents<WaveClearedEvent>();
+        harness.EventBus.Publish(new WaveClearedEvent(WaveNumber: 3));
+        Assert.That(waveEvents.Single().WaveNumber, Is.EqualTo(3));
+
+        // 4. Advance exactly 60 frames (1 second) and verify a 1.0s dash cooldown becomes ready
+        var cooldowns = new CooldownSet<string>(StringComparer.Ordinal);
+        cooldowns.Start("dash", durationSeconds: 1.0);
+        Assert.That(cooldowns.IsReady("dash"), Is.False);
+
+        var elapsedBefore = clock.CurrentTime;
+        clock.StepFrames(count: 60, dt: 1.0 / 60.0);
+        cooldowns.Tick(clock.CurrentTime - elapsedBefore);
+        Assert.That(cooldowns.IsReady("dash"), Is.True);
+
+        // 5. Inject a one-shot disk-full write failure and assert unsaved dirty state is preserved
+        storage.FailNext(StorageOperation.Write, new IOException("Disk full"), keyFilter: "slot_1.json");
+        var hasUnsavedProgress = true;
+
+        await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            await storage.WriteAsync("slot_1.json", "{\"wave\":3}");
+            hasUnsavedProgress = false;
+        });
+
+        Assert.That(hasUnsavedProgress, Is.True);
+        Assert.That(storage.Exists("slot_1.json"), Is.False);
+    }
+}
 ```
 
 To see how a multi-project `Core` + `Godot` + `Tests` layout pairs pure unit tests with headless smoke checks, continue with [Structure an Advanced Godot Project](./godot-advanced-project.md) and [Test Game Rules and Use Cases](./unit-testing.md).

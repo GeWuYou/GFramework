@@ -277,7 +277,12 @@ var backupStorage = new BackupScopedStorage(rootStorage, "user://my_game/saves")
 
 var saves = new SaveRepository<MySaveData>(
     backupStorage,
-    new SaveConfiguration { SaveRoot = "slots" });
+    new SaveConfiguration { SaveRoot = "slots" },
+    new SaveRepositoryOptions<MySaveData>
+    {
+        GameId = "my-game",
+        CurrentVersion = 1,
+    });
 ```
 
 想深入查看多版本存档升级（v1 → v2）与有损降级保护，请继续阅读 [实现存档](./save-system.md) 与 [迁移版本化存档](./data-migration.md)。
@@ -312,38 +317,67 @@ dotnet add package GeWuYou.GFramework.Testing
 下面这段测试完全不依赖 Godot 运行时，演示了如何组合 **`TestArchitectureHarness`**、**`ManualTimeSource`**、故障注入 **`InMemoryStorage`** 和 **`EventRecorder<TEvent>`** 来验证一条“冷却计时 + 存档写入失败不丢脏状态”的核心规则：
 
 ```csharp
+using System;
 using System.IO;
-using GFramework.Core.Abstractions.Events;
+using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Storage;
+using GFramework.Core.Time;
 using GFramework.Game.Serializer;
 using GFramework.Testing.Architectures;
 using GFramework.Testing.Storage;
 using GFramework.Testing.Time;
 using Microsoft.Extensions.DependencyInjection;
+using NUnit.Framework;
 
-public readonly record struct WaveClearedEvent(int WaveNumber);
-
-// 1. 准备可控的假时钟与可注入磁盘故障的内存存储
-var clock = new ManualTimeSource();
-var storage = new InMemoryStorage(new JsonSerializer());
-
-// 2. 一行启动静默日志的隔离 Architecture，结束时自动释放
-await using var harness = await TestArchitectureHarness.CreateStartedAsync(services =>
+[TestFixture]
+[Category("Integration")]
+public sealed class GameplayRuleTests
 {
-    services.AddSingleton<TimeProvider>(clock);
-    services.AddSingleton<IStorage>(storage);
-});
+    private readonly record struct WaveClearedEvent(int WaveNumber);
 
-// 3. 零样板录制总线事件
-using var waveEvents = harness.RecordEvents<WaveClearedEvent>();
-harness.EventBus.Publish(new WaveClearedEvent(WaveNumber: 3));
-// waveEvents.Single().WaveNumber == 3
+    [Test]
+    public async Task WaveCooldownEventAndDiskFullFailure_BehaveDeterministically()
+    {
+        // 1. 准备可控的假时钟与可注入磁盘故障的内存存储
+        var clock = new ManualTimeSource();
+        var storage = new InMemoryStorage(new JsonSerializer());
 
-// 4. 精确推进 60 帧（1 秒），零 Task.Delay 抖动
-clock.StepFrames(count: 60, dt: 1.0 / 60.0);
+        // 2. 一行启动静默日志的隔离 Architecture，结束时自动释放
+        await using var harness = await TestArchitectureHarness.CreateStartedAsync(services =>
+        {
+            services.AddSingleton<TimeProvider>(clock);
+            services.AddSingleton<IStorage>(storage);
+        });
 
-// 5. 注入一次“磁盘满”写入异常，验证你的存档逻辑能稳妥保留未保存状态
-storage.FailNext(StorageOperation.Write, new IOException("Disk full"), keyFilter: "slot_1.json");
+        // 3. 零样板录制总线事件并断言载荷
+        using var waveEvents = harness.RecordEvents<WaveClearedEvent>();
+        harness.EventBus.Publish(new WaveClearedEvent(WaveNumber: 3));
+        Assert.That(waveEvents.Single().WaveNumber, Is.EqualTo(3));
+
+        // 4. 精确推进 60 帧（1 秒），验证 1.0 秒冲刺冷却准时就绪
+        var cooldowns = new CooldownSet<string>(StringComparer.Ordinal);
+        cooldowns.Start("dash", durationSeconds: 1.0);
+        Assert.That(cooldowns.IsReady("dash"), Is.False);
+
+        var elapsedBefore = clock.CurrentTime;
+        clock.StepFrames(count: 60, dt: 1.0 / 60.0);
+        cooldowns.Tick(clock.CurrentTime - elapsedBefore);
+        Assert.That(cooldowns.IsReady("dash"), Is.True);
+
+        // 5. 注入一次“磁盘满”写入异常，验证未保存的脏状态得以保留且不会写入半成品文件
+        storage.FailNext(StorageOperation.Write, new IOException("Disk full"), keyFilter: "slot_1.json");
+        var hasUnsavedProgress = true;
+
+        await Assert.ThrowsAsync<IOException>(async () =>
+        {
+            await storage.WriteAsync("slot_1.json", "{\"wave\":3}");
+            hasUnsavedProgress = false;
+        });
+
+        Assert.That(hasUnsavedProgress, Is.True);
+        Assert.That(storage.Exists("slot_1.json"), Is.False);
+    }
+}
 ```
 
 想了解如何把游戏拆成 `Core` + `Godot` + `Tests` 三个工程并结合无头自检做双层验收，继续阅读 [组织进阶 Godot 项目](./godot-advanced-project.md) 和 [测试游戏规则与用例](./unit-testing.md)。
