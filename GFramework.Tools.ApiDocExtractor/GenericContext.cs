@@ -6,14 +6,20 @@ using System.Collections.Generic;
 namespace GFramework.Tools.ApiDocExtractor;
 
 /// <summary>
-///     Generic parameter name context supplied when decoding member and type signatures.
+///     Generic parameter name and value-type constraint context supplied when decoding member and type signatures.
 /// </summary>
 /// <remarks>
 ///     Initializes a new instance of the <see cref="GenericContext" /> class.
 /// </remarks>
 /// <param name="typeParameters">Ordered generic parameter names belonging to the declaring type chain.</param>
 /// <param name="methodParameters">Ordered generic parameter names belonging to the declaring method.</param>
-internal sealed class GenericContext(IReadOnlyList<string> typeParameters, IReadOnlyList<string> methodParameters)
+/// <param name="typeParameterIsValueType">Ordered flags indicating which type generic parameters have a value-type constraint.</param>
+/// <param name="methodParameterIsValueType">Ordered flags indicating which method generic parameters have a value-type constraint.</param>
+internal sealed class GenericContext(
+    IReadOnlyList<string> typeParameters,
+    IReadOnlyList<string> methodParameters,
+    IReadOnlyList<bool>? typeParameterIsValueType = null,
+    IReadOnlyList<bool>? methodParameterIsValueType = null)
 {
     /// <summary>
     ///     Gets an empty generic context with no type or method generic parameters.
@@ -35,4 +41,20 @@ internal sealed class GenericContext(IReadOnlyList<string> typeParameters, IRead
     {
         get;
     } = methodParameters;
+
+    /// <summary>
+    ///     Gets ordered flags indicating whether each declaring-type generic parameter carries <c>NotNullableValueTypeConstraint</c>.
+    /// </summary>
+    public IReadOnlyList<bool> TypeParameterIsValueType
+    {
+        get;
+    } = typeParameterIsValueType ?? [];
+
+    /// <summary>
+    ///     Gets ordered flags indicating whether each declaring-method generic parameter carries <c>NotNullableValueTypeConstraint</c>.
+    /// </summary>
+    public IReadOnlyList<bool> MethodParameterIsValueType
+    {
+        get;
+    } = methodParameterIsValueType ?? [];
 }

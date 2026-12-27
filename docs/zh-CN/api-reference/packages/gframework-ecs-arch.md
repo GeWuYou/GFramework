@@ -43,7 +43,7 @@ generated: true
 | 方法 | `void Add<T>(DeferredEntity entity, T component)` | — |
 | 方法 | `void Add<T>(Entity entity, T component)` | — |
 | 方法 | `void Clear()` | — |
-| 方法 | `void Create(Action<World, Entity> configure)` | — |
+| 方法 | `void Create(Action<World, Entity>? configure)` | — |
 | 方法 | `void Create<T0, T1, T2, T3>(T0 component0, T1 component1, T2 component2, T3 component3)` | — |
 | 方法 | `void Create<T0, T1, T2>(T0 component0, T1 component1, T2 component2)` | — |
 | 方法 | `void Create<T0, T1>(T0 component0, T1 component1)` | — |
@@ -62,7 +62,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ArchEcsModule(ArchOptions options, bool enabled, SynchronizationContext hostContext, CancellationToken shutdownToken)` | — |
+| 构造函数 | `ArchEcsModule(ArchOptions? options, bool enabled, SynchronizationContext? hostContext, CancellationToken shutdownToken)` | — |
 | 方法 | `void ConfigureServices(IServiceCollection services)` | 继承自基类或接口文档。 |
 
 ### `ArchRuntime` {#type-gframework-ecs-arch-archruntime}
@@ -71,10 +71,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ArchRuntime(World world, IEnumerable<ISystem<float>> systems, ArchOptions options, ArchCommandBuffer commandBuffer)` | — |
+| 构造函数 | `ArchRuntime(World world, IEnumerable<ISystem<float>> systems, ArchOptions? options, ArchCommandBuffer? commandBuffer)` | — |
 | 属性 | `ArchCommandBuffer CommandBuffer { get; }` | — |
 | 属性 | `bool IsPaused { get; }` | — |
-| 方法 | `ArchStatisticsSnapshot GetStatistics()` | 继承自基类或接口文档。 |
+| 方法 | `ArchStatisticsSnapshot? GetStatistics()` | 继承自基类或接口文档。 |
 | 方法 | `bool GetPhaseRunWhilePaused(EcsUpdatePhase phase)` | — |
 | 方法 | `void FlushCommandBuffer()` | — |
 | 方法 | `void Initialize()` | 继承自基类或接口文档。 |
@@ -116,10 +116,10 @@ Arch 系统适配器 - 通过显式 World 依赖桥接 Arch.System.ISystem&lt;T&
 | 属性 | `IReadOnlyCollection<string> WorldNames { get; }` | 继承自基类或接口文档。 |
 | 属性 | `World DefaultWorld { get; }` | 继承自基类或接口文档。 |
 | 方法 | `bool RemoveWorld(string name, bool disposeIfOwned)` | 继承自基类或接口文档。 |
-| 方法 | `bool TryGetWorld(string name, out World world)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryGetWorld(string name, out World? world)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void RegisterWorld(string name, World world, bool ownsWorld)` | 继承自基类或接口文档。 |
-| 方法 | `World GetOrCreateWorld(string name, ArchOptions options)` | 继承自基类或接口文档。 |
+| 方法 | `World GetOrCreateWorld(string name, ArchOptions? options)` | 继承自基类或接口文档。 |
 | 方法 | `World GetWorld(string name)` | 继承自基类或接口文档。 |
 
 ### `ContextRuntimeLifetime` {#type-gframework-ecs-arch-contextruntimelifetime}
@@ -165,9 +165,9 @@ Arch 系统适配器 - 通过显式 World 依赖桥接 Arch.System.ISystem&lt;T&
 | 属性 | `IReadOnlyCollection<string> WorldNames { get; }` | — |
 | 属性 | `World DefaultWorld { get; }` | — |
 | 方法 | `bool RemoveWorld(string name, bool disposeIfOwned)` | — |
-| 方法 | `bool TryGetWorld(string name, out World world)` | — |
+| 方法 | `bool TryGetWorld(string name, out World? world)` | — |
 | 方法 | `void RegisterWorld(string name, World world, bool ownsWorld)` | — |
-| 方法 | `World GetOrCreateWorld(string name, ArchOptions options)` | — |
+| 方法 | `World GetOrCreateWorld(string name, ArchOptions? options)` | — |
 | 方法 | `World GetWorld(string name)` | — |
 
 ### `IEcsPhaseSystem` {#type-gframework-ecs-arch-iecsphasesystem}
@@ -197,5 +197,5 @@ Arch 系统适配器 - 通过显式 World 依赖桥接 Arch.System.ISystem&lt;T&
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IServiceCollection AddArch(IServiceCollection services, Action<ArchOptions> configure, SynchronizationContext hostContext, CancellationToken shutdownToken)` | — |
-| 方法 | `IServiceCollection AddArchWorldRegistry(IServiceCollection services, Action<IArchWorldRegistry> configure)` | — |
+| 方法 | `IServiceCollection AddArch(IServiceCollection services, Action<ArchOptions>? configure, SynchronizationContext? hostContext, CancellationToken shutdownToken)` | — |
+| 方法 | `IServiceCollection AddArchWorldRegistry(IServiceCollection services, Action<IArchWorldRegistry>? configure)` | — |

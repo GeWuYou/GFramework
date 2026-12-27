@@ -16,7 +16,7 @@ difficulty: "beginner"
 
 # Node lookup generator {#overview}
 
-The node lookup generator eliminates repetitive `GetNode<T>("%...")` calls in Godot C# scripts. Decorate instance fields on a top-level `partial` `Godot.Node` class with `[GetNode]`, and the generator emits `__InjectGetNodes_Generated()`—and even an automatic `_Ready()` override when your class does not define one. When `.tscn` collection is enabled (`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`), it also validates node paths and Godot node types against the scene file at compile time.
+The node lookup generator eliminates repetitive `GetNode<T>("%...")` calls in Godot C# scripts. Decorate instance fields on a top-level `partial` `Godot.Node` class with `[GetNode]`, and the generator emits `__InjectGetNodes_Generated()`—and even an automatic `_Ready()` override when your class does not define one. When `.tscn` collection is enabled (`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`) and the script uniquely matches a single `.tscn` scene (or specifies an explicit scene path), it also validates node paths and Godot node types against that scene at compile time.
 
 ## Installation {#install}
 
@@ -33,6 +33,8 @@ To enable compile-time `.tscn` node path and type validation (`GF_Godot_GetNode_
   <GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>
 </PropertyGroup>
 ```
+
+Automatic `.tscn` validation runs when the script uniquely resolves to a single `.tscn` scene (or specifies an explicit scene path); ambiguous multi-scene matches skip automatic scene validation unless disambiguated.
 
 ## Before and after {#before-after}
 

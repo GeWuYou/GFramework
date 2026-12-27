@@ -21,7 +21,7 @@ difficulty: "intermediate"
 
 # Roslyn analyzers {#overview}
 
-Most painful bugs in shipping games are not syntax mistakes—they are quiet lifecycle and boundary bugs that survive playtesting until a specific scene transition or release build: a forgotten event subscription firing on a freed `Control`, a `.ConfigureAwait(false)` jumping off Godot's main thread right before updating a `Label`, a bare `SetAnchorsPreset` collapsing a modal overlay at a different resolution, a typo in an `InputMap` string, or a LINQ allocation inside `_Process` causing periodic GC stutters.
+Most painful bugs in shipping games are not syntax mistakes—they are quiet lifecycle and boundary bugs that survive playtesting until a specific scene transition or release build: a forgotten event subscription firing on a freed `Control`, a `.ConfigureAwait(false)` jumping off Godot's main thread right before updating a `Label`, a bare `SetAnchorsPreset` collapsing a modal overlay at a different resolution, a hardcoded `InputMap` action literal left behind when actions are renamed (caught by `GF_Godot_002` whenever the literal matches a generated `InputActions` constant rather than an unknown misspelled string), or a LINQ allocation inside `_Process` causing periodic GC stutters.
 
 `GeWuYou.GFramework.Analyzers` catches these failure modes **before you even press F5**. Opt into the `GodotStrict` preset for Godot 4.8 projects or `CoreAot` for pure-C# / NativeAOT simulation libraries, and Roslyn flags every violation directly in your IDE—with one-click CodeFixes for the 5 most frequent mistakes.
 
@@ -210,6 +210,7 @@ public sealed class ScoreListener : IDisposable
     public void Bind(IEventBus bus)
     {
         var handle = bus.Subscribe<ScoreChanged>(OnScoreChanged);
+        _subscription?.Dispose();
         _subscription = handle;
     }
 
@@ -239,6 +240,8 @@ public sealed partial class SaveBanner : Control
 {
     private Label _status = null!;
 
+    public override void _Ready() => _status = GetNode<Label>("Status");
+
     public async Task RefreshAsync(Task<string> loadTitleTask)
     {
         var title = await loadTitleTask.ConfigureAwait(false);
@@ -258,6 +261,8 @@ namespace MyGame.UI;
 public sealed partial class SaveBanner : Control
 {
     private Label _status = null!;
+
+    public override void _Ready() => _status = GetNode<Label>("Status");
 
     public async Task RefreshAsync(Task<string> loadTitleTask)
     {

@@ -56,7 +56,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `CqrsNotificationInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | — |
-| 属性 | `Delegate Invoker { get; }` | — |
+| 属性 | `Delegate? Invoker { get; }` | — |
 | 属性 | `MethodInfo InvokerMethod { get; }` | — |
 | 属性 | `Type HandlerType { get; }` | — |
 | 方法 | `CqrsNotificationInvokerDescriptor Create(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | — |
@@ -97,7 +97,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | — |
-| 属性 | `Delegate Invoker { get; }` | — |
+| 属性 | `Delegate? Invoker { get; }` | — |
 | 属性 | `MethodInfo InvokerMethod { get; }` | — |
 | 属性 | `Type HandlerType { get; }` | — |
 | 方法 | `CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, ValueTask<TResponse>> invoker)` | — |
@@ -128,8 +128,8 @@ generated: true
 | 方法 | `ICqrsHandlerRegistrar CreateHandlerRegistrar(IServiceCollection services, ILogger logger)` | 创建默认 CQRS 处理器注册器。 返回：默认 CQRS handler registrar。 |
 | 方法 | `ICqrsRegistrationService CreateRegistrationService(ICqrsHandlerRegistrar registrar, ILogger logger)` | 创建默认的 CQRS 程序集注册协调器。 返回：默认 CQRS 程序集注册协调器。 |
 | 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger)` | 创建默认 CQRS runtime 分发器。 返回：默认 CQRS runtime。 |
-| 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger, INotificationPublisher notificationPublisher)` | 创建默认 CQRS runtime 分发器，并允许调用方指定通知发布策略。 返回：默认 CQRS runtime。 |
-| 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, INotificationPublisher notificationPublisher)` | 创建默认 CQRS runtime 分发器，并从 provider 解析 runtime 诊断日志器。 返回：默认 CQRS runtime。 |
+| 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger, INotificationPublisher? notificationPublisher)` | 创建默认 CQRS runtime 分发器，并允许调用方指定通知发布策略。 返回：默认 CQRS runtime。 |
+| 方法 | `ICqrsRuntime CreateRuntime(IServiceProvider provider, INotificationPublisher? notificationPublisher)` | 创建默认 CQRS runtime 分发器，并从 provider 解析 runtime 诊断日志器。 返回：默认 CQRS runtime。 |
 
 ### `CqrsRuntimeModule` {#type-gframework-cqrs-cqrsruntimemodule}
 
@@ -153,21 +153,21 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger logger)` | — |
+| 方法 | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger? logger)` | — |
 | 方法 | `IServiceCollection AddCqrsHandlersFromAssemblies(IServiceCollection services, IEnumerable<Assembly> assemblies)` | 从多个程序集显式注册 CQRS 处理器。 同一程序集只会被接入一次，避免重复配置产生重复 handler 映射。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsHandlersFromAssembly(IServiceCollection services, Assembly assembly)` | 从指定程序集显式注册 CQRS 处理器。 运行时会优先使用程序集级源码生成注册器；若不存在可用注册器，则自动回退到反射扫描。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsObservability(IServiceCollection services, ServiceLifetime lifetime)` | 注册内置 `ObservabilityBehavior<T1, T2>`，启用零外部依赖的追踪、指标与 `ICqrsObserver` 回调管线。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsObserver(IServiceCollection services, ICqrsObserver observer)` | 向容器追加一个预先构造的 `ICqrsObserver` 单例观察者实例。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsObserver<TObserver>(IServiceCollection services, ServiceLifetime lifetime)` | 向容器追加一个基于类型激活的 `ICqrsObserver` 观察者实现。 返回：同一个 `services`，便于链式配置。 |
-| 方法 | `IServiceCollection AddCqrsPerformanceBehavior(IServiceCollection services, Action<PerformanceBehaviorOptions> configure, ServiceLifetime lifetime)` | 注册内置 `PerformanceBehavior<T1, T2>` 及其 `PerformanceBehaviorOptions` 配置。 返回：同一个 `services`，便于链式配置。 |
+| 方法 | `IServiceCollection AddCqrsPerformanceBehavior(IServiceCollection services, Action<PerformanceBehaviorOptions>? configure, ServiceLifetime lifetime)` | 注册内置 `PerformanceBehavior<T1, T2>` 及其 `PerformanceBehaviorOptions` 配置。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services)` | 安装默认 CQRS runtime。 日志由宿主决定：CQRS 不创建也不拥有进程级日志工厂， runtime 会在首次解析时从容器解析 `ILogger<T>`， 未注册日志基础设施时回退到空实现。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILogger dispatcherLogger)` | 安装默认 CQRS runtime 单例，并显式指定 runtime 诊断日志器。 返回：同一个 `services`，便于链式配置。 |
-| 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILoggerFactory loggerFactory)` | 安装默认 CQRS runtime，并可选地把调用方提供的标准日志工厂登记到容器。 返回：同一个 `services`，便于链式配置。 |
+| 方法 | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | 安装默认 CQRS runtime，并可选地把调用方提供的标准日志工厂登记到容器。 返回：同一个 `services`，便于链式配置。 |
 | 方法 | `IServiceCollection AddCqrsStreamPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | — |
 | 方法 | `IServiceCollection AddCqrsStreamPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | — |
-| 方法 | `IServiceCollection AddScopedCqrsRuntime(IServiceCollection services, ILoggerFactory loggerFactory)` | 安装绑定到调用方 DI 作用域的 CQRS runtime，适用于具有 Scoped handler 或依赖的请求宿主。 返回：同一服务集合。 |
+| 方法 | `IServiceCollection AddScopedCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | 安装绑定到调用方 DI 作用域的 CQRS runtime，适用于具有 Scoped handler 或依赖的请求宿主。 返回：同一服务集合。 |
 
 ### `CqrsStreamInvokerDescriptor` {#type-gframework-cqrs-cqrsstreaminvokerdescriptor}
 
@@ -176,7 +176,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | — |
-| 属性 | `Delegate Invoker { get; }` | — |
+| 属性 | `Delegate? Invoker { get; }` | — |
 | 属性 | `MethodInfo InvokerMethod { get; }` | — |
 | 属性 | `Type HandlerType { get; }` | — |
 | 方法 | `CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | — |
@@ -216,7 +216,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor descriptor)` | 尝试为指定通知类型提供运行时调用元数据。 返回：若当前 provider 可处理该通知类型则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)` | 尝试为指定通知类型提供运行时调用元数据。 返回：若当前 provider 可处理该通知类型则返回 `true`；否则返回 `false`。 |
 
 ### `ICqrsRegistrationService` {#type-gframework-cqrs-icqrsregistrationservice}
 
@@ -240,7 +240,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor descriptor)` | 尝试为指定请求/响应类型对提供运行时元数据。 返回：若当前 provider 可处理该请求/响应类型对则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)` | 尝试为指定请求/响应类型对提供运行时元数据。 返回：若当前 provider 可处理该请求/响应类型对则返回 `true`；否则返回 `false`。 |
 
 ### `ICqrsStreamInvokerProvider` {#type-gframework-cqrs-icqrsstreaminvokerprovider}
 
@@ -252,7 +252,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor descriptor)` | 尝试为指定流式请求/响应类型对提供运行时元数据。 返回：若当前 provider 可处理该流式请求/响应类型对则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor? descriptor)` | 尝试为指定流式请求/响应类型对提供运行时元数据。 返回：若当前 provider 可处理该流式请求/响应类型对则返回 `true`；否则返回 `false`。 |
 
 ### `IEnumeratesCqrsNotificationInvokerDescriptors` {#type-gframework-cqrs-ienumeratescqrsnotificationinvokerdescriptors}
 
@@ -300,7 +300,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LoggingBehavior(ILogger<LoggingBehavior<TRequest, TResponse>> logger)` | 在 CQRS 请求管道中记录请求开始、完成、取消与失败日志。 |
+| 构造函数 | `LoggingBehavior(ILogger<LoggingBehavior<TRequest, TResponse>>? logger)` | 在 CQRS 请求管道中记录请求开始、完成、取消与失败日志。 |
 | 方法 | `ValueTask<TResponse> Handle(TRequest message, MessageHandlerDelegate<TRequest, TResponse> next, CancellationToken cancellationToken)` | 执行日志包装后的下一段请求处理逻辑。 返回：请求处理结果。 |
 
 ### `ObservabilityBehavior<TRequest, TResponse>` {#type-gframework-cqrs-cqrs-behaviors-observabilitybehavior-2}
@@ -314,7 +314,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ObservabilityBehavior(IEnumerable<ICqrsObserver> observers, ILogger<ObservabilityBehavior<TRequest, TResponse>> logger)` | 在 CQRS 请求管道中集成零外部依赖的追踪（`Activity`）、指标（`CqrsDiagnostics`） 与自定义 `ICqrsObserver` 生命周期回调。 |
+| 构造函数 | `ObservabilityBehavior(IEnumerable<ICqrsObserver>? observers, ILogger<ObservabilityBehavior<TRequest, TResponse>>? logger)` | 在 CQRS 请求管道中集成零外部依赖的追踪（`Activity`）、指标（`CqrsDiagnostics`） 与自定义 `ICqrsObserver` 生命周期回调。 |
 | 方法 | `ValueTask<TResponse> Handle(TRequest message, MessageHandlerDelegate<TRequest, TResponse> next, CancellationToken cancellationToken)` | 执行带有追踪、指标记录与观察者回调包装的下游请求处理逻辑。 返回：请求处理结果。 |
 
 ### `PerformanceBehavior<TRequest, TResponse>` {#type-gframework-cqrs-cqrs-behaviors-performancebehavior-2}
@@ -329,7 +329,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PerformanceBehavior(ILogger<PerformanceBehavior<TRequest, TResponse>> logger, PerformanceBehaviorOptions options)` | 在 CQRS 请求管道中监控处理耗时，并对达到或超过配置阈值的慢请求发出警告日志与可选回调通知。 |
+| 构造函数 | `PerformanceBehavior(ILogger<PerformanceBehavior<TRequest, TResponse>>? logger, PerformanceBehaviorOptions? options)` | 在 CQRS 请求管道中监控处理耗时，并对达到或超过配置阈值的慢请求发出警告日志与可选回调通知。 |
 | 方法 | `ValueTask<TResponse> Handle(TRequest message, MessageHandlerDelegate<TRequest, TResponse> next, CancellationToken cancellationToken)` | 统计当前请求处理耗时，并在达到或超过阈值时记录警告日志与触发慢请求回调。 返回：请求处理结果。 |
 
 ### `PerformanceBehaviorOptions` {#type-gframework-cqrs-cqrs-behaviors-performancebehavioroptions}
@@ -344,7 +344,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `PerformanceBehaviorOptions()` | — |
-| 属性 | `Action<PerformanceBehaviorSlowRequestContext> OnSlowRequest { get; set; }` | 获取或设置慢请求触发时的可选自定义回调。 该回调即使在未配置日志器或 `LogLevel.Warning` 被禁用时也会在超阈值后触发， 且回调内抛出的异常会被行为隔离以避免覆盖请求结果或原始异常。 |
+| 属性 | `Action<PerformanceBehaviorSlowRequestContext>? OnSlowRequest { get; set; }` | 获取或设置慢请求触发时的可选自定义回调。 该回调即使在未配置日志器或 `LogLevel.Warning` 被禁用时也会在超阈值后触发， 且回调内抛出的异常会被行为隔离以避免覆盖请求结果或原始异常。 |
 | 属性 | `bool Enabled { get; set; }` | 获取或设置是否启用性能监控。 设为 `false` 时将完全绕过计时、日志与慢请求回调，直接调用下游委托。 |
 | 属性 | `double WarningThresholdMilliseconds { get; set; }` | 以毫秒为单位获取或设置 `PerformanceBehaviorOptions.WarningThreshold`。 |
 | 属性 | `TimeSpan WarningThreshold { get; set; }` | 获取或设置触发慢请求告警的耗时阈值。 当请求实际耗时大于或等于该阈值时触发警告日志与 `PerformanceBehaviorOptions.OnSlowRequest` 回调。 |
@@ -360,9 +360,9 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PerformanceBehaviorSlowRequestContext(string requestName, Type requestType, Type responseType, TimeSpan elapsed, TimeSpan threshold, Exception exception)` | 初始化慢请求告警上下文快照。 |
+| 构造函数 | `PerformanceBehaviorSlowRequestContext(string requestName, Type requestType, Type responseType, TimeSpan elapsed, TimeSpan threshold, Exception? exception)` | 初始化慢请求告警上下文快照。 |
 | 属性 | `double ElapsedMilliseconds { get; }` | 获取本次请求实际耗时的毫秒表示。 |
-| 属性 | `Exception Exception { get; }` | 获取请求失败或取消时的异常实例；成功完成时为 `null`。 |
+| 属性 | `Exception? Exception { get; }` | 获取请求失败或取消时的异常实例；成功完成时为 `null`。 |
 | 属性 | `string RequestName { get; }` | 获取请求类型的简短名称。 |
 | 属性 | `TimeSpan Elapsed { get; }` | 获取本次请求的实际耗时。 |
 | 属性 | `TimeSpan Threshold { get; }` | 获取触发本次告警的耗时阈值。 |

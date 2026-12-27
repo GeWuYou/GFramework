@@ -47,7 +47,7 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 
 ## 改造前后对比 {#before-after}
 
-**改造前**（启动期反射扫描程序集，在 `CoreAot` 下会触发 `GF_Reflect_001` 且增加冷启动开销）：
+**改造前**（启动期通过反射扫描程序集，增加冷启动扫描开销，并因依赖 `RequiresUnreferencedCode` 与 NativeAOT 裁剪不兼容）：
 
 ```csharp
 using System.Reflection;

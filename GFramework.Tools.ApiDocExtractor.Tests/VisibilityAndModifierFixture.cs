@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Threading.Tasks;
 
 namespace GFramework.Tools.ApiDocExtractor.Tests;
 
@@ -20,6 +22,11 @@ public class VisibilityAndModifierFixture
     ///     Public static readonly field verifying combined static and readonly modifier formatting.
     /// </summary>
     public static readonly string DefaultTag = "sample";
+
+    /// <summary>
+    ///     Public nullable reference field verifying field-level nullable annotations.
+    /// </summary>
+    public string? OptionalField;
 
     /// <summary>
     ///     Protected static readonly field visible to derived types.
@@ -77,6 +84,15 @@ public class VisibilityAndModifierFixture
     }
 
     /// <summary>
+    ///     Gets or sets an optional title exercising nullable reference property annotations.
+    /// </summary>
+    public string? OptionalTitle
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
     ///     Gets a protected note exposed on unsealed classes and suppressed on sealed subclasses.
     /// </summary>
     protected virtual string ProtectedNote => Id;
@@ -97,6 +113,11 @@ public class VisibilityAndModifierFixture
     ///     Public event verifying event extraction.
     /// </summary>
     public event EventHandler? Changed;
+
+    /// <summary>
+    ///     Public generic event verifying nested nullable reference annotations on event types.
+    /// </summary>
+    public event EventHandler<EventArgs?>? NullableChanged;
 
     /// <summary>
     ///     Protected event visible on unsealed classes.
@@ -188,6 +209,31 @@ public class VisibilityAndModifierFixture
     }
 
     /// <summary>
+    ///     Returns an optional display name exercising nullable reference return annotations.
+    /// </summary>
+    /// <returns>Optional title or field text, or <see langword="null" />.</returns>
+    public string? GetNullableName()
+    {
+        return OptionalTitle ?? OptionalField;
+    }
+
+    /// <summary>
+    ///     Asynchronously resolves an optional string value exercising nested generic value-type and reference-type nullability.
+    /// </summary>
+    /// <param name="key">Optional lookup key.</param>
+    /// <param name="items">Optional list of optional candidate items.</param>
+    /// <returns>Asynchronous task producing an optional matched string.</returns>
+    [SuppressMessage(
+        "Design",
+        "MA0016:Prefer using collection abstraction instead of implementation",
+        Justification = "Test fixture intentionally exercises nullable List signatures.")]
+    public ValueTask<string?> FetchNullableAsync(string? key, List<string?>? items)
+    {
+        var candidate = items is { Count: > 0 } ? items[0] : key;
+        return ValueTask.FromResult(candidate ?? OptionalTitle);
+    }
+
+    /// <summary>
     ///     Protected virtual action included on unsealed classes.
     /// </summary>
     protected virtual void ProtectedAction()
@@ -213,8 +259,10 @@ public class VisibilityAndModifierFixture
         PrivateHelper();
         PrivateProtectedHelper();
         Changed?.Invoke(this, EventArgs.Empty);
+        NullableChanged?.Invoke(this, EventArgs.Empty);
         ProtectedChanged?.Invoke(this, EventArgs.Empty);
         InternalChanged?.Invoke(this, EventArgs.Empty);
+        OptionalField = OptionalTitle;
         _ = new HiddenNestedClass().Marker;
         _ = new PrivateNestedClass().Marker;
     }

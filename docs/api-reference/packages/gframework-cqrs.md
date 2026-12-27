@@ -56,7 +56,7 @@ Describes a notification handler invocation without requiring generated method l
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `CqrsNotificationInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | Describes a runtime-discovered static method for the explicit reflection path. |
-| Property | `Delegate Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
+| Property | `Delegate? Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
 | Property | `MethodInfo InvokerMethod { get; }` | The original static method metadata, retained for explicit dynamic consumers and diagnostics. |
 | Property | `Type HandlerType { get; }` | The notification handler service type resolved from the current provider. |
 | Method | `CqrsNotificationInvokerDescriptor Create(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker)` | Creates generated metadata from a typed static method group without reflective binding. Returns: Immutable invocation metadata. |
@@ -95,7 +95,7 @@ Describes a request handler invocation without requiring generated method lookup
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `CqrsRequestInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | Describes a runtime-discovered static method for the explicit reflection path. |
-| Property | `Delegate Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
+| Property | `Delegate? Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
 | Property | `MethodInfo InvokerMethod { get; }` | The original static method metadata, retained for explicit dynamic consumers and diagnostics. |
 | Property | `Type HandlerType { get; }` | The handler service type resolved from the current provider for every invocation. |
 | Method | `CqrsRequestInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, ValueTask<TResponse>> invoker)` | Creates generated metadata from a typed method group without reflective binding. Returns: Immutable invocation metadata. |
@@ -120,8 +120,8 @@ Describes a request handler invocation without requiring generated method lookup
 | Method | `ICqrsHandlerRegistrar CreateHandlerRegistrar(IServiceCollection services, ILogger logger)` | — |
 | Method | `ICqrsRegistrationService CreateRegistrationService(ICqrsHandlerRegistrar registrar, ILogger logger)` | — |
 | Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger)` | — |
-| Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger, INotificationPublisher notificationPublisher)` | — |
-| Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, INotificationPublisher notificationPublisher)` | — |
+| Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, ILogger logger, INotificationPublisher? notificationPublisher)` | — |
+| Method | `ICqrsRuntime CreateRuntime(IServiceProvider provider, INotificationPublisher? notificationPublisher)` | — |
 
 ### `CqrsRuntimeModule` {#type-gframework-cqrs-cqrsruntimemodule}
 
@@ -142,21 +142,21 @@ Explicit configuration-only CQRS module; the runtime remains usable without Arch
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger logger)` | Registers a generated instance without scanning assemblies or activating types reflectively. Returns: The same service collection; repeating the same registry type is idempotent. |
+| Method | `IServiceCollection AddCqrsHandlers(IServiceCollection services, ICqrsHandlerRegistry registry, ILogger? logger)` | Registers a generated instance without scanning assemblies or activating types reflectively. Returns: The same service collection; repeating the same registry type is idempotent. |
 | Method | `IServiceCollection AddCqrsHandlersFromAssemblies(IServiceCollection services, IEnumerable<Assembly> assemblies)` | — |
 | Method | `IServiceCollection AddCqrsHandlersFromAssembly(IServiceCollection services, Assembly assembly)` | — |
 | Method | `IServiceCollection AddCqrsObservability(IServiceCollection services, ServiceLifetime lifetime)` | — |
 | Method | `IServiceCollection AddCqrsObserver(IServiceCollection services, ICqrsObserver observer)` | — |
 | Method | `IServiceCollection AddCqrsObserver<TObserver>(IServiceCollection services, ServiceLifetime lifetime)` | — |
-| Method | `IServiceCollection AddCqrsPerformanceBehavior(IServiceCollection services, Action<PerformanceBehaviorOptions> configure, ServiceLifetime lifetime)` | — |
+| Method | `IServiceCollection AddCqrsPerformanceBehavior(IServiceCollection services, Action<PerformanceBehaviorOptions>? configure, ServiceLifetime lifetime)` | — |
 | Method | `IServiceCollection AddCqrsPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | Registers a closed or open generic request behavior before building the provider. Returns: The original collection. |
 | Method | `IServiceCollection AddCqrsPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a closed request behavior with an explicit DI lifetime. Returns: The original collection. |
 | Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services)` | — |
 | Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILogger dispatcherLogger)` | — |
-| Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILoggerFactory loggerFactory)` | — |
+| Method | `IServiceCollection AddCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | — |
 | Method | `IServiceCollection AddCqrsStreamPipelineBehavior(IServiceCollection services, Type behaviorType, ServiceLifetime lifetime)` | Registers a closed or open generic stream behavior before building the provider. Returns: The original collection. |
 | Method | `IServiceCollection AddCqrsStreamPipelineBehavior<TBehavior>(IServiceCollection services, ServiceLifetime lifetime)` | Registers a closed stream behavior with an explicit DI lifetime. Returns: The original collection. |
-| Method | `IServiceCollection AddScopedCqrsRuntime(IServiceCollection services, ILoggerFactory loggerFactory)` | — |
+| Method | `IServiceCollection AddScopedCqrsRuntime(IServiceCollection services, ILoggerFactory? loggerFactory)` | — |
 
 ### `CqrsStreamInvokerDescriptor` {#type-gframework-cqrs-cqrsstreaminvokerdescriptor}
 
@@ -169,7 +169,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `CqrsStreamInvokerDescriptor(Type handlerType, MethodInfo invokerMethod)` | Describes a runtime-discovered static method for the explicit reflection path. |
-| Property | `Delegate Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
+| Property | `Delegate? Invoker { get; }` | The compiled invocation delegate, or null for explicitly reflected metadata. |
 | Property | `MethodInfo InvokerMethod { get; }` | The original static method metadata, retained for explicit dynamic consumers and diagnostics. |
 | Property | `Type HandlerType { get; }` | The handler service type resolved from the current provider for every invocation. |
 | Method | `CqrsStreamInvokerDescriptor Create<TResponse>(Type handlerType, Func<object, object, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | Creates generated metadata from a typed method group without reflective binding. Returns: Immutable invocation metadata. |
@@ -199,7 +199,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor descriptor)` | — |
+| Method | `bool TryGetDescriptor(Type notificationType, out CqrsNotificationInvokerDescriptor? descriptor)` | — |
 
 ### `ICqrsRegistrationService` {#type-gframework-cqrs-icqrsregistrationservice}
 
@@ -215,7 +215,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor descriptor)` | — |
+| Method | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsRequestInvokerDescriptor? descriptor)` | — |
 
 ### `ICqrsStreamInvokerProvider` {#type-gframework-cqrs-icqrsstreaminvokerprovider}
 
@@ -223,7 +223,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor descriptor)` | — |
+| Method | `bool TryGetDescriptor(Type requestType, Type responseType, out CqrsStreamInvokerDescriptor? descriptor)` | — |
 
 ### `IEnumeratesCqrsNotificationInvokerDescriptors` {#type-gframework-cqrs-ienumeratescqrsnotificationinvokerdescriptors}
 
@@ -257,7 +257,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LoggingBehavior(ILogger<LoggingBehavior<TRequest, TResponse>> logger)` | — |
+| Constructor | `LoggingBehavior(ILogger<LoggingBehavior<TRequest, TResponse>>? logger)` | — |
 | Method | `ValueTask<TResponse> Handle(TRequest message, MessageHandlerDelegate<TRequest, TResponse> next, CancellationToken cancellationToken)` | — |
 
 ### `ObservabilityBehavior<TRequest, TResponse>` {#type-gframework-cqrs-cqrs-behaviors-observabilitybehavior-2}
@@ -266,7 +266,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ObservabilityBehavior(IEnumerable<ICqrsObserver> observers, ILogger<ObservabilityBehavior<TRequest, TResponse>> logger)` | — |
+| Constructor | `ObservabilityBehavior(IEnumerable<ICqrsObserver>? observers, ILogger<ObservabilityBehavior<TRequest, TResponse>>? logger)` | — |
 | Method | `ValueTask<TResponse> Handle(TRequest message, MessageHandlerDelegate<TRequest, TResponse> next, CancellationToken cancellationToken)` | — |
 
 ### `PerformanceBehavior<TRequest, TResponse>` {#type-gframework-cqrs-cqrs-behaviors-performancebehavior-2}
@@ -275,7 +275,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PerformanceBehavior(ILogger<PerformanceBehavior<TRequest, TResponse>> logger, PerformanceBehaviorOptions options)` | — |
+| Constructor | `PerformanceBehavior(ILogger<PerformanceBehavior<TRequest, TResponse>>? logger, PerformanceBehaviorOptions? options)` | — |
 | Method | `ValueTask<TResponse> Handle(TRequest message, MessageHandlerDelegate<TRequest, TResponse> next, CancellationToken cancellationToken)` | — |
 
 ### `PerformanceBehaviorOptions` {#type-gframework-cqrs-cqrs-behaviors-performancebehavioroptions}
@@ -285,7 +285,7 @@ Describes a stream handler invocation without requiring generated method lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `PerformanceBehaviorOptions()` | — |
-| Property | `Action<PerformanceBehaviorSlowRequestContext> OnSlowRequest { get; set; }` | — |
+| Property | `Action<PerformanceBehaviorSlowRequestContext>? OnSlowRequest { get; set; }` | — |
 | Property | `bool Enabled { get; set; }` | — |
 | Property | `double WarningThresholdMilliseconds { get; set; }` | — |
 | Property | `TimeSpan WarningThreshold { get; set; }` | — |
@@ -297,9 +297,9 @@ Describes a stream handler invocation without requiring generated method lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PerformanceBehaviorSlowRequestContext(string requestName, Type requestType, Type responseType, TimeSpan elapsed, TimeSpan threshold, Exception exception)` | — |
+| Constructor | `PerformanceBehaviorSlowRequestContext(string requestName, Type requestType, Type responseType, TimeSpan elapsed, TimeSpan threshold, Exception? exception)` | — |
 | Property | `double ElapsedMilliseconds { get; }` | — |
-| Property | `Exception Exception { get; }` | — |
+| Property | `Exception? Exception { get; }` | — |
 | Property | `string RequestName { get; }` | — |
 | Property | `TimeSpan Elapsed { get; }` | — |
 | Property | `TimeSpan Threshold { get; }` | — |

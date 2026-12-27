@@ -48,7 +48,7 @@ generated: true
 | 属性 | `YamlConfigLoader Loader { get; }` | 获取当前生效的 YAML 配置加载器。 只有在 `GameConfigBootstrap.InitializeAsync(CancellationToken)` 成功返回后该属性才可访问。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 执行初次配置加载，并在需要时启动开发期热重载。 该方法只能成功调用一次，避免同一个生命周期对象在运行中被重新拼装为另一套加载约定。 返回：表示异步初始化流程的任务。 |
 | 方法 | `void Dispose()` | 停止热重载并释放当前帮助器持有的资源。 |
-| 方法 | `void StartHotReload(YamlConfigHotReloadOptions options)` | 启用开发期热重载。 该入口让调用方可以先完成一次确定性的初始加载，再按环境决定是否追加文件监听。 |
+| 方法 | `void StartHotReload(YamlConfigHotReloadOptions? options)` | 启用开发期热重载。 该入口让调用方可以先完成一次确定性的初始加载，再按环境决定是否追加文件监听。 |
 | 方法 | `void StopHotReload()` | 停止开发期热重载并释放监听资源。 该方法是幂等的，允许启动层在销毁阶段无条件调用。 |
 
 ### `GameConfigBootstrapOptions` {#type-gframework-game-config-gameconfigbootstrapoptions}
@@ -60,11 +60,11 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GameConfigBootstrapOptions()` | — |
-| 属性 | `Action<YamlConfigLoader> ConfigureLoader { get; init; }` | 获取或设置用于配置 `YamlConfigLoader` 的回调。 调用方通常应在这里调用生成器产出的 `RegisterAllGeneratedConfigTables()`， 或显式注册当前场景所需的手写表定义。 |
+| 属性 | `Action<YamlConfigLoader>? ConfigureLoader { get; init; }` | 获取或设置用于配置 `YamlConfigLoader` 的回调。 调用方通常应在这里调用生成器产出的 `RegisterAllGeneratedConfigTables()`， 或显式注册当前场景所需的手写表定义。 |
 | 属性 | `bool EnableHotReload { get; init; }` | 获取或设置是否在初次加载成功后立即启用开发期热重载。 |
-| 属性 | `IConfigRegistry Registry { get; init; }` | 获取或设置要复用的配置注册表。 为空时启动帮助器会创建默认的 `ConfigRegistry` 实例。 |
+| 属性 | `IConfigRegistry? Registry { get; init; }` | 获取或设置要复用的配置注册表。 为空时启动帮助器会创建默认的 `ConfigRegistry` 实例。 |
 | 属性 | `string RootPath { get; init; }` | 获取或设置配置根目录。 该路径会直接传给 `YamlConfigLoader` 作为 YAML 与 schema 的共同根目录。 |
-| 属性 | `YamlConfigHotReloadOptions HotReloadOptions { get; init; }` | 获取或设置初始化阶段启用热重载时使用的选项。 当 `GameConfigBootstrapOptions.EnableHotReload` 为 `false` 时，该值会被忽略。 |
+| 属性 | `YamlConfigHotReloadOptions? HotReloadOptions { get; init; }` | 获取或设置初始化阶段启用热重载时使用的选项。 当 `GameConfigBootstrapOptions.EnableHotReload` 为 `false` 时，该值会被忽略。 |
 
 ### `GameConfigModule` {#type-gframework-game-config-gameconfigmodule}
 
@@ -78,7 +78,7 @@ generated: true
 | 属性 | `IConfigRegistry Registry { get; }` | — |
 | 属性 | `YamlConfigLoader Loader { get; }` | — |
 | 方法 | `void ConfigureServices(IServiceCollection services)` | 继承自基类或接口文档。 |
-| 方法 | `void StartHotReload(YamlConfigHotReloadOptions options)` | — |
+| 方法 | `void StartHotReload(YamlConfigHotReloadOptions? options)` | — |
 | 方法 | `void StopHotReload()` | — |
 
 ### `YamlConfigHotReloadOptions` {#type-gframework-game-config-yamlconfighotreloadoptions}
@@ -90,8 +90,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `YamlConfigHotReloadOptions()` | — |
-| 属性 | `Action<string, Exception> OnTableReloadFailed { get; init; }` | 获取或设置单个配置表重载失败后的可选回调。 当失败来自加载器本身时，异常通常为 `ConfigLoadException`。 |
-| 属性 | `Action<string> OnTableReloaded { get; init; }` | 获取或设置单个配置表重载成功后的可选回调。 |
+| 属性 | `Action<string, Exception>? OnTableReloadFailed { get; init; }` | 获取或设置单个配置表重载失败后的可选回调。 当失败来自加载器本身时，异常通常为 `ConfigLoadException`。 |
+| 属性 | `Action<string>? OnTableReloaded { get; init; }` | 获取或设置单个配置表重载成功后的可选回调。 |
 | 属性 | `TimeSpan DebounceDelay { get; init; }` | 获取或设置文件系统事件的防抖延迟。 默认值为 200 毫秒，用于吸收编辑器保存时的短时间重复触发。 |
 
 ### `YamlConfigLoader` {#type-gframework-game-config-yamlconfigloader}
@@ -105,11 +105,11 @@ generated: true
 | 构造函数 | `YamlConfigLoader(string rootPath)` | 使用指定配置根目录创建 YAML 配置加载器。 |
 | 属性 | `int RegistrationCount { get; }` | 获取当前已注册的配置表定义数量。 |
 | 属性 | `string RootPath { get; }` | 获取配置根目录。 |
-| 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, Action<string> onTableReloaded, Action<string, Exception> onTableReloadFailed, TimeSpan? debounceDelay)` | 启用开发期热重载。 该能力会监听已注册配置表对应的配置目录和 schema 文件，并在检测到文件变更后按表粒度重新加载。 重载失败时会保留注册表中的旧表，避免开发期错误配置直接破坏当前运行时状态。 返回：用于停止热重载监听的注销句柄。 |
-| 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions options)` | 启用开发期热重载，并通过选项对象集中配置回调和防抖行为。 该入口用于减少继续堆叠位置参数重载的需要， 也为未来扩展过滤策略或日志钩子预留稳定形态。 返回：用于停止热重载监听的注销句柄。 |
+| 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, Action<string>? onTableReloaded, Action<string, Exception>? onTableReloadFailed, TimeSpan? debounceDelay)` | 启用开发期热重载。 该能力会监听已注册配置表对应的配置目录和 schema 文件，并在检测到文件变更后按表粒度重新加载。 重载失败时会保留注册表中的旧表，避免开发期错误配置直接破坏当前运行时状态。 返回：用于停止热重载监听的注销句柄。 |
+| 方法 | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | 启用开发期热重载，并通过选项对象集中配置回调和防抖行为。 该入口用于减少继续堆叠位置参数重载的需要， 也为未来扩展过滤策略或日志钩子预留稳定形态。 返回：用于停止热重载监听的注销句柄。 |
 | 方法 | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | 注册一个 YAML 配置表定义。 主键提取逻辑由调用方显式提供，以避免在 Runtime MVP 阶段引入额外特性或约定推断。 返回：当前加载器实例，以便链式注册。 |
-| 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, string schemaRelativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | 注册一个带 schema 校验的 YAML 配置表定义。 该重载会在 YAML 反序列化之前使用指定 schema 拒绝未知字段、缺失必填字段和基础类型错误， 以避免错误配置以默认值形式悄悄进入运行时。 返回：当前加载器实例，以便链式注册。 |
+| 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | 注册一个 YAML 配置表定义。 主键提取逻辑由调用方显式提供，以避免在 Runtime MVP 阶段引入额外特性或约定推断。 返回：当前加载器实例，以便链式注册。 |
+| 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, string schemaRelativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | 注册一个带 schema 校验的 YAML 配置表定义。 该重载会在 YAML 反序列化之前使用指定 schema 拒绝未知字段、缺失必填字段和基础类型错误， 以避免错误配置以默认值形式悄悄进入运行时。 返回：当前加载器实例，以便链式注册。 |
 | 方法 | `YamlConfigLoader RegisterTable<TKey, TValue>(YamlConfigTableRegistrationOptions<TKey, TValue> options)` | 使用选项对象注册一个 YAML 配置表定义。 该入口集中承载配置目录、schema 路径、主键提取器和比较器， 以避免未来继续为新增开关叠加更多重载。 返回：当前加载器实例，以便链式注册。 |
 
 ### `YamlConfigTableRegistrationOptions<TKey, TValue>` {#type-gframework-game-config-yamlconfigtableregistrationoptions-2}
@@ -122,10 +122,10 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `YamlConfigTableRegistrationOptions(string tableName, string relativePath, Func<TValue, TKey> keySelector)` | 使用最小必需参数创建配置表注册选项。 |
 | 属性 | `Func<TValue, TKey> KeySelector { get; }` | 获取配置项主键提取器。 |
-| 属性 | `IEqualityComparer<TKey> Comparer { get; init; }` | 获取可选的主键比较器。 |
+| 属性 | `IEqualityComparer<TKey>? Comparer { get; init; }` | 获取可选的主键比较器。 |
 | 属性 | `string RelativePath { get; }` | 获取相对配置根目录的子目录。 |
-| 属性 | `string SchemaRelativePath { get; init; }` | 获取相对配置根目录的 schema 文件路径。 当该值为空时，当前注册项不会启用 schema 校验。 |
 | 属性 | `string TableName { get; }` | 获取运行时配置表名称。 |
+| 属性 | `string? SchemaRelativePath { get; init; }` | 获取相对配置根目录的 schema 文件路径。 当该值为空时，当前注册项不会启用 schema 校验。 |
 
 ### `YamlConfigTextSerializer` {#type-gframework-game-config-yamlconfigtextserializer}
 
@@ -157,6 +157,6 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentCatalogLoader()` | — |
-| 方法 | `ContentCatalogLoader RegisterTable<T>(string tableName, string schemaPath, Func<T, string> keySelector)` | — |
+| 方法 | `ContentCatalogLoader RegisterTable<T>(string tableName, string? schemaPath, Func<T, string> keySelector)` | — |
 | 方法 | `Task<ContentCatalog> LoadAsync(ContentLoadPlan plan, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<ContentCatalog> LoadAsync(ContentLoadPlan plan, CodeModAdmission admission, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<ContentCatalog> LoadAsync(ContentLoadPlan plan, CodeModAdmission? admission, CancellationToken cancellationToken)` | — |

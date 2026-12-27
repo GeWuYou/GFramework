@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, dirname, extname, resolve } from 'node:path'
+import { basename, dirname, extname, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { allNavigationRoutes, LLMS_BUNDLES } from '../.vitepress/navigation.mts'
 
@@ -237,6 +237,139 @@ function walkFiles(dir, prefix = '', skipDirs = new Set()) {
   return results
 }
 
+function normalizePosixRelative(rawPath) {
+  const normalized = posix.normalize(rawPath).replace(/^(?:\.\/|\/)+/, '')
+  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
+    return null
+  }
+  return normalized
+}
+
+export function normalizePublicImageRef(
+  rawRef,
+  { sourceAbs, publicDir, allowRelativeToPublic = false }
+) {
+  if (!rawRef || typeof rawRef !== 'string') return null
+  let ref = rawRef.trim()
+  if (ref.startsWith('<') && ref.endsWith('>')) {
+    ref = ref.slice(1, -1).trim()
+  }
+  ref = ref.split(/[?#]/, 1)[0].trim().replace(/\\/g, '/')
+  if (!ref) return null
+
+  if (/^https?:\/\//i.test(ref)) {
+    try {
+      const parsed = new URL(ref)
+      let pathname = parsed.pathname
+      try {
+        pathname = decodeURIComponent(pathname)
+      } catch {
+        // Keep raw pathname when percent-encoding is malformed
+      }
+      const docsPublicIdx = pathname.indexOf('/docs/public/')
+      if (docsPublicIdx !== -1) {
+        ref = '/' + pathname.slice(docsPublicIdx + '/docs/public/'.length)
+      } else if (pathname.startsWith('/GFramework/')) {
+        ref = pathname
+      } else {
+        return null
+      }
+    } catch {
+      return null
+    }
+  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(ref)) {
+    return null
+  } else {
+    try {
+      ref = decodeURIComponent(ref)
+    } catch {
+      // Keep raw reference when percent-encoding is malformed
+    }
+  }
+
+  const ext = extname(ref).toLowerCase()
+  if (!IMAGE_EXTENSIONS.has(ext) || basename(ref, ext) === '') return null
+
+  if (ref.startsWith('/')) {
+    let sub = ref.replace(/^\/+/, '')
+    if (sub.startsWith('GFramework/')) sub = sub.slice('GFramework/'.length)
+    if (sub.startsWith('docs/public/')) sub = sub.slice('docs/public/'.length)
+    return normalizePosixRelative(sub)
+  }
+
+  if (sourceAbs) {
+    const resolvedFromSource = resolve(dirname(sourceAbs), ref)
+    const relFromPublic = relative(publicDir, resolvedFromSource).replace(/\\/g, '/')
+    if (
+      relFromPublic &&
+      !relFromPublic.startsWith('..') &&
+      !posix.isAbsolute(relFromPublic)
+    ) {
+      return normalizePosixRelative(relFromPublic)
+    }
+  }
+
+  const withoutDot = ref.replace(/^(?:\.\/)+/, '')
+  if (withoutDot.startsWith('docs/public/')) {
+    return normalizePosixRelative(withoutDot.slice('docs/public/'.length))
+  }
+
+  if (allowRelativeToPublic) {
+    return normalizePosixRelative(withoutDot)
+  }
+
+  return null
+}
+
+export function extractPublicImageRefs(
+  text,
+  { sourceAbs, publicDir, stripFences = true, includeQuotedLiterals = false, allowRelativeToPublic = false }
+) {
+  const refs = new Set()
+  const content = stripFences
+    ? stripCodeFences(text).replace(/`[^`\n]+`/g, '')
+    : text
+
+  const addCandidate = candidate => {
+    const normalized = normalizePublicImageRef(candidate, {
+      sourceAbs,
+      publicDir,
+      allowRelativeToPublic
+    })
+    if (normalized) refs.add(normalized)
+  }
+
+  if (stripFences) {
+    for (const m of content.matchAll(/!?\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)) {
+      addCandidate(m[1])
+    }
+  }
+
+  for (const m of content.matchAll(/\b(?:src|href)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+    addCandidate(m[1] ?? m[2])
+  }
+
+  for (const m of content.matchAll(/\bsrcset\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+    const rawSet = m[1] ?? m[2] ?? ''
+    for (const part of rawSet.split(',')) {
+      const token = part.trim().split(/\s+/, 1)[0]
+      if (token) addCandidate(token)
+    }
+  }
+
+  if (includeQuotedLiterals) {
+    for (const m of content.matchAll(/(?:"([^"\r\n]+)"|'([^'\r\n]+)')/g)) {
+      const literal = m[1] ?? m[2] ?? ''
+      const withoutQuery = literal.split(/[?#]/, 1)[0]
+      if (IMAGE_EXTENSIONS.has(extname(withoutQuery).toLowerCase())) {
+        addCandidate(literal)
+      }
+    }
+  }
+
+  return refs
+}
+
 export function validateDocs({
   docsRoot = DEFAULT_DOCS_ROOT,
   repoRoot = DEFAULT_REPO_ROOT,
@@ -332,27 +465,49 @@ export function validateDocs({
   })
 
   if (publicImages.length > 0) {
-    const corpusChunks = []
+    const referencedPaths = new Set()
+    const collectRefs = (content, opts) => {
+      for (const ref of extractPublicImageRefs(content, { publicDir, ...opts })) {
+        referencedPaths.add(ref)
+      }
+    }
+
     for (const rel of allMd) {
-      corpusChunks.push(readFileSync(resolve(resolvedDocsRoot, rel), 'utf8'))
+      const abs = resolve(resolvedDocsRoot, rel)
+      collectRefs(readFileSync(abs, 'utf8'), {
+        sourceAbs: abs,
+        stripFences: true,
+        includeQuotedLiterals: false,
+        allowRelativeToPublic: false
+      })
     }
     for (const file of walkFiles(
       resolve(resolvedDocsRoot, '.vitepress'),
       '',
       new Set(['dist', 'cache', 'node_modules'])
     )) {
-      corpusChunks.push(readFileSync(file.abs, 'utf8'))
+      collectRefs(readFileSync(file.abs, 'utf8'), {
+        sourceAbs: file.abs,
+        stripFences: false,
+        includeQuotedLiterals: true,
+        allowRelativeToPublic: true
+      })
     }
     if (existsSync(resolvedRepoRoot)) {
       for (const entry of readdirSync(resolvedRepoRoot, { withFileTypes: true })) {
         if (entry.isFile() && /^README.*\.md$/i.test(entry.name)) {
-          corpusChunks.push(readFileSync(resolve(resolvedRepoRoot, entry.name), 'utf8'))
+          const abs = resolve(resolvedRepoRoot, entry.name)
+          collectRefs(readFileSync(abs, 'utf8'), {
+            sourceAbs: abs,
+            stripFences: true,
+            includeQuotedLiterals: true,
+            allowRelativeToPublic: false
+          })
         }
       }
     }
-    const corpus = corpusChunks.join('\n')
     for (const img of publicImages) {
-      if (!corpus.includes(img.rel)) {
+      if (!referencedPaths.has(img.rel)) {
         fail(`Orphaned public image not referenced in docs, .vitepress, or README*.md: docs/public/${img.rel}`)
       }
     }
@@ -481,7 +636,7 @@ export function validateDocs({
       ) {
         continue
       }
-      const [pathPart] = href.split('#', 2)
+      const [pathPart] = href.split(/[?#]/, 1)
       if (!pathPart) continue
       const candidates = pathPart.startsWith('/')
         ? [resolve(resolvedDocsRoot, pathPart.slice(1)), resolve(resolvedDocsRoot, 'public', pathPart.slice(1))]

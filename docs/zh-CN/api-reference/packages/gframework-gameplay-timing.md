@@ -37,7 +37,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ActionClock(double actionThreshold, IEqualityComparer<TActorId> comparer)` | 使用指定行动阈值初始化行动时钟。 |
+| 构造函数 | `ActionClock(double actionThreshold, IEqualityComparer<TActorId>? comparer)` | 使用指定行动阈值初始化行动时钟。 |
 | 属性 | `double ActionThreshold { get; }` | 获取单次行动所需的能量阈值。 |
 | 属性 | `int ActorCount { get; }` | 获取当前已注册的行动单位数量。 |
 | 方法 | `ActionClockActorState<TActorId>[] CaptureState()` | 导出当前所有单位状态的可序列化快照。 返回：按内部顺序排列的单位状态数组。 |
@@ -74,7 +74,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CooldownSet(IEqualityComparer<TKey> comparer)` | 纯 C# 确定性冷却集合管理器：统一管理技能、动作或交互冷却的启动、延长、缩减、进度查询、批量步进与快照恢复。 |
+| 构造函数 | `CooldownSet(IEqualityComparer<TKey>? comparer)` | 纯 C# 确定性冷却集合管理器：统一管理技能、动作或交互冷却的启动、延长、缩减、进度查询、批量步进与快照恢复。 |
 | 属性 | `int ActiveCount { get; }` | 获取当前仍在冷却中的条目数量。 |
 | 方法 | `bool Clear(TKey key)` | 立即清除指定键的冷却。 返回：原本处于冷却中并被移除返回 `true`。 |
 | 方法 | `bool IsReady(TKey key)` | 判断指定键是否已就绪（无活动冷却）。 返回：未在冷却中返回 `true`。 |
@@ -82,7 +82,7 @@ generated: true
 | 方法 | `CooldownSnapshot<TKey>[] CaptureState()` | 导出全部活动冷却的可序列化快照。 返回：冷却快照数组。 |
 | 方法 | `double GetNormalizedProgress(TKey key)` | 获取指定键的归一化冷却完成进度（`0` 表示刚开始冷却，`1` 表示已完全就绪）。 返回：位于 `[0, 1]` 的进度值。 |
 | 方法 | `double GetRemaining(TKey key)` | 获取指定键的当前剩余冷却秒数；已就绪时返回 `0`。 返回：剩余秒数。 |
-| 方法 | `int Tick(double deltaSeconds, ICollection<TKey> expiredKeys)` | 推进全部活动冷却并返回本次到期的冷却数量。 返回：本次步进中到期的冷却条目数量。 |
+| 方法 | `int Tick(double deltaSeconds, ICollection<TKey>? expiredKeys)` | 推进全部活动冷却并返回本次到期的冷却数量。 返回：本次步进中到期的冷却条目数量。 |
 | 方法 | `void ClearAll()` | 清空全部活动冷却。 |
 | 方法 | `void RestoreState(ReadOnlySpan<CooldownSnapshot<TKey>> snapshots)` | 从先前导出的冷却快照恢复全部活动冷却状态。 |
 | 方法 | `void Start(TKey key, double durationSeconds)` | 启动或重置指定键的冷却时长；若 `durationSeconds` 小于等于 0 则立即清除该冷却。 |
@@ -197,8 +197,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string> comparer)` | — |
-| 构造函数 | `InputBuffer(IEqualityComparer<string> comparer)` | — |
+| 构造函数 | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string>? comparer)` | — |
+| 构造函数 | `InputBuffer(IEqualityComparer<string>? comparer)` | — |
 
 ### `InputBuffer<TAction>` {#type-gframework-core-time-inputbuffer-1}
 
@@ -206,8 +206,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<TAction> comparer)` | — |
-| 构造函数 | `InputBuffer(IEqualityComparer<TAction> comparer)` | — |
+| 构造函数 | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<TAction>? comparer)` | — |
+| 构造函数 | `InputBuffer(IEqualityComparer<TAction>? comparer)` | — |
 | 属性 | `double DefaultDurationSeconds { get; }` | — |
 | 属性 | `int BufferedCount { get; }` | — |
 | 方法 | `bool Clear(TAction action)` | — |
@@ -256,13 +256,13 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `TimedEffectTracker(IEqualityComparer<TKey> comparer)` | 纯 C# 确定性定时状态效果追踪器：支持叠加策略、最大层数钳制、周期性 DoT/HoT 触发回调、过期通知与无损快照恢复。 |
+| 构造函数 | `TimedEffectTracker(IEqualityComparer<TKey>? comparer)` | 纯 C# 确定性定时状态效果追踪器：支持叠加策略、最大层数钳制、周期性 DoT/HoT 触发回调、过期通知与无损快照恢复。 |
 | 属性 | `int ActiveCount { get; }` | 获取当前生效中的状态效果数量。 |
 | 方法 | `bool HasEffect(TKey key)` | 判断指定状态效果当前是否处于激活状态。 返回：处于激活状态返回 `true`。 |
 | 方法 | `bool Remove(TKey key)` | 主动移除指定状态效果。 返回：原本存在并成功移除返回 `true`。 |
 | 方法 | `double GetRemaining(TKey key)` | 获取指定状态效果的剩余持续秒数；不存在时返回 `0`。 返回：剩余秒数。 |
 | 方法 | `int GetStacks(TKey key)` | 获取指定状态效果的当前叠加层数；不存在时返回 `0`。 返回：当前层数。 |
-| 方法 | `int Tick(double deltaSeconds, Action<TKey, int> onPeriodicTick, Action<TKey> onExpired)` | 推进全部活动状态效果，并在适当时机派发周期触发与过期回调。 稳态非重入调用复用内部键快照缓冲，不产生托管堆分配。 返回：本次步进中过期的效果数量。 |
+| 方法 | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | 推进全部活动状态效果，并在适当时机派发周期触发与过期回调。 稳态非重入调用复用内部键快照缓冲，不产生托管堆分配。 返回：本次步进中过期的效果数量。 |
 | 方法 | `TimedEffectSnapshot<TKey>[] CaptureState()` | 导出当前全部活动状态效果的可序列化快照。 返回：状态效果快照数组。 |
 | 方法 | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds)` | 施加或刷新指定状态效果。 |
 | 方法 | `void Clear()` | 清空全部状态效果。 |

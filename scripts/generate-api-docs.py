@@ -1299,10 +1299,7 @@ def render_package_markdown(doc: AssemblyDoc, locale: str) -> str:
                 for member in td.members:
                     m_kind_en, m_kind_zh = MEMBER_KIND_LABELS[member.kind]
                     m_kind = m_kind_zh if is_zh else m_kind_en
-                    raw_sig = member.signature
-                    if len(raw_sig) > 220:
-                        raw_sig = raw_sig[:217].rstrip(" ,;:-") + "..."
-                    m_sig = format_inline_code(raw_sig).replace("|", r"\|")
+                    m_sig = format_inline_code(member.signature).replace("|", r"\|")
                     m_desc = member.summary_zh if is_zh else member.summary_en
                     ret = member.returns_zh if is_zh else member.returns_en
                     if ret:

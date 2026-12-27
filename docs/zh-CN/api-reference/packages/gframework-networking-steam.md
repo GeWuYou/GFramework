@@ -53,19 +53,19 @@ generated: true
 | 方法 | `bool IsSubscribedApp(uint appId)` | 查询当前 Steam 账号是否拥有或订阅指定 AppID（可用于 DLC 与扩展包权益判定）。 返回：已拥有返回 `true`；平台不可用或未拥有返回 `false`。 |
 | 方法 | `bool OpenInviteOverlay(ulong lobbyId)` | 打开 Steam Overlay 好友邀请面板（在本地模拟模式下发送广播邀请）。 返回：请求已成功发起返回 `true`。 |
 | 方法 | `bool OpenStoreOverlay(uint appId)` | 打开 Steam Overlay 指向指定 AppID 的商店页面。 返回：请求已发起返回 `true`；平台不可用或 AppID 无效返回 `false`。 |
-| 方法 | `bool SetRichPresenceKey(string key, string value)` | 非破坏性地写入或移除单个 Rich Presence 键值对；将 `value` 设为 `null` 或空字符串时仅移除该键而不影响其他键。 返回：操作已受理返回 `true`；平台不可用或键为空返回 `false`。 |
+| 方法 | `bool SetRichPresenceKey(string key, string? value)` | 非破坏性地写入或移除单个 Rich Presence 键值对；将 `value` 设为 `null` 或空字符串时仅移除该键而不影响其他键。 返回：操作已受理返回 `true`；平台不可用或键为空返回 `false`。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 更新指定浮点型 Steam 用户统计项，并可选择立即提交至 Steam 后端。 返回：设置成功返回 `true`；平台不可用、名称为空或值非有限返回 `false`。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 更新指定整数型 Steam 用户统计项，并可选择立即提交至 Steam 后端。 返回：设置成功返回 `true`；平台不可用或名称为空返回 `false`。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 尝试读取指定浮点型 Steam 用户统计项。 返回：读取成功返回 `true`；平台不可用、名称为空或统计项不存在返回 `false`。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 尝试读取指定整数型 Steam 用户统计项。 返回：读取成功返回 `true`；平台不可用、名称为空或统计项不存在返回 `false`。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 查询指定 64 位 SteamID 当前是否为目标大厅成员（平台不可用或无法查询时返回 `null`）。 返回：属于成员返回 `true`，不属于返回 `false`，无法判定返回 `null`。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | 创建连向 `hostSteamId` 的客机侧对等传输实例。 返回：已发起拨号的客机侧 `SteamPeerTransport<T>`。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | 创建绑定到 `lobbyId` 的房主侧对等传输实例。 返回：已启动监听的房主侧 `SteamPeerTransport<T>`。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | 创建连向 `hostSteamId` 的客机侧对等传输实例。 返回：已发起拨号的客机侧 `SteamPeerTransport<T>`。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | 创建绑定到 `lobbyId` 的房主侧对等传输实例。 返回：已启动监听的房主侧 `SteamPeerTransport<T>`。 |
 | 方法 | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | 查询当前 Steam Datagram Relay（SDR）中继网络就绪状态快照。 返回：包含总体可用性、配置可用性与测速状态的 `SteamRelayNetworkStatus`。 |
-| 方法 | `string GetCurrentGameLanguage()` | 获取 Steam 客户端为当前应用配置的语言标识（不可用或未就绪时返回 `null`）。 返回：Steam 语言代码（如 `schinese`、`english`）或 `null`。 |
+| 方法 | `string? GetCurrentGameLanguage()` | 获取 Steam 客户端为当前应用配置的语言标识（不可用或未就绪时返回 `null`）。 返回：Steam 语言代码（如 `schinese`、`english`）或 `null`。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 向指定活跃 Steam 大厅广播一条 UTF-8 聊天消息。 返回：发送成功返回 `true`；平台不可用、参数无效或超长返回 `false`。 |
-| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | 按给定过滤条件异步检索公开 Steam 大厅列表。 返回：包含匹配大厅快照集合的异步任务。 |
-| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | 按指定人数上限、可见性与初始键值元数据异步创建 Steam 大厅。 返回：包含创建结果与大厅快照的异步任务。 |
+| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 按给定过滤条件异步检索公开 Steam 大厅列表。 返回：包含匹配大厅快照集合的异步任务。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 按指定人数上限、可见性与初始键值元数据异步创建 Steam 大厅。 返回：包含创建结果与大厅快照的异步任务。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 按 64 位大厅 ID 异步加入已有 Steam 大厅并读取其元数据快照。 返回：包含加入结果与大厅快照的异步任务。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 非破坏性地批量移除指定 Rich Presence 键，不影响未列出的其他键。 |
 | 方法 | `void EnsureRelayNetworkAccess()` | 触发或确保 Steam Datagram Relay（SDR）中继网络访问已开始初始化。 |
@@ -75,16 +75,16 @@ generated: true
 | 方法 | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | 控制是否允许新玩家加入指定大厅。 |
 | 方法 | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | 动态调整指定大厅的最大成员人数上限。 |
 | 方法 | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | 动态切换指定大厅的可见性（仅好友或公开）。 |
-| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | 非破坏性地更新 `steam_display` 本地化展示令牌及可选替换键值，保留 `connect`、`status` 与其他外部键。 |
-| 方法 | `void SetRichPresenceStatus(string statusKey, string detail)` | 发布玩家当前 Rich Presence 状态，不覆盖活跃大厅的 `connect` 字段。 |
+| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | 非破坏性地更新 `steam_display` 本地化展示令牌及可选替换键值，保留 `connect`、`status` 与其他外部键。 |
+| 方法 | `void SetRichPresenceStatus(string statusKey, string? detail)` | 发布玩家当前 Rich Presence 状态，不覆盖活跃大厅的 `connect` 字段。 |
 | 方法 | `void Shutdown()` | 退出当前大厅并安全关闭底层运行时。 |
 | 方法 | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | 在平台可用时批量同步本地已解锁的 Steam 成就标识集合。 |
 | 方法 | `void UnlockAchievement(string achievementId)` | 在平台可用时解锁并持久化单项 Steam 成就。 |
 | 方法 | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | 将键值元数据字典写入指定活跃大厅。 |
-| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | 当活跃大厅收到聊天消息时在轮询线程触发。 |
-| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | 当玩家接受好友邀请或从好友列表发起加入大厅请求时在轮询线程触发。 |
-| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | 当活跃大厅中有成员加入、离开、断线或被移出时在轮询线程触发。 |
-| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | 当 Steam Overlay 打开或关闭时触发。 |
+| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | 当活跃大厅收到聊天消息时在轮询线程触发。 |
+| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | 当玩家接受好友邀请或从好友列表发起加入大厅请求时在轮询线程触发。 |
+| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | 当活跃大厅中有成员加入、离开、断线或被移出时在轮询线程触发。 |
+| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | 当 Steam Overlay 打开或关闭时触发。 |
 
 ### `NullSteamPlatform` {#type-gframework-networking-steam-lobby-nullsteamplatform}
 
@@ -94,7 +94,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `NullSteamPlatform(SteamPlatformOptions options)` | 创建空操作 Steam 平台实例。 |
+| 构造函数 | `NullSteamPlatform(SteamPlatformOptions? options)` | 创建空操作 Steam 平台实例。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
@@ -111,19 +111,19 @@ generated: true
 | 方法 | `bool IsSubscribedApp(uint appId)` | 继承自基类或接口文档。 |
 | 方法 | `bool OpenInviteOverlay(ulong lobbyId)` | 继承自基类或接口文档。 |
 | 方法 | `bool OpenStoreOverlay(uint appId)` | 继承自基类或接口文档。 |
-| 方法 | `bool SetRichPresenceKey(string key, string value)` | 继承自基类或接口文档。 |
+| 方法 | `bool SetRichPresenceKey(string key, string? value)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 继承自基类或接口文档。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 继承自基类或接口文档。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | 继承自基类或接口文档。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | 继承自基类或接口文档。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | 继承自基类或接口文档。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | 继承自基类或接口文档。 |
 | 方法 | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | 继承自基类或接口文档。 |
-| 方法 | `string GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
+| 方法 | `string? GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
@@ -134,16 +134,16 @@ generated: true
 | 方法 | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | 继承自基类或接口文档。 |
 | 方法 | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | 继承自基类或接口文档。 |
 | 方法 | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | 继承自基类或接口文档。 |
-| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | 继承自基类或接口文档。 |
-| 方法 | `void SetRichPresenceStatus(string statusKey, string detail)` | 继承自基类或接口文档。 |
+| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | 继承自基类或接口文档。 |
+| 方法 | `void SetRichPresenceStatus(string statusKey, string? detail)` | 继承自基类或接口文档。 |
 | 方法 | `void Shutdown()` | 继承自基类或接口文档。 |
 | 方法 | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | 继承自基类或接口文档。 |
 | 方法 | `void UnlockAchievement(string achievementId)` | 继承自基类或接口文档。 |
 | 方法 | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | 继承自基类或接口文档。 |
 
 ### `SteamEndpointAddress` {#type-gframework-networking-steam-lobby-steamendpointaddress}
 
@@ -153,10 +153,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryParseConnectLobbyArgs(IReadOnlyList<string> args, out ulong lobbyId)` | 从命令行参数序列中解析 `+connect_lobby <id>` 或 `+connect_lobby=<id>` 携带的 64 位大厅 ID。 返回：找到合法大厅 ID 返回 `true`。 |
-| 方法 | `bool TryParseConnectString(string connectString, out ulong lobbyId)` | 解析 Steam Rich Presence 连接串（如 `+connect_lobby 109775241234567890` 或 `+connect_lobby=...`）中的 64 位大厅 ID。 返回：解析成功返回 `true`。 |
-| 方法 | `bool TryParseHostAddress(string address, out ulong hostSteamId)` | 解析规范端点地址 `steam:<steamId64>`。 返回：解析成功返回 `true`。 |
-| 方法 | `bool TryParseLobbyId(string rawCode, out ulong lobbyId)` | 解析玩家输入的 Steam 大厅房间码（支持纯数字以及 `steam:`、`lobby:`、`#` 前缀）。 返回：解析成功返回 `true`。 |
+| 方法 | `bool TryParseConnectLobbyArgs(IReadOnlyList<string>? args, out ulong lobbyId)` | 从命令行参数序列中解析 `+connect_lobby <id>` 或 `+connect_lobby=<id>` 携带的 64 位大厅 ID。 返回：找到合法大厅 ID 返回 `true`。 |
+| 方法 | `bool TryParseConnectString(string? connectString, out ulong lobbyId)` | 解析 Steam Rich Presence 连接串（如 `+connect_lobby 109775241234567890` 或 `+connect_lobby=...`）中的 64 位大厅 ID。 返回：解析成功返回 `true`。 |
+| 方法 | `bool TryParseHostAddress(string? address, out ulong hostSteamId)` | 解析规范端点地址 `steam:<steamId64>`。 返回：解析成功返回 `true`。 |
+| 方法 | `bool TryParseLobbyId(string? rawCode, out ulong lobbyId)` | 解析玩家输入的 Steam 大厅房间码（支持纯数字以及 `steam:`、`lobby:`、`#` 前缀）。 返回：解析成功返回 `true`。 |
 | 方法 | `string FormatHostAddress(ulong hostSteamId)` | 将房主 64 位 SteamID 格式化为规范端点地址 `steam:<steamId64>`。 返回：格式化后的规范端点地址。 |
 | 字段 | `const string ConnectLobbyToken` | Steam 命令行与 Rich Presence 加入大厅参数键。 |
 | 字段 | `const string LobbyCodePrefix` | 大厅房间码可选前缀（`lobby:`）。 |
@@ -187,11 +187,11 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `SteamLaunchArguments()` | — |
 | 属性 | `bool UseLoopbackMock { get; init; }` | 获取是否通过命令行显式启用了本地回环模拟模式。 |
-| 属性 | `string MockDirectoryPath { get; init; }` | 获取模拟模式下的可选共享状态目录路径。 |
-| 属性 | `string MockPersonaName { get; init; }` | 获取模拟模式下的可选本地昵称覆盖。 |
+| 属性 | `string? MockDirectoryPath { get; init; }` | 获取模拟模式下的可选共享状态目录路径。 |
+| 属性 | `string? MockPersonaName { get; init; }` | 获取模拟模式下的可选本地昵称覆盖。 |
 | 属性 | `ulong? ConnectLobbyId { get; init; }` | 获取 Steam 好友邀请或“加入游戏”传入的 64 位目标大厅 ID；未提供或非法时为 `null`。 |
 | 属性 | `ulong? MockSteamId { get; init; }` | 获取模拟模式下的可选本地 64 位 SteamID 覆盖。 |
-| 方法 | `SteamLaunchArguments Parse(IReadOnlyList<string> arguments)` | 从命令行参数列表解析 Steam 启动参数。 返回：解析完成的不可变参数对象。 |
+| 方法 | `SteamLaunchArguments Parse(IReadOnlyList<string>? arguments)` | 从命令行参数列表解析 Steam 启动参数。 返回：解析完成的不可变参数对象。 |
 
 ### `SteamLobbyChatMessageEventArgs` {#type-gframework-networking-steam-lobby-steamlobbychatmessageeventargs}
 
@@ -240,10 +240,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamLobbyListResult(bool Success, IReadOnlyList<SteamLobbySnapshot> Lobbies, LocalizedMessage Error)` | 异步检索公开 Steam 大厅列表的操作结果。 |
+| 构造函数 | `SteamLobbyListResult(bool Success, IReadOnlyList<SteamLobbySnapshot> Lobbies, LocalizedMessage? Error)` | 异步检索公开 Steam 大厅列表的操作结果。 |
 | 属性 | `bool Success { get; init; }` | 检索是否成功。 |
 | 属性 | `IReadOnlyList<SteamLobbySnapshot> Lobbies { get; init; }` | 符合过滤条件的公开大厅快照集合。 |
-| 属性 | `LocalizedMessage Error { get; init; }` | 失败时返回的结构化本地化错误提示。 |
+| 属性 | `LocalizedMessage? Error { get; init; }` | 失败时返回的结构化本地化错误提示。 |
 
 ### `SteamLobbyMemberStateChange` {#type-gframework-networking-steam-lobby-steamlobbymemberstatechange}
 
@@ -282,10 +282,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamLobbyOperationResult(bool Success, SteamLobbySnapshot Lobby, LocalizedMessage Error)` | 异步创建或加入 Steam 大厅的操作结果。 |
+| 构造函数 | `SteamLobbyOperationResult(bool Success, SteamLobbySnapshot? Lobby, LocalizedMessage? Error)` | 异步创建或加入 Steam 大厅的操作结果。 |
 | 属性 | `bool Success { get; init; }` | 操作是否成功。 |
-| 属性 | `LocalizedMessage Error { get; init; }` | 失败时返回的结构化本地化错误提示。 |
-| 属性 | `SteamLobbySnapshot Lobby { get; init; }` | 成功时返回的大厅快照。 |
+| 属性 | `LocalizedMessage? Error { get; init; }` | 失败时返回的结构化本地化错误提示。 |
+| 属性 | `SteamLobbySnapshot? Lobby { get; init; }` | 成功时返回的大厅快照。 |
 
 ### `SteamLobbyQueryOptions` {#type-gframework-networking-steam-lobby-steamlobbyqueryoptions}
 
@@ -300,8 +300,8 @@ generated: true
 | 属性 | `bool ExcludeSelfHosted { get; init; }` | 获取或初始化是否排除当前本地玩家自己担任房主的大厅（默认 `true`）。 |
 | 属性 | `int MaxResults { get; init; }` | 获取或初始化单次检索最多返回的大厅数量（必须为正数，默认 25）。 |
 | 属性 | `int MinimumAvailableSlots { get; init; }` | 获取或初始化最少剩余空位数量（默认 1，0 表示不按空位过滤）。 |
-| 属性 | `IReadOnlyCollection<string> MetadataKeys { get; init; }` | 获取或初始化需要显式读取的大厅元数据键集合；留空时自动枚举大厅内的全部键值对。 |
-| 属性 | `IReadOnlyDictionary<string, string> StringFilters { get; init; }` | 获取或初始化精确字符串键值过滤条件（例如游戏标识键与协议版本键，建议在共享测试 AppID 下必填）。 |
+| 属性 | `IReadOnlyCollection<string>? MetadataKeys { get; init; }` | 获取或初始化需要显式读取的大厅元数据键集合；留空时自动枚举大厅内的全部键值对。 |
+| 属性 | `IReadOnlyDictionary<string, string>? StringFilters { get; init; }` | 获取或初始化精确字符串键值过滤条件（例如游戏标识键与协议版本键，建议在共享测试 AppID 下必填）。 |
 | 属性 | `SteamLobbyDistanceFilter DistanceFilter { get; init; }` | 获取或初始化大厅检索地理距离过滤范围（默认 `SteamLobbyDistanceFilter.Worldwide`）。 |
 
 ### `SteamLobbySnapshot` {#type-gframework-networking-steam-lobby-steamlobbysnapshot}
@@ -350,7 +350,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Task<SteamLobbyOperationResult> CreateAndPublishPublicLobbyAsync(ISteamPlatform platform, int maxMembers, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | 按两阶段流程创建并发布公开大厅：先以非公开状态创建并临时关闭可加入标记， 写入完整初始元数据后再切换为 `SteamLobbyVisibility.Public` 并开放加入。 返回：包含创建结果与最新大厅快照的异步任务。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateAndPublishPublicLobbyAsync(ISteamPlatform platform, int maxMembers, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 按两阶段流程创建并发布公开大厅：先以非公开状态创建并临时关闭可加入标记， 写入完整初始元数据后再切换为 `SteamLobbyVisibility.Public` 并开放加入。 返回：包含创建结果与最新大厅快照的异步任务。 |
 
 ### `SteamPlatformOptions` {#type-gframework-networking-steam-lobby-steamplatformoptions}
 
@@ -361,12 +361,12 @@ Steam 联机大厅的可见性策略。
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SteamPlatformOptions()` | — |
-| 属性 | `Action<string> Log { get; init; }` | 获取或初始化诊断日志输出委托（例如宿主引擎打印函数）；为 `null` 时静默。 |
+| 属性 | `Action<string>? Log { get; init; }` | 获取或初始化诊断日志输出委托（例如宿主引擎打印函数）；为 `null` 时静默。 |
 | 属性 | `bool RequireSteamRestart { get; init; }` | 获取或初始化是否在初始化前检查 `SteamAPI.RestartAppIfNecessary`（默认 `false`）。 |
 | 属性 | `int MaxLobbyMembers { get; init; }` | 获取或初始化平台允许设置的最大大厅成员上限（至少为 2，默认 32）。 |
-| 属性 | `IReadOnlyCollection<string> AdditionalNativeSearchRoots { get; init; }` | 获取或初始化传递给 `SteamworksNativeResolver` 的额外原生库搜索根目录。 |
-| 属性 | `IReadOnlyCollection<string> LobbyMetadataKeys { get; init; }` | 获取或初始化加入大厅时额外显式读取的元数据键集合；留空时自动枚举大厅内的全部键值对。 |
-| 属性 | `SteamPeerTransportOptions TransportOptions { get; init; }` | 获取或初始化创建对等传输时使用的默认 `SteamPeerTransportOptions`。 |
+| 属性 | `IReadOnlyCollection<string>? AdditionalNativeSearchRoots { get; init; }` | 获取或初始化传递给 `SteamworksNativeResolver` 的额外原生库搜索根目录。 |
+| 属性 | `IReadOnlyCollection<string>? LobbyMetadataKeys { get; init; }` | 获取或初始化加入大厅时额外显式读取的元数据键集合；留空时自动枚举大厅内的全部键值对。 |
+| 属性 | `SteamPeerTransportOptions? TransportOptions { get; init; }` | 获取或初始化创建对等传输时使用的默认 `SteamPeerTransportOptions`。 |
 | 属性 | `string LobbyCreateFailedKey { get; init; }` | 获取或初始化创建大厅失败的本地化消息键。 |
 | 属性 | `string LobbyFullKey { get; init; }` | 获取或初始化大厅已满的本地化消息键。 |
 | 属性 | `string LobbyInvalidKey { get; init; }` | 获取或初始化大厅标识或元数据无效的本地化消息键。 |
@@ -380,7 +380,7 @@ Steam 联机大厅的可见性策略。
 | 属性 | `string VersionMismatchNoticeKey { get; init; }` | 获取或初始化带详细原因的 Steam 客户端版本过旧本地化消息键（接收 1 个参数：错误详情）。 |
 | 属性 | `TimeSpan LobbyOperationTimeout { get; init; }` | 获取或初始化异步创建/加入/检索大厅的超时时间（必须为正数，默认 10 秒）。 |
 | 属性 | `uint RestartAppId { get; init; }` | 获取或初始化配合 `SteamPlatformOptions.RequireSteamRestart` 使用的 Steam AppID（0 表示不触发重启检查）。 |
-| 方法 | `LocalizedMessage ResolveInitFailureNotice(SteamInitFailureKind failureKind, string errorDetail)` | 根据初始化失败分类与原生详情构造结构化本地化状态提示。 返回：供界面展示的 `LocalizedMessage`。 |
+| 方法 | `LocalizedMessage ResolveInitFailureNotice(SteamInitFailureKind failureKind, string? errorDetail)` | 根据初始化失败分类与原生详情构造结构化本地化状态提示。 返回：供界面展示的 `LocalizedMessage`。 |
 
 ### `SteamRichPresenceHelper` {#type-gframework-networking-steam-lobby-steamrichpresencehelper}
 
@@ -394,10 +394,10 @@ Steam 联机大厅的可见性策略。
 | --- | --- | --- |
 | 构造函数 | `SteamRichPresenceHelper(ISteamPlatform platform)` | 非破坏性 Steam `steam_display` Rich Presence 管理助手： 在更新本地化展示令牌与替换参数时仅清理自身先前写入的过期键，绝不覆盖或清空大厅 `connect`、`status` 或其他外部键。 |
 | 属性 | `IReadOnlyCollection<string> ManagedTokenKeys { get; }` | 获取当前由本助手托管的附加替换令牌键集合。 |
-| 属性 | `string CurrentDisplayToken { get; }` | 获取当前由本助手设置的 `steam_display` 令牌；已清空时为 `null`。 |
+| 属性 | `string? CurrentDisplayToken { get; }` | 获取当前由本助手设置的 `steam_display` 令牌；已清空时为 `null`。 |
 | 方法 | `void ClearDisplay()` | 仅清理 `steam_display` 与本助手写入的全部托管令牌键，保留 `connect`、`status` 及外部键不受影响。 |
-| 方法 | `void SetDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | 非破坏性地更新 `steam_display` 与对应替换令牌字典： 先清理不再存在于新集合中的历史托管令牌，再写入新令牌与 `steam_display`，同时保留 `connect` 及其他外部键。 |
-| 方法 | `void SetToken(string key, string value)` | 非破坏性地新增、更新或删除单个托管替换令牌键。 |
+| 方法 | `void SetDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | 非破坏性地更新 `steam_display` 与对应替换令牌字典： 先清理不再存在于新集合中的历史托管令牌，再写入新令牌与 `steam_display`，同时保留 `connect` 及其他外部键。 |
+| 方法 | `void SetToken(string key, string? value)` | 非破坏性地新增、更新或删除单个托管替换令牌键。 |
 | 字段 | `const string ConnectKey` | 由大厅会话管理的保留连接键名，本助手永不覆写或清空该键。 |
 | 字段 | `const string DisplayKey` | Steam 本地化 Rich Presence 展示令牌键名。 |
 
@@ -409,7 +409,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamworksPlatform(SteamPlatformOptions options)` | 使用可选配置创建生产 Steamworks 平台实例。 |
+| 构造函数 | `SteamworksPlatform(SteamPlatformOptions? options)` | 使用可选配置创建生产 Steamworks 平台实例。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
@@ -426,19 +426,19 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool IsSubscribedApp(uint appId)` | 继承自基类或接口文档。 |
 | 方法 | `bool OpenInviteOverlay(ulong lobbyId)` | 继承自基类或接口文档。 |
 | 方法 | `bool OpenStoreOverlay(uint appId)` | 继承自基类或接口文档。 |
-| 方法 | `bool SetRichPresenceKey(string key, string value)` | 继承自基类或接口文档。 |
+| 方法 | `bool SetRichPresenceKey(string key, string? value)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 继承自基类或接口文档。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 继承自基类或接口文档。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | 继承自基类或接口文档。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | 继承自基类或接口文档。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | 继承自基类或接口文档。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | 继承自基类或接口文档。 |
 | 方法 | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | 继承自基类或接口文档。 |
-| 方法 | `string GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
+| 方法 | `string? GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
@@ -449,16 +449,16 @@ Steam 联机大厅的可见性策略。
 | 方法 | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | 继承自基类或接口文档。 |
 | 方法 | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | 继承自基类或接口文档。 |
 | 方法 | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | 继承自基类或接口文档。 |
-| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | 继承自基类或接口文档。 |
-| 方法 | `void SetRichPresenceStatus(string statusKey, string detail)` | 继承自基类或接口文档。 |
+| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | 继承自基类或接口文档。 |
+| 方法 | `void SetRichPresenceStatus(string statusKey, string? detail)` | 继承自基类或接口文档。 |
 | 方法 | `void Shutdown()` | 继承自基类或接口文档。 |
 | 方法 | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | 继承自基类或接口文档。 |
 | 方法 | `void UnlockAchievement(string achievementId)` | 继承自基类或接口文档。 |
 | 方法 | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | 继承自基类或接口文档。 |
 
 ## `GFramework.Networking.Steam.Loopback` {#ns-gframework-networking-steam-loopback}
 
@@ -472,12 +472,12 @@ Steam 联机大厅的可见性策略。
 | --- | --- | --- |
 | 构造函数 | `LoopbackSteamOptions()` | — |
 | 属性 | `int PreferredPort { get; init; }` | 获取或初始化房主优先绑定的本机回环 TCP 端口（0 表示自动分配临时端口）。 |
-| 属性 | `IReadOnlyCollection<uint> SubscribedAppIds { get; init; }` | 获取或初始化回环模拟已拥有/订阅的 Steam AppID 或 DLC AppID 集合。 |
-| 属性 | `SteamPlatformOptions PlatformOptions { get; init; }` | 获取或初始化底层共享平台选项（超时、人数上限、日志委托与本地化文案键）。 |
+| 属性 | `IReadOnlyCollection<uint>? SubscribedAppIds { get; init; }` | 获取或初始化回环模拟已拥有/订阅的 Steam AppID 或 DLC AppID 集合。 |
+| 属性 | `SteamPlatformOptions? PlatformOptions { get; init; }` | 获取或初始化底层共享平台选项（超时、人数上限、日志委托与本地化文案键）。 |
 | 属性 | `SteamRelayNetworkAvailability SimulatedRelayAvailability { get; init; }` | 获取或初始化回环模式初始化完成后的模拟 SDR 中继可用性状态，默认 `SteamRelayNetworkAvailability.Current`。 |
-| 属性 | `string MockDirectory { get; init; }` | 获取或初始化多进程共享的模拟协调目录路径；留空时自动创建并由平台释放临时目录。 |
-| 属性 | `string PersonaName { get; init; }` | 获取或初始化模拟本地玩家的展示昵称；留空时按 SteamID 生成确定性昵称。 |
-| 属性 | `string SimulatedGameLanguage { get; init; }` | 获取或初始化回环模拟返回的 Steam 客户端语言标识（如 `schinese`、`english`）。 |
+| 属性 | `string? MockDirectory { get; init; }` | 获取或初始化多进程共享的模拟协调目录路径；留空时自动创建并由平台释放临时目录。 |
+| 属性 | `string? PersonaName { get; init; }` | 获取或初始化模拟本地玩家的展示昵称；留空时按 SteamID 生成确定性昵称。 |
+| 属性 | `string? SimulatedGameLanguage { get; init; }` | 获取或初始化回环模拟返回的 Steam 客户端语言标识（如 `schinese`、`english`）。 |
 | 属性 | `ulong CloudQuotaBytes { get; init; }` | 获取或初始化回环模拟 Steam Cloud 的总存储配额（字节），默认 100 MiB。 |
 | 属性 | `ulong? LocalSteamId { get; init; }` | 获取或初始化模拟本地玩家的 64 位 SteamID；留空时使用默认模拟房主 ID。 |
 
@@ -489,7 +489,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LoopbackSteamPlatform(LoopbackSteamOptions options)` | 使用指定选项创建本机回环 Steam 模拟平台实例。 |
+| 构造函数 | `LoopbackSteamPlatform(LoopbackSteamOptions? options)` | 使用指定选项创建本机回环 Steam 模拟平台实例。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool RelayAccessRequested { get; }` | 获取是否已调用过 `LoopbackSteamPlatform.EnsureRelayNetworkAccess()`。 |
@@ -514,19 +514,19 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool IsSubscribedApp(uint appId)` | 继承自基类或接口文档。 |
 | 方法 | `bool OpenInviteOverlay(ulong lobbyId)` | 继承自基类或接口文档。 |
 | 方法 | `bool OpenStoreOverlay(uint appId)` | 继承自基类或接口文档。 |
-| 方法 | `bool SetRichPresenceKey(string key, string value)` | 继承自基类或接口文档。 |
+| 方法 | `bool SetRichPresenceKey(string key, string? value)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, float value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool SetStat(string statName, int value, bool storeStats)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out float value)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetStat(string statName, out int value)` | 继承自基类或接口文档。 |
 | 方法 | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | 继承自基类或接口文档。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | 继承自基类或接口文档。 |
-| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | 继承自基类或接口文档。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | 继承自基类或接口文档。 |
+| 方法 | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | 继承自基类或接口文档。 |
 | 方法 | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | 继承自基类或接口文档。 |
-| 方法 | `string GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
+| 方法 | `string? GetCurrentGameLanguage()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
@@ -538,18 +538,18 @@ Steam 联机大厅的可见性策略。
 | 方法 | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | 继承自基类或接口文档。 |
 | 方法 | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | 继承自基类或接口文档。 |
 | 方法 | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | 继承自基类或接口文档。 |
-| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | 继承自基类或接口文档。 |
-| 方法 | `void SetRichPresenceStatus(string statusKey, string detail)` | 继承自基类或接口文档。 |
+| 方法 | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | 继承自基类或接口文档。 |
+| 方法 | `void SetRichPresenceStatus(string statusKey, string? detail)` | 继承自基类或接口文档。 |
 | 方法 | `void SetSimulatedRelayStatus(SteamRelayNetworkStatus status)` | 在回环测试中手动覆盖模拟 SDR 中继网络状态，用于验证等待就绪、超时和失败分支。 |
 | 方法 | `void Shutdown()` | 继承自基类或接口文档。 |
 | 方法 | `void SimulateOverlayActivated(bool active)` | 模拟 Steam Overlay 打开或关闭事件，供自动化测试验证暂停策略。 |
 | 方法 | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | 继承自基类或接口文档。 |
 | 方法 | `void UnlockAchievement(string achievementId)` | 继承自基类或接口文档。 |
 | 方法 | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | 继承自基类或接口文档。 |
 
 ### `LoopbackSteamSocketsBackend` {#type-gframework-networking-steam-loopback-loopbacksteamsocketsbackend}
 
@@ -598,11 +598,11 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryResolveBinaryNames(string libraryName, out string fileName, out string simpleName)` | 将 `Steamworks.NET.AnyCPU` 的原生库名解析为当前平台对应的文件名与简名。 返回：若 `libraryName` 属于受支持的 Steamworks 原生库则返回 `true`。 |
-| 方法 | `bool VerifyNativeBindingsLoadable(IEnumerable<string> additionalSearchRoots)` | 验证当前进程的原生 Steamworks P/Invoke 绑定可正常加载并调用，不要求本机已运行 Steam 客户端。 返回：调用 `SteamAPI.IsSteamRunning()` 返回的当前 Steam 客户端运行状态。 |
+| 方法 | `bool TryResolveBinaryNames(string? libraryName, out string fileName, out string simpleName)` | 将 `Steamworks.NET.AnyCPU` 的原生库名解析为当前平台对应的文件名与简名。 返回：若 `libraryName` 属于受支持的 Steamworks 原生库则返回 `true`。 |
+| 方法 | `bool VerifyNativeBindingsLoadable(IEnumerable<string>? additionalSearchRoots)` | 验证当前进程的原生 Steamworks P/Invoke 绑定可正常加载并调用，不要求本机已运行 Steam 客户端。 返回：调用 `SteamAPI.IsSteamRunning()` 返回的当前 Steam 客户端运行状态。 |
 | 方法 | `string GetCurrentRuntimeIdentifier()` | 获取当前进程对应的 Steamworks 原生库运行时标识符（如 `win-x64`、`linux-x64`、`osx-arm64`）。 返回：匹配的 RID；不支持的平台返回空字符串。 |
-| 方法 | `void EnsureRegistered(IEnumerable<string> additionalSearchRoots)` | 幂等地预加载原生 Steam 动态库并确保 `Steamworks.NET` 解析器已安全初始化。 |
-| 方法 | `void RegisterSearchRoots(IEnumerable<string> searchRoots)` | 注册额外的原生 Steam 库搜索根目录（例如宿主可执行文件目录或引擎构建输出目录）。 |
+| 方法 | `void EnsureRegistered(IEnumerable<string>? additionalSearchRoots)` | 幂等地预加载原生 Steam 动态库并确保 `Steamworks.NET` 解析器已安全初始化。 |
+| 方法 | `void RegisterSearchRoots(IEnumerable<string>? searchRoots)` | 注册额外的原生 Steam 库搜索根目录（例如宿主可执行文件目录或引擎构建输出目录）。 |
 
 ## `GFramework.Networking.Steam.Storage` {#ns-gframework-networking-steam-storage}
 
@@ -616,7 +616,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InMemorySteamRemoteStorage(ulong totalQuotaBytes, Func<bool> availabilityGate)` | 线程安全的纯内存 `ISteamRemoteStorage` 实现，供本地回环模拟与单元测试验证云存档读写和配额语义。 |
+| 构造函数 | `InMemorySteamRemoteStorage(ulong totalQuotaBytes, Func<bool>? availabilityGate)` | 线程安全的纯内存 `ISteamRemoteStorage` 实现，供本地回环模拟与单元测试验证云存档读写和配额语义。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsCloudEnabledForAccount { get; set; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsCloudEnabledForApp { get; set; }` | 继承自基类或接口文档。 |
@@ -626,7 +626,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool FileExists(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetQuota(out SteamCloudQuota quota)` | 继承自基类或接口文档。 |
 | 方法 | `bool WriteAllBytes(string fileName, byte[] data)` | 继承自基类或接口文档。 |
-| 方法 | `byte[] ReadAllBytes(string fileName)` | 继承自基类或接口文档。 |
+| 方法 | `byte[]? ReadAllBytes(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `int GetFileSize(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | 继承自基类或接口文档。 |
 | 字段 | `const ulong DefaultQuotaBytes` | 默认模拟云端总配额（100 MiB）。 |
@@ -646,7 +646,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool FileExists(string fileName)` | 检查指定云端文件是否存在。 返回：文件存在时返回 `true`。 |
 | 方法 | `bool TryGetQuota(out SteamCloudQuota quota)` | 尝试查询当前云端存储的总配额与可用空间。 返回：查询成功返回 `true`。 |
 | 方法 | `bool WriteAllBytes(string fileName, byte[] data)` | 将原始字节内容写入指定云端文件。 返回：写入成功返回 `true`。 |
-| 方法 | `byte[] ReadAllBytes(string fileName)` | 读取指定云端文件的全部原始字节；不存在、读取失败或不可用时返回 `null`。 返回：原始字节数组，或 `null`。 |
+| 方法 | `byte[]? ReadAllBytes(string fileName)` | 读取指定云端文件的全部原始字节；不存在、读取失败或不可用时返回 `null`。 返回：原始字节数组，或 `null`。 |
 | 方法 | `int GetFileSize(string fileName)` | 获取指定云端文件的字节大小；不存在或不可用时返回 `0`。 返回：文件字节数。 |
 | 方法 | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | 枚举当前云端存储中的全部文件信息列表。 返回：云端文件信息只读列表。 |
 
@@ -666,7 +666,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool FileExists(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetQuota(out SteamCloudQuota quota)` | 继承自基类或接口文档。 |
 | 方法 | `bool WriteAllBytes(string fileName, byte[] data)` | 继承自基类或接口文档。 |
-| 方法 | `byte[] ReadAllBytes(string fileName)` | 继承自基类或接口文档。 |
+| 方法 | `byte[]? ReadAllBytes(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `int GetFileSize(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | 继承自基类或接口文档。 |
 
@@ -703,7 +703,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer serializer, string keyPrefix)` | 基于 `ISteamRemoteStorage` 的 `IStorage` 实现： 将框架标准键值存储契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节、UTF-8 文本与自定义 `ISerializer`。 |
+| 构造函数 | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer? serializer, string? keyPrefix)` | 基于 `ISteamRemoteStorage` 的 `IStorage` 实现： 将框架标准键值存储契约映射到 Steam Cloud 扁平/虚拟路径文件空间，支持原始字节、UTF-8 文本与自定义 `ISerializer`。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 获取底层 `ISteamRemoteStorage` 实例。 |
 | 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
 | 方法 | `T Read<T>(string key)` | 继承自基类或接口文档。 |
@@ -729,7 +729,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string> log)` | 基于原生 `Steamworks.SteamRemoteStorage` 的生产环境 Steam Cloud 后端实现。 |
+| 构造函数 | `SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string>? log)` | 基于原生 `Steamworks.SteamRemoteStorage` 的生产环境 Steam Cloud 后端实现。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsCloudEnabledForAccount { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsCloudEnabledForApp { get; }` | 继承自基类或接口文档。 |
@@ -737,7 +737,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool FileExists(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetQuota(out SteamCloudQuota quota)` | 继承自基类或接口文档。 |
 | 方法 | `bool WriteAllBytes(string fileName, byte[] data)` | 继承自基类或接口文档。 |
-| 方法 | `byte[] ReadAllBytes(string fileName)` | 继承自基类或接口文档。 |
+| 方法 | `byte[]? ReadAllBytes(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `int GetFileSize(string fileName)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | 继承自基类或接口文档。 |
 
@@ -754,7 +754,7 @@ Steam 联机大厅的可见性策略。
 | 方法 | `bool AcceptConnection(uint connection)` | 接受一个入站对等连接请求。 返回：接受成功返回 `true`。 |
 | 方法 | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | 向指定连接发送一条原始字节载荷。 返回：压入底层发送队列成功返回 `true`。 |
 | 方法 | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | 尝试读取指定连接句柄的实时队列积压、吞吐速率与链路质量诊断指标。 返回：成功获取实时诊断信息返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string errorCode)` | 尝试向指定连接发送一条原始字节载荷，并在失败时输出机器可读的底层错误码。 返回：压入底层发送队列成功返回 `true`。 |
+| 方法 | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)` | 尝试向指定连接发送一条原始字节载荷，并在失败时输出机器可读的底层错误码。 返回：压入底层发送队列成功返回 `true`。 |
 | 方法 | `uint Connect(ulong remoteSteamId, int virtualPort)` | 向远端 64 位 SteamID 发起对等连接，失败时返回 0。 返回：非零连接句柄，或失败时返回 0。 |
 | 方法 | `uint CreateListenSocket(int virtualPort)` | 在指定虚拟端口创建对等监听套接字，失败时返回 0。 返回：非零监听句柄，或失败时返回 0。 |
 | 方法 | `void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)` | 关闭指定对等连接，可选启用 linger 以冲刷待发可靠报文。 |
@@ -809,7 +809,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamPeerTransport(IPacketCodec<TEnvelope> codec, ISteamSocketsBackend backend, SteamPeerTransportOptions options, Action onDisposed)` | 使用指定协议编解码器、套接字后端与可选配置创建 Steam 对等传输实例。 |
+| 构造函数 | `SteamPeerTransport(IPacketCodec<TEnvelope> codec, ISteamSocketsBackend backend, SteamPeerTransportOptions? options, Action? onDisposed)` | 使用指定协议编解码器、套接字后端与可选配置创建 Steam 对等传输实例。 |
 | 属性 | `bool CanReconnect { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsActive { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsConnected { get; }` | 继承自基类或接口文档。 |
@@ -834,12 +834,12 @@ Steam 联机大厅的可见性策略。
 | 方法 | `void Poll(double deltaSeconds)` | 继承自基类或接口文档。 |
 | 方法 | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `void SetMaxClients(int maxClients)` | 建房后动态调整房主允许接入的最大远程客机数量（不强踢已连入对等体）。 |
-| 事件 | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | 继承自基类或接口文档。 |
 | 字段 | `const int DefaultVirtualPort` | Steam 对等监听与拨号的默认虚拟端口索引。 |
 
 ### `SteamPeerTransportOptions` {#type-gframework-networking-steam-transport-steampeertransportoptions}
@@ -903,7 +903,7 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamRelayNetworkStatus(SteamRelayNetworkAvailability Availability, SteamRelayNetworkAvailability NetworkConfigAvailability, SteamRelayNetworkAvailability AnyRelayAvailability, bool IsPingMeasurementInProgress, string...` | 表示 Steam Datagram Relay（SDR）中继网络就绪状态快照。 |
+| 构造函数 | `SteamRelayNetworkStatus(SteamRelayNetworkAvailability Availability, SteamRelayNetworkAvailability NetworkConfigAvailability, SteamRelayNetworkAvailability AnyRelayAvailability, bool IsPingMeasurementInProgress, string DebugMessage)` | 表示 Steam Datagram Relay（SDR）中继网络就绪状态快照。 |
 | 属性 | `bool IsPingMeasurementInProgress { get; init; }` | 当前是否正在执行中继节点延迟测速。 |
 | 属性 | `bool IsReady { get; }` | 获取一个布尔值，指示 SDR 中继网络是否已达到 `SteamRelayNetworkAvailability.Current` 就绪状态。 |
 | 属性 | `bool IsTerminalFailure { get; }` | 获取一个布尔值，指示 SDR 中继网络是否已进入不可恢复的失败状态。 |
@@ -959,12 +959,12 @@ Steam 联机大厅的可见性策略。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend> onDisposed)` | 使用默认单次轮询条数上限与单条载荷字节上限创建 Valve SDR 套接字后端实例。 |
-| 构造函数 | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend> onDisposed, int maxMessagesPerReceive, int maxMessageSizeBytes)` | 使用显式单次轮询条数上限与单条载荷字节上限创建 Valve SDR 套接字后端实例。 |
+| 构造函数 | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed)` | 使用默认单次轮询条数上限与单条载荷字节上限创建 Valve SDR 套接字后端实例。 |
+| 构造函数 | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed, int maxMessagesPerReceive, int maxMessageSizeBytes)` | 使用显式单次轮询条数上限与单条载荷字节上限创建 Valve SDR 套接字后端实例。 |
 | 方法 | `bool AcceptConnection(uint connection)` | 继承自基类或接口文档。 |
 | 方法 | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | 继承自基类或接口文档。 |
-| 方法 | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string errorCode)` | 继承自基类或接口文档。 |
+| 方法 | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)` | 继承自基类或接口文档。 |
 | 方法 | `uint Connect(ulong remoteSteamId, int virtualPort)` | 继承自基类或接口文档。 |
 | 方法 | `uint CreateListenSocket(int virtualPort)` | 继承自基类或接口文档。 |
 | 方法 | `void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)` | 继承自基类或接口文档。 |

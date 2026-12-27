@@ -59,17 +59,17 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool TryGetPeerForSeat(int seat, out int peerId)` | Inherited documentation. |
 | Method | `bool TryGetSeatForPeer(int peerId, out int seat)` | Inherited documentation. |
 | Method | `bool TryGetSeatMetadata(int seat, string key, out string value)` | Inherited documentation. |
-| Method | `bool TryReconnectRemotePeer(int newPeerId, string reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | Inherited documentation. |
+| Method | `bool TryReconnectRemotePeer(int newPeerId, string? reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | Inherited documentation. |
 | Method | `bool TrySetMaxSeats(int maxSeats)` | Inherited documentation. |
 | Method | `bool TrySetReconnectToken(int seat, string token)` | Inherited documentation. |
 | Method | `HostPostMatchBarrierState GetPostMatchBarrierState()` | Inherited documentation. |
 | Method | `HostPostMatchDecision SetPostMatchConfirmation(int senderPeerId, int generation, bool confirmed, bool matchEnded, bool rejectWhenAlreadyCompleted)` | Inherited documentation. |
 | Method | `int AdvanceGeneration(bool resetPostMatchConfirmations, bool reissueReconnectTokens)` | Inherited documentation. |
-| Method | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string> presetReconnectTokens)` | Inherited documentation. |
+| Method | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string>? presetReconnectTokens)` | Inherited documentation. |
 | Method | `IReadOnlyDictionary<int, int> CompactLobbySeats()` | Inherited documentation. |
 | Method | `IReadOnlyDictionary<string, string> GetSeatMetadataSnapshot(int seat)` | Inherited documentation. |
 | Method | `IReadOnlyList<HostSeatRosterEntry> BuildRoster(bool activeSeatsOnly)` | Inherited documentation. |
-| Method | `string GetReconnectToken(int seat)` | Inherited documentation. |
+| Method | `string? GetReconnectToken(int seat)` | Inherited documentation. |
 | Method | `void ClearSeatMetadata(int seat)` | Inherited documentation. |
 | Method | `void EndMatch(bool clearReconnectTokens)` | Inherited documentation. |
 | Method | `void ResetPostMatchConfirmations()` | Inherited documentation. |
@@ -82,7 +82,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `HostSeatAuthorityOptions()` | — |
-| Property | `Func<int, string> ReconnectTokenFactory { get; init; }` | — |
+| Property | `Func<int, string>? ReconnectTokenFactory { get; init; }` | — |
 | Property | `int MaxSeats { get; init; }` | — |
 | Property | `int MaxSupportedSeats { get; init; }` | — |
 | Property | `int ReconnectTokenByteLength { get; init; }` | — |
@@ -138,7 +138,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Constructor | `SeatCommandSequenceGuard()` | — |
 | Method | `bool TryRecordVerdict(SeatCommandAcceptHandle acceptHandle, TVerdict verdict)` | — |
 | Method | `long GetLastSequence(int seat)` | — |
-| Method | `SequenceCheckOutcome TryAccept(int seat, long sequence, out TVerdict cachedVerdict, out SeatCommandAcceptHandle acceptHandle)` | — |
+| Method | `SequenceCheckOutcome TryAccept(int seat, long sequence, out TVerdict? cachedVerdict, out SeatCommandAcceptHandle acceptHandle)` | — |
 | Method | `void Reset()` | — |
 | Method | `void RestoreSeatState(int seat, long lastSequence)` | — |
 
@@ -155,8 +155,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int CompressionThresholdBytes { get; }` | — |
 | Property | `int MaxUncompressedBytes { get; }` | — |
 | Property | `int MaxWirePayloadBytes { get; }` | — |
-| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | Inherited documentation. |
-| Method | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | Inherited documentation. |
+| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | Inherited documentation. |
+| Method | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | Inherited documentation. |
 | Method | `byte[] Encode(TEnvelope envelope)` | Inherited documentation. |
 
 ### `DelegatePacketCodec<TEnvelope>` {#type-gframework-networking-codec-delegatepacketcodec-1}
@@ -167,8 +167,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `DelegatePacketCodec(Func<TEnvelope, byte[]> encoder, PacketDecodeDelegate<TEnvelope> decoder, int maxPayloadBytes)` | — |
 | Property | `int MaxPayloadBytes { get; }` | — |
-| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | Inherited documentation. |
-| Method | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | Inherited documentation. |
+| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | Inherited documentation. |
+| Method | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | Inherited documentation. |
 | Method | `byte[] Encode(TEnvelope envelope)` | Inherited documentation. |
 
 ### `JsonPacketCodec<TEnvelope>` {#type-gframework-networking-codec-jsonpacketcodec-1}
@@ -177,15 +177,15 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `JsonPacketCodec(JsonTypeInfo<TEnvelope> typeInfo, int maxPayloadBytes, Func<TEnvelope, string> validator)` | — |
+| Constructor | `JsonPacketCodec(JsonTypeInfo<TEnvelope> typeInfo, int maxPayloadBytes, Func<TEnvelope, string?>? validator)` | — |
 | Property | `int MaxPayloadBytes { get; }` | — |
-| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | Inherited documentation. |
-| Method | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | Inherited documentation. |
+| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | Inherited documentation. |
+| Method | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | Inherited documentation. |
 | Method | `byte[] Encode(TEnvelope envelope)` | Inherited documentation. |
 
 ### `PacketDecodeDelegate<TEnvelope>` {#type-gframework-networking-codec-packetdecodedelegate-1}
 
-`public delegate PacketDecodeDelegate<TEnvelope>`
+`public delegate bool PacketDecodeDelegate<TEnvelope>(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)`
 
 ## `GFramework.Networking.Replication` {#ns-gframework-networking-replication}
 
@@ -250,12 +250,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void Poll(double deltaSeconds)` | Inherited documentation. |
 | Method | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | Inherited documentation. |
 | Method | `void SetMaxClients(int maxClients)` | — |
-| Event | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | Inherited documentation. |
-| Event | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | Inherited documentation. |
-| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | Inherited documentation. |
-| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | Inherited documentation. |
-| Event | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | Inherited documentation. |
-| Event | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | Inherited documentation. |
+| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | Inherited documentation. |
+| Event | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | Inherited documentation. |
+| Event | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | Inherited documentation. |
 
 ### `InMemoryPeerTransportHub<TEnvelope>` {#type-gframework-networking-transport-inmemorypeertransporthub-1}
 
@@ -264,7 +264,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `InMemoryPeerTransportHub(IPacketCodec<TEnvelope> codec)` | — |
-| Property | `InMemoryPeerTransport<TEnvelope> Host { get; }` | — |
+| Property | `InMemoryPeerTransport<TEnvelope>? Host { get; }` | — |
 | Property | `IPacketCodec<TEnvelope> Codec { get; }` | — |
 | Method | `InMemoryPeerTransport<TEnvelope> CreateClient(string hostAddress, int port, double connectTimeoutSeconds)` | — |
 | Method | `InMemoryPeerTransport<TEnvelope> CreateHost(int maxClients, int port)` | — |
@@ -282,11 +282,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `PeerReconnectPhase Phase { get; }` | — |
 | Method | `bool Advance(double deltaSeconds)` | — |
 | Method | `bool BeginRestore(long attempt)` | — |
-| Method | `bool CanStart(IPeerConnectionStatus status)` | — |
+| Method | `bool CanStart(IPeerConnectionStatus? status)` | — |
 | Method | `bool Complete(long attempt)` | — |
 | Method | `bool Fail(long attempt)` | — |
 | Method | `bool OnConnected(long attempt)` | — |
-| Method | `bool TryStart(Func<bool> connect, IPeerConnectionStatus status)` | — |
+| Method | `bool TryStart(Func<bool> connect, IPeerConnectionStatus? status)` | — |
 | Method | `void Disconnect()` | — |
 | Method | `void Stop()` | — |
 

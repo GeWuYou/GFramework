@@ -306,11 +306,12 @@ class GenerateApiDocsTests(unittest.TestCase):
                 <member name="T:GFramework.LongSig.Runner">
                   <summary>Long signature test type.</summary>
                 </member>
-                <member name="M:GFramework.LongSig.Runner.Execute(System.Func{System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Collections.Generic.IReadOnlyList{System.Int32}}},System.Action{System.Collections.Generic.Dictionary{System.String,System.Object}},System.Collections.Generic.IEqualityComparer{System.String},System.Threading.CancellationToken)">
+                <member name="M:GFramework.LongSig.Runner.Execute(System.Func{System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Collections.Generic.IReadOnlyList{System.Int32}}},System.Action{System.Collections.Generic.Dictionary{System.String,System.Object}},System.Collections.Generic.IEqualityComparer{System.String},System.IFormatProvider,System.Threading.CancellationToken)">
                   <summary>Writes into <see cref="T:System.Span`1"/> and returns <see langword="true"/>.</summary>
                   <param name="resolverFactory">Factory parameter.</param>
                   <param name="diagnosticsCallback">Diagnostics callback parameter.</param>
                   <param name="keyComparer">Key comparer parameter.</param>
+                  <param name="formatProvider">Format provider parameter.</param>
                   <param name="cancellationToken">Cancellation token parameter.</param>
                 </member>
               </members>
@@ -330,8 +331,21 @@ class GenerateApiDocsTests(unittest.TestCase):
                 description="",
             )
             doc = GEN.parse_xml_doc(pkg)
+            expected_sig = (
+                "Execute("
+                "Func<string, IReadOnlyDictionary<string, IReadOnlyList<int>>> resolverFactory, "
+                "Action<Dictionary<string, object>> diagnosticsCallback, "
+                "IEqualityComparer<string> keyComparer, "
+                "IFormatProvider formatProvider, "
+                "CancellationToken cancellationToken)"
+            )
+            self.assertGreater(len(expected_sig), 220)
             for locale in ("en", "zh-CN"):
                 md = GEN.render_package_markdown(doc, locale)
+                self.assertIn(f"`{expected_sig}`", md)
+                member_lines = [line for line in md.splitlines() if "`Execute(" in line]
+                self.assertEqual(len(member_lines), 1)
+                self.assertNotIn("...", member_lines[0])
                 for line in md.splitlines():
                     if line.startswith("| "):
                         self.assertEqual(line.count("`") % 2, 0, f"Unbalanced backticks in line: {line}")

@@ -16,7 +16,7 @@ difficulty: "beginner"
 
 # 节点查找生成器 {#overview}
 
-节点查找生成器用于消除 Godot C# 脚本中重复的 `GetNode<T>("%...")` 样板代码。在顶层 `partial` `Godot.Node` 类的实例字段上标注 `[GetNode]`，生成器会输出 `__InjectGetNodes_Generated()`；如果类尚未自定义 `_Ready()`，还会自动生成 `_Ready()` 覆盖方法。开启 `.tscn` 收集（`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`）后，还会在编译期对照场景文件校验节点路径与节点类型。
+节点查找生成器用于消除 Godot C# 脚本中重复的 `GetNode<T>("%...")` 样板代码。在顶层 `partial` `Godot.Node` 类的实例字段上标注 `[GetNode]`，生成器会输出 `__InjectGetNodes_Generated()`；如果类尚未自定义 `_Ready()`，还会自动生成 `_Ready()` 覆盖方法。开启 `.tscn` 收集（`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`）且脚本唯一匹配单个 `.tscn` 场景（或显式指定场景路径）时，还会在编译期对照该场景文件校验节点路径与节点类型。
 
 ## 安装 {#install}
 
@@ -33,6 +33,8 @@ dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
   <GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>
 </PropertyGroup>
 ```
+
+自动 `.tscn` 校验仅在脚本唯一匹配单个 `.tscn` 场景（或显式指定场景路径）时生效；若存在多个歧义匹配的场景，则会跳过自动场景校验，直到显式消除歧义。
 
 ## 改造前后对比 {#before-after}
 

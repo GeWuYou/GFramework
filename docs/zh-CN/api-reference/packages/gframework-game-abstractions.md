@@ -67,8 +67,8 @@ generated: true
 | 属性 | `float? VolumeJitterDb { get; set; }` | 获取或设置分贝增益对称抖动幅度覆写；为空时使用清单默认值。 |
 | 属性 | `int? MaxConcurrentSameCue { get; set; }` | 获取或设置同一音效在同声道组内的最大并发上限覆写；为空时使用清单默认值。 |
 | 属性 | `int? Priority { get; set; }` | 获取或设置抢占优先级覆写；为空时使用音效清单或默认优先级。 |
-| 属性 | `string BusOverride { get; set; }` | 获取或设置音频总线覆写；为空时使用清单或声道组默认总线。 |
-| 属性 | `string VoiceGroup { get; set; }` | 获取或设置目标声道组名称；为空时使用服务端或音效清单的默认声道组。 |
+| 属性 | `string? BusOverride { get; set; }` | 获取或设置音频总线覆写；为空时使用清单或声道组默认总线。 |
+| 属性 | `string? VoiceGroup { get; set; }` | 获取或设置目标声道组名称；为空时使用服务端或音效清单的默认声道组。 |
 | 属性 | `ulong? MinIntervalMsec { get; set; }` | 获取或设置同一音效的最小限流间隔覆写（毫秒）；为空时使用清单默认值。 |
 
 ### `IAudioCuePlayer` {#type-gframework-game-abstractions-audio-iaudiocueplayer}
@@ -81,9 +81,9 @@ generated: true
 | --- | --- | --- |
 | 属性 | `bool IsMuted { get; }` | 获取当前主音频总线是否处于静音状态。 |
 | 方法 | `bool HasSfx(string cueId)` | 检查指定语义标识的音效是否已注册到当前音频库。 返回：已注册时返回 `true`。 |
-| 方法 | `bool PlaySfx(string cueId, AudioCueOptions options)` | 播放一条指定标识的音效，并按需应用单次播放覆写选项。 返回：成功通过限流并准入播放时返回 `true`。 |
-| 方法 | `void SetAmbient(string trackId, float targetGainDb)` | 平滑切换到目标环境底噪音轨；传入 `null` 或未注册标识时淡出静音。 |
-| 方法 | `void SetBgm(string trackId, float targetGainDb, float? fadeSeconds)` | 平滑切换到目标背景音乐音轨；传入 `null` 或未注册标识时淡出静音。 |
+| 方法 | `bool PlaySfx(string cueId, AudioCueOptions? options)` | 播放一条指定标识的音效，并按需应用单次播放覆写选项。 返回：成功通过限流并准入播放时返回 `true`。 |
+| 方法 | `void SetAmbient(string? trackId, float targetGainDb)` | 平滑切换到目标环境底噪音轨；传入 `null` 或未注册标识时淡出静音。 |
+| 方法 | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | 平滑切换到目标背景音乐音轨；传入 `null` 或未注册标识时淡出静音。 |
 | 方法 | `void SetMuted(bool muted)` | 设置全局主总线静音状态。 |
 
 ## `GFramework.Game.Abstractions.Config` {#ns-gframework-game-abstractions-config}
@@ -96,16 +96,16 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ConfigLoadDiagnostic(ConfigLoadFailureKind failureKind, string tableName, string configDirectoryPath, string yamlPath, string schemaPath, string displayPath, string referencedTableName, string rawValue, string detail)` | 初始化一个配置加载诊断对象。 |
+| 构造函数 | `ConfigLoadDiagnostic(ConfigLoadFailureKind failureKind, string tableName, string? configDirectoryPath, string? yamlPath, string? schemaPath, string? displayPath, string? referencedTableName, string? rawValue, string? detail)` | 初始化一个配置加载诊断对象。 |
 | 属性 | `ConfigLoadFailureKind FailureKind { get; }` | 获取失败类别。 |
-| 属性 | `string ConfigDirectoryPath { get; }` | 获取配置目录绝对路径。 |
-| 属性 | `string Detail { get; }` | 获取补充细节。 当失败上下文无法拆成更多稳定字段时，该值用于保留关键说明。 |
-| 属性 | `string DisplayPath { get; }` | 获取便于展示的字段路径。 对于根级失败或文件级失败，该值可能为空。 |
-| 属性 | `string RawValue { get; }` | 获取与失败相关的原始值。 该字段通常用于 enum 违规、跨表引用缺失或类型转换失败等场景。 |
-| 属性 | `string ReferencedTableName { get; }` | 获取跨表引用目标表名称。 |
-| 属性 | `string SchemaPath { get; }` | 获取触发失败的 schema 文件绝对路径。 |
 | 属性 | `string TableName { get; }` | 获取所属配置表名称。 |
-| 属性 | `string YamlPath { get; }` | 获取触发失败的 YAML 文件绝对路径。 |
+| 属性 | `string? ConfigDirectoryPath { get; }` | 获取配置目录绝对路径。 |
+| 属性 | `string? Detail { get; }` | 获取补充细节。 当失败上下文无法拆成更多稳定字段时，该值用于保留关键说明。 |
+| 属性 | `string? DisplayPath { get; }` | 获取便于展示的字段路径。 对于根级失败或文件级失败，该值可能为空。 |
+| 属性 | `string? RawValue { get; }` | 获取与失败相关的原始值。 该字段通常用于 enum 违规、跨表引用缺失或类型转换失败等场景。 |
+| 属性 | `string? ReferencedTableName { get; }` | 获取跨表引用目标表名称。 |
+| 属性 | `string? SchemaPath { get; }` | 获取触发失败的 schema 文件绝对路径。 |
+| 属性 | `string? YamlPath { get; }` | 获取触发失败的 YAML 文件绝对路径。 |
 
 ### `ConfigLoadException` {#type-gframework-game-abstractions-config-configloadexception}
 
@@ -115,7 +115,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ConfigLoadException(ConfigLoadDiagnostic diagnostic, string message, Exception innerException)` | 初始化一个配置加载异常。 |
+| 构造函数 | `ConfigLoadException(ConfigLoadDiagnostic diagnostic, string message, Exception? innerException)` | 初始化一个配置加载异常。 |
 | 属性 | `ConfigLoadDiagnostic Diagnostic { get; }` | 获取结构化诊断信息。 |
 
 ### `ConfigLoadFailureKind` {#type-gframework-game-abstractions-config-configloadfailurekind}
@@ -169,8 +169,8 @@ generated: true
 | 属性 | `int Count { get; }` | 获取当前已注册配置表数量。 |
 | 方法 | `bool HasTable(string name)` | 检查指定名称的配置表是否存在。 返回：存在时返回 `true`，否则返回 `false`。 |
 | 方法 | `bool RemoveTable(string name)` | 移除指定名称的配置表。 返回：移除成功时返回 `true`，否则返回 `false`。 |
-| 方法 | `bool TryGetTable(string name, out IConfigTable table)` | 尝试获取指定名称的原始配置表。 该入口用于跨表校验或诊断场景，以便在不知道泛型参数时仍能访问表元数据。 返回：找到配置表时返回 `true`，否则返回 `false`。 |
-| 方法 | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue> table)` | 尝试获取指定名称的配置表。 当名称存在但类型不匹配时返回 `false`，避免消费端将类型错误误判为加载成功。 返回：找到且类型匹配时返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryGetTable(string name, out IConfigTable? table)` | 尝试获取指定名称的原始配置表。 该入口用于跨表校验或诊断场景，以便在不知道泛型参数时仍能访问表元数据。 返回：找到配置表时返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue>? table)` | 尝试获取指定名称的配置表。 当名称存在但类型不匹配时返回 `false`，避免消费端将类型错误误判为加载成功。 返回：找到且类型匹配时返回 `true`，否则返回 `false`。 |
 | 方法 | `IConfigTable<TKey, TValue> GetTable<TKey, TValue>(string name)` | 获取指定名称的配置表。 返回：匹配的强类型配置表实例。 |
 | 方法 | `IReadOnlyCollection<string> GetTableNames()` | 获取所有已注册配置表名称。 返回：配置表名称集合。 |
 | 方法 | `void Clear()` | 清空所有已注册配置表。 |
@@ -187,7 +187,7 @@ generated: true
 | 属性 | `int Count { get; }` | 获取当前配置表中的条目数量。 |
 | 属性 | `Type KeyType { get; }` | 获取配置表主键类型。 |
 | 属性 | `Type ValueType { get; }` | 获取配置项值类型。 |
-| 方法 | `bool ContainsKey(object key)` | — |
+| 方法 | `bool ContainsKey(object? key)` | — |
 
 ### `IConfigTable<TKey, TValue>` {#type-gframework-game-abstractions-config-iconfigtable-2}
 
@@ -198,7 +198,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `bool ContainsKey(TKey key)` | 检查指定主键是否存在。 返回：主键存在时返回 `true`，否则返回 `false`。 |
-| 方法 | `bool TryGet(TKey key, out TValue value)` | 尝试获取指定主键的配置项。 返回：找到配置项时返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryGet(TKey key, out TValue? value)` | 尝试获取指定主键的配置项。 返回：找到配置项时返回 `true`，否则返回 `false`。 |
 | 方法 | `IReadOnlyCollection<TValue> All()` | 获取配置表中的所有配置项快照。 返回：只读配置项集合。 |
 | 方法 | `TValue Get(TKey key)` | 获取指定主键的配置项。 返回：找到的配置项。 |
 
@@ -224,10 +224,10 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `ContentHostCompatibility()` | — |
 | 属性 | `string BasePackId { get; init; }` | — |
-| 属性 | `string CodeApiVersion { get; init; }` | — |
 | 属性 | `string ContentApiVersion { get; init; }` | — |
 | 属性 | `string GameId { get; init; }` | — |
 | 属性 | `string GameVersion { get; init; }` | — |
+| 属性 | `string? CodeApiVersion { get; init; }` | — |
 
 ### `ContentId` {#type-gframework-game-abstractions-content-contentid}
 
@@ -238,7 +238,7 @@ generated: true
 | 构造函数 | `ContentId(string value)` | — |
 | 属性 | `string LocalId { get; }` | — |
 | 属性 | `string PackId { get; }` | — |
-| 方法 | `bool IsCanonicalSegment(string value)` | — |
+| 方法 | `bool IsCanonicalSegment(string? value)` | — |
 | 方法 | `string ToString()` | 继承自基类或接口文档。 |
 
 ### `ContentLoadDiagnostic` {#type-gframework-game-abstractions-content-contentloaddiagnostic}
@@ -249,14 +249,14 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `ContentLoadDiagnostic()` | — |
 | 属性 | `string Code { get; init; }` | — |
-| 属性 | `string ContentId { get; init; }` | — |
 | 属性 | `string Detail { get; init; }` | — |
-| 属性 | `string FieldPath { get; init; }` | — |
-| 属性 | `string FilePath { get; init; }` | — |
-| 属性 | `string PackId { get; init; }` | — |
-| 属性 | `string PackVersion { get; init; }` | — |
-| 属性 | `string RelatedPackId { get; init; }` | — |
-| 属性 | `string TableName { get; init; }` | — |
+| 属性 | `string? ContentId { get; init; }` | — |
+| 属性 | `string? FieldPath { get; init; }` | — |
+| 属性 | `string? FilePath { get; init; }` | — |
+| 属性 | `string? PackId { get; init; }` | — |
+| 属性 | `string? PackVersion { get; init; }` | — |
+| 属性 | `string? RelatedPackId { get; init; }` | — |
+| 属性 | `string? TableName { get; init; }` | — |
 
 ### `ContentLoadException` {#type-gframework-game-abstractions-content-contentloadexception}
 
@@ -264,7 +264,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentLoadException(ContentLoadDiagnostic diagnostic, Exception innerException)` | — |
+| 构造函数 | `ContentLoadException(ContentLoadDiagnostic diagnostic, Exception? innerException)` | — |
 | 属性 | `ContentLoadDiagnostic Diagnostic { get; }` | — |
 
 ### `ContentPackDependency` {#type-gframework-game-abstractions-content-contentpackdependency}
@@ -285,10 +285,10 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentPackManifest()` | — |
-| 属性 | `ContentCodeEntrypoint Code { get; init; }` | — |
+| 属性 | `ContentCodeEntrypoint? Code { get; init; }` | — |
 | 属性 | `ContentVersionRange ContentApiVersions { get; init; }` | — |
 | 属性 | `ContentVersionRange GameVersions { get; init; }` | — |
-| 属性 | `ContentVersionRange SaveCompatibleVersions { get; init; }` | — |
+| 属性 | `ContentVersionRange? SaveCompatibleVersions { get; init; }` | — |
 | 属性 | `int FormatVersion { get; init; }` | — |
 | 属性 | `IReadOnlyList<ContentPackDependency> Dependencies { get; init; }` | — |
 | 属性 | `IReadOnlyList<string> ContentFiles { get; init; }` | — |
@@ -358,8 +358,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentVersionRange()` | — |
-| 属性 | `string MaximumExclusive { get; init; }` | — |
-| 属性 | `string MinimumInclusive { get; init; }` | — |
+| 属性 | `string? MaximumExclusive { get; init; }` | — |
+| 属性 | `string? MinimumInclusive { get; init; }` | — |
 
 ## `GFramework.Game.Abstractions.Data` {#ns-gframework-game-abstractions-data}
 
@@ -387,10 +387,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DocumentDeleteResult(bool Succeeded, Exception Error)` | 表示单文件版本化文档删除操作的结果。 |
+| 构造函数 | `DocumentDeleteResult(bool Succeeded, Exception? Error)` | 表示单文件版本化文档删除操作的结果。 |
 | 属性 | `bool Conflict { get; init; }` | 获取一个值，指示守卫删除是否因外部并发修改或目标已被提前移除而触发指纹冲突。 |
 | 属性 | `bool Succeeded { get; init; }` | 是否成功删除（非守卫删除时目标本就不存在也视为成功）。 |
-| 属性 | `Exception Error { get; init; }` | 删除失败时的底层 I/O 或权限异常。 |
+| 属性 | `Exception? Error { get; init; }` | 删除失败时的底层 I/O 或权限异常。 |
 
 ### `DocumentLoadResult<T>` {#type-gframework-game-abstractions-data-documentloadresult-1}
 
@@ -400,15 +400,15 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DocumentLoadResult(DocumentLoadStatus Status, T Value, string Fingerprint, string Message, Exception Error)` | 表示单文件版本化文档的完整加载结果，包含状态、业务对象、文件指纹与错误信息。 |
+| 构造函数 | `DocumentLoadResult(DocumentLoadStatus Status, T? Value, string? Fingerprint, string? Message, Exception? Error)` | 表示单文件版本化文档的完整加载结果，包含状态、业务对象、文件指纹与错误信息。 |
 | 属性 | `bool CanWriteWithoutConfirmation { get; }` | 获取一个值，指示当前状态是否允许直接写入而无需用户确认覆盖受损或旧版文件。 |
 | 属性 | `bool IsValid { get; }` | 获取一个值，指示文档是否加载且解析成功。 |
 | 属性 | `bool RequiresRecoveryConfirmation { get; }` | 获取一个值，指示当前文件是否已被保留并需要用户确认后才能重建覆盖。 |
 | 属性 | `DocumentLoadStatus Status { get; init; }` | 加载状态。 |
-| 属性 | `Exception Error { get; init; }` | 可选的原始异常。 |
-| 属性 | `string Fingerprint { get; init; }` | 成功读取文件字节时的 SHA-256 指纹，可用于乐观锁确认覆写。 |
-| 属性 | `string Message { get; init; }` | 可选的诊断或提示信息。 |
-| 属性 | `T Value { get; init; }` | 成功加载时的业务对象；其他状态下为默认值。 |
+| 属性 | `Exception? Error { get; init; }` | 可选的原始异常。 |
+| 属性 | `string? Fingerprint { get; init; }` | 成功读取文件字节时的 SHA-256 指纹，可用于乐观锁确认覆写。 |
+| 属性 | `string? Message { get; init; }` | 可选的诊断或提示信息。 |
+| 属性 | `T? Value { get; init; }` | 成功加载时的业务对象；其他状态下为默认值。 |
 
 ### `DocumentLoadStatus` {#type-gframework-game-abstractions-data-documentloadstatus}
 
@@ -432,8 +432,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `DocumentParseResult<T> Corrupt<T>(string message, Exception error)` | 创建文档内容损坏的解析结果。 返回：状态为 `DocumentLoadStatus.Corrupt` 的解析结果。 |
-| 方法 | `DocumentParseResult<T> IncompatibleVersion<T>(string message, Exception error)` | 创建版本不兼容的解析结果。 返回：状态为 `DocumentLoadStatus.IncompatibleVersion` 的解析结果。 |
+| 方法 | `DocumentParseResult<T> Corrupt<T>(string? message, Exception? error)` | 创建文档内容损坏的解析结果。 返回：状态为 `DocumentLoadStatus.Corrupt` 的解析结果。 |
+| 方法 | `DocumentParseResult<T> IncompatibleVersion<T>(string? message, Exception? error)` | 创建版本不兼容的解析结果。 返回：状态为 `DocumentLoadStatus.IncompatibleVersion` 的解析结果。 |
 | 方法 | `DocumentParseResult<T> Valid<T>(T value)` | 创建解析成功的结果。 返回：状态为 `DocumentLoadStatus.Valid` 的解析结果。 |
 
 ### `DocumentParseResult<T>` {#type-gframework-game-abstractions-data-documentparseresult-1}
@@ -444,11 +444,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DocumentParseResult(DocumentLoadStatus Status, T Value, string Message, Exception Error)` | 表示调用方反序列化委托对单文件文档原始文本的解析结果。 |
+| 构造函数 | `DocumentParseResult(DocumentLoadStatus Status, T? Value, string? Message, Exception? Error)` | 表示调用方反序列化委托对单文件文档原始文本的解析结果。 |
 | 属性 | `DocumentLoadStatus Status { get; init; }` | 解析状态，仅允许 `DocumentLoadStatus.Valid`、`DocumentLoadStatus.IncompatibleVersion` 或 `DocumentLoadStatus.Corrupt`。 |
-| 属性 | `Exception Error { get; init; }` | 可选的原始解析异常。 |
-| 属性 | `string Message { get; init; }` | 可选的诊断或用户提示消息。 |
-| 属性 | `T Value { get; init; }` | 当状态为 `DocumentLoadStatus.Valid` 时解析得到的对象。 |
+| 属性 | `Exception? Error { get; init; }` | 可选的原始解析异常。 |
+| 属性 | `string? Message { get; init; }` | 可选的诊断或用户提示消息。 |
+| 属性 | `T? Value { get; init; }` | 当状态为 `DocumentLoadStatus.Valid` 时解析得到的对象。 |
 
 ### `DocumentSaveResult` {#type-gframework-game-abstractions-data-documentsaveresult}
 
@@ -458,11 +458,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DocumentSaveResult(DocumentSaveStatus Status, string Fingerprint, Exception Error)` | 表示单文件版本化文档保存的结果。 |
+| 构造函数 | `DocumentSaveResult(DocumentSaveStatus Status, string? Fingerprint, Exception? Error)` | 表示单文件版本化文档保存的结果。 |
 | 属性 | `bool Succeeded { get; }` | 获取一个值，指示保存是否成功完成。 |
 | 属性 | `DocumentSaveStatus Status { get; init; }` | 保存结果状态。 |
-| 属性 | `Exception Error { get; init; }` | 写入失败时的底层异常。 |
-| 属性 | `string Fingerprint { get; init; }` | 保存成功时为新写入字节的 SHA-256 指纹；发生 `DocumentSaveStatus.Conflict` 且目标仍存在时为当前磁盘指纹。 |
+| 属性 | `Exception? Error { get; init; }` | 写入失败时的底层异常。 |
+| 属性 | `string? Fingerprint { get; init; }` | 保存成功时为新写入字节的 SHA-256 指纹；发生 `DocumentSaveStatus.Conflict` 且目标仍存在时为当前磁盘指纹。 |
 
 ### `DocumentSaveStatus` {#type-gframework-game-abstractions-data-documentsavestatus}
 
@@ -490,10 +490,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `IReadOnlyDictionary<string, string> Metadata { get; }` | 扩展元数据（用于存储额外信息，如压缩、加密等） |
+| 属性 | `IReadOnlyDictionary<string, string>? Metadata { get; }` | 扩展元数据（用于存储额外信息，如压缩、加密等） |
 | 属性 | `StorageKinds Kinds { get; }` | 存储类型（Local / Remote / Database / Memory） |
 | 属性 | `string Key { get; }` | 存储键（文件路径 / redis key / db key） |
-| 属性 | `string Namespace { get; }` | 命名空间/分区 |
+| 属性 | `string? Namespace { get; }` | 命名空间/分区 |
 
 ### `IDataLocationProvider` {#type-gframework-game-abstractions-data-idatalocationprovider}
 
@@ -683,7 +683,7 @@ generated: true
 | 方法 | `void ResetAction(string actionName)` | 将指定动作恢复为默认绑定。 |
 | 方法 | `void ResetAll()` | 将所有动作恢复为默认绑定。 |
 | 方法 | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 把指定绑定设置为动作的主绑定。 |
-| 事件 | `event EventHandler BindingsChanged` | 当任一动作绑定因写入、重绑、差量覆盖或重置而实际发生变化时触发。 |
+| 事件 | `event EventHandler? BindingsChanged` | 当任一动作绑定因写入、重绑、差量覆盖或重置而实际发生变化时触发。 |
 
 ### `IInputDeviceTracker` {#type-gframework-game-abstractions-input-iinputdevicetracker}
 
@@ -762,7 +762,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InputDeviceContext(InputDeviceKind deviceKind, int? deviceIndex, string deviceName)` | 描述当前活跃输入设备上下文。 |
+| 构造函数 | `InputDeviceContext(InputDeviceKind deviceKind, int? deviceIndex, string? deviceName)` | 描述当前活跃输入设备上下文。 |
 | 属性 | `InputDeviceKind DeviceKind { get; }` | 获取当前设备族。 |
 | 属性 | `int? DeviceIndex { get; }` | 获取当前设备索引。 |
 | 属性 | `string DeviceName { get; }` | 获取宿主归一化后的设备名称。 |
@@ -792,10 +792,10 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `InputRebindOptions()` | — |
 | 属性 | `bool SingleBindingPerAction { get; init; }` | 重绑和应用覆盖时仅保留一个主绑定。默认保留次绑定；不修改原始快照或未参与的动作。 |
-| 属性 | `Func<InputBindingDescriptor, bool> IsReserved { get; init; }` | 获取用于判定绑定是否属于保留键（如 Escape 或单独修饰键）的谓词。 当谓词返回 `true` 时，重绑与差量导入将拒绝该绑定且不修改当前状态。 |
-| 属性 | `IReadOnlyCollection<InputBindingDescriptor> ReservedBindings { get; init; }` | 获取静态禁止重绑或覆盖的保留按键绑定集合（如系统返回键或调试热键）。 与 `InputRebindOptions.IsReserved` 共同生效，命中任一条件即拒绝修改。 |
-| 属性 | `IReadOnlyCollection<InputDeviceKind> AllowedDeviceKinds { get; init; }` | 获取允许参与重绑的输入设备类型白名单；为 `null` 或空时允许所有设备类型。 |
-| 属性 | `IReadOnlyCollection<string> AllowedActions { get; init; }` | 获取允许被重绑、参与冲突互换以及导出/应用差量覆盖的动作白名单。 为 `null` 时表示存储中的所有动作均可参与重绑。 |
+| 属性 | `Func<InputBindingDescriptor, bool>? IsReserved { get; init; }` | 获取用于判定绑定是否属于保留键（如 Escape 或单独修饰键）的谓词。 当谓词返回 `true` 时，重绑与差量导入将拒绝该绑定且不修改当前状态。 |
+| 属性 | `IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings { get; init; }` | 获取静态禁止重绑或覆盖的保留按键绑定集合（如系统返回键或调试热键）。 与 `InputRebindOptions.IsReserved` 共同生效，命中任一条件即拒绝修改。 |
+| 属性 | `IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds { get; init; }` | 获取允许参与重绑的输入设备类型白名单；为 `null` 或空时允许所有设备类型。 |
+| 属性 | `IReadOnlyCollection<string>? AllowedActions { get; init; }` | 获取允许被重绑、参与冲突互换以及导出/应用差量覆盖的动作白名单。 为 `null` 时表示存储中的所有动作均可参与重绑。 |
 
 ### `InputRebindResult` {#type-gframework-game-abstractions-input-inputrebindresult}
 
@@ -805,12 +805,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InputRebindResult(bool Changed, string ActionName, string SwappedActionName, InputBindingDescriptor PreviousBinding, InputBindingDescriptor NewBinding)` | 描述一次主绑定重绑尝试的结构化结果，便于设置界面提示冲突互换或拒绝原因。 |
+| 构造函数 | `InputRebindResult(bool Changed, string ActionName, string? SwappedActionName, InputBindingDescriptor? PreviousBinding, InputBindingDescriptor NewBinding)` | 描述一次主绑定重绑尝试的结构化结果，便于设置界面提示冲突互换或拒绝原因。 |
 | 属性 | `bool Changed { get; init; }` | 是否实际修改了绑定状态。 |
 | 属性 | `InputBindingDescriptor NewBinding { get; init; }` | 请求设置的新主绑定。 |
-| 属性 | `InputBindingDescriptor PreviousBinding { get; init; }` | 操作前目标动作的主绑定（若不存在则为 `null`）。 |
+| 属性 | `InputBindingDescriptor? PreviousBinding { get; init; }` | 操作前目标动作的主绑定（若不存在则为 `null`）。 |
 | 属性 | `string ActionName { get; init; }` | 目标逻辑动作名称。 |
-| 属性 | `string SwappedActionName { get; init; }` | 当发生冲突并完成互换时为被交换的动作名称；当 `swapIfTaken` 为 `false` 而被占用拒绝时为占用该绑定的动作名称；否则为 `null`。 |
+| 属性 | `string? SwappedActionName { get; init; }` | 当发生冲突并完成互换时为被交换的动作名称；当 `swapIfTaken` 为 `false` 而被占用拒绝时为占用该绑定的动作名称；否则为 `null`。 |
 
 ### `IUiInputActionMap` {#type-gframework-game-abstractions-input-iuiinputactionmap}
 
@@ -901,7 +901,7 @@ generated: true
 | --- | --- | --- |
 | 属性 | `bool CanInterrupt { get; }` | 是否可以中断后续守卫的执行 |
 | 属性 | `int Priority { get; }` | 守卫优先级,数值越小优先级越高 |
-| 方法 | `ValueTask<bool> CanEnterAsync(string routeKey, IRouteContext context, CancellationToken cancellationToken)` | 检查是否可以进入指定路由 返回：如果允许进入返回 true,否则返回 false |
+| 方法 | `ValueTask<bool> CanEnterAsync(string routeKey, IRouteContext? context, CancellationToken cancellationToken)` | 检查是否可以进入指定路由 返回：如果允许进入返回 true,否则返回 false |
 | 方法 | `ValueTask<bool> CanLeaveAsync(string routeKey, CancellationToken cancellationToken)` | 检查是否可以离开指定路由 返回：如果允许离开返回 true,否则返回 false |
 
 ## `GFramework.Game.Abstractions.Runtime` {#ns-gframework-game-abstractions-runtime}
@@ -932,7 +932,7 @@ generated: true
 | --- | --- | --- |
 | 方法 | `ValueTask OnEnterAsync(CancellationToken cancellationToken)` | 异步处理场景正式进入逻辑。 在资源加载完成后调用，启动场景的主要运行逻辑。 返回：表示进入操作完成的ValueTask。 |
 | 方法 | `ValueTask OnExitAsync(CancellationToken cancellationToken)` | 异步处理场景退出逻辑。 在场景即将被替换或关闭时调用，执行清理工作。 返回：表示退出操作完成的ValueTask。 |
-| 方法 | `ValueTask OnLoadAsync(ISceneEnterParam param, CancellationToken cancellationToken)` | 异步加载场景所需资源。 在场景正式进入前调用，负责预加载场景所需的各类资源。 返回：表示加载操作完成的ValueTask。 |
+| 方法 | `ValueTask OnLoadAsync(ISceneEnterParam? param, CancellationToken cancellationToken)` | 异步加载场景所需资源。 在场景正式进入前调用，负责预加载场景所需的各类资源。 返回：表示加载操作完成的ValueTask。 |
 | 方法 | `ValueTask OnPauseAsync(CancellationToken cancellationToken)` | 异步处理场景暂停逻辑。 当场景被其他场景覆盖或失去焦点时调用。 返回：表示暂停操作完成的ValueTask。 |
 | 方法 | `ValueTask OnResumeAsync(CancellationToken cancellationToken)` | 异步处理场景恢复逻辑。 当场景重新获得焦点或从暂停状态恢复时调用。 返回：表示恢复操作完成的ValueTask。 |
 | 方法 | `ValueTask OnUnloadAsync(CancellationToken cancellationToken)` | 异步卸载场景资源。 在场景完全退出后调用，释放占用的内存和资源。 返回：表示卸载操作完成的ValueTask。 |
@@ -963,7 +963,7 @@ generated: true
 | 属性 | `object Original { get; }` | 获取场景的原始对象。 |
 | 方法 | `ValueTask OnEnterAsync(CancellationToken cancellationToken)` | 异步处理场景正式进入逻辑。 在资源加载完成后调用，启动场景的主要运行逻辑。 返回：表示进入操作完成的ValueTask。 |
 | 方法 | `ValueTask OnExitAsync(CancellationToken cancellationToken)` | 异步处理场景退出逻辑。 在场景即将被替换或关闭时调用，执行清理工作。 返回：表示退出操作完成的ValueTask。 |
-| 方法 | `ValueTask OnLoadAsync(ISceneEnterParam param, CancellationToken cancellationToken)` | 异步加载场景所需资源。 在场景正式进入前调用，负责预加载场景所需的各类资源。 返回：表示加载操作完成的ValueTask。 |
+| 方法 | `ValueTask OnLoadAsync(ISceneEnterParam? param, CancellationToken cancellationToken)` | 异步加载场景所需资源。 在场景正式进入前调用，负责预加载场景所需的各类资源。 返回：表示加载操作完成的ValueTask。 |
 | 方法 | `ValueTask OnPauseAsync(CancellationToken cancellationToken)` | 异步处理场景暂停逻辑。 当场景被其他场景覆盖或失去焦点时调用。 返回：表示暂停操作完成的ValueTask。 |
 | 方法 | `ValueTask OnResumeAsync(CancellationToken cancellationToken)` | 异步处理场景恢复逻辑。 当场景重新获得焦点或从暂停状态恢复时调用。 返回：表示恢复操作完成的ValueTask。 |
 | 方法 | `ValueTask OnUnloadAsync(CancellationToken cancellationToken)` | 异步卸载场景资源。 在场景完全退出后调用，释放占用的内存和资源。 返回：表示卸载操作完成的ValueTask。 |
@@ -1004,8 +1004,8 @@ generated: true
 | --- | --- | --- |
 | 属性 | `bool IsCompleted { get; }` | 获取加载是否已完成的状态。 true 表示场景资源已全部加载完成，false 表示仍在加载中。 |
 | 属性 | `float Progress { get; }` | 获取当前加载进度，范围为 0.0 到 1.0。 0.0 表示刚开始加载，1.0 表示加载完成。 |
-| 属性 | `string Message { get; }` | 获取当前加载阶段的描述信息。 例如："加载纹理资源"、"初始化场景对象"等。 如果没有具体信息则返回 null。 |
 | 属性 | `string SceneKey { get; }` | 获取正在加载的场景的唯一标识符。 |
+| 属性 | `string? Message { get; }` | 获取当前加载阶段的描述信息。 例如："加载纹理资源"、"初始化场景对象"等。 如果没有具体信息则返回 null。 |
 
 ### `ISceneRoot` {#type-gframework-game-abstractions-scene-isceneroot}
 
@@ -1026,7 +1026,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `ValueTask<bool> CanEnterAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | 异步检查是否允许进入指定场景。 返回：如果允许进入则返回 true，否则返回 false。 |
+| 方法 | `ValueTask<bool> CanEnterAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | 异步检查是否允许进入指定场景。 返回：如果允许进入则返回 true，否则返回 false。 |
 | 方法 | `ValueTask<bool> CanLeaveAsync(string sceneKey, CancellationToken cancellationToken)` | 异步检查是否允许离开指定场景。 该成员显式细化了通用路由守卫的离开检查，使场景守卫在 API 文档中保持场景语义。 返回：如果允许离开则返回 true，否则返回 false。 |
 
 ### `ISceneRouter` {#type-gframework-game-abstractions-scene-iscenerouter}
@@ -1037,14 +1037,14 @@ generated: true
 | --- | --- | --- |
 | 属性 | `bool IsTransitioning { get; }` | — |
 | 属性 | `IEnumerable<ISceneBehavior> Stack { get; }` | — |
-| 属性 | `ISceneBehavior Current { get; }` | — |
-| 属性 | `string CurrentKey { get; }` | — |
+| 属性 | `ISceneBehavior? Current { get; }` | — |
+| 属性 | `string? CurrentKey { get; }` | — |
 | 方法 | `bool Contains(string sceneKey)` | — |
 | 方法 | `Task StopAsync()` | — |
 | 方法 | `Task<SceneOperationResult> ClearAsync(CancellationToken cancellationToken)` | — |
 | 方法 | `Task<SceneOperationResult> PopAsync(CancellationToken cancellationToken)` | — |
-| 方法 | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | — |
 
 ### `ISceneTransitionCoordinator` {#type-gframework-game-abstractions-scene-iscenetransitioncoordinator}
 
@@ -1104,10 +1104,10 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SceneTransitionEvent()` | — |
-| 属性 | `ISceneEnterParam EnterParam { get; init; }` | 获取或初始化场景进入参数。 包含传递给新场景的初始化数据或上下文信息。 |
+| 属性 | `ISceneEnterParam? EnterParam { get; init; }` | 获取或初始化场景进入参数。 包含传递给新场景的初始化数据或上下文信息。 |
 | 属性 | `SceneTransitionType TransitionType { get; init; }` | 获取或初始化场景过渡类型。 指示当前执行的是哪种场景切换操作（Push/Pop/Replace/Clear）。 |
-| 属性 | `string FromSceneKey { get; init; }` | 获取或初始化源场景的唯一标识符。 表示切换前的场景，如果是首次加载场景则为 null。 |
-| 属性 | `string ToSceneKey { get; init; }` | 获取或初始化目标场景的唯一标识符。 表示切换后的场景，如果是清空操作则为 null。 |
+| 属性 | `string? FromSceneKey { get; init; }` | 获取或初始化源场景的唯一标识符。 表示切换前的场景，如果是首次加载场景则为 null。 |
+| 属性 | `string? ToSceneKey { get; init; }` | 获取或初始化目标场景的唯一标识符。 表示切换后的场景，如果是清空操作则为 null。 |
 | 方法 | `bool Has(string key)` | 检查上下文中是否存在指定的键。 返回：如果键存在则返回 true，否则返回 false。 |
 | 方法 | `bool Remove(string key)` | 从上下文中移除指定的键。 返回：如果键存在并成功移除则返回 true，否则返回 false。 |
 | 方法 | `bool TryGet<T>(string key, out T value)` | 尝试从上下文中获取指定键的值。 返回：如果键存在且类型匹配则返回 true，否则返回 false。 |
@@ -1203,8 +1203,8 @@ generated: true
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 获取所有已创建的设置数据 返回：所有已创建的设置数据集合 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 注册设置应用器 返回：当前设置模型实例，支持链式调用 |
 | 方法 | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | 注册设置迁移器 返回：当前设置模型实例，支持链式调用 |
-| 方法 | `T GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
 | 方法 | `T GetData<T>()` | 获取指定类型的设置数据（唯一实例） 返回：指定类型的设置数据实例 |
+| 方法 | `T? GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
 | 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 应用所有设置 返回：异步操作任务 |
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 等待当前进行中的合并保存循环完成；若存在尚未持久化的待写修订（例如上次写入失败后），则立即发起一次写入并等待完成。 返回：所有已请求设置修订均已落盘后完成的任务。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 初始化所有设置数据（加载 + 迁移） 返回：异步操作任务 |
@@ -1400,9 +1400,9 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DialogResult(bool Accepted, TResult Value)` | — |
+| 构造函数 | `DialogResult(bool Accepted, TResult? Value)` | — |
 | 属性 | `bool Accepted { get; init; }` | — |
-| 属性 | `TResult Value { get; init; }` | — |
+| 属性 | `TResult? Value { get; init; }` | — |
 
 ### `IUiActionTarget` {#type-gframework-game-abstractions-ui-iuiactiontarget}
 
@@ -1427,11 +1427,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `object CaptureFocus()` | — |
+| 方法 | `object? CaptureFocus()` | — |
 | 方法 | `void Attach(IUiView view, int layer, long order)` | — |
 | 方法 | `void Detach(IUiView view)` | — |
 | 方法 | `void Focus(IUiView view)` | — |
-| 方法 | `void RestoreFocus(object bookmark)` | — |
+| 方法 | `void RestoreFocus(object? bookmark)` | — |
 
 ### `IUiOptionsAwareView` {#type-gframework-game-abstractions-ui-iuioptionsawareview}
 
@@ -1459,7 +1459,7 @@ generated: true
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions openOptions, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | — |
 
 ### `IUiView` {#type-gframework-game-abstractions-ui-iuiview}
 
@@ -1488,7 +1488,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiDialogRoute(string key, UiRouteOptions options)` | — |
+| 构造函数 | `UiDialogRoute(string key, UiRouteOptions? options)` | — |
 
 ### `UiDialogRoute<TResult>` {#type-gframework-game-abstractions-ui-uidialogroute-1}
 
@@ -1496,7 +1496,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiDialogRoute(string key, UiRouteOptions options)` | — |
+| 构造函数 | `UiDialogRoute(string key, UiRouteOptions? options)` | — |
 
 ### `UiInputAction` {#type-gframework-game-abstractions-ui-uiinputaction}
 
@@ -1582,7 +1582,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiRoute(string key, UiRouteOptions options)` | — |
+| 构造函数 | `UiRoute(string key, UiRouteOptions? options)` | — |
 
 ### `UiRoute<TArgs>` {#type-gframework-game-abstractions-ui-uiroute-1}
 
@@ -1590,7 +1590,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiRoute(string key, UiRouteOptions options)` | — |
+| 构造函数 | `UiRoute(string key, UiRouteOptions? options)` | — |
 | 属性 | `string Key { get; }` | — |
 | 属性 | `UiRouteOptions Options { get; }` | — |
 
@@ -1635,7 +1635,7 @@ generated: true
 | 方法 | `Task<UiOperationResult> PushAsync(IUiService service, UiRoute route, CancellationToken cancellationToken)` | 压入一个无参页面，隐藏上一页面并保留其导航历史。 返回：操作结果与实例句柄。 |
 | 方法 | `Task<UiOperationResult> ReplaceAsync(IUiService service, UiRoute route, CancellationToken cancellationToken)` | 准备无参页面并替换当前页面历史，保持独立窗口打开。 返回：操作结果与实例句柄。 |
 | 方法 | `Task<UiOperationResult> ShowAsync(IUiService service, UiRoute route, CancellationToken cancellationToken)` | 显示一个无参独立窗口。 返回：操作结果与实例句柄。 |
-| 方法 | `Task<UiOperationResult> ShowAsync(IUiService service, UiRoute route, UiOpenOptions openOptions, CancellationToken cancellationToken)` | 使用可选单次表现覆盖显示一个无参独立窗口（支持开启弹性呈现的路由）。 返回：操作结果与实例句柄。 |
+| 方法 | `Task<UiOperationResult> ShowAsync(IUiService service, UiRoute route, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | 使用可选单次表现覆盖显示一个无参独立窗口（支持开启弹性呈现的路由）。 返回：操作结果与实例句柄。 |
 
 ### `UiSnapshot` {#type-gframework-game-abstractions-ui-uisnapshot}
 

@@ -24,7 +24,7 @@ difficulty: "intermediate"
 
 Stringly typed node paths (`GetNode<Label>("Panel/Title")`), forgotten `-=` signal unsubscriptions, hand-typed `InputMap` action names, reflection-heavy CQRS handler scanning, and hand-synced config DTOs all share the same flaw: they fail **at runtime** instead of **at compile time**.
 
-GFramework ships incremental Roslyn source generators in dedicated `GeWuYou.GFramework.*.SourceGenerators` packages (or all-in-one via `GeWuYou.GFramework.Godot.All`). They turn scene trees, `project.godot`, JSON schemas, and CQRS handlers into AOT-friendly C# code and actionable `GF_*` diagnostics during compilation.
+GFramework ships incremental Roslyn source generators in dedicated `GeWuYou.GFramework.*.SourceGenerators` packages. For Godot projects, `GeWuYou.GFramework.Godot.All` aggregates only the Godot runtime and Godot source generators; Core, Game, and CQRS generators are still installed directly in the projects that use them. Together, they turn scene trees, `project.godot`, JSON schemas, and CQRS handlers into AOT-friendly C# code and actionable `GF_*` diagnostics during compilation.
 
 ## Consumer-only installation model {#consumer-only}
 

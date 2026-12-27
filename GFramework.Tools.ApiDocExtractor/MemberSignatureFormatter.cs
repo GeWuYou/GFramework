@@ -11,7 +11,7 @@ using System.Reflection.Metadata;
 namespace GFramework.Tools.ApiDocExtractor;
 
 /// <summary>
-///     Formats C# member signatures, parameter modifiers, return types, and XML documentation IDs.
+///     Formats C# member signatures, parameter modifiers, nullable annotations, return types, and XML documentation IDs.
 /// </summary>
 internal static class MemberSignatureFormatter
 {
@@ -34,16 +34,18 @@ internal static class MemberSignatureFormatter
     }
 
     /// <summary>
-    ///     Formats a complete comma-separated parameter list with exact C# modifiers and parameter names.
+    ///     Formats a complete comma-separated parameter list with exact C# modifiers, nullable annotations, and parameter names.
     /// </summary>
     /// <param name="reader">Metadata reader owning parameter names and custom attributes.</param>
     /// <param name="parameterTypes">Decoded signature parameter types.</param>
     /// <param name="parameterMap">Parameter metadata keyed by 1-based sequence number.</param>
+    /// <param name="methodNullableContext">Resolved <c>NullableContextAttribute</c> byte for the declaring method.</param>
     /// <returns>Comma-separated parameter list string.</returns>
     public static string FormatParameterList(
         MetadataReader reader,
         ImmutableArray<DecodedTypeInfo> parameterTypes,
-        Dictionary<int, Parameter> parameterMap)
+        Dictionary<int, Parameter> parameterMap,
+        byte methodNullableContext)
     {
         if (parameterTypes.Length == 0)
         {
@@ -54,7 +56,7 @@ internal static class MemberSignatureFormatter
         for (var i = 0; i < parameterTypes.Length; i++)
         {
             Parameter? parameter = parameterMap.TryGetValue(i + 1, out var found) ? found : null;
-            parts.Add(FormatSingleParameter(reader, parameterTypes[i], parameter));
+            parts.Add(FormatSingleParameter(reader, parameterTypes[i], parameter, methodNullableContext));
         }
 
         return string.Join(", ", parts);
@@ -79,7 +81,9 @@ internal static class MemberSignatureFormatter
             ? string.Create(CultureInfo.InvariantCulture, $"``{methodArity}")
             : string.Empty;
         var paramsSuffix = FormatDocIdParameterSuffix(signature.ParameterTypes);
-        var returnSuffix = IsConversionOperator(methodName) ? $"~{signature.ReturnType.DocIdName}" : string.Empty;
+        var returnSuffix = MetadataNameTables.IsConversionOperator(methodName)
+            ? $"~{signature.ReturnType.DocIdName}"
+            : string.Empty;
         return $"M:{typeDocBody}.{docName}{aritySuffix}{paramsSuffix}{returnSuffix}";
     }
 
@@ -93,6 +97,7 @@ internal static class MemberSignatureFormatter
     /// <param name="signature">Decoded method signature.</param>
     /// <param name="parameterMap">Indexed parameter rows for return and argument lookup.</param>
     /// <param name="formattedParams">Pre-formatted parameter list text.</param>
+    /// <param name="methodNullableContext">Resolved <c>NullableContextAttribute</c> byte for the declaring method.</param>
     /// <returns>Readable C# member signature.</returns>
     public static string BuildMethodSignature(
         MetadataReader reader,
@@ -101,17 +106,18 @@ internal static class MemberSignatureFormatter
         IReadOnlyList<string> methodTypeParams,
         MethodSignature<DecodedTypeInfo> signature,
         Dictionary<int, Parameter> parameterMap,
-        string formattedParams)
+        string formattedParams,
+        byte methodNullableContext)
     {
         if (string.Equals(methodName, ".ctor", StringComparison.Ordinal))
         {
             return $"{simpleTypeName}({formattedParams})";
         }
 
-        var returnDisplay = FormatMethodReturnType(reader, signature.ReturnType, parameterMap);
+        var returnDisplay = FormatMethodReturnType(reader, signature.ReturnType, parameterMap, methodNullableContext);
         if (methodName.StartsWith("op_", StringComparison.Ordinal))
         {
-            return FormatOperatorSignature(methodName, returnDisplay, formattedParams);
+            return MetadataNameTables.FormatOperatorSignature(methodName, returnDisplay, formattedParams);
         }
 
         var genericSuffix = methodTypeParams.Count > 0
@@ -121,29 +127,73 @@ internal static class MemberSignatureFormatter
     }
 
     /// <summary>
-    ///     Formats a property's return type, preserving <see langword="ref" /> and <c>ref readonly</c> returns.
+    ///     Formats a method or delegate <c>Invoke</c> return type, preserving nullable annotations as well as
+    ///     <see langword="ref" /> and <c>ref readonly</c> returns.
+    /// </summary>
+    /// <param name="reader">Metadata reader owning return parameter attributes.</param>
+    /// <param name="returnType">Decoded signature return type.</param>
+    /// <param name="parameterMap">Indexed parameter rows containing sequence 0 return metadata when present.</param>
+    /// <param name="methodNullableContext">Resolved <c>NullableContextAttribute</c> byte for the declaring method.</param>
+    /// <returns>Formatted return type string.</returns>
+    public static string FormatMethodReturnType(
+        MetadataReader reader,
+        DecodedTypeInfo returnType,
+        Dictionary<int, Parameter> parameterMap,
+        byte methodNullableContext)
+    {
+        var hasReturnParam = parameterMap.TryGetValue(0, out var returnParam);
+        var nullableState = hasReturnParam
+            ? NullableMetadataReader.CreateState(reader, returnParam.GetCustomAttributes(), methodNullableContext)
+            : NullableMetadataReader.CreateContextOnlyState(methodNullableContext);
+        var formattedType = NullableMetadataReader.FormatNullableDisplay(returnType, nullableState);
+
+        if (!returnType.IsByRef)
+        {
+            return formattedType;
+        }
+
+        var isReadOnly = hasReturnParam
+            && MetadataAttributeHelper.HasAttribute(
+                reader,
+                returnParam.GetCustomAttributes(),
+                "System.Runtime.CompilerServices",
+                "IsReadOnlyAttribute");
+        return isReadOnly ? $"ref readonly {formattedType}" : $"ref {formattedType}";
+    }
+
+    /// <summary>
+    ///     Formats a property's return type, preserving nullable annotations, <see langword="ref" />, and <c>ref readonly</c> returns.
     /// </summary>
     /// <param name="reader">Metadata reader owning getter return attributes.</param>
     /// <param name="returnType">Decoded property type.</param>
+    /// <param name="propertyNullableState">Pre-order nullable annotation state read from the property definition.</param>
     /// <param name="getterDef">Visible getter definition when available.</param>
     /// <returns>Formatted property type string.</returns>
     public static string FormatPropertyReturnType(
         MetadataReader reader,
         DecodedTypeInfo returnType,
+        NullableAnnotationState propertyNullableState,
         MethodDefinition? getterDef)
     {
+        var formattedType = NullableMetadataReader.FormatNullableDisplay(returnType, propertyNullableState);
         if (!returnType.IsByRef)
         {
-            return returnType.DisplayName;
+            return formattedType;
         }
 
         if (getterDef.HasValue)
         {
             var paramMap = BuildParameterMap(reader, getterDef.Value);
-            return FormatMethodReturnType(reader, returnType, paramMap);
+            var isReadOnly = paramMap.TryGetValue(0, out var returnParam)
+                && MetadataAttributeHelper.HasAttribute(
+                    reader,
+                    returnParam.GetCustomAttributes(),
+                    "System.Runtime.CompilerServices",
+                    "IsReadOnlyAttribute");
+            return isReadOnly ? $"ref readonly {formattedType}" : $"ref {formattedType}";
         }
 
-        return $"ref {returnType.DisplayName}";
+        return $"ref {formattedType}";
     }
 
     /// <summary>
@@ -213,18 +263,23 @@ internal static class MemberSignatureFormatter
     }
 
     /// <summary>
-    ///     Formats one parameter using its decoded signature type and metadata parameter row.
+    ///     Formats one parameter using its decoded signature type, nullable annotations, and metadata parameter row.
     /// </summary>
     private static string FormatSingleParameter(
         MetadataReader reader,
         DecodedTypeInfo paramType,
-        Parameter? parameter)
+        Parameter? parameter,
+        byte methodNullableContext)
     {
         var modifier = ResolveParameterModifier(reader, paramType, parameter);
+        var nullableState = parameter.HasValue
+            ? NullableMetadataReader.CreateState(reader, parameter.Value.GetCustomAttributes(), methodNullableContext)
+            : NullableMetadataReader.CreateContextOnlyState(methodNullableContext);
+        var typeDisplay = NullableMetadataReader.FormatNullableDisplay(paramType, nullableState);
         var paramName = parameter.HasValue ? reader.GetString(parameter.Value.Name) : string.Empty;
         return string.IsNullOrEmpty(paramName)
-            ? $"{modifier}{paramType.DisplayName}"
-            : $"{modifier}{paramType.DisplayName} {paramName}";
+            ? $"{modifier}{typeDisplay}"
+            : $"{modifier}{typeDisplay} {paramName}";
     }
 
     /// <summary>
@@ -281,63 +336,5 @@ internal static class MemberSignatureFormatter
         }
 
         return "ref ";
-    }
-
-    /// <summary>
-    ///     Formats a method's return type, preserving <see langword="ref" /> and <c>ref readonly</c> returns.
-    /// </summary>
-    private static string FormatMethodReturnType(
-        MetadataReader reader,
-        DecodedTypeInfo returnType,
-        Dictionary<int, Parameter> parameterMap)
-    {
-        if (!returnType.IsByRef)
-        {
-            return returnType.DisplayName;
-        }
-
-        var isReadOnly = parameterMap.TryGetValue(0, out var returnParam)
-            && MetadataAttributeHelper.HasAttribute(
-                reader,
-                returnParam.GetCustomAttributes(),
-                "System.Runtime.CompilerServices",
-                "IsReadOnlyAttribute");
-        return isReadOnly ? $"ref readonly {returnType.DisplayName}" : $"ref {returnType.DisplayName}";
-    }
-
-    /// <summary>
-    ///     Formats C# operator method syntax for conversion and overloaded operators.
-    /// </summary>
-    private static string FormatOperatorSignature(string methodName, string returnDisplay, string formattedParams)
-    {
-        if (string.Equals(methodName, "op_Implicit", StringComparison.Ordinal))
-        {
-            return $"implicit operator {returnDisplay}({formattedParams})";
-        }
-
-        if (string.Equals(methodName, "op_Explicit", StringComparison.Ordinal))
-        {
-            return $"explicit operator {returnDisplay}({formattedParams})";
-        }
-
-        if (string.Equals(methodName, "op_CheckedExplicit", StringComparison.Ordinal))
-        {
-            return $"explicit operator checked {returnDisplay}({formattedParams})";
-        }
-
-        var label = MetadataNameTables.TryGetOperatorLabel(methodName, out var mapped)
-            ? mapped
-            : methodName;
-        return $"{returnDisplay} {label}({formattedParams})";
-    }
-
-    /// <summary>
-    ///     Returns whether a metadata method name represents an implicit or explicit conversion operator.
-    /// </summary>
-    private static bool IsConversionOperator(string methodName)
-    {
-        return string.Equals(methodName, "op_Implicit", StringComparison.Ordinal)
-            || string.Equals(methodName, "op_Explicit", StringComparison.Ordinal)
-            || string.Equals(methodName, "op_CheckedExplicit", StringComparison.Ordinal);
     }
 }

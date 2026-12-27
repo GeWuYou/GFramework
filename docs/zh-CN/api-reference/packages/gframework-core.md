@@ -63,7 +63,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `Architecture(IArchitectureConfiguration configuration)` | — |
+| 构造函数 | `Architecture(IArchitectureConfiguration? configuration)` | — |
 | 属性 | `ArchitecturePhase CurrentPhase { get; }` | — |
 | 属性 | `bool IsReady { get; }` | — |
 | 属性 | `IServiceProvider Services { get; }` | — |
@@ -76,7 +76,7 @@ generated: true
 | 方法 | `void ConfigureServices(IServiceCollection services)` | — |
 | 方法 | `void Initialize()` | — |
 | 方法 | `void OnStarted()` | — |
-| 事件 | `event EventHandler<ArchitecturePhaseChangedEventArgs> PhaseChanged` | — |
+| 事件 | `event EventHandler<ArchitecturePhaseChangedEventArgs>? PhaseChanged` | — |
 
 ### `ArchitectureConfiguration` {#type-gframework-core-architectures-architectureconfiguration}
 
@@ -140,9 +140,9 @@ GFramework框架常量定义类
 | 属性 | `CoroutineHandle Handle { get; }` | — |
 | 属性 | `CoroutineScheduler Scheduler { get; }` | — |
 | 属性 | `CoroutineScope Scope { get; }` | — |
-| 方法 | `CoroutineHandle RunChild(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool?...` | — |
-| 方法 | `CoroutineHandle RunChild(IEnumerator<IYieldInstruction> coroutine, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool? ignorePause, Coroutin...` | — |
-| 方法 | `IEnumerator<IYieldInstruction> TryWithTimeout(IEnumerator<IYieldInstruction> coroutine, double timeoutSeconds, Action onTimeout, bool realtime)` | 在指定超时窗口内尝试运行子协程；超时后取消目标并调用可选回调，不会使父流程因超时而故障。 返回：受超时边界约束的枚举器。 |
+| 方法 | `CoroutineHandle RunChild(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool? ignorePause, CoroutineFailurePolicy childFailurePolicy)` | — |
+| 方法 | `CoroutineHandle RunChild(IEnumerator<IYieldInstruction>? coroutine, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool? ignorePause, CoroutineFailurePolicy childFailurePolicy)` | — |
+| 方法 | `IEnumerator<IYieldInstruction> TryWithTimeout(IEnumerator<IYieldInstruction> coroutine, double timeoutSeconds, Action? onTimeout, bool realtime)` | 在指定超时窗口内尝试运行子协程；超时后取消目标并调用可选回调，不会使父流程因超时而故障。 返回：受超时边界约束的枚举器。 |
 | 方法 | `IEnumerator<IYieldInstruction> WhenAll(IEnumerable<IEnumerator<IYieldInstruction>> coroutines)` | — |
 | 方法 | `IEnumerator<IYieldInstruction> WhenAny(IEnumerable<IEnumerator<IYieldInstruction>> coroutines)` | 并发竞速多个子协程；首个完成后立即取消其余败者，并传播胜者故障/取消及败者清理异常。 返回：可在父流程中让出或组合的竞速枚举器。 |
 | 方法 | `IEnumerator<IYieldInstruction> WhenAny(params IEnumerator<IYieldInstruction>[] coroutines)` | 并发竞速多个子协程；首个完成后立即取消其余败者，并传播胜者故障/取消及败者清理异常。 返回：可在父流程中让出或组合的竞速枚举器。 |
@@ -173,10 +173,10 @@ GFramework框架常量定义类
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CoroutineFinishedEventArgs(CoroutineHandle handle, CoroutineCompletionStatus completionStatus, Exception exception)` | 表示协程结束事件的数据。 该类型统一描述协程完成、取消或失败后的最终结果。 |
+| 构造函数 | `CoroutineFinishedEventArgs(CoroutineHandle handle, CoroutineCompletionStatus completionStatus, Exception? exception)` | 表示协程结束事件的数据。 该类型统一描述协程完成、取消或失败后的最终结果。 |
 | 属性 | `CoroutineCompletionStatus CompletionStatus { get; }` | 获取协程最终结果。 |
 | 属性 | `CoroutineHandle Handle { get; }` | 获取已结束的协程句柄。 |
-| 属性 | `Exception Exception { get; }` | 获取协程失败时对应的异常对象。 对于完成或取消结果，该值为 `null`。 |
+| 属性 | `Exception? Exception { get; }` | 获取协程失败时对应的异常对象。 对于完成或取消结果，该值为 `null`。 |
 
 ### `CoroutineHandle` {#type-gframework-core-coroutine-coroutinehandle}
 
@@ -197,10 +197,10 @@ GFramework框架常量定义类
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `Delay WaitForSeconds(double seconds)` | 等待指定秒数 返回：延迟等待指令 |
-| 方法 | `IEnumerator<IYieldInstruction> DelayedCall(double delay, Action action)` | 延迟调用指定的委托 返回：返回一个枚举器，用于协程执行 |
-| 方法 | `IEnumerator<IYieldInstruction> RepeatCall(double interval, int count, Action action)` | 重复调用指定的委托指定次数 返回：返回一个枚举器，用于协程执行 |
-| 方法 | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action action, CancellationToken token)` | 无限重复调用指定的委托，直到取消令牌被触发 返回：返回一个枚举器，用于协程执行 |
-| 方法 | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action action, Func<bool> shouldContinue)` | 无限重复调用指定的委托，直到条件不满足 返回：返回一个枚举器，用于协程执行 |
+| 方法 | `IEnumerator<IYieldInstruction> DelayedCall(double delay, Action? action)` | 延迟调用指定的委托 返回：返回一个枚举器，用于协程执行 |
+| 方法 | `IEnumerator<IYieldInstruction> RepeatCall(double interval, int count, Action? action)` | 重复调用指定的委托指定次数 返回：返回一个枚举器，用于协程执行 |
+| 方法 | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action? action, CancellationToken token)` | 无限重复调用指定的委托，直到取消令牌被触发 返回：返回一个枚举器，用于协程执行 |
+| 方法 | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action? action, Func<bool>? shouldContinue)` | 无限重复调用指定的委托，直到条件不满足 返回：返回一个枚举器，用于协程执行 |
 | 方法 | `WaitForFrames WaitForFrames(int frames)` | 等待指定帧数 返回：等待帧数指令 |
 | 方法 | `WaitForProgress WaitForProgress(double duration, Action<float> onProgress)` | 等待指定时间并提供进度回调 返回：等待进度指令 |
 | 方法 | `WaitOneFrame WaitForOneFrame()` | 等待一帧 返回：等待一帧的指令 |
@@ -213,9 +213,9 @@ GFramework框架常量定义类
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CoroutineResult(CoroutineCompletionStatus Status, Exception Exception)` | — |
+| 构造函数 | `CoroutineResult(CoroutineCompletionStatus Status, Exception? Exception)` | — |
 | 属性 | `CoroutineCompletionStatus Status { get; init; }` | — |
-| 属性 | `Exception Exception { get; init; }` | — |
+| 属性 | `Exception? Exception { get; init; }` | — |
 | 方法 | `void ThrowIfFailed()` | — |
 
 ### `CoroutineScheduler` {#type-gframework-core-coroutine-coroutinescheduler}
@@ -224,13 +224,13 @@ GFramework框架常量定义类
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CoroutineScheduler(ITimeSource timeSource, int initialCapacity, bool enableStatistics, ITimeSource realtimeTimeSource, CoroutineExecutionStage executionStage, ILogger logger, IReadOnlyCollection<CoroutineExecutionStag...` | — |
+| 构造函数 | `CoroutineScheduler(ITimeSource timeSource, int initialCapacity, bool enableStatistics, ITimeSource? realtimeTimeSource, CoroutineExecutionStage executionStage, ILogger? logger, IReadOnlyCollection<CoroutineExecutionStage>? supportedStages)` | — |
 | 属性 | `bool IsDisposed { get; }` | — |
 | 属性 | `CoroutineExecutionStage ExecutionStage { get; }` | — |
 | 属性 | `CoroutineScope RootScope { get; }` | — |
 | 属性 | `double DeltaTime { get; }` | — |
 | 属性 | `double RealtimeDeltaTime { get; }` | — |
-| 属性 | `ICoroutineStatistics Statistics { get; }` | — |
+| 属性 | `ICoroutineStatistics? Statistics { get; }` | — |
 | 属性 | `int ActiveCoroutineCount { get; }` | — |
 | 属性 | `int AllocatedSlotCount { get; }` | — |
 | 属性 | `int SlotCapacity { get; }` | — |
@@ -244,8 +244,8 @@ GFramework框架常量定义类
 | 方法 | `bool TryGetCompletionStatus(CoroutineHandle handle, out CoroutineCompletionStatus status)` | — |
 | 方法 | `bool TryGetResult(CoroutineHandle handle, out CoroutineResult result)` | — |
 | 方法 | `bool TryGetSnapshot(CoroutineHandle handle, out CoroutineSnapshot snapshot)` | — |
-| 方法 | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignor...` | — |
-| 方法 | `CoroutineHandle Run(IEnumerator<IYieldInstruction> coroutine, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailu...` | — |
+| 方法 | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | — |
+| 方法 | `CoroutineHandle Run(IEnumerator<IYieldInstruction>? coroutine, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | — |
 | 方法 | `CoroutineScope CreateScope(CoroutineFailurePolicy policy)` | — |
 | 方法 | `double GetGroupTimeScale(string group)` | 获取指定分组当前配置的时间缩放倍率；未单独配置时返回 `1.0`。 返回：分组时间缩放倍率。 |
 | 方法 | `int Clear()` | — |
@@ -269,8 +269,8 @@ GFramework框架常量定义类
 | 方法 | `void Update()` | — |
 | 方法 | `void Update(CoroutineExecutionStage stage, double deltaTime, double realtimeDeltaTime, bool isPaused)` | — |
 | 方法 | `void WaitForCoroutine(CoroutineHandle current, CoroutineHandle target)` | — |
-| 事件 | `event EventHandler<CoroutineExceptionEventArgs> OnCoroutineException` | — |
-| 事件 | `event EventHandler<CoroutineFinishedEventArgs> OnCoroutineFinished` | — |
+| 事件 | `event EventHandler<CoroutineExceptionEventArgs>? OnCoroutineException` | — |
+| 事件 | `event EventHandler<CoroutineFinishedEventArgs>? OnCoroutineFinished` | — |
 
 ### `CoroutineScope` {#type-gframework-core-coroutine-coroutinescope}
 
@@ -282,8 +282,8 @@ GFramework框架常量定义类
 | 属性 | `CoroutineFailurePolicy FailurePolicy { get; }` | — |
 | 属性 | `CoroutineScheduler Scheduler { get; }` | — |
 | 属性 | `int ActiveCount { get; }` | — |
-| 方法 | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignor...` | — |
-| 方法 | `CoroutineHandle Run(IEnumerator<IYieldInstruction> coroutine, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailu...` | — |
+| 方法 | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | — |
+| 方法 | `CoroutineHandle Run(IEnumerator<IYieldInstruction>? coroutine, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | — |
 | 方法 | `int Cancel()` | — |
 | 方法 | `void Dispose()` | — |
 
@@ -295,7 +295,7 @@ GFramework框架常量定义类
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CoroutineSnapshot(CoroutineHandle Handle, CoroutineState State, CoroutinePriority Priority, string Tag, string Group, double StartTimeMs, bool IsWaiting, Type WaitingInstructionType, CoroutineExecutionStage ExecutionS...` | 表示某个活跃协程在调度器中的只读运行快照。 |
+| 构造函数 | `CoroutineSnapshot(CoroutineHandle Handle, CoroutineState State, CoroutinePriority Priority, string? Tag, string? Group, double StartTimeMs, bool IsWaiting, Type? WaitingInstructionType, CoroutineExecutionStage ExecutionStage, bool IgnorePause, CoroutineHandle Parent, double LifetimeMs, double ExecutionTimeMs)` | 表示某个活跃协程在调度器中的只读运行快照。 |
 | 属性 | `bool IgnorePause { get; init; }` | 是否忽略宿主暂停。 |
 | 属性 | `bool IsWaiting { get; init; }` | 当前是否正被等待指令阻塞。 |
 | 属性 | `CoroutineExecutionStage ExecutionStage { get; init; }` | 当前执行阶段。 |
@@ -306,9 +306,9 @@ GFramework框架常量定义类
 | 属性 | `double ExecutionTimeMs { get; init; }` | 实际执行等待指令和枚举器代码的累计耗时。 |
 | 属性 | `double LifetimeMs { get; init; }` | 单调时钟测量的存活时间，包含等待和暂停。 |
 | 属性 | `double StartTimeMs { get; init; }` | 协程启动时间，单位为毫秒。 |
-| 属性 | `string Group { get; init; }` | 可选分组。 |
-| 属性 | `string Tag { get; init; }` | 可选标签。 |
-| 属性 | `Type WaitingInstructionType { get; init; }` | 当前等待指令的具体类型。 若协程当前未处于等待状态，则该值为 `null`。 |
+| 属性 | `string? Group { get; init; }` | 可选分组。 |
+| 属性 | `string? Tag { get; init; }` | 可选标签。 |
+| 属性 | `Type? WaitingInstructionType { get; init; }` | 当前等待指令的具体类型。 若协程当前未处于等待状态，则该值为 `null`。 |
 
 ## `GFramework.Core.Coroutine.Extensions` {#ns-gframework-core-coroutine-extensions}
 
@@ -331,11 +331,11 @@ GFramework框架常量定义类
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IEnumerator<IYieldInstruction> ExecuteAfter(double delay, Action action)` | 在指定延迟后执行动作的协程 返回：协程枚举器 |
+| 方法 | `IEnumerator<IYieldInstruction> ExecuteAfter(double delay, Action? action)` | 在指定延迟后执行动作的协程 返回：协程枚举器 |
 | 方法 | `IEnumerator<IYieldInstruction> ParallelCoroutines(CoroutineContext context, params IEnumerator<IYieldInstruction>[] coroutines)` | 并行运行当前流程的子任务，并保留结构化父子取消与失败策略。 返回：等待全部子任务收尾的枚举器。 |
-| 方法 | `IEnumerator<IYieldInstruction> RepeatEvery(double interval, Action action, int? count)` | 在指定时间间隔内重复执行动作的协程 返回：协程枚举器 |
+| 方法 | `IEnumerator<IYieldInstruction> RepeatEvery(double interval, Action? action, int? count)` | 在指定时间间隔内重复执行动作的协程 返回：协程枚举器 |
 | 方法 | `IEnumerator<IYieldInstruction> Sequence(params IEnumerator<IYieldInstruction>[] coroutines)` | 顺序执行多个协程，并拥有所有传入枚举器的释放责任。 返回：协程枚举器 |
-| 方法 | `IEnumerator<IYieldInstruction> WaitForSecondsWithProgress(double totalTime, Action<float> onProgress)` | 带进度回调的等待协程 返回：协程枚举器 |
+| 方法 | `IEnumerator<IYieldInstruction> WaitForSecondsWithProgress(double totalTime, Action<float>? onProgress)` | 带进度回调的等待协程 返回：协程枚举器 |
 
 ### `TaskCoroutineExtensions` {#type-gframework-core-coroutine-extensions-taskcoroutineextensions}
 
@@ -369,8 +369,8 @@ Task与协程之间的扩展方法
 | 构造函数 | `AsyncOperation()` | — |
 | 属性 | `bool IsCompleted { get; }` | 获取外部操作是否已成功、失败或取消。 |
 | 属性 | `bool IsDone { get; }` | 继承自基类或接口文档。 |
-| 属性 | `Task<object> Task { get; }` | 获取可重复等待且保留终结结果的任务。 |
-| 方法 | `TaskAwaiter<object> GetAwaiter()` | 返回标准 Task awaiter，避免复制延续竞争和结果传播逻辑。 返回：由 Task 实现的 awaiter。 |
+| 属性 | `Task<object?> Task { get; }` | 获取可重复等待且保留终结结果的任务。 |
+| 方法 | `TaskAwaiter<object?> GetAwaiter()` | 返回标准 Task awaiter，避免复制延续竞争和结果传播逻辑。 返回：由 Task 实现的 awaiter。 |
 | 方法 | `void SetCanceled(CancellationToken cancellationToken)` | 尝试以取消状态终结操作。 |
 | 方法 | `void SetCompleted()` | 尝试完成操作；重复或竞争的终结请求不会覆盖已有结果。 |
 | 方法 | `void SetException(Exception exception)` | 尝试以异常终结操作。 |
@@ -511,7 +511,7 @@ Task与协程之间的扩展方法
 | --- | --- | --- |
 | 构造函数 | `WaitForEvent(IEventBus eventBus)` | 订阅事件。指令从创建起拥有订阅，调用方须交给调度器或主动释放。 |
 | 属性 | `bool IsDone { get; }` | 继承自基类或接口文档。 |
-| 属性 | `TEvent EventData { get; }` | 获取首次收到的事件数据；未收到事件时为默认值。 |
+| 属性 | `TEvent? EventData { get; }` | 获取首次收到的事件数据；未收到事件时为默认值。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void Update(double deltaTime)` | 继承自基类或接口文档。 |
 
@@ -528,7 +528,7 @@ Task与协程之间的扩展方法
 | 构造函数 | `WaitForEventWithTimeout(WaitForEvent<TEvent> waitForEvent, float timeout)` | 等待事件或超时，并拥有所包装事件订阅的释放责任。 |
 | 属性 | `bool IsDone { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsTimeout { get; }` | 获取事件尚未到达时是否达到超时。 |
-| 属性 | `TEvent EventData { get; }` | 获取接收到的事件数据。 |
+| 属性 | `TEvent? EventData { get; }` | 获取接收到的事件数据。 |
 | 方法 | `void Dispose()` | 在完成、超时、取消或外部释放时解除内部事件订阅。 |
 | 方法 | `void Update(double deltaTime)` | 继承自基类或接口文档。 |
 
@@ -557,8 +557,8 @@ Task与协程之间的扩展方法
 | 构造函数 | `WaitForMultipleEvents(IEventBus eventBus)` | 订阅两种事件；第二个注册失败时也释放第一个注册。 |
 | 属性 | `bool IsDone { get; }` | 继承自基类或接口文档。 |
 | 属性 | `int TriggeredBy { get; }` | 获取首次事件编号：0 为尚未触发，1 或 2 为胜出的事件。 |
-| 属性 | `TEvent1 FirstEventData { get; }` | 获取第一种事件的数据；仅第一种事件胜出时有值。 |
-| 属性 | `TEvent2 SecondEventData { get; }` | 获取第二种事件的数据；仅第二种事件胜出时有值。 |
+| 属性 | `TEvent1? FirstEventData { get; }` | 获取第一种事件的数据；仅第一种事件胜出时有值。 |
+| 属性 | `TEvent2? SecondEventData { get; }` | 获取第二种事件的数据；仅第二种事件胜出时有值。 |
 | 方法 | `void Dispose()` | 原子地停止接收事件，并尝试释放两项订阅；重复释放不重复注销。 |
 | 方法 | `void Update(double deltaTime)` | 继承自基类或接口文档。 |
 
@@ -634,7 +634,7 @@ Task与协程之间的扩展方法
 | --- | --- | --- |
 | 构造函数 | `WaitForTask(Task task)` | 在调度线程上等待 Task，并传播其失败或取消。 |
 | 属性 | `bool IsDone { get; }` | 继承自基类或接口文档。 |
-| 属性 | `Exception Exception { get; }` | 获取任务持有的异常；该属性不重新抛出异常。 |
+| 属性 | `Exception? Exception { get; }` | 获取任务持有的异常；该属性不重新抛出异常。 |
 | 方法 | `void Update(double deltaTime)` | 继承自基类或接口文档。 |
 
 ### `WaitForTask<T>` {#type-gframework-core-coroutine-instructions-waitfortask-1}
@@ -649,7 +649,7 @@ Task与协程之间的扩展方法
 | --- | --- | --- |
 | 构造函数 | `WaitForTask(Task<T> task)` | 等待带返回值的 Task，并在调度线程上传播任务失败或取消。 |
 | 属性 | `bool IsDone { get; }` | 继承自基类或接口文档。 |
-| 属性 | `Exception Exception { get; }` | 获取任务持有的异常；该属性不重新抛出异常。 |
+| 属性 | `Exception? Exception { get; }` | 获取任务持有的异常；该属性不重新抛出异常。 |
 | 属性 | `T Result { get; }` | 获取已完成任务的结果。未完成时明确失败，避免阻塞游戏线程。 |
 | 方法 | `void Update(double deltaTime)` | 继承自基类或接口文档。 |
 
@@ -713,13 +713,13 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DiagnosticCrashReport(DateTime OccurredUtc, string SessionId, string ExceptionType, string Message, string StackTrace, string ContextSummary)` | 脱敏后的异常与崩溃留痕报告（序列化至 `crash_report.json`）。 |
+| 构造函数 | `DiagnosticCrashReport(DateTime OccurredUtc, string SessionId, string ExceptionType, string Message, string StackTrace, string? ContextSummary)` | 脱敏后的异常与崩溃留痕报告（序列化至 `crash_report.json`）。 |
 | 属性 | `DateTime OccurredUtc { get; init; }` | 异常捕获 UTC 时间。 |
-| 属性 | `string ContextSummary { get; init; }` | 可选的脱敏业务上下文摘要。 |
 | 属性 | `string ExceptionType { get; init; }` | 脱敏后的异常类型全名。 |
 | 属性 | `string Message { get; init; }` | 脱敏后的异常消息。 |
 | 属性 | `string SessionId { get; init; }` | 所属会话标识符。 |
 | 属性 | `string StackTrace { get; init; }` | 脱敏后的异常调用栈与详情。 |
+| 属性 | `string? ContextSummary { get; init; }` | 可选的脱敏业务上下文摘要。 |
 
 ### `DiagnosticEventRingBuffer` {#type-gframework-core-diagnostics-diagnosticeventringbuffer}
 
@@ -734,7 +734,7 @@ Task与协程之间的扩展方法
 | 构造函数 | `DiagnosticEventRingBuffer(int capacity)` | 使用指定容量初始化结构化诊断事件环形缓冲区。 |
 | 属性 | `int Capacity { get; }` | 获取缓冲区最大保留条数。 |
 | 属性 | `long LatestSequence { get; }` | 获取最近一次记录事件的单调序列号；尚未记录时为 `0`。 |
-| 方法 | `DiagnosticEventEntry Record(string category, string severity, string message, DateTime? timestampUtc)` | 记录一条脱敏后的结构化诊断事件；空或纯空白消息将被忽略。 返回：成功入队时返回对应条目；空白消息返回 `null`。 |
+| 方法 | `DiagnosticEventEntry? Record(string category, string severity, string message, DateTime? timestampUtc)` | 记录一条脱敏后的结构化诊断事件；空或纯空白消息将被忽略。 返回：成功入队时返回对应条目；空白消息返回 `null`。 |
 | 方法 | `DiagnosticEventEntry[] GetSince(long sinceSequence)` | 获取序列号严格大于 `sinceSequence` 的新增诊断事件副本。 返回：新增事件条目数组。 |
 | 方法 | `DiagnosticEventEntry[] Snapshot()` | 获取当前缓冲区内保留的全部诊断事件副本（按序列号升序排列）。 返回：事件条目数组。 |
 | 方法 | `void Clear(bool resetSequence)` | 清空当前缓冲中的所有事件条目。 |
@@ -765,17 +765,17 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DiagnosticSessionJournal(string rootDirectory, int maxRetainedSessions, string sessionId, DateTime? startedUtc)` | 初始化跨会话诊断日志器。 |
+| 构造函数 | `DiagnosticSessionJournal(string rootDirectory, int maxRetainedSessions, string? sessionId, DateTime? startedUtc)` | 初始化跨会话诊断日志器。 |
 | 属性 | `DateTime StartedUtc { get; }` | 获取当前会话启动 UTC 时间。 |
-| 属性 | `DiagnosticSessionMetadata CurrentMetadata { get; }` | 获取当前会话最新落盘的元数据快照；在调用 `DiagnosticSessionJournal.StartSession(string)` 之前可能为 `null`。 |
-| 属性 | `DiagnosticSessionMetadata PreviousUncleanSession { get; }` | 获取启动当前会话时检测到的最近一次异常退出会话元数据；若所有历史会话均正常退出则为 `null`。 |
+| 属性 | `DiagnosticSessionMetadata? CurrentMetadata { get; }` | 获取当前会话最新落盘的元数据快照；在调用 `DiagnosticSessionJournal.StartSession(string)` 之前可能为 `null`。 |
+| 属性 | `DiagnosticSessionMetadata? PreviousUncleanSession { get; }` | 获取启动当前会话时检测到的最近一次异常退出会话元数据；若所有历史会话均正常退出则为 `null`。 |
 | 属性 | `int MaxRetainedSessions { get; }` | 获取最多保留的会话目录数量上限。 |
 | 属性 | `string RootDirectory { get; }` | 获取诊断根目录的完整规范路径。 |
 | 属性 | `string SessionDirectory { get; }` | 获取当前会话目录的完整路径。 |
 | 属性 | `string SessionId { get; }` | 获取当前会话标识符。 |
 | 属性 | `string SessionsRootDirectory { get; }` | 获取所有会话目录所在的 `sessions` 目录完整路径。 |
-| 方法 | `bool WriteCrashReport(Exception exception, string contextSummary)` | 线程安全地将异常详情脱敏后原子写入 `crash_report.json`，并同步更新 `meta.json` 的崩溃标记； 该方法捕获格式化、脱敏、序列化与 I/O 等所有非致命异常，永不向外抛出。 返回：成功落盘返回 `true`；发生错误或参数为空时返回 `false`。 |
-| 方法 | `DiagnosticSessionMetadata StartSession(string appVersion)` | 启动当前诊断会话：创建会话目录并持有活动锁、按保留上限裁剪最旧非活动会话、原子写入初始 `meta.json`， 并返回最近一次未正常退出的历史非活动会话元数据。 返回：最近一次 `DiagnosticSessionMetadata.CleanShutdown` 为 `false` 且当前未处于活动状态的历史会话元数据；若无则返回 `null`。 |
+| 方法 | `bool WriteCrashReport(Exception? exception, string? contextSummary)` | 线程安全地将异常详情脱敏后原子写入 `crash_report.json`，并同步更新 `meta.json` 的崩溃标记； 该方法捕获格式化、脱敏、序列化与 I/O 等所有非致命异常，永不向外抛出。 返回：成功落盘返回 `true`；发生错误或参数为空时返回 `false`。 |
+| 方法 | `DiagnosticSessionMetadata? StartSession(string appVersion)` | 启动当前诊断会话：创建会话目录并持有活动锁、按保留上限裁剪最旧非活动会话、原子写入初始 `meta.json`， 并返回最近一次未正常退出的历史非活动会话元数据。 返回：最近一次 `DiagnosticSessionMetadata.CleanShutdown` 为 `false` 且当前未处于活动状态的历史会话元数据；若无则返回 `null`。 |
 | 方法 | `IReadOnlyList<DiagnosticSessionSnapshot> EnumerateRecentSessions(int maxCount, bool excludeCurrent)` | 按时间从新到旧枚举最近的诊断会话快照，并自动剥离产物文本中的 UTF-8 BOM。 返回：按启动时间降序排列的只读会话快照列表。 |
 | 方法 | `string GenerateSessionId(DateTime? utcNow)` | 按 `yyyyMMdd_HHmmss_<4hex>` 约定生成新的会话标识符。 返回：格式规范且文件系统安全的会话标识符。 |
 | 方法 | `string WriteArtifact(string relativeFileName, string content)` | 校验相对路径安全性后，将文本产物以无 BOM UTF-8 编码原子写入当前会话目录。 返回：实际写入的目标文件完整路径。 |
@@ -793,14 +793,14 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DiagnosticSessionMetadata(string SessionId, string AppVersion, DateTime StartedUtc, DateTime? EndedUtc, bool CleanShutdown, bool CrashDetected, string CrashSummary)` | 单次运行会话的持久化元数据记录（序列化至 `meta.json`）。 |
+| 构造函数 | `DiagnosticSessionMetadata(string SessionId, string AppVersion, DateTime StartedUtc, DateTime? EndedUtc, bool CleanShutdown, bool CrashDetected, string? CrashSummary)` | 单次运行会话的持久化元数据记录（序列化至 `meta.json`）。 |
 | 属性 | `bool CleanShutdown { get; init; }` | 标记该会话是否完成了预期正常退出流程。 |
 | 属性 | `bool CrashDetected { get; init; }` | 标记该会话是否记录过未处理异常或崩溃报告。 |
 | 属性 | `DateTime StartedUtc { get; init; }` | 会话启动 UTC 时间。 |
 | 属性 | `DateTime? EndedUtc { get; init; }` | 会话正常结束 UTC 时间；异常退出或运行中时为 `null`。 |
 | 属性 | `string AppVersion { get; init; }` | 脱敏后的应用版本号。 |
-| 属性 | `string CrashSummary { get; init; }` | 脱敏后的单行崩溃摘要；未发生崩溃时为 `null`。 |
 | 属性 | `string SessionId { get; init; }` | 全局唯一会话标识符。 |
+| 属性 | `string? CrashSummary { get; init; }` | 脱敏后的单行崩溃摘要；未发生崩溃时为 `null`。 |
 
 ### `DiagnosticSessionSnapshot` {#type-gframework-core-diagnostics-diagnosticsessionsnapshot}
 
@@ -814,7 +814,7 @@ Task与协程之间的扩展方法
 | 属性 | `DiagnosticSessionMetadata Metadata { get; init; }` | 该会话的持久化元数据。 |
 | 属性 | `IReadOnlyDictionary<string, string> Artifacts { get; init; }` | 以正斜杠相对路径为键、去除 UTF-8 BOM 后的文本内容为值的只读产物映射。 |
 | 属性 | `string SessionDirectory { get; init; }` | 该会话对应的本地目录路径。 |
-| 方法 | `string TryReadArtifact(string relativeFileName, int maxBytes, bool sanitize)` | 安全读取指定相对路径的会话产物文本并剥离 UTF-8 BOM；路径非法、越界或文件不存在时返回 `null`。 返回：读取并去除 BOM 后的文本内容；不可读或不存在时返回 `null`。 |
+| 方法 | `string? TryReadArtifact(string relativeFileName, int maxBytes, bool sanitize)` | 安全读取指定相对路径的会话产物文本并剥离 UTF-8 BOM；路径非法、越界或文件不存在时返回 `null`。 返回：读取并去除 BOM 后的文本内容；不可读或不存在时返回 `null`。 |
 
 ### `DiagnosticTextSanitizer` {#type-gframework-core-diagnostics-diagnostictextsanitizer}
 
@@ -825,8 +825,8 @@ Task与协程之间的扩展方法
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `string ReadUtf8Tail(string filePath, int maxBytes, bool sanitize)` | 以 `FileShare.ReadWrite` 并发共享模式读取 UTF-8 文本文件的尾部内容， 在超出字节上限时自动对齐到首个换行符之后并前置截断提示，同时剥离 UTF-8 BOM 并按需执行路径脱敏。 返回：读取并清洗后的 UTF-8 文本内容。 |
-| 方法 | `string SanitizePathAndSecrets(string text)` | 移除前导 UTF-8 BOM 并将本机用户主目录前缀脱敏为 `<USER_DIR>`，同时保留相对子路径以便问题定位。 返回：完成 BOM 清理与用户目录脱敏后的文本。 |
-| 方法 | `string StripUtf8Bom(string text)` | 移除字符串开头的 UTF-8 字节顺序标记（`\uFEFF`）。 返回：移除前导 BOM 后的文本。 |
+| 方法 | `string SanitizePathAndSecrets(string? text)` | 移除前导 UTF-8 BOM 并将本机用户主目录前缀脱敏为 `<USER_DIR>`，同时保留相对子路径以便问题定位。 返回：完成 BOM 清理与用户目录脱敏后的文本。 |
+| 方法 | `string StripUtf8Bom(string? text)` | 移除字符串开头的 UTF-8 字节顺序标记（`\uFEFF`）。 返回：移除前导 BOM 后的文本。 |
 
 ### `FrameTimeHistogram` {#type-gframework-core-diagnostics-frametimehistogram}
 
@@ -889,7 +889,7 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LatencyOperationToken(NamedLatencyTracker tracker, string operationName, long startTimestamp)` | 由 `NamedLatencyTracker.BeginOperation(string)` 返回的零分配计时令牌。 |
+| 构造函数 | `LatencyOperationToken(NamedLatencyTracker? tracker, string? operationName, long startTimestamp)` | 由 `NamedLatencyTracker.BeginOperation(string)` 返回的零分配计时令牌。 |
 | 方法 | `void Dispose()` | 结束本次操作计时并将耗时提交至所属 `NamedLatencyTracker`。 |
 
 ### `RuntimePerformanceMonitor` {#type-gframework-core-diagnostics-runtimeperformancemonitor}
@@ -902,7 +902,7 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `RuntimePerformanceMonitor(RuntimePerformanceOptions options, ILogger logger)` | 使用指定配置与可选标准日志器初始化运行时性能监控器。 |
+| 构造函数 | `RuntimePerformanceMonitor(RuntimePerformanceOptions? options, ILogger? logger)` | 使用指定配置与可选标准日志器初始化运行时性能监控器。 |
 | 属性 | `bool IsDetailedScopeSamplingActive { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsEnabled { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsSuppressed { get; }` | 继承自基类或接口文档。 |
@@ -919,7 +919,7 @@ Task与协程之间的扩展方法
 | 方法 | `void Resume(string reason)` | 继承自基类或接口文档。 |
 | 方法 | `void SetGauge(string key, double value)` | 继承自基类或接口文档。 |
 | 方法 | `void Suppress(string reason)` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PerformanceAlertEventArgs> AlertRaised` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PerformanceAlertEventArgs>? AlertRaised` | 继承自基类或接口文档。 |
 
 ### `RuntimePerformanceMonitorTimingSink` {#type-gframework-core-diagnostics-runtimeperformancemonitortimingsink}
 
@@ -944,7 +944,7 @@ Task与协程之间的扩展方法
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `IServiceCollection AddDiagnosticBundleWriter(IServiceCollection services)` | 向依赖注入容器注册单例 `IDiagnosticBundleWriter`。 返回：原始服务集合，便于链式调用。 |
-| 方法 | `IServiceCollection AddRuntimePerformanceMonitor(IServiceCollection services, Action<RuntimePerformanceOptions> configure)` | 向依赖注入容器注册单例 `IRuntimePerformanceMonitor`。 返回：原始服务集合，便于链式调用。 |
+| 方法 | `IServiceCollection AddRuntimePerformanceMonitor(IServiceCollection services, Action<RuntimePerformanceOptions>? configure)` | 向依赖注入容器注册单例 `IRuntimePerformanceMonitor`。 返回：原始服务集合，便于链式调用。 |
 
 ### `ZipDiagnosticBundleWriter` {#type-gframework-core-diagnostics-zipdiagnosticbundlewriter}
 
@@ -956,7 +956,7 @@ Task与协程之间的扩展方法
 | --- | --- | --- |
 | 构造函数 | `ZipDiagnosticBundleWriter()` | — |
 | 方法 | `long WriteZip(string outputPath, IEnumerable<DiagnosticBundleEntry> entries)` | 继承自基类或接口文档。 |
-| 方法 | `long WriteZipWithBudget(string outputPath, IEnumerable<DiagnosticBundleEntry> entries, DiagnosticBundleBudgetOptions budgetOptions)` | 按给定体积硬预算写入诊断压缩包：先在内存中压缩评估体积，超出预算时依次按配置移除低优先级前缀条目、 截断可裁剪条目尾部（必要时继续减半或移除可裁剪条目）；仅当最终体积严格不超过 `DiagnosticBundleBudgetOptions.MaxBundleBytes` 时才原子落盘，避免发布超限文件。 返回：最终生成的压缩包字节数。 |
+| 方法 | `long WriteZipWithBudget(string outputPath, IEnumerable<DiagnosticBundleEntry> entries, DiagnosticBundleBudgetOptions? budgetOptions)` | 按给定体积硬预算写入诊断压缩包：先在内存中压缩评估体积，超出预算时依次按配置移除低优先级前缀条目、 截断可裁剪条目尾部（必要时继续减半或移除可裁剪条目）；仅当最终体积严格不超过 `DiagnosticBundleBudgetOptions.MaxBundleBytes` 时才原子落盘，避免发布超限文件。 返回：最终生成的压缩包字节数。 |
 | 方法 | `string NormalizeEntryPath(string entryPath)` | 校验并规范化压缩包内相对路径，拒绝空路径、绝对路径与目录穿越段。 返回：以正斜杠分隔的安全相对路径。 |
 
 ## `GFramework.Core.Events` {#ns-gframework-core-events}
@@ -1022,7 +1022,7 @@ Task与协程之间的扩展方法
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `EventBus(bool enableStatistics)` | — |
-| 属性 | `IEventStatistics Statistics { get; }` | — |
+| 属性 | `IEventStatistics? Statistics { get; }` | — |
 | 方法 | `IDisposable Subscribe<T>(Action<T> handler, int priority)` | 继承自基类或接口文档。 |
 | 方法 | `IDisposable SubscribeWithContext<T>(Action<EventContext<T>> handler, int priority)` | 继承自基类或接口文档。 |
 | 方法 | `void Publish<T>(T value, EventPropagation propagation)` | 继承自基类或接口文档。 |
@@ -1037,7 +1037,7 @@ Task与协程之间的扩展方法
 | --- | --- | --- |
 | 构造函数 | `EventListenerScope(IEventBus eventBus)` | 初始化事件监听器作用域的新实例 |
 | 属性 | `bool IsTriggered { get; }` | 获取事件是否已被触发 |
-| 属性 | `TEvent EventData { get; }` | 获取接收到的事件数据 |
+| 属性 | `TEvent? EventData { get; }` | 获取接收到的事件数据 |
 | 方法 | `void Dispose()` | 释放资源，取消事件监听器的注册 |
 
 ### `EventStatistics` {#type-gframework-core-events-eventstatistics}
@@ -1073,7 +1073,7 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FilterableEvent(EventStatistics statistics)` | 支持过滤器和统计的泛型事件类 线程安全：使用锁保护监听器列表和过滤器列表的修改 |
+| 构造函数 | `FilterableEvent(EventStatistics? statistics)` | 支持过滤器和统计的泛型事件类 线程安全：使用锁保护监听器列表和过滤器列表的修改 |
 | 方法 | `IDisposable Register(Action<T> onEvent)` | 注册事件监听器 返回：反注册接口 |
 | 方法 | `int GetListenerCount()` | 获取当前监听器数量 |
 | 方法 | `void AddFilter(IEventFilter<T> filter)` | 添加事件过滤器 |
@@ -1088,8 +1088,8 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `void Notify<T>(Action<T> observers, T value, ILogger logger, Action<Exception> reportError)` | — |
-| 方法 | `void Notify<TEventArgs>(EventHandler<TEventArgs> observers, object sender, TEventArgs args, ILogger logger, Action<Exception> reportError)` | — |
+| 方法 | `void Notify<T>(Action<T>? observers, T value, ILogger? logger, Action<Exception>? reportError)` | — |
+| 方法 | `void Notify<TEventArgs>(EventHandler<TEventArgs>? observers, object sender, TEventArgs args, ILogger? logger, Action<Exception>? reportError)` | — |
 
 ### `OrEvent` {#type-gframework-core-events-orevent}
 
@@ -1142,8 +1142,8 @@ Task与协程之间的扩展方法
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `WeakEvent(EventStatistics statistics)` | — |
-| 属性 | `EventStatistics Statistics { get; }` | — |
+| 构造函数 | `WeakEvent(EventStatistics? statistics)` | — |
+| 属性 | `EventStatistics? Statistics { get; }` | — |
 | 方法 | `IDisposable Register(Action<T> handler)` | — |
 | 方法 | `void Cleanup()` | — |
 | 方法 | `void Trigger(T value)` | — |
@@ -1193,7 +1193,7 @@ Task与协程之间的扩展方法
 | 方法 | `int Height<T>(T[,] array)` | 获取二维数组的高度（第二维长度）。 返回：数组的第二维长度。 |
 | 方法 | `int Width<T>(T[,] array)` | 获取二维数组的宽度（第一维长度）。 返回：数组的第一维长度。 |
 | 方法 | `T GetOr<T>(T[,] array, int x, int y, T fallback)` | 获取二维数组指定位置的元素，如果越界则返回指定的回退值。 返回：如果在边界内返回该位置的元素；否则返回指定的回退值。 |
-| 方法 | `T GetOrDefault<T>(T[,] array, int x, int y)` | 获取二维数组指定位置的元素，如果越界则返回默认值。 返回：如果在边界内返回该位置的元素；否则返回类型的默认值。 |
+| 方法 | `T? GetOrDefault<T>(T[,] array, int x, int y)` | 获取二维数组指定位置的元素，如果越界则返回默认值。 返回：如果在边界内返回该位置的元素；否则返回类型的默认值。 |
 
 ### `ArrayPoolExtensions` {#type-gframework-core-extensions-arraypoolextensions}
 
@@ -1243,9 +1243,9 @@ ArrayPool 扩展方法，提供更便捷的数组池操作
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool IsNullOrEmpty<T>(IEnumerable<T> source)` | 检查集合是否为 null 或空 返回：如果集合为 null 或不包含任何元素，则返回 true；否则返回 false |
+| 方法 | `bool IsNullOrEmpty<T>(IEnumerable<T>? source)` | 检查集合是否为 null 或空 返回：如果集合为 null 或不包含任何元素，则返回 true；否则返回 false |
 | 方法 | `Dictionary<TKey, TValue> ToDictionarySafe<T, TKey, TValue>(IEnumerable<T> source, Func<T, TKey> keySelector, Func<T, TValue> valueSelector)` | 将集合转换为字典，如果存在重复键则使用最后一个值 返回：转换后的字典 |
-| 方法 | `IEnumerable<T> WhereNotNull<T>(IEnumerable<T> source)` | 过滤掉集合中的 null 元素 返回：不包含 null 元素的集合 |
+| 方法 | `IEnumerable<T> WhereNotNull<T>(IEnumerable<T?> source)` | 过滤掉集合中的 null 元素 返回：不包含 null 元素的集合 |
 | 方法 | `void ForEach<T>(IEnumerable<T> source, Action<T> action)` | 对集合中的每个元素执行指定操作 |
 
 ### `GuardExtensions` {#type-gframework-core-extensions-guardextensions}
@@ -1256,10 +1256,10 @@ ArrayPool 扩展方法，提供更便捷的数组池操作
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IEnumerable<T> ThrowIfEmpty<T>(IEnumerable<T> source, string paramName)` | 如果集合为空则抛出 ArgumentException 返回：非空集合 |
-| 方法 | `string ThrowIfNullOrEmpty(string value, string paramName)` | 如果字符串为 null 或空则抛出 ArgumentException 返回：非空字符串 |
-| 方法 | `string ThrowIfNullOrWhiteSpace(string value, string paramName)` | 如果字符串为 null、空或仅包含空白字符则抛出 ArgumentException 返回：非空白字符串 |
-| 方法 | `T ThrowIfNull<T>(T value, string paramName)` | 如果值为 null 则抛出 ArgumentNullException 返回：非 null 的值 |
+| 方法 | `IEnumerable<T> ThrowIfEmpty<T>(IEnumerable<T>? source, string? paramName)` | 如果集合为空则抛出 ArgumentException 返回：非空集合 |
+| 方法 | `string ThrowIfNullOrEmpty(string? value, string? paramName)` | 如果字符串为 null 或空则抛出 ArgumentException 返回：非空字符串 |
+| 方法 | `string ThrowIfNullOrWhiteSpace(string? value, string? paramName)` | 如果字符串为 null、空或仅包含空白字符则抛出 ArgumentException 返回：非空白字符串 |
+| 方法 | `T ThrowIfNull<T>(T? value, string? paramName)` | 如果值为 null 则抛出 ArgumentNullException 返回：非 null 的值 |
 
 ### `NumericDisplayExtensions` {#type-gframework-core-extensions-numericdisplayextensions}
 
@@ -1269,8 +1269,8 @@ ArrayPool 扩展方法，提供更便捷的数组池操作
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `string ToCompactString<T>(T value, int maxDecimalPlaces, IFormatProvider formatProvider)` | 使用默认紧凑风格将数值格式化为展示字符串。 |
-| 方法 | `string ToDisplayString<T>(T value, NumericFormatOptions options)` | 按指定选项将数值格式化为展示字符串。 |
+| 方法 | `string ToCompactString<T>(T value, int maxDecimalPlaces, IFormatProvider? formatProvider)` | 使用默认紧凑风格将数值格式化为展示字符串。 |
+| 方法 | `string ToDisplayString<T>(T value, NumericFormatOptions? options)` | 按指定选项将数值格式化为展示字符串。 |
 
 ### `NumericExtensions` {#type-gframework-core-extensions-numericextensions}
 
@@ -1294,9 +1294,9 @@ ArrayPool 扩展方法，提供更便捷的数组池操作
 | --- | --- | --- |
 | 方法 | `bool IfType<T>(object obj, Action<T> action)` | 当对象是指定类型 `T` 时，执行给定的操作。 返回：如果类型匹配并执行了操作则返回 true，否则返回 false |
 | 方法 | `bool IfType<T>(object obj, Func<T, bool> predicate, Action<T> action)` | 当对象是指定类型 `T` 且满足给定条件时， 执行指定操作。 返回：如果类型和条件均匹配并执行了操作则返回 true，否则返回 false |
-| 方法 | `T As<T>(object obj)` | 尝试将对象转换为指定的引用类型 `T`。 返回：如果类型匹配则返回转换后的对象，否则返回 `null` |
-| 方法 | `TResult IfType<T, TResult>(object obj, Func<T, TResult> func)` | 当对象是指定类型 `T` 时， 使用给定函数计算并返回结果；否则返回默认值。 返回：类型匹配时返回函数计算结果，否则返回 `default` |
-| 方法 | `void IfType<T>(object obj, Action<T> whenMatch, Action<object> whenNotMatch)` | 根据对象是否为指定类型 `T`， 分别执行匹配或不匹配的操作。 |
+| 方法 | `T? As<T>(object obj)` | 尝试将对象转换为指定的引用类型 `T`。 返回：如果类型匹配则返回转换后的对象，否则返回 `null` |
+| 方法 | `TResult? IfType<T, TResult>(object obj, Func<T, TResult> func)` | 当对象是指定类型 `T` 时， 使用给定函数计算并返回结果；否则返回默认值。 返回：类型匹配时返回函数计算结果，否则返回 `default` |
+| 方法 | `void IfType<T>(object obj, Action<T> whenMatch, Action<object>? whenNotMatch)` | 根据对象是否为指定类型 `T`， 分别执行匹配或不匹配的操作。 |
 | 方法 | `void SwitchType(object obj, params ValueTuple<Type, Action<object>>[] handlers)` | 根据对象的运行时类型，依次匹配并执行对应的处理逻辑， 只会执行第一个匹配成功的处理器。 |
 
 ### `OrEventExtensions` {#type-gframework-core-extensions-oreventextensions}
@@ -1317,7 +1317,7 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryParseValue<T>(ReadOnlySpan<char> span, out T result)` | 尝试将字符 span 解析为指定类型 返回：如果解析成功返回 true，否则返回 false |
+| 方法 | `bool TryParseValue<T>(ReadOnlySpan<char> span, out T? result)` | 尝试将字符 span 解析为指定类型 返回：如果解析成功返回 true，否则返回 false |
 | 方法 | `int CountOccurrences<T>(ReadOnlySpan<T> span, T value)` | 计算 span 中指定值出现的次数 返回：值出现的次数 |
 
 ### `StoreEventBusExtensions` {#type-gframework-core-extensions-storeeventbusextensions}
@@ -1340,10 +1340,10 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IReadonlyBindableProperty<TSelected> ToBindableProperty<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | 将 Store 中选中的局部状态桥接为 IReadonlyBindableProperty 风格接口。 返回：只读绑定属性视图。 |
+| 方法 | `IReadonlyBindableProperty<TSelected> ToBindableProperty<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | 将 Store 中选中的局部状态桥接为 IReadonlyBindableProperty 风格接口。 返回：只读绑定属性视图。 |
 | 方法 | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector)` | 从 Store 中选择一个局部状态视图。 返回：可用于订阅局部状态变化的只读绑定视图。 |
-| 方法 | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | 从 Store 中选择一个局部状态视图，并指定局部状态比较器。 返回：可用于订阅局部状态变化的只读绑定视图。 |
-| 方法 | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, IStateSelector<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | 使用显式选择器对象从 Store 中选择一个局部状态视图。 返回：可用于订阅局部状态变化的只读绑定视图。 |
+| 方法 | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | 从 Store 中选择一个局部状态视图，并指定局部状态比较器。 返回：可用于订阅局部状态变化的只读绑定视图。 |
+| 方法 | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, IStateSelector<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | 使用显式选择器对象从 Store 中选择一个局部状态视图。 返回：可用于订阅局部状态变化的只读绑定视图。 |
 
 ### `StringExtensions` {#type-gframework-core-extensions-stringextensions}
 
@@ -1354,8 +1354,8 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `string Join(IEnumerable<string> values, string separator)` | 使用指定的分隔符连接字符串集合 返回：连接后的字符串 |
-| 方法 | `string NullIfEmpty(string str)` | 如果字符串为空，则返回 null；否则返回原字符串 返回：如果字符串为空则返回 null，否则返回原字符串 |
 | 方法 | `string Truncate(string str, int maxLength, string suffix)` | 截断字符串到指定的最大长度，并可选地添加后缀 返回：截断后的字符串 |
+| 方法 | `string? NullIfEmpty(string? str)` | 如果字符串为空，则返回 null；否则返回原字符串 返回：如果字符串为空则返回 null，否则返回原字符串 |
 
 ## `GFramework.Core.Functional` {#ns-gframework-core-functional}
 
@@ -1374,7 +1374,7 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | 属性 | `bool IsNone { get; }` | 判断是否无值 |
 | 属性 | `bool IsSome { get; }` | 判断是否有值 |
 | 属性 | `Option<T> None { get; }` | 表示无值的 Option |
-| 方法 | `bool Equals(object obj)` | 判断与对象是否相等 |
+| 方法 | `bool Equals(object? obj)` | 判断与对象是否相等 |
 | 方法 | `bool Equals(Option<T> other)` | 判断两个 Option 是否相等 |
 | 方法 | `bool operator !=(Option<T> left, Option<T> right)` | 不等运算符 |
 | 方法 | `bool operator ==(Option<T> left, Option<T> right)` | 相等运算符 |
@@ -1401,7 +1401,7 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | 属性 | `bool IsFailure { get; }` | — |
 | 属性 | `bool IsSuccess { get; }` | — |
 | 属性 | `Exception Error { get; }` | — |
-| 方法 | `bool Equals(object obj)` | 继承自基类或接口文档。 |
+| 方法 | `bool Equals(object? obj)` | 继承自基类或接口文档。 |
 | 方法 | `bool Equals(Result other)` | — |
 | 方法 | `bool operator !=(Result left, Result right)` | — |
 | 方法 | `bool operator ==(Result left, Result right)` | — |
@@ -1426,7 +1426,7 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | 属性 | `bool IsFailure { get; }` | — |
 | 属性 | `bool IsSuccess { get; }` | — |
 | 属性 | `Exception Error { get; }` | — |
-| 方法 | `bool Equals(object obj)` | 继承自基类或接口文档。 |
+| 方法 | `bool Equals(object? obj)` | 继承自基类或接口文档。 |
 | 方法 | `bool Equals(Result<T> other)` | — |
 | 方法 | `bool operator !=(Result<T> left, Result<T> right)` | — |
 | 方法 | `bool operator ==(Result<T> left, Result<T> right)` | — |
@@ -1460,7 +1460,7 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | 方法 | `Result<T> Ensure<T>(Result<T> result, Func<T, bool> predicate, string errorMessage)` | — |
 | 方法 | `Result<T> OnFailure<T>(Result<T> result, Action<Exception> action)` | — |
 | 方法 | `Result<T> OnSuccess<T>(Result<T> result, Action<T> action)` | — |
-| 方法 | `Result<T> ToResult<T>(T value, string errorMessage)` | — |
+| 方法 | `Result<T> ToResult<T>(T? value, string errorMessage)` | — |
 | 方法 | `Result<T> ToResult<T>(T? value, string errorMessage)` | — |
 | 方法 | `T? ToNullable<T>(Result<T> result)` | — |
 
@@ -1475,7 +1475,7 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `Task<Result<T>> TryAsync<T>(Func<Task<T>> func)` | 安全执行异步操作，将异常包装为 Result 类型 返回：包含结果或异常的 Result 对象 |
-| 方法 | `Task<T> WithRetryAsync<T>(Func<Task<T>> taskFactory, int maxRetries, TimeSpan delay, Func<Exception, bool> shouldRetry, bool throwOriginal)` | 为任务工厂添加重试机制 返回：任务结果 |
+| 方法 | `Task<T> WithRetryAsync<T>(Func<Task<T>> taskFactory, int maxRetries, TimeSpan delay, Func<Exception, bool>? shouldRetry, bool throwOriginal)` | 为任务工厂添加重试机制 返回：任务结果 |
 
 ## `GFramework.Core.Functional.Control` {#ns-gframework-core-functional-control}
 
@@ -1489,10 +1489,10 @@ Span 和 ReadOnlySpan 扩展方法，提供零分配的高性能操作
 | --- | --- | --- |
 | 方法 | `TResult Retry<TResult>(Func<TResult> func, int maxRetries, int delayMilliseconds)` | Retry：同步重试机制，失败时重试指定次数 返回：函数执行结果 |
 | 方法 | `TSource RepeatUntil<TSource>(TSource value, Func<TSource, TSource> func, Func<TSource, bool> predicate, int maxIterations)` | RepeatUntil：重复执行函数直到条件满足 返回：满足条件时的值 |
-| 方法 | `TSource TakeIf<TSource>(TSource value, Func<TSource, bool> predicate)` | TakeIf：条件返回值或null 返回：条件为真时返回原值，否则返回null |
-| 方法 | `TSource TakeUnless<TSource>(TSource value, Func<TSource, bool> predicate)` | TakeUnless：条件相反的TakeIf 返回：条件为假时返回原值，否则返回null |
 | 方法 | `TSource When<TSource>(TSource value, Func<TSource, bool> predicate, Action<TSource> action)` | When：条件执行，满足条件时执行操作并返回原值 返回：原始值 |
+| 方法 | `TSource? TakeIf<TSource>(TSource value, Func<TSource, bool> predicate)` | TakeIf：条件返回值或null 返回：条件为真时返回原值，否则返回null |
 | 方法 | `TSource? TakeIfValue<TSource>(TSource value, Func<TSource, bool> predicate)` | TakeIfValue：值类型版本的 TakeIf，返回 Nullable 返回：条件为真时返回原值，否则返回 null |
+| 方法 | `TSource? TakeUnless<TSource>(TSource value, Func<TSource, bool> predicate)` | TakeUnless：条件相反的TakeIf 返回：条件为假时返回原值，否则返回null |
 | 方法 | `TSource? TakeUnlessValue<TSource>(TSource value, Func<TSource, bool> predicate)` | TakeUnlessValue：值类型版本的 TakeUnless，返回 Nullable 返回：条件为假时返回原值，否则返回 null |
 
 ## `GFramework.Core.Functional.Functions` {#ns-gframework-core-functional-functions}
@@ -1545,7 +1545,7 @@ BCP-47 语言标签回退链构造工具，用于将具体区域标签逐级截�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `IReadOnlyList<string> Build(string locale, string fallbackLocale)` | 构造指定 locale 的有序回退链（从最具体到最通用，按不区分大小写去重）。 返回：从最具体到最通用的不可变回退链列表。 |
+| 方法 | `IReadOnlyList<string> Build(string locale, string? fallbackLocale)` | 构造指定 locale 的有序回退链（从最具体到最通用，按不区分大小写去重）。 返回：从最具体到最通用的不可变回退链列表。 |
 
 ### `CldrPluralRuleResolver` {#type-gframework-core-localization-cldrpluralruleresolver}
 
@@ -1617,34 +1617,34 @@ BCP-47 语言标签回退链构造工具，用于将具体区域标签逐级截�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LocalizationManager(LocalizationConfig config)` | 使用基于文件系统目录的默认表数据源初始化本地化管理器。 |
-| 构造函数 | `LocalizationManager(LocalizationConfig config, ILocalizationTableSource tableSource, IPluralRuleResolver pluralRuleResolver)` | 使用指定配置、表数据源与 CLDR 复数解析器初始化本地化管理器。 |
+| 构造函数 | `LocalizationManager(LocalizationConfig? config)` | 使用基于文件系统目录的默认表数据源初始化本地化管理器。 |
+| 构造函数 | `LocalizationManager(LocalizationConfig? config, ILocalizationTableSource tableSource, IPluralRuleResolver? pluralRuleResolver)` | 使用指定配置、表数据源与 CLDR 复数解析器初始化本地化管理器。 |
 | 属性 | `CultureInfo CurrentCulture { get; }` | 继承自基类或接口文档。 |
 | 属性 | `IPluralRuleResolver PluralRuleResolver { get; }` | 获取当前生效的 CLDR 复数规则解析器。 |
 | 属性 | `IReadOnlyList<string> AvailableLocales { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string CurrentLocale { get; }` | 继承自基类或接口文档。 |
-| 方法 | `bool SetLocale(string locale)` | 继承自基类或接口文档。 |
+| 方法 | `bool SetLocale(string? locale)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGet(string key, out string text)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetText(string table, string key, out string text)` | 继承自基类或接口文档。 |
-| 方法 | `ILocalizationFormatter GetFormatter(string name)` | 继承自基类或接口文档。 |
+| 方法 | `ILocalizationFormatter? GetFormatter(string name)` | 继承自基类或接口文档。 |
 | 方法 | `ILocalizationString GetString(string table, string key)` | 继承自基类或接口文档。 |
 | 方法 | `ILocalizationTable GetTable(string tableName)` | 继承自基类或接口文档。 |
-| 方法 | `LocalizationManager FromSource(ILocalizationTableSource tableSource, LocalizationConfig config, IPluralRuleResolver pluralRuleResolver)` | 使用自定义 `ILocalizationTableSource` 创建本地化管理器实例。 返回：新的 `LocalizationManager` 实例。 |
+| 方法 | `LocalizationManager FromSource(ILocalizationTableSource tableSource, LocalizationConfig? config, IPluralRuleResolver? pluralRuleResolver)` | 使用自定义 `ILocalizationTableSource` 创建本地化管理器实例。 返回：新的 `LocalizationManager` 实例。 |
 | 方法 | `LocalizationPluralCategory ResolvePluralCategory(decimal count)` | 依据当前生效的区域文化解析指定十进制数量的 CLDR 基数复数分类。 返回：解析得到的 `LocalizationPluralCategory`。 |
 | 方法 | `LocalizationPluralCategory ResolvePluralCategory(long count)` | 依据当前生效的区域文化解析指定整数数量的 CLDR 基数复数分类。 返回：解析得到的 `LocalizationPluralCategory`。 |
-| 方法 | `string Get(LocalizedMessage message)` | 继承自基类或接口文档。 |
-| 方法 | `string Get(string key, params object[] arguments)` | 继承自基类或接口文档。 |
-| 方法 | `string GetPlural(IReadOnlyDictionary<LocalizationPluralCategory, string> categoryKeys, long count, params object[] arguments)` | 按显式 CLDR 复数分类映射表选择本地化键并格式化文本；未命中精确分类时自动回退至 `LocalizationPluralCategory.Other`。 返回：翻译并格式化后的展示文本；映射为空且无法回退时返回空字符串。 |
-| 方法 | `string GetPlural(string keyBase, long count, params object[] arguments)` | 按当前区域文化的 CLDR 复数规则解析分类，并依次查找 `{keyBase}.{category}`、 `{keyBase}.other` 与 `{keyBase}`。 返回：翻译并格式化后的展示文本。 |
-| 方法 | `string GetPlural(string singularKey, string pluralKey, long count, params object[] arguments)` | 继承自基类或接口文档。 |
+| 方法 | `string Get(LocalizedMessage? message)` | 继承自基类或接口文档。 |
+| 方法 | `string Get(string? key, params object?[] arguments)` | 继承自基类或接口文档。 |
+| 方法 | `string GetPlural(IReadOnlyDictionary<LocalizationPluralCategory, string> categoryKeys, long count, params object?[] arguments)` | 按显式 CLDR 复数分类映射表选择本地化键并格式化文本；未命中精确分类时自动回退至 `LocalizationPluralCategory.Other`。 返回：翻译并格式化后的展示文本；映射为空且无法回退时返回空字符串。 |
+| 方法 | `string GetPlural(string keyBase, long count, params object?[] arguments)` | 按当前区域文化的 CLDR 复数规则解析分类，并依次查找 `{keyBase}.{category}`、 `{keyBase}.other` 与 `{keyBase}`。 返回：翻译并格式化后的展示文本。 |
+| 方法 | `string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)` | 继承自基类或接口文档。 |
 | 方法 | `string GetText(string table, string key)` | 继承自基类或接口文档。 |
-| 方法 | `string NormalizeLocale(string locale)` | 继承自基类或接口文档。 |
+| 方法 | `string NormalizeLocale(string? locale)` | 继承自基类或接口文档。 |
 | 方法 | `string SelectPluralKey(string singularKey, string pluralKey, long count, CultureInfo culture)` | 依据文化与数量选择单数或复数本地化键。 返回：应查询的目标键。 |
 | 方法 | `void Destroy()` | 继承自基类或接口文档。 |
 | 方法 | `void Initialize()` | 继承自基类或接口文档。 |
 | 方法 | `void RegisterFormatter(string name, ILocalizationFormatter formatter)` | 继承自基类或接口文档。 |
 | 方法 | `void Reload()` | 从底层 `ILocalizationTableSource` 重新扫描可用语言并重载当前 locale 的完整回退链， 通过原子不可变快照替换发布更新，保证并发读取方不会观测到中间状态。 |
-| 事件 | `event EventHandler<LocaleChangedEventArgs> LocaleChanged` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<LocaleChangedEventArgs>? LocaleChanged` | 继承自基类或接口文档。 |
 
 ### `LocalizationString` {#type-gframework-core-localization-localizationstring}
 
@@ -1675,8 +1675,8 @@ BCP-47 语言标签回退链构造工具，用于将具体区域标签逐级截�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LocalizationTable(string name, string language, IReadOnlyDictionary<string, string> data, ILocalizationTable fallback)` | 本地化表实现 |
-| 属性 | `ILocalizationTable Fallback { get; }` | 获取回退表，当当前表找不到键时用于查找 |
+| 构造函数 | `LocalizationTable(string name, string language, IReadOnlyDictionary<string, string> data, ILocalizationTable? fallback)` | 本地化表实现 |
+| 属性 | `ILocalizationTable? Fallback { get; }` | 获取回退表，当当前表找不到键时用于查找 |
 | 属性 | `string Language { get; }` | 获取语言代码 |
 | 属性 | `string Name { get; }` | 获取本地化表的名称 |
 | 方法 | `bool ContainsKey(string key)` | 检查是否包含指定的键 返回：如果存在则返回 true，否则返回 false |
@@ -1696,7 +1696,7 @@ BCP-47 语言标签回退链构造工具，用于将具体区域标签逐级截�
 | --- | --- | --- |
 | 构造函数 | `CompactNumberLocalizationFormatter()` | — |
 | 属性 | `string Name { get; }` | 获取格式化器的名称 |
-| 方法 | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | 尝试将指定值按照紧凑数值格式进行格式化 返回：如果格式化成功则返回true；如果格式字符串无效或格式化失败则返回false |
+| 方法 | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | 尝试将指定值按照紧凑数值格式进行格式化 返回：如果格式化成功则返回true；如果格式字符串无效或格式化失败则返回false |
 
 ### `ConditionalFormatter` {#type-gframework-core-localization-formatters-conditionalformatter}
 
@@ -1708,7 +1708,7 @@ BCP-47 语言标签回退链构造工具，用于将具体区域标签逐级截�
 | --- | --- | --- |
 | 构造函数 | `ConditionalFormatter()` | — |
 | 属性 | `string Name { get; }` | 继承自基类或接口文档。 |
-| 方法 | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | 继承自基类或接口文档。 |
 
 ### `PluralFormatter` {#type-gframework-core-localization-formatters-pluralformatter}
 
@@ -1720,9 +1720,9 @@ BCP-47 语言标签回退链构造工具，用于将具体区域标签逐级截�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PluralFormatter(IPluralRuleResolver pluralRuleResolver)` | 复数格式化器，兼容双段式语法与 Unicode CLDR 分类语法。 |
+| 构造函数 | `PluralFormatter(IPluralRuleResolver? pluralRuleResolver)` | 复数格式化器，兼容双段式语法与 Unicode CLDR 分类语法。 |
 | 属性 | `string Name { get; }` | 继承自基类或接口文档。 |
-| 方法 | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | 继承自基类或接口文档。 |
 
 ## `GFramework.Core.Logging` {#ns-gframework-core-logging}
 
@@ -1735,15 +1735,15 @@ Appender 配置。
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `AppenderConfiguration()` | — |
-| 属性 | `AppenderConfiguration InnerAppender { get; set; }` | 内部 Appender 配置（仅用于 Async）。 |
+| 属性 | `AppenderConfiguration? InnerAppender { get; set; }` | 内部 Appender 配置（仅用于 Async）。 |
 | 属性 | `bool UseColors { get; set; }` | 是否使用颜色（仅用于 Console）。 |
-| 属性 | `FilterConfiguration Filter { get; set; }` | 过滤器配置。 |
+| 属性 | `FilterConfiguration? Filter { get; set; }` | 过滤器配置。 |
 | 属性 | `int BufferSize { get; set; }` | 缓冲区大小（仅用于 Async）。 |
 | 属性 | `int MaxFileCount { get; set; }` | 最大文件数量（仅用于 RollingFile）。 |
 | 属性 | `long MaxFileSize { get; set; }` | 最大文件大小（仅用于 RollingFile，字节）。 |
-| 属性 | `string FilePath { get; set; }` | 文件路径（仅用于 File 和 RollingFile）。 |
 | 属性 | `string Formatter { get; set; }` | 格式化器类型（Default, Json）。 |
 | 属性 | `string Type { get; set; }` | Appender 类型（Console, File, RollingFile, Async）。 |
+| 属性 | `string? FilePath { get; set; }` | 文件路径（仅用于 File 和 RollingFile）。 |
 
 ### `AppenderLoggerProvider` {#type-gframework-core-logging-appenderloggerprovider}
 
@@ -1768,8 +1768,8 @@ Appender 配置。
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `FilterConfiguration()` | — |
-| 属性 | `List<FilterConfiguration> Filters { get; set; }` | 子过滤器列表（用于 Composite 过滤器）。 |
-| 属性 | `List<string> Namespaces { get; set; }` | 命名空间前缀列表（用于 Namespace 过滤器）。 |
+| 属性 | `List<FilterConfiguration>? Filters { get; set; }` | 子过滤器列表（用于 Composite 过滤器）。 |
+| 属性 | `List<string>? Namespaces { get; set; }` | 命名空间前缀列表（用于 Namespace 过滤器）。 |
 | 属性 | `LogLevel? MinLevel { get; set; }` | 最小日志级别（用于 LogLevel 过滤器）。 |
 | 属性 | `string Type { get; set; }` | 过滤器类型（LogLevel, Namespace, Composite）。 |
 
@@ -1811,7 +1811,7 @@ Appender 配置。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `AsyncLogAppender(ILogAppender innerAppender, int bufferSize, Action<Exception> processingErrorHandler)` | 创建异步日志输出器 |
+| 构造函数 | `AsyncLogAppender(ILogAppender innerAppender, int bufferSize, Action<Exception>? processingErrorHandler)` | 创建异步日志输出器 |
 | 属性 | `bool IsCompleted { get; }` | 获取是否已完成处理 |
 | 属性 | `int PendingCount { get; }` | 获取当前缓冲区中待处理的日志数量。 |
 | 属性 | `long DroppedCount { get; }` | 获取因缓冲区已满或通道已关闭而被丢弃的日志条目总数。 |
@@ -1819,7 +1819,7 @@ Appender 配置。
 | 方法 | `ValueTask DisposeAsync()` | 异步释放资源：关闭日志通道并异步等待后台消费者排空与刷新队列，避免阻塞调用线程。 与 `AsyncLogAppender.Dispose()` 共享幂等关闭门控；若内部输出器实现 `IAsyncDisposable` 将优先异步释放。 返回：表示异步排空与释放完成的任务。 |
 | 方法 | `void Append(LogEntry entry)` | 追加日志条目（非阻塞） |
 | 方法 | `void Dispose()` | 释放资源 |
-| 事件 | `event EventHandler<AsyncLogFlushCompletedEventArgs> OnFlushCompleted` | Flush 操作完成事件；观察者与诊断回调失败不会改变刷新结果。 事件数据通过 `AsyncLogFlushCompletedEventArgs` 提供。 |
+| 事件 | `event EventHandler<AsyncLogFlushCompletedEventArgs>? OnFlushCompleted` | Flush 操作完成事件；观察者与诊断回调失败不会改变刷新结果。 事件数据通过 `AsyncLogFlushCompletedEventArgs` 提供。 |
 
 ### `ConsoleAppender` {#type-gframework-core-logging-appenders-consoleappender}
 
@@ -1829,7 +1829,7 @@ Appender 配置。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ConsoleAppender(ILogFormatter formatter, TextWriter writer, bool useColors, ILogFilter filter)` | 创建控制台日志输出器 |
+| 构造函数 | `ConsoleAppender(ILogFormatter formatter, TextWriter? writer, bool useColors, ILogFilter? filter)` | 创建控制台日志输出器 |
 | 方法 | `void Append(LogEntry entry)` | 追加日志条目到控制台 |
 | 方法 | `void Dispose()` | 释放资源 |
 | 方法 | `void Flush()` | 刷新控制台输出 |
@@ -1842,7 +1842,7 @@ Appender 配置。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FileAppender(string filePath, ILogFormatter formatter, ILogFilter filter)` | 创建文件日志输出器 |
+| 构造函数 | `FileAppender(string filePath, ILogFormatter? formatter, ILogFilter? filter)` | 创建文件日志输出器 |
 | 方法 | `void Append(LogEntry entry)` | 追加日志条目到文件 |
 | 方法 | `void Dispose()` | 释放资源 |
 | 方法 | `void Flush()` | 刷新文件缓冲区 |
@@ -1855,7 +1855,7 @@ Appender 配置。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `RollingFileAppender(string baseFilePath, long maxFileSize, int maxFileCount, ILogFormatter formatter, ILogFilter filter)` | 创建滚动文件日志输出器 |
+| 构造函数 | `RollingFileAppender(string baseFilePath, long maxFileSize, int maxFileCount, ILogFormatter? formatter, ILogFilter? filter)` | 创建滚动文件日志输出器 |
 | 方法 | `void Append(LogEntry entry)` | 追加日志条目到文件 |
 | 方法 | `void Dispose()` | 释放资源 |
 | 方法 | `void Flush()` | 刷新文件缓冲区 |
@@ -1868,7 +1868,7 @@ Appender 配置。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StatisticsAppender(ITimeProvider timeProvider)` | 创建日志统计 Appender |
+| 构造函数 | `StatisticsAppender(ITimeProvider? timeProvider)` | 创建日志统计 Appender |
 | 属性 | `DateTime StartTime { get; }` | 获取统计开始时间 |
 | 属性 | `double ErrorRate { get; }` | 获取错误率（错误数 / 总数） |
 | 属性 | `long ErrorCount { get; }` | 获取错误日志数量（Error + Fatal） |
@@ -1929,7 +1929,7 @@ Appender 配置。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SamplingFilter(int sampleRate, TimeSpan timeWindow, int maxLoggers, ITimeProvider timeProvider)` | 创建日志采样过滤器 |
+| 构造函数 | `SamplingFilter(int sampleRate, TimeSpan timeWindow, int maxLoggers, ITimeProvider? timeProvider)` | 创建日志采样过滤器 |
 | 方法 | `bool ShouldLog(LogEntry entry)` | 判断是否应该记录该日志条目 |
 | 方法 | `void CleanupStaleStates(TimeSpan staleThreshold)` | 清理过期的采样状态 |
 
@@ -1981,7 +1981,7 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PauseStackManager(ILogger logger)` | 暂停栈管理器实现，用于管理游戏中的暂停状态。 支持多组暂停、嵌套暂停、以及暂停状态的通知机制。 |
+| 构造函数 | `PauseStackManager(ILogger? logger)` | 暂停栈管理器实现，用于管理游戏中的暂停状态。 支持多组暂停、嵌套暂停、以及暂停状态的通知机制。 |
 | 方法 | `bool IsPaused(PauseGroup group)` | 查询指定暂停组当前是否处于暂停状态。 返回：如果该组处于暂停状态则返回true，否则返回false。 |
 | 方法 | `bool Pop(PauseToken token)` | 弹出指定的暂停请求。 返回：如果成功弹出则返回true，否则返回false。 |
 | 方法 | `IDisposable PauseScope(string reason, PauseGroup group)` | 创建一个暂停作用域，支持 using 语法自动管理暂停生命周期。 返回：表示暂停作用域的 IDisposable 对象。 |
@@ -1994,7 +1994,7 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 | 方法 | `void ClearGroup(PauseGroup group)` | 清空指定暂停组的所有暂停请求。 |
 | 方法 | `void RegisterHandler(IPauseHandler handler)` | 注册一个暂停处理器，用于监听暂停状态的变化。 处理器优先级在注册时采集并排序；若后续变更优先级，需先注销再重新注册。 |
 | 方法 | `void UnregisterHandler(IPauseHandler handler)` | 注销一个已注册的暂停处理器。 |
-| 事件 | `event EventHandler<PauseStateChangedEventArgs> OnPauseStateChanged` | 暂停状态变化事件；订阅者异常仅记录诊断，不影响令牌归还或阻断其他订阅者。 |
+| 事件 | `event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged` | 暂停状态变化事件；订阅者异常仅记录诊断，不影响令牌归还或阻断其他订阅者。 |
 
 ## `GFramework.Core.Pool` {#ns-gframework-core-pool}
 
@@ -2050,7 +2050,7 @@ JSON 格式化器，使用 `Utf8JsonWriter` 将日志条目前向写入为紧凑
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ObjectPool(Func<T> createFunc, Action<T> onGet, Action<T> onRelease, Action<T> onDestroy, int maxCapacity, bool threadSafe)` | 初始化一个新的通用泛型对象池。 |
+| 构造函数 | `ObjectPool(Func<T> createFunc, Action<T>? onGet, Action<T>? onRelease, Action<T>? onDestroy, int maxCapacity, bool threadSafe)` | 初始化一个新的通用泛型对象池。 |
 | 属性 | `bool IsThreadSafe { get; }` | 获取一个值，指示该对象池是否启用了内部线程安全同步。 |
 | 属性 | `int CountActive { get; }` | 获取当前已借出尚未归还的活跃对象数量。 |
 | 属性 | `int CountAll { get; }` | 获取当前存活对象总数（`ObjectPool<T>.CountActive` 与 `ObjectPool<T>.CountInactive` 之和）。 |
@@ -2127,7 +2127,7 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `BindableProperty(T defaultValue, ILogger observerLogger)` | 可绑定属性类，用于实现数据绑定功能 线程安全：所有公共方法都是线程安全的 |
+| 构造函数 | `BindableProperty(T defaultValue, ILogger? observerLogger)` | 可绑定属性类，用于实现数据绑定功能 线程安全：所有公共方法都是线程安全的 |
 | 属性 | `Func<T, T, bool> Comparer { get; set; }` | 获取或设置属性值比较器，默认使用 `EqualityComparer<T>.Default` 进行相等性比较。 修改该静态属性会影响同一封闭类型 `T` 下所有未配置实例比较器的属性，请改用 `BindableProperty<T>.WithComparer(Func<T, T, bool>)`。 |
 | 属性 | `T Value { get; set; }` | 获取或设置属性值，当值发生变化时会触发注册的回调事件 |
 | 方法 | `BindableProperty<T> WithComparer(Func<T, T, bool> comparer)` | 为当前属性实例设置自定义比较器，不影响其他 `BindableProperty<T>` 实例。 返回：当前可绑定属性实例 |
@@ -2149,8 +2149,8 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `BindablePropertyUnRegister(BindableProperty<T> bindableProperty, Action<T> onValueChanged)` | 可绑定属性注销器类，用于取消注册可绑定属性的值变化监听 |
-| 属性 | `Action<T> OnValueChanged { get; set; }` | 获取或设置值变化时的回调函数 |
-| 属性 | `BindableProperty<T> BindableProperty { get; set; }` | 获取或设置可绑定属性实例 |
+| 属性 | `Action<T>? OnValueChanged { get; set; }` | 获取或设置值变化时的回调函数 |
+| 属性 | `BindableProperty<T>? BindableProperty { get; set; }` | 获取或设置可绑定属性实例 |
 | 方法 | `void Dispose()` | 执行注销操作，取消注册值变化监听并清理引用 |
 
 ## `GFramework.Core.Resource` {#ns-gframework-core-resource}
@@ -2206,8 +2206,8 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `AsyncStateBase()` | — |
-| 方法 | `Task OnEnterAsync(IState from, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task OnExitAsync(IState to, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task OnEnterAsync(IState? from, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task OnExitAsync(IState? to, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> CanTransitionToAsync(IState target, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `StateBase` {#type-gframework-core-state-statebase}
@@ -2218,8 +2218,8 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | --- | --- | --- |
 | 构造函数 | `StateBase()` | — |
 | 方法 | `bool CanTransitionTo(IState target)` | 继承自基类或接口文档。 |
-| 方法 | `void OnEnter(IState from)` | 继承自基类或接口文档。 |
-| 方法 | `void OnExit(IState to)` | 继承自基类或接口文档。 |
+| 方法 | `void OnEnter(IState? from)` | 继承自基类或接口文档。 |
+| 方法 | `void OnExit(IState? to)` | 继承自基类或接口文档。 |
 
 ### `StateChangedEvent` {#type-gframework-core-state-statechangedevent}
 
@@ -2230,8 +2230,8 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `StateChangedEvent()` | — |
-| 属性 | `IState NewState { get; init; }` | 获取变更后的新状态 |
-| 属性 | `IState OldState { get; init; }` | 获取变更前的旧状态 |
+| 属性 | `IState? NewState { get; init; }` | 获取变更后的新状态 |
+| 属性 | `IState? OldState { get; init; }` | 获取变更前的旧状态 |
 
 ### `StateMachine` {#type-gframework-core-state-statemachine}
 
@@ -2239,20 +2239,20 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StateMachine(int maxHistorySize, ILogger observerLogger, int maxQueuedTransitionDepth)` | — |
-| 属性 | `Exception Fault { get; }` | 继承自基类或接口文档。 |
+| 构造函数 | `StateMachine(int maxHistorySize, ILogger? observerLogger, int maxQueuedTransitionDepth)` | — |
+| 属性 | `Exception? Fault { get; }` | 继承自基类或接口文档。 |
 | 属性 | `int QueuedTransitionCount { get; }` | 继承自基类或接口文档。 |
 | 属性 | `IReadOnlyList<IState> ActiveStateHierarchy { get; }` | 继承自基类或接口文档。 |
-| 属性 | `IState Current { get; }` | 继承自基类或接口文档。 |
+| 属性 | `IState? Current { get; }` | 继承自基类或接口文档。 |
 | 方法 | `bool IsInState(Type stateType)` | 继承自基类或接口文档。 |
 | 方法 | `bool IsInState<TState>()` | 继承自基类或接口文档。 |
 | 方法 | `bool IsRegistered<T>()` | 继承自基类或接口文档。 |
 | 方法 | `bool Unregister<T>()` | 继承自基类或接口文档。 |
 | 方法 | `IEnumerable<Type> GetRegisteredStateTypes()` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyList<IState> GetStateHistory()` | 继承自基类或接口文档。 |
-| 方法 | `IState GetPreviousState()` | 继承自基类或接口文档。 |
+| 方法 | `IState? GetPreviousState()` | 继承自基类或接口文档。 |
 | 方法 | `IStateMachine Register(IState state)` | 继承自基类或接口文档。 |
-| 方法 | `T GetState<T>()` | 继承自基类或接口文档。 |
+| 方法 | `T? GetState<T>()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> CanChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> ChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -2267,7 +2267,7 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 方法 | `void QueueTransition(Type targetStateType, bool allowSelfTransition)` | 继承自基类或接口文档。 |
 | 方法 | `void QueueTransition<TState, TPayload>(TPayload payload, bool allowSelfTransition)` | 继承自基类或接口文档。 |
 | 方法 | `void QueueTransition<TState>(bool allowSelfTransition)` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<StateChangedEvent> StateChanged` | — |
+| 事件 | `event EventHandler<StateChangedEvent>? StateChanged` | — |
 | 字段 | `const int DefaultMaxQueuedTransitionDepth` | — |
 
 ## `GFramework.Core.StateManagement` {#ns-gframework-core-statemanagement}
@@ -2280,7 +2280,7 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `Store(TState initialState, IEqualityComparer<TState> comparer, int historyCapacity, StoreActionMatchingMode actionMatchingMode, ILogger observerLogger)` | 初始化一个新的 Store。 |
+| 构造函数 | `Store(TState initialState, IEqualityComparer<TState>? comparer, int historyCapacity, StoreActionMatchingMode actionMatchingMode, ILogger? observerLogger)` | 初始化一个新的 Store。 |
 | 属性 | `bool CanRedo { get; }` | 获取当前是否可以重做到更晚的历史状态。 |
 | 属性 | `bool CanUndo { get; }` | 获取当前是否可以撤销到更早的历史状态。 |
 | 属性 | `bool IsBatching { get; }` | 获取当前是否处于批处理阶段。 |
@@ -2290,9 +2290,9 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 属性 | `int HistoryIndex { get; }` | 获取当前状态在历史缓冲区中的索引。 |
 | 属性 | `int SubscriberCount { get; }` | 获取当前订阅者数量。 |
 | 属性 | `StoreActionMatchingMode ActionMatchingMode { get; }` | 获取当前 Store 使用的 action 匹配策略。 |
-| 属性 | `StoreDispatchRecord<TState> LastDispatchRecord { get; }` | 获取最近一次分发记录。 |
+| 属性 | `StoreDispatchRecord<TState>? LastDispatchRecord { get; }` | 获取最近一次分发记录。 |
 | 属性 | `TState State { get; }` | 获取当前状态快照。 |
-| 属性 | `Type LastActionType { get; }` | 获取最近一次分发的 action 类型。 |
+| 属性 | `Type? LastActionType { get; }` | 获取最近一次分发的 action 类型。 |
 | 方法 | `IDisposable RegisterMiddleware(IStoreMiddleware<TState> middleware)` | 注册一个 Store 中间件，并返回可用于注销该中间件的句柄。 中间件按注册顺序包裹 reducer 执行；注销只会移除当前这次注册。 若在 dispatch 进行中调用注销，当前这次 dispatch 仍会使用开始时抓取的中间件快照， 注销仅影响之后的新 dispatch。 返回：用于注销当前中间件注册的句柄。 |
 | 方法 | `IDisposable RegisterReducerHandle<TAction>(Func<TState, TAction, TState> reducer)` | 使用委托快速注册一个 reducer，并返回可用于注销该 reducer 的句柄。 适合测试代码或按场景临时挂载的状态逻辑。 返回：用于注销当前 reducer 注册的句柄。 |
 | 方法 | `IDisposable RegisterReducerHandle<TAction>(IReducer<TState, TAction> reducer)` | 注册一个强类型 reducer，并返回可用于注销该 reducer 的句柄。 该句柄只会移除当前这次注册，不会影响同一 action 类型下的其他 reducer。 若在 dispatch 进行中调用注销，当前这次 dispatch 仍会使用开始时抓取的 reducer 快照， 注销仅影响之后的新 dispatch。 返回：用于注销当前 reducer 注册的句柄。 |
@@ -2303,8 +2303,8 @@ StringBuilder 对象池，提供高性能的字符串构建器复用
 | 方法 | `Store<TState> RegisterReducer<TAction>(IReducer<TState, TAction> reducer)` | 注册一个强类型 reducer。 同一 action 类型可注册多个 reducer，它们会按照注册顺序依次归约状态。 该重载保留现有链式配置体验；若需要在运行时注销，请改用 `Store<T>.RegisterReducerHandle<T>(IReducer<T, TMethod>)`。 返回：当前 Store 实例，便于链式配置。 |
 | 方法 | `Store<TState> UseMiddleware(IStoreMiddleware<TState> middleware)` | 添加一个 Store 中间件。 中间件按添加顺序包裹 reducer 执行，可用于日志、审计或调试。 该重载保留现有链式配置体验；若需要在运行时注销，请改用 `Store<T>.RegisterMiddleware(IStoreMiddleware<T>)`. 返回：当前 Store 实例，便于链式配置。 |
 | 方法 | `StoreBuilder<TState> CreateBuilder()` | 创建一个用于当前状态类型的 Store 构建器。 返回：新的 Store 构建器实例。 |
-| 方法 | `StoreSelection<TState, TSelected> GetOrCreateBindableProperty<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | 获取或创建一个带缓存的只读 BindableProperty 风格视图。 返回：稳定复用的只读绑定视图。 |
-| 方法 | `StoreSelection<TState, TSelected> GetOrCreateSelection<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | 获取或创建一个带缓存的局部状态选择视图。 对于会被频繁读取的 Model 只读属性，推荐使用该方法复用同一个选择实例。 返回：稳定复用的选择视图实例。 |
+| 方法 | `StoreSelection<TState, TSelected> GetOrCreateBindableProperty<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | 获取或创建一个带缓存的只读 BindableProperty 风格视图。 返回：稳定复用的只读绑定视图。 |
+| 方法 | `StoreSelection<TState, TSelected> GetOrCreateSelection<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | 获取或创建一个带缓存的局部状态选择视图。 对于会被频繁读取的 Model 只读属性，推荐使用该方法复用同一个选择实例。 返回：稳定复用的选择视图实例。 |
 | 方法 | `void ClearHistory()` | 清空当前撤销/重做历史，并以当前状态作为新的历史锚点。 |
 | 方法 | `void Dispatch<TAction>(TAction action)` | 分发一个 action 并按顺序执行匹配的 reducer。 |
 | 方法 | `void Redo()` | 将当前状态前进到下一个历史点。 |
@@ -2353,7 +2353,7 @@ Store 选择结果的只读绑定视图。 该类型将整棵状态树上的订�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StoreSelection(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer, ILogger observerLogger)` | Store 选择结果的只读绑定视图。 该类型将整棵状态树上的订阅转换为局部状态片段的订阅， 使现有依赖 IReadonlyBindableProperty 的 UI 代码能够平滑复用到 Store 场景中。 |
+| 构造函数 | `StoreSelection(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer, ILogger? observerLogger)` | Store 选择结果的只读绑定视图。 该类型将整棵状态树上的订阅转换为局部状态片段的订阅， 使现有依赖 IReadonlyBindableProperty 的 UI 代码能够平滑复用到 Store 场景中。 |
 | 属性 | `TSelected Value { get; }` | 获取当前选择结果。 |
 | 方法 | `IDisposable Register(Action<TSelected> onValueChanged)` | 注册选择结果变化监听器。 返回：用于取消订阅的句柄。 |
 | 方法 | `IDisposable RegisterWithInitValue(Action<TSelected> action)` | 注册选择结果变化监听器，并立即回放当前值。 在同步锁内原子读取当前值并登记挂起订阅，随后按序排空并发更新再切换为正式订阅，防止漏报或乱序回放。 返回：用于取消订阅的句柄。 |
@@ -2396,7 +2396,7 @@ Store 选择结果的只读绑定视图。 该类型将整棵状态树上的订�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `TimeProviderTimeSource(TimeProvider timeProvider)` | 基于 `TimeProvider` 单调时间戳的 `ITimeSource` 实现，无需外部引擎依赖。 |
+| 构造函数 | `TimeProviderTimeSource(TimeProvider? timeProvider)` | 基于 `TimeProvider` 单调时间戳的 `ITimeSource` 实现，无需外部引擎依赖。 |
 | 属性 | `double CurrentTime { get; }` | 继承自基类或接口文档。 |
 | 属性 | `double DeltaTime { get; }` | 继承自基类或接口文档。 |
 | 方法 | `void Update()` | 继承自基类或接口文档。 |
@@ -2411,10 +2411,10 @@ Store 选择结果的只读绑定视图。 该类型将整棵状态树上的订�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `string Format(object value, NumericFormatOptions options)` | 将运行时数值对象格式化为展示字符串。 |
-| 方法 | `string Format<T>(T value, NumericFormatOptions options)` | 将数值格式化为展示字符串。 |
-| 方法 | `string FormatCompact(object value, int maxDecimalPlaces, IFormatProvider formatProvider)` | 使用默认紧凑风格格式化运行时数值对象。 |
-| 方法 | `string FormatCompact<T>(T value, int maxDecimalPlaces, IFormatProvider formatProvider)` | 使用默认紧凑风格格式化数值。 |
+| 方法 | `string Format(object value, NumericFormatOptions? options)` | 将运行时数值对象格式化为展示字符串。 |
+| 方法 | `string Format<T>(T value, NumericFormatOptions? options)` | 将数值格式化为展示字符串。 |
+| 方法 | `string FormatCompact(object value, int maxDecimalPlaces, IFormatProvider? formatProvider)` | 使用默认紧凑风格格式化运行时数值对象。 |
+| 方法 | `string FormatCompact<T>(T value, int maxDecimalPlaces, IFormatProvider? formatProvider)` | 使用默认紧凑风格格式化数值。 |
 
 ### `NumericDisplayFormatter` {#type-gframework-core-utility-numeric-numericdisplayformatter}
 
@@ -2428,8 +2428,8 @@ Store 选择结果的只读绑定视图。 该类型将整棵状态树上的订�
 | --- | --- | --- |
 | 构造函数 | `NumericDisplayFormatter()` | 初始化默认数值显示格式化器。 |
 | 构造函数 | `NumericDisplayFormatter(INumericFormatRule defaultRule)` | 默认数值显示格式化器。 |
-| 方法 | `string Format(object value, NumericFormatOptions options)` | 将运行时数值对象格式化为展示字符串。 返回：格式化后的字符串。 |
-| 方法 | `string Format<T>(T value, NumericFormatOptions options)` | 继承自基类或接口文档。 |
+| 方法 | `string Format(object value, NumericFormatOptions? options)` | 将运行时数值对象格式化为展示字符串。 返回：格式化后的字符串。 |
+| 方法 | `string Format<T>(T value, NumericFormatOptions? options)` | 继承自基类或接口文档。 |
 
 ### `NumericSuffixFormatRule` {#type-gframework-core-utility-numeric-numericsuffixformatrule}
 

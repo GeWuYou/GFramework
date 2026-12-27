@@ -61,7 +61,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `AbstractArchitecture(IArchitectureConfiguration configuration)` | — |
+| Constructor | `AbstractArchitecture(IArchitectureConfiguration? configuration)` | — |
 | Property | `Node ArchitectureRoot { get; }` | — |
 | Method | `ValueTask OnStartedAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnStoppedAsync()` | — |
@@ -155,10 +155,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `AudioAmbientFader(IAudioAmbientVoiceSink sink, float silentDb, float fadeOutRate, float fadeInRate)` | — |
 | Property | `float CurrentLevel { get; }` | — |
-| Property | `string ActiveTrack { get; }` | — |
-| Property | `string RequestedTrack { get; }` | — |
+| Property | `string? ActiveTrack { get; }` | — |
+| Property | `string? RequestedTrack { get; }` | — |
 | Method | `void Reset()` | — |
-| Method | `void SetTrack(string trackId, float targetGainDb)` | — |
+| Method | `void SetTrack(string? trackId, float targetGainDb)` | — |
 | Method | `void Update(float deltaSeconds)` | — |
 
 ### `AudioBusEffectState` {#type-gframework-godot-audio-audiobuseffectstate}
@@ -205,7 +205,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int Count { get; }` | — |
 | Property | `int SampleRate { get; }` | — |
 | Method | `AudioCueCatalog LoadFromJson(string json, uint seed)` | — |
-| Method | `bool TryGetDefinition(string cueId, out AudioCueDefinition definition)` | — |
+| Method | `bool TryGetDefinition(string cueId, out AudioCueDefinition? definition)` | — |
 | Method | `int SelectNextVariantIndex(string cueId, int variantCount)` | — |
 | Method | `IReadOnlyList<AudioCueDefinition> MergeJson(string json)` | — |
 | Method | `void Register(AudioCueDefinition definition)` | — |
@@ -225,11 +225,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int MaxConcurrentSameCue { get; init; }` | — |
 | Property | `int Priority { get; init; }` | — |
 | Property | `IReadOnlyList<string> VariantPaths { get; init; }` | — |
-| Property | `ProceduralSfxRecipe FallbackRecipe { get; init; }` | — |
-| Property | `string BusOverride { get; init; }` | — |
+| Property | `ProceduralSfxRecipe? FallbackRecipe { get; init; }` | — |
 | Property | `string Category { get; init; }` | — |
 | Property | `string CueId { get; init; }` | — |
 | Property | `string VoiceGroup { get; init; }` | — |
+| Property | `string? BusOverride { get; init; }` | — |
 | Property | `ulong MinIntervalMsec { get; init; }` | — |
 
 ### `AudioCuePlayRequest` {#type-gframework-godot-audio-audiocueplayrequest}
@@ -238,16 +238,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `AudioCuePlayRequest(string CueId, string VoiceGroup, int Priority, ulong MinIntervalMsec, float GainDb, float PitchJitter, string BusOverride)` | — |
+| Constructor | `AudioCuePlayRequest(string CueId, string VoiceGroup, int Priority, ulong MinIntervalMsec, float GainDb, float PitchJitter, string? BusOverride)` | — |
 | Property | `float GainDb { get; init; }` | — |
 | Property | `float Pan { get; init; }` | — |
 | Property | `float PitchJitter { get; init; }` | — |
 | Property | `float VolumeJitterDb { get; init; }` | — |
 | Property | `int MaxConcurrentSameCue { get; init; }` | — |
 | Property | `int Priority { get; init; }` | — |
-| Property | `string BusOverride { get; init; }` | — |
 | Property | `string CueId { get; init; }` | — |
 | Property | `string VoiceGroup { get; init; }` | — |
+| Property | `string? BusOverride { get; init; }` | — |
 | Property | `ulong MinIntervalMsec { get; init; }` | — |
 
 ### `AudioDualVoiceCrossfader` {#type-gframework-godot-audio-audiodualvoicecrossfader}
@@ -258,11 +258,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `AudioDualVoiceCrossfader(IAudioMusicVoiceSink sink, float silentDb, float defaultCrossfadeSeconds, float defaultStopFadeSeconds)` | — |
 | Property | `bool IsTransitioning { get; }` | — |
-| Property | `string ActiveTargetTrack { get; }` | — |
-| Property | `string PendingGapTrack { get; }` | — |
-| Property | `string RequestedTrack { get; }` | — |
-| Method | `void RequestTrack(string trackId, float targetGainDb, float? fadeSeconds)` | — |
-| Method | `void RequestTrack(string trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
+| Property | `string? ActiveTargetTrack { get; }` | — |
+| Property | `string? PendingGapTrack { get; }` | — |
+| Property | `string? RequestedTrack { get; }` | — |
+| Method | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds)` | — |
+| Method | `void RequestTrack(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
 | Method | `void Reset()` | — |
 | Method | `void Update(float deltaSeconds)` | — |
 
@@ -308,7 +308,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, AudioSpatialOptions options)` | — |
+| Method | `AudioSpatialResult Compute(float sourceX, float sourceY, float listenerX, float listenerY, AudioSpatialOptions? options)` | — |
 
 ### `AudioSpatialOptions` {#type-gframework-godot-audio-audiospatialoptions}
 
@@ -417,25 +417,25 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool IsMuted { get; }` | — |
 | Property | `bool IsPlaybackSuppressed { get; set; }` | — |
 | Property | `int AdmittedCueCount { get; }` | — |
-| Property | `string RequestedAmbient { get; }` | — |
-| Property | `string RequestedBgm { get; }` | — |
+| Property | `string? RequestedAmbient { get; }` | — |
+| Property | `string? RequestedBgm { get; }` | — |
 | Method | `bool HasAmbient(string trackId)` | — |
 | Method | `bool HasBgm(string trackId)` | — |
 | Method | `bool HasSfx(string cueId)` | — |
-| Method | `bool PlayCue(string cueId, AudioCueOptions options)` | — |
-| Method | `bool PlayCue(string cueId, float gainDbOffset, ulong? minIntervalOverride, string busOverride)` | — |
-| Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions spatialOptions, AudioCueOptions cueOptions)` | — |
-| Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions spatialOptions, float gainDbOffset)` | — |
+| Method | `bool PlayCue(string cueId, AudioCueOptions? options)` | — |
+| Method | `bool PlayCue(string cueId, float gainDbOffset, ulong? minIntervalOverride, string? busOverride)` | — |
+| Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions? spatialOptions, AudioCueOptions? cueOptions)` | — |
+| Method | `bool PlayCueAt(string cueId, Vector2 worldPosition, Vector2 listenerPosition, AudioSpatialOptions? spatialOptions, float gainDbOffset)` | — |
 | Method | `bool PlaySfx(AudioCuePlayRequest request)` | — |
-| Method | `bool PlaySfx(string cueId, string voiceGroup, ulong minIntervalMsec, float gainDb, float pitchJitter, int priority, string busOverride)` | — |
-| Method | `bool RegisterCueDefinition(AudioCueDefinition definition, Func<string, AudioStream> streamLoader, int fallbackSampleRate)` | — |
-| Method | `bool RegisterSfxWithFallback(string cueId, string path, Func<AudioStream> fallback)` | — |
-| Method | `bool RegisterSfxWithFallback(string cueId, string path, Func<AudioStream> fallback, out AudioStream selected)` | — |
+| Method | `bool PlaySfx(string cueId, string voiceGroup, ulong minIntervalMsec, float gainDb, float pitchJitter, int priority, string? busOverride)` | — |
+| Method | `bool RegisterCueDefinition(AudioCueDefinition definition, Func<string, AudioStream?>? streamLoader, int fallbackSampleRate)` | — |
+| Method | `bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback)` | — |
+| Method | `bool RegisterSfxWithFallback(string cueId, string? path, Func<AudioStream> fallback, out AudioStream selected)` | — |
 | Method | `bool TryLoadAmbient(string trackId, bool enableLoop, params string[] candidatePaths)` | — |
 | Method | `bool TryLoadBgm(string trackId, bool enableLoop, params string[] candidatePaths)` | — |
 | Method | `int FadeOutVoiceGroup(string voiceGroup, float fadeSeconds)` | — |
-| Method | `int LoadAudioManifest(string json, Func<string, AudioStream> streamLoader)` | — |
-| Method | `int LoadAudioManifestFromPath(string manifestPath, Func<string, AudioStream> streamLoader)` | — |
+| Method | `int LoadAudioManifest(string json, Func<string, AudioStream?>? streamLoader)` | — |
+| Method | `int LoadAudioManifestFromPath(string manifestPath, Func<string, AudioStream?>? streamLoader)` | — |
 | Method | `string ResolveBus(string preferredBus)` | — |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
@@ -450,14 +450,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void RegisterSfxVariants(string cueId, IReadOnlyList<AudioStream> streams)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
-| Method | `void SetAmbient(string trackId, float targetGainDb)` | — |
-| Method | `void SetBgm(string trackId, float targetGainDb, float? fadeSeconds)` | — |
-| Method | `void SetBgm(string trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
+| Method | `void SetAmbient(string? trackId, float targetGainDb)` | — |
+| Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | — |
+| Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds, BgmTransitionMode mode, float gapSeconds, float? fadeOutSeconds)` | — |
 | Method | `void SetMuted(bool muted)` | — |
 | Method | `void Shutdown()` | — |
 | Method | `void ToggleMute()` | — |
-| Event | `event EventHandler<AudioCueAdmittedEventArgs> CueAdmitted` | — |
-| Event | `event EventHandler<AudioMuteChangedEventArgs> MuteChanged` | — |
+| Event | `event EventHandler<AudioCueAdmittedEventArgs>? CueAdmitted` | — |
+| Event | `event EventHandler<AudioMuteChangedEventArgs>? MuteChanged` | — |
 
 ### `GodotAudioService.GodotInternal` {#type-gframework-godot-audio-godotaudioservice-godotinternal}
 
@@ -588,13 +588,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryHandleDisabledButtonClick(InputEvent inputEvent, Viewport viewport, Action<string, ulong> playCue, GodotUiAudioOptions options)` | — |
-| Method | `bool TryHandleDisabledButtonClick(InputEvent inputEvent, Viewport viewport, GodotAudioService audio, GodotUiAudioOptions options)` | — |
-| Method | `void AttachButton(BaseButton button, Action<string, ulong> playCue, string clickCueId, GodotUiAudioOptions options)` | — |
-| Method | `void AttachButton(BaseButton button, GodotAudioService audio, string clickCueId, GodotUiAudioOptions options)` | — |
-| Method | `void AttachTree(Node root, Action<string, ulong> playCue, GodotUiAudioOptions options)` | — |
-| Method | `void AttachTree(Node root, GodotAudioService audio, GodotUiAudioOptions options)` | — |
-| Method | `void MarkCustomClick(BaseButton button, GodotUiAudioOptions options)` | — |
+| Method | `bool TryHandleDisabledButtonClick(InputEvent? inputEvent, Viewport? viewport, Action<string, ulong> playCue, GodotUiAudioOptions? options)` | — |
+| Method | `bool TryHandleDisabledButtonClick(InputEvent? inputEvent, Viewport? viewport, GodotAudioService? audio, GodotUiAudioOptions? options)` | — |
+| Method | `void AttachButton(BaseButton button, Action<string, ulong> playCue, string? clickCueId, GodotUiAudioOptions? options)` | — |
+| Method | `void AttachButton(BaseButton button, GodotAudioService? audio, string? clickCueId, GodotUiAudioOptions? options)` | — |
+| Method | `void AttachTree(Node root, Action<string, ulong> playCue, GodotUiAudioOptions? options)` | — |
+| Method | `void AttachTree(Node root, GodotAudioService? audio, GodotUiAudioOptions? options)` | — |
+| Method | `void MarkCustomClick(BaseButton button, GodotUiAudioOptions? options)` | — |
 
 ### `GodotUiAudioOptions` {#type-gframework-godot-audio-godotuiaudiooptions}
 
@@ -759,7 +759,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float CurrentMinZoom { get; }` | — |
 | Property | `GodotTopDownCameraOptions Options { get; set; }` | — |
 | Property | `Rect2 WorldBounds { get; }` | — |
-| Method | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions options)` | — |
+| Method | `float ComputeMinZoomForExtent(float maxWorldExtentPx, GodotTopDownCameraOptions? options)` | — |
 | Method | `Rect2 GetVisibleWorldRect()` | — |
 | Method | `Vector2 ClampPosition(Vector2 position, Rect2 worldBounds, float paddingPx)` | — |
 | Method | `Vector2 ComputeCursorAnchoredZoomPosition(Vector2 cameraPosition, Vector2 viewportSize, Vector2 cursorScreenPosition, float oldZoom, float newZoom)` | — |
@@ -900,10 +900,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float RightDragThresholdPx { get; set; }` | — |
 | Property | `float ZoomScaleReferenceExtentPx { get; set; }` | — |
 | Property | `float ZoomStep { get; set; }` | — |
-| Property | `string PanDownAction { get; set; }` | — |
-| Property | `string PanLeftAction { get; set; }` | — |
-| Property | `string PanRightAction { get; set; }` | — |
-| Property | `string PanUpAction { get; set; }` | — |
+| Property | `string? PanDownAction { get; set; }` | — |
+| Property | `string? PanLeftAction { get; set; }` | — |
+| Property | `string? PanRightAction { get; set; }` | — |
+| Property | `string? PanUpAction { get; set; }` | — |
 
 ## `GFramework.Godot.Content` {#ns-gframework-godot-content}
 
@@ -939,7 +939,7 @@ Mounts host-trusted PCKs once during startup, before any of their resources are 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotContentPackMounter(Func<GodotContentPackDescriptor, string, bool> trustPolicy)` | Creates a startup mounter; a missing trust policy rejects every native pack. |
+| Constructor | `GodotContentPackMounter(Func<GodotContentPackDescriptor, string, bool>? trustPolicy)` | Creates a startup mounter; a missing trust policy rejects every native pack. |
 | Property | `bool RequiresRestart { get; }` | Gets whether mounting failed after entering the irreversible native operation. |
 | Method | `string GetResourcePath(string packId, string relativePath)` | Returns a path inside an already trusted and mounted package's namespace. Returns: A Godot virtual resource path. |
 | Method | `void MountAll(IReadOnlyList<GodotContentPackDescriptor> packs)` | Verifies every selected PCK before mounting any, then mounts in effective content order. |
@@ -966,9 +966,9 @@ Loads data-mod media through native image/audio decoders rather than ResourceLoa
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `CoroutineHandle RunCoroutine(IEnumerator<IYieldInstruction> coroutine, Segment segment, string tag)` | — |
-| Method | `CoroutineHandle RunCoroutine(Node owner, Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string tag, CancellationToken cancellationToken)` | Runs a structured flow in the node's default Supervisor scope. Returns: The flow handle. |
-| Method | `CoroutineHandle RunCoroutine(Node owner, IEnumerator<IYieldInstruction> coroutine, Segment segment, string tag, CancellationToken cancellationToken)` | — |
+| Method | `CoroutineHandle RunCoroutine(IEnumerator<IYieldInstruction> coroutine, Segment segment, string? tag)` | — |
+| Method | `CoroutineHandle RunCoroutine(Node owner, Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs a structured flow in the node's default Supervisor scope. Returns: The flow handle. |
+| Method | `CoroutineHandle RunCoroutine(Node owner, IEnumerator<IYieldInstruction> coroutine, Segment segment, string? tag, CancellationToken cancellationToken)` | — |
 | Method | `CoroutineScope CreateCoroutineScope(Node owner, CoroutineFailurePolicy policy)` | Creates an independent scope that cannot outlive its node. Returns: The new node-owned scope. |
 | Method | `IEnumerator<IYieldInstruction> CancelWith(IEnumerator<IYieldInstruction> coroutine, Node node)` | — |
 | Method | `IEnumerator<IYieldInstruction> CancelWith(IEnumerator<IYieldInstruction> coroutine, Node node1, Node node2)` | — |
@@ -1023,7 +1023,7 @@ Drives one engine-neutral scheduler from Godot's process, physics and deferred c
 | Property | `int ProcessCoroutines { get; }` | Gets normal Update task count, including paused and waiting tasks. |
 | Property | `int ProcessIgnorePauseCoroutines { get; }` | Gets Update task count for tasks that ignore scene pause. |
 | Property | `Timing Instance { get; }` | Gets a default host initialized before deferred mounting, so its first caller can start work immediately. |
-| Method | `bool IsNodeAlive(Node node)` | Determines whether a native node can still own new tasks. Returns: True only for a live attached node not queued for deletion. |
+| Method | `bool IsNodeAlive(Node? node)` | Determines whether a native node can still own new tasks. Returns: True only for a live attached node not queued for deletion. |
 | Method | `bool KillCoroutine(CoroutineHandle handle)` | Cancels a task tree without mounting another host. Returns: Whether an active task was found. |
 | Method | `bool PauseCoroutine(CoroutineHandle handle)` | Pauses a task and its owned descendants without mounting another host. Returns: Whether an active task accepted the request. |
 | Method | `bool ResumeCoroutine(CoroutineHandle handle)` | Resumes a task while preserving independent child pauses. Returns: Whether a paused task accepted the request. |
@@ -1031,18 +1031,18 @@ Drives one engine-neutral scheduler from Godot's process, physics and deferred c
 | Method | `bool TryGetCoroutineSnapshot(CoroutineHandle handle, out CoroutineSnapshot snapshot)` | Queries a running task after any number of stage changes. Returns: Whether the task remains active. |
 | Method | `CancellationToken GetTreeExitCancellationToken(Node owner)` | — |
 | Method | `CancellationToken GetTreeExitCancellationTokenOnInstance(Node owner)` | — |
-| Method | `CoroutineHandle CallDelayed(double delay, Action action, Node cancelWith, Segment segment)` | Schedules a delayed action whose task tree cannot outlive its node. Returns: The owned task handle or default. |
-| Method | `CoroutineHandle CallDelayed(double delay, Action action, Segment segment)` | Schedules an independent delayed action. Returns: The task handle or default. |
-| Method | `CoroutineHandle RunCoroutine(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string tag, CancellationToken cancellationToken)` | Runs a structured flow factory on the default host. Returns: The flow handle. |
-| Method | `CoroutineHandle RunCoroutine(IEnumerator<IYieldInstruction> coroutine, Segment segment, string tag, CancellationToken cancellationToken)` | Runs an independent iterator on the default host. Returns: The task handle, or default for rejected input. |
-| Method | `CoroutineHandle RunCoroutineOnInstance(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string tag, CancellationToken cancellationToken)` | Runs a structured flow factory on this host. Returns: The task handle. |
-| Method | `CoroutineHandle RunCoroutineOnInstance(IEnumerator<IYieldInstruction> coroutine, Segment segment, string tag, CancellationToken cancellationToken)` | Runs an independent iterator on this host, consuming any node-bound cancellation. Returns: The task handle or default. |
-| Method | `CoroutineHandle RunGameCoroutine(IEnumerator<IYieldInstruction> coroutine, string tag)` | Runs an independent game task that freezes during scene pause. Returns: The task handle. |
-| Method | `CoroutineHandle RunOwnedCoroutine(Node owner, Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string tag, CancellationToken cancellationToken)` | Runs a structured flow within a node's Supervisor scope. Returns: The flow handle. |
-| Method | `CoroutineHandle RunOwnedCoroutine(Node owner, IEnumerator<IYieldInstruction> coroutine, Segment segment, string tag, CancellationToken cancellationToken)` | Runs an iterator owned by a node's Supervisor scope, including descendants. Returns: The task handle. |
-| Method | `CoroutineHandle RunOwnedCoroutineOnInstance(Node owner, Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string tag, CancellationToken cancellationToken)` | Runs a structured flow in the owner's default Supervisor scope. Returns: The flow handle, or default for an unavailable owner. |
-| Method | `CoroutineHandle RunOwnedCoroutineOnInstance(Node owner, IEnumerator<IYieldInstruction> coroutine, Segment segment, string tag, CancellationToken cancellationToken)` | Runs an iterator in the owner's default Supervisor scope. Returns: The task handle, or default for an unavailable owner. |
-| Method | `CoroutineHandle RunUiCoroutine(IEnumerator<IYieldInstruction> coroutine, string tag)` | Runs an independent UI task that continues during scene pause. Returns: The task handle. |
+| Method | `CoroutineHandle CallDelayed(double delay, Action? action, Node cancelWith, Segment segment)` | Schedules a delayed action whose task tree cannot outlive its node. Returns: The owned task handle or default. |
+| Method | `CoroutineHandle CallDelayed(double delay, Action? action, Segment segment)` | Schedules an independent delayed action. Returns: The task handle or default. |
+| Method | `CoroutineHandle RunCoroutine(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs a structured flow factory on the default host. Returns: The flow handle. |
+| Method | `CoroutineHandle RunCoroutine(IEnumerator<IYieldInstruction> coroutine, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs an independent iterator on the default host. Returns: The task handle, or default for rejected input. |
+| Method | `CoroutineHandle RunCoroutineOnInstance(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs a structured flow factory on this host. Returns: The task handle. |
+| Method | `CoroutineHandle RunCoroutineOnInstance(IEnumerator<IYieldInstruction>? coroutine, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs an independent iterator on this host, consuming any node-bound cancellation. Returns: The task handle or default. |
+| Method | `CoroutineHandle RunGameCoroutine(IEnumerator<IYieldInstruction> coroutine, string? tag)` | Runs an independent game task that freezes during scene pause. Returns: The task handle. |
+| Method | `CoroutineHandle RunOwnedCoroutine(Node owner, Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs a structured flow within a node's Supervisor scope. Returns: The flow handle. |
+| Method | `CoroutineHandle RunOwnedCoroutine(Node owner, IEnumerator<IYieldInstruction> coroutine, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs an iterator owned by a node's Supervisor scope, including descendants. Returns: The task handle. |
+| Method | `CoroutineHandle RunOwnedCoroutineOnInstance(Node? owner, Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs a structured flow in the owner's default Supervisor scope. Returns: The flow handle, or default for an unavailable owner. |
+| Method | `CoroutineHandle RunOwnedCoroutineOnInstance(Node? owner, IEnumerator<IYieldInstruction>? coroutine, Segment segment, string? tag, CancellationToken cancellationToken)` | Runs an iterator in the owner's default Supervisor scope. Returns: The task handle, or default for an unavailable owner. |
+| Method | `CoroutineHandle RunUiCoroutine(IEnumerator<IYieldInstruction> coroutine, string? tag)` | Runs an independent UI task that continues during scene pause. Returns: The task handle. |
 | Method | `CoroutineScope CreateScope(Node owner, CoroutineFailurePolicy policy)` | Creates an independent node-owned scope with an explicit, immutable failure policy. Returns: A scope whose disposal or owner exit cancels all of its tasks and descendants. |
 | Method | `CoroutineScope CreateScopeOnInstance(Node owner, CoroutineFailurePolicy policy)` | Creates an explicitly configured scope owned by a node on this host. Returns: The newly created independent scope. |
 | Method | `double GetGroupTimeScale(string group)` | — |
@@ -1052,7 +1052,7 @@ Drives one engine-neutral scheduler from Godot's process, physics and deferred c
 | Method | `int KillCoroutines(Node owner)` | Cancels all scopes owned by a node across active hosts without detaching lifetime ownership. Returns: The number of active owned tasks cancelled. |
 | Method | `int KillCoroutines(string tag)` | Cancels tagged tasks on all registered hosts. Returns: The number of accepted matching root requests. |
 | Method | `Task<CoroutineResult> WaitForResultAsync(CoroutineHandle handle)` | Observes a task's eventual result; acquire it before host exit to retain its outcome after teardown. Returns: The immutable result, or Unknown if the host or retained history is unavailable. |
-| Method | `Timing GetInstance(long schedulerId)` | Looks up a scheduler identity, which is never reused when a node re-enters the tree. Returns: The host or null after teardown. |
+| Method | `Timing? GetInstance(long schedulerId)` | Looks up a scheduler identity, which is never reused when a node re-enters the tree. Returns: The host or null after teardown. |
 | Method | `ValueTask DelayAsync(double seconds, Segment segment, bool realtime, CancellationToken ct)` | — |
 | Method | `ValueTask DelayOnInstanceAsync(double seconds, Segment segment, bool realtime, CancellationToken ct)` | — |
 | Method | `ValueTask WaitFramesAsync(int frames, Segment segment, CancellationToken ct)` | — |
@@ -1159,19 +1159,19 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotAssetCache(IGodotResourceLoaderBackend backend, bool cacheMissing)` | — |
+| Constructor | `GodotAssetCache(IGodotResourceLoaderBackend? backend, bool cacheMissing)` | — |
 | Property | `int CachedResourceCount { get; }` | — |
 | Property | `int CachedVariantCount { get; }` | — |
 | Method | `bool Invalidate(string resourcePath)` | — |
 | Method | `bool InvalidateMetadata<TKey, TValue>(TKey key)` | — |
 | Method | `bool InvalidateVariant<TKey, TValue>(TKey key)` | — |
-| Method | `bool TryGet<TResource>(string resourcePath, out TResource resource)` | — |
-| Method | `bool TryGetAudioStream(string resourcePath, out AudioStream stream)` | — |
-| Method | `bool TryGetFont(string resourcePath, out Font font)` | — |
-| Method | `bool TryGetOrAddVariant<TKey, TValue>(TKey key, Func<TKey, TValue> factory, out TValue value)` | — |
-| Method | `bool TryGetShader(string resourcePath, out Shader shader)` | — |
-| Method | `bool TryGetTexture(string resourcePath, out Texture2D texture)` | — |
-| Method | `ShaderMaterial TryCreateShaderMaterial(string resourcePath)` | — |
+| Method | `bool TryGet<TResource>(string resourcePath, out TResource? resource)` | — |
+| Method | `bool TryGetAudioStream(string resourcePath, out AudioStream? stream)` | — |
+| Method | `bool TryGetFont(string resourcePath, out Font? font)` | — |
+| Method | `bool TryGetOrAddVariant<TKey, TValue>(TKey key, Func<TKey, TValue?> factory, out TValue? value)` | — |
+| Method | `bool TryGetShader(string resourcePath, out Shader? shader)` | — |
+| Method | `bool TryGetTexture(string resourcePath, out Texture2D? texture)` | — |
+| Method | `ShaderMaterial? TryCreateShaderMaterial(string resourcePath)` | — |
 | Method | `TValue GetOrAddMetadata<TKey, TValue>(TKey key, Func<TKey, TValue> factory)` | — |
 | Method | `void Clear()` | — |
 | Method | `void Dispose()` | Inherited documentation. |
@@ -1184,7 +1184,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Property | `GodotResourceLoaderBackend Instance { get; }` | — |
 | Method | `bool Exists(string resourcePath)` | Inherited documentation. |
-| Method | `object Load(string resourcePath, Type resourceType)` | Inherited documentation. |
+| Method | `object? Load(string resourcePath, Type resourceType)` | Inherited documentation. |
 
 ### `GodotResourceRepository<TKey, TResource>` {#type-gframework-godot-data-godotresourcerepository-2}
 
@@ -1192,7 +1192,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotResourceRepository(ILogger<GodotResourceRepository<TKey, TResource>> logger)` | — |
+| Constructor | `GodotResourceRepository(ILogger<GodotResourceRepository<TKey, TResource>>? logger)` | — |
 | Method | `bool Contains(TKey key)` | — |
 | Method | `bool TryGet(TKey key, out TResource value)` | — |
 | Method | `IReadOnlyCollection<TResource> GetAll()` | — |
@@ -1233,10 +1233,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotThreadedResourceLoader(IGodotThreadedResourceLoaderBackend backend, Func<TimeSpan, CancellationToken, Task> delayAsync, TimeSpan? pollInterval)` | — |
-| Method | `Task<Node> LoadSceneAdditiveAsync(string scenePath, Node parent, IProgress<GodotThreadedLoadProgress> progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | — |
-| Method | `Task<TNode> LoadAdditiveAsync<TScene, TNode>(string scenePath, Func<TScene, TNode> instantiate, Action<TNode> attach, IProgress<GodotThreadedLoadProgress> progress, bool useSubThreads, ResourceLoader.CacheMode cacheMo...` | — |
-| Method | `Task<TResource> LoadAsync<TResource>(string resourcePath, IProgress<GodotThreadedLoadProgress> progress, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | — |
+| Constructor | `GodotThreadedResourceLoader(IGodotThreadedResourceLoaderBackend? backend, Func<TimeSpan, CancellationToken, Task>? delayAsync, TimeSpan? pollInterval)` | — |
+| Method | `Task<Node> LoadSceneAdditiveAsync(string scenePath, Node parent, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | — |
+| Method | `Task<TNode> LoadAdditiveAsync<TScene, TNode>(string scenePath, Func<TScene, TNode> instantiate, Action<TNode> attach, IProgress<GodotThreadedLoadProgress>? progress, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | — |
+| Method | `Task<TResource> LoadAsync<TResource>(string resourcePath, IProgress<GodotThreadedLoadProgress>? progress, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode, CancellationToken cancellationToken)` | — |
 | Field | `static readonly TimeSpan DefaultPollInterval` | — |
 
 ### `GodotThreadedResourceLoaderBackend` {#type-gframework-godot-data-godotthreadedresourceloaderbackend}
@@ -1248,7 +1248,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `GodotThreadedResourceLoaderBackend Instance { get; }` | — |
 | Method | `Error RequestLoad(string resourcePath, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode)` | Inherited documentation. |
 | Method | `GodotThreadedLoadStatus GetStatus(string resourcePath, out float progress)` | Inherited documentation. |
-| Method | `object GetResource(string resourcePath)` | Inherited documentation. |
+| Method | `object? GetResource(string resourcePath)` | Inherited documentation. |
 
 ### `IGodotResourceLoaderBackend` {#type-gframework-godot-data-igodotresourceloaderbackend}
 
@@ -1257,7 +1257,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool Exists(string resourcePath)` | — |
-| Method | `object Load(string resourcePath, Type resourceType)` | — |
+| Method | `object? Load(string resourcePath, Type resourceType)` | — |
 
 ### `IGodotThreadedResourceLoaderBackend` {#type-gframework-godot-data-igodotthreadedresourceloaderbackend}
 
@@ -1267,7 +1267,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `Error RequestLoad(string resourcePath, string typeHint, bool useSubThreads, ResourceLoader.CacheMode cacheMode)` | — |
 | Method | `GodotThreadedLoadStatus GetStatus(string resourcePath, out float progress)` | — |
-| Method | `object GetResource(string resourcePath)` | — |
+| Method | `object? GetResource(string resourcePath)` | — |
 
 ### `IResourceRepository<TKey, TResource>` {#type-gframework-godot-data-iresourcerepository-2}
 
@@ -1300,10 +1300,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `GodotEnvironmentSummary CollectCurrent()` | — |
-| Method | `IReadOnlyList<DiagnosticBundleEntry> BuildBundleEntries(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, IReadOnlyList<string> warningLines, IEnumerable<DiagnosticBundleEntry> extraEntries)` | — |
+| Method | `IReadOnlyList<DiagnosticBundleEntry> BuildBundleEntries(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot, IReadOnlyList<string>? warningLines, IEnumerable<DiagnosticBundleEntry>? extraEntries)` | — |
 | Method | `string FormatSummaryDocument(GodotEnvironmentSummary environment, RuntimePerformanceSnapshot snapshot)` | — |
-| Method | `string FormatWarningsDocument(IReadOnlyList<string> warningLines)` | — |
-| Method | `string SanitizeSingleLine(string raw, string fallback)` | — |
+| Method | `string FormatWarningsDocument(IReadOnlyList<string>? warningLines)` | — |
+| Method | `string SanitizeSingleLine(string? raw, string fallback)` | — |
 
 ### `GodotDiagnosticExportResult` {#type-gframework-godot-diagnostics-godotdiagnosticexportresult}
 
@@ -1324,23 +1324,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotDiagnosticsCoordinator(string rootDirectory, string appVersion, bool skipEngineLogCollection, int maxRetainedSessions, int maxExportedRecentSessions, int maxEventEntries, string sessionId, DateTime? startedUtc)` | — |
+| Constructor | `GodotDiagnosticsCoordinator(string rootDirectory, string appVersion, bool skipEngineLogCollection, int maxRetainedSessions, int maxExportedRecentSessions, int maxEventEntries, string? sessionId, DateTime? startedUtc)` | — |
 | Property | `DiagnosticEventRingBuffer Events { get; }` | — |
 | Property | `DiagnosticExportWatermark Watermark { get; }` | — |
-| Property | `DiagnosticSessionMetadata PreviousUncleanSession { get; }` | — |
+| Property | `DiagnosticSessionMetadata? PreviousUncleanSession { get; }` | — |
 | Property | `string PerfLogsDirectory { get; }` | — |
 | Property | `string RootDirectory { get; }` | — |
 | Property | `string SessionDirectory { get; }` | — |
 | Property | `string SessionId { get; }` | — |
 | Method | `bool TryWriteArtifact(string relativeFileName, string content)` | — |
-| Method | `bool WriteCrashReport(Exception exception, string contextSummary)` | — |
-| Method | `DiagnosticEventEntry RecordEvent(string category, string severity, string message)` | — |
-| Method | `GodotDiagnosticExportResult ExportBundle(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry> entries, int exportIndex, DateTime generatedUtc, DiagnosticBundleBudgetOptions budgetOptions, string outputDirectoryOv...` | — |
-| Method | `string FormatPreviousUncleanSummaryLine()` | — |
-| Method | `Task<ValueTuple<long, string>> AppendEngineAndRecentSessionEntriesAsync(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode monitorNode, string logsDirectoryOverride, long previousLogByteOffset, in...` | — |
-| Method | `void AppendEngineAndRecentSessionEntries(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode monitorNode, string logsDirectoryOverride, long previousLogByteOffset, out long currentLogByteLength, ou...` | — |
+| Method | `bool WriteCrashReport(Exception? exception, string? contextSummary)` | — |
+| Method | `DiagnosticEventEntry? RecordEvent(string category, string severity, string message)` | — |
+| Method | `GodotDiagnosticExportResult ExportBundle(string fileNamePrefix, IEnumerable<DiagnosticBundleEntry> entries, int exportIndex, DateTime generatedUtc, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride)` | — |
+| Method | `string? FormatPreviousUncleanSummaryLine()` | — |
+| Method | `Task<ValueTuple<long, string>> AppendEngineAndRecentSessionEntriesAsync(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, long previousLogByteOffset, int maxCurrentLogTailBytes, int maxPreviousLogTailBytes, int maxDeltaLogSliceBytes, int flushTimeoutMs, CancellationToken cancellationToken)` | — |
+| Method | `void AppendEngineAndRecentSessionEntries(ICollection<DiagnosticBundleEntry> entries, GodotPerformanceMonitorNode? monitorNode, string? logsDirectoryOverride, long previousLogByteOffset, out long currentLogByteLength, out string logDeltaSlice, int maxCurrentLogTailBytes, int maxPreviousLogTailBytes, int maxDeltaLogSliceBytes)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
-| Method | `void ExportBundleAsync(string fileNamePrefix, Func<IReadOnlyList<DiagnosticBundleEntry>> captureEntries, Action<GodotDiagnosticExportResult> onCompleted, int exportIndex, DateTime generatedUtc, DiagnosticBundleBudgetO...` | — |
+| Method | `void ExportBundleAsync(string fileNamePrefix, Func<IReadOnlyList<DiagnosticBundleEntry>> captureEntries, Action<GodotDiagnosticExportResult> onCompleted, int exportIndex, DateTime generatedUtc, DiagnosticBundleBudgetOptions? budgetOptions, string? outputDirectoryOverride)` | — |
 | Method | `void MarkCleanShutdown()` | — |
 
 ### `GodotEngineLogCollector` {#type-gframework-godot-diagnostics-godotenginelogcollector}
@@ -1350,8 +1350,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `string ReadSliceSince(string logsDirectory, long previousByteOffset, out long currentByteLength, int maxSliceBytes, bool sanitize)` | — |
-| Method | `ValueTuple<DiagnosticLogFileSnapshot, DiagnosticLogFileSnapshot> CollectCurrent(int maxBytesPerFile, bool sanitize)` | — |
-| Method | `ValueTuple<DiagnosticLogFileSnapshot, DiagnosticLogFileSnapshot> CollectFromDirectory(string logsDirectory, int maxBytesPerFile, bool sanitize)` | — |
+| Method | `ValueTuple<DiagnosticLogFileSnapshot?, DiagnosticLogFileSnapshot?> CollectCurrent(int maxBytesPerFile, bool sanitize)` | — |
+| Method | `ValueTuple<DiagnosticLogFileSnapshot?, DiagnosticLogFileSnapshot?> CollectFromDirectory(string logsDirectory, int maxBytesPerFile, bool sanitize)` | — |
 
 ### `GodotEnvironmentSummary` {#type-gframework-godot-diagnostics-godotenvironmentsummary}
 
@@ -1379,15 +1379,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool SuppressOnFocusLoss { get; set; }` | — |
 | Property | `DateTime ProcessStartUtc { get; }` | — |
 | Property | `double GaugeSampleIntervalSeconds { get; set; }` | — |
-| Property | `Func<PerformanceAlert, RuntimePerformanceSnapshot, string> AlertFormatter { get; set; }` | — |
-| Property | `Func<string> SessionLogHeaderProvider { get; set; }` | — |
+| Property | `Func<PerformanceAlert, RuntimePerformanceSnapshot, string>? AlertFormatter { get; set; }` | — |
+| Property | `Func<string>? SessionLogHeaderProvider { get; set; }` | — |
 | Property | `int MaxBufferedWarningLines { get; set; }` | — |
 | Property | `int MaxRetainedLogFiles { get; set; }` | — |
 | Property | `int StartupWarmupFrames { get; set; }` | — |
 | Property | `IRuntimePerformanceMonitor Monitor { get; set; }` | — |
-| Property | `string LogDirectoryPath { get; set; }` | — |
 | Property | `string SessionId { get; set; }` | — |
-| Property | `string SessionLogFilePath { get; }` | — |
+| Property | `string? LogDirectoryPath { get; set; }` | — |
+| Property | `string? SessionLogFilePath { get; }` | — |
 | Method | `IReadOnlyList<string> GetBufferedWarningLines()` | — |
 | Method | `RuntimePerformanceSnapshot CaptureSnapshotWithEngineGauges()` | — |
 | Method | `Task<bool> FlushLogWriterAsync(int timeoutMs, CancellationToken cancellationToken)` | — |
@@ -1507,24 +1507,24 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool IsInvalidNode(Node node)` | — |
-| Method | `bool IsValidNode(Node node)` | — |
+| Method | `bool IsInvalidNode(Node? node)` | — |
+| Method | `bool IsValidNode(Node? node)` | — |
 | Method | `Node GetRootNodeX(Node node)` | — |
-| Method | `T FindChildX<T>(Node node, string name, bool recursive)` | — |
 | Method | `T GetOrCreateNode<T>(Node node, string path)` | — |
-| Method | `T GetParentX<T>(Node node)` | — |
-| Method | `T OfType<T>(Node node)` | — |
+| Method | `T OfType<T>(Node? node)` | — |
+| Method | `T? FindChildX<T>(Node node, string name, bool recursive)` | — |
+| Method | `T? GetParentX<T>(Node node)` | — |
 | Method | `Task AddChildXAsync(Node parent, Node child)` | — |
 | Method | `Task WaitUntilReadyAsync(Node node)` | — |
 | Method | `void DisableInput(Node node)` | — |
 | Method | `void EnableInput(Node node)` | — |
 | Method | `void ForEachChild<T>(Node node, Action<T> action)` | — |
-| Method | `void FreeX(Node node)` | — |
+| Method | `void FreeX(Node? node)` | — |
 | Method | `void LogNodePath(Node node)` | — |
 | Method | `void Paused(Node node, bool paused)` | — |
 | Method | `void PrintTreeX(Node node, string indent)` | — |
-| Method | `void QueueFreeX(Node node)` | — |
-| Method | `void SafeCallDeferred(Node node, string method)` | — |
+| Method | `void QueueFreeX(Node? node)` | — |
+| Method | `void SafeCallDeferred(Node? node, string method)` | — |
 | Method | `void SetInputAsHandled(Node node)` | — |
 | Method | `void WaitUntilReady(Node node, Action callback)` | — |
 
@@ -1599,7 +1599,7 @@ Explicitly attach a subscription lifetime to a Godot node's current tree members
 | Method | `void RequestQuit()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
-| Event | `event EventHandler<HostApplicationFocusChangedEventArgs> ApplicationFocusChanged` | — |
+| Event | `event EventHandler<HostApplicationFocusChangedEventArgs>? ApplicationFocusChanged` | — |
 
 ### `GodotGameHost.GodotInternal` {#type-gframework-godot-host-godotgamehost-godotinternal}
 
@@ -1676,23 +1676,23 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool IsReady { get; }` | — |
 | Property | `bool IsStarted { get; }` | — |
 | Property | `bool IsStartupCompleted { get; }` | — |
-| Property | `Exception ConfirmationError { get; }` | — |
-| Property | `Exception LastError { get; }` | — |
+| Property | `Exception? ConfirmationError { get; }` | — |
+| Property | `Exception? LastError { get; }` | — |
 | Property | `int ExitCode { get; }` | — |
 | Property | `Task CurrentActionTask { get; }` | — |
 | Property | `Task StartupTask { get; }` | — |
 | Method | `bool TryRequestAction(Func<Task> action)` | — |
 | Method | `Task ObserveAsync(Func<Task> action)` | — |
-| Method | `Task RequestShutdownAsync(Func<Task<bool>> confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int> completeQuit)` | — |
+| Method | `Task RequestShutdownAsync(Func<Task<bool>>? confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int>? completeQuit)` | — |
 | Method | `Task StartAsync(Func<Task> startupAction)` | — |
 | Method | `Task WaitForCurrentActionAsync()` | — |
 | Method | `Task WaitForStartupAsync()` | — |
-| Method | `void RequestForcedShutdown(Func<Task> shutdownCoreAsync, Action<int> completeQuit)` | — |
-| Method | `void RequestShutdownAfterCallback(Func<Task<bool>> confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int> completeQuit)` | — |
+| Method | `void RequestForcedShutdown(Func<Task> shutdownCoreAsync, Action<int>? completeQuit)` | — |
+| Method | `void RequestShutdownAfterCallback(Func<Task<bool>>? confirmShutdownAsync, Func<Task> shutdownCoreAsync, Action<int>? completeQuit)` | — |
 | Method | `void SetExitCode(int exitCode)` | — |
-| Event | `event EventHandler ShutdownStarting` | — |
-| Event | `event EventHandler<HostFailureEventArgs> FailureObserved` | — |
-| Event | `event EventHandler<HostShutdownEventArgs> ShutdownCompleted` | — |
+| Event | `event EventHandler<HostFailureEventArgs>? FailureObserved` | — |
+| Event | `event EventHandler<HostShutdownEventArgs>? ShutdownCompleted` | — |
+| Event | `event EventHandler? ShutdownStarting` | — |
 
 ### `GodotRuntimeExtensions` {#type-gframework-godot-host-godotruntimeextensions}
 
@@ -1703,7 +1703,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `IServiceCollection AddGodotAcceptance(IServiceCollection services, GodotAcceptance acceptance)` | — |
 | Method | `IServiceCollection AddGodotAcceptance(IServiceCollection services, string[] arguments, IEnumerable<AcceptanceFlagSpec> flagSpecs)` | — |
 | Method | `IServiceCollection AddGodotAcceptance(IServiceCollection services, string[] arguments, params string[] additionalFlags)` | — |
-| Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain curtain, bool skip...` | — |
+| Method | `IServiceCollection AddGodotGameRuntime(IServiceCollection services, IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot, ISceneTransitionCurtain? curtain, bool skipAnimation)` | — |
 
 ### `GodotThemeSync` {#type-gframework-godot-host-godotthemesync}
 
@@ -1750,7 +1750,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool IsPrintableUnicode(long unicode)` | — |
-| Method | `bool IsTextInputOrImeActive(Viewport viewport)` | — |
+| Method | `bool IsTextInputOrImeActive(Viewport? viewport)` | — |
 | Method | `bool ShouldIgnoreShortcut(Key key, bool isEcho, bool hasCtrlOrAltOrMeta, bool isTextInputFocused, bool isImeComposing)` | — |
 
 ### `GodotInputActionLabelCache` {#type-gframework-godot-input-godotinputactionlabelcache}
@@ -1759,12 +1759,12 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotInputActionLabelCache(IInputBindingStore store, Func<InputBindingDescriptor, string> formatter)` | — |
+| Constructor | `GodotInputActionLabelCache(IInputBindingStore store, Func<InputBindingDescriptor, string>? formatter)` | — |
 | Property | `int CachedCount { get; }` | — |
 | Method | `string GetPrimaryLabel(string actionName, string unboundFallback)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Invalidate()` | — |
-| Event | `event EventHandler Invalidated` | — |
+| Event | `event EventHandler? Invalidated` | — |
 
 ### `GodotInputBindingStore` {#type-gframework-godot-input-godotinputbindingstore}
 
@@ -1773,9 +1773,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotInputBindingStore()` | — |
-| Constructor | `GodotInputBindingStore(InputRebindOptions options)` | — |
+| Constructor | `GodotInputBindingStore(InputRebindOptions? options)` | — |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
-| Method | `bool TryGetLogicalKey(InputBindingDescriptor binding, out Key key)` | — |
+| Method | `bool TryGetLogicalKey(InputBindingDescriptor? binding, out Key key)` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDescriptor LogicalKey(Key key)` | — |
 | Method | `InputBindingDraft CreateDraft()` | — |
@@ -1790,7 +1790,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void ResetAll()` | Inherited documentation. |
 | Method | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
 | Method | `void UpdateDeviceFromInput(InputEvent inputEvent)` | — |
-| Event | `event EventHandler BindingsChanged` | Inherited documentation. |
+| Event | `event EventHandler? BindingsChanged` | Inherited documentation. |
 
 ### `GodotKeyFormatting` {#type-gframework-godot-input-godotkeyformatting}
 
@@ -1813,13 +1813,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotLocalizationOptions()` | — |
-| Property | `Action<string> OnMissingOrInvalidKey { get; init; }` | — |
-| Property | `Func<string, CultureInfo> ResolveCulture { get; init; }` | — |
-| Property | `IReadOnlyList<string> AvailableLocales { get; init; }` | — |
-| Property | `LocalizationMap LocalizationMap { get; init; }` | — |
-| Property | `string AuthoredKeyPrefix { get; init; }` | — |
+| Property | `Action<string>? OnMissingOrInvalidKey { get; init; }` | — |
+| Property | `Func<string, CultureInfo>? ResolveCulture { get; init; }` | — |
+| Property | `IReadOnlyList<string>? AvailableLocales { get; init; }` | — |
+| Property | `LocalizationMap? LocalizationMap { get; init; }` | — |
 | Property | `string DefaultLocale { get; init; }` | — |
-| Property | `string MissingKeyFallbackKey { get; init; }` | — |
+| Property | `string? AuthoredKeyPrefix { get; init; }` | — |
+| Property | `string? MissingKeyFallbackKey { get; init; }` | — |
 
 ### `GodotLocalizationService` {#type-gframework-godot-localization-godotlocalizationservice}
 
@@ -1827,20 +1827,20 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotLocalizationService(GodotLocalizationOptions options, IGodotTranslationBackend backend, ILogger<GodotLocalizationService> logger)` | — |
+| Constructor | `GodotLocalizationService(GodotLocalizationOptions? options, IGodotTranslationBackend? backend, ILogger<GodotLocalizationService>? logger)` | — |
 | Property | `CultureInfo CurrentCulture { get; }` | Inherited documentation. |
 | Property | `IReadOnlyList<string> AvailableLocales { get; }` | Inherited documentation. |
 | Property | `string CurrentLocale { get; }` | Inherited documentation. |
-| Method | `bool SetLocale(string locale)` | Inherited documentation. |
+| Method | `bool SetLocale(string? locale)` | Inherited documentation. |
 | Method | `bool TryGet(string key, out string text)` | Inherited documentation. |
-| Method | `ILocalizationFormatter GetFormatter(string name)` | Inherited documentation. |
-| Method | `string Get(LocalizedMessage message)` | Inherited documentation. |
-| Method | `string Get(string key, params object[] arguments)` | Inherited documentation. |
-| Method | `string GetPlural(string singularKey, string pluralKey, long count, params object[] arguments)` | Inherited documentation. |
-| Method | `string GetPluralFromKeys(string singularKey, string pluralKey, long count, params object[] arguments)` | — |
-| Method | `string NormalizeLocale(string locale)` | Inherited documentation. |
+| Method | `ILocalizationFormatter? GetFormatter(string name)` | Inherited documentation. |
+| Method | `string Get(LocalizedMessage? message)` | Inherited documentation. |
+| Method | `string Get(string? key, params object?[] arguments)` | Inherited documentation. |
+| Method | `string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)` | Inherited documentation. |
+| Method | `string GetPluralFromKeys(string singularKey, string pluralKey, long count, params object?[] arguments)` | — |
+| Method | `string NormalizeLocale(string? locale)` | Inherited documentation. |
 | Method | `void RegisterFormatter(string name, ILocalizationFormatter formatter)` | Inherited documentation. |
-| Event | `event EventHandler<LocaleChangedEventArgs> LocaleChanged` | Inherited documentation. |
+| Event | `event EventHandler<LocaleChangedEventArgs>? LocaleChanged` | Inherited documentation. |
 
 ### `GodotLocalizedControlBinder` {#type-gframework-godot-localization-godotlocalizedcontrolbinder}
 
@@ -1853,14 +1853,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `bool Unbind(object target)` | — |
 | Method | `int RefreshAll()` | — |
 | Method | `void BindButton(Button button, Func<LocalizedMessage> messageProvider)` | — |
-| Method | `void BindButton(Button button, string key, Func<object[]> argumentsProvider)` | — |
-| Method | `void BindControl(Control control, string key, Func<object[]> argumentsProvider)` | — |
-| Method | `void BindCustom(object target, string key, Action<string> applyText, Func<object[]> argumentsProvider, Func<bool> isAlive)` | — |
+| Method | `void BindButton(Button button, string key, Func<object?[]>? argumentsProvider)` | — |
+| Method | `void BindControl(Control control, string key, Func<object?[]>? argumentsProvider)` | — |
+| Method | `void BindCustom(object target, string key, Action<string> applyText, Func<object?[]>? argumentsProvider, Func<bool>? isAlive)` | — |
 | Method | `void BindLabel(Label label, Func<LocalizedMessage> messageProvider)` | — |
-| Method | `void BindLabel(Label label, string key, Func<object[]> argumentsProvider)` | — |
-| Method | `void BindMessage(object target, Func<LocalizedMessage> messageProvider, Action<string> applyText, Func<bool> isAlive)` | — |
+| Method | `void BindLabel(Label label, string key, Func<object?[]>? argumentsProvider)` | — |
+| Method | `void BindMessage(object target, Func<LocalizedMessage> messageProvider, Action<string> applyText, Func<bool>? isAlive)` | — |
 | Method | `void BindRichTextLabel(RichTextLabel label, Func<LocalizedMessage> messageProvider)` | — |
-| Method | `void BindRichTextLabel(RichTextLabel label, string key, Func<object[]> argumentsProvider)` | — |
+| Method | `void BindRichTextLabel(RichTextLabel label, string key, Func<object?[]>? argumentsProvider)` | — |
 | Method | `void Clear()` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 
@@ -1901,7 +1901,7 @@ Static Godot logging composition entry with auto-discovered configuration and de
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Property | `ILoggerProvider Provider { get; }` | Gets the Godot `ILoggerProvider` that renders standard log calls to Godot's output APIs. |
-| Property | `string ConfigurationPath { get; }` | Gets the discovered configuration file path, if any, without materializing the global configuration source. |
+| Property | `string? ConfigurationPath { get; }` | Gets the discovered configuration file path, if any, without materializing the global configuration source. |
 | Method | `ILogger CreateLogger(string category)` | Creates a standard logger for the specified category without materializing the configuration source. Returns: A standard logger rendering through the Godot provider. |
 | Method | `ILogger CreateLogger<T>()` | Creates a standard logger for the specified type without materializing the configuration source. Returns: A standard logger rendering through the Godot provider. |
 | Method | `void Configure(Action<GodotLoggerOptions> configure)` | Applies imperative option overrides until logging settings are first read, including after logger creation. |
@@ -1973,7 +1973,7 @@ Godot logger formatting and routing options.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotPauseHandler(SceneTree tree)` | — |
-| Constructor | `GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler> logger)` | — |
+| Constructor | `GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logger)` | — |
 | Property | `int Priority { get; }` | — |
 | Method | `void OnPauseStateChanged(PauseGroup group, bool isPaused)` | — |
 
@@ -2006,7 +2006,7 @@ Godot logger formatting and routing options.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `ValueTuple<Viewport.Msaa, Viewport.Msaa> ApplySafeMsaa(Viewport viewport, Viewport.Msaa requested2D, Viewport.Msaa requested3D)` | — |
-| Method | `Viewport.Msaa ResolveSafeMsaa(Viewport.Msaa requested, string renderingMethod, bool isHeadless)` | — |
+| Method | `Viewport.Msaa ResolveSafeMsaa(Viewport.Msaa requested, string? renderingMethod, bool isHeadless)` | — |
 
 ### `GodotShaderPrewarmer` {#type-gframework-godot-rendering-godotshaderprewarmer}
 
@@ -2023,8 +2023,8 @@ Godot logger formatting and routing options.
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void StartPrewarm(IEnumerable<Material> materials, int framesPerMaterial)` | — |
-| Event | `event EventHandler PrewarmCompleted` | — |
-| Event | `event EventHandler<ShaderPrewarmProgressEventArgs> ProgressChanged` | — |
+| Event | `event EventHandler<ShaderPrewarmProgressEventArgs>? ProgressChanged` | — |
+| Event | `event EventHandler? PrewarmCompleted` | — |
 
 ### `GodotShaderPrewarmer.GodotInternal` {#type-gframework-godot-rendering-godotshaderprewarmer-godotinternal}
 
@@ -2092,7 +2092,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `void Sync(Control host, SubViewport viewport, int minPixels, int maxPixels)` | — |
+| Method | `void Sync(Control host, SubViewport? viewport, int minPixels, int maxPixels)` | — |
 
 ### `ShaderPrewarmProgressEventArgs` {#type-gframework-godot-rendering-shaderprewarmprogresseventargs}
 
@@ -2161,8 +2161,8 @@ Creates native scenes from an explicitly injected registry, reclaiming failed in
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotSceneFactory(IGodotSceneRegistry registry, ILogger<GodotSceneFactory> logger)` | Creates native scenes from an explicitly injected registry, reclaiming failed instances. |
-| Constructor | `GodotSceneFactory(ILogger<GodotSceneFactory> logger)` | — |
+| Constructor | `GodotSceneFactory(IGodotSceneRegistry registry, ILogger<GodotSceneFactory>? logger)` | Creates native scenes from an explicitly injected registry, reclaiming failed instances. |
+| Constructor | `GodotSceneFactory(ILogger<GodotSceneFactory>? logger)` | — |
 | Method | `ISceneBehavior Create(string sceneKey)` | Inherited documentation. |
 | Method | `ISceneBehavior Create<TNode>(PackedScene scene, string sceneKey, Action<TNode> bind)` | Creates a typed native scene and binds its dependencies before the scene is mounted. Returns: The scene behavior that takes ownership of the configured root. |
 
@@ -2174,7 +2174,7 @@ Creates native scenes from an explicitly injected registry, reclaiming failed in
 | --- | --- | --- |
 | Constructor | `GodotSceneRegistry()` | — |
 | Method | `bool Unregister(string key)` | — |
-| Method | `GodotSceneRegistry RegisterGodotScene<TNode>(string sceneKey, PackedScene scene, Action<TNode> bind)` | — |
+| Method | `GodotSceneRegistry RegisterGodotScene<TNode>(string sceneKey, PackedScene scene, Action<TNode>? bind)` | — |
 | Method | `IRegistry<string, PackedScene> Registry(string key, PackedScene value)` | Inherited documentation. |
 
 ### `GodotSceneTransitionCurtain` {#type-gframework-godot-scene-godotscenetransitioncurtain}
@@ -2186,11 +2186,11 @@ Creates native scenes from an explicitly injected registry, reclaiming failed in
 | Constructor | `GodotSceneTransitionCurtain()` | — |
 | Property | `bool ReducedMotion { get; }` | — |
 | Property | `Control Curtain { get; }` | — |
-| Property | `Control TipLayer { get; }` | — |
+| Property | `Control? TipLayer { get; }` | — |
 | Property | `double CloseSeconds { get; }` | — |
 | Property | `double HoldSeconds { get; }` | — |
 | Property | `double OpenSeconds { get; }` | — |
-| Property | `string ShaderProgressParameter { get; }` | — |
+| Property | `string? ShaderProgressParameter { get; }` | — |
 | Method | `bool PrepareTransition()` | — |
 | Method | `Task CloseAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task OpenAsync(CancellationToken cancellationToken)` | Inherited documentation. |
@@ -2271,7 +2271,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotSplashOverlay()` | — |
 | Property | `bool IsPlaying { get; }` | — |
-| Method | `Task PlayAsync(IReadOnlyList<GodotSplashSlide> slides, SplashPlaybackOptions options, Action onRevealStarting, CancellationToken cancellationToken)` | — |
+| Method | `Task PlayAsync(IReadOnlyList<GodotSplashSlide> slides, SplashPlaybackOptions? options, Action? onRevealStarting, CancellationToken cancellationToken)` | — |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Input(InputEvent event)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
@@ -2279,7 +2279,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void HideImmediately()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
-| Method | `void ShowPreviewSlide(IReadOnlyList<GodotSplashSlide> slides, int slideIndex, SplashPlaybackOptions options, float normalizedHoldProgress)` | — |
+| Method | `void ShowPreviewSlide(IReadOnlyList<GodotSplashSlide> slides, int slideIndex, SplashPlaybackOptions? options, float normalizedHoldProgress)` | — |
 | Field | `const int DefaultLayer` | — |
 
 ### `GodotSplashOverlay.GodotInternal` {#type-gframework-godot-scene-godotsplashoverlay-godotinternal}
@@ -2349,9 +2349,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotSplashSlide()` | — |
-| Property | `Action OnEntered { get; init; }` | — |
-| Property | `Action OnExiting { get; init; }` | — |
-| Property | `Action<Control, SplashSlideProgress> OnUpdate { get; init; }` | — |
+| Property | `Action<Control, SplashSlideProgress>? OnUpdate { get; init; }` | — |
+| Property | `Action? OnEntered { get; init; }` | — |
+| Property | `Action? OnExiting { get; init; }` | — |
 | Property | `bool AllowSkip { get; init; }` | — |
 | Property | `Func<Control> CreateContent { get; init; }` | — |
 | Property | `SplashSlideTiming Timing { get; init; }` | — |
@@ -2391,7 +2391,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `string Key { get; }` | — |
 | Method | `ValueTask OnEnterAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnExitAsync(CancellationToken cancellationToken)` | — |
-| Method | `ValueTask OnLoadAsync(ISceneEnterParam param, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask OnLoadAsync(ISceneEnterParam? param, CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnPauseAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnResumeAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnUnloadAsync(CancellationToken cancellationToken)` | — |
@@ -2420,7 +2420,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `double ShowSkipHintAfterSeconds { get; init; }` | — |
 | Property | `double SkipCooldownSeconds { get; init; }` | — |
 | Property | `SplashReducedMotionMode ReducedMotionMode { get; init; }` | — |
-| Property | `string SkipHintText { get; init; }` | — |
+| Property | `string? SkipHintText { get; init; }` | — |
 
 ### `SplashReducedMotionMode` {#type-gframework-godot-scene-splashreducedmotionmode}
 
@@ -2437,7 +2437,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SplashSequenceController(IReadOnlyList<SplashSlideDescriptor> slides, SplashPlaybackOptions options)` | — |
+| Constructor | `SplashSequenceController(IReadOnlyList<SplashSlideDescriptor> slides, SplashPlaybackOptions? options)` | — |
 | Property | `bool IsCompleted { get; }` | — |
 | Property | `bool IsStarted { get; }` | — |
 | Property | `bool ShouldShowSkipHint { get; }` | — |
@@ -2448,8 +2448,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `SplashSlideProgress Advance(double deltaSeconds)` | — |
 | Method | `SplashSlideProgress BuildPreviewSnapshot(int slideIndex, float normalizedHoldProgress)` | — |
 | Method | `SplashSlideProgress Start()` | — |
-| Event | `event EventHandler SequenceCompleted` | — |
-| Event | `event EventHandler<SplashSlideEnteredEventArgs> SlideEntered` | — |
+| Event | `event EventHandler<SplashSlideEnteredEventArgs>? SlideEntered` | — |
+| Event | `event EventHandler? SequenceCompleted` | — |
 
 ### `SplashSkipMode` {#type-gframework-godot-scene-splashskipmode}
 
@@ -2530,10 +2530,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotAccessibilitySettings(ISettingsModel model, Action<AccessibilitySettings> onApplied)` | — |
+| Constructor | `GodotAccessibilitySettings(ISettingsModel model, Action<AccessibilitySettings>? onApplied)` | — |
 | Property | `AccessibilitySettings Data { get; }` | — |
 | Property | `Type DataType { get; }` | Inherited documentation. |
-| Method | `GodotAccessibilitySettings ForData(AccessibilitySettings data, Action<AccessibilitySettings> onApplied)` | — |
+| Method | `GodotAccessibilitySettings ForData(AccessibilitySettings data, Action<AccessibilitySettings>? onApplied)` | — |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task ResetAndApplyAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Reset()` | Inherited documentation. |
@@ -2545,7 +2545,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap)` | — |
-| Constructor | `GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap, ILogger<GodotAudioSettings> logger)` | — |
+| Constructor | `GodotAudioSettings(ISettingsModel model, AudioBusMap audioBusMap, ILogger<GodotAudioSettings>? logger)` | — |
 | Property | `ISettingsData Data { get; }` | — |
 | Property | `Type DataType { get; }` | — |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | — |
@@ -2561,13 +2561,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotGraphicsSettings(ISettingsModel model)` | — |
-| Constructor | `GodotGraphicsSettings(ISettingsModel model, GodotGraphicsSettingsOptions options)` | — |
+| Constructor | `GodotGraphicsSettings(ISettingsModel model, GodotGraphicsSettingsOptions? options)` | — |
 | Property | `int GeometryApplyCount { get; }` | — |
 | Property | `ISettingsData Data { get; }` | — |
 | Property | `Type DataType { get; }` | — |
 | Method | `DisplayServer.WindowMode ResolveTargetWindowMode(WindowDisplayMode mode)` | — |
-| Method | `GodotGraphicsSettings ForAdapter(Func<GraphicsSettings> dataProvider, Action resetAction, GodotGraphicsSettingsOptions options)` | — |
-| Method | `GodotGraphicsSettings ForData(GraphicsSettings data, GodotGraphicsSettingsOptions options)` | — |
+| Method | `GodotGraphicsSettings ForAdapter(Func<GraphicsSettings> dataProvider, Action? resetAction, GodotGraphicsSettingsOptions? options)` | — |
+| Method | `GodotGraphicsSettings ForData(GraphicsSettings data, GodotGraphicsSettingsOptions? options)` | — |
 | Method | `int ResolveSafeScreenIndex(int currentScreen, int primaryScreen, int screenCount)` | — |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Apply()` | — |
@@ -2582,13 +2582,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotGraphicsSettingsOptions()` | — |
-| Property | `Action<Vector2I, GraphicsSettings> OnApplied { get; init; }` | — |
+| Property | `Action<Vector2I, GraphicsSettings>? OnApplied { get; init; }` | — |
 | Property | `bool ApplyScaleInEmbeddedWindow { get; init; }` | — |
 | Property | `bool ApplyScaleWhenSkippingGeometry { get; init; }` | — |
 | Property | `bool ClampWindowSizeToUsableRect { get; init; }` | — |
 | Property | `bool SkipWindowGeometry { get; init; }` | — |
-| Property | `Func<Vector2I, GraphicsSettings, float?> ResolveContentScaleFactor { get; init; }` | — |
-| Property | `Window TargetWindow { get; init; }` | — |
+| Property | `Func<Vector2I, GraphicsSettings, float?>? ResolveContentScaleFactor { get; init; }` | — |
+| Property | `Window? TargetWindow { get; init; }` | — |
 
 ### `GodotInputBindingsSettings` {#type-gframework-godot-setting-godotinputbindingssettings}
 
@@ -2610,8 +2610,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService localizationService, Action<string> applyGodotLocale)` | — |
-| Property | `ILocalizationService LocalizationService { get; }` | — |
+| Constructor | `GodotLocalizationSettings(ISettingsModel model, LocalizationMap localizationMap, ILocalizationService? localizationService, Action<string>? applyGodotLocale)` | — |
+| Property | `ILocalizationService? LocalizationService { get; }` | — |
 | Property | `ISettingsData Data { get; }` | Inherited documentation. |
 | Property | `Type DataType { get; }` | Inherited documentation. |
 | Method | `Task ApplyAsync(CancellationToken cancellationToken)` | Inherited documentation. |
@@ -2623,7 +2623,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider locations, AudioBusMap audio, ValueTuple<Loc...` | — |
+| Method | `SettingsModel<UnifiedSettingsDataRepository> CreateModel(IStorage storage, IRuntimeTypeSerializer serializer, string path, IGameDispatcher dispatcher, IDataLocationProvider? locations, AudioBusMap? audio, ValueTuple<LocalizationMap, ILocalizationService>? localization, IInputBindingStore? input, GodotGraphicsSettingsOptions? graphics)` | — |
 
 ### `GodotSettingsRuntime` {#type-gframework-godot-setting-godotsettingsruntime}
 
@@ -2631,7 +2631,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotSettingsRuntime(Func<CancellationToken, Task> initialize, Func<Task> save, IDisposable ownedResource)` | — |
+| Constructor | `GodotSettingsRuntime(Func<CancellationToken, Task> initialize, Func<Task> save, IDisposable? ownedResource)` | — |
 | Property | `bool IsAcceptingChanges { get; }` | — |
 | Method | `Task FlushAsync()` | — |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
@@ -2688,10 +2688,10 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `LocalizationMap(IReadOnlyDictionary<string, string> languageMap, IReadOnlyDictionary<string, string> frameworkLanguageMap)` | — |
 | Property | `IReadOnlyDictionary<string, string> FrameworkLanguageMap { get; }` | — |
 | Property | `IReadOnlyDictionary<string, string> LanguageMap { get; }` | — |
-| Method | `string ResolveFrameworkLanguage(string storedLanguage)` | — |
-| Method | `string ResolveFrameworkLanguage(string storedLanguage, string fallbackLanguage)` | — |
-| Method | `string ResolveGodotLocale(string storedLanguage)` | — |
-| Method | `string ResolveGodotLocale(string storedLanguage, string fallbackLocale)` | — |
+| Method | `string ResolveFrameworkLanguage(string? storedLanguage)` | — |
+| Method | `string ResolveFrameworkLanguage(string? storedLanguage, string? fallbackLanguage)` | — |
+| Method | `string ResolveGodotLocale(string? storedLanguage)` | — |
+| Method | `string ResolveGodotLocale(string? storedLanguage, string? fallbackLocale)` | — |
 
 ## `GFramework.Godot.Storage` {#ns-gframework-godot-storage}
 
@@ -2701,7 +2701,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotFileStorage(ISerializer serializer, IAsyncKeyLockManager lockManager)` | — |
+| Constructor | `GodotFileStorage(ISerializer? serializer, IAsyncKeyLockManager? lockManager)` | — |
 | Method | `bool Exists(string key)` | — |
 | Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
 | Method | `T Read<T>(string key)` | — |
@@ -2754,11 +2754,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GodotAcceptance(string[] arguments, params string[] additionalFlags)` | — |
 | Property | `bool IsIsolated { get; }` | — |
 | Property | `IReadOnlyList<string> Arguments { get; }` | Inherited documentation. |
-| Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec> specs)` | Inherited documentation. |
+| Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | Inherited documentation. |
 | Method | `bool Has(string flag)` | — |
 | Method | `IStorage CreateStorage()` | — |
-| Method | `IStorage CreateStorage(ISerializer serializer)` | — |
-| Method | `string Value(string flag)` | — |
+| Method | `IStorage CreateStorage(ISerializer? serializer)` | — |
+| Method | `string? Value(string flag)` | — |
 | Method | `Task CaptureAsync(Viewport viewport, string path, CancellationToken cancellationToken)` | — |
 | Method | `Task WaitFramesAsync(Node node, int count, CancellationToken cancellationToken)` | — |
 | Method | `Task<int> RunAsync(GodotHostLifecycle lifecycle, Func<CancellationToken, Task> test, TimeSpan timeout)` | — |
@@ -2787,15 +2787,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotDebugConsoleOptions()` | — |
-| Property | `Func<string, IReadOnlyList<GodotDebugConsoleSuggestion>> CompletionProvider { get; set; }` | — |
-| Property | `Func<string, string> ExportLogHandler { get; set; }` | — |
-| Property | `Func<string, Task<SlashCommandResult>> AsyncCommandExecutor { get; set; }` | — |
+| Property | `Func<string, IReadOnlyList<GodotDebugConsoleSuggestion>>? CompletionProvider { get; set; }` | — |
+| Property | `Func<string, string?>? ExportLogHandler { get; set; }` | — |
+| Property | `Func<string, Task<SlashCommandResult>>? AsyncCommandExecutor { get; set; }` | — |
 | Property | `GodotDebugConsoleLabels Labels { get; set; }` | — |
 | Property | `int Layer { get; set; }` | — |
 | Property | `int MaxHistoryEntries { get; set; }` | — |
 | Property | `int MaxLogLines { get; set; }` | — |
-| Property | `SlashCommandRegistry Registry { get; set; }` | — |
-| Property | `string ToggleActionName { get; set; }` | — |
+| Property | `SlashCommandRegistry? Registry { get; set; }` | — |
+| Property | `string? ToggleActionName { get; set; }` | — |
 
 ### `GodotDebugConsoleOverlay` {#type-gframework-godot-testing-godotdebugconsoleoverlay}
 
@@ -2822,7 +2822,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void Toggle()` | — |
-| Event | `event EventHandler OpenStateChanged` | — |
+| Event | `event EventHandler? OpenStateChanged` | — |
 
 ### `GodotDebugConsoleOverlay.GodotInternal` {#type-gframework-godot-testing-godotdebugconsoleoverlay-godotinternal}
 
@@ -2923,11 +2923,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotDebugConsoleSuggestion(string InsertText, string DisplayText, string Description, bool AppendSpaceOnAccept)` | — |
+| Constructor | `GodotDebugConsoleSuggestion(string InsertText, string? DisplayText, string? Description, bool AppendSpaceOnAccept)` | — |
 | Property | `bool AppendSpaceOnAccept { get; init; }` | — |
-| Property | `string Description { get; init; }` | — |
-| Property | `string DisplayText { get; init; }` | — |
 | Property | `string InsertText { get; init; }` | — |
+| Property | `string? Description { get; init; }` | — |
+| Property | `string? DisplayText { get; init; }` | — |
 
 ### `GodotDevCommandResult` {#type-gframework-godot-testing-godotdevcommandresult}
 
@@ -2935,12 +2935,12 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotDevCommandResult(bool Succeeded, string Message, string ArtifactPath)` | — |
+| Constructor | `GodotDevCommandResult(bool Succeeded, string? Message, string? ArtifactPath)` | — |
 | Property | `bool Succeeded { get; init; }` | — |
-| Property | `string ArtifactPath { get; init; }` | — |
-| Property | `string Message { get; init; }` | — |
+| Property | `string? ArtifactPath { get; init; }` | — |
+| Property | `string? Message { get; init; }` | — |
 | Method | `GodotDevCommandResult Fail(string message)` | — |
-| Method | `GodotDevCommandResult Ok(string message, string artifactPath)` | — |
+| Method | `GodotDevCommandResult Ok(string? message, string? artifactPath)` | — |
 
 ### `GodotDevScriptCommand` {#type-gframework-godot-testing-godotdevscriptcommand}
 
@@ -2962,11 +2962,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotDevScriptOptions()` | — |
 | Property | `bool StopOnError { get; set; }` | — |
-| Property | `Func<CancellationToken, Task<string>> DumpStateJsonAsync { get; set; }` | — |
-| Property | `Func<Node> ResolveAuditRoot { get; set; }` | — |
-| Property | `Func<string, IReadOnlyList<string>, CancellationToken, Task<GodotDevCommandResult>> ExecuteCommandAsync { get; set; }` | — |
-| Property | `Func<UiReadabilityOptions> ResolveUiReadabilityOptions { get; set; }` | — |
-| Property | `string ReportOutputPath { get; set; }` | — |
+| Property | `Func<CancellationToken, Task<string>>? DumpStateJsonAsync { get; set; }` | — |
+| Property | `Func<Node>? ResolveAuditRoot { get; set; }` | — |
+| Property | `Func<string, IReadOnlyList<string>, CancellationToken, Task<GodotDevCommandResult>>? ExecuteCommandAsync { get; set; }` | — |
+| Property | `Func<UiReadabilityOptions>? ResolveUiReadabilityOptions { get; set; }` | — |
+| Property | `string? ReportOutputPath { get; set; }` | — |
 | Property | `TimeSpan StepTimeout { get; set; }` | — |
 
 ### `GodotDevScriptParser` {#type-gframework-godot-testing-godotdevscriptparser}
@@ -2975,8 +2975,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryParseWaitDuration(string token, out int frames, out int milliseconds)` | — |
-| Method | `IReadOnlyList<GodotDevScriptCommand> Parse(string script)` | — |
+| Method | `bool TryParseWaitDuration(string? token, out int frames, out int milliseconds)` | — |
+| Method | `IReadOnlyList<GodotDevScriptCommand> Parse(string? script)` | — |
 
 ### `GodotDevScriptReport` {#type-gframework-godot-testing-godotdevscriptreport}
 
@@ -3000,7 +3000,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `Task<GodotDevScriptReport> RunAsync(Node host, Viewport viewport, string script, GodotDevScriptOptions options, CancellationToken cancellationToken)` | — |
+| Method | `Task<GodotDevScriptReport> RunAsync(Node host, Viewport viewport, string script, GodotDevScriptOptions? options, CancellationToken cancellationToken)` | — |
 
 ### `GodotDevScriptStepResult` {#type-gframework-godot-testing-godotdevscriptstepresult}
 
@@ -3008,13 +3008,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotDevScriptStepResult(int Index, string Command, bool Succeeded, double DurationMs, string Message, string ArtifactPath)` | — |
+| Constructor | `GodotDevScriptStepResult(int Index, string Command, bool Succeeded, double DurationMs, string? Message, string? ArtifactPath)` | — |
 | Property | `bool Succeeded { get; init; }` | — |
 | Property | `double DurationMs { get; init; }` | — |
 | Property | `int Index { get; init; }` | — |
-| Property | `string ArtifactPath { get; init; }` | — |
 | Property | `string Command { get; init; }` | — |
-| Property | `string Message { get; init; }` | — |
+| Property | `string? ArtifactPath { get; init; }` | — |
+| Property | `string? Message { get; init; }` | — |
 
 ### `GodotUiReadabilityProbe` {#type-gframework-godot-testing-godotuireadabilityprobe}
 
@@ -3023,7 +3023,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `string WriteManifest(string outputDirectory, Vector2I resolution, IReadOnlyList<UiAuditScreenEntry> screens)` | — |
-| Method | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string imagePath, UiReadabilityOptions options, string title, Image capturedImage, IReadOnlyDictionary<string, string> metadata)` | — |
+| Method | `UiAuditScreenEntry InspectScreen(Node auditRoot, Viewport viewport, string screenId, string? imagePath, UiReadabilityOptions? options, string? title, Image? capturedImage, IReadOnlyDictionary<string, string>? metadata)` | — |
 
 ### `IAcceptanceContext` {#type-gframework-godot-testing-iacceptancecontext}
 
@@ -3033,9 +3033,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Property | `bool IsIsolated { get; }` | — |
 | Property | `IReadOnlyList<string> Arguments { get; }` | — |
-| Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec> specs)` | — |
+| Method | `AcceptanceValidationResult ValidateArguments(IEnumerable<AcceptanceFlagSpec>? specs)` | — |
 | Method | `bool Has(string flag)` | — |
-| Method | `string Value(string flag)` | — |
+| Method | `string? Value(string flag)` | — |
 
 ### `UiAuditManifest` {#type-gframework-godot-testing-uiauditmanifest}
 
@@ -3060,7 +3060,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UiAuditScreenEntry(string ScreenId, string FileName, string Title, int Width, int Height, long FileSizeBytes, bool IsNonBlank, double LumaStdDev, double NonBlackRatio, int DistinctSampledColors, double HudCoveragePerc...` | — |
+| Constructor | `UiAuditScreenEntry(string ScreenId, string FileName, string Title, int Width, int Height, long FileSizeBytes, bool IsNonBlank, double LumaStdDev, double NonBlackRatio, int DistinctSampledColors, double HudCoveragePercent, int VisibleControls, int VisibleLabels, int VisibleButtons, int OverlapCount, int ViewportClipCount, int LabelTruncationCount, int UnlocalizedKeyCount, int SmallButtonCount, UiContrastSummary Contrast, IReadOnlyList<UiReadabilityIssue> Issues, IReadOnlyDictionary<string, string>? Metadata)` | — |
 | Property | `bool IsNonBlank { get; init; }` | — |
 | Property | `double HudCoveragePercent { get; init; }` | — |
 | Property | `double LumaStdDev { get; init; }` | — |
@@ -3076,7 +3076,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int VisibleControls { get; init; }` | — |
 | Property | `int VisibleLabels { get; init; }` | — |
 | Property | `int Width { get; init; }` | — |
-| Property | `IReadOnlyDictionary<string, string> Metadata { get; init; }` | — |
+| Property | `IReadOnlyDictionary<string, string>? Metadata { get; init; }` | — |
 | Property | `IReadOnlyList<UiReadabilityIssue> Issues { get; init; }` | — |
 | Property | `long FileSizeBytes { get; init; }` | — |
 | Property | `string FileName { get; init; }` | — |
@@ -3105,13 +3105,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `bool IsFontSizeTooSmall(int effectiveFontSizePx, int? minFontSizePx)` | — |
 | Method | `bool IsHudCoverageExceeded(double coveragePercent, double? maxCoveragePercent)` | — |
-| Method | `bool IsLineLengthExceeded(string text, int? maxLineLengthChars)` | — |
+| Method | `bool IsLineLengthExceeded(string? text, int? maxLineLengthChars)` | — |
 | Method | `bool IsOutsideViewport(Rect2 controlRect, Rect2 viewportRect, float tolerancePx)` | — |
 | Method | `double ComputeContrastRatio(double luminanceA, double luminanceB)` | — |
 | Method | `double ComputeHudCoveragePercent(IReadOnlyList<Rect2> hudRects, Rect2 viewportRect)` | — |
 | Method | `double ComputeRelativeLuminance(Color color)` | — |
 | Method | `float ComputeOverlapRatio(Rect2 first, Rect2 second)` | — |
-| Method | `string FindForbiddenTextToken(string text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | — |
+| Method | `string? FindForbiddenTextToken(string? text, IReadOnlyList<Regex> rawKeyRegexes, IReadOnlyList<string> forbiddenSubstrings)` | — |
 | Method | `ValueTuple<bool, double, double, int> AnalyzePixelBlankness(ReadOnlySpan<Color> sampledPixels, double minLumaStdDev, double minNonBlackRatio)` | — |
 
 ### `UiReadabilityIssue` {#type-gframework-godot-testing-uireadabilityissue}
@@ -3146,8 +3146,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float OverlapThreshold { get; set; }` | — |
 | Property | `float TruncationTolerancePx { get; set; }` | — |
 | Property | `float ViewportClipTolerancePx { get; set; }` | — |
-| Property | `Func<Control, bool> OverlapCandidateFilter { get; set; }` | — |
-| Property | `Func<Control, Control, bool> OverlapExemption { get; set; }` | — |
+| Property | `Func<Control, bool>? OverlapCandidateFilter { get; set; }` | — |
+| Property | `Func<Control, Control, bool>? OverlapExemption { get; set; }` | — |
 | Property | `int? MaxTextLineLengthChars { get; set; }` | — |
 | Property | `int? MinFontSizePx { get; set; }` | — |
 | Property | `IReadOnlyCollection<string> HudRegionNames { get; set; }` | — |
@@ -3167,7 +3167,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `DefaultRichTextEffectRegistry()` | — |
 | Method | `IReadOnlyList<RichTextEffect> CreateEffects(RichTextProfile profile, bool animatedEffectsEnabled)` | — |
-| Method | `RichTextEffect CreateEffect(string key, bool animatedEffectsEnabled)` | — |
+| Method | `RichTextEffect? CreateEffect(string key, bool animatedEffectsEnabled)` | — |
 
 ### `GfRichTextLabel` {#type-gframework-godot-text-gfrichtextlabel}
 
@@ -3178,7 +3178,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GfRichTextLabel()` | — |
 | Property | `bool AnimatedEffectsEnabled { get; set; }` | — |
 | Property | `bool EnableFrameworkEffects { get; set; }` | — |
-| Property | `RichTextProfile Profile { get; set; }` | — |
+| Property | `RichTextProfile? Profile { get; set; }` | — |
 | Method | `void _Ready()` | — |
 | Method | `void RefreshFrameworkEffects()` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
@@ -3243,8 +3243,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void Play(string text, bool? instantOverride)` | — |
 | Method | `void Skip()` | — |
 | Method | `void Update(double deltaSeconds)` | — |
-| Event | `event EventHandler Completed` | — |
-| Event | `event EventHandler<TypewriterCharactersRevealedEventArgs> CharactersRevealed` | — |
+| Event | `event EventHandler<TypewriterCharactersRevealedEventArgs>? CharactersRevealed` | — |
+| Event | `event EventHandler? Completed` | — |
 
 ### `IRichTextEffectRegistry` {#type-gframework-godot-text-irichtexteffectregistry}
 
@@ -3253,7 +3253,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `IReadOnlyList<RichTextEffect> CreateEffects(RichTextProfile profile, bool animatedEffectsEnabled)` | — |
-| Method | `RichTextEffect CreateEffect(string key, bool animatedEffectsEnabled)` | — |
+| Method | `RichTextEffect? CreateEffect(string key, bool animatedEffectsEnabled)` | — |
 
 ### `RichTextEffectEntry` {#type-gframework-godot-text-richtexteffectentry}
 
@@ -3318,8 +3318,8 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Method | `string Blue(string text)` | — |
 | Method | `string Color(string text, string tag)` | — |
-| Method | `string Effect(string text, string tag, IReadOnlyDictionary<string, object> env)` | — |
-| Method | `string EscapeBbcode(string text)` | — |
+| Method | `string Effect(string text, string tag, IReadOnlyDictionary<string, object?>? env)` | — |
+| Method | `string EscapeBbcode(string? text)` | — |
 | Method | `string Gold(string text)` | — |
 | Method | `string Green(string text)` | — |
 | Method | `string Red(string text)` | — |
@@ -3404,7 +3404,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int VisibleCharacters { get; }` | — |
 | Method | `bool Skip()` | — |
 | Method | `int Advance(double deltaSeconds)` | — |
-| Method | `void Start(string plainText, bool instant)` | — |
+| Method | `void Start(string? plainText, bool instant)` | — |
 
 ## `GFramework.Godot.Text.Effects` {#ns-gframework-godot-text-effects}
 
@@ -3929,13 +3929,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float CurrentTextScale { get; }` | — |
 | Property | `string CurrentLocale { get; }` | — |
 | Method | `int ComputeScaledFontSize(int baseSize, float scale, int minSize, int maxSize)` | — |
-| Method | `IReadOnlyList<string> ResolveFallbackOrder(string locale, IReadOnlyList<string> defaultOrder, IReadOnlyDictionary<string, IReadOnlyList<string>> localeOverrides)` | — |
-| Method | `string ResolveLocaleFamily(string locale)` | — |
+| Method | `IReadOnlyList<string> ResolveFallbackOrder(string? locale, IReadOnlyList<string> defaultOrder, IReadOnlyDictionary<string, IReadOnlyList<string>>? localeOverrides)` | — |
+| Method | `string ResolveLocaleFamily(string? locale)` | — |
 | Method | `void ApplyTextScale(float textScale)` | — |
 | Method | `void Bind(ILocalizationService localization)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void RegisterFontScaleTarget(Control control, int baseFontSize)` | — |
-| Method | `void RegisterVariation(FontVariation variation, IReadOnlyList<string> defaultOrder, IReadOnlyDictionary<string, IReadOnlyList<string>> localeOverrides, Func<string, Font> fontLoader)` | — |
+| Method | `void RegisterVariation(FontVariation variation, IReadOnlyList<string> defaultOrder, IReadOnlyDictionary<string, IReadOnlyList<string>>? localeOverrides, Func<string, Font?>? fontLoader)` | — |
 | Method | `void SyncLocale(string locale)` | — |
 | Method | `void Unbind()` | — |
 
@@ -3945,14 +3945,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotTextScaleCoordinator(TPreset initialPreset, TRole defaultBodyRole, Func<TRole, TPreset, int> sizeResolver, Func<TPreset, TPreset> presetNormalizer, Func<TRole, Font> roleFontResolver, Func<Font> defaultFontResolv...` | — |
+| Constructor | `GodotTextScaleCoordinator(TPreset initialPreset, TRole defaultBodyRole, Func<TRole, TPreset, int> sizeResolver, Func<TPreset, TPreset>? presetNormalizer, Func<TRole, Font?>? roleFontResolver, Func<Font?>? defaultFontResolver, IReadOnlyList<StringName>? regularFontThemeTypes, IReadOnlyList<ValueTuple<StringName, TRole>>? scaledThemeTypes)` | — |
 | Property | `TPreset CurrentPreset { get; }` | — |
 | Method | `int ResolveSize(TRole role)` | — |
 | Method | `int ResolveSize(TRole role, TPreset preset)` | — |
 | Method | `void Apply(Control control, TRole role)` | — |
 | Method | `void RefreshSceneTree()` | — |
 | Method | `void SetPreset(TPreset preset, bool applyToSceneTree)` | — |
-| Event | `event EventHandler TextSizeChanged` | — |
+| Event | `event EventHandler? TextSizeChanged` | — |
 
 ## `GFramework.Godot.UI` {#ns-gframework-godot-ui}
 
@@ -3962,13 +3962,13 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ConfirmDialogArgs(string Title, string Message, string ConfirmText, string CancelText, bool IsDestructive, string SecondaryText)` | — |
+| Constructor | `ConfirmDialogArgs(string Title, string Message, string ConfirmText, string CancelText, bool IsDestructive, string? SecondaryText)` | — |
 | Property | `bool IsDestructive { get; init; }` | — |
 | Property | `string CancelText { get; init; }` | — |
 | Property | `string ConfirmText { get; init; }` | — |
 | Property | `string Message { get; init; }` | — |
-| Property | `string SecondaryText { get; init; }` | — |
 | Property | `string Title { get; init; }` | — |
+| Property | `string? SecondaryText { get; init; }` | — |
 
 ### `ConfirmDialogChoice` {#type-gframework-godot-ui-confirmdialogchoice}
 
@@ -3997,7 +3997,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void ShowAnchoredTo(Control anchor)` | — |
 | Method | `void ShowAtAnchorRect(Rect2 anchorRect)` | — |
-| Event | `event EventHandler Dismissed` | — |
+| Event | `event EventHandler? Dismissed` | — |
 
 ### `GodotAnchoredPopover.GodotInternal` {#type-gframework-godot-ui-godotanchoredpopover-godotinternal}
 
@@ -4054,7 +4054,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `GodotButtonFeedback Attach(BaseButton button, float hoverScale, float pressedScale, Func<bool> reducedMotion, Action<bool, bool, bool> render)` | — |
+| Method | `GodotButtonFeedback Attach(BaseButton button, float hoverScale, float pressedScale, Func<bool>? reducedMotion, Action<bool, bool, bool>? render)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Reset()` | — |
 
@@ -4064,9 +4064,9 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotConfirmDialog(ConfirmDialogArgs args, UiDialogContext<bool> context, GodotConfirmDialogOptions options)` | — |
-| Constructor | `GodotConfirmDialog(ConfirmDialogArgs args, UiDialogContext<ConfirmDialogChoice> context, GodotConfirmDialogOptions options)` | — |
-| Method | `Control GetInitialFocusControl()` | Inherited documentation. |
+| Constructor | `GodotConfirmDialog(ConfirmDialogArgs args, UiDialogContext<bool> context, GodotConfirmDialogOptions? options)` | — |
+| Constructor | `GodotConfirmDialog(ConfirmDialogArgs args, UiDialogContext<ConfirmDialogChoice> context, GodotConfirmDialogOptions? options)` | — |
+| Method | `Control? GetInitialFocusControl()` | Inherited documentation. |
 | Method | `Task<bool> HandleActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void _Notification(int what)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
@@ -4137,16 +4137,16 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotConfirmDialogOptions()` | — |
-| Property | `Action<PanelContainer, Label, Label, Button, Button> CustomizeControls { get; set; }` | — |
+| Property | `Action<PanelContainer, Label, Label, Button, Button>? CustomizeControls { get; set; }` | — |
 | Property | `float MaxWidth { get; set; }` | — |
 | Property | `float MinWidth { get; set; }` | — |
-| Property | `string CancelButtonThemeTypeVariation { get; set; }` | — |
-| Property | `string ConfirmButtonThemeTypeVariation { get; set; }` | — |
-| Property | `string DestructiveButtonThemeTypeVariation { get; set; }` | — |
 | Property | `string MessageThemeTypeVariation { get; set; }` | — |
-| Property | `string SecondaryButtonThemeTypeVariation { get; set; }` | — |
 | Property | `string TitleThemeTypeVariation { get; set; }` | — |
-| Property | `StyleBox PanelStyle { get; set; }` | — |
+| Property | `string? CancelButtonThemeTypeVariation { get; set; }` | — |
+| Property | `string? ConfirmButtonThemeTypeVariation { get; set; }` | — |
+| Property | `string? DestructiveButtonThemeTypeVariation { get; set; }` | — |
+| Property | `string? SecondaryButtonThemeTypeVariation { get; set; }` | — |
+| Property | `StyleBox? PanelStyle { get; set; }` | — |
 
 ### `GodotControllerFamily` {#type-gframework-godot-ui-godotcontrollerfamily}
 
@@ -4167,7 +4167,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotControllerFamilyChangedEventArgs(GodotControllerFamily previousFamily, GodotControllerFamily currentFamily, int? deviceIndex, string deviceName)` | — |
+| Constructor | `GodotControllerFamilyChangedEventArgs(GodotControllerFamily previousFamily, GodotControllerFamily currentFamily, int? deviceIndex, string? deviceName)` | — |
 | Property | `GodotControllerFamily CurrentFamily { get; }` | — |
 | Property | `GodotControllerFamily PreviousFamily { get; }` | — |
 | Property | `int? DeviceIndex { get; }` | — |
@@ -4179,7 +4179,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `GodotControllerFamily DetectFromJoyName(string joyName, string joyGuid)` | — |
+| Method | `GodotControllerFamily DetectFromJoyName(string? joyName, string? joyGuid)` | — |
 
 ### `GodotFpsOverlay` {#type-gframework-godot-ui-godotfpsoverlay}
 
@@ -4192,15 +4192,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `Color FontColor { get; set; }` | — |
 | Property | `Control.LayoutPreset CornerPreset { get; set; }` | — |
 | Property | `double UpdateIntervalSeconds { get; set; }` | — |
-| Property | `Func<double, RuntimePerformanceSnapshot, bool, string> CustomFormatter { get; set; }` | — |
+| Property | `Func<double, RuntimePerformanceSnapshot?, bool, string>? CustomFormatter { get; set; }` | — |
 | Property | `int FontSize { get; set; }` | — |
-| Property | `StyleBox PanelStyle { get; set; }` | — |
+| Property | `StyleBox? PanelStyle { get; set; }` | — |
 | Property | `Vector2 Margin { get; set; }` | — |
-| Method | `string FormatDiagnosticFps(double framesPerSecond, RuntimePerformanceSnapshot snapshot, bool showDetails)` | — |
+| Method | `string FormatDiagnosticFps(double framesPerSecond, RuntimePerformanceSnapshot? snapshot, bool showDetails)` | — |
 | Method | `string FormatFps(double framesPerSecond)` | — |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void _Ready()` | Inherited documentation. |
-| Method | `void AttachPerformanceMonitor(IRuntimePerformanceMonitor monitor, bool showDetailedMetrics)` | — |
+| Method | `void AttachPerformanceMonitor(IRuntimePerformanceMonitor? monitor, bool showDetailedMetrics)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 
@@ -4402,7 +4402,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `StyleBoxFlat CreateFocusRing(GodotThemeTokens tokens)` | — |
 | Method | `StyleBoxFlat CreateInputField(GodotThemeTokens tokens)` | — |
 | Method | `StyleBoxFlat CreatePanel(GodotThemeTokens tokens)` | — |
-| Method | `Theme BuildTheme(GodotThemeTokens tokens, Font defaultFont)` | — |
+| Method | `Theme BuildTheme(GodotThemeTokens tokens, Font? defaultFont)` | — |
 
 ### `GodotSurfaceMotion` {#type-gframework-godot-ui-godotsurfacemotion}
 
@@ -4464,7 +4464,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `GodotToastStack(int maxVisible, double defaultDurationSeconds)` | — |
 | Property | `ToastQueueController Controller { get; }` | — |
 | Method | `bool Dismiss(long id)` | — |
-| Method | `ToastMessage Show(string text, ToastSeverity severity, double? durationSeconds, string deduplicationKey)` | — |
+| Method | `ToastMessage? Show(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey)` | — |
 | Method | `void _EnterTree()` | Inherited documentation. |
 | Method | `void _ExitTree()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
@@ -4545,19 +4545,19 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | --- | --- | --- |
 | Constructor | `GodotUiInputBridge()` | — |
 | Property | `Action<Func<Task>> RunAction { get; set; }` | Gets or sets the host's action boundary, which must observe the supplied task. |
-| Property | `Action<string, double> RecordBufferedInput { get; set; }` | Gets or sets the decoupled callback invoked to record a buffered input action. |
+| Property | `Action<string, double>? RecordBufferedInput { get; set; }` | Gets or sets the decoupled callback invoked to record a buffered input action. |
 | Property | `bool EnableFocusRecovery { get; set; }` | Gets or sets whether navigation input automatically recovers focus when the viewport has no focused control. |
 | Property | `float StickInnerDeadzone { get; set; }` | Gets or sets the radial/axial stick inner deadzone threshold. |
 | Property | `float StickOuterThreshold { get; set; }` | Gets or sets the stick outer saturation threshold. |
 | Property | `float StickResponseExponent { get; set; }` | Gets or sets the stick response curve exponent. |
-| Property | `Func<Control> FocusRecoveryFallback { get; set; }` | Gets or sets an optional fallback control resolver used when the previously focused control is unavailable. |
-| Property | `Func<string, bool> ShouldAllowCoyoteAction { get; set; }` | Gets or sets the decoupled coyote/window gate evaluated before dispatching actions. |
-| Property | `Func<Task> UnhandledCancelAsync { get; set; }` | Gets or sets the observed fallback when no UI owns Cancel, for example opening a gameplay pause menu. |
+| Property | `Func<Control?>? FocusRecoveryFallback { get; set; }` | Gets or sets an optional fallback control resolver used when the previously focused control is unavailable. |
+| Property | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | Gets or sets the decoupled coyote/window gate evaluated before dispatching actions. |
+| Property | `Func<Task>? UnhandledCancelAsync { get; set; }` | Gets or sets the observed fallback when no UI owns Cancel, for example opening a gameplay pause menu. |
 | Property | `GodotControllerFamily CurrentControllerFamily { get; }` | Gets the currently detected controller family. |
 | Property | `GodotInputGlyphResolver GlyphResolver { get; }` | Gets the dynamic glyph key resolver bound to this bridge. |
 | Property | `GodotUiInputBridgeController Controller { get; }` | Gets the underlying pure controller owning device state, glyph resolution, and action hooks. |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
-| Property | `IReadOnlyCollection<string> BufferedActions { get; set; }` | Gets or sets optional action names forwarded to `GodotUiInputBridge.RecordBufferedInput` on non-echo press. |
+| Property | `IReadOnlyCollection<string>? BufferedActions { get; set; }` | Gets or sets optional action names forwarded to `GodotUiInputBridge.RecordBufferedInput` on non-echo press. |
 | Property | `IUiService Service { get; set; }` | Gets or sets the service belonging to this scene tree. |
 | Property | `string CancelAction { get; set; }` | Gets or sets the native action name used for Back. |
 | Method | `bool TryRecoverFocus()` | Attempts to restore GUI focus when the viewport currently has no active focus owner. Returns: `true` if focus was recovered to a valid control; otherwise `false`. |
@@ -4569,7 +4569,7 @@ Connects native Godot input to UI navigation, focus recovery, controller-family 
 | Method | `void _UnhandledInput(InputEvent inputEvent)` | Dispatches one non-repeated Cancel after native GUI controls have had their turn. |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
-| Event | `event EventHandler<GodotControllerFamilyChangedEventArgs> ControllerFamilyChanged` | Occurs when the active controller family transitions between input devices. |
+| Event | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | Occurs when the active controller family transitions between input devices. |
 
 ### `GodotUiInputBridge.GodotInternal` {#type-gframework-godot-ui-godotuiinputbridge-godotinternal}
 
@@ -4640,24 +4640,24 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotUiInputBridgeController(GodotInputGlyphResolver glyphResolver)` | — |
-| Property | `Action<string, double> RecordBufferedInput { get; set; }` | — |
-| Property | `Action<string, GodotControllerFamily> OnActionDispatched { get; set; }` | — |
+| Constructor | `GodotUiInputBridgeController(GodotInputGlyphResolver? glyphResolver)` | — |
+| Property | `Action<string, double>? RecordBufferedInput { get; set; }` | — |
+| Property | `Action<string, GodotControllerFamily>? OnActionDispatched { get; set; }` | — |
 | Property | `float StickInnerDeadzone { get; set; }` | — |
 | Property | `float StickOuterThreshold { get; set; }` | — |
 | Property | `float StickResponseExponent { get; set; }` | — |
-| Property | `Func<string, bool> ShouldAllowCoyoteAction { get; set; }` | — |
+| Property | `Func<string, bool>? ShouldAllowCoyoteAction { get; set; }` | — |
 | Property | `GodotControllerFamily CurrentControllerFamily { get; }` | — |
 | Property | `GodotInputGlyphResolver GlyphResolver { get; }` | — |
 | Property | `InputDeviceContext CurrentDevice { get; }` | Inherited documentation. |
 | Method | `bool NotifyActionPressed(string actionName, double timestampSeconds)` | — |
-| Method | `bool NotifyGamepadInput(int deviceIndex, string joyName, string joyGuid)` | — |
+| Method | `bool NotifyGamepadInput(int deviceIndex, string? joyName, string? joyGuid)` | — |
 | Method | `bool NotifyKeyboardMouseInput()` | — |
-| Method | `bool TryRecoverFocus(bool hasActiveFocus, Func<bool> tryFocusPreferred, Func<bool> tryFocusFallback)` | — |
+| Method | `bool TryRecoverFocus(bool hasActiveFocus, Func<bool> tryFocusPreferred, Func<bool>? tryFocusFallback)` | — |
 | Method | `float ShapeAxis(float rawValue)` | — |
 | Method | `string ResolveGlyphKey(string actionName)` | — |
 | Method | `Vector2 ShapeStick(Vector2 rawInput)` | — |
-| Event | `event EventHandler<GodotControllerFamilyChangedEventArgs> ControllerFamilyChanged` | — |
+| Event | `event EventHandler<GodotControllerFamilyChangedEventArgs>? ControllerFamilyChanged` | — |
 
 ### `GodotUiLayoutMeasure` {#type-gframework-godot-ui-godotuilayoutmeasure}
 
@@ -4684,14 +4684,14 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `double ResolveEffectiveDuration(double durationSeconds, bool reducedMotion)` | — |
 | Method | `float ClampAlpha(float alpha)` | — |
 | Method | `float NormalizeScale(float scale)` | — |
-| Method | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, bool reducedMotion, double stepSeconds, double durationSeconds, float initialScale, float initialAlpha, Action<Control> onItemRevealed)` | — |
-| Method | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, GodotUiMotionOptions options, Action<Control> onItemRevealed)` | — |
-| Method | `Tween AnimateCollapsible(Node owner, Control clipHost, Control content, bool expand, ref Tween activeTween, bool reducedMotion, float slideOffsetY, Control settleBounceTarget, Action onCompleted)` | — |
-| Method | `Tween AnimateEntrance(Control control, bool reducedMotion, float offsetY, double durationSeconds, float initialAlpha)` | — |
-| Method | `Tween AnimateEntrance(Control control, GodotUiMotionOptions options)` | — |
-| Method | `Tween AnimatePopup(Control panel, bool reducedMotion, double durationSeconds, float initialScale, float initialAlpha)` | — |
-| Method | `Tween AnimatePopup(Control panel, GodotUiMotionOptions options)` | — |
-| Method | `Tween PulseHighlight(Control control, Color flashColor, Color baseColor, bool reducedMotion, double durationSeconds)` | — |
+| Method | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, bool reducedMotion, double stepSeconds, double durationSeconds, float initialScale, float initialAlpha, Action<Control>? onItemRevealed)` | — |
+| Method | `IReadOnlyList<Tween> StaggerReveal(IEnumerable<Control> items, GodotUiMotionOptions options, Action<Control>? onItemRevealed)` | — |
+| Method | `Tween? AnimateCollapsible(Node owner, Control clipHost, Control content, bool expand, ref Tween? activeTween, bool reducedMotion, float slideOffsetY, Control? settleBounceTarget, Action? onCompleted)` | — |
+| Method | `Tween? AnimateEntrance(Control control, bool reducedMotion, float offsetY, double durationSeconds, float initialAlpha)` | — |
+| Method | `Tween? AnimateEntrance(Control control, GodotUiMotionOptions options)` | — |
+| Method | `Tween? AnimatePopup(Control panel, bool reducedMotion, double durationSeconds, float initialScale, float initialAlpha)` | — |
+| Method | `Tween? AnimatePopup(Control panel, GodotUiMotionOptions options)` | — |
+| Method | `Tween? PulseHighlight(Control control, Color flashColor, Color baseColor, bool reducedMotion, double durationSeconds)` | — |
 | Method | `void CancelAndRestore(Control control)` | — |
 
 ### `GodotUiMotionOptions` {#type-gframework-godot-ui-godotuimotionoptions}
@@ -4722,17 +4722,17 @@ Registers ordinary Control factories and PackedScene resources without generated
 | Method | `void RegisterGodot(UiRegistry registry, UiRoute route, IServiceProvider services, Func<IServiceProvider, UiViewContext, Control> create)` | Registers a DI-backed parameterless native view factory. |
 | Method | `void RegisterGodot<TArgs>(UiRegistry registry, UiRoute<TArgs> route, Func<TArgs, UiViewContext, Control> create)` | Registers a native view factory with strongly typed route arguments and instance actions. |
 | Method | `void RegisterGodot<TArgs>(UiRegistry registry, UiRoute<TArgs> route, IServiceProvider services, Func<IServiceProvider, TArgs, UiViewContext, Control> create)` | Registers a DI-backed native view factory with strongly typed route arguments. |
-| Method | `void RegisterGodotConfirmDialog(UiRegistry registry, UiDialogRoute<ConfirmDialogArgs, bool> route, GodotConfirmDialogOptions options)` | — |
+| Method | `void RegisterGodotConfirmDialog(UiRegistry registry, UiDialogRoute<ConfirmDialogArgs, bool> route, GodotConfirmDialogOptions? options)` | — |
 | Method | `void RegisterGodotDialog<TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, Func<TArgs, UiDialogContext<TResult>, Control> create)` | Registers a typed native dialog. |
 | Method | `void RegisterGodotDialog<TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, IServiceProvider services, Func<IServiceProvider, TArgs, UiDialogContext<TResult>, Control> create)` | Registers a DI-backed typed native dialog factory. |
 | Method | `void RegisterGodotDialog<TResult>(UiRegistry registry, UiDialogRoute<TResult> route, Func<UiDialogContext<TResult>, Control> create)` | Registers a parameterless typed native dialog. |
-| Method | `void RegisterGodotDialogScene<TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, Action<Control, TArgs, UiDialogContext<TResult>> bind)` | Registers a dialog scene with a `Control` root and optional binding. |
+| Method | `void RegisterGodotDialogScene<TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, Action<Control, TArgs, UiDialogContext<TResult>>? bind)` | Registers a dialog scene with a `Control` root and optional binding. |
 | Method | `void RegisterGodotDialogScene<TControl, TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, Action<TControl, TArgs, UiDialogContext<TResult>> bind)` | Registers a dialog scene with a typed `Control` root and required binding. |
-| Method | `void RegisterGodotDialogScene<TControl, TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, IServiceProvider services, Action<TControl, IServiceProvider, TArgs, UiDialogContext...` | Registers a DI-backed dialog scene with a typed `Control` root. |
+| Method | `void RegisterGodotDialogScene<TControl, TArgs, TResult>(UiRegistry registry, UiDialogRoute<TArgs, TResult> route, PackedScene scene, IServiceProvider services, Action<TControl, IServiceProvider, TArgs, UiDialogContext<TResult>> bind)` | Registers a DI-backed dialog scene with a typed `Control` root. |
 | Method | `void RegisterGodotDialogScene<TControl, TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<TControl, UiDialogContext<TResult>> bind)` | Registers a parameterless dialog scene with a typed `Control` root and required binding. |
-| Method | `void RegisterGodotDialogScene<TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<Control, UiDialogContext<TResult>> bind)` | Registers a parameterless dialog scene with a `Control` root and optional binding. |
-| Method | `void RegisterGodotScene(UiRegistry registry, UiRoute route, PackedScene scene, Action<Control, UiViewContext> bind)` | Registers a parameterless scene with a `Control` root and optional binding. |
-| Method | `void RegisterGodotScene<TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<Control, TArgs, UiViewContext> bind)` | Registers a scene with a `Control` root and optional binding. |
+| Method | `void RegisterGodotDialogScene<TResult>(UiRegistry registry, UiDialogRoute<TResult> route, PackedScene scene, Action<Control, UiDialogContext<TResult>>? bind)` | Registers a parameterless dialog scene with a `Control` root and optional binding. |
+| Method | `void RegisterGodotScene(UiRegistry registry, UiRoute route, PackedScene scene, Action<Control, UiViewContext>? bind)` | Registers a parameterless scene with a `Control` root and optional binding. |
+| Method | `void RegisterGodotScene<TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<Control, TArgs, UiViewContext>? bind)` | Registers a scene with a `Control` root and optional binding. |
 | Method | `void RegisterGodotScene<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, Action<TControl, TArgs, UiViewContext> bind)` | Registers a scene with a typed `Control` root and required binding. |
 | Method | `void RegisterGodotScene<TControl, TArgs>(UiRegistry registry, UiRoute<TArgs> route, PackedScene scene, IServiceProvider services, Action<TControl, IServiceProvider, TArgs, UiViewContext> bind)` | Registers a DI-backed scene with a typed `Control` root and binding callback. |
 | Method | `void RegisterGodotScene<TControl>(UiRegistry registry, UiRoute route, PackedScene scene, Action<TControl, UiViewContext> bind)` | Registers a parameterless scene with a typed `Control` root and required binding. |
@@ -4750,12 +4750,12 @@ Default native UI host. Visual layers, modal shields and focus are mounted benea
 | --- | --- | --- |
 | Constructor | `GodotUiRoot()` | — |
 | Property | `GodotUiRootOptions Options { get; set; }` | — |
-| Property | `IUiService UiService { get; set; }` | — |
-| Method | `object CaptureFocus()` | Inherited documentation. |
+| Property | `IUiService? UiService { get; set; }` | — |
+| Method | `object? CaptureFocus()` | Inherited documentation. |
 | Method | `void Attach(IUiView view, int layer, long order)` | Inherited documentation. |
 | Method | `void Detach(IUiView view)` | Inherited documentation. |
 | Method | `void Focus(IUiView view)` | Inherited documentation. |
-| Method | `void RestoreFocus(object bookmark)` | Inherited documentation. |
+| Method | `void RestoreFocus(object? bookmark)` | Inherited documentation. |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 
@@ -4808,7 +4808,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotUiRootOptions()` | — |
-| Property | `Action<IUiView> OnModalShieldClicked { get; set; }` | — |
+| Property | `Action<IUiView>? OnModalShieldClicked { get; set; }` | — |
 | Property | `bool ClickShieldToDismissModal { get; set; }` | — |
 | Property | `Color ModalShieldColor { get; set; }` | — |
 
@@ -4851,7 +4851,7 @@ Optional interaction notifications, independent of opening, visibility, and game
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `Control GetInitialFocusControl()` | — |
+| Method | `Control? GetInitialFocusControl()` | — |
 
 ### `IGodotUiLifecycle` {#type-gframework-godot-ui-igodotuilifecycle}
 
@@ -4885,13 +4885,13 @@ Optional business lifecycle implemented by an ordinary Control scene.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ToastMessage(long Id, string Text, ToastSeverity Severity, double DurationSeconds, double RemainingSeconds, string DeduplicationKey, int RepeatCount)` | — |
+| Constructor | `ToastMessage(long Id, string Text, ToastSeverity Severity, double DurationSeconds, double RemainingSeconds, string? DeduplicationKey, int RepeatCount)` | — |
 | Property | `double DurationSeconds { get; init; }` | — |
 | Property | `double RemainingSeconds { get; init; }` | — |
 | Property | `int RepeatCount { get; init; }` | — |
 | Property | `long Id { get; init; }` | — |
-| Property | `string DeduplicationKey { get; init; }` | — |
 | Property | `string Text { get; init; }` | — |
+| Property | `string? DeduplicationKey { get; init; }` | — |
 | Property | `ToastSeverity Severity { get; init; }` | — |
 
 ### `ToastQueueController` {#type-gframework-godot-ui-toastqueuecontroller}
@@ -4904,9 +4904,9 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Property | `IReadOnlyList<ToastMessage> ActiveMessages { get; }` | — |
 | Method | `bool Dismiss(long id)` | — |
 | Method | `bool Update(double deltaSeconds)` | — |
-| Method | `ToastMessage Enqueue(string text, ToastSeverity severity, double? durationSeconds, string deduplicationKey)` | — |
+| Method | `ToastMessage? Enqueue(string text, ToastSeverity severity, double? durationSeconds, string? deduplicationKey)` | — |
 | Method | `void Clear()` | — |
-| Event | `event EventHandler Changed` | — |
+| Event | `event EventHandler? Changed` | — |
 
 ### `ToastSeverity` {#type-gframework-godot-ui-toastseverity}
 

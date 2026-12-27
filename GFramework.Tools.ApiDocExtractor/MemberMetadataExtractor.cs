@@ -23,6 +23,8 @@ internal static class MemberMetadataExtractor
     /// <param name="simpleTypeName">Unqualified type name without generic arity, used for constructor signatures.</param>
     /// <param name="typeKind">Normalized C# type kind (for example <see langword="class" />, <c>sealed class</c>, or <see langword="enum" />).</param>
     /// <param name="typeParams">Ordered generic type parameter names for the declaring type chain.</param>
+    /// <param name="typeParamIsValueTypes">Ordered value-type constraint flags matching <paramref name="typeParams" />.</param>
+    /// <param name="typeNullableContext">Resolved <c>NullableContextAttribute</c> byte for the declaring type chain.</param>
     /// <param name="provider">Signature type provider instance.</param>
     /// <returns>Deterministically sorted list of visible member metadata entries.</returns>
     public static IReadOnlyList<MemberApiMetadata> ExtractMembers(
@@ -32,6 +34,8 @@ internal static class MemberMetadataExtractor
         string simpleTypeName,
         string typeKind,
         IReadOnlyList<string> typeParams,
+        IReadOnlyList<bool> typeParamIsValueTypes,
+        byte typeNullableContext,
         SignatureTypeProvider provider)
     {
         // Delegate types only declare CLR runtime plumbing (.ctor, Invoke, BeginInvoke, EndInvoke).
@@ -49,8 +53,10 @@ internal static class MemberMetadataExtractor
             simpleTypeName,
             typeKind,
             typeParams,
+            typeParamIsValueTypes,
+            typeNullableContext,
             includeProtected,
-            new GenericContext(typeParams, []),
+            new GenericContext(typeParams, [], typeParamIsValueTypes, []),
             provider);
         var members = new List<MemberApiMetadata>();
 
@@ -59,7 +65,7 @@ internal static class MemberMetadataExtractor
         ExtractEvents(context, members);
         ExtractFields(context, members);
 
-        members.Sort(CompareMembers);
+        members.Sort(MemberVisibilityFilter.CompareMembers);
         return members;
     }
 
@@ -71,22 +77,31 @@ internal static class MemberMetadataExtractor
         foreach (var methodHandle in ctx.TypeDef.GetMethods())
         {
             var methodDef = ctx.Reader.GetMethodDefinition(methodHandle);
-            if (!IsMethodCandidate(ctx.Reader, methodDef, ctx.IncludeProtected, out var methodName))
+            if (!MemberVisibilityFilter.IsMethodCandidate(ctx.Reader, methodDef, ctx.IncludeProtected, out var methodName))
             {
                 continue;
             }
 
-            var methodTypeParams = MetadataAttributeHelper.GetGenericParameterNames(
+            var (methodTypeParams, methodParamIsValueTypes) = MetadataAttributeHelper.GetGenericParameters(
                 ctx.Reader,
                 methodDef.GetGenericParameters());
-            var genericContext = new GenericContext(ctx.TypeParams, methodTypeParams);
+            var genericContext = new GenericContext(
+                ctx.TypeParams,
+                methodTypeParams,
+                ctx.TypeParamIsValueTypes,
+                methodParamIsValueTypes);
+            var methodNullableContext = NullableMetadataReader.ReadMethodNullableContext(
+                ctx.Reader,
+                methodDef,
+                ctx.TypeNullableContext);
             var signature = methodDef.DecodeSignature(ctx.Provider, genericContext);
             var parameterMap = MemberSignatureFormatter.BuildParameterMap(ctx.Reader, methodDef);
 
             var formattedParams = MemberSignatureFormatter.FormatParameterList(
                 ctx.Reader,
                 signature.ParameterTypes,
-                parameterMap);
+                parameterMap,
+                methodNullableContext);
             var docId = MemberSignatureFormatter.BuildMethodDocId(
                 ctx.TypeDocBody,
                 methodName,
@@ -100,7 +115,8 @@ internal static class MemberMetadataExtractor
                 methodTypeParams,
                 signature,
                 parameterMap,
-                formattedParams);
+                formattedParams,
+                methodNullableContext);
 
             members.Add(new MemberApiMetadata(docId, kind, displaySignature));
         }
@@ -114,14 +130,23 @@ internal static class MemberMetadataExtractor
         foreach (var propHandle in ctx.TypeDef.GetProperties())
         {
             var propDef = ctx.Reader.GetPropertyDefinition(propHandle);
-            if (MetadataAttributeHelper.HasCompilerGeneratedAttribute(ctx.Reader, propDef.GetCustomAttributes()))
+            var propAttrs = propDef.GetCustomAttributes();
+            if (MetadataAttributeHelper.HasCompilerGeneratedAttribute(ctx.Reader, propAttrs))
             {
                 continue;
             }
 
             var accessors = propDef.GetAccessors();
-            var hasVisibleGetter = IsAccessorVisible(ctx.Reader, accessors.Getter, ctx.IncludeProtected, out var getterDef);
-            var hasVisibleSetter = IsAccessorVisible(ctx.Reader, accessors.Setter, ctx.IncludeProtected, out var setterDef);
+            var hasVisibleGetter = MemberVisibilityFilter.IsAccessorVisible(
+                ctx.Reader,
+                accessors.Getter,
+                ctx.IncludeProtected,
+                out var getterDef);
+            var hasVisibleSetter = MemberVisibilityFilter.IsAccessorVisible(
+                ctx.Reader,
+                accessors.Setter,
+                ctx.IncludeProtected,
+                out var setterDef);
             if (!hasVisibleGetter && !hasVisibleSetter)
             {
                 continue;
@@ -135,10 +160,15 @@ internal static class MemberMetadataExtractor
                 hasVisibleGetter,
                 hasVisibleSetter,
                 isInitOnly);
+            var propNullableState = NullableMetadataReader.CreateState(
+                ctx.Reader,
+                propAttrs,
+                ctx.TypeNullableContext);
             MethodDefinition? nullableGetter = hasVisibleGetter ? getterDef : null;
             var propTypeDisplay = MemberSignatureFormatter.FormatPropertyReturnType(
                 ctx.Reader,
                 propSignature.ReturnType,
+                propNullableState,
                 nullableGetter);
 
             members.Add(BuildPropertyMember(
@@ -159,14 +189,15 @@ internal static class MemberMetadataExtractor
         foreach (var eventHandle in ctx.TypeDef.GetEvents())
         {
             var eventDef = ctx.Reader.GetEventDefinition(eventHandle);
-            if (MetadataAttributeHelper.HasCompilerGeneratedAttribute(ctx.Reader, eventDef.GetCustomAttributes()))
+            var eventAttrs = eventDef.GetCustomAttributes();
+            if (MetadataAttributeHelper.HasCompilerGeneratedAttribute(ctx.Reader, eventAttrs))
             {
                 continue;
             }
 
             var accessors = eventDef.GetAccessors();
-            var isVisible = IsAccessorVisible(ctx.Reader, accessors.Adder, ctx.IncludeProtected, out _)
-                || IsAccessorVisible(ctx.Reader, accessors.Remover, ctx.IncludeProtected, out _);
+            var isVisible = MemberVisibilityFilter.IsAccessorVisible(ctx.Reader, accessors.Adder, ctx.IncludeProtected, out _)
+                || MemberVisibilityFilter.IsAccessorVisible(ctx.Reader, accessors.Remover, ctx.IncludeProtected, out _);
             if (!isVisible)
             {
                 continue;
@@ -174,10 +205,15 @@ internal static class MemberMetadataExtractor
 
             var eventName = ctx.Reader.GetString(eventDef.Name);
             var eventType = ctx.Provider.DecodeEntityHandle(ctx.Reader, eventDef.Type, ctx.TypeGenericContext);
+            var eventNullableState = NullableMetadataReader.CreateState(
+                ctx.Reader,
+                eventAttrs,
+                ctx.TypeNullableContext);
+            var eventTypeDisplay = NullableMetadataReader.FormatNullableDisplay(eventType, eventNullableState);
             members.Add(new MemberApiMetadata(
                 $"E:{ctx.TypeDocBody}.{eventName}",
                 "event",
-                $"event {eventType.DisplayName} {eventName}"));
+                $"event {eventTypeDisplay} {eventName}"));
         }
     }
 
@@ -190,10 +226,11 @@ internal static class MemberMetadataExtractor
         foreach (var fieldHandle in ctx.TypeDef.GetFields())
         {
             var fieldDef = ctx.Reader.GetFieldDefinition(fieldHandle);
-            if (!IsFieldVisible(fieldDef.Attributes, ctx.IncludeProtected)
+            var fieldAttrs = fieldDef.GetCustomAttributes();
+            if (!MemberVisibilityFilter.IsFieldVisible(fieldDef.Attributes, ctx.IncludeProtected)
                 || fieldDef.Attributes.HasFlag(FieldAttributes.SpecialName)
                 || fieldDef.Attributes.HasFlag(FieldAttributes.RTSpecialName)
-                || MetadataAttributeHelper.HasCompilerGeneratedAttribute(ctx.Reader, fieldDef.GetCustomAttributes()))
+                || MetadataAttributeHelper.HasCompilerGeneratedAttribute(ctx.Reader, fieldAttrs))
             {
                 continue;
             }
@@ -207,8 +244,13 @@ internal static class MemberMetadataExtractor
             }
 
             var fieldType = fieldDef.DecodeSignature(ctx.Provider, ctx.TypeGenericContext);
+            var fieldNullableState = NullableMetadataReader.CreateState(
+                ctx.Reader,
+                fieldAttrs,
+                ctx.TypeNullableContext);
+            var fieldTypeDisplay = NullableMetadataReader.FormatNullableDisplay(fieldType, fieldNullableState);
             var prefix = MemberSignatureFormatter.FormatFieldModifiers(fieldDef.Attributes);
-            members.Add(new MemberApiMetadata(docId, "field", $"{prefix}{fieldType.DisplayName} {fieldName}"));
+            members.Add(new MemberApiMetadata(docId, "field", $"{prefix}{fieldTypeDisplay} {fieldName}"));
         }
     }
 
@@ -231,118 +273,20 @@ internal static class MemberMetadataExtractor
                 $"{propTypeDisplay} {propName} {accessorBlock}");
         }
 
+        var accessorNullableContext = NullableMetadataReader.ReadMethodNullableContext(
+            ctx.Reader,
+            parameterSourceAccessor,
+            ctx.TypeNullableContext);
         var parameterMap = MemberSignatureFormatter.BuildParameterMap(ctx.Reader, parameterSourceAccessor);
-        var formattedParams = MemberSignatureFormatter.FormatParameterList(ctx.Reader, indexerParamTypes, parameterMap);
+        var formattedParams = MemberSignatureFormatter.FormatParameterList(
+            ctx.Reader,
+            indexerParamTypes,
+            parameterMap,
+            accessorNullableContext);
         var paramsSuffix = MemberSignatureFormatter.FormatDocIdParameterSuffix(indexerParamTypes);
         return new MemberApiMetadata(
             $"P:{ctx.TypeDocBody}.{propName}{paramsSuffix}",
             "property",
             $"{propTypeDisplay} this[{formattedParams}] {accessorBlock}");
-    }
-
-    /// <summary>
-    ///     Checks whether a method definition passes visibility and special-name filters.
-    /// </summary>
-    private static bool IsMethodCandidate(
-        MetadataReader reader,
-        MethodDefinition methodDef,
-        bool includeProtected,
-        out string methodName)
-    {
-        methodName = string.Empty;
-        if (!IsMethodVisible(methodDef.Attributes, includeProtected)
-            || MetadataAttributeHelper.HasCompilerGeneratedAttribute(reader, methodDef.GetCustomAttributes()))
-        {
-            return false;
-        }
-
-        methodName = reader.GetString(methodDef.Name);
-        if (string.Equals(methodName, ".cctor", StringComparison.Ordinal)
-            || string.Equals(methodName, "Finalize", StringComparison.Ordinal)
-            || methodName.Contains('<', StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        var isSpecialName = methodDef.Attributes.HasFlag(MethodAttributes.SpecialName);
-        return !isSpecialName
-            || string.Equals(methodName, ".ctor", StringComparison.Ordinal)
-            || methodName.StartsWith("op_", StringComparison.Ordinal);
-    }
-
-    /// <summary>
-    ///     Evaluates whether a method's accessibility is exposed on the declaring type.
-    /// </summary>
-    private static bool IsMethodVisible(MethodAttributes attributes, bool includeProtected)
-    {
-        var access = attributes & MethodAttributes.MemberAccessMask;
-        return access == MethodAttributes.Public
-            || (includeProtected && access is MethodAttributes.Family or MethodAttributes.FamORAssem);
-    }
-
-    /// <summary>
-    ///     Evaluates whether a property or event accessor handle exists and is visible.
-    /// </summary>
-    private static bool IsAccessorVisible(
-        MetadataReader reader,
-        MethodDefinitionHandle accessorHandle,
-        bool includeProtected,
-        out MethodDefinition accessorDef)
-    {
-        if (accessorHandle.IsNil)
-        {
-            accessorDef = default;
-            return false;
-        }
-
-        accessorDef = reader.GetMethodDefinition(accessorHandle);
-        return IsMethodVisible(accessorDef.Attributes, includeProtected);
-    }
-
-    /// <summary>
-    ///     Evaluates whether a field's accessibility is exposed on the declaring type.
-    /// </summary>
-    private static bool IsFieldVisible(FieldAttributes attributes, bool includeProtected)
-    {
-        var access = attributes & FieldAttributes.FieldAccessMask;
-        return access == FieldAttributes.Public
-            || (includeProtected && access is FieldAttributes.Family or FieldAttributes.FamORAssem);
-    }
-
-    /// <summary>
-    ///     Deterministically orders members by kind, signature, and XML documentation ID.
-    /// </summary>
-    private static int CompareMembers(MemberApiMetadata left, MemberApiMetadata right)
-    {
-        var kindComparison = GetKindOrder(left.Kind).CompareTo(GetKindOrder(right.Kind));
-        if (kindComparison != 0)
-        {
-            return kindComparison;
-        }
-
-        var sigIgnoreCase = StringComparer.OrdinalIgnoreCase.Compare(left.Signature, right.Signature);
-        if (sigIgnoreCase != 0)
-        {
-            return sigIgnoreCase;
-        }
-
-        var sigOrdinal = StringComparer.Ordinal.Compare(left.Signature, right.Signature);
-        return sigOrdinal != 0 ? sigOrdinal : StringComparer.Ordinal.Compare(left.DocId, right.DocId);
-    }
-
-    /// <summary>
-    ///     Maps member kinds to canonical API documentation display order.
-    /// </summary>
-    private static int GetKindOrder(string kind)
-    {
-        return kind switch
-        {
-            "constructor" => 0,
-            "property" => 1,
-            "method" => 2,
-            "event" => 3,
-            "field" => 4,
-            _ => 5,
-        };
     }
 }

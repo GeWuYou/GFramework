@@ -57,19 +57,19 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool IsSubscribedApp(uint appId)` | — |
 | Method | `bool OpenInviteOverlay(ulong lobbyId)` | — |
 | Method | `bool OpenStoreOverlay(uint appId)` | — |
-| Method | `bool SetRichPresenceKey(string key, string value)` | — |
+| Method | `bool SetRichPresenceKey(string key, string? value)` | — |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | — |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | — |
 | Method | `bool TryGetStat(string statName, out float value)` | — |
 | Method | `bool TryGetStat(string statName, out int value)` | — |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | — |
-| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | — |
-| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | — |
+| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | — |
+| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | — |
 | Method | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | — |
-| Method | `string GetCurrentGameLanguage()` | — |
+| Method | `string? GetCurrentGameLanguage()` | — |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | — |
-| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | — |
-| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | — |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | — |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | — |
 | Method | `void EnsureRelayNetworkAccess()` | — |
@@ -79,16 +79,16 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | — |
 | Method | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | — |
 | Method | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | — |
-| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | — |
-| Method | `void SetRichPresenceStatus(string statusKey, string detail)` | — |
+| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | — |
+| Method | `void SetRichPresenceStatus(string statusKey, string? detail)` | — |
 | Method | `void Shutdown()` | — |
 | Method | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | — |
 | Method | `void UnlockAchievement(string achievementId)` | — |
 | Method | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | — |
-| Event | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | — |
-| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | — |
-| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | — |
-| Event | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | — |
+| Event | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | — |
+| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | — |
+| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | — |
+| Event | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | — |
 
 ### `NullSteamPlatform` {#type-gframework-networking-steam-lobby-nullsteamplatform}
 
@@ -96,7 +96,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `NullSteamPlatform(SteamPlatformOptions options)` | — |
+| Constructor | `NullSteamPlatform(SteamPlatformOptions? options)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
@@ -113,19 +113,19 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool IsSubscribedApp(uint appId)` | Inherited documentation. |
 | Method | `bool OpenInviteOverlay(ulong lobbyId)` | Inherited documentation. |
 | Method | `bool OpenStoreOverlay(uint appId)` | Inherited documentation. |
-| Method | `bool SetRichPresenceKey(string key, string value)` | Inherited documentation. |
+| Method | `bool SetRichPresenceKey(string key, string? value)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out float value)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out int value)` | Inherited documentation. |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | Inherited documentation. |
-| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | Inherited documentation. |
-| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | Inherited documentation. |
+| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | Inherited documentation. |
+| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | Inherited documentation. |
 | Method | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | Inherited documentation. |
-| Method | `string GetCurrentGameLanguage()` | Inherited documentation. |
+| Method | `string? GetCurrentGameLanguage()` | Inherited documentation. |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
@@ -136,16 +136,16 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | Inherited documentation. |
 | Method | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | Inherited documentation. |
 | Method | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | Inherited documentation. |
-| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | Inherited documentation. |
-| Method | `void SetRichPresenceStatus(string statusKey, string detail)` | Inherited documentation. |
+| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | Inherited documentation. |
+| Method | `void SetRichPresenceStatus(string statusKey, string? detail)` | Inherited documentation. |
 | Method | `void Shutdown()` | Inherited documentation. |
 | Method | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | Inherited documentation. |
 | Method | `void UnlockAchievement(string achievementId)` | Inherited documentation. |
 | Method | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | Inherited documentation. |
-| Event | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | Inherited documentation. |
+| Event | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | Inherited documentation. |
 
 ### `SteamEndpointAddress` {#type-gframework-networking-steam-lobby-steamendpointaddress}
 
@@ -153,10 +153,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryParseConnectLobbyArgs(IReadOnlyList<string> args, out ulong lobbyId)` | — |
-| Method | `bool TryParseConnectString(string connectString, out ulong lobbyId)` | — |
-| Method | `bool TryParseHostAddress(string address, out ulong hostSteamId)` | — |
-| Method | `bool TryParseLobbyId(string rawCode, out ulong lobbyId)` | — |
+| Method | `bool TryParseConnectLobbyArgs(IReadOnlyList<string>? args, out ulong lobbyId)` | — |
+| Method | `bool TryParseConnectString(string? connectString, out ulong lobbyId)` | — |
+| Method | `bool TryParseHostAddress(string? address, out ulong hostSteamId)` | — |
+| Method | `bool TryParseLobbyId(string? rawCode, out ulong lobbyId)` | — |
 | Method | `string FormatHostAddress(ulong hostSteamId)` | — |
 | Field | `const string ConnectLobbyToken` | — |
 | Field | `const string LobbyCodePrefix` | — |
@@ -183,11 +183,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `SteamLaunchArguments()` | — |
 | Property | `bool UseLoopbackMock { get; init; }` | — |
-| Property | `string MockDirectoryPath { get; init; }` | — |
-| Property | `string MockPersonaName { get; init; }` | — |
+| Property | `string? MockDirectoryPath { get; init; }` | — |
+| Property | `string? MockPersonaName { get; init; }` | — |
 | Property | `ulong? ConnectLobbyId { get; init; }` | — |
 | Property | `ulong? MockSteamId { get; init; }` | — |
-| Method | `SteamLaunchArguments Parse(IReadOnlyList<string> arguments)` | — |
+| Method | `SteamLaunchArguments Parse(IReadOnlyList<string>? arguments)` | — |
 
 ### `SteamLobbyChatMessageEventArgs` {#type-gframework-networking-steam-lobby-steamlobbychatmessageeventargs}
 
@@ -228,10 +228,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamLobbyListResult(bool Success, IReadOnlyList<SteamLobbySnapshot> Lobbies, LocalizedMessage Error)` | — |
+| Constructor | `SteamLobbyListResult(bool Success, IReadOnlyList<SteamLobbySnapshot> Lobbies, LocalizedMessage? Error)` | — |
 | Property | `bool Success { get; init; }` | — |
 | Property | `IReadOnlyList<SteamLobbySnapshot> Lobbies { get; init; }` | — |
-| Property | `LocalizedMessage Error { get; init; }` | — |
+| Property | `LocalizedMessage? Error { get; init; }` | — |
 
 ### `SteamLobbyMemberStateChange` {#type-gframework-networking-steam-lobby-steamlobbymemberstatechange}
 
@@ -264,10 +264,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamLobbyOperationResult(bool Success, SteamLobbySnapshot Lobby, LocalizedMessage Error)` | — |
+| Constructor | `SteamLobbyOperationResult(bool Success, SteamLobbySnapshot? Lobby, LocalizedMessage? Error)` | — |
 | Property | `bool Success { get; init; }` | — |
-| Property | `LocalizedMessage Error { get; init; }` | — |
-| Property | `SteamLobbySnapshot Lobby { get; init; }` | — |
+| Property | `LocalizedMessage? Error { get; init; }` | — |
+| Property | `SteamLobbySnapshot? Lobby { get; init; }` | — |
 
 ### `SteamLobbyQueryOptions` {#type-gframework-networking-steam-lobby-steamlobbyqueryoptions}
 
@@ -280,8 +280,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `bool ExcludeSelfHosted { get; init; }` | — |
 | Property | `int MaxResults { get; init; }` | — |
 | Property | `int MinimumAvailableSlots { get; init; }` | — |
-| Property | `IReadOnlyCollection<string> MetadataKeys { get; init; }` | — |
-| Property | `IReadOnlyDictionary<string, string> StringFilters { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? MetadataKeys { get; init; }` | — |
+| Property | `IReadOnlyDictionary<string, string>? StringFilters { get; init; }` | — |
 | Property | `SteamLobbyDistanceFilter DistanceFilter { get; init; }` | — |
 
 ### `SteamLobbySnapshot` {#type-gframework-networking-steam-lobby-steamlobbysnapshot}
@@ -322,7 +322,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `Task<SteamLobbyOperationResult> CreateAndPublishPublicLobbyAsync(ISteamPlatform platform, int maxMembers, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | — |
+| Method | `Task<SteamLobbyOperationResult> CreateAndPublishPublicLobbyAsync(ISteamPlatform platform, int maxMembers, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | — |
 
 ### `SteamPlatformOptions` {#type-gframework-networking-steam-lobby-steamplatformoptions}
 
@@ -331,12 +331,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SteamPlatformOptions()` | — |
-| Property | `Action<string> Log { get; init; }` | — |
+| Property | `Action<string>? Log { get; init; }` | — |
 | Property | `bool RequireSteamRestart { get; init; }` | — |
 | Property | `int MaxLobbyMembers { get; init; }` | — |
-| Property | `IReadOnlyCollection<string> AdditionalNativeSearchRoots { get; init; }` | — |
-| Property | `IReadOnlyCollection<string> LobbyMetadataKeys { get; init; }` | — |
-| Property | `SteamPeerTransportOptions TransportOptions { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? AdditionalNativeSearchRoots { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? LobbyMetadataKeys { get; init; }` | — |
+| Property | `SteamPeerTransportOptions? TransportOptions { get; init; }` | — |
 | Property | `string LobbyCreateFailedKey { get; init; }` | — |
 | Property | `string LobbyFullKey { get; init; }` | — |
 | Property | `string LobbyInvalidKey { get; init; }` | — |
@@ -350,7 +350,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string VersionMismatchNoticeKey { get; init; }` | — |
 | Property | `TimeSpan LobbyOperationTimeout { get; init; }` | — |
 | Property | `uint RestartAppId { get; init; }` | — |
-| Method | `LocalizedMessage ResolveInitFailureNotice(SteamInitFailureKind failureKind, string errorDetail)` | — |
+| Method | `LocalizedMessage ResolveInitFailureNotice(SteamInitFailureKind failureKind, string? errorDetail)` | — |
 
 ### `SteamRichPresenceHelper` {#type-gframework-networking-steam-lobby-steamrichpresencehelper}
 
@@ -360,10 +360,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `SteamRichPresenceHelper(ISteamPlatform platform)` | — |
 | Property | `IReadOnlyCollection<string> ManagedTokenKeys { get; }` | — |
-| Property | `string CurrentDisplayToken { get; }` | — |
+| Property | `string? CurrentDisplayToken { get; }` | — |
 | Method | `void ClearDisplay()` | — |
-| Method | `void SetDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | — |
-| Method | `void SetToken(string key, string value)` | — |
+| Method | `void SetDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | — |
+| Method | `void SetToken(string key, string? value)` | — |
 | Field | `const string ConnectKey` | — |
 | Field | `const string DisplayKey` | — |
 
@@ -373,7 +373,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamworksPlatform(SteamPlatformOptions options)` | — |
+| Constructor | `SteamworksPlatform(SteamPlatformOptions? options)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | Inherited documentation. |
@@ -390,19 +390,19 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool IsSubscribedApp(uint appId)` | Inherited documentation. |
 | Method | `bool OpenInviteOverlay(ulong lobbyId)` | Inherited documentation. |
 | Method | `bool OpenStoreOverlay(uint appId)` | Inherited documentation. |
-| Method | `bool SetRichPresenceKey(string key, string value)` | Inherited documentation. |
+| Method | `bool SetRichPresenceKey(string key, string? value)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out float value)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out int value)` | Inherited documentation. |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | Inherited documentation. |
-| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | Inherited documentation. |
-| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | Inherited documentation. |
+| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | Inherited documentation. |
+| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | Inherited documentation. |
 | Method | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | Inherited documentation. |
-| Method | `string GetCurrentGameLanguage()` | Inherited documentation. |
+| Method | `string? GetCurrentGameLanguage()` | Inherited documentation. |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
@@ -413,16 +413,16 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | Inherited documentation. |
 | Method | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | Inherited documentation. |
 | Method | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | Inherited documentation. |
-| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | Inherited documentation. |
-| Method | `void SetRichPresenceStatus(string statusKey, string detail)` | Inherited documentation. |
+| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | Inherited documentation. |
+| Method | `void SetRichPresenceStatus(string statusKey, string? detail)` | Inherited documentation. |
 | Method | `void Shutdown()` | Inherited documentation. |
 | Method | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | Inherited documentation. |
 | Method | `void UnlockAchievement(string achievementId)` | Inherited documentation. |
 | Method | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | Inherited documentation. |
-| Event | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | Inherited documentation. |
+| Event | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | Inherited documentation. |
 
 ## `GFramework.Networking.Steam.Loopback` {#ns-gframework-networking-steam-loopback}
 
@@ -434,12 +434,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Constructor | `LoopbackSteamOptions()` | — |
 | Property | `int PreferredPort { get; init; }` | — |
-| Property | `IReadOnlyCollection<uint> SubscribedAppIds { get; init; }` | — |
-| Property | `SteamPlatformOptions PlatformOptions { get; init; }` | — |
+| Property | `IReadOnlyCollection<uint>? SubscribedAppIds { get; init; }` | — |
+| Property | `SteamPlatformOptions? PlatformOptions { get; init; }` | — |
 | Property | `SteamRelayNetworkAvailability SimulatedRelayAvailability { get; init; }` | — |
-| Property | `string MockDirectory { get; init; }` | — |
-| Property | `string PersonaName { get; init; }` | — |
-| Property | `string SimulatedGameLanguage { get; init; }` | — |
+| Property | `string? MockDirectory { get; init; }` | — |
+| Property | `string? PersonaName { get; init; }` | — |
+| Property | `string? SimulatedGameLanguage { get; init; }` | — |
 | Property | `ulong CloudQuotaBytes { get; init; }` | — |
 | Property | `ulong? LocalSteamId { get; init; }` | — |
 
@@ -449,7 +449,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LoopbackSteamPlatform(LoopbackSteamOptions options)` | — |
+| Constructor | `LoopbackSteamPlatform(LoopbackSteamOptions? options)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsMockMode { get; }` | Inherited documentation. |
 | Property | `bool RelayAccessRequested { get; }` | — |
@@ -474,19 +474,19 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool IsSubscribedApp(uint appId)` | Inherited documentation. |
 | Method | `bool OpenInviteOverlay(ulong lobbyId)` | Inherited documentation. |
 | Method | `bool OpenStoreOverlay(uint appId)` | Inherited documentation. |
-| Method | `bool SetRichPresenceKey(string key, string value)` | Inherited documentation. |
+| Method | `bool SetRichPresenceKey(string key, string? value)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, float value, bool storeStats)` | Inherited documentation. |
 | Method | `bool SetStat(string statName, int value, bool storeStats)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out float value)` | Inherited documentation. |
 | Method | `bool TryGetStat(string statName, out int value)` | Inherited documentation. |
 | Method | `bool? IsLobbyMember(ulong lobbyId, ulong steamId)` | Inherited documentation. |
-| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions options)` | Inherited documentation. |
-| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions options)` | Inherited documentation. |
+| Method | `SteamPeerTransport<TEnvelope> CreateClientTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, ulong hostSteamId, SteamPeerTransportOptions? options)` | Inherited documentation. |
+| Method | `SteamPeerTransport<TEnvelope> CreateHostTransport<TEnvelope>(IPacketCodec<TEnvelope> codec, ulong lobbyId, int maxClients, SteamPeerTransportOptions? options)` | Inherited documentation. |
 | Method | `SteamRelayNetworkStatus GetRelayNetworkStatus()` | Inherited documentation. |
-| Method | `string GetCurrentGameLanguage()` | Inherited documentation. |
+| Method | `string? GetCurrentGameLanguage()` | Inherited documentation. |
 | Method | `Task<bool> SendLobbyChatMessageAsync(ulong lobbyId, string message, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions query, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string> metadata, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyListResult> RequestPublicLobbiesAsync(SteamLobbyQueryOptions? query, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SteamLobbyOperationResult> CreateLobbyAsync(int maxMembers, SteamLobbyVisibility visibility, IReadOnlyDictionary<string, string>? metadata, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SteamLobbyOperationResult> JoinLobbyAsync(ulong lobbyId, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void ClearRichPresenceKeys(IEnumerable<string> keys)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
@@ -498,18 +498,18 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void SetLobbyJoinable(ulong lobbyId, bool joinable)` | Inherited documentation. |
 | Method | `void SetLobbyMemberLimit(ulong lobbyId, int maxMembers)` | Inherited documentation. |
 | Method | `void SetLobbyVisibility(ulong lobbyId, SteamLobbyVisibility visibility)` | Inherited documentation. |
-| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string> tokens)` | Inherited documentation. |
-| Method | `void SetRichPresenceStatus(string statusKey, string detail)` | Inherited documentation. |
+| Method | `void SetRichPresenceDisplay(string displayToken, IReadOnlyDictionary<string, string>? tokens)` | Inherited documentation. |
+| Method | `void SetRichPresenceStatus(string statusKey, string? detail)` | Inherited documentation. |
 | Method | `void SetSimulatedRelayStatus(SteamRelayNetworkStatus status)` | — |
 | Method | `void Shutdown()` | Inherited documentation. |
 | Method | `void SimulateOverlayActivated(bool active)` | — |
 | Method | `void SyncUnlockedAchievements(IReadOnlyCollection<string> achievementIds)` | Inherited documentation. |
 | Method | `void UnlockAchievement(string achievementId)` | Inherited documentation. |
 | Method | `void UpdateLobbyMetadata(ulong lobbyId, IReadOnlyDictionary<string, string> metadata)` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyChatMessageEventArgs> LobbyChatMessageReceived` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs> LobbyJoinRequested` | Inherited documentation. |
-| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs> LobbyMemberStateChanged` | Inherited documentation. |
-| Event | `event EventHandler<SteamOverlayActivatedEventArgs> OverlayActivated` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyChatMessageEventArgs>? LobbyChatMessageReceived` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested` | Inherited documentation. |
+| Event | `event EventHandler<SteamLobbyMemberStateChangedEventArgs>? LobbyMemberStateChanged` | Inherited documentation. |
+| Event | `event EventHandler<SteamOverlayActivatedEventArgs>? OverlayActivated` | Inherited documentation. |
 
 ### `LoopbackSteamSocketsBackend` {#type-gframework-networking-steam-loopback-loopbacksteamsocketsbackend}
 
@@ -549,11 +549,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryResolveBinaryNames(string libraryName, out string fileName, out string simpleName)` | — |
-| Method | `bool VerifyNativeBindingsLoadable(IEnumerable<string> additionalSearchRoots)` | — |
+| Method | `bool TryResolveBinaryNames(string? libraryName, out string fileName, out string simpleName)` | — |
+| Method | `bool VerifyNativeBindingsLoadable(IEnumerable<string>? additionalSearchRoots)` | — |
 | Method | `string GetCurrentRuntimeIdentifier()` | — |
-| Method | `void EnsureRegistered(IEnumerable<string> additionalSearchRoots)` | — |
-| Method | `void RegisterSearchRoots(IEnumerable<string> searchRoots)` | — |
+| Method | `void EnsureRegistered(IEnumerable<string>? additionalSearchRoots)` | — |
+| Method | `void RegisterSearchRoots(IEnumerable<string>? searchRoots)` | — |
 
 ## `GFramework.Networking.Steam.Storage` {#ns-gframework-networking-steam-storage}
 
@@ -563,7 +563,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InMemorySteamRemoteStorage(ulong totalQuotaBytes, Func<bool> availabilityGate)` | — |
+| Constructor | `InMemorySteamRemoteStorage(ulong totalQuotaBytes, Func<bool>? availabilityGate)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsCloudEnabledForAccount { get; set; }` | Inherited documentation. |
 | Property | `bool IsCloudEnabledForApp { get; set; }` | Inherited documentation. |
@@ -573,7 +573,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool FileExists(string fileName)` | Inherited documentation. |
 | Method | `bool TryGetQuota(out SteamCloudQuota quota)` | Inherited documentation. |
 | Method | `bool WriteAllBytes(string fileName, byte[] data)` | Inherited documentation. |
-| Method | `byte[] ReadAllBytes(string fileName)` | Inherited documentation. |
+| Method | `byte[]? ReadAllBytes(string fileName)` | Inherited documentation. |
 | Method | `int GetFileSize(string fileName)` | Inherited documentation. |
 | Method | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | Inherited documentation. |
 | Field | `const ulong DefaultQuotaBytes` | — |
@@ -591,7 +591,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool FileExists(string fileName)` | — |
 | Method | `bool TryGetQuota(out SteamCloudQuota quota)` | — |
 | Method | `bool WriteAllBytes(string fileName, byte[] data)` | — |
-| Method | `byte[] ReadAllBytes(string fileName)` | — |
+| Method | `byte[]? ReadAllBytes(string fileName)` | — |
 | Method | `int GetFileSize(string fileName)` | — |
 | Method | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | — |
 
@@ -609,7 +609,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool FileExists(string fileName)` | Inherited documentation. |
 | Method | `bool TryGetQuota(out SteamCloudQuota quota)` | Inherited documentation. |
 | Method | `bool WriteAllBytes(string fileName, byte[] data)` | Inherited documentation. |
-| Method | `byte[] ReadAllBytes(string fileName)` | Inherited documentation. |
+| Method | `byte[]? ReadAllBytes(string fileName)` | Inherited documentation. |
 | Method | `int GetFileSize(string fileName)` | Inherited documentation. |
 | Method | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | Inherited documentation. |
 
@@ -640,7 +640,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer serializer, string keyPrefix)` | — |
+| Constructor | `SteamCloudStorage(ISteamRemoteStorage remoteStorage, ISerializer? serializer, string? keyPrefix)` | — |
 | Property | `ISteamRemoteStorage RemoteStorage { get; }` | — |
 | Method | `bool Exists(string key)` | Inherited documentation. |
 | Method | `T Read<T>(string key)` | Inherited documentation. |
@@ -662,7 +662,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string> log)` | — |
+| Constructor | `SteamworksRemoteStorage(Func<bool> isPlatformAvailable, Action<string>? log)` | — |
 | Property | `bool IsAvailable { get; }` | Inherited documentation. |
 | Property | `bool IsCloudEnabledForAccount { get; }` | Inherited documentation. |
 | Property | `bool IsCloudEnabledForApp { get; }` | Inherited documentation. |
@@ -670,7 +670,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool FileExists(string fileName)` | Inherited documentation. |
 | Method | `bool TryGetQuota(out SteamCloudQuota quota)` | Inherited documentation. |
 | Method | `bool WriteAllBytes(string fileName, byte[] data)` | Inherited documentation. |
-| Method | `byte[] ReadAllBytes(string fileName)` | Inherited documentation. |
+| Method | `byte[]? ReadAllBytes(string fileName)` | Inherited documentation. |
 | Method | `int GetFileSize(string fileName)` | Inherited documentation. |
 | Method | `IReadOnlyList<SteamCloudFileInfo> ListFiles()` | Inherited documentation. |
 
@@ -685,7 +685,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool AcceptConnection(uint connection)` | — |
 | Method | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | — |
 | Method | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | — |
-| Method | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string errorCode)` | — |
+| Method | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)` | — |
 | Method | `uint Connect(ulong remoteSteamId, int virtualPort)` | — |
 | Method | `uint CreateListenSocket(int virtualPort)` | — |
 | Method | `void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)` | — |
@@ -731,7 +731,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamPeerTransport(IPacketCodec<TEnvelope> codec, ISteamSocketsBackend backend, SteamPeerTransportOptions options, Action onDisposed)` | — |
+| Constructor | `SteamPeerTransport(IPacketCodec<TEnvelope> codec, ISteamSocketsBackend backend, SteamPeerTransportOptions? options, Action? onDisposed)` | — |
 | Property | `bool CanReconnect { get; }` | Inherited documentation. |
 | Property | `bool IsActive { get; }` | Inherited documentation. |
 | Property | `bool IsConnected { get; }` | Inherited documentation. |
@@ -756,12 +756,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void Poll(double deltaSeconds)` | Inherited documentation. |
 | Method | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | Inherited documentation. |
 | Method | `void SetMaxClients(int maxClients)` | — |
-| Event | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | Inherited documentation. |
-| Event | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | Inherited documentation. |
-| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | Inherited documentation. |
-| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | Inherited documentation. |
-| Event | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | Inherited documentation. |
-| Event | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | Inherited documentation. |
+| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | Inherited documentation. |
+| Event | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | Inherited documentation. |
+| Event | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | Inherited documentation. |
 | Field | `const int DefaultVirtualPort` | — |
 
 ### `SteamPeerTransportOptions` {#type-gframework-networking-steam-transport-steampeertransportoptions}
@@ -817,7 +817,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamRelayNetworkStatus(SteamRelayNetworkAvailability Availability, SteamRelayNetworkAvailability NetworkConfigAvailability, SteamRelayNetworkAvailability AnyRelayAvailability, bool IsPingMeasurementInProgress, string...` | — |
+| Constructor | `SteamRelayNetworkStatus(SteamRelayNetworkAvailability Availability, SteamRelayNetworkAvailability NetworkConfigAvailability, SteamRelayNetworkAvailability AnyRelayAvailability, bool IsPingMeasurementInProgress, string DebugMessage)` | — |
 | Property | `bool IsPingMeasurementInProgress { get; init; }` | — |
 | Property | `bool IsReady { get; }` | — |
 | Property | `bool IsTerminalFailure { get; }` | — |
@@ -864,12 +864,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend> onDisposed)` | — |
-| Constructor | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend> onDisposed, int maxMessagesPerReceive, int maxMessageSizeBytes)` | — |
+| Constructor | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed)` | — |
+| Constructor | `SteamworksSocketsBackend(Action<SteamworksSocketsBackend>? onDisposed, int maxMessagesPerReceive, int maxMessageSizeBytes)` | — |
 | Method | `bool AcceptConnection(uint connection)` | Inherited documentation. |
 | Method | `bool SendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable)` | Inherited documentation. |
 | Method | `bool TryGetConnectionDiagnostics(uint connection, out SteamConnectionDiagnostics diagnostics)` | Inherited documentation. |
-| Method | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string errorCode)` | Inherited documentation. |
+| Method | `bool TrySendMessage(uint connection, ReadOnlySpan<byte> payload, bool reliable, out string? errorCode)` | Inherited documentation. |
 | Method | `uint Connect(ulong remoteSteamId, int virtualPort)` | Inherited documentation. |
 | Method | `uint CreateListenSocket(int virtualPort)` | Inherited documentation. |
 | Method | `void CloseConnection(uint connection, int reason, string debugReason, bool enableLinger)` | Inherited documentation. |

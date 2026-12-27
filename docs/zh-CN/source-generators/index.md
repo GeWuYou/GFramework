@@ -24,7 +24,7 @@ difficulty: "intermediate"
 
 手写字符串节点路径（`GetNode<Label>("Panel/Title")`）、遗漏 `-=` 信号解绑、硬编码 `InputMap` 动作名、启动期反射扫描 CQRS 处理器、以及手动维护与 Schema 同步的配置 DTO，都有同一个致命问题：它们只在**运行时**暴露错误，而不是在**编译期**被拦下。
 
-GFramework 通过独立的 `GeWuYou.GFramework.*.SourceGenerators` 包（或一键元包 `GeWuYou.GFramework.Godot.All`）提供增量 Roslyn 源码生成器，在编译期把场景树、`project.godot`、JSON Schema 与 CQRS 处理器转换为对 AOT 友好的 C# 代码与明确的 `GF_*` 编译期诊断。
+GFramework 通过独立的 `GeWuYou.GFramework.*.SourceGenerators` 包提供增量 Roslyn 源码生成器。对于 Godot 项目，`GeWuYou.GFramework.Godot.All` 仅聚合 Godot 运行时与 Godot 源码生成器；Core、Game 与 CQRS 生成器仍需直接安装在使用它们的项目中。它们在编译期将场景树、`project.godot`、JSON Schema 与 CQRS 处理器转换为对 AOT 友好的 C# 代码与明确的 `GF_*` 编译期诊断。
 
 ## 仅在消费项目安装的原则 {#consumer-only}
 

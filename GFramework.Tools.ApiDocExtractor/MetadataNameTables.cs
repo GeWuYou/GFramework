@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Text;
 
 namespace GFramework.Tools.ApiDocExtractor;
 
@@ -90,5 +91,136 @@ internal static class MetadataNameTables
     public static bool TryGetOperatorLabel(string metadataName, [NotNullWhen(true)] out string? label)
     {
         return OperatorLabels.TryGetValue(metadataName, out label);
+    }
+
+    /// <summary>
+    ///     Formats C# operator method syntax for conversion and overloaded operators.
+    /// </summary>
+    /// <param name="methodName">Raw CLR operator method name.</param>
+    /// <param name="returnDisplay">Formatted return type display name.</param>
+    /// <param name="formattedParams">Formatted comma-separated parameter list.</param>
+    /// <returns>Readable C# operator signature.</returns>
+    public static string FormatOperatorSignature(string methodName, string returnDisplay, string formattedParams)
+    {
+        if (string.Equals(methodName, "op_Implicit", StringComparison.Ordinal))
+        {
+            return $"implicit operator {returnDisplay}({formattedParams})";
+        }
+
+        if (string.Equals(methodName, "op_Explicit", StringComparison.Ordinal))
+        {
+            return $"explicit operator {returnDisplay}({formattedParams})";
+        }
+
+        if (string.Equals(methodName, "op_CheckedExplicit", StringComparison.Ordinal))
+        {
+            return $"explicit operator checked {returnDisplay}({formattedParams})";
+        }
+
+        var label = TryGetOperatorLabel(methodName, out var mapped)
+            ? mapped
+            : methodName;
+        return $"{returnDisplay} {label}({formattedParams})";
+    }
+
+    /// <summary>
+    ///     Returns whether a metadata method name represents an implicit or explicit conversion operator.
+    /// </summary>
+    /// <param name="methodName">Raw CLR method name.</param>
+    /// <returns><see langword="true" /> for conversion operators; otherwise <see langword="false" />.</returns>
+    public static bool IsConversionOperator(string methodName)
+    {
+        return string.Equals(methodName, "op_Implicit", StringComparison.Ordinal)
+            || string.Equals(methodName, "op_Explicit", StringComparison.Ordinal)
+            || string.Equals(methodName, "op_CheckedExplicit", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    ///     Formats a dotted type path by binding each segment's <c>`N</c> arity slice to pre-formatted generic arguments.
+    /// </summary>
+    /// <param name="dottedPath">Raw CLR path with <c>`N</c> arity markers on generic segments.</param>
+    /// <param name="formattedArguments">Ordered pre-formatted generic type argument strings.</param>
+    /// <param name="isDocId"><see langword="true" /> to emit XML doc ID braces; <see langword="false" /> for C# angle brackets.</param>
+    /// <returns>Instantiated type path string.</returns>
+    public static string FormatInstantiatedPath(
+        string dottedPath,
+        IReadOnlyList<string> formattedArguments,
+        bool isDocId)
+    {
+        var segments = dottedPath.Split('.');
+        var formattedSegments = new List<string>(segments.Length);
+        var argIndex = 0;
+
+        foreach (var segment in segments)
+        {
+            if (MetadataAttributeHelper.TrySplitGenericArity(segment, out var baseName, out var arity)
+                && argIndex + arity <= formattedArguments.Count)
+            {
+                formattedSegments.Add(FormatSegmentWithArguments(baseName, formattedArguments, argIndex, arity, isDocId));
+                argIndex += arity;
+            }
+            else
+            {
+                formattedSegments.Add(isDocId ? segment : MetadataAttributeHelper.StripGenericArity(segment));
+            }
+        }
+
+        if (argIndex < formattedArguments.Count && formattedSegments.Count > 0)
+        {
+            var lastIndex = formattedSegments.Count - 1;
+            var remaining = formattedArguments.Count - argIndex;
+            formattedSegments[lastIndex] = FormatSegmentWithArguments(
+                formattedSegments[lastIndex],
+                formattedArguments,
+                argIndex,
+                remaining,
+                isDocId);
+        }
+
+        return string.Join('.', formattedSegments);
+    }
+
+    /// <summary>
+    ///     Builds the canonical Roslyn XML documentation suffix for a multi-dimensional array rank.
+    /// </summary>
+    /// <param name="rank">Array rank (1 or greater).</param>
+    /// <returns>Suffix such as <c>[0:,0:]</c>.</returns>
+    public static string BuildMultiDimensionalDocIdSuffix(int rank)
+    {
+        var builder = new StringBuilder();
+        builder.Append('[');
+        for (var i = 0; i < rank; i++)
+        {
+            if (i > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append("0:");
+        }
+
+        builder.Append(']');
+        return builder.ToString();
+    }
+
+    /// <summary>
+    ///     Appends a formatted slice of generic type arguments onto a single type name segment.
+    /// </summary>
+    private static string FormatSegmentWithArguments(
+        string baseName,
+        IReadOnlyList<string> formattedArguments,
+        int startIndex,
+        int count,
+        bool isDocId)
+    {
+        var slice = new List<string>(count);
+        for (var i = 0; i < count; i++)
+        {
+            slice.Add(formattedArguments[startIndex + i]);
+        }
+
+        return isDocId
+            ? $"{baseName}{{{string.Join(',', slice)}}}"
+            : $"{baseName}<{string.Join(", ", slice)}>";
     }
 }

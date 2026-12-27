@@ -81,14 +81,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int Height { get; }` | — |
 | Property | `int LastEvaluatedNodeCount { get; }` | — |
 | Property | `int Width { get; }` | — |
-| Method | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> getStepCost, int maxEvaluatedNodes, GridRect?...` | — |
-| Method | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> getStepCost, int maxEva...` | — |
-| Method | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int> getStep...` | — |
-| Method | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int...` | — |
-| Method | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> getStepCost, int maxEvalu...` | — |
-| Method | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> get...` | — |
-| Method | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int...` | — |
-| Method | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCu...` | — |
+| Method | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
+| Method | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | — |
 | Field | `const int DiagonalCost` | — |
 | Field | `const int StraightCost` | — |
 
@@ -259,7 +259,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `int RebuildDirtyClusters()` | — |
 | Method | `void Build()` | — |
 | Method | `void LoadCosts(ReadOnlySpan<byte> costs)` | — |
-| Method | `void LoadPassability(Func<int, int, bool> isPassable, Func<int, int, byte> getCost)` | — |
+| Method | `void LoadPassability(Func<int, int, bool> isPassable, Func<int, int, byte>? getCost)` | — |
 | Method | `void SetCellCost(int x, int y, byte cost)` | — |
 
 ### `HierarchicalPathQueryWorkspace` {#type-gframework-gameplay-grid-hierarchicalpathqueryworkspace}
@@ -279,7 +279,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SparseGridIndex(IEqualityComparer<T> comparer)` | — |
+| Constructor | `SparseGridIndex(IEqualityComparer<T>? comparer)` | — |
 | Property | `int EntityCount { get; }` | — |
 | Property | `int OccupiedCellCount { get; }` | — |
 | Method | `bool IsAreaFree(GridRect rect)` | — |

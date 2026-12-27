@@ -47,7 +47,7 @@ A shared contracts library that declares only message records (requests/notifica
 
 ## Before and after {#before-after}
 
-**Before** (runtime assembly scanning relies on reflection and trips `GF_Reflect_001` under `CoreAot`):
+**Before** (runtime assembly scanning relies on reflection, adds startup scanning overhead, and is incompatible with NativeAOT trimming due to `RequiresUnreferencedCode`):
 
 ```csharp
 using System.Reflection;

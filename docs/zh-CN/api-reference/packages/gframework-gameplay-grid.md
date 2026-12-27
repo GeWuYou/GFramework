@@ -85,14 +85,14 @@ generated: true
 | 属性 | `int Height { get; }` | 获取网格高度。 |
 | 属性 | `int LastEvaluatedNodeCount { get; }` | 获取最近一次寻路实际弹出并评估的未闭合节点数量。 |
 | 属性 | `int Width { get; }` | 获取网格宽度。 |
-| 方法 | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> getStepCost, int maxEvaluatedNodes, GridRect?...` | 查找从 `start` 到 `goal` 的最短路径并写入调用方列表。 当 `path` 容量充足且委托为非捕获委托时，稳态查询不产生托管堆分配。 返回：若找到合法路径则返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> getStepCost, int maxEva...` | 查找从 `start` 到 `goal` 的最短路径并写入调用方 `Span<T>` 缓冲区。 若路径长度超出 `buffer` 容量，返回 `false` 并将 `pathLength` 置为 0。 返回：若找到合法路径且缓冲区足以容纳则返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int> getStep...` | 使用显式状态上下文查找最短路径并写入调用方列表，避免闭包分配。 返回：若找到合法路径则返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int...` | 使用显式状态上下文查找最短路径并写入调用方 `Span<T>` 缓冲区，避免闭包分配。 返回：若找到合法路径且缓冲区足以容纳则返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> getStepCost, int maxEvalu...` | 多目标 A* 寻路：查找从 `start` 到 `goals` 中任一可通行目标的最短路径并写入列表。 返回：找到抵达任一目标的最短路径返回 `true`。 |
-| 方法 | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int> get...` | 多目标 A* 寻路并将结果写入调用方 `Span<T>` 缓冲区。 当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 `false` 并将 `pathLength` 置为 `0`。 返回：找到最短路径且完整写入 `buffer` 时返回 `true`；否则返回 `false`。 |
-| 方法 | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int...` | 使用显式状态上下文执行多目标 A* 寻路并写入列表，避免闭包分配。 返回：成功找到抵达任一有效目标的最短路径时返回 `true`，否则返回 `false`。 |
-| 方法 | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCu...` | 使用显式状态上下文执行多目标 A* 寻路并写入 `Span<T>` 缓冲区，避免闭包分配。 当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 `false` 并将 `pathLength` 置为 `0`。 返回：找到最短路径且完整写入 `buffer` 时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 查找从 `start` 到 `goal` 的最短路径并写入调用方列表。 当 `path` 容量充足且委托为非捕获委托时，稳态查询不产生托管堆分配。 返回：若找到合法路径则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryFindPath(GridPoint start, GridPoint goal, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 查找从 `start` 到 `goal` 的最短路径并写入调用方 `Span<T>` 缓冲区。 若路径长度超出 `buffer` 容量，返回 `false` 并将 `pathLength` 置为 0。 返回：若找到合法路径且缓冲区足以容纳则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 使用显式状态上下文查找最短路径并写入调用方列表，避免闭包分配。 返回：若找到合法路径则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryFindPath<TState>(GridPoint start, GridPoint goal, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 使用显式状态上下文查找最短路径并写入调用方 `Span<T>` 缓冲区，避免闭包分配。 返回：若找到合法路径且缓冲区足以容纳则返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 多目标 A* 寻路：查找从 `start` 到 `goals` 中任一可通行目标的最短路径并写入列表。 返回：找到抵达任一目标的最短路径返回 `true`。 |
+| 方法 | `bool TryFindPathToAny(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, bool> isPassable, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 多目标 A* 寻路并将结果写入调用方 `Span<T>` 缓冲区。 当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 `false` 并将 `pathLength` 置为 `0`。 返回：找到最短路径且完整写入 `buffer` 时返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, List<GridPoint> path, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 使用显式状态上下文执行多目标 A* 寻路并写入列表，避免闭包分配。 返回：成功找到抵达任一有效目标的最短路径时返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryFindPathToAny<TState>(GridPoint start, ReadOnlySpan<GridPoint> goals, Func<int, int, TState, bool> isPassable, TState state, Span<GridPoint> buffer, out int pathLength, bool allowDiagonal, bool preventCornerCutting, Func<int, int, TState, int>? getStepCost, int maxEvaluatedNodes, GridRect? activeBounds)` | 使用显式状态上下文执行多目标 A* 寻路并写入 `Span<T>` 缓冲区，避免闭包分配。 当目标不可达或输出缓冲区容量不足以容纳整条路径时返回 `false` 并将 `pathLength` 置为 `0`。 返回：找到最短路径且完整写入 `buffer` 时返回 `true`；否则返回 `false`。 |
 | 字段 | `const int DiagonalCost` | 对角单步的基础代价缩放值。 |
 | 字段 | `const int StraightCost` | 正交单步的基础代价缩放值。 |
 
@@ -287,7 +287,7 @@ generated: true
 | 方法 | `int RebuildDirtyClusters()` | 增量重建当前脏簇关联的共享边界入口与受影响簇的簇内最短边， 发布新快照并递增 `HierarchicalGridPathfinder.GraphVersion`。 返回：实际重算簇内最短边的簇数量；若无脏簇则返回 `0` 且不递增版本号。 |
 | 方法 | `void Build()` | 全量构建所有簇边界入口与簇内有向最短边，打包为不可变 CSR 抽象图并递增 `HierarchicalGridPathfinder.GraphVersion`。 |
 | 方法 | `void LoadCosts(ReadOnlySpan<byte> costs)` | 使用行优先只读代价数据批量覆盖整张网格并标记所有簇为脏。 |
-| 方法 | `void LoadPassability(Func<int, int, bool> isPassable, Func<int, int, byte> getCost)` | 通过可通行谓词与可选代价回调批量填充整张网格并标记所有簇为脏。 |
+| 方法 | `void LoadPassability(Func<int, int, bool> isPassable, Func<int, int, byte>? getCost)` | 通过可通行谓词与可选代价回调批量填充整张网格并标记所有簇为脏。 |
 | 方法 | `void SetCellCost(int x, int y, byte cost)` | 设置指定坐标的步进代价；若代价未改变则跳过脏标记， 否则标记所属簇，若单元格位于簇边界则同步标记对应相邻簇。 |
 
 ### `HierarchicalPathQueryWorkspace` {#type-gframework-gameplay-grid-hierarchicalpathqueryworkspace}
@@ -313,7 +313,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SparseGridIndex(IEqualityComparer<T> comparer)` | 支持单格与多格矩形占地的稀疏网格空间索引，提供 `O(1)` 单元格反查与按矩形区域去重枚举。 |
+| 构造函数 | `SparseGridIndex(IEqualityComparer<T>? comparer)` | 支持单格与多格矩形占地的稀疏网格空间索引，提供 `O(1)` 单元格反查与按矩形区域去重枚举。 |
 | 属性 | `int EntityCount { get; }` | 获取当前已注册的实体数量。 |
 | 属性 | `int OccupiedCellCount { get; }` | 获取当前已被占用的单元格总数。 |
 | 方法 | `bool IsAreaFree(GridRect rect)` | 检查给定非空矩形区域内的所有单元格是否均空闲。 返回：全部空闲返回 `true`。 |

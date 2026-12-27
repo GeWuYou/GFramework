@@ -67,7 +67,7 @@ Owns one DI provider and optionally orchestrates explicitly registered lifecycle
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `Architecture(IArchitectureConfiguration configuration)` | Creates an instance owner without constructing or activating application services. |
+| Constructor | `Architecture(IArchitectureConfiguration? configuration)` | Creates an instance owner without constructing or activating application services. |
 | Property | `ArchitecturePhase CurrentPhase { get; }` | The current operation state; observation does not grant permission to add registrations. |
 | Property | `bool IsReady { get; }` | Whether startup completed and new work is still accepted. |
 | Property | `IServiceProvider Services { get; }` | Guarded root access, including keyed services; unavailable before build or during external stop. |
@@ -80,7 +80,7 @@ Owns one DI provider and optionally orchestrates explicitly registered lifecycle
 | Method | `void ConfigureServices(IServiceCollection services)` | Records application descriptions; this hook must not perform IO or resolve services. |
 | Method | `void Initialize()` | Starts only synchronous participants; asynchronous work must use InitializeAsync. |
 | Method | `void OnStarted()` | Connects a synchronous host after participants have started. |
-| Event | `event EventHandler<ArchitecturePhaseChangedEventArgs> PhaseChanged` | Observes state changes; subscriber failures are diagnosed and never change lifecycle results. |
+| Event | `event EventHandler<ArchitecturePhaseChangedEventArgs>? PhaseChanged` | Observes state changes; subscriber failures are diagnosed and never change lifecycle results. |
 
 ### `ArchitectureConfiguration` {#type-gframework-core-architectures-architectureconfiguration}
 
@@ -146,9 +146,9 @@ A live flow's explicit child-ownership boundary; do not retain it beyond the par
 | Property | `CoroutineHandle Handle { get; }` | The parent flow's identity. |
 | Property | `CoroutineScheduler Scheduler { get; }` | The driver which executes this flow. |
 | Property | `CoroutineScope Scope { get; }` | The lifetime container shared with descendants. |
-| Method | `CoroutineHandle RunChild(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool?...` | Starts an owned child factory with access to its own context. Returns: The owned child's identity. |
-| Method | `CoroutineHandle RunChild(IEnumerator<IYieldInstruction> coroutine, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool? ignorePause, Coroutin...` | Starts an owned child, inheriting phase and pause behavior unless explicitly changed. Returns: The owned child's identity. |
-| Method | `IEnumerator<IYieldInstruction> TryWithTimeout(IEnumerator<IYieldInstruction> coroutine, double timeoutSeconds, Action onTimeout, bool realtime)` | — |
+| Method | `CoroutineHandle RunChild(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool? ignorePause, CoroutineFailurePolicy childFailurePolicy)` | Starts an owned child factory with access to its own context. Returns: The owned child's identity. |
+| Method | `CoroutineHandle RunChild(IEnumerator<IYieldInstruction>? coroutine, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool? ignorePause, CoroutineFailurePolicy childFailurePolicy)` | Starts an owned child, inheriting phase and pause behavior unless explicitly changed. Returns: The owned child's identity. |
+| Method | `IEnumerator<IYieldInstruction> TryWithTimeout(IEnumerator<IYieldInstruction> coroutine, double timeoutSeconds, Action? onTimeout, bool realtime)` | — |
 | Method | `IEnumerator<IYieldInstruction> WhenAll(IEnumerable<IEnumerator<IYieldInstruction>> coroutines)` | Runs children concurrently, joining all results and propagating any failure after cleanup. Returns: An iterator to yield or compose inside this flow. |
 | Method | `IEnumerator<IYieldInstruction> WhenAny(IEnumerable<IEnumerator<IYieldInstruction>> coroutines)` | — |
 | Method | `IEnumerator<IYieldInstruction> WhenAny(params IEnumerator<IYieldInstruction>[] coroutines)` | — |
@@ -171,10 +171,10 @@ A live flow's explicit child-ownership boundary; do not retain it beyond the par
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CoroutineFinishedEventArgs(CoroutineHandle handle, CoroutineCompletionStatus completionStatus, Exception exception)` | — |
+| Constructor | `CoroutineFinishedEventArgs(CoroutineHandle handle, CoroutineCompletionStatus completionStatus, Exception? exception)` | — |
 | Property | `CoroutineCompletionStatus CompletionStatus { get; }` | — |
 | Property | `CoroutineHandle Handle { get; }` | — |
-| Property | `Exception Exception { get; }` | — |
+| Property | `Exception? Exception { get; }` | — |
 
 ### `CoroutineHandle` {#type-gframework-core-coroutine-coroutinehandle}
 
@@ -195,10 +195,10 @@ Opaque scheduler identity. Its generation prevents a released slot's handle from
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `Delay WaitForSeconds(double seconds)` | — |
-| Method | `IEnumerator<IYieldInstruction> DelayedCall(double delay, Action action)` | — |
-| Method | `IEnumerator<IYieldInstruction> RepeatCall(double interval, int count, Action action)` | — |
-| Method | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action action, CancellationToken token)` | — |
-| Method | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action action, Func<bool> shouldContinue)` | — |
+| Method | `IEnumerator<IYieldInstruction> DelayedCall(double delay, Action? action)` | — |
+| Method | `IEnumerator<IYieldInstruction> RepeatCall(double interval, int count, Action? action)` | — |
+| Method | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action? action, CancellationToken token)` | — |
+| Method | `IEnumerator<IYieldInstruction> RepeatCallForever(double interval, Action? action, Func<bool>? shouldContinue)` | — |
 | Method | `WaitForFrames WaitForFrames(int frames)` | — |
 | Method | `WaitForProgress WaitForProgress(double duration, Action<float> onProgress)` | — |
 | Method | `WaitOneFrame WaitForOneFrame()` | — |
@@ -213,9 +213,9 @@ The immutable outcome retained by joins and completion tasks.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CoroutineResult(CoroutineCompletionStatus Status, Exception Exception)` | The immutable outcome retained by joins and completion tasks. |
+| Constructor | `CoroutineResult(CoroutineCompletionStatus Status, Exception? Exception)` | The immutable outcome retained by joins and completion tasks. |
 | Property | `CoroutineCompletionStatus Status { get; init; }` | Terminal state, or Unknown when the identity has no retained outcome. |
-| Property | `Exception Exception { get; init; }` | The original failure, including any additional cleanup failures. |
+| Property | `Exception? Exception { get; init; }` | The original failure, including any additional cleanup failures. |
 | Method | `void ThrowIfFailed()` | Propagates failure or cancellation; an unknown/evicted outcome cannot establish successful completion. |
 
 ### `CoroutineScheduler` {#type-gframework-core-coroutine-coroutinescheduler}
@@ -228,13 +228,13 @@ Single-driver coroutine runtime with explicit flow ownership and host phases. Co
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CoroutineScheduler(ITimeSource timeSource, int initialCapacity, bool enableStatistics, ITimeSource realtimeTimeSource, CoroutineExecutionStage executionStage, ILogger logger, IReadOnlyCollection<CoroutineExecutionStag...` | Creates a runtime. The default host supports only its default phase; multi-phase hosts explicitly declare all phases they drive. |
+| Constructor | `CoroutineScheduler(ITimeSource timeSource, int initialCapacity, bool enableStatistics, ITimeSource? realtimeTimeSource, CoroutineExecutionStage executionStage, ILogger? logger, IReadOnlyCollection<CoroutineExecutionStage>? supportedStages)` | Creates a runtime. The default host supports only its default phase; multi-phase hosts explicitly declare all phases they drive. |
 | Property | `bool IsDisposed { get; }` | Whether the runtime is closed to new work and host advancement; retained outcomes remain readable. |
 | Property | `CoroutineExecutionStage ExecutionStage { get; }` | Default initial and parameterless-update phase. |
 | Property | `CoroutineScope RootScope { get; }` | Independent task container; one root failure never cancels other roots. |
 | Property | `double DeltaTime { get; }` | Scaled delta from the most recent host advancement. |
 | Property | `double RealtimeDeltaTime { get; }` | Unscaled delta from the most recent host advancement. |
-| Property | `ICoroutineStatistics Statistics { get; }` | Optional diagnostics. Snapshot queries themselves are not allocation-free operations. |
+| Property | `ICoroutineStatistics? Statistics { get; }` | Optional diagnostics. Snapshot queries themselves are not allocation-free operations. |
 | Property | `int ActiveCoroutineCount { get; }` | Number of live tasks, including parents joining their children. |
 | Property | `int AllocatedSlotCount { get; }` | High-water number of allocated slots, including currently free reusable slots. |
 | Property | `int SlotCapacity { get; }` | Retained slot storage capacity, governed by concurrent peak demand rather than lifetime starts. |
@@ -248,8 +248,8 @@ Single-driver coroutine runtime with explicit flow ownership and host phases. Co
 | Method | `bool TryGetCompletionStatus(CoroutineHandle handle, out CoroutineCompletionStatus status)` | Reads a retained terminal status. |
 | Method | `bool TryGetResult(CoroutineHandle handle, out CoroutineResult result)` | Reads a retained immutable outcome; terminal history is bounded to 1024 entries. |
 | Method | `bool TryGetSnapshot(CoroutineHandle handle, out CoroutineSnapshot snapshot)` | Reads an exact live generation's current phase, ownership and wait state. |
-| Method | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignor...` | Runs a flow factory with explicit access to child ownership. Returns: The new flow's identity, including synchronous failures. |
-| Method | `CoroutineHandle Run(IEnumerator<IYieldInstruction> coroutine, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailu...` | Runs an independently owned iterator, advancing synchronously to its first wait. Returns: A generation-bearing identity, or default for null/already-cancelled input. |
+| Method | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | Runs a flow factory with explicit access to child ownership. Returns: The new flow's identity, including synchronous failures. |
+| Method | `CoroutineHandle Run(IEnumerator<IYieldInstruction>? coroutine, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | Runs an independently owned iterator, advancing synchronously to its first wait. Returns: A generation-bearing identity, or default for null/already-cancelled input. |
 | Method | `CoroutineScope CreateScope(CoroutineFailurePolicy policy)` | Creates an independent lifetime container. Use Supervisor for node/scene containers and FailFast for one operation. Returns: An empty container owned by this scheduler. |
 | Method | `double GetGroupTimeScale(string group)` | — |
 | Method | `int Clear()` | Cancels the current task set; cleanup callbacks cannot add work while the clear operation is active. |
@@ -273,8 +273,8 @@ Single-driver coroutine runtime with explicit flow ownership and host phases. Co
 | Method | `void Update()` | Advances the configured default time sources and default phase. |
 | Method | `void Update(CoroutineExecutionStage stage, double deltaTime, double realtimeDeltaTime, bool isPaused)` | Advances one actual host phase. Cancellation cleanup runs even when the host is paused. |
 | Method | `void WaitForCoroutine(CoroutineHandle current, CoroutineHandle target)` | Installs a real non-owning dependency. Self, cyclic and cross-runtime dependencies are rejected. |
-| Event | `event EventHandler<CoroutineExceptionEventArgs> OnCoroutineException` | Raised on the driver thread after a failure has been retained; each subscriber is isolated. |
-| Event | `event EventHandler<CoroutineFinishedEventArgs> OnCoroutineFinished` | Raised on the driver thread after terminal cleanup and result publication; subscriber failures are logged. |
+| Event | `event EventHandler<CoroutineExceptionEventArgs>? OnCoroutineException` | Raised on the driver thread after a failure has been retained; each subscriber is isolated. |
+| Event | `event EventHandler<CoroutineFinishedEventArgs>? OnCoroutineFinished` | Raised on the driver thread after terminal cleanup and result publication; subscriber failures are logged. |
 
 ### `CoroutineScope` {#type-gframework-core-coroutine-coroutinescope}
 
@@ -288,8 +288,8 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Property | `CoroutineFailurePolicy FailurePolicy { get; }` | The immutable failure behavior between independent member tasks. |
 | Property | `CoroutineScheduler Scheduler { get; }` | The scheduler responsible for this scope's execution and cleanup. |
 | Property | `int ActiveCount { get; }` | Number of live member tasks, including descendants. |
-| Method | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignor...` | Starts a flow which can create explicitly owned children through its context. Returns: The identity, including when the factory fails synchronously. |
-| Method | `CoroutineHandle Run(IEnumerator<IYieldInstruction> coroutine, string tag, CoroutinePriority priority, string group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailu...` | Starts an iterator owned by this scope. The first step executes synchronously. Returns: The new identity, or default for null or already-cancelled input. |
+| Method | `CoroutineHandle Run(Func<CoroutineContext, IEnumerator<IYieldInstruction>> factory, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | Starts a flow which can create explicitly owned children through its context. Returns: The identity, including when the factory fails synchronously. |
+| Method | `CoroutineHandle Run(IEnumerator<IYieldInstruction>? coroutine, string? tag, CoroutinePriority priority, string? group, CancellationToken cancellationToken, CoroutineExecutionStage? stage, bool ignorePause, CoroutineFailurePolicy childFailurePolicy)` | Starts an iterator owned by this scope. The first step executes synchronously. Returns: The new identity, or default for null or already-cancelled input. |
 | Method | `int Cancel()` | Cancels current members while keeping the scope reusable. New work during cancellation is rejected. Returns: The number of live tasks present when cancellation began. |
 | Method | `void Dispose()` | Closes this scope before cancellation so cleanup callbacks cannot attach new work. |
 
@@ -299,7 +299,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CoroutineSnapshot(CoroutineHandle Handle, CoroutineState State, CoroutinePriority Priority, string Tag, string Group, double StartTimeMs, bool IsWaiting, Type WaitingInstructionType, CoroutineExecutionStage ExecutionS...` | — |
+| Constructor | `CoroutineSnapshot(CoroutineHandle Handle, CoroutineState State, CoroutinePriority Priority, string? Tag, string? Group, double StartTimeMs, bool IsWaiting, Type? WaitingInstructionType, CoroutineExecutionStage ExecutionStage, bool IgnorePause, CoroutineHandle Parent, double LifetimeMs, double ExecutionTimeMs)` | — |
 | Property | `bool IgnorePause { get; init; }` | — |
 | Property | `bool IsWaiting { get; init; }` | — |
 | Property | `CoroutineExecutionStage ExecutionStage { get; init; }` | — |
@@ -310,9 +310,9 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Property | `double ExecutionTimeMs { get; init; }` | — |
 | Property | `double LifetimeMs { get; init; }` | — |
 | Property | `double StartTimeMs { get; init; }` | — |
-| Property | `string Group { get; init; }` | — |
-| Property | `string Tag { get; init; }` | — |
-| Property | `Type WaitingInstructionType { get; init; }` | — |
+| Property | `string? Group { get; init; }` | — |
+| Property | `string? Tag { get; init; }` | — |
+| Property | `Type? WaitingInstructionType { get; init; }` | — |
 
 ## `GFramework.Core.Coroutine.Extensions` {#ns-gframework-core-coroutine-extensions}
 
@@ -331,11 +331,11 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IEnumerator<IYieldInstruction> ExecuteAfter(double delay, Action action)` | — |
+| Method | `IEnumerator<IYieldInstruction> ExecuteAfter(double delay, Action? action)` | — |
 | Method | `IEnumerator<IYieldInstruction> ParallelCoroutines(CoroutineContext context, params IEnumerator<IYieldInstruction>[] coroutines)` | — |
-| Method | `IEnumerator<IYieldInstruction> RepeatEvery(double interval, Action action, int? count)` | — |
+| Method | `IEnumerator<IYieldInstruction> RepeatEvery(double interval, Action? action, int? count)` | — |
 | Method | `IEnumerator<IYieldInstruction> Sequence(params IEnumerator<IYieldInstruction>[] coroutines)` | — |
-| Method | `IEnumerator<IYieldInstruction> WaitForSecondsWithProgress(double totalTime, Action<float> onProgress)` | — |
+| Method | `IEnumerator<IYieldInstruction> WaitForSecondsWithProgress(double totalTime, Action<float>? onProgress)` | — |
 
 ### `TaskCoroutineExtensions` {#type-gframework-core-coroutine-extensions-taskcoroutineextensions}
 
@@ -363,8 +363,8 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Constructor | `AsyncOperation()` | — |
 | Property | `bool IsCompleted { get; }` | — |
 | Property | `bool IsDone { get; }` | Inherited documentation. |
-| Property | `Task<object> Task { get; }` | — |
-| Method | `TaskAwaiter<object> GetAwaiter()` | — |
+| Property | `Task<object?> Task { get; }` | — |
+| Method | `TaskAwaiter<object?> GetAwaiter()` | — |
 | Method | `void SetCanceled(CancellationToken cancellationToken)` | — |
 | Method | `void SetCompleted()` | — |
 | Method | `void SetException(Exception exception)` | — |
@@ -473,7 +473,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | --- | --- | --- |
 | Constructor | `WaitForEvent(IEventBus eventBus)` | — |
 | Property | `bool IsDone { get; }` | Inherited documentation. |
-| Property | `TEvent EventData { get; }` | — |
+| Property | `TEvent? EventData { get; }` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Update(double deltaTime)` | Inherited documentation. |
 
@@ -486,7 +486,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Constructor | `WaitForEventWithTimeout(WaitForEvent<TEvent> waitForEvent, float timeout)` | — |
 | Property | `bool IsDone { get; }` | Inherited documentation. |
 | Property | `bool IsTimeout { get; }` | — |
-| Property | `TEvent EventData { get; }` | — |
+| Property | `TEvent? EventData { get; }` | — |
 | Method | `void Dispose()` | — |
 | Method | `void Update(double deltaTime)` | Inherited documentation. |
 
@@ -509,8 +509,8 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Constructor | `WaitForMultipleEvents(IEventBus eventBus)` | — |
 | Property | `bool IsDone { get; }` | Inherited documentation. |
 | Property | `int TriggeredBy { get; }` | — |
-| Property | `TEvent1 FirstEventData { get; }` | — |
-| Property | `TEvent2 SecondEventData { get; }` | — |
+| Property | `TEvent1? FirstEventData { get; }` | — |
+| Property | `TEvent2? SecondEventData { get; }` | — |
 | Method | `void Dispose()` | — |
 | Method | `void Update(double deltaTime)` | Inherited documentation. |
 
@@ -572,7 +572,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | --- | --- | --- |
 | Constructor | `WaitForTask(Task task)` | — |
 | Property | `bool IsDone { get; }` | Inherited documentation. |
-| Property | `Exception Exception { get; }` | — |
+| Property | `Exception? Exception { get; }` | — |
 | Method | `void Update(double deltaTime)` | Inherited documentation. |
 
 ### `WaitForTask<T>` {#type-gframework-core-coroutine-instructions-waitfortask-1}
@@ -583,7 +583,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | --- | --- | --- |
 | Constructor | `WaitForTask(Task<T> task)` | — |
 | Property | `bool IsDone { get; }` | Inherited documentation. |
-| Property | `Exception Exception { get; }` | — |
+| Property | `Exception? Exception { get; }` | — |
 | Property | `T Result { get; }` | — |
 | Method | `void Update(double deltaTime)` | Inherited documentation. |
 
@@ -637,13 +637,13 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DiagnosticCrashReport(DateTime OccurredUtc, string SessionId, string ExceptionType, string Message, string StackTrace, string ContextSummary)` | — |
+| Constructor | `DiagnosticCrashReport(DateTime OccurredUtc, string SessionId, string ExceptionType, string Message, string StackTrace, string? ContextSummary)` | — |
 | Property | `DateTime OccurredUtc { get; init; }` | — |
-| Property | `string ContextSummary { get; init; }` | — |
 | Property | `string ExceptionType { get; init; }` | — |
 | Property | `string Message { get; init; }` | — |
 | Property | `string SessionId { get; init; }` | — |
 | Property | `string StackTrace { get; init; }` | — |
+| Property | `string? ContextSummary { get; init; }` | — |
 
 ### `DiagnosticEventRingBuffer` {#type-gframework-core-diagnostics-diagnosticeventringbuffer}
 
@@ -654,7 +654,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Constructor | `DiagnosticEventRingBuffer(int capacity)` | — |
 | Property | `int Capacity { get; }` | — |
 | Property | `long LatestSequence { get; }` | — |
-| Method | `DiagnosticEventEntry Record(string category, string severity, string message, DateTime? timestampUtc)` | — |
+| Method | `DiagnosticEventEntry? Record(string category, string severity, string message, DateTime? timestampUtc)` | — |
 | Method | `DiagnosticEventEntry[] GetSince(long sinceSequence)` | — |
 | Method | `DiagnosticEventEntry[] Snapshot()` | — |
 | Method | `void Clear(bool resetSequence)` | — |
@@ -677,17 +677,17 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DiagnosticSessionJournal(string rootDirectory, int maxRetainedSessions, string sessionId, DateTime? startedUtc)` | — |
+| Constructor | `DiagnosticSessionJournal(string rootDirectory, int maxRetainedSessions, string? sessionId, DateTime? startedUtc)` | — |
 | Property | `DateTime StartedUtc { get; }` | — |
-| Property | `DiagnosticSessionMetadata CurrentMetadata { get; }` | — |
-| Property | `DiagnosticSessionMetadata PreviousUncleanSession { get; }` | — |
+| Property | `DiagnosticSessionMetadata? CurrentMetadata { get; }` | — |
+| Property | `DiagnosticSessionMetadata? PreviousUncleanSession { get; }` | — |
 | Property | `int MaxRetainedSessions { get; }` | — |
 | Property | `string RootDirectory { get; }` | — |
 | Property | `string SessionDirectory { get; }` | — |
 | Property | `string SessionId { get; }` | — |
 | Property | `string SessionsRootDirectory { get; }` | — |
-| Method | `bool WriteCrashReport(Exception exception, string contextSummary)` | — |
-| Method | `DiagnosticSessionMetadata StartSession(string appVersion)` | — |
+| Method | `bool WriteCrashReport(Exception? exception, string? contextSummary)` | — |
+| Method | `DiagnosticSessionMetadata? StartSession(string appVersion)` | — |
 | Method | `IReadOnlyList<DiagnosticSessionSnapshot> EnumerateRecentSessions(int maxCount, bool excludeCurrent)` | — |
 | Method | `string GenerateSessionId(DateTime? utcNow)` | — |
 | Method | `string WriteArtifact(string relativeFileName, string content)` | — |
@@ -703,14 +703,14 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DiagnosticSessionMetadata(string SessionId, string AppVersion, DateTime StartedUtc, DateTime? EndedUtc, bool CleanShutdown, bool CrashDetected, string CrashSummary)` | — |
+| Constructor | `DiagnosticSessionMetadata(string SessionId, string AppVersion, DateTime StartedUtc, DateTime? EndedUtc, bool CleanShutdown, bool CrashDetected, string? CrashSummary)` | — |
 | Property | `bool CleanShutdown { get; init; }` | — |
 | Property | `bool CrashDetected { get; init; }` | — |
 | Property | `DateTime StartedUtc { get; init; }` | — |
 | Property | `DateTime? EndedUtc { get; init; }` | — |
 | Property | `string AppVersion { get; init; }` | — |
-| Property | `string CrashSummary { get; init; }` | — |
 | Property | `string SessionId { get; init; }` | — |
+| Property | `string? CrashSummary { get; init; }` | — |
 
 ### `DiagnosticSessionSnapshot` {#type-gframework-core-diagnostics-diagnosticsessionsnapshot}
 
@@ -722,7 +722,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Property | `DiagnosticSessionMetadata Metadata { get; init; }` | — |
 | Property | `IReadOnlyDictionary<string, string> Artifacts { get; init; }` | — |
 | Property | `string SessionDirectory { get; init; }` | — |
-| Method | `string TryReadArtifact(string relativeFileName, int maxBytes, bool sanitize)` | — |
+| Method | `string? TryReadArtifact(string relativeFileName, int maxBytes, bool sanitize)` | — |
 
 ### `DiagnosticTextSanitizer` {#type-gframework-core-diagnostics-diagnostictextsanitizer}
 
@@ -731,8 +731,8 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `string ReadUtf8Tail(string filePath, int maxBytes, bool sanitize)` | — |
-| Method | `string SanitizePathAndSecrets(string text)` | — |
-| Method | `string StripUtf8Bom(string text)` | — |
+| Method | `string SanitizePathAndSecrets(string? text)` | — |
+| Method | `string StripUtf8Bom(string? text)` | — |
 
 ### `FrameTimeHistogram` {#type-gframework-core-diagnostics-frametimehistogram}
 
@@ -781,7 +781,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LatencyOperationToken(NamedLatencyTracker tracker, string operationName, long startTimestamp)` | — |
+| Constructor | `LatencyOperationToken(NamedLatencyTracker? tracker, string? operationName, long startTimestamp)` | — |
 | Method | `void Dispose()` | — |
 
 ### `RuntimePerformanceMonitor` {#type-gframework-core-diagnostics-runtimeperformancemonitor}
@@ -790,7 +790,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `RuntimePerformanceMonitor(RuntimePerformanceOptions options, ILogger logger)` | — |
+| Constructor | `RuntimePerformanceMonitor(RuntimePerformanceOptions? options, ILogger? logger)` | — |
 | Property | `bool IsDetailedScopeSamplingActive { get; }` | Inherited documentation. |
 | Property | `bool IsEnabled { get; }` | Inherited documentation. |
 | Property | `bool IsSuppressed { get; }` | Inherited documentation. |
@@ -807,7 +807,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Method | `void Resume(string reason)` | Inherited documentation. |
 | Method | `void SetGauge(string key, double value)` | Inherited documentation. |
 | Method | `void Suppress(string reason)` | Inherited documentation. |
-| Event | `event EventHandler<PerformanceAlertEventArgs> AlertRaised` | Inherited documentation. |
+| Event | `event EventHandler<PerformanceAlertEventArgs>? AlertRaised` | Inherited documentation. |
 
 ### `RuntimePerformanceMonitorTimingSink` {#type-gframework-core-diagnostics-runtimeperformancemonitortimingsink}
 
@@ -828,7 +828,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `IServiceCollection AddDiagnosticBundleWriter(IServiceCollection services)` | — |
-| Method | `IServiceCollection AddRuntimePerformanceMonitor(IServiceCollection services, Action<RuntimePerformanceOptions> configure)` | — |
+| Method | `IServiceCollection AddRuntimePerformanceMonitor(IServiceCollection services, Action<RuntimePerformanceOptions>? configure)` | — |
 
 ### `ZipDiagnosticBundleWriter` {#type-gframework-core-diagnostics-zipdiagnosticbundlewriter}
 
@@ -838,7 +838,7 @@ Owns the lifetime of a set of tasks, including their descendants. Use FailFast f
 | --- | --- | --- |
 | Constructor | `ZipDiagnosticBundleWriter()` | — |
 | Method | `long WriteZip(string outputPath, IEnumerable<DiagnosticBundleEntry> entries)` | Inherited documentation. |
-| Method | `long WriteZipWithBudget(string outputPath, IEnumerable<DiagnosticBundleEntry> entries, DiagnosticBundleBudgetOptions budgetOptions)` | — |
+| Method | `long WriteZipWithBudget(string outputPath, IEnumerable<DiagnosticBundleEntry> entries, DiagnosticBundleBudgetOptions? budgetOptions)` | — |
 | Method | `string NormalizeEntryPath(string entryPath)` | — |
 
 ## `GFramework.Core.Events` {#ns-gframework-core-events}
@@ -900,7 +900,7 @@ An instance-local bus with one priority-ordered channel per notification type.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `EventBus(bool enableStatistics)` | An instance-local bus with one priority-ordered channel per notification type. |
-| Property | `IEventStatistics Statistics { get; }` | Optional per-instance notification statistics. |
+| Property | `IEventStatistics? Statistics { get; }` | Optional per-instance notification statistics. |
 | Method | `IDisposable Subscribe<T>(Action<T> handler, int priority)` | Inherited documentation. |
 | Method | `IDisposable SubscribeWithContext<T>(Action<EventContext<T>> handler, int priority)` | Inherited documentation. |
 | Method | `void Publish<T>(T value, EventPropagation propagation)` | Inherited documentation. |
@@ -913,7 +913,7 @@ An instance-local bus with one priority-ordered channel per notification type.
 | --- | --- | --- |
 | Constructor | `EventListenerScope(IEventBus eventBus)` | — |
 | Property | `bool IsTriggered { get; }` | — |
-| Property | `TEvent EventData { get; }` | — |
+| Property | `TEvent? EventData { get; }` | — |
 | Method | `void Dispose()` | — |
 
 ### `EventStatistics` {#type-gframework-core-events-eventstatistics}
@@ -943,7 +943,7 @@ An instance-local bus with one priority-ordered channel per notification type.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `FilterableEvent(EventStatistics statistics)` | — |
+| Constructor | `FilterableEvent(EventStatistics? statistics)` | — |
 | Method | `IDisposable Register(Action<T> onEvent)` | — |
 | Method | `int GetListenerCount()` | — |
 | Method | `void AddFilter(IEventFilter<T> filter)` | — |
@@ -962,8 +962,8 @@ Delivers observation-only notifications without changing an already committed op
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `void Notify<T>(Action<T> observers, T value, ILogger logger, Action<Exception> reportError)` | Notifies each direct action subscriber and reports failures without throwing. |
-| Method | `void Notify<TEventArgs>(EventHandler<TEventArgs> observers, object sender, TEventArgs args, ILogger logger, Action<Exception> reportError)` | Notifies each direct event subscriber, preserving sender and payload identity. |
+| Method | `void Notify<T>(Action<T>? observers, T value, ILogger? logger, Action<Exception>? reportError)` | Notifies each direct action subscriber and reports failures without throwing. |
+| Method | `void Notify<TEventArgs>(EventHandler<TEventArgs>? observers, object sender, TEventArgs args, ILogger? logger, Action<Exception>? reportError)` | Notifies each direct event subscriber, preserving sender and payload identity. |
 
 ### `OrEvent` {#type-gframework-core-events-orevent}
 
@@ -1035,8 +1035,8 @@ A standalone synchronous event retaining instance targets weakly.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `WeakEvent(EventStatistics statistics)` | A standalone synchronous event retaining instance targets weakly. |
-| Property | `EventStatistics Statistics { get; }` | Optional local statistics, keyed by the notification type name. |
+| Constructor | `WeakEvent(EventStatistics? statistics)` | A standalone synchronous event retaining instance targets weakly. |
+| Property | `EventStatistics? Statistics { get; }` | Optional local statistics, keyed by the notification type name. |
 | Method | `IDisposable Register(Action<T> handler)` | Register a weak instance target or a strongly held static callback. Returns: An idempotent token which does not root instance targets. |
 | Method | `void Cleanup()` | Remove registrations whose instance targets have been collected. |
 | Method | `void Trigger(T value)` | Publish to a live snapshot on the current thread; observer errors propagate. |
@@ -1078,7 +1078,7 @@ A standalone synchronous event retaining instance targets weakly.
 | Method | `int Height<T>(T[,] array)` | — |
 | Method | `int Width<T>(T[,] array)` | — |
 | Method | `T GetOr<T>(T[,] array, int x, int y, T fallback)` | — |
-| Method | `T GetOrDefault<T>(T[,] array, int x, int y)` | — |
+| Method | `T? GetOrDefault<T>(T[,] array, int x, int y)` | — |
 
 ### `ArrayPoolExtensions` {#type-gframework-core-extensions-arraypoolextensions}
 
@@ -1120,9 +1120,9 @@ A standalone synchronous event retaining instance targets weakly.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool IsNullOrEmpty<T>(IEnumerable<T> source)` | — |
+| Method | `bool IsNullOrEmpty<T>(IEnumerable<T>? source)` | — |
 | Method | `Dictionary<TKey, TValue> ToDictionarySafe<T, TKey, TValue>(IEnumerable<T> source, Func<T, TKey> keySelector, Func<T, TValue> valueSelector)` | — |
-| Method | `IEnumerable<T> WhereNotNull<T>(IEnumerable<T> source)` | — |
+| Method | `IEnumerable<T> WhereNotNull<T>(IEnumerable<T?> source)` | — |
 | Method | `void ForEach<T>(IEnumerable<T> source, Action<T> action)` | — |
 
 ### `GuardExtensions` {#type-gframework-core-extensions-guardextensions}
@@ -1131,10 +1131,10 @@ A standalone synchronous event retaining instance targets weakly.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IEnumerable<T> ThrowIfEmpty<T>(IEnumerable<T> source, string paramName)` | — |
-| Method | `string ThrowIfNullOrEmpty(string value, string paramName)` | — |
-| Method | `string ThrowIfNullOrWhiteSpace(string value, string paramName)` | — |
-| Method | `T ThrowIfNull<T>(T value, string paramName)` | — |
+| Method | `IEnumerable<T> ThrowIfEmpty<T>(IEnumerable<T>? source, string? paramName)` | — |
+| Method | `string ThrowIfNullOrEmpty(string? value, string? paramName)` | — |
+| Method | `string ThrowIfNullOrWhiteSpace(string? value, string? paramName)` | — |
+| Method | `T ThrowIfNull<T>(T? value, string? paramName)` | — |
 
 ### `NumericDisplayExtensions` {#type-gframework-core-extensions-numericdisplayextensions}
 
@@ -1142,8 +1142,8 @@ A standalone synchronous event retaining instance targets weakly.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `string ToCompactString<T>(T value, int maxDecimalPlaces, IFormatProvider formatProvider)` | — |
-| Method | `string ToDisplayString<T>(T value, NumericFormatOptions options)` | — |
+| Method | `string ToCompactString<T>(T value, int maxDecimalPlaces, IFormatProvider? formatProvider)` | — |
+| Method | `string ToDisplayString<T>(T value, NumericFormatOptions? options)` | — |
 
 ### `NumericExtensions` {#type-gframework-core-extensions-numericextensions}
 
@@ -1163,9 +1163,9 @@ A standalone synchronous event retaining instance targets weakly.
 | --- | --- | --- |
 | Method | `bool IfType<T>(object obj, Action<T> action)` | — |
 | Method | `bool IfType<T>(object obj, Func<T, bool> predicate, Action<T> action)` | — |
-| Method | `T As<T>(object obj)` | — |
-| Method | `TResult IfType<T, TResult>(object obj, Func<T, TResult> func)` | — |
-| Method | `void IfType<T>(object obj, Action<T> whenMatch, Action<object> whenNotMatch)` | — |
+| Method | `T? As<T>(object obj)` | — |
+| Method | `TResult? IfType<T, TResult>(object obj, Func<T, TResult> func)` | — |
+| Method | `void IfType<T>(object obj, Action<T> whenMatch, Action<object>? whenNotMatch)` | — |
 | Method | `void SwitchType(object obj, params ValueTuple<Type, Action<object>>[] handlers)` | — |
 
 ### `OrEventExtensions` {#type-gframework-core-extensions-oreventextensions}
@@ -1182,7 +1182,7 @@ A standalone synchronous event retaining instance targets weakly.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryParseValue<T>(ReadOnlySpan<char> span, out T result)` | — |
+| Method | `bool TryParseValue<T>(ReadOnlySpan<char> span, out T? result)` | — |
 | Method | `int CountOccurrences<T>(ReadOnlySpan<T> span, T value)` | — |
 
 ### `StoreEventBusExtensions` {#type-gframework-core-extensions-storeeventbusextensions}
@@ -1201,10 +1201,10 @@ A standalone synchronous event retaining instance targets weakly.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IReadonlyBindableProperty<TSelected> ToBindableProperty<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | — |
+| Method | `IReadonlyBindableProperty<TSelected> ToBindableProperty<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | — |
 | Method | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector)` | — |
-| Method | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | — |
-| Method | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, IStateSelector<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | — |
+| Method | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | — |
+| Method | `StoreSelection<TState, TSelected> Select<TState, TSelected>(IReadonlyStore<TState> store, IStateSelector<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | — |
 
 ### `StringExtensions` {#type-gframework-core-extensions-stringextensions}
 
@@ -1213,8 +1213,8 @@ A standalone synchronous event retaining instance targets weakly.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `string Join(IEnumerable<string> values, string separator)` | — |
-| Method | `string NullIfEmpty(string str)` | — |
 | Method | `string Truncate(string str, int maxLength, string suffix)` | — |
+| Method | `string? NullIfEmpty(string? str)` | — |
 
 ## `GFramework.Core.Functional` {#ns-gframework-core-functional}
 
@@ -1227,7 +1227,7 @@ A standalone synchronous event retaining instance targets weakly.
 | Property | `bool IsNone { get; }` | — |
 | Property | `bool IsSome { get; }` | — |
 | Property | `Option<T> None { get; }` | — |
-| Method | `bool Equals(object obj)` | — |
+| Method | `bool Equals(object? obj)` | — |
 | Method | `bool Equals(Option<T> other)` | — |
 | Method | `bool operator !=(Option<T> left, Option<T> right)` | — |
 | Method | `bool operator ==(Option<T> left, Option<T> right)` | — |
@@ -1258,7 +1258,7 @@ Represents success without a value, or a failure carrying an exception.
 | Property | `bool IsFailure { get; }` | Gets whether the operation failed, including an uninitialized default value. |
 | Property | `bool IsSuccess { get; }` | Gets whether the operation succeeded. |
 | Property | `Exception Error { get; }` | Gets the failure cause; access on a successful result throws. |
-| Method | `bool Equals(object obj)` | Inherited documentation. |
+| Method | `bool Equals(object? obj)` | Inherited documentation. |
 | Method | `bool Equals(Result other)` | Compares successful status, or failure type and ordinal message. Returns: Whether both results have the same value semantics. |
 | Method | `bool operator !=(Result left, Result right)` | Compares result values for inequality. |
 | Method | `bool operator ==(Result left, Result right)` | Compares result values for equality. |
@@ -1287,7 +1287,7 @@ Represents an explicit successful value or a failure carrying its original excep
 | Property | `bool IsFailure { get; }` | Gets whether the result is failed, including an uninitialized default value. |
 | Property | `bool IsSuccess { get; }` | Gets whether a successful value is present. |
 | Property | `Exception Error { get; }` | Gets the failure cause; successful results reject error access. |
-| Method | `bool Equals(object obj)` | Inherited documentation. |
+| Method | `bool Equals(object? obj)` | Inherited documentation. |
 | Method | `bool Equals(Result<T> other)` | Compares successful values, or failure type and ordinal message. Returns: Whether both results have the same value semantics. |
 | Method | `bool operator !=(Result<T> left, Result<T> right)` | Compares result values for inequality. |
 | Method | `bool operator ==(Result<T> left, Result<T> right)` | Compares result values for equality. |
@@ -1323,8 +1323,8 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Method | `Result<T> Ensure<T>(Result<T> result, Func<T, bool> predicate, string errorMessage)` | Checks a successful value without changing an existing failure. Returns: The original value or a failed validation. |
 | Method | `Result<T> OnFailure<T>(Result<T> result, Action<Exception> action)` | Observes a failure, including a default result, and returns the same result. Returns: The original result. |
 | Method | `Result<T> OnSuccess<T>(Result<T> result, Action<T> action)` | Observes a success and returns the same result for composition. Returns: The original result. |
-| Method | `Result<T> ToResult<T>(T value, string errorMessage)` | Converts a nonnull reference to success and null to an explicit failure. Returns: A successful reference or failure. |
 | Method | `Result<T> ToResult<T>(T? value, string errorMessage)` | Converts a present nullable value to success and null to an explicit failure. Returns: A successful value or failure. |
+| Method | `Result<T> ToResult<T>(T? value, string errorMessage)` | Converts a nonnull reference to success and null to an explicit failure. Returns: A successful reference or failure. |
 | Method | `T? ToNullable<T>(Result<T> result)` | Converts a successful value type to a nullable value and a failure to null. Returns: The successful value, or null. |
 
 ## `GFramework.Core.Functional.Async` {#ns-gframework-core-functional-async}
@@ -1336,7 +1336,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `Task<Result<T>> TryAsync<T>(Func<Task<T>> func)` | — |
-| Method | `Task<T> WithRetryAsync<T>(Func<Task<T>> taskFactory, int maxRetries, TimeSpan delay, Func<Exception, bool> shouldRetry, bool throwOriginal)` | — |
+| Method | `Task<T> WithRetryAsync<T>(Func<Task<T>> taskFactory, int maxRetries, TimeSpan delay, Func<Exception, bool>? shouldRetry, bool throwOriginal)` | — |
 
 ## `GFramework.Core.Functional.Control` {#ns-gframework-core-functional-control}
 
@@ -1348,10 +1348,10 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | --- | --- | --- |
 | Method | `TResult Retry<TResult>(Func<TResult> func, int maxRetries, int delayMilliseconds)` | — |
 | Method | `TSource RepeatUntil<TSource>(TSource value, Func<TSource, TSource> func, Func<TSource, bool> predicate, int maxIterations)` | — |
-| Method | `TSource TakeIf<TSource>(TSource value, Func<TSource, bool> predicate)` | — |
-| Method | `TSource TakeUnless<TSource>(TSource value, Func<TSource, bool> predicate)` | — |
 | Method | `TSource When<TSource>(TSource value, Func<TSource, bool> predicate, Action<TSource> action)` | — |
+| Method | `TSource? TakeIf<TSource>(TSource value, Func<TSource, bool> predicate)` | — |
 | Method | `TSource? TakeIfValue<TSource>(TSource value, Func<TSource, bool> predicate)` | — |
+| Method | `TSource? TakeUnless<TSource>(TSource value, Func<TSource, bool> predicate)` | — |
 | Method | `TSource? TakeUnlessValue<TSource>(TSource value, Func<TSource, bool> predicate)` | — |
 
 ## `GFramework.Core.Functional.Functions` {#ns-gframework-core-functional-functions}
@@ -1396,7 +1396,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IReadOnlyList<string> Build(string locale, string fallbackLocale)` | — |
+| Method | `IReadOnlyList<string> Build(string locale, string? fallbackLocale)` | — |
 
 ### `CldrPluralRuleResolver` {#type-gframework-core-localization-cldrpluralruleresolver}
 
@@ -1450,34 +1450,34 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LocalizationManager(LocalizationConfig config)` | — |
-| Constructor | `LocalizationManager(LocalizationConfig config, ILocalizationTableSource tableSource, IPluralRuleResolver pluralRuleResolver)` | — |
+| Constructor | `LocalizationManager(LocalizationConfig? config)` | — |
+| Constructor | `LocalizationManager(LocalizationConfig? config, ILocalizationTableSource tableSource, IPluralRuleResolver? pluralRuleResolver)` | — |
 | Property | `CultureInfo CurrentCulture { get; }` | Inherited documentation. |
 | Property | `IPluralRuleResolver PluralRuleResolver { get; }` | — |
 | Property | `IReadOnlyList<string> AvailableLocales { get; }` | Inherited documentation. |
 | Property | `string CurrentLocale { get; }` | Inherited documentation. |
-| Method | `bool SetLocale(string locale)` | Inherited documentation. |
+| Method | `bool SetLocale(string? locale)` | Inherited documentation. |
 | Method | `bool TryGet(string key, out string text)` | Inherited documentation. |
 | Method | `bool TryGetText(string table, string key, out string text)` | Inherited documentation. |
-| Method | `ILocalizationFormatter GetFormatter(string name)` | Inherited documentation. |
+| Method | `ILocalizationFormatter? GetFormatter(string name)` | Inherited documentation. |
 | Method | `ILocalizationString GetString(string table, string key)` | Inherited documentation. |
 | Method | `ILocalizationTable GetTable(string tableName)` | Inherited documentation. |
-| Method | `LocalizationManager FromSource(ILocalizationTableSource tableSource, LocalizationConfig config, IPluralRuleResolver pluralRuleResolver)` | — |
+| Method | `LocalizationManager FromSource(ILocalizationTableSource tableSource, LocalizationConfig? config, IPluralRuleResolver? pluralRuleResolver)` | — |
 | Method | `LocalizationPluralCategory ResolvePluralCategory(decimal count)` | — |
 | Method | `LocalizationPluralCategory ResolvePluralCategory(long count)` | — |
-| Method | `string Get(LocalizedMessage message)` | Inherited documentation. |
-| Method | `string Get(string key, params object[] arguments)` | Inherited documentation. |
-| Method | `string GetPlural(IReadOnlyDictionary<LocalizationPluralCategory, string> categoryKeys, long count, params object[] arguments)` | — |
-| Method | `string GetPlural(string keyBase, long count, params object[] arguments)` | — |
-| Method | `string GetPlural(string singularKey, string pluralKey, long count, params object[] arguments)` | Inherited documentation. |
+| Method | `string Get(LocalizedMessage? message)` | Inherited documentation. |
+| Method | `string Get(string? key, params object?[] arguments)` | Inherited documentation. |
+| Method | `string GetPlural(IReadOnlyDictionary<LocalizationPluralCategory, string> categoryKeys, long count, params object?[] arguments)` | — |
+| Method | `string GetPlural(string keyBase, long count, params object?[] arguments)` | — |
+| Method | `string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)` | Inherited documentation. |
 | Method | `string GetText(string table, string key)` | Inherited documentation. |
-| Method | `string NormalizeLocale(string locale)` | Inherited documentation. |
+| Method | `string NormalizeLocale(string? locale)` | Inherited documentation. |
 | Method | `string SelectPluralKey(string singularKey, string pluralKey, long count, CultureInfo culture)` | — |
 | Method | `void Destroy()` | Inherited documentation. |
 | Method | `void Initialize()` | Inherited documentation. |
 | Method | `void RegisterFormatter(string name, ILocalizationFormatter formatter)` | Inherited documentation. |
 | Method | `void Reload()` | — |
-| Event | `event EventHandler<LocaleChangedEventArgs> LocaleChanged` | Inherited documentation. |
+| Event | `event EventHandler<LocaleChangedEventArgs>? LocaleChanged` | Inherited documentation. |
 
 ### `LocalizationString` {#type-gframework-core-localization-localizationstring}
 
@@ -1500,8 +1500,8 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LocalizationTable(string name, string language, IReadOnlyDictionary<string, string> data, ILocalizationTable fallback)` | — |
-| Property | `ILocalizationTable Fallback { get; }` | — |
+| Constructor | `LocalizationTable(string name, string language, IReadOnlyDictionary<string, string> data, ILocalizationTable? fallback)` | — |
+| Property | `ILocalizationTable? Fallback { get; }` | — |
 | Property | `string Language { get; }` | — |
 | Property | `string Name { get; }` | — |
 | Method | `bool ContainsKey(string key)` | — |
@@ -1519,7 +1519,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | --- | --- | --- |
 | Constructor | `CompactNumberLocalizationFormatter()` | — |
 | Property | `string Name { get; }` | — |
-| Method | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | — |
+| Method | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | — |
 
 ### `ConditionalFormatter` {#type-gframework-core-localization-formatters-conditionalformatter}
 
@@ -1529,7 +1529,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | --- | --- | --- |
 | Constructor | `ConditionalFormatter()` | — |
 | Property | `string Name { get; }` | Inherited documentation. |
-| Method | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | Inherited documentation. |
+| Method | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | Inherited documentation. |
 
 ### `PluralFormatter` {#type-gframework-core-localization-formatters-pluralformatter}
 
@@ -1537,9 +1537,9 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PluralFormatter(IPluralRuleResolver pluralRuleResolver)` | — |
+| Constructor | `PluralFormatter(IPluralRuleResolver? pluralRuleResolver)` | — |
 | Property | `string Name { get; }` | Inherited documentation. |
-| Method | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | Inherited documentation. |
+| Method | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | Inherited documentation. |
 
 ## `GFramework.Core.Logging` {#ns-gframework-core-logging}
 
@@ -1550,15 +1550,15 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `AppenderConfiguration()` | — |
-| Property | `AppenderConfiguration InnerAppender { get; set; }` | — |
+| Property | `AppenderConfiguration? InnerAppender { get; set; }` | — |
 | Property | `bool UseColors { get; set; }` | — |
-| Property | `FilterConfiguration Filter { get; set; }` | — |
+| Property | `FilterConfiguration? Filter { get; set; }` | — |
 | Property | `int BufferSize { get; set; }` | — |
 | Property | `int MaxFileCount { get; set; }` | — |
 | Property | `long MaxFileSize { get; set; }` | — |
-| Property | `string FilePath { get; set; }` | — |
 | Property | `string Formatter { get; set; }` | — |
 | Property | `string Type { get; set; }` | — |
+| Property | `string? FilePath { get; set; }` | — |
 
 ### `AppenderLoggerProvider` {#type-gframework-core-logging-appenderloggerprovider}
 
@@ -1577,8 +1577,8 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `FilterConfiguration()` | — |
-| Property | `List<FilterConfiguration> Filters { get; set; }` | — |
-| Property | `List<string> Namespaces { get; set; }` | — |
+| Property | `List<FilterConfiguration>? Filters { get; set; }` | — |
+| Property | `List<string>? Namespaces { get; set; }` | — |
 | Property | `LogLevel? MinLevel { get; set; }` | — |
 | Property | `string Type { get; set; }` | — |
 
@@ -1611,7 +1611,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `AsyncLogAppender(ILogAppender innerAppender, int bufferSize, Action<Exception> processingErrorHandler)` | — |
+| Constructor | `AsyncLogAppender(ILogAppender innerAppender, int bufferSize, Action<Exception>? processingErrorHandler)` | — |
 | Property | `bool IsCompleted { get; }` | — |
 | Property | `int PendingCount { get; }` | — |
 | Property | `long DroppedCount { get; }` | — |
@@ -1619,7 +1619,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Method | `ValueTask DisposeAsync()` | — |
 | Method | `void Append(LogEntry entry)` | — |
 | Method | `void Dispose()` | — |
-| Event | `event EventHandler<AsyncLogFlushCompletedEventArgs> OnFlushCompleted` | — |
+| Event | `event EventHandler<AsyncLogFlushCompletedEventArgs>? OnFlushCompleted` | — |
 
 ### `ConsoleAppender` {#type-gframework-core-logging-appenders-consoleappender}
 
@@ -1627,7 +1627,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ConsoleAppender(ILogFormatter formatter, TextWriter writer, bool useColors, ILogFilter filter)` | — |
+| Constructor | `ConsoleAppender(ILogFormatter formatter, TextWriter? writer, bool useColors, ILogFilter? filter)` | — |
 | Method | `void Append(LogEntry entry)` | — |
 | Method | `void Dispose()` | — |
 | Method | `void Flush()` | — |
@@ -1638,7 +1638,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `FileAppender(string filePath, ILogFormatter formatter, ILogFilter filter)` | — |
+| Constructor | `FileAppender(string filePath, ILogFormatter? formatter, ILogFilter? filter)` | — |
 | Method | `void Append(LogEntry entry)` | — |
 | Method | `void Dispose()` | — |
 | Method | `void Flush()` | — |
@@ -1649,7 +1649,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `RollingFileAppender(string baseFilePath, long maxFileSize, int maxFileCount, ILogFormatter formatter, ILogFilter filter)` | — |
+| Constructor | `RollingFileAppender(string baseFilePath, long maxFileSize, int maxFileCount, ILogFormatter? formatter, ILogFilter? filter)` | — |
 | Method | `void Append(LogEntry entry)` | — |
 | Method | `void Dispose()` | — |
 | Method | `void Flush()` | — |
@@ -1660,7 +1660,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StatisticsAppender(ITimeProvider timeProvider)` | — |
+| Constructor | `StatisticsAppender(ITimeProvider? timeProvider)` | — |
 | Property | `DateTime StartTime { get; }` | — |
 | Property | `double ErrorRate { get; }` | — |
 | Property | `long ErrorCount { get; }` | — |
@@ -1711,7 +1711,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SamplingFilter(int sampleRate, TimeSpan timeWindow, int maxLoggers, ITimeProvider timeProvider)` | — |
+| Constructor | `SamplingFilter(int sampleRate, TimeSpan timeWindow, int maxLoggers, ITimeProvider? timeProvider)` | — |
 | Method | `bool ShouldLog(LogEntry entry)` | — |
 | Method | `void CleanupStaleStates(TimeSpan staleThreshold)` | — |
 
@@ -1753,7 +1753,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PauseStackManager(ILogger logger)` | — |
+| Constructor | `PauseStackManager(ILogger? logger)` | — |
 | Method | `bool IsPaused(PauseGroup group)` | — |
 | Method | `bool Pop(PauseToken token)` | — |
 | Method | `IDisposable PauseScope(string reason, PauseGroup group)` | — |
@@ -1766,7 +1766,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Method | `void ClearGroup(PauseGroup group)` | — |
 | Method | `void RegisterHandler(IPauseHandler handler)` | — |
 | Method | `void UnregisterHandler(IPauseHandler handler)` | — |
-| Event | `event EventHandler<PauseStateChangedEventArgs> OnPauseStateChanged` | — |
+| Event | `event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged` | — |
 
 ## `GFramework.Core.Pool` {#ns-gframework-core-pool}
 
@@ -1812,7 +1812,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ObjectPool(Func<T> createFunc, Action<T> onGet, Action<T> onRelease, Action<T> onDestroy, int maxCapacity, bool threadSafe)` | — |
+| Constructor | `ObjectPool(Func<T> createFunc, Action<T>? onGet, Action<T>? onRelease, Action<T>? onDestroy, int maxCapacity, bool threadSafe)` | — |
 | Property | `bool IsThreadSafe { get; }` | — |
 | Property | `int CountActive { get; }` | — |
 | Property | `int CountAll { get; }` | — |
@@ -1873,7 +1873,7 @@ Aggregates, validates and observes result values without hiding exceptions from 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `BindableProperty(T defaultValue, ILogger observerLogger)` | — |
+| Constructor | `BindableProperty(T defaultValue, ILogger? observerLogger)` | — |
 | Property | `Func<T, T, bool> Comparer { get; set; }` | — |
 | Property | `T Value { get; set; }` | — |
 | Method | `BindableProperty<T> WithComparer(Func<T, T, bool> comparer)` | — |
@@ -1893,8 +1893,8 @@ Aggregates, validates and observes result values without hiding exceptions from 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `BindablePropertyUnRegister(BindableProperty<T> bindableProperty, Action<T> onValueChanged)` | — |
-| Property | `Action<T> OnValueChanged { get; set; }` | — |
-| Property | `BindableProperty<T> BindableProperty { get; set; }` | — |
+| Property | `Action<T>? OnValueChanged { get; set; }` | — |
+| Property | `BindableProperty<T>? BindableProperty { get; set; }` | — |
 | Method | `void Dispose()` | — |
 
 ## `GFramework.Core.Resource` {#ns-gframework-core-resource}
@@ -1952,8 +1952,8 @@ Optional asynchronous state convenience without context lookup or resource owner
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `AsyncStateBase()` | — |
-| Method | `Task OnEnterAsync(IState from, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task OnExitAsync(IState to, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task OnEnterAsync(IState? from, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task OnExitAsync(IState? to, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> CanTransitionToAsync(IState target, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ### `StateBase` {#type-gframework-core-state-statebase}
@@ -1966,8 +1966,8 @@ Optional synchronous state convenience; dependencies belong in the subclass cons
 | --- | --- | --- |
 | Constructor | `StateBase()` | — |
 | Method | `bool CanTransitionTo(IState target)` | Inherited documentation. |
-| Method | `void OnEnter(IState from)` | Inherited documentation. |
-| Method | `void OnExit(IState to)` | Inherited documentation. |
+| Method | `void OnEnter(IState? from)` | Inherited documentation. |
+| Method | `void OnExit(IState? to)` | Inherited documentation. |
 
 ### `StateChangedEvent` {#type-gframework-core-state-statechangedevent}
 
@@ -1976,8 +1976,8 @@ Optional synchronous state convenience; dependencies belong in the subclass cons
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `StateChangedEvent()` | — |
-| Property | `IState NewState { get; init; }` | — |
-| Property | `IState OldState { get; init; }` | — |
+| Property | `IState? NewState { get; init; }` | — |
+| Property | `IState? OldState { get; init; }` | — |
 
 ### `StateMachine` {#type-gframework-core-state-statemachine}
 
@@ -1989,20 +1989,20 @@ A standalone state machine with serialized transitions, hierarchical states, typ
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StateMachine(int maxHistorySize, ILogger observerLogger, int maxQueuedTransitionDepth)` | Create a machine retaining at most the requested number of successful previous states. |
-| Property | `Exception Fault { get; }` | Inherited documentation. |
+| Constructor | `StateMachine(int maxHistorySize, ILogger? observerLogger, int maxQueuedTransitionDepth)` | Create a machine retaining at most the requested number of successful previous states. |
+| Property | `Exception? Fault { get; }` | Inherited documentation. |
 | Property | `int QueuedTransitionCount { get; }` | Inherited documentation. |
 | Property | `IReadOnlyList<IState> ActiveStateHierarchy { get; }` | Inherited documentation. |
-| Property | `IState Current { get; }` | Inherited documentation. |
+| Property | `IState? Current { get; }` | Inherited documentation. |
 | Method | `bool IsInState(Type stateType)` | Inherited documentation. |
 | Method | `bool IsInState<TState>()` | Inherited documentation. |
 | Method | `bool IsRegistered<T>()` | Inherited documentation. |
 | Method | `bool Unregister<T>()` | Inherited documentation. |
 | Method | `IEnumerable<Type> GetRegisteredStateTypes()` | Inherited documentation. |
 | Method | `IReadOnlyList<IState> GetStateHistory()` | Inherited documentation. |
-| Method | `IState GetPreviousState()` | Inherited documentation. |
+| Method | `IState? GetPreviousState()` | Inherited documentation. |
 | Method | `IStateMachine Register(IState state)` | Inherited documentation. |
-| Method | `T GetState<T>()` | Inherited documentation. |
+| Method | `T? GetState<T>()` | Inherited documentation. |
 | Method | `Task<bool> CanChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<bool> ChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | Inherited documentation. |
@@ -2017,7 +2017,7 @@ A standalone state machine with serialized transitions, hierarchical states, typ
 | Method | `void QueueTransition(Type targetStateType, bool allowSelfTransition)` | Inherited documentation. |
 | Method | `void QueueTransition<TState, TPayload>(TPayload payload, bool allowSelfTransition)` | Inherited documentation. |
 | Method | `void QueueTransition<TState>(bool allowSelfTransition)` | Inherited documentation. |
-| Event | `event EventHandler<StateChangedEvent> StateChanged` | Raised after a successful transition; observer failures never fault the machine. |
+| Event | `event EventHandler<StateChangedEvent>? StateChanged` | Raised after a successful transition; observer failures never fault the machine. |
 | Field | `const int DefaultMaxQueuedTransitionDepth` | Gets the default maximum number of queued transitions drained during a single transition or drain operation. |
 
 ## `GFramework.Core.StateManagement` {#ns-gframework-core-statemanagement}
@@ -2030,7 +2030,7 @@ Contains observation delivery after Store commits; reducers and middleware retai
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `Store(TState initialState, IEqualityComparer<TState> comparer, int historyCapacity, StoreActionMatchingMode actionMatchingMode, ILogger observerLogger)` | — |
+| Constructor | `Store(TState initialState, IEqualityComparer<TState>? comparer, int historyCapacity, StoreActionMatchingMode actionMatchingMode, ILogger? observerLogger)` | — |
 | Property | `bool CanRedo { get; }` | — |
 | Property | `bool CanUndo { get; }` | — |
 | Property | `bool IsBatching { get; }` | — |
@@ -2040,9 +2040,9 @@ Contains observation delivery after Store commits; reducers and middleware retai
 | Property | `int HistoryIndex { get; }` | — |
 | Property | `int SubscriberCount { get; }` | — |
 | Property | `StoreActionMatchingMode ActionMatchingMode { get; }` | — |
-| Property | `StoreDispatchRecord<TState> LastDispatchRecord { get; }` | — |
+| Property | `StoreDispatchRecord<TState>? LastDispatchRecord { get; }` | — |
 | Property | `TState State { get; }` | — |
-| Property | `Type LastActionType { get; }` | — |
+| Property | `Type? LastActionType { get; }` | — |
 | Method | `IDisposable RegisterMiddleware(IStoreMiddleware<TState> middleware)` | — |
 | Method | `IDisposable RegisterReducerHandle<TAction>(Func<TState, TAction, TState> reducer)` | — |
 | Method | `IDisposable RegisterReducerHandle<TAction>(IReducer<TState, TAction> reducer)` | — |
@@ -2053,8 +2053,8 @@ Contains observation delivery after Store commits; reducers and middleware retai
 | Method | `Store<TState> RegisterReducer<TAction>(IReducer<TState, TAction> reducer)` | — |
 | Method | `Store<TState> UseMiddleware(IStoreMiddleware<TState> middleware)` | — |
 | Method | `StoreBuilder<TState> CreateBuilder()` | — |
-| Method | `StoreSelection<TState, TSelected> GetOrCreateBindableProperty<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | — |
-| Method | `StoreSelection<TState, TSelected> GetOrCreateSelection<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer)` | — |
+| Method | `StoreSelection<TState, TSelected> GetOrCreateBindableProperty<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | — |
+| Method | `StoreSelection<TState, TSelected> GetOrCreateSelection<TSelected>(string key, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer)` | — |
 | Method | `void ClearHistory()` | — |
 | Method | `void Dispatch<TAction>(TAction action)` | — |
 | Method | `void Redo()` | — |
@@ -2093,7 +2093,7 @@ Contains observation delivery after Store commits; reducers and middleware retai
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StoreSelection(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected> comparer, ILogger observerLogger)` | — |
+| Constructor | `StoreSelection(IReadonlyStore<TState> store, Func<TState, TSelected> selector, IEqualityComparer<TSelected>? comparer, ILogger? observerLogger)` | — |
 | Property | `TSelected Value { get; }` | — |
 | Method | `IDisposable Register(Action<TSelected> onValueChanged)` | — |
 | Method | `IDisposable RegisterWithInitValue(Action<TSelected> action)` | — |
@@ -2126,7 +2126,7 @@ Contains observation delivery after Store commits; reducers and middleware retai
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `TimeProviderTimeSource(TimeProvider timeProvider)` | — |
+| Constructor | `TimeProviderTimeSource(TimeProvider? timeProvider)` | — |
 | Property | `double CurrentTime { get; }` | Inherited documentation. |
 | Property | `double DeltaTime { get; }` | Inherited documentation. |
 | Method | `void Update()` | Inherited documentation. |
@@ -2139,10 +2139,10 @@ Contains observation delivery after Store commits; reducers and middleware retai
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `string Format(object value, NumericFormatOptions options)` | — |
-| Method | `string Format<T>(T value, NumericFormatOptions options)` | — |
-| Method | `string FormatCompact(object value, int maxDecimalPlaces, IFormatProvider formatProvider)` | — |
-| Method | `string FormatCompact<T>(T value, int maxDecimalPlaces, IFormatProvider formatProvider)` | — |
+| Method | `string Format(object value, NumericFormatOptions? options)` | — |
+| Method | `string Format<T>(T value, NumericFormatOptions? options)` | — |
+| Method | `string FormatCompact(object value, int maxDecimalPlaces, IFormatProvider? formatProvider)` | — |
+| Method | `string FormatCompact<T>(T value, int maxDecimalPlaces, IFormatProvider? formatProvider)` | — |
 
 ### `NumericDisplayFormatter` {#type-gframework-core-utility-numeric-numericdisplayformatter}
 
@@ -2152,8 +2152,8 @@ Contains observation delivery after Store commits; reducers and middleware retai
 | --- | --- | --- |
 | Constructor | `NumericDisplayFormatter()` | — |
 | Constructor | `NumericDisplayFormatter(INumericFormatRule defaultRule)` | — |
-| Method | `string Format(object value, NumericFormatOptions options)` | — |
-| Method | `string Format<T>(T value, NumericFormatOptions options)` | Inherited documentation. |
+| Method | `string Format(object value, NumericFormatOptions? options)` | — |
+| Method | `string Format<T>(T value, NumericFormatOptions? options)` | Inherited documentation. |
 
 ### `NumericSuffixFormatRule` {#type-gframework-core-utility-numeric-numericsuffixformatrule}
 

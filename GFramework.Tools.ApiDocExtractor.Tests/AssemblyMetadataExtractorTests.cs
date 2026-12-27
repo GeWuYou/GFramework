@@ -90,7 +90,7 @@ public sealed class AssemblyMetadataExtractorTests
             Assert.That(enumType.Kind, Is.EqualTo("enum"));
             Assert.That(enumType.Declaration, Is.EqualTo("public enum SampleMode"));
             Assert.That(delegateType.Kind, Is.EqualTo("delegate"));
-            Assert.That(delegateType.Declaration, Is.EqualTo("public delegate SampleCallback"));
+            Assert.That(delegateType.Declaration, Is.EqualTo("public delegate void SampleCallback(int value)"));
         });
 
         AssertEnumMembers(enumType);
@@ -165,8 +165,8 @@ public sealed class AssemblyMetadataExtractorTests
             AssertMember(members, $"P:{FixtureDocPrefix}.Label", "property", "string Label { get; }");
             AssertMember(members, $"P:{FixtureDocPrefix}.ProtectedNote", "property", "string ProtectedNote { get; }");
             AssertMember(members, $"P:{FixtureDocPrefix}.Item(System.Int32)", "property", "int this[int index] { get; }");
-            AssertMember(members, $"E:{FixtureDocPrefix}.Changed", "event", "event EventHandler Changed");
-            AssertMember(members, $"E:{FixtureDocPrefix}.ProtectedChanged", "event", "event EventHandler ProtectedChanged");
+            AssertMember(members, $"E:{FixtureDocPrefix}.Changed", "event", "event EventHandler? Changed");
+            AssertMember(members, $"E:{FixtureDocPrefix}.ProtectedChanged", "event", "event EventHandler? ProtectedChanged");
             AssertMember(members, $"F:{FixtureDocPrefix}.DefaultValue", "field", "const int DefaultValue");
             AssertMember(members, $"F:{FixtureDocPrefix}.DefaultTag", "field", "static readonly string DefaultTag");
             AssertMember(members, $"F:{FixtureDocPrefix}.ProtectedSeed", "field", "static readonly int ProtectedSeed");
@@ -234,6 +234,51 @@ public sealed class AssemblyMetadataExtractorTests
                 $"M:{FixtureNamespace}.GenericContainerFixture`1.NestedEntry`1.Bind(`0,`1)",
                 "method",
                 "void Bind(TOuter outer, TInner inner)");
+        });
+    }
+
+    /// <summary>
+    ///     Verifies nullable reference annotations (<c>?</c>) are preserved on methods, properties, fields, events,
+    ///     and generic <see langword="delegate" /> declarations while XML documentation IDs remain free of <c>?</c>.
+    /// </summary>
+    [Test]
+    public void Extract_Should_PreserveNullableReferenceAnnotationsAndDelegateDeclarations()
+    {
+        var fixture = FindType($"T:{FixtureDocPrefix}");
+        var members = IndexMembersByDocId(fixture);
+        var asyncMapper = FindType($"T:{FixtureNamespace}.AsyncMapper`2");
+
+        var getNullableDocId = $"M:{FixtureDocPrefix}.GetNullableName";
+        var fetchAsyncDocId =
+            $"M:{FixtureDocPrefix}.FetchNullableAsync(System.String,System.Collections.Generic.List{{System.String}})";
+        var optionalTitleDocId = $"P:{FixtureDocPrefix}.OptionalTitle";
+        var optionalFieldDocId = $"F:{FixtureDocPrefix}.OptionalField";
+        var nullableChangedDocId = $"E:{FixtureDocPrefix}.NullableChanged";
+
+        Assert.Multiple(() =>
+        {
+            AssertMember(members, getNullableDocId, "method", "string? GetNullableName()");
+            AssertMember(
+                members,
+                fetchAsyncDocId,
+                "method",
+                "ValueTask<string?> FetchNullableAsync(string? key, List<string?>? items)");
+            AssertMember(members, optionalTitleDocId, "property", "string? OptionalTitle { get; set; }");
+            AssertMember(members, optionalFieldDocId, "field", "string? OptionalField");
+            AssertMember(members, nullableChangedDocId, "event", "event EventHandler<EventArgs?>? NullableChanged");
+
+            Assert.That(asyncMapper.Kind, Is.EqualTo("delegate"));
+            Assert.That(
+                asyncMapper.Declaration,
+                Is.EqualTo("public delegate ValueTask<TResult?> AsyncMapper<TInput, TResult>(TInput? input, out string? error)"));
+            Assert.That(asyncMapper.Members, Is.Empty);
+
+            Assert.That(asyncMapper.DocId, Does.Not.Contain("?"));
+            Assert.That(getNullableDocId, Does.Not.Contain("?"));
+            Assert.That(fetchAsyncDocId, Does.Not.Contain("?"));
+            Assert.That(optionalTitleDocId, Does.Not.Contain("?"));
+            Assert.That(optionalFieldDocId, Does.Not.Contain("?"));
+            Assert.That(nullableChangedDocId, Does.Not.Contain("?"));
         });
     }
 

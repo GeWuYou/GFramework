@@ -52,8 +52,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int Count { get; }` | — |
 | Method | `bool HasTable(string name)` | — |
 | Method | `bool RemoveTable(string name)` | — |
-| Method | `bool TryGetTable(string name, out IConfigTable table)` | — |
-| Method | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue> table)` | — |
+| Method | `bool TryGetTable(string name, out IConfigTable? table)` | — |
+| Method | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue>? table)` | — |
 | Method | `IConfigTable<TKey, TValue> GetTable<TKey, TValue>(string name)` | — |
 | Method | `IReadOnlyCollection<string> GetTableNames()` | — |
 | Method | `void Clear()` | — |
@@ -65,12 +65,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InMemoryConfigTable(IEnumerable<TValue> values, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | — |
+| Constructor | `InMemoryConfigTable(IEnumerable<TValue> values, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | — |
 | Property | `int Count { get; }` | — |
 | Property | `Type KeyType { get; }` | — |
 | Property | `Type ValueType { get; }` | — |
 | Method | `bool ContainsKey(TKey key)` | — |
-| Method | `bool TryGet(TKey key, out TValue value)` | — |
+| Method | `bool TryGet(TKey key, out TValue? value)` | — |
 | Method | `IReadOnlyCollection<TValue> All()` | — |
 | Method | `TValue Get(TKey key)` | — |
 
@@ -88,7 +88,7 @@ A fully validated, structurally immutable session catalog. Create another sessio
 | Property | `IReadOnlyCollection<string> TableNames { get; }` | Gets registered table names in stable order. |
 | Property | `IReadOnlyList<ContentPack> Packages { get; }` | Gets package declarations for diagnostics and explicit save compatibility decisions. |
 | Method | `bool Contains(ContentReference reference)` | Checks whether a game or save reference resolves in this session. Returns: Whether the referenced row exists. |
-| Method | `ContentSource GetFieldSource(ContentReference reference, string fieldPath)` | Finds the last operation supplying a field; array elements inherit the array's source. Returns: The effective source, or null if no field is known. |
+| Method | `ContentSource? GetFieldSource(ContentReference reference, string fieldPath)` | Finds the last operation supplying a field; array elements inherit the array's source. Returns: The effective source, or null if no field is known. |
 | Method | `IConfigTable<ContentId, T> GetTable<T>(string tableName)` | Gets a typed read-only table; content does not select CLR types. Returns: The complete table for this session. |
 | Method | `IReadOnlyList<ContentSource> GetSources(ContentReference reference)` | Gets every add, replacement, patch or removal contribution to a record. Returns: Contributions in effective application order. |
 
@@ -130,7 +130,7 @@ Discovers local directory packages and fingerprints enabled packages before reso
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ContentPackDiscovery()` | — |
-| Constructor | `ContentPackDiscovery(ContentPackDiscoveryOptions options)` | — |
+| Constructor | `ContentPackDiscovery(ContentPackDiscoveryOptions? options)` | — |
 | Method | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ### `ContentPackDiscoveryOptions` {#type-gframework-game-content-contentpackdiscoveryoptions}
@@ -140,7 +140,7 @@ Discovers local directory packages and fingerprints enabled packages before reso
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ContentPackDiscoveryOptions()` | — |
-| Property | `IReadOnlyCollection<string> EnabledPackIds { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? EnabledPackIds { get; init; }` | — |
 | Property | `long MaxFullHashResourcePackBytes { get; init; }` | — |
 | Field | `const long DefaultMaxFullHashResourcePackBytes` | — |
 
@@ -188,12 +188,12 @@ Provides a structured difference suitable for a game's load/recovery dialog.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string packId, ContentReference reference)` | Provides a structured difference suitable for a game's load/recovery dialog. |
+| Constructor | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string? packId, ContentReference? reference)` | Provides a structured difference suitable for a game's load/recovery dialog. |
 | Property | `bool Blocking { get; }` | Gets whether the game must use explicit recovery/import before loading. |
-| Property | `ContentReference Reference { get; }` | Gets the unresolved content reference. |
+| Property | `ContentReference? Reference { get; }` | Gets the unresolved content reference. |
 | Property | `ContentSaveIssueKind Kind { get; }` | Gets the stable difference category. |
 | Property | `string Detail { get; }` | Gets the explanation for logs or a load dialog. |
-| Property | `string PackId { get; }` | Gets the affected package identifier. |
+| Property | `string? PackId { get; }` | Gets the affected package identifier. |
 
 ### `ContentSaveIssueKind` {#type-gframework-game-data-contentsaveissuekind}
 
@@ -220,8 +220,8 @@ Game-owned content policy operating on current-schema documents before CLR DTO c
 | --- | --- | --- |
 | Constructor | `ContentSaveOptions()` | — |
 | Property | `Func<ContentCatalog> CurrentCatalog { get; init; }` | Gets the game's immutable active content session. |
-| Property | `Func<ContentPackStamp, ContentPackStamp, bool> IsPackCompatible { get; init; }` | Gets a compatibility override; otherwise exact stamps or declared old-version ranges apply. |
-| Property | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>> RecoverAsync { get; init; }` | Gets a pure recovery transformation; absent means blocking differences cannot be repaired. |
+| Property | `Func<ContentPackStamp, ContentPackStamp, bool>? IsPackCompatible { get; init; }` | Gets a compatibility override; otherwise exact stamps or declared old-version ranges apply. |
+| Property | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>>? RecoverAsync { get; init; }` | Gets a pure recovery transformation; absent means blocking differences cannot be repaired. |
 | Property | `Func<SaveDocument, IEnumerable<ContentReference>> EnumerateReferences { get; init; }` | Gets every content reference across current-schema game and mod blocks. |
 
 ### `ContentSaveReport` {#type-gframework-game-data-contentsavereport}
@@ -235,7 +235,7 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `bool HasChanges { get; }` | Gets whether any blocking or advisory differences were found. |
 | Property | `bool RequiresRecovery { get; }` | Gets whether ordinary loading is blocked. |
 | Property | `ContentSnapshot CurrentContent { get; }` | Gets the active content session used during preparation. |
-| Property | `ContentSnapshot SavedContent { get; }` | Gets the save's previous content metadata. |
+| Property | `ContentSnapshot? SavedContent { get; }` | Gets the save's previous content metadata. |
 | Property | `int Slot { get; }` | Gets the inspected slot. |
 | Property | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | Gets all blocking and advisory differences in deterministic order. |
 | Property | `string SourceFingerprint { get; }` | Gets the exact original serialized-file hash for source diagnostics. |
@@ -246,11 +246,11 @@ Read-only source content differences supplied to pure document recovery during p
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DataLocation(string key, StorageKinds kinds, string namespace, IReadOnlyDictionary<string, string> metadata)` | — |
-| Property | `IReadOnlyDictionary<string, string> Metadata { get; }` | Inherited documentation. |
+| Constructor | `DataLocation(string key, StorageKinds kinds, string? namespace, IReadOnlyDictionary<string, string>? metadata)` | — |
+| Property | `IReadOnlyDictionary<string, string>? Metadata { get; }` | Inherited documentation. |
 | Property | `StorageKinds Kinds { get; }` | Inherited documentation. |
 | Property | `string Key { get; }` | Inherited documentation. |
-| Property | `string Namespace { get; }` | Inherited documentation. |
+| Property | `string? Namespace { get; }` | Inherited documentation. |
 
 ### `DataRepository` {#type-gframework-game-data-datarepository}
 
@@ -258,7 +258,7 @@ Read-only source content differences supplied to pure document recovery during p
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DataRepository(IStorage storage, DataRepositoryOptions options, Action<object> publishEvent, ILogger observerLogger)` | — |
+| Constructor | `DataRepository(IStorage storage, DataRepositoryOptions? options, Action<object>? publishEvent, ILogger? observerLogger)` | — |
 | Method | `DataRepository RegisterDataType<T>()` | Registers an exact runtime data type for heterogeneous batches using a compiled generic writer. Returns: This repository for composition-time chaining. |
 | Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | — |
@@ -272,7 +272,7 @@ Read-only source content differences supplied to pure document recovery during p
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DefaultSettingsLocationProvider(IReadOnlyDictionary<Type, string> overrides, StorageKinds kinds, string namespaceName)` | — |
+| Constructor | `DefaultSettingsLocationProvider(IReadOnlyDictionary<Type, string>? overrides, StorageKinds kinds, string? namespaceName)` | — |
 | Method | `DefaultSettingsLocationProvider Register(Type type, string key)` | — |
 | Method | `DefaultSettingsLocationProvider Register<T>(string key)` | — |
 | Method | `IDataLocation GetLocation(Type type)` | Inherited documentation. |
@@ -292,10 +292,10 @@ Read-only source content differences supplied to pure document recovery during p
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger logger, Func<string, CancellationToken, Task> deleteOverride)` | — |
-| Property | `DocumentLoadResult<T> Observed { get; }` | — |
+| Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
+| Property | `DocumentLoadResult<T>? Observed { get; }` | — |
 | Property | `DocumentLoadStatus Status { get; }` | — |
-| Property | `T Value { get; }` | — |
+| Property | `T? Value { get; }` | — |
 | Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -327,9 +327,9 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
 | Property | `long CheckpointGeneration { get; }` | — |
 | Property | `Task PendingAutoSaveTask { get; }` | — |
-| Property | `TCheckpoint Checkpoint { get; }` | — |
-| Property | `TProfile Profile { get; }` | — |
-| Method | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult> onCompleted)` | — |
+| Property | `TCheckpoint? Checkpoint { get; }` | — |
+| Property | `TProfile? Profile { get; }` | — |
+| Method | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveCheckpointAsync(TCheckpoint checkpoint, bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -345,10 +345,10 @@ Read-only source content differences supplied to pure document recovery during p
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GuardedSettlementResult(DocumentSaveResult ProfileSaveResult, DocumentDeleteResult CheckpointDeleteResult)` | — |
+| Constructor | `GuardedSettlementResult(DocumentSaveResult ProfileSaveResult, DocumentDeleteResult? CheckpointDeleteResult)` | — |
 | Property | `bool FullySettled { get; }` | — |
 | Property | `bool ProfileSaved { get; }` | — |
-| Property | `DocumentDeleteResult CheckpointDeleteResult { get; init; }` | — |
+| Property | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | — |
 | Property | `DocumentSaveResult ProfileSaveResult { get; init; }` | — |
 
 ### `ISaveDocumentCodec` {#type-gframework-game-data-isavedocumentcodec}
@@ -393,9 +393,9 @@ Declares one active mod's independent data schema and pure conversion graph.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph migrations)` | Creates an active mod policy. |
+| Constructor | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph? migrations)` | Creates an active mod policy. |
 | Property | `int CurrentVersion { get; }` | Gets the current schema version. |
-| Property | `IReadOnlyList<int> VersionPath { get; init; }` | Gets an optional complete version path to resolve equal shortest routes. |
+| Property | `IReadOnlyList<int>? VersionPath { get; init; }` | Gets an optional complete version path to resolve equal shortest routes. |
 | Property | `SaveMigrationGraph Migrations { get; }` | Gets the owner's immutable conversion graph. |
 | Property | `string ModId { get; }` | Gets the owning mod ID. |
 
@@ -407,7 +407,7 @@ A mod-bound state capability; the game must expose only the matching handle to e
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `T Read<T>()` | Reads an independent current-schema state DTO. Returns: Stored data or null when absent. |
+| Method | `T? Read<T>()` | Reads an independent current-schema state DTO. Returns: Stored data or null when absent. |
 | Method | `void Write<T>(T data)` | Writes a draft without persisting the enclosing save. |
 
 ### `ModSaveSession` {#type-gframework-game-data-modsavesession}
@@ -430,7 +430,7 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 | --- | --- | --- |
 | Property | `bool RequiresCommit { get; }` | Gets whether transformed or updated metadata must be explicitly committed before ordinary loading. |
 | Property | `bool RequiresConfirmation { get; }` | Gets whether downgrade, lossy conversion or content repair needs an explicit player decision. |
-| Property | `ContentSnapshot SavedContent { get; }` | Gets the original package stamps for displaying source versions without exposing raw source bytes. |
+| Property | `ContentSnapshot? SavedContent { get; }` | Gets the original package stamps for displaying source versions without exposing raw source bytes. |
 | Property | `int Slot { get; }` | Gets the inspected slot. |
 | Property | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | Gets structured original content differences. |
 | Property | `IReadOnlyList<SaveMigrationStep> MigrationPath { get; }` | Gets selected game and mod conversion steps in execution order. |
@@ -445,10 +445,10 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SaveCatalogSlotLoadResult(SaveCatalogSlotStatus Status, TEntry Entry, TPayload Payload)` | — |
+| Constructor | `SaveCatalogSlotLoadResult(SaveCatalogSlotStatus Status, TEntry? Entry, TPayload? Payload)` | — |
 | Property | `SaveCatalogSlotStatus Status { get; init; }` | — |
-| Property | `TEntry Entry { get; init; }` | — |
-| Property | `TPayload Payload { get; init; }` | — |
+| Property | `TEntry? Entry { get; init; }` | — |
+| Property | `TPayload? Payload { get; init; }` | — |
 
 ### `SaveCatalogSlotStatus` {#type-gframework-game-data-savecatalogslotstatus}
 
@@ -467,7 +467,7 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, st...` | — |
+| Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
 | Property | `IReadOnlyList<TEntry> Entries { get; }` | — |
 | Method | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -475,7 +475,7 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 | Method | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | — |
-| Method | `TEntry FindEntry(string slotId)` | — |
+| Method | `TEntry? FindEntry(string slotId)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 
 ### `SaveCommitResult<TSaveData>` {#type-gframework-game-data-savecommitresult-1}
@@ -522,7 +522,7 @@ Stable outer save envelope. Metadata can be inspected without constructing game 
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SaveDocument()` | — |
-| Property | `ContentSnapshot Content { get; set; }` | Gets or sets the effective content set, independently of game data. |
+| Property | `ContentSnapshot? Content { get; set; }` | Gets or sets the effective content set, independently of game data. |
 | Property | `IDictionary<string, SaveDataBlock> Mods { get; set; }` | Gets or sets namespaced mod payloads. Unavailable mods remain represented as plain data. |
 | Property | `int FormatVersion { get; set; }` | Gets or sets the envelope format; this implementation understands format 1 only. |
 | Property | `SaveDataBlock Game { get; set; }` | Gets or sets the versioned game payload. |
@@ -537,8 +537,8 @@ Immutable directed schema graph shared by game and mod payloads. Only monotonic 
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SaveMigrationGraph(IEnumerable<SaveMigrationStep> steps)` | Captures all declared edges; later caller collection changes cannot alter this policy. |
-| Method | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int> versionPath)` | Plans a deterministic monotonic conversion without running any callbacks. Returns: Immutable selected conversion edges. |
+| Constructor | `SaveMigrationGraph(IEnumerable<SaveMigrationStep>? steps)` | Captures all declared edges; later caller collection changes cannot alter this policy. |
+| Method | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int>? versionPath)` | Plans a deterministic monotonic conversion without running any callbacks. Returns: Immutable selected conversion edges. |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
 
@@ -585,7 +585,7 @@ Envelope-level content checks, independent of current game DTO construction.
 | Method | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, CancellationToken cancellationToken)` | Prepares a complete private document without writes or live-world mutation. Conversion and recovery hooks must be pure. Only the successfully transformed document is deserialized as the current game DTO. Returns: An immutable candidate; display its losses before explicitly committing it. |
 | Method | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, IReadOnlyList<int> versionPath, CancellationToken cancellationToken)` | Prepares using an explicitly selected complete game-version route. Returns: An immutable candidate. |
 | Method | `Task<SaveCommitResult<TSaveData>> CommitPreparedAsync(int slot, PreparedSave<TSaveData> prepared, CancellationToken cancellationToken)` | Commits exactly the candidate shown to and accepted by the caller. The caller must obtain explicit confirmation when RequiresConfirmation is true. No callbacks are rerun and no mutable public DTO is trusted. Returns: The committed DTO and original backup location. |
-| Method | `Task<string> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | Restores exact bytes while first preserving the currently occupied slot in a separate backup. Returns: The displaced file's backup key, or null for an originally empty slot. |
+| Method | `Task<string?> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | Restores exact bytes while first preserving the currently occupied slot in a separate backup. Returns: The displaced file's backup key, or null for an originally empty slot. |
 | Method | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ### `SaveRepositoryOptions<TSaveData>` {#type-gframework-game-data-saverepositoryoptions-1}
@@ -597,8 +597,8 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SaveRepositoryOptions()` | — |
-| Property | `Action<TSaveData> Validate { get; init; }` | Gets current-DTO business validation performed before any write or game activation. |
-| Property | `ContentSaveOptions Content { get; init; }` | Gets optional immutable startup content policy. |
+| Property | `Action<TSaveData>? Validate { get; init; }` | Gets current-DTO business validation performed before any write or game activation. |
+| Property | `ContentSaveOptions? Content { get; init; }` | Gets optional immutable startup content policy. |
 | Property | `int CurrentVersion { get; init; }` | Gets the schema accepted by the current game. |
 | Property | `IReadOnlyList<ModSavePolicy> ModPolicies { get; init; }` | Gets active mod schema policies; missing owners' blocks are preserved without executing their code. |
 | Property | `ISaveDocumentCodec Codec { get; init; }` | Gets the outer document codec and plain DTO converter. |
@@ -611,9 +611,9 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions options, string fileName, Action<object> publishEvent, ILogger observerLogger)` | — |
+| Constructor | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions? options, string fileName, Action<object>? publishEvent, ILogger? observerLogger)` | — |
 | Property | `bool IsReadOnlyLatched { get; }` | — |
-| Property | `Exception LastLoadFailure { get; }` | — |
+| Property | `Exception? LastLoadFailure { get; }` | — |
 | Method | `string GetUnifiedKey()` | — |
 | Method | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | — |
 | Method | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | — |
@@ -632,12 +632,12 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger logger, Func<string, CancellationToken, Task> deleteOverride)` | — |
+| Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
 | Method | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
-| Method | `Task<DocumentSaveResult> SaveAsync(T value, string expectedFingerprint, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 
@@ -659,7 +659,7 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InputBindingDraft(InputBindingSnapshot defaultSnapshot, InputBindingSnapshot baselineSnapshot, InputRebindOptions options, Action<InputBindingSnapshot> commitAction)` | — |
+| Constructor | `InputBindingDraft(InputBindingSnapshot defaultSnapshot, InputBindingSnapshot baselineSnapshot, InputRebindOptions? options, Action<InputBindingSnapshot>? commitAction)` | — |
 | Property | `bool HasPendingChanges { get; }` | — |
 | Method | `bool Commit()` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | — |
@@ -677,7 +677,7 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | — |
-| Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions options)` | — |
+| Constructor | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | — |
 | Method | `InputActionBinding GetBindings(string actionName)` | Inherited documentation. |
 | Method | `InputBindingDraft CreateDraft()` | — |
 | Method | `InputBindingSnapshot ExportSnapshot()` | Inherited documentation. |
@@ -690,7 +690,7 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Method | `void ResetAction(string actionName)` | Inherited documentation. |
 | Method | `void ResetAll()` | Inherited documentation. |
 | Method | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | Inherited documentation. |
-| Event | `event EventHandler BindingsChanged` | Inherited documentation. |
+| Event | `event EventHandler? BindingsChanged` | Inherited documentation. |
 
 ### `InputDeviceTracker` {#type-gframework-game-input-inputdevicetracker}
 
@@ -773,8 +773,8 @@ Startup-owned mod configuration; configure once before preparing a session.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GameModHostOptions()` | — |
-| Property | `Func<ContentPackStamp, bool> TrustPolicy { get; init; }` | Gets the exact-stamp approval policy. A missing policy denies all code. |
-| Property | `Func<IGameModContext, IServiceProvider> CreateServices { get; init; }` | Gets an optional per-mod provider, resolved before shared services; its ownership stays with the game. |
+| Property | `Func<ContentPackStamp, bool>? TrustPolicy { get; init; }` | Gets the exact-stamp approval policy. A missing policy denies all code. |
+| Property | `Func<IGameModContext, IServiceProvider>? CreateServices { get; init; }` | Gets an optional per-mod provider, resolved before shared services; its ownership stays with the game. |
 | Property | `IGameDispatcher Dispatcher { get; init; }` | Gets the native host dispatcher; standalone .NET hosts can use InlineGameDispatcher. |
 | Property | `ILoggerFactory LoggerFactory { get; init; }` | Gets a caller-owned logger factory. |
 | Property | `IReadOnlyList<Assembly> SharedAssemblies { get; init; }` | Gets host-owned API assemblies shared with all mods; private dependencies remain isolated. |
@@ -808,7 +808,7 @@ Composes game services through standard DI without requiring framework component
 | Method | `IServiceCollection AddGameScenes(IServiceCollection services, ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | Registers one scene navigator whose host and factory remain caller-owned. Returns: The same collection. |
 | Method | `IServiceCollection AddGameUi(IServiceCollection services, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service with a deferred route configuration callback that receives the built `IServiceProvider`. Returns: The same collection. |
 | Method | `IServiceCollection AddGameUi(IServiceCollection services, UiRegistry routes, IUiHost host, IGameDispatcher dispatcher)` | Registers one UI service; its native host and dispatcher remain owned by the caller. Returns: The same collection. |
-| Method | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain curtain, bool defaultSkipAnimation, IGameDispatcher dispatcher)` | Registers one cross-layer scene transition coordinator, respecting an explicitly registered implementation. Returns: The same collection. |
+| Method | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, IGameDispatcher? dispatcher)` | Registers one cross-layer scene transition coordinator, respecting an explicitly registered implementation. Returns: The same collection. |
 
 ### `InlineGameDispatcher` {#type-gframework-game-runtime-inlinegamedispatcher}
 
@@ -847,7 +847,7 @@ Default constructor-injected scene navigator. Register optional guards and trans
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | Creates the navigator with optional transition extensions. |
-| Constructor | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger<SceneRouter> logger)` | Creates the navigator with standard DI-compatible transition diagnostics. |
+| Constructor | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger<SceneRouter>? logger)` | Creates the navigator with standard DI-compatible transition diagnostics. |
 
 ### `SceneRouterBase` {#type-gframework-game-scene-scenerouterbase}
 
@@ -858,22 +858,22 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | Creates an idle router; construction does not attach or load scenes. |
-| Constructor | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger logger)` | Creates a navigator whose transition diagnostics use the host-configured logger. |
+| Constructor | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger? logger)` | Creates a navigator whose transition diagnostics use the host-configured logger. |
 | Property | `bool IsTransitioning { get; }` | Gets whether a transition is currently executing. |
 | Property | `IEnumerable<ISceneBehavior> Stack { get; }` | Gets a bottom-to-top snapshot. |
 | Property | `int Count { get; }` | Gets the number of retained scenes. |
-| Property | `ISceneBehavior Current { get; }` | Gets the current scene or null when empty. |
-| Property | `string CurrentKey { get; }` | Gets the current scene identifier. |
+| Property | `ISceneBehavior? Current { get; }` | Gets the current scene or null when empty. |
+| Property | `string? CurrentKey { get; }` | Gets the current scene identifier. |
 | Method | `bool Contains(string sceneKey)` | Inherited documentation. |
 | Method | `Task StopAsync()` | Inherited documentation. |
 | Method | `Task<SceneOperationResult> ClearAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<SceneOperationResult> PopAsync(CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
 | Method | `void AddGuard(IRouteGuard<ISceneBehavior> guard)` | Adds a guard before navigation starts. Lower priority numbers run first. |
-| Method | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | Registers middleware around navigation. |
-| Method | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | Registers a transition notification/effect before navigation starts. |
+| Method | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions? options)` | Registers middleware around navigation. |
+| Method | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions? options)` | Registers a transition notification/effect before navigation starts. |
 | Method | `void RemoveGuard(IRouteGuard<ISceneBehavior> guard)` | Removes a registered guard. |
 | Method | `void UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | Removes navigation middleware. |
 | Method | `void UnregisterHandler(ISceneTransitionHandler handler)` | Removes a transition stage handler. |
@@ -884,7 +884,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SceneTransitionCoordinator(ISceneTransitionCurtain curtain, bool defaultSkipAnimation, ILogger logger, IGameDispatcher dispatcher)` | — |
+| Constructor | `SceneTransitionCoordinator(ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, ILogger? logger, IGameDispatcher? dispatcher)` | — |
 | Property | `bool IsTransitioning { get; }` | Inherited documentation. |
 | Method | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task StopAsync()` | Inherited documentation. |
@@ -897,11 +897,11 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SceneTransitionPipeline(ILogger logger)` | — |
+| Constructor | `SceneTransitionPipeline(ILogger? logger)` | — |
 | Method | `Task ExecuteAroundAsync(SceneTransitionEvent event, Func<Task> coreAction, CancellationToken cancellationToken)` | — |
 | Method | `Task ExecuteAsync(SceneTransitionEvent event, SceneTransitionPhases phases, CancellationToken cancellationToken)` | — |
-| Method | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | — |
-| Method | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | — |
+| Method | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions? options)` | — |
+| Method | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions? options)` | — |
 | Method | `void UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | — |
 | Method | `void UnregisterHandler(ISceneTransitionHandler handler)` | — |
 
@@ -913,7 +913,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LoggingTransitionHandler(ILogger logger)` | — |
+| Constructor | `LoggingTransitionHandler(ILogger? logger)` | — |
 | Property | `int Priority { get; }` | — |
 | Property | `SceneTransitionPhases Phases { get; }` | — |
 | Method | `Task HandleAsync(SceneTransitionEvent event, CancellationToken cancellationToken)` | — |
@@ -938,7 +938,7 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `JsonSerializer(JsonSerializerOptions options)` | — |
+| Constructor | `JsonSerializer(JsonSerializerOptions? options)` | — |
 | Property | `IList<JsonConverter> Converters { get; }` | — |
 | Property | `JsonSerializerOptions Options { get; }` | — |
 | Method | `object Deserialize(string data, Type type)` | Inherited documentation. |
@@ -954,13 +954,13 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SettingsDraftController(IEqualityComparer<TDraft> comparer, Func<TDraft, TDraft> cloner)` | — |
+| Constructor | `SettingsDraftController(IEqualityComparer<TDraft>? comparer, Func<TDraft, TDraft>? cloner)` | — |
 | Property | `bool HasActiveDraft { get; }` | — |
 | Property | `bool HasLivePreview { get; }` | — |
 | Property | `bool IsDirty { get; }` | — |
 | Property | `TDraft Current { get; }` | — |
 | Property | `TDraft Original { get; }` | — |
-| Method | `Task CancelAsync(Func<TDraft, CancellationToken, Task> revertPreviewAsync, CancellationToken cancellationToken)` | — |
+| Method | `Task CancelAsync(Func<TDraft, CancellationToken, Task>? revertPreviewAsync, CancellationToken cancellationToken)` | — |
 | Method | `Task PreviewAsync(Func<TDraft, TDraft> mutator, Func<TDraft, CancellationToken, Task> applyPreviewAsync, CancellationToken cancellationToken)` | — |
 | Method | `Task<bool> CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | — |
 | Method | `TDraft Update(Func<TDraft, TDraft> mutator)` | — |
@@ -972,14 +972,14 @@ Owns a scene stack with explicit factory, root and dispatcher dependencies. Prep
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger logger, Action<object> publishEvent, IGameDispatcher dispatcher)` | — |
+| Constructor | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher)` | — |
 | Property | `bool IsInitialized { get; }` | — |
 | Method | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | — |
 | Method | `IEnumerable<ISettingsData> AllData()` | — |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | — |
 | Method | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | — |
-| Method | `T GetApplicator<T>()` | — |
 | Method | `T GetData<T>()` | — |
+| Method | `T? GetApplicator<T>()` | — |
 | Method | `Task ApplyAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
@@ -996,7 +996,7 @@ Applies and persists settings through an explicitly supplied model. Notification
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SettingsSystem(ISettingsModel model, Action<object> publishEvent, IGameDispatcher dispatcher, ILogger observerLogger)` | Creates the coordinator without starting I/O or applying settings. |
+| Constructor | `SettingsSystem(ISettingsModel model, Action<object>? publishEvent, IGameDispatcher? dispatcher, ILogger? observerLogger)` | Creates the coordinator without starting I/O or applying settings. |
 | Method | `Task ApplyAllAsync(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task ApplyAsync<T>(CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | Inherited documentation. |
@@ -1021,10 +1021,10 @@ Applies and persists settings through an explicitly supplied model. Notification
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SettingsAppliedEvent(T settings, bool success, Exception error)` | — |
+| Constructor | `SettingsAppliedEvent(T settings, bool success, Exception? error)` | — |
 | Property | `bool Success { get; }` | — |
 | Property | `DateTime ChangedAt { get; }` | — |
-| Property | `Exception Error { get; }` | — |
+| Property | `Exception? Error { get; }` | — |
 | Property | `ISettingsSection Settings { get; }` | — |
 | Property | `T TypedSettings { get; }` | — |
 | Property | `Type SettingsType { get; }` | — |
@@ -1116,7 +1116,7 @@ Applies and persists settings through an explicitly supplied model. Notification
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager lockManager)` | — |
+| Constructor | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager? lockManager)` | — |
 | Method | `bool Exists(string key)` | — |
 | Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
 | Method | `T Read<T>(string key)` | — |
@@ -1142,7 +1142,7 @@ Applies and persists settings through an explicitly supplied model. Notification
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InMemoryStorage(ISerializer serializer)` | — |
+| Constructor | `InMemoryStorage(ISerializer? serializer)` | — |
 | Property | `int Count { get; }` | — |
 | Method | `bool Exists(string key)` | Inherited documentation. |
 | Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
@@ -1212,7 +1212,7 @@ Standalone UI runtime with explicit factories, host, dispatcher and optional pau
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager pause, ILogger<UiService> logger, IEnumerable<IUiGuard> guards)` | Creates an independent UI host. Dependencies are externally owned; view leases are service-owned. |
+| Constructor | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager? pause, ILogger<UiService>? logger, IEnumerable<IUiGuard>? guards)` | Creates an independent UI host. Dependencies are externally owned; view leases are service-owned. |
 | Property | `UiSnapshot Snapshot { get; }` | Inherited documentation. |
 | Method | `Task StopAsync()` | Inherited documentation. |
 | Method | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | Inherited documentation. |
@@ -1223,5 +1223,5 @@ Standalone UI runtime with explicit factories, host, dispatcher and optional pau
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions openOptions, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |

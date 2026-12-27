@@ -41,7 +41,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `string RuntimeCacheRootPath { get; }` | — |
 | Property | `string SourceRootPath { get; }` | — |
 | Property | `YamlConfigLoader Loader { get; }` | — |
-| Method | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions options)` | — |
+| Method | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | — |
 | Method | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | — |
 
 ### `GodotYamlConfigLoaderOptions` {#type-gframework-godot-config-godotyamlconfigloaderoptions}
@@ -51,7 +51,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotYamlConfigLoaderOptions()` | — |
-| Property | `Action<YamlConfigLoader> ConfigureLoader { get; init; }` | — |
+| Property | `Action<YamlConfigLoader>? ConfigureLoader { get; init; }` | — |
 | Property | `IReadOnlyCollection<GodotYamlConfigTableSource> TableSources { get; init; }` | — |
 | Property | `string RuntimeCacheRootPath { get; init; }` | — |
 | Property | `string SourceRootPath { get; init; }` | — |
@@ -62,7 +62,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotYamlConfigTableSource(string tableName, string configRelativePath, string schemaRelativePath)` | — |
+| Constructor | `GodotYamlConfigTableSource(string tableName, string configRelativePath, string? schemaRelativePath)` | — |
 | Property | `string ConfigRelativePath { get; }` | — |
-| Property | `string SchemaRelativePath { get; }` | — |
 | Property | `string TableName { get; }` | — |
+| Property | `string? SchemaRelativePath { get; }` | — |

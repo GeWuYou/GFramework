@@ -35,7 +35,7 @@ Opt-in adapter sharing one host Harmony library and giving each mod an independe
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `HarmonyModExtension(string harmonyAssemblyPath)` | Creates an adapter around one pinned Default-context Harmony engine. |
+| Constructor | `HarmonyModExtension(string? harmonyAssemblyPath)` | Creates an adapter around one pinned Default-context Harmony engine. |
 | Property | `IReadOnlyList<Assembly> SharedAssemblies { get; }` | Inherited documentation. |
 | Property | `string Capability { get; }` | Inherited documentation. |
 | Method | `IGameModServiceScope CreateScope(IGameModContext context)` | Inherited documentation. |
@@ -53,7 +53,7 @@ Mod-local patch ownership; the host removes this owner's patches after the mod s
 | --- | --- | --- |
 | Property | `string OwnerId { get; }` | Gets the stable owner ID used by HarmonyBefore and HarmonyAfter annotations. |
 | Method | `IReadOnlyList<ModPatchDiagnostic> GetPatches()` | Inspects this owner's registered methods and native ordering declarations. Returns: A snapshot suitable for logs and diagnostic interfaces. |
-| Method | `MethodInfo Patch(MethodBase original, ModPatchMethod prefix, ModPatchMethod postfix, ModPatchMethod transpiler, ModPatchMethod finalizer)` | Applies one method patch with Harmony's native ordering declarations. Returns: Harmony's generated replacement method. |
+| Method | `MethodInfo? Patch(MethodBase original, ModPatchMethod? prefix, ModPatchMethod? postfix, ModPatchMethod? transpiler, ModPatchMethod? finalizer)` | Applies one method patch with Harmony's native ordering declarations. Returns: Harmony's generated replacement method. |
 | Method | `void PatchAll(Assembly assembly)` | Applies annotations from an explicit assembly, avoiding caller-assembly inference. |
 | Method | `void UnpatchAll()` | Removes only this owner's patches; other mods and Harmony users remain installed. |
 

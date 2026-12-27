@@ -34,12 +34,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `HostPostMatchBarrierState(int generation, IReadOnlyList<int> confirmedSeats, int requiredCount, bool allConfirmed)` | 初始化战后确认屏障状态快照。 |
+| 构造函数 | `HostPostMatchBarrierState(int generation, IReadOnlyList<int>? confirmedSeats, int requiredCount, bool allConfirmed)` | 初始化战后确认屏障状态快照。 |
 | 属性 | `bool AllConfirmed { get; }` | 获取一个值，指示全部在线席位是否均已完成确认。 |
 | 属性 | `int Generation { get; }` | 获取该屏障状态所属的对局代数。 |
 | 属性 | `int RequiredCount { get; }` | 获取当前需要确认的在线席位总数。 |
 | 属性 | `IReadOnlyList<int> ConfirmedSeats { get; }` | 获取已完成确认的在线席位只读列表。 |
-| 方法 | `bool Equals(HostPostMatchBarrierState other)` | 继承自基类或接口文档。 |
+| 方法 | `bool Equals(HostPostMatchBarrierState? other)` | 继承自基类或接口文档。 |
 | 方法 | `int GetHashCode()` | 继承自基类或接口文档。 |
 
 ### `HostPostMatchDecision` {#type-gframework-networking-abstractions-authority-hostpostmatchdecision}
@@ -50,9 +50,9 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `HostPostMatchDecision(bool Accepted, PostMatchConfirmationRejectReason RejectReason, HostPostMatchBarrierState State)` | 表示一次战后确认操作的权威裁决结果。 |
+| 构造函数 | `HostPostMatchDecision(bool Accepted, PostMatchConfirmationRejectReason RejectReason, HostPostMatchBarrierState? State)` | 表示一次战后确认操作的权威裁决结果。 |
 | 属性 | `bool Accepted { get; init; }` | 本次确认状态变更是否被接受。 |
-| 属性 | `HostPostMatchBarrierState State { get; init; }` | 最新的屏障状态快照；当操作在校验早期被拒绝且无需返回状态时可为 `null`。 |
+| 属性 | `HostPostMatchBarrierState? State { get; init; }` | 最新的屏障状态快照；当操作在校验早期被拒绝且无需返回状态时可为 `null`。 |
 | 属性 | `PostMatchConfirmationRejectReason RejectReason { get; init; }` | 被拒绝时的标准原因；接受时为 `PostMatchConfirmationRejectReason.None`。 |
 
 ### `HostSeatRosterEntry` {#type-gframework-networking-abstractions-authority-hostseatrosterentry}
@@ -96,17 +96,17 @@ generated: true
 | 方法 | `bool TryGetPeerForSeat(int seat, out int peerId)` | 按席位编号反查当前绑定的传输对等体标识；席位 1 固定解析为主机保留标识。 返回：该席位当前在线返回 `true`，否则返回 `false`。 |
 | 方法 | `bool TryGetSeatForPeer(int peerId, out int seat)` | 按受信任的对等体标识解析其权威绑定席位；主机保留标识固定解析为席位 1。 返回：找到有效绑定返回 `true`，否则返回 `false`。 |
 | 方法 | `bool TryGetSeatMetadata(int seat, string key, out string value)` | 查询指定席位的元数据键值。 返回：存在该键返回 `true`。 |
-| 方法 | `bool TryReconnectRemotePeer(int newPeerId, string reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | 校验断线重连令牌并将新连入的远程对等体重新绑定到原离线席位。 返回：认领成功返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryReconnectRemotePeer(int newPeerId, string? reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | 校验断线重连令牌并将新连入的远程对等体重新绑定到原离线席位。 返回：认领成功返回 `true`，否则返回 `false`。 |
 | 方法 | `bool TrySetMaxSeats(int maxSeats)` | 在开局前动态调整房间最大席位数；不得小于当前已占用的最高席位。 返回：调整成功返回 `true`，否则返回 `false`。 |
 | 方法 | `bool TrySetReconnectToken(int seat, string token)` | 显式为指定远程席位设置或替换断线重连令牌。 返回：设置成功返回 `true`，否则返回 `false`。 |
 | 方法 | `HostPostMatchBarrierState GetPostMatchBarrierState()` | 获取当前战后全员确认屏障的权威快照。 返回：战后确认屏障状态。 |
 | 方法 | `HostPostMatchDecision SetPostMatchConfirmation(int senderPeerId, int generation, bool confirmed, bool matchEnded, bool rejectWhenAlreadyCompleted)` | 记录或取消某个在线席位的战后退出确认状态，并返回当前权威屏障状态。 返回：战后确认裁决结果。 |
 | 方法 | `int AdvanceGeneration(bool resetPostMatchConfirmations, bool reissueReconnectTokens)` | 在当前已开局会话内递增对局代数（如房主重开本局）。 返回：递增后的最新对局代数。 |
-| 方法 | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string> presetReconnectTokens)` | 标记对局正式开始、签发或应用断线重连令牌，并递增对局代数。 返回：递增后的最新对局代数。 |
+| 方法 | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string>? presetReconnectTokens)` | 标记对局正式开始、签发或应用断线重连令牌，并递增对局代数。 返回：递增后的最新对局代数。 |
 | 方法 | `IReadOnlyDictionary<int, int> CompactLobbySeats()` | 在开局前将当前在线的远程席位紧缩到连续最低席位编号（`2..N`），并同步迁移对应席位元数据； 已开局或无需移动时返回空映射。 返回：发生变动的旧席位到新席位映射字典。 |
 | 方法 | `IReadOnlyDictionary<string, string> GetSeatMetadataSnapshot(int seat)` | 获取指定席位全部元数据的只读快照副本。 返回：元数据只读字典快照。 |
 | 方法 | `IReadOnlyList<HostSeatRosterEntry> BuildRoster(bool activeSeatsOnly)` | 构建当前房间席位名册的只读快照。 返回：按席位升序排列的只读名册。 |
-| 方法 | `string GetReconnectToken(int seat)` | 查询指定远程席位当前的断线重连令牌（仅供主机下发给对应席位，禁止写入日志）。 返回：令牌字符串；不存在时返回 `null`。 |
+| 方法 | `string? GetReconnectToken(int seat)` | 查询指定远程席位当前的断线重连令牌（仅供主机下发给对应席位，禁止写入日志）。 返回：令牌字符串；不存在时返回 `null`。 |
 | 方法 | `void ClearSeatMetadata(int seat)` | 清空指定席位的全部元数据。 |
 | 方法 | `void EndMatch(bool clearReconnectTokens)` | 结束当前对局并退回大厅态，清空战后确认状态。 |
 | 方法 | `void ResetPostMatchConfirmations()` | 清空当前已记录的所有战后确认状态。 |
@@ -167,8 +167,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | 尝试将原始字节载荷解码并校验为协议信封。 返回：解码与校验成功返回 `true`，否则返回 `false`。 |
-| 方法 | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | 尝试将协议信封编码为受上限约束的字节数组；超限或空载荷时返回 `false` 而非抛出异常。 返回：编码成功返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | 尝试将原始字节载荷解码并校验为协议信封。 返回：解码与校验成功返回 `true`，否则返回 `false`。 |
+| 方法 | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | 尝试将协议信封编码为受上限约束的字节数组；超限或空载荷时返回 `false` 而非抛出异常。 返回：编码成功返回 `true`，否则返回 `false`。 |
 | 方法 | `byte[] Encode(TEnvelope envelope)` | 将协议信封编码为受上限约束的字节数组。 返回：编码后的字节数组。 |
 
 ### `IPeerBroadcastReport<TEnvelope>` {#type-gframework-networking-abstractions-transport-ipeerbroadcastreport-1}
@@ -216,12 +216,12 @@ generated: true
 | 方法 | `void DisconnectPeerAfterFlush(int peerId)` | 在主机模式下等待已排队可靠报文冲刷完成后再断开指定对等体，确保拒连或终止通知送达远端。 |
 | 方法 | `void Poll(double deltaSeconds)` | 轮询底层网络事件并派发所有已到达报文；建议在主循环每帧或每固定步调用。 |
 | 方法 | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | 编码并发送协议信封；在主机模式下当 `targetPeerId` 为 `NetworkingConstants.BroadcastPeerId` 时向所有已连接对等体广播。 |
-| 事件 | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | 当主机接纳新远程对等体，或客户端成功连上主机时触发。 |
-| 事件 | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | 当主机侧某个已连接的远程对等体断开时触发。 |
-| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | 当收到的原始报文未能通过编解码或校验时触发。 |
-| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | 当收到并成功解码一条协议信封时触发。 |
-| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | 当单个出站报文因 `IPacketCodec<T>.TryEncode(T, ref byte[], ref string)` 返回 `false` 而编码失败，或被底层传输拒绝发送时触发，避免因报文超限等常见失败直接打断宿主轮询主循环。 |
-| 事件 | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | 当已连接对等体掉线、主机断开、建连失败或建连超时时触发。 |
+| 事件 | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | 当主机接纳新远程对等体，或客户端成功连上主机时触发。 |
+| 事件 | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | 当主机侧某个已连接的远程对等体断开时触发。 |
+| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | 当收到的原始报文未能通过编解码或校验时触发。 |
+| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | 当收到并成功解码一条协议信封时触发。 |
+| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | 当单个出站报文因 `IPacketCodec<T>.TryEncode(T, ref byte[], ref string)` 返回 `false` 而编码失败，或被底层传输拒绝发送时触发，避免因报文超限等常见失败直接打断宿主轮询主循环。 |
+| 事件 | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | 当已连接对等体掉线、主机断开、建连失败或建连超时时触发。 |
 
 ### `NetworkingConstants` {#type-gframework-networking-abstractions-transport-networkingconstants}
 
@@ -271,13 +271,13 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage detail)` | 使用对等体标识、标准断连原因与可选本地化说明创建断连事件载荷（保留既有二进制构造函数签名）。 |
-| 构造函数 | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage detail, int? transportErrorCode, string diagnosticReason)` | 表示主机侧单个远程对等体断开连接事件的数据载荷。 |
+| 构造函数 | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage? detail)` | 使用对等体标识、标准断连原因与可选本地化说明创建断连事件载荷（保留既有二进制构造函数签名）。 |
+| 构造函数 | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage? detail, int? transportErrorCode, string? diagnosticReason)` | 表示主机侧单个远程对等体断开连接事件的数据载荷。 |
 | 属性 | `int PeerId { get; }` | 获取断开连接的远程对等体标识。 |
 | 属性 | `int? TransportErrorCode { get; }` | 获取可选的底层传输断开原因码。 |
 | 属性 | `LocalizedMessage Detail { get; }` | 获取规范化后的结构化本地化说明消息。 |
 | 属性 | `PeerDisconnectReason Reason { get; }` | 获取标准断连原因分类。 |
-| 属性 | `string DiagnosticReason { get; }` | 获取可选的底层传输诊断说明文本。 |
+| 属性 | `string? DiagnosticReason { get; }` | 获取可选的底层传输诊断说明文本。 |
 
 ### `PeerDisconnectReason` {#type-gframework-networking-abstractions-transport-peerdisconnectreason}
 
@@ -303,7 +303,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PeerMessageDecodeFailedEventArgs(int senderPeerId, string errorCode, int payloadLength)` | 表示收到的字节载荷未能通过编解码或结构校验时的诊断事件数据。 |
+| 构造函数 | `PeerMessageDecodeFailedEventArgs(int senderPeerId, string? errorCode, int payloadLength)` | 表示收到的字节载荷未能通过编解码或结构校验时的诊断事件数据。 |
 | 属性 | `int PayloadLength { get; }` | 获取原始报文载荷字节数。 |
 | 属性 | `int SenderPeerId { get; }` | 获取发送方对等体标识。 |
 | 属性 | `string ErrorCode { get; }` | 获取机器可读的错误码。 |
@@ -330,7 +330,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PeerPacketSendFailedEventArgs(int targetPeerId, int payloadLength, bool reliable, string errorCode)` | 表示底层传输发送单个报文失败时的诊断事件数据。 |
+| 构造函数 | `PeerPacketSendFailedEventArgs(int targetPeerId, int payloadLength, bool reliable, string? errorCode)` | 表示底层传输发送单个报文失败时的诊断事件数据。 |
 | 属性 | `bool Reliable { get; }` | 获取本次发送实际使用的信道是否可靠。 |
 | 属性 | `int PayloadLength { get; }` | 获取编码后的载荷字节数。 |
 | 属性 | `int TargetPeerId { get; }` | 获取目标对等体标识。 |
@@ -344,10 +344,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PeerSendOutcome(int PeerId, bool Succeeded, string Error)` | 表示广播中一个对等体的本地传输提交结果。 |
+| 构造函数 | `PeerSendOutcome(int PeerId, bool Succeeded, string? Error)` | 表示广播中一个对等体的本地传输提交结果。 |
 | 属性 | `bool Succeeded { get; init; }` | 本地传输是否接受报文。 |
 | 属性 | `int PeerId { get; init; }` | 实际尝试提交的对等体标识。 |
-| 属性 | `string Error { get; init; }` | 拒绝提交的原因；成功时为 `null`。 |
+| 属性 | `string? Error { get; init; }` | 拒绝提交的原因；成功时为 `null`。 |
 
 ### `PeerSendResult` {#type-gframework-networking-abstractions-transport-peersendresult}
 
@@ -357,14 +357,14 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PeerSendResult(bool Succeeded, int EncodedByteCount, int SentPeerCount, int FailedPeerCount, string Error)` | 表示一次出站报文编码与传输提交的同步结构化结果，无需通过可变标志位监听 `IPeerTransport<T>.PacketSendFailed` 即可获知编码字节数与发送成功/失败数量。 |
+| 构造函数 | `PeerSendResult(bool Succeeded, int EncodedByteCount, int SentPeerCount, int FailedPeerCount, string? Error)` | 表示一次出站报文编码与传输提交的同步结构化结果，无需通过可变标志位监听 `IPeerTransport<T>.PacketSendFailed` 即可获知编码字节数与发送成功/失败数量。 |
 | 属性 | `bool Succeeded { get; init; }` | 编码与全部目标发送均成功时为 `true`；未激活、无目标或存在失败时为 `false`。 |
 | 属性 | `int EncodedByteCount { get; init; }` | 本次编码后的线协议载荷字节数；编码失败或未进入编码阶段时为 0。 |
 | 属性 | `int FailedPeerCount { get; init; }` | 发送被拒绝的目标对等体数量（编码失败时为 1）。 |
 | 属性 | `int SentPeerCount { get; init; }` | 成功提交到底层传输的目标对等体数量。 |
-| 属性 | `string Error { get; init; }` | 首条错误码或原因说明；成功时为 `null`。 |
-| 方法 | `PeerSendResult EncodeFailed(string error)` | 创建编码失败结果。 返回：编码失败的发送结果。 |
-| 方法 | `PeerSendResult NotSent(string error)` | 获取未激活或无可达目标时的空结果。 |
+| 属性 | `string? Error { get; init; }` | 首条错误码或原因说明；成功时为 `null`。 |
+| 方法 | `PeerSendResult EncodeFailed(string? error)` | 创建编码失败结果。 返回：编码失败的发送结果。 |
+| 方法 | `PeerSendResult NotSent(string? error)` | 获取未激活或无可达目标时的空结果。 |
 
 ### `TransportDisconnectedEventArgs` {#type-gframework-networking-abstractions-transport-transportdisconnectedeventargs}
 
@@ -374,10 +374,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage detail, int? peerId)` | 使用标准断连原因、可选本地化说明与可选对等体标识创建断连事件载荷（保留既有二进制构造函数签名）。 |
-| 构造函数 | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage detail, int? peerId, int? transportErrorCode, string diagnosticReason)` | 表示传输层断连、建连失败或超时事件的数据载荷。 |
+| 构造函数 | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage? detail, int? peerId)` | 使用标准断连原因、可选本地化说明与可选对等体标识创建断连事件载荷（保留既有二进制构造函数签名）。 |
+| 构造函数 | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage? detail, int? peerId, int? transportErrorCode, string? diagnosticReason)` | 表示传输层断连、建连失败或超时事件的数据载荷。 |
 | 属性 | `int? PeerId { get; }` | 获取关联的对等体标识。 |
 | 属性 | `int? TransportErrorCode { get; }` | 获取可选的底层传输断开原因码。 |
 | 属性 | `LocalizedMessage Detail { get; }` | 获取规范化后的结构化本地化说明消息。 |
 | 属性 | `PeerDisconnectReason Reason { get; }` | 获取标准断连原因分类。 |
-| 属性 | `string DiagnosticReason { get; }` | 获取可选的底层传输诊断说明文本。 |
+| 属性 | `string? DiagnosticReason { get; }` | 获取可选的底层传输诊断说明文本。 |

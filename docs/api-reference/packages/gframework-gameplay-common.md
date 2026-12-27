@@ -40,9 +40,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryEvaluate(string expression, out double value, out string error, IReadOnlyDictionary<string, double> variables, int maxDepth, int maxTokens)` | — |
-| Method | `double Evaluate(string expression, Func<string, double?> variableResolver, int maxDepth, int maxTokens)` | — |
-| Method | `double Evaluate(string expression, IReadOnlyDictionary<string, double> variables, int maxDepth, int maxTokens)` | — |
+| Method | `bool TryEvaluate(string expression, out double value, out string? error, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | — |
+| Method | `double Evaluate(string expression, Func<string, double?>? variableResolver, int maxDepth, int maxTokens)` | — |
+| Method | `double Evaluate(string expression, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | — |
 | Field | `const int DefaultMaxDepth` | — |
 | Field | `const int DefaultMaxTokens` | — |
 
@@ -91,14 +91,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `int Combine(int baseSeed, params int[] parts)` | — |
 | Method | `int Combine(int baseSeed, ReadOnlySpan<char> salt, ReadOnlySpan<int> parts)` | — |
 | Method | `int Combine(int baseSeed, ReadOnlySpan<int> parts)` | — |
-| Method | `int Combine(int baseSeed, string salt, params int[] parts)` | — |
+| Method | `int Combine(int baseSeed, string? salt, params int[] parts)` | — |
 | Method | `int FromString(ReadOnlySpan<char> text)` | — |
-| Method | `int FromString(string text)` | — |
+| Method | `int FromString(string? text)` | — |
 | Method | `uint Mix32(uint value)` | — |
 | Method | `ulong Combine64(ulong baseSeed, params ulong[] parts)` | — |
 | Method | `ulong Combine64(ulong baseSeed, ReadOnlySpan<ulong> parts)` | — |
 | Method | `ulong FromString64(ReadOnlySpan<char> text)` | — |
-| Method | `ulong FromString64(string text)` | — |
+| Method | `ulong FromString64(string? text)` | — |
 | Method | `ulong Mix64(ulong value)` | — |
 
 ### `EmbeddedRules` {#type-gframework-gameplay-common-embeddedrules}
@@ -108,8 +108,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `byte[] ReadBytes(Assembly assembly, string name)` | — |
-| Method | `T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions options, Action<T> validate)` | — |
-| Method | `T ReadJsonWithTypeInfo<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T> validate)` | — |
+| Method | `T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options, Action<T>? validate)` | — |
+| Method | `T ReadJsonWithTypeInfo<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T>? validate)` | — |
 
 ### `EventBuffer` {#type-gframework-gameplay-common-eventbuffer}
 
@@ -126,7 +126,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `FrameBudgetGovernor(FrameBudgetOptions options)` | — |
+| Constructor | `FrameBudgetGovernor(FrameBudgetOptions? options)` | — |
 | Property | `double SmoothedFrameMs { get; }` | — |
 | Property | `int CurrentTier { get; }` | — |
 | Property | `int MaxDegradationTier { get; }` | — |
@@ -166,7 +166,7 @@ Represents an immutable, canonical dot-separated hierarchical gameplay tag (for 
 | Property | `int Depth { get; }` | Gets the number of hierarchical segments in this tag (`0` for `GameplayTag.Empty`, `1` for a root tag, `3` for `A.B.C`). |
 | Property | `string Value { get; }` | Gets the canonical tag string, or `string.Empty` when `GameplayTag.IsEmpty` is `true`. |
 | Method | `bool Equals(GameplayTag other)` | Determines whether this tag equals `other` using ordinal string comparison. Returns: `true` if both tags have the same canonical value; otherwise `false`. |
-| Method | `bool Equals(object obj)` | Determines whether this tag equals `obj`. Returns: `true` if `obj` is a `GameplayTag` with the same value; otherwise `false`. |
+| Method | `bool Equals(object? obj)` | Determines whether this tag equals `obj`. Returns: `true` if `obj` is a `GameplayTag` with the same value; otherwise `false`. |
 | Method | `bool IsAncestorOf(GameplayTag other)` | Determines whether this tag is a strict ancestor of `other`. Returns: `true` if `other` strictly descends from this tag; otherwise `false`. |
 | Method | `bool IsDescendantOf(GameplayTag other)` | Determines whether this tag is a strict descendant of `other`. Returns: `true` if neither tag is empty and this tag is strictly nested beneath `other`; otherwise `false`. |
 | Method | `bool IsParentOf(GameplayTag other)` | Determines whether this tag is the immediate parent of `other`. Returns: `true` if `other` has this tag as its immediate parent; otherwise `false`. |
@@ -180,7 +180,7 @@ Represents an immutable, canonical dot-separated hierarchical gameplay tag (for 
 | Method | `bool operator >(GameplayTag left, GameplayTag right)` | Determines whether `left` follows `right` in ordinal order. Returns: `true` if `left` is greater than `right`; otherwise `false`. |
 | Method | `bool operator >=(GameplayTag left, GameplayTag right)` | Determines whether `left` follows or equals `right` in ordinal order. Returns: `true` if `left` is greater than or equal to `right`; otherwise `false`. |
 | Method | `bool TryParse(ReadOnlySpan<char> value, out GameplayTag tag)` | Attempts to parse a gameplay tag from a character span, validating without allocation before materializing a valid tag. Returns: `true` if parsing succeeded; otherwise `false`. |
-| Method | `bool TryParse(string value, out GameplayTag tag)` | Attempts to parse a gameplay tag from a string without allocating on either success or failure. Returns: `true` if parsing succeeded; otherwise `false`. |
+| Method | `bool TryParse(string? value, out GameplayTag tag)` | Attempts to parse a gameplay tag from a string without allocating on either success or failure. Returns: `true` if parsing succeeded; otherwise `false`. |
 | Method | `GameplayTag Parse(ReadOnlySpan<char> value)` | Parses a canonical gameplay tag from a character span. Returns: The parsed `GameplayTag`. |
 | Method | `GameplayTag Parse(string value)` | Parses a canonical gameplay tag from a string. Returns: The parsed `GameplayTag`. |
 | Method | `int CompareTo(GameplayTag other)` | Compares this tag to `other` using ordinal string ordering. Returns: A signed integer indicating the relative ordinal order of this tag and `other`. |
@@ -288,10 +288,10 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryDecodeBytes(ReadOnlySpan<byte> encoded, int maxOutputLength, out byte[] decoded, out string error)` | — |
+| Method | `bool TryDecodeBytes(ReadOnlySpan<byte> encoded, int maxOutputLength, out byte[] decoded, out string? error)` | — |
 | Method | `bool TryDecodeRuns<T>(IReadOnlyList<ValueTuple<int, T>> runs, int maxOutputLength, out T[] decoded)` | — |
 | Method | `byte[] EncodeBytes(ReadOnlySpan<byte> source)` | — |
-| Method | `IReadOnlyList<ValueTuple<int, T>> EncodeRuns<T>(ReadOnlySpan<T> source, IEqualityComparer<T> comparer)` | — |
+| Method | `IReadOnlyList<ValueTuple<int, T>> EncodeRuns<T>(ReadOnlySpan<T> source, IEqualityComparer<T>? comparer)` | — |
 
 ### `ShuffleBag<T>` {#type-gframework-gameplay-common-shufflebag-1}
 
@@ -299,7 +299,7 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ShuffleBag(IReadOnlyCollection<T> items, ulong seed, bool avoidConsecutiveRepeat, IEqualityComparer<T> comparer)` | — |
+| Constructor | `ShuffleBag(IReadOnlyCollection<T> items, ulong seed, bool avoidConsecutiveRepeat, IEqualityComparer<T>? comparer)` | — |
 | Property | `int Count { get; }` | — |
 | Method | `ShuffleBagState CaptureState()` | — |
 | Method | `T Next()` | — |
@@ -326,10 +326,10 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string> aliases, int minArguments, int? maxArguments)` | — |
+| Constructor | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | — |
 | Property | `bool IsHidden { get; init; }` | — |
 | Property | `Func<IReadOnlyList<string>, SlashCommandResult> Handler { get; }` | — |
-| Property | `Func<IReadOnlyList<string>, string, IReadOnlyList<string>> ArgumentCompleter { get; init; }` | — |
+| Property | `Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? ArgumentCompleter { get; init; }` | — |
 | Property | `int MinArguments { get; }` | — |
 | Property | `int? MaxArguments { get; }` | — |
 | Property | `IReadOnlyList<string> Aliases { get; }` | — |
@@ -345,12 +345,12 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | --- | --- | --- |
 | Constructor | `SlashCommandRegistry()` | — |
 | Property | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | — |
-| Method | `bool TryTokenize(string input, out IReadOnlyList<string> tokens, out string error)` | — |
+| Method | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | — |
 | Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | — |
-| Method | `IReadOnlyList<string> Complete(string prefix)` | — |
-| Method | `IReadOnlyList<string> CompleteArguments(string input)` | — |
+| Method | `IReadOnlyList<string> Complete(string? prefix)` | — |
+| Method | `IReadOnlyList<string> CompleteArguments(string? input)` | — |
 | Method | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | — |
-| Method | `SlashCommandResult Execute(string input)` | — |
+| Method | `SlashCommandResult Execute(string? input)` | — |
 
 ### `SlashCommandResult` {#type-gframework-gameplay-common-commands-slashcommandresult}
 
@@ -395,7 +395,7 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `SimulationTimingScope(ISimulationTimingSink sink, string scopeName, long startTimestamp)` | — |
+| Constructor | `SimulationTimingScope(ISimulationTimingSink? sink, string? scopeName, long startTimestamp)` | — |
 | Property | `SimulationTimingScope Empty { get; }` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 
@@ -407,7 +407,7 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `FeedbackDensityGovernor(FeedbackDensityOptions options)` | — |
+| Constructor | `FeedbackDensityGovernor(FeedbackDensityOptions? options)` | — |
 | Property | `float Density { get; }` | — |
 | Property | `int RecentEventCount { get; }` | — |
 | Method | `float ComputeGainAttenuationDb(float maxAttenuationDb)` | — |

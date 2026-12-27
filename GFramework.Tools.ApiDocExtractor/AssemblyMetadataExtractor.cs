@@ -47,17 +47,18 @@ public static class AssemblyMetadataExtractor
             : Path.GetFileNameWithoutExtension(fullPath);
 
         var provider = new SignatureTypeProvider();
+        var moduleNullableContext = NullableMetadataReader.ReadModuleNullableContext(reader);
         var types = new List<TypeApiMetadata>();
 
         foreach (var typeHandle in reader.TypeDefinitions)
         {
             if (IsTypeVisible(reader, typeHandle))
             {
-                types.Add(ExtractType(reader, typeHandle, provider));
+                types.Add(ExtractType(reader, typeHandle, provider, moduleNullableContext));
             }
         }
 
-        types.Sort(CompareTypes);
+        types.Sort(MemberVisibilityFilter.CompareTypes);
         return new AssemblyApiMetadata(assemblyName, fullPath, types);
     }
 
@@ -127,16 +128,30 @@ public static class AssemblyMetadataExtractor
     private static TypeApiMetadata ExtractType(
         MetadataReader reader,
         TypeDefinitionHandle typeHandle,
-        SignatureTypeProvider provider)
+        SignatureTypeProvider provider,
+        byte moduleNullableContext)
     {
         var typeDef = reader.GetTypeDefinition(typeHandle);
         var chain = MetadataAttributeHelper.GetTypeDefinitionChain(reader, typeHandle);
         var (ns, docIdBody, _, _) = MetadataAttributeHelper.GetTypeDefinitionNames(reader, typeHandle);
-        var typeParams = MetadataAttributeHelper.GetGenericParameterNames(reader, typeDef.GetGenericParameters());
+        var (typeParams, typeParamIsValueTypes) = MetadataAttributeHelper.GetGenericParameters(
+            reader,
+            typeDef.GetGenericParameters());
+        var typeNullableContext = NullableMetadataReader.ReadTypeNullableContext(reader, chain, moduleNullableContext);
         var displayName = BuildDisplayName(reader, chain, typeParams);
         var kind = ClassifyTypeKind(reader, typeDef, docIdBody);
         var accessibility = ResolveTypeAccessibility(typeDef.Attributes);
-        var declaration = $"{accessibility} {kind} {displayName}";
+        var declaration = string.Equals(kind, "delegate", StringComparison.Ordinal)
+            ? BuildDelegateDeclaration(
+                reader,
+                typeDef,
+                accessibility,
+                displayName,
+                typeParams,
+                typeParamIsValueTypes,
+                typeNullableContext,
+                provider)
+            : $"{accessibility} {kind} {displayName}";
         var simpleTypeName = MetadataAttributeHelper.StripGenericArity(reader.GetString(typeDef.Name));
         var members = MemberMetadataExtractor.ExtractMembers(
             reader,
@@ -145,6 +160,8 @@ public static class AssemblyMetadataExtractor
             simpleTypeName,
             kind,
             typeParams,
+            typeParamIsValueTypes,
+            typeNullableContext,
             provider);
 
         return new TypeApiMetadata(
@@ -155,6 +172,50 @@ public static class AssemblyMetadataExtractor
             kind,
             declaration,
             members);
+    }
+
+    /// <summary>
+    ///     Builds a complete C# <see langword="delegate" /> declaration by decoding the delegate's <c>Invoke</c> method signature.
+    /// </summary>
+    private static string BuildDelegateDeclaration(
+        MetadataReader reader,
+        TypeDefinition typeDef,
+        string accessibility,
+        string displayName,
+        IReadOnlyList<string> typeParams,
+        IReadOnlyList<bool> typeParamIsValueTypes,
+        byte typeNullableContext,
+        SignatureTypeProvider provider)
+    {
+        foreach (var methodHandle in typeDef.GetMethods())
+        {
+            var methodDef = reader.GetMethodDefinition(methodHandle);
+            if (!reader.StringComparer.Equals(methodDef.Name, "Invoke"))
+            {
+                continue;
+            }
+
+            var genericContext = new GenericContext(typeParams, [], typeParamIsValueTypes, []);
+            var invokeNullableContext = NullableMetadataReader.ReadMethodNullableContext(
+                reader,
+                methodDef,
+                typeNullableContext);
+            var signature = methodDef.DecodeSignature(provider, genericContext);
+            var parameterMap = MemberSignatureFormatter.BuildParameterMap(reader, methodDef);
+            var returnDisplay = MemberSignatureFormatter.FormatMethodReturnType(
+                reader,
+                signature.ReturnType,
+                parameterMap,
+                invokeNullableContext);
+            var formattedParams = MemberSignatureFormatter.FormatParameterList(
+                reader,
+                signature.ParameterTypes,
+                parameterMap,
+                invokeNullableContext);
+            return $"{accessibility} delegate {returnDisplay} {displayName}({formattedParams})";
+        }
+
+        return $"{accessibility} delegate {displayName}";
     }
 
     /// <summary>
@@ -272,32 +333,5 @@ public static class AssemblyMetadataExtractor
         return visibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem
             ? "protected"
             : "public";
-    }
-
-    /// <summary>
-    ///     Deterministically orders extracted types by namespace, display name, and XML documentation ID.
-    /// </summary>
-    private static int CompareTypes(TypeApiMetadata left, TypeApiMetadata right)
-    {
-        var nsIgnoreCase = StringComparer.OrdinalIgnoreCase.Compare(left.Namespace, right.Namespace);
-        if (nsIgnoreCase != 0)
-        {
-            return nsIgnoreCase;
-        }
-
-        var nsOrdinal = StringComparer.Ordinal.Compare(left.Namespace, right.Namespace);
-        if (nsOrdinal != 0)
-        {
-            return nsOrdinal;
-        }
-
-        var nameIgnoreCase = StringComparer.OrdinalIgnoreCase.Compare(left.DisplayName, right.DisplayName);
-        if (nameIgnoreCase != 0)
-        {
-            return nameIgnoreCase;
-        }
-
-        var nameOrdinal = StringComparer.Ordinal.Compare(left.DisplayName, right.DisplayName);
-        return nameOrdinal != 0 ? nameOrdinal : StringComparer.Ordinal.Compare(left.DocId, right.DocId);
     }
 }

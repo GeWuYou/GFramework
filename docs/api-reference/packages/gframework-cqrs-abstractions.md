@@ -101,8 +101,8 @@ Opts the assembly into generating a concrete, monomorphized CQRS mediator implem
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GenerateCqrsMediatorAttribute()` | — |
-| Property | `string Namespace { get; set; }` | Gets or sets the generated mediator namespace. Defaults to `GFramework.Generated.Cqrs`. |
-| Property | `string TypeName { get; set; }` | Gets or sets the generated mediator type name. Defaults to `CqrsMediator`. |
+| Property | `string? Namespace { get; set; }` | Gets or sets the generated mediator namespace. Defaults to `GFramework.Generated.Cqrs`. |
+| Property | `string? TypeName { get; set; }` | Gets or sets the generated mediator type name. Defaults to `CqrsMediator`. |
 
 ### `ICqrsDirectDispatchRuntime` {#type-gframework-cqrs-abstractions-cqrs-icqrsdirectdispatchruntime}
 
@@ -115,9 +115,9 @@ Extends `ICqrsTypedRuntime` with low-level direct dispatch cache probes intended
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Property | `bool IsDisposed { get; }` | Gets a value indicating whether the runtime instance has been disposed and cached references must no longer be used. |
-| Method | `bool TryGetDirectNotificationHandlers<TNotification>(out INotificationHandler<TNotification>[] handlers, out CqrsDirectNotificationMode mode)` | Attempts to obtain a cached notification handler snapshot and its built-in dispatch mode for direct execution. Returns: `true` if direct notification dispatch may be used; otherwise `false`. |
-| Method | `bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>> invoker)` | Attempts to obtain a cached, lifetime-safe, pre-wired request delegate for the exact concrete request type. Returns: `true` if a cacheable direct delegate was obtained; otherwise `false`. |
-| Method | `bool TryGetDirectStreamDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | Attempts to obtain a cached, lifetime-safe, pre-wired stream delegate for the exact concrete stream request type. Returns: `true` if a cacheable direct delegate was obtained; otherwise `false`. |
+| Method | `bool TryGetDirectNotificationHandlers<TNotification>(out INotificationHandler<TNotification>[]? handlers, out CqrsDirectNotificationMode mode)` | Attempts to obtain a cached notification handler snapshot and its built-in dispatch mode for direct execution. Returns: `true` if direct notification dispatch may be used; otherwise `false`. |
+| Method | `bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>>? invoker)` | Attempts to obtain a cached, lifetime-safe, pre-wired request delegate for the exact concrete request type. Returns: `true` if a cacheable direct delegate was obtained; otherwise `false`. |
+| Method | `bool TryGetDirectStreamDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>>? invoker)` | Attempts to obtain a cached, lifetime-safe, pre-wired stream delegate for the exact concrete stream request type. Returns: `true` if a cacheable direct delegate was obtained; otherwise `false`. |
 
 ### `ICqrsHandlerRegistrar` {#type-gframework-cqrs-abstractions-cqrs-icqrshandlerregistrar}
 
@@ -222,11 +222,11 @@ Extends `ICqrsRuntime` with statically typed dispatch overloads that avoid runti
 
 ### `MessageHandlerDelegate<TRequest, TResponse>` {#type-gframework-cqrs-abstractions-cqrs-messagehandlerdelegate-2}
 
-`public delegate MessageHandlerDelegate<TRequest, TResponse>`
+`public delegate ValueTask<TResponse> MessageHandlerDelegate<TRequest, TResponse>(TRequest message, CancellationToken cancellationToken)`
 
 ### `StreamMessageHandlerDelegate<TRequest, TResponse>` {#type-gframework-cqrs-abstractions-cqrs-streammessagehandlerdelegate-2}
 
-`public delegate StreamMessageHandlerDelegate<TRequest, TResponse>`
+`public delegate IAsyncEnumerable<TResponse> StreamMessageHandlerDelegate<TRequest, TResponse>(TRequest message, CancellationToken cancellationToken)`
 
 ### `Unit` {#type-gframework-cqrs-abstractions-cqrs-unit}
 

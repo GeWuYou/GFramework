@@ -91,8 +91,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GenerateCqrsMediatorAttribute()` | — |
-| 属性 | `string Namespace { get; set; }` | — |
-| 属性 | `string TypeName { get; set; }` | — |
+| 属性 | `string? Namespace { get; set; }` | — |
+| 属性 | `string? TypeName { get; set; }` | — |
 
 ### `ICqrsDirectDispatchRuntime` {#type-gframework-cqrs-abstractions-cqrs-icqrsdirectdispatchruntime}
 
@@ -101,9 +101,9 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 属性 | `bool IsDisposed { get; }` | — |
-| 方法 | `bool TryGetDirectNotificationHandlers<TNotification>(out INotificationHandler<TNotification>[] handlers, out CqrsDirectNotificationMode mode)` | — |
-| 方法 | `bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>> invoker)` | — |
-| 方法 | `bool TryGetDirectStreamDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>> invoker)` | — |
+| 方法 | `bool TryGetDirectNotificationHandlers<TNotification>(out INotificationHandler<TNotification>[]? handlers, out CqrsDirectNotificationMode mode)` | — |
+| 方法 | `bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>>? invoker)` | — |
+| 方法 | `bool TryGetDirectStreamDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>>? invoker)` | — |
 
 ### `ICqrsHandlerRegistrar` {#type-gframework-cqrs-abstractions-cqrs-icqrshandlerregistrar}
 
@@ -225,7 +225,7 @@ generated: true
 
 ### `MessageHandlerDelegate<TRequest, TResponse>` {#type-gframework-cqrs-abstractions-cqrs-messagehandlerdelegate-2}
 
-`public delegate MessageHandlerDelegate<TRequest, TResponse>`
+`public delegate ValueTask<TResponse> MessageHandlerDelegate<TRequest, TResponse>(TRequest message, CancellationToken cancellationToken)`
 
 表示 CQRS 请求在管道中继续向下执行的处理委托。
 
@@ -235,7 +235,7 @@ generated: true
 
 ### `StreamMessageHandlerDelegate<TRequest, TResponse>` {#type-gframework-cqrs-abstractions-cqrs-streammessagehandlerdelegate-2}
 
-`public delegate StreamMessageHandlerDelegate<TRequest, TResponse>`
+`public delegate IAsyncEnumerable<TResponse> StreamMessageHandlerDelegate<TRequest, TResponse>(TRequest message, CancellationToken cancellationToken)`
 
 表示流式 CQRS 请求在管道中继续向下执行的处理委托。
 

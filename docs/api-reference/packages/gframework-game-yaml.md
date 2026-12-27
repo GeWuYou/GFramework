@@ -44,7 +44,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `YamlConfigLoader Loader { get; }` | — |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Dispose()` | — |
-| Method | `void StartHotReload(YamlConfigHotReloadOptions options)` | — |
+| Method | `void StartHotReload(YamlConfigHotReloadOptions? options)` | — |
 | Method | `void StopHotReload()` | — |
 
 ### `GameConfigBootstrapOptions` {#type-gframework-game-config-gameconfigbootstrapoptions}
@@ -54,11 +54,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GameConfigBootstrapOptions()` | — |
-| Property | `Action<YamlConfigLoader> ConfigureLoader { get; init; }` | — |
+| Property | `Action<YamlConfigLoader>? ConfigureLoader { get; init; }` | — |
 | Property | `bool EnableHotReload { get; init; }` | — |
-| Property | `IConfigRegistry Registry { get; init; }` | — |
+| Property | `IConfigRegistry? Registry { get; init; }` | — |
 | Property | `string RootPath { get; init; }` | — |
-| Property | `YamlConfigHotReloadOptions HotReloadOptions { get; init; }` | — |
+| Property | `YamlConfigHotReloadOptions? HotReloadOptions { get; init; }` | — |
 
 ### `GameConfigModule` {#type-gframework-game-config-gameconfigmodule}
 
@@ -76,7 +76,7 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Property | `IConfigRegistry Registry { get; }` | The configured registry, populated before dependent participants start. |
 | Property | `YamlConfigLoader Loader { get; }` | The initialized YAML loader. |
 | Method | `void ConfigureServices(IServiceCollection services)` | Inherited documentation. |
-| Method | `void StartHotReload(YamlConfigHotReloadOptions options)` | Starts explicit development hot reload after initial load. |
+| Method | `void StartHotReload(YamlConfigHotReloadOptions? options)` | Starts explicit development hot reload after initial load. |
 | Method | `void StopHotReload()` | Stops the current watcher without disposing the registry owner. |
 
 ### `YamlConfigHotReloadOptions` {#type-gframework-game-config-yamlconfighotreloadoptions}
@@ -86,8 +86,8 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `YamlConfigHotReloadOptions()` | — |
-| Property | `Action<string, Exception> OnTableReloadFailed { get; init; }` | — |
-| Property | `Action<string> OnTableReloaded { get; init; }` | — |
+| Property | `Action<string, Exception>? OnTableReloadFailed { get; init; }` | — |
+| Property | `Action<string>? OnTableReloaded { get; init; }` | — |
 | Property | `TimeSpan DebounceDelay { get; init; }` | — |
 
 ### `YamlConfigLoader` {#type-gframework-game-config-yamlconfigloader}
@@ -99,11 +99,11 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | Constructor | `YamlConfigLoader(string rootPath)` | — |
 | Property | `int RegistrationCount { get; }` | — |
 | Property | `string RootPath { get; }` | — |
-| Method | `IDisposable EnableHotReload(IConfigRegistry registry, Action<string> onTableReloaded, Action<string, Exception> onTableReloadFailed, TimeSpan? debounceDelay)` | — |
-| Method | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions options)` | — |
+| Method | `IDisposable EnableHotReload(IConfigRegistry registry, Action<string>? onTableReloaded, Action<string, Exception>? onTableReloadFailed, TimeSpan? debounceDelay)` | — |
+| Method | `IDisposable EnableHotReload(IConfigRegistry registry, YamlConfigHotReloadOptions? options)` | — |
 | Method | `Task LoadAsync(IConfigRegistry registry, CancellationToken cancellationToken)` | Inherited documentation. |
-| Method | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | — |
-| Method | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, string schemaRelativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | — |
+| Method | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | — |
+| Method | `YamlConfigLoader RegisterTable<TKey, TValue>(string tableName, string relativePath, string schemaRelativePath, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | — |
 | Method | `YamlConfigLoader RegisterTable<TKey, TValue>(YamlConfigTableRegistrationOptions<TKey, TValue> options)` | — |
 
 ### `YamlConfigTableRegistrationOptions<TKey, TValue>` {#type-gframework-game-config-yamlconfigtableregistrationoptions-2}
@@ -114,10 +114,10 @@ Describes a game configuration registry and one asynchronous initial-load partic
 | --- | --- | --- |
 | Constructor | `YamlConfigTableRegistrationOptions(string tableName, string relativePath, Func<TValue, TKey> keySelector)` | — |
 | Property | `Func<TValue, TKey> KeySelector { get; }` | — |
-| Property | `IEqualityComparer<TKey> Comparer { get; init; }` | — |
+| Property | `IEqualityComparer<TKey>? Comparer { get; init; }` | — |
 | Property | `string RelativePath { get; }` | — |
-| Property | `string SchemaRelativePath { get; init; }` | — |
 | Property | `string TableName { get; }` | — |
+| Property | `string? SchemaRelativePath { get; init; }` | — |
 
 ### `YamlConfigTextSerializer` {#type-gframework-game-config-yamlconfigtextserializer}
 
@@ -147,6 +147,6 @@ Builds an isolated content session from game-owned table definitions. Registrati
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ContentCatalogLoader()` | — |
-| Method | `ContentCatalogLoader RegisterTable<T>(string tableName, string schemaPath, Func<T, string> keySelector)` | Registers the DTO and optional schema the game accepts for an extensible table. Returns: This loader for composition. |
+| Method | `ContentCatalogLoader RegisterTable<T>(string tableName, string? schemaPath, Func<T, string> keySelector)` | Registers the DTO and optional schema the game accepts for an extensible table. Returns: This loader for composition. |
 | Method | `Task<ContentCatalog> LoadAsync(ContentLoadPlan plan, CancellationToken cancellationToken)` | Applies a complete resolved plan and validates final data before returning it. Returns: A fully validated content session. |
-| Method | `Task<ContentCatalog> LoadAsync(ContentLoadPlan plan, CodeModAdmission admission, CancellationToken cancellationToken)` | Loads a plan whose code was approved and loaded before native resource preparation. Returns: A validated catalog. Start the mod host before publishing gameplay. |
+| Method | `Task<ContentCatalog> LoadAsync(ContentLoadPlan plan, CodeModAdmission? admission, CancellationToken cancellationToken)` | Loads a plan whose code was approved and loaded before native resource preparation. Returns: A validated catalog. Start the mod host before publishing gameplay. |

@@ -61,13 +61,13 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ActHitBeat(double TimeSeconds, string VfxCueId, string AudioCueId, double HitstopSeconds, float Trauma, string EventTag)` | 动作编排时间轴上的单个视听打击节拍，用于同步触发特效、音效、顿帧与镜头震动。 |
+| 构造函数 | `ActHitBeat(double TimeSeconds, string? VfxCueId, string? AudioCueId, double HitstopSeconds, float Trauma, string? EventTag)` | 动作编排时间轴上的单个视听打击节拍，用于同步触发特效、音效、顿帧与镜头震动。 |
 | 属性 | `double HitstopSeconds { get; init; }` | 可选触发顿帧时长（秒，非负）。 |
 | 属性 | `double TimeSeconds { get; init; }` | 节拍在时间轴上的触发时刻（秒，非负）。 |
 | 属性 | `float Trauma { get; init; }` | 可选叠加的镜头震动创伤量（`[0, 1]`）。 |
-| 属性 | `string AudioCueId { get; init; }` | 可选音频提示标识键。 |
-| 属性 | `string EventTag { get; init; }` | 可选语义事件标签，供上层玩法或演出回调区分节点。 |
-| 属性 | `string VfxCueId { get; init; }` | 可选视觉特效标识键。 |
+| 属性 | `string? AudioCueId { get; init; }` | 可选音频提示标识键。 |
+| 属性 | `string? EventTag { get; init; }` | 可选语义事件标签，供上层玩法或演出回调区分节点。 |
+| 属性 | `string? VfxCueId { get; init; }` | 可选视觉特效标识键。 |
 
 ### `ActTargetDummyState` {#type-gframework-godot-vfx-choreography-acttargetdummystate}
 
@@ -95,11 +95,11 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ActTimelinePlayer()` | — |
-| 属性 | `ActChoreography Current { get; }` | 获取当前正在播放的编排定义；未播放或自然结束后为 `null`。 |
+| 属性 | `ActChoreography? Current { get; }` | 获取当前正在播放的编排定义；未播放或自然结束后为 `null`。 |
 | 属性 | `bool IsPlaying { get; }` | 获取当前是否正处于播放状态。 |
 | 属性 | `double ElapsedSeconds { get; }` | 获取当前已播放的累计时长（秒）。 |
 | 属性 | `float NormalizedProgress { get; }` | 获取当前归一化播放进度（`[0, 1]`）。 |
-| 方法 | `int Advance(double deltaSeconds, Action<ActHitBeat> onBeat)` | 以帧增量时间推进编排并触发区间内的全部节拍回调。 返回：本次推进触发的节拍数量。 |
+| 方法 | `int Advance(double deltaSeconds, Action<ActHitBeat>? onBeat)` | 以帧增量时间推进编排并触发区间内的全部节拍回调。 返回：本次推进触发的节拍数量。 |
 | 方法 | `void Start(ActChoreography choreography)` | 启动指定动作编排并按节拍时刻稳定排序准备播放。 |
 | 方法 | `void Stop()` | 立即停止当前编排并清空内部播放进度。 |
 
@@ -143,7 +143,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CameraTraumaController(CameraTraumaOptions options)` | 使用指定参数初始化镜头震动控制器。 |
+| 构造函数 | `CameraTraumaController(CameraTraumaOptions? options)` | 使用指定参数初始化镜头震动控制器。 |
 | 属性 | `float Trauma { get; }` | 获取当前剩余创伤值（`[0, 1]`）。 |
 | 方法 | `CameraShakeSample Step(double deltaSeconds)` | 按帧时间推进创伤衰减并返回本帧镜头位移与旋转采样。 返回：本帧镜头震动采样结果。 |
 | 方法 | `void AddTrauma(float amount, bool reducedMotion, float densityScale)` | 叠加一次镜头震动创伤量，自动夹取至 `[0, 1]`。 |
@@ -176,7 +176,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `CombatFeelCoordinator(HitstopController hitstop, CameraTraumaController trauma, FeedbackDensityGovernor density)` | 纯托管战斗打击感综合协调器：统一编排 `HitstopController`、 `CameraTraumaController` 与 `FeedbackDensityGovernor`， 并内建无障碍减少动态（`CombatFeelCoordinator.ReducedMotion`）与用户震屏倍率（`CombatFeelCoordinator.ScreenShakeScale`）约束。 |
+| 构造函数 | `CombatFeelCoordinator(HitstopController? hitstop, CameraTraumaController? trauma, FeedbackDensityGovernor? density)` | 纯托管战斗打击感综合协调器：统一编排 `HitstopController`、 `CameraTraumaController` 与 `FeedbackDensityGovernor`， 并内建无障碍减少动态（`CombatFeelCoordinator.ReducedMotion`）与用户震屏倍率（`CombatFeelCoordinator.ScreenShakeScale`）约束。 |
 | 属性 | `bool IsHitstopActive { get; }` | 获取当前是否处于顿帧状态。 |
 | 属性 | `bool ReducedMotion { get; set; }` | 获取或设置是否启用无障碍减少动态模式（启用时自动禁用顿帧冻结并衰减震屏）。 |
 | 属性 | `float Density { get; }` | 获取当前归一化反馈拥挤度（`[0, 1]`）。 |
@@ -500,7 +500,7 @@ generated: true
 | 属性 | `bool ReducedMotion { get; set; }` | 获取或设置是否启用无障碍减少动态模式（启用时锁定在静态默认位姿并隐藏闭眼层）。 |
 | 属性 | `bool ShowStaticMaster { get; set; }` | 获取或设置是否强制展示静态原始底图位姿（启用时锁定在静态默认位姿并隐藏闭眼层）。 |
 | 属性 | `double Phase { get; set; }` | 获取或设置当前归一化循环相位（自动环绕至 `[0, 1)`）。 |
-| 属性 | `PortraitRigSpec Rig { get; }` | 获取当前已装配的分层立绘骨架规范；未装配时为 `null`。 |
+| 属性 | `PortraitRigSpec? Rig { get; }` | 获取当前已装配的分层立绘骨架规范；未装配时为 `null`。 |
 | 方法 | `void _Notification(int what)` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
 | 方法 | `void Advance(double deltaSeconds)` | 按给定时间步长推进循环相位，并仅在位姿变化时刷新全部图层网格顶点、透明度调制与扫光着色器相位。 |
@@ -584,7 +584,7 @@ generated: true
 | 属性 | `float BlinkDurationSec { get; set; }` | 获取或设置单次完整眨眼持续时长（秒，必须为正数，默认 `0.16f`）。 |
 | 属性 | `float BlinkPhase { get; set; }` | 获取或设置眨眼闭眼峰值在主循环内的归一化相位（范围 `[0, 1]`，默认 `0.5f`）。 |
 | 属性 | `IReadOnlyList<PortraitEyeEllipse> EyeEllipses { get; set; }` | 获取或设置眨眼覆盖的眼部椭圆集合。 |
-| 属性 | `string HeadLayerId { get; set; }` | 获取或设置关联的头部图层标识（可选）。 |
+| 属性 | `string? HeadLayerId { get; set; }` | 获取或设置关联的头部图层标识（可选）。 |
 | 方法 | `void Validate(string paramName)` | 校验眨眼时长、峰值相位与全部眼部椭圆参数的合法性。 |
 
 ### `PortraitBounds` {#type-gframework-godot-vfx-portraits-portraitbounds}
@@ -694,19 +694,19 @@ generated: true
 | 构造函数 | `PortraitLayerSpec()` | — |
 | 属性 | `float Opacity { get; set; }` | 获取或设置基础不透明度（范围 `[0, 1]`，默认 `1f`）。 |
 | 属性 | `float ZDepth { get; set; }` | 获取或设置图层渲染深度（值越大越靠前）。 |
-| 属性 | `PortraitBlinkSpec Blink { get; set; }` | 获取或设置可选的眨眼叠层参数。 |
+| 属性 | `PortraitBlinkSpec? Blink { get; set; }` | 获取或设置可选的眨眼叠层参数。 |
 | 属性 | `PortraitBounds Bounds { get; set; }` | 获取或设置图层在画布中的归一化包围盒（默认覆盖整幅画布）。 |
-| 属性 | `PortraitChestBounceSpec ChestBounce { get; set; }` | 获取或设置可选的局部高斯呼吸微弹参数。 |
-| 属性 | `PortraitGlintSpec Glint { get; set; }` | 获取或设置可选的扫光着色器参数。 |
+| 属性 | `PortraitChestBounceSpec? ChestBounce { get; set; }` | 获取或设置可选的局部高斯呼吸微弹参数。 |
+| 属性 | `PortraitGlintSpec? Glint { get; set; }` | 获取或设置可选的扫光着色器参数。 |
 | 属性 | `PortraitLayerKind Kind { get; set; }` | 获取或设置图层语义与混合类别（默认 `PortraitLayerKind.Part`）。 |
-| 属性 | `PortraitMotionSpec Motion { get; set; }` | 获取或设置可选的刚性/半刚性周期运动参数。 |
+| 属性 | `PortraitMotionSpec? Motion { get; set; }` | 获取或设置可选的刚性/半刚性周期运动参数。 |
 | 属性 | `PortraitParentPivotSpec? ParentPivot { get; set; }` | 获取或设置可选的父级枢轴联动参数。 |
 | 属性 | `PortraitPinSpec? Pin { get; set; }` | 获取或设置可选的根部锚定钉点定义。 |
-| 属性 | `PortraitPulseSpec Pulse { get; set; }` | 获取或设置可选的透明度脉冲参数。 |
-| 属性 | `PortraitSwaySpec Sway { get; set; }` | 获取或设置可选的柔性摆动形变参数。 |
+| 属性 | `PortraitPulseSpec? Pulse { get; set; }` | 获取或设置可选的透明度脉冲参数。 |
+| 属性 | `PortraitSwaySpec? Sway { get; set; }` | 获取或设置可选的柔性摆动形变参数。 |
 | 属性 | `string Id { get; set; }` | 获取或设置图层在当前立绘骨架内的唯一标识。 |
-| 属性 | `string Role { get; set; }` | 获取或设置可选的语义角色标签（如 `"hair_front"`、`"torso"`）。 |
-| 属性 | `string TexturePath { get; set; }` | 获取或设置可选的纹理相对文件名或资源路径（例如 `"02_body.png"`）。 |
+| 属性 | `string? Role { get; set; }` | 获取或设置可选的语义角色标签（如 `"hair_front"`、`"torso"`）。 |
+| 属性 | `string? TexturePath { get; set; }` | 获取或设置可选的纹理相对文件名或资源路径（例如 `"02_body.png"`）。 |
 | 方法 | `void Validate(string paramName)` | 校验图层自身属性与全部非空子规范的完整性与数值边界。 |
 
 ### `PortraitMeshAuditResult` {#type-gframework-godot-vfx-portraits-portraitmeshauditresult}
@@ -946,7 +946,7 @@ generated: true
 | 属性 | `int CurrentFrameIndex { get; }` | 获取当前帧索引。 |
 | 属性 | `int FrameCount { get; }` | 获取总帧数。 |
 | 属性 | `Rect2 CurrentRegion { get; }` | 获取当前激活的图集区域矩形。 |
-| 方法 | `bool ApplyDirtyImageUpdate(ref ImageTexture texture, Image source, ref bool dirty)` | 仅当脏标记为真时将更新后的 `Image` 像素数据上传到已有 `ImageTexture`（尺寸一致时零重新分配）。 返回：实际执行了纹理上传或创建时返回 `true`。 |
+| 方法 | `bool ApplyDirtyImageUpdate(ref ImageTexture? texture, Image source, ref bool dirty)` | 仅当脏标记为真时将更新后的 `Image` 像素数据上传到已有 `ImageTexture`（尺寸一致时零重新分配）。 返回：实际执行了纹理上传或创建时返回 `true`。 |
 | 方法 | `bool ConsumeDirty()` | 消费并清除当前脏标记。 返回：调用前为脏返回 `true`。 |
 | 方法 | `bool Update(double deltaSeconds)` | 按帧增量推进动画并在帧索引变化时置位 `PixelRegionAnimator.IsDirty`。 返回：本帧发生了帧索引切换时返回 `true`。 |
 | 方法 | `void Reset()` | 重置动画回到第 0 帧并置位脏标记。 |
@@ -1022,7 +1022,7 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond)` | 初始化飘字聚合器。 |
 | 属性 | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | 获取当前活跃飘字列表只读视图。 |
-| 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string> formatter)` | 推送一条数值飘字；若存在同一 `targetId` 与 `category` 且仍在合并窗内，则累加数值并刷新寿命。 返回：新增或合并后的飘字条目。 |
+| 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | 推送一条数值飘字；若存在同一 `targetId` 与 `category` 且仍在合并窗内，则累加数值并刷新寿命。 返回：新增或合并后的飘字条目。 |
 | 方法 | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | 推送一条纯文本状态飘字（不参与数值合并，如“闪避”、“免疫”）。 返回：新增的飘字条目。 |
 | 方法 | `void Clear()` | 清空全部活跃飘字。 |
 | 方法 | `void Update(double deltaSeconds, bool reducedMotion)` | 按帧增量推进全部飘字的上升位移与寿命并回收已过期条目。 |
@@ -1062,7 +1062,7 @@ generated: true
 | 属性 | `bool DrawShadow { get; set; }` | 获取或设置是否绘制文字阴影描边以提升战场对比度（默认 `true`）。 |
 | 属性 | `bool ShowNumbers { get; set; }` | 获取或设置是否允许显示飘字（可绑定至 `AccessibilitySettings.ShowDamageNumbers`，默认 `true`）。 |
 | 属性 | `FloatingNumberAggregator Aggregator { get; }` | 获取底层飘字数值聚合器。 |
-| 属性 | `Font Font { get; set; }` | 获取或设置绘制飘字使用的字体；为空时回退至 `ThemeDB.FallbackFont`。 |
+| 属性 | `Font? Font { get; set; }` | 获取或设置绘制飘字使用的字体；为空时回退至 `ThemeDB.FallbackFont`。 |
 | 属性 | `int BaseFontSize { get; set; }` | 获取或设置基准字号（像素，默认 `18`）。 |
 | 方法 | `void _Draw()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |

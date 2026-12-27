@@ -51,8 +51,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void DisconnectPeerLater(int peerId)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Poll()` | Inherited documentation. |
-| Event | `event EventHandler<GodotEnetPeerEventArgs> PeerConnected` | Inherited documentation. |
-| Event | `event EventHandler<GodotEnetPeerEventArgs> PeerDisconnected` | Inherited documentation. |
+| Event | `event EventHandler<GodotEnetPeerEventArgs>? PeerConnected` | Inherited documentation. |
+| Event | `event EventHandler<GodotEnetPeerEventArgs>? PeerDisconnected` | Inherited documentation. |
 
 ### `GodotEnetPeerEventArgs` {#type-gframework-godot-networking-enet-godotenetpeereventargs}
 
@@ -69,8 +69,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, Func<IGodotEnetPeerBackend> backendFactory, GodotEnetTransportOptions options)` | — |
-| Constructor | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, GodotEnetTransportOptions options)` | — |
+| Constructor | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, Func<IGodotEnetPeerBackend> backendFactory, GodotEnetTransportOptions? options)` | — |
+| Constructor | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, GodotEnetTransportOptions? options)` | — |
 | Property | `bool CanReconnect { get; }` | — |
 | Property | `bool IsActive { get; }` | Inherited documentation. |
 | Property | `bool IsConnected { get; }` | Inherited documentation. |
@@ -94,12 +94,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void Poll(double deltaSeconds)` | Inherited documentation. |
 | Method | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | Inherited documentation. |
 | Method | `void SetMaxClients(int maxClients)` | — |
-| Event | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | Inherited documentation. |
-| Event | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | Inherited documentation. |
-| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | Inherited documentation. |
-| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | Inherited documentation. |
-| Event | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | Inherited documentation. |
-| Event | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | Inherited documentation. |
+| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | Inherited documentation. |
+| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | Inherited documentation. |
+| Event | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | Inherited documentation. |
+| Event | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | Inherited documentation. |
 
 ### `GodotEnetTransportOptions` {#type-gframework-godot-networking-enet-godotenettransportoptions}
 
@@ -137,8 +137,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void DisconnectPeer(int peerId, bool force)` | — |
 | Method | `void DisconnectPeerLater(int peerId)` | — |
 | Method | `void Poll()` | — |
-| Event | `event EventHandler<GodotEnetPeerEventArgs> PeerConnected` | — |
-| Event | `event EventHandler<GodotEnetPeerEventArgs> PeerDisconnected` | — |
+| Event | `event EventHandler<GodotEnetPeerEventArgs>? PeerConnected` | — |
+| Event | `event EventHandler<GodotEnetPeerEventArgs>? PeerDisconnected` | — |
 
 ## `GFramework.Godot.Networking.Lan` {#ns-gframework-godot-networking-lan}
 
@@ -148,19 +148,19 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions options, IEqualityComparer<TBeacon> beaconComparer)` | — |
-| Constructor | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions options, IGodotUdpDiscoveryBackend backend, bool ownsBackend, IEqualityComparer<TBeacon> beaconComparer)` | — |
+| Constructor | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions? options, IEqualityComparer<TBeacon>? beaconComparer)` | — |
+| Constructor | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions? options, IGodotUdpDiscoveryBackend backend, bool ownsBackend, IEqualityComparer<TBeacon>? beaconComparer)` | — |
 | Property | `bool IsBroadcasting { get; }` | — |
 | Property | `bool IsListening { get; }` | — |
 | Property | `IReadOnlyList<LanDiscoveredRoom<TBeacon>> ActiveRooms { get; }` | — |
-| Method | `bool StartClientListen(Func<string, TBeacon, string> roomKeySelector)` | — |
+| Method | `bool StartClientListen(Func<string, TBeacon, string>? roomKeySelector)` | — |
 | Method | `bool StartHostBroadcast(Func<TBeacon> beaconProvider)` | — |
-| Method | `bool TryEncode(TBeacon beacon, out byte[] frame, out string error)` | — |
+| Method | `bool TryEncode(TBeacon? beacon, out byte[]? frame, out string? error)` | — |
 | Method | `IReadOnlyList<string> GetPreferredLanIpv4Addresses()` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void Poll(double deltaSeconds)` | — |
 | Method | `void Stop()` | — |
-| Event | `event EventHandler RoomsChanged` | — |
+| Event | `event EventHandler? RoomsChanged` | — |
 
 ### `GodotUdpDiscoveryBackend` {#type-gframework-godot-networking-lan-godotudpdiscoverybackend}
 

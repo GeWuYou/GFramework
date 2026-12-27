@@ -59,13 +59,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ActHitBeat(double TimeSeconds, string VfxCueId, string AudioCueId, double HitstopSeconds, float Trauma, string EventTag)` | — |
+| Constructor | `ActHitBeat(double TimeSeconds, string? VfxCueId, string? AudioCueId, double HitstopSeconds, float Trauma, string? EventTag)` | — |
 | Property | `double HitstopSeconds { get; init; }` | — |
 | Property | `double TimeSeconds { get; init; }` | — |
 | Property | `float Trauma { get; init; }` | — |
-| Property | `string AudioCueId { get; init; }` | — |
-| Property | `string EventTag { get; init; }` | — |
-| Property | `string VfxCueId { get; init; }` | — |
+| Property | `string? AudioCueId { get; init; }` | — |
+| Property | `string? EventTag { get; init; }` | — |
+| Property | `string? VfxCueId { get; init; }` | — |
 
 ### `ActTargetDummyState` {#type-gframework-godot-vfx-choreography-acttargetdummystate}
 
@@ -89,11 +89,11 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ActTimelinePlayer()` | — |
-| Property | `ActChoreography Current { get; }` | — |
+| Property | `ActChoreography? Current { get; }` | — |
 | Property | `bool IsPlaying { get; }` | — |
 | Property | `double ElapsedSeconds { get; }` | — |
 | Property | `float NormalizedProgress { get; }` | — |
-| Method | `int Advance(double deltaSeconds, Action<ActHitBeat> onBeat)` | — |
+| Method | `int Advance(double deltaSeconds, Action<ActHitBeat>? onBeat)` | — |
 | Method | `void Start(ActChoreography choreography)` | — |
 | Method | `void Stop()` | — |
 
@@ -131,7 +131,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CameraTraumaController(CameraTraumaOptions options)` | — |
+| Constructor | `CameraTraumaController(CameraTraumaOptions? options)` | — |
 | Property | `float Trauma { get; }` | — |
 | Method | `CameraShakeSample Step(double deltaSeconds)` | — |
 | Method | `void AddTrauma(float amount, bool reducedMotion, float densityScale)` | — |
@@ -158,7 +158,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CombatFeelCoordinator(HitstopController hitstop, CameraTraumaController trauma, FeedbackDensityGovernor density)` | — |
+| Constructor | `CombatFeelCoordinator(HitstopController? hitstop, CameraTraumaController? trauma, FeedbackDensityGovernor? density)` | — |
 | Property | `bool IsHitstopActive { get; }` | — |
 | Property | `bool ReducedMotion { get; set; }` | — |
 | Property | `float Density { get; }` | — |
@@ -470,7 +470,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool ReducedMotion { get; set; }` | — |
 | Property | `bool ShowStaticMaster { get; set; }` | — |
 | Property | `double Phase { get; set; }` | — |
-| Property | `PortraitRigSpec Rig { get; }` | — |
+| Property | `PortraitRigSpec? Rig { get; }` | — |
 | Method | `void _Notification(int what)` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
 | Method | `void Advance(double deltaSeconds)` | — |
@@ -556,7 +556,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `float BlinkDurationSec { get; set; }` | — |
 | Property | `float BlinkPhase { get; set; }` | — |
 | Property | `IReadOnlyList<PortraitEyeEllipse> EyeEllipses { get; set; }` | — |
-| Property | `string HeadLayerId { get; set; }` | — |
+| Property | `string? HeadLayerId { get; set; }` | — |
 | Method | `void Validate(string paramName)` | — |
 
 ### `PortraitBounds` {#type-gframework-godot-vfx-portraits-portraitbounds}
@@ -652,19 +652,19 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Constructor | `PortraitLayerSpec()` | — |
 | Property | `float Opacity { get; set; }` | — |
 | Property | `float ZDepth { get; set; }` | — |
-| Property | `PortraitBlinkSpec Blink { get; set; }` | — |
+| Property | `PortraitBlinkSpec? Blink { get; set; }` | — |
 | Property | `PortraitBounds Bounds { get; set; }` | — |
-| Property | `PortraitChestBounceSpec ChestBounce { get; set; }` | — |
-| Property | `PortraitGlintSpec Glint { get; set; }` | — |
+| Property | `PortraitChestBounceSpec? ChestBounce { get; set; }` | — |
+| Property | `PortraitGlintSpec? Glint { get; set; }` | — |
 | Property | `PortraitLayerKind Kind { get; set; }` | — |
-| Property | `PortraitMotionSpec Motion { get; set; }` | — |
+| Property | `PortraitMotionSpec? Motion { get; set; }` | — |
 | Property | `PortraitParentPivotSpec? ParentPivot { get; set; }` | — |
 | Property | `PortraitPinSpec? Pin { get; set; }` | — |
-| Property | `PortraitPulseSpec Pulse { get; set; }` | — |
-| Property | `PortraitSwaySpec Sway { get; set; }` | — |
+| Property | `PortraitPulseSpec? Pulse { get; set; }` | — |
+| Property | `PortraitSwaySpec? Sway { get; set; }` | — |
 | Property | `string Id { get; set; }` | — |
-| Property | `string Role { get; set; }` | — |
-| Property | `string TexturePath { get; set; }` | — |
+| Property | `string? Role { get; set; }` | — |
+| Property | `string? TexturePath { get; set; }` | — |
 | Method | `void Validate(string paramName)` | — |
 
 ### `PortraitMeshAuditResult` {#type-gframework-godot-vfx-portraits-portraitmeshauditresult}
@@ -875,7 +875,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `int CurrentFrameIndex { get; }` | — |
 | Property | `int FrameCount { get; }` | — |
 | Property | `Rect2 CurrentRegion { get; }` | — |
-| Method | `bool ApplyDirtyImageUpdate(ref ImageTexture texture, Image source, ref bool dirty)` | — |
+| Method | `bool ApplyDirtyImageUpdate(ref ImageTexture? texture, Image source, ref bool dirty)` | — |
 | Method | `bool ConsumeDirty()` | — |
 | Method | `bool Update(double deltaSeconds)` | — |
 | Method | `void Reset()` | — |
@@ -941,7 +941,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond)` | — |
 | Property | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | — |
-| Method | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string> formatter)` | — |
+| Method | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | — |
 | Method | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | — |
 | Method | `void Clear()` | — |
 | Method | `void Update(double deltaSeconds, bool reducedMotion)` | — |
@@ -977,7 +977,7 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Property | `bool DrawShadow { get; set; }` | — |
 | Property | `bool ShowNumbers { get; set; }` | — |
 | Property | `FloatingNumberAggregator Aggregator { get; }` | — |
-| Property | `Font Font { get; set; }` | — |
+| Property | `Font? Font { get; set; }` | — |
 | Property | `int BaseFontSize { get; set; }` | — |
 | Method | `void _Draw()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |

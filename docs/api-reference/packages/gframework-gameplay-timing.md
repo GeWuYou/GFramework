@@ -37,7 +37,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ActionClock(double actionThreshold, IEqualityComparer<TActorId> comparer)` | — |
+| Constructor | `ActionClock(double actionThreshold, IEqualityComparer<TActorId>? comparer)` | — |
 | Property | `double ActionThreshold { get; }` | — |
 | Property | `int ActorCount { get; }` | — |
 | Method | `ActionClockActorState<TActorId>[] CaptureState()` | — |
@@ -68,7 +68,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `CooldownSet(IEqualityComparer<TKey> comparer)` | — |
+| Constructor | `CooldownSet(IEqualityComparer<TKey>? comparer)` | — |
 | Property | `int ActiveCount { get; }` | — |
 | Method | `bool Clear(TKey key)` | — |
 | Method | `bool IsReady(TKey key)` | — |
@@ -76,7 +76,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `CooldownSnapshot<TKey>[] CaptureState()` | — |
 | Method | `double GetNormalizedProgress(TKey key)` | — |
 | Method | `double GetRemaining(TKey key)` | — |
-| Method | `int Tick(double deltaSeconds, ICollection<TKey> expiredKeys)` | — |
+| Method | `int Tick(double deltaSeconds, ICollection<TKey>? expiredKeys)` | — |
 | Method | `void ClearAll()` | — |
 | Method | `void RestoreState(ReadOnlySpan<CooldownSnapshot<TKey>> snapshots)` | — |
 | Method | `void Start(TKey key, double durationSeconds)` | — |
@@ -185,8 +185,8 @@ String-keyed convenience `InputBuffer<T>` defaulting to `StringComparer.Ordinal`
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string> comparer)` | Initializes an empty `InputBuffer` with a positive default expiration window. |
-| Constructor | `InputBuffer(IEqualityComparer<string> comparer)` | Initializes an empty `InputBuffer` without a default expiration window. |
+| Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string>? comparer)` | Initializes an empty `InputBuffer` with a positive default expiration window. |
+| Constructor | `InputBuffer(IEqualityComparer<string>? comparer)` | Initializes an empty `InputBuffer` without a default expiration window. |
 
 ### `InputBuffer<TAction>` {#type-gframework-core-time-inputbuffer-1}
 
@@ -198,8 +198,8 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<TAction> comparer)` | Initializes an empty `InputBuffer<T>` with a positive default expiration window. |
-| Constructor | `InputBuffer(IEqualityComparer<TAction> comparer)` | Initializes an empty `InputBuffer<T>` without a default buffer window. |
+| Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<TAction>? comparer)` | Initializes an empty `InputBuffer<T>` with a positive default expiration window. |
+| Constructor | `InputBuffer(IEqualityComparer<TAction>? comparer)` | Initializes an empty `InputBuffer<T>` without a default buffer window. |
 | Property | `double DefaultDurationSeconds { get; }` | Gets the configured default buffer duration in seconds, or `0` if none was specified. |
 | Property | `int BufferedCount { get; }` | Gets the number of actions currently buffered and unexpired. |
 | Method | `bool Clear(TAction action)` | Clears the buffered state for `action` without consuming it. Returns: `true` if the action was buffered and removed; otherwise `false`. |
@@ -242,13 +242,13 @@ Deterministic, zero-steady-state-allocation action input buffer that retains rec
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `TimedEffectTracker(IEqualityComparer<TKey> comparer)` | — |
+| Constructor | `TimedEffectTracker(IEqualityComparer<TKey>? comparer)` | — |
 | Property | `int ActiveCount { get; }` | — |
 | Method | `bool HasEffect(TKey key)` | — |
 | Method | `bool Remove(TKey key)` | — |
 | Method | `double GetRemaining(TKey key)` | — |
 | Method | `int GetStacks(TKey key)` | — |
-| Method | `int Tick(double deltaSeconds, Action<TKey, int> onPeriodicTick, Action<TKey> onExpired)` | — |
+| Method | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | — |
 | Method | `TimedEffectSnapshot<TKey>[] CaptureState()` | — |
 | Method | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds)` | — |
 | Method | `void Clear()` | — |

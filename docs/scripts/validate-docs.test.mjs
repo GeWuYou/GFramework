@@ -286,6 +286,79 @@ test('6. Orphan public image check skips brand assets, allows md/.vitepress/READ
   })
 })
 
+test('6b. Nested image path reference does not mask an unreferenced root public image with matching basename', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'public/images/tutorials/dodge-the-creeps/menu.png'), 'png')
+    writeText(join(docsRoot, 'public/images/html-shot.png'), 'png')
+    writeText(join(docsRoot, 'public/images/rel-shot.png'), 'png')
+    writeText(join(docsRoot, 'public/images/code-only.png'), 'png')
+    writeText(join(docsRoot, 'public/menu.png'), 'png')
+
+    writeText(
+      join(docsRoot, 'index.md'),
+      makePage({
+        body: [
+          '# Home {#home}',
+          '',
+          '![menu](/images/tutorials/dodge-the-creeps/menu.png?v=1#hero)',
+          '',
+          '<img src="/GFramework/images/html-shot.png?raw=1" alt="html" />',
+          '',
+          '```csharp',
+          'var unused = "/images/code-only.png";',
+          '```'
+        ].join('\n')
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/index.md'),
+      makePage({
+        body: '# 首页 {#home}\n\n![menu](/images/tutorials/dodge-the-creeps/menu.png)\n'
+      })
+    )
+    writeText(
+      join(docsRoot, 'guides/shot.md'),
+      makePage({
+        body: '# Shot {#shot}\n\n![rel](../public/images/rel-shot.png)\n'
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/guides/shot.md'),
+      makePage({
+        body: '# 截图 {#shot}\n\n![rel](../../public/images/rel-shot.png)\n'
+      })
+    )
+
+    const res = validateDocs({
+      docsRoot,
+      repoRoot,
+      navRoutes: ['guides/shot'],
+      llmsBundles: [],
+      sourceOnly: true
+    })
+    assert.ok(
+      res.errors.some(e => e.includes('Orphaned public image') && e.endsWith('docs/public/menu.png')),
+      `Expected docs/public/menu.png to fail as orphaned, got: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      res.errors.some(e => e.includes('Orphaned public image') && e.endsWith('docs/public/images/code-only.png')),
+      `Expected fenced-only docs/public/images/code-only.png to fail as orphaned, got: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      !res.errors.some(e => e.includes('images/tutorials/dodge-the-creeps/menu.png')),
+      `Nested referenced image should not be flagged as orphaned: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      !res.errors.some(e => e.includes('images/html-shot.png')),
+      `HTML src /GFramework/ image should not be flagged as orphaned: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      !res.errors.some(e => e.includes('images/rel-shot.png')),
+      `Relative ../public image should not be flagged as orphaned: ${res.errors.join('; ')}`
+    )
+  })
+})
+
 test('7. --source-only vs full mode and cross-locale root-relative links', () => {
   withFixture(({ repoRoot, docsRoot }) => {
     writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n' }))

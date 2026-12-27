@@ -47,7 +47,7 @@ Records deferred Arch structural changes safely while iterating queries and repl
 | Method | `void Add<T>(DeferredEntity entity, T component)` | Queues adding `component` to a deferred entity created earlier in the same batch. |
 | Method | `void Add<T>(Entity entity, T component)` | Queues adding `component` to `entity`. Updates the existing component if already present, and no-ops if the entity is no longer alive. |
 | Method | `void Clear()` | Discards all queued commands and invalidates all `DeferredEntity` handles from the current batch. |
-| Method | `void Create(Action<World, Entity> configure)` | Queues creation of an empty entity and optionally invokes `configure` on the created entity during playback. |
+| Method | `void Create(Action<World, Entity>? configure)` | Queues creation of an empty entity and optionally invokes `configure` on the created entity during playback. |
 | Method | `void Create<T0, T1, T2, T3>(T0 component0, T1 component1, T2 component2, T3 component3)` | Queues creation of an entity with four initial components. |
 | Method | `void Create<T0, T1, T2>(T0 component0, T1 component1, T2 component2)` | Queues creation of an entity with three initial components. |
 | Method | `void Create<T0, T1>(T0 component0, T1 component1)` | Queues creation of an entity with two initial components. |
@@ -68,7 +68,7 @@ Configuration-only adapter joining the native runtime to one Architecture provid
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ArchEcsModule(ArchOptions options, bool enabled, SynchronizationContext hostContext, CancellationToken shutdownToken)` | Configuration-only adapter joining the native runtime to one Architecture provider. |
+| Constructor | `ArchEcsModule(ArchOptions? options, bool enabled, SynchronizationContext? hostContext, CancellationToken shutdownToken)` | Configuration-only adapter joining the native runtime to one Architecture provider. |
 | Method | `void ConfigureServices(IServiceCollection services)` | Inherited documentation. |
 
 ### `ArchRuntime` {#type-gframework-ecs-arch-archruntime}
@@ -81,10 +81,10 @@ Host-driven native Arch execution, independent of Architecture and DI.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ArchRuntime(World world, IEnumerable<ISystem<float>> systems, ArchOptions options, ArchCommandBuffer commandBuffer)` | Captures ordered native systems and the statistics policy without starting business work. |
+| Constructor | `ArchRuntime(World world, IEnumerable<ISystem<float>> systems, ArchOptions? options, ArchCommandBuffer? commandBuffer)` | Captures ordered native systems and the statistics policy without starting business work. |
 | Property | `ArchCommandBuffer CommandBuffer { get; }` | Gets the deferred command buffer automatically played back after each `EcsUpdatePhase`. |
 | Property | `bool IsPaused { get; }` | Gets a value indicating whether the runtime is currently paused. |
-| Method | `ArchStatisticsSnapshot GetStatistics()` | Inherited documentation. |
+| Method | `ArchStatisticsSnapshot? GetStatistics()` | Inherited documentation. |
 | Method | `bool GetPhaseRunWhilePaused(EcsUpdatePhase phase)` | Gets whether `phase` is configured to run while `ArchRuntime.IsPaused` is `true`. Returns: `true` if the phase runs while paused; otherwise `false`. |
 | Method | `void FlushCommandBuffer()` | Manually plays back any pending commands queued in `ArchRuntime.CommandBuffer` against the borrowed world. |
 | Method | `void Initialize()` | Inherited documentation. |
@@ -128,10 +128,10 @@ Thread-safe registry managing named Arch `World` instances alongside a default `
 | Property | `IReadOnlyCollection<string> WorldNames { get; }` | Inherited documentation. |
 | Property | `World DefaultWorld { get; }` | Inherited documentation. |
 | Method | `bool RemoveWorld(string name, bool disposeIfOwned)` | Inherited documentation. |
-| Method | `bool TryGetWorld(string name, out World world)` | Inherited documentation. |
+| Method | `bool TryGetWorld(string name, out World? world)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
 | Method | `void RegisterWorld(string name, World world, bool ownsWorld)` | Inherited documentation. |
-| Method | `World GetOrCreateWorld(string name, ArchOptions options)` | Inherited documentation. |
+| Method | `World GetOrCreateWorld(string name, ArchOptions? options)` | Inherited documentation. |
 | Method | `World GetWorld(string name)` | Inherited documentation. |
 
 ### `ContextRuntimeLifetime` {#type-gframework-ecs-arch-contextruntimelifetime}
@@ -189,9 +189,9 @@ Manages named `World` instances alongside a canonical `IArchWorldRegistry.Defaul
 | Property | `IReadOnlyCollection<string> WorldNames { get; }` | Gets a snapshot of all currently registered named world identifiers (excluding `IArchWorldRegistry.DefaultWorld`). |
 | Property | `World DefaultWorld { get; }` | Gets the default Arch `World` associated with this registry. |
 | Method | `bool RemoveWorld(string name, bool disposeIfOwned)` | Removes the named world from the registry and optionally disposes it when owned by the registry. Returns: `true` if a world with `name` was removed; otherwise `false`. |
-| Method | `bool TryGetWorld(string name, out World world)` | Attempts to retrieve the registered world with the specified `name`. Returns: `true` if a world with `name` exists; otherwise `false`. |
+| Method | `bool TryGetWorld(string name, out World? world)` | Attempts to retrieve the registered world with the specified `name`. Returns: `true` if a world with `name` exists; otherwise `false`. |
 | Method | `void RegisterWorld(string name, World world, bool ownsWorld)` | Registers an existing `World` under `name`. |
-| Method | `World GetOrCreateWorld(string name, ArchOptions options)` | Returns the existing world registered under `name`, or creates and registers a new owned `World` configured by `options`. Returns: The existing or newly created `World` instance. |
+| Method | `World GetOrCreateWorld(string name, ArchOptions? options)` | Returns the existing world registered under `name`, or creates and registers a new owned `World` configured by `options`. Returns: The existing or newly created `World` instance. |
 | Method | `World GetWorld(string name)` | Gets the registered world with the specified `name`. Returns: The registered `World` instance. |
 
 ### `IEcsPhaseSystem` {#type-gframework-ecs-arch-iecsphasesystem}
@@ -227,5 +227,5 @@ Standard composition-root extensions for optional Arch ECS adoption.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `IServiceCollection AddArch(IServiceCollection services, Action<ArchOptions> configure, SynchronizationContext hostContext, CancellationToken shutdownToken)` | Describes one ECS World and its runtime participant. Returns: The original service collection. |
-| Method | `IServiceCollection AddArchWorldRegistry(IServiceCollection services, Action<IArchWorldRegistry> configure)` | Registers an `IArchWorldRegistry` backed by the composition root's canonical `World`. Returns: The original service collection. |
+| Method | `IServiceCollection AddArch(IServiceCollection services, Action<ArchOptions>? configure, SynchronizationContext? hostContext, CancellationToken shutdownToken)` | Describes one ECS World and its runtime participant. Returns: The original service collection. |
+| Method | `IServiceCollection AddArchWorldRegistry(IServiceCollection services, Action<IArchWorldRegistry>? configure)` | Registers an `IArchWorldRegistry` backed by the composition root's canonical `World`. Returns: The original service collection. |

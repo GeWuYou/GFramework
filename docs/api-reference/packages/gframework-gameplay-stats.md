@@ -37,7 +37,7 @@ Stateful, bucketed stat container managing base values, handle-tracked modifiers
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StatContainer(IEqualityComparer<string> comparer)` | Initializes an empty `StatContainer`. |
+| Constructor | `StatContainer(IEqualityComparer<string>? comparer)` | Initializes an empty `StatContainer`. |
 | Property | `int ModifierCount { get; }` | Gets the total number of active modifiers across all stats. |
 | Property | `int StatCount { get; }` | Gets the number of stats currently registered in this container. |
 | Property | `IReadOnlyCollection<string> StatKeys { get; }` | Gets a live read-only view of all registered stat keys. |
@@ -69,7 +69,7 @@ Immutable snapshot of evaluated stat values and base values captured from a `Sta
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StatContainerSnapshot(IReadOnlyDictionary<string, float> values, IReadOnlyDictionary<string, float> baseValues, IEqualityComparer<string> comparer)` | Initializes a `StatContainerSnapshot` by defensively copying the supplied evaluated and base value maps. |
+| Constructor | `StatContainerSnapshot(IReadOnlyDictionary<string, float> values, IReadOnlyDictionary<string, float> baseValues, IEqualityComparer<string>? comparer)` | Initializes a `StatContainerSnapshot` by defensively copying the supplied evaluated and base value maps. |
 | Property | `int Count { get; }` | Gets the number of stats captured in this snapshot. |
 | Property | `IReadOnlyDictionary<string, float> BaseValues { get; }` | Gets an immutable map of stat keys to their base values. |
 | Property | `IReadOnlyDictionary<string, float> Values { get; }` | Gets an immutable map of stat keys to their evaluated values. |
@@ -106,7 +106,7 @@ Evaluates numeric gameplay modifiers in the order chosen by the caller.
 | --- | --- | --- |
 | Method | `float Evaluate(float baseValue, ReadOnlySpan<StatOperation> operations)` | Applies each operation to the running value and returns the final value. Returns: The evaluated value using standard single-precision floating-point arithmetic. |
 | Method | `StatEvaluationTrace EvaluateWithSourceTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<StatOperationSource> sources)` | Applies each operation to the running value and records every intermediate step together with structured `StatOperationSource` provenance metadata (label, source ID, and category). Returns: An immutable trace containing the base value, final value, and ordered step details. |
-| Method | `StatEvaluationTrace EvaluateWithTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<string> labels)` | Applies each operation to the running value and records every intermediate step for breakdown or inspector UI. Returns: An immutable trace containing the base value, final value, and ordered step details. |
+| Method | `StatEvaluationTrace EvaluateWithTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<string?> labels)` | Applies each operation to the running value and records every intermediate step for breakdown or inspector UI. Returns: An immutable trace containing the base value, final value, and ordered step details. |
 
 ### `StatModifierEntry` {#type-gframework-gameplay-stats-statmodifierentry}
 
@@ -177,10 +177,10 @@ Describes structured provenance metadata for a single `StatOperation` in a trace
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StatOperationSource(string Label, string SourceId, string Category)` | Describes structured provenance metadata for a single `StatOperation` in a traced evaluation. |
-| Property | `string Category { get; init; }` | Optional grouping category (e.g., `"Equipment"`, `"Buff"`, `"Aura"`). |
-| Property | `string Label { get; init; }` | Human-readable display label (e.g., buff or equipment name). |
-| Property | `string SourceId { get; init; }` | Optional stable identifier of the rule, item, or effect source. |
+| Constructor | `StatOperationSource(string? Label, string? SourceId, string? Category)` | Describes structured provenance metadata for a single `StatOperation` in a traced evaluation. |
+| Property | `string? Category { get; init; }` | Optional grouping category (e.g., `"Equipment"`, `"Buff"`, `"Aura"`). |
+| Property | `string? Label { get; init; }` | Human-readable display label (e.g., buff or equipment name). |
+| Property | `string? SourceId { get; init; }` | Optional stable identifier of the rule, item, or effect source. |
 
 ### `StatTraceEntry` {#type-gframework-gameplay-stats-stattraceentry}
 
@@ -190,12 +190,12 @@ Records one evaluated step in a traced stat calculation.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StatTraceEntry(int Index, StatOperation Operation, float InputValue, float OutputValue, string Label)` | Records one evaluated step in a traced stat calculation. |
+| Constructor | `StatTraceEntry(int Index, StatOperation Operation, float InputValue, float OutputValue, string? Label)` | Records one evaluated step in a traced stat calculation. |
 | Property | `float Delta { get; }` | Gets the net change introduced by this step (`OutputValue - InputValue`). |
 | Property | `float InputValue { get; init; }` | The running stat value immediately before this step. |
 | Property | `float OutputValue { get; init; }` | The running stat value immediately after this step. |
 | Property | `int Index { get; init; }` | Zero-based index of the operation in the evaluated sequence. |
 | Property | `StatOperation Operation { get; init; }` | The operation that was applied. |
-| Property | `string Category { get; init; }` | Gets the optional grouping category of the modifier source. |
-| Property | `string Label { get; init; }` | Optional caller-supplied source label for inspector or tooltip display. |
-| Property | `string SourceId { get; init; }` | Gets the optional stable identifier of the modifier source. |
+| Property | `string? Category { get; init; }` | Gets the optional grouping category of the modifier source. |
+| Property | `string? Label { get; init; }` | Optional caller-supplied source label for inspector or tooltip display. |
+| Property | `string? SourceId { get; init; }` | Gets the optional stable identifier of the modifier source. |

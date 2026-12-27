@@ -403,7 +403,7 @@ Failure propagation between tasks with a common owner; cancellation always flows
 | Method | `void Resume(string reason)` | — |
 | Method | `void SetGauge(string key, double value)` | — |
 | Method | `void Suppress(string reason)` | — |
-| Event | `event EventHandler<PerformanceAlertEventArgs> AlertRaised` | — |
+| Event | `event EventHandler<PerformanceAlertEventArgs>? AlertRaised` | — |
 
 ### `LatencyCounterSnapshot` {#type-gframework-core-abstractions-diagnostics-latencycountersnapshot}
 
@@ -478,7 +478,7 @@ Failure propagation between tasks with a common owner; cancellation always flows
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PerformanceScopeToken(IRuntimePerformanceMonitor monitor, string scopeName, long startTimestamp)` | — |
+| Constructor | `PerformanceScopeToken(IRuntimePerformanceMonitor? monitor, string? scopeName, long startTimestamp)` | — |
 | Method | `void Dispose()` | — |
 
 ### `RuntimePerformanceOptions` {#type-gframework-core-abstractions-diagnostics-runtimeperformanceoptions}
@@ -511,7 +511,7 @@ Failure propagation between tasks with a common owner; cancellation always flows
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `RuntimePerformanceSnapshot(DateTime CapturedAtUtc, int SampledFrames, long TotalFrames, double LastFrameMs, double AverageFrameMs, double P95FrameMs, double MaxFrameMs, double EstimatedFps, int GcGen0Delta, int GcGen1...` | — |
+| Constructor | `RuntimePerformanceSnapshot(DateTime CapturedAtUtc, int SampledFrames, long TotalFrames, double LastFrameMs, double AverageFrameMs, double P95FrameMs, double MaxFrameMs, double EstimatedFps, int GcGen0Delta, int GcGen1Delta, int GcGen2Delta, long AllocatedBytesLastFrame, long TotalAlertCount, IReadOnlyList<PerformanceScopeStats> Scopes, IReadOnlyDictionary<string, double> Gauges, IReadOnlyList<PerformanceAlert> RecentAlerts)` | — |
 | Property | `DateTime CapturedAtUtc { get; init; }` | — |
 | Property | `double AverageFrameMs { get; init; }` | — |
 | Property | `double EstimatedFps { get; init; }` | — |
@@ -667,7 +667,7 @@ Instance-local synchronous notifications delivered on the publishing thread.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Property | `string Name { get; }` | — |
-| Method | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | — |
+| Method | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | — |
 
 ### `ILocalizationService` {#type-gframework-core-abstractions-localization-ilocalizationservice}
 
@@ -678,15 +678,15 @@ Instance-local synchronous notifications delivered on the publishing thread.
 | Property | `CultureInfo CurrentCulture { get; }` | — |
 | Property | `IReadOnlyList<string> AvailableLocales { get; }` | — |
 | Property | `string CurrentLocale { get; }` | — |
-| Method | `bool SetLocale(string locale)` | — |
+| Method | `bool SetLocale(string? locale)` | — |
 | Method | `bool TryGet(string key, out string text)` | — |
-| Method | `ILocalizationFormatter GetFormatter(string name)` | — |
-| Method | `string Get(LocalizedMessage message)` | — |
-| Method | `string Get(string key, params object[] arguments)` | — |
-| Method | `string GetPlural(string singularKey, string pluralKey, long count, params object[] arguments)` | — |
-| Method | `string NormalizeLocale(string locale)` | — |
+| Method | `ILocalizationFormatter? GetFormatter(string name)` | — |
+| Method | `string Get(LocalizedMessage? message)` | — |
+| Method | `string Get(string? key, params object?[] arguments)` | — |
+| Method | `string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)` | — |
+| Method | `string NormalizeLocale(string? locale)` | — |
 | Method | `void RegisterFormatter(string name, ILocalizationFormatter formatter)` | — |
-| Event | `event EventHandler<LocaleChangedEventArgs> LocaleChanged` | — |
+| Event | `event EventHandler<LocaleChangedEventArgs>? LocaleChanged` | — |
 
 ### `ILocalizationString` {#type-gframework-core-abstractions-localization-ilocalizationstring}
 
@@ -708,7 +708,7 @@ Instance-local synchronous notifications delivered on the publishing thread.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Property | `ILocalizationTable Fallback { get; }` | — |
+| Property | `ILocalizationTable? Fallback { get; }` | — |
 | Property | `string Language { get; }` | — |
 | Property | `string Name { get; }` | — |
 | Method | `bool ContainsKey(string key)` | — |
@@ -818,18 +818,18 @@ Instance-local synchronous notifications delivered on the publishing thread.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LocalizedMessage(string key, IReadOnlyList<LocalizedMessageArg> arguments)` | — |
+| Constructor | `LocalizedMessage(string key, IReadOnlyList<LocalizedMessageArg>? arguments)` | — |
 | Property | `bool IsEmpty { get; }` | — |
 | Property | `IReadOnlyList<LocalizedMessageArg> Arguments { get; }` | — |
 | Property | `LocalizedMessage Empty { get; }` | — |
 | Property | `string Key { get; }` | — |
-| Method | `bool Equals(LocalizedMessage other)` | Inherited documentation. |
-| Method | `implicit operator LocalizedMessage(string key)` | — |
+| Method | `bool Equals(LocalizedMessage? other)` | Inherited documentation. |
+| Method | `implicit operator LocalizedMessage(string? key)` | — |
 | Method | `int GetHashCode()` | Inherited documentation. |
-| Method | `LocalizedMessage From(LocalizedMessage message)` | — |
-| Method | `LocalizedMessage From(string key)` | — |
+| Method | `LocalizedMessage From(LocalizedMessage? message)` | — |
+| Method | `LocalizedMessage From(string? key)` | — |
 | Method | `LocalizedMessage Join(string separatorKey, IEnumerable<LocalizedMessage> parts)` | — |
-| Method | `LocalizedMessage Of(string key, params LocalizedMessageArg[] arguments)` | — |
+| Method | `LocalizedMessage Of(string key, params LocalizedMessageArg[]? arguments)` | — |
 
 ### `LocalizedMessageArg` {#type-gframework-core-abstractions-localization-localizedmessagearg}
 
@@ -837,23 +837,23 @@ Instance-local synchronous notifications delivered on the publishing thread.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LocalizedMessageArg(string Text, long? Integer, double? Number, bool? Boolean, LocalizedMessage Message)` | — |
+| Constructor | `LocalizedMessageArg(string? Text, long? Integer, double? Number, bool? Boolean, LocalizedMessage? Message)` | — |
 | Property | `bool? Boolean { get; init; }` | — |
 | Property | `double? Number { get; init; }` | — |
-| Property | `LocalizedMessage Message { get; init; }` | — |
+| Property | `LocalizedMessage? Message { get; init; }` | — |
 | Property | `long? Integer { get; init; }` | — |
-| Property | `string Text { get; init; }` | — |
+| Property | `string? Text { get; init; }` | — |
 | Method | `implicit operator LocalizedMessageArg(bool value)` | — |
 | Method | `implicit operator LocalizedMessageArg(double value)` | — |
-| Method | `implicit operator LocalizedMessageArg(LocalizedMessage value)` | — |
+| Method | `implicit operator LocalizedMessageArg(LocalizedMessage? value)` | — |
 | Method | `implicit operator LocalizedMessageArg(long value)` | — |
-| Method | `implicit operator LocalizedMessageArg(string value)` | — |
+| Method | `implicit operator LocalizedMessageArg(string? value)` | — |
 | Method | `LocalizedMessageArg FromBoolean(bool value)` | — |
 | Method | `LocalizedMessageArg FromInteger(long value)` | — |
-| Method | `LocalizedMessageArg FromMessage(LocalizedMessage value)` | — |
+| Method | `LocalizedMessageArg FromMessage(LocalizedMessage? value)` | — |
 | Method | `LocalizedMessageArg FromNumber(double value)` | — |
-| Method | `LocalizedMessageArg FromText(string value)` | — |
-| Method | `object ToFormatValue(Func<LocalizedMessage, string> translate)` | — |
+| Method | `LocalizedMessageArg FromText(string? value)` | — |
+| Method | `object? ToFormatValue(Func<LocalizedMessage, string> translate)` | — |
 
 ## `GFramework.Core.Abstractions.Logging` {#ns-gframework-core-abstractions-logging}
 
@@ -897,14 +897,14 @@ Instance-local synchronous notifications delivered on the publishing thread.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `LogEntry(DateTime Timestamp, LogLevel Level, string LoggerName, string Message, Exception Exception, IReadOnlyDictionary<string, object> Properties)` | — |
+| Constructor | `LogEntry(DateTime Timestamp, LogLevel Level, string LoggerName, string Message, Exception? Exception, IReadOnlyDictionary<string, object?>? Properties)` | — |
 | Property | `DateTime Timestamp { get; init; }` | — |
-| Property | `Exception Exception { get; init; }` | — |
-| Property | `IReadOnlyDictionary<string, object> Properties { get; init; }` | — |
+| Property | `Exception? Exception { get; init; }` | — |
+| Property | `IReadOnlyDictionary<string, object?>? Properties { get; init; }` | — |
 | Property | `LogLevel Level { get; init; }` | — |
 | Property | `string LoggerName { get; init; }` | — |
 | Property | `string Message { get; init; }` | — |
-| Method | `IReadOnlyDictionary<string, object> GetAllProperties()` | — |
+| Method | `IReadOnlyDictionary<string, object?> GetAllProperties()` | — |
 
 ## `GFramework.Core.Abstractions.Pause` {#ns-gframework-core-abstractions-pause}
 
@@ -933,7 +933,7 @@ Instance-local synchronous notifications delivered on the publishing thread.
 | Method | `void ClearGroup(PauseGroup group)` | — |
 | Method | `void RegisterHandler(IPauseHandler handler)` | — |
 | Method | `void UnregisterHandler(IPauseHandler handler)` | — |
-| Event | `event EventHandler<PauseStateChangedEventArgs> OnPauseStateChanged` | — |
+| Event | `event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged` | — |
 
 ### `PauseGroup` {#type-gframework-core-abstractions-pause-pausegroup}
 
@@ -969,7 +969,7 @@ Instance-local synchronous notifications delivered on the publishing thread.
 | Property | `bool IsValid { get; }` | — |
 | Property | `Guid Id { get; }` | — |
 | Property | `PauseToken Invalid { get; }` | — |
-| Method | `bool Equals(object obj)` | — |
+| Method | `bool Equals(object? obj)` | — |
 | Method | `bool Equals(PauseToken other)` | — |
 | Method | `bool operator !=(PauseToken left, PauseToken right)` | — |
 | Method | `bool operator ==(PauseToken left, PauseToken right)` | — |
@@ -1027,7 +1027,7 @@ Instance-local synchronous notifications delivered on the publishing thread.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `LoggerProperties()` | — |
-| Property | `ILoggerFactory LoggerFactory { get; set; }` | — |
+| Property | `ILoggerFactory? LoggerFactory { get; set; }` | — |
 
 ## `GFramework.Core.Abstractions.Property` {#ns-gframework-core-abstractions-property}
 
@@ -1075,7 +1075,7 @@ Instance-local synchronous notifications delivered on the publishing thread.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `KeyValueRegistryBase(IEqualityComparer<TKey> comparer)` | — |
+| Constructor | `KeyValueRegistryBase(IEqualityComparer<TKey>? comparer)` | — |
 | Property | `IEnumerable<TKey> Keys { get; }` | — |
 | Property | `int Count { get; }` | — |
 | Method | `bool Contains(TKey key)` | — |
@@ -1178,7 +1178,7 @@ Defines an asynchronous state that accepts a strongly typed payload when entered
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `Task OnEnterAsync(IState from, TPayload payload, CancellationToken cancellationToken)` | Asynchronously called when the state becomes active with a strongly typed transition payload. Returns: A task representing entry completion. |
+| Method | `Task OnEnterAsync(IState? from, TPayload payload, CancellationToken cancellationToken)` | Asynchronously called when the state becomes active with a strongly typed transition payload. Returns: A task representing entry completion. |
 
 ### `IAsyncState` {#type-gframework-core-abstractions-state-iasyncstate}
 
@@ -1188,8 +1188,8 @@ Asynchronous state callbacks selected in preference to synchronous callbacks.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `Task OnEnterAsync(IState from, CancellationToken cancellationToken)` | Enter from the previous state; honor cancellation while acquiring resources. Returns: Entry completion. |
-| Method | `Task OnExitAsync(IState to, CancellationToken cancellationToken)` | Exit to the next state; null indicates terminal cleanup. Returns: Exit completion. |
+| Method | `Task OnEnterAsync(IState? from, CancellationToken cancellationToken)` | Enter from the previous state; honor cancellation while acquiring resources. Returns: Entry completion. |
+| Method | `Task OnExitAsync(IState? to, CancellationToken cancellationToken)` | Exit to the next state; null indicates terminal cleanup. Returns: Exit completion. |
 | Method | `Task<bool> CanTransitionToAsync(IState target, CancellationToken cancellationToken)` | Check whether leaving for the target is allowed. Returns: Whether the transition is allowed. |
 
 ### `IHierarchicalState` {#type-gframework-core-abstractions-state-ihierarchicalstate}
@@ -1200,7 +1200,7 @@ Marks a state that belongs to a parent state inside a hierarchical state machine
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Property | `Type ParentStateType { get; }` | Gets the registered concrete parent state type, or `null` if this state is a root state. |
+| Property | `Type? ParentStateType { get; }` | Gets the registered concrete parent state type, or `null` if this state is a root state. |
 
 ### `IPayloadState<TPayload>` {#type-gframework-core-abstractions-state-ipayloadstate-1}
 
@@ -1210,7 +1210,7 @@ Defines a synchronous state that accepts a strongly typed payload when entered.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `void OnEnter(IState from, TPayload payload)` | Called when the state becomes active with a strongly typed transition payload. |
+| Method | `void OnEnter(IState? from, TPayload payload)` | Called when the state becomes active with a strongly typed transition payload. |
 
 ### `IState` {#type-gframework-core-abstractions-state-istate}
 
@@ -1219,8 +1219,8 @@ Defines a synchronous state that accepts a strongly typed payload when entered.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool CanTransitionTo(IState target)` | — |
-| Method | `void OnEnter(IState from)` | — |
-| Method | `void OnExit(IState to)` | — |
+| Method | `void OnEnter(IState? from)` | — |
+| Method | `void OnExit(IState? to)` | — |
 
 ### `IStateMachine` {#type-gframework-core-abstractions-state-istatemachine}
 
@@ -1232,19 +1232,19 @@ Serializes state transitions and terminal cleanup. Registration freezes at the f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Property | `Exception Fault { get; }` | The first callback failure; a faulted machine only permits cleanup. |
+| Property | `Exception? Fault { get; }` | The first callback failure; a faulted machine only permits cleanup. |
 | Property | `int QueuedTransitionCount { get; }` | Gets the number of transition requests currently waiting in the FIFO transition queue. |
 | Property | `IReadOnlyList<IState> ActiveStateHierarchy { get; }` | Gets a root-to-leaf snapshot of the currently active state hierarchy, or an empty list when no state is active. |
-| Property | `IState Current { get; }` | The active leaf state, or `null` before entry and after stopping. |
+| Property | `IState? Current { get; }` | The active leaf state, or `null` before entry and after stopping. |
 | Method | `bool IsInState(Type stateType)` | Check whether the specified concrete state type is active as the current state or any active ancestor. Returns: `true` when the state is present in `IStateMachine.ActiveStateHierarchy`; otherwise, `false`. |
 | Method | `bool IsInState<TState>()` | Check whether the specified concrete state type is active as the current state or any active ancestor. Returns: `true` when the state is present in `IStateMachine.ActiveStateHierarchy`; otherwise, `false`. |
 | Method | `bool IsRegistered<T>()` | Check whether a state type is registered. Returns: `true` if registered; otherwise, `false`. |
 | Method | `bool Unregister<T>()` | Remove a state during configuration. Returns: `true` if a registration was removed; otherwise, `false`. |
 | Method | `IEnumerable<Type> GetRegisteredStateTypes()` | Snapshot registered types. Returns: An immutable membership snapshot. |
 | Method | `IReadOnlyList<IState> GetStateHistory()` | Snapshot history, most recent first. Returns: Borrowed state references. |
-| Method | `IState GetPreviousState()` | Read the latest successful previous state. Returns: Previous state or `null`. |
+| Method | `IState? GetPreviousState()` | Read the latest successful previous state. Returns: Previous state or `null`. |
 | Method | `IStateMachine Register(IState state)` | Register a unique concrete state type before the first transition. Returns: This machine. |
-| Method | `T GetState<T>()` | Read a borrowed state registration. Returns: The state or `null`. |
+| Method | `T? GetState<T>()` | Read a borrowed state registration. Returns: The state or `null`. |
 | Method | `Task<bool> CanChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | Check a transition without entering or exiting states, optionally allowing a self-transition. Returns: `true` when the current state permits the registered target; otherwise, `false`. |
 | Method | `Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken)` | Check a transition without entering or exiting states. Returns: `true` when the current state permits the registered target; otherwise, `false`. |
 | Method | `Task<bool> ChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | Enter a registered target after its outgoing guard accepts, optionally allowing a self-transition. Returns: `false` for a rejected or disallowed same-state transition; otherwise, `true`. |
@@ -1329,8 +1329,8 @@ Serializes state transitions and terminal cleanup. Registration freezes at the f
 | Property | `int HistoryIndex { get; }` | — |
 | Property | `int SubscriberCount { get; }` | — |
 | Property | `StoreActionMatchingMode ActionMatchingMode { get; }` | — |
-| Property | `StoreDispatchRecord<TState> LastDispatchRecord { get; }` | — |
-| Property | `Type LastActionType { get; }` | — |
+| Property | `StoreDispatchRecord<TState>? LastDispatchRecord { get; }` | — |
+| Property | `Type? LastActionType { get; }` | — |
 | Method | `IReadOnlyList<StoreHistoryEntry<TState>> GetHistoryEntriesSnapshot()` | — |
 
 ### `IStoreMiddleware<TState>` {#type-gframework-core-abstractions-statemanagement-istoremiddleware-1}
@@ -1384,11 +1384,11 @@ Serializes state transitions and terminal cleanup. Registration freezes at the f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `StoreHistoryEntry(TState state, DateTimeOffset recordedAt, object action)` | — |
+| Constructor | `StoreHistoryEntry(TState state, DateTimeOffset recordedAt, object? action)` | — |
 | Property | `DateTimeOffset RecordedAt { get; }` | — |
-| Property | `object Action { get; }` | — |
+| Property | `object? Action { get; }` | — |
 | Property | `TState State { get; }` | — |
-| Property | `Type ActionType { get; }` | — |
+| Property | `Type? ActionType { get; }` | — |
 
 ## `GFramework.Core.Abstractions.Storage` {#ns-gframework-core-abstractions-storage}
 
@@ -1430,7 +1430,7 @@ Serializes state transitions and terminal cleanup. Registration freezes at the f
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `string Format<T>(T value, NumericFormatOptions options)` | — |
+| Method | `string Format<T>(T value, NumericFormatOptions? options)` | — |
 
 ### `INumericFormatRule` {#type-gframework-core-abstractions-utility-numeric-inumericformatrule}
 
@@ -1459,10 +1459,10 @@ Serializes state transitions and terminal cleanup. Registration freezes at the f
 | Property | `bool TrimTrailingZeros { get; init; }` | — |
 | Property | `bool UseGroupingBelowThreshold { get; init; }` | — |
 | Property | `decimal CompactThreshold { get; init; }` | — |
-| Property | `IFormatProvider FormatProvider { get; init; }` | — |
+| Property | `IFormatProvider? FormatProvider { get; init; }` | — |
 | Property | `int MaxDecimalPlaces { get; init; }` | — |
 | Property | `int MinDecimalPlaces { get; init; }` | — |
-| Property | `INumericFormatRule Rule { get; init; }` | — |
+| Property | `INumericFormatRule? Rule { get; init; }` | — |
 | Property | `MidpointRounding MidpointRounding { get; init; }` | — |
 | Property | `NumericDisplayStyle Style { get; init; }` | — |
 

@@ -38,12 +38,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `HostPostMatchBarrierState(int generation, IReadOnlyList<int> confirmedSeats, int requiredCount, bool allConfirmed)` | — |
+| Constructor | `HostPostMatchBarrierState(int generation, IReadOnlyList<int>? confirmedSeats, int requiredCount, bool allConfirmed)` | — |
 | Property | `bool AllConfirmed { get; }` | — |
 | Property | `int Generation { get; }` | — |
 | Property | `int RequiredCount { get; }` | — |
 | Property | `IReadOnlyList<int> ConfirmedSeats { get; }` | — |
-| Method | `bool Equals(HostPostMatchBarrierState other)` | Inherited documentation. |
+| Method | `bool Equals(HostPostMatchBarrierState? other)` | Inherited documentation. |
 | Method | `int GetHashCode()` | Inherited documentation. |
 
 ### `HostPostMatchDecision` {#type-gframework-networking-abstractions-authority-hostpostmatchdecision}
@@ -52,9 +52,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `HostPostMatchDecision(bool Accepted, PostMatchConfirmationRejectReason RejectReason, HostPostMatchBarrierState State)` | — |
+| Constructor | `HostPostMatchDecision(bool Accepted, PostMatchConfirmationRejectReason RejectReason, HostPostMatchBarrierState? State)` | — |
 | Property | `bool Accepted { get; init; }` | — |
-| Property | `HostPostMatchBarrierState State { get; init; }` | — |
+| Property | `HostPostMatchBarrierState? State { get; init; }` | — |
 | Property | `PostMatchConfirmationRejectReason RejectReason { get; init; }` | — |
 
 ### `HostSeatRosterEntry` {#type-gframework-networking-abstractions-authority-hostseatrosterentry}
@@ -92,17 +92,17 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `bool TryGetPeerForSeat(int seat, out int peerId)` | — |
 | Method | `bool TryGetSeatForPeer(int peerId, out int seat)` | — |
 | Method | `bool TryGetSeatMetadata(int seat, string key, out string value)` | — |
-| Method | `bool TryReconnectRemotePeer(int newPeerId, string reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | — |
+| Method | `bool TryReconnectRemotePeer(int newPeerId, string? reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | — |
 | Method | `bool TrySetMaxSeats(int maxSeats)` | — |
 | Method | `bool TrySetReconnectToken(int seat, string token)` | — |
 | Method | `HostPostMatchBarrierState GetPostMatchBarrierState()` | — |
 | Method | `HostPostMatchDecision SetPostMatchConfirmation(int senderPeerId, int generation, bool confirmed, bool matchEnded, bool rejectWhenAlreadyCompleted)` | — |
 | Method | `int AdvanceGeneration(bool resetPostMatchConfirmations, bool reissueReconnectTokens)` | — |
-| Method | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string> presetReconnectTokens)` | — |
+| Method | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string>? presetReconnectTokens)` | — |
 | Method | `IReadOnlyDictionary<int, int> CompactLobbySeats()` | — |
 | Method | `IReadOnlyDictionary<string, string> GetSeatMetadataSnapshot(int seat)` | — |
 | Method | `IReadOnlyList<HostSeatRosterEntry> BuildRoster(bool activeSeatsOnly)` | — |
-| Method | `string GetReconnectToken(int seat)` | — |
+| Method | `string? GetReconnectToken(int seat)` | — |
 | Method | `void ClearSeatMetadata(int seat)` | — |
 | Method | `void EndMatch(bool clearReconnectTokens)` | — |
 | Method | `void ResetPostMatchConfirmations()` | — |
@@ -155,8 +155,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | — |
-| Method | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | — |
+| Method | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | — |
+| Method | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | — |
 | Method | `byte[] Encode(TEnvelope envelope)` | — |
 
 ### `IPeerBroadcastReport<TEnvelope>` {#type-gframework-networking-abstractions-transport-ipeerbroadcastreport-1}
@@ -196,12 +196,12 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `void DisconnectPeerAfterFlush(int peerId)` | — |
 | Method | `void Poll(double deltaSeconds)` | — |
 | Method | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | — |
-| Event | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | — |
-| Event | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | — |
-| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | — |
-| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | — |
-| Event | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | — |
-| Event | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | — |
+| Event | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | — |
+| Event | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | — |
+| Event | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | — |
+| Event | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | — |
+| Event | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | — |
+| Event | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | — |
 
 ### `NetworkingConstants` {#type-gframework-networking-abstractions-transport-networkingconstants}
 
@@ -243,13 +243,13 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage detail)` | — |
-| Constructor | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage detail, int? transportErrorCode, string diagnosticReason)` | — |
+| Constructor | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage? detail)` | — |
+| Constructor | `PeerDisconnectedEventArgs(int peerId, PeerDisconnectReason reason, LocalizedMessage? detail, int? transportErrorCode, string? diagnosticReason)` | — |
 | Property | `int PeerId { get; }` | — |
 | Property | `int? TransportErrorCode { get; }` | — |
 | Property | `LocalizedMessage Detail { get; }` | — |
 | Property | `PeerDisconnectReason Reason { get; }` | — |
-| Property | `string DiagnosticReason { get; }` | — |
+| Property | `string? DiagnosticReason { get; }` | — |
 
 ### `PeerDisconnectReason` {#type-gframework-networking-abstractions-transport-peerdisconnectreason}
 
@@ -271,7 +271,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PeerMessageDecodeFailedEventArgs(int senderPeerId, string errorCode, int payloadLength)` | — |
+| Constructor | `PeerMessageDecodeFailedEventArgs(int senderPeerId, string? errorCode, int payloadLength)` | — |
 | Property | `int PayloadLength { get; }` | — |
 | Property | `int SenderPeerId { get; }` | — |
 | Property | `string ErrorCode { get; }` | — |
@@ -294,7 +294,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PeerPacketSendFailedEventArgs(int targetPeerId, int payloadLength, bool reliable, string errorCode)` | — |
+| Constructor | `PeerPacketSendFailedEventArgs(int targetPeerId, int payloadLength, bool reliable, string? errorCode)` | — |
 | Property | `bool Reliable { get; }` | — |
 | Property | `int PayloadLength { get; }` | — |
 | Property | `int TargetPeerId { get; }` | — |
@@ -306,10 +306,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PeerSendOutcome(int PeerId, bool Succeeded, string Error)` | — |
+| Constructor | `PeerSendOutcome(int PeerId, bool Succeeded, string? Error)` | — |
 | Property | `bool Succeeded { get; init; }` | — |
 | Property | `int PeerId { get; init; }` | — |
-| Property | `string Error { get; init; }` | — |
+| Property | `string? Error { get; init; }` | — |
 
 ### `PeerSendResult` {#type-gframework-networking-abstractions-transport-peersendresult}
 
@@ -317,14 +317,14 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `PeerSendResult(bool Succeeded, int EncodedByteCount, int SentPeerCount, int FailedPeerCount, string Error)` | — |
+| Constructor | `PeerSendResult(bool Succeeded, int EncodedByteCount, int SentPeerCount, int FailedPeerCount, string? Error)` | — |
 | Property | `bool Succeeded { get; init; }` | — |
 | Property | `int EncodedByteCount { get; init; }` | — |
 | Property | `int FailedPeerCount { get; init; }` | — |
 | Property | `int SentPeerCount { get; init; }` | — |
-| Property | `string Error { get; init; }` | — |
-| Method | `PeerSendResult EncodeFailed(string error)` | — |
-| Method | `PeerSendResult NotSent(string error)` | — |
+| Property | `string? Error { get; init; }` | — |
+| Method | `PeerSendResult EncodeFailed(string? error)` | — |
+| Method | `PeerSendResult NotSent(string? error)` | — |
 
 ### `TransportDisconnectedEventArgs` {#type-gframework-networking-abstractions-transport-transportdisconnectedeventargs}
 
@@ -332,10 +332,10 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage detail, int? peerId)` | — |
-| Constructor | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage detail, int? peerId, int? transportErrorCode, string diagnosticReason)` | — |
+| Constructor | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage? detail, int? peerId)` | — |
+| Constructor | `TransportDisconnectedEventArgs(PeerDisconnectReason reason, LocalizedMessage? detail, int? peerId, int? transportErrorCode, string? diagnosticReason)` | — |
 | Property | `int? PeerId { get; }` | — |
 | Property | `int? TransportErrorCode { get; }` | — |
 | Property | `LocalizedMessage Detail { get; }` | — |
 | Property | `PeerDisconnectReason Reason { get; }` | — |
-| Property | `string DiagnosticReason { get; }` | — |
+| Property | `string? DiagnosticReason { get; }` | — |

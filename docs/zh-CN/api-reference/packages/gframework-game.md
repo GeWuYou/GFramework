@@ -54,8 +54,8 @@ generated: true
 | 属性 | `int Count { get; }` | 获取已注册的配置表数量。 |
 | 方法 | `bool HasTable(string name)` | 检查指定名称的配置表是否已注册。 返回：如果配置表已注册则返回 true，否则返回 false。 |
 | 方法 | `bool RemoveTable(string name)` | 从注册表中移除指定名称的配置表。 返回：如果配置表存在并被成功移除则返回 true，否则返回 false。 |
-| 方法 | `bool TryGetTable(string name, out IConfigTable table)` | 尝试根据名称获取原始配置表。 返回：如果找到指定名称的配置表则返回 true，否则返回 false。 |
-| 方法 | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue> table)` | 尝试根据名称获取配置表，操作失败时不会抛出异常。 返回：如果找到指定名称且类型匹配的配置表则返回 true，否则返回 false。 |
+| 方法 | `bool TryGetTable(string name, out IConfigTable? table)` | 尝试根据名称获取原始配置表。 返回：如果找到指定名称的配置表则返回 true，否则返回 false。 |
+| 方法 | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue>? table)` | 尝试根据名称获取配置表，操作失败时不会抛出异常。 返回：如果找到指定名称且类型匹配的配置表则返回 true，否则返回 false。 |
 | 方法 | `IConfigTable<TKey, TValue> GetTable<TKey, TValue>(string name)` | 根据名称获取已注册的配置表，并进行类型验证。 返回：返回类型匹配的配置表实例。 |
 | 方法 | `IReadOnlyCollection<string> GetTableNames()` | 获取所有已注册配置表的名称集合，按字典序排序。 返回：返回只读的配置表名称集合。 |
 | 方法 | `void Clear()` | 清空注册表中的所有配置表。 |
@@ -69,12 +69,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InMemoryConfigTable(IEnumerable<TValue> values, Func<TValue, TKey> keySelector, IEqualityComparer<TKey> comparer)` | 使用配置项序列和主键选择器创建内存配置表。 |
+| 构造函数 | `InMemoryConfigTable(IEnumerable<TValue> values, Func<TValue, TKey> keySelector, IEqualityComparer<TKey>? comparer)` | 使用配置项序列和主键选择器创建内存配置表。 |
 | 属性 | `int Count { get; }` | 获取配置表中配置项的数量。 |
 | 属性 | `Type KeyType { get; }` | 获取配置表的主键类型。 |
 | 属性 | `Type ValueType { get; }` | 获取配置表的值类型。 |
 | 方法 | `bool ContainsKey(TKey key)` | 检查指定主键的配置项是否存在于配置表中。 返回：如果配置项已存在则返回 true，否则返回 false。 |
-| 方法 | `bool TryGet(TKey key, out TValue value)` | 尝试根据主键获取配置项的值，操作失败时不会抛出异常。 返回：如果找到指定主键的配置项则返回 true，否则返回 false。 |
+| 方法 | `bool TryGet(TKey key, out TValue? value)` | 尝试根据主键获取配置项的值，操作失败时不会抛出异常。 返回：如果找到指定主键的配置项则返回 true，否则返回 false。 |
 | 方法 | `IReadOnlyCollection<TValue> All()` | 获取配置表中所有配置项的集合。 返回：返回所有配置项值的只读集合。 |
 | 方法 | `TValue Get(TKey key)` | 根据主键获取配置项的值。 返回：返回对应主键的配置项值。 |
 
@@ -90,7 +90,7 @@ generated: true
 | 属性 | `IReadOnlyCollection<string> TableNames { get; }` | — |
 | 属性 | `IReadOnlyList<ContentPack> Packages { get; }` | — |
 | 方法 | `bool Contains(ContentReference reference)` | — |
-| 方法 | `ContentSource GetFieldSource(ContentReference reference, string fieldPath)` | — |
+| 方法 | `ContentSource? GetFieldSource(ContentReference reference, string fieldPath)` | — |
 | 方法 | `IConfigTable<ContentId, T> GetTable<T>(string tableName)` | — |
 | 方法 | `IReadOnlyList<ContentSource> GetSources(ContentReference reference)` | — |
 
@@ -126,7 +126,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentPackDiscovery()` | 使用默认策略创建内容包发现器（对全部已发现内容包计算指纹，并对超过默认阈值的 `.pck` 归档启用有界采样）。 |
-| 构造函数 | `ContentPackDiscovery(ContentPackDiscoveryOptions options)` | 使用指定发现策略创建内容包发现器。 |
+| 构造函数 | `ContentPackDiscovery(ContentPackDiscoveryOptions? options)` | 使用指定发现策略创建内容包发现器。 |
 | 方法 | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `ContentPackDiscoveryOptions` {#type-gframework-game-content-contentpackdiscoveryoptions}
@@ -138,7 +138,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `ContentPackDiscoveryOptions()` | — |
-| 属性 | `IReadOnlyCollection<string> EnabledPackIds { get; init; }` | 获取或设置需要在发现阶段计算指纹的已启用内容包 ID 集合； 为 `null` 时对所有发现到的内容包计算指纹。 指定该集合后，未包含在内的禁用包仍会验证清单结构，但跳过文件哈希并标记为延迟指纹（`ContentPack.DeferredFingerprint`）。 |
+| 属性 | `IReadOnlyCollection<string>? EnabledPackIds { get; init; }` | 获取或设置需要在发现阶段计算指纹的已启用内容包 ID 集合； 为 `null` 时对所有发现到的内容包计算指纹。 指定该集合后，未包含在内的禁用包仍会验证清单结构，但跳过文件哈希并标记为延迟指纹（`ContentPack.DeferredFingerprint`）。 |
 | 属性 | `long MaxFullHashResourcePackBytes { get; init; }` | 获取或设置不透明 `.pck` 资源归档在发现阶段执行全量字节哈希的大小上限（字节）。 超过该阈值的 `.pck` 文件改为计算确定性的头部/中部/尾部有界采样指纹，避免重复读取超大资源归档； 非 `.pck` 文件（如清单、YAML 配置与托管程序集 DLL）始终执行 100% 全量字节哈希。 设为 `long.MaxValue` 可强制全量哈希所有 `.pck` 文件。 |
 | 字段 | `const long DefaultMaxFullHashResourcePackBytes` | 默认对不透明 `.pck` 资源归档执行全量字节哈希的最大文件字节数（16 MiB）。 |
 
@@ -176,12 +176,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string packId, ContentReference reference)` | — |
+| 构造函数 | `ContentSaveIssue(ContentSaveIssueKind kind, string detail, bool blocking, string? packId, ContentReference? reference)` | — |
 | 属性 | `bool Blocking { get; }` | — |
-| 属性 | `ContentReference Reference { get; }` | — |
+| 属性 | `ContentReference? Reference { get; }` | — |
 | 属性 | `ContentSaveIssueKind Kind { get; }` | — |
 | 属性 | `string Detail { get; }` | — |
-| 属性 | `string PackId { get; }` | — |
+| 属性 | `string? PackId { get; }` | — |
 
 ### `ContentSaveIssueKind` {#type-gframework-game-data-contentsaveissuekind}
 
@@ -204,8 +204,8 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `ContentSaveOptions()` | — |
 | 属性 | `Func<ContentCatalog> CurrentCatalog { get; init; }` | — |
-| 属性 | `Func<ContentPackStamp, ContentPackStamp, bool> IsPackCompatible { get; init; }` | — |
-| 属性 | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>> RecoverAsync { get; init; }` | — |
+| 属性 | `Func<ContentPackStamp, ContentPackStamp, bool>? IsPackCompatible { get; init; }` | — |
+| 属性 | `Func<SaveDocument, ContentSaveReport, CancellationToken, Task<SaveDocument>>? RecoverAsync { get; init; }` | — |
 | 属性 | `Func<SaveDocument, IEnumerable<ContentReference>> EnumerateReferences { get; init; }` | — |
 
 ### `ContentSaveReport` {#type-gframework-game-data-contentsavereport}
@@ -217,7 +217,7 @@ generated: true
 | 属性 | `bool HasChanges { get; }` | — |
 | 属性 | `bool RequiresRecovery { get; }` | — |
 | 属性 | `ContentSnapshot CurrentContent { get; }` | — |
-| 属性 | `ContentSnapshot SavedContent { get; }` | — |
+| 属性 | `ContentSnapshot? SavedContent { get; }` | — |
 | 属性 | `int Slot { get; }` | — |
 | 属性 | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | — |
 | 属性 | `string SourceFingerprint { get; }` | — |
@@ -230,11 +230,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DataLocation(string key, StorageKinds kinds, string namespace, IReadOnlyDictionary<string, string> metadata)` | 初始化一个数据位置描述。 |
-| 属性 | `IReadOnlyDictionary<string, string> Metadata { get; }` | 继承自基类或接口文档。 |
+| 构造函数 | `DataLocation(string key, StorageKinds kinds, string? namespace, IReadOnlyDictionary<string, string>? metadata)` | 初始化一个数据位置描述。 |
+| 属性 | `IReadOnlyDictionary<string, string>? Metadata { get; }` | 继承自基类或接口文档。 |
 | 属性 | `StorageKinds Kinds { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string Key { get; }` | 继承自基类或接口文档。 |
-| 属性 | `string Namespace { get; }` | 继承自基类或接口文档。 |
+| 属性 | `string? Namespace { get; }` | 继承自基类或接口文档。 |
 
 ### `DataRepository` {#type-gframework-game-data-datarepository}
 
@@ -244,7 +244,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DataRepository(IStorage storage, DataRepositoryOptions options, Action<object> publishEvent, ILogger observerLogger)` | 数据仓库类，用于管理游戏数据的存储和读取。 |
+| 构造函数 | `DataRepository(IStorage storage, DataRepositoryOptions? options, Action<object>? publishEvent, ILogger? observerLogger)` | 数据仓库类，用于管理游戏数据的存储和读取。 |
 | 方法 | `DataRepository RegisterDataType<T>()` | — |
 | 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 异步删除指定位置的数据 |
 | 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 异步批量保存多个数据项 |
@@ -262,7 +262,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `DefaultSettingsLocationProvider(IReadOnlyDictionary<Type, string> overrides, StorageKinds kinds, string namespaceName)` | 初始化默认设置位置提供者。 |
+| 构造函数 | `DefaultSettingsLocationProvider(IReadOnlyDictionary<Type, string>? overrides, StorageKinds kinds, string? namespaceName)` | 初始化默认设置位置提供者。 |
 | 方法 | `DefaultSettingsLocationProvider Register(Type type, string key)` | 为指定运行时类型显式注册持久化键名，覆盖默认约定。 返回：当前提供者实例，支持链式调用。 |
 | 方法 | `DefaultSettingsLocationProvider Register<T>(string key)` | 为指定设置类型显式注册持久化键名，覆盖默认约定。 返回：当前提供者实例，支持链式调用。 |
 | 方法 | `IDataLocation GetLocation(Type type)` | 继承自基类或接口文档。 |
@@ -288,10 +288,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger logger, Func<string, CancellationToken, Task> deleteOverride)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
-| 属性 | `DocumentLoadResult<T> Observed { get; }` | 获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。 |
+| 构造函数 | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 面向单文件版本化文档的有状态守卫槽：在 `VersionedDocumentStore<T>` 之上追踪最近一次观察到的 `DocumentLoadResult<T>` 指纹，统一串联安全读取、指纹守卫写入与指纹守卫删除。 |
+| 属性 | `DocumentLoadResult<T>? Observed { get; }` | 获取最近一次完整观察到的加载结果（含状态、指纹与错误详情）。 |
 | 属性 | `DocumentLoadStatus Status { get; }` | 获取最近一次观察到的文档加载状态；尚未调用 `GuardedDocumentSlot<T>.LoadAsync(CancellationToken)` 前返回 `DocumentLoadStatus.ReadFailed`。 |
-| 属性 | `T Value { get; }` | 获取最近一次有效加载或保存的文档实例；无效或缺失时为 `null`。 |
+| 属性 | `T? Value { get; }` | 获取最近一次有效加载或保存的文档实例；无效或缺失时为 `null`。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认磁盘内容指纹与最近一次观察完全一致后删除文档，并将槽位重置为 `DocumentLoadStatus.Missing`。 返回：删除结果；若当前并非有效已观察文档（或未确认恢复）或磁盘已被外部改动，则返回 `Conflict = true`。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并刷新当前观察状态与指纹。 返回：完整加载结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | 依据最近一次观察到的文档指纹执行受保护保存，成功后同步更新当前观察值与指纹。 返回：保存结果；若尚未成功读取则返回 `DocumentSaveStatus.WriteFailed`，若未确认恢复则返回 `DocumentSaveStatus.Conflict`。 |
@@ -327,9 +327,9 @@ generated: true
 | 属性 | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | 获取底层主档案守卫槽。 |
 | 属性 | `long CheckpointGeneration { get; }` | 获取当前局内断点会话代际编号；每次调用 `GuardedSaveWorkflow<T1, T2>.BeginSessionAsync(CancellationToken)`、`GuardedSaveWorkflow<T1, T2>.ClearCheckpointAsync(bool, CancellationToken)` 或 `GuardedSaveWorkflow<T1, T2>.SettleAsync(T, bool, bool, CancellationToken)` 都会递增，使旧局内仍在队列中的自动存档自动失效。 |
 | 属性 | `Task PendingAutoSaveTask { get; }` | 获取当前在途自动存档队列的异步任务，供切场景或宿主退出前等待落盘完成。 |
-| 属性 | `TCheckpoint Checkpoint { get; }` | 获取最近一次有效加载或保存的局内断点实例。 |
-| 属性 | `TProfile Profile { get; }` | 获取最近一次有效加载或保存的主档案实例。 |
-| 方法 | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult> onCompleted)` | 将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照， 且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。 返回：表示当前自动存档排空批次的任务。 |
+| 属性 | `TCheckpoint? Checkpoint { get; }` | 获取最近一次有效加载或保存的局内断点实例。 |
+| 属性 | `TProfile? Profile { get; }` | 获取最近一次有效加载或保存的主档案实例。 |
+| 方法 | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | 将局内断点加入代际合并自动存档队列；若当前已有在途写入则仅保留最新待写入快照， 且当会话代际变化（如已开新局或已进入结算）时自动跳过过期快照，不覆盖新局数据。 返回：表示当前自动存档排空批次的任务。 |
 | 方法 | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 在确认断点指纹未发生外部变更后安全删除当前局内断点；若断点本身已缺失则视为成功无操作。 返回：删除结果。 |
 | 方法 | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | 仅当待清理结算记录绑定的会话代际、断点写入版本与观察指纹仍与当前状态一致时，安全重试该次结算遗留的断点清理； 若已开启新会话或写入了新断点（即便内容指纹相同），则返回冲突而不删除未结算的新进度。 返回：重试删除结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveCheckpointAsync(TCheckpoint checkpoint, bool confirmRecovery, CancellationToken cancellationToken)` | 依据局内断点槽最近一次观察到的指纹执行受保护保存，并与后台自动存档队列串行化，避免并发写入交错破坏槽位状态。 返回：断点保存结果。 |
@@ -347,10 +347,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GuardedSettlementResult(DocumentSaveResult ProfileSaveResult, DocumentDeleteResult CheckpointDeleteResult)` | 双阶段结算（先提交主档案，再按需清理局内断点）的结构化结果。 |
+| 构造函数 | `GuardedSettlementResult(DocumentSaveResult ProfileSaveResult, DocumentDeleteResult? CheckpointDeleteResult)` | 双阶段结算（先提交主档案，再按需清理局内断点）的结构化结果。 |
 | 属性 | `bool FullySettled { get; }` | 获取全部请求阶段（含可选断点清理）是否均已完成。 |
 | 属性 | `bool ProfileSaved { get; }` | 获取主档案保存是否成功。 |
-| 属性 | `DocumentDeleteResult CheckpointDeleteResult { get; init; }` | 第二阶段局内断点的清理结果；未请求清理或第一阶段失败时为 `null`。 |
+| 属性 | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | 第二阶段局内断点的清理结果；未请求清理或第一阶段失败时为 `null`。 |
 | 属性 | `DocumentSaveResult ProfileSaveResult { get; init; }` | 第一阶段主档案的受保护保存结果。 |
 
 ### `ISaveDocumentCodec` {#type-gframework-game-data-isavedocumentcodec}
@@ -387,9 +387,9 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph migrations)` | — |
+| 构造函数 | `ModSavePolicy(string modId, int currentVersion, SaveMigrationGraph? migrations)` | — |
 | 属性 | `int CurrentVersion { get; }` | — |
-| 属性 | `IReadOnlyList<int> VersionPath { get; init; }` | — |
+| 属性 | `IReadOnlyList<int>? VersionPath { get; init; }` | — |
 | 属性 | `SaveMigrationGraph Migrations { get; }` | — |
 | 属性 | `string ModId { get; }` | — |
 
@@ -399,7 +399,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `T Read<T>()` | — |
+| 方法 | `T? Read<T>()` | — |
 | 方法 | `void Write<T>(T data)` | — |
 
 ### `ModSaveSession` {#type-gframework-game-data-modsavesession}
@@ -418,7 +418,7 @@ generated: true
 | --- | --- | --- |
 | 属性 | `bool RequiresCommit { get; }` | — |
 | 属性 | `bool RequiresConfirmation { get; }` | — |
-| 属性 | `ContentSnapshot SavedContent { get; }` | — |
+| 属性 | `ContentSnapshot? SavedContent { get; }` | — |
 | 属性 | `int Slot { get; }` | — |
 | 属性 | `IReadOnlyList<ContentSaveIssue> Issues { get; }` | — |
 | 属性 | `IReadOnlyList<SaveMigrationStep> MigrationPath { get; }` | — |
@@ -435,10 +435,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveCatalogSlotLoadResult(SaveCatalogSlotStatus Status, TEntry Entry, TPayload Payload)` | 单个多槽位存档读取结果（隔离单个损坏或过期槽位，不阻断其他健康槽位）。 |
+| 构造函数 | `SaveCatalogSlotLoadResult(SaveCatalogSlotStatus Status, TEntry? Entry, TPayload? Payload)` | 单个多槽位存档读取结果（隔离单个损坏或过期槽位，不阻断其他健康槽位）。 |
 | 属性 | `SaveCatalogSlotStatus Status { get; init; }` | 该槽位的加载状态。 |
-| 属性 | `TEntry Entry { get; init; }` | 匹配的目录条目（目录缺失时为 `null`）。 |
-| 属性 | `TPayload Payload { get; init; }` | 加载成功时的槽位载荷（失败或缺失时为 `null`）。 |
+| 属性 | `TEntry? Entry { get; init; }` | 匹配的目录条目（目录缺失时为 `null`）。 |
+| 属性 | `TPayload? Payload { get; init; }` | 加载成功时的槽位载荷（失败或缺失时为 `null`）。 |
 
 ### `SaveCatalogSlotStatus` {#type-gframework-game-data-savecatalogslotstatus}
 
@@ -463,7 +463,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, st...` | 使用共享存储、目录文档键以及目录/载荷编解码委托初始化多槽位存档目录存储器。 |
+| 构造函数 | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | 使用共享存储、目录文档键以及目录/载荷编解码委托初始化多槽位存档目录存储器。 |
 | 属性 | `DocumentLoadStatus CatalogStatus { get; }` | 获取目录文档槽最近一次加载状态。 |
 | 属性 | `IReadOnlyList<TEntry> Entries { get; }` | 获取当前内存缓存的目录条目只读视图。 |
 | 方法 | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | 安全删除指定槽位：先持久化移除该槽位后的目录索引，再清理底层载荷文件； 若目录更新失败或发生取消/异常，则还原内存条目并保留底层载荷文件。 返回：成功移除并持久化目录返回 `true`。 |
@@ -471,7 +471,7 @@ generated: true
 | 方法 | `Task<DocumentLoadStatus> LoadCatalogAsync(CancellationToken cancellationToken)` | 从底层存储加载或刷新多槽位目录索引。 返回：目录文档加载状态。 |
 | 方法 | `Task<IReadOnlyDictionary<string, SaveCatalogSlotStatus>> InspectAllSlotsAsync(CancellationToken cancellationToken)` | 批量巡检目录内所有槽位的载荷健康状态。 返回：以槽位标识为键、健康状态为值的只读字典。 |
 | 方法 | `Task<SaveCatalogSlotLoadResult<TEntry, TPayload>> LoadSlotAsync(string slotId, CancellationToken cancellationToken)` | 按槽位标识加载并校验独立载荷文档，隔离损坏与过期版本而不抛出异常。 返回：包含槽位状态、目录条目与载荷的结构化结果。 |
-| 方法 | `TEntry FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
+| 方法 | `TEntry? FindEntry(string slotId)` | 按槽位标识查找当前目录条目（忽略大小写）。 返回：匹配的目录条目；未找到返回 `null`。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
 ### `SaveCommitResult<TSaveData>` {#type-gframework-game-data-savecommitresult-1}
@@ -514,7 +514,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveDocument()` | — |
-| 属性 | `ContentSnapshot Content { get; set; }` | — |
+| 属性 | `ContentSnapshot? Content { get; set; }` | — |
 | 属性 | `IDictionary<string, SaveDataBlock> Mods { get; set; }` | — |
 | 属性 | `int FormatVersion { get; set; }` | — |
 | 属性 | `SaveDataBlock Game { get; set; }` | — |
@@ -527,8 +527,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SaveMigrationGraph(IEnumerable<SaveMigrationStep> steps)` | — |
-| 方法 | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int> versionPath)` | — |
+| 构造函数 | `SaveMigrationGraph(IEnumerable<SaveMigrationStep>? steps)` | — |
+| 方法 | `IReadOnlyList<SaveMigrationStep> Plan(int fromVersion, int toVersion, IReadOnlyList<int>? versionPath)` | — |
 
 ### `SaveMigrationStep` {#type-gframework-game-data-savemigrationstep}
 
@@ -567,7 +567,7 @@ generated: true
 | 方法 | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<PreparedSave<TSaveData>> PrepareLoadAsync(int slot, IReadOnlyList<int> versionPath, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<SaveCommitResult<TSaveData>> CommitPreparedAsync(int slot, PreparedSave<TSaveData> prepared, CancellationToken cancellationToken)` | — |
-| 方法 | `Task<string> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<string?> RestoreBackupAsync(int slot, string backupKey, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<TSaveData> LoadAsync(int slot, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 
 ### `SaveRepositoryOptions<TSaveData>` {#type-gframework-game-data-saverepositoryoptions-1}
@@ -577,8 +577,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SaveRepositoryOptions()` | — |
-| 属性 | `Action<TSaveData> Validate { get; init; }` | — |
-| 属性 | `ContentSaveOptions Content { get; init; }` | — |
+| 属性 | `Action<TSaveData>? Validate { get; init; }` | — |
+| 属性 | `ContentSaveOptions? Content { get; init; }` | — |
 | 属性 | `int CurrentVersion { get; init; }` | — |
 | 属性 | `IReadOnlyList<ModSavePolicy> ModPolicies { get; init; }` | — |
 | 属性 | `ISaveDocumentCodec Codec { get; init; }` | — |
@@ -595,9 +595,9 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions options, string fileName, Action<object> publishEvent, ILogger observerLogger)` | 使用单一文件存储所有设置数据的仓库实现。 |
+| 构造函数 | `UnifiedSettingsDataRepository(IStorage storage, IRuntimeTypeSerializer serializer, DataRepositoryOptions? options, string fileName, Action<object>? publishEvent, ILogger? observerLogger)` | 使用单一文件存储所有设置数据的仓库实现。 |
 | 属性 | `bool IsReadOnlyLatched { get; }` | 获取当前仓库是否因损坏加载而处于只读保护锁存状态。 |
-| 属性 | `Exception LastLoadFailure { get; }` | 获取触发只读保护锁存时的最近一次加载异常；未触发或已通过 `UnifiedSettingsDataRepository.ClearReadOnlyLatch(bool)` 清除时为 `null`。 |
+| 属性 | `Exception? LastLoadFailure { get; }` | 获取触发只读保护锁存时的最近一次加载异常；未触发或已通过 `UnifiedSettingsDataRepository.ClearReadOnlyLatch(bool)` 清除时为 `null`。 |
 | 方法 | `string GetUnifiedKey()` | 获取统一文件的存储键名。 返回：完整的存储键名。 |
 | 方法 | `Task DeleteAsync(IDataLocation location, CancellationToken cancellationToken)` | 删除指定位置的数据 返回：异步操作任务 |
 | 方法 | `Task SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>> dataList, CancellationToken cancellationToken)` | 批量保存多个数据项到存储 返回：异步操作任务 |
@@ -620,12 +620,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger logger, Func<string, CancellationToken, Task> deleteOverride)` | 初始化单文件版本化文档存储。 |
+| 构造函数 | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | 初始化单文件版本化文档存储。 |
 | 属性 | `bool OffloadSerialization { get; set; }` | 获取或设置是否在后台线程池执行序列化委托，避免大体积存档的 JSON 序列化阻塞宿主渲染或 UI 线程（默认 `false`）。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | 异步删除目标文档。 返回：表示删除是否成功及底层 I/O 错误的结果。 |
 | 方法 | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | 在确认当前存储中的文档指纹与 `original` 完全一致后，再执行删除操作， 避免误删外部进程或并发写入替换后的较新文档。 返回：指纹一致且删除成功时返回 `Succeeded = true`；指纹已变化或文件已被外部移除时返回 `Succeeded = false, Conflict = true`；发生 I/O 异常时返回对应 `Error`。 |
 | 方法 | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | 异步读取并解析文档，返回包含完整状态与文件指纹的结果对象。 返回：包含加载状态、业务值（有效时）、SHA-256 指纹与错误详情的结果。 |
-| 方法 | `Task<DocumentSaveResult> SaveAsync(T value, string expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
+| 方法 | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | 异步原子保存文档；当提供 `expectedFingerprint` 时，仅在当前存储快照指纹完全一致时才允许覆盖。 返回：包含保存状态、新指纹或冲突/失败详情的结果。 |
 | 方法 | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | 按原始加载结果保护写入。缺失文档只允许新建，损坏与不兼容文档必须显式确认。 指纹检查与写入在同一存储实例、同一键的进程内锁中完成，不提供跨进程事务。 返回：保存状态以及可用的新指纹或异常。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
@@ -651,7 +651,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InputBindingDraft(InputBindingSnapshot defaultSnapshot, InputBindingSnapshot baselineSnapshot, InputRebindOptions options, Action<InputBindingSnapshot> commitAction)` | 使用默认基线、当前快照与可选提交回调创建输入绑定草稿。 |
+| 构造函数 | `InputBindingDraft(InputBindingSnapshot defaultSnapshot, InputBindingSnapshot baselineSnapshot, InputRebindOptions? options, Action<InputBindingSnapshot>? commitAction)` | 使用默认基线、当前快照与可选提交回调创建输入绑定草稿。 |
 | 属性 | `bool HasPendingChanges { get; }` | 获取一个值，指示草稿相对基线快照是否存在未提交修改。 |
 | 方法 | `bool Commit()` | 将草稿当前状态提交到关联的父存储，并推进基线快照使 `InputBindingDraft.HasPendingChanges` 归零。 返回：若存在变更并已提交返回 `true`；无待提交变更时返回 `false`。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 获取草稿中指定动作的当前绑定列表。 返回：该动作在草稿中的绑定视图。 |
@@ -673,7 +673,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot)` | 使用默认快照初始化输入绑定存储。 |
-| 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions options)` | 使用默认快照与可选的重绑作用域/保留键选项初始化输入绑定存储。 |
+| 构造函数 | `InputBindingStore(InputBindingSnapshot defaultSnapshot, InputRebindOptions? options)` | 使用默认快照与可选的重绑作用域/保留键选项初始化输入绑定存储。 |
 | 方法 | `InputActionBinding GetBindings(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `InputBindingDraft CreateDraft()` | 基于当前绑定快照与默认基线创建一份隔离的事务草稿，供设置界面在确认保存前自由编辑或一键回滚。 返回：可独立修改并在确认后提交回本存储的绑定草稿。 |
 | 方法 | `InputBindingSnapshot ExportSnapshot()` | 继承自基类或接口文档。 |
@@ -686,7 +686,7 @@ generated: true
 | 方法 | `void ResetAction(string actionName)` | 继承自基类或接口文档。 |
 | 方法 | `void ResetAll()` | 继承自基类或接口文档。 |
 | 方法 | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler BindingsChanged` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler? BindingsChanged` | 继承自基类或接口文档。 |
 
 ### `InputDeviceTracker` {#type-gframework-game-input-inputdevicetracker}
 
@@ -759,8 +759,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GameModHostOptions()` | — |
-| 属性 | `Func<ContentPackStamp, bool> TrustPolicy { get; init; }` | — |
-| 属性 | `Func<IGameModContext, IServiceProvider> CreateServices { get; init; }` | — |
+| 属性 | `Func<ContentPackStamp, bool>? TrustPolicy { get; init; }` | — |
+| 属性 | `Func<IGameModContext, IServiceProvider>? CreateServices { get; init; }` | — |
 | 属性 | `IGameDispatcher Dispatcher { get; init; }` | — |
 | 属性 | `ILoggerFactory LoggerFactory { get; init; }` | — |
 | 属性 | `IReadOnlyList<Assembly> SharedAssemblies { get; init; }` | — |
@@ -790,7 +790,7 @@ generated: true
 | 方法 | `IServiceCollection AddGameScenes(IServiceCollection services, ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | — |
 | 方法 | `IServiceCollection AddGameUi(IServiceCollection services, Action<UiRegistry, IServiceProvider> configureRoutes, IUiHost host, IGameDispatcher dispatcher)` | — |
 | 方法 | `IServiceCollection AddGameUi(IServiceCollection services, UiRegistry routes, IUiHost host, IGameDispatcher dispatcher)` | — |
-| 方法 | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain curtain, bool defaultSkipAnimation, IGameDispatcher dispatcher)` | — |
+| 方法 | `IServiceCollection AddSceneTransitionCoordinator(IServiceCollection services, ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, IGameDispatcher? dispatcher)` | — |
 
 ### `InlineGameDispatcher` {#type-gframework-game-runtime-inlinegamedispatcher}
 
@@ -819,7 +819,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | — |
-| 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger<SceneRouter> logger)` | — |
+| 构造函数 | `SceneRouter(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger<SceneRouter>? logger)` | — |
 
 ### `SceneRouterBase` {#type-gframework-game-scene-scenerouterbase}
 
@@ -828,22 +828,22 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher)` | — |
-| 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger logger)` | — |
+| 构造函数 | `SceneRouterBase(ISceneFactory factory, ISceneRoot root, IGameDispatcher dispatcher, ILogger? logger)` | — |
 | 属性 | `bool IsTransitioning { get; }` | — |
 | 属性 | `IEnumerable<ISceneBehavior> Stack { get; }` | — |
 | 属性 | `int Count { get; }` | — |
-| 属性 | `ISceneBehavior Current { get; }` | — |
-| 属性 | `string CurrentKey { get; }` | — |
+| 属性 | `ISceneBehavior? Current { get; }` | — |
+| 属性 | `string? CurrentKey { get; }` | — |
 | 方法 | `bool Contains(string sceneKey)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
 | 方法 | `Task<SceneOperationResult> ClearAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<SceneOperationResult> PopAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
 | 方法 | `void AddGuard(IRouteGuard<ISceneBehavior> guard)` | — |
-| 方法 | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | — |
-| 方法 | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | — |
+| 方法 | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions? options)` | — |
+| 方法 | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions? options)` | — |
 | 方法 | `void RemoveGuard(IRouteGuard<ISceneBehavior> guard)` | — |
 | 方法 | `void UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | — |
 | 方法 | `void UnregisterHandler(ISceneTransitionHandler handler)` | — |
@@ -858,7 +858,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SceneTransitionCoordinator(ISceneTransitionCurtain curtain, bool defaultSkipAnimation, ILogger logger, IGameDispatcher dispatcher)` | `ISceneTransitionCoordinator` 的默认实现，串行化跨 UI 与场景路由的原子切换过程。 |
+| 构造函数 | `SceneTransitionCoordinator(ISceneTransitionCurtain? curtain, bool defaultSkipAnimation, ILogger? logger, IGameDispatcher? dispatcher)` | `ISceneTransitionCoordinator` 的默认实现，串行化跨 UI 与场景路由的原子切换过程。 |
 | 属性 | `bool IsTransitioning { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task RunAsync(Func<CancellationToken, Task> transitionAction, bool skipAnimation, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
@@ -873,11 +873,11 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SceneTransitionPipeline(ILogger logger)` | 场景过渡处理器管道，负责管理和执行场景切换扩展点。 提供了处理器的注册、注销和按优先级顺序执行的功能。 |
+| 构造函数 | `SceneTransitionPipeline(ILogger? logger)` | 场景过渡处理器管道，负责管理和执行场景切换扩展点。 提供了处理器的注册、注销和按优先级顺序执行的功能。 |
 | 方法 | `Task ExecuteAroundAsync(SceneTransitionEvent event, Func<Task> coreAction, CancellationToken cancellationToken)` | 执行 Around 中间件处理器，包裹核心操作。 返回：异步任务。 |
 | 方法 | `Task ExecuteAsync(SceneTransitionEvent event, SceneTransitionPhases phases, CancellationToken cancellationToken)` | 执行指定阶段的所有处理器。 返回：异步任务。 |
-| 方法 | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions options)` | 注册 Around 中间件处理器。 |
-| 方法 | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions options)` | 注册场景过渡处理器。 |
+| 方法 | `void RegisterAroundHandler(ISceneAroundTransitionHandler handler, SceneTransitionHandlerOptions? options)` | 注册 Around 中间件处理器。 |
+| 方法 | `void RegisterHandler(ISceneTransitionHandler handler, SceneTransitionHandlerOptions? options)` | 注册场景过渡处理器。 |
 | 方法 | `void UnregisterAroundHandler(ISceneAroundTransitionHandler handler)` | 注销 Around 中间件处理器。 |
 | 方法 | `void UnregisterHandler(ISceneTransitionHandler handler)` | 注销场景过渡处理器。 |
 
@@ -893,7 +893,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LoggingTransitionHandler(ILogger logger)` | 日志场景切换处理器，用于记录场景切换的详细信息。 |
+| 构造函数 | `LoggingTransitionHandler(ILogger? logger)` | 日志场景切换处理器，用于记录场景切换的详细信息。 |
 | 属性 | `int Priority { get; }` | 获取处理器优先级，数值越大优先级越低（最后执行）。 |
 | 属性 | `SceneTransitionPhases Phases { get; }` | 获取处理器处理的场景切换阶段，处理所有阶段。 |
 | 方法 | `Task HandleAsync(SceneTransitionEvent event, CancellationToken cancellationToken)` | 处理场景切换事件的异步方法。 返回：表示异步操作的任务。 |
@@ -924,7 +924,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `JsonSerializer(JsonSerializerOptions options)` | 基于 `Text.Json` 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。 |
+| 构造函数 | `JsonSerializer(JsonSerializerOptions? options)` | 基于 `Text.Json` 的运行时 JSON 序列化器，无需任何第三方 JSON 依赖。 |
 | 属性 | `IList<JsonConverter> Converters { get; }` | 获取当前序列化器使用的自定义转换器集合。 |
 | 属性 | `JsonSerializerOptions Options { get; }` | 获取当前序列化器使用的 `JsonSerializerOptions` 配置实例。 |
 | 方法 | `object Deserialize(string data, Type type)` | 继承自基类或接口文档。 |
@@ -944,13 +944,13 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsDraftController(IEqualityComparer<TDraft> comparer, Func<TDraft, TDraft> cloner)` | 通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供实时预览（如音量滑条）、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交与取消回滚。 |
+| 构造函数 | `SettingsDraftController(IEqualityComparer<TDraft>? comparer, Func<TDraft, TDraft>? cloner)` | 通用的事务型设置弹窗草稿控制器： 管理打开弹窗时的基准快照（`SettingsDraftController<T>.Original`）与编辑态草稿（`SettingsDraftController<T>.Current`）， 提供实时预览（如音量滑条）、脏状态判定（`SettingsDraftController<T>.IsDirty`）、原子提交与取消回滚。 |
 | 属性 | `bool HasActiveDraft { get; }` | 获取当前是否处于激活的编辑会话中。 |
 | 属性 | `bool HasLivePreview { get; }` | 获取当前编辑会话期间是否执行过实时预览（取消时需要回滚至基准快照）。 |
 | 属性 | `bool IsDirty { get; }` | 获取当前草稿是否与基准快照存在未保存差异。 |
 | 属性 | `TDraft Current { get; }` | 获取当前编辑态草稿快照；未开启会话时抛出 `InvalidOperationException`。 |
 | 属性 | `TDraft Original { get; }` | 获取打开编辑会话时的基准快照；未开启会话时抛出 `InvalidOperationException`。 |
-| 方法 | `Task CancelAsync(Func<TDraft, CancellationToken, Task> revertPreviewAsync, CancellationToken cancellationToken)` | 放弃当前编辑草稿；若期间触发过实时预览且提供了回滚委托，则先将运行态恢复至 `SettingsDraftController<T>.Original`。 返回：表示异步回滚完成的任务。 |
+| 方法 | `Task CancelAsync(Func<TDraft, CancellationToken, Task>? revertPreviewAsync, CancellationToken cancellationToken)` | 放弃当前编辑草稿；若期间触发过实时预览且提供了回滚委托，则先将运行态恢复至 `SettingsDraftController<T>.Original`。 返回：表示异步回滚完成的任务。 |
 | 方法 | `Task PreviewAsync(Func<TDraft, TDraft> mutator, Func<TDraft, CancellationToken, Task> applyPreviewAsync, CancellationToken cancellationToken)` | 更新当前草稿并同步触发实时预览回调（如音量实时试听），标记取消时需要回滚。 返回：表示异步预览完成的任务。 |
 | 方法 | `Task<bool> CommitAsync(Func<TDraft, CancellationToken, Task> commitAsync, CancellationToken cancellationToken)` | 将当前草稿提交持久化；提交成功后以最新草稿推进基准快照并清除预览与脏标记。 返回：若存在差异或实时预览并完成提交返回 `true`；无变更时跳过提交并返回 `false`。 |
 | 方法 | `TDraft Update(Func<TDraft, TDraft> mutator)` | 以纯变换委托更新当前草稿快照。 返回：更新后的当前草稿。 |
@@ -964,14 +964,14 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger logger, Action<object> publishEvent, IGameDispatcher dispatcher)` | 设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为 |
+| 构造函数 | `SettingsModel(IDataLocationProvider locationProvider, TRepository repository, ILogger? logger, Action<object>? publishEvent, IGameDispatcher? dispatcher)` | 设置模型： - 管理 Settings Data 的生命周期（Load / Save / Reset / Migration） - 编排 Settings Applicator 的 Apply 行为 |
 | 属性 | `bool IsInitialized { get; }` | 获取一个布尔值，指示当前对象是否已初始化。 返回：如果对象已初始化则返回 true，否则返回 false。 |
 | 方法 | `IEnumerable<IResetApplyAbleSettings> AllApplicators()` | 获取所有设置应用器的集合。 返回：返回一个包含所有设置应用器的可枚举集合。 |
 | 方法 | `IEnumerable<ISettingsData> AllData()` | 获取所有设置数据实例的集合 返回：包含所有ISettingsData实例的可枚举集合 |
 | 方法 | `ISettingsModel RegisterApplicator<T>(T applicator)` | 注册设置应用器，并为其持有的设置数据类型准备脱离快照克隆委托。 返回：返回当前 `ISettingsModel` 实例，支持链式调用。 |
 | 方法 | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | 注册一个设置迁移对象，并将其与指定的设置类型和版本关联。 返回：返回当前 ISettingsModel 实例，支持链式调用。 |
-| 方法 | `T GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
 | 方法 | `T GetData<T>()` | 获取指定类型的设置数据实例（唯一实例） 返回：指定类型的设置数据实例 |
+| 方法 | `T? GetApplicator<T>()` | 获取指定类型的设置应用器 返回：设置应用器实例，如果不存在则返回null |
 | 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 应用所有设置 |
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | 初始化设置模型： - 加载所有已存在的 Settings Data - 执行必要的迁移 |
@@ -986,7 +986,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsSystem(ISettingsModel model, Action<object> publishEvent, IGameDispatcher dispatcher, ILogger observerLogger)` | — |
+| 构造函数 | `SettingsSystem(ISettingsModel model, Action<object>? publishEvent, IGameDispatcher? dispatcher, ILogger? observerLogger)` | — |
 | 方法 | `Task ApplyAllAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task ApplyAsync<T>(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task FlushAsync(CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -1015,10 +1015,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SettingsAppliedEvent(T settings, bool success, Exception error)` | 表示设置应用完成事件 |
+| 构造函数 | `SettingsAppliedEvent(T settings, bool success, Exception? error)` | 表示设置应用完成事件 |
 | 属性 | `bool Success { get; }` | 获取设置应用是否成功的状态 |
 | 属性 | `DateTime ChangedAt { get; }` | 获取设置变更的时间戳（UTC时间） |
-| 属性 | `Exception Error { get; }` | 获取设置应用过程中发生的错误异常（如果有的话） |
+| 属性 | `Exception? Error { get; }` | 获取设置应用过程中发生的错误异常（如果有的话） |
 | 属性 | `ISettingsSection Settings { get; }` | 获取应用的设置节实例 |
 | 属性 | `T TypedSettings { get; }` | 获取类型化的设置节实例 |
 | 属性 | `Type SettingsType { get; }` | 获取设置类型的Type信息 |
@@ -1130,7 +1130,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager lockManager)` | 初始化FileStorage实例 |
+| 构造函数 | `FileStorage(string rootPath, ISerializer serializer, string extension, int bufferSize, IAsyncKeyLockManager? lockManager)` | 初始化FileStorage实例 |
 | 方法 | `bool Exists(string key)` | 检查指定键的存储项是否存在 返回：如果存储项存在则返回true，否则返回false |
 | 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
 | 方法 | `T Read<T>(string key)` | 读取指定键的存储项 返回：反序列化后的对象 |
@@ -1160,7 +1160,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InMemoryStorage(ISerializer serializer)` | 提供线程安全的内存存储实现，同时实现 `IStorage` 与 `IStorageBackup`， 适用于单元测试与无头冒烟运行时的零磁盘隔离。 |
+| 构造函数 | `InMemoryStorage(ISerializer? serializer)` | 提供线程安全的内存存储实现，同时实现 `IStorage` 与 `IStorageBackup`， 适用于单元测试与无头冒烟运行时的零磁盘隔离。 |
 | 属性 | `int Count { get; }` | 获取当前存储中的条目数量。 |
 | 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
 | 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
@@ -1230,7 +1230,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager pause, ILogger<UiService> logger, IEnumerable<IUiGuard> guards)` | — |
+| 构造函数 | `UiService(UiRegistry routes, IUiHost host, IGameDispatcher dispatcher, IPauseStackManager? pause, ILogger<UiService>? logger, IEnumerable<IUiGuard>? guards)` | — |
 | 属性 | `UiSnapshot Snapshot { get; }` | 继承自基类或接口文档。 |
 | 方法 | `Task StopAsync()` | 继承自基类或接口文档。 |
 | 方法 | `Task<bool> DispatchActionAsync(UiInputAction action, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
@@ -1241,5 +1241,5 @@ generated: true
 | 方法 | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
-| 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions openOptions, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |

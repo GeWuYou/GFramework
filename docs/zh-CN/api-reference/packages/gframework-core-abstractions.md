@@ -439,7 +439,7 @@ generated: true
 | 方法 | `void Resume(string reason)` | 移除指定抑制原因；全部抑制解除后附加宽限帧以过滤恢复首帧跳变。 |
 | 方法 | `void SetGauge(string key, double value)` | 更新或注册一个数值型运行时诊断指标（键首次注册后稳态零分配）。 |
 | 方法 | `void Suppress(string reason)` | 压入一个告警抑制原因，期间跳过告警评估。 |
-| 事件 | `event EventHandler<PerformanceAlertEventArgs> AlertRaised` | 当性能看门狗触发告警时触发。 |
+| 事件 | `event EventHandler<PerformanceAlertEventArgs>? AlertRaised` | 当性能看门狗触发告警时触发。 |
 
 ### `LatencyCounterSnapshot` {#type-gframework-core-abstractions-diagnostics-latencycountersnapshot}
 
@@ -526,7 +526,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `PerformanceScopeToken(IRuntimePerformanceMonitor monitor, string scopeName, long startTimestamp)` | 基于值类型的零稳态分配阶段计时句柄，配合 `using` 块在结束时通知监控器。 |
+| 构造函数 | `PerformanceScopeToken(IRuntimePerformanceMonitor? monitor, string? scopeName, long startTimestamp)` | 基于值类型的零稳态分配阶段计时句柄，配合 `using` 块在结束时通知监控器。 |
 | 方法 | `void Dispose()` | 结束作用域并将起始刻度回传至监控器。 |
 
 ### `RuntimePerformanceOptions` {#type-gframework-core-abstractions-diagnostics-runtimeperformanceoptions}
@@ -563,7 +563,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `RuntimePerformanceSnapshot(DateTime CapturedAtUtc, int SampledFrames, long TotalFrames, double LastFrameMs, double AverageFrameMs, double P95FrameMs, double MaxFrameMs, double EstimatedFps, int GcGen0Delta, int GcGen1...` | 运行时性能指标的不可变快照。 |
+| 构造函数 | `RuntimePerformanceSnapshot(DateTime CapturedAtUtc, int SampledFrames, long TotalFrames, double LastFrameMs, double AverageFrameMs, double P95FrameMs, double MaxFrameMs, double EstimatedFps, int GcGen0Delta, int GcGen1Delta, int GcGen2Delta, long AllocatedBytesLastFrame, long TotalAlertCount, IReadOnlyList<PerformanceScopeStats> Scopes, IReadOnlyDictionary<string, double> Gauges, IReadOnlyList<PerformanceAlert> RecentAlerts)` | 运行时性能指标的不可变快照。 |
 | 属性 | `DateTime CapturedAtUtc { get; init; }` | 快照采样 UTC 时间。 |
 | 属性 | `double AverageFrameMs { get; init; }` | 窗口平均帧耗时（毫秒）。 |
 | 属性 | `double EstimatedFps { get; init; }` | 根据平均帧耗时估算的帧率。 |
@@ -737,7 +737,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 属性 | `string Name { get; }` | 格式化器名称 |
-| 方法 | `bool TryFormat(string format, object value, IFormatProvider provider, out string result)` | 尝试格式化值 返回：是否成功格式化 |
+| 方法 | `bool TryFormat(string format, object value, IFormatProvider? provider, out string result)` | 尝试格式化值 返回：是否成功格式化 |
 
 ### `ILocalizationService` {#type-gframework-core-abstractions-localization-ilocalizationservice}
 
@@ -750,15 +750,15 @@ generated: true
 | 属性 | `CultureInfo CurrentCulture { get; }` | 获取与 `ILocalizationService.CurrentLocale` 对应的 .NET 区域文化。 |
 | 属性 | `IReadOnlyList<string> AvailableLocales { get; }` | 获取当前服务声明或扫描到的可用 locale 列表。 |
 | 属性 | `string CurrentLocale { get; }` | 获取当前生效的规范化 locale 标识。 |
-| 方法 | `bool SetLocale(string locale)` | 切换当前运行期语言并在实际变更时触发 `ILocalizationService.LocaleChanged`。 返回：本次调用导致 `ILocalizationService.CurrentLocale` 发生变化时返回 `true`。 |
+| 方法 | `bool SetLocale(string? locale)` | 切换当前运行期语言并在实际变更时触发 `ILocalizationService.LocaleChanged`。 返回：本次调用导致 `ILocalizationService.CurrentLocale` 发生变化时返回 `true`。 |
 | 方法 | `bool TryGet(string key, out string text)` | 尝试获取指定本地化键对应的原始翻译文本模板，不抛出异常。 返回：存在有效翻译条目时返回 `true`。 |
-| 方法 | `ILocalizationFormatter GetFormatter(string name)` | 获取已注册的命名自定义格式化器。 返回：已注册的格式化器实例；不存在时返回 `null`。 |
-| 方法 | `string Get(LocalizedMessage message)` | 递归翻译并格式化领域层结构化 `LocalizedMessage`。 返回：翻译并格式化后的展示文本；空消息返回空字符串。 |
-| 方法 | `string Get(string key, params object[] arguments)` | 查询并按当前区域文化格式化指定本地化键的文本；参数中的嵌套 `LocalizedMessage` 会递归翻译。 返回：翻译并格式化后的最终展示文本。 |
-| 方法 | `string GetPlural(string singularKey, string pluralKey, long count, params object[] arguments)` | 按数量解析单复数本地化文本并按当前区域文化格式化。 返回：翻译并格式化后的展示文本。 |
-| 方法 | `string NormalizeLocale(string locale)` | 将输入语言显示名或 locale 别名规范化为当前后端使用的标准 locale 标识。 返回：规范化后的非空 locale 标识。 |
+| 方法 | `ILocalizationFormatter? GetFormatter(string name)` | 获取已注册的命名自定义格式化器。 返回：已注册的格式化器实例；不存在时返回 `null`。 |
+| 方法 | `string Get(LocalizedMessage? message)` | 递归翻译并格式化领域层结构化 `LocalizedMessage`。 返回：翻译并格式化后的展示文本；空消息返回空字符串。 |
+| 方法 | `string Get(string? key, params object?[] arguments)` | 查询并按当前区域文化格式化指定本地化键的文本；参数中的嵌套 `LocalizedMessage` 会递归翻译。 返回：翻译并格式化后的最终展示文本。 |
+| 方法 | `string GetPlural(string singularKey, string pluralKey, long count, params object?[] arguments)` | 按数量解析单复数本地化文本并按当前区域文化格式化。 返回：翻译并格式化后的展示文本。 |
+| 方法 | `string NormalizeLocale(string? locale)` | 将输入语言显示名或 locale 别名规范化为当前后端使用的标准 locale 标识。 返回：规范化后的非空 locale 标识。 |
 | 方法 | `void RegisterFormatter(string name, ILocalizationFormatter formatter)` | 注册命名自定义格式化器。 |
-| 事件 | `event EventHandler<LocaleChangedEventArgs> LocaleChanged` | 当 `ILocalizationService.CurrentLocale` 发生实际变化时触发。 |
+| 事件 | `event EventHandler<LocaleChangedEventArgs>? LocaleChanged` | 当 `ILocalizationService.CurrentLocale` 发生实际变化时触发。 |
 
 ### `ILocalizationString` {#type-gframework-core-abstractions-localization-ilocalizationstring}
 
@@ -784,7 +784,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `ILocalizationTable Fallback { get; }` | 回退表（当前表中找不到键时使用） |
+| 属性 | `ILocalizationTable? Fallback { get; }` | 回退表（当前表中找不到键时使用） |
 | 属性 | `string Language { get; }` | 语言代码 |
 | 属性 | `string Name { get; }` | 表名 |
 | 方法 | `bool ContainsKey(string key)` | 检查是否包含指定键 返回：是否包含 |
@@ -924,18 +924,18 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LocalizedMessage(string key, IReadOnlyList<LocalizedMessageArg> arguments)` | 使用消息键与可选参数列表初始化一条不可变本地化消息。 |
+| 构造函数 | `LocalizedMessage(string key, IReadOnlyList<LocalizedMessageArg>? arguments)` | 使用消息键与可选参数列表初始化一条不可变本地化消息。 |
 | 属性 | `bool IsEmpty { get; }` | 获取一个值，指示该消息是否为空键且不包含任何参数。 |
 | 属性 | `IReadOnlyList<LocalizedMessageArg> Arguments { get; }` | 获取有序的只读格式化参数集合。 |
 | 属性 | `LocalizedMessage Empty { get; }` | 获取空本地化消息单例。 |
 | 属性 | `string Key { get; }` | 获取本地化消息键。 |
-| 方法 | `bool Equals(LocalizedMessage other)` | 继承自基类或接口文档。 |
-| 方法 | `implicit operator LocalizedMessage(string key)` | 将字符串键隐式提升为无参本地化消息。 返回：对应的本地化消息。 |
+| 方法 | `bool Equals(LocalizedMessage? other)` | 继承自基类或接口文档。 |
+| 方法 | `implicit operator LocalizedMessage(string? key)` | 将字符串键隐式提升为无参本地化消息。 返回：对应的本地化消息。 |
 | 方法 | `int GetHashCode()` | 继承自基类或接口文档。 |
-| 方法 | `LocalizedMessage From(LocalizedMessage message)` | 规范化可空本地化消息引用；为 `null` 时返回 `LocalizedMessage.Empty`。 返回：非空本地化消息。 |
-| 方法 | `LocalizedMessage From(string key)` | 从可空消息键创建本地化消息；键为空时返回 `LocalizedMessage.Empty`。 返回：对应的本地化消息。 |
+| 方法 | `LocalizedMessage From(LocalizedMessage? message)` | 规范化可空本地化消息引用；为 `null` 时返回 `LocalizedMessage.Empty`。 返回：非空本地化消息。 |
+| 方法 | `LocalizedMessage From(string? key)` | 从可空消息键创建本地化消息；键为空时返回 `LocalizedMessage.Empty`。 返回：对应的本地化消息。 |
 | 方法 | `LocalizedMessage Join(string separatorKey, IEnumerable<LocalizedMessage> parts)` | 使用二元分隔模板键将多条本地化消息按顺序左折叠拼接为嵌套消息。 返回：拼接后的本地化消息；序列为空时返回 `LocalizedMessage.Empty`。 |
-| 方法 | `LocalizedMessage Of(string key, params LocalizedMessageArg[] arguments)` | 使用消息键与参数数组创建一条本地化消息。 返回：新的本地化消息实例。 |
+| 方法 | `LocalizedMessage Of(string key, params LocalizedMessageArg[]? arguments)` | 使用消息键与参数数组创建一条本地化消息。 返回：新的本地化消息实例。 |
 
 ### `LocalizedMessageArg` {#type-gframework-core-abstractions-localization-localizedmessagearg}
 
@@ -945,23 +945,23 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LocalizedMessageArg(string Text, long? Integer, double? Number, bool? Boolean, LocalizedMessage Message)` | 表示可安全序列化并传递给本地化消息的格式化参数联合值。 |
+| 构造函数 | `LocalizedMessageArg(string? Text, long? Integer, double? Number, bool? Boolean, LocalizedMessage? Message)` | 表示可安全序列化并传递给本地化消息的格式化参数联合值。 |
 | 属性 | `bool? Boolean { get; init; }` | 布尔参数。 |
 | 属性 | `double? Number { get; init; }` | 双精度浮点参数，用于在展示边界按区域文化格式化。 |
-| 属性 | `LocalizedMessage Message { get; init; }` | 在展示边界递归翻译的嵌套本地化消息。 |
+| 属性 | `LocalizedMessage? Message { get; init; }` | 在展示边界递归翻译的嵌套本地化消息。 |
 | 属性 | `long? Integer { get; init; }` | 精确整数参数。 |
-| 属性 | `string Text { get; init; }` | 不经二次翻译的纯文本参数。 |
+| 属性 | `string? Text { get; init; }` | 不经二次翻译的纯文本参数。 |
 | 方法 | `implicit operator LocalizedMessageArg(bool value)` | 将布尔值隐式转换为本地化消息参数。 返回：布尔参数实例。 |
 | 方法 | `implicit operator LocalizedMessageArg(double value)` | 将浮点数隐式转换为本地化消息参数。 返回：浮点参数实例。 |
-| 方法 | `implicit operator LocalizedMessageArg(LocalizedMessage value)` | 将嵌套本地化消息隐式转换为本地化消息参数。 返回：嵌套消息参数实例。 |
+| 方法 | `implicit operator LocalizedMessageArg(LocalizedMessage? value)` | 将嵌套本地化消息隐式转换为本地化消息参数。 返回：嵌套消息参数实例。 |
 | 方法 | `implicit operator LocalizedMessageArg(long value)` | 将整数隐式转换为本地化消息参数。 返回：整数参数实例。 |
-| 方法 | `implicit operator LocalizedMessageArg(string value)` | 将纯文本隐式转换为本地化消息参数。 返回：文本参数实例。 |
+| 方法 | `implicit operator LocalizedMessageArg(string? value)` | 将纯文本隐式转换为本地化消息参数。 返回：文本参数实例。 |
 | 方法 | `LocalizedMessageArg FromBoolean(bool value)` | 创建布尔参数。 返回：布尔参数实例。 |
 | 方法 | `LocalizedMessageArg FromInteger(long value)` | 创建整数参数。 返回：整数参数实例。 |
-| 方法 | `LocalizedMessageArg FromMessage(LocalizedMessage value)` | 创建嵌套本地化消息参数。 返回：嵌套消息参数实例。 |
+| 方法 | `LocalizedMessageArg FromMessage(LocalizedMessage? value)` | 创建嵌套本地化消息参数。 返回：嵌套消息参数实例。 |
 | 方法 | `LocalizedMessageArg FromNumber(double value)` | 创建浮点数值参数。 返回：浮点参数实例。 |
-| 方法 | `LocalizedMessageArg FromText(string value)` | 创建纯文本参数。 返回：文本参数实例。 |
-| 方法 | `object ToFormatValue(Func<LocalizedMessage, string> translate)` | 将当前参数投影为可用于 .NET 复合格式化的展示层对象值。 返回：可供 `string.Format(IFormatProvider, string, object[])` 使用的参数值。 |
+| 方法 | `LocalizedMessageArg FromText(string? value)` | 创建纯文本参数。 返回：文本参数实例。 |
+| 方法 | `object? ToFormatValue(Func<LocalizedMessage, string> translate)` | 将当前参数投影为可用于 .NET 复合格式化的展示层对象值。 返回：可供 `string.Format(IFormatProvider, string, object[])` 使用的参数值。 |
 
 ## `GFramework.Core.Abstractions.Logging` {#ns-gframework-core-abstractions-logging}
 
@@ -1017,14 +1017,14 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `LogEntry(DateTime Timestamp, LogLevel Level, string LoggerName, string Message, Exception Exception, IReadOnlyDictionary<string, object> Properties)` | 日志条目，包含完整的日志信息。 作为输出引擎（appender/formatter/filter 管线）的统一事件记录； 级别枚举直接采用 `LogLevel`， 与标准日志契约保持同一语义，不再维护自有级别映射。 |
+| 构造函数 | `LogEntry(DateTime Timestamp, LogLevel Level, string LoggerName, string Message, Exception? Exception, IReadOnlyDictionary<string, object?>? Properties)` | 日志条目，包含完整的日志信息。 作为输出引擎（appender/formatter/filter 管线）的统一事件记录； 级别枚举直接采用 `LogLevel`， 与标准日志契约保持同一语义，不再维护自有级别映射。 |
 | 属性 | `DateTime Timestamp { get; init; }` | 条目产生时间（本地时间）。 |
-| 属性 | `Exception Exception { get; init; }` | 关联异常；无异常时为 null。 |
-| 属性 | `IReadOnlyDictionary<string, object> Properties { get; init; }` | 调用方提供的结构化属性；可为 null。 |
+| 属性 | `Exception? Exception { get; init; }` | 关联异常；无异常时为 null。 |
+| 属性 | `IReadOnlyDictionary<string, object?>? Properties { get; init; }` | 调用方提供的结构化属性；可为 null。 |
 | 属性 | `LogLevel Level { get; init; }` | 标准日志级别。 |
 | 属性 | `string LoggerName { get; init; }` | 产生条目的记录器类别名。 |
 | 属性 | `string Message { get; init; }` | 已格式化的消息文本。 |
-| 方法 | `IReadOnlyDictionary<string, object> GetAllProperties()` | 获取用于格式化输出的属性集合，无属性时返回空字典。 返回：调用方提供的属性集合；不会为 null。 |
+| 方法 | `IReadOnlyDictionary<string, object?> GetAllProperties()` | 获取用于格式化输出的属性集合，无属性时返回空字典。 返回：调用方提供的属性集合；不会为 null。 |
 
 ## `GFramework.Core.Abstractions.Pause` {#ns-gframework-core-abstractions-pause}
 
@@ -1057,7 +1057,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 方法 | `void ClearGroup(PauseGroup group)` | 清空指定组的所有暂停请求 |
 | 方法 | `void RegisterHandler(IPauseHandler handler)` | 注册暂停处理器 |
 | 方法 | `void UnregisterHandler(IPauseHandler handler)` | 注销暂停处理器 |
-| 事件 | `event EventHandler<PauseStateChangedEventArgs> OnPauseStateChanged` | 暂停状态变化事件。 事件遵循标准 .NET 事件模式，事件源为触发通知的暂停管理器实例， 事件数据由 `PauseStateChangedEventArgs` 提供。 |
+| 事件 | `event EventHandler<PauseStateChangedEventArgs>? OnPauseStateChanged` | 暂停状态变化事件。 事件遵循标准 .NET 事件模式，事件源为触发通知的暂停管理器实例， 事件数据由 `PauseStateChangedEventArgs` 提供。 |
 
 ### `PauseGroup` {#type-gframework-core-abstractions-pause-pausegroup}
 
@@ -1103,7 +1103,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 属性 | `bool IsValid { get; }` | 是否为有效令牌 |
 | 属性 | `Guid Id { get; }` | 令牌 ID |
 | 属性 | `PauseToken Invalid { get; }` | 创建无效令牌 返回：返回一个 ID 为 Guid.Empty 的无效暂停令牌 |
-| 方法 | `bool Equals(object obj)` | 判断当前对象是否为暂停令牌类型并与其相等 返回：如果对象是 PauseToken 类型且 ID 相同则返回 true，否则返回 false |
+| 方法 | `bool Equals(object? obj)` | 判断当前对象是否为暂停令牌类型并与其相等 返回：如果对象是 PauseToken 类型且 ID 相同则返回 true，否则返回 false |
 | 方法 | `bool Equals(PauseToken other)` | 判断当前令牌是否与另一个令牌相等 返回：如果两个令牌的 ID 相同则返回 true，否则返回 false |
 | 方法 | `bool operator !=(PauseToken left, PauseToken right)` | 重载不等于运算符，判断两个暂停令牌是否不相等 返回：如果两个令牌不相等则返回 true，否则返回 false |
 | 方法 | `bool operator ==(PauseToken left, PauseToken right)` | 重载等于运算符，判断两个暂停令牌是否相等 返回：如果两个令牌相等则返回 true，否则返回 false |
@@ -1171,7 +1171,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `LoggerProperties()` | — |
-| 属性 | `ILoggerFactory LoggerFactory { get; set; }` | 获取或设置当前架构实例使用的标准 `ILoggerFactory`。 为 null 时由架构创建独立的默认工厂。 |
+| 属性 | `ILoggerFactory? LoggerFactory { get; set; }` | 获取或设置当前架构实例使用的标准 `ILoggerFactory`。 为 null 时由架构创建独立的默认工厂。 |
 
 ## `GFramework.Core.Abstractions.Property` {#ns-gframework-core-abstractions-property}
 
@@ -1229,7 +1229,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `KeyValueRegistryBase(IEqualityComparer<TKey> comparer)` | 基于Dictionary的通用键值注册表基类 提供基于字典的键值对注册、查询和管理功能 |
+| 构造函数 | `KeyValueRegistryBase(IEqualityComparer<TKey>? comparer)` | 基于Dictionary的通用键值注册表基类 提供基于字典的键值对注册、查询和管理功能 |
 | 属性 | `IEnumerable<TKey> Keys { get; }` | 获取注册表中所有的键 |
 | 属性 | `int Count { get; }` | 获取注册表中项的数量 |
 | 方法 | `bool Contains(TKey key)` | 判断是否包含指定的键 返回：如果包含该键返回true，否则返回false |
@@ -1324,7 +1324,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Task OnEnterAsync(IState from, TPayload payload, CancellationToken cancellationToken)` | — |
+| 方法 | `Task OnEnterAsync(IState? from, TPayload payload, CancellationToken cancellationToken)` | — |
 
 ### `IAsyncState` {#type-gframework-core-abstractions-state-iasyncstate}
 
@@ -1332,8 +1332,8 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `Task OnEnterAsync(IState from, CancellationToken cancellationToken)` | — |
-| 方法 | `Task OnExitAsync(IState to, CancellationToken cancellationToken)` | — |
+| 方法 | `Task OnEnterAsync(IState? from, CancellationToken cancellationToken)` | — |
+| 方法 | `Task OnExitAsync(IState? to, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<bool> CanTransitionToAsync(IState target, CancellationToken cancellationToken)` | — |
 
 ### `IHierarchicalState` {#type-gframework-core-abstractions-state-ihierarchicalstate}
@@ -1342,7 +1342,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Type ParentStateType { get; }` | — |
+| 属性 | `Type? ParentStateType { get; }` | — |
 
 ### `IPayloadState<TPayload>` {#type-gframework-core-abstractions-state-ipayloadstate-1}
 
@@ -1350,7 +1350,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `void OnEnter(IState from, TPayload payload)` | — |
+| 方法 | `void OnEnter(IState? from, TPayload payload)` | — |
 
 ### `IState` {#type-gframework-core-abstractions-state-istate}
 
@@ -1361,8 +1361,8 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `bool CanTransitionTo(IState target)` | 判断当前状态是否可以转换到目标状态 返回：如果可以转换则返回true，否则返回false |
-| 方法 | `void OnEnter(IState from)` | 当状态被激活进入时调用 |
-| 方法 | `void OnExit(IState to)` | 当状态退出时调用 |
+| 方法 | `void OnEnter(IState? from)` | 当状态被激活进入时调用 |
+| 方法 | `void OnExit(IState? to)` | 当状态退出时调用 |
 
 ### `IStateMachine` {#type-gframework-core-abstractions-state-istatemachine}
 
@@ -1370,19 +1370,19 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 属性 | `Exception Fault { get; }` | — |
+| 属性 | `Exception? Fault { get; }` | — |
 | 属性 | `int QueuedTransitionCount { get; }` | — |
 | 属性 | `IReadOnlyList<IState> ActiveStateHierarchy { get; }` | — |
-| 属性 | `IState Current { get; }` | — |
+| 属性 | `IState? Current { get; }` | — |
 | 方法 | `bool IsInState(Type stateType)` | — |
 | 方法 | `bool IsInState<TState>()` | — |
 | 方法 | `bool IsRegistered<T>()` | — |
 | 方法 | `bool Unregister<T>()` | — |
 | 方法 | `IEnumerable<Type> GetRegisteredStateTypes()` | — |
 | 方法 | `IReadOnlyList<IState> GetStateHistory()` | — |
-| 方法 | `IState GetPreviousState()` | — |
+| 方法 | `IState? GetPreviousState()` | — |
 | 方法 | `IStateMachine Register(IState state)` | — |
-| 方法 | `T GetState<T>()` | — |
+| 方法 | `T? GetState<T>()` | — |
 | 方法 | `Task<bool> CanChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | — |
 | 方法 | `Task<bool> CanChangeToAsync<T>(CancellationToken cancellationToken)` | — |
 | 方法 | `Task<bool> ChangeToAsync<T>(bool allowSelfTransition, CancellationToken cancellationToken)` | — |
@@ -1479,8 +1479,8 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 属性 | `int HistoryIndex { get; }` | 获取当前状态在历史缓冲区中的索引。 当未启用历史记录时返回 -1。 |
 | 属性 | `int SubscriberCount { get; }` | 获取当前已注册的订阅者数量。 |
 | 属性 | `StoreActionMatchingMode ActionMatchingMode { get; }` | 获取当前 Store 使用的 action 匹配策略。 |
-| 属性 | `StoreDispatchRecord<TState> LastDispatchRecord { get; }` | 获取最近一次分发记录。 |
-| 属性 | `Type LastActionType { get; }` | 获取最近一次分发的 action 类型。 即使该次分发未引起状态变化，该值也会更新。 |
+| 属性 | `StoreDispatchRecord<TState>? LastDispatchRecord { get; }` | 获取最近一次分发记录。 |
+| 属性 | `Type? LastActionType { get; }` | 获取最近一次分发的 action 类型。 即使该次分发未引起状态变化，该值也会更新。 |
 | 方法 | `IReadOnlyList<StoreHistoryEntry<TState>> GetHistoryEntriesSnapshot()` | 获取当前历史快照列表的只读快照。 该方法会返回一份独立快照，供调试工具渲染时间旅行面板，而不暴露 Store 的内部可变集合。 返回：当前历史快照列表；若未启用历史记录或当前没有历史，则返回空数组。 |
 
 ### `IStoreMiddleware<TState>` {#type-gframework-core-abstractions-statemanagement-istoremiddleware-1}
@@ -1550,11 +1550,11 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StoreHistoryEntry(TState state, DateTimeOffset recordedAt, object action)` | 表示一条 Store 历史快照记录。 该记录用于撤销/重做和调试面板查看历史状态，不会暴露 Store 的内部可变结构。 |
+| 构造函数 | `StoreHistoryEntry(TState state, DateTimeOffset recordedAt, object? action)` | 表示一条 Store 历史快照记录。 该记录用于撤销/重做和调试面板查看历史状态，不会暴露 Store 的内部可变结构。 |
 | 属性 | `DateTimeOffset RecordedAt { get; }` | 获取该历史点被记录的时间。 |
-| 属性 | `object Action { get; }` | 获取触发该历史点的 action 实例。 对于初始状态或调用 `ClearHistory()` 后的新锚点，该值为 `null`。 |
+| 属性 | `object? Action { get; }` | 获取触发该历史点的 action 实例。 对于初始状态或调用 `ClearHistory()` 后的新锚点，该值为 `null`。 |
 | 属性 | `TState State { get; }` | 获取该历史点对应的状态快照。 |
-| 属性 | `Type ActionType { get; }` | 获取触发该历史点的 action 运行时类型。 若该历史点没有关联 action，则返回 `null`。 |
+| 属性 | `Type? ActionType { get; }` | 获取触发该历史点的 action 运行时类型。 若该历史点没有关联 action，则返回 `null`。 |
 
 ## `GFramework.Core.Abstractions.Storage` {#ns-gframework-core-abstractions-storage}
 
@@ -1602,7 +1602,7 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `string Format<T>(T value, NumericFormatOptions options)` | 将数值格式化为展示字符串。 返回：格式化后的字符串。 |
+| 方法 | `string Format<T>(T value, NumericFormatOptions? options)` | 将数值格式化为展示字符串。 返回：格式化后的字符串。 |
 
 ### `INumericFormatRule` {#type-gframework-core-abstractions-utility-numeric-inumericformatrule}
 
@@ -1637,10 +1637,10 @@ Unicode CLDR 基数复数分类枚举，用于按语言文化与数量选择本�
 | 属性 | `bool TrimTrailingZeros { get; init; }` | 是否裁剪小数末尾的 0。 |
 | 属性 | `bool UseGroupingBelowThreshold { get; init; }` | 小于缩写阈值时是否启用千分位分组。 |
 | 属性 | `decimal CompactThreshold { get; init; }` | 进入缩写显示的阈值。 |
-| 属性 | `IFormatProvider FormatProvider { get; init; }` | 格式提供者。 |
+| 属性 | `IFormatProvider? FormatProvider { get; init; }` | 格式提供者。 |
 | 属性 | `int MaxDecimalPlaces { get; init; }` | 最大保留小数位数。 |
 | 属性 | `int MinDecimalPlaces { get; init; }` | 最少保留小数位数。 |
-| 属性 | `INumericFormatRule Rule { get; init; }` | 自定义格式规则。 |
+| 属性 | `INumericFormatRule? Rule { get; init; }` | 自定义格式规则。 |
 | 属性 | `MidpointRounding MidpointRounding { get; init; }` | 四舍五入策略。 |
 | 属性 | `NumericDisplayStyle Style { get; init; }` | 显示风格。 |
 

@@ -63,8 +63,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `float? VolumeJitterDb { get; set; }` | — |
 | Property | `int? MaxConcurrentSameCue { get; set; }` | — |
 | Property | `int? Priority { get; set; }` | — |
-| Property | `string BusOverride { get; set; }` | — |
-| Property | `string VoiceGroup { get; set; }` | — |
+| Property | `string? BusOverride { get; set; }` | — |
+| Property | `string? VoiceGroup { get; set; }` | — |
 | Property | `ulong? MinIntervalMsec { get; set; }` | — |
 
 ### `IAudioCuePlayer` {#type-gframework-game-abstractions-audio-iaudiocueplayer}
@@ -75,9 +75,9 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- | --- |
 | Property | `bool IsMuted { get; }` | — |
 | Method | `bool HasSfx(string cueId)` | — |
-| Method | `bool PlaySfx(string cueId, AudioCueOptions options)` | — |
-| Method | `void SetAmbient(string trackId, float targetGainDb)` | — |
-| Method | `void SetBgm(string trackId, float targetGainDb, float? fadeSeconds)` | — |
+| Method | `bool PlaySfx(string cueId, AudioCueOptions? options)` | — |
+| Method | `void SetAmbient(string? trackId, float targetGainDb)` | — |
+| Method | `void SetBgm(string? trackId, float targetGainDb, float? fadeSeconds)` | — |
 | Method | `void SetMuted(bool muted)` | — |
 
 ## `GFramework.Game.Abstractions.Config` {#ns-gframework-game-abstractions-config}
@@ -88,16 +88,16 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ConfigLoadDiagnostic(ConfigLoadFailureKind failureKind, string tableName, string configDirectoryPath, string yamlPath, string schemaPath, string displayPath, string referencedTableName, string rawValue, string detail)` | — |
+| Constructor | `ConfigLoadDiagnostic(ConfigLoadFailureKind failureKind, string tableName, string? configDirectoryPath, string? yamlPath, string? schemaPath, string? displayPath, string? referencedTableName, string? rawValue, string? detail)` | — |
 | Property | `ConfigLoadFailureKind FailureKind { get; }` | — |
-| Property | `string ConfigDirectoryPath { get; }` | — |
-| Property | `string Detail { get; }` | — |
-| Property | `string DisplayPath { get; }` | — |
-| Property | `string RawValue { get; }` | — |
-| Property | `string ReferencedTableName { get; }` | — |
-| Property | `string SchemaPath { get; }` | — |
 | Property | `string TableName { get; }` | — |
-| Property | `string YamlPath { get; }` | — |
+| Property | `string? ConfigDirectoryPath { get; }` | — |
+| Property | `string? Detail { get; }` | — |
+| Property | `string? DisplayPath { get; }` | — |
+| Property | `string? RawValue { get; }` | — |
+| Property | `string? ReferencedTableName { get; }` | — |
+| Property | `string? SchemaPath { get; }` | — |
+| Property | `string? YamlPath { get; }` | — |
 
 ### `ConfigLoadException` {#type-gframework-game-abstractions-config-configloadexception}
 
@@ -105,7 +105,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ConfigLoadException(ConfigLoadDiagnostic diagnostic, string message, Exception innerException)` | — |
+| Constructor | `ConfigLoadException(ConfigLoadDiagnostic diagnostic, string message, Exception? innerException)` | — |
 | Property | `ConfigLoadDiagnostic Diagnostic { get; }` | — |
 
 ### `ConfigLoadFailureKind` {#type-gframework-game-abstractions-config-configloadfailurekind}
@@ -153,8 +153,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int Count { get; }` | — |
 | Method | `bool HasTable(string name)` | — |
 | Method | `bool RemoveTable(string name)` | — |
-| Method | `bool TryGetTable(string name, out IConfigTable table)` | — |
-| Method | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue> table)` | — |
+| Method | `bool TryGetTable(string name, out IConfigTable? table)` | — |
+| Method | `bool TryGetTable<TKey, TValue>(string name, out IConfigTable<TKey, TValue>? table)` | — |
 | Method | `IConfigTable<TKey, TValue> GetTable<TKey, TValue>(string name)` | — |
 | Method | `IReadOnlyCollection<string> GetTableNames()` | — |
 | Method | `void Clear()` | — |
@@ -169,7 +169,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Property | `int Count { get; }` | — |
 | Property | `Type KeyType { get; }` | — |
 | Property | `Type ValueType { get; }` | — |
-| Method | `bool ContainsKey(object key)` | Checks a heterogeneous key without reflection or numeric/string coercion. Returns: False for null, incompatible types or missing keys; otherwise uses the table's comparer. |
+| Method | `bool ContainsKey(object? key)` | Checks a heterogeneous key without reflection or numeric/string coercion. Returns: False for null, incompatible types or missing keys; otherwise uses the table's comparer. |
 
 ### `IConfigTable<TKey, TValue>` {#type-gframework-game-abstractions-config-iconfigtable-2}
 
@@ -178,7 +178,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `bool ContainsKey(TKey key)` | — |
-| Method | `bool TryGet(TKey key, out TValue value)` | — |
+| Method | `bool TryGet(TKey key, out TValue? value)` | — |
 | Method | `IReadOnlyCollection<TValue> All()` | — |
 | Method | `TValue Get(TKey key)` | — |
 
@@ -208,10 +208,10 @@ Host-owned compatibility identity; package authors cannot redefine these require
 | --- | --- | --- |
 | Constructor | `ContentHostCompatibility()` | — |
 | Property | `string BasePackId { get; init; }` | Gets the package that is mandatory and always loads first. |
-| Property | `string CodeApiVersion { get; init; }` | Gets the game-owned code API version, or null when this host does not support code mods. |
 | Property | `string ContentApiVersion { get; init; }` | Gets the game-owned data interpretation API version. |
 | Property | `string GameId { get; init; }` | Gets the target game's stable identity. |
 | Property | `string GameVersion { get; init; }` | Gets the running game's numeric content compatibility version. |
+| Property | `string? CodeApiVersion { get; init; }` | Gets the game-owned code API version, or null when this host does not support code mods. |
 
 ### `ContentId` {#type-gframework-game-abstractions-content-contentid}
 
@@ -224,7 +224,7 @@ A persistent, case-sensitive identity independent of paths, display names and lo
 | Constructor | `ContentId(string value)` | Creates an identity using canonical lowercase `pack:local` syntax. |
 | Property | `string LocalId { get; }` | Gets the stable identifier inside the owning package. |
 | Property | `string PackId { get; }` | Gets the package that originally owns this identifier. |
-| Method | `bool IsCanonicalSegment(string value)` | Checks package and local names without treating them as filesystem paths. Returns: Whether all characters satisfy the canonical identifier contract. |
+| Method | `bool IsCanonicalSegment(string? value)` | Checks package and local names without treating them as filesystem paths. Returns: Whether all characters satisfy the canonical identifier contract. |
 | Method | `string ToString()` | Inherited documentation. |
 
 ### `ContentLoadDiagnostic` {#type-gframework-game-abstractions-content-contentloaddiagnostic}
@@ -237,14 +237,14 @@ Stable, package-local error data for logs and mod-management interfaces.
 | --- | --- | --- |
 | Constructor | `ContentLoadDiagnostic()` | — |
 | Property | `string Code { get; init; }` | Gets a stable error category. |
-| Property | `string ContentId { get; init; }` | Gets the stable record identity, if applicable. |
 | Property | `string Detail { get; init; }` | Gets details suitable for presenting alongside the structured fields. |
-| Property | `string FieldPath { get; init; }` | Gets the field path, if applicable. |
-| Property | `string FilePath { get; init; }` | Gets the source file, if applicable. |
-| Property | `string PackId { get; init; }` | Gets the package responsible for the failure, if known. |
-| Property | `string PackVersion { get; init; }` | Gets its declared version, if available. |
-| Property | `string RelatedPackId { get; init; }` | Gets another package participating in a dependency or conflict. |
-| Property | `string TableName { get; init; }` | Gets the extensible table name, if applicable. |
+| Property | `string? ContentId { get; init; }` | Gets the stable record identity, if applicable. |
+| Property | `string? FieldPath { get; init; }` | Gets the field path, if applicable. |
+| Property | `string? FilePath { get; init; }` | Gets the source file, if applicable. |
+| Property | `string? PackId { get; init; }` | Gets the package responsible for the failure, if known. |
+| Property | `string? PackVersion { get; init; }` | Gets its declared version, if available. |
+| Property | `string? RelatedPackId { get; init; }` | Gets another package participating in a dependency or conflict. |
+| Property | `string? TableName { get; init; }` | Gets the extensible table name, if applicable. |
 
 ### `ContentLoadException` {#type-gframework-game-abstractions-content-contentloadexception}
 
@@ -254,7 +254,7 @@ Rejects a content session without silently skipping the failing package.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ContentLoadException(ContentLoadDiagnostic diagnostic, Exception innerException)` | Creates a structured content failure. |
+| Constructor | `ContentLoadException(ContentLoadDiagnostic diagnostic, Exception? innerException)` | Creates a structured content failure. |
 | Property | `ContentLoadDiagnostic Diagnostic { get; }` | Gets the structured failure details. |
 
 ### `ContentPackDependency` {#type-gframework-game-abstractions-content-contentpackdependency}
@@ -279,10 +279,10 @@ Declares data, resource and optional code entrypoints; declarations never establ
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ContentPackManifest()` | — |
-| Property | `ContentCodeEntrypoint Code { get; init; }` | Gets an optional trusted-code entrypoint, approved separately by the host. |
+| Property | `ContentCodeEntrypoint? Code { get; init; }` | Gets an optional trusted-code entrypoint, approved separately by the host. |
 | Property | `ContentVersionRange ContentApiVersions { get; init; }` | Gets the accepted game-owned content API version range. |
 | Property | `ContentVersionRange GameVersions { get; init; }` | Gets the accepted game version range. |
-| Property | `ContentVersionRange SaveCompatibleVersions { get; init; }` | Gets old package versions explicitly accepted for saves; absent means exact version and fingerprint. |
+| Property | `ContentVersionRange? SaveCompatibleVersions { get; init; }` | Gets old package versions explicitly accepted for saves; absent means exact version and fingerprint. |
 | Property | `int FormatVersion { get; init; }` | Gets the manifest format understood by this framework. |
 | Property | `IReadOnlyList<ContentPackDependency> Dependencies { get; init; }` | Gets explicitly declared dependencies. |
 | Property | `IReadOnlyList<string> ContentFiles { get; init; }` | Gets package-relative YAML operation files, applied in declared order. |
@@ -364,8 +364,8 @@ A declared content compatibility range; omitted endpoints are unbounded.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ContentVersionRange()` | — |
-| Property | `string MaximumExclusive { get; init; }` | Gets the exclusive upper bound in three-component numeric version syntax. |
-| Property | `string MinimumInclusive { get; init; }` | Gets the inclusive lower bound in three-component numeric version syntax. |
+| Property | `string? MaximumExclusive { get; init; }` | Gets the exclusive upper bound in three-component numeric version syntax. |
+| Property | `string? MinimumInclusive { get; init; }` | Gets the inclusive lower bound in three-component numeric version syntax. |
 
 ## `GFramework.Game.Abstractions.Data` {#ns-gframework-game-abstractions-data}
 
@@ -387,10 +387,10 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DocumentDeleteResult(bool Succeeded, Exception Error)` | — |
+| Constructor | `DocumentDeleteResult(bool Succeeded, Exception? Error)` | — |
 | Property | `bool Conflict { get; init; }` | — |
 | Property | `bool Succeeded { get; init; }` | — |
-| Property | `Exception Error { get; init; }` | — |
+| Property | `Exception? Error { get; init; }` | — |
 
 ### `DocumentLoadResult<T>` {#type-gframework-game-abstractions-data-documentloadresult-1}
 
@@ -398,15 +398,15 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DocumentLoadResult(DocumentLoadStatus Status, T Value, string Fingerprint, string Message, Exception Error)` | — |
+| Constructor | `DocumentLoadResult(DocumentLoadStatus Status, T? Value, string? Fingerprint, string? Message, Exception? Error)` | — |
 | Property | `bool CanWriteWithoutConfirmation { get; }` | — |
 | Property | `bool IsValid { get; }` | — |
 | Property | `bool RequiresRecoveryConfirmation { get; }` | — |
 | Property | `DocumentLoadStatus Status { get; init; }` | — |
-| Property | `Exception Error { get; init; }` | — |
-| Property | `string Fingerprint { get; init; }` | — |
-| Property | `string Message { get; init; }` | — |
-| Property | `T Value { get; init; }` | — |
+| Property | `Exception? Error { get; init; }` | — |
+| Property | `string? Fingerprint { get; init; }` | — |
+| Property | `string? Message { get; init; }` | — |
+| Property | `T? Value { get; init; }` | — |
 
 ### `DocumentLoadStatus` {#type-gframework-game-abstractions-data-documentloadstatus}
 
@@ -426,8 +426,8 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `DocumentParseResult<T> Corrupt<T>(string message, Exception error)` | — |
-| Method | `DocumentParseResult<T> IncompatibleVersion<T>(string message, Exception error)` | — |
+| Method | `DocumentParseResult<T> Corrupt<T>(string? message, Exception? error)` | — |
+| Method | `DocumentParseResult<T> IncompatibleVersion<T>(string? message, Exception? error)` | — |
 | Method | `DocumentParseResult<T> Valid<T>(T value)` | — |
 
 ### `DocumentParseResult<T>` {#type-gframework-game-abstractions-data-documentparseresult-1}
@@ -436,11 +436,11 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DocumentParseResult(DocumentLoadStatus Status, T Value, string Message, Exception Error)` | — |
+| Constructor | `DocumentParseResult(DocumentLoadStatus Status, T? Value, string? Message, Exception? Error)` | — |
 | Property | `DocumentLoadStatus Status { get; init; }` | — |
-| Property | `Exception Error { get; init; }` | — |
-| Property | `string Message { get; init; }` | — |
-| Property | `T Value { get; init; }` | — |
+| Property | `Exception? Error { get; init; }` | — |
+| Property | `string? Message { get; init; }` | — |
+| Property | `T? Value { get; init; }` | — |
 
 ### `DocumentSaveResult` {#type-gframework-game-abstractions-data-documentsaveresult}
 
@@ -448,11 +448,11 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DocumentSaveResult(DocumentSaveStatus Status, string Fingerprint, Exception Error)` | — |
+| Constructor | `DocumentSaveResult(DocumentSaveStatus Status, string? Fingerprint, Exception? Error)` | — |
 | Property | `bool Succeeded { get; }` | — |
 | Property | `DocumentSaveStatus Status { get; init; }` | — |
-| Property | `Exception Error { get; init; }` | — |
-| Property | `string Fingerprint { get; init; }` | — |
+| Property | `Exception? Error { get; init; }` | — |
+| Property | `string? Fingerprint { get; init; }` | — |
 
 ### `DocumentSaveStatus` {#type-gframework-game-abstractions-data-documentsavestatus}
 
@@ -474,10 +474,10 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Property | `IReadOnlyDictionary<string, string> Metadata { get; }` | — |
+| Property | `IReadOnlyDictionary<string, string>? Metadata { get; }` | — |
 | Property | `StorageKinds Kinds { get; }` | — |
 | Property | `string Key { get; }` | — |
-| Property | `string Namespace { get; }` | — |
+| Property | `string? Namespace { get; }` | — |
 
 ### `IDataLocationProvider` {#type-gframework-game-abstractions-data-idatalocationprovider}
 
@@ -635,7 +635,7 @@ A declared content compatibility range; omitted endpoints are unbounded.
 | Method | `void ResetAction(string actionName)` | — |
 | Method | `void ResetAll()` | — |
 | Method | `void SetPrimaryBinding(string actionName, InputBindingDescriptor binding, bool swapIfTaken)` | — |
-| Event | `event EventHandler BindingsChanged` | — |
+| Event | `event EventHandler? BindingsChanged` | — |
 
 ### `IInputDeviceTracker` {#type-gframework-game-abstractions-input-iinputdevicetracker}
 
@@ -696,7 +696,7 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InputDeviceContext(InputDeviceKind deviceKind, int? deviceIndex, string deviceName)` | — |
+| Constructor | `InputDeviceContext(InputDeviceKind deviceKind, int? deviceIndex, string? deviceName)` | — |
 | Property | `InputDeviceKind DeviceKind { get; }` | — |
 | Property | `int? DeviceIndex { get; }` | — |
 | Property | `string DeviceName { get; }` | — |
@@ -720,10 +720,10 @@ A declared content compatibility range; omitted endpoints are unbounded.
 | --- | --- | --- |
 | Constructor | `InputRebindOptions()` | — |
 | Property | `bool SingleBindingPerAction { get; init; }` | — |
-| Property | `Func<InputBindingDescriptor, bool> IsReserved { get; init; }` | — |
-| Property | `IReadOnlyCollection<InputBindingDescriptor> ReservedBindings { get; init; }` | — |
-| Property | `IReadOnlyCollection<InputDeviceKind> AllowedDeviceKinds { get; init; }` | — |
-| Property | `IReadOnlyCollection<string> AllowedActions { get; init; }` | — |
+| Property | `Func<InputBindingDescriptor, bool>? IsReserved { get; init; }` | — |
+| Property | `IReadOnlyCollection<InputBindingDescriptor>? ReservedBindings { get; init; }` | — |
+| Property | `IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds { get; init; }` | — |
+| Property | `IReadOnlyCollection<string>? AllowedActions { get; init; }` | — |
 
 ### `InputRebindResult` {#type-gframework-game-abstractions-input-inputrebindresult}
 
@@ -731,12 +731,12 @@ A declared content compatibility range; omitted endpoints are unbounded.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InputRebindResult(bool Changed, string ActionName, string SwappedActionName, InputBindingDescriptor PreviousBinding, InputBindingDescriptor NewBinding)` | — |
+| Constructor | `InputRebindResult(bool Changed, string ActionName, string? SwappedActionName, InputBindingDescriptor? PreviousBinding, InputBindingDescriptor NewBinding)` | — |
 | Property | `bool Changed { get; init; }` | — |
 | Property | `InputBindingDescriptor NewBinding { get; init; }` | — |
-| Property | `InputBindingDescriptor PreviousBinding { get; init; }` | — |
+| Property | `InputBindingDescriptor? PreviousBinding { get; init; }` | — |
 | Property | `string ActionName { get; init; }` | — |
-| Property | `string SwappedActionName { get; init; }` | — |
+| Property | `string? SwappedActionName { get; init; }` | — |
 
 ### `IUiInputActionMap` {#type-gframework-game-abstractions-input-iuiinputactionmap}
 
@@ -831,7 +831,7 @@ One optional extension's mod-local services, disposed after the mod stops.
 | --- | --- | --- |
 | Property | `bool CanInterrupt { get; }` | — |
 | Property | `int Priority { get; }` | — |
-| Method | `ValueTask<bool> CanEnterAsync(string routeKey, IRouteContext context, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask<bool> CanEnterAsync(string routeKey, IRouteContext? context, CancellationToken cancellationToken)` | — |
 | Method | `ValueTask<bool> CanLeaveAsync(string routeKey, CancellationToken cancellationToken)` | — |
 
 ## `GFramework.Game.Abstractions.Runtime` {#ns-gframework-game-abstractions-runtime}
@@ -862,7 +862,7 @@ Runs a complete asynchronous game operation on its owning host context.
 | --- | --- | --- |
 | Method | `ValueTask OnEnterAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnExitAsync(CancellationToken cancellationToken)` | — |
-| Method | `ValueTask OnLoadAsync(ISceneEnterParam param, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask OnLoadAsync(ISceneEnterParam? param, CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnPauseAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnResumeAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnUnloadAsync(CancellationToken cancellationToken)` | — |
@@ -889,7 +889,7 @@ Runs a complete asynchronous game operation on its owning host context.
 | Property | `object Original { get; }` | — |
 | Method | `ValueTask OnEnterAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnExitAsync(CancellationToken cancellationToken)` | — |
-| Method | `ValueTask OnLoadAsync(ISceneEnterParam param, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask OnLoadAsync(ISceneEnterParam? param, CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnPauseAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnResumeAsync(CancellationToken cancellationToken)` | — |
 | Method | `ValueTask OnUnloadAsync(CancellationToken cancellationToken)` | — |
@@ -922,8 +922,8 @@ Runs a complete asynchronous game operation on its owning host context.
 | --- | --- | --- |
 | Property | `bool IsCompleted { get; }` | — |
 | Property | `float Progress { get; }` | — |
-| Property | `string Message { get; }` | — |
 | Property | `string SceneKey { get; }` | — |
+| Property | `string? Message { get; }` | — |
 
 ### `ISceneRoot` {#type-gframework-game-abstractions-scene-isceneroot}
 
@@ -940,7 +940,7 @@ Runs a complete asynchronous game operation on its owning host context.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `ValueTask<bool> CanEnterAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | — |
+| Method | `ValueTask<bool> CanEnterAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | — |
 | Method | `ValueTask<bool> CanLeaveAsync(string sceneKey, CancellationToken cancellationToken)` | — |
 
 ### `ISceneRouter` {#type-gframework-game-abstractions-scene-iscenerouter}
@@ -953,14 +953,14 @@ Owns guarded scene navigation independently of an architecture or engine. The ho
 | --- | --- | --- |
 | Property | `bool IsTransitioning { get; }` | Gets whether a transition is currently executing. |
 | Property | `IEnumerable<ISceneBehavior> Stack { get; }` | Gets a bottom-to-top snapshot of the scene stack. |
-| Property | `ISceneBehavior Current { get; }` | Gets the current scene, or null for an empty stack. |
-| Property | `string CurrentKey { get; }` | Gets the current scene identifier. |
+| Property | `ISceneBehavior? Current { get; }` | Gets the current scene, or null for an empty stack. |
+| Property | `string? CurrentKey { get; }` | Gets the current scene identifier. |
 | Method | `bool Contains(string sceneKey)` | Checks whether an identifier exists in the current stack. Returns: Whether the scene is present. |
 | Method | `Task StopAsync()` | Closes admission, joins navigation and cleans every scene without user guards. Returns: The shared stop task, including any cleanup errors. |
 | Method | `Task<SceneOperationResult> ClearAsync(CancellationToken cancellationToken)` | Clears the stack after all leave guards accept. Returns: The completed transition outcome. |
 | Method | `Task<SceneOperationResult> PopAsync(CancellationToken cancellationToken)` | Closes the top scene and resumes the previous one. Returns: The completed transition outcome. |
-| Method | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | Pushes a scene while retaining the previous stack. Returns: The completed transition outcome. |
-| Method | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam param, CancellationToken cancellationToken)` | Prepares a scene before clearing the previous stack. Returns: The completed transition outcome. |
+| Method | `Task<SceneOperationResult> PushAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | Pushes a scene while retaining the previous stack. Returns: The completed transition outcome. |
+| Method | `Task<SceneOperationResult> ReplaceAsync(string sceneKey, ISceneEnterParam? param, CancellationToken cancellationToken)` | Prepares a scene before clearing the previous stack. Returns: The completed transition outcome. |
 
 ### `ISceneTransitionCoordinator` {#type-gframework-game-abstractions-scene-iscenetransitioncoordinator}
 
@@ -1012,10 +1012,10 @@ Describes the observable outcome of a completed scene operation.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SceneTransitionEvent()` | — |
-| Property | `ISceneEnterParam EnterParam { get; init; }` | — |
+| Property | `ISceneEnterParam? EnterParam { get; init; }` | — |
 | Property | `SceneTransitionType TransitionType { get; init; }` | — |
-| Property | `string FromSceneKey { get; init; }` | — |
-| Property | `string ToSceneKey { get; init; }` | — |
+| Property | `string? FromSceneKey { get; init; }` | — |
+| Property | `string? ToSceneKey { get; init; }` | — |
 | Method | `bool Has(string key)` | — |
 | Method | `bool Remove(string key)` | — |
 | Method | `bool TryGet<T>(string key, out T value)` | — |
@@ -1095,8 +1095,8 @@ Describes the observable outcome of a completed scene operation.
 | Method | `IEnumerable<ISettingsData> AllData()` | — |
 | Method | `ISettingsModel RegisterApplicator<T>(T applicator)` | — |
 | Method | `ISettingsModel RegisterMigration(ISettingsMigration migration)` | — |
-| Method | `T GetApplicator<T>()` | — |
 | Method | `T GetData<T>()` | — |
+| Method | `T? GetApplicator<T>()` | — |
 | Method | `Task ApplyAllAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task FlushAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
@@ -1272,9 +1272,9 @@ Describes the business outcome of a closed dialog.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `DialogResult(bool Accepted, TResult Value)` | Describes the business outcome of a closed dialog. |
+| Constructor | `DialogResult(bool Accepted, TResult? Value)` | Describes the business outcome of a closed dialog. |
 | Property | `bool Accepted { get; init; }` | Whether the view submitted a business result. |
-| Property | `TResult Value { get; init; }` | Submitted value; inspect Accepted before using it. |
+| Property | `TResult? Value { get; init; }` | Submitted value; inspect Accepted before using it. |
 
 ### `IUiActionTarget` {#type-gframework-game-abstractions-ui-iuiactiontarget}
 
@@ -1305,11 +1305,11 @@ Owns native mounting, ordering, and focus while the service owns view lifetimes.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `object CaptureFocus()` | Captures an opaque focus bookmark for restoration after a modal closes. Returns: Bookmark owned by the host, or null if no focus exists. |
+| Method | `object? CaptureFocus()` | Captures an opaque focus bookmark for restoration after a modal closes. Returns: Bookmark owned by the host, or null if no focus exists. |
 | Method | `void Attach(IUiView view, int layer, long order)` | Mounts a hidden view, or reorders a view already attached to this host without remounting its lifecycle. Higher layers and then higher order values are in front. Singleton-window reuse calls this method again. |
 | Method | `void Detach(IUiView view)` | Detaches a view without disposing its lease. |
 | Method | `void Focus(IUiView view)` | Moves focus to a newly active view using the host's native navigation rules. |
-| Method | `void RestoreFocus(object bookmark)` | Restores a previously captured bookmark if its native target remains valid. |
+| Method | `void RestoreFocus(object? bookmark)` | Restores a previously captured bookmark if its native target remains valid. |
 
 ### `IUiOptionsAwareView` {#type-gframework-game-abstractions-ui-iuioptionsawareview}
 
@@ -1337,7 +1337,7 @@ Owns UI state, guarded navigation, window order and cleanup independently of an 
 | Method | `Task<UiOperationResult> PushAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Pushes a page, hiding the previous page while retaining its navigation history. Returns: Operation outcome and page identity. |
 | Method | `Task<UiOperationResult> ReplaceAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Prepares a page, then replaces page history; independent windows remain open. Returns: Operation outcome and page identity. |
 | Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, CancellationToken cancellationToken)` | Shows an independent window, reusing the current instance unless multiple instances are enabled. Returns: Operation outcome and window identity. |
-| Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions openOptions, CancellationToken cancellationToken)` | Shows an independent window with optional per-open presentation overrides (layer, modality, pause, back behavior). Returns: Operation outcome and window identity. |
+| Method | `Task<UiOperationResult> ShowAsync<TArgs>(UiRoute<TArgs> route, TArgs args, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | Shows an independent window with optional per-open presentation overrides (layer, modality, pause, back behavior). Returns: Operation outcome and window identity. |
 
 ### `IUiView` {#type-gframework-game-abstractions-ui-iuiview}
 
@@ -1374,7 +1374,7 @@ A window route whose accepted result is delivered after its view has been cleane
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UiDialogRoute(string key, UiRouteOptions options)` | Creates a dialog definition. Dialogs must use window presentation. |
+| Constructor | `UiDialogRoute(string key, UiRouteOptions? options)` | Creates a dialog definition. Dialogs must use window presentation. |
 
 ### `UiDialogRoute<TResult>` {#type-gframework-game-abstractions-ui-uidialogroute-1}
 
@@ -1384,7 +1384,7 @@ A dialog route that opens without caller arguments and yields a typed business r
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UiDialogRoute(string key, UiRouteOptions options)` | A dialog route that opens without caller arguments and yields a typed business result. |
+| Constructor | `UiDialogRoute(string key, UiRouteOptions? options)` | A dialog route that opens without caller arguments and yields a typed business result. |
 
 ### `UiInputAction` {#type-gframework-game-abstractions-ui-uiinputaction}
 
@@ -1470,7 +1470,7 @@ Identifies a registered page or window that opens without caller arguments.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UiRoute(string key, UiRouteOptions options)` | Identifies a registered page or window that opens without caller arguments. |
+| Constructor | `UiRoute(string key, UiRouteOptions? options)` | Identifies a registered page or window that opens without caller arguments. |
 
 ### `UiRoute<TArgs>` {#type-gframework-game-abstractions-ui-uiroute-1}
 
@@ -1480,7 +1480,7 @@ Identifies a registered view and its strongly typed opening arguments.
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `UiRoute(string key, UiRouteOptions options)` | Creates a stable route definition to register and reuse at call sites. |
+| Constructor | `UiRoute(string key, UiRouteOptions? options)` | Creates a stable route definition to register and reuse at call sites. |
 | Property | `string Key { get; }` | Gets the stable registration identifier. |
 | Property | `UiRouteOptions Options { get; }` | Gets immutable presentation and interaction policy. |
 
@@ -1527,7 +1527,7 @@ Declares a route's presentation and interaction policy once, independently of it
 | Method | `Task<UiOperationResult> PushAsync(IUiService service, UiRoute route, CancellationToken cancellationToken)` | — |
 | Method | `Task<UiOperationResult> ReplaceAsync(IUiService service, UiRoute route, CancellationToken cancellationToken)` | — |
 | Method | `Task<UiOperationResult> ShowAsync(IUiService service, UiRoute route, CancellationToken cancellationToken)` | — |
-| Method | `Task<UiOperationResult> ShowAsync(IUiService service, UiRoute route, UiOpenOptions openOptions, CancellationToken cancellationToken)` | — |
+| Method | `Task<UiOperationResult> ShowAsync(IUiService service, UiRoute route, UiOpenOptions? openOptions, CancellationToken cancellationToken)` | — |
 
 ### `UiSnapshot` {#type-gframework-game-abstractions-ui-uisnapshot}
 

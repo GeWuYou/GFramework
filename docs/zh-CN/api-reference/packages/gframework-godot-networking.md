@@ -49,8 +49,8 @@ generated: true
 | 方法 | `void DisconnectPeerLater(int peerId)` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void Poll()` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<GodotEnetPeerEventArgs> PeerConnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<GodotEnetPeerEventArgs> PeerDisconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<GodotEnetPeerEventArgs>? PeerConnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<GodotEnetPeerEventArgs>? PeerDisconnected` | 继承自基类或接口文档。 |
 
 ### `GodotEnetPeerEventArgs` {#type-gframework-godot-networking-enet-godotenetpeereventargs}
 
@@ -74,8 +74,8 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, Func<IGodotEnetPeerBackend> backendFactory, GodotEnetTransportOptions options)` | 使用自定义后端工厂初始化 Godot ENet 传输实例，便于在无原生 Godot 环境下进行单元测试。 |
-| 构造函数 | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, GodotEnetTransportOptions options)` | 使用默认原生 `GodotEnetPeerBackend` 初始化 Godot ENet 传输实例。 |
+| 构造函数 | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, Func<IGodotEnetPeerBackend> backendFactory, GodotEnetTransportOptions? options)` | 使用自定义后端工厂初始化 Godot ENet 传输实例，便于在无原生 Godot 环境下进行单元测试。 |
+| 构造函数 | `GodotEnetPeerTransport(IPacketCodec<TEnvelope> codec, GodotEnetTransportOptions? options)` | 使用默认原生 `GodotEnetPeerBackend` 初始化 Godot ENet 传输实例。 |
 | 属性 | `bool CanReconnect { get; }` | 当前无活动连接且上次成功建立过客户端后端时，允许手动重连。 |
 | 属性 | `bool IsActive { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsConnected { get; }` | 继承自基类或接口文档。 |
@@ -99,12 +99,12 @@ generated: true
 | 方法 | `void Poll(double deltaSeconds)` | 继承自基类或接口文档。 |
 | 方法 | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `void SetMaxClients(int maxClients)` | 在主机运行期间动态调整后续接纳新客户端的数量上限（不会主动踢出已连入对等体）。 |
-| 事件 | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | 继承自基类或接口文档。 |
 
 ### `GodotEnetTransportOptions` {#type-gframework-godot-networking-enet-godotenettransportoptions}
 
@@ -146,8 +146,8 @@ generated: true
 | 方法 | `void DisconnectPeer(int peerId, bool force)` | 主动断开指定远程对等体。 |
 | 方法 | `void DisconnectPeerLater(int peerId)` | 在已排队可靠报文冲刷完成后优雅断开指定远程对等体。 |
 | 方法 | `void Poll()` | 驱动底层 ENet 事件轮询。 |
-| 事件 | `event EventHandler<GodotEnetPeerEventArgs> PeerConnected` | 当底层服务器接纳新对等体连接时触发。 |
-| 事件 | `event EventHandler<GodotEnetPeerEventArgs> PeerDisconnected` | 当底层服务器检测到对等体断开时触发。 |
+| 事件 | `event EventHandler<GodotEnetPeerEventArgs>? PeerConnected` | 当底层服务器接纳新对等体连接时触发。 |
+| 事件 | `event EventHandler<GodotEnetPeerEventArgs>? PeerDisconnected` | 当底层服务器检测到对等体断开时触发。 |
 
 ## `GFramework.Godot.Networking.Lan` {#ns-gframework-godot-networking-lan}
 
@@ -159,19 +159,19 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions options, IEqualityComparer<TBeacon> beaconComparer)` | 使用默认 Godot UDP 后端初始化局域网房间发现服务。 |
-| 构造函数 | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions options, IGodotUdpDiscoveryBackend backend, bool ownsBackend, IEqualityComparer<TBeacon> beaconComparer)` | 使用可替换 UDP 后端初始化局域网房间发现服务（供单元测试或自定义传输注入）。 |
+| 构造函数 | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions? options, IEqualityComparer<TBeacon>? beaconComparer)` | 使用默认 Godot UDP 后端初始化局域网房间发现服务。 |
+| 构造函数 | `GodotLanDiscovery(IPacketCodec<TBeacon> codec, LanDiscoveryOptions? options, IGodotUdpDiscoveryBackend backend, bool ownsBackend, IEqualityComparer<TBeacon>? beaconComparer)` | 使用可替换 UDP 后端初始化局域网房间发现服务（供单元测试或自定义传输注入）。 |
 | 属性 | `bool IsBroadcasting { get; }` | 获取当前是否处于主机广播状态。 |
 | 属性 | `bool IsListening { get; }` | 获取当前是否处于客机监听状态。 |
 | 属性 | `IReadOnlyList<LanDiscoveredRoom<TBeacon>> ActiveRooms { get; }` | 获取按房间键排序的活跃局域网房间只读快照。 |
-| 方法 | `bool StartClientListen(Func<string, TBeacon, string> roomKeySelector)` | 启动客机局域网广播监听；若配置为禁用或端口绑定失败则静默降级返回 `false`。 返回：成功开启监听返回 `true`；被禁用或绑定失败时返回 `false`。 |
+| 方法 | `bool StartClientListen(Func<string, TBeacon, string>? roomKeySelector)` | 启动客机局域网广播监听；若配置为禁用或端口绑定失败则静默降级返回 `false`。 返回：成功开启监听返回 `true`；被禁用或绑定失败时返回 `false`。 |
 | 方法 | `bool StartHostBroadcast(Func<TBeacon> beaconProvider)` | 启动主机局域网广播；若配置为禁用或端口绑定失败则静默降级返回 `false`。 返回：成功开启广播返回 `true`；被禁用或绑定失败时返回 `false`。 |
-| 方法 | `bool TryEncode(TBeacon beacon, out byte[] frame, out string error)` | 尝试将房间信标编码并封装为带魔数前缀的 UDP 发现帧； 当信标为空、编解码失败、产生空载荷或总字节数超过 `LanDiscoveryOptions.MaxPacketBytes` 时返回 `false` 而非抛出异常。 返回：编码与封装成功返回 `true`；否则返回 `false`。 |
+| 方法 | `bool TryEncode(TBeacon? beacon, out byte[]? frame, out string? error)` | 尝试将房间信标编码并封装为带魔数前缀的 UDP 发现帧； 当信标为空、编解码失败、产生空载荷或总字节数超过 `LanDiscoveryOptions.MaxPacketBytes` 时返回 `false` 而非抛出异常。 返回：编码与封装成功返回 `true`；否则返回 `false`。 |
 | 方法 | `IReadOnlyList<string> GetPreferredLanIpv4Addresses()` | 获取按局域网私网优先级排序的本机 IPv4 地址列表。 返回：优先本机私网 IPv4 地址列表（无私网时回退 `127.0.0.1`）。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 | 方法 | `void Poll(double deltaSeconds)` | 推进一次轮询（应在宿主主循环中定期调用）：主机按间隔发送信标，客机接收新包并清理超时房间。 |
 | 方法 | `void Stop()` | 停止广播或监听并清空已缓存的局域网房间列表。 |
-| 事件 | `event EventHandler RoomsChanged` | 当活跃局域网房间集合发生变化（新增、载荷更新或超时移除）时触发。 |
+| 事件 | `event EventHandler? RoomsChanged` | 当活跃局域网房间集合发生变化（新增、载荷更新或超时移除）时触发。 |
 
 ### `GodotUdpDiscoveryBackend` {#type-gframework-godot-networking-lan-godotudpdiscoverybackend}
 

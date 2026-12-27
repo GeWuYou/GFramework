@@ -58,17 +58,17 @@ generated: true
 | 方法 | `bool TryGetPeerForSeat(int seat, out int peerId)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetSeatForPeer(int peerId, out int seat)` | 继承自基类或接口文档。 |
 | 方法 | `bool TryGetSeatMetadata(int seat, string key, out string value)` | 继承自基类或接口文档。 |
-| 方法 | `bool TryReconnectRemotePeer(int newPeerId, string reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryReconnectRemotePeer(int newPeerId, string? reconnectToken, bool matchEnded, out int reclaimedSeat, out SeatReconnectRejectReason rejectReason)` | 继承自基类或接口文档。 |
 | 方法 | `bool TrySetMaxSeats(int maxSeats)` | 继承自基类或接口文档。 |
 | 方法 | `bool TrySetReconnectToken(int seat, string token)` | 继承自基类或接口文档。 |
 | 方法 | `HostPostMatchBarrierState GetPostMatchBarrierState()` | 继承自基类或接口文档。 |
 | 方法 | `HostPostMatchDecision SetPostMatchConfirmation(int senderPeerId, int generation, bool confirmed, bool matchEnded, bool rejectWhenAlreadyCompleted)` | 继承自基类或接口文档。 |
 | 方法 | `int AdvanceGeneration(bool resetPostMatchConfirmations, bool reissueReconnectTokens)` | 继承自基类或接口文档。 |
-| 方法 | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string> presetReconnectTokens)` | 继承自基类或接口文档。 |
+| 方法 | `int BeginMatch(int? activeSeatCount, bool issueReconnectTokens, IReadOnlyDictionary<int, string>? presetReconnectTokens)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyDictionary<int, int> CompactLobbySeats()` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyDictionary<string, string> GetSeatMetadataSnapshot(int seat)` | 继承自基类或接口文档。 |
 | 方法 | `IReadOnlyList<HostSeatRosterEntry> BuildRoster(bool activeSeatsOnly)` | 继承自基类或接口文档。 |
-| 方法 | `string GetReconnectToken(int seat)` | 继承自基类或接口文档。 |
+| 方法 | `string? GetReconnectToken(int seat)` | 继承自基类或接口文档。 |
 | 方法 | `void ClearSeatMetadata(int seat)` | 继承自基类或接口文档。 |
 | 方法 | `void EndMatch(bool clearReconnectTokens)` | 继承自基类或接口文档。 |
 | 方法 | `void ResetPostMatchConfirmations()` | 继承自基类或接口文档。 |
@@ -83,7 +83,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `HostSeatAuthorityOptions()` | — |
-| 属性 | `Func<int, string> ReconnectTokenFactory { get; init; }` | 获取或初始化可选的自定义重连令牌工厂，入参为 1 起始远程席位编号。 |
+| 属性 | `Func<int, string>? ReconnectTokenFactory { get; init; }` | 获取或初始化可选的自定义重连令牌工厂，入参为 1 起始远程席位编号。 |
 | 属性 | `int MaxSeats { get; init; }` | 获取或初始化房间初始最大席位数（含主机，默认 2）。 |
 | 属性 | `int MaxSupportedSeats { get; init; }` | 获取或初始化权威实例支持的最大席位上限（默认 4）。 |
 | 属性 | `int ReconnectTokenByteLength { get; init; }` | 获取或初始化默认密码学随机重连令牌的字节长度（6..64，默认 16）。 |
@@ -151,7 +151,7 @@ generated: true
 | 构造函数 | `SeatCommandSequenceGuard()` | — |
 | 方法 | `bool TryRecordVerdict(SeatCommandAcceptHandle acceptHandle, TVerdict verdict)` | 使用 `SeatCommandSequenceGuard<T>.TryAccept(int, long, ref T, ref SeatCommandAcceptHandle)` 签发的唯一句柄记录权威裁决；若该条目已被后续序号、 `SeatCommandSequenceGuard<T>.Reset()` 或 `SeatCommandSequenceGuard<T>.RestoreSeatState(int, long)` 替换，则安全忽略并返回 `false`。 返回：成功写入当前条目返回 `true`；句柄过期或无效返回 `false`。 |
 | 方法 | `long GetLastSequence(int seat)` | 查询指定席位最近一次被接受的命令序号；尚无记录时返回 0。 返回：最近已接受的序号。 |
-| 方法 | `SequenceCheckOutcome TryAccept(int seat, long sequence, out TVerdict cachedVerdict, out SeatCommandAcceptHandle acceptHandle)` | 检查指定席位提交的命令序号是否有效、可接受或命中幂等重放缓存。 返回：序号检查结果分类。 |
+| 方法 | `SequenceCheckOutcome TryAccept(int seat, long sequence, out TVerdict? cachedVerdict, out SeatCommandAcceptHandle acceptHandle)` | 检查指定席位提交的命令序号是否有效、可接受或命中幂等重放缓存。 返回：序号检查结果分类。 |
 | 方法 | `void Reset()` | 清空全部席位的序号与裁决缓存（并使此前签发的句柄全部失效）。 |
 | 方法 | `void RestoreSeatState(int seat, long lastSequence)` | 从检查点或持久化存档恢复某席位的最近已处理序号（不含旧裁决缓存，并使此前签发的句柄全部失效）。 |
 
@@ -173,8 +173,8 @@ generated: true
 | 属性 | `int CompressionThresholdBytes { get; }` | 获取启用压缩所需的最小原始载荷字节数。 |
 | 属性 | `int MaxUncompressedBytes { get; }` | 获取单条报文允许的最大未压缩字节数。 |
 | 属性 | `int MaxWirePayloadBytes { get; }` | 获取单条线上传输报文允许的最大字节数（含 1 字节帧头）。 |
-| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | 继承自基类或接口文档。 |
-| 方法 | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | 继承自基类或接口文档。 |
 | 方法 | `byte[] Encode(TEnvelope envelope)` | 继承自基类或接口文档。 |
 
 ### `DelegatePacketCodec<TEnvelope>` {#type-gframework-networking-codec-delegatepacketcodec-1}
@@ -187,8 +187,8 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `DelegatePacketCodec(Func<TEnvelope, byte[]> encoder, PacketDecodeDelegate<TEnvelope> decoder, int maxPayloadBytes)` | 使用自定义编码与解码委托初始化编解码器。 |
 | 属性 | `int MaxPayloadBytes { get; }` | 获取单条协议报文允许的最大字节数。 |
-| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | 继承自基类或接口文档。 |
-| 方法 | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | 继承自基类或接口文档。 |
 | 方法 | `byte[] Encode(TEnvelope envelope)` | 继承自基类或接口文档。 |
 
 ### `JsonPacketCodec<TEnvelope>` {#type-gframework-networking-codec-jsonpacketcodec-1}
@@ -201,15 +201,15 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `JsonPacketCodec(JsonTypeInfo<TEnvelope> typeInfo, int maxPayloadBytes, Func<TEnvelope, string> validator)` | 使用源生成的 JSON 类型元数据与可选结构校验器初始化编解码器。 |
+| 构造函数 | `JsonPacketCodec(JsonTypeInfo<TEnvelope> typeInfo, int maxPayloadBytes, Func<TEnvelope, string?>? validator)` | 使用源生成的 JSON 类型元数据与可选结构校验器初始化编解码器。 |
 | 属性 | `int MaxPayloadBytes { get; }` | 获取单条报文允许的最大 UTF-8 字节数。 |
-| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope envelope, out string error)` | 继承自基类或接口文档。 |
-| 方法 | `bool TryEncode(TEnvelope envelope, out byte[] payload, out string error)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryDecode(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)` | 继承自基类或接口文档。 |
+| 方法 | `bool TryEncode(TEnvelope envelope, out byte[]? payload, out string? error)` | 继承自基类或接口文档。 |
 | 方法 | `byte[] Encode(TEnvelope envelope)` | 继承自基类或接口文档。 |
 
 ### `PacketDecodeDelegate<TEnvelope>` {#type-gframework-networking-codec-packetdecodedelegate-1}
 
-`public delegate PacketDecodeDelegate<TEnvelope>`
+`public delegate bool PacketDecodeDelegate<TEnvelope>(ReadOnlySpan<byte> payload, out TEnvelope? envelope, out string? error)`
 
 表示将原始字节载荷安全解码为强类型协议信封的委托签名。
 
@@ -284,12 +284,12 @@ generated: true
 | 方法 | `void Poll(double deltaSeconds)` | 继承自基类或接口文档。 |
 | 方法 | `void Send(TEnvelope envelope, int targetPeerId, bool reliable)` | 继承自基类或接口文档。 |
 | 方法 | `void SetMaxClients(int maxClients)` | 在主机模式下调整可接纳的客户端上限。 |
-| 事件 | `event EventHandler<PeerConnectedEventArgs> PeerConnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerDisconnectedEventArgs> PeerDisconnected` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs> MessageDecodeFailed` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>> MessageReceived` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs> PacketSendFailed` | 继承自基类或接口文档。 |
-| 事件 | `event EventHandler<TransportDisconnectedEventArgs> Disconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerConnectedEventArgs>? PeerConnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerDisconnectedEventArgs>? PeerDisconnected` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerMessageDecodeFailedEventArgs>? MessageDecodeFailed` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerMessageReceivedEventArgs<TEnvelope>>? MessageReceived` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<PeerPacketSendFailedEventArgs>? PacketSendFailed` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<TransportDisconnectedEventArgs>? Disconnected` | 继承自基类或接口文档。 |
 
 ### `InMemoryPeerTransportHub<TEnvelope>` {#type-gframework-networking-transport-inmemorypeertransporthub-1}
 
@@ -302,7 +302,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `InMemoryPeerTransportHub(IPacketCodec<TEnvelope> codec)` | 使用指定协议编解码器初始化内存环回传输枢纽。 |
-| 属性 | `InMemoryPeerTransport<TEnvelope> Host { get; }` | 获取当前已绑定的活动主机传输；无主机时为 `null`。 |
+| 属性 | `InMemoryPeerTransport<TEnvelope>? Host { get; }` | 获取当前已绑定的活动主机传输；无主机时为 `null`。 |
 | 属性 | `IPacketCodec<TEnvelope> Codec { get; }` | 获取枢纽使用的协议报文编解码器。 |
 | 方法 | `InMemoryPeerTransport<TEnvelope> CreateClient(string hostAddress, int port, double connectTimeoutSeconds)` | 创建一个客户端环回传输端，并尝试连接当前活动主机。 返回：新的客户端环回传输实例。 |
 | 方法 | `InMemoryPeerTransport<TEnvelope> CreateHost(int maxClients, int port)` | 创建并激活一个新的主机环回传输端（自动关闭旧主机）。 返回：新的主机环回传输实例。 |
@@ -324,11 +324,11 @@ generated: true
 | 属性 | `PeerReconnectPhase Phase { get; }` | 当前会话的恢复阶段。 |
 | 方法 | `bool Advance(double deltaSeconds)` | 以主机循环的真实时间推进超时。到期后由调用者关闭传输并报告错误。 返回：仅发生超时的那次调用返回真。 |
 | 方法 | `bool BeginRestore(long attempt)` | 握手内容通过应用校验后开始恢复。 返回：是否允许应用此次恢复数据。 |
-| 方法 | `bool CanStart(IPeerConnectionStatus status)` | 查询手动尝试的可用性，调用方另行检查业务资格。 返回：仅掉线或失败且底层允许时为真。 |
+| 方法 | `bool CanStart(IPeerConnectionStatus? status)` | 查询手动尝试的可用性，调用方另行检查业务资格。 返回：仅掉线或失败且底层允许时为真。 |
 | 方法 | `bool Complete(long attempt)` | 应用已恢复所有状态时重新开放会话。 返回：是否完成当前尝试。 |
 | 方法 | `bool Fail(long attempt)` | 拒绝或取消当前尝试，不自动重试。 返回：是否终止了当前尝试。 |
 | 方法 | `bool OnConnected(long attempt)` | 接收底层连通通知，仅首次成功转换时发送握手。 返回：是否进入握手阶段。 |
-| 方法 | `bool TryStart(Func<bool> connect, IPeerConnectionStatus status)` | 尝试连接一次，保留同步回调产生的阶段变化。连接异常在标记失败后向上传播。 返回：本次尝试已启动且未被同步取消或拒绝。 |
+| 方法 | `bool TryStart(Func<bool> connect, IPeerConnectionStatus? status)` | 尝试连接一次，保留同步回调产生的阶段变化。连接异常在标记失败后向上传播。 返回：本次尝试已启动且未被同步取消或拒绝。 |
 | 方法 | `void Disconnect()` | 报告当前会话掉线。仅针对当前传输调用；尝试的异步失败请使用带编号的 Fail。 |
 | 方法 | `void Stop()` | 永久停止此协调器。新会话应使用新实例。 |
 

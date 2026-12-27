@@ -35,7 +35,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StatContainer(IEqualityComparer<string> comparer)` | — |
+| 构造函数 | `StatContainer(IEqualityComparer<string>? comparer)` | — |
 | 属性 | `int ModifierCount { get; }` | — |
 | 属性 | `int StatCount { get; }` | — |
 | 属性 | `IReadOnlyCollection<string> StatKeys { get; }` | — |
@@ -65,7 +65,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StatContainerSnapshot(IReadOnlyDictionary<string, float> values, IReadOnlyDictionary<string, float> baseValues, IEqualityComparer<string> comparer)` | — |
+| 构造函数 | `StatContainerSnapshot(IReadOnlyDictionary<string, float> values, IReadOnlyDictionary<string, float> baseValues, IEqualityComparer<string>? comparer)` | — |
 | 属性 | `int Count { get; }` | — |
 | 属性 | `IReadOnlyDictionary<string, float> BaseValues { get; }` | — |
 | 属性 | `IReadOnlyDictionary<string, float> Values { get; }` | — |
@@ -94,7 +94,7 @@ generated: true
 | --- | --- | --- |
 | 方法 | `float Evaluate(float baseValue, ReadOnlySpan<StatOperation> operations)` | — |
 | 方法 | `StatEvaluationTrace EvaluateWithSourceTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<StatOperationSource> sources)` | — |
-| 方法 | `StatEvaluationTrace EvaluateWithTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<string> labels)` | — |
+| 方法 | `StatEvaluationTrace EvaluateWithTrace(float baseValue, ReadOnlySpan<StatOperation> operations, ReadOnlySpan<string?> labels)` | — |
 
 ### `StatModifierEntry` {#type-gframework-gameplay-stats-statmodifierentry}
 
@@ -155,10 +155,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StatOperationSource(string Label, string SourceId, string Category)` | — |
-| 属性 | `string Category { get; init; }` | — |
-| 属性 | `string Label { get; init; }` | — |
-| 属性 | `string SourceId { get; init; }` | — |
+| 构造函数 | `StatOperationSource(string? Label, string? SourceId, string? Category)` | — |
+| 属性 | `string? Category { get; init; }` | — |
+| 属性 | `string? Label { get; init; }` | — |
+| 属性 | `string? SourceId { get; init; }` | — |
 
 ### `StatTraceEntry` {#type-gframework-gameplay-stats-stattraceentry}
 
@@ -166,12 +166,12 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `StatTraceEntry(int Index, StatOperation Operation, float InputValue, float OutputValue, string Label)` | — |
+| 构造函数 | `StatTraceEntry(int Index, StatOperation Operation, float InputValue, float OutputValue, string? Label)` | — |
 | 属性 | `float Delta { get; }` | — |
 | 属性 | `float InputValue { get; init; }` | — |
 | 属性 | `float OutputValue { get; init; }` | — |
 | 属性 | `int Index { get; init; }` | — |
 | 属性 | `StatOperation Operation { get; init; }` | — |
-| 属性 | `string Category { get; init; }` | — |
-| 属性 | `string Label { get; init; }` | — |
-| 属性 | `string SourceId { get; init; }` | — |
+| 属性 | `string? Category { get; init; }` | — |
+| 属性 | `string? Label { get; init; }` | — |
+| 属性 | `string? SourceId { get; init; }` | — |

@@ -41,7 +41,7 @@ Manages creation, service registration, startup, lookup, and deterministic teard
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `TestArchitectureHarness(Action<IServiceCollection> configureServices, IArchitectureConfiguration configuration)` | Creates a harness that owns a fresh test `Architecture`. |
+| Constructor | `TestArchitectureHarness(Action<IServiceCollection>? configureServices, IArchitectureConfiguration? configuration)` | Creates a harness that owns a fresh test `Architecture`. |
 | Constructor | `TestArchitectureHarness(IArchitecture architecture)` | Creates a harness that manages the lifecycle of an externally constructed `IArchitecture`. |
 | Property | `bool IsDisposed { get; }` | Gets a value indicating whether this harness has been disposed. |
 | Property | `bool IsInitialized { get; }` | Gets a value indicating whether initialization has been started through this harness. |
@@ -51,7 +51,7 @@ Manages creation, service registration, startup, lookup, and deterministic teard
 | Method | `EventRecorder<TEvent> RecordEvents<TEvent>(int priority)` | Creates an `EventRecorder<T>` subscribed to the architecture's `TestArchitectureHarness.EventBus`. Returns: A disposable recorder capturing events published on `TestArchitectureHarness.EventBus`. |
 | Method | `IReadOnlyList<TService> GetServices<TService>()` | Resolves all registered instances of `TService` in registration order. Returns: A read-only snapshot of all matching services. |
 | Method | `Task InitializeAsync(CancellationToken cancellationToken)` | Asynchronously initializes the managed architecture. Returns: A task representing initialization completion. |
-| Method | `Task<TestArchitectureHarness> CreateStartedAsync(Action<IServiceCollection> configureServices, IArchitectureConfiguration configuration, CancellationToken cancellationToken)` | Creates and asynchronously initializes a test architecture harness. Returns: An initialized `TestArchitectureHarness` ready for service resolution. |
+| Method | `Task<TestArchitectureHarness> CreateStartedAsync(Action<IServiceCollection>? configureServices, IArchitectureConfiguration? configuration, CancellationToken cancellationToken)` | Creates and asynchronously initializes a test architecture harness. Returns: An initialized `TestArchitectureHarness` ready for service resolution. |
 | Method | `TestArchitectureHarness AddComponent<TComponent>(int order)` | Registers a container-owned lifecycle component under its concrete type before startup. Returns: This harness for fluent chaining. |
 | Method | `TestArchitectureHarness AddComponent<TService, TImplementation>(int order)` | Registers a container-owned lifecycle component under its service contract before startup. Returns: This harness for fluent chaining. |
 | Method | `TestArchitectureHarness AddComponent<TService>(TService instance, int order)` | Registers a caller-owned lifecycle component instance before startup. Returns: This harness for fluent chaining. |
@@ -59,9 +59,9 @@ Manages creation, service registration, startup, lookup, and deterministic teard
 | Method | `TestArchitectureHarness AddSingleton<TService, TImplementation>()` | Registers a container-owned singleton implementation before startup. Returns: This harness for fluent chaining. |
 | Method | `TestArchitectureHarness AddSingleton<TService>(TService instance)` | Registers a caller-owned singleton instance before startup. Returns: This harness for fluent chaining. |
 | Method | `TestArchitectureHarness ConfigureServices(Action<IServiceCollection> configure)` | Appends a service registration callback executed when the owned test architecture builds its container. Returns: This harness for fluent chaining. |
-| Method | `TestArchitectureHarness CreateStarted(Action<IServiceCollection> configureServices, IArchitectureConfiguration configuration)` | Creates and synchronously initializes a test architecture harness. Returns: An initialized `TestArchitectureHarness` ready for service resolution. |
+| Method | `TestArchitectureHarness CreateStarted(Action<IServiceCollection>? configureServices, IArchitectureConfiguration? configuration)` | Creates and synchronously initializes a test architecture harness. Returns: An initialized `TestArchitectureHarness` ready for service resolution. |
 | Method | `TService GetRequiredService<TService>()` | Resolves a required service from `TestArchitectureHarness.Services`. Returns: The resolved service instance. |
-| Method | `TService GetService<TService>()` | Resolves an optional service from `TestArchitectureHarness.Services`. Returns: The resolved service instance, or `null` when not registered. |
+| Method | `TService? GetService<TService>()` | Resolves an optional service from `TestArchitectureHarness.Services`. Returns: The resolved service instance, or `null` when not registered. |
 | Method | `ValueTask DestroyAsync()` | Destroys the underlying architecture idempotently and marks the harness as disposed. Returns: A `ValueTask` representing shutdown completion. |
 | Method | `ValueTask DisposeAsync()` | Inherited documentation. |
 | Method | `void Dispose()` | Synchronously destroys the managed architecture and releases its DI container. |
@@ -108,9 +108,9 @@ Fast, thread-safe in-memory implementation of `ISettingsDataRepository` for sett
 | --- | --- | --- |
 | Constructor | `InMemorySettingsRepository()` | — |
 | Property | `bool RequireRegisteredTypesOnLoadAll { get; set; }` | Gets or sets a value indicating whether `InMemorySettingsRepository.LoadAllAsync(CancellationToken)` returns only keys that were registered via `InMemorySettingsRepository.RegisterDataType(IDataLocation, Type)`. Defaults to `false` so standalone tests can save and load entries without extra registration boilerplate. |
-| Property | `Func<string, Exception> FaultOnDelete { get; set; }` | Gets or sets an optional fault-injection callback evaluated on `InMemorySettingsRepository.DeleteAsync(IDataLocation, CancellationToken)`. |
-| Property | `Func<string, Exception> FaultOnLoad { get; set; }` | Gets or sets an optional fault-injection callback evaluated on `InMemorySettingsRepository.LoadAsync<T>(IDataLocation, CancellationToken)` and `InMemorySettingsRepository.LoadAllAsync(CancellationToken)` (with an empty key for `InMemorySettingsRepository.LoadAllAsync(CancellationToken)`). |
-| Property | `Func<string, Exception> FaultOnSave { get; set; }` | Gets or sets an optional fault-injection callback evaluated on `InMemorySettingsRepository.SaveAsync<T>(IDataLocation, TMethod, CancellationToken)` and `InMemorySettingsRepository.SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>>, CancellationToken)`. |
+| Property | `Func<string, Exception?>? FaultOnDelete { get; set; }` | Gets or sets an optional fault-injection callback evaluated on `InMemorySettingsRepository.DeleteAsync(IDataLocation, CancellationToken)`. |
+| Property | `Func<string, Exception?>? FaultOnLoad { get; set; }` | Gets or sets an optional fault-injection callback evaluated on `InMemorySettingsRepository.LoadAsync<T>(IDataLocation, CancellationToken)` and `InMemorySettingsRepository.LoadAllAsync(CancellationToken)` (with an empty key for `InMemorySettingsRepository.LoadAllAsync(CancellationToken)`). |
+| Property | `Func<string, Exception?>? FaultOnSave { get; set; }` | Gets or sets an optional fault-injection callback evaluated on `InMemorySettingsRepository.SaveAsync<T>(IDataLocation, TMethod, CancellationToken)` and `InMemorySettingsRepository.SaveAllAsync(IEnumerable<ValueTuple<IDataLocation, IData>>, CancellationToken)`. |
 | Property | `int Count { get; }` | Gets the number of stored settings entries. |
 | Property | `int DeleteCount { get; }` | Gets the total number of `InMemorySettingsRepository.DeleteAsync(IDataLocation, CancellationToken)` invocations. |
 | Property | `int LoadCount { get; }` | Gets the total number of `InMemorySettingsRepository.LoadAsync<T>(IDataLocation, CancellationToken)` and `InMemorySettingsRepository.LoadAllAsync(CancellationToken)` invocations. |
@@ -140,14 +140,14 @@ Deterministic, thread-safe in-memory test double implementing `IStorage`, `IStor
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `InMemoryStorage(ISerializer serializer)` | Deterministic, thread-safe in-memory test double implementing `IStorage`, `IStorageBackup`, and `IExclusiveSnapshotStorage` with fault-injection hooks, operation recording, and raw byte seeding for save/load failure tests. |
-| Property | `Func<StorageFaultContext, Exception> FaultInjector { get; set; }` | Gets or sets an optional custom fault-injection callback evaluated before every storage operation. Returning a non-`null` `Exception` aborts the operation by throwing it. |
+| Constructor | `InMemoryStorage(ISerializer? serializer)` | Deterministic, thread-safe in-memory test double implementing `IStorage`, `IStorageBackup`, and `IExclusiveSnapshotStorage` with fault-injection hooks, operation recording, and raw byte seeding for save/load failure tests. |
+| Property | `Func<StorageFaultContext, Exception?>? FaultInjector { get; set; }` | Gets or sets an optional custom fault-injection callback evaluated before every storage operation. Returning a non-`null` `Exception` aborts the operation by throwing it. |
 | Property | `int Count { get; }` | Gets the number of stored entries currently present in memory. |
 | Property | `IReadOnlyList<StorageOperationRecord> Operations { get; }` | Gets an immutable point-in-time snapshot of all recorded storage operations. |
 | Method | `bool Exists(string key)` | Inherited documentation. |
-| Method | `byte[] TryGetRawBytes(string key)` | Inspects raw stored bytes for `key` without triggering fault injection or recording an operation. Returns: A copy of the stored bytes, or `null` when the key does not exist. |
+| Method | `byte[]? TryGetRawBytes(string key)` | Inspects raw stored bytes for `key` without triggering fault injection or recording an operation. Returns: A copy of the stored bytes, or `null` when the key does not exist. |
 | Method | `int GetOperationCount(StorageOperation operation)` | Returns the number of recorded invocations of `operation`. Returns: The number of recorded invocations matching `operation`. |
-| Method | `string TryGetText(string key)` | Inspects UTF-8 decoded text for `key` without triggering fault injection or recording an operation. Returns: The decoded text, or `null` when the key does not exist. |
+| Method | `string? TryGetText(string key)` | Inspects UTF-8 decoded text for `key` without triggering fault injection or recording an operation. Returns: The decoded text, or `null` when the key does not exist. |
 | Method | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | Inherited documentation. |
 | Method | `T Read<T>(string key)` | Inherited documentation. |
 | Method | `T Read<T>(string key, T defaultValue)` | Inherited documentation. |
@@ -166,9 +166,9 @@ Deterministic, thread-safe in-memory test double implementing `IStorage`, `IStor
 | Method | `void ClearFaults()` | Removes all queued fault rules and clears `InMemoryStorage.FaultInjector`. |
 | Method | `void ClearOperations()` | Clears the recorded operation log without modifying stored data or active fault rules. |
 | Method | `void Delete(string key)` | Inherited documentation. |
-| Method | `void FailAll(StorageOperation operation, Exception exception, string keyFilter)` | Schedules a persistent fault rule that throws `exception` on every matching operation until `InMemoryStorage.ClearFaults()` or `InMemoryStorage.Reset()` is called. |
-| Method | `void FailAll(StorageOperation operation, Func<StorageFaultContext, Exception> exceptionFactory, string keyFilter)` | Schedules a persistent fault rule that invokes `exceptionFactory` on every matching operation until `InMemoryStorage.ClearFaults()` or `InMemoryStorage.Reset()` is called. |
-| Method | `void FailNext(StorageOperation operation, Exception exception, string keyFilter)` | Schedules a one-shot fault that throws `exception` on the next matching operation. |
+| Method | `void FailAll(StorageOperation operation, Exception exception, string? keyFilter)` | Schedules a persistent fault rule that throws `exception` on every matching operation until `InMemoryStorage.ClearFaults()` or `InMemoryStorage.Reset()` is called. |
+| Method | `void FailAll(StorageOperation operation, Func<StorageFaultContext, Exception> exceptionFactory, string? keyFilter)` | Schedules a persistent fault rule that invokes `exceptionFactory` on every matching operation until `InMemoryStorage.ClearFaults()` or `InMemoryStorage.Reset()` is called. |
+| Method | `void FailNext(StorageOperation operation, Exception exception, string? keyFilter)` | Schedules a one-shot fault that throws `exception` on the next matching operation. |
 | Method | `void Reset()` | Clears all stored entries, virtual directories, recorded operations, and fault rules. |
 | Method | `void SeedRawBytes(string key, byte[] bytes)` | Seeds raw bytes directly into memory without triggering fault injection or recording an operation. |
 | Method | `void SeedText(string key, string text)` | Seeds UTF-8 text directly into memory without triggering fault injection or recording an operation. |
@@ -234,7 +234,7 @@ Deterministic, manually controlled clock that acts simultaneously as a BCL `Time
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Constructor | `ManualTimeSource(DateTimeOffset? startUtc, TimeZoneInfo localTimeZone, double? autoStepDelta)` | Initializes a deterministic manual time source. |
+| Constructor | `ManualTimeSource(DateTimeOffset? startUtc, TimeZoneInfo? localTimeZone, double? autoStepDelta)` | Initializes a deterministic manual time source. |
 | Property | `DateTime UtcNow { get; }` | Inherited documentation. |
 | Property | `double CurrentTime { get; }` | Inherited documentation. |
 | Property | `double DeltaTime { get; }` | Inherited documentation. |
@@ -243,7 +243,7 @@ Deterministic, manually controlled clock that acts simultaneously as a BCL `Time
 | Property | `long TimestampFrequency { get; }` | Inherited documentation. |
 | Property | `TimeZoneInfo LocalTimeZone { get; }` | Inherited documentation. |
 | Method | `DateTimeOffset GetUtcNow()` | Inherited documentation. |
-| Method | `ITimer CreateTimer(TimerCallback callback, object state, TimeSpan dueTime, TimeSpan period)` | Inherited documentation. |
+| Method | `ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)` | Inherited documentation. |
 | Method | `long GetTimestamp()` | Inherited documentation. |
 | Method | `void Advance(double seconds)` | Advances the clock by `seconds`, updating `ManualTimeSource.DeltaTime`, `ManualTimeSource.CurrentTime`, `ManualTimeSource.FrameCount`, and firing any due timers. |
 | Method | `void Advance(TimeSpan duration)` | Advances the clock by `duration`, updating `ManualTimeSource.DeltaTime`, `ManualTimeSource.CurrentTime`, `ManualTimeSource.FrameCount`, and firing any due timers. |

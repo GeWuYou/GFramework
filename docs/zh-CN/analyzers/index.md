@@ -21,7 +21,7 @@ difficulty: "intermediate"
 
 # 静态分析器 {#overview}
 
-真正让上线游戏返工的往往不是语法错误，而是能一路瞒过本地试玩、直到特定切场景或发布构建才爆雷的隐蔽缺陷：忘记释放的事件订阅回调落到已销毁的 `Control` 上、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)` 导致续体掉到线程池后操作 `Label`、只调 `SetAnchorsPreset` 造成换分辨率后遮罩塌陷、硬编码 `InputMap` 字符串拼写漂移，或在 `_Process` 热路径里随手写了 LINQ 引发间歇性 GC 卡顿。
+真正让上线游戏返工的往往不是语法错误，而是能一路瞒过本地试玩、直到特定切场景或发布构建才爆雷的隐蔽缺陷：忘记释放的事件订阅回调落到已销毁的 `Control` 上、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)` 导致续体掉到线程池后操作 `Label`、只调 `SetAnchorsPreset` 造成换分辨率后遮罩塌陷、硬编码 `InputMap` 动作字符串（`GF_Godot_002` 会捕获与已生成 `InputActions` 常量匹配的字面量，而非未知的拼写错误字符串，防止动作改名后静默失效），或在 `_Process` 热路径里随手写了 LINQ 引发间歇性 GC 卡顿。
 
 `GeWuYou.GFramework.Analyzers` 会在你**按下 F5 之前**就把这些隐患直接标红。Godot 4.8 项目可一键开启 `GodotStrict` 预设，纯 C# / NativeAOT 模拟层可开启 `CoreAot` 预设，高频 5 类问题还自带 IDE 一键 CodeFix 自动修复。
 
@@ -210,6 +210,7 @@ public sealed class ScoreListener : IDisposable
     public void Bind(IEventBus bus)
     {
         var handle = bus.Subscribe<ScoreChanged>(OnScoreChanged);
+        _subscription?.Dispose();
         _subscription = handle;
     }
 
@@ -239,6 +240,8 @@ public sealed partial class SaveBanner : Control
 {
     private Label _status = null!;
 
+    public override void _Ready() => _status = GetNode<Label>("Status");
+
     public async Task RefreshAsync(Task<string> loadTitleTask)
     {
         var title = await loadTitleTask.ConfigureAwait(false);
@@ -258,6 +261,8 @@ namespace MyGame.UI;
 public sealed partial class SaveBanner : Control
 {
     private Label _status = null!;
+
+    public override void _Ready() => _status = GetNode<Label>("Status");
 
     public async Task RefreshAsync(Task<string> loadTitleTask)
     {

@@ -90,7 +90,7 @@ Arch ECS 配置选项
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `ArchStatisticsSnapshot GetStatistics()` | — |
+| 方法 | `ArchStatisticsSnapshot? GetStatistics()` | — |
 | 方法 | `void Initialize()` | — |
 | 方法 | `void Stop()` | — |
 | 方法 | `void Update(float deltaTime)` | — |

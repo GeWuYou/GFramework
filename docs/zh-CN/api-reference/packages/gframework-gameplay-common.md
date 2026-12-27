@@ -40,9 +40,9 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryEvaluate(string expression, out double value, out string error, IReadOnlyDictionary<string, double> variables, int maxDepth, int maxTokens)` | 尝试对表达式求值，捕获语法错误、未知变量、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
-| 方法 | `double Evaluate(string expression, Func<string, double?> variableResolver, int maxDepth, int maxTokens)` | 使用自定义变量解析委托对表达式求值。 返回：求值结果。 |
-| 方法 | `double Evaluate(string expression, IReadOnlyDictionary<string, double> variables, int maxDepth, int maxTokens)` | 使用字典变量表对表达式求值。 返回：求值结果。 |
+| 方法 | `bool TryEvaluate(string expression, out double value, out string? error, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | 尝试对表达式求值，捕获语法错误、未知变量、除零或超限异常并返回 `false`。 返回：求值成功返回 `true`。 |
+| 方法 | `double Evaluate(string expression, Func<string, double?>? variableResolver, int maxDepth, int maxTokens)` | 使用自定义变量解析委托对表达式求值。 返回：求值结果。 |
+| 方法 | `double Evaluate(string expression, IReadOnlyDictionary<string, double>? variables, int maxDepth, int maxTokens)` | 使用字典变量表对表达式求值。 返回：求值结果。 |
 | 字段 | `const int DefaultMaxDepth` | 默认最大递归求值深度。 |
 | 字段 | `const int DefaultMaxTokens` | 默认最大词元数。 |
 
@@ -101,14 +101,14 @@ generated: true
 | 方法 | `int Combine(int baseSeed, params int[] parts)` | 将基础种子与一个或多个整数域参数确定性组合为新的 32 位派生种子。 返回：派生后的 32 位有符号种子。 |
 | 方法 | `int Combine(int baseSeed, ReadOnlySpan<char> salt, ReadOnlySpan<int> parts)` | 将基础种子与字符跨度标签及只读整数跨度确定性组合为新的 32 位派生种子（短盐值零堆分配）。 返回：派生后的 32 位有符号种子。 |
 | 方法 | `int Combine(int baseSeed, ReadOnlySpan<int> parts)` | 将基础种子与只读整数跨度确定性组合为新的 32 位派生种子（零堆分配）。 返回：派生后的 32 位有符号种子。 |
-| 方法 | `int Combine(int baseSeed, string salt, params int[] parts)` | 将基础种子与字符串标签及可选整数参数确定性组合为新的 32 位派生种子。 返回：派生后的 32 位有符号种子。 |
+| 方法 | `int Combine(int baseSeed, string? salt, params int[] parts)` | 将基础种子与字符串标签及可选整数参数确定性组合为新的 32 位派生种子。 返回：派生后的 32 位有符号种子。 |
 | 方法 | `int FromString(ReadOnlySpan<char> text)` | 将字符跨度按 UTF-8 编码确定性哈希为 32 位有符号种子（短文本零堆分配）。 返回：跨进程稳定的 32 位种子。 |
-| 方法 | `int FromString(string text)` | 将 UTF-8 字符串确定性哈希为 32 位有符号种子。 返回：跨进程稳定的 32 位种子。 |
+| 方法 | `int FromString(string? text)` | 将 UTF-8 字符串确定性哈希为 32 位有符号种子。 返回：跨进程稳定的 32 位种子。 |
 | 方法 | `uint Mix32(uint value)` | 对任意 32 位整数执行 Murmur3 雪崩终结混合，改善相邻种子间的比特分布均匀性。 返回：混合后的 32 位无符号值。 |
 | 方法 | `ulong Combine64(ulong baseSeed, params ulong[] parts)` | 将 64 位基础种子与有序 64 位参数组合为新的 64 位派生种子。 返回：派生后的 64 位种子。 |
 | 方法 | `ulong Combine64(ulong baseSeed, ReadOnlySpan<ulong> parts)` | 将 64 位基础种子与只读 64 位跨度参数组合为新的 64 位派生种子（零堆分配）。 返回：派生后的 64 位种子。 |
 | 方法 | `ulong FromString64(ReadOnlySpan<char> text)` | 将字符跨度按 UTF-8 编码确定性哈希为 64 位无符号种子（短文本零堆分配）。 返回：跨进程稳定的 64 位种子。 |
-| 方法 | `ulong FromString64(string text)` | 将 UTF-8 字符串确定性哈希为 64 位无符号种子。 返回：跨进程稳定的 64 位种子。 |
+| 方法 | `ulong FromString64(string? text)` | 将 UTF-8 字符串确定性哈希为 64 位无符号种子。 返回：跨进程稳定的 64 位种子。 |
 | 方法 | `ulong Mix64(ulong value)` | 对任意 64 位整数执行 SplitMix64 雪崩终结混合。 返回：混合后的 64 位无符号值。 |
 
 ### `EmbeddedRules` {#type-gframework-gameplay-common-embeddedrules}
@@ -120,8 +120,8 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 方法 | `byte[] ReadBytes(Assembly assembly, string name)` | 读取原始字节，可用于内容指纹计算。 返回：原始资源字节。 |
-| 方法 | `T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions options, Action<T> validate)` | 按调用方提供的序列化策略读取规则，返回前执行领域校验。 返回：非空规则对象。 |
-| 方法 | `T ReadJsonWithTypeInfo<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T> validate)` | 按源生成的 `JsonTypeInfo<T>` 读取规则，兼容 NativeAOT / 裁剪环境，返回前执行领域校验。 返回：非空规则对象。 |
+| 方法 | `T ReadJson<T>(Assembly assembly, string name, JsonSerializerOptions? options, Action<T>? validate)` | 按调用方提供的序列化策略读取规则，返回前执行领域校验。 返回：非空规则对象。 |
+| 方法 | `T ReadJsonWithTypeInfo<T>(Assembly assembly, string name, JsonTypeInfo<T> jsonTypeInfo, Action<T>? validate)` | 按源生成的 `JsonTypeInfo<T>` 读取规则，兼容 NativeAOT / 裁剪环境，返回前执行领域校验。 返回：非空规则对象。 |
 
 ### `EventBuffer` {#type-gframework-gameplay-common-eventbuffer}
 
@@ -142,7 +142,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FrameBudgetGovernor(FrameBudgetOptions options)` | 使用指定选项初始化帧预算治理器。 |
+| 构造函数 | `FrameBudgetGovernor(FrameBudgetOptions? options)` | 使用指定选项初始化帧预算治理器。 |
 | 属性 | `double SmoothedFrameMs { get; }` | 获取最近计算得到的平滑帧耗时（毫秒）。 |
 | 属性 | `int CurrentTier { get; }` | 获取当前生效的降级档位（0 为满画质，值越大降级程度越高）。 |
 | 属性 | `int MaxDegradationTier { get; }` | 获取当前已配置的最高降级档位。 |
@@ -180,7 +180,7 @@ generated: true
 | 属性 | `int Depth { get; }` | — |
 | 属性 | `string Value { get; }` | — |
 | 方法 | `bool Equals(GameplayTag other)` | — |
-| 方法 | `bool Equals(object obj)` | — |
+| 方法 | `bool Equals(object? obj)` | — |
 | 方法 | `bool IsAncestorOf(GameplayTag other)` | — |
 | 方法 | `bool IsDescendantOf(GameplayTag other)` | — |
 | 方法 | `bool IsParentOf(GameplayTag other)` | — |
@@ -194,7 +194,7 @@ generated: true
 | 方法 | `bool operator >(GameplayTag left, GameplayTag right)` | — |
 | 方法 | `bool operator >=(GameplayTag left, GameplayTag right)` | — |
 | 方法 | `bool TryParse(ReadOnlySpan<char> value, out GameplayTag tag)` | — |
-| 方法 | `bool TryParse(string value, out GameplayTag tag)` | — |
+| 方法 | `bool TryParse(string? value, out GameplayTag tag)` | — |
 | 方法 | `GameplayTag Parse(ReadOnlySpan<char> value)` | — |
 | 方法 | `GameplayTag Parse(string value)` | — |
 | 方法 | `int CompareTo(GameplayTag other)` | — |
@@ -296,10 +296,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 方法 | `bool TryDecodeBytes(ReadOnlySpan<byte> encoded, int maxOutputLength, out byte[] decoded, out string error)` | 尝试将 `[count(1..255), value]` 游程编码字节流解码至新数组，严格校验奇偶长度、零计数与最大输出上限。 返回：解码成功返回 `true`。 |
+| 方法 | `bool TryDecodeBytes(ReadOnlySpan<byte> encoded, int maxOutputLength, out byte[] decoded, out string? error)` | 尝试将 `[count(1..255), value]` 游程编码字节流解码至新数组，严格校验奇偶长度、零计数与最大输出上限。 返回：解码成功返回 `true`。 |
 | 方法 | `bool TryDecodeRuns<T>(IReadOnlyList<ValueTuple<int, T>> runs, int maxOutputLength, out T[] decoded)` | 尝试将 `(Count, Value)` 游程对列表解码至新数组并校验上限。 返回：解码成功返回 `true`。 |
 | 方法 | `byte[] EncodeBytes(ReadOnlySpan<byte> source)` | 将字节序列编码为 `[count(1..255), value]` 游程对序列。 返回：游程编码后的字节数组。 |
-| 方法 | `IReadOnlyList<ValueTuple<int, T>> EncodeRuns<T>(ReadOnlySpan<T> source, IEqualityComparer<T> comparer)` | 将通用值序列编码为 `(Count, Value)` 游程对列表。 返回：游程对列表。 |
+| 方法 | `IReadOnlyList<ValueTuple<int, T>> EncodeRuns<T>(ReadOnlySpan<T> source, IEqualityComparer<T>? comparer)` | 将通用值序列编码为 `(Count, Value)` 游程对列表。 返回：游程对列表。 |
 
 ### `ShuffleBag<T>` {#type-gframework-gameplay-common-shufflebag-1}
 
@@ -311,7 +311,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ShuffleBag(IReadOnlyCollection<T> items, ulong seed, bool avoidConsecutiveRepeat, IEqualityComparer<T> comparer)` | 使用元素集合与可选种子初始化无放回抽取袋。 |
+| 构造函数 | `ShuffleBag(IReadOnlyCollection<T> items, ulong seed, bool avoidConsecutiveRepeat, IEqualityComparer<T>? comparer)` | 使用元素集合与可选种子初始化无放回抽取袋。 |
 | 属性 | `int Count { get; }` | 获取抽取袋中的候选元素总数。 |
 | 方法 | `ShuffleBagState CaptureState()` | 导出当前抽取袋的完整确定性状态快照，供存档或回放保存。 返回：独立的状态快照。 |
 | 方法 | `T Next()` | 抽取下一个元素；当当前轮次耗尽时自动重新洗牌。 返回：抽取到的元素。 |
@@ -342,10 +342,10 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string> aliases, int minArguments, int? maxArguments)` | 初始化斜杠命令定义。 |
+| 构造函数 | `SlashCommandDefinition(string name, string usage, string description, Func<IReadOnlyList<string>, SlashCommandResult> handler, IReadOnlyList<string>? aliases, int minArguments, int? maxArguments)` | 初始化斜杠命令定义。 |
 | 属性 | `bool IsHidden { get; init; }` | 获取或初始化该命令是否对默认命令补全与帮助列表隐藏（仍可通过 `SlashCommandRegistry.Execute(string)` 直接调用）。 |
 | 属性 | `Func<IReadOnlyList<string>, SlashCommandResult> Handler { get; }` | 获取命令执行回调。 |
-| 属性 | `Func<IReadOnlyList<string>, string, IReadOnlyList<string>> ArgumentCompleter { get; init; }` | 获取或初始化可选的参数自动补全委托： 入参为当前命令已输入的前置参数列表与正在输入的当前参数前缀，返回匹配的候选参数文本列表。 |
+| 属性 | `Func<IReadOnlyList<string>, string, IReadOnlyList<string>>? ArgumentCompleter { get; init; }` | 获取或初始化可选的参数自动补全委托： 入参为当前命令已输入的前置参数列表与正在输入的当前参数前缀，返回匹配的候选参数文本列表。 |
 | 属性 | `int MinArguments { get; }` | 获取最少参数个数。 |
 | 属性 | `int? MaxArguments { get; }` | 获取最多参数个数；为空表示不限。 |
 | 属性 | `IReadOnlyList<string> Aliases { get; }` | 获取别名列表。 |
@@ -363,12 +363,12 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `SlashCommandRegistry()` | — |
 | 属性 | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | 获取按注册顺序排列的全部主命令定义。 |
-| 方法 | `bool TryTokenize(string input, out IReadOnlyList<string> tokens, out string error)` | 对命令行输入执行引号与转义感知分词（支持双引号与单引号包裹含空格参数）。 返回：分词成功返回 `true`。 |
+| 方法 | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | 对命令行输入执行引号与转义感知分词（支持双引号与单引号包裹含空格参数）。 返回：分词成功返回 `true`。 |
 | 方法 | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | 获取按注册顺序排列的非隐藏主命令定义（适用于帮助页展示）。 返回：所有 `SlashCommandDefinition.IsHidden` 为 `false` 的命令定义列表。 |
-| 方法 | `IReadOnlyList<string> Complete(string prefix)` | 按给定输入前缀返回匹配的补全建议列表： 若输入处于命令名位置，返回非隐藏主命令列表（带前导 `/`）； 若命令名后已包含空格且目标命令注册了 `SlashCommandDefinition.ArgumentCompleter`，返回补全后的完整命令行建议。 返回：匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。 |
-| 方法 | `IReadOnlyList<string> CompleteArguments(string input)` | 当输入已包含命令名与空格时，返回当前参数位的原始候选参数列表（不含命令前缀）。 返回：按 OrdinalIgnoreCase 升序排列的候选参数列表；不可补全时返回空列表。 |
+| 方法 | `IReadOnlyList<string> Complete(string? prefix)` | 按给定输入前缀返回匹配的补全建议列表： 若输入处于命令名位置，返回非隐藏主命令列表（带前导 `/`）； 若命令名后已包含空格且目标命令注册了 `SlashCommandDefinition.ArgumentCompleter`，返回补全后的完整命令行建议。 返回：匹配的补全建议列表（按 OrdinalIgnoreCase 升序）。 |
+| 方法 | `IReadOnlyList<string> CompleteArguments(string? input)` | 当输入已包含命令名与空格时，返回当前参数位的原始候选参数列表（不含命令前缀）。 返回：按 OrdinalIgnoreCase 升序排列的候选参数列表；不可补全时返回空列表。 |
 | 方法 | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | 注册一条斜杠命令及其别名。 返回：当前注册表实例（便于链式注册）。 |
-| 方法 | `SlashCommandResult Execute(string input)` | 执行一行原始命令行输入（允许带或不带前导 `/`），完成引号分词、参数个数校验并调用已注册处理器。 返回：命令执行结果。 |
+| 方法 | `SlashCommandResult Execute(string? input)` | 执行一行原始命令行输入（允许带或不带前导 `/`），完成引号分词、参数个数校验并调用已注册处理器。 返回：命令执行结果。 |
 
 ### `SlashCommandResult` {#type-gframework-gameplay-common-commands-slashcommandresult}
 
@@ -421,7 +421,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `SimulationTimingScope(ISimulationTimingSink sink, string scopeName, long startTimestamp)` | 零托管堆分配的模拟阶段计时作用域；在 `SimulationTimingScope.Dispose()` 时自动向所属 `ISimulationTimingSink` 提交自构造以来经过的高精度计时器刻度。 |
+| 构造函数 | `SimulationTimingScope(ISimulationTimingSink? sink, string? scopeName, long startTimestamp)` | 零托管堆分配的模拟阶段计时作用域；在 `SimulationTimingScope.Dispose()` 时自动向所属 `ISimulationTimingSink` 提交自构造以来经过的高精度计时器刻度。 |
 | 属性 | `SimulationTimingScope Empty { get; }` | 获取无操作空作用域。 |
 | 方法 | `void Dispose()` | 继承自基类或接口文档。 |
 
@@ -437,7 +437,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `FeedbackDensityGovernor(FeedbackDensityOptions options)` | 使用指定配置初始化自适应反馈密度控制器。 |
+| 构造函数 | `FeedbackDensityGovernor(FeedbackDensityOptions? options)` | 使用指定配置初始化自适应反馈密度控制器。 |
 | 属性 | `float Density { get; }` | 获取当前平滑后的归一化拥挤度，范围 `[0, 1]`。 |
 | 属性 | `int RecentEventCount { get; }` | 获取当前滑动窗口内累计的有效反馈事件数（超出 `int.MaxValue` 时饱和至上限）。 |
 | 方法 | `float ComputeGainAttenuationDb(float maxAttenuationDb)` | 根据当前拥挤度计算高密压低的分贝增益偏移（非正值，dB）。 返回：附加在播放增益上的非正分贝偏移。 |

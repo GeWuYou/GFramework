@@ -35,7 +35,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `HarmonyModExtension(string harmonyAssemblyPath)` | — |
+| 构造函数 | `HarmonyModExtension(string? harmonyAssemblyPath)` | — |
 | 属性 | `IReadOnlyList<Assembly> SharedAssemblies { get; }` | 继承自基类或接口文档。 |
 | 属性 | `string Capability { get; }` | 继承自基类或接口文档。 |
 | 方法 | `IGameModServiceScope CreateScope(IGameModContext context)` | 继承自基类或接口文档。 |
@@ -49,7 +49,7 @@ generated: true
 | --- | --- | --- |
 | 属性 | `string OwnerId { get; }` | — |
 | 方法 | `IReadOnlyList<ModPatchDiagnostic> GetPatches()` | — |
-| 方法 | `MethodInfo Patch(MethodBase original, ModPatchMethod prefix, ModPatchMethod postfix, ModPatchMethod transpiler, ModPatchMethod finalizer)` | — |
+| 方法 | `MethodInfo? Patch(MethodBase original, ModPatchMethod? prefix, ModPatchMethod? postfix, ModPatchMethod? transpiler, ModPatchMethod? finalizer)` | — |
 | 方法 | `void PatchAll(Assembly assembly)` | — |
 | 方法 | `void UnpatchAll()` | — |
 

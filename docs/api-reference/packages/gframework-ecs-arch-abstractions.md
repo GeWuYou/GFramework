@@ -98,7 +98,7 @@ Drives one borrowed World and its ordered native systems on the owning host thre
 
 | Kind | Member | Summary |
 | --- | --- | --- |
-| Method | `ArchStatisticsSnapshot GetStatistics()` | Copies the latest frame measurements; disabled statistics return null without reading a timer. Returns: An immutable snapshot, or null when statistics were not enabled at construction. |
+| Method | `ArchStatisticsSnapshot? GetStatistics()` | Copies the latest frame measurements; disabled statistics return null without reading a timer. Returns: An immutable snapshot, or null when statistics were not enabled at construction. |
 | Method | `void Initialize()` | Initializes once in stable priority order; failed attempts still participate in Stop. |
 | Method | `void Stop()` | Stops attempted systems in reverse order, aggregating errors without disposing dependencies. |
 | Method | `void Update(float deltaTime)` | Runs all BeforeUpdate, then all Update, then all AfterUpdate callbacks. |

@@ -39,7 +39,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `TestArchitectureHarness(Action<IServiceCollection> configureServices, IArchitectureConfiguration configuration)` | — |
+| 构造函数 | `TestArchitectureHarness(Action<IServiceCollection>? configureServices, IArchitectureConfiguration? configuration)` | — |
 | 构造函数 | `TestArchitectureHarness(IArchitecture architecture)` | — |
 | 属性 | `bool IsDisposed { get; }` | — |
 | 属性 | `bool IsInitialized { get; }` | — |
@@ -49,7 +49,7 @@ generated: true
 | 方法 | `EventRecorder<TEvent> RecordEvents<TEvent>(int priority)` | — |
 | 方法 | `IReadOnlyList<TService> GetServices<TService>()` | — |
 | 方法 | `Task InitializeAsync(CancellationToken cancellationToken)` | — |
-| 方法 | `Task<TestArchitectureHarness> CreateStartedAsync(Action<IServiceCollection> configureServices, IArchitectureConfiguration configuration, CancellationToken cancellationToken)` | — |
+| 方法 | `Task<TestArchitectureHarness> CreateStartedAsync(Action<IServiceCollection>? configureServices, IArchitectureConfiguration? configuration, CancellationToken cancellationToken)` | — |
 | 方法 | `TestArchitectureHarness AddComponent<TComponent>(int order)` | — |
 | 方法 | `TestArchitectureHarness AddComponent<TService, TImplementation>(int order)` | — |
 | 方法 | `TestArchitectureHarness AddComponent<TService>(TService instance, int order)` | — |
@@ -57,9 +57,9 @@ generated: true
 | 方法 | `TestArchitectureHarness AddSingleton<TService, TImplementation>()` | — |
 | 方法 | `TestArchitectureHarness AddSingleton<TService>(TService instance)` | — |
 | 方法 | `TestArchitectureHarness ConfigureServices(Action<IServiceCollection> configure)` | — |
-| 方法 | `TestArchitectureHarness CreateStarted(Action<IServiceCollection> configureServices, IArchitectureConfiguration configuration)` | — |
+| 方法 | `TestArchitectureHarness CreateStarted(Action<IServiceCollection>? configureServices, IArchitectureConfiguration? configuration)` | — |
 | 方法 | `TService GetRequiredService<TService>()` | — |
-| 方法 | `TService GetService<TService>()` | — |
+| 方法 | `TService? GetService<TService>()` | — |
 | 方法 | `ValueTask DestroyAsync()` | — |
 | 方法 | `ValueTask DisposeAsync()` | 继承自基类或接口文档。 |
 | 方法 | `void Dispose()` | — |
@@ -98,9 +98,9 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `InMemorySettingsRepository()` | — |
 | 属性 | `bool RequireRegisteredTypesOnLoadAll { get; set; }` | — |
-| 属性 | `Func<string, Exception> FaultOnDelete { get; set; }` | — |
-| 属性 | `Func<string, Exception> FaultOnLoad { get; set; }` | — |
-| 属性 | `Func<string, Exception> FaultOnSave { get; set; }` | — |
+| 属性 | `Func<string, Exception?>? FaultOnDelete { get; set; }` | — |
+| 属性 | `Func<string, Exception?>? FaultOnLoad { get; set; }` | — |
+| 属性 | `Func<string, Exception?>? FaultOnSave { get; set; }` | — |
 | 属性 | `int Count { get; }` | — |
 | 属性 | `int DeleteCount { get; }` | — |
 | 属性 | `int LoadCount { get; }` | — |
@@ -126,14 +126,14 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `InMemoryStorage(ISerializer serializer)` | — |
-| 属性 | `Func<StorageFaultContext, Exception> FaultInjector { get; set; }` | — |
+| 构造函数 | `InMemoryStorage(ISerializer? serializer)` | — |
+| 属性 | `Func<StorageFaultContext, Exception?>? FaultInjector { get; set; }` | — |
 | 属性 | `int Count { get; }` | — |
 | 属性 | `IReadOnlyList<StorageOperationRecord> Operations { get; }` | — |
 | 方法 | `bool Exists(string key)` | 继承自基类或接口文档。 |
-| 方法 | `byte[] TryGetRawBytes(string key)` | — |
+| 方法 | `byte[]? TryGetRawBytes(string key)` | — |
 | 方法 | `int GetOperationCount(StorageOperation operation)` | — |
-| 方法 | `string TryGetText(string key)` | — |
+| 方法 | `string? TryGetText(string key)` | — |
 | 方法 | `T DeserializeSnapshot<T>(StorageSnapshot snapshot)` | 继承自基类或接口文档。 |
 | 方法 | `T Read<T>(string key)` | 继承自基类或接口文档。 |
 | 方法 | `T Read<T>(string key, T defaultValue)` | 继承自基类或接口文档。 |
@@ -152,9 +152,9 @@ generated: true
 | 方法 | `void ClearFaults()` | — |
 | 方法 | `void ClearOperations()` | — |
 | 方法 | `void Delete(string key)` | 继承自基类或接口文档。 |
-| 方法 | `void FailAll(StorageOperation operation, Exception exception, string keyFilter)` | — |
-| 方法 | `void FailAll(StorageOperation operation, Func<StorageFaultContext, Exception> exceptionFactory, string keyFilter)` | — |
-| 方法 | `void FailNext(StorageOperation operation, Exception exception, string keyFilter)` | — |
+| 方法 | `void FailAll(StorageOperation operation, Exception exception, string? keyFilter)` | — |
+| 方法 | `void FailAll(StorageOperation operation, Func<StorageFaultContext, Exception> exceptionFactory, string? keyFilter)` | — |
+| 方法 | `void FailNext(StorageOperation operation, Exception exception, string? keyFilter)` | — |
 | 方法 | `void Reset()` | — |
 | 方法 | `void SeedRawBytes(string key, byte[] bytes)` | — |
 | 方法 | `void SeedText(string key, string text)` | — |
@@ -210,7 +210,7 @@ generated: true
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
-| 构造函数 | `ManualTimeSource(DateTimeOffset? startUtc, TimeZoneInfo localTimeZone, double? autoStepDelta)` | — |
+| 构造函数 | `ManualTimeSource(DateTimeOffset? startUtc, TimeZoneInfo? localTimeZone, double? autoStepDelta)` | — |
 | 属性 | `DateTime UtcNow { get; }` | 继承自基类或接口文档。 |
 | 属性 | `double CurrentTime { get; }` | 继承自基类或接口文档。 |
 | 属性 | `double DeltaTime { get; }` | 继承自基类或接口文档。 |
@@ -219,7 +219,7 @@ generated: true
 | 属性 | `long TimestampFrequency { get; }` | 继承自基类或接口文档。 |
 | 属性 | `TimeZoneInfo LocalTimeZone { get; }` | 继承自基类或接口文档。 |
 | 方法 | `DateTimeOffset GetUtcNow()` | 继承自基类或接口文档。 |
-| 方法 | `ITimer CreateTimer(TimerCallback callback, object state, TimeSpan dueTime, TimeSpan period)` | 继承自基类或接口文档。 |
+| 方法 | `ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)` | 继承自基类或接口文档。 |
 | 方法 | `long GetTimestamp()` | 继承自基类或接口文档。 |
 | 方法 | `void Advance(double seconds)` | — |
 | 方法 | `void Advance(TimeSpan duration)` | — |

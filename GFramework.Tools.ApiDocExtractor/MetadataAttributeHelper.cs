@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Reflection;
 using System.Reflection.Metadata;
 
 namespace GFramework.Tools.ApiDocExtractor;
@@ -40,15 +41,36 @@ internal static class MetadataAttributeHelper
         string expectedNamespace,
         string expectedName)
     {
+        return TryGetAttribute(reader, attributes, expectedNamespace, expectedName, out _);
+    }
+
+    /// <summary>
+    ///     Attempts to locate the first custom attribute matching the specified namespace and type name.
+    /// </summary>
+    /// <param name="reader">Metadata reader owning the attribute handles.</param>
+    /// <param name="attributes">Custom attribute handle collection on the target entity.</param>
+    /// <param name="expectedNamespace">Expected attribute namespace.</param>
+    /// <param name="expectedName">Expected attribute type name.</param>
+    /// <param name="attribute">Matched <see cref="CustomAttribute" /> when found.</param>
+    /// <returns><see langword="true" /> when a matching attribute is found; otherwise <see langword="false" />.</returns>
+    public static bool TryGetAttribute(
+        MetadataReader reader,
+        CustomAttributeHandleCollection attributes,
+        string expectedNamespace,
+        string expectedName,
+        out CustomAttribute attribute)
+    {
         foreach (var attributeHandle in attributes)
         {
-            var attribute = reader.GetCustomAttribute(attributeHandle);
-            if (IsAttributeType(reader, attribute.Constructor, expectedNamespace, expectedName))
+            var candidate = reader.GetCustomAttribute(attributeHandle);
+            if (IsAttributeType(reader, candidate.Constructor, expectedNamespace, expectedName))
             {
+                attribute = candidate;
                 return true;
             }
         }
 
+        attribute = default;
         return false;
     }
 
@@ -62,27 +84,43 @@ internal static class MetadataAttributeHelper
         MetadataReader reader,
         GenericParameterHandleCollection handles)
     {
+        return GetGenericParameters(reader, handles).Names;
+    }
+
+    /// <summary>
+    ///     Reads generic parameter names and value-type constraint flags ordered by their CLR generic parameter index.
+    /// </summary>
+    /// <param name="reader">Metadata reader owning the generic parameter handles.</param>
+    /// <param name="handles">Generic parameter handle collection.</param>
+    /// <returns>Ordered lists of generic parameter names and <c>NotNullableValueTypeConstraint</c> flags.</returns>
+    public static (IReadOnlyList<string> Names, IReadOnlyList<bool> IsValueTypeConstraints) GetGenericParameters(
+        MetadataReader reader,
+        GenericParameterHandleCollection handles)
+    {
         if (handles.Count == 0)
         {
-            return [];
+            return ([], []);
         }
 
-        var entries = new List<(int Index, string Name)>(handles.Count);
+        var entries = new List<(int Index, string Name, bool IsValueType)>(handles.Count);
         foreach (var handle in handles)
         {
             var gp = reader.GetGenericParameter(handle);
-            entries.Add((gp.Index, reader.GetString(gp.Name)));
+            var isValueType = gp.Attributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint);
+            entries.Add((gp.Index, reader.GetString(gp.Name), isValueType));
         }
 
         entries.Sort(static (left, right) => left.Index.CompareTo(right.Index));
 
         var names = new List<string>(entries.Count);
+        var isValueTypes = new List<bool>(entries.Count);
         foreach (var entry in entries)
         {
             names.Add(entry.Name);
+            isValueTypes.Add(entry.IsValueType);
         }
 
-        return names;
+        return (names, isValueTypes);
     }
 
     /// <summary>
