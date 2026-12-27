@@ -414,18 +414,33 @@ python3 scripts/validate-test-categories.py
 - Every user-facing package or module directory that contains a `*.csproj` intended for direct consumption MUST have a
   sibling `README.md`.
 - Use the canonical filename `README.md`. Do not introduce new `ReadMe.md` or other filename variants.
-- A module README MUST describe:
-  - the module's purpose
-  - the relationship to adjacent runtime, abstractions, or generator packages
-  - the major subdirectories or subsystems the reader is expected to use
-  - the minimum adoption path
-  - the corresponding `docs/zh-CN/` entry points
+- Follow the 30-second package-card rule in `engineering/development/docs-style-guide.md`. A module README MUST stay
+  concise and cover:
+  - the module's purpose (what game-development problem it solves)
+  - installation and relationship to adjacent runtime, abstractions, meta-packages (such as `GeWuYou.GFramework.Godot.All`),
+    or generator packages
+  - one minimal, verified code snippet showing the primary entry point
+  - links to the corresponding full manuals in `docs/zh-CN/` (and `docs/`) and runnable samples
+- Do NOT duplicate full manuals, sprawling configuration tables, or multi-chapter tutorials inside a module `README.md`;
+  link to the single source of truth on the docs site instead.
 - Adding a new top-level module directory without a `README.md` is considered incomplete work.
 - If a module's responsibilities, setup, public API surface, generator inputs, or adoption path change, update that
   module's `README.md` in the same change.
 
 ### Repository Documentation
 
+- Follow `engineering/development/docs-style-guide.md` for voice, visual rhythm, bilingual parity, game-first examples,
+  and the 4-Pillar information architecture (`入门 / Getting Started` -> `教程 / Tutorials` -> `手册 / Manual` ->
+  `参考 / Reference`, with `doc_type` taxonomy `landing`, `tutorial`, `manual`, `migration`, `reference`).
+- **Authoring language policy**: `docs/zh-CN/**` is the primary authoring language written directly in natural
+  Simplified Chinese (never stiff translationese). English (`docs/**`) is an idiomatic peer updated in the same change
+  with identical heading hierarchy and explicit `{#...}` anchors.
+- **Game-first & reader-centered voice**: Speak directly to game developers ("你 / you"), open guides with the real
+  game problem before APIs, state honestly when to use vs when NOT to use a capability, include real-game pitfalls, and
+  end with purposeful next-step links. Onboarding, tutorial, and manual examples MUST use real game concepts (HP, waves,
+  combat states, input buffering, save slots, Godot scenes — backed by compiled samples such as `Samples/MinimalGameLoop`)
+  rather than ERP/CRUD boilerplate (`OrderService`); keep `Samples/MinimalApp` strictly as an optional non-game DI
+  reference.
 - Update the relevant `README.md` or `docs/` page when behavior, setup steps, architecture guidance, or user-facing
   examples change.
 - Public documentation under `README.md` and `docs/**` MUST stay reader-facing. Do not publish governance-only content
@@ -455,14 +470,18 @@ python3 scripts/validate-test-categories.py
   repository-local path under `ai-libs/` instead of an unspecified upstream repository.
 - If a task depends on observations from `ai-libs/**`, record the referenced path and conclusion in the relevant
   architecture or adoption document only when the conclusion is useful beyond the task, rather than editing the reference copy.
-- The main documentation site lives under `docs/`, with Chinese content under `docs/zh-CN/`.
-- Keep code samples, package names, and command examples aligned with the current repository state.
-- Prefer documenting behavior and design intent, not only API surface.
+- The main documentation site lives under `docs/`, with `docs/zh-CN/` as the primary Simplified Chinese source and
+  `docs/` root as its idiomatic English peer, organized under the 4-Pillar taxonomy (`入门 / Getting Started`,
+  `教程 / Tutorials`, `手册 / Manual`, `参考 / Reference`).
+- Keep code samples, package names, and command examples aligned with the current repository state. Prefer non-nested
+  `#region` markers in compiled `Samples/**` files referenced via VitePress `<<<` includes.
+- Prefer documenting behavior, real-game motivation, tradeoffs, and design intent, not only API surface.
 - When a public page references XML docs or API coverage, convert that evidence into reader-facing guidance: explain
   which types, namespaces, or entry points readers should inspect and why, instead of exposing audit counts or
   governance terminology.
 - When a feature is added, removed, renamed, or substantially refactored, contributors MUST update or create the
-  corresponding user-facing integration documentation in `docs/zh-CN/` in the same change.
+  corresponding user-facing integration documentation in both `docs/zh-CN/` (primary) and `docs/` (English parity with
+  matching headings and `{#...}` anchors) in the same change.
 - For integration-oriented features such as the AI-First config system, documentation MUST cover:
     - project directory layout and file conventions
     - required project or package wiring

@@ -1,24 +1,58 @@
 ---
 title: "Installation & Packages"
-description: "Complete NuGet package catalog, decision tree, target frameworks, source generators, analyzers, and Godot 4.8 migration guide."
-packages: ["GeWuYou.GFramework", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Analyzers"]
+description: "Start Godot 4.8 .NET projects in one line with GeWuYou.GFramework.Godot.All, or compose modular v4.0 NuGet packages, analyzer presets, console logging, and SDK requirements."
+packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Analyzers"]
 host: ".NET 8/9/10 & Godot 4.8 .NET"
-key_apis: ["EnableGFrameworkGlobalUsings", "GFrameworkExcludedUsing", "Architecture", "GodotGameHost"]
+key_apis: ["GFrameworkAnalyzerPreset", "EnableGFrameworkGlobalUsings", "GFrameworkExcludedUsing", "Architecture", "GodotGameHost"]
 difficulty: "beginner"
 ---
 
 # Installation & Packages {#overview}
 
-GFramework publishes focused NuGet packages under the `GeWuYou.GFramework.*` prefix. Install only the layer your project needs; higher-level runtime packages pull in their required lower-level runtimes automatically, while compile-time generators and analyzers stay strictly opt-in in consumer projects.
+GFramework v4.0 publishes focused NuGet packages under the `GeWuYou.GFramework.*` prefix. Whether you want **one command to wire up a complete Godot 4 project** or a single zero-dependency gameplay math library for a pure C# assembly, you can pick the exact footprint you need.
+
+## Godot 4.8 .NET Developers: Start with One Line {#godot-one-line}
+
+If you are building a Godot 4.8 `.NET` (`net10.0`) game, you do not have to cherry-pick a dozen individual packages. Run this single command inside your Godot game project directory:
+
+```bash
+dotnet add package GeWuYou.GFramework.Godot.All
+```
+
+That one reference bundles everything a Godot 4.8 game project typically needs:
+
+- **Runtime stack**: `Godot` (transitively bringing in `Game` and `Core`), `Godot.Vfx` (VFX, portraits, hitstop/trauma), `Godot.Yaml` (config loading & hot reload), and `Godot.Networking` (ENet peer transport).
+- **Compile-time productivity & guardrails**: `Godot.SourceGenerators` (typed node lookup, signal binding, `InputActions` constants) and `GeWuYou.GFramework.Analyzers` (Roslyn static checks + 5 built-in CodeFixes).
+
+Next, add one property to your game `.csproj` to turn on the recommended strict Godot analyzer preset so the compiler catches main-thread and lifecycle mistakes from day one:
+
+```xml
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
+  </ItemGroup>
+</Project>
+```
+
+::: tip When NOT to install `Godot.All`
+If your solution separates a **pure C# gameplay core (`MyGame.Core`)** from your **Godot presentation project (`MyGame.Godot`)**, install `GeWuYou.GFramework.Godot.All` only in `MyGame.Godot`. Keep `MyGame.Core` referencing only `GeWuYou.GFramework.Core` (or `*.Abstractions` / `Gameplay.*`) so your unit tests continue running in milliseconds without Godot.
+:::
 
 ## Package Selection Decision Tree {#decision-tree}
+
+Not sure which package combination fits your project? Follow this decision tree:
 
 ```mermaid
 flowchart TD
     Start["What are you building?"] --> Q1{"Need Godot 4.8 .NET engine integration?"}
     Q1 -- "Yes (net10.0)" --> GodotChoice{"Want the full Godot bundle in one package?"}
-    GodotChoice -- "Yes (all-in-one)" --> GodotAll["Install GeWuYou.GFramework.Godot.All"]
-    GodotChoice -- "No (modular)" --> Godot["Install GeWuYou.GFramework.Godot"]
+    GodotChoice -- "Yes (recommended default)" --> GodotAll["Install GeWuYou.GFramework.Godot.All"]
+    GodotChoice -- "No (fine-grained)" --> Godot["Install GeWuYou.GFramework.Godot"]
     Godot --> GodotOpt["Optional: Godot.Yaml / Godot.Vfx / Godot.SourceGenerators / Analyzers"]
     Godot --> GodotNet{"Need multiplayer?"}
     GodotNet -- "ENet" --> AddEnet["Add GeWuYou.GFramework.Networking + Godot.Networking"]
@@ -27,41 +61,42 @@ flowchart TD
     Q2 -- "Yes" --> GameOrMeta{"Also want CQRS out of the box?"}
     GameOrMeta -- "Yes" --> Meta["Install GeWuYou.GFramework (Meta-Package)"]
     GameOrMeta -- "No" --> Game["Install GeWuYou.GFramework.Game"]
-    Q2 -- "No" --> Q3{"Need Architecture lifecycle, events, or coroutines?"}
+    Q2 -- "No" --> Q3{"Need Architecture lifecycle, events, state machine, or coroutines?"}
     Q3 -- "Yes" --> Core["Install GeWuYou.GFramework.Core"]
-    Core --> CoreOpt["Optional: Cqrs / Ecs.Arch / Networking"]
+    Core --> CoreOpt["Optional: Cqrs / Ecs.Arch / Networking / Analyzers"]
     Q3 -- "No (zero DI / zero framework)" --> Gameplay["Install Gameplay.Stats / Timing / Grid / Common"]
 ```
 
-## Complete Package Catalog {#packages}
+## Modular Adoption: Complete Package Catalog {#packages}
 
-### Runtime & Meta Packages
+### Runtime & Meta Packages {#runtime-packages}
+
+Higher-level runtime packages transitively bring in their required core runtime (`Game` brings in `Core`; `Godot` brings in `Game` and `Core`), while optional subsystems stay explicitly opt-in:
 
 | Package ID | Target Frameworks | Direct Dependencies | Responsibility |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | `Core`, `Cqrs`, `Cqrs.Abstractions`, `Game`, `Game.Yaml` | Meta-package aggregating the standard engine-independent runtime stack (`Core` + `Cqrs` + `Game` + `Game.Yaml`) |
-| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `Core.Abstractions`, `Gameplay.Timing` | `Architecture` lifecycle & DI orchestration, `IEventBus`, `StateMachine`, `BindableProperty<T>`, `Store<TState>`, coroutines, resource leases, pause stack, object pools, localization, `Option`/`Result` |
-| `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `Cqrs.Abstractions`, `Core.Abstractions` | `ICqrsRuntime`, commands, queries, notifications, streaming (`IAsyncEnumerable<T>`), and standard DI pipeline behaviors |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`, `Game.Abstractions` | `ConfigRegistry`, content pack discovery/resolution, code mods, versioned saves (`VersionedDocumentStore<T>`, `SaveRepository<TSaveData>`, `DataRepository`, `IStorageBackup`), player settings, UI/scene/input routing (no `YamlDotNet` dependency) |
-| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`, `Core`, `Game.Abstractions`, `Core.Abstractions` | Optional YAML configuration loading (`YamlConfigLoader`, `GameConfigBootstrap`, `GameConfigModule`), JSON Schema & cross-table validation, hot reload, and multi-pack YAML content patching (`ContentCatalogLoader`) |
+| `GeWuYou.GFramework.Godot.All` | `net10.0` | `Godot`, `Godot.Vfx`, `Godot.Yaml`, `Godot.Networking`, `Godot.SourceGenerators`, `Analyzers` | **All-in-one Godot 4.8 bundle**: single-line consumer meta-package combining the full Godot runtime stack, source generators, and analyzers |
+| `GeWuYou.GFramework` | `net8.0;net9.0;net10.0` | `Core`, `Cqrs`, `Cqrs.Abstractions`, `Game`, `Game.Yaml` | **Engine-free meta-package**: aggregates `Core` + `Cqrs` + `Game` + `Game.Yaml` |
+| `GeWuYou.GFramework.Core` | `net8.0;net9.0;net10.0` | `Core.Abstractions`, `Gameplay.Timing` | `Architecture` lifecycle & DI orchestration, `IEventBus`, HFSM `StateMachine`, `BindableProperty<T>`, `Store<TState>`, coroutines, resource leases, pause stack, generic `ObjectPool<T>`, BCP-47/CLDR localization, `Option`/`Result` (NativeAOT-compatible) |
+| `GeWuYou.GFramework.Cqrs` | `net8.0;net9.0;net10.0` | `Cqrs.Abstractions`, `Core.Abstractions` | `ICqrsRuntime`, commands, queries, notifications, streaming (`IAsyncEnumerable<T>`), performance & observability pipeline behaviors (NativeAOT-compatible) |
+| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`, `Game.Abstractions` | `ConfigRegistry`, content packs & code mods, versioned saves (`VersionedDocumentStore<T>`, `SaveRepository<TSaveData>`, `ScopedStorage.Create` / `BackupScopedStorage`), player settings (`ISettingsSystem`), UI/scene/input routing (no `YamlDotNet`, NativeAOT-compatible) |
+| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`, `Core`, `Game.Abstractions`, `Core.Abstractions` | Optional YAML config loading (`YamlConfigLoader`, `GameConfigBootstrap`), JSON Schema & cross-table validation, hot reload, and multi-pack YAML patching (`ContentCatalogLoader`) |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game` | Harmony method-patching bridge for runtime code mods |
-| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | None (standalone) | Engine-independent ordered evaluation of gameplay statistics |
-| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | None (standalone) | Fixed timing and deterministic simulation steps |
-| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | None (standalone) | Grid coordinates and distance calculations |
-| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | None (standalone) | Embedded JSON data loading and lightweight event buffers |
-| `GeWuYou.GFramework.Godot` | `net10.0` | `Game`, `Game.Abstractions`, `Core.Abstractions` | Godot 4.8 `.NET` host (`GodotGameHost`), main-thread `IGameDispatcher`, scene/UI/splash mounting, InputMap, signal binding, node pools, Godot storage/settings/logging |
-| `GeWuYou.GFramework.Godot.All` | `net10.0` | `Godot`, `Godot.Vfx`, `Godot.Yaml`, `Godot.Networking`, `Godot.SourceGenerators`, `Analyzers` | Consumer-facing Godot 4.8 `.NET` meta-package aggregating the full Godot runtime stack, source generators, and analyzers in one package reference |
-| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `Godot`, `Game.Yaml` | Optional Godot `res://` / `user://` YAML config loader (`GodotYamlConfigLoader`) with editor hot reload and exported-build runtime cache synchronization |
-| `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `Godot`, `Gameplay.Common` | Optional Godot 4.8 VFX, sprite-sheet manifests, act choreography, hitstop/camera trauma, floating text, budgeted VFX pooling, `gl_compatibility` shaders, and zero-SDK layered mesh portraits |
-| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `Core`, `Ecs.Arch.Abstractions` | Arch ECS runtime (`ArchEcsModule`, `ArchRuntime`, `AddArch`) with 3-phase update and deterministic teardown |
+| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | None (standalone) | Engine-independent ordered stat evaluation engine and dirty-cached `StatContainer` |
+| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | None (standalone) | Fixed-step simulation clocks, `InputBuffer<T>`, and `CoyoteTime` action-feel windows |
+| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | None (standalone) | Grid coordinates and distance math |
+| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | None (standalone) | Hierarchical gameplay tags (`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`), embedded JSON reading, and lightweight event buffers |
+| `GeWuYou.GFramework.Godot` | `net10.0` | `Game`, `Game.Abstractions`, `Core.Abstractions` | Godot 4.8 `.NET` host (`GodotGameHost`), main-thread `IGameDispatcher`, scene/UI routing, `GodotThreadedResourceLoader`, `GodotUiInputBridge`, `GodotSafeAreaContainer`, audio/settings/storage/logging |
+| `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `Godot`, `Game.Yaml` | Optional Godot `res://` / `user://` YAML config loader (`GodotYamlConfigLoader`) with editor hot reload and exported-build cache sync |
+| `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `Godot`, `Gameplay.Common` | Optional Godot 4.8 VFX, sprite-sheet manifests, act choreography, hitstop/camera trauma, floating text, `gl_compatibility` shaders, and zero-SDK layered portraits |
+| `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `Core`, `Ecs.Arch.Abstractions` | Arch ECS runtime (`ArchEcsModule`, `ArchRuntime`, 5-phase update pipeline, `ArchCommandBuffer`, pause gating, multi-world registry, NativeAOT-compatible) |
 | `GeWuYou.GFramework.Networking` | `net8.0;net9.0;net10.0` | `Networking.Abstractions` | Engine-independent host seat authority, zero-reflection JSON packet framing codecs, and in-memory loopback transport |
 | `GeWuYou.GFramework.Godot.Networking` | `net10.0` | `Networking.Abstractions` | Standalone Godot 4.8 ENet peer transport adapter without mutating `SceneTree` multiplayer state |
-| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `Networking.Abstractions` | Engine-independent Steamworks peer transport, lobby platform, native library resolver, and local loopback test runtime |
-| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `Core`, `Core.Abstractions`, `Game`, `Game.Abstractions` | Test-framework-agnostic, AOT-compatible test doubles and harnesses (`TestArchitectureHarness`, `ManualTimeSource`, fault-injectable `InMemoryStorage`, `EventRecorder<TEvent>`, `InMemorySettingsRepository`) |
+| `GeWuYou.GFramework.Networking.Steam` | `net8.0;net9.0;net10.0` | `Networking.Abstractions` | Engine-independent Steamworks peer transport, lobbies (including private lobbies & chat), Steam Cloud (`SteamCloudStorage`), achievements/stats, SDR readiness, and local loopback test runtime |
 
-### Contract Packages (`.Abstractions`)
+### Contract Packages (`.Abstractions`) {#abstraction-packages}
 
-Reference `.Abstractions` directly in pure domain or shared contract class libraries that should not take a dependency on concrete implementations.
+Reference `.Abstractions` directly in pure domain libraries or Mod SDK contract projects so you never pull concrete runtime implementations into shared interfaces:
 
 | Package ID | Target Framework | Purpose |
 | --- | --- | --- |
@@ -71,71 +106,125 @@ Reference `.Abstractions` directly in pure domain or shared contract class libra
 | `GeWuYou.GFramework.Ecs.Arch.Abstractions` | `netstandard2.1` | Arch ECS runtime, system lifecycle, and telemetry snapshot contracts |
 | `GeWuYou.GFramework.Networking.Abstractions` | `netstandard2.1` | Peer transport, packet codec, lobby, and host seat authority contracts |
 
-### Compile-Time Packages (Source Generators & Analyzers)
+### Compile-Time Packages (Source Generators & Analyzers) {#compile-time-packages}
 
 ::: warning Install only in consumer projects
-Never reference `*.SourceGenerators` or `GeWuYou.GFramework.Analyzers` from shared contract libraries expecting them to flow transitively as runtime dependencies. All five packages target `netstandard2.0` and run exclusively inside the C# compiler (`PrivateAssets="all"`).
+Do not reference `*.SourceGenerators` or `GeWuYou.GFramework.Analyzers` from shared contract libraries expecting them to flow as runtime dependencies. All five packages target `netstandard2.0` and run exclusively inside the C# compiler (`PrivateAssets="all"`). (`GeWuYou.GFramework.Godot.All` explicitly forwards `Godot.SourceGenerators` and `Analyzers` for final Godot projects.)
 :::
 
 | Package ID | Target Framework | Purpose |
 | --- | --- | --- |
 | `GeWuYou.GFramework.Core.SourceGenerators` | `netstandard2.0` | Compile-time enum extensions and priority property generation |
-| `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | Compile-time CQRS handler registry generation (eliminates runtime assembly scanning) |
+| `GeWuYou.GFramework.Cqrs.SourceGenerators` | `netstandard2.0` | Compile-time CQRS handler registry generation (eliminates runtime assembly scanning for NativeAOT) |
 | `GeWuYou.GFramework.Game.SourceGenerators` | `netstandard2.0` | JSON Schema to typed C# configuration loader generation |
-| `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot project metadata, typed node lookup, signal binding, scene wrapper, and exported collection registration |
-| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | Zero-runtime-dependency Roslyn analyzers (`GF_Size_*`, `GF_Arch_*`, `GF_Life_*`, `GF_Godot_*`, `GF_Reflect_001`, `GF_Det_001`, `GF_Config_001`) configured via `.editorconfig` |
+| `GeWuYou.GFramework.Godot.SourceGenerators` | `netstandard2.0` | Godot project metadata, `InputActions` constants, typed node lookup, signal binding, scene wrappers, and exported collection registration |
+| `GeWuYou.GFramework.Analyzers` | `netstandard2.0` | Zero-runtime-dependency Roslyn static analyzers, 5 built-in CodeFixes, and `GodotStrict`/`CoreAot` presets |
 
-### Install via CLI
+### Testing Package (`GeWuYou.GFramework.Testing`) {#testing-package}
+
+**`GeWuYou.GFramework.Testing`** (`net8.0;net9.0;net10.0`) is a v4.0 test-helper package that is completely test-framework agnostic (works with NUnit, xUnit, MSTest, TUnit) and NativeAOT-compatible:
+
+- `TestArchitectureHarness`: starts an isolated, silent-logging `Architecture` in one line and tears it down deterministically.
+- `ManualTimeSource`: implements BCL `TimeProvider`, `ITimeSource`, and `ITimeProvider` simultaneously—drive cooldowns and coroutines deterministically via `Advance(...)` / `StepFrames(...)` with zero `Task.Delay` flakiness.
+- `InMemoryStorage`: implements `IStorage`, `IStorageBackup`, and `IExclusiveSnapshotStorage` with built-in `FailNext(...)` / `FaultInjector` hooks to test disk-full and mid-write save failures.
+- `EventRecorder<TEvent>` and `InMemorySettingsRepository`: zero-boilerplate event assertions and in-memory settings storage.
+
+### Common CLI Install Combinations {#cli-examples}
 
 ```bash
-# Minimal pure-C# host
-dotnet add package GeWuYou.GFramework.Core
-
-# Or full non-engine stack (Core + Cqrs + Game)
-dotnet add package GeWuYou.GFramework
-
-# Or Godot 4.8 .NET all-in-one bundle (Godot + Vfx + Yaml + Networking + SourceGenerators + Analyzers)
+# 1. Godot 4.8 .NET game (recommended all-in-one)
 dotnet add package GeWuYou.GFramework.Godot.All
 
-# Or modular Godot 4.8 .NET project (brings in Game + Core)
+# 2. Godot 4.8 .NET game (minimal modular setup)
 dotnet add package GeWuYou.GFramework.Godot
 dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 dotnet add package GeWuYou.GFramework.Analyzers
 
-# Test project helper package (test-framework agnostic, AOT-compatible)
+# 3. Minimal pure-C# core (add Microsoft.Extensions.Logging.Console for console apps; see below)
+dotnet add package GeWuYou.GFramework.Core
+
+# 4. Full engine-free runtime stack (Core + Cqrs + Game + Game.Yaml)
+dotnet add package GeWuYou.GFramework
+
+# 5. Multiplayer (ENet or Steam, independently or together)
+dotnet add package GeWuYou.GFramework.Networking
+dotnet add package GeWuYou.GFramework.Networking.Steam
+
+# 6. Unit test project (zero Godot dependency)
 dotnet add package GeWuYou.GFramework.Testing
 ```
 
-`Game` transitively brings in `Core`, and `Godot` transitively brings in `Game` (and `Core`). `Cqrs`, `Game.Yaml`, `Godot.Yaml`, `Godot.Vfx`, `Ecs.Arch`, `Networking`, `Godot.Networking`, and `Networking.Steam` are explicitly opt-in (the meta-package `GeWuYou.GFramework` aggregates `Core`, `Cqrs`, `Game`, and `Game.Yaml`).
+## Roslyn Analyzer Presets & 5 Built-in CodeFixes {#analyzers}
 
-## Requirements {#requirements}
+After installing `GeWuYou.GFramework.Analyzers` (or `GeWuYou.GFramework.Godot.All`), you do not have to hand-author a huge `.editorconfig` from scratch. Set `<GFrameworkAnalyzerPreset>` in your `.csproj` to opt into bundled `.globalconfig` presets (`global_level = -10`, so your project `.editorconfig` always wins for local overrides):
+
+```xml
+<PropertyGroup>
+  <!-- Valid values: GodotStrict, CoreAot, or GodotStrict;CoreAot -->
+  <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+</PropertyGroup>
+```
+
+| Preset | Best For | Key Guardrails |
+| --- | --- | --- |
+| **`GodotStrict`** | Godot 4.8 presentation & host projects | Elevates composition-root leaks (`GF_Arch_002`), handle/lease leaks & main-thread `ConfigureAwait(false)` (`GF_Life_001..003`), and `SetAnchorsPreset` (`GF_Godot_001`) to errors; enables warnings for hardcoded input actions (`GF_Godot_002`), inline theme overrides (`GF_Godot_003`), and `_Process`/`_PhysicsProcess` hot-path allocations (`GF_Godot_004`) |
+| **`CoreAot`** | Pure C# rule cores, simulations, NativeAOT apps | Enables compile-time reflection gate (`GF_Reflect_001` as error), determinism guard (`GF_Det_001` catching `Random`/`DateTime.Now`/`Guid.NewGuid`), and strict layer/lifecycle enforcement |
+
+In Rider, Visual Studio, or VS Code C# Dev Kit, 5 high-frequency diagnostics ship with one-click CodeFixes: `GF_Godot_001` (rewrites to `SetAnchorsAndOffsetsPreset`), `GF_Godot_002` (replaces with generated `InputActions.<Constant>`), `GF_Life_002` (captures handle or inserts explicit `_ =`), `GF_Life_003` (removes `.ConfigureAwait(false)`), and `GF_Common_Class_001` (adds missing `partial`). See the full [Roslyn Analyzers Guide](../analyzers/index.md).
+
+## Logging for Standalone Console Apps (v4.0 Change) {#console-logging}
+
+Starting in **v4.0.0**, `GeWuYou.GFramework.Core` **no longer transitively depends on `Microsoft.Extensions.Logging.Console`**, and `Architecture` no longer registers a console logging provider by default.
+
+Why? Godot hosts use `GodotLoggerProvider`, and mobile or NativeAOT binaries do not want an extra background console-logging thread or package weight.
+
+If you are building a **standalone .NET console app or CLI tool** and want logs printed to your terminal, add the console provider explicitly in two quick steps:
+
+```bash
+dotnet add package Microsoft.Extensions.Logging.Console
+```
+
+```csharp
+using GFramework.Core.Architectures;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+internal sealed class MyConsoleArchitecture : Architecture
+{
+    protected override void ConfigureServices(IServiceCollection services)
+    {
+        services.AddLogging(builder => builder.AddSimpleConsole());
+        // Register your game services...
+    }
+}
+```
+
+## Environment & SDK Requirements {#requirements}
 
 | Component | Requirement | Notes |
 | --- | --- | --- |
-| Non-Godot runtime packages | `net8.0`, `net9.0`, or `net10.0` | Includes `Core`, `Cqrs`, `Game`, `Game.Yaml`, `Game.Harmony`, `Gameplay.*`, `Ecs.Arch`, `Networking`, `Networking.Steam`, `Testing`, and `GeWuYou.GFramework` |
-| Godot integration packages | `net10.0` + **Godot .NET 4.8** | Applies to `GeWuYou.GFramework.Godot`, `GeWuYou.GFramework.Godot.All`, `GeWuYou.GFramework.Godot.Yaml`, `GeWuYou.GFramework.Godot.Vfx`, and `GeWuYou.GFramework.Godot.Networking` |
-| Building this repository / running `Samples/` | .NET SDK `10.0.403` (or newer patch in the `10.0.4xx` feature band) | Enforced by repository root `global.json` (`rollForward: "latestPatch"`) |
+| Non-Godot runtime packages & `Testing` | `net8.0`, `net9.0`, or `net10.0` | Covers `Core`, `Cqrs`, `Game`, `Game.Yaml`, `Game.Harmony`, `Gameplay.*`, `Ecs.Arch`, `Networking`, `Networking.Steam`, `Testing`, and `GeWuYou.GFramework` |
+| Godot integration packages | `net10.0` + **Godot .NET 4.8** | Applies to `GeWuYou.GFramework.Godot.All`, `Godot`, `Godot.Yaml`, `Godot.Vfx`, and `Godot.Networking` |
+| Building this repository / running `Samples/` | .NET SDK `10.0.403` (or newer patch in the `10.0.4xx` band) | Enforced by repository root `global.json` (`rollForward: "latestPatch"`) |
 | Standalone Python dev tools (`tools/gframework-game-tools`) | Python 3.11+ (standard library only) | Optional; see [Developer Tools](../tools/index.md) |
-
-Existing Godot 4.7 or `net8.0` / `net9.0` Godot projects should read [Upgrading from Godot 4.7 / 1.x](#migration-godot-4-8) below.
 
 ## Upgrading from Godot 4.7 / 1.x {#migration-godot-4-8}
 
 - **Previous usage**: `GeWuYou.GFramework.Godot` and `GeWuYou.GFramework.Godot.Networking` `1.5.x` and earlier targeted Godot .NET 4.7.x with `net8.0`, `net9.0`, and `net10.0`.
 - **When it applies**:
   - Projects staying on Godot .NET 4.7.x or `net8.0` / `net9.0` should remain pinned on `1.5.x` (for example, `1.5.2`); non-Godot runtime packages continue to support `net8.0`, `net9.0`, and `net10.0`.
-  - Upgrading to `2.0.0` or later for the Godot integration packages requires upgrading the Godot host to Godot .NET 4.8 and targeting `net10.0` in the Godot project and any project that directly references those packages.
+  - Upgrading to `2.0.0` or later (including `4.0.0`) for Godot integration packages requires upgrading your Godot host to **Godot .NET 4.8** and targeting `net10.0` in your Godot project and any project directly referencing those packages.
 - **Migration example**:
 
 ```xml
 <Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot" Version="2.0.0" />
-    <!-- Optional standalone ENet peer transport adapter -->
-    <PackageReference Include="GeWuYou.GFramework.Godot.Networking" Version="2.0.0" />
+    <!-- Recommended all-in-one bundle, or reference GeWuYou.GFramework.Godot individually -->
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
   </ItemGroup>
 </Project>
 ```
@@ -145,21 +234,11 @@ Existing Godot 4.7 or `net8.0` / `net9.0` Godot projects should read [Upgrading 
 config/features=PackedStringArray("4.8", "C#")
 ```
 
-After upgrading, follow [Integrate Godot](../tutorials/godot-integration.md) to verify scene composition and the smoke workflow.
+After upgrading, follow [Integrate Godot](../tutorials/godot-integration.md) to verify scene composition and the smoke workflow. If you are also moving from v3.x to v4.0.0, check the [v4.0.0 Migration Guide](../guides/migration-v4.md).
 
-## Source Generation, Analyzers & Global Usings {#generators}
+## Optional Package Global Usings {#generators}
 
-### Roslyn Source Generators
-
-Add the `.SourceGenerators` package matching the feature you use in each consumer project. See the [Source Generators Guide](../source-generators/index.md) for every attribute and generated entry point across enums, priority metadata, JSON Schema configs, CQRS handler registries, and Godot node/signal/scene helpers.
-
-### Static Analyzers
-
-Install `GeWuYou.GFramework.Analyzers` to enforce file and `partial`-type size ceilings (`GF_Size_001`–`003`), namespace layer boundaries (`GF_Arch_001`), composition-root discipline (`GF_Arch_002`), and resource/subscription/`SynchronizationContext` safety (`GF_Life_001`–`003`) via `.editorconfig`. See the [Roslyn Analyzers Guide](../analyzers/index.md).
-
-### Optional Package Global Usings
-
-NuGet consumers can opt into package-provided transitive global usings in their `.csproj` and exclude individual namespaces when avoiding name collisions:
+If you want fewer repetitive `using` directives, opt into package-provided transitive global usings in your `.csproj` and exclude individual namespaces whenever a name collision occurs:
 
 ```xml
 <PropertyGroup>
@@ -171,6 +250,14 @@ NuGet consumers can opt into package-provided transitive global usings in their 
 </ItemGroup>
 ```
 
-## Next Steps {#next}
+See the [Source Generators Guide](../source-generators/index.md) for the complete catalog of attributes and generated entry points.
 
-<NextStepCards :columns="2" :items='[{"badge":"Hands-on","title":"5-Minute Quickstart","description":"Run Samples/MinimalApp and walk through Program.cs and OrderArchitecture.cs.","href":"/getting-started/quick-start.html"},{"badge":"Godot 4.8","title":"Integrate Godot","description":"Set up GodotGameHost, typed UI pages, and resource indexing in Godot 4.8 .NET.","href":"/tutorials/godot-integration.html"}]' />
+## Common Pitfalls {#pitfalls}
+
+- **Console app prints zero logs after upgrading to v4.0.0**: `GeWuYou.GFramework.Core` v4.0 no longer pulls `Microsoft.Extensions.Logging.Console` transitively. Follow [Logging for Standalone Console Apps](#console-logging) to install it and call `builder.AddSimpleConsole()`.
+- **Installing `Godot.All` into a shared rules library forces unit tests onto `Godot.NET.Sdk`**: Keep `Godot.All` strictly in the final Godot executable project. Keep your shared rules library on `Core` / `*.Abstractions` / `Gameplay.*`, and install `GeWuYou.GFramework.Testing` in your test project.
+- **Wanting to relax a single rule inside `<GFrameworkAnalyzerPreset>`**: You never need to disable the whole preset. Presets run at `global_level = -10`, so adding `dotnet_diagnostic.GF_Godot_003.severity = none` to your repository `.editorconfig` cleanly overrides just that rule.
+
+## Where to Go Next {#next}
+
+<NextStepCards :columns="2" :items='[{"badge":"Hands-on","title":"5-Minute Quickstart","description":"Run Samples/MinimalGameLoop to see reactive state, combat event subscriptions, and StateMachine transitions.","href":"/getting-started/quick-start.html"},{"badge":"Godot Walkthrough","title":"Build a Godot Game","description":"Assemble a complete Godot 4 project skeleton on GeWuYou.GFramework.Godot.All with engine-free unit tests.","href":"/tutorials/godot-complete-project.html"},{"badge":"Guardrails","title":"Roslyn Analyzers Guide","description":"Explore every GF_* rule, built-in CodeFixes, and layered .editorconfig templates.","href":"/analyzers/index.html"},{"badge":"v3 Upgrade","title":"v4.0.0 Migration Guide","description":"Review all 5 breaking changes and the quick upgrade checklist.","href":"/guides/migration-v4.html"}]' />

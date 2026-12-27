@@ -10,6 +10,7 @@
 
 - [开发与验证](development/workflow.md)
 - [文档维护](development/documentation.md)
+- [文档写作风格指南](development/docs-style-guide.md)
 - [贡献规则](../AGENTS.md)
 
 ## 路线

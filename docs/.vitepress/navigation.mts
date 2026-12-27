@@ -13,7 +13,7 @@ export interface DocSubgroup {
 
 export interface DocSection {
   readonly id: string
-  readonly domain: 'getting-started' | 'guides' | 'tutorials' | 'reference'
+  readonly domain: 'getting-started' | 'tutorials' | 'manual' | 'reference'
   readonly zh: string
   readonly en: string
   readonly routePrefixes: readonly string[]
@@ -35,33 +35,90 @@ export const DOC_SECTIONS: readonly DocSection[] = [
   {
     id: 'getting-started',
     domain: 'getting-started',
-    zh: '入门引导',
+    zh: '入门',
     en: 'Getting Started',
-    routePrefixes: ['getting-started/', 'ai-docs'],
+    routePrefixes: ['getting-started/', 'guides/migration-v4'],
     items: [
-      ['入门总览', 'Overview', 'getting-started/index'],
+      ['入门总览', 'Introduction', 'getting-started/index'],
       ['架构与核心概念', 'Architecture & Concepts', 'getting-started/architecture-overview'],
       ['安装与选包', 'Installation & Packages', 'getting-started/installation'],
-      ['5 分钟快速开始', 'Quickstart', 'getting-started/quick-start'],
-      ['AI 辅助开发与爬取接入', 'AI & LLM Docs Guide', 'ai-docs']
+      ['5 分钟快速开始', '5-Minute Quickstart', 'getting-started/quick-start'],
+      ['v4.0.0 升级与迁移', 'Migrating to v4.0.0', 'guides/migration-v4']
+    ]
+  },
+  {
+    id: 'tutorials-overview',
+    domain: 'tutorials',
+    zh: '教程与示例',
+    en: 'Tutorials & Examples',
+    routePrefixes: ['tutorials/'],
+    items: [
+      ['可运行示例总览', 'Runnable Examples Overview', 'tutorials/index']
+    ]
+  },
+  {
+    id: 'tutorials-godot',
+    domain: 'tutorials',
+    zh: 'Godot 实战教程',
+    en: 'Godot Tutorials',
+    routePrefixes: ['tutorials/'],
+    items: [
+      ['接入 Godot（最小场景）', 'Integrate Godot (Minimal Scene)', 'tutorials/godot-integration'],
+      ['制作 Godot 完整小游戏', 'Build a Complete Godot Game', 'tutorials/godot-complete-project'],
+      ['组织进阶 Godot 分层项目', 'Structure an Advanced Godot Project', 'tutorials/godot-advanced-project']
+    ]
+  },
+  {
+    id: 'tutorials-topics',
+    domain: 'tutorials',
+    zh: '游戏系统专题教程',
+    en: 'Gameplay & System Tutorials',
+    routePrefixes: ['tutorials/'],
+    items: [
+      ['实现版本化存档', 'Implement Versioned Saves', 'tutorials/save-system'],
+      ['迁移版本化存档', 'Migrate Versioned Saves', 'tutorials/data-migration'],
+      ['实现嵌套暂停菜单', 'Implement Nested Pause Menus', 'tutorials/pause-system'],
+      ['编排跨帧游戏流程', 'Compose Frame-Based Gameplay', 'tutorials/coroutine-tutorial'],
+      ['在场景间管理资源', 'Manage Resources Between Scenes', 'tutorials/resource-management'],
+      ['编排游戏状态切换', 'Coordinate Game State Transitions', 'tutorials/state-machine-tutorial'],
+      ['测试游戏规则与用例', 'Test Game Rules & Use Cases', 'tutorials/unit-testing'],
+      ['组合可失败的计算', 'Compose Fallible Computations', 'tutorials/functional-programming'],
+      ['扩展已有游戏', 'Extend an Existing Game', 'tutorials/advanced-patterns'],
+      ['按功能组织大型项目', 'Organize a Large Game Project', 'tutorials/large-project-organization']
+    ]
+  },
+  {
+    id: 'tutorials-basic',
+    domain: 'tutorials',
+    zh: '纯 C# 进阶教程（7 步）',
+    en: 'Pure C# Application Series (7 Steps)',
+    routePrefixes: ['tutorials/basic/'],
+    items: [
+      ['教程导览', 'Series Overview', 'tutorials/basic/index'],
+      ['1. 准备示例环境', '1. Prepare the Environment', 'tutorials/basic/01-environment'],
+      ['2. 理解启动入口', '2. Understand the Entry Point', 'tutorials/basic/02-project-setup'],
+      ['3. 管理领域状态', '3. Manage Domain State', 'tutorials/basic/03-counter-basic'],
+      ['4. 定义领域规则', '4. Define Domain Rules', 'tutorials/basic/04-model-refactor'],
+      ['5. 执行业务用例', '5. Run an Application Use Case', 'tutorials/basic/05-command-system'],
+      ['6. 装配依赖与组合根', '6. Compose Dependencies', 'tutorials/basic/06-utility-system'],
+      ['7. 总结与进阶路线', '7. Summary & Next Steps', 'tutorials/basic/07-summary']
     ]
   },
   {
     id: 'guides',
-    domain: 'guides',
-    zh: '任务速查与版本固定',
-    en: 'Task Index & Pinning',
+    domain: 'manual',
+    zh: '手册导览与版本指南',
+    en: 'Manual Index & Guides',
     routePrefixes: ['guides/'],
     items: [
       ['任务速查与接入指南', 'Task Index & Guides', 'guides/index'],
-      ['v4.0.0 迁移指南', 'v4.0.0 Migration Guide', 'guides/migration-v4'],
       ['v3.0.0 迁移指南', 'v3.0.0 Migration Guide', 'guides/migration-v3']
     ]
   },
   {
     id: 'core',
-    domain: 'guides',
-    zh: 'Core 基础框架',
+    domain: 'manual',
+    zh: 'Core 核心框架',
     en: 'Core Framework',
     routePrefixes: ['core/'],
     subgroups: [
@@ -127,7 +184,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
   },
   {
     id: 'game',
-    domain: 'guides',
+    domain: 'manual',
     zh: 'Game 业务与玩法系统',
     en: 'Game & Gameplay Systems',
     routePrefixes: ['game/'],
@@ -174,7 +231,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
   },
   {
     id: 'godot',
-    domain: 'guides',
+    domain: 'manual',
     zh: 'Godot 4.8 集成',
     en: 'Godot 4.8 Integration',
     routePrefixes: ['godot/'],
@@ -217,18 +274,8 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     ]
   },
   {
-    id: 'networking',
-    domain: 'guides',
-    zh: '联机网络',
-    en: 'Networking',
-    routePrefixes: ['networking/'],
-    items: [
-      ['联机网络与传输适配', 'Networking & Transports', 'networking/index']
-    ]
-  },
-  {
     id: 'ecs',
-    domain: 'guides',
+    domain: 'manual',
     zh: 'Arch ECS',
     en: 'Arch ECS',
     routePrefixes: ['ecs/'],
@@ -238,8 +285,18 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     ]
   },
   {
+    id: 'networking',
+    domain: 'manual',
+    zh: '联机网络（ENet / Steam）',
+    en: 'Networking (ENet / Steam)',
+    routePrefixes: ['networking/'],
+    items: [
+      ['联机网络与传输适配', 'Networking & Transports', 'networking/index']
+    ]
+  },
+  {
     id: 'best-practices',
-    domain: 'guides',
+    domain: 'manual',
     zh: '项目实践',
     en: 'Project Practices',
     routePrefixes: ['best-practices/'],
@@ -250,64 +307,6 @@ export const DOC_SECTIONS: readonly DocSection[] = [
       ['测量游戏性能', 'Measure Game Performance', 'best-practices/performance'],
       ['验证移动端表现', 'Verify Mobile Behavior', 'best-practices/mobile-optimization'],
       ['接入游戏网络同步', 'Integrate Network Synchronization', 'best-practices/multiplayer']
-    ]
-  },
-  {
-    id: 'tutorials-overview',
-    domain: 'tutorials',
-    zh: '教程与示例',
-    en: 'Tutorials & Examples',
-    routePrefixes: ['tutorials/'],
-    items: [
-      ['可运行示例总览', 'Runnable Examples Overview', 'tutorials/index']
-    ]
-  },
-  {
-    id: 'tutorials-basic',
-    domain: 'tutorials',
-    zh: '第一个 C# 应用（7 步教程）',
-    en: 'First C# Application (7 Steps)',
-    routePrefixes: ['tutorials/basic/'],
-    items: [
-      ['教程导览', 'Series Overview', 'tutorials/basic/index'],
-      ['1. 准备示例环境', '1. Prepare the Environment', 'tutorials/basic/01-environment'],
-      ['2. 理解启动入口', '2. Understand the Entry Point', 'tutorials/basic/02-project-setup'],
-      ['3. 管理订单状态', '3. Manage Order State', 'tutorials/basic/03-counter-basic'],
-      ['4. 定义领域规则', '4. Define Domain Rules', 'tutorials/basic/04-model-refactor'],
-      ['5. 执行业务用例', '5. Run an Application Use Case', 'tutorials/basic/05-command-system'],
-      ['6. 装配依赖与组合根', '6. Compose Dependencies', 'tutorials/basic/06-utility-system'],
-      ['7. 总结与进阶路线', '7. Summary & Next Steps', 'tutorials/basic/07-summary']
-    ]
-  },
-  {
-    id: 'tutorials-godot',
-    domain: 'tutorials',
-    zh: 'Godot 实战项目',
-    en: 'Godot Projects',
-    routePrefixes: ['tutorials/'],
-    items: [
-      ['接入 Godot（最小场景）', 'Integrate Godot (Minimal Scene)', 'tutorials/godot-integration'],
-      ['制作 Godot 完整小游戏', 'Build a Complete Godot Game', 'tutorials/godot-complete-project'],
-      ['组织进阶 Godot 分层项目', 'Structure an Advanced Godot Project', 'tutorials/godot-advanced-project']
-    ]
-  },
-  {
-    id: 'tutorials-topics',
-    domain: 'tutorials',
-    zh: '专题实战教程',
-    en: 'Topic Tutorials',
-    routePrefixes: ['tutorials/'],
-    items: [
-      ['实现版本化存档', 'Implement Versioned Saves', 'tutorials/save-system'],
-      ['迁移版本化存档', 'Migrate Versioned Saves', 'tutorials/data-migration'],
-      ['实现嵌套暂停菜单', 'Implement Nested Pause Menus', 'tutorials/pause-system'],
-      ['编排跨帧游戏流程', 'Compose Frame-Based Gameplay', 'tutorials/coroutine-tutorial'],
-      ['在场景间管理资源', 'Manage Resources Between Scenes', 'tutorials/resource-management'],
-      ['编排游戏状态切换', 'Coordinate Game State Transitions', 'tutorials/state-machine-tutorial'],
-      ['测试游戏规则与用例', 'Test Game Rules & Use Cases', 'tutorials/unit-testing'],
-      ['组合可失败的计算', 'Compose Fallible Computations', 'tutorials/functional-programming'],
-      ['扩展已有游戏', 'Extend an Existing Game', 'tutorials/advanced-patterns'],
-      ['按功能组织大型项目', 'Organize a Large Game Project', 'tutorials/large-project-organization']
     ]
   },
   {
@@ -362,21 +361,22 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     en: 'Analyzers & Developer Tools',
     routePrefixes: ['analyzers/', 'tools/'],
     items: [
-      ['静态分析器', 'Roslyn Analyzers', 'analyzers/index'],
+      ['静态分析器与代码修复', 'Roslyn Analyzers & CodeFixes', 'analyzers/index'],
       ['开发工具集（VS Code 与 CLI）', 'Developer Tools (VS Code & CLI)', 'tools/index']
     ]
   },
   {
     id: 'support',
     domain: 'reference',
-    zh: '帮助与贡献',
-    en: 'Help & Contributing',
-    routePrefixes: ['faq', 'troubleshooting', 'contributing', 'contributor/'],
+    zh: '帮助、贡献与 AI 索引',
+    en: 'Help, Contributing & AI Index',
+    routePrefixes: ['faq', 'troubleshooting', 'contributing', 'contributor/', 'ai-docs'],
     items: [
       ['常见问题（FAQ）', 'Frequently Asked Questions', 'faq'],
       ['故障排查', 'Troubleshooting', 'troubleshooting'],
       ['贡献指南', 'Contributing', 'contributing'],
-      ['开发环境配置', 'Development Environment', 'contributor/development-environment']
+      ['开发环境配置', 'Development Environment', 'contributor/development-environment'],
+      ['AI 文档接入（llms.txt）', 'AI & LLM Docs Guide', 'ai-docs']
     ]
   }
 ] as const
@@ -384,19 +384,19 @@ export const DOC_SECTIONS: readonly DocSection[] = [
 export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
   {
     id: 'getting-started',
-    zhTitle: '入门、架构认知与基础教程',
-    enTitle: 'Getting Started, Architecture & Basic Tutorial',
-    zhDescription: '框架定位、安装选包、5 分钟快速开始、任务索引、AI 接入及 7 步 C# 入门教程。',
-    enDescription: 'Architecture overview, package selection, quickstart, task index, AI docs guide, and the 7-step C# tutorial.',
+    zhTitle: '入门、架构认知、v4.0 迁移与基础教程',
+    enTitle: 'Getting Started, Architecture, v4.0 Migration & Basic Tutorial',
+    zhDescription: '框架定位、安装选包（含 Godot.All 与 Testing）、5 分钟游戏循环快速开始、v4.0 迁移指南、任务索引及 7 步 C# 教程。',
+    enDescription: 'Architecture overview, package selection (including Godot.All & Testing), 5-minute game-loop quickstart, v4.0 migration, task index, and the 7-step C# tutorial.',
     routePrefixes: ['getting-started/', 'guides/', 'tutorials/basic/'],
     exactRoutes: ['index', 'ai-docs', 'tutorials/index']
   },
   {
     id: 'core',
-    zhTitle: 'Core 基础框架与 CQRS',
-    enTitle: 'Core Framework & CQRS',
-    zhDescription: '应用组合根、生命周期、DI、CQRS 管道、事件总线、状态机、协程、资源租约与 Core 抽象接口。',
-    enDescription: 'Composition root, lifecycle, DI, CQRS pipelines, event bus, state machines, coroutines, resource leases, and Core abstractions.',
+    zhTitle: 'Core 核心框架、NativeAOT 与 CQRS',
+    enTitle: 'Core Framework, NativeAOT & CQRS',
+    zhDescription: '应用组合根、生命周期、DI、CQRS 管道与可观测性、事件总线、分层状态机（HFSM）、本地化、通用对象池与 Core 抽象接口。',
+    enDescription: 'Composition root, lifecycle, DI, CQRS pipelines & observability, event bus, hierarchical state machines (HFSM), localization, generic object pools, and Core abstractions.',
     routePrefixes: ['core/'],
     exactRoutes: ['abstractions/core-abstractions']
   },
@@ -404,8 +404,8 @@ export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
     id: 'game',
     zhTitle: 'Game 业务系统与独立玩法规则包',
     enTitle: 'Game Systems & Standalone Gameplay Packages',
-    zhDescription: 'YAML/Schema 配置、内容包、代码模组、版本化存档、存储、UI/场景/输入路由与 Gameplay.* 独立包。',
-    enDescription: 'Typed YAML/Schema configuration, content packs, code mods, versioned saves, storage, UI/scene/input routing, and Gameplay.* packages.',
+    zhDescription: 'YAML/Schema 配置、内容包、代码模组、版本化存档、严格 LSP 作用域存储、设置重置、UI/场景/输入路由与 Gameplay.* 独立包。',
+    enDescription: 'Typed YAML/Schema configuration, content packs, code mods, versioned saves, strict-LSP scoped storage, settings reset, UI/scene/input routing, and Gameplay.* packages.',
     routePrefixes: ['game/'],
     exactRoutes: [
       'abstractions/game-abstractions',
@@ -418,8 +418,8 @@ export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
     id: 'godot',
     zhTitle: 'Godot 4.8 集成与实战教程',
     enTitle: 'Godot 4.8 Integration & Tutorials',
-    zhDescription: 'Godot 宿主装配、主线程调度、原生 UI/场景/开屏、InputMap、信号、设置与完整 Godot 示例教程。',
-    enDescription: 'Godot host composition, main-thread dispatch, native UI/scenes/splash, InputMap, signals, settings, and full Godot tutorials.',
+    zhDescription: 'Godot.All 一站式装配、异步资源加载、UI 输入桥接与手柄图标、安全区容器、实时本地化绑定、音频/VFX 与完整 Godot 教程。',
+    enDescription: 'Godot.All composition, threaded resource loading, UI input bridge & controller glyphs, safe-area container, live control localization, audio/VFX, and full Godot tutorials.',
     routePrefixes: ['godot/'],
     exactRoutes: [
       'tutorials/godot-integration',
@@ -429,19 +429,19 @@ export const LLMS_BUNDLES: readonly LlmsBundleSpec[] = [
   },
   {
     id: 'tooling',
-    zhTitle: '源码生成器、静态分析器与开发工具',
-    enTitle: 'Source Generators, Analyzers & Developer Tools',
-    zhDescription: '全部 Roslyn 源码生成器、静态分析规则（GF_*）、gframework-game-tools 1.6.0、VS Code 插件与 API 入口。',
-    enDescription: 'All Roslyn source generators, analyzer rules (GF_*), gframework-game-tools 1.6.0, VS Code extension, and API reference.',
+    zhTitle: '源码生成器、静态分析器、CodeFixes 与开发工具',
+    enTitle: 'Source Generators, Analyzers, CodeFixes & Developer Tools',
+    zhDescription: '全部 Roslyn 源码生成器、静态分析规则与 5 个自动代码修复（GF_*）、GodotStrict/CoreAot 预设、开发工具集与 API 入口。',
+    enDescription: 'All Roslyn source generators, analyzer rules & 5 built-in CodeFixes (GF_*), GodotStrict/CoreAot presets, developer tools, and API reference.',
     routePrefixes: ['source-generators/', 'analyzers/', 'tools/', 'api-reference/'],
     exactRoutes: ['abstractions/index', 'faq', 'troubleshooting']
   },
   {
     id: 'networking-ecs',
-    zhTitle: '联机网络（ENet / Steam）与 Arch ECS',
-    enTitle: 'Networking (ENet / Steam) & Arch ECS',
-    zhDescription: '主机席位权威、零反射编解码、Godot ENet、Steam 传输与大厅、Arch ECS 原生系统及联机同步实践。',
-    enDescription: 'Host seat authority, zero-reflection codecs, Godot ENet, Steam transport & lobbies, Arch ECS systems, and multiplayer practices.',
+    zhTitle: '联机网络（ENet / Steam Cloud / SDR）与 Arch ECS',
+    enTitle: 'Networking (ENet / Steam Cloud / SDR) & Arch ECS',
+    zhDescription: '主机席位权威、零反射编解码、Godot ENet、Steam 传输/大厅/云存档/SDR、Arch ECS 多阶段调度与命令缓冲及联机同步实践。',
+    enDescription: 'Host seat authority, zero-reflection codecs, Godot ENet, Steam transport/lobbies/Cloud/SDR, Arch ECS phased scheduling & command buffers, and multiplayer practices.',
     routePrefixes: ['networking/', 'ecs/'],
     exactRoutes: [
       'abstractions/networking-abstractions',
@@ -513,14 +513,14 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
     buildSectionGroup(section, language, prefix, false)
   )
 
-  const makeGuidesSidebar = (activeSectionId: string): DefaultTheme.SidebarItem[] =>
-    byDomain('guides').map(section =>
-      buildSectionGroup(section, language, prefix, section.id !== activeSectionId)
-    )
-
   const tutorialsSidebar: DefaultTheme.SidebarItem[] = byDomain('tutorials').map(section =>
     buildSectionGroup(section, language, prefix, false)
   )
+
+  const makeManualSidebar = (activeSectionId: string): DefaultTheme.SidebarItem[] =>
+    byDomain('manual').map(section =>
+      buildSectionGroup(section, language, prefix, section.id !== activeSectionId)
+    )
 
   const makeReferenceSidebar = (activeSectionId: string): DefaultTheme.SidebarItem[] =>
     byDomain('reference').map(section =>
@@ -529,15 +529,15 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
 
   const sidebar: DefaultTheme.SidebarMulti = {
     [key('getting-started/')]: gettingStartedSidebar,
-    [key('ai-docs')]: gettingStartedSidebar,
-    [key('guides/')]: makeGuidesSidebar('guides'),
-    [key('core/')]: makeGuidesSidebar('core'),
-    [key('game/')]: makeGuidesSidebar('game'),
-    [key('godot/')]: makeGuidesSidebar('godot'),
-    [key('networking/')]: makeGuidesSidebar('networking'),
-    [key('ecs/')]: makeGuidesSidebar('ecs'),
-    [key('best-practices/')]: makeGuidesSidebar('best-practices'),
+    [key('guides/migration-v4')]: gettingStartedSidebar,
     [key('tutorials/')]: tutorialsSidebar,
+    [key('guides/')]: makeManualSidebar('guides'),
+    [key('core/')]: makeManualSidebar('core'),
+    [key('game/')]: makeManualSidebar('game'),
+    [key('godot/')]: makeManualSidebar('godot'),
+    [key('ecs/')]: makeManualSidebar('ecs'),
+    [key('networking/')]: makeManualSidebar('networking'),
+    [key('best-practices/')]: makeManualSidebar('best-practices'),
     [key('api-reference/')]: makeReferenceSidebar('api-reference'),
     [key('abstractions/')]: makeReferenceSidebar('abstractions'),
     [key('source-generators/')]: makeReferenceSidebar('source-generators'),
@@ -546,51 +546,48 @@ export function navigation(locale: 'en' | 'zh', prefix: string): DefaultTheme.Co
     [key('faq')]: makeReferenceSidebar('support'),
     [key('troubleshooting')]: makeReferenceSidebar('support'),
     [key('contributing')]: makeReferenceSidebar('support'),
-    [key('contributor/')]: makeReferenceSidebar('support')
+    [key('contributor/')]: makeReferenceSidebar('support'),
+    [key('ai-docs')]: makeReferenceSidebar('support')
   }
 
   const nav: DefaultTheme.NavItem[] = [
     {
-      text: language === 0 ? '入门' : 'Get started',
+      text: language === 0 ? '入门' : 'Getting Started',
       link: link('getting-started/index'),
-      activeMatch: `^${prefix}/getting-started/`
+      activeMatch: `^${prefix}/(?:getting-started/|guides/migration-v4(?:\\.html)?$)`
     },
     {
-      text: language === 0 ? '指南' : 'Guides',
-      activeMatch: `^${prefix}/(?:guides|core|game|godot|ecs|networking|best-practices)/`,
-      items: [
-        { text: language === 0 ? '任务速查与接入' : 'Task Index & Guides', link: link('guides/index') },
-        { text: language === 0 ? 'Core 基础框架' : 'Core Framework', link: link('core/index') },
-        { text: language === 0 ? 'Game 与玩法系统' : 'Game & Gameplay', link: link('game/index') },
-        { text: language === 0 ? 'Godot 4.8 集成' : 'Godot 4.8 Integration', link: link('godot/index') },
-        { text: language === 0 ? '联机网络' : 'Networking', link: link('networking/index') },
-        { text: 'Arch ECS', link: link('ecs/index') },
-        { text: language === 0 ? '项目实践' : 'Project Practices', link: link('best-practices/index') }
-      ]
-    },
-    {
-      text: language === 0 ? '教程与示例' : 'Tutorials',
+      text: language === 0 ? '教程' : 'Tutorials',
       link: link('tutorials/index'),
       activeMatch: `^${prefix}/tutorials/`
     },
     {
-      text: language === 0 ? '参考与工具' : 'Reference',
-      activeMatch: `^${prefix}/(?:api-reference|abstractions|source-generators|analyzers|tools|contributor)/|^${prefix}/(?:faq|troubleshooting|contributing)(?:\\.html)?$`,
+      text: language === 0 ? '手册' : 'Manual',
+      activeMatch: `^${prefix}/(?:core|game|godot|ecs|networking|best-practices)/|^${prefix}/guides/(?!migration-v4(?:\\.html)?$)`,
       items: [
-        { text: language === 0 ? 'API 入口地图' : 'API Reference', link: link('api-reference/index') },
-        { text: language === 0 ? '抽象契约包' : 'Abstractions', link: link('abstractions/index') },
-        { text: language === 0 ? '源码生成器' : 'Source Generators', link: link('source-generators/index') },
-        { text: language === 0 ? '静态分析器' : 'Analyzers', link: link('analyzers/index') },
-        { text: language === 0 ? '开发工具集' : 'Developer Tools', link: link('tools/index') },
-        { text: language === 0 ? '常见问题（FAQ）' : 'FAQ', link: link('faq') },
-        { text: language === 0 ? '故障排查' : 'Troubleshooting', link: link('troubleshooting') },
-        { text: language === 0 ? '参与贡献' : 'Contributing', link: link('contributing') }
+        { text: language === 0 ? '任务速查与导览' : 'Task Index & Guides', link: link('guides/index') },
+        { text: language === 0 ? 'Core 核心框架' : 'Core Framework', link: link('core/index') },
+        { text: language === 0 ? 'Game 业务与玩法' : 'Game & Gameplay', link: link('game/index') },
+        { text: language === 0 ? 'Godot 4.8 集成' : 'Godot 4.8 Integration', link: link('godot/index') },
+        { text: 'Arch ECS', link: link('ecs/index') },
+        { text: language === 0 ? '联机网络（ENet / Steam）' : 'Networking (ENet / Steam)', link: link('networking/index') },
+        { text: language === 0 ? '项目实践' : 'Project Practices', link: link('best-practices/index') }
       ]
     },
     {
-      text: language === 0 ? 'AI 接入' : 'AI Docs',
-      link: link('ai-docs'),
-      activeMatch: `^${prefix}/ai-docs(?:\\.html)?$`
+      text: language === 0 ? '参考' : 'Reference',
+      activeMatch: `^${prefix}/(?:api-reference|abstractions|source-generators|analyzers|tools|contributor)/|^${prefix}/(?:faq|troubleshooting|contributing|ai-docs)(?:\\.html)?$`,
+      items: [
+        { text: language === 0 ? 'API 入口与包地图' : 'API Reference', link: link('api-reference/index') },
+        { text: language === 0 ? '抽象契约包' : 'Abstractions', link: link('abstractions/index') },
+        { text: language === 0 ? '源码生成器' : 'Source Generators', link: link('source-generators/index') },
+        { text: language === 0 ? '静态分析器与代码修复' : 'Analyzers & CodeFixes', link: link('analyzers/index') },
+        { text: language === 0 ? '开发工具集（VS Code 与 CLI）' : 'Developer Tools', link: link('tools/index') },
+        { text: language === 0 ? '常见问题（FAQ）' : 'FAQ', link: link('faq') },
+        { text: language === 0 ? '故障排查' : 'Troubleshooting', link: link('troubleshooting') },
+        { text: language === 0 ? '参与贡献' : 'Contributing', link: link('contributing') },
+        { text: language === 0 ? 'AI 文档接入（llms.txt）' : 'AI & LLM Docs', link: link('ai-docs') }
+      ]
     }
   ]
 

@@ -115,7 +115,7 @@ export default defineConfig({
   locales: {
     root: {
       lang: 'en',
-      description: 'A modular C# framework for games and Godot 4.8 .NET projects.',
+      description: 'A modular C# framework for Godot 4.8 .NET and engine-independent game projects.',
       themeConfig: {
         ...navigation('en', ''),
         footer: {
@@ -126,7 +126,7 @@ export default defineConfig({
     },
     'zh-CN': {
       lang: 'zh-CN',
-      description: '面向 C# 游戏开发与 Godot 4.8 .NET 项目的模块化框架。',
+      description: '面向 C# 与 Godot 4.8 .NET 游戏开发的模块化开源框架。',
       themeConfig: {
         ...navigation('zh', zhPrefix),
         sidebarMenuLabel: '目录',
@@ -158,8 +158,8 @@ export default defineConfig({
     const description =
       page.frontmatter.description ||
       (isZh
-        ? '面向 C# 游戏开发与 Godot 4.8 .NET 项目的模块化框架。'
-        : 'A modular C# framework for games and Godot 4.8 .NET projects.')
+        ? '面向 C# 与 Godot 4.8 .NET 游戏开发的模块化开源框架。'
+        : 'A modular C# framework for Godot 4.8 .NET and engine-independent game projects.')
 
     const jsonLd = {
       '@context': 'https://schema.org',
