@@ -1,5 +1,46 @@
-# Gameplay Common
+# GeWuYou.GFramework.Gameplay.Common
 
-Embedded JSON data (AOT-compatible via `JsonTypeInfo<T>`), hierarchical gameplay tags (`GameplayTag`, `GameplayTagSet`, `GameplayTagQuery`, `GameplayTagQueryBuilder`), event buffers, deterministic randomness helpers (`ShuffleBag<T>` with snapshot state, `DeterministicSeed`, `DeterministicRandom` with `NextRange`/`NextChance`/`Pick`/`Shuffle`/`PickWeightedIndex`), refresh-rate frame budget presets (`FrameBudgetOptions.ForRefreshRate`), bounded math/boolean expression evaluation (`BoundedExpressionEvaluator`), and slash command parsing/completion (`SlashCommandRegistry` with `IsHidden` & `ArgumentCompleter`) for .NET 8, 9 and 10 (`IsAotCompatible`). Install GeWuYou.GFramework.Gameplay.Common directly in a pure C# project. No engine, DI container or startup registration is required.
+[简体中文](#简体中文) · [English](#english)
 
-Model hierarchical state with `GameplayTag`, stack and query active tags in O(1) with `GameplayTagSet`, and compose `RequireAll`/`RequireAny`/`BlockAny` or `And`/`Or`/`Not` predicates with `GameplayTagQuery` (`GameplayTagQueryBuilder`). Read typed data with `EmbeddedRules.ReadJson<T>` or AOT-friendly `EmbeddedRules.ReadJsonWithTypeInfo<T>`, drain a session-owned list with `EventBuffer.Drain`, mix seeds with `DeterministicSeed`, draw non-repeating shuffled items with `ShuffleBag<T>` (`CaptureState` / `RestoreState`), capture/restore replayable RNG streams with `DeterministicRandom`, evaluate bounded formulas with `BoundedExpressionEvaluator`, derive frame budgets via `FrameBudgetOptions.ForRefreshRate`, and throttle audiovisual intensity with `FeedbackDensityGovernor` (`GFramework.Gameplay.Common.Feedback`). See [Gameplay packages overview](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/game/gameplay-packages.md).
+## 简体中文
+
+面向 .NET 8/9/10 的零引擎、零 DI 独立玩法原语包（`IsAotCompatible`），解决层级状态标签查询、可回放随机抽签、安全公式求值与高频反馈限流等常见玩法痛点。
+
+- **层级玩法标签（v4.0）**：`GameplayTag`、`GameplayTagSet`（O(1) 计数叠加）与 `GameplayTagQuery` / `GameplayTagQueryBuilder`（`RequireAll` / `RequireAny` / `BlockAny` 与嵌套布尔组合）。
+- **确定性随机与洗牌**：`DeterministicSeed`、`DeterministicRandom`（`NextRange` / `Pick` / `Shuffle` / `PickWeightedIndex`）与支持快照恢复的 `ShuffleBag<T>`。
+- **规则与调试工具**：AOT 安全的 `EmbeddedRules.ReadJsonWithTypeInfo<T>`、`EventBuffer`、`BoundedExpressionEvaluator`、`SlashCommandRegistry`、`FrameBudgetOptions.ForRefreshRate` 与 `FeedbackDensityGovernor`。
+
+可独立安装在任意纯 C# 领域工程中，不依赖引擎、DI 容器或 `GeWuYou.GFramework.Core`。
+
+[玩法模块手册](https://gewuyou.github.io/GFramework/zh-CN/game/gameplay-packages.html)
+
+## English
+
+Standalone, engine-free, DI-free gameplay primitives for .NET 8, 9, and 10 (`IsAotCompatible`) covering hierarchical gameplay tags, replayable RNG, safe formula evaluation, and feedback density throttling.
+
+- **Hierarchical gameplay tags (v4.0)**: `GameplayTag`, O(1) ref-counted `GameplayTagSet`, and composable `GameplayTagQuery` / `GameplayTagQueryBuilder` (`RequireAll`, `RequireAny`, `BlockAny`, nested predicates).
+- **Deterministic randomness**: `DeterministicSeed`, `DeterministicRandom` (`NextRange`, `Pick`, `Shuffle`, `PickWeightedIndex`), and snapshot-capable `ShuffleBag<T>`.
+- **Rules & runtime helpers**: AOT-friendly `EmbeddedRules.ReadJsonWithTypeInfo<T>`, `EventBuffer`, `BoundedExpressionEvaluator`, `SlashCommandRegistry`, `FrameBudgetOptions.ForRefreshRate`, and `FeedbackDensityGovernor`.
+
+Install directly into any pure C# project with zero engine or container setup.
+
+[Gameplay Packages Manual](https://gewuyou.github.io/GFramework/game/gameplay-packages.html)
+
+## 安装 · Install
+
+```bash
+dotnet add package GeWuYou.GFramework.Gameplay.Common
+```
+
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Gameplay.Common;
+
+var tags = new GameplayTagSet();
+tags.Add(GameplayTag.Parse("State.Debuff.Burn"));
+var canAct = new GameplayTagQueryBuilder()
+    .BlockAny(GameplayTag.Parse("State.Stunned"))
+    .Build();
+bool ready = canAct.Matches(tags); // true
+```

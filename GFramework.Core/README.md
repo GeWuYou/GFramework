@@ -1,34 +1,36 @@
-# Core
+# GeWuYou.GFramework.Core
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-标准 DI 上的生命周期、同步事件（`IEventBus` / `EventBus` 与实例级 `EasyEvents`）、层级状态机（`StateMachine`：HFSM 父子状态、`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>` 类型化载荷、`QueueTransition` 安全重入队列、显式自转换与可取消 `StopAsync(CancellationToken)`）、本地化服务（`LocalizationManager`：可插拔 `ILocalizationTableSource`、BCP-47 回退链、CLDR 复数规则与原子不可变快照重载）、资源、对象池（通用泛型 `ObjectPool<T>` / `PooledObject<T>`、按键 `AbstractObjectPoolSystem<TKey, TObject>` 与零分配 `StringBuilderPool.RentScoped`）、固定步长时钟（`FixedTimestepClock`）、低消耗运行时性能监控（含嵌套作用域独占耗时统计）、结构化遥测原语（`DiagnosticEventRingBuffer` / `HitchRingBuffer<TSample>` / `FrameTimeHistogram` / `NamedLatencyTracker` / `DiagnosticExportWatermark`）、跨会话诊断留痕与字节预算受控的 ZIP 诊断包导出（`RuntimePerformanceMonitor` / `DiagnosticSessionJournal` / `DiagnosticTextSanitizer` / `ZipDiagnosticBundleWriter` / `DiagnosticBundleBudgetOptions`）以及协程。安装 Core 后，可在现有组合根逐项采用。需要协调启停时，使用 Architecture 与 AddComponent。
+为 C# 与游戏项目提供建立在标准 .NET DI 之上的轻量核心运行时，解决生命周期协调、解耦事件通信、层级状态切换、本地化热切、对象池复用、协程调度与运行期性能诊断问题，且全面兼容 NativeAOT（`IsAotCompatible`）。
 
-`GFramework.Core` 引用 `Microsoft.Extensions.Logging`，但不再传递依赖 `Microsoft.Extensions.Logging.Console`；独立应用若需 `AddConsole()` / `AddSimpleConsole()`，请显式安装 `Microsoft.Extensions.Logging.Console`。
+- **架构与生命周期**：`Architecture` 与 `AddComponent` 统一管理初始化与逆序停机（v4.0 起不再传递引用 `Microsoft.Extensions.Logging.Console`，控制台项目按需显式安装）。
+- **事件与响应式状态**：同步 `IEventBus` / `EventBus`、实例级 `EasyEvents`（v4.0 已移除静态全局总线）、`BindableProperty<T>`、`PriorityEvent<T>`、`FilterableEvent<T>` 与 `WeakEvent<T>`。
+- **层级状态机（HFSM）**：`StateMachine` 支持 `IHierarchicalState` 父子状态、类型化载荷（`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`）、安全重入 `QueueTransition`、显式自转换与可取消 `StopAsync(CancellationToken)`。
+- **本地化运行时**：`LocalizationManager` 支持可插拔 `ILocalizationTableSource`（文件/内存/JSON）、BCP-47 回退链、CLDR 复数规则与无锁不可变快照热重载。
+- **对象池与协程**：通用泛型 `ObjectPool<T>` / `PooledObject<T>`、`StringBuilderPool.RentScoped`、`FixedTimestepClock`（转发自 `Gameplay.Timing`），以及池化 `ValueTask` 等待与分组时间倍率协程调度器。
+- **运行时诊断**：`RuntimePerformanceMonitor`、`DiagnosticSessionJournal`、`FrameTimeHistogram` 与受字节预算约束的 `ZipDiagnosticBundleWriter`。
 
-`GFramework.Core` 会安装提供生命周期、事件、状态、资源和本地化契约的 `GFramework.Core.Abstractions`。只需要共享接口的项目可以直接引用契约包。需要枚举扩展或优先级生成时，在声明对应类型的项目中另装 `GFramework.Core.SourceGenerators`。
+本包自动引入 `GeWuYou.GFramework.Core.Abstractions`；仅需共享接口的类库可直接引用契约包，需要枚举/优先级代码生成时另装 `GeWuYou.GFramework.Core.SourceGenerators`。
 
-`GFramework.Core` 已启用 `IsAotCompatible`（并向 `GFramework.Core.Abstractions` 声明裁剪与 AOT 元数据）：`LoggingConfigurationLoader` 采用源生成 `System.Text.Json` 上下文，`JsonLogFormatter` 直接使用 `Utf8JsonWriter`，`WeakEvent<T>`、`AddComponent`、状态机载荷分发与本地化 JSON 表加载均已完成裁剪与 NativeAOT 适配。
-
-协程子系统还提供无状态等待单例（`CoroutineYield.NextFrame`、`SwitchToUpdate` / `SwitchToFixedUpdate` / `SwitchToDeferred`）、`O(1)` 查询 `HasStageWork` / `CountCoroutines`、`SetGroupTimeScale` 分组时间倍率控制、`WaitForEvent<TEvent>` 推模式停泊、结构化 `WhenAny` / `WithTimeout` / `TryWithTimeout`、`WaitForAnyCoroutine`、无引擎依赖的 `TimeProviderTimeSource`，以及基于池化 `IValueTaskSource` 的单次消费异步等待 API（`WaitNextFrameAsync`、`WaitFramesAsync`、`DelayAsync`、`WaitUntilAsync`，均须在调度器驱动线程调用且返回的 `ValueTask` 仅可消费一次）。
-
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/core/)
+[Core 核心手册](https://gewuyou.github.io/GFramework/zh-CN/core/) · [最小游戏循环样例](https://github.com/GeWuYou/GFramework/tree/main/Samples/MinimalGameLoop)
 
 ## English
 
-Lifecycle coordination, synchronous events (`IEventBus` / `EventBus` and instance-scoped `EasyEvents`), hierarchical state machines (`StateMachine`: HFSM parent/child nesting, typed payloads via `IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`, re-entrant `QueueTransition`, opt-in self-transitions, and cancellable `StopAsync(CancellationToken)`), localization (`LocalizationManager`: pluggable `ILocalizationTableSource`, BCP-47 fallback chains, CLDR pluralization, and atomic immutable snapshot `Reload()`), resources, object pools (generic `ObjectPool<T>` / `PooledObject<T>`, keyed `AbstractObjectPoolSystem<TKey, TObject>`, and zero-allocation `StringBuilderPool.RentScoped`), fixed-timestep simulation timing (`FixedTimestepClock`), low-overhead runtime performance monitoring (including nested exclusive scope timings), structured telemetry primitives (`DiagnosticEventRingBuffer`, `HitchRingBuffer<TSample>`, `FrameTimeHistogram`, `NamedLatencyTracker`, `DiagnosticExportWatermark`), cross-session diagnostic journaling, and budget-bounded bundle export (`RuntimePerformanceMonitor` / `DiagnosticSessionJournal` / `DiagnosticTextSanitizer` / `ZipDiagnosticBundleWriter` / `DiagnosticBundleBudgetOptions`), and coroutines on standard DI. Install Core and adopt the services you need in an existing composition root. Use Architecture and AddComponent to coordinate startup and shutdown.
+A lightweight, NativeAOT-compatible (`IsAotCompatible`) game runtime built on standard .NET DI for lifecycle orchestration, decoupled events, hierarchical state machines, localization, object pooling, coroutines, and runtime diagnostics.
 
-`GFramework.Core` references `Microsoft.Extensions.Logging` and does **not** pull `Microsoft.Extensions.Logging.Console` transitively. Standalone apps that call `AddConsole()` / `AddSimpleConsole()` should install `Microsoft.Extensions.Logging.Console` explicitly.
+- **Architecture & lifecycle**: `Architecture` and `AddComponent` coordinate startup and reverse-order teardown (starting in v4.0, `Microsoft.Extensions.Logging.Console` is no longer pulled transitively—install it explicitly in console apps).
+- **Events & reactive state**: synchronous `IEventBus` / `EventBus`, instance-scoped `EasyEvents` (static global events removed in v4.0), `BindableProperty<T>`, `PriorityEvent<T>`, `FilterableEvent<T>`, and `WeakEvent<T>`.
+- **Hierarchical state machine (HFSM)**: `StateMachine` with `IHierarchicalState`, typed payloads (`IPayloadState<TPayload>` / `IAsyncPayloadState<TPayload>`), re-entrant `QueueTransition`, opt-in self-transitions, and cancellable `StopAsync(CancellationToken)`.
+- **Localization**: `LocalizationManager` with pluggable `ILocalizationTableSource` (file/memory/JSON), BCP-47 fallback chains, CLDR pluralization, and lock-free immutable snapshot reloads.
+- **Object pools & coroutines**: generic `ObjectPool<T>` / `PooledObject<T>`, `StringBuilderPool.RentScoped`, `FixedTimestepClock` (forwarded from `Gameplay.Timing`), and pooled `ValueTask` coroutine waits with per-group time scales.
+- **Diagnostics**: `RuntimePerformanceMonitor`, `DiagnosticSessionJournal`, `FrameTimeHistogram`, and budget-bounded `ZipDiagnosticBundleWriter`.
 
-`GFramework.Core` brings in `GFramework.Core.Abstractions` for lifecycle, event, state, resource, and localization contracts. Reference the contract package directly from a project that only shares interfaces. For enum extensions or generated priorities, add `GFramework.Core.SourceGenerators` to the project that declares the types.
+Transitively brings in `GeWuYou.GFramework.Core.Abstractions`. Reference the abstractions package directly in shared libraries, and add `GeWuYou.GFramework.Core.SourceGenerators` for enum/priority code generation.
 
-`GFramework.Core` ships with `IsAotCompatible` enabled (with trim/AOT assembly metadata on `GFramework.Core.Abstractions`): `LoggingConfigurationLoader` uses a source-generated `System.Text.Json` context, `JsonLogFormatter` writes directly via `Utf8JsonWriter`, and `WeakEvent<T>`, `AddComponent`, state-machine payload dispatch, and JSON localization table loading are trim- and NativeAOT-compatible.
-
-The coroutine subsystem also provides stateless yield singletons (`CoroutineYield.NextFrame`, `SwitchToUpdate` / `SwitchToFixedUpdate` / `SwitchToDeferred`), `O(1)` `HasStageWork` / `CountCoroutines` queries, per-group `SetGroupTimeScale` control, push-mode parking for `WaitForEvent<TEvent>`, structured `WhenAny` / `WithTimeout` / `TryWithTimeout`, `WaitForAnyCoroutine`, the engine-free `TimeProviderTimeSource`, and pooled single-consumption `ValueTask` waits (`WaitNextFrameAsync`, `WaitFramesAsync`, `DelayAsync`, and `WaitUntilAsync`; driver-thread only).
-
-[Read the guide](https://gewuyou.github.io/GFramework/core/)
+[Core Manual](https://gewuyou.github.io/GFramework/core/) · [Minimal Game Loop Sample](https://github.com/GeWuYou/GFramework/tree/main/Samples/MinimalGameLoop)
 
 ## 安装 · Install
 
@@ -36,4 +38,16 @@ The coroutine subsystem also provides stateless yield singletons (`CoroutineYiel
 dotnet add package GeWuYou.GFramework.Core
 ```
 
-The clock is forwarded to Gameplay.Timing. [Timing options and recovery](https://github.com/GeWuYou/GFramework/blob/main/docs/zh-CN/core/utility.md).
+## 最小示例 · Minimal Example
+
+```csharp
+using GFramework.Core.Events;
+using GFramework.Core.Pool;
+
+var bus = new EventBus();
+using var sub = bus.Subscribe<int>(damage => Console.WriteLine($"HP -{damage}"));
+bus.Publish(12);
+
+using var pool = new ObjectPool<List<int>>(() => [], onRelease: list => list.Clear());
+using (pool.Get(out var hits)) { hits.Add(12); }
+```

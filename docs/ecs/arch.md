@@ -1,104 +1,156 @@
 ---
-title: "Run Arch ECS systems"
-description: "Set up an Arch World, drive multi-phase systems with deferred command buffers, pause gating, multi-world registries, and cancellable host-context DI."
+title: "Running Arch ECS Systems"
+description: "Compose pure Arch ECS worlds with v4.0 five-phase EcsUpdatePhase scheduling, zero-reflection ArchCommandBuffer deferred mutations, pause gating, IArchWorldRegistry multi-world management, and cancellable ContextRuntimeLifetime."
+doc_type: "manual"
 packages: ["GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Ecs.Arch.Abstractions"]
-host: ".NET 8/9/10"
-key_apis: ["ArchRuntime", "IArchRuntime", "ArchOptions", "ArchUpdatePhase", "EcsUpdatePhase", "IEcsPhaseSystem", "PhasedArchSystemAdapter", "ArchCommandBuffer", "DeferredEntity", "IArchWorldRegistry", "ArchWorldRegistry", "ContextRuntimeLifetime", "ArchStatisticsSnapshot", "ArchExtensions", "ArchEcsModule", "IPrioritized", "IDestroyable"]
+host: "any-dotnet"
+key_apis: ["ArchRuntime", "IArchRuntime", "ArchOptions", "EcsUpdatePhase", "IEcsPhaseSystem", "PhasedArchSystemAdapter<T>", "ArchCommandBuffer", "DeferredEntity", "IArchWorldRegistry", "ArchWorldRegistry", "ContextRuntimeLifetime", "ArchStatisticsSnapshot", "ArchExtensions", "ArchEcsModule", "IPrioritized", "IDestroyable"]
 difficulty: "intermediate"
 ---
 
-# Run Arch ECS systems {#overview}
+# Running Arch ECS Systems {#overview}
 
-`ArchRuntime` drives one `Arch.Core.World` and an ordered sequence of top-level `Arch.System.ISystem<float>` roots on a single owning host thread. Systems are partitioned by `EcsUpdatePhase` (`Input`, `PreSimulation`, `Simulation`, `PostSimulation`, `Presentation`) and ordered stably by `(Phase, Priority, RegistrationOrder)`. Within each phase, `Update(float deltaTime)` runs `BeforeUpdate`, `Update`, and `AfterUpdate`, then automatically plays back any commands recorded in `ArchRuntime.CommandBuffer` before entering the next phase.
+When your game has a few dozen characters on screen, giving each one a standard C# object or a Godot scene-tree node works great. Once your design scales up to 5,000 bullets, 2,000 flocking enemies, and dense collision sweeps every frame, traditional object graphs quickly hit CPU cache misses and scene-tree overhead. Even after adopting Arch ECS directly, four real-world integration headaches show up right away: mutating entities during query iteration corrupts chunks, input/simulation/presentation systems need deterministic phase ordering, opening a pause menu should freeze simulation while keeping camera and presentation systems alive, and async startup hosts must marshal ECS lifecycle calls back to the owning thread.
 
-```mermaid
-flowchart TD
-    Init["Initialize() (Stable Phase -> Priority Order)"] --> Ready["State: Ready (Owning Thread Captured)"]
-    Ready --> Loop["For each EcsUpdatePhase (Input -> PreSimulation -> Simulation -> PostSimulation -> Presentation)"]
-    Loop --> PauseCheck{"IsPaused & phase/system not opted in?"}
-    PauseCheck -->|Skip| Flush
-    PauseCheck -->|Run| P1["BeforeUpdate -> Update -> AfterUpdate"]
-    P1 --> Flush["Flush ArchCommandBuffer (if non-empty)"]
-    Flush -->|Next Phase / Frame| Ready
-    P1 -->|Exception| Failed["State: Failed (Updates Blocked)"]
-    Flush -->|Exception| Failed
-    Init -->|Exception| Failed
-    Ready --> Stop["Stop() (Reverse IDestroyable.Destroy)"]
-    Failed --> Stop
-    Stop --> Stopped["State: Stopped (No Restart; Caller Disposes Systems -> World)"]
-```
+`GeWuYou.GFramework.Ecs.Arch` is a thin, high-performance host layer over native **Arch ECS**. Instead of hiding Arch behind a competing wrapper, it drives native `Arch.Core.World` and `Arch.System.ISystem<float>` directly while adding v4.0 **five-phase scheduling (`EcsUpdatePhase`)**, **zero-reflection deferred structural changes (`ArchCommandBuffer`)**, **granular pause gating**, **multi-world management (`IArchWorldRegistry`)**, and **cancellable host-context lifecycles (`ContextRuntimeLifetime`)**.
 
-## Direct construction {#direct}
+::: info v4.0 Breaking Change: Built-In Demo Components and Systems Removed
+v4.0 removed the legacy sample types `Position`, `Velocity`, and `MovementSystem` so `GeWuYou.GFramework.Ecs.Arch` stays a pure Arch runtime integration package. Define your own domain component structs (such as `Transform2D`, `Velocity2D`, `Health`) and systems directly in your gameplay assemblies.
+:::
 
-The `Samples/ArchRuntimeDemo` project demonstrates constructing a `World`, a native `BaseSystem<World, float>`, and `ArchRuntime` directly without DI:
+## When to Use vs When Not to Use {#when-to-use}
+
+ECS is a sharp scalpel—use it where data-oriented batching pays off, not everywhere:
+
+- **Use `GeWuYou.GFramework.Ecs.Arch` when:**
+  - Hundreds to tens of thousands of homogeneous entities update together every frame (bullet hells, horde survivors, RTS armies, particle simulations, tower-defense waves).
+  - You want cache-friendly chunk iteration for a headless authoritative combat server or simulation decoupled from Godot rendering.
+- **Do NOT use ECS for:**
+  - **Ten UI buttons, settings panels, dialogue trees, or save menus**: plain C# services with `BindableProperty<T>` and `IEventBus` are dramatically simpler.
+  - **High-level singleton mode flows** (title screen, level loader, victory screen): use [Asynchronous State Machines (HFSM)](../core/state-machine.md).
+
+## Direct Composition (Zero DI) {#direct}
+
+`Samples/ArchRuntimeDemo` creates a native `World`, defines its own domain structs and `BaseSystem<World, float>`, and drives them through `ArchRuntime` with no DI container required:
 
 <<< ../../Samples/ArchRuntimeDemo/Program.cs#native-runtime
 
-Run the demo (add `-- --benchmark` to compare `EnableStatistics = false` vs `true`):
+Run the sample to verify `BeforeUpdate` → `Update` → `AfterUpdate` execution and entity movement (append `-- --benchmark` to compare per-frame cost with `EnableStatistics` off vs on):
 
 ```bash
 dotnet run --project Samples/ArchRuntimeDemo -c Release
 ```
 
-Seeing `ARCH_RUNTIME_PASS` confirms that all three native callbacks (`BeforeUpdate`, `Update`, `AfterUpdate`) ran and the entity moved as expected.
+Seeing `ARCH_RUNTIME_PASS` confirms all three native callbacks executed and entity movement succeeded.
 
-::: info Breaking change in v4.0
-The built-in demo types `Position`, `Velocity`, and `MovementSystem` were removed in v4.0. Define domain-specific component structs and systems in application code.
-:::
+## Five-Phase Scheduling and Priority (`EcsUpdatePhase`) {#phases}
 
-### Lifecycle, scheduling, and failure contracts
+`ArchRuntime` groups top-level `ISystem<float>` instances into five deterministic `EcsUpdatePhase` buckets, sorted stably by `(Phase, Priority, RegistrationOrder)`:
 
-- **Multi-phase and priority ordering**: Systems implementing `IEcsPhaseSystem` (or inheriting `PhasedArchSystemAdapter<T>`) are assigned to an `EcsUpdatePhase` (`Input`, `PreSimulation`, `Simulation`, `PostSimulation`, `Presentation`). Systems without `IEcsPhaseSystem` default to `EcsUpdatePhase.Simulation` and `RunWhilePaused = false`. Within each phase, systems implementing `GFramework.Core.Abstractions.Bases.IPrioritized` execute in ascending `Priority` order (default `0`), preserving registration enumeration order on ties. Each top-level system instance may only be registered once.
-- **One-way lifecycle & failure latch**: If `Initialize()`, any phase callback inside `Update(deltaTime)`, or command buffer playback throws, the runtime enters `Failed` state and propagates the exception. Subsequent `Update` or `FlushCommandBuffer` calls throw `InvalidOperationException`; only `Stop()` is permitted. A failed or stopped runtime cannot be restarted.
-- **Reverse business stop vs disposal**: `Stop()` invokes `IDestroyable.Destroy()` in **reverse order** over every system that was attempted during `Initialize()` (even if initialization failed partway), aggregating any exceptions into an `AggregateException`. `ArchRuntime` borrows `World` and systems and **never disposes them**: always call `runtime.Stop()`, then dispose systems, and finally dispose `World`.
-- **Single-thread and reentrancy guard**: Accessing `Initialize`, `Update`, `Stop`, `FlushCommandBuffer`, or `GetStatistics` from another thread or recursively inside a system callback throws `InvalidOperationException`.
-- **`Group<float>` ownership**: An `Arch.System.Group<float>` is a single top-level root owner of its child systems. Register **only** the `Group<float>` itself with `ArchRuntime` or DI—never register both a `Group<float>` and its children as top-level `ISystem<float>` services.
+1. **`Input`**: Sample player commands or buffered inputs.
+2. **`PreSimulation`**: Prepare per-frame context, spawn waves, or sync external state.
+3. **`Simulation`** (default): Core movement, physics, collision, damage, and AI ticks.
+4. **`PostSimulation`**: Clean up defeated entities, tally scores, and run post-step rules.
+5. **`Presentation`**: Push simulation snapshots to renderers, cameras, or audio cues.
 
-## Deferred structural changes with `ArchCommandBuffer` {#command-buffer}
+```mermaid
+flowchart TD
+    Init["Initialize() (stable sort by Phase -> Priority -> Registration)"] --> Ready["State: Ready (locks owning thread)"]
+    Ready --> Loop["Run EcsUpdatePhase in order (Input -> PreSimulation -> Simulation -> PostSimulation -> Presentation)"]
+    Loop --> PauseCheck{"IsPaused and phase/system not opted in?"}
+    PauseCheck -->|Skip| Flush
+    PauseCheck -->|Execute| P1["BeforeUpdate -> Update -> AfterUpdate"]
+    P1 --> Flush["Auto-playback ArchCommandBuffer (if non-empty)"]
+    Flush -->|Next phase / next frame| Ready
+    P1 -->|Throws| Failed["State: Failed (locked; Stop() only)"]
+    Flush -->|Throws| Failed
+    Init -->|Throws| Failed
+    Ready --> Stop["Stop() (reverse IDestroyable.Destroy)"]
+    Failed --> Stop
+    Stop --> Stopped["State: Stopped (no restart; caller disposes systems -> World)"]
+```
 
-Mutating archetypes directly while iterating an Arch query invalidates chunk iteration. Record structural operations into `ArchCommandBuffer` (accessible via `runtime.CommandBuffer` or injected as a singleton when using `AddArch`) and let `ArchRuntime` play them back automatically at each `EcsUpdatePhase` boundary, or invoke `buffer.Playback(world)` / `runtime.FlushCommandBuffer()` manually:
+- **Assigning a phase**: Implement `IEcsPhaseSystem` or subclass **`PhasedArchSystemAdapter<T>`** (e.g., `PhasedArchSystemAdapter<float>`) to choose `phase` and `runWhilePaused`. Plain `ISystem<float>` implementations default to `EcsUpdatePhase.Simulation` and `RunWhilePaused = false`.
+- **Within-phase priority**: Systems implementing `GFramework.Core.Abstractions.Bases.IPrioritized` execute in ascending `Priority` order (default `0`), preserving registration order on ties.
+- **One-way lifecycle & borrowed ownership**: Any exception inside a phase callback or command-buffer playback locks the runtime in `Failed` (only `Stop()` is allowed; stopped/failed runtimes cannot restart). `Stop()` invokes optional `IDestroyable.Destroy()` in reverse order across all attempted systems, but **never disposes `World` or system instances**—always finish in order: `runtime.Stop()` → dispose systems → dispose `World`.
 
 ```csharp
 using Arch.Core;
 using GFramework.Ecs.Arch;
 
-var buffer = runtime.CommandBuffer;
+public readonly record struct Position2D(float X, float Y);
+public readonly record struct Velocity2D(float Vx, float Vy);
 
-// Defer creation and chain mutations using a DeferredEntity placeholder:
-var spawned = buffer.CreateEntity();
-buffer.Add(spawned, new HealthComponent(100));
-buffer.Set(spawned, new HealthComponent(80));
-
-// Defer direct component/entity mutations on existing entities:
-buffer.Create(new HealthComponent(50), new ActiveTag());
-buffer.Remove<ActiveTag>(existingEntity);
-buffer.Destroy(expiredEntity);
+public sealed class CameraSyncSystem(World world)
+    : PhasedArchSystemAdapter<float>(
+        world,
+        phase: EcsUpdatePhase.Presentation,
+        runWhilePaused: true)
+{
+    public override void Update(in float deltaTime)
+    {
+        // Sync simulation transforms to rendering in Presentation; keeps running while paused.
+    }
+}
 ```
 
-- **AOT-safe**: Uses statically compiled generic delegates with no runtime reflection.
-- **Dead-entity guards**: `Destroy`, `Add<T>`, `Set<T>`, and `Remove<T>` safely no-op if the target entity is no longer alive (and `Set<T>`/`Remove<T>` no-op if the component is absent; `Add<T>` updates in place if the component is already attached).
-- **Zero-allocation steady state**: When no commands are queued (`CommandBuffer.IsEmpty == true`) and statistics are disabled, `ArchRuntime.Update` allocates 0 bytes per frame.
+## Deferred Structural Changes (`ArchCommandBuffer` and `DeferredEntity`) {#command-buffer}
 
-## Pause gating {#pause}
-
-Control simulation pausing on `ArchRuntime` via `Pause()`, `Resume()`, `SetPaused(bool)`, and `IsPaused`:
+Creating or destroying entities or adding/removing components directly while iterating an Arch query invalidates the active chunk iterator. Record structural mutations into **`ArchCommandBuffer`** instead (via `runtime.CommandBuffer` or by injecting singleton `ArchCommandBuffer` from DI). `ArchRuntime` replays it automatically at the end of every `EcsUpdatePhase`, or you can flush manually via `buffer.Playback(world)` / `runtime.FlushCommandBuffer()`:
 
 ```csharp
-// Keep the entire Presentation phase active while paused:
-runtime.SetPhaseRunWhilePaused(EcsUpdatePhase.Presentation, true);
+using Arch.Core;
+using GFramework.Ecs.Arch;
 
-// Pause gameplay simulation; systems opted in via IEcsPhaseSystem.RunWhilePaused
-// or SetPhaseRunWhilePaused(...) continue ticking.
-runtime.Pause();
-runtime.Update(deltaTime);
-runtime.Resume();
+public readonly record struct Health(int Current);
+public readonly record struct ActiveTag;
+
+public static class CommandBufferExample
+{
+    public static void QueueSpawnAndCleanup(ArchRuntime runtime, Entity existingEntity, Entity expiredEntity)
+    {
+        var buffer = runtime.CommandBuffer;
+
+        // 1. Chain component mutations on a newly spawned entity using a DeferredEntity handle
+        DeferredEntity spawned = buffer.CreateEntity();
+        buffer.Add(spawned, new Health(100));
+        buffer.Set(spawned, new Health(80));
+
+        // 2. Spawn directly with initial components, or mutate/destroy existing entities
+        buffer.Create(new Health(50), new ActiveTag());
+        buffer.Remove<ActiveTag>(existingEntity);
+        buffer.Destroy(expiredEntity);
+    }
+}
 ```
 
-Systems can also opt in individually by overriding `IEcsPhaseSystem.RunWhilePaused` (or passing `runWhilePaused: true` to `PhasedArchSystemAdapter<T>`).
+- **Zero-reflection NativeAOT**: All queued commands use statically compiled generic delegates with zero runtime reflection.
+- **Dead-entity safety**: During playback, `Destroy`, `Add<T>`, `Set<T>`, and `Remove<T>` guard against entities already destroyed earlier in the same batch; `Add<T>` updates in place if the component already exists.
+- **Zero steady-state allocation**: When `CommandBuffer.IsEmpty == true` and statistics are off, `ArchRuntime.Update` allocates 0 bytes per frame.
 
-## Multi-world management {#multi-world}
+## Granular Pause Gating {#pause}
 
-Use `IArchWorldRegistry` / `ArchWorldRegistry` to manage named auxiliary `World` instances (such as physics, UI, or staging worlds) alongside the canonical `DefaultWorld`:
+When opening a pause menu, you typically want `Simulation` frozen while `Presentation` cameras or highlight animations stay responsive. Control pause gating with `Pause()`, `Resume()`, `SetPaused(bool)`, `IsPaused`, and `SetPhaseRunWhilePaused(EcsUpdatePhase, bool)`:
+
+```csharp
+using GFramework.Ecs.Arch;
+
+static void TickWithPause(ArchRuntime runtime, float deltaTime)
+{
+    // Allow the entire Presentation phase to keep running while paused
+    runtime.SetPhaseRunWhilePaused(EcsUpdatePhase.Presentation, true);
+
+    runtime.Pause();
+    runtime.Update(deltaTime); // Skips Simulation; runs Presentation and RunWhilePaused systems
+    runtime.Resume();
+}
+```
+
+Individual systems can also opt in via `IEcsPhaseSystem.RunWhilePaused` or `PhasedArchSystemAdapter<T>(..., runWhilePaused: true)` without unpausing an entire phase.
+
+## Multi-World Management (`IArchWorldRegistry`) {#multi-world}
+
+When your project needs auxiliary worlds alongside `DefaultWorld` (for example, a dedicated physics probe world, cutscene preview world, or level-preloading staging world), use `IArchWorldRegistry` / `ArchWorldRegistry`:
 
 ```csharp
 using GFramework.Ecs.Arch;
@@ -113,71 +165,96 @@ services.AddArchWorldRegistry(registry =>
 });
 ```
 
-- `AddArchWorldRegistry` borrows the DI-owned default `World` (`ownsDefaultWorld: false`) so container teardown never double-disposes it.
-- Worlds created via `GetOrCreateWorld` (or registered with `ownsWorld: true`) are disposed when removed (`RemoveWorld(name, disposeIfOwned: true)`) or when the registry is disposed; borrowed worlds (`ownsWorld: false`) remain owned by their caller.
+- **Clean disposal ownership**: `AddArchWorldRegistry` borrows the DI-owned `DefaultWorld` with `ownsDefaultWorld: false` so container teardown never double-disposes it.
+- Named worlds created via `GetOrCreateWorld(name)` (or registered with `ownsWorld: true`) are automatically disposed on `RemoveWorld(name, disposeIfOwned: true)` or registry `Dispose()`; borrowed worlds (`ownsWorld: false`) stay caller-owned.
 
-## Use DI and cancellable host-context lifecycle {#di}
+## DI Integration and Cancellable `ContextRuntimeLifetime` {#di}
 
-Call `services.AddArch(...)` from `GFramework.Ecs.Arch.Extensions` in your composition root to register a singleton `World`, `ArchCommandBuffer`, `IArchRuntime`, and the `Architecture` lifecycle participant, then register each top-level `Arch.System.ISystem<float>` singleton:
+Calling `services.AddArch(...)` (`GFramework.Ecs.Arch.Extensions`) installs `ArchEcsModule`—registering singleton `World`, `ArchCommandBuffer`, `IArchRuntime`, and the `Architecture` lifecycle participant—so you only need to register your top-level `ISystem<float>` singletons:
 
 ```csharp
 using System.Threading;
 using Arch.Core;
 using Arch.System;
 using GFramework.Ecs.Arch;
-using GFramework.Ecs.Arch.Abstractions;
 using GFramework.Ecs.Arch.Extensions;
 using Microsoft.Extensions.DependencyInjection;
 
-var services = new ServiceCollection();
-using var shutdownCts = new CancellationTokenSource();
+static void ConfigureEcs(IServiceCollection services, CancellationToken shutdownToken)
+{
+    // On hosts with main-thread affinity (such as Godot), pass SynchronizationContext.Current
+    // and an optional shutdownToken so startup/stop marshal onto the owning thread and remain cancellable.
+    services.AddArch(
+        options =>
+        {
+            options.WorldCapacity = 2048;
+            options.EnableStatistics = false;
+            options.Priority = 50;
+        },
+        hostContext: SynchronizationContext.Current,
+        shutdownToken: shutdownToken);
 
-// In threaded/native hosts, pass SynchronizationContext.Current captured on the main thread
-// and an optional shutdownToken so stalled host teardown can cancel cleanly.
-services.AddArch(
-    options =>
+    services.AddSingleton<ISystem<float>, MovementSimulationSystem>();
+}
+
+public sealed class MovementSimulationSystem(World world)
+    : PhasedArchSystemAdapter<float>(world, EcsUpdatePhase.Simulation)
+{
+    public override void Update(in float deltaTime)
     {
-        options.WorldCapacity = 2048;
-        options.EnableStatistics = false;
-        options.Priority = 50;
-    },
-    hostContext: SynchronizationContext.Current,
-    shutdownToken: shutdownCts.Token);
-
-services.AddSingleton<ISystem<float>, MySimulationSystem>();
+        // Write your domain Arch queries and simulation ticks here.
+    }
+}
 ```
 
-### Why `hostContext` and `shutdownToken` matter in async hosts
+### Why Async Hosts Need `hostContext` and `shutdownToken`
 
-When an `Architecture` has earlier asynchronous startup participants (`IAsyncInitializable`), startup continuations may resume on a ThreadPool thread. Passing `hostContext: SynchronizationContext.Current` instructs `ArchEcsModule` to register `ContextRuntimeLifetime`, marshaling `World`/system resolution, `IArchRuntime.Initialize()`, and `IArchRuntime.Stop()` back onto the owning host thread—matching the thread that drives `IArchRuntime.Update(deltaTime)` each frame.
+When an `Architecture` runs earlier `IAsyncInitializable` components, async continuations can resume on a thread-pool thread. Passing the main thread's `SynchronizationContext.Current` into `AddArch` activates **`ContextRuntimeLifetime`**, marshaling `World`/system activation, `IArchRuntime.Initialize()`, and `IArchRuntime.Stop()` onto the exact same owning thread that drives `Update(deltaTime)` every frame.
 
-`ContextRuntimeLifetime` supports cooperative `CancellationToken` cancellation on both `InitializeAsync(CancellationToken)` and `StopAsync(CancellationToken)` (as well as `DestroyAsync()` / `DisposeAsync()` via `shutdownToken`): if the host dispatcher stops pumping before a posted callback begins executing, waiting cancels promptly without running late native work; once a callback has begun executing on the host thread, cancellation joins its completion so native work is never abandoned mid-flight.
+`ContextRuntimeLifetime` supports cooperative cancellation across `InitializeAsync(CancellationToken)`, `StopAsync(CancellationToken)`, and `shutdownToken`-driven `DestroyAsync()` / `DisposeAsync()`:
 
-::: warning Keep the host dispatcher alive through shutdown
-When `hostContext` is supplied to `AddArch`, keep the host `SynchronizationContext` alive and pumping until `Architecture` teardown (`DestroyAsync`) completes `IArchRuntime.Stop()`, or cancel `shutdownToken` if the host dispatcher has already terminated.
+- If the host dispatcher stops pumping and cancels the token **before** the posted callback begins running, waiting cancels immediately and the native callback is never executed late.
+- If the callback has **already** begun running on the host thread, cancellation waits for it to finish cleanly so native teardown is never abandoned mid-flight.
+
+### Frame Statistics Snapshots
+
+Set `ArchOptions.EnableStatistics = true` and call `runtime.GetStatistics()` on the owning thread to obtain an immutable defensive copy `ArchStatisticsSnapshot` (`EntityCount`, `SystemCount`, `CompletedFrames`, `FailedFrames`, `LastFrameDuration`, and per-system `Before`/`Update`/`After`/`FailedPhase` timings—paused systems report `null` timings). Snapshots are safe to publish to UI or monitoring threads.
+
+## Key API and Contracts {#api-reference}
+
+| Type | Namespace | Responsibility | Threading & Ownership Contract |
+| --- | --- | --- | --- |
+| `ArchRuntime` (`IArchRuntime`) | `GFramework.Ecs.Arch` | Five-phase scheduling, pause gating, auto command playback, failure lock, optional stats | Single owning thread; borrows `World` and systems (never disposes them); non-reentrant |
+| `EcsUpdatePhase` / `IEcsPhaseSystem` / `PhasedArchSystemAdapter<T>` | `GFramework.Ecs.Arch` | Declares system update phase (`Input`..`Presentation`) and `RunWhilePaused` | Plain `ISystem<float>` defaults to `Simulation` and `RunWhilePaused = false` |
+| `ArchCommandBuffer` / `DeferredEntity` | `GFramework.Ecs.Arch` | Zero-reflection deferred entity/component mutations replayed in FIFO order | Replayed on owning thread; guards against dead entities |
+| `IArchWorldRegistry` / `ArchWorldRegistry` | `GFramework.Ecs.Arch` | Thread-safe named `World` registry alongside `DefaultWorld` | Disposes only owned worlds; preserves borrowed-world ownership |
+| `ContextRuntimeLifetime` | `GFramework.Ecs.Arch` | Marshals `IArchRuntime` startup/stop onto host `SynchronizationContext` with cancellation | Awaits already-started host callbacks cleanly; cancels unstarted waits immediately |
+| `ArchOptions` | `GFramework.Ecs.Arch.Abstractions` | Configures `WorldCapacity` (default `1000`), `ChunkSizeInBytes`, `MinimumEntitiesPerChunk`, `EntityCapacity`, `EnableStatistics` (default `false`), `Priority` (default `50`) | Cloned and validated on registration |
+| `ArchEcsModule` / `ArchExtensions` | `GFramework.Ecs.Arch` / `GFramework.Ecs.Arch.Extensions` | `AddArch(...)` and `AddArchWorldRegistry(...)` composition-root helpers | Rejects duplicate `World` or `IArchRuntime` registrations |
+
+## Common Pitfalls {#pitfalls}
+
+::: warning Never access `ArchRuntime` from another thread or re-enter it inside a system callback
+Calling `Update`, `Stop`, `FlushCommandBuffer`, or `GetStatistics` off the owning thread—or calling `FlushCommandBuffer()` / `Update()` recursively from inside a system's `Update`—throws `InvalidOperationException` immediately. Queue structural mutations into `CommandBuffer` and let phase boundaries flush them.
 :::
 
-### Statistics and performance
+::: warning Never register both a `Group<float>` and its child systems as top-level `ISystem<float>`
+`Arch.System.Group<float>` is the sole top-level owner of its child systems. Register only the `Group<float>` with `ArchRuntime` or DI; registering children as top-level services too executes them twice every frame.
+:::
 
-When `ArchOptions.EnableStatistics` is `true`, call `runtime.GetStatistics()` on the owning thread to obtain an immutable `ArchStatisticsSnapshot` containing `EntityCount`, `SystemCount`, `CompletedFrames`, `FailedFrames`, `LastFrameDuration`, and per-system `ArchSystemStatistics` (`Before`, `Update`, `After`, `FailedPhase`). Systems skipped due to pause report `null` callback durations for that frame. The returned snapshot is defensively copied and safe to publish to UI or telemetry threads.
+::: warning Keep the host dispatcher pumping during shutdown (or cancel `shutdownToken`)
+When passing `hostContext` to `AddArch`, keep the host `SynchronizationContext` alive until `Architecture.DestroyAsync()` finishes `IArchRuntime.Stop()`. If the host loop exits early, cancel `shutdownToken` so teardown does not hang indefinitely.
+:::
 
-## Key APIs and contracts
+::: warning Don't retain `DeferredEntity` handles across frames or `Playback` calls
+A `DeferredEntity` placeholder is valid only for the current command batch before `Playback` or `Clear`. Using a stale handle in a later batch throws `ArgumentException`; capture real `Entity` values inside a creation callback or query instead.
+:::
 
-| Type | Namespace | Responsibility | Threading & Ownership |
-| --- | --- | --- | --- |
-| `ArchRuntime` | `GFramework.Ecs.Arch` | Implements `IArchRuntime` with 5-phase scheduling, pause gating, command-buffer flushing, failure latch, and optional measurements | Single owning thread; borrows `World` and systems (never disposes them) |
-| `EcsUpdatePhase` / `IEcsPhaseSystem` / `PhasedArchSystemAdapter<T>` | `GFramework.Ecs.Arch` | Declares system execution phase (`Input`..`Presentation`) and `RunWhilePaused` opt-in | Defaults to `Simulation` and `RunWhilePaused = false` |
-| `ArchCommandBuffer` / `DeferredEntity` | `GFramework.Ecs.Arch` | Records AOT-safe deferred entity/component mutations replayed in FIFO order at phase boundaries | Plays back on owning thread; clears queue before executing batch |
-| `IArchWorldRegistry` / `ArchWorldRegistry` | `GFramework.Ecs.Arch` | Thread-safe named `World` registry alongside `DefaultWorld` | Disposes owned worlds only; respects borrowed world ownership |
-| `ContextRuntimeLifetime` | `GFramework.Ecs.Arch` | Marshals `IArchRuntime` initialization and stop onto a host `SynchronizationContext` with `CancellationToken` support | Joins in-flight host callbacks; cancels pending waits promptly |
-| `ArchOptions` | `GFramework.Ecs.Arch.Abstractions` | Configures `WorldCapacity` (default `1000`), `ChunkSizeInBytes`, `MinimumEntitiesPerChunk`, `EntityCapacity`, `EnableStatistics` (default `false`), and `Priority` (default `50`) | Copied and validated at registration/construction |
-| `ArchEcsModule` | `GFramework.Ecs.Arch` | `IArchitectureModule` registering singleton `World`, `ArchCommandBuffer`, `IArchRuntime`, and sync or cancellable `ContextRuntimeLifetime` | Rejects duplicate `World` / `IArchRuntime` registrations |
-| `ArchExtensions` | `GFramework.Ecs.Arch.Extensions` | `AddArch(...)` and `AddArchWorldRegistry(...)` composition-root helpers | Pass `SynchronizationContext.Current` and optional `shutdownToken` on threaded native hosts |
-| `ArchStatisticsSnapshot` | `GFramework.Ecs.Arch.Abstractions` | Immutable frame and per-system timing copy (`GetStatistics()` returns `null` when disabled) | Capture on owning thread; safe to share across threads |
-
-## Next steps
+## Next Steps {#next-steps}
 
 <NextStepCards :columns="2" :items='[
-  {"title": "Arch ECS overview", "description": "Review package layout and adoption modes.", "href": "/ecs/index", "badge": "Overview"},
-  {"title": "Standalone gameplay packages", "description": "Use FixedTimestepClock to drive deterministic ArchRuntime.Update steps.", "href": "/game/gameplay-packages", "badge": "Timing"}
+  {"title":"Arch ECS Overview","description":"Review package layout and direct vs DI adoption paths.","href":"/ecs/index.html","badge":"Overview"},
+  {"title":"Standalone Gameplay Packages","description":"Drive deterministic ArchRuntime.Update ticks using FixedTimestepClock.","href":"/game/gameplay-packages.html","badge":"Timing"},
+  {"title":"Application Composition and Lifecycle","description":"See how AddArch initializes in order and tears down cleanly inside Architecture.","href":"/core/architecture.html","badge":"Composition"},
+  {"title":"CQRS Requests, Notifications, and Streams","description":"Keep discrete gameplay commands in CQRS and 60Hz batch simulations in Arch ECS.","href":"/core/cqrs.html","badge":"Boundaries"}
 ]' />

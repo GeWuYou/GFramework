@@ -1,0 +1,269 @@
+---
+title: "Godot UI 输入与组件"
+description: "用 GodotUiInputBridge 解决手柄焦点恢复、控制器家族识别与动态按键字形，用 GodotSafeAreaContainer 适配异形屏，并组合多语言绑定、确认框、轻提示、浮层与无障碍动效。"
+packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
+host: "Godot 4.8 .NET (net10.0)"
+key_apis: ["GodotUiInputBridge", "GodotUiInputBridgeController", "GodotControllerFamily", "GodotControllerFamilyDetector", "GodotInputGlyphResolver", "GodotStickDeadzoneShaper", "GodotSafeAreaContainer", "GodotSafeAreaCalculator", "SafeAreaInsets", "GodotLocalizedControlBinder", "GodotConfirmDialog", "GodotToastStack", "GodotAnchoredPopover", "GodotUiMotion", "GodotButtonFeedback"]
+difficulty: "intermediate"
+---
+
+# Godot UI 输入与组件 {#overview}
+
+把页面栈跑通只是 Godot UI 的第一步。真正让玩家感到“粗糙”还是“精致”的，往往是发布前两周才会集中爆发的一堆交互细节：
+
+- 玩家用鼠标点了空白区域，再切回手柄按方向键，结果界面毫无反应（`GuiGetFocusOwner()` 变成了 `null`）；
+- 插着 DualSense 或 Steam Deck 手柄，屏幕提示却硬编码写着“按 A 确认”；
+- 上了手机或掌机，HUD 按钮直接被刘海或底部手势条吃掉一半；
+- 玩家在设置页切换语言后，已经打开的界面还有一半标签留在旧语言；
+- 每个项目都在重复造主题化确认框、防越界气泡浮层、轻提示栈与尊重“减少动态”的入场补间。
+
+本页介绍 `GFramework.Godot.UI` 与 `GFramework.Godot.Localization` 为这些高频交互准备的即插即用组件。关于页面/弹窗路由、层级与生命周期订阅，请参阅 [挂载 Godot UI](./ui.md)。
+
+## 何时使用与何时不要使用 {#when-to-use}
+
+- **适合使用**：需要兼顾键鼠与手柄无缝切换的 PC/主机/掌机游戏、需要适配刘海/圆角安全区的移动端或掌机 HUD、支持运行期实时切换语言的界面，以及需要一致外观和无障碍动效的确认框、浮层与轻提示。
+- **不要过度使用**：
+  - 只有单一平台（例如纯桌面窗口小工具）且无手柄支持时，不必强行配置 `GodotInputGlyphResolver` 与 `GodotSafeAreaContainer`。
+  - 如果你的项目已经有一套深度定制的 `ConfirmationDialog` 美术场景，直接通过 `RegisterGodotDialogScene` 注册你自己的 `PackedScene` 即可，不必替换成内置 `GodotConfirmDialog`。
+
+## 输入桥接、焦点恢复与控制器字形（`GodotUiInputBridge`） {#input-bridge}
+
+`GodotUiInputBridge` 挂在宿主节点下并自动将自身设为 `ProcessMode = ProcessModeEnum.Always`（暂停期间同样工作）。它把原生输入流同时串成五条能力线，底层策略则收敛在可纯 C# 单元测试的 **`GodotUiInputBridgeController`** 中：
+
+```mermaid
+flowchart LR
+    Input["Godot _Input / _UnhandledInput"] --> Bridge["GodotUiInputBridge (ProcessMode.Always)"]
+    Bridge --> Family["GodotControllerFamilyDetector -> ControllerFamilyChanged"]
+    Family --> Glyph["GodotInputGlyphResolver.ResolveGlyphKey(...)"]
+    Bridge --> Focus["焦点丢失自动恢复 (最近有效控件 -> FocusRecoveryFallback)"]
+    Bridge --> Stick["GodotStickDeadzoneShaper (ShapeAxis / ShapeStick)"]
+    Bridge --> Hooks["RecordBufferedInput / ShouldAllowCoyoteAction"]
+    Bridge --> Cancel["ui_cancel -> IUiService.DispatchActionAsync(Cancel) / UnhandledCancelAsync"]
+```
+
+```csharp
+using GFramework.Game.Abstractions.UI;
+using GFramework.Godot.UI;
+using Godot;
+
+public static class UiInputBridgeSetup
+{
+    public static GodotUiInputBridge Attach(
+        Node host,
+        IUiService uiService,
+        Action<Func<Task>> runAction,
+        Func<Task> openPauseMenuAsync,
+        Func<Control?> resolveFallbackFocus)
+    {
+        var bridge = new GodotUiInputBridge
+        {
+            Service = uiService,
+            CancelAction = "ui_cancel",
+            RunAction = runAction,
+            UnhandledCancelAsync = openPauseMenuAsync,
+            EnableFocusRecovery = true,
+            FocusRecoveryFallback = resolveFallbackFocus,
+            StickInnerDeadzone = 0.22f,
+            StickOuterThreshold = 0.95f,
+            StickResponseExponent = 1.4f,
+            BufferedActions = ["jump", "dodge"],
+        };
+
+        // 为不同控制器家族覆写专属图标键；未注册的家族会自动回退为 "{prefix}.{actionName}"
+        bridge.GlyphResolver
+            .RegisterGlyph("ui_accept", GodotControllerFamily.Xbox, "xbox.a")
+            .RegisterGlyph("ui_accept", GodotControllerFamily.PlayStation, "ps.cross")
+            .RegisterGlyph("ui_accept", GodotControllerFamily.Nintendo, "nintendo.b")
+            .RegisterGlyph("ui_accept", GodotControllerFamily.SteamDeck, "steamdeck.a")
+            .RegisterDefaultGlyph("ui_accept", "kbm.enter");
+
+        // 监听设备切换，动态刷新底部按键提示栏
+        bridge.ControllerFamilyChanged += (_, e) =>
+        {
+            var acceptGlyph = bridge.ResolveGlyphKey("ui_accept");
+            GD.Print($"Device switched {e.PreviousFamily} -> {e.CurrentFamily}, glyph={acceptGlyph}");
+        };
+
+        host.AddChild(bridge);
+        return bridge;
+    }
+}
+```
+
+### 核心输入子组件说明 {#input-subcomponents}
+
+- **自动焦点恢复（`EnableFocusRecovery`）**：当玩家按下任意默认导航动作（`ui_up` / `ui_down` / `ui_left` / `ui_right` / `ui_focus_next` / `ui_focus_prev` / `ui_accept`）而 `GuiGetFocusOwner()` 为空时，自动把焦点恢复给最近一次有效的焦点控件；若该控件已离树或不可见，则回退到 `FocusRecoveryFallback`，并消费本次导航输入防止焦点“跳过第一项”。
+- **控制器家族识别（`GodotControllerFamilyDetector`）**：根据手柄名称与 SDL GUID 自动区分 `KeyboardMouse`、`Xbox`、`PlayStation`、`Nintendo`、`SteamDeck` 与 `GenericGamepad`；同时实现 `IInputDeviceTracker`，方便纯 C# 层读取 `CurrentDevice`。
+- **径向/单轴摇杆死区整形（`GodotStickDeadzoneShaper`）**：提供 `ShapeAxis(rawValue, innerDeadzone, outerThreshold, responseExponent)` 与保持方向角精度的二维径向死区 `ShapeStick(rawInput, ...)`，也可直接调用 `bridge.ShapeStick(raw)` 复用桥接器配置。
+- **解耦的输入缓冲与土狼时间钩子**：不引入任何额外包依赖，通过 `BufferedActions`、`RecordBufferedInput`（`Action<string, double>`）与 `ShouldAllowCoyoteAction`（`Func<string, bool>`）即可对接你的输入缓冲或动作窗口判定系统，且内置去重协调器确保同一次物理按键在 `_Input` 与 `_UnhandledInput` 间只通知一次。
+
+## 异形屏安全区容器（`GodotSafeAreaContainer`） {#safe-area}
+
+`GodotSafeAreaContainer` 继承自 `MarginContainer`。进入场景树时它会自动读取 `DisplayServer.GetDisplaySafeArea()`，按需将物理像素安全区等比缩放到当前逻辑视口（`ScaleToViewport = true`），叠加可选的 `ExtraPadding`，并监听视口 `SizeChanged` 在旋屏或改窗口尺寸时实时刷新边距（离开场景树自动解绑）。
+
+```csharp
+using GFramework.Godot.UI;
+using Godot;
+
+public static class SafeHudBuilder
+{
+    public static GodotSafeAreaContainer CreateSafeHudRoot()
+    {
+        var safeArea = new GodotSafeAreaContainer
+        {
+            Name = "HudSafeArea",
+            ExtraPadding = SafeAreaInsets.Uniform(12),
+            ApplyLeft = true,
+            ApplyTop = true,
+            ApplyRight = true,
+            ApplyBottom = true,
+            ScaleToViewport = true,
+        };
+        safeArea.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        safeArea.MouseFilter = Control.MouseFilterEnum.Ignore;
+        return safeArea;
+    }
+}
+```
+
+如果需要在无 Godot 运行时的单元测试中验证各分辨率的刘海/圆角计算，直接调用纯托管的 `GodotSafeAreaCalculator.CalculateInsets` 与 `GodotSafeAreaCalculator.CalculateScaledInsets`（返回不可变值类型 `SafeAreaInsets(Left, Top, Right, Bottom)`）。
+
+## 控件实时本地化绑定（`GodotLocalizedControlBinder`） {#localized-binder}
+
+把页面里的 `Label`、`Button`、`RichTextLabel`、`LinkButton` 或任意自定义目标注册到 `GFramework.Godot.Localization.GodotLocalizedControlBinder` 后，它会立刻填充当前语言文本，并在 `ILocalizationService.LocaleChanged` 触发时自动刷新整页。绑定原生控件时会自动挂接 `TreeExited` 信号，控件离树或失效时自动清理，不会残留悬空委托。
+
+```csharp
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Godot.Localization;
+using Godot;
+
+public partial class SettingsHeaderView : Control
+{
+    private readonly object _tooltipBindingKey = new();
+    private GodotLocalizedControlBinder? _binder;
+
+    public void BindLocalization(
+        ILocalizationService localization,
+        Label titleLabel,
+        Button resetButton,
+        Func<int> getSlotIndex)
+    {
+        _binder?.Dispose();
+        _binder = new GodotLocalizedControlBinder(localization);
+
+        _binder.BindLabel(titleLabel, "settings.title");
+        _binder.BindButton(resetButton, "settings.reset_all");
+
+        // 使用独立键对象绑定同一控件的 TooltipText，避免覆盖上面的 BindLabel
+        _binder.BindCustom(
+            target: _tooltipBindingKey,
+            key: "settings.slot_header",
+            applyText: text => titleLabel.TooltipText = text,
+            argumentsProvider: () => [getSlotIndex()],
+            isAlive: () => IsInstanceValid(titleLabel));
+    }
+
+    public override void _ExitTree()
+    {
+        _binder?.Dispose();
+        _binder = null;
+    }
+}
+```
+
+## 常用原生组件：确认框、轻提示与锚定浮层 {#dialogs-toasts-popovers}
+
+### 二态 / 三态主题化确认框（`GodotConfirmDialog`） {#confirm-dialog}
+
+原生 `ConfirmationDialog` 会弹出独立系统子窗口，容易打断全屏样式和手柄焦点。`GodotConfirmDialog` 是纯 `Control` 树实现，同时实现了 `IUiActionTarget` 与 `IGodotUiInitialFocus`：
+
+- **自动危险保护**：当 `ConfirmDialogArgs.IsDestructive == true` 时，`GetInitialFocusControl()` 默认聚焦到**取消按钮**，且不会响应 `UiInputAction.Confirm` 快捷键误触。
+- **同时支持二态与三态**：通过 `routes.RegisterGodotConfirmDialog(route, options)` 快速注册 `UiDialogRoute<ConfirmDialogArgs, bool>`；或用 `RegisterGodotDialog<ConfirmDialogArgs, ConfirmDialogChoice>` 配合 `ConfirmDialogArgs.SecondaryText` 实现“保存 / 不保存 / 取消”三态对话框（返回 `ConfirmDialogChoice.Confirmed`、`Secondary` 或 `Cancelled`）。
+
+```csharp
+using GFramework.Game.Abstractions.UI;
+using GFramework.Game.UI;
+using GFramework.Godot.UI;
+
+public static class ConfirmRoutes
+{
+    public static readonly UiDialogRoute<ConfirmDialogArgs, bool> DeleteSave = new("dialog.delete_save");
+    public static readonly UiDialogRoute<ConfirmDialogArgs, ConfirmDialogChoice> UnsavedChanges = new("dialog.unsaved");
+
+    public static void Register(UiRegistry routes)
+    {
+        var options = new GodotConfirmDialogOptions
+        {
+            MinWidth = 420f,
+            MaxWidth = 560f,
+            DestructiveButtonThemeTypeVariation = "DangerButton",
+            SecondaryButtonThemeTypeVariation = "SecondaryButton",
+        };
+
+        routes.RegisterGodotConfirmDialog(DeleteSave, options);
+        routes.RegisterGodotDialog(UnsavedChanges, (args, ctx) => new GodotConfirmDialog(args, ctx, options));
+    }
+}
+```
+
+### 非阻塞轻提示栈（`GodotToastStack`） {#toast-stack}
+
+`GodotToastStack` 是一个默认 `Layer = 90`、`ProcessMode = ProcessModeEnum.Always` 的 `CanvasLayer`，底层由纯托管 `ToastQueueController` 驱动，支持容量上限、按 `deduplicationKey` 自动合并计数（如 `已保存 (x3)`）以及自动消失：
+
+```csharp
+using GFramework.Godot.UI;
+
+public static class ToastUsage
+{
+    public static void NotifySaved(GodotToastStack toasts)
+    {
+        toasts.Show(
+            text: "进度已保存",
+            severity: ToastSeverity.Success,
+            durationSeconds: 2.5,
+            deduplicationKey: "save.success");
+    }
+}
+```
+
+### 自动防越界锚定浮层（`GodotAnchoredPopover`） {#anchored-popover}
+
+用于技能详情卡、右键菜单或道具对比框：`GodotAnchoredPopover` 继承自 `PanelContainer`，调用 `ShowAnchoredTo(anchorControl)` 或 `ShowAtAnchorRect(rect)` 时会通过 `GodotUiLayoutMeasure.ComputeClampedPopoverRect` 自动上下翻转并钳制在视口边界内，默认支持点击外部或按 `Escape` 自动 `Dismiss()`（可由 `DismissOnOutsideClick` 控制）。
+
+## 尊重无障碍的轻量动效与交互反馈 {#motion-and-feedback}
+
+### 轻量 UI 补间（`GodotUiMotion`） {#ui-motion}
+
+请在控件**已经进入场景树之后**（`_Ready()` 或 `IGodotUiLifecycle.OpenAsync`）调用 `GodotUiMotion`：
+
+- `AnimateEntrance(control, reducedMotion)`：页面淡入与微幅上移（当控件是 `Container` 子节点时会自动改为不破坏容器布局的缩放/淡入）。
+- `AnimatePopup(panel, reducedMotion)`：弹窗居中微缩放弹出。
+- `StaggerReveal(items, reducedMotion)`：列表或卡组交错揭示。
+- `PulseHighlight(control, flashColor, baseColor, reducedMotion)`：数值变动高亮闪烁。
+- `AnimateCollapsible(owner, clipHost, content, expand, ref activeTween, reducedMotion)`：折叠面板弹性展开/收起。
+- `CancelAndRestore(control)`：随时中止在途补间并干净还原初始位置、缩放与透明度。
+
+当 `reducedMotion` 或进程级开关 **`GodotUiMotion.GlobalReducedMotion`**（由 `GodotAccessibilitySettings` 自动同步）为 `true` 时，所有入口都不创建任何 `Tween`，直接把控件落位到清晰可见的终态——既照顾晕动敏感玩家，也让自动化冒烟测试零抖动。
+
+### 按钮缩放与材质反馈（`GodotButtonFeedback`） {#button-feedback}
+
+`GodotButtonFeedback.Attach(button, hoverScale: 1.025f, pressedScale: 0.97f, reducedMotion: () => GodotUiMotion.GlobalReducedMotion)` 为任意 `BaseButton` 附加悬停、焦点与按压弹性缩放（自动处理居中枢轴补偿并在离树或禁用时复位）。重复调用同一按钮会复用已有实例；需要修改参数前先调用 `Dispose()`。如需自定义表现而不改变缩放，可传入 `render: (hovered, focused, pressed) => ...` 回调。
+
+- **UI 音效绑定**：要给整棵 UI 树的按钮自动接上悬停、键盘/手柄焦点进入（`FocusEntered`）与点击音效，请搭配 [Godot 音频服务：自动绑定 UI 按钮与焦点音效](./audio.md#ui-audio) 中的 `GodotUiAudioBinder`。
+- **主题令牌、排布与自动化可读性探针**：如需代码构建暗色/高对比主题，可使用 `GodotThemeTokens` 与 `GodotStyleBoxFactory`；如需帧率角标、表面扫光或打字机逐字揭示，可使用 `GodotFpsOverlay`、`GodotSurfaceMotion`、`RichTextMarkup.EscapeBbcode` 与 `GodotTypewriterReveal`；在发布前可用 `GodotUiReadabilityProbe` 对真实渲染帧做重叠、裁切、空屏与 WCAG 2.1 对比度自动化审计。
+
+## 常见踩坑 {#pitfalls}
+
+1. **只挂了 `GodotUiInputBridge`，却忘了赋值 `Service` 或 `RunAction`**：`GodotUiInputBridge._UnhandledInput` 在 `Service == null` 或 `RunAction == null` 时会直接跳过取消分发，导致按 Esc 没反应。挂载节点时务必同时绑定 `Service` 与捕获异常的宿主 `RunAction`。
+2. **给同一个目标对象在 `GodotLocalizedControlBinder` 上先后调用 `BindLabel` 和 `BindCustom(label, ...)`**：`GodotLocalizedControlBinder` 按 `target` 对象引用做键，重复绑定同一对象会覆盖前一条绑定。若同一控件既要绑 `Text` 又要绑 `TooltipText`，用独立键对象（例如 `new object()` 或专用小记录）作为 `BindCustom` 的 `target`，并在 `isAlive` 里检查 `IsInstanceValid(label)`。
+3. **在 `GodotUiMotion` 还在跑入场动画时就做截图或可读性对比度采样**：半透明过渡帧会让 `GodotUiReadabilityProbe` 误报对比度不足或空屏。在验收模式里把 `GodotUiMotion.GlobalReducedMotion = true` 并等待 1–2 帧后再采样。
+4. **把 `GodotSafeAreaContainer` 放在未占满全屏的子容器里却开启四边安全区**：如果容器本身只贴着屏幕顶边，底部并不靠近手势条，应只保留 `ApplyTop = true`、`ApplyLeft = true`、`ApplyRight = true`，把 `ApplyBottom = false`，避免在面板底部凭空多出一块留白。
+
+## 下一步 {#next-steps}
+
+<NextStepCards :columns="2" :items='[
+  { "title": "挂载 Godot UI", "description": "回顾 GodotUiRoot、RegisterGodotScene、IGodotUiLifecycle 与页面订阅清理边界。", "href": "/godot/ui", "badge": "UI 架构" },
+  { "title": "Godot 音频服务与程序化音效", "description": "使用 GodotUiAudioBinder 自动为按钮绑定悬停、FocusEntered 与点击音效。", "href": "/godot/audio", "badge": "UI 音效" },
+  { "title": "适配 Godot InputMap", "description": "接入玩家按键重绑、冲突检测与 InputMap 持久化。", "href": "/godot/input", "badge": "输入映射" },
+  { "title": "应用 Godot 设置与本地化", "description": "把 GodotAccessibilitySettings 与本地化语言切换无缝接入游戏设置页。", "href": "/godot/setting", "badge": "设置与本地化" }
+]' />

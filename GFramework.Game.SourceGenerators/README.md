@@ -1,22 +1,22 @@
-# Game.SourceGenerators
+# GeWuYou.GFramework.Game.SourceGenerators
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-将 JSON Schema 编译为配置类型、表和注册辅助。把 schema 放入消费项目的 `schemas/` 目录。
+在编译期将 `schemas/` 目录下的 JSON Schema 生成为强类型配置模型、只读配置表与一键注册方法 `RegisterAllGeneratedConfigTables`，避免手写配表解析代码或运行时拼错字段名。
 
-`GFramework.Game.SourceGenerators` 负责生成类型及注册辅助，由 `GFramework.Game` 在运行时加载 YAML。先在消费项目加入这两个包和 schema，再通过生成的 `RegisterAllGeneratedConfigTables` 注册数据表。
+本包负责编译期代码生成，运行时配合 `GeWuYou.GFramework.Game` 与 `GeWuYou.GFramework.Game.Yaml`（或 Godot 端的 `GeWuYou.GFramework.Godot.Yaml`）加载并校验配置数据。
 
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/source-generators/schema-config-generator.html)
+[Schema 配置生成器参考](https://gewuyou.github.io/GFramework/zh-CN/source-generators/schema-config-generator.html) · [配置系统手册](https://gewuyou.github.io/GFramework/zh-CN/game/config-system.html)
 
 ## English
 
-Compile JSON Schema into configuration types, tables, and registration helpers. Put schemas in the consuming project’s `schemas/` directory.
+Compile-time Roslyn source generator that turns JSON Schemas under `schemas/` into strongly typed config models, read-only tables, and `RegisterAllGeneratedConfigTables` registration helpers.
 
-`GFramework.Game.SourceGenerators` produces types and registration helpers. `GFramework.Game` loads the YAML at runtime. Add both packages and the schema to the consuming project, then use the generated `RegisterAllGeneratedConfigTables` to register tables.
+Generates types at build time while `GeWuYou.GFramework.Game` and `GeWuYou.GFramework.Game.Yaml` (or `GeWuYou.GFramework.Godot.Yaml` in Godot projects) handle runtime loading and validation.
 
-[Read the guide](https://gewuyou.github.io/GFramework/source-generators/schema-config-generator.html)
+[Schema Config Generator Reference](https://gewuyou.github.io/GFramework/source-generators/schema-config-generator.html) · [Config System Manual](https://gewuyou.github.io/GFramework/game/config-system.html)
 
 ## 安装 · Install
 

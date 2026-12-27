@@ -1,18 +1,22 @@
-# Cqrs.Abstractions
+# GeWuYou.GFramework.Cqrs.Abstractions
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-在共享项目中定义 CQRS 消息、处理器、管道与观测（`ICqrsObserver`、`CqrsExecutionContext`）契约，面向 `netstandard2.1` 且保持零额外依赖。分发消息使用 `GFramework.Cqrs`。需要生成处理器注册表时，在声明处理器的项目中同时安装 `GFramework.Cqrs` 和 `GFramework.Cqrs.SourceGenerators`。
+在共享领域类库中声明 CQRS 命令、查询、通知、流、管道行为与观测（`ICqrsObserver`、`CqrsExecutionContext`）契约，面向 `netstandard2.1` 且零外部依赖。
 
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/core/cqrs.html)
+消息契约工程仅引用本包；应用宿主安装 `GeWuYou.GFramework.Cqrs` 执行分发，声明处理器的工程再配合 `GeWuYou.GFramework.Cqrs.SourceGenerators` 生成编译期注册表。
+
+[CQRS 使用手册](https://gewuyou.github.io/GFramework/zh-CN/core/cqrs.html)
 
 ## English
 
-Define CQRS messages, handlers, pipeline behaviors, and observability contracts (`ICqrsObserver`, `CqrsExecutionContext`) in a shared `netstandard2.1` project with zero external dependencies. Use `GFramework.Cqrs` to dispatch messages. To generate a handler registry, install both `GFramework.Cqrs` and `GFramework.Cqrs.SourceGenerators` in the project that declares the handlers.
+Zero-dependency `netstandard2.1` contracts for CQRS commands, queries, notifications, streams, pipeline behaviors, and observability (`ICqrsObserver`, `CqrsExecutionContext`) in shared domain libraries.
 
-[Read the guide](https://gewuyou.github.io/GFramework/core/cqrs.html)
+Reference this package in shared message projects. Install `GeWuYou.GFramework.Cqrs` in the host to dispatch messages, and pair with `GeWuYou.GFramework.Cqrs.SourceGenerators` in handler assemblies for compile-time registration.
+
+[CQRS Manual](https://gewuyou.github.io/GFramework/core/cqrs.html)
 
 ## 安装 · Install
 

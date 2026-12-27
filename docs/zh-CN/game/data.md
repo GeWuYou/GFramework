@@ -1,198 +1,277 @@
 ---
 title: "数据与版本化存档"
-description: "选择合适的数据仓库，使用 SHA-256 指纹保护单文件文档，并通过准备/确认/提交两阶段安全迁移槽位存档。"
+description: "用原子化、版本化的存档仓库与指纹守卫文档保护玩家进度，优雅处理版本迁移、模组数据块与损坏恢复。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveRepository<TSaveData>", "PreparedSave<TSaveData>", "DataRepository", "UnifiedSettingsDataRepository", "DataRepositoryOptions", "ModSavePolicy", "DocumentStorageExtensions"]
+key_apis: ["SaveRepository<TSaveData>", "SaveRepositoryOptions<TSaveData>", "SaveConfiguration", "SaveMigrationGraph", "SaveMigrationStep", "PreparedSave<TSaveData>", "ModSavePolicy", "VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepository", "DataRepositoryOptions"]
 difficulty: "intermediate"
 ---
 
 # 数据与版本化存档 {#overview}
 
-GFramework 将底层键/文件 I/O（见[文件存储](./storage.md)）与上层数据仓库分离，不同子系统只需按需选择版本校验、并发冲突防护与备份恢复能力。
+每个做过中大型游戏的开发者几乎都踩过同一个噩梦：玩家辛辛苦苦打了三十个小时，游戏在存盘瞬间崩溃或断电，下次启动时整个存档变成半截 JSON；又或者你发了一个大版本更新，重构了背包和任务结构，结果老玩家的旧档直接反序列化报错，甚至还没等玩家确认，启动代码就把旧档覆盖成了空的默认值。
 
-| 任务 | 仓库 | 适用场景 |
+GFramework 的数据层把“底层文件读写”（见[文件存储与快照](./storage.md)）与“上层版本化存档工作流”拆分开来。无论你只需要一个带并发防覆盖保护的单文件档案，还是需要支持多槽位、双向版本迁移、无损备份和模组数据块的完整存档系统，都可以只引入刚刚够用的那一档，而不必把整套复杂逻辑手写一遍。
+
+## 何时使用与何时不要用 {#when-to-use}
+
+先按你游戏里的真实场景选对工具，再决定是否需要完整存档仓库：
+
+| 你的游戏场景 | 推荐类型 | 什么时候不要用它 |
 | --- | --- | --- |
-| 读写一份独立对象 | `DataRepository` | 轻量缓存或无需版本迁移的单对象记录 |
-| 读写带 SHA-256 指纹保护的单文件版本化文档 | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>` | 战役进度、指挥官档案、局内断点存档（支持 `System.Text.Json` 源生成零反射委托） |
-| 将多个设置分区写入同一文件 | `UnifiedSettingsDataRepository` | 配合[玩家设置](./setting.md)聚合所有偏好分区 |
-| 使用槽位、版本迁移、备份、内容包快照与模组数据块 | `SaveRepository<TSaveData>` | 完整多槽位存档系统与升降级/缺包恢复 |
+| 只需要保存一份轻量缓存或一次性导出文件 | `DataRepository` | 需要跨版本迁移、防并发覆写或留存无损备份时不要用 |
+| 单个进度文件（如指挥官档案、局内断点、Rougelike 当前局），希望防止写坏与并发覆盖 | `VersionedDocumentStore<T>` / `GuardedDocumentSlot<T>` | 需要多槽位版本迁移图或模组存档隔离时升级到 `SaveRepository<TSaveData>` |
+| 单个目录文件 + 多个独立槽位载荷，按槽位管理存档列表 | `SaveCatalogStore<TEntry, TPayload>` | 只需要单一文件时没必要多维护一层目录索引 |
+| “长期主档案 + 局内频繁自动保存断点”双层结构 | `GuardedSaveWorkflow<TProfile, TCheckpoint>` | 没有“局内断点结算回写主档案”的玩法循环时不必引入 |
+| 多槽位完整存档，要求升降级迁移图、提交前无损备份、内容包校验与模组数据块 | `SaveRepository<TSaveData>` | 只有两个字段的 Game Jam 原型完全没必要上完整迁移图 |
+| 把音频、画面、按键等多份玩家偏好聚合进同一个设置文件 | `UnifiedSettingsDataRepository` | 玩家进度存档请用上面的文档或槽位仓库，不要塞进设置文件 |
 
-## 单文件版本化文档 {#versioned-document-store}
+## 多槽位版本化存档：`SaveRepository<TSaveData>` {#repository}
 
-当子系统以单文件持久化版本化文档并希望使用显式 `serialize` / `parse` 委托（天然适配 `System.Text.Json` 源生成、零反射）时，使用 `VersionedDocumentStore<T>`。底层传入任意同时实现 `IStorageBackup` 的存储（如 `FileStorage`、`GodotFileStorage` 或 `InMemoryStorage`）。
+当你的游戏要正式发售并长期更新时，**不要让当前版本的游戏 DTO 背负历史版本的旧字段**。`SaveRepository<TSaveData>` 采用“文档优先”的设计：所有版本迁移都在反序列化为 `TSaveData` 之前、直接针对原始文档块（`SaveDataBlock`）完成，你的主模型永远只需要描述当前版本的业务结构。
 
-```mermaid
-flowchart TD
-    Load["LoadAsync()"] --> Status{"DocumentLoadStatus"}
-    Status -->|Missing| Create["SaveGuardedAsync(value, observed) -> 原子独占新建"]
-    Status -->|Valid| Save["SaveGuardedAsync(value, observed) -> SHA-256 指纹校验"]
-    Status -->|Corrupt / IncompatibleVersion| Prompt["保留原文件并提示玩家确认"]
-    Prompt -->|confirmRecovery = true| Recover["SaveGuardedAsync(value, observed, confirmRecovery: true)"]
-    Status -->|ReadFailed| Retry["上报 I/O 错误并重试读取"]
-    Create --> Outcome{"DocumentSaveStatus"}
-    Save --> Outcome
-    Recover --> Outcome
-    Outcome -->|Saved| Update["更新并保留最新指纹"]
-    Outcome -->|Conflict| Reload["检测到并发改动 -> 重新加载并确认"]
-    Outcome -->|WriteFailed| Err["上报写入错误"]
-```
+组装 `SaveRepository<TSaveData>` 时，需要显式提供三件东西：
 
-`LoadAsync` 将读取结果明确划分为五种 `DocumentLoadStatus`：
-
-- `Missing`：目标文件或父目录不存在，可直接新建。
-- `Valid`：读取、解析与版本校验通过，返回业务 `Value` 与 SHA-256 `Fingerprint`。
-- `IncompatibleVersion`：已读取文件但模式版本不兼容；原文件完整保留并返回 `Fingerprint`，覆盖重建必须经显式确认。
-- `Corrupt`：内容为空、语法损坏或违反结构约束；原文件完整保留并返回 `Fingerprint`。
-- `ReadFailed`：底层 I/O 或权限错误导致未能读取字节。
-
-将原始 `DocumentLoadResult<T>` 传给 `SaveGuardedAsync`（或向 `SaveAsync` 传入 `expectedFingerprint`）可避免静默覆盖并发改动（返回 `DocumentSaveStatus.Conflict`）：
-
-- 同一进程内共享**同一个 `IStorage` 实例与相同键**的 `VersionedDocumentStore<T>` 会自动共享按键串行闸门。
-- 当底层存储同时实现 `IExclusiveSnapshotStorage`（如 `FileStorage`、`GodotFileStorage`、`InMemoryStorage`）时，`SaveGuardedAsync` 对 `Missing` 文档采用原子独占新建（`TryCreateSnapshotAsync` / `FileMode.CreateNew`）。
-- 需要在宿主线程内持续维护单个受保护槽位时，可直接组合有状态的 `GuardedDocumentSlot<T>`，统一跟踪最新 `Observed` 结果并在 `LoadAsync`、`SaveAsync` 与 `DeleteObservedAsync` 成功后自动刷新指纹。
-- 面向大体积存档文档时，可启用 `VersionedDocumentStore<T>.OffloadSerialization = true`，将序列化委托卸载到后台线程池执行（调用方需保证对象在序列化完成前不再被并发修改）。
-
-### 目录索引槽位存储与受保护结算工作流 {#catalog-and-guarded-workflow}
-
-- **`SaveCatalogStore<TEntry, TPayload>`**：基于 `GuardedDocumentSlot<T>` 维护一个目录索引文档与多份独立槽位载荷文件：
-  - 首次读写时自动加载已有目录；强制保证不同 `slotId` 绑定各自唯一的规范化 `payloadKey`，防止多槽位误写同一载荷文件。
-  - `SaveSlotAsync` / `DeleteSlotAsync` 默认要求健康目录（受损或不兼容目录需显式传入 `confirmRecovery: true`）；写入目录失败或取消时自动回滚内存目录项与旧载荷快照，切换 `payloadKey` 后尽力清理被取代的旧载荷文件。
-  - 通过 `SaveCatalogSlotLoadResult<TEntry, TPayload>` 与 `SaveCatalogSlotStatus` 明确区分缺失、有效、载荷损坏或版本不兼容。
-- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`**：协调“主档案 + 局内断点”两层 `GuardedDocumentSlot` 文档的读写：
-  - `EnqueueAutoSave` 合并高频断点保存请求并顺序排空，避免重入与失败任务污染后续保存；`BeginSessionAsync` 递增断点代际使旧局队列自动失效。
-  - `SettleAsync` 返回 `GuardedSettlementResult`，先以指纹守卫提交主档案，再按会话代数清理已结算断点；若断点删除因瞬时 I/O 错误失败，会保留待清理状态并在 `RetryPendingCheckpointCleanupAsync` 时核验指纹后补删，避免误删新一局的新断点。
-- **损坏设置文件只读锁存**：为 `UnifiedSettingsDataRepository` 配置 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` 后，若文件或任一设置分区损坏导致读取失败，仓库会进入只读锁存（`IsReadOnlyLatched == true`）并拒绝写入（抛出 `InvalidOperationException`），保护磁盘上的受损文件不被默认值覆盖；经玩家确认重置后，调用 `ClearReadOnlyLatch(reloadFromStorage: true)` 重新加载，或传 `false` 显式允许以当前内存值重置覆写。
+1. **支持 `IStorageBackup` 的底层存储**：例如 `FileStorage`、`GodotFileStorage` 或测试用的 `InMemoryStorage`。
+2. **`SaveConfiguration`**：声明存档根目录（如 `"saves"`）、槽位前缀（如 `"slot_"`）和存档文件名（如 `"save.json"`）。
+3. **`SaveRepositoryOptions<TSaveData>`**：`GameId` 和 `CurrentVersion` 为必填项（`required`），同时可配置零反射的 `Codec`、`Migrations` 迁移图、`Validate` 业务校验、可选的 `Content`（内容包快照策略）与 `ModPolicies`（模组存档策略）。
 
 ```csharp
-using System.Text.Json;
-using GFramework.Game.Abstractions.Data;
-using GFramework.Game.Data;
-using GFramework.Game.Storage;
-
-using var storage = new InMemoryStorage();
-using var slot = new GuardedDocumentSlot<ProfileDoc>(
-    storage,
-    "profile/campaign.json",
-    static doc => JsonSerializer.Serialize(doc, ProfileJsonContext.Default.ProfileDoc),
-    static raw => ParseProfile(raw));
-
-var loaded = await slot.LoadAsync().ConfigureAwait(false);
-if (loaded.RequiresRecoveryConfirmation)
-{
-    // 覆盖受损或不兼容旧档前先获得玩家明确确认。
-    var recovered = await slot.SaveAsync(new ProfileDoc(), confirmRecovery: true).ConfigureAwait(false);
-}
-else if (loaded.CanWriteWithoutConfirmation)
-{
-    var current = loaded.Value ?? new ProfileDoc();
-    current.Chapter += 1;
-    var saved = await slot.SaveAsync(current).ConfigureAwait(false);
-}
-```
-
-可通过 `DocumentStorageExtensions.AddDocumentStorage(storage)` 将调用方持有的存储单例同时注册为 `IStorage` 与 `IStorageBackup`，确保容器内所有文档存储共享同一把进程内按键闸门。
-
-::: warning 跨进程并发边界
-按键串行闸门仅对**同一进程内共享同一 `IStorage` 实例**的协调器生效。除 `Missing` 文档的操作系统级独占新建外，跨进程或绕过协调器的写入仍需外层文件锁协调。
-:::
-
-## 存档仓库 {#repository}
-
-当游戏需要多槽位存档、版本迁移图、提交前无损备份、内容包快照或模组存档块时，使用 `SaveRepository<TSaveData>`：
-
-1. 在组合根提供支持 `IStorageBackup` 的存储（例如 `FileStorage` 或 `GodotFileStorage`）。
-2. 通过 `SaveConfiguration` 配置存档根目录与槽位命名约定。
-3. 通过 `SaveRepositoryOptions<TSaveData>` 配置 `GameId`、`CurrentVersion`、`ISaveDocumentCodec`、`SaveMigrationGraph`、校验逻辑及可选的 `ContentSaveOptions` / `ModSavePolicy`。
-4. 让当前版本的游戏快照 DTO（`TSaveData`）实现 `IData`。历史版本迁移在反序列化为 `TSaveData` 之前作用于原始文档块，因此当前 DTO 无需背负历史遗留字段。
-
-### 在 NativeAOT 与裁剪环境下使用 `JsonSaveDocumentCodec` {#aot-save-codec}
-
-在启用 IL 裁剪或 NativeAOT 发布时，向 `JsonSaveDocumentCodec` 传入源生成的 `JsonSerializerContext`（实现了 `IJsonTypeInfoResolver`）或配置了 `TypeInfoResolver` 的 `JsonSerializerOptions`，使存档 DTO 严格通过 `JsonTypeInfo<T>` 完成零反射序列化与反序列化：
-
-```csharp
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;
+using GFramework.Game.Serializer;
+using GFramework.Game.Storage;
+
+using var storage = new FileStorage("GameData", new JsonSerializer(), ".json");
+
+var migrations = new SaveMigrationGraph([
+    new SaveMigrationStep(
+        fromVersion: 1,
+        toVersion: 2,
+        description: "将旧版 Coins 字段迁移为 Gold，并补齐初始声望值。",
+        convertAsync: static (block, _) =>
+        {
+            var json = JsonNode.Parse(block.Data)!.AsObject();
+            json["Gold"] = json["Coins"]?.GetValue<int>() ?? 0;
+            json.Remove("Coins");
+            json["Reputation"] = 0;
+
+            return Task.FromResult(new SaveDataBlock
+            {
+                Version = 2,
+                Data = json.ToJsonString(),
+            });
+        }),
+]);
+
+var options = new SaveRepositoryOptions<CampaignSaveData>
+{
+    GameId = "ember-frontier",
+    CurrentVersion = 2,
+    Codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default),
+    Migrations = migrations,
+    Validate = static data =>
+    {
+        if (data.Chapter < 1)
+            throw new InvalidDataException("Chapter 必须大于或等于 1。");
+    },
+};
+
+var saves = new SaveRepository<CampaignSaveData>(
+    storage,
+    new SaveConfiguration { SaveRoot = "saves", SaveSlotPrefix = "slot_", SaveFileName = "save.json" },
+    options);
+
+await saves.SaveAsync(slot: 1, new CampaignSaveData { Chapter = 3, Gold = 450, Reputation = 12 })
+    .ConfigureAwait(false);
 
 public sealed class CampaignSaveData : IData
 {
-    public int Chapter { get; set; }
+    public int Chapter { get; set; } = 1;
     public int Gold { get; set; }
+    public int Reputation { get; set; }
 }
 
 [JsonSerializable(typeof(CampaignSaveData))]
 internal sealed partial class CampaignSaveJsonContext : JsonSerializerContext;
-
-var options = new SaveRepositoryOptions<CampaignSaveData>
-{
-    GameId = "my-game",
-    CurrentVersion = 1,
-    Codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default),
-};
 ```
 
-当使用显式 `IJsonTypeInfoResolver`（或配置了 `TypeInfoResolver` / `TypeInfoResolverChain` 的 `JsonSerializerOptions`）构造编解码器时，未注册的存档载荷类型会立即抛出 `InvalidOperationException`，而不会静默回退到反射。
+::: tip 关于 `SaveMigrationGraph` 的路径选择
+`SaveMigrationGraph` 只允许朝目标版本单调前进（升级只走升序边，降级只走降序边），并自动选择唯一的**最短路径**。如果你注册了多条等长分支路径，它会主动拒绝歧义，要求你在 `PrepareLoadAsync(slot, versionPath)` 中显式指定完整版本序列。升级边与降级边必须分开注册；如果某条升级边也会丢弃旧字段信息，记得把 `isLossy: true` 标出来，让读档流程强制弹窗请玩家确认。
+:::
 
-## 读取与确认 {#load}
+### 在 NativeAOT 与 IL 裁剪下使用 `JsonSaveDocumentCodec` {#aot-save-codec}
 
-当槽位存在版本迁移或内容包差异时，`SaveRepository<TSaveData>` 强制执行纯函数两阶段读档，确保在玩家确认前绝不修改原文件或污染活动世界：
+如果你计划发布 NativeAOT 或开启 IL 裁剪的包，务必通过 `JsonSaveDocumentCodec.Create(MySaveJsonContext.Default)`（传入源生成的 `JsonSerializerContext`）来构造编解码器。
+
+一旦显式传入了 `IJsonTypeInfoResolver`，编解码器会严格通过 `JsonTypeInfo<T>` 序列化与反序列化，绝不静默回退到反射；若漏注册了某个存档 DTO，它会第一时间抛出 `InvalidOperationException`，让你在开发期就能暴露问题，而不是等到发布包上线才崩溃。
+
+## 两阶段读档、迁移确认与无损备份 {#load}
+
+老玩家最怕的不是“旧档需要迁移”，而是“迁移失败或降级丢失了某些 DLC 道具，原存档却已经被覆盖没了”。为此，`SaveRepository<TSaveData>` 把读档拆成了严格的**准备（Prepare）**与**提交（Commit）**两个阶段：准备阶段纯内存计算、零磁盘写入、不触碰游戏世界；只有等玩家确认并调用提交后，仓库才会先留存原始字节的无损备份，再原子替换槽位文件。
 
 ```mermaid
 flowchart TD
-    Exists["ExistsAsync(slot)"] -->|直接读取| Load["LoadAsync(slot)"]
-    Load -->|无需迁移与修复| World["用返回数据恢复游戏世界"]
+    Exists["ExistsAsync(slot)"] -->|常规直读| Load["LoadAsync(slot)"]
+    Load -->|版本与内容一致| World["直接用返回数据恢复游戏世界"]
     Load -->|抛出 SavePreparationRequiredException| Prep["PrepareLoadAsync(slot)"]
-    Exists -->|主动预检| Prep
-    Prep --> Candidate["PreparedSave (原始指纹 + 候选字节)"]
-    Candidate --> CheckConfirm{"RequiresConfirmation?"}
-    CheckConfirm -->|是: 降级 / 有损迁移 / 内容修复| UI["向玩家展示 Issues 与 MigrationPath"]
-    UI -->|玩家批准| CheckCommit{"RequiresCommit?"}
-    UI -->|玩家取消| Keep["中止读档；原文件保持原样"]
-    CheckConfirm -->|否| CheckCommit
-    CheckCommit -->|是| Commit["CommitPreparedAsync(slot, prepared)"]
-    Commit --> Backup["写入无损备份 + 原子替换槽位"]
+    Exists -->|推荐：主动预检| Prep
+    Prep --> Candidate["PreparedSave（原指纹 + 候选字节 + Issues）"]
+    Candidate --> Confirm{"RequiresConfirmation?"}
+    Confirm -->|是：降级 / 有损迁移 / 缺失内容包修复| Prompt["向玩家展示 Issues 与 MigrationPath"]
+    Prompt -->|玩家同意| CommitCheck{"RequiresCommit?"}
+    Prompt -->|玩家取消| Abort["中止读档；磁盘原档分毫未动"]
+    Confirm -->|否| CommitCheck
+    CommitCheck -->|是| Commit["CommitPreparedAsync(slot, prepared)"]
+    Commit --> Backup["校验原指纹 -> 写入无损备份 -> 原子替换槽位"]
     Backup --> World
-    CheckCommit -->|否| World
-    Rollback["RestoreBackupAsync(slot, backupKey)"] -. "恢复历史备份字节" .-> Exists
+    CommitCheck -->|否| World
+    Restore["RestoreBackupAsync(slot, backupKey)"] -. "出问题时按原字节回滚" .-> Exists
 ```
 
-- 使用 `ExistsAsync(slot)` 判断是否展示“继续游戏”入口。
-- 对可直接读取的槽位调用 `LoadAsync(slot)`；若检测到需要迁移或修复，将抛出携带候选结果的 `SavePreparationRequiredException<TSaveData>`。
-- 也可以直接调用 `PrepareLoadAsync(slot)` 获取不可变的 `PreparedSave<TSaveData>`，零副作用地查看 `Issues`、`MigrationPath`、`RequiresConfirmation` 与 `RequiresCommit`。
-- 当 `RequiresConfirmation` 为 `true`（降级、有损转换或内容修复）时，必须先获得玩家明确确认。
-- 当 `RequiresCommit` 为 `true` 时，调用 `CommitPreparedAsync(slot, prepared)`：仓库会校验源指纹未被外部改动、保留原始字节的无损备份，再原子替换槽位；成功后再用 `SaveCommitResult<TSaveData>` 返回的数据恢复游戏世界。
-- 需要回滚时，调用 `RestoreBackupAsync` 恢复选定备份，然后按正常流程重新加载该槽位。
+实战中最稳妥的读档流程如下：
 
-## 模组存档 {#mod-data}
+1. 在主菜单先用 `await saves.ExistsAsync(slot)` 决定是否点亮“继续游戏”按钮。
+2. 玩家选择槽位时，直接调用 `var prepared = await saves.PrepareLoadAsync(slot)`（或先 `LoadAsync` 并在捕获 `SavePreparationRequiredException<TSaveData>` 时取出 `ex.Prepared`）。
+3. 检查 `prepared.RequiresConfirmation`：如果为 `true`（例如版本降级、标记了 `isLossy: true` 的迁移，或缺少 DLC/内容包触发的修复），把 `prepared.Issues` 与 `prepared.MigrationPath` 展示在确认弹窗里，等玩家点头。
+4. 检查 `prepared.RequiresCommit`：若需要写盘，调用 `var committed = await saves.CommitPreparedAsync(slot, prepared)`，并用 `committed.Data` 恢复游戏世界；否则直接使用 `prepared.Data`。
+5. 若玩家事后想回退到迁移前的原始字节，可列出并调用 `RestoreBackupAsync(slot, backupKey)`，然后再按正常流程重新加载。
+
+::: info `PreparedSave<TSaveData>.Data` 的隔离保护
+每次读取 `prepared.Data` 都会返回一份独立克隆，防止你在预览界面里顺手改了对象属性，结果污染了稍后要提交的已验证候选字节。
+:::
+
+## 模组存档隔离与保留策略 {#mod-data}
 
 <span id="模组数据"></span>
 
-为需要随存档持久化数据的活跃代码模组配置 `ModSavePolicy`：
+当玩家装了十几个模组、某天临时卸载了其中一个去排查冲突，再保存游戏时，最糟糕的体验就是“那个被临时禁用的模组存档全没了”。`SaveRepository<TSaveData>` 通过 `ModSavePolicy` 和 `ModSaveSession` 解决这一问题：
 
-1. 开新档时调用 `saveRepository.CreateModState()` 创建空的 `ModSaveSession` 草稿。
-2. 继续游戏时，从 `PreparedSave<TSaveData>` 取出 `prepared.ModState`；当前未启用模组的不透明数据块会被自动保留，而不会被静默清除。
-3. 为每个启用模组分配独立的 `ModSaveScope`，防止模组互相覆盖数据块。
-4. 存盘时调用 `SaveDocumentAsync(slot, data, modState)`，将游戏主数据与模组草稿作为一个原子文档写入槽位。
+- **活跃模组声明策略**：在 `SaveRepositoryOptions<TSaveData>.ModPolicies` 中为每个已启用的模组注册 `new ModSavePolicy(modId, currentVersion, migrations)`，每个模组拥有独立的版本号和迁移图。
+- **未启用模组自动保留**：读档时，当前未激活模组的数据块会以不透明原始块保留在 `prepared.ModState` 中，绝不会执行缺失模组的代码，也不会静默删掉它们的数据。
+- **隔离写入范围**：开新档时调用 `saves.CreateModState()`；继续游戏时取用 `prepared.ModState`。每个活跃模组只通过分配给自己的 `ModSaveScope` 读写数据，彼此无法越界覆盖。
+- **整份文档原子提交**：存盘时调用 `await saves.SaveDocumentAsync(slot, data, modState)`，把游戏主进度与全部模组数据块作为一个原子文档一起落盘。
 
-## 核心 API 与契约
+## 单文件版本化文档与损坏恢复 {#versioned-document-store}
 
-| 类型 | 命名空间 | 职责 | 线程与所有权 |
-| --- | --- | --- | --- |
-| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹守卫、可选后台 `OffloadSerialization` 与显式编解码的单文件读写删 | 同 `(IStorage, key)` 共享进程内按键锁；调用方持有 `IStorage` |
-| `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | 有状态单槽包装，自动维护 `Observed` 指纹状态 | 在宿主线程串行调用；`Dispose()` 仅关闭存储访问句柄 |
-| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 基于版本化文档的多槽位目录索引与载荷事务管理 | 强制槽位载荷键唯一，失败时自动回滚目录与旧载荷快照 |
-| `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | 主档案 + 局内断点合并自动保存与代际受保护双阶段结算 | 支持高频合并排空、结算校验与挂起断点补偿清理 |
-| `SaveRepository<TSaveData>` | `GFramework.Game.Data` | 多槽位版本化存档、迁移图、内容修复与无损备份 | 按槽位异步串行化；一个存档根目录对应单一仓库 |
-| `JsonSaveDocumentCodec` | `GFramework.Game.Data` | 严格 UTF-8 JSON 信封与 DTO 编解码器，支持注入 `IJsonTypeInfoResolver` / `JsonSerializerOptions` | 选项冻结后无状态且线程安全；NativeAOT / 裁剪构建请传入 `JsonSerializerContext` |
-| `PreparedSave<TSaveData>` | `GFramework.Game.Data` | 不可变审批候选，包含原始指纹、`Issues`、`MigrationPath` 与 `ModState` | 读取 `Data` 返回独立克隆；提交时仅写入内部已验字节 |
-| `UnifiedSettingsDataRepository` | `GFramework.Game.Data` | 将多个 `ISettingsData` 分区合并存储于单个文件，支持 `LatchReadOnlyOnCorruptLoad` | 配合 `SettingsModel<TRepository>` 使用 |
+如果你的游戏不需要多槽位迁移图，只需要保护一份核心进度文件（如局外解锁档案或当前局断点），直接用 `VersionedDocumentStore<T>` 或它的有状态封装 `GuardedDocumentSlot<T>` 会轻快得多。它通过显式传入 `serialize` / `parse` 委托天然支持 `System.Text.Json` 源生成，并用 **SHA-256 指纹**把“并发覆写”和“覆盖损坏存档”拦在门外。
 
-## 下一步
+```mermaid
+flowchart TD
+    Load["LoadAsync()"] --> Status{"DocumentLoadStatus"}
+    Status -->|Missing| Create["SaveAsync(value) -> 原子独占新建"]
+    Status -->|Valid| Save["SaveAsync(value) -> SHA-256 指纹校验"]
+    Status -->|Corrupt / IncompatibleVersion| Prompt["保留原文件，弹窗请求玩家确认重置"]
+    Prompt -->|玩家确认| Recover["SaveAsync(value, confirmRecovery: true)"]
+    Status -->|ReadFailed| Retry["提示 I/O 错误并重试读取"]
+    Create --> Outcome{"DocumentSaveStatus"}
+    Save --> Outcome
+    Recover --> Outcome
+    Outcome -->|Saved| Refresh["自动刷新最新观察指纹"]
+    Outcome -->|Conflict| Reload["检测到并发改动 -> 重新加载"]
+    Outcome -->|WriteFailed| Err["提示写入失败"]
+```
+
+读取结果被清晰地划分为五种 `DocumentLoadStatus`，让你无需靠捕获一堆杂乱异常去猜文件到底怎么了：
+
+- `Missing`：文件或目录不存在，可直接创建（当底层存储实现 `IExclusiveSnapshotStorage` 时，会自动采用操作系统级 `FileMode.CreateNew` 原子独占新建）。
+- `Valid`：校验通过，拿到业务对象 `Value` 与当前 SHA-256 `Fingerprint`。
+- `IncompatibleVersion`：文件版本高于或低于当前支持的格式；磁盘原文件完整保留，未经 `confirmRecovery: true` 绝不覆盖。
+- `Corrupt`：文件为空、JSON 截断或违反结构约束；磁盘原文件完整保留，供玩家导出排查或手动确认重置。
+- `ReadFailed`：底层权限不足或磁盘 I/O 失败，必须先重试 `LoadAsync`。
+
+```csharp
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Data;
+using GFramework.Game.Storage;
+
+var storage = new InMemoryStorage();
+using var slot = new GuardedDocumentSlot<ProfileDoc>(
+    storage,
+    "profile/campaign.json",
+    static doc => JsonSerializer.Serialize(doc, ProfileJsonContext.Default.ProfileDoc),
+    static raw =>
+    {
+        try
+        {
+            var doc = JsonSerializer.Deserialize(raw, ProfileJsonContext.Default.ProfileDoc);
+            if (doc is null)
+                return DocumentParseResult<ProfileDoc>.Corrupt("档案内容为空。");
+            if (doc.SchemaVersion != 1)
+                return DocumentParseResult<ProfileDoc>.IncompatibleVersion($"不支持的版本: {doc.SchemaVersion}");
+            return DocumentParseResult<ProfileDoc>.Valid(doc);
+        }
+        catch (JsonException ex)
+        {
+            return DocumentParseResult<ProfileDoc>.Corrupt(ex.Message);
+        }
+    });
+
+var loaded = await slot.LoadAsync().ConfigureAwait(false);
+if (loaded.RequiresRecoveryConfirmation)
+{
+    // 只有玩家在 UI 里明确点击“重置损坏档案”后，才传入 confirmRecovery: true
+    await slot.SaveAsync(new ProfileDoc(), confirmRecovery: true).ConfigureAwait(false);
+}
+else if (loaded.CanWriteWithoutConfirmation)
+{
+    var profile = loaded.Value ?? new ProfileDoc();
+    profile.UnlockedStages += 1;
+    await slot.SaveAsync(profile).ConfigureAwait(false);
+}
+
+public sealed class ProfileDoc
+{
+    public int SchemaVersion { get; set; } = 1;
+    public int UnlockedStages { get; set; } = 1;
+}
+
+[JsonSerializable(typeof(ProfileDoc))]
+internal sealed partial class ProfileJsonContext : JsonSerializerContext;
+```
+
+### 进阶组合：`SaveCatalogStore` 与 `GuardedSaveWorkflow` {#catalog-and-guarded-workflow}
+
+- **`SaveCatalogStore<TEntry, TPayload>`**：把“槽位目录索引文档”和“多份独立槽位载荷”组合成事务语义。它强制要求每个 `slotId` 对应唯一的 `payloadKey`；如果写目录失败或被取消，会自动回滚内存目录项和旧载荷快照。
+- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`**：专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。`EnqueueAutoSave` 会自动合并高频保存请求并串行排空；`BeginSessionAsync` 递增会话代际使上一局的迟到任务失效；结算时 `SettleAsync` 会先用指纹守卫提交主档案，再按会话代际删除已结算的断点，即便断点删除遇到瞬时 I/O 错误，也会记下指纹供 `RetryPendingCheckpointCleanupAsync` 补偿清理，绝不误删新开一局的新断点。
+- **大存档后台序列化**：如果单份存档体积较大、在主线程序列化会掉帧，可将 `VersionedDocumentStore<T>.OffloadSerialization = true`，把序列化委托放到后台线程池执行（前提是你传进去的对象在保存完成前不会被主线程继续改动）。
+- **损坏设置文件的只读锁存**：给 `UnifiedSettingsDataRepository` 配置 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` 后，一旦设置文件损坏，仓库会锁死为只读（`IsReadOnlyLatched == true`）并拒绝写入，直到玩家明确确认重置并调用 `ClearReadOnlyLatch(...)`（详见[玩家设置](./setting.md)）。
+
+## 常见踩坑 {#common-pitfalls}
+
+::: warning 坑 1：把损坏存档直接用默认值覆盖回去
+很多新手看到 `LoadAsync` 解析失败，顺手就 `new SaveData()` 然后立刻 `SaveAsync`——如果只是玩家磁盘临时权限问题或新旧版本差异，这么做会把玩家几十小时的原始字节彻底抹掉。使用 `GuardedDocumentSlot<T>` 时，遇到 `Corrupt` 或 `IncompatibleVersion` 务必先弹窗给玩家看，只有玩家点确认后才传 `confirmRecovery: true`。
+:::
+
+- **坑 2：在不同地方各自 `new FileStorage(...)` 指向同一目录**
+  `VersionedDocumentStore<T>` 的进程内按键串行闸门只在**共享同一个 `IStorage` 实例与相同键**时生效。请在组合根创建一份底层存储单例，并通过 `DocumentStorageExtensions.AddDocumentStorage(storage)` 同时注册为 `IStorage` 与 `IStorageBackup`。
+- **坑 3：跨进程同时写同一个存档目录**
+  仓库内置的槽位闸门和按键锁都是进程内同步原语（除 `Missing` 文档的操作系统级 `FileMode.CreateNew` 独占新建外）。如果你的游戏允许双开客户端共享同一个用户目录，仍需要外层进程间文件锁或为不同实例隔离目录。
+- **坑 4：忘记在 `SaveRepositoryOptions<TSaveData>` 中配置零反射编解码器就发 AOT 包**
+  默认的 `new JsonSaveDocumentCodec()` 在未配置 `TypeInfoResolver` 时会回退到反射序列化，发布裁剪/NativeAOT 包时可能运行期失败。请尽早切到 `JsonSaveDocumentCodec.Create(MyJsonContext.Default)`。
+
+## 核心 API 速查 {#api-summary}
+
+| 类型 | 命名空间 | 职责 |
+| --- | --- | --- |
+| `SaveRepository<TSaveData>` | `GFramework.Game.Data` | 多槽位版本化存档、迁移图执行、无损备份与模组数据块 |
+| `SaveRepositoryOptions<TSaveData>` | `GFramework.Game.Data` | 声明 `GameId`、`CurrentVersion`、`Codec`、`Migrations`、`Validate`、`Content` 与 `ModPolicies` |
+| `PreparedSave<TSaveData>` | `GFramework.Game.Data` | 零副作用预检结果，携带原始指纹、`Issues`、`MigrationPath`、`RequiresConfirmation` 与 `ModState` |
+| `JsonSaveDocumentCodec` | `GFramework.Game.Data` | 严格 UTF-8 JSON 信封与 DTO 编解码器，支持注入 `IJsonTypeInfoResolver` 实现零反射 |
+| `VersionedDocumentStore<T>` | `GFramework.Game.Data` | 带 SHA-256 指纹校验、可选后台 `OffloadSerialization` 的单文件文档仓库 |
+| `GuardedDocumentSlot<T>` | `GFramework.Game.Data` | 有状态单槽包装，自动维护最近一次 `Observed` 指纹状态 |
+| `SaveCatalogStore<TEntry, TPayload>` | `GFramework.Game.Data` | 目录索引文档 + 多槽位载荷文件的事务式管理 |
+| `GuardedSaveWorkflow<TProfile, TCheckpoint>` | `GFramework.Game.Data` | 主档案 + 局内断点自动保存合并与代际安全结算 |
+
+## 下一步 {#next-steps}
 
 <NextStepCards :columns="2" :items='[
-  {"title": "实现存档教程", "description": "从零搭建多槽位存档、备份与读档流程。", "href": "/tutorials/save-system", "badge": "教程"},
-  {"title": "双向迁移教程", "description": "构建支持升级、降级与有损确认的存档迁移图。", "href": "/tutorials/data-migration", "badge": "教程"},
-  {"title": "文件存储", "description": "了解 FileStorage、InMemoryStorage、IStorageBackup 与原子替换语义。", "href": "/game/storage", "badge": "存储"},
-  {"title": "玩家设置", "description": "管理 AudioSettings、GraphicsSettings 与高频修改的合并落盘。", "href": "/game/setting", "badge": "设置"}
+  {"title": "文件存储与快照", "description": "了解 FileStorage、严格 LSP 的 ScopedStorage 家族、IStorageBackup 与原子替换语义。", "href": "/game/storage", "badge": "存储"},
+  {"title": "玩家设置管理", "description": "学习如何用 SettingsModel、SettingsSystem 与只读锁存管理偏好设置。", "href": "/game/setting", "badge": "设置"},
+  {"title": "实现版本化存档教程", "description": "跟着实战步骤从零搭建多槽位存档、备份与读档流程。", "href": "/tutorials/save-system", "badge": "教程"},
+  {"title": "迁移版本化存档教程", "description": "动手构建支持升级、降级与有损确认的完整存档迁移图。", "href": "/tutorials/data-migration", "badge": "教程"}
 ]' />

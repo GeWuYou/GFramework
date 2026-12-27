@@ -1,231 +1,143 @@
 ---
-title: "通用工具"
-description: "独立的数值格式化、确定性固定步长模拟时钟、内嵌规则读取、事件缓冲、确定性随机与网格坐标工具。"
-packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Grid"]
-host: ".NET 8/9/10"
-key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "FlowFieldWorkspace", "FlatAStarWorkspace", "HierarchicalGridPathfinder", "HierarchicalPathQueryWorkspace", "NumericDisplayFormatter"]
-difficulty: "intermediate"
+title: "Core 通用工具"
+description: "聚焦 GeWuYou.GFramework.Core 内置的紧凑数值展示（NumericDisplayFormatter）与无引擎时间源（SystemTimeProvider、TimeProviderTimeSource），并清晰指引零引擎玩法规则包的归属。"
+doc_type: "manual"
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
+host: "any-dotnet"
+key_apis: ["NumericDisplay", "NumericDisplayFormatter", "NumericSuffixFormatRule", "NumericFormatOptions", "NumericSuffixThreshold", "SystemTimeProvider", "TimeProviderTimeSource", "ITimeProvider", "ITimeSource"]
+difficulty: "beginner"
 ---
 
-# 通用工具 {#overview}
+# Core 通用工具 {#overview}
 
-将无状态计算写成普通 C# 函数，将时钟、加载器与存储通过构造函数注入需要访问运行时资源的服务。GFramework 将通用工具与引擎主循环解耦，纯领域规则与无头模拟项目可以按需单独引用最小包集。
+几乎每一款游戏都会反复遇到两类看似琐碎、自己手写却总踩边界坑的基础需求：
 
-## 入口总览
+- **界面大数值展示**：玩家金币从 `999` 涨到 `12,500` 再涨到 `1,499,999`，你希望 UI 自动紧凑显示成 `12.5K`、`1.5M`，而不是被一长串数字撑爆按钮，更不能在 `999.95K` 四舍五入进位时错印成 `1000K` 而不是 `1M`。
+- **可测试的时间抽象**：如果业务逻辑直接调用 `DateTime.UtcNow` 或把协程驱动死绑到游戏引擎主循环，你在写单元测试时就无法快进 24 小时验证每日签到刷新，也没法在无头服务端跑协程。
 
-| 用途 | 入口 | 所属包 |
-| --- | --- | --- |
-| 紧凑与自定义数值显示 | `NumericDisplayFormatter`、`NumericDisplay`、[通用扩展方法](./extensions.md) | `GeWuYou.GFramework.Core` |
-| 确定性固定步长模拟时钟 | `FixedTimestepClock`（`GFramework.Core.Time`） | `GeWuYou.GFramework.Gameplay.Timing`（`GeWuYou.GFramework.Core` 类型转发） |
-| 内嵌 JSON/二进制规则读取与事件缓冲 | `EmbeddedRules`、`EventBuffer`（`GFramework.Gameplay.Common`） | `GeWuYou.GFramework.Gameplay.Common` |
-| 跨平台确定性种子、伪随机数与抽签袋 | `DeterministicSeed`、`DeterministicRandom`、`ShuffleBag<T>`（`GFramework.Gameplay.Common`） | `GeWuYou.GFramework.Gameplay.Common` |
-| 整数网格坐标、流场、扁平 A* 与分层 HPA* 寻路 | `GridPoint`、`FlowFieldWorkspace`、`FlatAStarWorkspace`、`HierarchicalGridPathfinder`（`GFramework.Gameplay.Grid`） | `GeWuYou.GFramework.Gameplay.Grid` |
-| 本地化文本表与延迟结构化消息 | [游戏文本本地化](./localization.md) | `GeWuYou.GFramework.Core` |
-| 显式表达缺席或失败 | [Option 与 Result](./functional.md) | `GeWuYou.GFramework.Core` |
-| 复用对象或共享资源 | [对象池](./pool.md) · [资源租约](./resource.md) | `GeWuYou.GFramework.Core` |
+`GeWuYou.GFramework.Core` 把这两组纯基础设施工具收拢在 `GFramework.Core.Utility.Numeric` 与 `GFramework.Core.Time` 中，做到零引擎依赖、NativeAOT 友好、构造后无隐藏全局状态。
 
-以上包均支持 `net8.0`、`net9.0` 与 `net10.0`。零引擎玩法包的完整说明参见[独立玩法规则包](../game/gameplay-packages.md)。
+## 何时使用与何时不用 {#when-to-use}
 
-## 固定步长模拟时钟
+- **留在 `GeWuYou.GFramework.Core` 工具里的内容**：
+  - 数值缩写格式化（`NumericDisplay`、`NumericDisplayFormatter`、`NumericSuffixFormatRule`），与 [游戏文本本地化](./localization.md) 内置的 `compact` 格式化器共享同一实现。
+  - 时间提供者与无引擎单调时间源（`SystemTimeProvider`、`TimeProviderTimeSource`），用于注入墙钟时间和无头协程驱动。
+- **属于独立零引擎玩法包（`GeWuYou.GFramework.Gameplay.*`）的内容**：
+  - 固定步长时钟、技能冷却、状态效果、行动条、输入缓冲、土狼时间、确定性随机、抽签袋、数值属性系统、网格与流场/A*/HPA* 寻路等玩法规则模块**全部位于独立的 `GFramework.Gameplay.*` 包中**，请直接查阅 [独立玩法规则包总览](../game/gameplay-packages.md)——本文不再重复展开它们的完整目录。
+- **不需要引入工具类的场景**：
+  - 只是给开发日志打印原始数字，直接用标准插值字符串 `$"{hp}"` 即可；不需要缩写进位逻辑时，不必绕一圈调用 `NumericDisplayFormatter`。
 
-纯规则项目可直接安装 `GeWuYou.GFramework.Gameplay.Timing` 而无需引用 `GeWuYou.GFramework.Core`。已引用 `GeWuYou.GFramework.Core` 的项目通过 `[assembly: TypeForwardedTo(typeof(FixedTimestepClock))]` 继续沿用原 `GFramework.Core.Time` 命名空间（部署时包含同版本的 `GeWuYou.GFramework.Gameplay.Timing` 依赖即可）。
+## 紧凑与自定义数值显示 {#numeric-display}
 
-```bash
-dotnet add package GeWuYou.GFramework.Gameplay.Timing
+`NumericDisplay`（静态便捷入口）与 `NumericDisplayFormatter`（可注入/可定制实例）位于 `GFramework.Core.Utility.Numeric`，基于泛型的 `INumber<T>` 处理整数、浮点、`decimal` 与 `BigInteger`，并自动处理阈值进位（例如 `999_950` 按 1 位小数进位时直接晋升为 `1M` 而不会出现 `1000K`）。
+
+默认规则 `NumericSuffixFormatRule.InternationalCompact` 使用国际缩写表（`K` / `M` / `B` / `T`）；你也可以为中文或其他语言自定义后缀规则表（例如 `万` / `亿`）：
+
+```csharp
+using System;
+using System.Globalization;
+using GFramework.Core.Abstractions.Utility.Numeric;
+using GFramework.Core.Utility.Numeric;
+
+// 1. 默认国际紧凑显示（K / M / B / T）
+string gold = NumericDisplay.FormatCompact(12_500, maxDecimalPlaces: 1, CultureInfo.InvariantCulture); // "12.5K"
+string dps = NumericDisplay.FormatCompact(1_999_999, maxDecimalPlaces: 1, CultureInfo.InvariantCulture); // "2M"
+
+// 2. 自定义中文后缀规则（万 / 亿），构造后无状态，可注册为 Singleton 并发复用
+var zhRule = new NumericSuffixFormatRule(
+    "zh-compact",
+    [
+        new NumericSuffixThreshold(10_000m, "万"),
+        new NumericSuffixThreshold(100_000_000m, "亿"),
+    ]);
+
+var zhFormatter = new NumericDisplayFormatter(zhRule);
+string power = zhFormatter.Format(256_800, new NumericFormatOptions
+{
+    MaxDecimalPlaces = 2,
+    FormatProvider = CultureInfo.InvariantCulture,
+}); // "25.68万"
+
+Console.WriteLine($"{gold} | {dps} | {power}");
 ```
+
+- **搭配本地化模板**：在 JSON 文本表中直接写 `{coins:compact:1}` 即可调用内置 `CompactNumberLocalizationFormatter`，详见 [游戏文本本地化](./localization.md)。
+- **搭配扩展方法**：引入 `GFramework.Core.Extensions` 后，还可以使用 `12500.ToCompactString()` 与 `ToDisplayString(...)` 简写，详见 [通用扩展方法](./extensions.md)。
+
+## 无引擎时间抽象 {#time-providers}
+
+`GFramework.Core.Time` 提供两个轻量的时间适配器，帮你把业务代码与 `DateTime.UtcNow` 或引擎帧时钟解耦：
+
+- **`SystemTimeProvider`**（实现 `GFramework.Core.Abstractions.Time.ITimeProvider`）：对外只暴露 `DateTime UtcNow`。在生产环境通过 DI 注入 `SystemTimeProvider`，在单元测试中替换成自定义的假 `ITimeProvider`，就能零等待验证跨天签到、限时商店刷新或存档时间戳逻辑。
+- **`TimeProviderTimeSource`**（实现 `GFramework.Core.Abstractions.Coroutine.ITimeSource`）：基于 .NET 8+ 标准 `System.TimeProvider` 单调时间戳驱动 `CurrentTime` 与 `DeltaTime`，无需任何游戏引擎即可驱动 [协程调度](./coroutine.md)。首次 `Update()` 仅建立基准点（`DeltaTime == 0`），后续自动按单调经过时间累加，且底层时钟若出现回拨会将增量安全钳制为 `0`。
 
 ```csharp
 using System;
 using GFramework.Core.Time;
 
-var clock = new FixedTimestepClock(new FixedTimestepOptions
-{
-    StepSeconds = 0.05,
-    MaxStepsPerAdvance = 8,
-    MaxDeltaSeconds = 0.25,
-    Overflow = FixedTimestepOverflow.ClampBeforeAdvance,
-    DrainOnZeroDelta = false,
-});
+// 生产环境默认使用 TimeProvider.System；单元测试中可直接传入 FakeTimeProvider！
+var timeSource = new TimeProviderTimeSource(TimeProvider.System);
+timeSource.Update(); // 建立基准时间，DeltaTime = 0
+timeSource.Update(); // 推进单调经过秒数
 
-// 喂入帧耗时并推进固定步模拟回调。
-int executed = clock.AdvanceWhile(0.15, stepSeconds =>
-{
-    Console.WriteLine($"Step {clock.TotalSteps}, dt={stepSeconds}");
-    // 返回 false 可提前中止本帧，未消费积压保留在时钟内。
-    return clock.TotalSteps < 2;
-});
-
-// 捕获并恢复完整运行态，包括多步积压、TimeScale 与 IsPaused。
-FixedTimestepState snapshot = clock.CaptureState();
-clock.RestoreState(snapshot);
-
-Console.WriteLine($"Executed={executed}, Remaining={clock.Accumulator:F3}, Alpha={clock.InterpolationAlpha:F2}");
+Console.WriteLine($"CurrentTime={timeSource.CurrentTime:F4}s, Delta={timeSource.DeltaTime:F4}s");
 ```
 
-### 溢出与积压策略
+::: info 关于 `FixedTimestepClock` 的命名空间转发
+如果你在已引用 `GeWuYou.GFramework.Core` 的项目中看到 `GFramework.Core.Time.FixedTimestepClock`，它实际归属于独立的 `GeWuYou.GFramework.Gameplay.Timing` 包，Core 通过 `[assembly: TypeForwardedTo(...)]` 保留了命名空间兼容性。关于固定步长时钟、溢出策略与断点恢复的完整指南，请直接阅读 [独立玩法规则包总览](../game/gameplay-packages.md)。
+:::
 
-输入帧耗时 `deltaSeconds` 会**先**按 `MaxDeltaSeconds` 限幅，**再**乘以 `TimeScale`。暂停期间（`IsPaused == true`）或 `TimeScale == 0` 时不新增累积时间。
+## Core 其余基础能力导览 {#core-ecosystem}
 
-| `FixedTimestepOverflow` | 追帧达到 `MaxStepsPerAdvance` 且仍剩完整步时的行为 |
-| --- | --- |
-| `DropOverflow`（默认） | 余量不足一步时保留；达到追帧上限且仍剩完整步时丢弃全部溢出余量。 |
-| `KeepOneStep` | 最多保留一个 `StepSeconds` 的余量。 |
-| `ClampBeforeAdvance` | 在进入步进循环前将总可用时间限制为 `MaxStepsPerAdvance * StepSeconds`。 |
+`GeWuYou.GFramework.Core` 的其他基础能力已各自拆分为独立手册，按需直达：
 
-补充契约：
-
-- **`AdvanceWhile`**：回调返回 `false`（或在回调内暂停/重置时钟）时，已执行的步计入返回总数，剩余时间留在 `Accumulator` 中。
-- **`DrainOnZeroDelta`**：设为 `true` 时，传入 `0.0` 秒也可继续排空已有积压；默认 `false` 时 `0.0` 秒直接返回 `0`。
-- **`Reset` 与 `RestoreState`**：`Reset(totalSteps, accumulator)` 仅接受 `0 <= accumulator < StepSeconds` 的不足一步余量；恢复暂停中残留的多步积压应使用 `RestoreState(FixedTimestepState)` 且保持相同 `StepSeconds`。升级回放版本时，建议先比对边界帧的步数与事件顺序。
-
-## 内嵌规则、事件缓冲与确定性随机
-
-安装 `GeWuYou.GFramework.Gameplay.Common` 获取零依赖的内嵌规则读取、事件抽取与纯托管确定性随机工具：
-
-```bash
-dotnet add package GeWuYou.GFramework.Gameplay.Common
-```
-
-- **`EmbeddedRules.ReadBytes(assembly, name)` 与 `ReadJson<T>(assembly, name, options, validate)`**：按资源所属程序集与含命名空间的完整逻辑资源名读取内嵌资源，不持有流或全局状态。需要内容指纹时对 `ReadBytes` 原始字节计算哈希；业务校验可通过 `validate` 回调在返回前执行。
-- **`EventBuffer.Drain<T>(IList<T> events)`**：将调用方拥有的有序列表拷贝为独立的 `T[]` 批次并清空原列表（保留容量）。应在模拟会话的同步边界内调用。
-- **`DeterministicSeed`**：基于 FNV-1a 与 Murmur3（`Mix32`）/ SplitMix64（`Mix64`）雪崩终结混合的跨进程、跨平台确定性种子派生工具，支持整数（`Combine`、`Combine64`）与 UTF-8 字符串（`FromString`、`FromString64`）。与 `string.GetHashCode()` 不同，输出在进程重启和不同架构间始终一致。
-- **`DeterministicRandom`**：轻量级零分配 SplitMix64 确定性伪随机数发生器，提供无偏 `NextInt`、`NextUInt64`、`NextSingle`、`NextDouble`，支持通过 `CaptureState()` / `RestoreState(DeterministicRandomState)` 无损存档与回放断点恢复。
-- **`ShuffleBag<T>`**：基于 `DeterministicRandom` 与 Fisher-Yates 洗牌算法的无放回抽签袋。整轮耗尽自动重洗；当 `avoidConsecutiveRepeat` 为 `true`（默认）且袋内存在不同元素时，会在新一轮自动交换首项以避免相邻两轮首尾连续重复。
-
-```csharp
-using System;
-using System.Collections.Generic;
-using GFramework.Gameplay.Common;
-
-// 从可读局号派生隔离的确定性子系统种子。
-ulong runSeed = DeterministicSeed.FromString64("DAILY-2026-04-15");
-ulong lootSeed = DeterministicSeed.Combine64(runSeed, 1UL, 42UL);
-
-var rng = new DeterministicRandom(lootSeed);
-DeterministicRandomState checkpoint = rng.CaptureState();
-int rollA = rng.NextInt(1, 101);
-
-rng.RestoreState(checkpoint);
-int rollB = rng.NextInt(1, 101); // 严格等于 rollA
-
-var bag = new ShuffleBag<string>(["fire", "ice", "lightning"], seed: lootSeed);
-string firstDraw = bag.Next();
-
-// 将有序模拟事件列表抽取为独立快照数组。
-var pendingEvents = new List<string> { "Spawned", "Hit" };
-string[] batch = EventBuffer.Drain(pendingEvents);
-Console.WriteLine($"Rolls={rollA}/{rollB}, Draw={firstDraw}, Batch={batch.Length}, Pending={pendingEvents.Count}");
-```
-
-## 网格坐标
-
-安装 `GeWuYou.GFramework.Gameplay.Grid` 使用轻量级二维整数网格坐标：
-
-```bash
-dotnet add package GeWuYou.GFramework.Gameplay.Grid
-```
-
-`GridPoint(int X, int Y)` 是 `readonly record struct`，提供溢出检查平移（`Offset`）、曼哈顿距离（`ManhattanTo`）、切比雪夫距离（`ChebyshevTo`）、欧氏距离平方（`DistanceSquaredTo`），以及零分配的四方向邻居写入 `WriteNeighbors(Span<GridPoint>)`——按固定顺序依次写入**右 `(X+1, Y)`**、**左 `(X-1, Y)`**、**下 `(X, Y+1)`**、**上 `(X, Y-1)`**。地图边界、障碍物与存档结构由调用方自行定义。
-
-```csharp
-using System;
-using GFramework.Gameplay.Grid;
-
-var origin = new GridPoint(3, 4);
-var target = origin.Offset(2, -1); // (5, 3)
-int manhattan = origin.ManhattanTo(target);           // 3
-int chebyshev = origin.ChebyshevTo(target);           // 2
-int distSq = origin.DistanceSquaredTo(target);        // 5
-
-Span<GridPoint> neighbors = stackalloc GridPoint[4];
-origin.WriteNeighbors(neighbors); // (4,4), (2,4), (3,5), (3,3)
-Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[0]}");
-```
-
-### 流场、扁平 A* 与分层寻路选型
-
-`FlowFieldWorkspace` 复用扁平数组计算多源正交距离场，支持活动矩形裁剪（`activeBounds`）、带正整数进入代价的反向加权距离场（`ComputeWeighted`，常规代价使用 Dial 环形桶、高 `maxStepCost` 自动回退二叉堆 Dijkstra；从邻格迈向目标格时支付目标邻格的进入代价，因此 `GetDistance` 返回到最近目标的最小剩余代价）、无权距离场增量松弛（`OpenRegion` / `OpenRegions`，严格遵守最近一次 `Compute` 的活动边界并在加权场上抛出 `InvalidOperationException`）、零分配泛型 `TState` 重载以及可选的方向向量缓存烘焙（`BakeDirections` / `TryGetBakedDirection`）。
-
-`FlatAStarWorkspace` 使用代际时间戳重置与 64 位打包最小二叉堆，支持 4/8 方向移动、防穿角、整数代价倍率、节点评估预算、`activeBounds` 裁剪，以及 `List<GridPoint>` / `Span<GridPoint>` 零稳态分配输出。
-
-`HierarchicalGridPathfinder` 实现纯 C# 且兼容 AOT 的 HPA*（分层 A*）四方向加权寻路（`byte` 代价：`0` 表示阻挡，`1..255` 表示进入步进代价）。它将大地图划分为固定边长的簇、在共享边界提取最优入口并打包为不可变 CSR 抽象图快照；动态改动可通过 `SetCellCost` + `RebuildDirtyClusters()` 仅重算受影响的脏簇与共享边界，配合调用方独立的 `HierarchicalPathQueryWorkspace` 实现无锁线程安全且稳态零托管堆分配的点对点长距离查询。
-
-| 场景 | 推荐类型 | 核心特点 |
+| 需求 | 对应手册 | 核心类型 |
 | --- | --- | --- |
-| 大量单位共享少数目标 | `FlowFieldWorkspace` | 一次构建距离场供全体单位采样方向，支持反向加权与方向烘焙。 |
-| 中小地图、严格全局最优或含 8 方向移动 | `FlatAStarWorkspace` | 代际时间戳重置、64 位打包最小堆、防穿角与 `activeBounds` 裁剪。 |
-| 大尺寸四方向加权网格的长距离高频点对点查询 | `HierarchicalGridPathfinder` | 分层 CSR 抽象图 + 脏簇增量重建 + 独立工作区无锁并发零分配查询。 |
+| 字符串、集合、Span 与 `ArrayPool` 扩展 | [通用扩展方法](./extensions.md) | `ToCompactString`、`ArrayPoolExtensions.GetScoped`、`SpanExtensions` |
+| 用类型安全表达缺席值或业务失败 | [Option 与 Result](./functional.md) | `Option<T>`、`Result<T>` |
+| 多语言文本表与延迟结构化消息 | [游戏文本本地化](./localization.md) | `LocalizationManager`、`LocalizedMessage` |
+| 高频引用对象与 `StringBuilder` 复用 | [对象池](./pool.md) | `ObjectPool<T>`、`PooledObject<T>`、`StringBuilderPool` |
+| 多组件共享只读资产的引用计数释放 | [资源租约](./resource.md) | `ResourceManager`、`IResourceHandle<T>` |
 
-```csharp
-using System;
-using System.Collections.Generic;
-using GFramework.Gameplay.Grid;
+## 独立玩法规则包（零引擎依赖） {#gameplay-packages-redirect}
 
-var flow = new FlowFieldWorkspace(8, 8);
-GridPoint[] goals = [new(0, 0), new(7, 7)];
-flow.Compute(goals, static (_, _) => true, new GridRect(0, 0, 8, 8));
-flow.OpenRegions([new GridRect(3, 3, 2, 2)], static (_, _) => true); // 仅适用于无权场并遵守 activeBounds
-flow.BakeDirections();
-bool hasDir = flow.TryGetBakedDirection(2, 2, out float dx, out float dy);
+如果你正在寻找**固定步长模拟时钟、技能冷却、输入缓冲、土狼时间、确定性伪随机数、抽签袋、属性数值计算，或网格/流场/A\*/HPA\* 寻路**，它们已经全部模块化为零引擎、零 DI 依赖的 `GeWuYou.GFramework.Gameplay.*` 独立包，可直接引入纯 C# 领域库、专用服务器或无头测试：
 
-flow.ComputeWeighted(goals, static (_, _) => true, static (x, y) => x == 4 ? 10 : 1, maxStepCost: 31);
-var weightedDir = flow.GetCellDirection(3, 0);
-
-var astar = new FlatAStarWorkspace(8, 8);
-var path = new List<GridPoint>(32);
-bool found = astar.TryFindPath(
-    new GridPoint(0, 0),
-    new GridPoint(7, 7),
-    static (_, _) => true,
-    path,
-    allowDiagonal: true,
-    preventCornerCutting: true,
-    getStepCost: static (x, y) => x == 4 ? 5 : 1,
-    maxEvaluatedNodes: 256,
-    activeBounds: new GridRect(0, 0, 8, 8));
-
-var hpa = new HierarchicalGridPathfinder(128, 128, clusterSize: 32, maxEntranceWidth: 16);
-hpa.LoadPassability(static (x, y) => !(x == 64 && y is >= 10 and <= 90));
-hpa.Build();
-var hpaWorkspace = hpa.CreateQueryWorkspace();
-var hpaPath = new List<GridPoint>(256);
-bool hpaFound = hpa.TryFindPath(new GridPoint(4, 20), new GridPoint(120, 80), hpaWorkspace, hpaPath);
-hpa.SetCellCost(64, 50, 1);
-int rebuiltClusters = hpa.RebuildDirtyClusters();
-
-Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found={found}, Steps={path.Count}, Hpa={hpaFound} ({hpaPath.Count}), Rebuilt={rebuiltClusters}");
-```
-
-## 核心 API 与契约
-
-| API | 命名空间 | 职责 | 线程模型与所有权 |
+| 玩法子域 | NuGet 包 | 代表能力 | 完整文档 |
 | --- | --- | --- | --- |
-| `FixedTimestepClock` | `GFramework.Core.Time` | 固定步长累加器，提供 `Advance`、`AdvanceWhile`、`CaptureState`、`RestoreState`、`Reset` 与 `InterpolationAlpha`。 | 不含内部锁；应由所属模拟会话在单线程或外层同步边界内驱动。 |
-| `EmbeddedRules` / `EventBuffer` | `GFramework.Gameplay.Common` | 无状态内嵌资源读取器与调用方列表批次抽取器（`Drain` / 零分配 `DrainTo`）。 | 若事件列表存在并发读写，`EventBuffer.Drain` 与 `DrainTo` 需在外部锁内调用。 |
-| `DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>` | `GFramework.Gameplay.Common` | 跨平台确定性种子派生、SplitMix64 伪随机数发生器与防连重抽签袋。 | 非加密安全；`DeterministicRandom` 与 `ShuffleBag<T>` 持有可变状态，非线程安全。 |
-| `GridPoint` | `GFramework.Gameplay.Grid` | 不可变二维整数坐标，带溢出检查的距离计算与 `WriteNeighbors`。 | 纯值类型；`Int32` 溢出抛出 `OverflowException`，目标缓冲区长度不足 4 抛出 `ArgumentException`。 |
-| `FlowFieldWorkspace` | `GFramework.Gameplay.Grid` | 可复用多源正交流场：`Compute`（可选 `activeBounds`）、`ComputeWeighted`、`OpenRegion`/`OpenRegions`（无权场且遵守 `activeBounds`）、`TState` 重载、`BakeDirections`。 | 非线程安全；每个线程或工作单元应持有独立实例。 |
-| `FlatAStarWorkspace` | `GFramework.Gameplay.Grid` | 可复用扁平数组 A* 寻路，支持 4/8 方向、防穿角、代价倍率、评估预算、活动边界与 `List`/`Span` 输出。 | 非线程安全；预热后配合非捕获委托实现零稳态堆分配。 |
-| `HierarchicalGridPathfinder` / `HierarchicalPathQueryWorkspace` | `GFramework.Gameplay.Grid` | 四方向加权网格 HPA* 分层寻路、脏簇增量重建与抽象航点查询（`TryFindAbstractPath`）。 | 不可变快照支持多线程独立工作区无锁并发只读与零稳态分配；写操作需外部同步。 |
-| `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | 按后缀规则（默认 `NumericSuffixFormatRule.InternationalCompact`）格式化 `INumber<T>`。 | 构造后无状态，可安全并发调用。 |
+| **时间与手感** | `GeWuYou.GFramework.Gameplay.Timing` | `FixedTimestepClock`、`CooldownSet<TKey>`、`TimedEffectTracker<TKey>`、`ActionClock<TActorId>`、`InputBuffer`、`CoyoteTime` | [独立玩法规则包总览](../game/gameplay-packages.md) |
+| **属性与数值修饰** | `GeWuYou.GFramework.Gameplay.Stats` | `StatEvaluator`、`StatContainer`、`StatEvaluationTrace`、`StatContainerSnapshot` | [游戏属性求值](../game/gameplay-stats.md) |
+| **二维网格与寻路** | `GeWuYou.GFramework.Gameplay.Grid` | `GridPoint`、`UniformSpatialHashGrid<T>`、`GridLineOfSight`、`FlowFieldWorkspace`、`FlatAStarWorkspace`、`HierarchicalGridPathfinder` | [独立玩法规则包总览](../game/gameplay-packages.md) |
+| **确定性随机与通用规则** | `GeWuYou.GFramework.Gameplay.Common` | `DeterministicSeed`、`DeterministicRandom`、`ShuffleBag<T>`、`GameplayTag`、`EmbeddedRules`、`EventBuffer`、`BoundedExpressionEvaluator` | [独立玩法规则包总览](../game/gameplay-packages.md) |
 
-## 常见陷阱与最佳实践
+## 核心 API 与契约 {#api-reference}
 
-::: warning 切勿将 `DeterministicRandom` 用于安全或加密场景
-`DeterministicRandom` 与 `DeterministicSeed` 面向可复现的玩法模拟与回放，**不具备**密码学安全性。请勿用于认证令牌、会话 ID 或密钥生成。
+| API | 命名空间 | 职责 | 线程与所有权契约 |
+| --- | --- | --- | --- |
+| `NumericDisplay` / `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | 静态与可定制的 `INumber<T>` 紧凑数值格式化器 | 构造后无状态，可安全并发调用 |
+| `NumericSuffixFormatRule` / `NumericSuffixThreshold` | `GFramework.Core.Utility.Numeric` / `GFramework.Core.Abstractions.Utility.Numeric` | 基于升序阈值表的后缀缩写规则（内置 `InternationalCompact`） | 构造时校验阈值表，之后只读线程安全 |
+| `SystemTimeProvider` (`ITimeProvider`) | `GFramework.Core.Time` / `GFramework.Core.Abstractions.Time` | 可注入的系统 UTC 墙钟提供者 | 无状态，线程安全 |
+| `TimeProviderTimeSource` (`ITimeSource`) | `GFramework.Core.Time` / `GFramework.Core.Abstractions.Coroutine` | 基于 .NET `TimeProvider` 单调时间戳的无引擎协程时间源 | 持有可变基准时间戳，应在驱动循环单线程更新 |
+
+## 常见踩坑 {#pitfalls}
+
+::: warning 格式化选项中的 `CompactThreshold` 与小数位数范围校验
+`NumericFormatOptions` 要求 `CompactThreshold > 0`、`MinDecimalPlaces >= 0`、`MaxDecimalPlaces >= MinDecimalPlaces`。非法配置会在 `Format` 时立即抛出 `ArgumentOutOfRangeException` 或 `ArgumentException`，建议把常用选项定义为只读静态实例并在启动期校验。
 :::
 
-::: warning 不要用 `string.GetHashCode()` 生成回放种子
-.NET 会在每次进程启动时随机化 `string.GetHashCode()`。由关卡名或玩家输入码派生种子时，请务必使用 `DeterministicSeed.FromString` 或 `FromString64`。
+::: warning `TimeProviderTimeSource` 的第一次 `Update()` 返回 `DeltaTime == 0`
+首次 `Update()` 用来锚定单调时钟起点，不会把进程启动到此刻的耗时当成第一帧的 `DeltaTime`。如果你在单元测试里用 `FakeTimeProvider` 驱动协程，记得先调用一次 `Update()` 建立基准，再推进假时钟并调用第二次 `Update()`。
 :::
 
-::: warning `RestoreState` 要求步长严格一致
-若 `state.StepSeconds != clock.StepSeconds`，`FixedTimestepClock.RestoreState(state)` 会抛出 `ArgumentOutOfRangeException`，防止不同帧率/步长配置下的快照静默导致物理漂移。
+::: tip 不要为纯规则项目强行安装整个 `GeWuYou.GFramework.Core`
+如果你的纯 C# 领域库只需要确定性随机、输入缓冲、属性求值或寻路，请直接只安装对应的 `GeWuYou.GFramework.Gameplay.*` 包，保持零容器依赖。
 :::
 
-## 相关主题
+## 下一步 {#next-steps}
 
-- [独立玩法规则包](../game/gameplay-packages.md) — 含 `StatEvaluator` 在内的全部零引擎 `GFramework.Gameplay.*` 包总览。
-- [通用扩展方法](./extensions.md) — `ToCompactString`、`ToDisplayString`、`ArrayPoolExtensions` 与 `SpanExtensions`。
-- [游戏文本本地化](./localization.md) — 文本表与 `LocalizedMessage`。
-- [Option 与 Result](./functional.md) — 函数式缺席与失败处理。
+<NextStepCards :columns="2" :items='[
+  {"title":"独立玩法规则包总览","description":"查看 Timing、Stats、Grid、Common 四个零引擎玩法包的完整用法与示例。","href":"/game/gameplay-packages.html","badge":"玩法包"},
+  {"title":"通用扩展方法","description":"使用 ToCompactString、ArrayPoolExtensions.GetScoped 与 SpanExtensions。","href":"/core/extensions.html","badge":"Core"},
+  {"title":"游戏文本本地化","description":"在多语言文案模板中直接复用内置 compact 数值格式化器。","href":"/core/localization.html","badge":"本地化"},
+  {"title":"协程调度","description":"将 TimeProviderTimeSource 接入无引擎协程调度器进行自动化测试。","href":"/core/coroutine.html","badge":"时序"}
+]' />

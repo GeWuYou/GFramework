@@ -1,26 +1,85 @@
 ---
 title: "Godot 音频服务与程序化音效"
-description: "在 Godot 4.8 .NET 中配置分组声道池、多变体清单银行、纯托管分层 DSP 合成、2D 空间衰减与自适应反馈密度。"
+description: "用 GodotAudioService 管理分组声道池、多变体清单、程序化 SFX 与 2D 空间衰减，配合 GodotUiAudioBinder 自动绑定按钮悬停/焦点/点击音效并与 GodotAudioSettings 联动。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Gameplay.Common"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotAudioService", "AudioCueCatalog", "ProceduralPcmSynth", "AudioSpatialCalculator", "IAudioCuePlayer", "FeedbackDensityGovernor", "AudioBusEffectState", "GodotAudioBusEffectsController", "AudioPlaybackTelemetry"]
+key_apis: ["GodotAudioService", "GodotAudioServiceOptions", "AudioCueCatalog", "ProceduralAudio", "ProceduralPcmSynth", "GodotUiAudioBinder", "GodotUiAudioOptions", "GodotAudioSettings", "AudioBusMap", "GodotAudioBusEffectsController", "FeedbackDensityGovernor"]
 difficulty: "intermediate"
 ---
 
 # Godot 音频服务与程序化音效 {#overview}
 
-`GFramework.Godot.Audio` 提供可直接挂载到 Godot 场景树的运行期音频服务，并把纯托管规则调度与薄 Godot 节点播放分离：
+在动作或策略游戏里，只要屏幕上同时炸开十发子弹，或者玩家快速划过一排技能按钮，裸写 `AudioStreamPlayer` 很快就会暴露三个经典问题：同一种打击音在同一帧叠加炸响（削波失真）、按钮悬停和手柄切焦点各写一套信号导致重复发声或漏配、测试环境和无头 CI 里因为没有声卡反复报错。
 
-- **分组声道池（`AudioVoicePool`）**：按声道组（默认 `Combat` / `Interface` / `Priority`）隔离并发槽，支持单音效冷却、同音效并发上限、优先级抢占与确定性音高/分贝抖动。
-- **多变体清单银行（`AudioCueCatalog`）**：加载 `audio_manifest.json` 声明每个语义标识的变体资源路径与默认播放策略，自动执行无连续重复洗牌轮选；如需在音频文件缺失时回退程序化合成，请在 C# 中为 `AudioCueDefinition.FallbackRecipe` 赋值并通过 `RegisterCueDefinition` 显式注册（程序化回退在注册阶段完成合成，而非首次播放时懒合成）。
-- **纯托管分层 DSP（`ProceduralPcmSynth`）**：支持 PolyBLEP 振荡器、FM、带滤波噪声、模态敲击共振体与 Karplus-Strong 拨弦叠加，可在无 Godot 运行时的单元测试中直接验证，并通过 `ProceduralAudio.SynthesizeRecipe` 封装为 `AudioStreamWav`。
-- **2D 空间衰减与引擎无关契约**：`AudioSpatialCalculator` 将声源与听者坐标换算为距离分贝偏移与声像，`GodotAudioService` 同时实现 `IAudioCuePlayer`，便于纯 C# 玩法层触发语义化音效。
-- **总线效果、声道组淡出与运行期遥测**：`AudioBusEffectState` 与 `GodotAudioBusEffectsController` 提供低通滤波平滑闷音过渡（常规态自动旁路）；`GodotAudioService` 新增 `LoadAudioManifestFromPath`、`FadeOutVoiceGroup`、接受 `AudioCueOptions` 的 `PlayCueAt` 重载以及 `Telemetry`（`AudioPlaybackTelemetry` / `AudioPlaybackTelemetrySnapshot`），便于监控准入/拒绝数与各声道组峰值活跃声道。
-- **UI 按钮音效自动绑定（`GodotUiAudioBinder`）**：幂等为 UI 子树下的 `BaseButton` 绑定鼠标悬停（`MouseEntered`）、键盘/手柄焦点进入（`FocusEntered`，通过 `GodotUiAudioOptions.FocusCueId`、`FocusMinIntervalMsec` 与 `EnableFocusAudio` 配置）、点击（`Pressed`）及禁用按钮点击提示音。
+`GFramework.Godot.Audio` 把“策略决策”（声道配额、限流冷却、变体洗牌、优先级抢占、空间衰减）留在纯 C# 内核，把 Godot 侧收敛成一个薄的 `GodotAudioService` 节点，再配合 `GodotUiAudioBinder` 与 `GodotAudioSettings`，一次解决战斗高并发音效、UI 交互反馈、BGM 交叉淡入淡出和玩家音量设置。
 
-## 清单驱动的多变体注册
+## 何时使用与何时不要使用 {#when-to-use}
 
-准备标准 `audio_manifest.json`（`schemaVersion: 1`）：
+- **适合使用**：需要并发限流与多变体防重复的战斗/交互 SFX、全屏 UI 按钮统一配音（含键鼠悬停与手柄/键盘焦点切换）、需要等功率交叉淡入淡出（Crossfade）的 BGM/环境音、希望在无头冒烟测试中验证“音效确实被准入触发”的正式项目。
+- **不要过度使用**：只有一个静态背景音的小原型，或者强依赖 Godot 3D 物理遮挡/混响区域（`AudioStreamPlayer3D` + `Area3D` 混响总线）的 3D 空间声景——后者应直接使用引擎原生 3D 节点，只把 UI 与全局 2D 提示音交给 `GodotAudioService`。
+
+```mermaid
+flowchart LR
+    Caller["玩法层 (IAudioCuePlayer) / UI (GodotUiAudioBinder)"] --> Catalog["AudioCueCatalog (多变体无连重洗牌)"]
+    Catalog --> Pool["AudioVoicePool (分组限流 + 优先级抢占 + 抖动)"]
+    Pool --> Gate{"IsPlaybackSuppressed / IsMuted?"}
+    Gate -- 否 --> Player["AudioStreamPlayer / AudioStreamPlayer2D 池"]
+    Gate -- 是 --> Telemetry["Telemetry & CueAdmitted 事件 (无头可测)"]
+    Player --> Bus["Godot AudioServer 总线 (Master / Music / SFX / UI / Ambient)"]
+    Settings["GodotAudioSettings + AudioBusMap"] --> Bus
+```
+
+## 装配音频服务与声道组配置 {#service-setup}
+
+`GodotAudioService` 默认创建三组隔离的声道槽：`Combat`（8 路 → `SFX`）、`Interface`（2 路 → `UI`）与 `Priority`（2 路 → `SFX`），外加 2 路用于等功率交叉淡入淡出的 BGM 播放器和 1 路环境底噪播放器。你可以直接通过 `GodotAudioServiceOptions` 调整配额、总线名，或开启内置的 2D 立体声空间池（`EnableSpatial2DPool`）：
+
+```csharp
+using GFramework.Godot.Audio;
+using Godot;
+
+public partial class GameAudioHost : GodotAudioService
+{
+    public GameAudioHost()
+        : base(new GodotAudioServiceOptions
+        {
+            VoiceGroups =
+            [
+                new AudioVoiceGroupConfig(AudioVoiceGroups.Combat, 10, "SFX"),
+                new AudioVoiceGroupConfig(AudioVoiceGroups.Interface, 3, "UI"),
+                new AudioVoiceGroupConfig(AudioVoiceGroups.Priority, 2, "SFX"),
+            ],
+            MasterBusName = "Master",
+            MusicBusName = "Music",
+            AmbientBusName = "Ambient",
+            EnableSpatial2DPool = true,
+            Spatial2DPoolSize = 8,
+            Spatial2DBusName = "SFX",
+            Spatial2DMaxDistance = 1800f,
+        })
+    {
+    }
+
+    protected override void OnAudioReady()
+    {
+        LoadAudioManifestFromPath("res://assets/audio/audio_manifest.json");
+        TryLoadBgm("battle_theme", enableLoop: true, "res://assets/audio/bgm/battle.ogg");
+        TryLoadAmbient("wind_loop", enableLoop: true, "res://assets/audio/ambient/wind.ogg");
+    }
+
+    public void PlayHitAt(Vector2 worldPos, Vector2 cameraCenter)
+    {
+        PlayCueAt("WeaponFire", worldPos, cameraCenter);
+    }
+}
+```
+
+::: tip 把配置修改留在 `_Ready()` 之前
+如果你通过场景实例化 `GodotAudioService` 而非调用带参构造函数，请在节点进入场景树前调用 `ConfigureOptions(options)`。节点进入 `_Ready()` 创建完声道池后再次调用 `ConfigureOptions` 会抛出 `InvalidOperationException`。
+:::
+
+### 清单驱动的多变体音效库 {#manifest-catalog}
+
+与其在代码里硬编码几十个 `.wav` 路径，不如维护一份 `audio_manifest.json`（`schemaVersion: 1`），由 `LoadAudioManifestFromPath` 或 `LoadAudioManifest` 一次加载并注册到 `AudioCueCatalog`：
 
 ```json
 {
@@ -49,77 +108,183 @@ difficulty: "intermediate"
 }
 ```
 
-在 `GodotAudioService` 子类的 `OnAudioReady()` 中加载清单并按需播放：
+- 播放时直接调用 `PlayCue("WeaponFire")`（或通过引擎无关接口 `IAudioCuePlayer.PlaySfx("WeaponFire", options)`），系统会自动执行无连续重复洗牌、音高/音量抖动与限流。
+- 切场或跳过过场时，可调用 `FadeOutVoiceGroup(AudioVoiceGroups.Combat, fadeSeconds: 0.25f)` 平滑淡出仍在响的声道组（含匹配的 2D 空间声道），避免突然截断产生爆音。
+- 切换 BGM 支持 `SetBgm("boss_theme", targetGainDb: -2f, fadeSeconds: 0.8f)` 默认等功率交叉淡入淡出，也支持 `BgmTransitionMode.FadeOutGapFadeIn` 三拍式“淡出 → 留白 → 淡入”过渡。
+
+## 程序化合成与资源回退 {#procedural-sfx}
+
+在早期原型阶段或做 UI 提示音、金属敲击、能量扫频时，你不必等美术音频全量到位。`ProceduralPcmSynth`（纯 C# 可单测）与 `ProceduralAudio` 支持 PolyBLEP 振荡器、FM、带滤波噪声、模态敲击共振体与 Karplus-Strong 拨弦叠加，并能直接输出 `AudioStreamWav`：
+
+```csharp
+using GFramework.Godot.Audio;
+
+public static class FallbackSfxFactory
+{
+    public static ProceduralSfxRecipe CreateMetalPingRecipe() => new()
+    {
+        DurationSeconds = 0.16f,
+        PeakCeiling = 0.82f,
+        Layers =
+        [
+            new ProceduralSfxLayer
+            {
+                Waveform = ProceduralWaveform.Modal,
+                Gain = 0.7f,
+                ModalPartials =
+                [
+                    new ModalPartial(1180f, 1.0f, 0.03f, 80f),
+                    new ModalPartial(2420f, 0.45f, 0.018f),
+                ],
+            },
+        ],
+    };
+
+    public static void RegisterWithFallback(GodotAudioService audio)
+    {
+        // 若磁盘资源缺失，在注册阶段一次性合成回退流（不会在首次战斗帧临时卡顿）
+        audio.RegisterCueDefinition(new AudioCueDefinition
+        {
+            CueId = "ui.confirm",
+            VoiceGroup = AudioVoiceGroups.Interface,
+            VariantPaths = ["res://assets/audio/ui/confirm.wav"],
+            FallbackRecipe = CreateMetalPingRecipe(),
+        });
+    }
+}
+```
+
+也可以直接通过 `new ProceduralAudio(24000).SynthesizeRecipe(recipe)`（或快捷方法 `CreateToneSequence`、`CreateSweep`、`CreateBurst`、`SynthesizeChord`）生成单声道 PCM16 `AudioStreamWav`，再用 `audio.RegisterSfx("ui.confirm", wav)` 注册。
+
+## 自动绑定 UI 按钮与焦点音效 {#ui-audio}
+
+手动给每个按钮连 `MouseEntered`、`FocusEntered`、`Pressed` 既繁琐又容易漏掉手柄导航。`GodotUiAudioBinder` 会幂等地遍历整棵 UI 子树，为所有 `BaseButton` 统一接上悬停、**键盘/手柄焦点进入（`FocusEntered`）**与点击音效，同时支持禁用按钮点击提示音：
 
 ```csharp
 using GFramework.Godot.Audio;
 using Godot;
 
-public partial class GameAudioHost : GodotAudioService
+public partial class PauseMenuView : Control
 {
-    protected override void OnAudioReady()
+    private GodotAudioService _audio = null!;
+
+    private static readonly GodotUiAudioOptions UiAudioOptions = new()
     {
-        if (FileAccess.FileExists("res://assets/audio/audio_manifest.json"))
-        {
-            var json = FileAccess.GetFileAsString("res://assets/audio/audio_manifest.json");
-            LoadAudioManifest(json);
-        }
+        HoverCueId = "ui.hover",
+        FocusCueId = "ui.focus",
+        EnableFocusAudio = true,
+        ClickCueId = "ui.click",
+        DisabledClickCueId = "ui.disabled",
+        VoiceGroup = AudioVoiceGroups.Interface,
+        HoverMinIntervalMsec = 70,
+        FocusMinIntervalMsec = 70,
+        ClickMinIntervalMsec = 45,
+        DisabledClickMinIntervalMsec = 120,
+    };
+
+    public void BindAudio(GodotAudioService audio, Button confirmButton)
+    {
+        _audio = audio;
+
+        // 为关键确认按钮指定专属点击音（会自动打标，防止后续 AttachTree 重复播放默认点击音）
+        GodotUiAudioBinder.AttachButton(confirmButton, audio, clickCueId: "ui.confirm", UiAudioOptions);
+
+        // 幂等绑定整个面板其余 BaseButton 的悬停、焦点与默认点击音
+        GodotUiAudioBinder.AttachTree(this, audio, UiAudioOptions);
     }
 
-    public void PlaySpatialImpact(Vector2 worldPos, Vector2 cameraCenter)
+    public override void _Input(InputEvent @event)
     {
-        PlayCueAt("WeaponFire", worldPos, cameraCenter);
+        // 可选：玩家点击禁用按钮时播放轻微提示音，明确告知“当前不可点”
+        GodotUiAudioBinder.TryHandleDisabledButtonClick(@event, GetViewport(), _audio, UiAudioOptions);
     }
 }
 ```
 
-## 纯托管分层程序化合成
+::: tip 独立处理按键声音的按钮
+如果某个按钮已经在业务脚本里自行播放了专属音效，先调用 `GodotUiAudioBinder.MarkCustomClick(button, options)` 再执行 `AttachTree`，就能保留它的悬停和焦点音效，同时避免叠加两声点击音。关于焦点恢复与手柄输入桥接，详见 [UI 输入与组件](./ui-components.md#input-bridge)。
+:::
 
-当某些音效需要纯代码合成或作为缺失资源回退时，可构造 `ProceduralSfxRecipe`：
+## 与总线音量设置、低通闷音及拥挤度联动 {#settings-and-mixing}
+
+### 联动 `GodotAudioSettings` 与 `AudioBusMap` {#bus-settings}
+
+玩家的音量滑块与“窗口失焦自动静音”应交给 `GodotAudioSettings` 统一写到 Godot `AudioServer`，让 `GodotAudioService` 的总线名与 `AudioBusMap` 保持对齐（默认 `Master`、`Music`、`SFX`、`UI`、`Ambient`）：
 
 ```csharp
-using GFramework.Godot.Audio;
+using GFramework.Game.Abstractions.Setting;
+using GFramework.Godot.Setting;
+using GFramework.Godot.Setting.Data;
 
-var recipe = new ProceduralSfxRecipe
+public static class AudioSettingsSetup
 {
-    DurationSeconds = 0.16f,
-    PeakCeiling = 0.82f,
-    Layers =
-    [
-        new ProceduralSfxLayer
+    public static GodotAudioSettings CreateAudioSettings(ISettingsModel settingsModel)
+    {
+        var busMap = new AudioBusMap
         {
-            Waveform = ProceduralWaveform.Modal,
-            Gain = 0.7f,
-            ModalPartials =
-            [
-                new ModalPartial(1180f, 1.0f, 0.03f, 80f),
-                new ModalPartial(2420f, 0.45f, 0.018f),
-            ],
-        },
-    ],
-};
+            Master = "Master",
+            Bgm = "Music",
+            Sfx = "SFX",
+            Ui = "UI",
+            Ambient = "Ambient",
+            SilentDb = -80f,
+        };
 
-var audio = new ProceduralAudio(24000);
-using var wav = audio.SynthesizeRecipe(recipe);
+        // 窗口焦点变化时在宿主 _Notification 中调用 audioSettings.SetWindowFocused(focused)
+        return new GodotAudioSettings(settingsModel, busMap);
+    }
+}
 ```
 
-## 与自适应反馈密度联动
+更多与设置模型持久化、按节重置相关的接入方式见 [应用 Godot 设置与本地化](./setting.md)。
 
-高并发战斗场景可结合 `GFramework.Gameplay.Common.Feedback.FeedbackDensityGovernor` 动态拉长非关键音效冷却并温和压低增益：
+### 暂停闷音低通滤波与自适应反馈密度 {#effects-and-density}
+
+- **低通闷音过渡（`GodotAudioBusEffectsController`）**：在打开暂停菜单或进入水下时调用 `muffler.SetMuffled(true)`，并在 `_Process` 中调用 `muffler.Update((float)delta)`。它会自动查找或附加总线上的 `AudioEffectLowPassFilter`，切回开放态后自动旁路滤波器，零额外开销。
+- **高密战斗自调节（`FeedbackDensityGovernor`）**：当屏幕里同时有大量受击事件时，结合 `GFramework.Gameplay.Common.Feedback.FeedbackDensityGovernor` 动态拉长冷却并压低非关键音效增益：
 
 ```csharp
 using GFramework.Gameplay.Common.Feedback;
+using GFramework.Godot.Audio;
 
-var governor = new FeedbackDensityGovernor();
-governor.RecordEvents(visibleEventCount);
-governor.Step(delta, visibleEntityCount);
+public sealed class CombatAudioThrottle
+{
+    private readonly FeedbackDensityGovernor _governor = new();
 
-var interval = governor.ComputeAudioIntervalMsec(baseIntervalMsec: 50, maxAddedMsec: 140);
-var gainOffset = governor.ComputeGainAttenuationDb(maxAttenuationDb: 6f);
-audioService.PlayCue("WeaponFire", gainDbOffset: gainOffset, minIntervalOverride: interval);
+    public void OnCombatFrame(
+        GodotAudioService audio,
+        double delta,
+        int visibleEvents,
+        int visibleEntities,
+        bool fired)
+    {
+        _governor.RecordEvents(visibleEvents);
+        _governor.Step(delta, visibleEntities);
+
+        if (!fired)
+        {
+            return;
+        }
+
+        var interval = _governor.ComputeAudioIntervalMsec(baseIntervalMsec: 50, maxAddedMsec: 140);
+        var gainOffset = _governor.ComputeGainAttenuationDb(maxAttenuationDb: 6f);
+        audio.PlayCue("WeaponFire", gainDbOffset: gainOffset, minIntervalOverride: interval);
+    }
+}
 ```
 
-## 相关主题
+## 常见踩坑 {#pitfalls}
 
-- [应用 Godot 设置与本地化](./setting.md)：了解 `GodotAudioSettings`、`AudioBusMap` 与失焦自动静音。
-- [Godot 宿主装配](./architecture.md)：了解主线程亲和性与服务关闭顺序。
+1. **Godot 默认总线布局里缺少 `Music` / `SFX` / `UI` 总线**：如果项目未在 Godot Audio 面板建立对应总线，`GodotAudioService` 会安全回退到 `Master`，而 `GodotAudioSettings` 会输出缺失总线警告。上线前务必让 `default_bus_layout.tres`、`GodotAudioServiceOptions` 与 `AudioBusMap` 的总线名完全一致。
+2. **同时对同一棵树反复绑自定义点击信号却没打标**：先 `AttachTree` 后又给某按钮手动 `Pressed += ...` 会导致点击响两声。正确顺序是先用 `AttachButton(btn, audio, "custom.cue")` 或 `MarkCustomClick(btn)`，再调用 `AttachTree`。
+3. **在 `PlayCueAt` 期待左右立体声声像，却忘了开启 `EnableSpatial2DPool`**：`EnableSpatial2DPool` 默认是 `false`（仅计算距离分贝衰减，并通过 `CueAdmitted` / `OnVoiceDispatched` 透传 `Pan`）。需要开箱即用的 2D 左右声像时，在 `GodotAudioServiceOptions` 中显式设置 `EnableSpatial2DPool = true`。
+4. **把 `GodotAudioService.ProcessMode` 改成了 `Pausable`**：`GodotAudioService` 在 `_Ready()` 中默认将 `Inherit` 节点设为 `Always`，以确保游戏暂停时 UI 音效、BGM 淡变与声道组淡出依然流畅。若手动覆写为 `Pausable`，暂停菜单的音效和淡变会一起冻结。
+
+## 下一步 {#next-steps}
+
+<NextStepCards :columns="2" :items='[
+  { "title": "应用 Godot 设置与本地化", "description": "将 AudioSettings、失焦自动静音与设置持久化完整接到 GodotAudioSettings。", "href": "/godot/setting", "badge": "设置联动" },
+  { "title": "UI 输入与组件", "description": "搭配 GodotUiInputBridge 焦点恢复，让键鼠与手柄切换都有清脆的焦点音效。", "href": "/godot/ui-components", "badge": "UI 交互" },
+  { "title": "Godot 视觉特效与打击感编排", "description": "用 ActTimelinePlayer 与 CombatFeelCoordinator 把音效节拍、顿帧与震屏统一编排。", "href": "/godot/vfx", "badge": "打击感" },
+  { "title": "Godot 宿主装配", "description": "确认音频服务在宿主停机前的 Shutdown() 与主线程生命周期顺序。", "href": "/godot/architecture", "badge": "宿主" }
+]' />

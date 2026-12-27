@@ -1,231 +1,143 @@
 ---
-title: "Utilities"
-description: "Standalone formatting, deterministic fixed-timestep simulation clocks, embedded rules, event buffers, deterministic randomness, and grid coordinate helpers."
-packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Grid"]
-host: ".NET 8/9/10"
-key_apis: ["FixedTimestepClock", "FixedTimestepOptions", "FixedTimestepOverflow", "FixedTimestepState", "EmbeddedRules", "EventBuffer", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "GridPoint", "FlowFieldWorkspace", "FlatAStarWorkspace", "HierarchicalGridPathfinder", "HierarchicalPathQueryWorkspace", "NumericDisplayFormatter"]
-difficulty: "intermediate"
+title: "Core Utilities"
+description: "Focus on GeWuYou.GFramework.Core's built-in compact numeric formatting (NumericDisplayFormatter) and engine-agnostic time adapters (SystemTimeProvider, TimeProviderTimeSource), with clear pointers to standalone gameplay packages."
+doc_type: "manual"
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
+host: "any-dotnet"
+key_apis: ["NumericDisplay", "NumericDisplayFormatter", "NumericSuffixFormatRule", "NumericFormatOptions", "NumericSuffixThreshold", "SystemTimeProvider", "TimeProviderTimeSource", "ITimeProvider", "ITimeSource"]
+difficulty: "beginner"
 ---
 
-# Utilities {#overview}
+# Core Utilities {#overview}
 
-Write stateless calculations as plain C# functions, and pass clocks, loaders, and storage through constructors to services that touch runtime resources. GFramework keeps general-purpose helpers decoupled from engine loops so pure domain rules and headless simulations can adopt only the packages they need.
+Almost every game hits two deceptively small utility problems that break in subtle edge cases when rolled by hand:
 
-## Entry Point Index
+- **Compact UI numbers**: When gold climbs from `999` to `12,500` to `1,499,999`, you want buttons to show `12.5K` and `1.5M` instead of overflowing—and when `999,950` rounds up at 1 decimal place, it must promote cleanly to `1M` rather than printing an awkward `1000K`.
+- **Testable time**: If gameplay services call `DateTime.UtcNow` directly or hardwire coroutines to an engine tick loop, unit tests cannot jump 24 hours ahead to verify daily rewards, nor can headless servers drive coroutines without an engine.
 
-| Need | Entry Point | Package |
-| --- | --- | --- |
-| Compact & custom numeric display | `NumericDisplayFormatter`, `NumericDisplay`, [General Extensions](./extensions.md) | `GeWuYou.GFramework.Core` |
-| Deterministic fixed-step simulation clock | `FixedTimestepClock` (`GFramework.Core.Time`) | `GeWuYou.GFramework.Gameplay.Timing` (forwarded by `GeWuYou.GFramework.Core`) |
-| Embedded JSON/binary rule assets & event buffers | `EmbeddedRules`, `EventBuffer` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
-| Cross-platform deterministic seeds, PRNG, and shuffle bags | `DeterministicSeed`, `DeterministicRandom`, `ShuffleBag<T>` (`GFramework.Gameplay.Common`) | `GeWuYou.GFramework.Gameplay.Common` |
-| Integer grid coordinates, flow fields, flat A*, and hierarchical HPA* pathfinding | `GridPoint`, `FlowFieldWorkspace`, `FlatAStarWorkspace`, `HierarchicalGridPathfinder` (`GFramework.Gameplay.Grid`) | `GeWuYou.GFramework.Gameplay.Grid` |
-| Localized text tables & deferred messages | [Game Text Localization](./localization.md) | `GeWuYou.GFramework.Core` |
-| Explicit absence or failure values | [Option and Result](./functional.md) | `GeWuYou.GFramework.Core` |
-| Reusable objects or shared assets | [Object Pools](./pool.md) · [Resource Leases](./resource.md) | `GeWuYou.GFramework.Core` |
+`GeWuYou.GFramework.Core` keeps these two engine-agnostic infrastructure utilities in `GFramework.Core.Utility.Numeric` and `GFramework.Core.Time`—both NativeAOT-ready and free of hidden global state.
 
-All packages listed above target `net8.0`, `net9.0`, and `net10.0`. See [Standalone Gameplay Packages](../game/gameplay-packages.md) for the zero-engine gameplay package overview.
+## When to Use vs When Not to Use {#when-to-use}
 
-## Fixed-Step Simulation Clock
+- **Included in `GeWuYou.GFramework.Core` utilities:**
+  - Compact and custom-suffix numeric formatting (`NumericDisplay`, `NumericDisplayFormatter`, `NumericSuffixFormatRule`), also backing the `compact` formatter in [Game Text Localization](./localization.md).
+  - Testable wall-clock and monotonic coroutine time adapters (`SystemTimeProvider`, `TimeProviderTimeSource`).
+- **Located in standalone zero-engine gameplay packages (`GeWuYou.GFramework.Gameplay.*`):**
+  - Fixed-timestep clocks, cooldowns, timed effects, ATB action clocks, input buffers, coyote time, deterministic RNG, shuffle bags, stat containers, grids, flow fields, A\*, and HPA\* pathfinding all live in independent `GFramework.Gameplay.*` packages. Head straight to [Standalone Gameplay Packages](../game/gameplay-packages.md) for their full guide—this page intentionally avoids duplicating that catalog.
+- **Skip utility wrappers when:**
+  - You are just printing raw debug numbers to logs—plain interpolated strings like `$"{hp}"` are simpler when you don't need suffix scaling or rounding promotion.
 
-Pure rule libraries can install `GeWuYou.GFramework.Gameplay.Timing` directly without referencing `GeWuYou.GFramework.Core`. Projects already referencing `GeWuYou.GFramework.Core` continue using the `GFramework.Core.Time` namespace seamlessly via `[assembly: TypeForwardedTo(typeof(FixedTimestepClock))]` (ensure the matching version of `GeWuYou.GFramework.Gameplay.Timing` is deployed alongside Core).
+## Compact and Custom Numeric Display {#numeric-display}
 
-```bash
-dotnet add package GeWuYou.GFramework.Gameplay.Timing
+`NumericDisplay` (static convenience entry point) and `NumericDisplayFormatter` (injectable/customizable instance) live in `GFramework.Core.Utility.Numeric`. They format any `INumber<T>` (integers, floats, `decimal`, `BigInteger`) and handle threshold promotion automatically so rounded values never stall at `1000K`.
+
+The default rule `NumericSuffixFormatRule.InternationalCompact` applies standard `K` / `M` / `B` / `T` suffixes, and you can build custom suffix tables for any locale or game economy:
+
+```csharp
+using System;
+using System.Globalization;
+using GFramework.Core.Abstractions.Utility.Numeric;
+using GFramework.Core.Utility.Numeric;
+
+// 1. Default international compact display (K / M / B / T)
+string gold = NumericDisplay.FormatCompact(12_500, maxDecimalPlaces: 1, CultureInfo.InvariantCulture); // "12.5K"
+string dps = NumericDisplay.FormatCompact(1_999_999, maxDecimalPlaces: 1, CultureInfo.InvariantCulture); // "2M"
+
+// 2. Custom suffix table—stateless once constructed and safe to share as a Singleton
+var customRule = new NumericSuffixFormatRule(
+    "tier-compact",
+    [
+        new NumericSuffixThreshold(1_000m, "k"),
+        new NumericSuffixThreshold(1_000_000m, "m"),
+    ]);
+
+var customFormatter = new NumericDisplayFormatter(customRule);
+string power = customFormatter.Format(256_800, new NumericFormatOptions
+{
+    MaxDecimalPlaces = 2,
+    FormatProvider = CultureInfo.InvariantCulture,
+}); // "256.8k"
+
+Console.WriteLine($"{gold} | {dps} | {power}");
 ```
+
+- **Inside localization templates**: Write `{coins:compact:1}` in JSON tables to use the built-in `CompactNumberLocalizationFormatter` (see [Game Text Localization](./localization.md)).
+- **Extension shorthand**: Import `GFramework.Core.Extensions` for `12500.ToCompactString()` and `ToDisplayString(...)` (see [Extensions](./extensions.md)).
+
+## Engine-Agnostic Time Adapters {#time-providers}
+
+`GFramework.Core.Time` provides two lightweight adapters that keep domain logic and coroutines decoupled from `DateTime.UtcNow` and engine main loops:
+
+- **`SystemTimeProvider`** (implements `GFramework.Core.Abstractions.Time.ITimeProvider`): Exposes `DateTime UtcNow`. Inject `ITimeProvider` in production with `SystemTimeProvider`, then swap in a fake clock in unit tests to verify daily resets, timed shops, or save timestamps instantaneously.
+- **`TimeProviderTimeSource`** (implements `GFramework.Core.Abstractions.Coroutine.ITimeSource`): Drives `CurrentTime` and `DeltaTime` from .NET 8+ `System.TimeProvider` monotonic timestamps so [Coroutines](./coroutine.md) run cleanly without any game engine. The first `Update()` anchors the baseline (`DeltaTime == 0`), and subsequent calls advance monotonically while clamping backward jumps to `0`.
 
 ```csharp
 using System;
 using GFramework.Core.Time;
 
-var clock = new FixedTimestepClock(new FixedTimestepOptions
-{
-    StepSeconds = 0.05,
-    MaxStepsPerAdvance = 8,
-    MaxDeltaSeconds = 0.25,
-    Overflow = FixedTimestepOverflow.ClampBeforeAdvance,
-    DrainOnZeroDelta = false,
-});
+// Use TimeProvider.System in production, or pass a FakeTimeProvider in unit tests!
+var timeSource = new TimeProviderTimeSource(TimeProvider.System);
+timeSource.Update(); // Establishes baseline timestamp; DeltaTime = 0
+timeSource.Update(); // Advances monotonic elapsed seconds
 
-// Advance by frame seconds and run fixed simulation ticks.
-int executed = clock.AdvanceWhile(0.15, stepSeconds =>
-{
-    Console.WriteLine($"Step {clock.TotalSteps}, dt={stepSeconds}");
-    // Returning false pauses early while leaving remaining backlog inside the clock.
-    return clock.TotalSteps < 2;
-});
-
-// Capture and restore full state, including multi-step backlog, TimeScale, and IsPaused.
-FixedTimestepState snapshot = clock.CaptureState();
-clock.RestoreState(snapshot);
-
-Console.WriteLine($"Executed={executed}, Remaining={clock.Accumulator:F3}, Alpha={clock.InterpolationAlpha:F2}");
+Console.WriteLine($"CurrentTime={timeSource.CurrentTime:F4}s, Delta={timeSource.DeltaTime:F4}s");
 ```
 
-### Overflow & Backlog Rules
+::: info Note on `FixedTimestepClock` Type Forwarding
+If you see `GFramework.Core.Time.FixedTimestepClock` in a project referencing `GeWuYou.GFramework.Core`, the type lives in the standalone `GeWuYou.GFramework.Gameplay.Timing` package and is forwarded by Core via `[assembly: TypeForwardedTo(...)]` for namespace compatibility. See [Standalone Gameplay Packages](../game/gameplay-packages.md) for the complete `FixedTimestepClock` guide.
+:::
 
-Input `deltaSeconds` is clamped by `MaxDeltaSeconds` **first**, then multiplied by `TimeScale`. While `IsPaused` is `true` or `TimeScale == 0`, no new time is accumulated.
+## Sibling Core Manuals {#core-ecosystem}
 
-| `FixedTimestepOverflow` | Behavior When `MaxStepsPerAdvance` Is Hit with Full Steps Remaining |
-| --- | --- |
-| `DropOverflow` (default) | Preserves sub-step remainder; drops all remaining overflow if a full step still remains after reaching `MaxStepsPerAdvance`. |
-| `KeepOneStep` | Caps leftover backlog to at most one `StepSeconds`. |
-| `ClampBeforeAdvance` | Clamps total available time to `MaxStepsPerAdvance * StepSeconds` before entering the step loop. |
+Other general-purpose capabilities in `GeWuYou.GFramework.Core` each have their own focused manual:
 
-Additional contracts:
-
-- **`AdvanceWhile`**: If the callback returns `false` (or pauses/resets the clock), the already-executed step counts toward the returned total, and unconsumed backlog remains in `Accumulator`.
-- **`DrainOnZeroDelta`**: When `true`, passing `0.0` seconds still drains any existing accumulated backlog; when `false` (default), `0.0` returns `0` immediately.
-- **`Reset` vs. `RestoreState`**: `Reset(totalSteps, accumulator)` requires `0 <= accumulator < StepSeconds`. To restore a mid-pause multi-step backlog, use `RestoreState(FixedTimestepState)` on a clock configured with the exact same `StepSeconds`. When upgrading replay versions, verify boundary-frame step counts and event ordering first.
-
-## Embedded Rules, Event Buffers, and Deterministic Randomness
-
-Install `GeWuYou.GFramework.Gameplay.Common` for zero-dependency rule-loading, event batching, and deterministic PRNG primitives:
-
-```bash
-dotnet add package GeWuYou.GFramework.Gameplay.Common
-```
-
-- **`EmbeddedRules.ReadBytes(assembly, name)` & `ReadJson<T>(assembly, name, options, validate)`**: Reads manifest-embedded resources by assembly and full logical resource name without holding streams or global state. Hash the raw bytes from `ReadBytes` when you need content fingerprints; pass `validate` to `ReadJson<T>` to enforce domain invariants before returning.
-- **`EventBuffer.Drain<T>(IList<T> events)`**: Copies a caller-owned ordered list into an independent `T[]` batch and clears the list while preserving its capacity. Call inside your simulation session's synchronization boundary.
-- **`DeterministicSeed`**: Cross-process, cross-platform seed derivation using FNV-1a and Murmur3 (`Mix32`) / SplitMix64 (`Mix64`) avalanche mixing across integers (`Combine`, `Combine64`) and UTF-8 strings (`FromString`, `FromString64`). Unlike `string.GetHashCode()`, outputs stay identical across restarts and CPU architectures.
-- **`DeterministicRandom`**: Lightweight, zero-allocation SplitMix64 PRNG supporting unbiased `NextInt`, `NextUInt64`, `NextSingle`, `NextDouble`, and lossless checkpointing via `CaptureState()` / `RestoreState(DeterministicRandomState)`.
-- **`ShuffleBag<T>`**: Fisher-Yates draw-without-replacement bag backed by `DeterministicRandom`. Automatically reshuffles when a cycle finishes and, when `avoidConsecutiveRepeat` is `true` (default), swaps the first draw of a new cycle when distinct items exist so consecutive cycles do not repeat back-to-back.
-
-```csharp
-using System;
-using System.Collections.Generic;
-using GFramework.Gameplay.Common;
-
-// Derive isolated deterministic subsystem seeds from a readable run code.
-ulong runSeed = DeterministicSeed.FromString64("DAILY-2026-04-15");
-ulong lootSeed = DeterministicSeed.Combine64(runSeed, 1UL, 42UL);
-
-var rng = new DeterministicRandom(lootSeed);
-DeterministicRandomState checkpoint = rng.CaptureState();
-int rollA = rng.NextInt(1, 101);
-
-rng.RestoreState(checkpoint);
-int rollB = rng.NextInt(1, 101); // Guaranteed equal to rollA
-
-var bag = new ShuffleBag<string>(["fire", "ice", "lightning"], seed: lootSeed);
-string firstDraw = bag.Next();
-
-// Drain an ordered simulation event list into an independent snapshot array.
-var pendingEvents = new List<string> { "Spawned", "Hit" };
-string[] batch = EventBuffer.Drain(pendingEvents);
-Console.WriteLine($"Rolls={rollA}/{rollB}, Draw={firstDraw}, Batch={batch.Length}, Pending={pendingEvents.Count}");
-```
-
-## Grid Coordinates
-
-Install `GeWuYou.GFramework.Gameplay.Grid` for lightweight 2D integer grid coordinates:
-
-```bash
-dotnet add package GeWuYou.GFramework.Gameplay.Grid
-```
-
-`GridPoint(int X, int Y)` is a `readonly record struct` providing checked arithmetic (`Offset`), `ManhattanTo`, `ChebyshevTo`, `DistanceSquaredTo`, and zero-allocation orthogonal neighbor generation via `WriteNeighbors(Span<GridPoint>)` in deterministic order: **right `(X+1, Y)`**, **left `(X-1, Y)`**, **down `(X, Y+1)`**, **up `(X, Y-1)`**. Map bounds, obstacles, and persistence schemas remain owned by the caller.
-
-```csharp
-using System;
-using GFramework.Gameplay.Grid;
-
-var origin = new GridPoint(3, 4);
-var target = origin.Offset(2, -1); // (5, 3)
-int manhattan = origin.ManhattanTo(target);           // 3
-int chebyshev = origin.ChebyshevTo(target);           // 2
-int distSq = origin.DistanceSquaredTo(target);        // 5
-
-Span<GridPoint> neighbors = stackalloc GridPoint[4];
-origin.WriteNeighbors(neighbors); // (4,4), (2,4), (3,5), (3,3)
-Console.WriteLine($"M={manhattan}, C={chebyshev}, D2={distSq}, Right={neighbors[0]}");
-```
-
-### Flow Fields, Flat A*, and Hierarchical Pathfinding
-
-`FlowFieldWorkspace` reuses flat buffers for multi-source orthogonal distance fields with optional `activeBounds` clipping, reverse weighted fields (`ComputeWeighted`, using Dial buckets or binary-heap Dijkstra for high `maxStepCost`, paying the destination cell's entry cost when stepping toward a goal so `GetDistance` returns minimum remaining to-goal cost), incremental relaxation (`OpenRegion` / `OpenRegions`, restricted to unweighted fields and scoped to the active bounds of the latest `Compute`), zero-allocation `TState` overloads, and optional cached direction baking (`BakeDirections` / `TryGetBakedDirection`).
-
-`FlatAStarWorkspace` uses generation-stamped resets and a 64-bit packed binary min-heap for 4/8-way movement, corner-cutting prevention, integer step-cost multipliers, node evaluation budgets, `activeBounds` clipping, and zero steady-state allocation output into `List<GridPoint>` or `Span<GridPoint>`.
-
-`HierarchicalGridPathfinder` provides pure C#, AOT-compatible HPA* (Hierarchical A*) pathfinding on 4-way weighted grids (`byte` cost: `0` = blocked, `1..255` = step cost). It partitions large maps into fixed-size clusters, extracts optimal shared-border entrances into an immutable CSR snapshot, supports incremental updates via `SetCellCost` + `RebuildDirtyClusters()`, and serves lock-free concurrent read-only queries with zero steady-state heap allocations per caller-owned `HierarchicalPathQueryWorkspace`.
-
-| Scenario | Recommended Type | Key Characteristics |
+| Need | Manual | Key Types |
 | --- | --- | --- |
-| Many units sharing a few goals | `FlowFieldWorkspace` | Single distance field sampled by all units; supports reverse weighted fields and direction baking. |
-| Small-to-medium grids, exact global optimality, or 8-way movement | `FlatAStarWorkspace` | Generation-stamped resets, 64-bit packed min-heap, corner-cutting control, and `activeBounds` clipping. |
-| High-frequency, long-distance point-to-point queries on large 4-way weighted grids | `HierarchicalGridPathfinder` | Hierarchical CSR abstract graph, dirty-cluster incremental rebuilds, and lock-free zero-allocation workspaces. |
+| String, collection, `Span`, and `ArrayPool` helpers | [Extensions](./extensions.md) | `ToCompactString`, `ArrayPoolExtensions.GetScoped`, `SpanExtensions` |
+| Type-safe absence and failure handling | [Option and Result](./functional.md) | `Option<T>`, `Result<T>` |
+| Multi-language text tables and deferred messages | [Game Text Localization](./localization.md) | `LocalizationManager`, `LocalizedMessage` |
+| Reusable reference objects and `StringBuilder` pooling | [Object Pools](./pool.md) | `ObjectPool<T>`, `PooledObject<T>`, `StringBuilderPool` |
+| Reference-counted shared read-only assets | [Resource Leases](./resource.md) | `ResourceManager`, `IResourceHandle<T>` |
 
-```csharp
-using System;
-using System.Collections.Generic;
-using GFramework.Gameplay.Grid;
+## Standalone Gameplay Packages (Zero Engine Dependency) {#gameplay-packages-redirect}
 
-var flow = new FlowFieldWorkspace(8, 8);
-GridPoint[] goals = [new(0, 0), new(7, 7)];
-flow.Compute(goals, static (_, _) => true, new GridRect(0, 0, 8, 8));
-flow.OpenRegions([new GridRect(3, 3, 2, 2)], static (_, _) => true); // Unweighted fields only; respects activeBounds
-flow.BakeDirections();
-bool hasDir = flow.TryGetBakedDirection(2, 2, out float dx, out float dy);
+Looking for **fixed-timestep clocks, cooldowns, input buffers, coyote time, deterministic RNG, shuffle bags, stat evaluation, or 2D grid / flow-field / A\* / HPA\* pathfinding**? Those live in independent, zero-engine, zero-DI `GeWuYou.GFramework.Gameplay.*` packages ready for pure C# rule libraries, dedicated servers, and headless tests:
 
-flow.ComputeWeighted(goals, static (_, _) => true, static (x, y) => x == 4 ? 10 : 1, maxStepCost: 31);
-var weightedDir = flow.GetCellDirection(3, 0);
-
-var astar = new FlatAStarWorkspace(8, 8);
-var path = new List<GridPoint>(32);
-bool found = astar.TryFindPath(
-    new GridPoint(0, 0),
-    new GridPoint(7, 7),
-    static (_, _) => true,
-    path,
-    allowDiagonal: true,
-    preventCornerCutting: true,
-    getStepCost: static (x, y) => x == 4 ? 5 : 1,
-    maxEvaluatedNodes: 256,
-    activeBounds: new GridRect(0, 0, 8, 8));
-
-var hpa = new HierarchicalGridPathfinder(128, 128, clusterSize: 32, maxEntranceWidth: 16);
-hpa.LoadPassability(static (x, y) => !(x == 64 && y is >= 10 and <= 90));
-hpa.Build();
-var hpaWorkspace = hpa.CreateQueryWorkspace();
-var hpaPath = new List<GridPoint>(256);
-bool hpaFound = hpa.TryFindPath(new GridPoint(4, 20), new GridPoint(120, 80), hpaWorkspace, hpaPath);
-hpa.SetCellCost(64, 50, 1);
-int rebuiltClusters = hpa.RebuildDirtyClusters();
-
-Console.WriteLine($"Baked={hasDir} ({dx},{dy}), WeightedDir={weightedDir}, Found={found}, Steps={path.Count}, Hpa={hpaFound} ({hpaPath.Count}), Rebuilt={rebuiltClusters}");
-```
-
-## Key API & Contract
-
-| API | Namespace | Responsibility | Threading & Ownership |
+| Gameplay Domain | NuGet Package | Highlights | Full Manual |
 | --- | --- | --- | --- |
-| `FixedTimestepClock` | `GFramework.Core.Time` | Fixed-step accumulator with `Advance`, `AdvanceWhile`, `CaptureState`, `RestoreState`, `Reset`, and `InterpolationAlpha`. | Not internally locked; drive on the simulation session's single thread or synchronization boundary. |
-| `EmbeddedRules` / `EventBuffer` | `GFramework.Gameplay.Common` | Stateless embedded resource reader and caller-owned list drainer (`Drain` / zero-allocation `DrainTo`). | `EventBuffer.Drain` and `DrainTo` require external synchronization if lists are accessed concurrently. |
-| `DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>` | `GFramework.Gameplay.Common` | Cross-platform deterministic seed derivation, SplitMix64 PRNG, and no-repeat shuffle bag. | Non-cryptographic; `DeterministicRandom` and `ShuffleBag<T>` are stateful and not thread-safe. |
-| `GridPoint` | `GFramework.Gameplay.Grid` | Immutable 2D integer coordinate with checked distance calculations and `WriteNeighbors`. | Pure value type; throws `OverflowException` on `Int32` overflow and `ArgumentException` if `output.Length < 4`. |
-| `FlowFieldWorkspace` | `GFramework.Gameplay.Grid` | Reusable multi-source orthogonal flow field: `Compute` (optional `activeBounds`), `ComputeWeighted`, `OpenRegion`/`OpenRegions` (unweighted fields within `activeBounds`), `TState` overloads, `BakeDirections`. | Not thread-safe; use one instance per thread or worker. |
-| `FlatAStarWorkspace` | `GFramework.Gameplay.Grid` | Reusable flat-array A* pathfinder with 4/8-way movement, corner cutting, cost multipliers, budgets, bounds, and `List`/`Span` output. | Not thread-safe; zero steady-state heap allocation with pre-sized buffers and non-capturing delegates. |
-| `HierarchicalGridPathfinder` / `HierarchicalPathQueryWorkspace` | `GFramework.Gameplay.Grid` | 4-way weighted HPA* hierarchical pathfinding, dirty-cluster incremental rebuilds, and abstract waypoint queries (`TryFindAbstractPath`). | Immutable snapshots enable lock-free concurrent read-only queries with zero steady-state allocations per workspace; synchronize writers externally. |
-| `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | Formats `INumber<T>` values with suffix rules (`NumericSuffixFormatRule.InternationalCompact` by default). | Stateless once constructed; safe for concurrent formatting. |
+| **Timing & Game Feel** | `GeWuYou.GFramework.Gameplay.Timing` | `FixedTimestepClock`, `CooldownSet<TKey>`, `TimedEffectTracker<TKey>`, `ActionClock<TActorId>`, `InputBuffer`, `CoyoteTime` | [Standalone Gameplay Packages](../game/gameplay-packages.md) |
+| **Stats & Modifiers** | `GeWuYou.GFramework.Gameplay.Stats` | `StatEvaluator`, `StatContainer`, `StatEvaluationTrace`, `StatContainerSnapshot` | [Gameplay Stat Evaluation](../game/gameplay-stats.md) |
+| **2D Grids & Pathfinding** | `GeWuYou.GFramework.Gameplay.Grid` | `GridPoint`, `UniformSpatialHashGrid<T>`, `GridLineOfSight`, `FlowFieldWorkspace`, `FlatAStarWorkspace`, `HierarchicalGridPathfinder` | [Standalone Gameplay Packages](../game/gameplay-packages.md) |
+| **Deterministic RNG & Rules** | `GeWuYou.GFramework.Gameplay.Common` | `DeterministicSeed`, `DeterministicRandom`, `ShuffleBag<T>`, `GameplayTag`, `EmbeddedRules`, `EventBuffer`, `BoundedExpressionEvaluator` | [Standalone Gameplay Packages](../game/gameplay-packages.md) |
 
-## Pitfalls & Best Practices
+## Key API and Contracts {#api-reference}
 
-::: warning Never Use `DeterministicRandom` for Security
-`DeterministicRandom` and `DeterministicSeed` are designed for reproducible gameplay simulation and replays, **not** cryptography. Never use them for auth tokens, session IDs, or encryption keys.
+| API | Namespace | Responsibility | Threading & Ownership Contract |
+| --- | --- | --- | --- |
+| `NumericDisplay` / `NumericDisplayFormatter` | `GFramework.Core.Utility.Numeric` | Static and customizable compact `INumber<T>` formatters | Stateless after construction; safe for concurrent use |
+| `NumericSuffixFormatRule` / `NumericSuffixThreshold` | `GFramework.Core.Utility.Numeric` / `GFramework.Core.Abstractions.Utility.Numeric` | Ascending threshold-based suffix rules (built-in `InternationalCompact`) | Validated on construction; immutable and thread-safe thereafter |
+| `SystemTimeProvider` (`ITimeProvider`) | `GFramework.Core.Time` / `GFramework.Core.Abstractions.Time` | Injectable UTC wall-clock provider | Stateless and thread-safe |
+| `TimeProviderTimeSource` (`ITimeSource`) | `GFramework.Core.Time` / `GFramework.Core.Abstractions.Coroutine` | Engine-free monotonic coroutine time source backed by `System.TimeProvider` | Holds mutable baseline state; update from a single simulation loop thread |
+
+## Common Pitfalls {#pitfalls}
+
+::: warning Validate `CompactThreshold` and decimal bounds in `NumericFormatOptions`
+`NumericFormatOptions` requires `CompactThreshold > 0`, `MinDecimalPlaces >= 0`, and `MaxDecimalPlaces >= MinDecimalPlaces`. Invalid options throw `ArgumentOutOfRangeException` or `ArgumentException` at format time—define reusable options as static readonly instances and verify them early.
 :::
 
-::: warning Do Not Use `string.GetHashCode()` for Replay Seeds
-.NET randomizes `string.GetHashCode()` per process for hash-flood protection. Always use `DeterministicSeed.FromString` or `FromString64` when deriving seeds from level names or player-entered codes.
+::: warning The first `TimeProviderTimeSource.Update()` always produces `DeltaTime == 0`
+The initial `Update()` anchors the monotonic clock so time elapsed since process startup never leaks into frame one. When driving coroutines with a `FakeTimeProvider` in tests, call `Update()` once to establish the baseline before advancing the fake clock.
 :::
 
-::: warning Match `StepSeconds` on `RestoreState`
-`FixedTimestepClock.RestoreState(state)` throws `ArgumentOutOfRangeException` if `state.StepSeconds != clock.StepSeconds`, preventing silent physics drift when loading snapshots from incompatible tick rates.
+::: tip Keep pure rule assemblies lean—don't install all of `GeWuYou.GFramework.Core` unnecessarily
+If a pure C# domain library only needs deterministic RNG, input buffering, stat evaluation, or grid pathfinding, install only the matching `GeWuYou.GFramework.Gameplay.*` package and stay completely free of DI dependencies.
 :::
 
-## Related Topics
+## Next Steps {#next-steps}
 
-- [Standalone Gameplay Packages](../game/gameplay-packages.md) — Overview of all zero-engine `GFramework.Gameplay.*` packages including `StatEvaluator`.
-- [General Extensions](./extensions.md) — `ToCompactString`, `ToDisplayString`, `ArrayPoolExtensions`, and `SpanExtensions`.
-- [Game Text Localization](./localization.md) — Text tables and `LocalizedMessage`.
-- [Option and Result](./functional.md) — Functional absence and failure handling.
+<NextStepCards :columns="2" :items='[
+  {"title":"Standalone Gameplay Packages","description":"Full guide and examples for Timing, Stats, Grid, and Common zero-engine packages.","href":"/game/gameplay-packages.html","badge":"Gameplay"},
+  {"title":"Extensions","description":"Use ToCompactString, ArrayPoolExtensions.GetScoped, and SpanExtensions.","href":"/core/extensions.html","badge":"Core"},
+  {"title":"Game Text Localization","description":"Reuse the built-in compact formatter directly inside multilingual text templates.","href":"/core/localization.html","badge":"Localization"},
+  {"title":"Coroutines","description":"Wire TimeProviderTimeSource into headless coroutine schedulers for automated tests.","href":"/core/coroutine.html","badge":"Timing"}
+]' />

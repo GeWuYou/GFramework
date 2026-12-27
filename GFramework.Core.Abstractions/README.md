@@ -1,22 +1,30 @@
-# Core.Abstractions
+# GeWuYou.GFramework.Core.Abstractions
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-向共享库提供生命周期、事件、层级/载荷状态机（`IStateMachine`、`IHierarchicalState`、`IPayloadState<TPayload>`、`IAsyncPayloadState<TPayload>`）、资源以及本地化（`ILocalizationService`、`ITableLocalizationService`、`ILocalizationTableSource`、`IPluralRuleResolver`、`LocalizationPluralCategory`、`LocalizedMessage` / `LocalizedMessageArg`）契约。
+为纯领域与共享类库提供面向 `netstandard2.1` 的核心契约，让业务模块无需耦合具体运行时即可声明生命周期、事件、层级状态机、资源与本地化依赖。
 
-共享项目可直接引用 `GFramework.Core.Abstractions`（面向 `netstandard2.1`），声明服务、状态机或本地化依赖。应用宿主安装 `GFramework.Core` 取得这些接口的默认实现或装配入口。
+- **生命周期与事件**：`IArchitecture`、`IEventBus`、`IReadonlyBindableProperty<T>`、`IPauseStackManager`、`IResourceManager`。
+- **层级与载荷状态机**：`IStateMachine`、`IHierarchicalState`、`IPayloadState<TPayload>`、`IAsyncPayloadState<TPayload>`。
+- **本地化契约**：`ILocalizationService`、`ITableLocalizationService`、`ILocalizationTableSource`、`IPluralRuleResolver`、`LocalizationPluralCategory`、`LocalizedMessage`。
 
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/abstractions/core-abstractions.html)
+共享库直接引用本包；应用宿主安装 `GeWuYou.GFramework.Core` 获取默认实现与装配入口。
+
+[Core 抽象契约参考](https://gewuyou.github.io/GFramework/zh-CN/abstractions/core-abstractions.html)
 
 ## English
 
-Lifecycle, event, hierarchical/payload state-machine (`IStateMachine`, `IHierarchicalState`, `IPayloadState<TPayload>`, `IAsyncPayloadState<TPayload>`), resource, and localization (`ILocalizationService`, `ITableLocalizationService`, `ILocalizationTableSource`, `IPluralRuleResolver`, `LocalizationPluralCategory`, `LocalizedMessage` / `LocalizedMessageArg`) contracts for shared libraries.
+Engine-agnostic `netstandard2.1` core contracts for shared and domain libraries to declare lifecycle, event, state-machine, resource, and localization dependencies without coupling to runtime implementations.
 
-Reference `GFramework.Core.Abstractions` (`netstandard2.1`) from a shared project to declare service, state-machine, or localization dependencies. Install `GFramework.Core` in the application host for default implementations and composition.
+- **Lifecycle & events**: `IArchitecture`, `IEventBus`, `IReadonlyBindableProperty<T>`, `IPauseStackManager`, `IResourceManager`.
+- **Hierarchical & payload state machines**: `IStateMachine`, `IHierarchicalState`, `IPayloadState<TPayload>`, `IAsyncPayloadState<TPayload>`.
+- **Localization contracts**: `ILocalizationService`, `ITableLocalizationService`, `ILocalizationTableSource`, `IPluralRuleResolver`, `LocalizationPluralCategory`, `LocalizedMessage`.
 
-[Read the guide](https://gewuyou.github.io/GFramework/abstractions/core-abstractions.html)
+Reference this package in shared libraries; install `GeWuYou.GFramework.Core` in the application host for default implementations.
+
+[Core Abstractions Reference](https://gewuyou.github.io/GFramework/abstractions/core-abstractions.html)
 
 ## 安装 · Install
 

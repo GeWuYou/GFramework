@@ -1,23 +1,36 @@
-# Godot.SourceGenerators
+# GeWuYou.GFramework.Godot.SourceGenerators
 
 [简体中文](#简体中文) · [English](#english)
 
 ## 简体中文
 
-为 Godot 消费项目生成项目元数据（`AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses`）、`.po` 强类型本地化访问器、`[SceneTree]` 场景访问器、带 `.tscn` 校验的节点查找、信号绑定、场景辅助与集合注册。添加包后按任务选择特性或 `AdditionalFiles` 输入。
+在编译期消除 Godot 项目中的字符串硬编码节点路径、输入动作名、音频总线名与 `.po` 本地化键，将原本要运行到对应场景才暴露的拼写错误前移到编译期报错。
 
-`GFramework.Godot.SourceGenerators` 是单独安装的编译期包，已包含 `GFramework.Godot.SourceGenerators.Abstractions` 提供的特性。场景辅助和其他使用框架运行时类型的生成结果可与 `GFramework.Godot` 配合使用。
+- **项目元数据与本地化**：从 `project.godot`、`.tres` 与 `.po` 生成强类型 `AutoLoads`、`InputActions`、`LayerNames`、`AudioBuses` 与本地化访问器。
+- **场景与节点辅助**：提供 `[SceneTree]` 强类型场景树、带 `.tscn` 校验的 `[GetNode]`、`[BindNodeSignal]` 信号绑定、`[AutoScene]` 与导出集合注册。
+- **按需 `AdditionalFiles` 收集**：默认仅自动收集 `project.godot`（`GFrameworkAutoIncludeGodotProjectFile=true`）；`.tscn`、`.tres` 与 `.po` 通过下方 MSBuild 开关按需启用以避免多余构建 I/O。
 
-### MSBuild `AdditionalFiles` 自动收集属性
+本包内置所需特性定义，可单独安装或随 `GeWuYou.GFramework.Godot.All` 引入，与 `GeWuYou.GFramework.Godot` 配合使用。
 
-为避免未启用场景、音频总线或本地化生成的项目承担额外的构建期 `AdditionalFiles` I/O，包内 `.targets` 默认仅自动收集 `project.godot`，其余三类资源均采用按需开关（默认 `false`）：
+[Godot 源码生成器参考](https://gewuyou.github.io/GFramework/zh-CN/source-generators/) · [项目元数据生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/godot-project-generator.html) · [场景树生成器](https://gewuyou.github.io/GFramework/zh-CN/source-generators/scene-tree-generator.html)
 
-| MSBuild 属性 | 默认值 | 说明 |
-| --- | --- | --- |
-| `GFrameworkAutoIncludeGodotProjectFile` | `true` | 是否自动收集 `$(GFrameworkGodotProjectFile)`（默认 `project.godot`） |
-| `GFrameworkAutoIncludeGodotScenes` | `false` | 按需自动收集 `$(GFrameworkGodotScenesGlob)`（默认 `**/*.tscn`），供 `[SceneTree]` 与 `[GetNode]` 场景校验使用 |
-| `GFrameworkAutoIncludeGodotResources` | `false` | 按需自动收集 `$(GFrameworkGodotResourcesGlob)`（默认 `**/*.tres`），供 `AudioBusLayout` 生成 `AudioBuses` 常量 |
-| `GFrameworkAutoIncludeGodotLocalization` | `false` | 按需自动收集 `$(GFrameworkGodotLocalizationGlob)`（默认 `**/*.po`），供强类型本地化键与访问器生成使用 |
+## English
+
+Eliminate brittle stringly-typed Godot node paths, input action names, audio buses, and `.po` localization keys by turning typos into compile-time errors.
+
+- **Project metadata & localization**: generates strongly typed `AutoLoads`, `InputActions`, `LayerNames`, `AudioBuses`, and `.po` localization accessors.
+- **Scene & node helpers**: `[SceneTree]` accessors, `.tscn`-validated `[GetNode]`, `[BindNodeSignal]`, `[AutoScene]`, and exported collection registration.
+- **Opt-in `AdditionalFiles` discovery**: only `project.godot` is auto-included by default; opt into `.tscn`, `.tres`, and `.po` globs via MSBuild properties to avoid unnecessary build I/O.
+
+Bundles its attribute definitions; install standalone alongside `GeWuYou.GFramework.Godot` or via `GeWuYou.GFramework.Godot.All`.
+
+[Godot Source Generators Reference](https://gewuyou.github.io/GFramework/source-generators/) · [Godot Project Generator](https://gewuyou.github.io/GFramework/source-generators/godot-project-generator.html) · [SceneTree Generator](https://gewuyou.github.io/GFramework/source-generators/scene-tree-generator.html)
+
+## 安装 · Install
+
+```bash
+dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
+```
 
 ```xml
 <PropertyGroup>
@@ -25,28 +38,4 @@
   <GFrameworkAutoIncludeGodotResources>true</GFrameworkAutoIncludeGodotResources>
   <GFrameworkAutoIncludeGodotLocalization>true</GFrameworkAutoIncludeGodotLocalization>
 </PropertyGroup>
-```
-
-[查看使用说明](https://gewuyou.github.io/GFramework/zh-CN/source-generators/)
-
-## English
-
-Generate Godot project metadata (`AutoLoads`, `InputActions`, `LayerNames`, `AudioBuses`), strongly typed `.po` localization accessors, `[SceneTree]` scene accessors, `.tscn`-validated node lookups, signal bindings, scene helpers, and collection registration. Add the package and select attributes or `AdditionalFiles` inputs for the task.
-
-`GFramework.Godot.SourceGenerators` is installed separately at build time and includes the attributes from `GFramework.Godot.SourceGenerators.Abstractions`. Use `GFramework.Godot` alongside it for generated scene helpers and other output that uses framework runtime types.
-
-### Opt-In MSBuild `AdditionalFiles` Properties
-
-Only `project.godot` (`GFrameworkAutoIncludeGodotProjectFile`, default `true`) is auto-included by default. Enable `.tscn`, `.tres`, or `.po` auto-discovery explicitly in your `.csproj` when you use those generators so projects that do not need them avoid unnecessary `AdditionalFiles` I/O:
-
-- `GFrameworkAutoIncludeGodotScenes` (`false`) / `GFrameworkGodotScenesGlob` (`**/*.tscn`)
-- `GFrameworkAutoIncludeGodotResources` (`false`) / `GFrameworkGodotResourcesGlob` (`**/*.tres`)
-- `GFrameworkAutoIncludeGodotLocalization` (`false`) / `GFrameworkGodotLocalizationGlob` (`**/*.po`)
-
-[Read the guide](https://gewuyou.github.io/GFramework/source-generators/)
-
-## 安装 · Install
-
-```bash
-dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 ```

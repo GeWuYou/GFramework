@@ -1,93 +1,197 @@
 ---
 title: "Load Godot Resources"
-description: "Index Godot Resource assets by stable key with GodotResourceRepository and cache optional render-path assets with GodotAssetCache."
+description: "Choose the right resource strategy across GodotResourceRepository, GodotAssetCache, and v4.0 GodotThreadedResourceLoader for smooth progress bars, cancellation, and additive scene loading."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotResourceRepository<TKey, TResource>", "IResourceRepository<TKey, TResource>", "GodotAssetCache", "IGodotResourceLoaderBackend", "GodotThreadedResourceLoader", "GodotThreadedLoadProgress", "IGodotThreadedResourceLoaderBackend"]
+key_apis: ["GodotResourceRepository<TKey, TResource>", "IResourceRepository<TKey, TResource>", "GodotAssetCache", "IGodotResourceLoaderBackend", "GodotThreadedResourceLoader", "GodotThreadedLoadProgress", "GodotThreadedLoadStatus", "IGodotThreadedResourceLoaderBackend"]
 difficulty: "intermediate"
 ---
 
 # Load Godot Resources {#overview}
 
-GFramework provides three complementary resource tools depending on how your project loads and releases assets:
+Calling `GD.Load<PackedScene>(path)` inline works until your project hits real content scale—at which point three distinct resource problems show up fast:
 
-| Tool | Best For | Lifetime Model |
-| --- | --- | --- |
-| `GodotResourceRepository<TKey, TResource>` | Static lookup catalogs of `.tres` / `.res` `Resource` assets implementing `IHasKey<TKey>` | Loaded once at startup (`LoadFromPath` / `LoadFromPathRecursive`), held until `Clear()` |
-| `GodotAssetCache` | Optional `res://` textures, shaders, fonts, audio streams, and derived variants queried on UI/2D hot paths | Lazy load + negative caching (`cacheMissing: true`), cleared/disposed on host shutdown |
-| `GodotThreadedResourceLoader` | Async background loading of heavy scenes or resources with progress reporting, cancellation, and additive scene mounting | Wraps `ResourceLoader.LoadThreaded*`; preserves Godot main-thread context on await |
-| Core `IResourceManager` (`IResourceHandle<T>`) | Shared heavy assets that must unload deterministically when all scene consumers release their leases | Reference-counted leases via `AcquireAsync<T>` / `Retain()` (see [Core resource leases](../core/resource.md)) |
+- Loading a heavy level synchronously freezes the main thread for hundreds of milliseconds and stalls your loading screen;
+- UI or 2D presentation hot paths probe optional icons, skins, or shaders every frame, repeatedly hitting `ResourceLoader.Exists` for missing files;
+- Static `.tres` data assets scatter hardcoded paths across a dozen scripts and break the moment you reorganize folders.
 
-## Keyed Resource Catalog (`GodotResourceRepository<TKey, TResource>`)
+GFramework provides three complementary Godot resource tools with clear lifetime boundaries, alongside Core's reference-counted lease manager.
 
-Derive your `Resource` subclass with `IHasKey<TKey>`, assign stable application keys, populate `GodotResourceRepository<TKey, TResource>` during a Godot-ready startup component, and inject the repository into consumers:
+## Choosing the right tool—and when not to use one {#choosing-tool}
+
+| Tool | Best for | Lifetime model | Avoid using for |
+| --- | --- | --- | --- |
+| `GodotResourceRepository<TKey, TResource>` | Static `.tres` / `.res` catalogs implementing `IHasKey<TKey>` (cards, item definitions, level metadata) | Indexed once at startup (`LoadFromPath` / `LoadFromPathRecursive`), held until `Clear()` | Hundreds of megabytes of per-level scenes or textures that must unload between levels |
+| `GodotAssetCache` | Optional `res://` textures, shaders, fonts, audio streams, and derived variants queried on UI/2D hot paths | Lazy load + negative caching (`cacheMissing: true`), cleared/disposed on host shutdown | Replacing async background loading for heavy scenes |
+| `GodotThreadedResourceLoader` | Off-thread loading of heavy `PackedScene` / `Resource` assets with progress UI, cancellation, and additive scene mounting | Wraps `ResourceLoader.LoadThreaded*`; stateless coordinator; mounted nodes belong to caller | Tiny 20 KB icons where direct load or `GodotAssetCache` is simpler |
+| Core `IResourceManager` | Shared heavy assets that must unload deterministically when all consumers release leases | Reference-counted leases via `AcquireAsync<T>` / `Retain()` (see [Core resource leases](../core/resource.md)) | Small static assets that stay resident for the whole session |
+
+## Keyed static resource catalog (`GodotResourceRepository`) {#resource-repository}
+
+Have your custom `Resource` implement `IHasKey<TKey>` with a stable application key (such as `"welcome"` or `"hero_archer"`), populate `GodotResourceRepository<TKey, TResource>` during startup, and inject `IResourceRepository<TKey, TResource>` into consumers:
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartResources.cs{csharp}
 
-- Use `LoadFromPath(paths)` or `LoadFromPathRecursive(paths)` to scan directories for `.tres` and `.res` files automatically; duplicate keys log a warning during directory scan and throw `InvalidOperationException` when added explicitly via `Add(key, value)`.
-- Use `Get(key)` (throws `KeyNotFoundException` if missing) or `TryGet(key, out var resource)` for lookups, and `GetAll()` to inspect all loaded entries.
+- Use `LoadFromPath(paths)` or `LoadFromPathRecursive(paths)` to scan directories for `.tres` and `.res` files automatically. Directory scans log a warning on duplicate keys and keep the existing entry, whereas explicit `Add(key, value)` throws `InvalidOperationException`.
+- Query entries with `Get(key)` (throws `KeyNotFoundException` if missing) or `TryGet(key, out var resource)`, and inspect everything with `GetAll()`.
 
-## Lazy Loading, Negative Caching, and Derived Variants (`GodotAssetCache`)
+## Hot-path lazy loading & negative caching (`GodotAssetCache`) {#asset-cache}
 
-When UI or 2D presentation code repeatedly queries optional `res://` textures, shaders, fonts, audio streams, or derived variants (such as recolored textures or parsed atlas metadata) on hot render paths, use `GFramework.Godot.Data.GodotAssetCache`:
-
-```csharp
-using GFramework.Godot.Data;
-
-using var cache = new GodotAssetCache();
-if (cache.TryGetTexture("res://assets/ui/panel.png", out var texture))
-{
-    sprite.Texture = texture;
-}
-
-var material = cache.TryCreateShaderMaterial("res://shaders/glow.gdshader");
-```
-
-- **Negative caching by default (`cacheMissing: true`)**: Missing paths are probed once instead of calling `ResourceLoader.Exists` every frame.
-- **Typed isolation**: Resource entries are isolated by `(typeof(TResource), resourcePath)` with helpers `TryGet<TResource>`, `TryGetTexture`, `TryGetShader`, `TryGetFont`, `TryGetAudioStream`, and `TryCreateShaderMaterial`.
-- **Derived variants & value-type metadata**:
-  - `TryGetOrAddVariant<TKey, TValue>(key, factory, out var value)` caches reference-type derived objects. Factories execute **outside** the cache lock so they may safely call `TryGet` on the same cache without deadlocking (keep factories idempotent).
-  - `GetOrAddMetadata<TKey, TValue>(key, factory)` caches value-type (`struct`) metadata (default values count as valid hits).
-- **Scoped invalidation & in-flight ticket revocation**: `Invalidate(resourcePath)`, `InvalidateVariant<TKey, TValue>(key)`, `InvalidateMetadata<TKey, TValue>(key)`, and `Clear()` revoke matching in-flight load tickets. An earlier caller still receives its loaded result, but stale results can never repopulate the cache after invalidation. Resource keys and derived variant keys invalidate independently.
-
-::: tip Safe Shutdown Cleanup
-Call `cache.Clear()` or `cache.Dispose()` on the Godot main thread during host shutdown after stopping render consumers. `GodotAssetCache` clears its managed references without forcibly disposing shared `ResourceLoader` instances, allowing Godot's reference counting to reclaim them safely.
-:::
-
-## Threaded Background Loading & Additive Scenes (`GodotThreadedResourceLoader`)
-
-Use `GFramework.Godot.Data.GodotThreadedResourceLoader` to load heavy `PackedScene` or `Resource` assets off the main thread via `ResourceLoader.LoadThreadedRequest`/`LoadThreadedGetStatus`/`LoadThreadedGet` while reporting monotonic `GodotThreadedLoadProgress` snapshots and honoring `CancellationToken`:
+When HUD, inventory, or 2D presentation code repeatedly resolves optional textures, shaders, or derived data (such as recolored textures or parsed metadata), use `GFramework.Godot.Data.GodotAssetCache`:
 
 ```csharp
 using GFramework.Godot.Data;
 using Godot;
 
-var loader = new GodotThreadedResourceLoader();
-var progress = new Progress<GodotThreadedLoadProgress>(p => loadingBar.Value = p.Progress * 100.0);
+public sealed class IconPresentationCache : IDisposable
+{
+    private readonly GodotAssetCache _cache = new(cacheMissing: true);
 
-// Load a resource asynchronously without blocking the render thread
-var texture = await loader.LoadAsync<Texture2D>("res://assets/world/map.png", progress, cancellationToken: ct);
+    public Texture2D? ResolveItemIcon(string itemId)
+    {
+        var path = $"res://assets/icons/{itemId}.png";
+        return _cache.TryGetTexture(path, out var texture) ? texture : null;
+    }
 
-// Or load and mount an additive scene under an existing parent node
-Node overlay = await loader.LoadSceneAdditiveAsync("res://scenes/hud_overlay.tscn", hudHost, progress, cancellationToken: ct);
+    public ShaderMaterial? CreateHighlightMaterial()
+    {
+        // Caches the Shader once and creates an independent ShaderMaterial per caller
+        return _cache.TryCreateShaderMaterial("res://shaders/glow.gdshader");
+    }
+
+    public Vector2I GetCachedTextureSize(string path)
+    {
+        // Value-type metadata cache: even default(Vector2I) counts as a valid cache hit
+        return _cache.GetOrAddMetadata(path, p =>
+            _cache.TryGetTexture(p, out var tex) ? tex.GetSize().Floor() is var s ? new Vector2I((int)s.X, (int)s.Y) : Vector2I.Zero : Vector2I.Zero);
+    }
+
+    public void Dispose() => _cache.Dispose();
+}
 ```
 
-Inject `IGodotThreadedResourceLoaderBackend` (and optionally a custom poll delay delegate) to unit-test progress reporting, cancellation, type validation, and additive load orchestration (`LoadAdditiveAsync<TScene, TNode>`) in standard NUnit without a live Godot runtime.
+- **Negative caching by default (`cacheMissing: true`)**: Missing paths are probed once instead of hitting `ResourceLoader.Exists` every frame.
+- **Type-and-path isolation**: Entries are keyed by `(typeof(TResource), resourcePath)` with helpers `TryGet<TResource>`, `TryGetTexture`, `TryGetShader`, `TryGetFont`, `TryGetAudioStream`, and `TryCreateShaderMaterial`.
+- **Deadlock-free derived variants**: `TryGetOrAddVariant<TKey, TValue>(key, factory, out var value)` and `GetOrAddMetadata<TKey, TValue>(key, factory)` run factories **outside** the cache lock so a factory may safely call `TryGet` on the same cache (keep factories idempotent).
+- **Scoped invalidation & ticket revocation**: `Invalidate(resourcePath)`, `InvalidateVariant<TKey, TValue>(key)`, `InvalidateMetadata<TKey, TValue>(key)`, and `Clear()` revoke matching in-flight load tickets so stale results from earlier calls can never repopulate the cache.
 
-## Key APIs & Contracts
+::: tip Safe shutdown cleanup
+Call `cache.Clear()` or `cache.Dispose()` on the Godot main thread during shutdown after stopping render consumers. `GodotAssetCache` drops managed references without forcibly disposing shared `ResourceLoader` assets, letting Godot's reference counting reclaim them safely.
+:::
 
-| Type | Namespace | Threading | Ownership / Disposal |
+## Threaded background loading & additive scenes (`GodotThreadedResourceLoader`) {#threaded-loader}
+
+Added in v4.0, `GFramework.Godot.Data.GodotThreadedResourceLoader` wraps `ResourceLoader.LoadThreadedRequest`, `LoadThreadedGetStatus`, and `LoadThreadedGet` to stream heavy scenes and resources off the main thread with monotonic progress reporting, cancellation support, and **additive scene** mounting.
+
+```mermaid
+sequenceDiagram
+    participant UI as Loading UI / Orchestrator (Main Thread)
+    participant Loader as GodotThreadedResourceLoader
+    participant Godot as ResourceLoader (Worker Thread)
+    UI->>Loader: LoadSceneAdditiveAsync(path, host, progress, ct)
+    Loader->>Godot: LoadThreadedRequest(path, "PackedScene", useSubThreads, cacheMode)
+    loop Every PollInterval (default 16ms), preserving main-thread context
+        Loader->>Godot: LoadThreadedGetStatus(path, out rawProgress)
+        Loader-->>UI: IProgress.Report(monotonic GodotThreadedLoadProgress)
+    end
+    Godot-->>Loader: GodotThreadedLoadStatus.Loaded
+    Loader->>Godot: LoadThreadedGet(path)
+    Loader->>UI: Check CancellationToken -> Instantiate() -> parent.AddChild(node)
+```
+
+### Progress UI & cancellation pattern {#threaded-progress-cancel}
+
+```csharp
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using GFramework.Godot.Data;
+using Godot;
+
+public partial class LevelStreamController : Node
+{
+    private readonly GodotThreadedResourceLoader _loader = new();
+    private CancellationTokenSource? _loadCts;
+
+    public async Task<Node?> LoadZoneAdditiveAsync(
+        string scenePath,
+        Node worldHost,
+        ProgressBar loadingBar,
+        Label statusLabel)
+    {
+        CancelCurrentLoad();
+        _loadCts = new CancellationTokenSource();
+
+        var progress = new Progress<GodotThreadedLoadProgress>(snapshot =>
+        {
+            loadingBar.Value = snapshot.Progress * 100.0;
+            statusLabel.Text = snapshot.Status switch
+            {
+                GodotThreadedLoadStatus.InProgress => $"Loading {snapshot.Progress:P0}",
+                GodotThreadedLoadStatus.Loaded => "Loaded",
+                GodotThreadedLoadStatus.Failed => "Load failed",
+                _ => "Preparing...",
+            };
+        });
+
+        try
+        {
+            // Only calls Instantiate() and worldHost.AddChild(...) if not cancelled
+            return await _loader.LoadSceneAdditiveAsync(
+                scenePath,
+                worldHost,
+                progress,
+                useSubThreads: true,
+                cancellationToken: _loadCts.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Player backed out to the main menu—abandon mount safely
+            return null;
+        }
+    }
+
+    public void CancelCurrentLoad()
+    {
+        _loadCts?.Cancel();
+        _loadCts?.Dispose();
+        _loadCts = null;
+    }
+
+    public override void _ExitTree() => CancelCurrentLoad();
+}
+```
+
+Alongside `LoadSceneAdditiveAsync`, `GodotThreadedResourceLoader` exposes two direct entry points:
+- **`LoadAsync<TResource>(resourcePath, progress, typeHint, useSubThreads, cacheMode, cancellationToken)`**: Loads any reference-type resource (`Texture2D`, `PackedScene`, `AudioStream`) and validates its runtime type, reporting `GodotThreadedLoadStatus.Failed` and throwing `InvalidOperationException` on mismatch.
+- **`LoadAdditiveAsync<TScene, TNode>(scenePath, instantiate, attach, progress, useSubThreads, cacheMode, cancellationToken)`**: Accepts custom instantiation and attach delegates. Paired with a fake `IGodotThreadedResourceLoaderBackend` and custom `delayAsync` delegate, you can unit-test monotonic progress, failure paths, and post-cancel non-attachment in milliseconds without Godot.
+
+::: warning Keep polling on the Godot main-thread context
+`GodotThreadedResourceLoader` explicitly awaits with `.ConfigureAwait(true)` so `GetResource`, progress updates, and `parent.AddChild(node)` resume on the caller's Godot main thread. Keep `.ConfigureAwait(true)` (or omit it) in your calling node methods as well.
+:::
+
+## Core APIs & contracts {#api-contracts}
+
+| Type | Namespace | Threading | Ownership & disposal |
 | --- | --- | --- | --- |
-| `GodotResourceRepository<TKey, TResource>` | `GFramework.Godot.Data` | Godot main thread for `LoadFromPath*` | Holds `Resource` references until `Remove` / `Clear`. |
-| `GodotAssetCache` | `GFramework.Godot.Data` | Godot main thread with default `ResourceLoader` backend; lock-safe dictionary | Implements `IDisposable`; `Dispose()` clears entries and revokes pending tickets. |
-| `IGodotResourceLoaderBackend` | `GFramework.Godot.Data` | Backend-defined | Test seam for injecting fake loaders in unit tests. |
-| `GodotThreadedResourceLoader` | `GFramework.Godot.Data` | Invoked from Godot main thread; preserves sync context across poll awaits | Stateless coordinator; caller owns mounted additive scene nodes. |
+| `GodotResourceRepository<TKey, TResource>` | `GFramework.Godot.Data` | `LoadFromPath*` on Godot main thread | Holds resource references until `Remove` / `Clear`. |
+| `GodotAssetCache` | `GFramework.Godot.Data` | Default backend on Godot main thread; dictionary protected by lock | Implements `IDisposable`; `Dispose()` clears entries and revokes in-flight tickets. |
+| `GodotThreadedResourceLoader` | `GFramework.Godot.Data` | Start and resume on Godot main thread; preserves `SynchronizationContext` | Stateless coordinator; mounted additive nodes belong to parent / caller. |
+| `GodotThreadedLoadProgress` / `GodotThreadedLoadStatus` | `GFramework.Godot.Data` | Immutable value struct & enum | Carries monotonic `(ResourcePath, Progress, Status)` snapshots. |
+| `IGodotResourceLoaderBackend` / `IGodotThreadedResourceLoaderBackend` | `GFramework.Godot.Data` | Implementation-defined | Test seams for injecting fake loaders in pure C# unit tests. |
 
-## Next Steps
+## Common pitfalls {#pitfalls}
+
+1. **Adding `.ConfigureAwait(false)` around `LoadAsync` in a Godot node**: Resuming on a thread-pool thread and touching `ProgressBar.Value` or `AddChild` crashes or corrupts scene state. Turn on the `GodotStrict` preset so `GF_Life_003` blocks this at compile time.
+2. **Forgetting to cancel in-flight `LoadSceneAdditiveAsync` on scene exit**: If the host leaves the tree while a background load finishes, an uncancelled task can try mounting onto a freeing parent. Tie a `CancellationTokenSource` to the host and cancel it in `_ExitTree()`.
+3. **Stale negative hits in `GodotAssetCache` after hot-reloading files**: If you generate or replace an asset at runtime, call `cache.Invalidate(resourcePath)` (plus any matching `InvalidateVariant` / `InvalidateMetadata`) so negative caching does not keep reporting it missing.
+4. **Turning on `useSubThreads: true` for scenes with cyclic sub-resources**: Godot's sub-threaded loader can be sensitive to cyclic dependencies. If a specific scene stalls or errors with `useSubThreads: true`, retry with the default `useSubThreads: false` to isolate dependency issues.
+
+## Where to go next {#next-steps}
 
 <NextStepCards :columns="2" :items='[
-  { "title": "Manage Resources Between Scenes", "description": "Use IResourceManager and Retain() to hand off leased assets across scene transitions.", "href": "/tutorials/resource-management", "badge": "Tutorial" },
-  { "title": "Core Resource Leases", "description": "Configure custom loaders, AutoReleaseStrategy, and ManualReleaseStrategy.", "href": "/core/resource", "badge": "Core" },
-  { "title": "Minimal Godot Tutorial", "description": "See QuickStartResources initialized before UI routes open.", "href": "/tutorials/godot-integration", "badge": "Quick Start" },
-  { "title": "Godot Storage Paths", "description": "Understand res:// vs user:// boundaries for raw files and saves.", "href": "/godot/storage", "badge": "Storage" }
+  { "title": "Godot Rendering & Viewports", "description": "Chain GodotShaderPrewarmer right after async loading to eliminate first-frame shader hitches.", "href": "/godot/rendering", "badge": "Performance" },
+  { "title": "Manage Resources Between Scenes", "description": "Hand off reference-counted leases safely across scene transitions with IResourceManager.", "href": "/tutorials/resource-management", "badge": "Tutorial" },
+  { "title": "Core Resource Leases", "description": "Configure AutoReleaseStrategy, ManualReleaseStrategy, and custom loaders.", "href": "/core/resource", "badge": "Core" },
+  { "title": "Godot Storage Paths", "description": "Separate read-only res:// assets from writable user:// saves and configs.", "href": "/godot/storage", "badge": "Storage" }
 ]' />

@@ -1,35 +1,43 @@
-# Gameplay Stats
+# GeWuYou.GFramework.Gameplay.Stats
 
-Use this standalone .NET package to apply ordered numeric modifiers to a base value or manage stateful, bucketed, dirty-cached stat collections.
-Install `GeWuYou.GFramework.Gameplay.Stats` separately from the `GeWuYou.GFramework`
-meta-package. Referencing Stats is the only setup a plain .NET 8+ project needs.
-Core, Game, and source generators are independent choices for other capabilities.
+[简体中文](#简体中文) · [English](#english)
 
-~~~csharp
+## 简体中文
+
+面向 .NET 8/9/10 的零引擎数值属性与修饰器求值包（`IsAotCompatible`），解决装备、光环与 Buff 叠算顺序混乱、重复重算以及面板来源难以追踪的问题。
+
+- **无状态零分配求值**：`StatEvaluator.Evaluate` 支持确定性管线顺序（`Add`、`PercentAdd`、`Multiply`、`Override`、`Min`、`Max`），并提供逐步来源追踪 `EvaluateWithTrace` / `EvaluateWithSourceTrace`。
+- **有状态实体属性表（v4.0）**：`StatContainer` 管理基础值、句柄追踪修饰器（`StatModifierHandle`）、按属性脏缓存、按来源批量移除（`ClearSource`）与不可变快照（`CaptureSnapshot`）。
+
+可独立安装于任何纯 C# 项目，无需引入 `Core`、`Game` 或引擎依赖。
+
+[数值属性手册](https://gewuyou.github.io/GFramework/zh-CN/game/gameplay-stats.html) · [玩法模块手册](https://gewuyou.github.io/GFramework/zh-CN/game/gameplay-packages.html) · [回合制装备样例](https://github.com/GeWuYou/GFramework/tree/main/Samples/TurnBasedStats)
+
+## English
+
+Standalone, NativeAOT-compatible (`IsAotCompatible`) stat modifier evaluation and entity stat sheets for .NET 8, 9, and 10—keeping equipment, buffs, and aura stacking deterministic and easy to inspect.
+
+- **Zero-allocation stateless evaluation**: `StatEvaluator.Evaluate` applies ordered operations (`Add`, `PercentAdd`, `Multiply`, `Override`, `Min`, `Max`) with optional step and `StatOperationSource` tracing (`EvaluateWithTrace` / `EvaluateWithSourceTrace`).
+- **Stateful entity stat sheets (v4.0)**: `StatContainer` manages base values, handle-tracked modifiers (`StatModifierHandle`), per-stat dirty caching, bulk removal by source (`ClearSource`), and immutable `CaptureSnapshot()`.
+
+Install standalone in any pure C# project with no engine or DI container required.
+
+[Gameplay Stats Manual](https://gewuyou.github.io/GFramework/game/gameplay-stats.html) · [Gameplay Packages Manual](https://gewuyou.github.io/GFramework/game/gameplay-packages.html) · [Turn-Based Sample](https://github.com/GeWuYou/GFramework/tree/main/Samples/TurnBasedStats)
+
+## 安装 · Install
+
+```bash
+dotnet add package GeWuYou.GFramework.Gameplay.Stats
+```
+
+## 最小示例 · Minimal Example
+
+```csharp
 using GFramework.Gameplay.Stats;
 
-// Stateless zero-allocation evaluation:
-var attack = StatEvaluator.Evaluate(10f,
-[
-    StatOperation.Add(4f),
-    StatOperation.Multiply(1.5f),
-    StatOperation.Max(1f)
-]);
-
-// Stateful bucketed container with per-stat dirty caching, handles, source bulk removal, and traces:
 var stats = new StatContainer();
 stats.SetBaseValue("Attack", 100f);
-var sword = stats.AddModifier("Attack", StatOperation.Add(20f), new StatOperationSource("Sword", "gear.sword", "Equipment"));
-stats.AddModifier("Attack", StatOperation.PercentAdd(0.25f), new StatOperationSource("Aura", "buff.aura", "Aura"));
-var finalAttack = stats.GetValue("Attack", out var trace);
-var snapshot = stats.CaptureSnapshot();
-stats.RemoveModifier(sword);
-stats.ClearSource("buff.aura");
-~~~
-
-The stateless path returns 21 with zero heap allocations. `StatOperation.Add`, `PercentAdd` (additive stacking across consecutive `PercentAdd` entries), `Multiply`, `Override`, `Min`, and `Max` construct operations concisely, while `StatEvaluator.EvaluateWithTrace` and `StatEvaluator.EvaluateWithSourceTrace` record per-step inputs, outputs, deltas, and optional labels or structured `StatOperationSource` (`Label`, `SourceId`, `Category`) metadata (Native AOT compatible).
-
-For entity-owned stat sheets, `StatContainer` manages per-stat base values, handle-tracked modifiers (`StatModifierHandle`, `StatModifierEntry`), deterministic bucket ordering (`GetDefaultOrder` or explicit `order`), per-stat dirty-flag caching, `ClearSource` bulk removal, `EvaluateWithTrace`, and immutable `StatContainerSnapshot` capture while delegating all numeric calculation to `StatEvaluator`.
-
-See the [turn-based equipment and potion sample](../Samples/TurnBasedStats/README.md)
-and the [adoption guide](../docs/zh-CN/game/gameplay-stats.md).
+var sword = stats.AddModifier("Attack", StatOperation.Add(20f));
+stats.AddModifier("Attack", StatOperation.PercentAdd(0.25f));
+float finalAttack = stats.GetValue("Attack"); // 150f
+```

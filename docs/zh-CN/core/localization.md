@@ -1,24 +1,32 @@
 ---
 title: "游戏文本本地化"
-description: "按语言子目录加载 JSON 文本表，支持回退解析、动态变量格式化器、语言切换订阅与延迟解析的结构化消息。"
+description: "用 LocalizationManager 配合可插拔 ILocalizationTableSource、BCP-47 回退链、CLDR 复数规则、无锁不可变快照热重载与延迟结构化消息，让多语言游戏文本既准确又线程安全。"
+doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
-key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "ILocalizationTableSource", "FileLocalizationTableSource", "InMemoryLocalizationTableSource", "JsonLocalizationTableSource", "Bcp47LocaleFallbackChain", "IPluralRuleResolver", "CldrPluralRuleResolver", "LocalizationPluralCategory", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
+host: "any-dotnet"
+key_apis: ["LocalizationManager", "ILocalizationService", "ITableLocalizationService", "ILocalizationTableSource", "FileLocalizationTableSource", "InMemoryLocalizationTableSource", "JsonLocalizationTableSource", "Bcp47LocaleFallbackChain", "IPluralRuleResolver", "CldrPluralRuleResolver", "LocalizationPluralCategory", "PluralFormatter", "LocaleChangedEventArgs", "LocalizationConfig", "ILocalizationString", "ILocalizationFormatter", "LocalizedMessage", "LocalizedMessageArg"]
 difficulty: "beginner"
 ---
 
 # 游戏文本本地化 {#overview}
 
-`LocalizationManager` 按语言子目录加载扁平 JSON 文本表，在缺失键名或整张表时自动回退到回退语言，支持通过可插拔格式化器渲染动态占位符，并在切换语言时通知视图刷新。对于引擎无关的纯领域逻辑与联机协议，`GFramework.Core.Abstractions.Localization` 还提供 `LocalizedMessage` 与 `LocalizedMessageArg`，支持在展示边界按客户端语言延迟翻译。
+刚开始做游戏时，把 `"HP不足"` 或 `"Press E to Open"` 直接写死在界面脚本里很快捷；但只要你准备上架多语言版本，麻烦就会接踵而至：台湾繁体缺了几个新版本词条，你希望它先回退到简体中文或通用中文再回退到英文，而不是满屏 `[MISSING]`；俄语、波兰语或阿拉伯语的复数远不止 `singular | plural` 两种形态；更头疼的是，玩家在设置面板切换语言或开发期热重载文本表时，如果其他线程或 UI 正在读文本，半加载的字典会直接把新旧语言混在一起。
 
-## 适用场景
+`LocalizationManager`（`GFramework.Core.Localization`）把这些问题统一收口：它通过可插拔的 **`ILocalizationTableSource`** 读取文本表，用 **`Bcp47LocaleFallbackChain`** 逐级回退，用 **`CldrPluralRuleResolver`** 与 **`PluralFormatter`** 正确处理多语种复数，并在 `SetLocale` 和 `Reload` 时通过**无锁不可变快照原子替换**保证并发读取永远读到完整一致的版本。对于纯规则层或联机服务器，还提供引擎无关的 **`LocalizedMessage`**，让服务端只发消息键和参数，由客户端在展示边界按各自语言延迟翻译。
 
-- 需要在运行时从宿主可访问目录加载 JSON 文本表并切换显示语言的应用与游戏，使用 `LocalizationManager`（`ITableLocalizationService : ILocalizationService`）。
-- 需要在纯 C# 规则层、服务端或战斗日志中传递可翻译消息而不绑定客户端当前语言时，使用 `LocalizedMessage` 与 `LocalizedMessageArg`。
+## 何时使用与何时不用 {#when-to-use}
 
-## 安装
+- **适合使用 `LocalizationManager` 的场景**：
+  - 你的游戏需要支持多语言切换、按功能模块拆表（`menu.json`、`hud.json`、`items.json`）、带变量的富模板以及运行时热重载。
+  - 你想在单元测试、内嵌资源或模组覆写中直接替换文本来源（`InMemoryLocalizationTableSource` / `JsonLocalizationTableSource`），而不用造一堆临时磁盘目录。
+- **适合使用 `LocalizedMessage` 的场景**：
+  - 纯 C# 战斗结算、无头规则引擎或权威服务器需要产出“Alice 使用了 生命药水（x3）”这样的战报，但规则层不该知道也不该绑定某一位客户端的当前语言。
+- **不必过早引入的场景**：
+  - 只面向单一语言的 48 小时 Game Jam 原型——先把玩法做有趣，确认要发多语言再把 UI 文案抽进文本表也不迟。
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+## 安装 {#install}
+
+安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0`、`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
@@ -26,18 +34,20 @@ dotnet add package GeWuYou.GFramework.Core
 
 ## 准备文本表 {#tables}
 
-将 `LocalizationConfig.LocalizationPath` 指向宿主可直接访问的文件系统目录（在 Godot 等引擎中，请先在宿主层解析真实路径再初始化 `LocalizationManager`）。每种语言一个子目录，每个 `.json` 文件对应一张表，不含扩展名的文件名即为表名：
+默认情况下，`LocalizationManager(config)` 使用 `FileLocalizationTableSource` 从 `LocalizationConfig.LocalizationPath` 读取目录：每种语言占一个子目录，每个 `.json` 文件对应一张表（不含扩展名的文件名即表名）：
 
 ```text
 localization/
-├── eng/
+├── en/
 │   ├── menu.json
 │   └── hud.json
-└── zhs/
+├── zh-Hans/
+│   └── menu.json
+└── zh-Hans-CN/
     └── menu.json
 ```
 
-示例 `localization/eng/menu.json`：
+示例 `localization/en/menu.json`：
 
 ```json
 {
@@ -48,11 +58,10 @@ localization/
 }
 ```
 
-在启动阶段初始化 `LocalizationManager`，配置 `DefaultLanguage` 与 `FallbackLanguage`，并为回退语言准备完整的表。当目标语言缺少某个键，甚至缺少整张在回退语言中存在的表时，`LocalizationManager` 会自动委托回退表完成查找。
+初始化后，你可以用 `GetText`（缺失时抛异常，适合关键界面校验）、`TryGetText`（可选文本）或链式 `GetString`（带变量与格式化器，缺失时安全返回 `"[Table.Key]"` 占位符而不崩溃）：
 
 ```csharp
 using System;
-using System.IO;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Core.Localization;
 
@@ -63,23 +72,21 @@ public static class LocalizationDemo
         var config = new LocalizationConfig
         {
             LocalizationPath = localizationDirectory,
-            DefaultLanguage = "eng",
-            FallbackLanguage = "eng",
+            DefaultLanguage = "en",
+            FallbackLanguage = "en",
         };
 
         var manager = new LocalizationManager(config);
         manager.Initialize();
 
-        // 直接读取（表或键缺失时抛出 LocalizationTableNotFoundException / LocalizationKeyNotFoundException）。
         string playLabel = manager.GetText("menu", "play");
 
-        // 可选条目使用 TryGetText。
         if (manager.TryGetText("menu", "subtitle", out var subtitle))
         {
             Console.WriteLine(subtitle);
         }
 
-        // 使用内置格式化器（"if"、"plural"、"compact"）渲染动态文本。
+        // 内置 "compact" 与 "plural" 格式化器
         string coinBanner = manager.GetString("menu", "coins")
             .WithVariable("count", 12500)
             .Format();
@@ -91,42 +98,50 @@ public static class LocalizationDemo
 }
 ```
 
-## 切换语言 {#switch}
+## 切换语言与格式化器 {#switch}
 
-调用 `SetLocale(locale)` 会按需加载目标语言表、更新 `CurrentLocale` 与 `CurrentCulture`，并触发统一的 `LocaleChanged` 事件（`EventHandler<LocaleChangedEventArgs>`）。
+调用 `SetLocale(locale)` 会按需加载目标语言及其回退链、更新 `CurrentLocale` 与 `CurrentCulture`，并在语言确实变化时触发 `LocaleChanged`（`EventHandler<LocaleChangedEventArgs>`）。
 
-内置常见语言代码映射包括 `"eng"`（`en-US`）、`"zhs"`（`zh-CN`）、`"zht"`（`zh-TW`）、`"jpn"`（`ja-JP`）、`"kor"`（`ko-KR`）、`"fra"`（`fr-FR`）、`"deu"`（`de-DE`）、`"spa"`（`es-ES`）与 `"rus"`（`ru-RU`）；标准 BCP-47 代码（如 `"en-GB"`）会直接传给 `CultureInfo`。
+常见短代码映射已内置支持，如 `"eng"`（`en-US`）、`"zhs"`（`zh-CN`）、`"zht"`（`zh-TW`）、`"jpn"`（`ja-JP`）、`"kor"`（`ko-KR`）、`"fra"`（`fr-FR`）、`"deu"`（`de-DE`）、`"spa"`（`es-ES`）与 `"rus"`（`ru-RU`）；标准 BCP-47 代码（如 `"zh-Hans-CN"`、`"en-GB"`）会直接传给 `CultureInfo`。
 
-订阅语言变化时请保存同一个 `EventHandler<LocaleChangedEventArgs>` 事件处理器引用，以便视图关闭时准确取消订阅：
+订阅语言变化时务必保留同一个处理器引用，方便视图退出时准确解绑：
 
 ```csharp
-void OnLocaleChanged(object? sender, LocaleChangedEventArgs args)
-{
-    Console.WriteLine($"Locale switched {args.PreviousLocale} -> {args.CurrentLocale}: {manager.GetText("menu", "play")}");
-}
+using System;
+using GFramework.Core.Abstractions.Localization;
+using GFramework.Core.Localization;
 
-manager.LocaleChanged += OnLocaleChanged;
-manager.SetLocale("zhs");
-// 视图关闭时取消订阅：
-manager.LocaleChanged -= OnLocaleChanged;
+static void SubscribeLocale(LocalizationManager manager)
+{
+    void OnLocaleChanged(object? sender, LocaleChangedEventArgs args)
+    {
+        Console.WriteLine(
+            $"Locale switched {args.PreviousLocale} -> {args.CurrentLocale}: {manager.GetText("menu", "play")}");
+    }
+
+    manager.LocaleChanged += OnLocaleChanged;
+    manager.SetLocale("zh-Hans-CN");
+    // 视图退出时务必解除订阅：
+    manager.LocaleChanged -= OnLocaleChanged;
+}
 ```
 
 `LocalizationManager` 默认注册了三个内置 `ILocalizationFormatter`，用于 `{variable:formatter:args}` 占位符语法：
 
-- `if`（`ConditionalFormatter`）— 条件文本选择。
-- `plural`（`PluralFormatter`）— 单复数选择。
-- `compact`（`CompactNumberLocalizationFormatter`）— 基于 `NumericDisplay` 的紧凑数值格式。
+- `if`（`ConditionalFormatter`）：条件文本选择。
+- `plural`（`PluralFormatter`）：单复数与完整 CLDR 复数分类选择。
+- `compact`（`CompactNumberLocalizationFormatter`）：复用 `NumericDisplay` 的紧凑数值缩写（如 `12.5K`）。
 
-可通过 `RegisterFormatter(name, formatter)` 注册自定义格式化器。
+你也可以调用 `RegisterFormatter(name, formatter)` 注册游戏自定义的格式化器（例如装备稀有度颜色或时长格式）。
 
 ## 延迟解析的结构化消息 {#structured-messages}
 
-当纯 C# 领域逻辑、无头模拟或跨语言联机协议需要传递可翻译文本而不绑定具体语言或引擎时，请使用 `GFramework.Core.Abstractions.Localization` 中的 `LocalizedMessage` 与 `LocalizedMessageArg`：
+当纯 C# 领域逻辑、无头模拟或联机服务器需要生成可翻译战报，但不能绑定单个客户端语言时，请使用 `GFramework.Core.Abstractions.Localization` 中的 `LocalizedMessage` 与 `LocalizedMessageArg`：
 
-- `LocalizedMessage` 是不可变 `record`，持有消息键 `Key` 与有序只读参数列表 `IReadOnlyList<LocalizedMessageArg> Arguments`。
+- `LocalizedMessage` 是不可变 `record`，封装消息键 `Key` 与只读参数列表 `IReadOnlyList<LocalizedMessageArg> Arguments`。
 - `LocalizedMessageArg` 是可序列化的 `readonly record struct`，支持纯文本（`Text`）、整数（`Integer`）、浮点数（`Number`）、布尔（`Boolean`）或嵌套 `LocalizedMessage`。
-- `LocalizedMessage.Join(separatorKey, parts)` 使用接收两个参数的分隔模板键将多条消息按顺序左折叠拼接。
-- 在最终展示边界通过 `arg.ToFormatValue(translate)` 递归投影参数，并结合客户端 `CultureInfo` 完成格式化：
+- `LocalizedMessage.Join(separatorKey, parts)` 用双参数分隔模板键把多条消息折叠拼接。
+- 到达客户端展示边界后，既可以直接调用 `manager.Get(message)`，也可以用 `arg.ToFormatValue(translate)` 按客户端的 `CultureInfo` 递归渲染：
 
 ```csharp
 using System;
@@ -137,7 +152,7 @@ using GFramework.Core.Abstractions.Localization;
 LocalizedMessage itemName = LocalizedMessage.From("item.potion");
 LocalizedMessage logEntry = LocalizedMessage.Of("combat.used_item", "Alice", itemName, 3L);
 
-// 展示边界按客户端当前语言递归翻译与格式化：
+// 展示边界按客户端当前语言递归翻译：
 string Translate(LocalizedMessage message)
 {
     string template = message.Key switch
@@ -164,14 +179,32 @@ string Translate(LocalizedMessage message)
 Console.WriteLine(Translate(logEntry)); // "Alice 使用了 生命药水（x3）"
 ```
 
-## 可插拔数据源、BCP-47 回退链、CLDR 复数与原子热重载 {#v4-capabilities}
+## 可插拔数据源、BCP-47 回退链、CLDR 复数与无锁快照 {#v4-capabilities}
 
-### 可插拔表数据源（`ILocalizationTableSource`）
+v4.0 将本地化管线升级为完全可插拔、原生支持多语种复数且并发读取零锁的架构：
 
-`LocalizationManager(config)` 默认通过 `FileLocalizationTableSource` 读取 `<LocalizationPath>/<locale>/*.json`。你也可以注入任意自定义 `ILocalizationTableSource`——例如用于测试或动态覆写的 `InMemoryLocalizationTableSource`，以及用于嵌入资源或远端文本（基于 NativeAOT 安全的 `LocalizationJsonContext`）的 `JsonLocalizationTableSource`：
+```mermaid
+flowchart LR
+    Src["ILocalizationTableSource (File / InMemory / Json / 自定义)"] --> Chain["Bcp47LocaleFallbackChain (zh-Hans-CN -> zh-Hans -> zh -> en)"]
+    Chain --> Build["写锁内构建全新不可变 LocalizationSnapshot"]
+    Build -- "Volatile.Write 原子替换" --> Snap["活动快照 (CurrentLocale + Tables)"]
+    Snap -- "Volatile.Read 无锁并发读取" --> Readers["UI / 战斗日志 / 后台任务"]
+```
+
+### 1. 可插拔表数据源（`ILocalizationTableSource`）
+
+除默认的文件目录数据源 `FileLocalizationTableSource` 外，v4.0 还内置了两种零磁盘数据源，并支持通过 `LocalizationManager.FromSource(...)` 或构造函数注入任意自定义数据源（如加密包、远端热更新配置或 Godot 虚拟资源）：
+
+- **`InMemoryLocalizationTableSource`**：线程安全的内存字典源，支持链式 `AddTable(...)` 与 `SetEntry(...)`，最适合单元测试和运行期覆写。
+- **`JsonLocalizationTableSource`**：直接从原始 JSON 字符串注册表（`AddTableJson(locale, tableName, json)`），内部通过源生成 `LocalizationJsonContext` 解析，**100% 兼容 NativeAOT 与 IL 裁剪**。
 
 ```csharp
-var source = new InMemoryLocalizationTableSource()
+using System;
+using System.Collections.Generic;
+using GFramework.Core.Localization;
+
+// 内存数据源：测试与动态覆写最顺手
+var memorySource = new InMemoryLocalizationTableSource()
     .AddTable("en", "ui", new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["title"] = "Adventure",
@@ -181,56 +214,73 @@ var source = new InMemoryLocalizationTableSource()
     .SetEntry("zh-Hans-CN", "ui", "ok", "确定");
 
 var manager = LocalizationManager.FromSource(
-    source,
+    memorySource,
     new LocalizationConfig { DefaultLanguage = "en", FallbackLanguage = "en" });
 manager.Initialize();
+manager.SetLocale("zh-Hans-CN");
+
+// "title" 自动沿 BCP-47 回退链命中 zh-Hans，"ok" 命中 zh-Hans-CN
+Console.WriteLine($"{manager.GetText("ui", "title")} / {manager.GetText("ui", "ok")}"); // 冒险 / 确定
+
+// 原始 JSON 字符串数据源（零反射，NativeAOT 友好）
+var jsonSource = new JsonLocalizationTableSource()
+    .AddTableJson("en", "hud", """{"hp":"HP {0}","gold":"{count:plural:zero=No gold|one=1 coin|other={count} coins}"}""");
 ```
 
-### BCP-47 语言标签回退链
+### 2. BCP-47 语言标签回退链（`Bcp47LocaleFallbackChain`）
 
-加载如 `zh-Hans-CN` 等多段标签时，`LocalizationManager` 通过 `Bcp47LocaleFallbackChain.Build(locale, config.FallbackLanguage)` 展开 `zh-Hans-CN` → `zh-Hans` → `zh` → `FallbackLanguage`，并逐级串联 `LocalizationTable.Fallback`。缺失键或缺失整张表均会自动沿回退链向上查找。
+加载 `zh-Hans-CN` 或 `pt-BR` 这类多段区域标签时，`LocalizationManager` 会通过 `Bcp47LocaleFallbackChain.Build(locale, config.FallbackLanguage)` 自动展开完整父级链：
 
-### CLDR 复数规则（`IPluralRuleResolver` / `CldrPluralRuleResolver`）
+- `zh-Hans-CN` → `zh-Hans` → `zh` → `FallbackLanguage`（自动跳过 `-u-`、`-t-`、`-x-` 等孤立扩展子标签，也兼容旧下划线写法 `zh_Hans_CN`）。
+- 每一级表自动串联为 `LocalizationTable.Fallback`：无论是单个词条缺失还是整张子区域表缺失，都能无缝回退到上一级语言。
 
-`LocalizationManager` 默认使用 `CldrPluralRuleResolver.Default` 解析 Unicode CLDR 基数复数分类（`LocalizationPluralCategory`：`Zero`、`One`、`Two`、`Few`、`Many`、`Other`），也支持注入自定义 `IPluralRuleResolver`：
+### 3. CLDR 复数规则（`CldrPluralRuleResolver` 与 `PluralFormatter`）
 
-- **约定后缀键**：`manager.GetPlural("bag.apples", count, count)` 自动查找 `bag.apples.{category}`，未命中时回退至 `bag.apples.other` 与 `bag.apples`。
-- **显式分类映射**：`manager.GetPlural(categoryKeyMap, count, count)`。
-- **模板内联复数**：`PluralFormatter` 同时兼容旧版 `{count:plural:item|items}` 与 CLDR 分类语法 `{count:plural:zero=none|one=1 item|few=a few|many=many|other=items}`。
+`LocalizationManager` 默认使用无状态、零反射的 `CldrPluralRuleResolver.Default`，为当前 `CurrentCulture` 的整数或小数解析 6 种 Unicode CLDR 基数复数分类（`LocalizationPluralCategory`：`Zero`、`One`、`Two`、`Few`、`Many`、`Other`）。你有三种方式使用它：
 
-### 原子不可变快照重载（`Reload()`）
+1. **约定后缀键**：`manager.GetPlural("bag.apples", count, count)` 会按当前文化依次查找 `bag.apples.{category}` → `bag.apples.other` → `bag.apples`。
+2. **显式分类映射**：`manager.GetPlural(categoryKeyMap, count, count)` 传入 `IReadOnlyDictionary<LocalizationPluralCategory, string>`，未命中时自动回退至 `LocalizationPluralCategory.Other`。
+3. **模板内联复数（`PluralFormatter`）**：同时兼容简洁双段式 `{count:plural:coin|coins}` 和完整 CLDR 分类语法 `{count:plural:zero=none|one=1 item|few=a few items|many=many items|other=items}`。
 
-`LocalizationManager` 将当前 locale、区域文化、可用语言列表与已链接表集合封装为不可变快照；`Initialize()`、`SetLocale(...)` 与 `Reload()` 会先构建完整新快照再通过 `Volatile.Write` 原子替换，确保并发读取线程永远不会观测到半加载状态或跨版本撕裂数据。
+### 4. 无锁不可变快照原子替换（`SetLocale` / `Reload`）
 
-## 核心 API 与契约
+`LocalizationManager` 把当前 locale、`CurrentCulture`、`AvailableLocales` 和已链接表集合整体打包进不可变快照：
 
-| API | 命名空间 | 职责 | 线程模型与所有权 |
+- **写路径串行，先建后换**：`Initialize()`、`SetLocale(...)` 与 `Reload()` 在内部写锁下构建完**整份**新快照后，才通过 `Volatile.Write` 原子发布。
+- **读路径完全无锁**：所有 `Get*`、`TryGet*`、`CurrentLocale`、`CurrentCulture` 都通过 `Volatile.Read` 读取当前快照——即便开发期在游戏运行时调用 `Reload()` 热重载磁盘文案，其他正在读取文案的界面或后台任务也绝不会看到半加载或新旧撕裂的脏数据。
+
+## 核心 API 与契约 {#api-reference}
+
+| API | 命名空间 | 职责 | 线程与所有权契约 |
 | --- | --- | --- | --- |
-| `LocalizationManager(LocalizationConfig? config = null)` | `GFramework.Core.Localization` | 实现 `ITableLocalizationService`（`ILocalizationService`）与 `ILifecycle`，支持 `ILocalizationTableSource`、BCP-47 回退链与 CLDR 复数规则。 | 基于不可变快照的无锁并发读取；`Initialize`、`SetLocale`、`Reload`、`Destroy` 内部串行化并原子发布快照。 |
-| `ILocalizationTableSource` / `FileLocalizationTableSource` / `InMemoryLocalizationTableSource` / `JsonLocalizationTableSource` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 文件目录、内存字典、原始 JSON 字符串与自定义本地化表数据源契约及内置实现。 | 基于源生成 `LocalizationJsonContext`，AOT 安全；统一拒绝路径穿越 locale 代码。 |
-| `Bcp47LocaleFallbackChain` | `GFramework.Core.Localization` | 将 BCP-47 标签展开为有序回退链并衔接 `FallbackLanguage`。 | 无状态、线程安全。 |
-| `IPluralRuleResolver` / `CldrPluralRuleResolver` / `LocalizationPluralCategory` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 为整数与小数解析 CLDR 基数复数分类（`Zero`/`One`/`Two`/`Few`/`Many`/`Other`）。 | 无状态、线程安全、零反射。 |
-| `GetText(table, key)` / `TryGetText(table, key, out text)` | `GFramework.Core.Abstractions.Localization` | 读取原始本地化文本，并自动执行跨键/跨表回退。 | `GetText` 缺失时抛出 `LocalizationTableNotFoundException` 或 `LocalizationKeyNotFoundException`；`TryGetText` 未命中时返回 `false`。 |
-| `GetString(table, key)` | `GFramework.Core.Abstractions.Localization` | 返回链式 `ILocalizationString`（`WithVariable`、`WithVariables`、`Format`、`GetRaw`、`Exists`）。 | 键缺失时 `GetRaw()` / `Format()` 返回 `"[Table.Key]"` 占位符而不抛异常。 |
-| `SetLocale(locale)` / `Reload()` / `CurrentLocale` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 切换语言或热重载表集合并原子替换快照，语言变化时广播 `LocaleChangedEventArgs`。 | 单个订阅者异常会被隔离；视图关闭时请使用 `-=` 解绑同一处理器引用。 |
-| `LocalizedMessage` / `LocalizedMessageArg` | `GFramework.Core.Abstractions.Localization` | 面向延迟翻译的不可变、引擎无关结构化消息与参数联合值。 | 不可变值/记录类型，线程安全，使用序数结构相等性。 |
+| `LocalizationManager` | `GFramework.Core.Localization` | 实现 `ITableLocalizationService`、`ILocalizationService` 与 `ILifecycle` | 读取无锁并发安全；`Initialize`、`SetLocale`、`Reload`、`Destroy` 串行并原子替换快照 |
+| `ILocalizationTableSource` / `File~` / `InMemory~` / `Json~` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 目录文件、内存字典、原始 JSON 字符串与自定义本地化表数据源 | `JsonLocalizationTableSource` 使用源生成 `LocalizationJsonContext`，AOT 安全 |
+| `Bcp47LocaleFallbackChain` | `GFramework.Core.Localization` | 展开 BCP-47 父级回退链并衔接 `FallbackLanguage` | 无状态、线程安全 |
+| `IPluralRuleResolver` / `CldrPluralRuleResolver` / `LocalizationPluralCategory` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 解析 6 种 CLDR 基数复数分类（`Zero`/`One`/`Two`/`Few`/`Many`/`Other`） | 无状态、线程安全、零反射 |
+| `PluralFormatter` | `GFramework.Core.Localization.Formatters` | 模板占位符 `{count:plural:...}` 格式化器，支持双段式与 CLDR 分类式 | 线程安全；默认已按名称 `"plural"` 注册 |
+| `GetText` / `TryGetText` / `GetString` / `GetPlural` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 读表、可选查表、带变量链式格式化与 CLDR 复数选择 | `GetText` 缺失抛异常；`GetString` 缺失返回 `"[Table.Key]"` 占位符 |
+| `SetLocale(locale)` / `Reload()` / `LocaleChanged` | `GFramework.Core.Abstractions.Localization` / `GFramework.Core.Localization` | 切换语言、热重载表数据并广播 `LocaleChangedEventArgs` | 订阅者异常会被隔离；退出视图时务必用同一委托引用 `-=` 解绑 |
+| `LocalizedMessage` / `LocalizedMessageArg` | `GFramework.Core.Abstractions.Localization` | 引擎无关、延迟翻译的结构化消息与参数联合值 | 不可变值/记录类型，线程安全，支持结构相等性 |
 
-## 常见陷阱与最佳实践
+## 常见踩坑 {#pitfalls}
 
-::: warning 注销语言订阅时必须传入同一事件处理器
-请保存 `EventHandler<LocaleChangedEventArgs>` 委托或方法组，并在视图关闭时通过 `manager.LocaleChanged -= handler` 解除订阅，避免视图泄漏。
+::: warning 视图销毁时忘记解绑 `LocaleChanged` 会泄漏整个 UI 面板
+`LocaleChanged` 是标准 C# 事件，订阅时务必把 `EventHandler<LocaleChangedEventArgs>` 保存成方法或字段，在面板关闭或 Godot `_ExitTree()` 里用 `manager.LocaleChanged -= handler` 精确解绑；切勿直接订阅一个无法解绑的匿名 lambda。
 :::
 
-::: warning 语言代码的路径穿越校验
-`SetLocale` 与语言加载会拒绝空白、绝对路径或包含 `..`、`/`、`\` 的非法语言代码并抛出 `ArgumentException`，确保文件读取严格限定在 `LocalizationConfig.LocalizationPath` 目录内。
+::: warning 在 Godot 等虚拟文件系统引擎中，别把 `"res://localization"` 直接喂给 `FileLocalizationTableSource`
+`LocalizationConfig.LocalizationPath` 的默认值是 `"res://localization"`，但 Core 层的 `FileLocalizationTableSource` 底层走的是 `System.IO.Directory` / `System.IO.File`。在 Godot 导出包（`.pck`）里，请先解析真实路径、或使用 `JsonLocalizationTableSource` / 自定义 `ILocalizationTableSource` 读取引擎打包资源。
 :::
 
-::: tip 初始化前解析引擎虚拟路径
-`LocalizationConfig.LocalizationPath` 的默认值是 `"res://localization"`，但 Core 的 `LocalizationManager` 直接使用 `System.IO.Directory` 与 `System.IO.File` 读取文件。在使用虚拟文件系统的引擎中，请传入宿主解析后的真实文件系统路径，或使用引擎层适配器。
+::: warning 非法语言代码会被路径穿越校验直接拒绝
+`SetLocale` 与文件数据源会拒绝空白、绝对路径或包含 `..`、`/`、`\` 的语言代码并抛出 `ArgumentException`，避免玩家配置文件被篡改后读取目录外文件。
 :::
 
-## 相关主题
+## 下一步 {#next-steps}
 
-- [应用配置](./configuration.md) — 在组合根加载与校验启动参数。
-- [宿主环境](./environment.md) — 按宿主解析路径与运行环境。
-- [通用工具](./utility.md) — 与内置 `compact` 格式化器共享的紧凑数值格式化工具。
+<NextStepCards :columns="2" :items='[
+  {"title":"通用工具","description":"了解与本地化 compact 格式化器共享的 NumericDisplayFormatter 数值缩写规则。","href":"/core/utility.html","badge":"工具"},
+  {"title":"应用配置","description":"在组合根读取并校验初始语言等启动配置。","href":"/core/configuration.html","badge":"配置"},
+  {"title":"玩家设置","description":"把玩家选择的语言偏好持久化到统一设置文件并与本地化联动。","href":"/game/setting.html","badge":"游戏层"},
+  {"title":"宿主环境","description":"按不同宿主解析资源目录与运行环境。","href":"/core/environment.html","badge":"环境"}
+]' />
