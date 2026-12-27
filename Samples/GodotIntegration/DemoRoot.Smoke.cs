@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Data;
+using GFramework.Godot.Generated;
 using GFramework.Godot.Scene;
 using Godot;
 using JsonSerializer = GFramework.Game.Serializer.JsonSerializer;
@@ -161,7 +162,7 @@ public partial class DemoRoot
     {
         var expected = string.Create(CultureInfo.InvariantCulture, $"key:{(int)Key.P}");
         Require(Preferences.Bindings is not null, "fresh process did not load persisted preferences");
-        Require(_bindings.GetBindings("demo_pause").Bindings.Any(binding =>
+        Require(_bindings.GetBindings(InputActions.DemoPause).Bindings.Any(binding =>
             string.Equals(binding.Code, expected, StringComparison.Ordinal)), "fresh process did not restore the P binding");
         await ClickAsync("Continue slot 1").ConfigureAwait(true);
         Require(Scenes.Current?.Original is DemoWorld, "fresh process could not continue the saved slot");
@@ -249,10 +250,10 @@ public partial class DemoRoot
         repository.RegisterDataType(_settingsLocation, typeof(DemoPreferences));
         var preferences = await repository.LoadAsync<DemoPreferences>(_settingsLocation, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
         Require(preferences.Bindings is not null, "persisted binding snapshot missing");
-        _bindings.ResetAction("demo_pause");
+        _bindings.ResetAction(InputActions.DemoPause);
         _bindings.ImportSnapshot(preferences.Bindings!);
         var expected = string.Create(CultureInfo.InvariantCulture, $"key:{(int)Key.P}");
-        Require(_bindings.GetBindings("demo_pause").Bindings.Any(binding =>
+        Require(_bindings.GetBindings(InputActions.DemoPause).Bindings.Any(binding =>
             string.Equals(binding.Code, expected, StringComparison.Ordinal)), "binding snapshot did not restore native InputMap");
     }
 

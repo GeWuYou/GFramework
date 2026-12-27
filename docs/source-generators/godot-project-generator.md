@@ -1,6 +1,7 @@
 ---
 title: "Godot project metadata generator"
 description: "Generate strongly typed C# AutoLoads accessors and InputActions constants from project.godot."
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Godot.SourceGenerators"
   - "GeWuYou.GFramework.Godot"
@@ -50,6 +51,29 @@ Or manual `AdditionalFiles` registration:
 </ItemGroup>
 ```
 
+## Before and after {#before-after}
+
+**Before** (hand-typed input action strings silently fail after a rename in Project Settings and trigger `GF_Godot_002` under `GodotStrict`):
+
+```csharp
+using Godot;
+
+namespace MyGame.Gameplay;
+
+public partial class ManualInputWorld : Node2D
+{
+    public override void _Process(double delta)
+    {
+        var direction = Input.GetVector("demo_left", "demo_right", "demo_up", "demo_down");
+        Position += direction * (float)(200.0 * delta);
+    }
+}
+```
+
+**After** (strongly typed `InputActions` generated directly from `Samples/GodotIntegration/project.godot`, used in `Samples/GodotIntegration/DemoWorld.cs`):
+
+<<< ../../Samples/GodotIntegration/DemoWorld.cs#dogfood-input-actions{csharp}
+
 ## Input `project.godot` and `[AutoLoad]` mapping {#usage}
 
 Given a `project.godot` with `[autoload]` and `[input]` sections:
@@ -81,7 +105,7 @@ public partial class AudioHubNode : Node
 
 ## Generated output {#generated-output}
 
-Both generated classes are emitted in `namespace GFramework.Godot.Generated`:
+All generated metadata classes are emitted in `namespace GFramework.Godot.Generated`:
 
 ```csharp
 // AutoLoads (simplified)

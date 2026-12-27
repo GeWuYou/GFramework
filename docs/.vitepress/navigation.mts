@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import type { DefaultTheme } from 'vitepress'
+import { GENERATED_API_ITEMS } from './api-reference-nav.mts'
 
 export type DocItem = readonly [zh: string, en: string, route: string]
 
@@ -322,7 +323,8 @@ export const DOC_SECTIONS: readonly DocSection[] = [
     en: 'API Reference',
     routePrefixes: ['api-reference/'],
     items: [
-      ['API 入口与包地图', 'API Entry Points & Package Map', 'api-reference/index']
+      ['API 入口与包地图', 'API Entry Points & Package Map', 'api-reference/index'],
+      ...GENERATED_API_ITEMS
     ]
   },
   {

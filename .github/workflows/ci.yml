@@ -124,6 +124,7 @@ jobs:
         run: |
           if jq -e '.full' .local/ci/impact.json > /dev/null; then
             python3 scripts/check_packaged_generators.py .local/ci/packages
+            python3 scripts/generate-api-docs.py --check
           fi
           python3 scripts/stability.py --profile smoke
           dotnet run --project GFramework.Benchmarks -c Release --no-build -- \

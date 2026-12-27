@@ -1,6 +1,7 @@
 ---
 title: "Roslyn analyzers"
 description: "Configure compile-time Roslyn rules for file and partial-type size budgets, architectural layer boundaries, composition-root discipline, and lifecycle safety via .editorconfig."
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Analyzers"
 host: "any-dotnet-or-godot"
@@ -20,7 +21,11 @@ difficulty: "intermediate"
 
 # Roslyn analyzers {#overview}
 
-`GeWuYou.GFramework.Analyzers` is a pure build-time Roslyn analyzer package (`PrivateAssets="all"`). It ships no runtime assemblies and introduces no transitive runtime dependencies. Framework and engine symbols are discovered dynamically from the active compilation, so the package works independently across GFramework versions or standalone C# projects.
+Most painful bugs in shipping games are not syntax mistakes—they are quiet lifecycle and boundary bugs that survive playtesting until a specific scene transition or release build: a forgotten event subscription firing on a freed `Control`, a `.ConfigureAwait(false)` jumping off Godot's main thread right before updating a `Label`, a bare `SetAnchorsPreset` collapsing a modal overlay at a different resolution, a typo in an `InputMap` string, or a LINQ allocation inside `_Process` causing periodic GC stutters.
+
+`GeWuYou.GFramework.Analyzers` catches these failure modes **before you even press F5**. Opt into the `GodotStrict` preset for Godot 4.8 projects or `CoreAot` for pure-C# / NativeAOT simulation libraries, and Roslyn flags every violation directly in your IDE—with one-click CodeFixes for the 5 most frequent mistakes.
+
+The package is pure build-time tooling (`PrivateAssets="all"`): it ships zero runtime assemblies and introduces zero transitive dependencies. Framework and engine symbols are discovered dynamically from the active compilation, so it works across GFramework versions or standalone C# projects.
 
 ```mermaid
 flowchart TD
@@ -77,7 +82,7 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 
 ## Built-in Roslyn code fixes {#codefixes}
 
-`GeWuYou.GFramework.Analyzers` ships 5 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies:
+`GeWuYou.GFramework.Analyzers` ships 5 built-in `CodeFixProvider` implementations in `analyzers/dotnet/cs` alongside the analyzers with zero runtime dependencies. Every fix supports IDE lightbulb actions and Solution/Project **Fix All**.
 
 | Diagnostic ID | Automated fix |
 | --- | --- |
@@ -86,6 +91,213 @@ With Central Package Management (`Directory.Packages.props`), reference it in `D
 | `GF_Life_002` | Offers explicit discard (`_ = ...;`) and unique local variable capture (`var handle = ...;`) |
 | `GF_Life_003` | Removes `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)` or adds `ConfigureAwaitOptions.ContinueOnCapturedContext` when other flags such as `SuppressThrowing` are set |
 | `GF_Common_Class_001` | Inserts the missing `partial` modifier on source-generator target classes, `record`s, and `record struct`s |
+
+### `GF_Godot_001`: Bare `SetAnchorsPreset` {#codefix-gf-godot-001}
+
+**Before** (`SetAnchorsPreset` keeps stale offsets on programmatic controls):
+
+```csharp
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class PauseOverlay : ColorRect
+{
+    public override void _Ready()
+    {
+        SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+}
+```
+
+**After** (CodeFix: *Use SetAnchorsAndOffsetsPreset*):
+
+```csharp
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class PauseOverlay : ColorRect
+{
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
+}
+```
+
+### `GF_Godot_002`: Hardcoded input action literal {#codefix-gf-godot-002}
+
+**Before** (string literals silently break when an action is renamed in `project.godot`):
+
+```csharp
+using Godot;
+
+namespace MyGame.Gameplay;
+
+public sealed partial class PlayerMovement : CharacterBody2D
+{
+    public override void _PhysicsProcess(double delta)
+    {
+        var direction = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+        Velocity = direction * 240f;
+        MoveAndSlide();
+    }
+}
+```
+
+**After** (CodeFix: *Replace with InputActions.\<Constant\>*):
+
+```csharp
+using GFramework.Godot.Generated;
+using Godot;
+
+namespace MyGame.Gameplay;
+
+public sealed partial class PlayerMovement : CharacterBody2D
+{
+    public override void _PhysicsProcess(double delta)
+    {
+        var direction = Input.GetVector(
+            InputActions.MoveLeft,
+            InputActions.MoveRight,
+            InputActions.MoveUp,
+            InputActions.MoveDown);
+        Velocity = direction * 240f;
+        MoveAndSlide();
+    }
+}
+```
+
+### `GF_Life_002`: Discarded subscription or pause handle {#codefix-gf-life-002}
+
+**Before** (dropping the returned `IDisposable` leaks the subscription until the bus is destroyed):
+
+```csharp
+using GFramework.Core.Abstractions.Events;
+
+namespace MyGame.UI;
+
+public sealed record ScoreChanged(int Value);
+
+public sealed class ScoreListener
+{
+    public void Bind(IEventBus bus)
+    {
+        bus.Subscribe<ScoreChanged>(OnScoreChanged);
+    }
+
+    private void OnScoreChanged(ScoreChanged evt)
+    {
+    }
+}
+```
+
+**After** (CodeFix: *Capture handle in local variable*, then retain and dispose on teardown):
+
+```csharp
+using System;
+using GFramework.Core.Abstractions.Events;
+
+namespace MyGame.UI;
+
+public sealed record ScoreChanged(int Value);
+
+public sealed class ScoreListener : IDisposable
+{
+    private IDisposable? _subscription;
+
+    public void Bind(IEventBus bus)
+    {
+        var handle = bus.Subscribe<ScoreChanged>(OnScoreChanged);
+        _subscription = handle;
+    }
+
+    public void Dispose()
+    {
+        _subscription?.Dispose();
+        _subscription = null;
+    }
+
+    private void OnScoreChanged(ScoreChanged evt)
+    {
+    }
+}
+```
+
+### `GF_Life_003`: `ConfigureAwait(false)` on a Godot host {#codefix-gf-life-003}
+
+**Before** (continuations resume on a thread-pool thread before touching `Godot.Control`):
+
+```csharp
+using System.Threading.Tasks;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class SaveBanner : Control
+{
+    private Label _status = null!;
+
+    public async Task RefreshAsync(Task<string> loadTitleTask)
+    {
+        var title = await loadTitleTask.ConfigureAwait(false);
+        _status.Text = title;
+    }
+}
+```
+
+**After** (CodeFix: *Preserve SynchronizationContext*):
+
+```csharp
+using System.Threading.Tasks;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class SaveBanner : Control
+{
+    private Label _status = null!;
+
+    public async Task RefreshAsync(Task<string> loadTitleTask)
+    {
+        var title = await loadTitleTask;
+        _status.Text = title;
+    }
+}
+```
+
+### `GF_Common_Class_001`: Missing `partial` modifier {#codefix-gf-common-class-001}
+
+**Before** (source generators cannot emit `__InjectGetNodes_Generated()` into a non-`partial` class):
+
+```csharp
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed class HudBar : HBoxContainer
+{
+    [GetNode]
+    private Label _scoreLabel = null!;
+}
+```
+
+**After** (CodeFix: *Add 'partial' modifier*):
+
+```csharp
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class HudBar : HBoxContainer
+{
+    [GetNode]
+    private Label _scoreLabel = null!;
+}
+```
 
 ## `.editorconfig` options {#options}
 
@@ -201,6 +413,13 @@ gframework_arch.composition_root = true
 ::: tip Validate `.editorconfig` typos early
 Keep `GF_Config_001` enabled (or promoted to `error` in CI) so misspelled option values such as `gframework_size.count_mode = logical` fail immediately rather than silently disabling a rule.
 :::
+
+## Common pitfalls {#pitfalls}
+
+1. **Forgetting to mark a Godot entry node as a composition root**: A `Godot.Node` bootstrapper (such as `MainRoot.cs`) that resolves initial services from `architecture.Services` triggers `GF_Arch_002` unless it either implements `IAsyncArchitectureHost` or opts in via `[MainRoot*.cs]` → `gframework_arch.composition_root = true` in `.editorconfig`.
+2. **Expecting `GF_Godot_002` without `GeWuYou.GFramework.Godot.SourceGenerators`**: `GF_Godot_002` activates only when `GFramework.Godot.Generated.InputActions` exists in the compilation. Install `GeWuYou.GFramework.Godot.SourceGenerators` (or `GeWuYou.GFramework.Godot.All`) so `project.godot` generates `InputActions`.
+3. **Suppressing `GF_Godot_003` instead of sharing a `Theme`**: Calling `AddThemeConstantOverride` or `AddThemeColorOverride` inside every panel builder bypasses theme switching and high-contrast palettes. Create one shared `Theme` resource (or `theme_type_variation`) and assign `panel.Theme` once.
+4. **Silencing `GF_Life_002` with `_ =` on transient UI panels**: Explicit `_ =` discard is intended only for process-lifetime singletons. For scenes or UI panels that open and close repeatedly, capture the `IDisposable` handle and dispose it in `CloseAsync` / `_ExitTree`.
 
 ## Related pages {#related}
 

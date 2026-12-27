@@ -1,6 +1,7 @@
 ---
 title: "Source generators"
 description: "Choose and configure GFramework Roslyn source generators by compile-time task."
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Core.SourceGenerators"
   - "GeWuYou.GFramework.Game.SourceGenerators"
@@ -21,7 +22,9 @@ difficulty: "intermediate"
 
 # Source generators {#overview}
 
-GFramework ships incremental Roslyn source generators in dedicated `GeWuYou.GFramework.*.SourceGenerators` packages. They shift reflection, string-based lookups, schema modeling, and Godot node wiring from runtime into compilation, producing AOT-friendly C# code and compile-time diagnostics.
+Stringly typed node paths (`GetNode<Label>("Panel/Title")`), forgotten `-=` signal unsubscriptions, hand-typed `InputMap` action names, reflection-heavy CQRS handler scanning, and hand-synced config DTOs all share the same flaw: they fail **at runtime** instead of **at compile time**.
+
+GFramework ships incremental Roslyn source generators in dedicated `GeWuYou.GFramework.*.SourceGenerators` packages (or all-in-one via `GeWuYou.GFramework.Godot.All`). They turn scene trees, `project.godot`, JSON schemas, and CQRS handlers into AOT-friendly C# code and actionable `GF_*` diagnostics during compilation.
 
 ## Consumer-only installation model {#consumer-only}
 
@@ -81,6 +84,12 @@ Shared structural rules apply across multiple generators:
 ::: tip Do not reference `*.SourceGenerators.Abstractions` separately
 The attribute assemblies are packed into the matching `GeWuYou.GFramework.*.SourceGenerators` NuGet package and are not published as standalone packages.
 :::
+
+## Common pitfalls {#pitfalls}
+
+1. **Forgetting to opt into `.tscn` / `.tres` / `.po` `AdditionalFiles`**: `project.godot` is included automatically, whereas `.tscn`, `.tres`, and `.po` collection is opt-in (`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`, etc.) to keep builds lean. Enable the matching MSBuild switch when using `[SceneTree]`, `[GetNode]` `.tscn` validation, `AudioBuses`, or PO localization generation.
+2. **Expecting transitive generators from a shared library**: Installing a generator in `MyGame.Core` does not run it on `MyGame.Godot`. Add the generator package directly to each `.csproj` that declares annotated types or handlers.
+3. **Editing `project.godot` or `.tscn` without rebuilding**: Incremental generators refresh when Roslyn observes updated `AdditionalFiles`; trigger a C# build after editing scenes or Project Settings so IntelliSense reflects renamed nodes or input actions.
 
 ## Next steps {#next-steps}
 

@@ -17,6 +17,7 @@ using GFramework.Game.Data;
 using GFramework.Game.Runtime;
 using GFramework.Game.UI;
 using GFramework.Godot.Config;
+using GFramework.Godot.Generated;
 using GFramework.Godot.Input;
 using GFramework.Godot.Pause;
 using GFramework.Godot.Storage;
@@ -53,6 +54,7 @@ public partial class DemoRoot : Node, ISceneRoot
     private GodotUiRoot _uiRoot = null!;
     private Label _status = null!;
     private Label _hud = null!;
+    private Theme? _panelTheme;
     private bool _ready;
     private bool _busy;
     private bool _awaitingBinding;
@@ -157,7 +159,7 @@ public partial class DemoRoot : Node, ISceneRoot
         {
             Name = "UiInput",
             Service = Ui,
-            CancelAction = "demo_pause",
+            CancelAction = InputActions.DemoPause,
             RunAction = RunAction,
             UnhandledCancelAsync = () => Scenes.Current is null
                 ? Task.CompletedTask
@@ -176,7 +178,7 @@ public partial class DemoRoot : Node, ISceneRoot
         if (_awaitingBinding && inputEvent is InputEventKey { Pressed: true, Echo: false } key)
         {
             var physicalKey = key.PhysicalKeycode != Key.None ? key.PhysicalKeycode : key.Keycode;
-            _bindings.SetPrimaryBinding("demo_pause", new InputBindingDescriptor(
+            _bindings.SetPrimaryBinding(InputActions.DemoPause, new InputBindingDescriptor(
                 InputDeviceKind.KeyboardMouse, InputBindingKind.Key,
 string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physicalKey.ToString()));
             _awaitingBinding = false;
@@ -242,9 +244,9 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
             ProcessMode = ProcessModeEnum.Always,
             Position = new Vector2(285, 135),
             CustomMinimumSize = new Vector2(390, 330),
+            Theme = _panelTheme ??= CreatePanelTheme(),
         };
         var box = new VBoxContainer();
-        box.AddThemeConstantOverride("separation", 12);
         panel.AddChild(box);
         box.AddChild(new Label { Text = title });
         if (string.Equals(key, "menu", StringComparison.Ordinal))
@@ -280,7 +282,7 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
             });
             AddButton(box, "Reset pause binding", () =>
             {
-                _bindings.ResetAction("demo_pause");
+                _bindings.ResetAction(InputActions.DemoPause);
                 return Task.CompletedTask;
             });
             AddButton(box, "Save settings", SavePreferencesAsync);
@@ -333,7 +335,7 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
         Save = loadExisting ? await _saves.LoadAsync(1, cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true) : new DemoSave();
         await Scenes.ReplaceAsync("play", cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
         await Ui.ClearAsync(cancellationToken: global::System.Threading.CancellationToken.None).ConfigureAwait(true);
-        var pauseBindings = _bindings.GetBindings("demo_pause").Bindings;
+        var pauseBindings = _bindings.GetBindings(InputActions.DemoPause).Bindings;
         _status.Text = "Pause/back: " + (pauseBindings.Count == 0 ? null : pauseBindings[0].DisplayName);
     }
 
@@ -427,6 +429,14 @@ string.Create(CultureInfo.InvariantCulture, $"key:{(int)physicalKey}"), physical
         var button = new Button { Text = text, CustomMinimumSize = new Vector2(360, 36) };
         parent.AddChild(button);
         return button;
+    }
+
+    /// <summary>Creates the shared panel theme so container spacing uses theme tokens instead of inline overrides.</summary>
+    private static Theme CreatePanelTheme()
+    {
+        var theme = new Theme();
+        theme.SetConstant("separation", "VBoxContainer", 12);
+        return theme;
     }
 
     /// <summary>Displays a recoverable action failure and logs its details without replacing persisted data.</summary>

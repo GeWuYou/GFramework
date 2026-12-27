@@ -1,6 +1,7 @@
 ---
 title: "Node lookup generator"
 description: "Generate Godot GetNode and GetNodeOrNull field injection on partial Node classes with [GetNode]."
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Godot.SourceGenerators"
   - "GeWuYou.GFramework.Godot"
@@ -15,7 +16,7 @@ difficulty: "beginner"
 
 # Node lookup generator {#overview}
 
-The node lookup generator eliminates repetitive `GetNode<T>("%...")` calls in Godot C# scripts. Decorate instance fields on a top-level `partial` `Godot.Node` class with `[GetNode]`, and the generator emits `__InjectGetNodes_Generated()`—and even an automatic `_Ready()` override when your class does not define one.
+The node lookup generator eliminates repetitive `GetNode<T>("%...")` calls in Godot C# scripts. Decorate instance fields on a top-level `partial` `Godot.Node` class with `[GetNode]`, and the generator emits `__InjectGetNodes_Generated()`—and even an automatic `_Ready()` override when your class does not define one. When `.tscn` collection is enabled (`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`), it also validates node paths and Godot node types against the scene file at compile time.
 
 ## Installation {#install}
 
@@ -24,6 +25,41 @@ Install the generator package in your Godot C# project:
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 ```
+
+To enable compile-time `.tscn` node path and type validation (`GF_Godot_GetNode_007` / `GF_Godot_GetNode_008`), opt into scene file collection in your `.csproj`:
+
+```xml
+<PropertyGroup>
+  <GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>
+</PropertyGroup>
+```
+
+## Before and after {#before-after}
+
+**Before** (repeated `GetNode<T>` calls scatter fragile scene paths across `_Ready()` and only fail at runtime):
+
+```csharp
+using Godot;
+
+namespace MyGame.UI;
+
+public partial class ScorePanel : CenterContainer
+{
+    private Label _title = null!;
+    private Button _openConfirm = null!;
+
+    public override void _Ready()
+    {
+        _title = GetNode<Label>("Panel/Content/Title");
+        _openConfirm = GetNode<Button>("Panel/Content/OpenConfirm");
+        _title.Text = "Welcome";
+    }
+}
+```
+
+**After** (declarative `[GetNode]` fields verified against `GettingStarted/Page.tscn` in `Samples/GodotIntegration/GettingStarted/QuickStartPage.cs`):
+
+<<< ../../Samples/GodotIntegration/GettingStarted/QuickStartPage.cs#dogfood-get-node{csharp}
 
 ## Usage {#usage}
 
@@ -96,10 +132,22 @@ partial class TopBar
 When your class **does** declare its own `public override void _Ready()`, the generator emits only `__InjectGetNodes_Generated()` and verifies that `_Ready()` calls it before reporting `GF_Godot_GetNode_006`:
 
 ```csharp
-public override void _Ready()
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.UI;
+
+public partial class CustomReadyBar : HBoxContainer
 {
-    __InjectGetNodes_Generated();
-    // Safe to use injected node fields below
+    [GetNode]
+    private Label _scoreLabel = null!;
+
+    public override void _Ready()
+    {
+        __InjectGetNodes_Generated();
+        // Safe to use injected node fields below
+        _scoreLabel.Text = "0";
+    }
 }
 ```
 

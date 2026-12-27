@@ -1,0 +1,344 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using GFramework.Game.Abstractions.Audio;
+
+namespace GFramework.Godot.Audio;
+
+/// <summary>
+///     承载 <see cref="GodotAudioService" /> 的 2D 空间音效衰减调度与音频总线解析逻辑。
+/// </summary>
+public partial class GodotAudioService
+{
+    /// <summary>
+    ///     基于 2D 声源与听者坐标计算距离衰减与声像，并合并可选 <see cref="AudioCueOptions" /> 后播放音效。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="worldPosition">声源世界坐标。</param>
+    /// <param name="listenerPosition">听者世界坐标。</param>
+    /// <param name="spatialOptions">可选空间衰减配置。</param>
+    /// <param name="cueOptions">可选单次音效播放覆写选项。</param>
+    /// <returns>未被空间剔除且成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCueAt(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialOptions? spatialOptions,
+        AudioCueOptions? cueOptions)
+    {
+        var spatial = AudioSpatialCalculator.Compute(
+            worldPosition.X,
+            worldPosition.Y,
+            listenerPosition.X,
+            listenerPosition.Y,
+            spatialOptions);
+        if (spatial.IsCulled)
+        {
+            _telemetry.RecordRejected();
+            return false;
+        }
+
+        var extraGainDb = cueOptions?.GainDb ?? 0f;
+        if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
+        {
+            return PlayCueAtSpatial2D(
+                cueId,
+                worldPosition,
+                listenerPosition,
+                spatial,
+                extraGainDb,
+                cueOptions,
+                spatialOptions);
+        }
+
+        var merged = new AudioCueOptions
+        {
+            VoiceGroup = cueOptions?.VoiceGroup,
+            Priority = cueOptions?.Priority,
+            MinIntervalMsec = cueOptions?.MinIntervalMsec,
+            GainDb = extraGainDb + spatial.GainDbOffset,
+            PitchJitter = cueOptions?.PitchJitter,
+            VolumeJitterDb = cueOptions?.VolumeJitterDb,
+            MaxConcurrentSameCue = cueOptions?.MaxConcurrentSameCue,
+            BusOverride = cueOptions?.BusOverride,
+            Pan = spatial.Pan,
+        };
+        return PlayCue(cueId, merged);
+    }
+
+    /// <summary>
+    ///     基于 2D 声源与听者坐标计算距离衰减与声像后，按清单策略播放音效。
+    ///     默认池化播放器将应用距离分贝衰减，同时把夹取后的立体声声像通过 <see cref="CueAdmitted" /> 与 <see cref="OnVoiceDispatched" /> 透传给自定义空间混音子类。
+    /// </summary>
+    /// <param name="cueId">音效标识键。</param>
+    /// <param name="worldPosition">声源世界坐标。</param>
+    /// <param name="listenerPosition">听者世界坐标（如镜头中心）。</param>
+    /// <param name="spatialOptions">可选空间衰减配置。</param>
+    /// <param name="gainDbOffset">附加分贝增益偏移（dB）。</param>
+    /// <returns>未被空间剔除且成功准入时返回 <see langword="true" />。</returns>
+    public bool PlayCueAt(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialOptions? spatialOptions = null,
+        float gainDbOffset = 0f)
+    {
+        var spatial = AudioSpatialCalculator.Compute(
+            worldPosition.X,
+            worldPosition.Y,
+            listenerPosition.X,
+            listenerPosition.Y,
+            spatialOptions);
+        if (spatial.IsCulled)
+        {
+            _telemetry.RecordRejected();
+            return false;
+        }
+
+        if (_options.EnableSpatial2DPool && _spatial2DPool.Length > 0)
+        {
+            return PlayCueAtSpatial2D(
+                cueId,
+                worldPosition,
+                listenerPosition,
+                spatial,
+                gainDbOffset,
+                cueOptions: null,
+                spatialOptions);
+        }
+
+        return PlayCue(cueId, new AudioCueOptions
+        {
+            GainDb = gainDbOffset + spatial.GainDbOffset,
+            Pan = spatial.Pan,
+        });
+    }
+
+    private int FadeOutSpatial2DVoiceGroup(string voiceGroup, float fadeSeconds, bool immediate)
+    {
+        if (_spatial2DPool.Length == 0)
+        {
+            return 0;
+        }
+
+        var matchAllSpatial = string.Equals(voiceGroup, Spatial2DVoiceGroupName, StringComparison.OrdinalIgnoreCase);
+        var affected = 0;
+        for (var channel = 0; channel < _spatial2DPool.Length; channel++)
+        {
+            var player = _spatial2DPool[channel];
+            if (!GodotObject.IsInstanceValid(player) || !player.Playing)
+            {
+                continue;
+            }
+
+            var channelGroup = (uint)channel < (uint)_spatial2DChannelGroups.Length
+                ? _spatial2DChannelGroups[channel]
+                : null;
+            if (!matchAllSpatial && !string.Equals(channelGroup, voiceGroup, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            affected++;
+            CancelVoiceFadeForChannel(channel, isSpatial2D: true);
+            if (immediate)
+            {
+                player.Stop();
+            }
+            else
+            {
+                _activeVoiceFades.Add(new VoiceFadeEntry(channel, player.VolumeDb, fadeSeconds, Elapsed: 0f, IsSpatial2D: true));
+            }
+        }
+
+        return affected;
+    }
+
+    private bool PlayCueAtSpatial2D(
+        string cueId,
+        Vector2 worldPosition,
+        Vector2 listenerPosition,
+        AudioSpatialResult spatial,
+        float gainDbOffset,
+        AudioCueOptions? cueOptions,
+        AudioSpatialOptions? spatialOptions)
+    {
+        if (_spatial2DVoicePool is null || string.IsNullOrEmpty(cueId) || !HasSfx(cueId))
+        {
+            _telemetry.RecordRejected();
+            return false;
+        }
+
+        var request = BuildSpatial2DPlayRequest(cueId, spatial, gainDbOffset, cueOptions, out var logicalVoiceGroup);
+        if (!_spatial2DVoicePool.TryAcquireChannel(request, out var channel, out var pitchScale, out var gainDbJitter) ||
+            !TryResolveStream(cueId, out var stream))
+        {
+            _telemetry.RecordRejected();
+            return false;
+        }
+
+        var effectiveGainDb = (float.IsFinite(request.GainDb) ? request.GainDb : 0f) + gainDbJitter;
+        var suppressed = IsPlaybackSuppressed || IsMuted;
+        var maxDistance = ResolveSpatial2DMaxDistance(
+            spatialOptions,
+            _options.Spatial2DMaxDistance,
+            worldPosition.DistanceTo(listenerPosition));
+        if ((uint)channel < (uint)_spatial2DChannelGroups.Length)
+        {
+            _spatial2DChannelGroups[channel] = logicalVoiceGroup;
+        }
+
+        if (!suppressed)
+        {
+            DispatchSpatial2DVoice(channel, stream, worldPosition, request.BusOverride, effectiveGainDb, pitchScale, maxDistance);
+        }
+
+        CancelVoiceFadeForChannel(channel, isSpatial2D: true);
+        AdmittedCueCount++;
+        _telemetry.RecordAdmitted(logicalVoiceGroup, CountActiveSfxVoices());
+        CueAdmitted?.Invoke(this, new AudioCueAdmittedEventArgs(
+            request.CueId,
+            logicalVoiceGroup,
+            channel,
+            effectiveGainDb,
+            pitchScale,
+            suppressed,
+            spatial.Pan));
+        return true;
+    }
+
+    private AudioCuePlayRequest BuildSpatial2DPlayRequest(
+        string cueId,
+        AudioSpatialResult spatial,
+        float gainDbOffset,
+        AudioCueOptions? cueOptions,
+        out string logicalVoiceGroup)
+    {
+        var hasDef = _catalog.TryGetDefinition(cueId, out var def);
+        logicalVoiceGroup = !string.IsNullOrWhiteSpace(cueOptions?.VoiceGroup)
+            ? cueOptions!.VoiceGroup!
+            : (hasDef ? def!.VoiceGroup : AudioVoiceGroups.Combat);
+        return new AudioCuePlayRequest(
+            cueId,
+            Spatial2DVoiceGroupName,
+            cueOptions?.Priority ?? (hasDef ? def!.Priority : 0),
+            cueOptions?.MinIntervalMsec ?? (hasDef ? def!.MinIntervalMsec : 0UL),
+            (hasDef ? def!.GainDb : 0f) + gainDbOffset + spatial.GainDbOffset,
+            cueOptions?.PitchJitter ?? (hasDef ? def!.PitchJitter : 0f),
+            cueOptions?.BusOverride ?? (hasDef ? def!.BusOverride : null))
+        {
+            VolumeJitterDb = cueOptions?.VolumeJitterDb ?? (hasDef ? def!.VolumeJitterDb : 0f),
+            MaxConcurrentSameCue = cueOptions?.MaxConcurrentSameCue ?? (hasDef ? def!.MaxConcurrentSameCue : 0),
+            Pan = spatial.Pan,
+        };
+    }
+
+    /// <summary>
+    ///     根据本次空间选项与池默认配置解析 <see cref="AudioStreamPlayer2D.MaxDistance" />，
+    ///     确保原生 2D 播放器听距与 <see cref="AudioSpatialOptions" /> 保持同步且不会在未开启剔除时过早截断远距声音。
+    /// </summary>
+    /// <param name="spatialOptions">本次播放的空间衰减配置。</param>
+    /// <param name="fallbackMaxDistance">音频服务配置的默认 2D 听距。</param>
+    /// <param name="actualDistance">声源与听者的当前距离。</param>
+    /// <returns>同步给 <see cref="AudioStreamPlayer2D.MaxDistance" /> 的正有限距离值。</returns>
+    internal static float ResolveSpatial2DMaxDistance(
+        AudioSpatialOptions? spatialOptions,
+        float fallbackMaxDistance,
+        float actualDistance)
+    {
+        var fallback = float.IsFinite(fallbackMaxDistance) && fallbackMaxDistance > 0f
+            ? fallbackMaxDistance
+            : 2000f;
+        var resolved = spatialOptions is not null &&
+                       float.IsFinite(spatialOptions.MaxDistance) &&
+                       spatialOptions.MaxDistance > 0f
+            ? spatialOptions.MaxDistance
+            : fallback;
+
+        if (spatialOptions is { CullBeyondMaxDistance: false } &&
+            float.IsFinite(actualDistance) &&
+            actualDistance >= resolved)
+        {
+            return actualDistance + 1f;
+        }
+
+        return resolved;
+    }
+
+    private void DispatchSpatial2DVoice(
+        int channel,
+        AudioStream stream,
+        Vector2 worldPosition,
+        string? busOverride,
+        float volumeDb,
+        float pitchScale,
+        float maxDistance)
+    {
+        if ((uint)channel >= (uint)_spatial2DPool.Length)
+        {
+            return;
+        }
+
+        var player = _spatial2DPool[channel];
+        if (!GodotObject.IsInstanceValid(player))
+        {
+            return;
+        }
+
+        if (player.Playing)
+        {
+            player.Stop();
+        }
+
+        player.GlobalPosition = worldPosition;
+        player.MaxDistance = maxDistance;
+        player.Stream = stream;
+        player.Bus = ResolveBusName(string.IsNullOrWhiteSpace(busOverride) ? _options.Spatial2DBusName : busOverride);
+        player.VolumeDb = volumeDb;
+        player.PitchScale = pitchScale;
+        player.Play();
+    }
+
+    /// <summary>
+    ///     将首选总线名称解析为当前 Godot 音频布局中存在的总线，不存在时回退至主总线。
+    /// </summary>
+    /// <param name="preferredBus">首选总线名称。</param>
+    /// <returns>解析后的可用总线名称。</returns>
+    protected string ResolveBus(string preferredBus)
+    {
+        return !string.IsNullOrWhiteSpace(preferredBus) &&
+               AudioServer.GetBusIndex(GetOrCreateBusStringName(preferredBus)) >= 0
+            ? preferredBus
+            : _options.MasterBusName;
+    }
+
+    private StringName ResolveBusName(string preferredBus)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredBus))
+        {
+            var candidate = GetOrCreateBusStringName(preferredBus);
+            if (AudioServer.GetBusIndex(candidate) >= 0)
+            {
+                return candidate;
+            }
+        }
+
+        return GetOrCreateBusStringName(_options.MasterBusName);
+    }
+
+    private StringName GetOrCreateBusStringName(string busName)
+    {
+        if (_busNameCache.TryGetValue(busName, out var cached))
+        {
+            return cached;
+        }
+
+        var created = new StringName(busName);
+        if (_busNameCache.Count < MaxCachedBusNames)
+        {
+            _busNameCache[busName] = created;
+        }
+
+        return created;
+    }
+}

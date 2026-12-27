@@ -7,6 +7,7 @@ packages:
   - "GeWuYou.GFramework.Cqrs"
   - "GeWuYou.GFramework.Game"
   - "GeWuYou.GFramework.Game.Yaml"
+  - "GeWuYou.GFramework.Godot.All"
   - "GeWuYou.GFramework.Godot"
   - "GeWuYou.GFramework.Godot.Yaml"
   - "GeWuYou.GFramework.Godot.Vfx"
@@ -18,6 +19,7 @@ packages:
   - "GeWuYou.GFramework.Gameplay.Grid"
   - "GeWuYou.GFramework.Gameplay.Stats"
   - "GeWuYou.GFramework.Gameplay.Timing"
+  - "GeWuYou.GFramework.Testing"
   - "GeWuYou.GFramework.Analyzers"
 host: "any-dotnet-or-godot"
 key_apis:
@@ -30,7 +32,9 @@ key_apis:
   - "GodotGameHost"
   - "IArchRuntime"
   - "HostSeatAuthority"
+  - "TestArchitectureHarness"
 difficulty: "reference"
+doc_type: "reference"
 ---
 
 # API 参考 {#overview}
@@ -48,6 +52,7 @@ difficulty: "reference"
 | `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `GFramework.Game.Config`、`.Content` | `YamlConfigLoader`、`GameConfigBootstrap`、`GameConfigModule`、`ContentCatalogLoader` | [类型化游戏配置](../game/config-system.md) |
 | `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `GFramework.Game.Harmony` | `HarmonyModExtension`、`IModPatchService`、`ModPatchDiagnostic`、`ModPatchMethod` | [代码模组与 Harmony](../game/code-mods.md) |
 | `GeWuYou.GFramework.Ecs.Arch` | `net8.0;net9.0;net10.0` | `GFramework.Ecs.Arch` | `ArchRuntime`、`IArchRuntime`、`IArchSystemAdapter<T>`、`ArchOptions` | [Arch ECS](../ecs/arch.md) |
+| `GeWuYou.GFramework.Testing` | `net8.0;net9.0;net10.0` | `GFramework.Testing.Architectures`、`.Events`、`.Settings`、`.Storage`、`.Time` | `TestArchitectureHarness`、`ManualTimeSource`、`InMemoryStorage`、`EventRecorder<TEvent>`、`InMemorySettingsRepository` | [单元测试教程](../tutorials/unit-testing.md) |
 
 ## 独立玩法规则包（Gameplay.*） {#gameplay-packages}
 
@@ -64,6 +69,7 @@ difficulty: "reference"
 
 | NuGet PackageId | 目标框架 | 核心命名空间 | 主要公开入口 | 指南 |
 | --- | --- | --- | --- | --- |
+| `GeWuYou.GFramework.Godot.All` | `net10.0` | 聚合元包 | 聚合 `Godot`、`Godot.Vfx`、`Godot.Yaml`、`Godot.Networking`、`Godot.SourceGenerators` 与 `Analyzers` | [安装与选包](../getting-started/installation.md) |
 | `GeWuYou.GFramework.Godot` | `net10.0` | `GFramework.Godot.Host`、`.Architectures`、`.Scene`、`.UI`、`.Input`、`.Audio`、`.Storage`、`.Setting`、`.Localization`、`.Coroutine`、`.Pool`、`.Logging`、`.Text`、`.Testing`、`.Diagnostics` | `GodotGameHost`、`AbstractArchitecture`、`GodotUiRoot`、`GodotSceneFactory`、`GodotSplashOverlay`、`GodotFileStorage`、`GodotInputBindingStore`、`GodotSettingsRuntime`、`GodotLocalizationService`、`GodotPauseHandler`、`AbstractNodePoolSystem<TKey, TNode>`、`SignalBuilder`、`GodotUiReadabilityProbe`、`GodotDiagnosticsCoordinator` | [Godot 4.8 集成](../godot/index.md) |
 | `GeWuYou.GFramework.Godot.Yaml` | `net10.0` | `GFramework.Godot.Config` | `GodotYamlConfigLoader`、`GodotYamlConfigLoaderOptions`、`GodotYamlConfigTableSource` | [类型化游戏配置](../game/config-system.md#godot) |
 | `GeWuYou.GFramework.Godot.Vfx` | `net10.0` | `GFramework.Godot.Vfx.Sprites`、`.Rendering`、`.Choreography`、`.Text`、`.Pooling`、`.Shaders`、`.Portraits`、`.Preview` | `SpriteSheetManifestParser`、`SpriteFramesBuilder`、`PixelRegionAnimator`、`GodotMultiMesh2DBuffer`、`ActChoreography`、`ActTimelinePlayer`、`HitstopController`、`CameraTraumaController`、`CombatFeelCoordinator`、`VfxBudgetPool`、`GodotVfxService`、`GodotVisualShaders`、`PortraitRigParser`、`LayeredMeshDeformer`、`GodotLayeredPortrait2D`、`VisualWorkbenchSnapshots` | [Godot 视觉特效与着色器](../godot/vfx.md) |

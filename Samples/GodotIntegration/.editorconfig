@@ -1,0 +1,6 @@
+# Copyright (c) 2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+# DemoRoot is the sample's native Godot composition root; exempt it from GF_Arch_002.
+[DemoRoot*.cs]
+gframework_arch.composition_root = true

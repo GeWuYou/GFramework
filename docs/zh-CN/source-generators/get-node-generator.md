@@ -1,6 +1,7 @@
 ---
 title: "节点查找生成器"
 description: "通过 [GetNode] 在 partial Godot 节点类上自动生成 GetNode 与 GetNodeOrNull 字段注入。"
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Godot.SourceGenerators"
   - "GeWuYou.GFramework.Godot"
@@ -15,7 +16,7 @@ difficulty: "beginner"
 
 # 节点查找生成器 {#overview}
 
-节点查找生成器用于消除 Godot C# 脚本中重复的 `GetNode<T>("%...")` 样板代码。在顶层 `partial` `Godot.Node` 类的实例字段上标注 `[GetNode]`，生成器会输出 `__InjectGetNodes_Generated()`；如果类尚未自定义 `_Ready()`，还会自动生成 `_Ready()` 覆盖方法。
+节点查找生成器用于消除 Godot C# 脚本中重复的 `GetNode<T>("%...")` 样板代码。在顶层 `partial` `Godot.Node` 类的实例字段上标注 `[GetNode]`，生成器会输出 `__InjectGetNodes_Generated()`；如果类尚未自定义 `_Ready()`，还会自动生成 `_Ready()` 覆盖方法。开启 `.tscn` 收集（`<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`）后，还会在编译期对照场景文件校验节点路径与节点类型。
 
 ## 安装 {#install}
 
@@ -24,6 +25,41 @@ difficulty: "beginner"
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 ```
+
+如需启用编译期 `.tscn` 路径与节点类型校验（`GF_Godot_GetNode_007` / `GF_Godot_GetNode_008`），在 `.csproj` 中开启场景文件收集：
+
+```xml
+<PropertyGroup>
+  <GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>
+</PropertyGroup>
+```
+
+## 改造前后对比 {#before-after}
+
+**改造前**（手写 `GetNode<T>` 把脆弱的场景路径散落在 `_Ready()` 中，改名后只能等运行时报错）：
+
+```csharp
+using Godot;
+
+namespace MyGame.UI;
+
+public partial class ScorePanel : CenterContainer
+{
+    private Label _title = null!;
+    private Button _openConfirm = null!;
+
+    public override void _Ready()
+    {
+        _title = GetNode<Label>("Panel/Content/Title");
+        _openConfirm = GetNode<Button>("Panel/Content/OpenConfirm");
+        _title.Text = "Welcome";
+    }
+}
+```
+
+**改造后**（声明式 `[GetNode]` 字段，来自 `Samples/GodotIntegration/GettingStarted/QuickStartPage.cs` 并由编译期对照 `GettingStarted/Page.tscn` 校验）：
+
+<<< ../../../Samples/GodotIntegration/GettingStarted/QuickStartPage.cs#dogfood-get-node{csharp}
 
 ## 用法 {#usage}
 
@@ -96,10 +132,22 @@ partial class TopBar
 当类**已经**声明了自己的 `public override void _Ready()` 时，生成器仅输出 `__InjectGetNodes_Generated()`，并在 `_Ready()` 未调用它时报告 `GF_Godot_GetNode_006`：
 
 ```csharp
-public override void _Ready()
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.UI;
+
+public partial class CustomReadyBar : HBoxContainer
 {
-    __InjectGetNodes_Generated();
-    // 此后可安全访问所有注入的节点字段
+    [GetNode]
+    private Label _scoreLabel = null!;
+
+    public override void _Ready()
+    {
+        __InjectGetNodes_Generated();
+        // 此后可安全访问所有注入的节点字段
+        _scoreLabel.Text = "0";
+    }
 }
 ```
 
