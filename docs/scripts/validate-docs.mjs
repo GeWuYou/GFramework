@@ -2,22 +2,37 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { dirname, posix, resolve } from 'node:path'
+import { basename, dirname, extname, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { allNavigationRoutes, LLMS_BUNDLES } from '../.vitepress/navigation.mts'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const docsRoot = resolve(__dirname, '..')
-const distRoot = resolve(docsRoot, '.vitepress/dist')
+const DEFAULT_DOCS_ROOT = resolve(__dirname, '..')
+const DEFAULT_REPO_ROOT = resolve(DEFAULT_DOCS_ROOT, '..')
 
-const errors = []
+const VALID_DOC_TYPES = new Set(['landing', 'tutorial', 'manual', 'migration', 'reference'])
+const MAX_PROSE_PARAGRAPH_CHARS = 1600
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'])
+const EXCLUDED_PUBLIC_IMAGE_PREFIXES = /^(?:favicon|logo|og-|social-)/i
 
-function fail(msg) {
-  errors.push(msg)
-}
+const DEFAULT_REQUIRED_ANCHORS = [
+  ['core/architecture.md', 'core-only'],
+  ['zh-CN/core/architecture.md', 'core-only'],
+  ['godot/ui.md', 'page-subscriptions'],
+  ['zh-CN/godot/ui.md', 'page-subscriptions'],
+  ['guides/index.md', 'pinning'],
+  ['zh-CN/guides/index.md', 'pinning'],
+  ['guides/index.md', 'legacy-1-1-0'],
+  ['zh-CN/guides/index.md', 'legacy-1-1-0'],
+  ['getting-started/installation.md', 'requirements'],
+  ['zh-CN/getting-started/installation.md', 'requirements'],
+  ['getting-started/installation.md', 'migration-godot-4-8'],
+  ['zh-CN/getting-started/installation.md', 'migration-godot-4-8']
+]
 
 function walkMarkdown(dir, prefix = '') {
   const results = []
+  if (!existsSync(dir)) return results
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.vitepress' || entry.name === 'public') continue
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name
@@ -54,265 +69,700 @@ function regionExists(source, regionName) {
   return startRegex.test(source)
 }
 
-// 1. Bilingual parity & navigation integrity
-const allMd = walkMarkdown(docsRoot)
-const enFiles = allMd.filter(f => !f.startsWith('zh-CN/') && f !== '404.md')
-const zhFiles = allMd.filter(f => f.startsWith('zh-CN/')).map(f => f.slice('zh-CN/'.length))
-
-const enSet = new Set(enFiles)
-const zhSet = new Set(zhFiles)
-
-for (const f of enSet) {
-  if (!zhSet.has(f)) fail(`Missing Simplified Chinese translation for: ${f}`)
-}
-for (const f of zhSet) {
-  if (!enSet.has(f)) fail(`Missing English source page for: zh-CN/${f}`)
+function isClosingFence(trimmedLine, fenceChar, fenceLen) {
+  if (!trimmedLine.startsWith(fenceChar.repeat(fenceLen))) return false
+  const rest = trimmedLine.slice(fenceLen)
+  const allowedTail = fenceChar === '`' ? /^`*[ \t]*$/ : /^~*[ \t]*$/
+  return allowedTail.test(rest)
 }
 
-const navRoutes = new Set(allNavigationRoutes())
-const navFiles = new Set([...navRoutes].map(r => `${r}.md`))
-navFiles.add('index.md')
-
-for (const f of navFiles) {
-  if (!enSet.has(f)) fail(`Navigation route missing EN file: ${f}`)
-  if (!zhSet.has(f)) fail(`Navigation route missing ZH file: zh-CN/${f}`)
-}
-
-for (const f of enSet) {
-  if (!navFiles.has(f)) fail(`Orphaned EN page not listed in navigation.mts: ${f}`)
-}
-for (const f of zhSet) {
-  if (!navFiles.has(f)) fail(`Orphaned ZH page not listed in navigation.mts: zh-CN/${f}`)
-}
-
-// 2. Frontmatter, relative links, and <<< includes
-const requiredAnchors = [
-  ['core/architecture.md', 'core-only'],
-  ['zh-CN/core/architecture.md', 'core-only'],
-  ['godot/ui.md', 'page-subscriptions'],
-  ['zh-CN/godot/ui.md', 'page-subscriptions'],
-  ['guides/index.md', 'pinning'],
-  ['zh-CN/guides/index.md', 'pinning'],
-  ['guides/index.md', 'legacy-1-1-0'],
-  ['zh-CN/guides/index.md', 'legacy-1-1-0'],
-  ['getting-started/installation.md', 'requirements'],
-  ['zh-CN/getting-started/installation.md', 'requirements'],
-  ['getting-started/installation.md', 'migration-godot-4-8'],
-  ['zh-CN/getting-started/installation.md', 'migration-godot-4-8']
-]
-
-for (const [rel, anchor] of requiredAnchors) {
-  const abs = resolve(docsRoot, rel)
-  if (!existsSync(abs)) {
-    fail(`Missing file required for stable anchor check: ${rel}`)
-    continue
-  }
-  const content = readFileSync(abs, 'utf8')
-  const hasAnchor =
-    content.includes(`{#${anchor}}`) ||
-    content.includes(`id="${anchor}"`) ||
-    content.includes(`name="${anchor}"`)
-  if (!hasAnchor) {
-    fail(`Missing required stable anchor #${anchor} in ${rel}`)
-  }
-}
-
-for (const rel of allMd) {
-  if (rel === '404.md') continue
-  const abs = resolve(docsRoot, rel)
-  const text = readFileSync(abs, 'utf8')
-  const parsed = parseFrontmatter(text)
-  if (!parsed) {
-    fail(`Missing YAML frontmatter in ${rel}`)
-    continue
-  }
-  if (!parsed.data.title) fail(`Missing frontmatter title in ${rel}`)
-  if (!parsed.data.description) fail(`Missing frontmatter description in ${rel}`)
-
-  // Validate <<< includes
-  for (const m of parsed.body.matchAll(/^<<<\s+([^\s{#]+)(?:#([^\s{]+))?/gm)) {
-    const [, rawTarget, region] = m
-    const targetAbs = rawTarget.startsWith('@/')
-      ? resolve(docsRoot, rawTarget.slice(2))
-      : resolve(dirname(abs), rawTarget)
-    if (!existsSync(targetAbs)) {
-      fail(`Broken <<< include in ${rel}: ${rawTarget}`)
-      continue
-    }
-    if (region) {
-      const src = readFileSync(targetAbs, 'utf8')
-      if (!regionExists(src, region)) {
-        fail(`Missing #region ${region} in ${rawTarget} (included from ${rel})`)
-      }
-    }
-  }
-
-  // Validate <NextStepCards> and <PackageCardGrid> JSON and target hrefs
-  const noCode = parsed.body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '')
-  for (const m of noCode.matchAll(/<(?:NextStepCards|PackageCardGrid)\b([\s\S]*?)\/>/g)) {
-    const attrs = m[1]
-    const itemsMatch = attrs.match(/:items=(?:'([\s\S]*?)'|"([\s\S]*?)")/)
-    if (!itemsMatch) {
-      fail(`Card component missing :items JSON attribute in ${rel}`)
-      continue
-    }
-    let items
-    try {
-      items = JSON.parse((itemsMatch[1] ?? itemsMatch[2] ?? '').trim())
-    } catch (err) {
-      fail(`Invalid JSON in card component :items in ${rel}: ${err.message}`)
-      continue
-    }
-    if (!Array.isArray(items)) {
-      fail(`Card component :items must be an array in ${rel}`)
-      continue
-    }
-    const isZhPage = rel.startsWith('zh-CN/')
-    for (const item of items) {
-      if (!item || typeof item.href !== 'string' || !item.href.trim()) {
-        fail(`Card component item missing href in ${rel}`)
+export function stripCodeFences(markdown) {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n')
+  const out = []
+  let inFence = false
+  let fenceChar = ''
+  let fenceLen = 0
+  for (const line of lines) {
+    const trimmed = line.trimStart()
+    if (!inFence) {
+      const m = trimmed.match(/^(```+|~~~+)/)
+      if (m) {
+        inFence = true
+        fenceChar = m[1][0]
+        fenceLen = m[1].length
         continue
       }
-      const rawHref = item.href.trim()
-      if (rawHref.startsWith('http://') || rawHref.startsWith('https://') || rawHref.startsWith('#')) {
-        continue
-      }
-      const [pathPart] = rawHref.split('#', 2)
-      if (!pathPart || pathPart.endsWith('.txt') || pathPart.endsWith('.json')) continue
-      let candidate
-      if (pathPart.startsWith('/')) {
-        const stripped = pathPart.slice(1)
-        const localeAdjusted = isZhPage && !stripped.startsWith('zh-CN/') ? `zh-CN/${stripped}` : stripped
-        candidate = resolve(docsRoot, localeAdjusted)
-      } else {
-        candidate = resolve(dirname(abs), pathPart)
-      }
-      const cleanCand = candidate.replace(/\.html$/i, '')
-      const cardVariants = [
-        candidate,
-        `${cleanCand}.md`,
-        resolve(cleanCand, 'index.md')
-      ]
-      if (!cardVariants.some(v => existsSync(v))) {
-        fail(`Broken card component href in ${rel}: ${rawHref}`)
-      }
+      out.push(line)
+    } else if (isClosingFence(trimmed, fenceChar, fenceLen)) {
+      inFence = false
+      fenceChar = ''
+      fenceLen = 0
+    }
+  }
+  return out.join('\n')
+}
+
+export function extractExplicitAnchors(markdown) {
+  const withoutFences = stripCodeFences(markdown)
+  const withoutInlineCode = withoutFences.replace(/`[^`\n]+`/g, '')
+  const anchors = new Set()
+  for (const m of withoutInlineCode.matchAll(/\{#([a-zA-Z0-9_-]+)\}/g)) {
+    anchors.add(m[1])
+  }
+  return anchors
+}
+
+function stripQuotes(value) {
+  const trimmed = value.trim()
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
+
+export function findLongProseParagraphs(body) {
+  const cleaned = body
+    .replace(/\r\n/g, '\n')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<(?:NextStepCards|PackageCardGrid)\b[\s\S]*?\/>/g, '')
+
+  const violations = []
+  let inFence = false
+  let fenceChar = ''
+  let fenceLen = 0
+  let buffer = []
+
+  const flush = () => {
+    if (buffer.length === 0) return
+    const paragraph = buffer.join(' ').replace(/\s+/g, ' ').trim()
+    buffer = []
+    if (paragraph.length > MAX_PROSE_PARAGRAPH_CHARS) {
+      violations.push({ length: paragraph.length, preview: paragraph.slice(0, 80) })
     }
   }
 
-  // Validate relative links outside code fences
-  for (const m of noCode.matchAll(/!?\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)) {
-    const href = m[1]
-    if (href.startsWith('http://') || href.startsWith('https://') || href.startsWith('mailto:') || href.startsWith('#')) {
-      continue
-    }
-    const [pathPart] = href.split('#', 2)
-    if (!pathPart) continue
-    let candidate
-    if (pathPart.startsWith('/')) {
-      const stripped = pathPart.slice(1)
-      candidate = resolve(docsRoot, stripped)
-      if (!existsSync(candidate)) candidate = resolve(docsRoot, 'public', stripped)
+  for (const line of cleaned.split('\n')) {
+    const trimmed = line.trim()
+    if (!inFence) {
+      const m = trimmed.match(/^(```+|~~~+)/)
+      if (m) {
+        flush()
+        inFence = true
+        fenceChar = m[1][0]
+        fenceLen = m[1].length
+        continue
+      }
     } else {
-      candidate = resolve(dirname(abs), pathPart)
+      if (isClosingFence(trimmed, fenceChar, fenceLen)) {
+        inFence = false
+        fenceChar = ''
+        fenceLen = 0
+      }
+      continue
     }
-    const variants = [
-      candidate,
-      candidate.replace(/\.html$/, '.md'),
-      resolve(candidate, 'index.md')
-    ]
-    if (!variants.some(v => existsSync(v))) {
-      fail(`Broken relative link in ${rel}: ${href}`)
+
+    if (
+      !trimmed ||
+      trimmed.startsWith('#') ||
+      trimmed.startsWith('|') ||
+      trimmed.startsWith('>') ||
+      trimmed.startsWith(':::') ||
+      trimmed.startsWith('<<<') ||
+      trimmed.startsWith('<') ||
+      /^[-*+]\s+/.test(trimmed) ||
+      /^\d+\.\s+/.test(trimmed) ||
+      /^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)
+    ) {
+      flush()
+      continue
     }
+
+    buffer.push(trimmed)
   }
+  flush()
+  return violations
 }
 
-// 3. Built dist/ AI artifacts checks
-if (!existsSync(distRoot)) {
-  fail(`Build output directory not found at ${distRoot}. Run "bun run build" before "bun run check".`)
-} else {
-  const requiredDistFiles = [
-    'sitemap.xml',
-    'robots.txt',
-    'llms.txt',
-    'llms-full.txt',
-    'zh-CN/llms.txt',
-    'zh-CN/llms-full.txt',
-    'llms-manifest.json',
-    ...LLMS_BUNDLES.flatMap(b => [`llms-${b.id}.txt`, `zh-CN/llms-${b.id}.txt`])
-  ]
+export function discoverPackablePackageIds(rootDir) {
+  const csprojs = []
+  if (!existsSync(rootDir)) return []
+  const rootProj = resolve(rootDir, 'GFramework.csproj')
+  if (existsSync(rootProj)) csprojs.push(rootProj)
 
-  for (const f of requiredDistFiles) {
-    const abs = resolve(distRoot, f)
-    if (!existsSync(abs) || statSync(abs).size === 0) {
-      fail(`Missing or empty built AI artifact: ${f}`)
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith('GFramework.')) continue
+    const dirAbs = resolve(rootDir, entry.name)
+    for (const child of readdirSync(dirAbs, { withFileTypes: true })) {
+      if (child.isFile() && child.name.endsWith('.csproj')) {
+        csprojs.push(resolve(dirAbs, child.name))
+      }
     }
   }
 
-  // Verify locale isolation in llms.txt main sections (before ## Optional)
-  const enLlms = existsSync(resolve(distRoot, 'llms.txt'))
-    ? readFileSync(resolve(distRoot, 'llms.txt'), 'utf8')
-    : ''
-  const enMain = enLlms.split('\n## Optional')[0] ?? enLlms
-  if (enMain.includes('/GFramework/zh-CN/')) {
-    fail('English llms.txt main sections contain /zh-CN/ links (locale contamination).')
+  const packageIds = []
+  for (const csproj of csprojs.sort()) {
+    const xml = readFileSync(csproj, 'utf8')
+    if (/<IsPackable>\s*false\s*<\/IsPackable>/i.test(xml)) continue
+    const stem = basename(csproj, '.csproj')
+    const asmMatch = xml.match(/<AssemblyName>\s*([^<\s]+)\s*<\/AssemblyName>/i)
+    const assemblyName = asmMatch ? asmMatch[1].trim() : stem
+    const pkgMatch = xml.match(/<PackageId>\s*([^<\s]+)\s*<\/PackageId>/i)
+    const rawPkg = pkgMatch ? pkgMatch[1].trim() : assemblyName
+    const pkgId = rawPkg
+      .replaceAll('$(AssemblyName)', assemblyName)
+      .replaceAll('$(MSBuildProjectName)', stem)
+    packageIds.push(pkgId)
+  }
+  return [...new Set(packageIds)].sort()
+}
+
+function walkFiles(dir, prefix = '', skipDirs = new Set()) {
+  const results = []
+  if (!existsSync(dir)) return results
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (skipDirs.has(entry.name)) continue
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name
+    const abs = resolve(dir, entry.name)
+    if (entry.isDirectory()) {
+      results.push(...walkFiles(abs, rel, skipDirs))
+    } else if (entry.isFile()) {
+      results.push({ rel, abs })
+    }
+  }
+  return results
+}
+
+function normalizePosixRelative(rawPath) {
+  const normalized = posix.normalize(rawPath).replace(/^(?:\.\/|\/)+/, '')
+  if (!normalized || normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
+    return null
+  }
+  return normalized
+}
+
+export function normalizePublicImageRef(
+  rawRef,
+  { sourceAbs, publicDir, allowRelativeToPublic = false }
+) {
+  if (!rawRef || typeof rawRef !== 'string') return null
+  let ref = rawRef.trim()
+  if (ref.startsWith('<') && ref.endsWith('>')) {
+    ref = ref.slice(1, -1).trim()
+  }
+  ref = ref.split(/[?#]/, 1)[0].trim().replace(/\\/g, '/')
+  if (!ref) return null
+
+  if (/^https?:\/\//i.test(ref)) {
+    try {
+      const parsed = new URL(ref)
+      let pathname = parsed.pathname
+      try {
+        pathname = decodeURIComponent(pathname)
+      } catch {
+        // Keep raw pathname when percent-encoding is malformed
+      }
+      const docsPublicIdx = pathname.indexOf('/docs/public/')
+      if (docsPublicIdx !== -1) {
+        ref = '/' + pathname.slice(docsPublicIdx + '/docs/public/'.length)
+      } else if (pathname.startsWith('/GFramework/')) {
+        ref = pathname
+      } else {
+        return null
+      }
+    } catch {
+      return null
+    }
+  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(ref)) {
+    return null
+  } else {
+    try {
+      ref = decodeURIComponent(ref)
+    } catch {
+      // Keep raw reference when percent-encoding is malformed
+    }
   }
 
-  const zhLlms = existsSync(resolve(distRoot, 'zh-CN/llms.txt'))
-    ? readFileSync(resolve(distRoot, 'zh-CN/llms.txt'), 'utf8')
-    : ''
-  const zhMain = zhLlms.split('\n## Optional')[0] ?? zhLlms
-  const nonZhLinks = [...zhMain.matchAll(/https:\/\/gewuyou\.github\.io\/GFramework\/([^\s)]+)/g)]
-    .map(m => m[1])
-    .filter(path => path !== 'llms-manifest.json' && !path.startsWith('zh-CN/'))
-  if (nonZhLinks.length > 0) {
-    fail(`Chinese zh-CN/llms.txt main sections contain non-zh-CN links: ${nonZhLinks.slice(0, 5).join(', ')}`)
+  const ext = extname(ref).toLowerCase()
+  if (!IMAGE_EXTENSIONS.has(ext) || basename(ref, ext) === '') return null
+
+  if (ref.startsWith('/')) {
+    let sub = ref.replace(/^\/+/, '')
+    if (sub.startsWith('GFramework/')) sub = sub.slice('GFramework/'.length)
+    if (sub.startsWith('docs/public/')) sub = sub.slice('docs/public/'.length)
+    return normalizePosixRelative(sub)
   }
 
-  // Verify every page has a clean .md mirror with expanded <<< includes and no Vue tags
+  if (sourceAbs) {
+    const resolvedFromSource = resolve(dirname(sourceAbs), ref)
+    const relFromPublic = relative(publicDir, resolvedFromSource).replace(/\\/g, '/')
+    if (
+      relFromPublic &&
+      !relFromPublic.startsWith('..') &&
+      !posix.isAbsolute(relFromPublic)
+    ) {
+      return normalizePosixRelative(relFromPublic)
+    }
+  }
+
+  const withoutDot = ref.replace(/^(?:\.\/)+/, '')
+  if (withoutDot.startsWith('docs/public/')) {
+    return normalizePosixRelative(withoutDot.slice('docs/public/'.length))
+  }
+
+  if (allowRelativeToPublic) {
+    return normalizePosixRelative(withoutDot)
+  }
+
+  return null
+}
+
+export function extractPublicImageRefs(
+  text,
+  { sourceAbs, publicDir, stripFences = true, includeQuotedLiterals = false, allowRelativeToPublic = false }
+) {
+  const refs = new Set()
+  const content = stripFences
+    ? stripCodeFences(text).replace(/`[^`\n]+`/g, '')
+    : text
+
+  const addCandidate = candidate => {
+    const normalized = normalizePublicImageRef(candidate, {
+      sourceAbs,
+      publicDir,
+      allowRelativeToPublic
+    })
+    if (normalized) refs.add(normalized)
+  }
+
+  if (stripFences) {
+    for (const m of content.matchAll(/!?\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)) {
+      addCandidate(m[1])
+    }
+  }
+
+  for (const m of content.matchAll(/\b(?:src|href)\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+    addCandidate(m[1] ?? m[2])
+  }
+
+  for (const m of content.matchAll(/\bsrcset\s*=\s*(?:"([^"]+)"|'([^']+)')/gi)) {
+    const rawSet = m[1] ?? m[2] ?? ''
+    for (const part of rawSet.split(',')) {
+      const token = part.trim().split(/\s+/, 1)[0]
+      if (token) addCandidate(token)
+    }
+  }
+
+  if (includeQuotedLiterals) {
+    for (const m of content.matchAll(/(?:"([^"\r\n]+)"|'([^'\r\n]+)')/g)) {
+      const literal = m[1] ?? m[2] ?? ''
+      const withoutQuery = literal.split(/[?#]/, 1)[0]
+      if (IMAGE_EXTENSIONS.has(extname(withoutQuery).toLowerCase())) {
+        addCandidate(literal)
+      }
+    }
+  }
+
+  return refs
+}
+
+export function validateDocs({
+  docsRoot = DEFAULT_DOCS_ROOT,
+  repoRoot = DEFAULT_REPO_ROOT,
+  navRoutes = allNavigationRoutes(),
+  llmsBundles = LLMS_BUNDLES,
+  sourceOnly = false,
+  requiredAnchors = undefined
+} = {}) {
+  const resolvedDocsRoot = resolve(docsRoot)
+  const resolvedRepoRoot = resolve(repoRoot)
+  const distRoot = resolve(resolvedDocsRoot, '.vitepress/dist')
+  const isDefaultRepoDocs = resolvedDocsRoot === DEFAULT_DOCS_ROOT
+  const effectiveRequiredAnchors =
+    requiredAnchors !== undefined ? requiredAnchors : isDefaultRepoDocs ? DEFAULT_REQUIRED_ANCHORS : []
+
+  const errors = []
+  const fail = msg => errors.push(msg)
+
+  // 1. Bilingual parity & navigation integrity
+  const allMd = walkMarkdown(resolvedDocsRoot)
+  const enFiles = allMd.filter(f => !f.startsWith('zh-CN/') && f !== '404.md')
+  const zhFiles = allMd.filter(f => f.startsWith('zh-CN/')).map(f => f.slice('zh-CN/'.length))
+
+  const enSet = new Set(enFiles)
+  const zhSet = new Set(zhFiles)
+
+  for (const f of enSet) {
+    if (!zhSet.has(f)) fail(`Missing Simplified Chinese translation for: ${f}`)
+  }
+  for (const f of zhSet) {
+    if (!enSet.has(f)) fail(`Missing English source page for: zh-CN/${f}`)
+  }
+
+  const navRouteSet = new Set(navRoutes)
+  const navFiles = new Set([...navRouteSet].map(r => `${r}.md`))
+  navFiles.add('index.md')
+
+  for (const f of navFiles) {
+    if (!enSet.has(f)) fail(`Navigation route missing EN file: ${f}`)
+    if (!zhSet.has(f)) fail(`Navigation route missing ZH file: zh-CN/${f}`)
+  }
+
+  for (const f of enSet) {
+    if (!navFiles.has(f)) fail(`Orphaned EN page not listed in navigation.mts: ${f}`)
+  }
+  for (const f of zhSet) {
+    if (!navFiles.has(f)) fail(`Orphaned ZH page not listed in navigation.mts: zh-CN/${f}`)
+  }
+
+  // 1b. EN <-> zh-CN explicit {#anchor} parity
+  for (const f of enSet) {
+    if (!zhSet.has(f)) continue
+    const enAnchors = extractExplicitAnchors(readFileSync(resolve(resolvedDocsRoot, f), 'utf8'))
+    const zhAnchors = extractExplicitAnchors(readFileSync(resolve(resolvedDocsRoot, 'zh-CN', f), 'utf8'))
+    for (const anchor of enAnchors) {
+      if (!zhAnchors.has(anchor)) {
+        fail(`Anchor parity mismatch in zh-CN/${f}: missing explicit anchor {#${anchor}} present in ${f}`)
+      }
+    }
+    for (const anchor of zhAnchors) {
+      if (!enAnchors.has(anchor)) {
+        fail(`Anchor parity mismatch in ${f}: missing explicit anchor {#${anchor}} present in zh-CN/${f}`)
+      }
+    }
+  }
+
+  // 1c. Package SSOT check against packable .csproj projects
+  const packablePackageIds = discoverPackablePackageIds(resolvedRepoRoot)
+  if (packablePackageIds.length > 0 || isDefaultRepoDocs) {
+    for (const apiIndexRel of ['api-reference/index.md', 'zh-CN/api-reference/index.md']) {
+      const apiIndexAbs = resolve(resolvedDocsRoot, apiIndexRel)
+      if (!existsSync(apiIndexAbs)) {
+        fail(`Missing API reference index required for Package SSOT check: ${apiIndexRel}`)
+        continue
+      }
+      const apiIndexText = readFileSync(apiIndexAbs, 'utf8')
+      const parsedApiIndex = parseFrontmatter(apiIndexText)
+      const apiBody = parsedApiIndex ? parsedApiIndex.body : apiIndexText
+      for (const pkgId of packablePackageIds) {
+        if (!apiBody.includes(`\`${pkgId}\``)) {
+          fail(`Package SSOT mismatch: packable package "${pkgId}" is missing from ${apiIndexRel}`)
+        }
+      }
+    }
+  }
+
+  // 1d. Orphan public image check
+  const publicDir = resolve(resolvedDocsRoot, 'public')
+  const publicImages = walkFiles(publicDir).filter(file => {
+    const ext = extname(file.rel).toLowerCase()
+    if (!IMAGE_EXTENSIONS.has(ext)) return false
+    return !EXCLUDED_PUBLIC_IMAGE_PREFIXES.test(basename(file.rel))
+  })
+
+  if (publicImages.length > 0) {
+    const referencedPaths = new Set()
+    const collectRefs = (content, opts) => {
+      for (const ref of extractPublicImageRefs(content, { publicDir, ...opts })) {
+        referencedPaths.add(ref)
+      }
+    }
+
+    for (const rel of allMd) {
+      const abs = resolve(resolvedDocsRoot, rel)
+      collectRefs(readFileSync(abs, 'utf8'), {
+        sourceAbs: abs,
+        stripFences: true,
+        includeQuotedLiterals: false,
+        allowRelativeToPublic: false
+      })
+    }
+    for (const file of walkFiles(
+      resolve(resolvedDocsRoot, '.vitepress'),
+      '',
+      new Set(['dist', 'cache', 'node_modules'])
+    )) {
+      collectRefs(readFileSync(file.abs, 'utf8'), {
+        sourceAbs: file.abs,
+        stripFences: false,
+        includeQuotedLiterals: true,
+        allowRelativeToPublic: true
+      })
+    }
+    if (existsSync(resolvedRepoRoot)) {
+      for (const entry of readdirSync(resolvedRepoRoot, { withFileTypes: true })) {
+        if (entry.isFile() && /^README.*\.md$/i.test(entry.name)) {
+          const abs = resolve(resolvedRepoRoot, entry.name)
+          collectRefs(readFileSync(abs, 'utf8'), {
+            sourceAbs: abs,
+            stripFences: true,
+            includeQuotedLiterals: true,
+            allowRelativeToPublic: false
+          })
+        }
+      }
+    }
+    for (const img of publicImages) {
+      if (!referencedPaths.has(img.rel)) {
+        fail(`Orphaned public image not referenced in docs, .vitepress, or README*.md: docs/public/${img.rel}`)
+      }
+    }
+  }
+
+  // 2. Frontmatter, relative links, and <<< includes
+  for (const [rel, anchor] of effectiveRequiredAnchors) {
+    const abs = resolve(resolvedDocsRoot, rel)
+    if (!existsSync(abs)) {
+      fail(`Missing file required for stable anchor check: ${rel}`)
+      continue
+    }
+    const content = readFileSync(abs, 'utf8')
+    const hasAnchor =
+      content.includes(`{#${anchor}}`) ||
+      content.includes(`id="${anchor}"`) ||
+      content.includes(`name="${anchor}"`)
+    if (!hasAnchor) {
+      fail(`Missing required stable anchor #${anchor} in ${rel}`)
+    }
+  }
+
   for (const rel of allMd) {
     if (rel === '404.md') continue
-    const mirrorAbs = resolve(distRoot, rel)
-    if (!existsSync(mirrorAbs)) {
-      fail(`Missing built markdown mirror: ${rel}`)
+    const abs = resolve(resolvedDocsRoot, rel)
+    const text = readFileSync(abs, 'utf8')
+    const parsed = parseFrontmatter(text)
+    if (!parsed) {
+      fail(`Missing YAML frontmatter in ${rel}`)
       continue
     }
-    const content = readFileSync(mirrorAbs, 'utf8')
-    if (/^<<<\s+/m.test(content)) {
-      fail(`Unexpanded <<< include directive remained in built markdown mirror: ${rel}`)
-    }
-    if (
-      content.includes('<DocsHome') ||
-      content.includes('<NextStepCards') ||
-      content.includes('<PackageCardGrid') ||
-      content.includes('<script setup')
-    ) {
-      fail(`Raw Vue component markup remained in built markdown mirror: ${rel}`)
-    }
-  }
+    if (!parsed.data.title) fail(`Missing frontmatter title in ${rel}`)
+    if (!parsed.data.description) fail(`Missing frontmatter description in ${rel}`)
 
-  // Verify llms-manifest.json validity
-  const manifestPath = resolve(distRoot, 'llms-manifest.json')
-  if (existsSync(manifestPath)) {
-    try {
-      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
-      if (manifest.schema_version !== 1) fail('llms-manifest.json schema_version must be 1')
-      const expectedCount = enFiles.length + zhFiles.length
-      if (!Array.isArray(manifest.pages) || manifest.pages.length !== expectedCount) {
-        fail(`llms-manifest.json page count (${manifest.pages?.length}) does not match expected (${expectedCount})`)
+    // Validate doc_type taxonomy when present
+    if (parsed.data.doc_type !== undefined && parsed.data.doc_type !== '') {
+      const docType = stripQuotes(parsed.data.doc_type)
+      if (!VALID_DOC_TYPES.has(docType)) {
+        fail(
+          `Invalid frontmatter doc_type "${docType}" in ${rel} (allowed: ${[...VALID_DOC_TYPES].join(', ')})`
+        )
       }
-    } catch (err) {
-      fail(`Invalid JSON in llms-manifest.json: ${err.message}`)
     }
+
+    // Calibrated wall-of-text prose guard
+    for (const violation of findLongProseParagraphs(parsed.body)) {
+      fail(
+        `Wall-of-text prose paragraph (${violation.length} chars > ${MAX_PROSE_PARAGRAPH_CHARS}) in ${rel}: "${violation.preview}..."`
+      )
+    }
+
+    // Validate <<< includes
+    for (const m of parsed.body.matchAll(/^<<<\s+([^\s{#]+)(?:#([^\s{]+))?/gm)) {
+      const [, rawTarget, region] = m
+      const targetAbs = rawTarget.startsWith('@/')
+        ? resolve(resolvedDocsRoot, rawTarget.slice(2))
+        : resolve(dirname(abs), rawTarget)
+      if (!existsSync(targetAbs)) {
+        fail(`Broken <<< include in ${rel}: ${rawTarget}`)
+        continue
+      }
+      if (region) {
+        const src = readFileSync(targetAbs, 'utf8')
+        if (!regionExists(src, region)) {
+          fail(`Missing #region ${region} in ${rawTarget} (included from ${rel})`)
+        }
+      }
+    }
+
+    // Validate <NextStepCards> and <PackageCardGrid> JSON and target hrefs
+    const noCode = stripCodeFences(parsed.body)
+    for (const m of noCode.matchAll(/<(?:NextStepCards|PackageCardGrid)\b([\s\S]*?)\/>/g)) {
+      const attrs = m[1]
+      const itemsMatch = attrs.match(/:items=(?:'([\s\S]*?)'|"([\s\S]*?)")/)
+      if (!itemsMatch) {
+        fail(`Card component missing :items JSON attribute in ${rel}`)
+        continue
+      }
+      let items
+      try {
+        items = JSON.parse((itemsMatch[1] ?? itemsMatch[2] ?? '').trim())
+      } catch (err) {
+        fail(`Invalid JSON in card component :items in ${rel}: ${err.message}`)
+        continue
+      }
+      if (!Array.isArray(items)) {
+        fail(`Card component :items must be an array in ${rel}`)
+        continue
+      }
+      const isZhPage = rel.startsWith('zh-CN/')
+      for (const item of items) {
+        if (!item || typeof item.href !== 'string' || !item.href.trim()) {
+          fail(`Card component item missing href in ${rel}`)
+          continue
+        }
+        const rawHref = item.href.trim()
+        if (rawHref.startsWith('http://') || rawHref.startsWith('https://') || rawHref.startsWith('#')) {
+          continue
+        }
+        const [pathPart] = rawHref.split('#', 2)
+        if (!pathPart || pathPart.endsWith('.txt') || pathPart.endsWith('.json')) continue
+        let candidate
+        if (pathPart.startsWith('/')) {
+          const stripped = pathPart.slice(1)
+          const localeAdjusted = isZhPage && !stripped.startsWith('zh-CN/') ? `zh-CN/${stripped}` : stripped
+          candidate = resolve(resolvedDocsRoot, localeAdjusted)
+        } else {
+          candidate = resolve(dirname(abs), pathPart)
+        }
+        const cleanCand = candidate.replace(/\.html$/i, '')
+        const cardVariants = [candidate, `${cleanCand}.md`, resolve(cleanCand, 'index.md')]
+        if (!cardVariants.some(v => existsSync(v))) {
+          fail(`Broken card component href in ${rel}: ${rawHref}`)
+        }
+      }
+    }
+
+    // Validate relative and root-relative links outside code fences
+    for (const m of noCode.matchAll(/!?\[[^\]]*\]\(([^)\s]+)[^)]*\)/g)) {
+      const href = m[1]
+      if (
+        href.startsWith('http://') ||
+        href.startsWith('https://') ||
+        href.startsWith('mailto:') ||
+        href.startsWith('#')
+      ) {
+        continue
+      }
+      const [pathPart] = href.split(/[?#]/, 1)
+      if (!pathPart) continue
+      const candidates = pathPart.startsWith('/')
+        ? [resolve(resolvedDocsRoot, pathPart.slice(1)), resolve(resolvedDocsRoot, 'public', pathPart.slice(1))]
+        : [resolve(dirname(abs), pathPart)]
+
+      const variants = candidates.flatMap(candidate => {
+        const clean = candidate.replace(/\.html$/i, '')
+        return [candidate, `${clean}.md`, resolve(clean, 'index.md')]
+      })
+      if (!variants.some(v => existsSync(v))) {
+        fail(`Broken relative link in ${rel}: ${href}`)
+      }
+    }
+  }
+
+  // 3. Built dist/ AI artifacts checks
+  if (!sourceOnly) {
+    if (!existsSync(distRoot)) {
+      fail(`Build output directory not found at ${distRoot}. Run "bun run build" before "bun run check".`)
+    } else {
+      const requiredDistFiles = [
+        'sitemap.xml',
+        'robots.txt',
+        'llms.txt',
+        'llms-full.txt',
+        'zh-CN/llms.txt',
+        'zh-CN/llms-full.txt',
+        'llms-manifest.json',
+        ...llmsBundles.flatMap(b => [`llms-${b.id}.txt`, `zh-CN/llms-${b.id}.txt`])
+      ]
+
+      for (const f of requiredDistFiles) {
+        const abs = resolve(distRoot, f)
+        if (!existsSync(abs) || statSync(abs).size === 0) {
+          fail(`Missing or empty built AI artifact: ${f}`)
+        }
+      }
+
+      // Verify locale isolation in llms.txt main sections (before ## Optional)
+      const enLlms = existsSync(resolve(distRoot, 'llms.txt'))
+        ? readFileSync(resolve(distRoot, 'llms.txt'), 'utf8')
+        : ''
+      const enMain = enLlms.split('\n## Optional')[0] ?? enLlms
+      if (enMain.includes('/GFramework/zh-CN/')) {
+        fail('English llms.txt main sections contain /zh-CN/ links (locale contamination).')
+      }
+
+      const zhLlms = existsSync(resolve(distRoot, 'zh-CN/llms.txt'))
+        ? readFileSync(resolve(distRoot, 'zh-CN/llms.txt'), 'utf8')
+        : ''
+      const zhMain = zhLlms.split('\n## Optional')[0] ?? zhLlms
+      const nonZhLinks = [...zhMain.matchAll(/https:\/\/gewuyou\.github\.io\/GFramework\/([^\s)]+)/g)]
+        .map(m => m[1])
+        .filter(path => path !== 'llms-manifest.json' && !path.startsWith('zh-CN/'))
+      if (nonZhLinks.length > 0) {
+        fail(
+          `Chinese zh-CN/llms.txt main sections contain non-zh-CN links: ${nonZhLinks.slice(0, 5).join(', ')}`
+        )
+      }
+
+      // Verify every page has a clean .md mirror with expanded <<< includes and no Vue tags
+      for (const rel of allMd) {
+        if (rel === '404.md') continue
+        const mirrorAbs = resolve(distRoot, rel)
+        if (!existsSync(mirrorAbs)) {
+          fail(`Missing built markdown mirror: ${rel}`)
+          continue
+        }
+        const content = readFileSync(mirrorAbs, 'utf8')
+        if (/^<<<\s+/m.test(content)) {
+          fail(`Unexpanded <<< include directive remained in built markdown mirror: ${rel}`)
+        }
+        if (
+          content.includes('<DocsHome') ||
+          content.includes('<NextStepCards') ||
+          content.includes('<PackageCardGrid') ||
+          content.includes('<script setup')
+        ) {
+          fail(`Raw Vue component markup remained in built markdown mirror: ${rel}`)
+        }
+      }
+
+      // Verify llms-manifest.json validity
+      const manifestPath = resolve(distRoot, 'llms-manifest.json')
+      if (existsSync(manifestPath)) {
+        try {
+          const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+          if (manifest.schema_version !== 1) fail('llms-manifest.json schema_version must be 1')
+          const expectedCount = enFiles.length + zhFiles.length
+          if (!Array.isArray(manifest.pages) || manifest.pages.length !== expectedCount) {
+            fail(
+              `llms-manifest.json page count (${manifest.pages?.length}) does not match expected (${expectedCount})`
+            )
+          }
+        } catch (err) {
+          fail(`Invalid JSON in llms-manifest.json: ${err.message}`)
+        }
+      }
+    }
+  }
+
+  return {
+    errors,
+    enCount: enFiles.length,
+    zhCount: zhFiles.length,
+    packablePackageCount: packablePackageIds.length
   }
 }
 
-if (errors.length > 0) {
-  console.error(`Documentation validation failed with ${errors.length} error(s):`)
-  for (const err of errors) console.error(`  - ${err}`)
-  process.exit(1)
-}
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const sourceOnly = process.argv.includes('--source-only')
+  const { errors, enCount, zhCount, packablePackageCount } = validateDocs({ sourceOnly })
 
-console.log(
-  `Documentation validation passed: ${enFiles.length} EN + ${zhFiles.length} ZH pages, ${LLMS_BUNDLES.length * 2} modular LLM bundles, clean .md mirrors, and llms-manifest.json verified.`
-)
-void posix
+  if (errors.length > 0) {
+    console.error(`Documentation validation failed with ${errors.length} error(s):`)
+    for (const err of errors) console.error(`  - ${err}`)
+    process.exit(1)
+  }
+
+  if (sourceOnly) {
+    console.log(
+      `Documentation source validation passed (--source-only): ${enCount} EN + ${zhCount} ZH pages, ${packablePackageCount} packable packages, anchor parity, doc_type, prose guard, and public images verified.`
+    )
+  } else {
+    console.log(
+      `Documentation validation passed: ${enCount} EN + ${zhCount} ZH pages, ${packablePackageCount} packable packages, ${LLMS_BUNDLES.length * 2} modular LLM bundles, clean .md mirrors, and llms-manifest.json verified.`
+    )
+  }
+}

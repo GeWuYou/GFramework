@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
+using GFramework.Godot.SourceGenerators.Abstractions;
 using GFramework.Godot.UI;
 using Godot;
 
@@ -41,6 +42,8 @@ public partial class QuickStartRoot : Control
 
     private readonly CancellationTokenSource _consentCancellation = new();
     private readonly HashSet<Task> _responses = [];
+    [GetNode("Status")]
+    private Label _status = null!;
     private Task _startup = Task.CompletedTask;
     private Task _action = Task.CompletedTask;
     private Task? _shutdown;
@@ -55,6 +58,7 @@ public partial class QuickStartRoot : Control
     /// <inheritdoc />
     public override void _Ready()
     {
+        __InjectGetNodes_Generated();
         GetTree().AutoAcceptQuit = false;
         var arguments = OS.GetCmdlineUserArgs();
         _smoke = arguments.Contains("--quickstart-smoke", StringComparer.Ordinal);
@@ -105,7 +109,7 @@ public partial class QuickStartRoot : Control
         _action = ObserveAsync(async () =>
         {
             var result = await _ui!.ShowDialogAsync(ConfirmRoute, "Use the registered resource?", _consentCancellation.Token).ConfigureAwait(true);
-            GetNode<Label>("Status").Text = result.Accepted && result.Value ? "Confirmed" : "Cancelled";
+            _status.Text = result.Accepted && result.Value ? "Confirmed" : "Cancelled";
         });
     }
 
@@ -180,7 +184,7 @@ public partial class QuickStartRoot : Control
         {
             _exitCode = 1;
             GD.PushError(error.ToString());
-            GetNode<Label>("Status").Text = error.Message;
+            _status.Text = error.Message;
         }
     }
 

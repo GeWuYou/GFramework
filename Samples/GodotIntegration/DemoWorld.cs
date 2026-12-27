@@ -6,6 +6,7 @@ using System.Globalization;
 using GFramework.Core.Abstractions.Coroutine;
 using GFramework.Core.Coroutine.Instructions;
 using GFramework.Godot.Coroutine;
+using GFramework.Godot.Generated;
 using Godot;
 
 namespace GodotIntegration;
@@ -39,7 +40,13 @@ public partial class DemoWorld : Node2D
     public override void _Process(double delta)
     {
         var position = new Vector2(Host.Save.X, Host.Save.Y);
-        var direction = Input.GetVector("demo_left", "demo_right", "demo_up", "demo_down");
+        // #region dogfood-input-actions
+        var direction = Input.GetVector(
+            InputActions.DemoLeft,
+            InputActions.DemoRight,
+            InputActions.DemoUp,
+            InputActions.DemoDown);
+        // #endregion dogfood-input-actions
         position += direction * (float)(Host.Gameplay.Speed * delta);
         position = position.Clamp(new Vector2(30, 100), new Vector2(930, 610));
         Host.Save.X = position.X;

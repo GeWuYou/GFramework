@@ -1,6 +1,7 @@
 ---
 title: "Godot 项目元数据生成器"
 description: "从 project.godot 生成强类型 C# AutoLoads 访问器与 InputActions 常量。"
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Godot.SourceGenerators"
   - "GeWuYou.GFramework.Godot"
@@ -50,6 +51,29 @@ dotnet add package GeWuYou.GFramework.Godot.SourceGenerators
 </ItemGroup>
 ```
 
+## 改造前后对比 {#before-after}
+
+**改造前**（手写输入动作字符串在项目设置改名后静默失效，且在 `GodotStrict` 下会触发 `GF_Godot_002`）：
+
+```csharp
+using Godot;
+
+namespace MyGame.Gameplay;
+
+public partial class ManualInputWorld : Node2D
+{
+    public override void _Process(double delta)
+    {
+        var direction = Input.GetVector("demo_left", "demo_right", "demo_up", "demo_down");
+        Position += direction * (float)(200.0 * delta);
+    }
+}
+```
+
+**改造后**（直接引用由 `Samples/GodotIntegration/project.godot` 编译期生成的 `InputActions`，来自 `Samples/GodotIntegration/DemoWorld.cs`）：
+
+<<< ../../../Samples/GodotIntegration/DemoWorld.cs#dogfood-input-actions{csharp}
+
 ## `project.godot` 输入与 `[AutoLoad]` 映射 {#usage}
 
 假设 `project.godot` 包含以下 `[autoload]` 与 `[input]` 配置：
@@ -81,7 +105,7 @@ public partial class AudioHubNode : Node
 
 ## 生成输出 {#generated-output}
 
-两个生成类都位于 `namespace GFramework.Godot.Generated`：
+所有生成的元数据类都位于 `namespace GFramework.Godot.Generated`：
 
 ```csharp
 // AutoLoads（节选）

@@ -370,7 +370,7 @@ public partial class DemoRoot
         await WaitSecondsAsync(0.12).ConfigureAwait(true);
         Require(probe.GamePhysicsSteps == frozenGameSteps, "game physics coroutine advanced while scene-paused");
         Require(probe.UiPhysicsSteps > priorUiSteps, "ignore-pause coroutine lost its policy after switching to physics");
-        await probe.PausedCancellation.CancelAsync().ConfigureAwait(false);
+        await probe.PausedCancellation.CancelAsync().ConfigureAwait(true);
         probe.SecondaryOwner.QueueFree();
         await WaitFramesAsync(3).ConfigureAwait(true);
         Require(!Timing.TryGetCoroutineSnapshot(probe.GamePhysics, out _),

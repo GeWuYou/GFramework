@@ -10,6 +10,7 @@
     "dev": "vitepress dev",
     "build": "vitepress build",
     "preview": "vitepress preview",
+    "test": "bun test scripts/validate-docs.test.mjs",
     "check": "bun scripts/validate-docs.mjs"
   }
 }

@@ -1,6 +1,7 @@
 ---
 title: "CQRS 处理器注册表生成器"
 description: "在编译期发现 CQRS 请求、通知与流处理器并生成零反射调用描述符。"
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Cqrs.SourceGenerators"
   - "GeWuYou.GFramework.Cqrs"
@@ -17,9 +18,9 @@ difficulty: "intermediate"
 
 # CQRS 处理器注册表生成器 {#overview}
 
-CQRS 处理器注册表生成器在编译期扫描当前程序集中所有具体、非泛型的处理器类型，生成 `ICqrsHandlerRegistry` 实现以及强类型请求/流式调用描述符。
+CQRS 处理器注册表生成器在编译期扫描当前程序集中所有具体、非泛型的处理器类型，生成 `ICqrsHandlerRegistry` 实现以及强类型请求、通知与流式调用描述符。
 
-`GFramework.Cqrs` 可直接通过生成的注册表完成 DI 注册与分发，无需在启动时通过反射遍历程序集，也无需在热路径上动态构建泛型委托。
+`GFramework.Cqrs` 可直接通过生成的注册表完成 DI 注册与分发，无需在启动时通过反射遍历程序集，也无需在热路径上动态构建泛型委托，既缩短启动时间又天然兼容 NativeAOT。
 
 ```mermaid
 flowchart LR
@@ -43,6 +44,32 @@ dotnet add package GeWuYou.GFramework.Cqrs.SourceGenerators
 `GeWuYou.GFramework.Cqrs` 提供生成器所需的运行时注册契约（`ICqrsHandlerRegistry`、`CqrsHandlerRegistryAttribute`、调用描述符），并自动引入 `GeWuYou.GFramework.Cqrs.Abstractions`（包含 `IRequestHandler<TRequest, TResponse>`、`INotificationHandler<TNotification>`、`IStreamRequestHandler<TRequest, TResponse>`）。
 
 如果某个共享契约项目仅声明消息记录（请求/通知）而不包含处理器实现，只需直接引用 `GeWuYou.GFramework.Cqrs.Abstractions`。
+
+## 改造前后对比 {#before-after}
+
+**改造前**（启动期通过反射扫描程序集，增加冷启动扫描开销，并因依赖 `RequiresUnreferencedCode` 与 NativeAOT 裁剪不兼容）：
+
+```csharp
+using System.Reflection;
+using GFramework.Cqrs;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MyGame.Composition;
+
+public static class ManualCqrsSetup
+{
+    public static void Configure(IServiceCollection services, Assembly handlerAssembly)
+    {
+        services.AddCqrsRuntime();
+        // 启动期通过反射扫描处理器类型
+        services.AddCqrsHandlersFromAssembly(handlerAssembly);
+    }
+}
+```
+
+**改造后**（零反射编译期注册表与作用域管线，来自 `Samples/CqrsPipelineDemo/Program.cs`）：
+
+<<< ../../../Samples/CqrsPipelineDemo/Program.cs#scoped-pipeline{csharp}
 
 ## 注册处理器 {#register}
 
@@ -79,8 +106,19 @@ public static class HandlerRegistration
 在宿主项目中引用该处理器库，并在构建服务提供程序前调用运行时与库注册方法：
 
 ```csharp
-services.AddCqrsRuntime();
-MyGame.Handlers.HandlerRegistration.AddHandlers(services);
+using GFramework.Cqrs;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace MyGame.Host;
+
+public static class HostComposition
+{
+    public static IServiceCollection Configure(IServiceCollection services)
+    {
+        services.AddCqrsRuntime();
+        return MyGame.Handlers.HandlerRegistration.AddHandlers(services);
+    }
+}
 ```
 
 ## 生成产物说明 {#generated-output}

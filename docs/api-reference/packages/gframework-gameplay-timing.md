@@ -1,0 +1,256 @@
+---
+title: "GFramework.Gameplay.Timing API Reference"
+description: "Auto-generated XML API reference for GeWuYou.GFramework.Gameplay.Timing."
+packages:
+  - "GeWuYou.GFramework.Gameplay.Timing"
+doc_type: "reference"
+generated: true
+---
+
+# GFramework.Gameplay.Timing {#overview}
+
+Fixed timing and deterministic simulation steps.
+
+| Property | Value |
+| --- | --- |
+| NuGet Package | `GeWuYou.GFramework.Gameplay.Timing` |
+| Assembly | `GFramework.Gameplay.Timing` |
+| Target Frameworks | `net8.0;net9.0;net10.0` |
+| Namespaces | 1 |
+| Documented Types | 14 |
+
+::: info Source XML documentation language
+Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-gameplay-timing) or IDE IntelliSense for those XML notes.
+:::
+
+## Namespaces {#namespaces}
+
+| Namespace | Types |
+| --- | --- |
+| [`GFramework.Core.Time`](#ns-gframework-core-time) | 14 |
+
+## `GFramework.Core.Time` {#ns-gframework-core-time}
+
+### `ActionClock<TActorId>` {#type-gframework-core-time-actionclock-1}
+
+`public sealed class ActionClock<TActorId>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ActionClock(double actionThreshold, IEqualityComparer<TActorId>? comparer)` | — |
+| Property | `double ActionThreshold { get; }` | — |
+| Property | `int ActorCount { get; }` | — |
+| Method | `ActionClockActorState<TActorId>[] CaptureState()` | — |
+| Method | `bool AddEnergy(TActorId actorId, double delta)` | — |
+| Method | `bool AdvanceToNextActor(out TActorId readyActor, out double elapsedUnits)` | — |
+| Method | `bool SetSpeed(TActorId actorId, double speed)` | — |
+| Method | `bool Unregister(TActorId actorId)` | — |
+| Method | `double GetEnergy(TActorId actorId)` | — |
+| Method | `int PeekTurnOrder(Span<TActorId> destination)` | — |
+| Method | `void Register(TActorId actorId, double speed, double initialEnergy)` | — |
+| Method | `void RestoreState(ReadOnlySpan<ActionClockActorState<TActorId>> states)` | — |
+
+### `ActionClockActorState<TActorId>` {#type-gframework-core-time-actionclockactorstate-1}
+
+`public readonly struct ActionClockActorState<TActorId>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ActionClockActorState(TActorId ActorId, double Speed, double Energy, long Order)` | — |
+| Property | `double Energy { get; init; }` | — |
+| Property | `double Speed { get; init; }` | — |
+| Property | `long Order { get; init; }` | — |
+| Property | `TActorId ActorId { get; init; }` | — |
+
+### `CooldownSet<TKey>` {#type-gframework-core-time-cooldownset-1}
+
+`public sealed class CooldownSet<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CooldownSet(IEqualityComparer<TKey>? comparer)` | — |
+| Property | `int ActiveCount { get; }` | — |
+| Method | `bool Clear(TKey key)` | — |
+| Method | `bool IsReady(TKey key)` | — |
+| Method | `bool Reduce(TKey key, double deltaSeconds)` | — |
+| Method | `CooldownSnapshot<TKey>[] CaptureState()` | — |
+| Method | `double GetNormalizedProgress(TKey key)` | — |
+| Method | `double GetRemaining(TKey key)` | — |
+| Method | `int Tick(double deltaSeconds, ICollection<TKey>? expiredKeys)` | — |
+| Method | `void ClearAll()` | — |
+| Method | `void RestoreState(ReadOnlySpan<CooldownSnapshot<TKey>> snapshots)` | — |
+| Method | `void Start(TKey key, double durationSeconds)` | — |
+| Method | `void StartOrExtend(TKey key, double durationSeconds)` | — |
+
+### `CooldownSnapshot<TKey>` {#type-gframework-core-time-cooldownsnapshot-1}
+
+`public readonly struct CooldownSnapshot<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CooldownSnapshot(TKey Key, double RemainingSeconds, double TotalSeconds)` | — |
+| Property | `double RemainingSeconds { get; init; }` | — |
+| Property | `double TotalSeconds { get; init; }` | — |
+| Property | `TKey Key { get; init; }` | — |
+
+### `CoyoteTime` {#type-gframework-core-time-coyotetime}
+
+`public sealed class CoyoteTime`
+
+Tracks a grace ("coyote time") window immediately after leaving a grounded or valid state, allowing an action such as a jump to trigger cleanly just after stepping off a ledge while preventing double triggers.
+
+> Calling `CoyoteTime.LeaveGround()` while already ungrounded does not reset `CoyoteTime.RemainingTime`. Calling `CoyoteTime.TryConsume()` closes the trigger/grace window until `CoyoteTime.MarkGrounded()` is called again (even if `CoyoteTime.LeaveGround()` occurs on a subsequent tick after consuming while grounded).
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `CoyoteTime(double duration, bool initiallyGrounded)` | Initializes a new `CoyoteTime` tracker with the specified grace window duration. |
+| Property | `bool CanTrigger { get; }` | Gets a value indicating whether the action can currently trigger (either grounded and unconsumed, or within an active unconsumed grace window). |
+| Property | `bool IsGrounded { get; }` | Gets a value indicating whether the actor is currently grounded. |
+| Property | `double Duration { get; }` | Gets the configured grace window duration in seconds. |
+| Property | `double RemainingTime { get; }` | Gets the remaining grace time in seconds (`CoyoteTime.Duration` while grounded and unconsumed, decaying to `0` after leaving ground or immediately upon consumption). |
+| Method | `bool TryConsume()` | Attempts to consume the grounded or coyote grace window. On success, closes the window until `CoyoteTime.MarkGrounded()` is called again. Returns: `true` if `CoyoteTime.CanTrigger` was `true` and has been consumed; otherwise `false`. |
+| Method | `void Advance(double deltaSeconds)` | Advances the grace window timer by `deltaSeconds` when ungrounded. |
+| Method | `void LeaveGround()` | Marks the actor as having left the ground. Transitioning from grounded to ungrounded starts the grace window unless the grounded cycle was already consumed; calling this while already ungrounded has no effect. |
+| Method | `void MarkGrounded()` | Marks the actor as grounded, re-arming the trigger state and refilling `CoyoteTime.RemainingTime`. |
+| Method | `void Reset()` | Resets all state to ungrounded with zero remaining grace time. |
+
+### `FixedTimestepClock` {#type-gframework-core-time-fixedtimestepclock}
+
+`public sealed class FixedTimestepClock`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FixedTimestepClock(double stepSeconds, int maxStepsPerAdvance)` | — |
+| Constructor | `FixedTimestepClock(FixedTimestepOptions options)` | — |
+| Property | `bool IsPaused { get; set; }` | — |
+| Property | `double Accumulator { get; }` | — |
+| Property | `double ElapsedSimulationSeconds { get; }` | — |
+| Property | `double InterpolationAlpha { get; }` | — |
+| Property | `double StepSeconds { get; }` | — |
+| Property | `double TimeScale { get; set; }` | — |
+| Property | `int MaxStepsPerAdvance { get; }` | — |
+| Property | `long TotalSteps { get; }` | — |
+| Method | `FixedTimestepState CaptureState()` | — |
+| Method | `int Advance(double deltaSeconds)` | — |
+| Method | `int Advance(double deltaSeconds, Action<double> onStep)` | — |
+| Method | `int Advance(double deltaSeconds, Action<double> onStep, int maxStepsOverride)` | — |
+| Method | `int Advance(double deltaSeconds, int maxStepsOverride)` | — |
+| Method | `int AdvanceWhile(double deltaSeconds, Func<double, bool> onStep)` | — |
+| Method | `int AdvanceWhile(double deltaSeconds, Func<double, bool> onStep, int maxStepsOverride)` | — |
+| Method | `void Reset(long totalSteps, double accumulator)` | — |
+| Method | `void RestoreState(FixedTimestepState state)` | — |
+
+### `FixedTimestepOptions` {#type-gframework-core-time-fixedtimestepoptions}
+
+`public sealed class FixedTimestepOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FixedTimestepOptions()` | — |
+| Property | `bool DrainOnZeroDelta { get; init; }` | — |
+| Property | `double MaxDeltaSeconds { get; init; }` | — |
+| Property | `double StepSeconds { get; init; }` | — |
+| Property | `double ToleranceSeconds { get; init; }` | — |
+| Property | `FixedTimestepOverflow Overflow { get; init; }` | — |
+| Property | `int MaxStepsPerAdvance { get; init; }` | — |
+
+### `FixedTimestepOverflow` {#type-gframework-core-time-fixedtimestepoverflow}
+
+`public enum FixedTimestepOverflow`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `ClampBeforeAdvance` | — |
+| Field | `DropOverflow` | — |
+| Field | `KeepOneStep` | — |
+
+### `FixedTimestepState` {#type-gframework-core-time-fixedtimestepstate}
+
+`public readonly struct FixedTimestepState`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `FixedTimestepState(long TotalSteps, double Accumulator, double TimeScale, bool IsPaused, double StepSeconds)` | — |
+| Property | `bool IsPaused { get; init; }` | — |
+| Property | `double Accumulator { get; init; }` | — |
+| Property | `double StepSeconds { get; init; }` | — |
+| Property | `double TimeScale { get; init; }` | — |
+| Property | `long TotalSteps { get; init; }` | — |
+
+### `InputBuffer` {#type-gframework-core-time-inputbuffer}
+
+`public sealed class InputBuffer`
+
+String-keyed convenience `InputBuffer<T>` defaulting to `StringComparer.Ordinal`.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<string>? comparer)` | Initializes an empty `InputBuffer` with a positive default expiration window. |
+| Constructor | `InputBuffer(IEqualityComparer<string>? comparer)` | Initializes an empty `InputBuffer` without a default expiration window. |
+
+### `InputBuffer<TAction>` {#type-gframework-core-time-inputbuffer-1}
+
+`public class InputBuffer<TAction>`
+
+Deterministic, zero-steady-state-allocation action input buffer that retains recent action presses for a configurable expiration window until consumed or expired.
+
+> This type has no internal locks; drive it from the owning simulation thread. Steady-state `InputBuffer<T>.Advance(double)` and `InputBuffer<T>.TryConsume(T)` reuse internal storage without managed heap allocations.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `InputBuffer(double defaultDurationSeconds, IEqualityComparer<TAction>? comparer)` | Initializes an empty `InputBuffer<T>` with a positive default expiration window. |
+| Constructor | `InputBuffer(IEqualityComparer<TAction>? comparer)` | Initializes an empty `InputBuffer<T>` without a default buffer window. |
+| Property | `double DefaultDurationSeconds { get; }` | Gets the configured default buffer duration in seconds, or `0` if none was specified. |
+| Property | `int BufferedCount { get; }` | Gets the number of actions currently buffered and unexpired. |
+| Method | `bool Clear(TAction action)` | Clears the buffered state for `action` without consuming it. Returns: `true` if the action was buffered and removed; otherwise `false`. |
+| Method | `bool HasBuffered(TAction action)` | Determines whether `action` currently has an unexpired buffered press. Returns: `true` if buffered; otherwise `false`. |
+| Method | `bool TryConsume(TAction action)` | Attempts to consume a currently buffered press of `action`. Returns: `true` if `action` was buffered and has now been consumed; otherwise `false`. |
+| Method | `double GetRemaining(TAction action)` | Gets the remaining expiration time in seconds for `action`, or `0` if not buffered. Returns: Remaining buffer time in seconds. |
+| Method | `int Advance(double deltaSeconds)` | Advances all buffered timers by `deltaSeconds` and removes expired entries. Returns: The number of buffered actions that expired during this step. |
+| Method | `void Buffer(TAction action)` | Buffers `action` using `InputBuffer<T>.DefaultDurationSeconds`. |
+| Method | `void Buffer(TAction action, double durationSeconds)` | Buffers `action` for `durationSeconds` seconds. If the action is already buffered with a longer remaining window, the longer remaining window is preserved. |
+| Method | `void Clear()` | Clears all currently buffered actions. |
+
+### `TimedEffectSnapshot<TKey>` {#type-gframework-core-time-timedeffectsnapshot-1}
+
+`public readonly struct TimedEffectSnapshot<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TimedEffectSnapshot(TKey Key, int Stacks, int MaxStacks, double RemainingSeconds, double IntervalSeconds, double IntervalAccumulatorSeconds)` | — |
+| Property | `double IntervalAccumulatorSeconds { get; init; }` | — |
+| Property | `double IntervalSeconds { get; init; }` | — |
+| Property | `double RemainingSeconds { get; init; }` | — |
+| Property | `int MaxStacks { get; init; }` | — |
+| Property | `int Stacks { get; init; }` | — |
+| Property | `TKey Key { get; init; }` | — |
+
+### `TimedEffectStackPolicy` {#type-gframework-core-time-timedeffectstackpolicy}
+
+`public enum TimedEffectStackPolicy`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `AddStackAndRefresh` | — |
+| Field | `ExtendDuration` | — |
+| Field | `RefreshDuration` | — |
+| Field | `Replace` | — |
+
+### `TimedEffectTracker<TKey>` {#type-gframework-core-time-timedeffecttracker-1}
+
+`public sealed class TimedEffectTracker<TKey>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `TimedEffectTracker(IEqualityComparer<TKey>? comparer)` | — |
+| Property | `int ActiveCount { get; }` | — |
+| Method | `bool HasEffect(TKey key)` | — |
+| Method | `bool Remove(TKey key)` | — |
+| Method | `double GetRemaining(TKey key)` | — |
+| Method | `int GetStacks(TKey key)` | — |
+| Method | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | — |
+| Method | `TimedEffectSnapshot<TKey>[] CaptureState()` | — |
+| Method | `void Apply(TKey key, double durationSeconds, TimedEffectStackPolicy policy, int stacks, int maxStacks, double intervalSeconds)` | — |
+| Method | `void Clear()` | — |
+| Method | `void RestoreState(ReadOnlySpan<TimedEffectSnapshot<TKey>> snapshots)` | — |
+| Field | `const double MinimumIntervalSeconds` | — |

@@ -1,0 +1,410 @@
+// Copyright (c) 2025-2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import {
+  discoverPackablePackageIds,
+  extractExplicitAnchors,
+  findLongProseParagraphs,
+  stripCodeFences,
+  validateDocs
+} from './validate-docs.mjs'
+
+function writeText(filePath, content) {
+  mkdirSync(dirname(filePath), { recursive: true })
+  writeFileSync(filePath, content, 'utf8')
+}
+
+function withFixture(fn) {
+  const root = mkdtempSync(join(tmpdir(), 'gframework-docs-test-'))
+  const docsRoot = join(root, 'docs')
+  mkdirSync(docsRoot, { recursive: true })
+  try {
+    return fn({ repoRoot: root, docsRoot })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+function makePage({ title = 'Title', description = 'Description', docType = undefined, body = '# Heading {#top}\n\nHello.\n' } = {}) {
+  const lines = ['---', `title: "${title}"`, `description: "${description}"`]
+  if (docType !== undefined) {
+    lines.push(`doc_type: "${docType}"`)
+  }
+  lines.push('---', '', body)
+  return lines.join('\n')
+}
+
+test('1. Fence parsing (3-backtick, nested 4-backtick, tilde, inline code) & anchor extraction', () => {
+  const md = [
+    '# Overview {#overview}',
+    '',
+    'Inline code `{#ignored-inline}` and text.',
+    '',
+    '```markdown',
+    '## Inside 3-backtick {#ignored-3}',
+    '```',
+    '',
+    '````markdown',
+    'Outer fence start {#ignored-outer-1}',
+    '```csharp',
+    '// inner 3-backtick must NOT close the 4-backtick fence {#ignored-inner}',
+    '```',
+    'Still inside 4-backtick outer fence! {#ignored-outer-2}',
+    '````',
+    '',
+    '~~~yaml',
+    '# Inside tilde fence {#ignored-tilde}',
+    '~~~',
+    '',
+    '## Real Section {#real-section}'
+  ].join('\n')
+
+  const stripped = stripCodeFences(md)
+  assert.doesNotMatch(stripped, /ignored-3/)
+  assert.doesNotMatch(stripped, /ignored-outer-1/)
+  assert.doesNotMatch(stripped, /ignored-inner/)
+  assert.doesNotMatch(stripped, /ignored-outer-2/)
+  assert.doesNotMatch(stripped, /ignored-tilde/)
+  assert.match(stripped, /# Overview \{#overview\}/)
+  assert.match(stripped, /## Real Section \{#real-section\}/)
+
+  const anchors = extractExplicitAnchors(md)
+  assert.deepEqual([...anchors].sort(), ['overview', 'real-section'])
+})
+
+test('2. EN <-> ZH explicit {#anchor} parity', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n\n## Intro {#intro}\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n\n## 介绍 {#intro}\n' }))
+
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes: [], llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    // Missing anchor in ZH fails
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n\n## 介绍\n' }))
+    const missingZh = validateDocs({ docsRoot, repoRoot, navRoutes: [], llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      missingZh.errors.some(e => e.includes('zh-CN/index.md') && e.includes('{#intro}')),
+      `Expected missing ZH anchor error, got: ${missingZh.errors.join('; ')}`
+    )
+
+    // Missing anchor in EN fails
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n\n## 额外 {#zh-only}\n' }))
+    const missingEn = validateDocs({ docsRoot, repoRoot, navRoutes: [], llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      missingEn.errors.some(e => e.includes('Anchor parity mismatch in index.md') && e.includes('{#zh-only}')),
+      `Expected missing EN anchor error, got: ${missingEn.errors.join('; ')}`
+    )
+  })
+})
+
+test('3. Package SSOT discovery and EN/ZH api-reference/index.md validation', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    // Root meta-package with $(MSBuildProjectName)
+    writeText(
+      join(repoRoot, 'GFramework.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><PackageId>GeWuYou.$(MSBuildProjectName)</PackageId></PropertyGroup></Project>'
+    )
+    // Library using $(AssemblyName)
+    writeText(
+      join(repoRoot, 'GFramework.Core/GFramework.Core.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><AssemblyName>GFramework.Core</AssemblyName><PackageId>GeWuYou.$(AssemblyName)</PackageId></PropertyGroup></Project>'
+    )
+    // Non-packable test project must be skipped
+    writeText(
+      join(repoRoot, 'GFramework.Core.Tests/GFramework.Core.Tests.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><IsPackable>false</IsPackable></PropertyGroup></Project>'
+    )
+
+    const discovered = discoverPackablePackageIds(repoRoot)
+    assert.deepEqual(discovered, ['GeWuYou.GFramework', 'GeWuYou.GFramework.Core'])
+
+    writeText(join(docsRoot, 'index.md'), makePage())
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage())
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework`\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework`\n- `GeWuYou.GFramework.Core`\n' })
+    )
+
+    const ok = validateDocs({
+      docsRoot,
+      repoRoot,
+      navRoutes: ['api-reference/index'],
+      llmsBundles: [],
+      sourceOnly: true
+    })
+    assert.deepEqual(ok.errors, [])
+    assert.equal(ok.packablePackageCount, 2)
+
+    // Missing package in EN fails
+    writeText(join(docsRoot, 'api-reference/index.md'), makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework`\n' }))
+    const missingEn = validateDocs({
+      docsRoot,
+      repoRoot,
+      navRoutes: ['api-reference/index'],
+      llmsBundles: [],
+      sourceOnly: true
+    })
+    assert.ok(
+      missingEn.errors.some(e => e.includes('GeWuYou.GFramework.Core') && e.includes('api-reference/index.md')),
+      `Expected missing EN package SSOT error, got: ${missingEn.errors.join('; ')}`
+    )
+
+    // Restore EN, break ZH -> missing package in ZH fails
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework`\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n' })
+    )
+    const missingZh = validateDocs({
+      docsRoot,
+      repoRoot,
+      navRoutes: ['api-reference/index'],
+      llmsBundles: [],
+      sourceOnly: true
+    })
+    assert.ok(
+      missingZh.errors.some(e => e.includes('GeWuYou.GFramework') && e.includes('zh-CN/api-reference/index.md')),
+      `Expected missing ZH package SSOT error, got: ${missingZh.errors.join('; ')}`
+    )
+  })
+})
+
+test('4. doc_type taxonomy accepts all 5 valid values + omitted and rejects invalid values', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    const cases = [
+      ['index', undefined],
+      ['p-landing', 'landing'],
+      ['p-tutorial', 'tutorial'],
+      ['p-manual', 'manual'],
+      ['p-migration', 'migration'],
+      ['p-reference', 'reference']
+    ]
+    const navRoutes = []
+    for (const [route, docType] of cases) {
+      writeText(join(docsRoot, `${route}.md`), makePage({ docType }))
+      writeText(join(docsRoot, `zh-CN/${route}.md`), makePage({ docType }))
+      if (route !== 'index') navRoutes.push(route)
+    }
+
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    writeText(join(docsRoot, 'p-manual.md'), makePage({ docType: 'guide-invalid' }))
+    const invalid = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      invalid.errors.some(e => e.includes('Invalid frontmatter doc_type "guide-invalid"')),
+      `Expected invalid doc_type error, got: ${invalid.errors.join('; ')}`
+    )
+  })
+})
+
+test('5. Wall-of-text prose guard ignores fences/nested fences/tables/lists and flags >1600-char prose', () => {
+  const longText = 'word '.repeat(350) // 1,750 chars
+  assert.ok(longText.length > 1600)
+
+  // Normal prose passes
+  assert.deepEqual(findLongProseParagraphs('Short paragraph one.\n\nShort paragraph two.\n'), [])
+
+  // Long 3-backtick code fence passes
+  assert.deepEqual(findLongProseParagraphs(`\`\`\`txt\n${longText}\n\`\`\`\n`), [])
+
+  // Long nested 4-backtick fence containing inner 3-backtick fences passes
+  const nestedFence = [
+    '````markdown',
+    '```csharp',
+    'var x = 1;',
+    '```',
+    longText,
+    '````'
+  ].join('\n')
+  assert.deepEqual(findLongProseParagraphs(nestedFence), [])
+
+  // Long table and long list pass
+  assert.deepEqual(findLongProseParagraphs(`| Col |\n| --- |\n| ${longText} |\n`), [])
+  assert.deepEqual(findLongProseParagraphs(`- ${longText}\n`), [])
+
+  // >1600-char prose paragraph fails
+  const violations = findLongProseParagraphs(`# Heading\n\n${longText}\n`)
+  assert.equal(violations.length, 1)
+  assert.ok(violations[0].length > 1600)
+
+  // Also verified through validateDocs end-to-end
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'index.md'), makePage({ body: `# Home {#home}\n\n${longText}\n` }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n\n简短段落。\n' }))
+    const res = validateDocs({ docsRoot, repoRoot, navRoutes: [], llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      res.errors.some(e => e.includes('Wall-of-text prose paragraph')),
+      `Expected wall-of-text error, got: ${res.errors.join('; ')}`
+    )
+  })
+})
+
+test('6. Orphan public image check skips brand assets, allows md/.vitepress/README refs, fails unreferenced png', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    // Brand prefixes skipped even when unreferenced
+    writeText(join(docsRoot, 'public/favicon.ico'), 'ico')
+    writeText(join(docsRoot, 'public/favicon.png'), 'png')
+    writeText(join(docsRoot, 'public/logo.svg'), 'svg')
+    writeText(join(docsRoot, 'public/og-card.png'), 'png')
+    writeText(join(docsRoot, 'public/social-banner.webp'), 'webp')
+
+    // Images referenced from markdown, .vitepress config, and root README.md
+    writeText(join(docsRoot, 'public/images/in-md.png'), 'png')
+    writeText(join(docsRoot, 'public/images/in-vitepress.png'), 'png')
+    writeText(join(docsRoot, 'public/images/in-readme.png'), 'png')
+
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n\n![md](/images/in-md.png)\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n\n![md](/images/in-md.png)\n' }))
+    writeText(join(docsRoot, '.vitepress/theme.ts'), "export const hero = '/images/in-vitepress.png'\n")
+    writeText(join(repoRoot, 'README.md'), '![banner](docs/public/images/in-readme.png)\n')
+
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes: [], llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    // Adding an unreferenced .png must fail
+    writeText(join(docsRoot, 'public/images/unused-shot.png'), 'png')
+    const orphan = validateDocs({ docsRoot, repoRoot, navRoutes: [], llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      orphan.errors.some(e => e.includes('Orphaned public image') && e.includes('images/unused-shot.png')),
+      `Expected orphan image error, got: ${orphan.errors.join('; ')}`
+    )
+  })
+})
+
+test('6b. Nested image path reference does not mask an unreferenced root public image with matching basename', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'public/images/tutorials/dodge-the-creeps/menu.png'), 'png')
+    writeText(join(docsRoot, 'public/images/html-shot.png'), 'png')
+    writeText(join(docsRoot, 'public/images/rel-shot.png'), 'png')
+    writeText(join(docsRoot, 'public/images/code-only.png'), 'png')
+    writeText(join(docsRoot, 'public/menu.png'), 'png')
+
+    writeText(
+      join(docsRoot, 'index.md'),
+      makePage({
+        body: [
+          '# Home {#home}',
+          '',
+          '![menu](/images/tutorials/dodge-the-creeps/menu.png?v=1#hero)',
+          '',
+          '<img src="/GFramework/images/html-shot.png?raw=1" alt="html" />',
+          '',
+          '```csharp',
+          'var unused = "/images/code-only.png";',
+          '```'
+        ].join('\n')
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/index.md'),
+      makePage({
+        body: '# 首页 {#home}\n\n![menu](/images/tutorials/dodge-the-creeps/menu.png)\n'
+      })
+    )
+    writeText(
+      join(docsRoot, 'guides/shot.md'),
+      makePage({
+        body: '# Shot {#shot}\n\n![rel](../public/images/rel-shot.png)\n'
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/guides/shot.md'),
+      makePage({
+        body: '# 截图 {#shot}\n\n![rel](../../public/images/rel-shot.png)\n'
+      })
+    )
+
+    const res = validateDocs({
+      docsRoot,
+      repoRoot,
+      navRoutes: ['guides/shot'],
+      llmsBundles: [],
+      sourceOnly: true
+    })
+    assert.ok(
+      res.errors.some(e => e.includes('Orphaned public image') && e.endsWith('docs/public/menu.png')),
+      `Expected docs/public/menu.png to fail as orphaned, got: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      res.errors.some(e => e.includes('Orphaned public image') && e.endsWith('docs/public/images/code-only.png')),
+      `Expected fenced-only docs/public/images/code-only.png to fail as orphaned, got: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      !res.errors.some(e => e.includes('images/tutorials/dodge-the-creeps/menu.png')),
+      `Nested referenced image should not be flagged as orphaned: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      !res.errors.some(e => e.includes('images/html-shot.png')),
+      `HTML src /GFramework/ image should not be flagged as orphaned: ${res.errors.join('; ')}`
+    )
+    assert.ok(
+      !res.errors.some(e => e.includes('images/rel-shot.png')),
+      `Relative ../public image should not be flagged as orphaned: ${res.errors.join('; ')}`
+    )
+  })
+})
+
+test('7. --source-only vs full mode and cross-locale root-relative links', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n' }))
+    writeText(
+      join(docsRoot, 'api-reference/packages/gframework-core.md'),
+      makePage({
+        docType: 'reference',
+        body: '# GFramework.Core {#overview}\n\nSee [ZH](/zh-CN/api-reference/packages/gframework-core).\n'
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/api-reference/packages/gframework-core.md'),
+      makePage({
+        docType: 'reference',
+        body: '# GFramework.Core {#overview}\n\n查看[英文](/api-reference/packages/gframework-core)。\n'
+      })
+    )
+
+    const navRoutes = ['api-reference/packages/gframework-core']
+
+    // sourceOnly: true passes without dist/
+    const srcOnly = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(srcOnly.errors, [])
+    assert.equal(srcOnly.enCount, 2)
+    assert.equal(srcOnly.zhCount, 2)
+
+    // sourceOnly: false fails when dist/ is missing
+    const fullMissingDist = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: false })
+    assert.ok(
+      fullMissingDist.errors.some(e => e.includes('Build output directory not found')),
+      `Expected missing dist error, got: ${fullMissingDist.errors.join('; ')}`
+    )
+
+    // Broken root-relative extensionless link fails
+    writeText(
+      join(docsRoot, 'api-reference/packages/gframework-core.md'),
+      makePage({
+        docType: 'reference',
+        body: '# GFramework.Core {#overview}\n\nSee [Broken](/zh-CN/api-reference/packages/does-not-exist).\n'
+      })
+    )
+    const brokenLink = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      brokenLink.errors.some(e => e.includes('Broken relative link') && e.includes('does-not-exist')),
+      `Expected broken link error, got: ${brokenLink.errors.join('; ')}`
+    )
+  })
+})

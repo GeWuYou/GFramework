@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using GFramework.Godot.SourceGenerators.Abstractions;
 using Godot;
 
 namespace GodotIntegration.GettingStarted;
@@ -9,6 +10,14 @@ namespace GodotIntegration.GettingStarted;
 /// <summary>Ordinary Control scene configured by its owning route factory before mounting.</summary>
 public partial class QuickStartPage : CenterContainer
 {
+    // #region dogfood-get-node
+    [GetNode("Panel/Content/Title")]
+    private Label _title = null!;
+
+    [GetNode("Panel/Content/OpenConfirm")]
+    private Button _openConfirm = null!;
+    // #endregion dogfood-get-node
+
     private QuickStartItem _item = null!;
     private Action _confirm = null!;
 
@@ -21,10 +30,22 @@ public partial class QuickStartPage : CenterContainer
         _confirm = confirm;
     }
 
+    // #region dogfood-bind-signal
     /// <inheritdoc />
     public override void _Ready()
     {
-        GetNode<Label>("Panel/Content/Title").Text = _item.Title;
-        GetNode<Button>("Panel/Content/OpenConfirm").Pressed += _confirm;
+        __InjectGetNodes_Generated();
+        __BindNodeSignals_Generated();
+        _title.Text = _item.Title;
     }
+
+    /// <inheritdoc />
+    public override void _ExitTree()
+    {
+        __UnbindNodeSignals_Generated();
+    }
+
+    [BindNodeSignal(nameof(_openConfirm), nameof(BaseButton.Pressed))]
+    private void OnOpenConfirmPressed() => _confirm();
+    // #endregion dogfood-bind-signal
 }

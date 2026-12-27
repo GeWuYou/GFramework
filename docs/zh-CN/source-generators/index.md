@@ -1,6 +1,7 @@
 ---
 title: "源码生成器"
 description: "按编译期任务选择并配置 GFramework Roslyn 源码生成器。"
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Core.SourceGenerators"
   - "GeWuYou.GFramework.Game.SourceGenerators"
@@ -21,7 +22,9 @@ difficulty: "intermediate"
 
 # 源码生成器 {#overview}
 
-GFramework 通过独立的 `GeWuYou.GFramework.*.SourceGenerators` 包提供增量 Roslyn 源码生成器，将反射扫描、字符串路径查找、Schema 建模与 Godot 节点绑定前移到编译期，生成对 AOT 友好的 C# 代码并输出明确的编译期诊断。
+手写字符串节点路径（`GetNode<Label>("Panel/Title")`）、遗漏 `-=` 信号解绑、硬编码 `InputMap` 动作名、启动期反射扫描 CQRS 处理器、以及手动维护与 Schema 同步的配置 DTO，都有同一个致命问题：它们只在**运行时**暴露错误，而不是在**编译期**被拦下。
+
+GFramework 通过独立的 `GeWuYou.GFramework.*.SourceGenerators` 包提供增量 Roslyn 源码生成器。对于 Godot 项目，`GeWuYou.GFramework.Godot.All` 仅聚合 Godot 运行时与 Godot 源码生成器；Core、Game 与 CQRS 生成器仍需直接安装在使用它们的项目中。它们在编译期将场景树、`project.godot`、JSON Schema 与 CQRS 处理器转换为对 AOT 友好的 C# 代码与明确的 `GF_*` 编译期诊断。
 
 ## 仅在消费项目安装的原则 {#consumer-only}
 
@@ -81,6 +84,12 @@ flowchart LR
 ::: tip 无需单独引用 `*.SourceGenerators.Abstractions`
 特性程序集已经打包在对应的 `GeWuYou.GFramework.*.SourceGenerators` NuGet 包中，不作为独立 NuGet 包发布。
 :::
+
+## 常见踩坑 {#pitfalls}
+
+1. **忘记开启 `.tscn` / `.tres` / `.po` 的 `AdditionalFiles` 自动收集**：`project.godot` 默认自动纳入，但 `.tscn`、`.tres` 与 `.po` 为按需开启（例如 `<GFrameworkAutoIncludeGodotScenes>true</GFrameworkAutoIncludeGodotScenes>`），以免无需求工程承担额外 I/O。使用 `[SceneTree]`、`[GetNode]` 场景校验、`AudioBuses` 或 PO 本地化生成时请打开对应开关。
+2. **指望基础库把生成器传递到上层工程**：在 `MyGame.Core` 中安装生成器不会作用于 `MyGame.Godot`。需要在每个声明特性类型或处理器的 `.csproj` 中直接安装生成器包。
+3. **修改 `project.godot` 或 `.tscn` 后未重新构建**：增量生成器依赖 Roslyn 监听 `AdditionalFiles` 变化；在 Godot 编辑器中改名节点或输入动作后，请执行一次 C# 构建让 IntelliSense 刷新生成符号。
 
 ## 延伸阅读 {#next-steps}
 

@@ -1,6 +1,7 @@
 ---
 title: "静态分析器"
 description: "通过 .editorconfig 配置单文件/partial 规模、分层依赖边界、组合根与生命周期静态分析。"
+doc_type: "reference"
 packages:
   - "GeWuYou.GFramework.Analyzers"
 host: "any-dotnet-or-godot"
@@ -20,7 +21,11 @@ difficulty: "intermediate"
 
 # 静态分析器 {#overview}
 
-`GeWuYou.GFramework.Analyzers` 是纯编译期 Roslyn 分析器包（`PrivateAssets="all"`），不携带运行时程序集，也不会向消费工程引入运行时传递依赖。分析器通过编译上下文动态解析 GFramework 与 Godot 符号，因此可独立安装到不同版本的 GFramework 或纯 C# 项目中。
+真正让上线游戏返工的往往不是语法错误，而是能一路瞒过本地试玩、直到特定切场景或发布构建才爆雷的隐蔽缺陷：忘记释放的事件订阅回调落到已销毁的 `Control` 上、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)` 导致续体掉到线程池后操作 `Label`、只调 `SetAnchorsPreset` 造成换分辨率后遮罩塌陷、硬编码 `InputMap` 动作字符串（`GF_Godot_002` 会捕获与已生成 `InputActions` 常量匹配的字面量，而非未知的拼写错误字符串，防止动作改名后静默失效），或在 `_Process` 热路径里随手写了 LINQ 引发间歇性 GC 卡顿。
+
+`GeWuYou.GFramework.Analyzers` 会在你**按下 F5 之前**就把这些隐患直接标红。Godot 4.8 项目可一键开启 `GodotStrict` 预设，纯 C# / NativeAOT 模拟层可开启 `CoreAot` 预设，高频 5 类问题还自带 IDE 一键 CodeFix 自动修复。
+
+该包是纯编译期 Roslyn 分析器（`PrivateAssets="all"`），不携带运行时程序集，也不会向消费工程引入运行时传递依赖。分析器通过编译上下文动态解析 GFramework 与 Godot 符号，因此可独立安装到不同版本的 GFramework 或纯 C# 项目中。
 
 ```mermaid
 flowchart TD
@@ -77,7 +82,7 @@ dotnet add package GeWuYou.GFramework.Analyzers
 
 ## 内置 Roslyn CodeFix 快速修复 {#codefixes}
 
-`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 5 个零运行时依赖的 `CodeFixProvider`：
+`GeWuYou.GFramework.Analyzers` 在 `analyzers/dotnet/cs` 中随分析器内置 5 个零运行时依赖的 `CodeFixProvider`，全部支持 IDE 灯泡一键修复以及项目/解决方案级 **Fix All** 批量修复：
 
 | 诊断 ID | 自动修复动作 |
 | --- | --- |
@@ -86,6 +91,218 @@ dotnet add package GeWuYou.GFramework.Analyzers
 | `GF_Life_002` | 提供显式丢弃（`_ = ...;`）与捕获到不冲突局部变量（`var handle = ...;`）两种修复动作 |
 | `GF_Life_003` | 移除 `.ConfigureAwait(false)` / `.ConfigureAwait(ConfigureAwaitOptions.None)`，或为包含 `SuppressThrowing` 等其他标志位的调用补齐 `ConfigureAwaitOptions.ContinueOnCapturedContext` |
 | `GF_Common_Class_001` | 为缺失 `partial` 的源生成器目标类、`record` 与 `record struct` 自动补充 `partial` 修饰符 |
+
+### `GF_Godot_001`：裸调 `SetAnchorsPreset` {#codefix-gf-godot-001}
+
+**修复前**（代码动态创建控件时仅改锚点会保留旧偏移，导致全屏遮罩塌陷或错位）：
+
+```csharp
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class PauseOverlay : ColorRect
+{
+    public override void _Ready()
+    {
+        SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+}
+```
+
+**修复后**（CodeFix：*Use SetAnchorsAndOffsetsPreset*）：
+
+```csharp
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class PauseOverlay : ColorRect
+{
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+    }
+}
+```
+
+### `GF_Godot_002`：硬编码输入动作字符串 {#codefix-gf-godot-002}
+
+**修复前**（`project.godot` 重命名动作后，手写字符串只在运行时静默失效）：
+
+```csharp
+using Godot;
+
+namespace MyGame.Gameplay;
+
+public sealed partial class PlayerMovement : CharacterBody2D
+{
+    public override void _PhysicsProcess(double delta)
+    {
+        var direction = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+        Velocity = direction * 240f;
+        MoveAndSlide();
+    }
+}
+```
+
+**修复后**（CodeFix：*Replace with InputActions.\<Constant\>*）：
+
+```csharp
+using GFramework.Godot.Generated;
+using Godot;
+
+namespace MyGame.Gameplay;
+
+public sealed partial class PlayerMovement : CharacterBody2D
+{
+    public override void _PhysicsProcess(double delta)
+    {
+        var direction = Input.GetVector(
+            InputActions.MoveLeft,
+            InputActions.MoveRight,
+            InputActions.MoveUp,
+            InputActions.MoveDown);
+        Velocity = direction * 240f;
+        MoveAndSlide();
+    }
+}
+```
+
+### `GF_Life_002`：丢弃订阅或暂停句柄 {#codefix-gf-life-002}
+
+**修复前**（忽略返回的 `IDisposable` 句柄会让事件订阅持续泄漏到总线销毁）：
+
+```csharp
+using GFramework.Core.Abstractions.Events;
+
+namespace MyGame.UI;
+
+public sealed record ScoreChanged(int Value);
+
+public sealed class ScoreListener
+{
+    public void Bind(IEventBus bus)
+    {
+        bus.Subscribe<ScoreChanged>(OnScoreChanged);
+    }
+
+    private void OnScoreChanged(ScoreChanged evt)
+    {
+    }
+}
+```
+
+**修复后**（CodeFix：*Capture handle in local variable*，随后持有并在退出时释放）：
+
+```csharp
+using System;
+using GFramework.Core.Abstractions.Events;
+
+namespace MyGame.UI;
+
+public sealed record ScoreChanged(int Value);
+
+public sealed class ScoreListener : IDisposable
+{
+    private IDisposable? _subscription;
+
+    public void Bind(IEventBus bus)
+    {
+        var handle = bus.Subscribe<ScoreChanged>(OnScoreChanged);
+        _subscription?.Dispose();
+        _subscription = handle;
+    }
+
+    public void Dispose()
+    {
+        _subscription?.Dispose();
+        _subscription = null;
+    }
+
+    private void OnScoreChanged(ScoreChanged evt)
+    {
+    }
+}
+```
+
+### `GF_Life_003`：在 Godot 宿主中使用 `ConfigureAwait(false)` {#codefix-gf-life-003}
+
+**修复前**（`await` 恢复后切到线程池线程，紧接着操作 `Godot.Control` 会触发线程安全错误）：
+
+```csharp
+using System.Threading.Tasks;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class SaveBanner : Control
+{
+    private Label _status = null!;
+
+    public override void _Ready() => _status = GetNode<Label>("Status");
+
+    public async Task RefreshAsync(Task<string> loadTitleTask)
+    {
+        var title = await loadTitleTask.ConfigureAwait(false);
+        _status.Text = title;
+    }
+}
+```
+
+**修复后**（CodeFix：*Preserve SynchronizationContext*）：
+
+```csharp
+using System.Threading.Tasks;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class SaveBanner : Control
+{
+    private Label _status = null!;
+
+    public override void _Ready() => _status = GetNode<Label>("Status");
+
+    public async Task RefreshAsync(Task<string> loadTitleTask)
+    {
+        var title = await loadTitleTask;
+        _status.Text = title;
+    }
+}
+```
+
+### `GF_Common_Class_001`：源生成器目标类缺少 `partial` {#codefix-gf-common-class-001}
+
+**修复前**（非 `partial` 类型无法接收生成器发射的 `__InjectGetNodes_Generated()`）：
+
+```csharp
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed class HudBar : HBoxContainer
+{
+    [GetNode]
+    private Label _scoreLabel = null!;
+}
+```
+
+**修复后**（CodeFix：*Add 'partial' modifier*）：
+
+```csharp
+using GFramework.Godot.SourceGenerators.Abstractions;
+using Godot;
+
+namespace MyGame.UI;
+
+public sealed partial class HudBar : HBoxContainer
+{
+    [GetNode]
+    private Label _scoreLabel = null!;
+}
+```
 
 ## `.editorconfig` 配置键 {#options}
 
@@ -204,6 +421,13 @@ gframework_arch.composition_root = true
 ::: tip 尽早发现 `.editorconfig` 拼写错误
 保持 `GF_Config_001` 开启（或在 CI 中提升为 `error`），这样诸如 `gframework_size.count_mode = logical` 之类的非法取值会立刻报错，而不是悄悄导致规则失效。
 :::
+
+## 常见踩坑 {#pitfalls}
+
+1. **忘记把 Godot 入口引导节点标记为组合根**：如果一个 `Godot.Node` 引导脚本（如 `MainRoot.cs`）在启动时通过 `architecture.Services` 解析初始服务，却既未实现 `IAsyncArchitectureHost` 也未在 `.editorconfig` 中声明 `[MainRoot*.cs]` → `gframework_arch.composition_root = true`，就会触发 `GF_Arch_002` 报错。
+2. **未安装 `GeWuYou.GFramework.Godot.SourceGenerators` 却期待 `GF_Godot_002` 生效**：`GF_Godot_002` 仅在编译中存在生成的 `GFramework.Godot.Generated.InputActions` 时激活。请安装 `GeWuYou.GFramework.Godot.SourceGenerators`（或 `GeWuYou.GFramework.Godot.All`）以从 `project.godot` 生成 `InputActions`。
+3. **随手屏蔽 `GF_Godot_003` 而不改用共享 `Theme`**：在每个面板构建方法里调用 `AddThemeConstantOverride` 或 `AddThemeColorOverride` 会绕过全局主题与高对比度切换。创建一份共享 `Theme` 资源（或 `theme_type_variation`）并赋给 `panel.Theme` 即可一次生效。
+4. **在短生命周期 UI 面板里用 `_ =` 静默消掉 `GF_Life_002`**：显式 `_ =` 丢弃只适用于与进程同寿命的单例服务。对于会反复打开和关闭的场景或面板，请务必持有 `IDisposable` 并在 `CloseAsync` / `_ExitTree` 中释放。
 
 ## 相关文档 {#related}
 
