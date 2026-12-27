@@ -87,7 +87,7 @@ public sealed class CameraSyncSystem(World world)
         phase: EcsUpdatePhase.Presentation,
         runWhilePaused: true)
 {
-    public override void Update(in float deltaTime)
+    protected override void OnUpdate(in float deltaTime)
     {
         // 在 Presentation 阶段把模拟坐标同步给渲染层；即便游戏暂停依然持续运行。
     }
@@ -200,7 +200,7 @@ static void ConfigureEcs(IServiceCollection services, CancellationToken shutdown
 public sealed class MovementSimulationSystem(World world)
     : PhasedArchSystemAdapter<float>(world, EcsUpdatePhase.Simulation)
 {
-    public override void Update(in float deltaTime)
+    protected override void OnUpdate(in float deltaTime)
     {
         // 在此处编写你的业务 Arch 查询与模拟逻辑。
     }

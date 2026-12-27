@@ -68,7 +68,7 @@ const copy = computed(() =>
             nodes: [
               ['Godot 4.8 · Godot.All', '场景 · UI 桥接 · 异步加载 · 安全区 · 音频/VFX', '/godot/'],
               ['Godot.Networking', 'ENet · LAN 发现', '/networking/'],
-              ['Networking.Steam', 'Steam Cloud · SDR · 私有大厅 · 成就', '/networking/#steam-transport'],
+              ['Networking.Steam', 'Steam Cloud · SDR · 私有大厅 · 成就', '/networking/steam'],
               ['Arch ECS', '多阶段调度 · CommandBuffer', '/ecs/']
             ]
           },
@@ -202,7 +202,7 @@ const copy = computed(() =>
             nodes: [
               ['Godot 4.8 · Godot.All', 'Scenes · UI Bridge · Threaded Load · Safe Area · Audio/VFX', '/godot/'],
               ['Godot.Networking', 'ENet · LAN Discovery', '/networking/'],
-              ['Networking.Steam', 'Steam Cloud · SDR · Private Lobbies · Stats', '/networking/#steam-transport'],
+              ['Networking.Steam', 'Steam Cloud · SDR · Private Lobbies · Stats', '/networking/steam'],
               ['Arch ECS', 'Phased Scheduling · CommandBuffer', '/ecs/']
             ]
           },

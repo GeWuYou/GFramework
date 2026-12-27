@@ -166,6 +166,16 @@ public partial class CharacterThumbnailBaker : Node
     [Export]
     public SubViewport ThumbnailViewport { get; set; } = null!;
 
+    public override void _EnterTree()
+    {
+        RenderingServer.FramePostDraw += OnFramePostDraw;
+    }
+
+    public override void _ExitTree()
+    {
+        RenderingServer.FramePostDraw -= OnFramePostDraw;
+    }
+
     public void RequestRebake()
     {
         _bakeGate.RequestBake();
@@ -174,15 +184,18 @@ public partial class CharacterThumbnailBaker : Node
 
     public override void _Process(double delta)
     {
-        if (!_bakeGate.ShouldRenderThisFrame)
+        if (_bakeGate.ShouldRenderThisFrame)
         {
-            return;
+            // Schedule this frame's SubViewport draw before RenderingServer renders it
+            _bakeGate.ApplyTo(ThumbnailViewport);
         }
+    }
 
-        _bakeGate.ApplyTo(ThumbnailViewport);
+    private void OnFramePostDraw()
+    {
         if (_bakeGate.OnFrameRendered())
         {
-            // Required frames rendered—put the SubViewport back to sleep
+            // Required frames actually finished drawing—put the SubViewport back to sleep
             _bakeGate.ApplyTo(ThumbnailViewport);
         }
     }

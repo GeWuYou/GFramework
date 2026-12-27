@@ -166,6 +166,16 @@ public partial class CharacterThumbnailBaker : Node
     [Export]
     public SubViewport ThumbnailViewport { get; set; } = null!;
 
+    public override void _EnterTree()
+    {
+        RenderingServer.FramePostDraw += OnFramePostDraw;
+    }
+
+    public override void _ExitTree()
+    {
+        RenderingServer.FramePostDraw -= OnFramePostDraw;
+    }
+
     public void RequestRebake()
     {
         _bakeGate.RequestBake();
@@ -174,15 +184,18 @@ public partial class CharacterThumbnailBaker : Node
 
     public override void _Process(double delta)
     {
-        if (!_bakeGate.ShouldRenderThisFrame)
+        if (_bakeGate.ShouldRenderThisFrame)
         {
-            return;
+            // 在本帧绘制前安排 SubViewport 执行一次渲染
+            _bakeGate.ApplyTo(ThumbnailViewport);
         }
+    }
 
-        _bakeGate.ApplyTo(ThumbnailViewport);
+    private void OnFramePostDraw()
+    {
         if (_bakeGate.OnFrameRendered())
         {
-            // 已完成所需烘焙帧，立即切为 Disabled 休眠
+            // 所需帧已真实绘制完成，将 SubViewport 切回 Disabled 休眠
             _bakeGate.ApplyTo(ThumbnailViewport);
         }
     }

@@ -87,7 +87,7 @@ public sealed class CameraSyncSystem(World world)
         phase: EcsUpdatePhase.Presentation,
         runWhilePaused: true)
 {
-    public override void Update(in float deltaTime)
+    protected override void OnUpdate(in float deltaTime)
     {
         // Sync simulation transforms to rendering in Presentation; keeps running while paused.
     }
@@ -200,7 +200,7 @@ static void ConfigureEcs(IServiceCollection services, CancellationToken shutdown
 public sealed class MovementSimulationSystem(World world)
     : PhasedArchSystemAdapter<float>(world, EcsUpdatePhase.Simulation)
 {
-    public override void Update(in float deltaTime)
+    protected override void OnUpdate(in float deltaTime)
     {
         // Write your domain Arch queries and simulation ticks here.
     }

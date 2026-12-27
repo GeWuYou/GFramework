@@ -53,7 +53,7 @@ var migrations = new SaveMigrationGraph([
         description: "Rename Coins to Gold and initialize Reputation.",
         convertAsync: static (block, _) =>
         {
-            var json = JsonNode.Parse(block.Data)!.AsObject();
+            var json = (JsonObject)block.Data.DeepClone();
             json["Gold"] = json["Coins"]?.GetValue<int>() ?? 0;
             json.Remove("Coins");
             json["Reputation"] = 0;
@@ -61,14 +61,14 @@ var migrations = new SaveMigrationGraph([
             return Task.FromResult(new SaveDataBlock
             {
                 Version = 2,
-                Data = json.ToJsonString(),
+                Data = json,
             });
         }),
 ]);
 
 var options = new SaveRepositoryOptions<CampaignSaveData>
 {
-    GameId = "ember-frontier",
+    GameId = "starlight-frontier",
     CurrentVersion = 2,
     Codec = JsonSaveDocumentCodec.Create(CampaignSaveJsonContext.Default),
     Migrations = migrations,
