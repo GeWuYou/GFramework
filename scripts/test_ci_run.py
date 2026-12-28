@@ -203,30 +203,60 @@ class RunTests(unittest.TestCase):
                 self.assertEqual(ci_run.has_test_results(trx), expected)
 
     def test_codeql_build_selects_only_production_libraries(self):
-        fake_projects = {
-            "GFramework.Core/GFramework.Core.csproj": {"test": False, "benchmark": False},
-            "GFramework.Testing/GFramework.Testing.csproj": {"test": False, "benchmark": False},
-            "GFramework.Core.Tests/GFramework.Core.Tests.csproj": {"test": True, "benchmark": False},
-            "GFramework.Stability.Tests/GFramework.Stability.Tests.csproj": {"test": False, "benchmark": False},
-            "GFramework.Tests.Common/GFramework.Tests.Common.csproj": {"test": False, "benchmark": False},
-            "GFramework.Game.Tests/Modding/Fixtures/ModOne/ModOne.csproj": {"test": False, "benchmark": False},
-            "GFramework.Benchmarks/GFramework.Benchmarks.csproj": {"test": False, "benchmark": True},
-            "Samples/MinimalApp/MinimalApp.csproj": {"test": False, "benchmark": False},
-        }
-        fake_snapshot = MagicMock(projects=fake_projects)
-        with tempfile.TemporaryDirectory() as folder, \
-                patch("ci_run.ROOT", Path(folder)), \
-                patch("ci_run.Snapshot", return_value=fake_snapshot), \
-                patch("ci_run.command") as command:
-            ci_run.codeql_build()
-            data = json.loads((Path(folder) / ".local/ci/codeql.slnf").read_text(encoding="utf-8"))
-            self.assertEqual(
-                data["solution"]["projects"],
-                ["GFramework.Core/GFramework.Core.csproj", "GFramework.Testing/GFramework.Testing.csproj"],
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True, capture_output=True)
+            entries = [
+                ("GFramework.Core/GFramework.Core.csproj", False, False),
+                ("GFramework.Testing/GFramework.Testing.csproj", False, False),
+                ("GFramework.Core.Tests/GFramework.Core.Tests.csproj", True, True),
+                ("GFramework.Stability.Tests/GFramework.Stability.Tests.csproj", False, False),
+                ("GFramework.Tests.Common/GFramework.Tests.Common.csproj", False, False),
+                ("GFramework.Game.Tests/Modding/Fixtures/ModOne/ModOne.csproj", False, False),
+                ("GFramework.Benchmarks/GFramework.Benchmarks.csproj", False, False),
+                ("Samples/MinimalApp/MinimalApp.csproj", False, False),
+            ]
+            sln_lines = []
+            for idx, (rel_path, is_test, has_var_import) in enumerate(entries):
+                proj_path = root / rel_path
+                proj_path.parent.mkdir(parents=True, exist_ok=True)
+                extra_import = ""
+                if has_var_import:
+                    (proj_path.parent / "shared.targets").write_text("<Project/>", encoding="utf-8")
+                    extra_import = '<Import Project="$(MSBuildThisFileDirectory)shared.targets"/>'
+                proj_path.write_text(
+                    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                    f'<IsTestProject>{str(is_test).lower()}</IsTestProject></PropertyGroup>'
+                    f'{extra_import}</Project>',
+                    encoding="utf-8",
+                )
+                win_path = rel_path.replace("/", "\\")
+                sln_lines.append(
+                    f'Project("{{type}}") = "P{idx}", "{win_path}", "{{{idx}}}"\nEndProject'
+                )
+            (root / "GFramework.sln").write_text("\n".join(sln_lines) + "\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True, capture_output=True)
+            subprocess.run(
+                [
+                    "git", "-c", "user.name=CI fixture", "-c", "user.email=ci@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull,
+                    "commit", "-qm", "fixture",
+                ],
+                cwd=root,
+                check=True,
+                capture_output=True,
             )
-            self.assertEqual(command.call_count, 2)
-            self.assertIn("-p:RunAnalyzers=false", command.call_args_list[1].args[0])
-            self.assertIn("-p:GenerateDocumentationFile=false", command.call_args_list[1].args[0])
+
+            with patch("ci_run.ROOT", root), patch("ci_run.command") as command:
+                ci_run.codeql_build()
+                data = json.loads((root / ".local/ci/codeql.slnf").read_text(encoding="utf-8"))
+                self.assertEqual(
+                    data["solution"]["projects"],
+                    ["GFramework.Core/GFramework.Core.csproj", "GFramework.Testing/GFramework.Testing.csproj"],
+                )
+                self.assertEqual(command.call_count, 2)
+                self.assertIn("-p:RunAnalyzers=false", command.call_args_list[1].args[0])
+                self.assertIn("-p:GenerateDocumentationFile=false", command.call_args_list[1].args[0])
 
 
 if __name__ == "__main__":

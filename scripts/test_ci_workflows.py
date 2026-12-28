@@ -968,6 +968,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("restore-keys:", publish)
         self.assertNotIn("retention-days: 1", publish)
         self.assertIn("Regenerate release notes when artifact is unavailable", publish)
+        self.assertIn("Verify package artifacts exist", publish)
+        create_release_block = publish.split("\n  create-release:\n", 1)[1]
+        self.assertLess(
+            create_release_block.index("- name: Regenerate release notes when artifact is unavailable"),
+            create_release_block.index("- name: Download package artifacts"),
+        )
 
         mega_config = (ROOT / ".mega-linter.yml").read_text(encoding="utf-8")
         match = re.search(

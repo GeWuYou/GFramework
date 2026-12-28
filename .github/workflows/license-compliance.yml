@@ -38,6 +38,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Restore NuGet package cache for local license resolution
         uses: actions/cache@v6
@@ -78,12 +80,9 @@ jobs:
           sudo dpkg -i "$deb_path"
           feluda --version
 
-      # 扫描许可证合规性（非阻断报告，保留与原 action 一致的行为）
+      # 扫描许可证合规性（默认报告模式，保留扫描器非零运行错误状态）
       - name: Feluda License Scanner
-        run: |
-          set +e
-          feluda --ci-format github --project-license Apache-2.0
-          exit 0
+        run: feluda --ci-format github --project-license Apache-2.0
 
       - name: Feluda License Scanner Incompatible Licenses
         run: |

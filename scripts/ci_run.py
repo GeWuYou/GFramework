@@ -90,16 +90,39 @@ def _is_test_support_project(path: str) -> bool:
     return any(part.endswith(".Tests") or ".Tests." in part for part in path.split("/"))
 
 
+def _is_test_project(snapshot: Snapshot, path: str) -> bool:
+    tree = ET.fromstring(snapshot.text(path))
+    return any(
+        element.tag.split("}")[-1] == "IsTestProject"
+        and (element.text or "").strip().lower() == "true"
+        for element in tree.iter()
+    )
+
+
+def _solution_projects(root: Path) -> tuple[Snapshot, list[str]]:
+    snapshot = Snapshot(root, "HEAD")
+    members = re.findall(
+        r'^Project\([^\n]+?= "[^"]+", "([^"]+\.csproj)"',
+        snapshot.text("GFramework.sln"),
+        re.M,
+    )
+    if not members:
+        raise ValueError("Solution has no projects")
+    return snapshot, sorted({normalize("", member) for member in members})
+
+
 def codeql_build() -> None:
     """Build only production library projects for CodeQL extraction without analyzers or XML docs."""
-    projects = Snapshot(ROOT, "HEAD").projects
+    # Read solution members and IsTestProject directly so MSBuild variable imports in excluded
+    # projects cannot break extraction before MSBuild runs.
+    snapshot, members = _solution_projects(ROOT)
     selected = sorted(
         path
-        for path, meta in projects.items()
-        if not meta["test"]
-        and not meta["benchmark"]
+        for path in members
+        if not path.endswith(".Benchmarks.csproj")
         and not path.startswith("Samples/")
         and not _is_test_support_project(path)
+        and not _is_test_project(snapshot, path)
     )
     if not selected:
         raise ValueError("No production projects discovered for CodeQL build")
@@ -119,21 +142,8 @@ def codeql_build() -> None:
 
 def full_test_projects(root: Path) -> list[str]:
     """Read explicit test declarations without rebuilding the graph which caused full fallback."""
-    snapshot = Snapshot(root, "HEAD")
-    members = re.findall(r'^Project\([^\n]+?= "[^"]+", "([^"]+\.csproj)"',
-                         snapshot.text("GFramework.sln"), re.M)
-    if not members:
-        raise ValueError("Solution has no projects")
-    selected = set()
-    for member in members:
-        path = normalize("", member)
-        tree = ET.fromstring(snapshot.text(path))
-        # Test projects explicitly declare IsTestProject in this repository. Imports and references
-        # may contain arbitrary MSBuild expressions; full execution must not expand those graph inputs.
-        if any(element.tag.split("}")[-1] == "IsTestProject"
-               and (element.text or "").strip().lower() == "true" for element in tree.iter()):
-            selected.add(path)
-    return sorted(selected)
+    snapshot, members = _solution_projects(root)
+    return [path for path in members if _is_test_project(snapshot, path)]
 
 
 def tests(plan: dict) -> int:

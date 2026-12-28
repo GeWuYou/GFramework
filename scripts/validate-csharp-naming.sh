@@ -31,7 +31,7 @@ PASCAL_CASE_RE = re.compile(
     r"^(?:[A-Z](?=[A-Z][a-z0-9])|[A-Z]{2}(?=$|[A-Z][a-z0-9])|[A-Z][a-z0-9]+)+$"
 )
 NAMESPACE_RE = re.compile(
-    r"^[ \t]*namespace[ \t]+([A-Za-z][A-Za-z0-9_.]*)[ \t]*(?:[;{]|$)"
+    r"^[ \t\v\f]*namespace[ \t\v\f]+([A-Za-z][A-Za-z0-9_.]*)[ \t\v\f]*(?:[;{]|$)"
 )
 
 
@@ -59,7 +59,8 @@ def validate_segment(segment: str) -> str | None:
     return None
 
 
-tracked = subprocess.check_output(["git", "ls-files", "--", "*.cs"], text=True).splitlines()
+raw_tracked = subprocess.check_output(["git", "ls-files", "-z", "--", "*.cs"])
+tracked = [os.fsdecode(entry) for entry in raw_tracked.split(b"\0") if entry]
 
 files_checked = 0
 namespace_violations: list[str] = []

@@ -307,12 +307,6 @@ jobs:
       pull-requests: read
 
     steps:
-      - name: Download package artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: packages
-          path: ./packages
-
       - name: Download pre-generated release notes
         uses: actions/download-artifact@v8
         continue-on-error: true
@@ -339,7 +333,6 @@ jobs:
       - name: Regenerate release notes when artifact is unavailable
         if: ${{ steps.check_notes.outputs.exists != 'true' }}
         uses: orhun/git-cliff-action@v4
-        continue-on-error: true
         with:
           config: .github/cliff.toml
           args: >-
@@ -349,10 +342,24 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
 
-      - name: Ensure release notes file exists
+      - name: Verify release notes file exists
         run: |
           if [ ! -s RELEASE_NOTES.md ]; then
-            printf 'Release %s\n' "${{ github.ref_name }}" > RELEASE_NOTES.md
+            echo "::error::RELEASE_NOTES.md is missing or empty." >&2
+            exit 1
+          fi
+
+      - name: Download package artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: ./packages
+
+      - name: Verify package artifacts exist
+        run: |
+          if ! compgen -G "./packages/*.nupkg" > /dev/null; then
+            echo "::error::No .nupkg artifacts found in ./packages." >&2
+            exit 1
           fi
 
       # 无论某一侧包源发布是否失败，都继续创建 Release。
