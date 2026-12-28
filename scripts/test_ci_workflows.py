@@ -966,6 +966,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("ThreadPoolExecutor(max_workers=6)", publish)
         self.assertIn("release-notes:", publish)
         self.assertIn("restore-keys:", publish)
+        self.assertNotIn("retention-days: 1", publish)
+        self.assertIn("Regenerate release notes when artifact is unavailable", publish)
+
+        mega_config = (ROOT / ".mega-linter.yml").read_text(encoding="utf-8")
+        match = re.search(
+            r"(?ms)^PRE_COMMANDS:\n  - command: \|\n((?:      [^\n]*\n|\n)+)",
+            mega_config,
+        )
+        self.assertIsNotNone(match, ".mega-linter.yml PRE_COMMANDS block scalar not found")
+        pre_cmd = textwrap.dedent(match.group(1))
+        res = subprocess.run(["bash", "-n", "-c", pre_cmd], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
 
 
 if __name__ == "__main__":

@@ -167,19 +167,20 @@ def tests(plan: dict) -> int:
                 "--settings", "coverlet.runsettings", "--collect:XPlat Code Coverage",
                 "--logger", f"trx;LogFileName={name}.trx", "--results-directory", str(project_results)]
         log = results / f"{name}.console.log"
-        lines: list[str] = []
-        # Preserve console output and each exit code; a green TRX alone cannot hide a failed host.
+        with output_lock:
+            print(f"[{name}] Starting: {' '.join(argv)}", flush=True)
+        # Stream prefixed lines live for progress visibility while keeping raw console logs per project.
         with log.open("w", encoding="utf-8") as output:
             with subprocess.Popen(argv, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
                 for line in process.stdout:
-                    lines.append(line)
                     output.write(line)
+                    suffix = "" if line.endswith("\n") else "\n"
+                    with output_lock:
+                        print(f"[{name}] {line}{suffix}", end="", flush=True)
                 code = process.wait()
         local_failures: list[str] = []
         with output_lock:
-            print("::group::" + " ".join(argv), flush=True)
-            for line in lines:
-                print(line, end="", flush=True)
+            print(f"[{name}] Finished (exit={code})", flush=True)
             if code:
                 local_failures.append(project)
                 print(f"::error::Test project failed ({code}): {project}", flush=True)
@@ -189,7 +190,6 @@ def tests(plan: dict) -> int:
             elif not coverage_report.discover_raw_report_files(project_results):
                 local_failures.append("Missing coverage report: " + project)
                 print(f"::error::Selected test project produced no coverage report: {project}", flush=True)
-            print("::endgroup::", flush=True)
         return local_failures
 
     workers = max(1, min(2, len(selected)))

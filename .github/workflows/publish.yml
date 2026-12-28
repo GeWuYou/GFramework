@@ -146,7 +146,6 @@ jobs:
         with:
           name: release-notes
           path: RELEASE_NOTES.md
-          retention-days: 1
 
   publish-nuget:
     name: Publish To NuGet.org
@@ -320,6 +319,35 @@ jobs:
         with:
           name: release-notes
           path: .
+
+      - name: Check downloaded release notes
+        id: check_notes
+        run: |
+          if [ -s RELEASE_NOTES.md ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository for fallback release notes
+        if: ${{ steps.check_notes.outputs.exists != 'true' }}
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Regenerate release notes when artifact is unavailable
+        if: ${{ steps.check_notes.outputs.exists != 'true' }}
+        uses: orhun/git-cliff-action@v4
+        continue-on-error: true
+        with:
+          config: .github/cliff.toml
+          args: >-
+            -vv --latest --strip header
+        env:
+          OUTPUT: RELEASE_NOTES.md
+          GITHUB_REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Ensure release notes file exists
         run: |
