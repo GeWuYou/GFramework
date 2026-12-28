@@ -29,11 +29,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Cache MegaLinter NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: .local/ci/megalinter-nuget
+          key: ${{ runner.os }}-megalinter-nuget-${{ hashFiles('**/*.csproj', '**/nuget.config', '**/*.props', '**/*.targets') }}
+          restore-keys: |
+            ${{ runner.os }}-megalinter-nuget-
+      - name: Cache MegaLinter .NET SDK
+        uses: actions/cache@v6
+        with:
+          path: .local/ci/megalinter-dotnet-sdk
+          key: ${{ runner.os }}-megalinter-dotnet-sdk-${{ hashFiles('global.json') }}
       - name: MegaLinter
-        uses: oxsecurity/megalinter@v10.2.0
+        uses: oxsecurity/megalinter/flavors/dotnet@v10.2.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FAIL_ON_ERROR: true
+          NUGET_PACKAGES: /github/workspace/.local/ci/megalinter-nuget
           # PRs retain incremental lint; default-branch reports cover the current codebase.
           VALIDATE_ALL_CODEBASE: ${{ github.event_name != 'pull_request' }}
       # v10 emits one aggregate report. Missing output must fail visibly instead of skipping upload.

@@ -9,148 +9,123 @@ if ! command -v git >/dev/null 2>&1; then
     exit 2
 fi
 
-if ! command -v grep >/dev/null 2>&1; then
-    echo "grep is required to validate C# naming conventions." >&2
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "python3 is required to validate C# naming conventions." >&2
     exit 2
 fi
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
-readonly PASCAL_CASE_REGEX='^(?:[A-Z](?=[A-Z][a-z0-9])|[A-Z]{2}(?=$|[A-Z][a-z0-9])|[A-Z][a-z0-9]+)+$'
+python3 - <<'PY'
+import fnmatch
+import os
+import re
+import subprocess
+import sys
 
-files_checked=0
-declare -a namespace_violations=()
-declare -a directory_violations=()
-declare -A seen_directories=()
-declare -A seen_directory_violations=()
+ALPHA_NUM_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*$")
+UPPER_START_RE = re.compile(r"^[A-Z]")
+ALL_UPPER_RE = re.compile(r"^[A-Z]+$")
+PASCAL_CASE_RE = re.compile(
+    r"^(?:[A-Z](?=[A-Z][a-z0-9])|[A-Z]{2}(?=$|[A-Z][a-z0-9])|[A-Z][a-z0-9]+)+$"
+)
+NAMESPACE_RE = re.compile(
+    r"^[ \t]*namespace[ \t]+([A-Za-z][A-Za-z0-9_.]*)[ \t]*(?:[;{]|$)"
+)
 
-is_excluded() {
-    local path="$1"
-    case "$path" in
-        Godot/script_templates|Godot/script_templates/*)
-            return 0
-            ;;
-        GFramework.SourceGenerators.Tests/*/snapshots|GFramework.SourceGenerators.Tests/*/snapshots/*)
-            # Source-generator snapshots are committed test assets rather than hand-authored source layout.
-            # Keep naming enforcement for the real test code, but skip generated snapshot trees.
-            return 0
-            ;;
-        *)
-            return 1
-            ;;
-    esac
-}
 
-validate_segment() {
-    local segment="$1"
+def is_excluded(path: str) -> bool:
+    if path == "Godot/script_templates" or path.startswith("Godot/script_templates/"):
+        return True
+    if fnmatch.fnmatchcase(path, "GFramework.SourceGenerators.Tests/*/snapshots") or fnmatch.fnmatchcase(
+        path, "GFramework.SourceGenerators.Tests/*/snapshots/*"
+    ):
+        return True
+    return False
 
-    if [[ ! "$segment" =~ ^[A-Za-z][A-Za-z0-9]*$ ]]; then
-        printf '%s' "must start with a letter and contain only letters or digits"
-        return 1
-    fi
 
-    if [[ ! "$segment" =~ ^[A-Z] ]]; then
-        printf '%s' "must start with an uppercase letter"
-        return 1
-    fi
+def validate_segment(segment: str) -> str | None:
+    if not ALPHA_NUM_RE.match(segment):
+        return "must start with a letter and contain only letters or digits"
+    if not UPPER_START_RE.match(segment):
+        return "must start with an uppercase letter"
+    if ALL_UPPER_RE.match(segment):
+        if len(segment) <= 2:
+            return None
+        return "acronyms longer than 2 letters must use PascalCase"
+    if not PASCAL_CASE_RE.match(segment):
+        return "must use PascalCase; only 2-letter acronyms may stay fully uppercase"
+    return None
 
-    if [[ "$segment" =~ ^[A-Z]+$ ]]; then
-        if (( ${#segment} <= 2 )); then
-            return 0
-        fi
 
-        printf '%s' "acronyms longer than 2 letters must use PascalCase"
-        return 1
-    fi
+tracked = subprocess.check_output(["git", "ls-files", "--", "*.cs"], text=True).splitlines()
 
-    if ! printf '%s\n' "$segment" | grep -Pq "$PASCAL_CASE_REGEX"; then
-        printf '%s' "must use PascalCase; only 2-letter acronyms may stay fully uppercase"
-        return 1
-    fi
+files_checked = 0
+namespace_violations: list[str] = []
+directory_violations: list[str] = []
+seen_directories: set[str] = set()
+seen_directory_violations: set[str] = set()
 
-    return 0
-}
 
-check_directory_path() {
-    local relative_dir="$1"
-    local raw_segment=""
-    local segment=""
-    local reason=""
-    local key=""
-
-    IFS='/' read -r -a raw_segments <<< "$relative_dir"
-    for raw_segment in "${raw_segments[@]}"; do
-        IFS='.' read -r -a segments <<< "$raw_segment"
-        for segment in "${segments[@]}"; do
-            if ! reason="$(validate_segment "$segment")"; then
-                key="$relative_dir|$segment|$reason"
-                if [[ -z "${seen_directory_violations[$key]:-}" ]]; then
-                    seen_directory_violations["$key"]=1
-                    directory_violations+=("- $relative_dir -> \"$segment\": $reason")
-                fi
-
+def check_directory_path(relative_dir: str) -> None:
+    for raw_segment in relative_dir.split("/"):
+        for segment in raw_segment.split("."):
+            reason = validate_segment(segment)
+            if reason is not None:
+                key = f"{relative_dir}|{segment}|{reason}"
+                if key not in seen_directory_violations:
+                    seen_directory_violations.add(key)
+                    directory_violations.append(f'- {relative_dir} -> "{segment}": {reason}')
                 return
-            fi
-        done
-    done
-}
 
-while IFS= read -r relative_file; do
-    if [[ -z "$relative_file" ]] || is_excluded "$relative_file"; then
+
+for relative_file in tracked:
+    if not relative_file or is_excluded(relative_file):
         continue
-    fi
 
-    ((files_checked += 1))
+    files_checked += 1
+    with open(relative_file, "r", encoding="utf-8", errors="replace") as fh:
+        for line_number, raw_line in enumerate(fh, start=1):
+            if line_number == 1 and raw_line.startswith("\ufeff"):
+                raw_line = raw_line[1:]
+            line = raw_line.rstrip("\r\n")
+            match = NAMESPACE_RE.match(line)
+            if not match:
+                continue
+            namespace = match.group(1)
+            errors: list[str] = []
+            for segment in namespace.split("."):
+                reason = validate_segment(segment)
+                if reason is not None:
+                    errors.append(f"  * {segment}: {reason}")
+            if errors:
+                namespace_violations.append(f"- {relative_file}:{line_number} -> {namespace}")
+                namespace_violations.extend(errors)
 
-    while IFS=: read -r line_number namespace; do
-        [[ -z "$line_number" ]] && continue
+    current_dir = os.path.dirname(relative_file)
+    while current_dir and current_dir != ".":
+        if current_dir not in seen_directories:
+            seen_directories.add(current_dir)
+            check_directory_path(current_dir)
+        parent = os.path.dirname(current_dir)
+        if parent == current_dir:
+            break
+        current_dir = parent
 
-        IFS='.' read -r -a segments <<< "$namespace"
-        errors=()
-        for segment in "${segments[@]}"; do
-            if ! reason="$(validate_segment "$segment")"; then
-                errors+=("  * $segment: $reason")
-            fi
-        done
+if namespace_violations or directory_violations:
+    print("C# naming validation failed.")
+    if namespace_violations:
+        print()
+        print("Namespace violations:")
+        for line in namespace_violations:
+            print(line)
+    if directory_violations:
+        print()
+        print("Directory violations:")
+        for line in directory_violations:
+            print(line)
+    sys.exit(1)
 
-        if (( ${#errors[@]} > 0 )); then
-            namespace_violations+=("- $relative_file:$line_number -> $namespace")
-            namespace_violations+=("${errors[@]}")
-        fi
-    done < <(
-        sed '1s/^\xEF\xBB\xBF//' "$relative_file" |
-            grep -nE '^[[:space:]]*namespace[[:space:]]+[A-Za-z][A-Za-z0-9_.]*[[:space:]]*([;{]|$)' |
-            sed -E 's/^([0-9]+):[[:space:]]*namespace[[:space:]]+([^[:space:];{]+).*/\1:\2/'
-    )
-
-    current_dir="$(dirname "$relative_file")"
-    while [[ "$current_dir" != "." ]]; do
-        if [[ -z "${seen_directories[$current_dir]:-}" ]]; then
-            seen_directories["$current_dir"]=1
-            check_directory_path "$current_dir"
-        fi
-
-        current_dir="$(dirname "$current_dir")"
-    done
-done < <(git ls-files -- '*.cs')
-
-if (( ${#namespace_violations[@]} > 0 || ${#directory_violations[@]} > 0 )); then
-    echo "C# naming validation failed."
-
-    if (( ${#namespace_violations[@]} > 0 )); then
-        echo
-        echo "Namespace violations:"
-        printf '%s\n' "${namespace_violations[@]}"
-    fi
-
-    if (( ${#directory_violations[@]} > 0 )); then
-        echo
-        echo "Directory violations:"
-        printf '%s\n' "${directory_violations[@]}"
-    fi
-
-    exit 1
-fi
-
-echo "C# naming validation passed for $files_checked tracked C# files."
+print(f"C# naming validation passed for {files_checked} tracked C# files.")
+PY

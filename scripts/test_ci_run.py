@@ -100,9 +100,11 @@ class RunTests(unittest.TestCase):
                 self.assertIn("--settings", argv)
                 self.assertIn("coverlet.runsettings", argv)
                 self.assertIn("--collect:XPlat Code Coverage", argv)
-                trx = root / "TestResults/Tests.trx"
+                res_dir = Path(argv[argv.index("--results-directory") + 1])
+                res_dir.mkdir(parents=True, exist_ok=True)
+                trx = res_dir / "Tests.trx"
                 trx.write_text('<TestRun><ResultSummary><Counters executed="1"/></ResultSummary></TestRun>')
-                cov = root / "TestResults/run-1/coverage.opencover.xml"
+                cov = res_dir / "run-1/coverage.opencover.xml"
                 cov.parent.mkdir(parents=True, exist_ok=True)
                 cov.write_text(
                     '<?xml version="1.0" encoding="utf-8"?>'
@@ -139,7 +141,9 @@ class RunTests(unittest.TestCase):
             root = Path(folder)
 
             def trx_without_coverage(argv, **kwargs):
-                trx = root / "TestResults/Tests.trx"
+                res_dir = Path(argv[argv.index("--results-directory") + 1])
+                res_dir.mkdir(parents=True, exist_ok=True)
+                trx = res_dir / "Tests.trx"
                 trx.write_text('<TestRun><ResultSummary><Counters executed="1"/></ResultSummary></TestRun>')
                 instance = MagicMock()
                 instance.__enter__.return_value = instance
@@ -197,6 +201,32 @@ class RunTests(unittest.TestCase):
             for executed, expected in (("0", False), ("3", True)):
                 trx.write_text(f'<TestRun xmlns="urn:test"><ResultSummary><Counters executed="{executed}"/></ResultSummary></TestRun>')
                 self.assertEqual(ci_run.has_test_results(trx), expected)
+
+    def test_codeql_build_selects_only_production_libraries(self):
+        fake_projects = {
+            "GFramework.Core/GFramework.Core.csproj": {"test": False, "benchmark": False},
+            "GFramework.Testing/GFramework.Testing.csproj": {"test": False, "benchmark": False},
+            "GFramework.Core.Tests/GFramework.Core.Tests.csproj": {"test": True, "benchmark": False},
+            "GFramework.Stability.Tests/GFramework.Stability.Tests.csproj": {"test": False, "benchmark": False},
+            "GFramework.Tests.Common/GFramework.Tests.Common.csproj": {"test": False, "benchmark": False},
+            "GFramework.Game.Tests/Modding/Fixtures/ModOne/ModOne.csproj": {"test": False, "benchmark": False},
+            "GFramework.Benchmarks/GFramework.Benchmarks.csproj": {"test": False, "benchmark": True},
+            "Samples/MinimalApp/MinimalApp.csproj": {"test": False, "benchmark": False},
+        }
+        fake_snapshot = MagicMock(projects=fake_projects)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch("ci_run.ROOT", Path(folder)), \
+                patch("ci_run.Snapshot", return_value=fake_snapshot), \
+                patch("ci_run.command") as command:
+            ci_run.codeql_build()
+            data = json.loads((Path(folder) / ".local/ci/codeql.slnf").read_text(encoding="utf-8"))
+            self.assertEqual(
+                data["solution"]["projects"],
+                ["GFramework.Core/GFramework.Core.csproj", "GFramework.Testing/GFramework.Testing.csproj"],
+            )
+            self.assertEqual(command.call_count, 2)
+            self.assertIn("-p:RunAnalyzers=false", command.call_args_list[1].args[0])
+            self.assertIn("-p:GenerateDocumentationFile=false", command.call_args_list[1].args[0])
 
 
 if __name__ == "__main__":

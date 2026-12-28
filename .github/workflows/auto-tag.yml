@@ -229,6 +229,15 @@ jobs:
           GITHUB_REPO: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
 
+      - name: Upload preview release notes
+        if: ${{ steps.semantic_release.outputs.new_release_published == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: preview-release-notes
+          path: PREVIEW_RELEASE_NOTES.md
+          if-no-files-found: ignore
+          retention-days: 1
+
       - name: Write preview summary
         env:
           DISPATCH_SHA: ${{ github.sha }}
@@ -427,8 +436,33 @@ jobs:
           echo "next_version=${ACTUAL_NEXT_VERSION}"
           echo "next_tag=${ACTUAL_NEXT_TAG}"
 
-      - name: Generate published release notes
+      - name: Download preview release notes
+        if: ${{ steps.semantic_release.outputs.new_release_published == 'true' && steps.semantic_release.outputs.new_release_git_tag == needs.preview.outputs.next_tag }}
+        uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: preview-release-notes
+          path: .
+
+      - name: Reuse preview release notes when available
+        id: reused_notes
         if: ${{ steps.semantic_release.outputs.new_release_published == 'true' }}
+        run: |
+          if [ -s PREVIEW_RELEASE_NOTES.md ]; then
+            cp PREVIEW_RELEASE_NOTES.md PUBLISHED_RELEASE_NOTES.md
+            {
+              echo "reused=true"
+              echo "content<<__CLIFF_NOTES_EOF__"
+              cat PUBLISHED_RELEASE_NOTES.md
+              echo
+              echo "__CLIFF_NOTES_EOF__"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "reused=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate published release notes
+        if: ${{ steps.semantic_release.outputs.new_release_published == 'true' && steps.reused_notes.outputs.reused != 'true' }}
         id: cliff_release
         uses: orhun/git-cliff-action@v4
         with:
@@ -450,7 +484,7 @@ jobs:
           ACTUAL_LAST_TAG: ${{ steps.semantic_release.outputs.last_release_git_tag }}
           ACTUAL_NEXT_VERSION: ${{ steps.semantic_release.outputs.new_release_version }}
           ACTUAL_NEXT_TAG: ${{ steps.semantic_release.outputs.new_release_git_tag }}
-          CLIFF_RELEASE_NOTES: ${{ steps.cliff_release.outputs.content }}
+          CLIFF_RELEASE_NOTES: ${{ steps.reused_notes.outputs.content || steps.cliff_release.outputs.content }}
         run: |
           {
             echo "## Release Publish"

@@ -946,6 +946,27 @@ class ReleaseTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_pipeline_optimizations_preserve_security_and_release_contracts(self):
+        codeql = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        self.assertIn("build-mode: manual", codeql)
+        self.assertIn("python3 scripts/ci_run.py codeql-build", codeql)
+        self.assertIn("actions/cache@v6", codeql)
+
+        compliance = (ROOT / ".github/workflows/license-compliance.yml").read_text(encoding="utf-8")
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", compliance)
+        self.assertIn("feluda-v${version}-x86_64.deb", compliance)
+        self.assertIn("sha256sum -c -", compliance)
+        self.assertNotIn("anistark/feluda@", compliance)
+
+        megalinter = (ROOT / ".github/workflows/megalinter.yml").read_text(encoding="utf-8")
+        self.assertIn("oxsecurity/megalinter/flavors/dotnet@v10.2.0", megalinter)
+        self.assertIn("NUGET_PACKAGES:", megalinter)
+
+        publish = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+        self.assertIn("ThreadPoolExecutor(max_workers=6)", publish)
+        self.assertIn("release-notes:", publish)
+        self.assertIn("restore-keys:", publish)
+
 
 if __name__ == "__main__":
     unittest.main()
