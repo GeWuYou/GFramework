@@ -146,4 +146,19 @@ bundleWriter.WriteZip(outputZipPath, entries);
   - `NamedLatencyTracker` (`LatencyCounterSnapshot`): named operation latency totals, peaks, and latest samples.
   - `DiagnosticExportWatermark` (`DiagnosticExportWatermarkSnapshot`): monotonic export watermark tracking last exported alert/hitch/event sequences and engine log byte offset to avoid duplicating log slices.
 - **Budget-Bounded ZIP Export**: `ZipDiagnosticBundleWriter.WriteZipWithBudget(outputPath, entries, budgetOptions)` enforces `DiagnosticBundleBudgetOptions` (`MaxBundleBytes`, `DroppablePrefixes`, `TrimmableEntryPaths`, `FallbackTailMaxChars`). It builds the archive in memory, drops droppable prefixes and progressively trims/halves/drops trimmable entries as needed, throws `InvalidOperationException` without writing `outputPath` if still over budget, and otherwise publishes atomically.
-- **Godot Incremental Log Reading & Coordinator**: `GodotEngineLogCollector.ReadSliceSince(...)` reads incremental `godot.log` slices while trimming trailing incomplete multi-byte UTF-8 sequences; `GodotDiagnosticsCoordinator` ties performance monitoring, session journaling, watermarked log slices, and budgeted ZIP export together into a structured `GodotDiagnosticExportResult`.
+- **Godot Incremental Log Reading, One-Call Watermark Export & FPS Overlay Extensions**: `GodotEngineLogCollector.ReadSliceSince(...)` reads incremental `godot.log` slices while trimming trailing incomplete multi-byte UTF-8 sequences; `GodotDiagnosticsCoordinator.ExportBundleWithWatermark(...)` and `ExportBundleWithWatermarkAsync(...)` own watermark reservation, delta log/event capture (`godot_engine_delta.log` / `diagnostic_events.log`), budget-capped ZIP writing, and watermark commit internally; `GodotFpsOverlay.ExtraLinesProvider` appends dynamic diagnostic lines beneath the FPS readout and automatically invalidates its text cache when cleared.
+
+```csharp
+using GFramework.Core.Abstractions.Diagnostics;
+using GFramework.Godot.Diagnostics;
+using GFramework.Godot.UI;
+
+// One-call async export: reserves watermark, captures delta logs & events, writes budgeted ZIP, and commits watermark
+var result = await coordinator.ExportBundleWithWatermarkAsync(
+    fileNamePrefix: "diag",
+    entryFactory: prev => [new DiagnosticBundleEntry("summary.txt", $"PrevExport={prev.ExportIndex}")],
+    monitorNode: perfMonitorNode).ConfigureAwait(false);
+
+// Append live diagnostic lines beneath the FPS badge
+fpsOverlay.ExtraLinesProvider = () => $"Entities: {activeEntities}\nActiveViewports: {activeViewports}";
+```

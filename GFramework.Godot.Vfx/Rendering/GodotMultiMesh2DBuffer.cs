@@ -107,9 +107,9 @@ public sealed class GodotMultiMesh2DBuffer
         set
         {
             _customAabb = value;
-            if (value.HasValue && GodotObject.IsInstanceValid(_multiMesh))
+            if (GodotObject.IsInstanceValid(_multiMesh))
             {
-                _multiMesh.CustomAabb = value.Value;
+                _multiMesh.CustomAabb = value ?? default;
             }
         }
     }

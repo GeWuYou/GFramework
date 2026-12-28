@@ -133,6 +133,11 @@ portrait.Advance(delta);
 var currentPhase = portrait.Phase;
 ```
 
+## 飘字密度治理与打击感开关 {#floating-text-and-feel}
+
+- **`FloatingNumberAggregator` & `GodotWorldTextOverlay`**：配置 `MaxPerTarget`、`MaxPerSpatialCluster`（配合 `SpatialClusterRadiusPx`）与确定性黄金角径向分离 `RadialSeparationPx`，即使在高频合并命中下也能保持飘字清晰不重叠；在 `GodotWorldTextOverlay` 上开启 `UseScreenSpaceProjection = true` 可将飘字投影到 1:1 整像素屏幕空间避免缩放发糊，开启 `DrawOutline = true` 可绘制 4 向高对比描边。
+- **`CombatFeelCoordinator`**：可通过 `HitstopEnabled = false` 独立关闭顿帧而保留震屏，并在 `TriggerImpact(..., maxTraumaCap: 0.45f)` 中为轻微受击指定创伤上限（不会推高超限也不会削弱已有更高创伤）。
+
 ## 视效工作台快照
 
 `GFramework.Godot.Vfx.Preview.VisualWorkbenchSnapshots` 为独立预览场景与参数调优工具提供纯托管 A/B 快照对比与差异导出：

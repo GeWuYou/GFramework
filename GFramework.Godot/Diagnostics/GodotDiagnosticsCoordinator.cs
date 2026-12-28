@@ -427,7 +427,8 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
 
         var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
         var stampUtc = (generatedUtc ?? DateTime.UtcNow).ToUniversalTime();
-        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode);
+        var deltaEvents = Events.GetSince(previousWatermark.LastExportedEventSequence);
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode, deltaEvents);
 
         List<DiagnosticBundleEntry> entries;
         try
@@ -447,6 +448,8 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             out var currentLogByteLength,
             out var logDeltaSlice);
         AppendLogDeltaEntryIfMissing(entries, logDeltaSlice);
+        AppendDeltaEventsEntryIfMissing(entries, deltaEvents);
+        AppendPerfWarningsEntryIfMissing(entries, monitorNode);
 
         var result = ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride);
         if (result.Succeeded)
@@ -518,7 +521,8 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
 
         var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
         var stampUtc = DateTime.UtcNow;
-        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode);
+        var deltaEvents = Events.GetSince(previousWatermark.LastExportedEventSequence);
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode, deltaEvents);
 
         List<DiagnosticBundleEntry> entries;
         try
@@ -537,6 +541,8 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
             previousWatermark.LastEngineLogByteOffset,
             cancellationToken: cancellationToken).ConfigureAwait(false);
         AppendLogDeltaEntryIfMissing(entries, logDeltaSlice);
+        AppendDeltaEventsEntryIfMissing(entries, deltaEvents);
+        AppendPerfWarningsEntryIfMissing(entries, monitorNode);
 
         var result = await Task.Run(
             () => ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride),
@@ -549,34 +555,79 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         return result;
     }
 
-    private (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
+    private static (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
         DiagnosticExportWatermarkSnapshot previousWatermark,
-        GodotPerformanceMonitorNode? monitorNode)
+        GodotPerformanceMonitorNode? monitorNode,
+        DiagnosticEventEntry[] deltaEvents)
     {
         var alertSequence = monitorNode is not null
             ? Math.Max(previousWatermark.LastExportedAlertSequence, monitorNode.Monitor.CaptureSnapshot().TotalAlertCount)
             : previousWatermark.LastExportedAlertSequence;
         var hitchSequence = previousWatermark.LastExportedHitchSequence;
-        var eventSequence = Math.Max(previousWatermark.LastExportedEventSequence, Events.LatestSequence);
+        var eventSequence = deltaEvents.Length > 0
+            ? Math.Max(previousWatermark.LastExportedEventSequence, deltaEvents[^1].Sequence)
+            : previousWatermark.LastExportedEventSequence;
         return (alertSequence, hitchSequence, eventSequence);
     }
 
     private static void AppendLogDeltaEntryIfMissing(ICollection<DiagnosticBundleEntry> entries, string logDeltaSlice)
     {
-        if (string.IsNullOrEmpty(logDeltaSlice))
+        if (string.IsNullOrEmpty(logDeltaSlice) || HasEntryPath(entries, "godot_engine_delta.log"))
         {
             return;
         }
 
+        entries.Add(new DiagnosticBundleEntry("godot_engine_delta.log", logDeltaSlice));
+    }
+
+    private static void AppendDeltaEventsEntryIfMissing(
+        ICollection<DiagnosticBundleEntry> entries,
+        DiagnosticEventEntry[] deltaEvents)
+    {
+        if (deltaEvents.Length == 0 || HasEntryPath(entries, "diagnostic_events.log"))
+        {
+            return;
+        }
+
+        var sb = new StringBuilder(deltaEvents.Length * 64);
+        for (var i = 0; i < deltaEvents.Length; i++)
+        {
+            var ev = deltaEvents[i];
+            sb.Append(CultureInfo.InvariantCulture, $"#{ev.Sequence} [{ev.TimestampUtc:O}] [{ev.Severity}] [{ev.Category}] {ev.Message}\n");
+        }
+
+        entries.Add(new DiagnosticBundleEntry("diagnostic_events.log", sb.ToString()));
+    }
+
+    private static void AppendPerfWarningsEntryIfMissing(
+        ICollection<DiagnosticBundleEntry> entries,
+        GodotPerformanceMonitorNode? monitorNode)
+    {
+        if (monitorNode is null || HasEntryPath(entries, "perf_warnings.log"))
+        {
+            return;
+        }
+
+        var lines = monitorNode.GetBufferedWarningLines();
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        entries.Add(new DiagnosticBundleEntry("perf_warnings.log", string.Join('\n', lines)));
+    }
+
+    private static bool HasEntryPath(ICollection<DiagnosticBundleEntry> entries, string targetPath)
+    {
         foreach (var entry in entries)
         {
-            if (string.Equals(entry.EntryPath, "godot_engine_delta.log", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(entry.EntryPath, targetPath, StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                return true;
             }
         }
 
-        entries.Add(new DiagnosticBundleEntry("godot_engine_delta.log", logDeltaSlice));
+        return false;
     }
 
     /// <inheritdoc />

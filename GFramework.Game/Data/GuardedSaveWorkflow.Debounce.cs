@@ -16,8 +16,10 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
     private bool _isAutoSaveDirty;
     private bool _pendingHighPriorityFlush;
     private bool _hasFlushedRevision;
+    private bool _hasInFlightRevision;
     private long _dirtyRevision;
     private long _lastFlushedRevision;
+    private long _inFlightRevision;
     private long _autoRevisionCounter;
     private double _idleElapsedSeconds;
     private double _dirtyAgeSeconds;
@@ -70,7 +72,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
     }
 
     /// <summary>
-    ///     获取最近一次已通过防抖/修订管线派发刷盘的修订号；尚未刷盘时为 <c>0</c>。
+    ///     获取最近一次已成功落盘的自动存档修订号；尚未成功落盘时为 <c>0</c>。
     /// </summary>
     public long LastFlushedAutoSaveRevision
     {
@@ -84,7 +86,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
     }
 
     /// <summary>
-    ///     使用显式状态修订号标记局内断点已变更；若修订号与最近一次已刷盘修订号一致则自动短路，不触发重复写盘。
+    ///     使用显式状态修订号标记局内断点已变更；若修订号与最近一次已成功落盘修订号一致则自动短路，不触发重复写盘。
     /// </summary>
     /// <param name="revision">业务状态单调修订号或版本号。</param>
     /// <param name="highPriority">
@@ -150,7 +152,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
 
     /// <summary>
     ///     按确定性时间步长推进防抖策略并在满足条件时构造快照并入队自动存档；
-    ///     若修订号未变化、尚在防抖窗口内或 <see cref="CanSavePredicate" /> 返回 <see langword="false" />，
+    ///     若修订号未变化、尚在防抖窗口内、快照构造期间会话代际发生切换或 <see cref="CanSavePredicate" /> 返回 <see langword="false" />，
     ///     则不触发写盘并将 <paramref name="autoSaveTask" /> 置为 <see cref="Task.CompletedTask" />。
     /// </summary>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
@@ -175,6 +177,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         }
 
         long targetRevision;
+        long capturedGeneration;
         lock (_autoSaveSync)
         {
             if (!_isAutoSaveDirty)
@@ -184,34 +187,18 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             }
 
             targetRevision = _dirtyRevision;
+            capturedGeneration = Volatile.Read(ref _checkpointGeneration);
         }
 
         var checkpoint = snapshotFactory()
                          ?? throw new InvalidOperationException("Auto-save snapshot factory returned null.");
 
-        lock (_autoSaveSync)
-        {
-            // 若在构造快照期间未出现更新的修订号，则清除脏标记并记录已刷盘修订号。
-            if (_dirtyRevision == targetRevision)
-            {
-                _isAutoSaveDirty = false;
-                _pendingHighPriorityFlush = false;
-                _idleElapsedSeconds = 0.0;
-                _dirtyAgeSeconds = 0.0;
-            }
-
-            _lastFlushedRevision = targetRevision;
-            _hasFlushedRevision = true;
-            _sinceLastFlushSeconds = 0.0;
-        }
-
-        autoSaveTask = EnqueueAutoSave(checkpoint, onCompleted);
-        return true;
+        return DispatchTrackedAutoSave(capturedGeneration, targetRevision, checkpoint, onCompleted, out autoSaveTask);
     }
 
     /// <summary>
     ///     尝试以显式修订号与优先级策略入队自动存档：
-    ///     修订号与最近已刷盘版本一致时短路跳过；<paramref name="highPriority" /> 为 <see langword="true" /> 时绕过全部防抖时间窗立即刷盘；
+    ///     修订号与最近已成功落盘版本一致时短路跳过；<paramref name="highPriority" /> 为 <see langword="true" /> 时绕过全部防抖时间窗立即刷盘；
     ///     常规请求受 <see cref="AutoSaveDebounce" /> 最小间隔约束且统一受 <see cref="CanSavePredicate" /> 门控。
     /// </summary>
     /// <param name="checkpoint">待自动保存的局内断点对象。</param>
@@ -236,6 +223,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
+        long capturedGeneration;
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -259,27 +247,20 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
                 return false;
             }
 
-            _isAutoSaveDirty = false;
-            _pendingHighPriorityFlush = false;
-            _idleElapsedSeconds = 0.0;
-            _dirtyAgeSeconds = 0.0;
-            _lastFlushedRevision = revision;
-            _hasFlushedRevision = true;
-            _sinceLastFlushSeconds = 0.0;
+            capturedGeneration = Volatile.Read(ref _checkpointGeneration);
         }
 
-        autoSaveTask = EnqueueAutoSave(checkpoint, onCompleted);
-        return true;
+        return DispatchTrackedAutoSave(capturedGeneration, revision, checkpoint, onCompleted, out autoSaveTask);
     }
 
     /// <summary>
-    ///     执行高优先级立即刷盘：绕过防抖空闲与最小间隔限制，但仍遵循修订号短路与 <see cref="CanSavePredicate" /> 门控。
+    ///     执行高优先级立即刷盘：绕过防抖空闲与最小间隔限制，但仍遵循修订号短路、会话代际隔离与 <see cref="CanSavePredicate" /> 门控。
     /// </summary>
     /// <param name="snapshotFactory">断点快照构造委托。</param>
     /// <param name="autoSaveTask">输出成功入队后的排空任务（未入队时为 <see cref="Task.CompletedTask" />）。</param>
     /// <param name="revision">可选显式修订号；为空时使用当前脏修订号或自动递增修订号。</param>
     /// <param name="onCompleted">可选完成回调。</param>
-    /// <returns>成功入队返回 <see langword="true" />；被修订号短路或谓词门控阻止时返回 <see langword="false" />。</returns>
+    /// <returns>成功入队返回 <see langword="true" />；被修订号短路、代际切换或谓词门控阻止时返回 <see langword="false" />。</returns>
     public bool TryFlushAutoSaveImmediate(
         Func<TCheckpoint> snapshotFactory,
         out Task autoSaveTask,
@@ -295,6 +276,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         }
 
         long resolvedRevision;
+        long capturedGeneration;
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
@@ -306,11 +288,114 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
                 autoSaveTask = Task.CompletedTask;
                 return false;
             }
+
+            capturedGeneration = Volatile.Read(ref _checkpointGeneration);
         }
 
         var checkpoint = snapshotFactory()
                          ?? throw new InvalidOperationException("Auto-save snapshot factory returned null.");
-        return TryEnqueueAutoSave(checkpoint, resolvedRevision, out autoSaveTask, highPriority: true, onCompleted);
+        return DispatchTrackedAutoSave(capturedGeneration, resolvedRevision, checkpoint, onCompleted, out autoSaveTask);
+    }
+
+    private bool DispatchTrackedAutoSave(
+        long capturedGeneration,
+        long targetRevision,
+        TCheckpoint checkpoint,
+        Action<DocumentSaveResult>? onCompleted,
+        out Task autoSaveTask)
+    {
+        if (!CanExecuteAutoSave())
+        {
+            autoSaveTask = Task.CompletedTask;
+            return false;
+        }
+
+        lock (_autoSaveSync)
+        {
+            if (_disposed || Volatile.Read(ref _checkpointGeneration) != capturedGeneration)
+            {
+                autoSaveTask = Task.CompletedTask;
+                return false;
+            }
+
+            if (_hasFlushedRevision && targetRevision == _lastFlushedRevision)
+            {
+                if (_dirtyRevision == targetRevision)
+                {
+                    _isAutoSaveDirty = false;
+                    _pendingHighPriorityFlush = false;
+                }
+
+                autoSaveTask = Task.CompletedTask;
+                return false;
+            }
+
+            // 仅清除当前修订号的待派发脏标记，真正的“已成功落盘修订号”延迟到 SaveAsync 返回 Saved 时再提交，
+            // 以确保 WriteFailed 或 Conflict 结果可自动恢复脏态并允许后续安全重试。
+            if (_dirtyRevision == targetRevision)
+            {
+                _isAutoSaveDirty = false;
+                _pendingHighPriorityFlush = false;
+                _idleElapsedSeconds = 0.0;
+                _dirtyAgeSeconds = 0.0;
+            }
+
+            _inFlightRevision = targetRevision;
+            _hasInFlightRevision = true;
+            _sinceLastFlushSeconds = 0.0;
+        }
+
+        var trackedCallback = CreateTrackedAutoSaveCallback(capturedGeneration, targetRevision, onCompleted);
+        autoSaveTask = EnqueueAutoSaveForGeneration(capturedGeneration, checkpoint, trackedCallback, out var enqueued);
+        if (!enqueued)
+        {
+            lock (_autoSaveSync)
+            {
+                if (_hasInFlightRevision && _inFlightRevision == targetRevision)
+                {
+                    _hasInFlightRevision = false;
+                }
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private Action<DocumentSaveResult> CreateTrackedAutoSaveCallback(
+        long capturedGeneration,
+        long targetRevision,
+        Action<DocumentSaveResult>? userCallback)
+    {
+        return result =>
+        {
+            lock (_autoSaveSync)
+            {
+                if (!_disposed && Volatile.Read(ref _checkpointGeneration) == capturedGeneration)
+                {
+                    if (_hasInFlightRevision && _inFlightRevision == targetRevision)
+                    {
+                        _hasInFlightRevision = false;
+                    }
+
+                    if (result.Status == DocumentSaveStatus.Saved)
+                    {
+                        _lastFlushedRevision = targetRevision;
+                        _hasFlushedRevision = true;
+                    }
+                    else if (!_isAutoSaveDirty)
+                    {
+                        // 写盘失败或冲突时恢复脏标记，确保后续步进或相同修订号的再次标脏可正常重试。
+                        _isAutoSaveDirty = true;
+                        _dirtyRevision = targetRevision;
+                        _idleElapsedSeconds = 0.0;
+                    }
+                }
+            }
+
+            userCallback?.Invoke(result);
+        };
     }
 
     private bool CanExecuteAutoSave()
@@ -352,6 +437,11 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
+        if (_hasInFlightRevision && _dirtyRevision == _inFlightRevision)
+        {
+            return false;
+        }
+
         if (_pendingHighPriorityFlush || _autoSaveDebounce is null)
         {
             return true;
@@ -372,8 +462,10 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         _isAutoSaveDirty = false;
         _pendingHighPriorityFlush = false;
         _hasFlushedRevision = false;
+        _hasInFlightRevision = false;
         _dirtyRevision = 0;
         _lastFlushedRevision = 0;
+        _inFlightRevision = 0;
         _idleElapsedSeconds = 0.0;
         _dirtyAgeSeconds = 0.0;
         _sinceLastFlushSeconds = double.PositiveInfinity;

@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
 | Namespaces | 14 |
-| Documented Types | 80 |
+| Documented Types | 82 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 8 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 32 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 34 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 4 |
@@ -178,6 +178,18 @@ Discovers package descriptors without enabling them or loading native resources.
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 
+### `AutoSaveDebounceOptions` {#type-gframework-game-data-autosavedebounceoptions}
+
+`public sealed class AutoSaveDebounceOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `AutoSaveDebounceOptions(double IdleSeconds, double MinIntervalSeconds, double MaxDirtyAgeSeconds)` | — |
+| Property | `double IdleSeconds { get; init; }` | — |
+| Property | `double MaxDirtyAgeSeconds { get; init; }` | — |
+| Property | `double MinIntervalSeconds { get; init; }` | — |
+| Method | `void Validate(string paramName)` | — |
+
 ### `ContentSaveIssue` {#type-gframework-game-data-contentsaveissue}
 
 `public sealed class ContentSaveIssue`
@@ -293,12 +305,18 @@ Read-only source content differences supplied to pure document recovery during p
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GuardedDocumentSlot(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
-| Property | `DocumentLoadResult<T>? Observed { get; }` | — |
-| Property | `DocumentLoadStatus Status { get; }` | — |
-| Property | `T? Value { get; }` | — |
-| Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
-| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
-| Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Constructor | `GuardedDocumentSlot(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Constructor | `GuardedDocumentSlot(VersionedDocumentStore<T> store)` | — |
+| Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `DocumentLoadResult<T>? Observed { get; }` | Inherited documentation. |
+| Property | `DocumentLoadStatus Status { get; }` | Inherited documentation. |
+| Property | `int? TargetVersion { get; set; }` | — |
+| Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string VersionPropertyName { get; set; }` | — |
+| Property | `T? Value { get; }` | Inherited documentation. |
+| Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | Inherited documentation. |
+| Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | Inherited documentation. |
 | Method | `void Dispose()` | Inherited documentation. |
 
 ### `GuardedSaveLoadSnapshot<TProfile, TCheckpoint>` {#type-gframework-game-data-guardedsaveloadsnapshot-2}
@@ -318,17 +336,27 @@ Read-only source content differences supplied to pure document recovery during p
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GuardedSaveWorkflow(GuardedDocumentSlot<TProfile> profileSlot, GuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | — |
+| Constructor | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, AutoSaveDebounceOptions? debounceOptions, Func<bool>? canSavePredicate, bool ownsSlots)` | — |
+| Constructor | `GuardedSaveWorkflow(IGuardedDocumentSlot<TProfile> profileSlot, IGuardedDocumentSlot<TCheckpoint> checkpointSlot, bool ownsSlots)` | — |
+| Property | `AutoSaveDebounceOptions? AutoSaveDebounce { get; set; }` | — |
 | Property | `bool AnyRequiresRecovery { get; }` | — |
 | Property | `bool CheckpointRequiresRecovery { get; }` | — |
 | Property | `bool HasPendingCheckpointCleanup { get; }` | — |
 | Property | `bool HasValidCheckpoint { get; }` | — |
+| Property | `bool IsAutoSaveDirty { get; }` | — |
 | Property | `bool ProfileRequiresRecovery { get; }` | — |
-| Property | `GuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | — |
-| Property | `GuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
+| Property | `Func<bool>? CanSavePredicate { get; set; }` | — |
+| Property | `IGuardedDocumentSlot<TCheckpoint> CheckpointSlot { get; }` | — |
+| Property | `IGuardedDocumentSlot<TProfile> ProfileSlot { get; }` | — |
 | Property | `long CheckpointGeneration { get; }` | — |
+| Property | `long LastFlushedAutoSaveRevision { get; }` | — |
 | Property | `Task PendingAutoSaveTask { get; }` | — |
 | Property | `TCheckpoint? Checkpoint { get; }` | — |
 | Property | `TProfile? Profile { get; }` | — |
+| Method | `bool ShouldFlushAutoSave(double deltaSeconds)` | — |
+| Method | `bool TryEnqueueAutoSave(TCheckpoint checkpoint, long revision, out Task autoSaveTask, bool highPriority, Action<DocumentSaveResult>? onCompleted)` | — |
+| Method | `bool TryFlushAutoSaveImmediate(Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, long? revision, Action<DocumentSaveResult>? onCompleted)` | — |
+| Method | `bool TryStepAutoSave(double deltaSeconds, Func<TCheckpoint> snapshotFactory, out Task autoSaveTask, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `Task EnqueueAutoSave(TCheckpoint checkpoint, Action<DocumentSaveResult>? onCompleted)` | — |
 | Method | `Task<DocumentDeleteResult> ClearCheckpointAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> RetryPendingCheckpointCleanupAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -338,6 +366,8 @@ Read-only source content differences supplied to pure document recovery during p
 | Method | `Task<GuardedSettlementResult> SettleAsync(TProfile profile, bool clearCheckpoint, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 | Method | `Task<long> BeginSessionAsync(CancellationToken cancellationToken)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
+| Method | `void MarkAutoSaveDirty(bool highPriority)` | — |
+| Method | `void MarkAutoSaveDirty(long revision, bool highPriority)` | — |
 
 ### `GuardedSettlementResult` {#type-gframework-game-data-guardedsettlementresult}
 
@@ -350,6 +380,19 @@ Read-only source content differences supplied to pure document recovery during p
 | Property | `bool ProfileSaved { get; }` | — |
 | Property | `DocumentDeleteResult? CheckpointDeleteResult { get; init; }` | — |
 | Property | `DocumentSaveResult ProfileSaveResult { get; init; }` | — |
+
+### `IGuardedDocumentSlot<T>` {#type-gframework-game-data-iguardeddocumentslot-1}
+
+`public interface IGuardedDocumentSlot<T>`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `DocumentLoadResult<T>? Observed { get; }` | — |
+| Property | `DocumentLoadStatus Status { get; }` | — |
+| Property | `T? Value { get; }` | — |
+| Method | `Task<DocumentDeleteResult> DeleteObservedAsync(bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<DocumentSaveResult> SaveAsync(T data, bool confirmRecovery, CancellationToken cancellationToken)` | — |
 
 ### `ISaveDocumentCodec` {#type-gframework-game-data-isavedocumentcodec}
 
@@ -468,6 +511,7 @@ Immutable approval candidate. Public DTO/document/session access returns indepen
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SaveCatalogStore(IStorage storage, string catalogKey, Func<IReadOnlyList<TEntry>, string> serializeCatalog, Func<string, DocumentParseResult<List<TEntry>>> parseCatalog, Func<TEntry, string> getSlotId, Func<TEntry, string> getPayloadKey, Func<TPayload, string> serializePayload, Func<string, DocumentParseResult<TPayload>> parsePayload, ILogger? logger)` | — |
+| Property | `bool OffloadSerialization { get; set; }` | — |
 | Property | `DocumentLoadStatus CatalogStatus { get; }` | — |
 | Property | `IReadOnlyList<TEntry> Entries { get; }` | — |
 | Method | `Task<bool> DeleteSlotAsync(string slotId, bool confirmRecovery, CancellationToken cancellationToken)` | — |
@@ -633,12 +677,18 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `VersionedDocumentStore(IStorage storage, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride)` | — |
+| Constructor | `VersionedDocumentStore(IStorageBackup backup, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Property | `bool OffloadSerialization { get; set; }` | — |
+| Property | `int? TargetVersion { get; set; }` | — |
+| Property | `SaveMigrationGraph? MigrationGraph { get; set; }` | — |
+| Property | `string VersionPropertyName { get; set; }` | — |
 | Method | `Task<DocumentDeleteResult> DeleteAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentDeleteResult> DeleteGuardedAsync(DocumentLoadResult<T> original, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | — |
+| Method | `VersionedDocumentStore<T> CreateFromBackup(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Method | `VersionedDocumentStore<T> CreateUtf8(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 
 ## `GFramework.Game.Extensions` {#ns-gframework-game-extensions}

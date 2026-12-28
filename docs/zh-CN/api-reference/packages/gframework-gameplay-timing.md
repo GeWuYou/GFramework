@@ -228,6 +228,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `TimedEffectSnapshot(TKey Key, int Stacks, int MaxStacks, double RemainingSeconds, double IntervalSeconds, double IntervalAccumulatorSeconds)` | 单个定时状态效果的可序列化快照。 |
+| 属性 | `bool DecayStacksOnTick { get; init; }` | 获取或设置是否在每次周期触发后自动衰减 1 层叠加层数。 |
 | 属性 | `double IntervalAccumulatorSeconds { get; init; }` | 当前周期触发已累计秒数。 |
 | 属性 | `double IntervalSeconds { get; init; }` | 周期触发间隔秒数；0 表示无周期回调。 |
 | 属性 | `double RemainingSeconds { get; init; }` | 当前剩余持续秒数。 |
@@ -244,6 +245,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 字段 | `AddStackAndRefresh` | 叠加层数（受上限约束）并刷新剩余持续时间。 |
+| 字段 | `DecayStacksOnTick` | 叠加层数并刷新持续时间，且在每次周期触发后自动衰减 1 层（层数归零时提前移除并触发过期回调）。 |
 | 字段 | `ExtendDuration` | 在原剩余持续时间基础上累加新施加时长。 |
 | 字段 | `RefreshDuration` | 保留原有层数并将剩余持续时间刷新为新施加时长与剩余时长的较大值。 |
 | 字段 | `Replace` | 以新施加参数直接替换原有层数与持续时间。 |
@@ -260,6 +262,8 @@ generated: true
 | 属性 | `int ActiveCount { get; }` | 获取当前生效中的状态效果数量。 |
 | 方法 | `bool HasEffect(TKey key)` | 判断指定状态效果当前是否处于激活状态。 返回：处于激活状态返回 `true`。 |
 | 方法 | `bool Remove(TKey key)` | 主动移除指定状态效果。 返回：原本存在并成功移除返回 `true`。 |
+| 方法 | `bool TryAdjustStacks(TKey key, int delta)` | 动态增减已激活状态效果的叠加层数：正增量受 `MaxStacks` 上限约束； 若扣减后层数不大于 `0` 则立即移除该状态效果。 返回：目标效果存在并完成调整返回 `true`；效果不存在返回 `false`。 |
+| 方法 | `bool TryAdjustStacks(TKey key, int delta, out int resultingStacks)` | 动态增减已激活状态效果的叠加层数并输出调整后的剩余层数；若扣减后层数不大于 `0` 则立即移除该效果并输出 `0`。 返回：目标效果存在并完成调整返回 `true`；效果不存在返回 `false`。 |
 | 方法 | `double GetRemaining(TKey key)` | 获取指定状态效果的剩余持续秒数；不存在时返回 `0`。 返回：剩余秒数。 |
 | 方法 | `int GetStacks(TKey key)` | 获取指定状态效果的当前叠加层数；不存在时返回 `0`。 返回：当前层数。 |
 | 方法 | `int Tick(double deltaSeconds, Action<TKey, int>? onPeriodicTick, Action<TKey>? onExpired)` | 推进全部活动状态效果，并在适当时机派发周期触发与过期回调。 稳态非重入调用复用内部键快照缓冲，不产生托管堆分配。 返回：本次步进中过期的效果数量。 |

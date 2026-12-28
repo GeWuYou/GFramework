@@ -160,11 +160,12 @@ public sealed class FloatingNumberAggregator
                     string.Equals(existing.Category, safeCategory, StringComparison.Ordinal))
                 {
                     var combined = existing.Amount + amount;
+                    var mergedPos = ApplyRadialSeparation(worldPosition, excludeIndex: i, angleSlot: existing.Id);
                     var updated = existing with
                     {
                         Amount = combined,
                         DisplayText = FormatAmount(combined, formatter),
-                        WorldPosition = worldPosition,
+                        WorldPosition = mergedPos,
                         Scale = MathF.Max(existing.Scale, safeScale),
                         AgeSeconds = 0.0,
                         LifetimeSeconds = Math.Max(existing.LifetimeSeconds, safeLifetime),
@@ -247,9 +248,10 @@ public sealed class FloatingNumberAggregator
             _entries.RemoveAt(0);
         }
 
-        var positioned = ApplyRadialSeparation(worldPosition);
+        var nextId = ++_nextId;
+        var positioned = ApplyRadialSeparation(worldPosition, excludeIndex: -1, angleSlot: nextId);
         var entry = new FloatingTextEntry(
-            ++_nextId,
+            nextId,
             targetId,
             category,
             amount,
@@ -316,7 +318,7 @@ public sealed class FloatingNumberAggregator
         }
     }
 
-    private Vector2 ApplyRadialSeparation(Vector2 worldPosition)
+    private Vector2 ApplyRadialSeparation(Vector2 worldPosition, int excludeIndex, long angleSlot)
     {
         if (_radialSeparationPx <= 0f)
         {
@@ -324,23 +326,31 @@ public sealed class FloatingNumberAggregator
         }
 
         var radiusSq = _radialSeparationPx * _radialSeparationPx;
-        var nearby = CountEntriesWithinRadius(worldPosition, radiusSq, out _);
+        var nearby = CountEntriesWithinRadius(worldPosition, radiusSq, excludeIndex, out _);
         if (nearby <= 0)
         {
             return worldPosition;
         }
 
-        var angle = ((_nextId + 1) * GoldenAngleRadians) - (MathF.PI * 0.5f);
+        var angle = (angleSlot * GoldenAngleRadians) - (MathF.PI * 0.5f);
         var dist = _radialSeparationPx * (0.65f + (0.25f * Math.Min(nearby - 1, 4)));
         return worldPosition + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist * 0.65f);
     }
 
-    private int CountEntriesWithinRadius(Vector2 center, float radiusSq, out int oldestIndex)
+    private int CountEntriesWithinRadius(Vector2 center, float radiusSq, out int oldestIndex) =>
+        CountEntriesWithinRadius(center, radiusSq, excludeIndex: -1, out oldestIndex);
+
+    private int CountEntriesWithinRadius(Vector2 center, float radiusSq, int excludeIndex, out int oldestIndex)
     {
         var count = 0;
         oldestIndex = -1;
         for (var i = 0; i < _entries.Count; i++)
         {
+            if (i == excludeIndex)
+            {
+                continue;
+            }
+
             var dx = _entries[i].WorldPosition.X - center.X;
             var dy = _entries[i].WorldPosition.Y - center.Y;
             if (((dx * dx) + (dy * dy)) <= radiusSq)

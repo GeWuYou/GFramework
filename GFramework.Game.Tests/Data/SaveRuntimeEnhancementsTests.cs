@@ -84,12 +84,19 @@ public sealed class SaveRuntimeEnhancementsTests
             return Task.FromResult(_observed);
         }
 
+        public DocumentSaveStatus NextSaveStatus { get; set; } = DocumentSaveStatus.Saved;
+
         public Task<DocumentSaveResult> SaveAsync(
             T data,
             bool confirmRecovery = false,
             CancellationToken cancellationToken = default)
         {
             SaveCallCount++;
+            if (NextSaveStatus != DocumentSaveStatus.Saved)
+            {
+                return Task.FromResult(new DocumentSaveResult(NextSaveStatus));
+            }
+
             var fp = $"fp-{SaveCallCount}";
             _observed = new DocumentLoadResult<T>(DocumentLoadStatus.Valid, data, fp);
             return Task.FromResult(new DocumentSaveResult(DocumentSaveStatus.Saved, fp));
@@ -204,7 +211,11 @@ public sealed class SaveRuntimeEnhancementsTests
         });
 
         // 保留原始磁盘指纹，因此将迁移后文档守卫写回磁盘必须成功。
-        var writeBack = await slot.SaveAsync(loaded.Value! with { Score = 750 }).ConfigureAwait(false);
+        var updatedDoc = loaded.Value! with
+        {
+            Score = 750,
+        };
+        var writeBack = await slot.SaveAsync(updatedDoc).ConfigureAwait(false);
         var reloaded = await slot.LoadAsync().ConfigureAwait(false);
         Assert.Multiple(() =>
         {
@@ -312,6 +323,60 @@ public sealed class SaveRuntimeEnhancementsTests
         {
             Assert.That(checkpointSlot.SaveCallCount, Is.EqualTo(3));
             Assert.That(checkpointSlot.Value?.Name, Is.EqualTo("HighPrio"));
+        });
+    }
+
+    /// <summary>验证失败的自动存档自动恢复脏态允许同修订重试，且快照回调期间的会话代际切换会拒绝旧会话快照。</summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_FailedAutoSaveRetryAndStaleSnapshotRejection_Should_WorkAsync()
+    {
+        var profileSlot = new FakeGuardedSlot<VersionedDoc>();
+        var checkpointSlot = new FakeGuardedSlot<VersionedDoc>
+        {
+            NextSaveStatus = DocumentSaveStatus.WriteFailed,
+        };
+        var debounce = new AutoSaveDebounceOptions(IdleSeconds: 0.5, MinIntervalSeconds: 0.0, MaxDirtyAgeSeconds: 5.0);
+
+        using var workflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(profileSlot, checkpointSlot, debounce);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+
+        workflow.MarkAutoSaveDirty(revision: 7);
+        Assert.That(workflow.TryStepAutoSave(0.6, () => new VersionedDoc(3, "FailOnce", 7), out var failTask), Is.True);
+        await failTask.ConfigureAwait(false);
+
+        // 写盘失败后不应记录 LastFlushedAutoSaveRevision，且脏标记已恢复，允许后续重试成功。
+        Assert.Multiple(() =>
+        {
+            Assert.That(workflow.LastFlushedAutoSaveRevision, Is.Zero);
+            Assert.That(workflow.IsAutoSaveDirty, Is.True);
+        });
+
+        checkpointSlot.NextSaveStatus = DocumentSaveStatus.Saved;
+        Assert.That(workflow.TryStepAutoSave(0.6, () => new VersionedDoc(3, "RetryOk", 7), out var retryTask), Is.True);
+        await retryTask.ConfigureAwait(false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(workflow.LastFlushedAutoSaveRevision, Is.EqualTo(7));
+            Assert.That(workflow.IsAutoSaveDirty, Is.False);
+            Assert.That(checkpointSlot.Value?.Name, Is.EqualTo("RetryOk"));
+        });
+
+        // 在 snapshotFactory 执行期间切换会话代际时，旧会话快照必须被拒绝且不会写入新会话。
+        var callsBeforeStale = checkpointSlot.SaveCallCount;
+        workflow.MarkAutoSaveDirty(revision: 8, highPriority: true);
+        var accepted = workflow.TryStepAutoSave(
+            0.1,
+            () =>
+            {
+                workflow.BeginSessionAsync().GetAwaiter().GetResult();
+                return new VersionedDoc(3, "StaleSession", 8);
+            },
+            out _);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(accepted, Is.False);
+            Assert.That(checkpointSlot.SaveCallCount, Is.EqualTo(callsBeforeStale));
         });
     }
 

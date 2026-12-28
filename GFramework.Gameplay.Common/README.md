@@ -7,8 +7,8 @@
 面向 .NET 8/9/10 的零引擎、零 DI 独立玩法原语包（`IsAotCompatible`），解决层级状态标签查询、可回放随机抽签、安全公式求值与高频反馈限流等常见玩法痛点。
 
 - **层级玩法标签（v4.0）**：`GameplayTag`、`GameplayTagSet`（O(1) 计数叠加）与 `GameplayTagQuery` / `GameplayTagQueryBuilder`（`RequireAll` / `RequireAny` / `BlockAny` 与嵌套布尔组合）。
-- **确定性随机与洗牌**：`DeterministicSeed`、`DeterministicRandom`（`NextRange` / `Pick` / `Shuffle` / `PickWeightedIndex`）与支持快照恢复的 `ShuffleBag<T>`。
-- **规则与调试工具**：AOT 安全的 `EmbeddedRules.ReadJsonWithTypeInfo<T>`、`EventBuffer`、`BoundedExpressionEvaluator`、`SlashCommandRegistry`、`FrameBudgetOptions.ForRefreshRate` 与 `FeedbackDensityGovernor`。
+- **确定性随机、哈希与洗牌**：`DeterministicSeed`、`DeterministicStateHasher`（流式 FNV-1a 64 位）、`DeterministicRandom`（`Fork` / `Derive` / `NextRange` / `Pick` / `Shuffle` / `PickWeightedIndex`）与支持快照恢复的 `ShuffleBag<T>`。
+- **规则与调试工具**：AOT 安全的 `EmbeddedRules.ReadJsonWithTypeInfo<T>`、`EventBuffer`、`BoundedExpressionEvaluator`（支持自定义数值/字符串函数与 `TryValidate`）、`SlashCommandRegistry`、`FrameBudgetOptions.ForRefreshRate` 与 `FeedbackDensityGovernor`。
 
 可独立安装在任意纯 C# 领域工程中，不依赖引擎、DI 容器或 `GeWuYou.GFramework.Core`。
 
@@ -19,8 +19,8 @@
 Standalone, engine-free, DI-free gameplay primitives for .NET 8, 9, and 10 (`IsAotCompatible`) covering hierarchical gameplay tags, replayable RNG, safe formula evaluation, and feedback density throttling.
 
 - **Hierarchical gameplay tags (v4.0)**: `GameplayTag`, O(1) ref-counted `GameplayTagSet`, and composable `GameplayTagQuery` / `GameplayTagQueryBuilder` (`RequireAll`, `RequireAny`, `BlockAny`, nested predicates).
-- **Deterministic randomness**: `DeterministicSeed`, `DeterministicRandom` (`NextRange`, `Pick`, `Shuffle`, `PickWeightedIndex`), and snapshot-capable `ShuffleBag<T>`.
-- **Rules & runtime helpers**: AOT-friendly `EmbeddedRules.ReadJsonWithTypeInfo<T>`, `EventBuffer`, `BoundedExpressionEvaluator`, `SlashCommandRegistry`, `FrameBudgetOptions.ForRefreshRate`, and `FeedbackDensityGovernor`.
+- **Deterministic randomness & hashing**: `DeterministicSeed`, `DeterministicStateHasher` (streaming FNV-1a 64-bit), `DeterministicRandom` (`Fork`, `Derive`, `NextRange`, `Pick`, `Shuffle`, `PickWeightedIndex`), and snapshot-capable `ShuffleBag<T>`.
+- **Rules & runtime helpers**: AOT-friendly `EmbeddedRules.ReadJsonWithTypeInfo<T>`, `EventBuffer`, `BoundedExpressionEvaluator` (custom numeric/string resolvers & `TryValidate`), `SlashCommandRegistry`, `FrameBudgetOptions.ForRefreshRate`, and `FeedbackDensityGovernor`.
 
 Install directly into any pure C# project with zero engine or container setup.
 

@@ -177,6 +177,7 @@ generated: true
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `CombatFeelCoordinator(HitstopController? hitstop, CameraTraumaController? trauma, FeedbackDensityGovernor? density)` | 纯托管战斗打击感综合协调器：统一编排 `HitstopController`、 `CameraTraumaController` 与 `FeedbackDensityGovernor`， 并内建无障碍减少动态（`CombatFeelCoordinator.ReducedMotion`）与用户震屏倍率（`CombatFeelCoordinator.ScreenShakeScale`）约束。 |
+| 属性 | `bool HitstopEnabled { get; set; }` | 获取或设置是否允许触发顿帧效果（默认 `true`；关闭时跳过所有顿帧请求而不影响震屏）。 |
 | 属性 | `bool IsHitstopActive { get; }` | 获取当前是否处于顿帧状态。 |
 | 属性 | `bool ReducedMotion { get; set; }` | 获取或设置是否启用无障碍减少动态模式（启用时自动禁用顿帧冻结并衰减震屏）。 |
 | 属性 | `float Density { get; }` | 获取当前归一化反馈拥挤度（`[0, 1]`）。 |
@@ -185,6 +186,7 @@ generated: true
 | 方法 | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount)` | 以未缩放真实帧时间推进顿帧、震屏与拥挤度控制器并返回综合帧结果。 返回：包含缩放后模拟增量、镜头震动采样与拥挤度的结果。 |
 | 方法 | `void Reset()` | 重置顿帧、镜头震动与拥挤度状态。 |
 | 方法 | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight)` | 触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤，并按需请求顿帧。 |
+| 方法 | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight, float? maxTraumaCap)` | 触发一次打击反馈事件：记录反馈密度事件、按当前拥挤度缩放叠加震屏创伤（可选受 `maxTraumaCap` 上限约束）， 并在 `CombatFeelCoordinator.HitstopEnabled` 开启时按需请求顿帧。 |
 
 ### `CombatFeelFrameResult` {#type-gframework-godot-vfx-choreography-combatfeelframeresult}
 
@@ -887,17 +889,27 @@ generated: true
 
 `public sealed class GodotMultiMesh2DBuffer`
 
-可复用、自动按 2 的幂扩容的 2D `MultiMesh` 批量绘制缓冲区： 通过每帧 `GodotMultiMesh2DBuffer.BeginFrame()` -&gt; `GodotMultiMesh2DBuffer.Push(Transform2D, Color?, Color?)` -&gt; `GodotMultiMesh2DBuffer.Flush()` 流程， 以单一 Draw Call 高效渲染成百上千个弹幕、血条、粒子片元或地面标记，避免每帧增删节点。
+可复用、自动按 2 的幂扩容并支持保底缩容的 2D `MultiMesh` 批量绘制缓冲区： 通过每帧 `GodotMultiMesh2DBuffer.BeginFrame()` -&gt; `GodotMultiMesh2DBuffer.Push(Transform2D, Color?, Color?)` -&gt; `GodotMultiMesh2DBuffer.Flush()` 流程， 将全部实例打包为连续 `float[]` 后通过单次 `MultiMesh.Buffer` 赋值批量提交至 GPU， 消除逐实例原生互调开销，并支持自定义裁剪包围盒（`GodotMultiMesh2DBuffer.CustomAabb`）。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotMultiMesh2DBuffer(MultiMesh multiMesh, int initialCapacity, bool useColors, bool useCustomData)` | 初始化 2D 批量实例缓冲区并配置关联的 `MultiMesh`。 |
-| 属性 | `int Capacity { get; }` | 获取当前缓冲区容量。 |
+| 属性 | `Aabb? CustomAabb { get; set; }` | 获取或设置可选的自定义渲染裁剪包围盒（`MultiMesh.CustomAabb`）； 设置后将在 `GodotMultiMesh2DBuffer.Flush()` 时同步到 `MultiMesh`，防止屏幕外原点实例被错误视锥裁剪。 |
+| 属性 | `int Capacity { get; }` | 获取当前缓冲区容量（实例数）。 |
 | 属性 | `int Count { get; }` | 获取当前帧已压入的实例数量。 |
+| 属性 | `int FloatsPerInstance { get; }` | 获取单个实例在打包浮点缓冲中占用的 `float` 数量（8、12 或 16）。 |
+| 属性 | `int ShrinkFloorCapacity { get; set; }` | 获取或设置自动缩容与 `GodotMultiMesh2DBuffer.TrimExcess()` 保留的最小实例容量下限（至少为 1）。 |
+| 属性 | `int ShrinkHysteresisFrames { get; set; }` | 获取或设置连续低水位多少帧后自动减半缩容（默认 `60` 帧；设为 `0` 禁用自动缩容）。 |
+| 属性 | `ReadOnlySpan<float> StagingBuffer { get; }` | 获取当前帧已写入的连续浮点暂存视图（长度等于 `Count * FloatsPerInstance`）。 |
+| 方法 | `Aabb ComputeBounds2D(ReadOnlySpan<float> buffer, int count, int stride, float padding)` | 从已打包的 2D 实例浮点缓冲区计算覆盖所有实例原点的 3D `Aabb`（纯托管静态方法）。 返回：覆盖所有实例原点的 `Aabb`；无实例时返回空包围盒。 |
+| 方法 | `int ComputeFloatsPerInstance(bool useColors, bool useCustomData)` | 计算 2D MultiMesh 单个实例在 `MultiMesh.Buffer` 中的浮点步长（纯托管静态方法，便于单元测试）。 返回：每实例占用的 `float` 个数（8、12 或 16）。 |
 | 方法 | `int ComputeNextCapacity(int currentCapacity, int requiredCount)` | 计算按 2 的幂向上增长的目标容量（纯托管静态方法，便于单元测试）。 返回：不小于 `requiredCount` 的目标容量。 |
+| 方法 | `int ComputeNextShrinkCapacity(int currentCapacity, int requiredCount, int shrinkFloor)` | 根据当前容量、所需实例数与保底容量计算缩容后的目标容量（始终不小于 `shrinkFloor`，纯托管静态方法）。 返回：缩容后的目标容量；无需缩容时返回 `currentCapacity`。 |
 | 方法 | `void BeginFrame()` | 重置当前帧写入游标，准备写入新一帧实例数据。 |
-| 方法 | `void Flush()` | 将本帧压入的全部实例提交到 `MultiMesh` 并更新 `MultiMesh.VisibleInstanceCount`。 |
+| 方法 | `void Flush()` | 通过单次 `MultiMesh.Buffer` 批量上传将本帧压入的全部实例提交至 GPU， 更新 `MultiMesh.VisibleInstanceCount`，并按需应用 `GodotMultiMesh2DBuffer.CustomAabb` 与低水位保底缩容。 |
+| 方法 | `void PackInstance2D(Span<float> destination, int instanceIndex, Transform2D transform, bool useColors, Color color, bool useCustomData, Color customData)` | 按 Godot 4 `TransformFormatEnum.Transform2D` 原生内存布局将单个实例打包至目标浮点切片 （纯托管静态方法，便于单元测试）。 |
 | 方法 | `void Push(Transform2D transform, Color? color, Color? customData)` | 向当前帧缓冲区追加一个 2D 实例变换与可选颜色及自定义数据。 |
+| 方法 | `void TrimExcess()` | 立即将缓冲区容量收缩至不低于当前实例数与 `GodotMultiMesh2DBuffer.ShrinkFloorCapacity` 的最小 2 的幂容量。 |
 
 ## `GFramework.Godot.Vfx.Shaders` {#ns-gframework-godot-vfx-shaders}
 
@@ -1016,11 +1028,16 @@ generated: true
 
 `public sealed class FloatingNumberAggregator`
 
-纯托管世界空间飘字数值聚合器：在短时间窗内合并同一目标与分类的连续伤害/治疗跳字， 支持同屏条目上限淘汰、上升位移推进与自定义格式化，避免高频 DoT/霰弹满屏堆叠掉帧。
+纯托管世界空间飘字数值聚合器：在短时间窗内合并同一目标与分类的连续伤害/治疗跳字， 支持同屏条目上限、单目标条目上限、局部空间聚簇上限、径向防重叠分离、上升位移推进与自定义格式化， 避免高频 DoT/霰弹满屏堆叠掉帧与文字互遮。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond)` | 初始化飘字聚合器。 |
+| 构造函数 | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond, int maxPerTarget, int maxPerSpatialCluster, float spatialClusterRadiusPx, float radialSeparationPx)` | 使用完整密度控制与防重叠参数初始化飘字聚合器。 |
+| 属性 | `float RadialSeparationPx { get; set; }` | 获取或设置重叠飘字的确定性径向分离基础半径（像素；`0f` 表示不偏移）。 |
+| 属性 | `float SpatialClusterRadiusPx { get; set; }` | 获取或设置局部空间聚簇检测半径（像素，默认 `36f`）。 |
+| 属性 | `int MaxPerSpatialCluster { get; set; }` | 获取或设置局部空间聚簇内允许同时保留的最大飘字条目数（`0` 表示不限制）。 |
+| 属性 | `int MaxPerTarget { get; set; }` | 获取或设置单个非零目标允许同时保留的最大飘字条目数（`0` 表示不限制）。 |
 | 属性 | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | 获取当前活跃飘字列表只读视图。 |
 | 方法 | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | 推送一条数值飘字；若存在同一 `targetId` 与 `category` 且仍在合并窗内，则累加数值并刷新寿命。 返回：新增或合并后的飘字条目。 |
 | 方法 | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | 推送一条纯文本状态飘字（不参与数值合并，如“闪避”、“免疫”）。 返回：新增的飘字条目。 |
@@ -1053,19 +1070,25 @@ generated: true
 
 `public class GodotWorldTextOverlay`
 
-轻量级世界空间飘字渲染覆盖节点（`Node2D`）： 使用单个 `CanvasItem._Draw()` 批量绘制 `FloatingNumberAggregator` 中的全部活跃飘字， 零子节点创建与销毁开销，并自动尊重 `GodotUiMotion.GlobalReducedMotion`。
+轻量级世界空间飘字渲染覆盖节点（`Node2D`）： 使用单个 `CanvasItem._Draw()` 批量绘制 `FloatingNumberAggregator` 中的全部活跃飘字， 支持屏幕空间像素对齐清晰投影与 4 向描边绘制，零子节点创建与销毁开销， 并自动尊重 `GodotUiMotion.GlobalReducedMotion`。
 
 | 类别 | 成员 | 说明 |
 | --- | --- | --- |
 | 构造函数 | `GodotWorldTextOverlay()` | 使用默认聚合器配置初始化世界空间飘字覆盖节点。 |
 | 构造函数 | `GodotWorldTextOverlay(FloatingNumberAggregator aggregator)` | 使用指定飘字聚合器初始化覆盖节点。 |
-| 属性 | `bool DrawShadow { get; set; }` | 获取或设置是否绘制文字阴影描边以提升战场对比度（默认 `true`）。 |
+| 属性 | `bool DrawOutline { get; set; }` | 获取或设置是否绘制 4 向（上下左右）轮廓描边以在复杂背景上保持清晰可读（默认 `false`）。 |
+| 属性 | `bool DrawShadow { get; set; }` | 获取或设置是否绘制文字阴影以提升战场对比度（默认 `true`）。 |
 | 属性 | `bool ShowNumbers { get; set; }` | 获取或设置是否允许显示飘字（可绑定至 `AccessibilitySettings.ShowDamageNumbers`，默认 `true`）。 |
+| 属性 | `bool UseScreenSpaceProjection { get; set; }` | 获取或设置是否将世界坐标投影至整数对齐的 1:1 屏幕像素空间绘制（默认 `false`）， 启用后可避免相机缩放导致的字体模糊与亚像素抖动。 |
+| 属性 | `Color OutlineColor { get; set; }` | 获取或设置 4 向轮廓描边颜色（默认高对比深黑）。 |
+| 属性 | `float OutlineThicknessPx { get; set; }` | 获取或设置 4 向轮廓描边偏移厚度（像素，默认 `1.5f`）。 |
 | 属性 | `FloatingNumberAggregator Aggregator { get; }` | 获取底层飘字数值聚合器。 |
 | 属性 | `Font? Font { get; set; }` | 获取或设置绘制飘字使用的字体；为空时回退至 `ThemeDB.FallbackFont`。 |
 | 属性 | `int BaseFontSize { get; set; }` | 获取或设置基准字号（像素，默认 `18`）。 |
+| 方法 | `Vector2 ProjectWorldToCrispScreen(Vector2 worldPosition, Transform2D canvasTransform)` | 使用指定画布变换将世界坐标投影为整数对齐的屏幕像素坐标（纯托管静态方法，便于单元测试）。 返回：四舍五入至整像素的屏幕坐标。 |
 | 方法 | `void _Draw()` | 继承自基类或接口文档。 |
 | 方法 | `void _Process(double delta)` | 继承自基类或接口文档。 |
+| 方法 | `void GetFourWayOutlineOffsets(float thicknessPx, Span<Vector2> destination)` | 生成 4 向（左、右、上、下）描边绘制偏移向量并写入 `destination`（纯托管静态方法，便于单元测试）。 |
 | 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 | 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
 
@@ -1090,6 +1113,7 @@ generated: true
 | 字段 | `static readonly StringName _Draw` | — |
 | 字段 | `static readonly StringName _Process` | — |
 | 字段 | `static readonly StringName ComputeCenteredDrawOrigin` | — |
+| 字段 | `static readonly StringName ProjectWorldToCrispScreen` | — |
 
 ### `GodotWorldTextOverlay.PropertyName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-propertyname}
 
@@ -1099,9 +1123,13 @@ generated: true
 | --- | --- | --- |
 | 构造函数 | `PropertyName()` | — |
 | 字段 | `static readonly StringName BaseFontSize` | — |
+| 字段 | `static readonly StringName DrawOutline` | — |
 | 字段 | `static readonly StringName DrawShadow` | — |
 | 字段 | `static readonly StringName Font` | — |
+| 字段 | `static readonly StringName OutlineColor` | — |
+| 字段 | `static readonly StringName OutlineThicknessPx` | — |
 | 字段 | `static readonly StringName ShowNumbers` | — |
+| 字段 | `static readonly StringName UseScreenSpaceProjection` | — |
 
 ### `GodotWorldTextOverlay.SignalName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-signalname}
 

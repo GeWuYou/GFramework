@@ -499,14 +499,14 @@ public sealed class VersionedDocumentStore<T> : IDisposable
             return CreateEmptyCorruptResult(snapshot.Fingerprint);
         }
 
-        var migrationOutcome = await TryMigrateUtf8Async(rawBytes, snapshot.Fingerprint, cancellationToken)
+        var (payload, _, failure) = await TryMigrateUtf8Async(rawBytes, snapshot.Fingerprint, cancellationToken)
             .ConfigureAwait(false);
-        if (migrationOutcome.Failure is not null)
+        if (failure is not null)
         {
-            return migrationOutcome.Failure;
+            return failure;
         }
 
-        return ParseSnapshotUtf8(migrationOutcome.Payload, snapshot.Fingerprint);
+        return ParseSnapshotUtf8(payload, snapshot.Fingerprint);
     }
 
     private async Task<DocumentLoadResult<T>> LoadTextSnapshotAsync(
@@ -522,16 +522,16 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         if (MigrationGraph is not null)
         {
             var rawBytes = StripUtf8Bom(snapshot.ToArray());
-            var migrationOutcome = await TryMigrateUtf8Async(rawBytes, snapshot.Fingerprint, cancellationToken)
+            var (payload, migrated, failure) = await TryMigrateUtf8Async(rawBytes, snapshot.Fingerprint, cancellationToken)
                 .ConfigureAwait(false);
-            if (migrationOutcome.Failure is not null)
+            if (failure is not null)
             {
-                return migrationOutcome.Failure;
+                return failure;
             }
 
-            if (migrationOutcome.Migrated)
+            if (migrated)
             {
-                raw = Encoding.UTF8.GetString(migrationOutcome.Payload.Span);
+                raw = Encoding.UTF8.GetString(payload.Span);
             }
         }
 
@@ -575,7 +575,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
                     DocumentLoadStatus.IncompatibleVersion,
                     default,
                     Fingerprint: fingerprint,
-                    Message: $"Unsupported document schema version '{sourceVersion}'."));
+                    Message: string.Create(CultureInfo.InvariantCulture, $"Unsupported document schema version '{sourceVersion}'.")));
         }
 
         return await ExecuteMigrationAsync(

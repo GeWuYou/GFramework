@@ -112,6 +112,25 @@ public sealed class VfxAndCameraEnhancementsTests
         _ = aggregator.PushNumber(202, "damage", 5, origin, Colors.White);
         _ = aggregator.PushNumber(303, "damage", 6, origin, Colors.White);
         Assert.That(aggregator.Entries.Count, Is.EqualTo(3));
+
+        // 启用合并窗口时，重复命中同一目标应保持径向分离而不会重新叠回相邻条目坐标。
+        var mergeAggregator = new FloatingNumberAggregator(
+            maxEntries: 16,
+            mergeWindowSeconds: 0.5,
+            riseSpeedPxPerSecond: 40f,
+            maxPerTarget: 0,
+            maxPerSpatialCluster: 0,
+            spatialClusterRadiusPx: 36f,
+            radialSeparationPx: 16f);
+        var first = mergeAggregator.PushNumber(1, "damage", 10, origin, Colors.White);
+        var second = mergeAggregator.PushNumber(2, "damage", 10, origin, Colors.White);
+        var mergedSecond = mergeAggregator.PushNumber(2, "damage", 15, origin, Colors.White);
+        Assert.Multiple(() =>
+        {
+            Assert.That(mergedSecond.Amount, Is.EqualTo(25));
+            Assert.That(mergedSecond.WorldPosition, Is.Not.EqualTo(first.WorldPosition));
+            Assert.That(mergedSecond.WorldPosition, Is.EqualTo(second.WorldPosition));
+        });
     }
 
     /// <summary>验证 GodotWorldTextOverlay 的屏幕空间整像素投影与 4 向描边偏移计算。</summary>

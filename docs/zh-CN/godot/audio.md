@@ -154,7 +154,7 @@ public static class FallbackSfxFactory
 }
 ```
 
-也可以直接通过 `new ProceduralAudio(24000).SynthesizeRecipe(recipe)`（或快捷方法 `CreateToneSequence`、`CreateSweep`、`CreateBurst`、`SynthesizeChord`）生成单声道 PCM16 `AudioStreamWav`，再用 `audio.RegisterSfx("ui.confirm", wav)` 注册。
+也可以直接通过 `new ProceduralAudio(24000).SynthesizeRecipe(recipe, loop: false)`（或快捷方法 `CreateToneSequence`、`CreateSweep`、`CreateBurst`、`SynthesizeChord`、`EncodeWav(samples, loop)`）生成 PCM16 `AudioStreamWav`；当任意 `ProceduralSfxLayer.Pan` 非零时，`SynthesizeRecipe` 会自动按等功率声像律渲染立体声流，再用 `audio.RegisterSfx("ui.confirm", wav)` 注册。
 
 ## 自动绑定 UI 按钮与焦点音效 {#ui-audio}
 
@@ -238,9 +238,10 @@ public static class AudioSettingsSetup
 
 更多与设置模型持久化、按节重置相关的接入方式见 [应用 Godot 设置与本地化](./setting.md)。
 
-### 暂停闷音低通滤波与自适应反馈密度 {#effects-and-density}
+### 失焦挂起、流保活看门狗、总线效果与自适应反馈密度 {#effects-and-density}
 
-- **低通闷音过渡（`GodotAudioBusEffectsController`）**：在打开暂停菜单或进入水下时调用 `muffler.SetMuffled(true)`，并在 `_Process` 中调用 `muffler.Update((float)delta)`。它会自动查找或附加总线上的 `AudioEffectLowPassFilter`，切回开放态后自动旁路滤波器，零额外开销。
+- **失焦挂起与活跃流保活（`GodotAudioService`）**：窗口失焦或后台挂起时调用 `audio.SetPlaybackSuspended(true)` 会统一暂停当前与新派发的全部播放器（`StreamPaused`）并保留音轨进度；音频设备切换导致循环 BGM/环境音意外停播时，可调用 `audio.EnsureActiveStreamsAlive()` 或在 `GodotAudioServiceOptions.StreamLivenessWatchdogIntervalSeconds` 配置自动巡检周期。派生子类还可直接读取受保护的 `AmbientPlayer` 与 `BgmPlayers`。
+- **低通闷音、增益闪避与 6 段均衡器（`GodotAudioBusEffectsController`）**：除 `SetMuffled(true)` 驱动 `AudioEffectLowPassFilter` 外，还支持 `SetDucking` / `SetDucked` 驱动 `AudioEffectAmplify`（如语音播报时平滑压低音乐），以及 `SetEqBandGainDb` / `SetEq6GainsDb` / `ResetEq6` 驱动 `AudioEffectEQ6`；全部效果器均按需惰性绑定并在回归平直态后自动旁路，零额外开销。
 - **高密战斗自调节（`FeedbackDensityGovernor`）**：当屏幕里同时有大量受击事件时，结合 `GFramework.Gameplay.Common.Feedback.FeedbackDensityGovernor` 动态拉长冷却并压低非关键音效增益：
 
 ```csharp

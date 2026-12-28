@@ -188,6 +188,12 @@ public sealed class ThrottledSubViewportController : IDisposable
                 _lastAppliedChildProcessMode = desiredMode;
             }
         }
+        else if (_lastAppliedChildProcessMode == Node.ProcessModeEnum.Disabled)
+        {
+            // 若在闲置帧后关闭了子节点切换开关，需立即恢复子节点活跃处理模式并清空缓存状态。
+            ApplyChildrenProcessMode(viewport, ActiveChildProcessMode);
+            _lastAppliedChildProcessMode = null;
+        }
 
         return shouldRender;
     }

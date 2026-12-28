@@ -8,7 +8,8 @@ namespace GFramework.Godot.Audio;
 ///     管理 6 个频段（32 Hz / 100 Hz / 320 Hz / 1000 Hz / 3200 Hz / 10000 Hz）的当前与目标分贝增益，
 ///     所有频段均回归平直（<c>0 dB</c>）时自动旁路以保持零开销干声路径。
 /// </summary>
-public sealed class AudioBusEq6State
+/// <param name="smoothingRate">指数平滑逼近速率（每秒，默认 <c>8.0f</c>）。</param>
+public sealed class AudioBusEq6State(float smoothingRate = 8.0f)
 {
     /// <summary>6 段均衡器固定频段数量。</summary>
     public const int BandCount = 6;
@@ -19,18 +20,8 @@ public sealed class AudioBusEq6State
     private readonly float[] _current = new float[BandCount];
     private readonly float[] _target = new float[BandCount];
 
-    /// <summary>初始化 6 段均衡器状态机。</summary>
-    /// <param name="smoothingRate">指数平滑逼近速率（每秒，默认 <c>8.0f</c>）。</param>
-    public AudioBusEq6State(float smoothingRate = 8.0f)
-    {
-        SmoothingRate = MathF.Max(0.1f, float.IsFinite(smoothingRate) ? smoothingRate : 8.0f);
-    }
-
     /// <summary>获取指数平滑逼近速率。</summary>
-    public float SmoothingRate
-    {
-        get;
-    }
+    public float SmoothingRate { get; } = MathF.Max(0.1f, float.IsFinite(smoothingRate) ? smoothingRate : 8.0f);
 
     /// <summary>获取是否应启用 6 段均衡器效果（任一频段绝对增益超过 <c>0.05 dB</c> 时启用）。</summary>
     public bool ShouldEnableEffect

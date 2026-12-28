@@ -62,10 +62,13 @@ public sealed class GodotDiagnosticsWatermarkAndOverlayTests
             AssertWatermarkProgression(first, afterFirst, second, observedPrevious, afterSecond);
 
             var deltaContent = await ReadArchiveEntryAsync(second.FilePath, "godot_engine_delta.log").ConfigureAwait(false);
+            var eventsContent = await ReadArchiveEntryAsync(second.FilePath, "diagnostic_events.log").ConfigureAwait(false);
             Assert.Multiple(() =>
             {
                 Assert.That(deltaContent, Does.Contain("delta-line-2"));
                 Assert.That(deltaContent, Does.Not.Contain("boot-line-1"));
+                Assert.That(eventsContent, Does.Contain("second-event"));
+                Assert.That(eventsContent, Does.Not.Contain("first-event"));
             });
         }
         finally

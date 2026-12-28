@@ -159,6 +159,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `CombatFeelCoordinator(HitstopController? hitstop, CameraTraumaController? trauma, FeedbackDensityGovernor? density)` | — |
+| Property | `bool HitstopEnabled { get; set; }` | — |
 | Property | `bool IsHitstopActive { get; }` | — |
 | Property | `bool ReducedMotion { get; set; }` | — |
 | Property | `float Density { get; }` | — |
@@ -167,6 +168,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Method | `CombatFeelFrameResult Step(double unscaledDeltaSeconds, int activeEntityCount)` | — |
 | Method | `void Reset()` | — |
 | Method | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight)` | — |
+| Method | `void TriggerImpact(float traumaAmount, double hitstopSeconds, float hitstopTimeScale, int eventWeight, float? maxTraumaCap)` | — |
 
 ### `CombatFeelFrameResult` {#type-gframework-godot-vfx-choreography-combatfeelframeresult}
 
@@ -828,12 +830,22 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `GodotMultiMesh2DBuffer(MultiMesh multiMesh, int initialCapacity, bool useColors, bool useCustomData)` | — |
+| Property | `Aabb? CustomAabb { get; set; }` | — |
 | Property | `int Capacity { get; }` | — |
 | Property | `int Count { get; }` | — |
+| Property | `int FloatsPerInstance { get; }` | — |
+| Property | `int ShrinkFloorCapacity { get; set; }` | — |
+| Property | `int ShrinkHysteresisFrames { get; set; }` | — |
+| Property | `ReadOnlySpan<float> StagingBuffer { get; }` | — |
+| Method | `Aabb ComputeBounds2D(ReadOnlySpan<float> buffer, int count, int stride, float padding)` | — |
+| Method | `int ComputeFloatsPerInstance(bool useColors, bool useCustomData)` | — |
 | Method | `int ComputeNextCapacity(int currentCapacity, int requiredCount)` | — |
+| Method | `int ComputeNextShrinkCapacity(int currentCapacity, int requiredCount, int shrinkFloor)` | — |
 | Method | `void BeginFrame()` | — |
 | Method | `void Flush()` | — |
+| Method | `void PackInstance2D(Span<float> destination, int instanceIndex, Transform2D transform, bool useColors, Color color, bool useCustomData, Color customData)` | — |
 | Method | `void Push(Transform2D transform, Color? color, Color? customData)` | — |
+| Method | `void TrimExcess()` | — |
 
 ## `GFramework.Godot.Vfx.Shaders` {#ns-gframework-godot-vfx-shaders}
 
@@ -940,6 +952,11 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond)` | — |
+| Constructor | `FloatingNumberAggregator(int maxEntries, double mergeWindowSeconds, float riseSpeedPxPerSecond, int maxPerTarget, int maxPerSpatialCluster, float spatialClusterRadiusPx, float radialSeparationPx)` | — |
+| Property | `float RadialSeparationPx { get; set; }` | — |
+| Property | `float SpatialClusterRadiusPx { get; set; }` | — |
+| Property | `int MaxPerSpatialCluster { get; set; }` | — |
+| Property | `int MaxPerTarget { get; set; }` | — |
 | Property | `IReadOnlyList<FloatingTextEntry> Entries { get; }` | — |
 | Method | `FloatingTextEntry PushNumber(long targetId, string category, double amount, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds, Func<double, string>? formatter)` | — |
 | Method | `FloatingTextEntry PushText(string text, Vector2 worldPosition, Color color, float scale, double lifetimeSeconds)` | — |
@@ -974,13 +991,19 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | --- | --- | --- |
 | Constructor | `GodotWorldTextOverlay()` | — |
 | Constructor | `GodotWorldTextOverlay(FloatingNumberAggregator aggregator)` | — |
+| Property | `bool DrawOutline { get; set; }` | — |
 | Property | `bool DrawShadow { get; set; }` | — |
 | Property | `bool ShowNumbers { get; set; }` | — |
+| Property | `bool UseScreenSpaceProjection { get; set; }` | — |
+| Property | `Color OutlineColor { get; set; }` | — |
+| Property | `float OutlineThicknessPx { get; set; }` | — |
 | Property | `FloatingNumberAggregator Aggregator { get; }` | — |
 | Property | `Font? Font { get; set; }` | — |
 | Property | `int BaseFontSize { get; set; }` | — |
+| Method | `Vector2 ProjectWorldToCrispScreen(Vector2 worldPosition, Transform2D canvasTransform)` | — |
 | Method | `void _Draw()` | Inherited documentation. |
 | Method | `void _Process(double delta)` | Inherited documentation. |
+| Method | `void GetFourWayOutlineOffsets(float thicknessPx, Span<Vector2> destination)` | — |
 | Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 | Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
 
@@ -1007,6 +1030,7 @@ Cached StringNames for the methods contained in this class, for fast lookup.
 | Field | `static readonly StringName _Draw` | Cached name for the '_Draw' method. |
 | Field | `static readonly StringName _Process` | Cached name for the '_Process' method. |
 | Field | `static readonly StringName ComputeCenteredDrawOrigin` | Cached name for the 'ComputeCenteredDrawOrigin' method. |
+| Field | `static readonly StringName ProjectWorldToCrispScreen` | Cached name for the 'ProjectWorldToCrispScreen' method. |
 
 ### `GodotWorldTextOverlay.PropertyName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-propertyname}
 
@@ -1018,9 +1042,13 @@ Cached StringNames for the properties and fields contained in this class, for fa
 | --- | --- | --- |
 | Constructor | `PropertyName()` | — |
 | Field | `static readonly StringName BaseFontSize` | Cached name for the 'BaseFontSize' property. |
+| Field | `static readonly StringName DrawOutline` | Cached name for the 'DrawOutline' property. |
 | Field | `static readonly StringName DrawShadow` | Cached name for the 'DrawShadow' property. |
 | Field | `static readonly StringName Font` | Cached name for the 'Font' property. |
+| Field | `static readonly StringName OutlineColor` | Cached name for the 'OutlineColor' property. |
+| Field | `static readonly StringName OutlineThicknessPx` | Cached name for the 'OutlineThicknessPx' property. |
 | Field | `static readonly StringName ShowNumbers` | Cached name for the 'ShowNumbers' property. |
+| Field | `static readonly StringName UseScreenSpaceProjection` | Cached name for the 'UseScreenSpaceProjection' property. |
 
 ### `GodotWorldTextOverlay.SignalName` {#type-gframework-godot-vfx-text-godotworldtextoverlay-signalname}
 

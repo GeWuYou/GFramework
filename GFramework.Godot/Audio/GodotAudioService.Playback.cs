@@ -280,6 +280,7 @@ public partial class GodotAudioService
         player.VolumeDb = effectiveGainDb;
         player.PitchScale = pitchScale;
         player.Play();
+        player.StreamPaused = IsPlaybackSuspended;
         OnVoiceDispatched(player, request with
         {
             Pan = pan,

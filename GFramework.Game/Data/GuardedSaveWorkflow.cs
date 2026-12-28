@@ -44,6 +44,20 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
     private volatile bool _disposed;
 
     /// <summary>
+    ///     使用具体 <see cref="GuardedDocumentSlot{T}" /> 实例初始化单文件守卫存档工作流（保留 <c>v4.0.0</c> 二进制与源码签名兼容）。
+    /// </summary>
+    /// <param name="profileSlot">主档案守卫槽。</param>
+    /// <param name="checkpointSlot">局内断点守卫槽。</param>
+    /// <param name="ownsSlots">释放本工作流时是否同时释放两个底层槽位，默认 <see langword="true" />。</param>
+    public GuardedSaveWorkflow(
+        GuardedDocumentSlot<TProfile> profileSlot,
+        GuardedDocumentSlot<TCheckpoint> checkpointSlot,
+        bool ownsSlots = true)
+        : this((IGuardedDocumentSlot<TProfile>)profileSlot, (IGuardedDocumentSlot<TCheckpoint>)checkpointSlot, ownsSlots)
+    {
+    }
+
+    /// <summary>
     ///     使用守卫槽位、可选自动存档防抖配置与可选保存门控谓词初始化单文件守卫存档工作流。
     /// </summary>
     /// <param name="profileSlot">主档案守卫槽。</param>
@@ -177,16 +191,31 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             return Task.CompletedTask;
         }
 
+        var generation = Volatile.Read(ref _checkpointGeneration);
+        return EnqueueAutoSaveForGeneration(generation, checkpoint, onCompleted, out _);
+    }
+
+    private Task EnqueueAutoSaveForGeneration(
+        long expectedGeneration,
+        TCheckpoint checkpoint,
+        Action<DocumentSaveResult>? onCompleted,
+        out bool enqueued)
+    {
         TaskCompletionSource tcs;
         long batchId;
-        long generation;
         lock (_autoSaveSync)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            generation = Volatile.Read(ref _checkpointGeneration);
+            if (Volatile.Read(ref _checkpointGeneration) != expectedGeneration)
+            {
+                enqueued = false;
+                return Task.CompletedTask;
+            }
+
+            enqueued = true;
             if (_activeBatchTcs is not null)
             {
-                _queuedAutoSave = (generation, checkpoint, onCompleted);
+                _queuedAutoSave = (expectedGeneration, checkpoint, onCompleted);
                 return _pendingAutoSave;
             }
 
@@ -196,7 +225,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>(
             _pendingAutoSave = tcs.Task;
         }
 
-        _ = DrainAutoSaveAsync(batchId, tcs, generation, checkpoint, onCompleted);
+        _ = DrainAutoSaveAsync(batchId, tcs, expectedGeneration, checkpoint, onCompleted);
         return tcs.Task;
     }
 

@@ -464,13 +464,18 @@ public partial class GodotTopDownCamera2D : Camera2D
     [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree frame loop.")]
     public override void _Process(double delta)
     {
+        var dt = (float)delta;
+        if (_edgePanCooldownRemaining > 0f)
+        {
+            _edgePanCooldownRemaining = ComputePostJumpCooldownRemaining(_edgePanCooldownRemaining, dt);
+        }
+
         if (_inputBlocked)
         {
             _edgePanHoldTime = 0f;
             return;
         }
 
-        var dt = (float)delta;
         var arrowDir = ReadArrowPanDirection();
         if (arrowDir != Vector2.Zero)
         {
@@ -588,7 +593,6 @@ public partial class GodotTopDownCamera2D : Camera2D
     {
         if (_edgePanCooldownRemaining > 0f)
         {
-            _edgePanCooldownRemaining = ComputePostJumpCooldownRemaining(_edgePanCooldownRemaining, dt);
             _edgePanHoldTime = 0f;
             return;
         }

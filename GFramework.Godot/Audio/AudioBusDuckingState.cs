@@ -7,23 +7,14 @@ namespace GFramework.Godot.Audio;
 ///     纯托管音频总线增益闪避（Ducking）平滑插值状态机（驱动 <c>AudioEffectAmplify</c> 音量衰减，
 ///     适用于语音播报、过场或大招触发时压低背景音乐音量，回归 0 dB 时自动旁路）。
 /// </summary>
-public sealed class AudioBusDuckingState
+/// <param name="smoothingRate">指数平滑逼近速率（每秒，默认 <c>10.0f</c>）。</param>
+public sealed class AudioBusDuckingState(float smoothingRate = 10.0f)
 {
     private const float MinGainDb = -80f;
     private const float MaxGainDb = 24f;
 
-    /// <summary>初始化总线增益闪避状态机。</summary>
-    /// <param name="smoothingRate">指数平滑逼近速率（每秒，默认 <c>10.0f</c>）。</param>
-    public AudioBusDuckingState(float smoothingRate = 10.0f)
-    {
-        SmoothingRate = MathF.Max(0.1f, float.IsFinite(smoothingRate) ? smoothingRate : 10.0f);
-    }
-
     /// <summary>获取指数平滑逼近速率。</summary>
-    public float SmoothingRate
-    {
-        get;
-    }
+    public float SmoothingRate { get; } = MathF.Max(0.1f, float.IsFinite(smoothingRate) ? smoothingRate : 10.0f);
 
     /// <summary>获取当前生效增益（dB，常规态为 <c>0f</c>）。</summary>
     public float CurrentGainDb

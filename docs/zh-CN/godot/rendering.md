@@ -204,7 +204,7 @@ public partial class CharacterThumbnailBaker : Node
 
 ### 节流刷新控制（`ThrottledSubViewportController`） {#throttled-subviewport}
 
-对于“需要动、但没必要跑满 60/120 FPS”的小地图、雷达或状态预览面板，`ThrottledSubViewportController` 让你把子视口刷新率固定在例如 15 Hz 或 20 Hz，同时支持面板隐藏时 `IsPaused = true` 彻底停刷，以及数据突变时用 `MarkDirty()` 立即强制刷新一帧：
+对于“需要动、但没必要跑满 60/120 FPS”的小地图、雷达或状态预览面板，`ThrottledSubViewportController` 让你把子视口刷新率固定在例如 15 Hz 或 20 Hz，同时支持面板隐藏时 `IsPaused = true` 彻底停刷、数据突变时用 `MarkDirty()` 立即强制刷新一帧、启用 `ToggleChildrenProcessModeWhenIdle = true` 在非渲染帧/暂停态自动将子节点 `ProcessMode` 切为 `Disabled`（关闭开关时自动恢复 `ActiveChildProcessMode`），并通过线程安全的 `ThrottledSubViewportController.ActiveViewportCount` 监控当前活跃子视口总数（离开生命周期时调用 `Dispose()` 释放计数）：
 
 ```csharp
 using GFramework.Godot.Rendering;
@@ -235,7 +235,7 @@ public partial class MinimapRefreshDriver : Node
 
 ## 单 Draw Call 2D 批量绘制（`GodotMultiMesh2DBuffer`） {#multimesh-buffer}
 
-当屏幕里同时活跃着成百上千个弹幕、地面范围标记或简易血条时，改用 `GeWuYou.GFramework.Godot.Vfx` 包里的 `GFramework.Godot.Vfx.Rendering.GodotMultiMesh2DBuffer`。它封装了自动按 2 的幂扩容的 `MultiMesh` 缓冲，通过固定的每帧三步曲 `BeginFrame()` → `Push(...)` → `Flush()`，把所有实例合并成单一 Draw Call：
+当屏幕里同时活跃着成百上千个弹幕、地面范围标记或简易血条时，改用 `GeWuYou.GFramework.Godot.Vfx` 包里的 `GFramework.Godot.Vfx.Rendering.GodotMultiMesh2DBuffer`。它内部将全部实例打包为连续 `float[]`，在 `Flush()` 时通过单次 `MultiMesh.Buffer` 赋值批量上传至 GPU（零逐实例原生互调循环），并支持 `CustomAabb` 自定义裁剪包围盒（置回 `null` 自动恢复默认包围盒）与带下限的自动/手动缩容（`ShrinkFloorCapacity`、`ShrinkHysteresisFrames`、`TrimExcess()`）：
 
 ```csharp
 using System.Collections.Generic;

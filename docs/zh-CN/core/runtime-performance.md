@@ -146,4 +146,19 @@ bundleWriter.WriteZip(outputZipPath, entries);
   - `NamedLatencyTracker`（`LatencyCounterSnapshot`）：按操作名跟踪耗时累计、峰值与最近一次耗时。
   - `DiagnosticExportWatermark`（`DiagnosticExportWatermarkSnapshot`）：维护导出水印（上次导出时间、告警序号与引擎日志字节偏移），避免重复打包已导出日志片段。
 - **字节预算受控的 ZIP 导出**：`ZipDiagnosticBundleWriter.WriteZipWithBudget(outputZipPath, entries, budgetOptions)` 支持通过 `DiagnosticBundleBudgetOptions` 配置 `MaxBundleBytes`、`DroppablePrefixes`、`TrimmableEntryPaths` 与 `FallbackTailMaxChars`。写入器在内存中构建压缩包，超限时先移除可丢弃前缀条目，再渐进裁剪可截断条目的尾部；若仍超预算则抛出 `InvalidOperationException` 且不落盘目标文件，否则原子替换输出路径。
-- **Godot 增量日志与一键协调器**：`GodotEngineLogCollector.ReadSliceSince(...)` 支持从上次偏移增量读取 `godot.log` 并自动剔除尾部不完整 UTF-8 多字节序列；`GodotDiagnosticsCoordinator` 整合性能监控、会话日志、水印增量日志与预算受控 ZIP 导出，返回结构化的 `GodotDiagnosticExportResult`。
+- **Godot 增量日志、一站式水位导出与 FPS 浮层扩展**：`GodotEngineLogCollector.ReadSliceSince(...)` 支持从上次偏移增量读取 `godot.log` 并自动剔除尾部不完整 UTF-8 多字节序列；`GodotDiagnosticsCoordinator.ExportBundleWithWatermark(...)` 与 `ExportBundleWithWatermarkAsync(...)` 将“预留水位 -> 采集引擎日志增量与新增结构化事件（`godot_engine_delta.log` / `diagnostic_events.log`） -> 写出预算压缩包 -> 成功后提交水位”封装为单一入口，调用方无需手动维护序号与偏移游标；`GodotFpsOverlay.ExtraLinesProvider` 支持在帧率角标下方附加动态诊断行（清空提供器时自动刷新文本缓存）。
+
+```csharp
+using GFramework.Core.Abstractions.Diagnostics;
+using GFramework.Godot.Diagnostics;
+using GFramework.Godot.UI;
+
+// 一站式异步导出：自动预留水位、采集增量日志与结构化事件、按预算写出 ZIP 并提交水位
+var result = await coordinator.ExportBundleWithWatermarkAsync(
+    fileNamePrefix: "diag",
+    entryFactory: prev => [new DiagnosticBundleEntry("summary.txt", $"PrevExport={prev.ExportIndex}")],
+    monitorNode: perfMonitorNode).ConfigureAwait(false);
+
+// 在 FPS 角标下方追加业务侧诊断行
+fpsOverlay.ExtraLinesProvider = () => $"Entities: {activeEntities}\nActiveViewports: {activeViewports}";
+```

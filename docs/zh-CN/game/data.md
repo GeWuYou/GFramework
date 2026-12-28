@@ -236,9 +236,62 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 
 ### 进阶组合：`SaveCatalogStore` 与 `GuardedSaveWorkflow` {#catalog-and-guarded-workflow}
 
-- **`SaveCatalogStore<TEntry, TPayload>`**：把“槽位目录索引文档”和“多份独立槽位载荷”组合成事务语义。它强制要求每个 `slotId` 对应唯一的 `payloadKey`；如果写目录失败或被取消，会自动回滚内存目录项和旧载荷快照。
-- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`**：专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。`EnqueueAutoSave` 会自动合并高频保存请求并串行排空；`BeginSessionAsync` 递增会话代际使上一局的迟到任务失效；结算时 `SettleAsync` 会先用指纹守卫提交主档案，再按会话代际删除已结算的断点，即便断点删除遇到瞬时 I/O 错误，也会记下指纹供 `RetryPendingCheckpointCleanupAsync` 补偿清理，绝不误删新开一局的新断点。
-- **大存档后台序列化**：如果单份存档体积较大、在主线程序列化会掉帧，可将 `VersionedDocumentStore<T>.OffloadSerialization = true`，把序列化委托放到后台线程池执行（前提是你传进去的对象在保存完成前不会被主线程继续改动）。
+- **`SaveCatalogStore<TEntry, TPayload>`**：把“槽位目录索引文档”和“多份独立槽位载荷”组合成事务语义。它强制要求每个 `slotId` 对应唯一的 `payloadKey`；如果写目录失败或被取消，会自动回滚内存目录项和旧载荷快照。支持设置 `OffloadSerialization = true`，将后台序列化透传至目录槽与全部独立载荷槽。
+- **UTF-8 零中转编解码与单文件自动迁移**：`VersionedDocumentStore<T>` 与 `GuardedDocumentSlot<T>` 除了文本委托外，还提供直接接受 `IStorageBackup` 与 `Func<T, ReadOnlyMemory<byte>>` / `Func<ReadOnlyMemory<byte>, DocumentParseResult<T>>` 的构造重载，避免 UTF-16 与 `byte[]` 二次分配；同时可直接挂载可选 `SaveMigrationGraph`（与 `TargetVersion`、`VersionPropertyName`），在加载旧版本 JSON 文档时自动执行多跳迁移，并保留原磁盘指纹以支持受保护写回。
+- **`GuardedSaveWorkflow<TProfile, TCheckpoint>`（接口注入与防抖重试）**：接受 `IGuardedDocumentSlot<T>` 抽象接口（并保留具体 `GuardedDocumentSlot<T>` 构造重载以兼容 `v4.0.0`），专门服务于“局外永久档案 + 局内频繁自动保存断点”的 Roguelike / 战役结构。配置 `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` 与 `CanSavePredicate` 后，每帧推进 `TryStepAutoSave` 即可实现空闲合并、最小写入间隔限流、最大脏龄防饥饿、修订号短路与失败自动恢复脏态重试；关键节点可通过 `TryFlushAutoSaveImmediate` 绕过防抖窗口立即落盘。
+
+```csharp
+using GFramework.Game.Abstractions.Data;
+using GFramework.Game.Data;
+using GFramework.Game.Storage;
+
+var storage = new InMemoryStorage();
+var migrations = new SaveMigrationGraph(
+[
+    new SaveMigrationStep(1, 2, "补充默认积分字段", static (block, _) =>
+    {
+        var next = block.Clone();
+        next.Version = 2;
+        next.Data["score"] = 0;
+        return Task.FromResult(next);
+    }),
+]);
+
+using var profileSlot = new GuardedDocumentSlot<ProfileDoc>(
+    storage,
+    "profile.json",
+    SerializeProfileUtf8,
+    ParseProfileUtf8,
+    migrationGraph: migrations);
+using var checkpointSlot = new GuardedDocumentSlot<RunCheckpoint>(
+    storage,
+    "checkpoint.json",
+    SerializeCheckpointUtf8,
+    ParseCheckpointUtf8);
+
+using var workflow = new GuardedSaveWorkflow<ProfileDoc, RunCheckpoint>(
+    profileSlot,
+    checkpointSlot,
+    new AutoSaveDebounceOptions(IdleSeconds: 2.0, MinIntervalSeconds: 5.0, MaxDirtyAgeSeconds: 30.0),
+    canSavePredicate: () => !isTransitioningScene);
+
+await workflow.LoadAllAsync().ConfigureAwait(false);
+workflow.MarkAutoSaveDirty(revision: state.Revision);
+
+// 在游戏循环中推进防抖步进；写盘失败或冲突时会自动保留脏标记供下次重试
+if (workflow.TryStepAutoSave(deltaSeconds, () => state.CaptureCheckpoint(), out var saveTask))
+{
+    await saveTask.ConfigureAwait(false);
+}
+
+// 关键事件（如击败首领或切出游戏）可绕过防抖窗口立即落盘
+if (workflow.TryFlushAutoSaveImmediate(() => state.CaptureCheckpoint(), out var urgentTask, revision: state.Revision))
+{
+    await urgentTask.ConfigureAwait(false);
+}
+```
+
+- **大存档后台序列化**：如果单份存档体积较大、在主线程序列化会掉帧，可将 `VersionedDocumentStore<T>.OffloadSerialization = true`（或 `GuardedDocumentSlot<T>.OffloadSerialization = true` / `SaveCatalogStore<,>.OffloadSerialization = true`），把序列化委托放到后台线程池执行（前提是你传进去的对象在保存完成前不会被主线程继续改动）。
 - **损坏设置文件的只读锁存**：给 `UnifiedSettingsDataRepository` 配置 `DataRepositoryOptions.LatchReadOnlyOnCorruptLoad = true` 后，一旦设置文件损坏，仓库会锁死为只读（`IsReadOnlyLatched == true`）并拒绝写入，直到玩家明确确认重置并调用 `ClearReadOnlyLatch(...)`（详见[玩家设置](./setting.md)）。
 
 ## 常见踩坑 {#common-pitfalls}

@@ -29,6 +29,8 @@ public partial class GodotFpsOverlay : CanvasLayer
     private StyleBox? _panelStyle;
     private int _fontSize = 13;
     private Color _fontColor = new(0.92f, 0.96f, 0.90f, 0.95f);
+    private Func<double, RuntimePerformanceSnapshot?, bool, string>? _customFormatter;
+    private Func<string?>? _extraLinesProvider;
 
     /// <summary>
     ///     获取或设置帧率文本刷新周期（秒），默认 <c>0.25</c> 秒。
@@ -105,17 +107,36 @@ public partial class GodotFpsOverlay : CanvasLayer
     /// </summary>
     public Func<double, RuntimePerformanceSnapshot?, bool, string>? CustomFormatter
     {
-        get;
-        set;
+        get => _customFormatter;
+        set
+        {
+            _customFormatter = value;
+            _lastDisplayedFps = -1;
+            _lastDisplayedText = null;
+            if (_overlayVisible)
+            {
+                RefreshDisplay();
+            }
+        }
     }
 
     /// <summary>
     ///     获取或设置可选的附加诊断行提供器；当返回非空白文本时将自动以换行方式追加在帧率文本下方。
+    ///     修改或清空该属性会自动失效文本缓存并刷新显示。
     /// </summary>
     public Func<string?>? ExtraLinesProvider
     {
-        get;
-        set;
+        get => _extraLinesProvider;
+        set
+        {
+            _extraLinesProvider = value;
+            _lastDisplayedFps = -1;
+            _lastDisplayedText = null;
+            if (_overlayVisible)
+            {
+                RefreshDisplay();
+            }
+        }
     }
 
     /// <summary>
