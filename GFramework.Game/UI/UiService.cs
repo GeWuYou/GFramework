@@ -24,6 +24,7 @@ public sealed partial class UiService : IUiService
     private readonly ILogger _logger;
     private readonly List<IUiGuard> _guards;
     private readonly List<Entry> _entries = [];
+    private readonly Dictionary<string, IUiView> _retainedViews = new(StringComparer.Ordinal);
     private readonly AsyncLocal<bool> _executing = new();
     private readonly AsyncLocal<ActionScope?> _actionScope = new();
 #if NET9_0_OR_GREATER
@@ -173,7 +174,8 @@ public sealed partial class UiService : IUiService
             });
             return _stopTask ??= AppendAsync(async _ =>
             {
-                await CloseAllCoreAsync([.. _entries]).ConfigureAwait(true);
+                await CloseAllCoreAsync([.. _entries], disposeRetained: true).ConfigureAwait(true);
+                await DisposeRetainedViewsAsync().ConfigureAwait(true);
                 return true;
             }, CancellationToken.None);
         }

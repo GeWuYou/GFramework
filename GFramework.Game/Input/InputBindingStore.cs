@@ -27,6 +27,7 @@ public sealed class InputBindingStore : IInputBindingStore
     private readonly HashSet<InputDeviceKind>? _allowedDeviceKinds;
     private readonly bool _singleBinding;
     private readonly Func<InputBindingDescriptor, bool>? _isReserved;
+    private readonly Func<string, string, bool>? _areActionsMutuallyExclusive;
     private readonly InputBindingDescriptor[]? _reservedBindings;
     private readonly InputRebindOptions? _options;
 
@@ -52,6 +53,7 @@ public sealed class InputBindingStore : IInputBindingStore
         _allowedActions = BuildAllowedActions(options?.AllowedActions);
         _allowedDeviceKinds = options?.AllowedDeviceKinds is { Count: > 0 } devices ? [.. devices] : null;
         _isReserved = options?.IsReserved;
+        _areActionsMutuallyExclusive = options?.AreActionsMutuallyExclusive;
         _reservedBindings = BuildReservedBindings(options?.ReservedBindings);
         _singleBinding = options?.SingleBindingPerAction == true;
     }
@@ -237,6 +239,7 @@ public sealed class InputBindingStore : IInputBindingStore
             {
                 if (string.Equals(pair.Key, ownerAction, StringComparison.Ordinal) ||
                     !IsActionAllowed(pair.Key) ||
+                    !AreActionsMutuallyExclusive(ownerAction, pair.Key) ||
                     (preservedActions is not null && preservedActions.Contains(pair.Key)) ||
                     pair.Value.Count <= 1)
                 {
@@ -711,12 +714,18 @@ public sealed class InputBindingStore : IInputBindingStore
         return bindings;
     }
 
+    private bool AreActionsMutuallyExclusive(string firstAction, string secondAction)
+    {
+        return _areActionsMutuallyExclusive is null || _areActionsMutuallyExclusive(firstAction, secondAction);
+    }
+
     private string? FindOwner(string excludedActionName, InputBindingDescriptor binding)
     {
         foreach (var pair in _currentBindings)
         {
             if (string.Equals(pair.Key, excludedActionName, StringComparison.Ordinal) ||
-                !IsActionAllowed(pair.Key))
+                !IsActionAllowed(pair.Key) ||
+                !AreActionsMutuallyExclusive(excludedActionName, pair.Key))
             {
                 continue;
             }

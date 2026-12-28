@@ -15,12 +15,14 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
     private readonly ConfirmDialogArgs _args;
     private readonly UiDialogContext<bool>? _boolContext;
     private readonly UiDialogContext<ConfirmDialogChoice>? _choiceContext;
+    private readonly TaskCompletionSource<ConfirmDialogChoice>? _standaloneCompletion;
     private readonly GodotConfirmDialogOptions _options;
     private PanelContainer? _panel;
     private Label? _messageLabel;
     private Button? _confirmButton;
     private Button? _secondaryButton;
     private Button? _cancelButton;
+    private ulong _openedAtTicksMsec;
     private bool _completed;
     private bool _submitting;
 
@@ -34,7 +36,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         ConfirmDialogArgs args,
         UiDialogContext<bool> context,
         GodotConfirmDialogOptions? options = null)
-        : this(args, boolContext: context ?? throw new ArgumentNullException(nameof(context)), choiceContext: null, options)
+        : this(args, boolContext: context ?? throw new ArgumentNullException(nameof(context)), choiceContext: null, standaloneCompletion: null, options)
     {
     }
 
@@ -48,7 +50,7 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         ConfirmDialogArgs args,
         UiDialogContext<ConfirmDialogChoice> context,
         GodotConfirmDialogOptions? options = null)
-        : this(args, boolContext: null, choiceContext: context ?? throw new ArgumentNullException(nameof(context)), options)
+        : this(args, boolContext: null, choiceContext: context ?? throw new ArgumentNullException(nameof(context)), standaloneCompletion: null, options)
     {
     }
 
@@ -56,16 +58,111 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         ConfirmDialogArgs args,
         UiDialogContext<bool>? boolContext,
         UiDialogContext<ConfirmDialogChoice>? choiceContext,
+        TaskCompletionSource<ConfirmDialogChoice>? standaloneCompletion,
         GodotConfirmDialogOptions? options)
     {
         _args = args ?? throw new ArgumentNullException(nameof(args));
         _boolContext = boolContext;
         _choiceContext = choiceContext;
+        _standaloneCompletion = standaloneCompletion;
         _options = options ?? new GodotConfirmDialogOptions();
         Name = "GodotConfirmDialog";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Ignore;
         BuildVisualTree();
+    }
+
+    /// <summary>
+    ///     无需通过 <see cref="IUiService" /> 路由注册，直接在指定父节点下弹出带半透明遮罩与焦点陷阱的独立确认对话框，
+    ///     等待玩家选择（确认 / 次级 / 取消）并自动清理节点与恢复先前焦点。
+    /// </summary>
+    /// <param name="parent">挂载独立对话框覆盖层的父节点。</param>
+    /// <param name="args">对话框文案与语义参数。</param>
+    /// <param name="options">可选外观、防抖、动效与音效选项。</param>
+    /// <param name="cancellationToken">可选取消令牌；取消时关闭对话框并返回 <see cref="ConfirmDialogChoice.Cancelled" />。</param>
+    /// <returns>玩家选择的 <see cref="ConfirmDialogChoice" />。</returns>
+    public static async Task<ConfirmDialogChoice> ShowStandaloneAsync(
+        Node parent,
+        ConfirmDialogArgs args,
+        GodotConfirmDialogOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return ConfirmDialogChoice.Cancelled;
+        }
+
+        var previousFocus = GodotFocusHelper.CaptureFocusOwner(parent);
+        var completion = new TaskCompletionSource<ConfirmDialogChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var overlayLayer = new CanvasLayer
+        {
+            Name = "StandaloneConfirmDialogLayer",
+            Layer = 100,
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        var scrim = new ColorRect
+        {
+            Name = "StandaloneConfirmDialogScrim",
+            Color = new Color(0f, 0f, 0f, 0.55f),
+            MouseFilter = MouseFilterEnum.Stop,
+        };
+        scrim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        overlayLayer.AddChild(scrim);
+
+        var dialog = new GodotConfirmDialog(args, boolContext: null, choiceContext: null, completion, options)
+        {
+            ProcessMode = ProcessModeEnum.Always,
+        };
+        overlayLayer.AddChild(dialog);
+        parent.AddChild(overlayLayer);
+
+        var cancelReg = cancellationToken.Register(() =>
+            completion.TrySetResult(ConfirmDialogChoice.Cancelled));
+        await using (cancelReg.ConfigureAwait(true))
+        {
+            try
+            {
+                return await completion.Task.ConfigureAwait(true);
+            }
+            finally
+            {
+                if (GodotObject.IsInstanceValid(overlayLayer))
+                {
+                    overlayLayer.GetParent()?.RemoveChild(overlayLayer);
+                    if (!overlayLayer.IsQueuedForDeletion())
+                    {
+                        overlayLayer.QueueFree();
+                    }
+                }
+
+                _ = GodotFocusHelper.RestoreFocusOrFallback(previousFocus, viewportContext: parent);
+            }
+        }
+    }
+
+    /// <summary>
+    ///     判定当前时间戳是否仍处于打开后的确认防抖保护期内（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="openedAtMsec">对话框打开时的单调毫秒时间戳。</param>
+    /// <param name="nowMsec">当前单调毫秒时间戳。</param>
+    /// <param name="debounceMs">配置的防抖毫秒数（小于等于 0 时不防抖）。</param>
+    /// <returns>仍处于防抖期内应忽略确认点击时返回 <see langword="true" />。</returns>
+    public static bool IsConfirmDebounced(ulong openedAtMsec, ulong nowMsec, int debounceMs)
+    {
+        if (debounceMs <= 0)
+        {
+            return false;
+        }
+
+        if (nowMsec < openedAtMsec)
+        {
+            return false;
+        }
+
+        return (nowMsec - openedAtMsec) < (ulong)debounceMs;
     }
 
     /// <inheritdoc />
@@ -74,8 +171,35 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
     /// <inheritdoc />
     public override void _Ready()
     {
+        _openedAtTicksMsec = Time.GetTicksMsec();
         UpdateResponsiveWidth();
+        if (_options.AnimatePopup && _panel is not null && GodotObject.IsInstanceValid(_panel))
+        {
+            _ = GodotUiMotion.AnimatePopup(_panel);
+        }
+
+        PlayOptionalCue(_options.OpenCueId);
         GetInitialFocusControl()?.GrabFocus();
+    }
+
+    /// <inheritdoc />
+    public override void _Input(InputEvent @event)
+    {
+        if (_standaloneCompletion is null || _completed)
+        {
+            return;
+        }
+
+        if (GodotFocusHelper.HandleFocusTrapInput(this, @event))
+        {
+            return;
+        }
+
+        if (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+        {
+            GetViewport()?.SetInputAsHandled();
+            _ = CompleteFromButtonAsync(ConfirmDialogChoice.Cancelled);
+        }
     }
 
     /// <inheritdoc />
@@ -115,7 +239,19 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             CustomMinimumSize = new Vector2(minWidth, 0f),
             MouseFilter = MouseFilterEnum.Stop,
         };
-        panel.AddThemeStyleboxOverride("panel", _options.PanelStyle ?? CreateDefaultPanelStyle());
+        if (!string.IsNullOrWhiteSpace(_options.PanelThemeTypeVariation))
+        {
+            panel.ThemeTypeVariation = _options.PanelThemeTypeVariation;
+            if (_options.PanelStyle is not null)
+            {
+                panel.AddThemeStyleboxOverride("panel", _options.PanelStyle);
+            }
+        }
+        else
+        {
+            panel.AddThemeStyleboxOverride("panel", _options.PanelStyle ?? CreateDefaultPanelStyle());
+        }
+
         _panel = panel;
         AddChild(panel);
 
@@ -132,6 +268,8 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         root.AddChild(messageLabel);
         root.AddChild(buttonsRow);
         _options.CustomizeControls?.Invoke(panel, titleLabel, messageLabel, _confirmButton, _cancelButton);
+        _options.CustomizeDialogControls?.Invoke(
+            new GodotConfirmDialogControls(panel, titleLabel, messageLabel, _confirmButton, _secondaryButton, _cancelButton));
     }
 
     private void UpdateResponsiveWidth()
@@ -274,9 +412,24 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             return;
         }
 
+        if (choice != ConfirmDialogChoice.Cancelled &&
+            _openedAtTicksMsec > 0 &&
+            IsConfirmDebounced(_openedAtTicksMsec, Time.GetTicksMsec(), _options.ConfirmDebounceMs))
+        {
+            return;
+        }
+
         _submitting = true;
         try
         {
+            PlayOptionalCue(choice == ConfirmDialogChoice.Cancelled ? _options.CancelCueId : _options.ConfirmCueId);
+            if (_standaloneCompletion is not null)
+            {
+                _completed = true;
+                _standaloneCompletion.TrySetResult(choice);
+                return;
+            }
+
             UiOperationResult result;
             if (_choiceContext is not null)
             {
@@ -299,6 +452,14 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
         finally
         {
             _submitting = false;
+        }
+    }
+
+    private void PlayOptionalCue(string? cueId)
+    {
+        if (_options.AudioCuePlayer is { } audio && !string.IsNullOrWhiteSpace(cueId) && audio.HasSfx(cueId))
+        {
+            _ = audio.PlaySfx(cueId);
         }
     }
 

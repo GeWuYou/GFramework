@@ -81,6 +81,27 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
     /// <summary>是否启用无障碍减少动态模式；启用时直接跳至起止进度而跳过补间动画与提示停留。</summary>
     protected virtual bool ReducedMotion => false;
 
+    /// <summary>获取转场遮罩当前是否处于活动锁输入窗口中。</summary>
+    public bool IsTransitionActive => _active;
+
+    /// <summary>
+    ///     转场开始进入遮罩拦截窗口时触发；默认主动释放当前视口 GUI 焦点，防止转场期间按钮或输入框被键盘误触发。
+    /// </summary>
+    protected virtual void OnTransitionBegin()
+    {
+        if (IsInsideTree())
+        {
+            GetViewport()?.GuiReleaseFocus();
+        }
+    }
+
+    /// <summary>
+    ///     转场退出遮罩拦截窗口（正常揭幕完成、异常中止或节点离树）时成对触发，供子类恢复自定义表现状态。
+    /// </summary>
+    protected virtual void OnTransitionEnd()
+    {
+    }
+
     /// <inheritdoc />
     public override void _Input(InputEvent @event)
     {
@@ -96,6 +117,33 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         }
 
         GetViewport()?.SetInputAsHandled();
+    }
+
+    /// <inheritdoc />
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_active)
+        {
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (_active)
+        {
+            GetViewport()?.SetInputAsHandled();
+        }
+    }
+
+    /// <inheritdoc />
+    public override void _ShortcutInput(InputEvent @event)
+    {
+        if (_active)
+        {
+            GetViewport()?.SetInputAsHandled();
+        }
     }
 
     /// <inheritdoc />
@@ -118,6 +166,9 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         _skip = false;
         try
         {
+            Curtain.Visible = true;
+            Curtain.MouseFilter = Control.MouseFilterEnum.Stop;
+            OnTransitionBegin();
             _showTip = PrepareTransition() && TipLayer is not null;
             if (TipLayer is { } tip)
             {
@@ -125,8 +176,6 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
                 SetAlpha(0);
             }
 
-            Curtain.Visible = true;
-            Curtain.MouseFilter = Control.MouseFilterEnum.Stop;
             await AnimateAsync(SetProgress, 0, 1, CloseSeconds, cancellationToken).ConfigureAwait(true);
             if (_showTip)
             {
@@ -255,9 +304,10 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         }
     }
 
-    /// <summary>停止动画并解除输入拦截。</summary>
-    public void HideImmediately()
+    /// <summary>停止动画、解除输入拦截，并在先前处于活动转场窗口时触发 <see cref="OnTransitionEnd" />。</summary>
+    public virtual void HideImmediately()
     {
+        var wasActive = _active;
         _active = false;
         _lifetime?.Cancel();
         _lifetime?.Dispose();
@@ -273,6 +323,11 @@ public abstract partial class GodotSceneTransitionCurtain : CanvasLayer, ISceneT
         {
             TipLayer!.Visible = false;
             SetAlpha(0);
+        }
+
+        if (wasActive)
+        {
+            OnTransitionEnd();
         }
     }
 

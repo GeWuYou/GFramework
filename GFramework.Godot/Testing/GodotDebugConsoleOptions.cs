@@ -47,8 +47,31 @@ public sealed class GodotDebugConsoleOptions
         set;
     }
 
-    /// <summary>获取或设置呼出/关闭控制台的 Godot 动作名称（为空时默认响应 <see cref="Key.Quoteleft" /> 与 <see cref="Key.F10" />）。</summary>
+    /// <summary>获取或设置呼出/关闭控制台的 Godot 动作名称（为空时默认响应 <see cref="Key.Quoteleft" />、<see cref="Key.Asciitilde" /> 与 <see cref="Key.F10" />）。</summary>
     public string? ToggleActionName
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置可选的自定义面板背景样式；为空时使用内置深色调试面板样式。</summary>
+    public StyleBox? PanelStyle
+    {
+        get;
+        set;
+    }
+
+    /// <summary>获取或设置可选的快捷操作停靠插槽控件，挂载于控制台标题栏与日志输出区之间。</summary>
+    public Control? QuickDockSlot
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置可选的命令可见性过滤器，用于在控制台自动补全时按上下文动态过滤 <see cref="Registry" /> 中的命令。
+    /// </summary>
+    public Func<SlashCommandDefinition, bool>? CommandVisibilityFilter
     {
         get;
         set;

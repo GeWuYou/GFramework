@@ -29,6 +29,8 @@ public sealed partial class UiService
             return new UiOperationResult(UiOperationStatus.NoOp, existing.Handle);
         }
 
+        ValidateRetainedOpenConstraints(route, effectiveOptions);
+
         foreach (var guard in _guards)
         {
             if (!await guard.CanOpenAsync(route.Key, cancellationToken).ConfigureAwait(true))
@@ -71,9 +73,24 @@ public sealed partial class UiService
     private async Task<Entry> PrepareAsync(UiRegistration route, UiRouteOptions effectiveOptions, object? args, CancellationToken cancellationToken)
     {
         var identity = new UiInstanceHandle(_serviceId, ++_nextId);
-        var view = await route.Create(args, identity, this,
-            (value, ct) => CompleteDialogAsync(identity, value, ct), cancellationToken).ConfigureAwait(true)
-            ?? throw new InvalidOperationException($"Factory for UI route '{route.Key}' returned null.");
+        var reusedRetained = false;
+        IUiView view;
+        if (effectiveOptions.RetainInstance &&
+            _retainedViews.TryGetValue(route.Key, out var retainedView) &&
+            retainedView.IsAlive)
+        {
+            _retainedViews.Remove(route.Key);
+            view = retainedView;
+            reusedRetained = true;
+        }
+        else
+        {
+            _retainedViews.Remove(route.Key);
+            view = await route.Create(args, identity, this,
+                (value, ct) => CompleteDialogAsync(identity, value, ct), cancellationToken).ConfigureAwait(true)
+                ?? throw new InvalidOperationException($"Factory for UI route '{route.Key}' returned null.");
+        }
+
         if (view is IUiOptionsAwareView configurable)
         {
             configurable.ApplyEffectiveOptions(effectiveOptions);
@@ -95,7 +112,7 @@ public sealed partial class UiService
         catch (Exception failure)
         {
             var errors = new List<Exception> { failure };
-            await CleanupEntryAsync(entry, errors).ConfigureAwait(true);
+            await CleanupEntryAsync(entry, errors, disposeRetained: !reusedRetained).ConfigureAwait(true);
             ThrowOperationFailure(failure, errors);
             throw;
         }
@@ -114,6 +131,26 @@ public sealed partial class UiService
             }
         }
         return true;
+    }
+
+    private void ValidateRetainedOpenConstraints(UiRegistration route, UiRouteOptions effectiveOptions)
+    {
+        if (!effectiveOptions.RetainInstance)
+        {
+            return;
+        }
+
+        if (effectiveOptions.AllowMultiple)
+        {
+            throw new InvalidOperationException(
+                $"UI route '{route.Key}' cannot enable both RetainInstance and AllowMultiple.");
+        }
+
+        if (_entries.Exists(entry => string.Equals(entry.Route.Key, route.Key, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"Retained UI route '{route.Key}' is already open on the stack.");
+        }
     }
 
     /// <summary>Applies guarded close once; cleanup after admission is intentionally uncancelled.</summary>
@@ -163,11 +200,11 @@ public sealed partial class UiService
 
     /// <summary>Removes tracking before callbacks, then restores remaining native and pause state.</summary>
     private async Task CloseEntryAsync(Entry entry, bool accepted = false, object? value = null,
-        CancellationToken cancelled = default)
+        CancellationToken cancelled = default, bool disposeRetained = false)
     {
         _entries.Remove(entry);
         var errors = new List<Exception>();
-        await CleanupEntryAsync(entry, errors).ConfigureAwait(true);
+        await CleanupEntryAsync(entry, errors, disposeRetained).ConfigureAwait(true);
         TryAction(RecomputePresentation, errors);
         if (entry.Active || entry.Options.Modal)
         {
@@ -204,14 +241,14 @@ public sealed partial class UiService
     }
 
     /// <summary>Cleans every requested instance even if a preceding callback or native release fails.</summary>
-    private async Task CloseAllCoreAsync(IEnumerable<Entry> entries)
+    private async Task CloseAllCoreAsync(IEnumerable<Entry> entries, bool disposeRetained = false)
     {
         var errors = new List<Exception>();
         foreach (var entry in entries.OrderByDescending(static item => item.Order))
         {
             try
             {
-                await CloseEntryAsync(entry).ConfigureAwait(true);
+                await CloseEntryAsync(entry, disposeRetained: disposeRetained).ConfigureAwait(true);
             }
             catch (Exception exception)
             {
@@ -222,8 +259,38 @@ public sealed partial class UiService
             throw new AggregateException("One or more UI views failed during cleanup.", errors);
     }
 
+    /// <summary>Detaches and disposes all hidden retained views when the service shuts down.</summary>
+    private async Task DisposeRetainedViewsAsync()
+    {
+        if (_retainedViews.Count == 0)
+        {
+            return;
+        }
+
+        var errors = new List<Exception>();
+        var retained = _retainedViews.Values.ToArray();
+        _retainedViews.Clear();
+        foreach (var view in retained)
+        {
+            TryAction(() => _host.Detach(view), errors);
+            try
+            {
+                await view.DisposeAsync().ConfigureAwait(true);
+            }
+            catch (Exception exception)
+            {
+                errors.Add(exception);
+            }
+        }
+
+        if (errors.Count != 0)
+        {
+            throw new AggregateException("One or more retained UI views failed during shutdown.", errors);
+        }
+    }
+
     /// <summary>Attempts all cleanup phases exactly once, including when opening only partially succeeded.</summary>
-    private async Task CleanupEntryAsync(Entry entry, List<Exception> errors)
+    private async Task CleanupEntryAsync(Entry entry, List<Exception> errors, bool disposeRetained = false)
     {
         if (entry.Released)
             return;
@@ -238,8 +305,16 @@ public sealed partial class UiService
         {
             errors.Add(exception);
         }
-        TryAction(() => _host.Detach(entry.View), errors);
+
         TryAction(() => ReleasePause(entry), errors);
+        if (entry.Options.RetainInstance && !disposeRetained && entry.View.IsAlive)
+        {
+            // 保留实例仅隐藏并挂起交互，保留宿主挂载与节点树状态以供下次复用，避免 Pop 触发 QueueFree/Dispose。
+            _retainedViews[entry.Route.Key] = entry.View;
+            return;
+        }
+
+        TryAction(() => _host.Detach(entry.View), errors);
         try
         {
             await entry.View.DisposeAsync().ConfigureAwait(true);

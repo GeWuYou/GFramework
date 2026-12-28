@@ -11,8 +11,11 @@ namespace GFramework.Godot.UI;
 [System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverage(Justification = "Requires live Godot native engine runtime.")]
 public partial class GodotUiRoot : Node, IUiHost
 {
+    private static readonly Color DefaultScrimColor = new(0f, 0f, 0f, 0.55f);
+
     private readonly Dictionary<int, CanvasLayer> _layers = [];
-    private readonly Dictionary<IUiView, Control> _mounts = [];
+    private readonly Dictionary<IUiView, MountRecord> _mounts = [];
+    private readonly Dictionary<string, GodotUiRouteScrimOptions> _routeScrims = new(StringComparer.Ordinal);
 
     /// <summary>
     ///     获取或设置模态遮罩样式与点击关闭策略配置。
@@ -20,7 +23,7 @@ public partial class GodotUiRoot : Node, IUiHost
     public GodotUiRootOptions Options { get; set; } = new();
 
     /// <summary>
-    ///     获取或设置可选关联的 <see cref="IUiService" />；当 <see cref="GodotUiRootOptions.ClickShieldToDismissModal" /> 开启且未设置自定义回调时用于执行返回关闭。
+    ///     获取或设置可选关联的 <see cref="IUiService" />；当遮罩点击关闭开启且未设置自定义回调时用于执行返回关闭。
     /// </summary>
     public IUiService? UiService
     {
@@ -28,62 +31,253 @@ public partial class GodotUiRoot : Node, IUiHost
         set;
     }
 
+    /// <summary>
+    ///     获取或设置可选的场景挂载根节点（例如 <see cref="Host.GodotGameHost" /> 的 <c>SceneMountRoot</c>），
+    ///     用于在所有模态关闭且原焦点失效时安全回退恢复玩法 HUD 焦点。
+    /// </summary>
+    public Node? SceneMountRoot
+    {
+        get;
+        set;
+    }
+
+    /// <summary>
+    ///     获取或设置是否在存在活动可见模态视图时启用 Tab / Shift+Tab 模态焦点陷阱（默认 <see langword="true" />）。
+    /// </summary>
+    public bool EnableModalFocusTrap { get; set; } = true;
+
+    /// <summary>
+    ///     为指定路由配置独立的遮罩背景色、显隐与点击关闭策略。
+    /// </summary>
+    /// <param name="routeKey">稳定路由键。</param>
+    /// <param name="scrimOptions">该路由的遮罩覆盖配置。</param>
+    public void ConfigureRouteScrim(string routeKey, GodotUiRouteScrimOptions scrimOptions)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        ArgumentNullException.ThrowIfNull(scrimOptions);
+        _routeScrims[routeKey] = scrimOptions;
+    }
+
+    /// <summary>
+    ///     为指定路由配置独立的遮罩背景色、点击关闭开关与显隐状态。
+    /// </summary>
+    /// <param name="routeKey">稳定路由键。</param>
+    /// <param name="scrimColor">可选遮罩颜色。</param>
+    /// <param name="dismissOnClick">可选点击遮罩关闭开关。</param>
+    /// <param name="enabled">可选遮罩显隐开关。</param>
+    public void ConfigureRouteScrim(
+        string routeKey,
+        Color? scrimColor = null,
+        bool? dismissOnClick = null,
+        bool? enabled = null)
+    {
+        ConfigureRouteScrim(routeKey, new GodotUiRouteScrimOptions(scrimColor, dismissOnClick, enabled));
+    }
+
+    /// <summary>移除指定路由的独立遮罩配置。</summary>
+    /// <param name="routeKey">路由键。</param>
+    /// <returns>成功移除返回 <see langword="true" />。</returns>
+    public bool ClearRouteScrim(string routeKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(routeKey);
+        return _routeScrims.Remove(routeKey);
+    }
+
+    /// <summary>
+    ///     按“路由显式覆盖 -> Options.RouteScrims -> UiRouteOptions -> 全局默认”顺序解析最终遮罩策略（纯托管可测试辅助）。
+    /// </summary>
+    /// <param name="routeOptions">路由声明选项。</param>
+    /// <param name="rootOptions">宿主全局选项。</param>
+    /// <param name="routeScrim">可选路由专属遮罩配置。</param>
+    /// <returns>解析后的遮罩显隐、颜色与点击关闭策略。</returns>
+    public static (bool ShowScrim, Color ScrimColor, bool DismissOnClick) ResolveScrimPolicy(
+        UiRouteOptions routeOptions,
+        GodotUiRootOptions? rootOptions,
+        GodotUiRouteScrimOptions? routeScrim)
+    {
+        ArgumentNullException.ThrowIfNull(routeOptions);
+        var showScrim = routeScrim?.Enabled ?? routeOptions.ShowScrim ?? routeOptions.Modal;
+        var scrimColor = routeScrim?.ScrimColor ?? rootOptions?.ModalShieldColor ?? DefaultScrimColor;
+        var dismissOnClick = routeScrim?.DismissOnClick
+                             ?? routeOptions.DismissOnScrimClick
+                             ?? rootOptions?.ClickShieldToDismissModal
+                             ?? false;
+        return (showScrim, scrimColor, dismissOnClick);
+    }
+
+    /// <inheritdoc />
+    public override void _Ready()
+    {
+        ProcessMode = ProcessModeEnum.Always;
+    }
+
+    /// <inheritdoc />
+    public override void _Input(InputEvent @event)
+    {
+        if (!EnableModalFocusTrap)
+        {
+            return;
+        }
+
+        var topModal = FindTopVisibleModalControl();
+        if (topModal is not null)
+        {
+            _ = GodotFocusHelper.HandleFocusTrapInput(topModal, @event);
+        }
+    }
+
     /// <inheritdoc />
     public void Attach(IUiView view, int layer, long order)
     {
         if (view is not GodotUiView native)
             throw new ArgumentException("GodotUiRoot requires a GodotUiView lease.", nameof(view));
-        if (_mounts.TryGetValue(view, out var existing))
-        {
-            if (GodotObject.IsInstanceValid(existing) &&
-                !existing.IsQueuedForDeletion() &&
-                existing.GetParent() is { } parent &&
-                GodotObject.IsInstanceValid(parent))
-            {
-                // Singleton reuse updates native child order as well as the service's logical input order.
-                parent.MoveChild(existing, -1);
-                return;
-            }
 
-            _mounts.Remove(view);
-        }
-        if (!_layers.TryGetValue(layer, out var canvas) ||
-            !GodotObject.IsInstanceValid(canvas) ||
-            canvas.IsQueuedForDeletion())
+        var canvas = GetOrCreateLayer(layer);
+        var policy = ResolveScrimPolicyForView(native);
+        if (TryReuseExistingMount(view, native, canvas, layer, order, policy))
         {
-            canvas = new CanvasLayer { Name = "UiLayer" + layer.ToString(CultureInfo.InvariantCulture), Layer = layer };
-            AddChild(canvas);
-            _layers[layer] = canvas;
+            return;
         }
-        var mount = new Control { Name = "View" + order.ToString(CultureInfo.InvariantCulture), MouseFilter = Control.MouseFilterEnum.Ignore, ProcessMode = ProcessModeEnum.Always };
+
+        var mount = new Control
+        {
+            Name = "View" + order.ToString(CultureInfo.InvariantCulture),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ProcessMode = ProcessModeEnum.Always,
+        };
         mount.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         mount.Hide();
         native.Mount = mount;
-        _mounts.Add(view, mount);
+        var record = new MountRecord(native, mount, layer, order);
+        _mounts.Add(view, record);
         canvas.AddChild(mount);
-        if (native.Options.Modal)
+
+        if (policy.ShowScrim)
         {
-            AttachModalShield(mount, native);
+            record.Scrim = AttachModalShield(mount, native, policy.ScrimColor);
         }
+
+        if (native.Control.GetParent() is { } previousParent && previousParent != mount)
+        {
+            previousParent.RemoveChild(native.Control);
+        }
+
         mount.AddChild(native.Control);
     }
 
-    private void AttachModalShield(Control mount, GodotUiView native)
+    private bool TryReuseExistingMount(
+        IUiView view,
+        GodotUiView native,
+        CanvasLayer canvas,
+        int layer,
+        long order,
+        (bool ShowScrim, Color ScrimColor, bool DismissOnClick) policy)
     {
-        var shieldColor = Options?.ModalShieldColor ?? new Color(0f, 0f, 0f, 0.55f);
+        if (!_mounts.TryGetValue(view, out var existing))
+        {
+            return false;
+        }
+
+        if (!GodotObject.IsInstanceValid(existing.Mount) || existing.Mount.IsQueuedForDeletion())
+        {
+            _mounts.Remove(view);
+            return false;
+        }
+
+        if (existing.Mount.GetParent() is { } parent && GodotObject.IsInstanceValid(parent))
+        {
+            if (parent != canvas)
+            {
+                parent.RemoveChild(existing.Mount);
+                canvas.AddChild(existing.Mount);
+            }
+            else
+            {
+                // Singleton or retained reuse updates native child order as well as logical input order.
+                parent.MoveChild(existing.Mount, -1);
+            }
+        }
+        else
+        {
+            canvas.AddChild(existing.Mount);
+        }
+
+        existing.Layer = layer;
+        existing.Order = order;
+        SyncScrimVisual(existing, native, policy);
+        return true;
+    }
+
+    private CanvasLayer GetOrCreateLayer(int layer)
+    {
+        if (_layers.TryGetValue(layer, out var canvas) &&
+            GodotObject.IsInstanceValid(canvas) &&
+            !canvas.IsQueuedForDeletion())
+        {
+            return canvas;
+        }
+
+        canvas = new CanvasLayer { Name = "UiLayer" + layer.ToString(CultureInfo.InvariantCulture), Layer = layer };
+        AddChild(canvas);
+        _layers[layer] = canvas;
+        return canvas;
+    }
+
+    private (bool ShowScrim, Color ScrimColor, bool DismissOnClick) ResolveScrimPolicyForView(GodotUiView native)
+    {
+        GodotUiRouteScrimOptions? routeScrim = null;
+        if (!string.IsNullOrWhiteSpace(native.RouteKey))
+        {
+            if (!_routeScrims.TryGetValue(native.RouteKey, out routeScrim))
+            {
+                Options?.RouteScrims.TryGetValue(native.RouteKey, out routeScrim);
+            }
+        }
+
+        return ResolveScrimPolicy(native.Options, Options, routeScrim);
+    }
+
+    private void SyncScrimVisual(
+        MountRecord record,
+        GodotUiView native,
+        (bool ShowScrim, Color ScrimColor, bool DismissOnClick) policy)
+    {
+        if (policy.ShowScrim)
+        {
+            if (record.Scrim is null || !GodotObject.IsInstanceValid(record.Scrim))
+            {
+                record.Scrim = AttachModalShield(record.Mount, native, policy.ScrimColor);
+                record.Mount.MoveChild(record.Scrim, 0);
+            }
+            else
+            {
+                record.Scrim.Color = policy.ScrimColor;
+                record.Scrim.Visible = true;
+            }
+        }
+        else if (record.Scrim is not null && GodotObject.IsInstanceValid(record.Scrim))
+        {
+            record.Scrim.Visible = false;
+        }
+    }
+
+    private ColorRect AttachModalShield(Control mount, GodotUiView native, Color shieldColor)
+    {
         var shield = new ColorRect { Name = "ModalShield", Color = shieldColor, MouseFilter = Control.MouseFilterEnum.Stop };
         shield.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         shield.GuiInput += @event => HandleModalShieldInput(@event, native);
         mount.AddChild(shield);
+        return shield;
     }
 
     private void HandleModalShieldInput(InputEvent @event, GodotUiView native)
     {
-        if (Options?.ClickShieldToDismissModal != true)
+        var policy = ResolveScrimPolicyForView(native);
+        if (!policy.DismissOnClick)
             return;
         if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
             return;
-        if (Options.OnModalShieldClicked is { } handler)
+        if (Options?.OnModalShieldClicked is { } handler)
         {
             handler(native);
             return;
@@ -119,29 +313,24 @@ public partial class GodotUiRoot : Node, IUiHost
             GD.PushError($"[GodotUiRoot] Modal shield cancel failed: {ex}");
         }
     }
+
     /// <inheritdoc />
     public void Detach(IUiView view)
     {
-        if (!_mounts.Remove(view, out var mount))
+        if (!_mounts.Remove(view, out var record))
             return;
         if (view is GodotUiView owned)
             owned.Mount = null;
-        if (view is GodotUiView native && GodotObject.IsInstanceValid(native.Control) && native.Control.GetParent() == mount)
-            mount.RemoveChild(native.Control);
-        if (GodotObject.IsInstanceValid(mount) && !mount.IsQueuedForDeletion())
-            mount.QueueFree();
+        if (view is GodotUiView native &&
+            GodotObject.IsInstanceValid(native.Control) &&
+            native.Control.GetParent() == record.Mount)
+            record.Mount.RemoveChild(native.Control);
+        if (GodotObject.IsInstanceValid(record.Mount) && !record.Mount.IsQueuedForDeletion())
+            record.Mount.QueueFree();
     }
-    /// <inheritdoc />
-    public object? CaptureFocus()
-    {
-        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
-            return null;
 
-        var owner = GetViewport()?.GuiGetFocusOwner();
-        return owner is not null && GodotObject.IsInstanceValid(owner) && !owner.IsQueuedForDeletion()
-            ? owner
-            : null;
-    }
+    /// <inheritdoc />
+    public object? CaptureFocus() => GodotFocusHelper.CaptureFocusOwner(this);
 
     /// <inheritdoc />
     public void Focus(IUiView view)
@@ -149,37 +338,8 @@ public partial class GodotUiRoot : Node, IUiHost
         if (view is not GodotUiView native || !native.IsAlive || !GodotObject.IsInstanceValid(native.Control))
             return;
 
-        if (native.Control is IGodotUiInitialFocus initialFocus &&
-            initialFocus.GetInitialFocusControl() is { } preferred &&
-            CanReceiveFocus(preferred) &&
-            preferred.GetFocusModeWithOverride() != Control.FocusModeEnum.None)
+        if (GodotFocusHelper.FocusFirstControl(native.Control))
         {
-            preferred.GrabFocus();
-            return;
-        }
-
-        Control? fallbackTarget = null;
-        foreach (var control in GodotUiView.EnumerateControls(native.Control))
-        {
-            if (!CanReceiveFocus(control))
-                continue;
-
-            var focusMode = control.GetFocusModeWithOverride();
-            if (focusMode == Control.FocusModeEnum.All)
-            {
-                control.GrabFocus();
-                return;
-            }
-
-            if (fallbackTarget is null && focusMode != Control.FocusModeEnum.None)
-            {
-                fallbackTarget = control;
-            }
-        }
-
-        if (fallbackTarget is not null)
-        {
-            fallbackTarget.GrabFocus();
             return;
         }
 
@@ -192,28 +352,63 @@ public partial class GodotUiRoot : Node, IUiHost
     /// <inheritdoc />
     public void RestoreFocus(object? bookmark)
     {
-        if (bookmark is Control control &&
-            CanReceiveFocus(control) &&
-            control.GetFocusModeWithOverride() != Control.FocusModeEnum.None)
-        {
-            control.GrabFocus();
-            return;
-        }
-
-        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
-        {
-            var currentOwner = GetViewport()?.GuiGetFocusOwner();
-            if (currentOwner is null || !CanReceiveFocus(currentOwner))
-            {
-                GetViewport()?.GuiReleaseFocus();
-            }
-        }
+        var previous = bookmark as Control;
+        var topVisibleView = FindTopVisibleControl();
+        _ = GodotFocusHelper.RestoreFocusOrFallback(
+            previous,
+            fallbackRoot: topVisibleView,
+            sceneMountRoot: SceneMountRoot,
+            viewportContext: this);
     }
 
-    private static bool CanReceiveFocus(Control control) =>
-        GodotObject.IsInstanceValid(control) &&
-        control.IsInsideTree() &&
-        control.IsVisibleInTree() &&
-        !control.IsQueuedForDeletion() &&
-        control is not BaseButton { Disabled: true };
+    private Control? FindTopVisibleModalControl()
+    {
+        MountRecord? top = null;
+        foreach (var record in _mounts.Values)
+        {
+            if (!record.View.Options.Modal || !record.View.IsAlive || !GodotObject.IsInstanceValid(record.Mount) || !record.Mount.Visible)
+            {
+                continue;
+            }
+
+            if (top is null || record.Layer > top.Layer || (record.Layer == top.Layer && record.Order > top.Order))
+            {
+                top = record;
+            }
+        }
+
+        return top?.View.Control;
+    }
+
+    private Control? FindTopVisibleControl()
+    {
+        MountRecord? top = null;
+        foreach (var record in _mounts.Values)
+        {
+            if (!record.View.IsAlive || !GodotObject.IsInstanceValid(record.Mount) || !record.Mount.Visible)
+            {
+                continue;
+            }
+
+            if (top is null || record.Layer > top.Layer || (record.Layer == top.Layer && record.Order > top.Order))
+            {
+                top = record;
+            }
+        }
+
+        return top?.View.Control;
+    }
+
+    private sealed class MountRecord(GodotUiView view, Control mount, int layer, long order)
+    {
+        public GodotUiView View { get; } = view;
+        public Control Mount { get; } = mount;
+        public int Layer { get; set; } = layer;
+        public long Order { get; set; } = order;
+        public ColorRect? Scrim
+        {
+            get;
+            set;
+        }
+    }
 }

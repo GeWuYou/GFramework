@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.ExceptionServices;
+using GFramework.Core.Abstractions.Pause;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
 using Microsoft.Extensions.Logging;
@@ -25,16 +26,22 @@ namespace GFramework.Game.Scene;
 /// <param name="defaultSkipAnimation">是否默认跳过转场动画（适用于无头测试或冒烟会话）。</param>
 /// <param name="logger">可选日志记录器。</param>
 /// <param name="dispatcher">可选的宿主调度器，用于确保帷幕与切换动作在拥有线程上执行。</param>
+/// <param name="pauseManager">可选暂停栈管理器；提供时将在每次转场期间自动推入并在退出时释放指定暂停组。</param>
+/// <param name="pauseGroup">注入 <paramref name="pauseManager" /> 时使用的目标暂停组（默认 <see cref="PauseGroup.Global" />）。</param>
 public sealed class SceneTransitionCoordinator(
     ISceneTransitionCurtain? curtain = null,
     bool defaultSkipAnimation = false,
     ILogger? logger = null,
-    IGameDispatcher? dispatcher = null) : ISceneTransitionCoordinator
+    IGameDispatcher? dispatcher = null,
+    IPauseStackManager? pauseManager = null,
+    PauseGroup pauseGroup = PauseGroup.Global) : ISceneTransitionCoordinator
 {
     private readonly ISceneTransitionCurtain? _curtain = curtain;
     private readonly bool _defaultSkipAnimation = defaultSkipAnimation;
     private readonly ILogger _logger = logger ?? NullLogger<SceneTransitionCoordinator>.Instance;
     private readonly IGameDispatcher? _dispatcher = dispatcher;
+    private readonly IPauseStackManager? _pauseManager = pauseManager;
+    private readonly PauseGroup _pauseGroup = pauseGroup;
     private readonly AsyncLocal<bool> _inTransition = new();
     private readonly CancellationTokenSource _stopCts = new();
 #if NET9_0_OR_GREATER
@@ -47,8 +54,31 @@ public sealed class SceneTransitionCoordinator(
     private volatile bool _stopping;
     private volatile bool _isTransitioning;
 
+    /// <summary>
+    ///     为旧版本二进制调用方保留的四参数构造重载。
+    /// </summary>
+    /// <param name="curtain">可选的表现层转场帷幕。</param>
+    /// <param name="defaultSkipAnimation">是否默认跳过转场动画。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="dispatcher">可选的宿主调度器。</param>
+    public SceneTransitionCoordinator(
+        ISceneTransitionCurtain? curtain,
+        bool defaultSkipAnimation,
+        ILogger? logger,
+        IGameDispatcher? dispatcher)
+        : this(curtain, defaultSkipAnimation, logger, dispatcher, pauseManager: null, pauseGroup: PauseGroup.Global)
+    {
+    }
+
     /// <inheritdoc />
     public bool IsTransitioning => _isTransitioning;
+
+    /// <inheritdoc />
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "MA0046:Use EventHandler<T> to declare events",
+        Justification = "Implements ISceneTransitionCoordinator.TransitioningChanged boolean callback contract.")]
+    public event Action<bool>? TransitioningChanged;
 
     /// <inheritdoc />
     public Task RunAsync(
@@ -159,43 +189,84 @@ public sealed class SceneTransitionCoordinator(
             cancellationToken.ThrowIfCancellationRequested();
 
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stopCts.Token);
-            var executionToken = linkedCts.Token;
-
-            _isTransitioning = true;
-            _inTransition.Value = true;
-            try
-            {
-                if (skipAnimation || _defaultSkipAnimation || _curtain is null)
-                {
-                    return await InvokeOnHostAsync(() => transitionAction(executionToken), executionToken)
-                        .ConfigureAwait(true);
-                }
-
-                return await RunWithCurtainAsync(transitionAction, executionToken).ConfigureAwait(true);
-            }
-            finally
-            {
-                _inTransition.Value = false;
-                _isTransitioning = false;
-            }
+            return await ExecuteActiveTransitionAsync(transitionAction, skipAnimation, linkedCts.Token)
+                .ConfigureAwait(true);
         }
         finally
         {
-            if (waitedForPredecessor)
-            {
-                gate.TrySetResult();
-            }
-            else
-            {
-                // 等待期间被取消时，将前驱完成信号转发到当前栅栏，保证后续排队转场仍严格串行且不会卡死。
-                _ = predecessor.ContinueWith(
-                    static (_, state) => ((TaskCompletionSource)state!).TrySetResult(),
-                    gate,
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
-            }
+            CompleteQueueGate(predecessor, gate, waitedForPredecessor);
         }
+    }
+
+    private async Task<TResult> ExecuteActiveTransitionAsync<TResult>(
+        Func<CancellationToken, Task<TResult>> transitionAction,
+        bool skipAnimation,
+        CancellationToken executionToken)
+    {
+        _isTransitioning = true;
+        _inTransition.Value = true;
+        PauseToken? pauseToken = null;
+        try
+        {
+            if (_pauseManager is not null)
+            {
+                pauseToken = _pauseManager.Push("SceneTransition", _pauseGroup);
+            }
+
+            NotifyTransitioningChanged(isTransitioning: true);
+            if (skipAnimation || _defaultSkipAnimation || _curtain is null)
+            {
+                return await InvokeOnHostAsync(() => transitionAction(executionToken), executionToken)
+                    .ConfigureAwait(true);
+            }
+
+            return await RunWithCurtainAsync(transitionAction, executionToken).ConfigureAwait(true);
+        }
+        finally
+        {
+            _inTransition.Value = false;
+            _isTransitioning = false;
+            ReleaseTransitionPause(pauseToken);
+            NotifyTransitioningChanged(isTransitioning: false);
+        }
+    }
+
+    private void ReleaseTransitionPause(PauseToken? pauseToken)
+    {
+        if (pauseToken is not { } token)
+        {
+            return;
+        }
+
+        try
+        {
+            _pauseManager?.Pop(token);
+        }
+        catch (ObjectDisposedException)
+        {
+            // 停机阶段暂停管理器可能已先销毁，静默忽略。
+        }
+        catch (Exception pauseEx)
+        {
+            _logger.LogError(pauseEx, "Failed to release scene transition pause token.");
+        }
+    }
+
+    private static void CompleteQueueGate(Task predecessor, TaskCompletionSource gate, bool waitedForPredecessor)
+    {
+        if (waitedForPredecessor)
+        {
+            gate.TrySetResult();
+            return;
+        }
+
+        // 等待期间被取消时，将前驱完成信号转发到当前栅栏，保证后续排队转场仍严格串行且不会卡死。
+        _ = predecessor.ContinueWith(
+            static (_, state) => ((TaskCompletionSource)state!).TrySetResult(),
+            gate,
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
     }
 
     private async Task<TResult> RunWithCurtainAsync<TResult>(
@@ -238,6 +309,27 @@ public sealed class SceneTransitionCoordinator(
 
         actionError?.Throw();
         return result;
+    }
+
+    private void NotifyTransitioningChanged(bool isTransitioning)
+    {
+        var handlers = TransitioningChanged;
+        if (handlers is null)
+        {
+            return;
+        }
+
+        foreach (var entry in handlers.GetInvocationList())
+        {
+            try
+            {
+                ((Action<bool>)entry)(isTransitioning);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "TransitioningChanged subscriber threw an exception.");
+            }
+        }
     }
 
     private Task InvokeOnHostAsync(Func<Task> action, CancellationToken cancellationToken)

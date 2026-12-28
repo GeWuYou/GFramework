@@ -6,7 +6,7 @@ namespace GFramework.Game.Abstractions.Input;
 /// <summary>
 ///     配置输入重绑作用域与保留键过滤策略，避免误修改或误交换引擎内置动作与保留快捷键。
 /// </summary>
-public sealed class InputRebindOptions
+public class InputRebindOptions
 {
     /// <summary>重绑和应用覆盖时仅保留一个主绑定。默认保留次绑定；不修改原始快照或未参与的动作。</summary>
     public bool SingleBindingPerAction
@@ -48,6 +48,17 @@ public sealed class InputRebindOptions
     ///     获取允许参与重绑的输入设备类型白名单；为 <see langword="null" /> 或空时允许所有设备类型。
     /// </summary>
     public IReadOnlyCollection<InputDeviceKind>? AllowedDeviceKinds
+    {
+        get;
+        init;
+    }
+
+    /// <summary>
+    ///     获取用于判定两个动作是否互斥的谓词；返回 <see langword="true" /> 时两者不可共享同一绑定（触发冲突互换或拒绝），
+    ///     返回 <see langword="false" /> 时允许处于不同输入上下文的两个动作共享相同按键。
+    ///     为 <see langword="null" /> 时默认所有允许重绑的动作两两互斥。
+    /// </summary>
+    public Func<string, string, bool>? AreActionsMutuallyExclusive
     {
         get;
         init;

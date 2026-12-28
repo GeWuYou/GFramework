@@ -1,21 +1,29 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics.CodeAnalysis;
+using GFramework.Core.Abstractions.Lifecycle;
+using GFramework.Core.Abstractions.Pause;
 using GFramework.Core.Architectures;
 using GFramework.Game.Abstractions.Runtime;
 using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Abstractions.UI;
 using GFramework.Game.Runtime;
 using GFramework.Game.UI;
+using GFramework.Godot.Pause;
 using GFramework.Godot.Testing;
+using GFramework.Godot.UI;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace GFramework.Godot.Host;
 
 /// <summary>显式组合宿主 UI、场景与可选转场，不接管业务依赖。</summary>
 public static class GodotRuntimeExtensions
 {
-    /// <summary>注册调度器及统一停止的运行时模块。传入帷幕时启用转场。</summary>
+    /// <summary>
+    ///     为旧版本二进制调用方保留的运行时组合重载，默认启用输入桥接与暂停处理器自动装配。
+    /// </summary>
     /// <param name="services">组合根的服务集合。</param>
     /// <param name="dispatcher">调度到宿主线程的实例。</param>
     /// <param name="routes">页面注册表。</param>
@@ -25,12 +33,38 @@ public static class GodotRuntimeExtensions
     /// <param name="curtain">非空时登记转场协调器。</param>
     /// <param name="skipAnimation">是否默认跳过动画。</param>
     /// <returns>包含运行时模块的原集合。</returns>
+    public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
+        IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
+        ISceneTransitionCurtain? curtain, bool skipAnimation)
+    {
+        return services.AddGodotGameRuntime(
+            dispatcher,
+            routes,
+            uiRoot,
+            scenes,
+            sceneRoot,
+            curtain,
+            skipAnimation,
+            wireInputBridge: true);
+    }
+
+    /// <summary>注册调度器及统一停止的运行时模块。传入帷幕时启用转场，并自动装配暂停处理器与可选输入桥接。</summary>
+    /// <param name="services">组合根的服务集合。</param>
+    /// <param name="dispatcher">调度到宿主线程的实例。</param>
+    /// <param name="routes">页面注册表。</param>
+    /// <param name="uiRoot">借用的 UI 宿主。</param>
+    /// <param name="scenes">场景工厂。</param>
+    /// <param name="sceneRoot">借用的场景根。</param>
+    /// <param name="curtain">非空时登记转场协调器。</param>
+    /// <param name="skipAnimation">是否默认跳过动画。</param>
+    /// <param name="wireInputBridge">为 <see langword="true" /> 时自动在 <see cref="GodotUiRoot" /> 下装配启用 <c>_Input</c> 优先级、Confirm/Cancel 与世界输入门控的 <see cref="GodotUiInputBridge" />。</param>
+    /// <returns>包含运行时模块的原集合。</returns>
     /// <exception cref="InvalidOperationException">UI 或场景等服务已单独注册。</exception>
     /// <exception cref="ArgumentNullException">服务集合、调度器、路由、场景工厂或原生根节点为空引用。</exception>
     /// <remarks>在唯一组合根中配置一次。不得同时单独登记 UI 或场景服务，注册冲突不会留下部分服务。注册后由 GameRuntimeModule 按生命周期顺序停止各项服务。</remarks>
     public static IServiceCollection AddGodotGameRuntime(this IServiceCollection services,
         IGameDispatcher dispatcher, UiRegistry routes, IUiHost uiRoot, ISceneFactory scenes, ISceneRoot sceneRoot,
-        ISceneTransitionCurtain? curtain = null, bool skipAnimation = false)
+        ISceneTransitionCurtain? curtain = null, bool skipAnimation = false, bool wireInputBridge = true)
     {
         ArgumentNullException.ThrowIfNull(services);
         // 先在描述符副本上执行模块自身的校验。任一登记被拒绝时，调用方可继续使用原集合。
@@ -43,12 +77,22 @@ public static class GodotRuntimeExtensions
         pending.AddSingleton(dispatcher);
         pending.AddModule(new GameRuntimeModule(dispatcher, runtime =>
         {
+            runtime.AddGamePause();
             runtime.AddGameUi(routes, uiRoot, dispatcher);
             runtime.AddGameScenes(scenes, sceneRoot, dispatcher);
             if (curtain is not null)
             {
                 runtime.AddSceneTransitionCoordinator(curtain, skipAnimation, dispatcher);
             }
+
+            runtime.AddComponent(provider => new GodotRuntimeBridgeLifecycle(
+                uiRoot,
+                sceneRoot,
+                wireInputBridge,
+                provider.GetRequiredService<IUiService>(),
+                provider.GetService<IPauseStackManager>(),
+                provider.GetService<GodotPauseHandler>(),
+                provider.GetService<ILogger<GodotPauseHandler>>()), order: 25);
         }));
 
         for (var index = services.Count; index < pending.Count; index++)
@@ -107,5 +151,157 @@ public static class GodotRuntimeExtensions
         services.AddSingleton(acceptance);
         services.AddSingleton<IAcceptanceContext>(acceptance);
         return services;
+    }
+
+    /// <summary>
+    ///     管理 Godot 原生 <see cref="GodotPauseHandler" /> 与可选 <see cref="GodotUiInputBridge" /> 的自动装配与清理；
+    ///     在无引擎单元测试（传入模拟宿主接口）下安全退化为空操作。
+    /// </summary>
+    private sealed class GodotRuntimeBridgeLifecycle(
+        IUiHost uiRoot,
+        ISceneRoot sceneRoot,
+        bool wireInputBridge,
+        IUiService uiService,
+        IPauseStackManager? pauseManager,
+        GodotPauseHandler? existingPauseHandler,
+        ILogger<GodotPauseHandler>? pauseLogger) : IAsyncInitializable, IAsyncDestroyable
+    {
+        private GodotPauseHandler? _registeredPauseHandler;
+        private GodotUiInputBridge? _ownedInputBridge;
+
+        /// <inheritdoc />
+        public Task InitializeAsync(CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            WirePauseHandlerIfLive();
+            WireInputBridgeIfLive();
+            return Task.CompletedTask;
+        }
+
+        /// <inheritdoc />
+        public ValueTask DestroyAsync()
+        {
+            if (_registeredPauseHandler is not null && pauseManager is not null)
+            {
+                try
+                {
+                    pauseManager.UnregisterHandler(_registeredPauseHandler);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // 停机阶段暂停管理器可能已先释放。
+                }
+
+                _registeredPauseHandler = null;
+            }
+
+            if (_ownedInputBridge is not null)
+            {
+                DetachOwnedInputBridge(_ownedInputBridge);
+                _ownedInputBridge = null;
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Requires live Godot SceneTree and Node hierarchy.")]
+        private void WirePauseHandlerIfLive()
+        {
+            if (pauseManager is null)
+            {
+                return;
+            }
+
+            if (existingPauseHandler is not null)
+            {
+                pauseManager.RegisterHandler(existingPauseHandler);
+                _registeredPauseHandler = existingPauseHandler;
+                return;
+            }
+
+            var tree = ResolveSceneTree(uiRoot) ?? ResolveSceneTree(sceneRoot);
+            if (tree is null)
+            {
+                return;
+            }
+
+            var handler = new GodotPauseHandler(tree, pauseLogger);
+            pauseManager.RegisterHandler(handler);
+            _registeredPauseHandler = handler;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
+        private void WireInputBridgeIfLive()
+        {
+            if (uiRoot is not GodotUiRoot godotUiRoot || !GodotObject.IsInstanceValid(godotUiRoot))
+            {
+                return;
+            }
+
+            godotUiRoot.UiService ??= uiService;
+            if (!wireInputBridge)
+            {
+                return;
+            }
+
+            var bridge = new GodotUiInputBridge
+            {
+                Name = "GodotUiInputBridge",
+                Service = uiService,
+                DispatchInInputPhase = true,
+                GateWorldInput = true,
+                RunAction = RunObservedUiAction,
+            };
+            godotUiRoot.AddChild(bridge);
+            _ownedInputBridge = bridge;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
+        private static SceneTree? ResolveSceneTree(object candidate)
+        {
+            if (candidate is Node node && GodotObject.IsInstanceValid(node) && node.IsInsideTree())
+            {
+                return node.GetTree();
+            }
+
+            return null;
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Requires live Godot Node hierarchy.")]
+        private static void DetachOwnedInputBridge(GodotUiInputBridge bridge)
+        {
+            if (!GodotObject.IsInstanceValid(bridge))
+            {
+                return;
+            }
+
+            bridge.GetParent()?.RemoveChild(bridge);
+            if (!bridge.IsQueuedForDeletion())
+            {
+                bridge.QueueFree();
+            }
+        }
+
+        [ExcludeFromCodeCoverage(Justification = "Invokes live Godot error reporting on unhandled UI action failure.")]
+        private static void RunObservedUiAction(Func<Task> action)
+        {
+            _ = ExecuteObservedAsync(action);
+        }
+
+        private static async Task ExecuteObservedAsync(Func<Task> action)
+        {
+            try
+            {
+                await action().ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                // 取消属于预期控制流。
+            }
+            catch (Exception ex)
+            {
+                GD.PushError($"[GodotUiInputBridge] UI action failed: {ex}");
+            }
+        }
     }
 }
