@@ -7,13 +7,18 @@ namespace GFramework.Godot.Rendering;
 
 /// <summary>
 ///     纯托管节流 <see cref="SubViewport" /> 刷新控制器：以目标刷新率（如 15/30 Hz）与按需脏标控制子视口重绘频率，
-///     在不可见或暂停时自动停止刷新以节省离屏渲染开销。
+///     在不可见或暂停时自动停止刷新，并支持闲置/暂停时切换子节点 <see cref="Node.ProcessMode" /> 与进程级活跃子视口计数。
 /// </summary>
-public sealed class ThrottledSubViewportController
+public sealed class ThrottledSubViewportController : IDisposable
 {
+    private static int _activeViewportCount;
+
     private double _targetIntervalSeconds;
     private double _elapsedSeconds;
     private bool _dirty;
+    private bool _isPaused;
+    private bool _isCountedActive;
+    private Node.ProcessModeEnum? _lastAppliedChildProcessMode;
 
     /// <summary>以目标刷新率初始化节流子视口控制器。</summary>
     /// <param name="targetFps">目标每秒刷新帧率（默认 <c>20.0</c> Hz）。</param>
@@ -23,12 +28,38 @@ public sealed class ThrottledSubViewportController
         _dirty = true;
     }
 
-    /// <summary>获取或设置是否暂停子视口刷新（例如所在面板隐藏或窗口失焦时）。</summary>
+    /// <summary>获取当前进程中处于活跃（非暂停且未释放）状态的节流子视口总数。</summary>
+    public static int ActiveViewportCount => Volatile.Read(ref _activeViewportCount);
+
+    /// <summary>获取当前控制器是否已计入 <see cref="ActiveViewportCount" />。</summary>
+    public bool IsCountedActive => _isCountedActive;
+
+    /// <summary>获取或设置是否暂停子视口刷新（例如所在面板隐藏或窗口失焦时）；设为 <see langword="true" /> 时自动递减活跃子视口计数。</summary>
     public bool IsPaused
+    {
+        get => _isPaused;
+        set
+        {
+            _isPaused = value;
+            if (value)
+            {
+                SetViewportActive(false);
+            }
+        }
+    }
+
+    /// <summary>获取或设置在子视口处于闲置非渲染帧或暂停状态时是否自动将子节点 <see cref="Node.ProcessMode" /> 切换为 <see cref="Node.ProcessModeEnum.Disabled" />（默认 <see langword="false" />）。</summary>
+    public bool ToggleChildrenProcessModeWhenIdle
     {
         get;
         set;
     }
+
+    /// <summary>获取或设置子视口处于活跃刷新帧时为子节点恢复的 <see cref="Node.ProcessModeEnum" />（默认 <see cref="Node.ProcessModeEnum.Inherit" />）。</summary>
+    public Node.ProcessModeEnum ActiveChildProcessMode { get; set; } = Node.ProcessModeEnum.Inherit;
+
+    /// <summary>获取最近一次应用到子视口子节点的 <see cref="Node.ProcessModeEnum" />；尚未切换时为 <see langword="null" />。</summary>
+    public Node.ProcessModeEnum? LastAppliedChildProcessMode => _lastAppliedChildProcessMode;
 
     /// <summary>获取当前目标刷新间隔（秒）。</summary>
     public double TargetIntervalSeconds => _targetIntervalSeconds;
@@ -48,12 +79,57 @@ public sealed class ThrottledSubViewportController
     /// <summary>标记内容已变化，强制在下次非暂停帧立即触发一次刷新。</summary>
     public void MarkDirty() => _dirty = true;
 
+    /// <summary>
+    ///     显式更新当前控制器的活跃子视口计数状态（幂等操作，供外部生命周期管理或无头单元测试调用）。
+    /// </summary>
+    /// <param name="active">是否处于活跃状态。</param>
+    public void SetViewportActive(bool active)
+    {
+        var effective = active && !_isPaused;
+        if (_isCountedActive == effective)
+        {
+            return;
+        }
+
+        _isCountedActive = effective;
+        if (effective)
+        {
+            Interlocked.Increment(ref _activeViewportCount);
+        }
+        else
+        {
+            Interlocked.Decrement(ref _activeViewportCount);
+        }
+    }
+
+    /// <summary>
+    ///     根据当前帧是否渲染、是否暂停以及子节点处理模式开关计算目标 <see cref="Node.ProcessModeEnum" />（纯托管静态方法，便于单元测试）。
+    /// </summary>
+    /// <param name="shouldRender">本帧是否触发子视口渲染。</param>
+    /// <param name="isPaused">控制器是否处于暂停态。</param>
+    /// <param name="toggleChildrenWhenIdle">是否启用闲置/暂停禁用子节点处理模式。</param>
+    /// <param name="activeMode">活跃帧下期望的子节点处理模式。</param>
+    /// <returns>应当应用到子节点的处理模式。</returns>
+    public static Node.ProcessModeEnum ResolveChildProcessMode(
+        bool shouldRender,
+        bool isPaused,
+        bool toggleChildrenWhenIdle,
+        Node.ProcessModeEnum activeMode = Node.ProcessModeEnum.Inherit)
+    {
+        if (!toggleChildrenWhenIdle)
+        {
+            return activeMode;
+        }
+
+        return isPaused || !shouldRender ? Node.ProcessModeEnum.Disabled : activeMode;
+    }
+
     /// <summary>按帧时间推进节流计时器并返回本帧是否应刷新子视口。</summary>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
     /// <returns>需要刷新时返回 <see langword="true" />。</returns>
     public bool Step(double deltaSeconds)
     {
-        if (IsPaused)
+        if (_isPaused)
         {
             return false;
         }
@@ -80,23 +156,59 @@ public sealed class ThrottledSubViewportController
         return false;
     }
 
-    /// <summary>推进一步并同步更新指定 <see cref="SubViewport" /> 的 <see cref="SubViewport.RenderTargetUpdateMode" />。</summary>
+    /// <summary>
+    ///     推进一步并同步更新指定 <see cref="SubViewport" /> 的 <see cref="SubViewport.RenderTargetUpdateMode" />、
+    ///     活跃子视口计数与可选子节点 <see cref="Node.ProcessMode" />。
+    /// </summary>
     /// <param name="viewport">目标子视口。</param>
     /// <param name="deltaSeconds">帧时间增量（秒）。</param>
     /// <returns>本帧触发了刷新返回 <see langword="true" />。</returns>
-    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot SubViewport RenderTargetUpdateMode.")]
+    [ExcludeFromCodeCoverage(Justification = "Mutates live Godot SubViewport RenderTargetUpdateMode and child ProcessMode.")]
     public bool UpdateViewport(SubViewport viewport, double deltaSeconds)
     {
         ArgumentNullException.ThrowIfNull(viewport);
         if (!GodotObject.IsInstanceValid(viewport))
         {
+            SetViewportActive(false);
             return false;
         }
 
+        SetViewportActive(!_isPaused);
         var shouldRender = Step(deltaSeconds);
         viewport.RenderTargetUpdateMode = shouldRender
             ? SubViewport.UpdateMode.Once
             : SubViewport.UpdateMode.Disabled;
+
+        if (ToggleChildrenProcessModeWhenIdle)
+        {
+            var desiredMode = ResolveChildProcessMode(shouldRender, _isPaused, toggleChildrenWhenIdle: true, ActiveChildProcessMode);
+            if (_lastAppliedChildProcessMode != desiredMode)
+            {
+                ApplyChildrenProcessMode(viewport, desiredMode);
+                _lastAppliedChildProcessMode = desiredMode;
+            }
+        }
+
         return shouldRender;
+    }
+
+    /// <summary>释放控制器占用的活跃子视口计数。</summary>
+    public void Dispose()
+    {
+        SetViewportActive(false);
+    }
+
+    [ExcludeFromCodeCoverage(Justification = "Iterates live Godot SubViewport children.")]
+    private static void ApplyChildrenProcessMode(SubViewport viewport, Node.ProcessModeEnum mode)
+    {
+        var count = viewport.GetChildCount();
+        for (var i = 0; i < count; i++)
+        {
+            var child = viewport.GetChild(i);
+            if (GodotObject.IsInstanceValid(child))
+            {
+                child.ProcessMode = mode;
+            }
+        }
     }
 }

@@ -367,6 +367,218 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         });
     }
 
+    /// <summary>
+    ///     一站式同步导出诊断压缩包：自动预留单调导出水位、采集引擎日志增量与历史会话、
+    ///     按体积预算写出压缩包并在成功后内部提交水位游标（无需调用方手动维护序号与偏移量）。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀（如 <c>"diag"</c>）。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点；提供时同步告警水位与性能日志目录。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径（便于无头测试）。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries = null,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        DateTime? generatedUtc = null)
+    {
+        return ExportBundleWithWatermark(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            generatedUtc);
+    }
+
+    /// <summary>
+    ///     一站式同步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目）：
+    ///     自动预留水位、采集引擎日志增量与历史会话、按体积预算写出压缩包并在成功后提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="entryFactory">根据上一次已提交水位快照构建附加条目的委托。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="generatedUtc">可选导出时间戳；为空时使用当前 UTC 时间。</param>
+    /// <returns>结构化导出结果。</returns>
+    public GodotDiagnosticExportResult ExportBundleWithWatermark(
+        string fileNamePrefix,
+        Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        DateTime? generatedUtc = null)
+    {
+        ArgumentNullException.ThrowIfNull(entryFactory);
+        if (IsDisposed)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, "Coordinator has been disposed.", 0L, 0);
+        }
+
+        var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
+        var stampUtc = (generatedUtc ?? DateTime.UtcNow).ToUniversalTime();
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode);
+
+        List<DiagnosticBundleEntry> entries;
+        try
+        {
+            entries = [.. entryFactory(previousWatermark) ?? []];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or ObjectDisposedException)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, ex.Message, 0L, exportIndex);
+        }
+
+        AppendEngineAndRecentSessionEntries(
+            entries,
+            monitorNode,
+            logsDirectoryOverride,
+            previousWatermark.LastEngineLogByteOffset,
+            out var currentLogByteLength,
+            out var logDeltaSlice);
+        AppendLogDeltaEntryIfMissing(entries, logDeltaSlice);
+
+        var result = ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride);
+        if (result.Succeeded)
+        {
+            _ = Watermark.Commit(exportIndex, stampUtc, alertSequence, hitchSequence, eventSequence, currentLogByteLength);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包：自动预留水位、非阻塞刷盘性能日志并采集引擎日志增量、
+    ///     在后台线程按体积预算写出压缩包，并在成功后自动提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="extraEntries">可选调用方附加诊断条目。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        IEnumerable<DiagnosticBundleEntry>? extraEntries = null,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        return ExportBundleWithWatermarkAsync(
+            fileNamePrefix,
+            _ => extraEntries ?? [],
+            monitorNode,
+            logsDirectoryOverride,
+            budgetOptions,
+            outputDirectoryOverride,
+            cancellationToken);
+    }
+
+    /// <summary>
+    ///     一站式异步导出诊断压缩包（支持基于上次已提交水位快照动态构建增量条目）：
+    ///     自动预留水位、非阻塞采集引擎日志增量并在后台线程写出预算压缩包，成功后内部提交水位游标。
+    /// </summary>
+    /// <param name="fileNamePrefix">压缩包文件名前缀。</param>
+    /// <param name="entryFactory">根据上一次已提交水位快照构建附加条目的委托。</param>
+    /// <param name="monitorNode">可选性能监控节点。</param>
+    /// <param name="logsDirectoryOverride">可选引擎日志目录覆盖路径。</param>
+    /// <param name="budgetOptions">可选体积预算策略。</param>
+    /// <param name="outputDirectoryOverride">可选输出目录覆盖路径。</param>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>结构化导出结果任务。</returns>
+    public async Task<GodotDiagnosticExportResult> ExportBundleWithWatermarkAsync(
+        string fileNamePrefix,
+        Func<DiagnosticExportWatermarkSnapshot, IEnumerable<DiagnosticBundleEntry>> entryFactory,
+        GodotPerformanceMonitorNode? monitorNode = null,
+        string? logsDirectoryOverride = null,
+        DiagnosticBundleBudgetOptions? budgetOptions = null,
+        string? outputDirectoryOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(entryFactory);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (IsDisposed)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, "Coordinator has been disposed.", 0L, 0);
+        }
+
+        var (exportIndex, previousWatermark) = Watermark.ReserveNextExport();
+        var stampUtc = DateTime.UtcNow;
+        var (alertSequence, hitchSequence, eventSequence) = CaptureWatermarkSequences(previousWatermark, monitorNode);
+
+        List<DiagnosticBundleEntry> entries;
+        try
+        {
+            entries = [.. entryFactory(previousWatermark) ?? []];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or ObjectDisposedException)
+        {
+            return new GodotDiagnosticExportResult(Succeeded: false, string.Empty, ex.Message, 0L, exportIndex);
+        }
+
+        var (currentLogByteLength, logDeltaSlice) = await AppendEngineAndRecentSessionEntriesAsync(
+            entries,
+            monitorNode,
+            logsDirectoryOverride,
+            previousWatermark.LastEngineLogByteOffset,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        AppendLogDeltaEntryIfMissing(entries, logDeltaSlice);
+
+        var result = await Task.Run(
+            () => ExportBundle(fileNamePrefix, entries, exportIndex, stampUtc, budgetOptions, outputDirectoryOverride),
+            cancellationToken).ConfigureAwait(false);
+        if (result.Succeeded)
+        {
+            _ = Watermark.Commit(exportIndex, stampUtc, alertSequence, hitchSequence, eventSequence, currentLogByteLength);
+        }
+
+        return result;
+    }
+
+    private (long AlertSequence, long HitchSequence, long EventSequence) CaptureWatermarkSequences(
+        DiagnosticExportWatermarkSnapshot previousWatermark,
+        GodotPerformanceMonitorNode? monitorNode)
+    {
+        var alertSequence = monitorNode is not null
+            ? Math.Max(previousWatermark.LastExportedAlertSequence, monitorNode.Monitor.CaptureSnapshot().TotalAlertCount)
+            : previousWatermark.LastExportedAlertSequence;
+        var hitchSequence = previousWatermark.LastExportedHitchSequence;
+        var eventSequence = Math.Max(previousWatermark.LastExportedEventSequence, Events.LatestSequence);
+        return (alertSequence, hitchSequence, eventSequence);
+    }
+
+    private static void AppendLogDeltaEntryIfMissing(ICollection<DiagnosticBundleEntry> entries, string logDeltaSlice)
+    {
+        if (string.IsNullOrEmpty(logDeltaSlice))
+        {
+            return;
+        }
+
+        foreach (var entry in entries)
+        {
+            if (string.Equals(entry.EntryPath, "godot_engine_delta.log", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        entries.Add(new DiagnosticBundleEntry("godot_engine_delta.log", logDeltaSlice));
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {

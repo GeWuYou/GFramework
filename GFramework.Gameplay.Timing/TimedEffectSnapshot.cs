@@ -20,4 +20,12 @@ public readonly record struct TimedEffectSnapshot<TKey>(
     double RemainingSeconds,
     double IntervalSeconds,
     double IntervalAccumulatorSeconds)
-    where TKey : notnull;
+    where TKey : notnull
+{
+    /// <summary>获取或设置是否在每次周期触发后自动衰减 1 层叠加层数。</summary>
+    public bool DecayStacksOnTick
+    {
+        get;
+        init;
+    }
+}

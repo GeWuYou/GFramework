@@ -85,12 +85,73 @@ public sealed class GridVisibilityMask
         GridLineOfSight.ComputeFieldOfView(origin, radius, Bounds, isOpaque, MarkVisible);
     }
 
+    /// <summary>基于遮挡谓词以精确浮点欧氏半径投射阴影视野，将可见格标记为 <see cref="VisibilityCellState.Visible" />。</summary>
+    /// <param name="origin">观察者坐标。</param>
+    /// <param name="radius">非负有限浮点视野半径。</param>
+    /// <param name="isOpaque">遮挡谓词。</param>
+    public void RevealFieldOfView(GridPoint origin, float radius, Func<int, int, bool> isOpaque)
+    {
+        GridLineOfSight.ComputeFieldOfView(origin, radius, Bounds, isOpaque, MarkVisible);
+    }
+
     /// <summary>直接揭示以 <paramref name="origin" /> 为圆心的无遮挡欧氏圆盘区域。</summary>
     /// <param name="origin">圆心坐标。</param>
     /// <param name="radius">视野半径。</param>
     public void RevealCircle(GridPoint origin, int radius)
     {
         CircleSpanCache.ForEachCell(origin, radius, Bounds, MarkVisible);
+    }
+
+    /// <summary>直接揭示以连续浮点坐标 <c>(cx, cy)</c> 为圆心、精确浮点欧氏半径为 <paramref name="radius" /> 的无遮挡圆盘区域。</summary>
+    /// <param name="cx">圆心横坐标（有限浮点数）。</param>
+    /// <param name="cy">圆心纵坐标（有限浮点数）。</param>
+    /// <param name="radius">非负有限浮点视野半径。</param>
+    /// <exception cref="ArgumentOutOfRangeException">坐标或半径非有限，或半径为负数时抛出。</exception>
+    public void RevealCircle(float cx, float cy, float radius)
+    {
+        if (!float.IsFinite(cx))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cx), cx, "Center X must be finite.");
+        }
+
+        if (!float.IsFinite(cy))
+        {
+            throw new ArgumentOutOfRangeException(nameof(cy), cy, "Center Y must be finite.");
+        }
+
+        if (!float.IsFinite(radius) || radius < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Radius must be finite and non-negative.");
+        }
+
+        var dcx = (double)cx;
+        var dcy = (double)cy;
+        var r = (double)radius;
+        var radiusSq = r * r;
+        var minY = Math.Max(0, (int)Math.Floor(dcy - r));
+        var maxY = Math.Min(Height - 1, (int)Math.Ceiling(dcy + r));
+
+        for (var y = minY; y <= maxY; y++)
+        {
+            var dy = y - dcy;
+            var dySq = dy * dy;
+            if (dySq > radiusSq)
+            {
+                continue;
+            }
+
+            var halfWidth = Math.Sqrt(radiusSq - dySq);
+            var minX = Math.Max(0, (int)Math.Floor(dcx - halfWidth));
+            var maxX = Math.Min(Width - 1, (int)Math.Ceiling(dcx + halfWidth));
+            for (var x = minX; x <= maxX; x++)
+            {
+                var dx = x - dcx;
+                if ((dx * dx) + dySq <= radiusSq)
+                {
+                    MarkVisible(x, y);
+                }
+            }
+        }
     }
 
     /// <summary>获取指定坐标当前的三态可见性；越界返回 <see cref="VisibilityCellState.Unexplored" />。</summary>

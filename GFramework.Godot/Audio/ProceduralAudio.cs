@@ -204,7 +204,15 @@ public sealed class ProceduralAudio
     /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
     /// <exception cref="ArgumentNullException">采样数组为空引用。</exception>
-    public AudioStreamWav EncodeWav(float[] samples) => PackWav(EncodePcm(samples));
+    public AudioStreamWav EncodeWav(float[] samples) => EncodeWav(samples, loop: false);
+
+    /// <summary>编码为单声道音频并按需配置前向循环播放边界。</summary>
+    /// <param name="samples">归一化采样，峰值限制在 ±0.95。</param>
+    /// <param name="loop">为 <see langword="true" /> 时配置 <see cref="AudioStreamWav.LoopModeEnum.Forward" /> 循环模式。</param>
+    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
+    /// <exception cref="ArgumentOutOfRangeException">编码结果超过数组容量。</exception>
+    /// <exception cref="ArgumentNullException">采样数组为空引用。</exception>
+    public AudioStreamWav EncodeWav(float[] samples, bool loop) => PackWav(EncodePcm(samples), stereo: false, loop);
 
     /// <summary>合成带包络的正弦音。</summary>
     /// <param name="duration">正的有限秒数。</param>
@@ -317,37 +325,70 @@ public sealed class ProceduralAudio
         bytes[(index * 2) + 1] = (byte)((clamped >> 8) & 0xFF);
     }
 
-    /// <summary>按分层配方在纯托管合成器中生成单声道 PCM16 音频流。</summary>
+    /// <summary>按分层配方在纯托管合成器中生成 PCM16 音频流（含非零声像层时自动输出立体声）。</summary>
     /// <param name="recipe">分层程序化音效配方。</param>
-    /// <returns>在 Godot 主线程创建的单声道 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
+    /// <returns>在 Godot 主线程创建的 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
     /// <exception cref="ArgumentNullException">配方为空引用。</exception>
     /// <exception cref="ArgumentOutOfRangeException">配方时长、峰值上限或采样容量非法。</exception>
-    public AudioStreamWav SynthesizeRecipe(ProceduralSfxRecipe recipe)
+    public AudioStreamWav SynthesizeRecipe(ProceduralSfxRecipe recipe) => SynthesizeRecipe(recipe, loop: false);
+
+    /// <summary>按分层配方在纯托管合成器中生成 PCM16 音频流，支持按需启用循环播放（含非零声像层时自动输出立体声）。</summary>
+    /// <param name="recipe">分层程序化音效配方。</param>
+    /// <param name="loop">为 <see langword="true" /> 时配置前向循环播放模式与完整采样帧边界。</param>
+    /// <returns>在 Godot 主线程创建的 PCM16 流。调用方须在播放结束且不再使用后释放。</returns>
+    /// <exception cref="ArgumentNullException">配方为空引用。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">配方时长、峰值上限或采样容量非法。</exception>
+    public AudioStreamWav SynthesizeRecipe(ProceduralSfxRecipe recipe, bool loop)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         var synth = new ProceduralPcmSynth(SampleRate);
-        return PackWav(synth.RenderPcm16(recipe));
+        if (ProceduralPcmSynth.RequiresStereo(recipe))
+        {
+            return PackWav(synth.RenderStereoPcm16(recipe), stereo: true, loop);
+        }
+
+        return PackWav(synth.RenderPcm16(recipe), stereo: false, loop);
     }
 
-    /// <summary>封装小端 PCM16 数据。</summary>
+    /// <summary>封装小端单声道 PCM16 数据。</summary>
     /// <param name="pcm">小端单声道 PCM16 字节序列。</param>
     /// <returns>在 Godot 主线程以当前采样率封装的流。播放结束且不再使用后由调用方释放。</returns>
     /// <exception cref="ArgumentNullException">PCM 数据为空引用。</exception>
     /// <exception cref="ArgumentException">字节数为奇数，最后一个 16 位采样不完整。</exception>
-    public AudioStreamWav PackWav(byte[] pcm)
+    public AudioStreamWav PackWav(byte[] pcm) => PackWav(pcm, stereo: false, loop: false);
+
+    /// <summary>封装小端单声道或立体声 PCM16 数据，并按需配置前向循环模式。</summary>
+    /// <param name="pcm">小端 PCM16 字节序列（单声道每帧 2 字节，立体声每帧 4 字节）。</param>
+    /// <param name="stereo">是否为交错立体声数据。</param>
+    /// <param name="loop">为 <see langword="true" /> 时配置前向循环播放边界。</param>
+    /// <returns>在 Godot 主线程以当前采样率封装的流。播放结束且不再使用后由调用方释放。</returns>
+    /// <exception cref="ArgumentNullException">PCM 数据为空引用。</exception>
+    /// <exception cref="ArgumentException">字节数不是完整采样帧的整数倍时抛出。</exception>
+    public AudioStreamWav PackWav(byte[] pcm, bool stereo, bool loop = false)
     {
         ArgumentNullException.ThrowIfNull(pcm);
-        if (pcm.Length % 2 != 0)
+        var bytesPerFrame = stereo ? 4 : 2;
+        if (pcm.Length % bytesPerFrame != 0)
         {
-            throw new ArgumentException("PCM16 requires complete sample pairs.", nameof(pcm));
+            throw new ArgumentException(
+                stereo ? "Stereo PCM16 requires complete 4-byte sample frames." : "PCM16 requires complete sample pairs.",
+                nameof(pcm));
         }
 
-        return new AudioStreamWav
+        var wav = new AudioStreamWav
         {
             Data = pcm,
             Format = AudioStreamWav.FormatEnum.Format16Bits,
             MixRate = SampleRate,
-            Stereo = false,
+            Stereo = stereo,
         };
+        if (loop)
+        {
+            wav.LoopMode = AudioStreamWav.LoopModeEnum.Forward;
+            wav.LoopBegin = 0;
+            wav.LoopEnd = pcm.Length / bytesPerFrame;
+        }
+
+        return wav;
     }
 }

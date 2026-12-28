@@ -10,14 +10,21 @@ namespace GFramework.Godot.Vfx.Text;
 
 /// <summary>
 ///     纯托管世界空间飘字数值聚合器：在短时间窗内合并同一目标与分类的连续伤害/治疗跳字，
-///     支持同屏条目上限淘汰、上升位移推进与自定义格式化，避免高频 DoT/霰弹满屏堆叠掉帧。
+///     支持同屏条目上限、单目标条目上限、局部空间聚簇上限、径向防重叠分离、上升位移推进与自定义格式化，
+///     避免高频 DoT/霰弹满屏堆叠掉帧与文字互遮。
 /// </summary>
 public sealed class FloatingNumberAggregator
 {
+    private const float GoldenAngleRadians = 2.39996323f;
+
     private readonly List<FloatingTextEntry> _entries = [];
     private readonly int _maxEntries;
     private readonly double _mergeWindowSeconds;
     private readonly float _riseSpeedPxPerSecond;
+    private int _maxPerTarget;
+    private int _maxPerSpatialCluster;
+    private float _spatialClusterRadiusPx = 36f;
+    private float _radialSeparationPx;
     private long _nextId;
 
     /// <summary>初始化飘字聚合器。</summary>
@@ -40,8 +47,84 @@ public sealed class FloatingNumberAggregator
         _riseSpeedPxPerSecond = float.IsFinite(riseSpeedPxPerSecond) ? riseSpeedPxPerSecond : 42f;
     }
 
+    /// <summary>使用完整密度控制与防重叠参数初始化飘字聚合器。</summary>
+    /// <param name="maxEntries">同屏最大飘字数量上限。</param>
+    /// <param name="mergeWindowSeconds">同目标同分类数值合并窗口（秒）。</param>
+    /// <param name="riseSpeedPxPerSecond">飘字每秒向上飘移像素速率。</param>
+    /// <param name="maxPerTarget">单个目标（非 0 <c>TargetId</c>）同时允许保留的最大飘字数（<c>0</c> 表示不限制）。</param>
+    /// <param name="maxPerSpatialCluster">局部空间聚簇内允许保留的最大飘字数（<c>0</c> 表示不限制）。</param>
+    /// <param name="spatialClusterRadiusPx">局部空间聚簇判定半径（像素，默认 <c>36f</c>）。</param>
+    /// <param name="radialSeparationPx">重叠飘字的确定性径向散开基础半径（像素，默认 <c>0f</c> 禁用）。</param>
+    public FloatingNumberAggregator(
+        int maxEntries,
+        double mergeWindowSeconds,
+        float riseSpeedPxPerSecond,
+        int maxPerTarget,
+        int maxPerSpatialCluster = 0,
+        float spatialClusterRadiusPx = 36f,
+        float radialSeparationPx = 0f)
+        : this(maxEntries, mergeWindowSeconds, riseSpeedPxPerSecond)
+    {
+        MaxPerTarget = maxPerTarget;
+        MaxPerSpatialCluster = maxPerSpatialCluster;
+        SpatialClusterRadiusPx = spatialClusterRadiusPx;
+        RadialSeparationPx = radialSeparationPx;
+    }
+
     /// <summary>获取当前活跃飘字列表只读视图。</summary>
     public IReadOnlyList<FloatingTextEntry> Entries => _entries;
+
+    /// <summary>获取或设置单个非零目标允许同时保留的最大飘字条目数（<c>0</c> 表示不限制）。</summary>
+    public int MaxPerTarget
+    {
+        get => _maxPerTarget;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxPerTarget = value;
+        }
+    }
+
+    /// <summary>获取或设置局部空间聚簇内允许同时保留的最大飘字条目数（<c>0</c> 表示不限制）。</summary>
+    public int MaxPerSpatialCluster
+    {
+        get => _maxPerSpatialCluster;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(value);
+            _maxPerSpatialCluster = value;
+        }
+    }
+
+    /// <summary>获取或设置局部空间聚簇检测半径（像素，默认 <c>36f</c>）。</summary>
+    public float SpatialClusterRadiusPx
+    {
+        get => _spatialClusterRadiusPx;
+        set
+        {
+            if (!float.IsFinite(value) || value < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Spatial cluster radius must be finite and non-negative.");
+            }
+
+            _spatialClusterRadiusPx = value;
+        }
+    }
+
+    /// <summary>获取或设置重叠飘字的确定性径向分离基础半径（像素；<c>0f</c> 表示不偏移）。</summary>
+    public float RadialSeparationPx
+    {
+        get => _radialSeparationPx;
+        set
+        {
+            if (!float.IsFinite(value) || value < 0f)
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Radial separation radius must be finite and non-negative.");
+            }
+
+            _radialSeparationPx = value;
+        }
+    }
 
     /// <summary>推送一条数值飘字；若存在同一 <paramref name="targetId" /> 与 <paramref name="category" /> 且仍在合并窗内，则累加数值并刷新寿命。</summary>
     /// <param name="targetId">目标实体 ID（非 0 时参与合并；0 表示不合并的独立飘字）。</param>
@@ -157,24 +240,121 @@ public sealed class FloatingNumberAggregator
         float scale,
         double lifetimeSeconds)
     {
+        EnforceTargetCap(targetId);
+        EnforceSpatialClusterCap(worldPosition);
         while (_entries.Count >= _maxEntries)
         {
             _entries.RemoveAt(0);
         }
 
+        var positioned = ApplyRadialSeparation(worldPosition);
         var entry = new FloatingTextEntry(
             ++_nextId,
             targetId,
             category,
             amount,
             displayText,
-            worldPosition,
+            positioned,
             color,
             scale,
             AgeSeconds: 0.0,
             lifetimeSeconds);
         _entries.Add(entry);
         return entry;
+    }
+
+    private void EnforceTargetCap(long targetId)
+    {
+        if (_maxPerTarget <= 0 || targetId == 0)
+        {
+            return;
+        }
+
+        var count = 0;
+        var oldestIndex = -1;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            if (_entries[i].TargetId == targetId)
+            {
+                if (oldestIndex < 0)
+                {
+                    oldestIndex = i;
+                }
+
+                count++;
+            }
+        }
+
+        while (count >= _maxPerTarget && oldestIndex >= 0)
+        {
+            _entries.RemoveAt(oldestIndex);
+            count--;
+            oldestIndex = -1;
+            for (var i = 0; i < _entries.Count; i++)
+            {
+                if (_entries[i].TargetId == targetId)
+                {
+                    oldestIndex = i;
+                    break;
+                }
+            }
+        }
+    }
+
+    private void EnforceSpatialClusterCap(Vector2 worldPosition)
+    {
+        if (_maxPerSpatialCluster <= 0 || _spatialClusterRadiusPx <= 0f)
+        {
+            return;
+        }
+
+        var radiusSq = _spatialClusterRadiusPx * _spatialClusterRadiusPx;
+        while (CountEntriesWithinRadius(worldPosition, radiusSq, out var oldestIndex) >= _maxPerSpatialCluster &&
+               oldestIndex >= 0)
+        {
+            _entries.RemoveAt(oldestIndex);
+        }
+    }
+
+    private Vector2 ApplyRadialSeparation(Vector2 worldPosition)
+    {
+        if (_radialSeparationPx <= 0f)
+        {
+            return worldPosition;
+        }
+
+        var radiusSq = _radialSeparationPx * _radialSeparationPx;
+        var nearby = CountEntriesWithinRadius(worldPosition, radiusSq, out _);
+        if (nearby <= 0)
+        {
+            return worldPosition;
+        }
+
+        var angle = ((_nextId + 1) * GoldenAngleRadians) - (MathF.PI * 0.5f);
+        var dist = _radialSeparationPx * (0.65f + (0.25f * Math.Min(nearby - 1, 4)));
+        return worldPosition + new Vector2(MathF.Cos(angle) * dist, MathF.Sin(angle) * dist * 0.65f);
+    }
+
+    private int CountEntriesWithinRadius(Vector2 center, float radiusSq, out int oldestIndex)
+    {
+        var count = 0;
+        oldestIndex = -1;
+        for (var i = 0; i < _entries.Count; i++)
+        {
+            var dx = _entries[i].WorldPosition.X - center.X;
+            var dy = _entries[i].WorldPosition.Y - center.Y;
+            if (((dx * dx) + (dy * dy)) <= radiusSq)
+            {
+                if (oldestIndex < 0)
+                {
+                    oldestIndex = i;
+                }
+
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private static string FormatAmount(double value, Func<double, string>? formatter)

@@ -19,4 +19,7 @@ public enum TimedEffectStackPolicy
 
     /// <summary>以新施加参数直接替换原有层数与持续时间。</summary>
     Replace = 3,
+
+    /// <summary>叠加层数并刷新持续时间，且在每次周期触发后自动衰减 1 层（层数归零时提前移除并触发过期回调）。</summary>
+    DecayStacksOnTick = 4,
 }

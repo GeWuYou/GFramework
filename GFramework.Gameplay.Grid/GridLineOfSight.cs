@@ -23,7 +23,7 @@ namespace GFramework.Gameplay.Grid;
 ///         </item>
 ///         <item>
 ///             <description>
-///                 <see cref="ComputeFieldOfView" /> 始终标记观察者所在格与可见墙体表面为可见，并在越界处按不透明遮挡处理。
+///                 <see cref="ComputeFieldOfView(GridPoint, int, GridRect, Func{int, int, bool}, Action{int, int})" /> 始终标记观察者所在格与可见墙体表面为可见，并在越界处按不透明遮挡处理。
 ///             </description>
 ///         </item>
 ///     </list>
@@ -255,7 +255,7 @@ public static class GridLineOfSight
             return;
         }
 
-        var radiusSq = (long)radius * radius;
+        var radiusSq = (double)radius * radius;
         for (var octant = 0; octant < 8; octant++)
         {
             CastLight(
@@ -272,10 +272,61 @@ public static class GridLineOfSight
         }
     }
 
+    /// <summary>
+    ///     使用八象限递归阴影投射计算以 <paramref name="origin" /> 为中心、精确浮点欧氏半径不超过 <paramref name="radius" /> 的视野范围。
+    /// </summary>
+    /// <param name="origin">观察者所在格；当位于 <paramref name="bounds" /> 外时不产生任何回调。</param>
+    /// <param name="radius">非负有限浮点视野半径；小于 <c>1f</c> 时仅标记 <paramref name="origin" /> 可见。</param>
+    /// <param name="bounds">地图矩形边界；越界格视为不透明遮挡物且不会调用 <paramref name="markVisible" />。</param>
+    /// <param name="isOpaque">判定边界内单元格 <c>(x, y)</c> 是否遮挡视线的谓词。</param>
+    /// <param name="markVisible">对每个可见格调用的幂等回调。</param>
+    public static void ComputeFieldOfView(
+        GridPoint origin,
+        float radius,
+        GridRect bounds,
+        Func<int, int, bool> isOpaque,
+        Action<int, int> markVisible)
+    {
+        ArgumentNullException.ThrowIfNull(isOpaque);
+        ArgumentNullException.ThrowIfNull(markVisible);
+        if (!float.IsFinite(radius) || radius < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Radius must be finite and non-negative.");
+        }
+
+        if (!bounds.Contains(origin))
+        {
+            return;
+        }
+
+        markVisible(origin.X, origin.Y);
+        var maxRow = (int)MathF.Floor(radius);
+        if (maxRow <= 0)
+        {
+            return;
+        }
+
+        var radiusSq = (double)radius * radius;
+        for (var octant = 0; octant < 8; octant++)
+        {
+            CastLight(
+                origin,
+                maxRow,
+                radiusSq,
+                bounds,
+                isOpaque,
+                markVisible,
+                row: 1,
+                startSlope: 1.0f,
+                endSlope: 0.0f,
+                octant);
+        }
+    }
+
     private static void CastLight(
         GridPoint origin,
         int radius,
-        long radiusSq,
+        double radiusSq,
         GridRect bounds,
         Func<int, int, bool> isOpaque,
         Action<int, int> markVisible,
@@ -322,7 +373,7 @@ public static class GridLineOfSight
     private static bool ScanOctantRow(
         GridPoint origin,
         int radius,
-        long radiusSq,
+        double radiusSq,
         GridRect bounds,
         Func<int, int, bool> isOpaque,
         Action<int, int> markVisible,
@@ -355,7 +406,7 @@ public static class GridLineOfSight
             var mapX = origin.X + (dx * xx) + (dy * xy);
             var mapY = origin.Y + (dx * yx) + (dy * yy);
             var inBounds = bounds.Contains(mapX, mapY);
-            if (inBounds && ((long)dx * dx) + ((long)dy * dy) <= radiusSq)
+            if (inBounds && (((double)dx * dx) + ((double)dy * dy)) <= radiusSq)
             {
                 markVisible(mapX, mapY);
             }

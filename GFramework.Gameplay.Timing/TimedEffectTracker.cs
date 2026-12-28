@@ -30,6 +30,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         public double Remaining;
         public double Interval;
         public double IntervalAccumulator;
+        public bool DecayStacksOnTick;
     }
 
     /// <summary>周期触发效果允许的最小正间隔秒数（1 微秒），防止极小间隔在浮点容差下无限触发。</summary>
@@ -70,6 +71,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 Remaining = durationSeconds,
                 Interval = intervalSeconds,
                 IntervalAccumulator = 0.0,
+                DecayStacksOnTick = policy == TimedEffectStackPolicy.DecayStacksOnTick,
             });
             return;
         }
@@ -94,6 +96,12 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 entry.Remaining = durationSeconds;
                 entry.Interval = intervalSeconds;
                 entry.IntervalAccumulator = 0.0;
+                entry.DecayStacksOnTick = false;
+                break;
+            case TimedEffectStackPolicy.DecayStacksOnTick:
+                entry.Stacks = Math.Min(entry.Stacks + stacks, entry.MaxStacks);
+                entry.Remaining = Math.Max(entry.Remaining, durationSeconds);
+                entry.DecayStacksOnTick = true;
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown stack policy.");
@@ -118,6 +126,51 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
         }
 
         RemoveAtSwapBack(idx);
+        return true;
+    }
+
+    /// <summary>
+    ///     动态增减已激活状态效果的叠加层数：正增量受 <c>MaxStacks</c> 上限约束；
+    ///     若扣减后层数不大于 <c>0</c> 则立即移除该状态效果。
+    /// </summary>
+    /// <param name="key">效果键。</param>
+    /// <param name="delta">层数变化量（正数为增加，负数为消耗/削减，0 保持不变）。</param>
+    /// <returns>目标效果存在并完成调整返回 <see langword="true" />；效果不存在返回 <see langword="false" />。</returns>
+    public bool TryAdjustStacks(TKey key, int delta) => TryAdjustStacks(key, delta, out _);
+
+    /// <summary>
+    ///     动态增减已激活状态效果的叠加层数并输出调整后的剩余层数；若扣减后层数不大于 <c>0</c> 则立即移除该效果并输出 <c>0</c>。
+    /// </summary>
+    /// <param name="key">效果键。</param>
+    /// <param name="delta">层数变化量（正数为增加，负数为消耗/削减，0 保持不变）。</param>
+    /// <param name="resultingStacks">调整后的剩余层数（不存在或已移除时为 <c>0</c>）。</param>
+    /// <returns>目标效果存在并完成调整返回 <see langword="true" />；效果不存在返回 <see langword="false" />。</returns>
+    public bool TryAdjustStacks(TKey key, int delta, out int resultingStacks)
+    {
+        if (!_indexByKey.TryGetValue(key, out var idx))
+        {
+            resultingStacks = 0;
+            return false;
+        }
+
+        var entry = _entries[idx];
+        if (delta == 0)
+        {
+            resultingStacks = entry.Stacks;
+            return true;
+        }
+
+        var updated = (long)entry.Stacks + delta;
+        if (updated <= 0)
+        {
+            RemoveAtSwapBack(idx);
+            resultingStacks = 0;
+            return true;
+        }
+
+        entry.Stacks = (int)Math.Min(updated, entry.MaxStacks);
+        _entries[idx] = entry;
+        resultingStacks = entry.Stacks;
         return true;
     }
 
@@ -255,6 +308,18 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
             }
 
             entry = _entries[idx];
+            if (entry.DecayStacksOnTick)
+            {
+                entry.Stacks--;
+                if (entry.Stacks <= 0)
+                {
+                    RemoveAtSwapBack(idx);
+                    onExpired?.Invoke(key);
+                    return true;
+                }
+
+                _entries[idx] = entry;
+            }
         }
 
         if (entry.Remaining <= 0.0)
@@ -301,7 +366,10 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 e.MaxStacks,
                 e.Remaining,
                 e.Interval,
-                e.IntervalAccumulator);
+                e.IntervalAccumulator)
+            {
+                DecayStacksOnTick = e.DecayStacksOnTick,
+            };
         }
 
         return result;
@@ -348,6 +416,7 @@ public sealed class TimedEffectTracker<TKey>(IEqualityComparer<TKey>? comparer =
                 Remaining = s.RemainingSeconds,
                 Interval = interval,
                 IntervalAccumulator = acc,
+                DecayStacksOnTick = s.DecayStacksOnTick,
             };
 
             if (_indexByKey.TryGetValue(s.Key, out var existingIndex))

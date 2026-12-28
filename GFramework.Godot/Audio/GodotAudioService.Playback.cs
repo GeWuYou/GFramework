@@ -305,6 +305,7 @@ public partial class GodotAudioService
         if (!IsPlaybackSuppressed)
         {
             player.Play();
+            player.StreamPaused = IsPlaybackSuspended;
         }
     }
 
@@ -345,6 +346,7 @@ public partial class GodotAudioService
         if (!IsPlaybackSuppressed)
         {
             _ambientPlayer.Play();
+            _ambientPlayer.StreamPaused = IsPlaybackSuspended;
         }
     }
 

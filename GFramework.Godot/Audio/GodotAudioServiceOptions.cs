@@ -94,6 +94,15 @@ public sealed class GodotAudioServiceOptions
     /// </summary>
     public float Spatial2DPanningStrength { get; set; } = 1f;
 
+    /// <summary>
+    ///     获取或设置活跃 BGM / 环境音流保活看门狗巡检周期（秒）；不大于 <c>0f</c> 时禁用自动巡检（默认 <c>0f</c>）。
+    /// </summary>
+    public float StreamLivenessWatchdogIntervalSeconds
+    {
+        get;
+        set;
+    }
+
     private static List<AudioVoiceGroupConfig> CreateDefaultVoiceGroups()
     {
         var priorityGroupName = AudioVoiceGroups.Priority;

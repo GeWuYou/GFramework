@@ -8,18 +8,20 @@ using System.Runtime.InteropServices;
 namespace GFramework.Gameplay.Grid;
 
 /// <summary>
-///     零稳态分配的二维均匀空间哈希网格：使用代际清空的桶头数组与扁平侵入式链表节点数组，
-///     支持连续二维坐标下每帧高频重建与半径/矩形邻近实体查询。
+///     零稳态分配的二维均匀空间哈希网格：使用代际清空的桶头/桶尾数组与扁平侵入式链表节点数组，
+///     支持连续二维坐标下每帧高频重建、单格确定性 FIFO 顺序以及零分配半径/矩形邻近实体查询。
 /// </summary>
 /// <typeparam name="TItem">索引的实体标识或引用类型。</typeparam>
 /// <remarks>
-///     本类型不是线程安全的；预热容量后，每帧 <see cref="Clear" />、<see cref="Insert" /> 与查询均不产生托管堆分配。
+///     本类型不是线程安全的；预热容量后，每帧 <see cref="Clear" />、<see cref="Insert" /> 与所有查询重载均不产生托管堆分配。
+///     同一单元格内按确定性 FIFO 插入顺序返回命中项。
 /// </remarks>
 public sealed class UniformSpatialHashGrid<TItem>
 {
     private readonly double _invCellSize;
     private readonly int _bucketCount;
     private readonly int[] _bucketHeads;
+    private readonly int[] _bucketTails;
     private readonly uint[] _bucketGen;
     private uint _generation = 1;
     private Entry[] _entries;
@@ -59,6 +61,7 @@ public sealed class UniformSpatialHashGrid<TItem>
         _invCellSize = 1.0 / cellSize;
         _bucketCount = bucketCount;
         _bucketHeads = new int[bucketCount];
+        _bucketTails = new int[bucketCount];
         _bucketGen = new uint[bucketCount];
         _entries = new Entry[initialCapacity];
     }
@@ -95,7 +98,7 @@ public sealed class UniformSpatialHashGrid<TItem>
         _generation = nextGen;
     }
 
-    /// <summary>将指定实体插入其世界坐标 <c>(x, y)</c> 对应的空间哈希桶。</summary>
+    /// <summary>将指定实体按确定性 FIFO 顺序追加至其世界坐标 <c>(x, y)</c> 对应的空间哈希桶。</summary>
     /// <param name="item">实体标识或对象。</param>
     /// <param name="x">世界横坐标。</param>
     /// <param name="y">世界纵坐标。</param>
@@ -134,7 +137,6 @@ public sealed class UniformSpatialHashGrid<TItem>
         }
 
         var bucket = HashCell(cx, cy);
-        var head = _bucketGen[bucket] == _generation ? _bucketHeads[bucket] : -1;
         var index = _entryCount++;
         _entries[index] = new Entry
         {
@@ -143,10 +145,21 @@ public sealed class UniformSpatialHashGrid<TItem>
             Y = y,
             CellX = cx,
             CellY = cy,
-            Next = head,
+            Next = -1,
         };
-        _bucketGen[bucket] = _generation;
-        _bucketHeads[bucket] = index;
+
+        // 维护桶尾指针以 O(1) 尾部追加，确保同一单元格内遍历严格保持 FIFO 插入顺序。
+        if (_bucketGen[bucket] != _generation)
+        {
+            _bucketGen[bucket] = _generation;
+            _bucketHeads[bucket] = index;
+            _bucketTails[bucket] = index;
+        }
+        else
+        {
+            _entries[_bucketTails[bucket]].Next = index;
+            _bucketTails[bucket] = index;
+        }
     }
 
     /// <summary>查询与圆心 <c>(centerX, centerY)</c> 距离不超过 <paramref name="radius" /> 的所有实体并写入 <paramref name="results" />。</summary>
@@ -158,27 +171,12 @@ public sealed class UniformSpatialHashGrid<TItem>
     public int QueryRadius(float centerX, float centerY, float radius, ICollection<TItem> results)
     {
         ArgumentNullException.ThrowIfNull(results);
-        if (!float.IsFinite(centerX) || !float.IsFinite(centerY) || !float.IsFinite(radius) || radius < 0f)
-        {
-            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Query coordinates and radius must be finite and non-negative.");
-        }
-
-        if (_entryCount == 0)
+        ValidateRadiusQuery(centerX, centerY, radius);
+        if (!TryPrepareRadiusQuery(centerX, centerY, radius, out var clamped, out var radiusSq))
         {
             return 0;
         }
 
-        var query = new CellBounds(
-            ToCell((double)centerX - radius),
-            ToCell((double)centerX + radius),
-            ToCell((double)centerY - radius),
-            ToCell((double)centerY + radius));
-        if (!TryClampToOccupiedCells(query, out var clamped))
-        {
-            return 0;
-        }
-
-        var radiusSq = (double)radius * radius;
         if (ShouldUseLinearScan(clamped))
         {
             return ScanEntriesRadius(centerX, centerY, radiusSq, results);
@@ -194,6 +192,69 @@ public sealed class UniformSpatialHashGrid<TItem>
         }
 
         return found;
+    }
+
+    /// <summary>零堆分配地查询与圆心 <c>(centerX, centerY)</c> 距离不超过 <paramref name="radius" /> 的所有实体并按确定性 FIFO 顺序回调 <paramref name="visitor" />。</summary>
+    /// <param name="centerX">圆心横坐标。</param>
+    /// <param name="centerY">圆心纵坐标。</param>
+    /// <param name="radius">查询半径（非负有限数）。</param>
+    /// <param name="visitor">对每个命中实体执行的回调委托。</param>
+    /// <returns>本次查询命中的实体总数。</returns>
+    public int QueryRadius(float centerX, float centerY, float radius, Action<TItem> visitor)
+    {
+        ArgumentNullException.ThrowIfNull(visitor);
+        ValidateRadiusQuery(centerX, centerY, radius);
+        if (!TryPrepareRadiusQuery(centerX, centerY, radius, out var clamped, out var radiusSq))
+        {
+            return 0;
+        }
+
+        if (ShouldUseLinearScan(clamped))
+        {
+            return ScanEntriesRadiusVisitor(centerX, centerY, radiusSq, visitor);
+        }
+
+        var found = 0;
+        for (long cy = clamped.MinY; cy <= clamped.MaxY; cy++)
+        {
+            for (long cx = clamped.MinX; cx <= clamped.MaxX; cx++)
+            {
+                found += CollectCellRadiusVisitor((int)cx, (int)cy, centerX, centerY, radiusSq, visitor);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>零堆分配地查询与圆心 <c>(centerX, centerY)</c> 距离不超过 <paramref name="radius" /> 的实体，并按确定性 FIFO 顺序写入调用方 <paramref name="destination" /> 切片（写满即停止）。</summary>
+    /// <param name="centerX">圆心横坐标。</param>
+    /// <param name="centerY">圆心纵坐标。</param>
+    /// <param name="radius">查询半径（非负有限数）。</param>
+    /// <param name="destination">接收命中结果的调用方预分配切片。</param>
+    /// <returns>实际写入 <paramref name="destination" /> 的实体数（不超过 <c>destination.Length</c>）。</returns>
+    public int QueryRadius(float centerX, float centerY, float radius, Span<TItem> destination)
+    {
+        ValidateRadiusQuery(centerX, centerY, radius);
+        if (destination.IsEmpty || !TryPrepareRadiusQuery(centerX, centerY, radius, out var clamped, out var radiusSq))
+        {
+            return 0;
+        }
+
+        if (ShouldUseLinearScan(clamped))
+        {
+            return ScanEntriesRadiusSpan(centerX, centerY, radiusSq, destination);
+        }
+
+        var written = 0;
+        for (long cy = clamped.MinY; cy <= clamped.MaxY && written < destination.Length; cy++)
+        {
+            for (long cx = clamped.MinX; cx <= clamped.MaxX && written < destination.Length; cx++)
+            {
+                written = CollectCellRadiusSpan((int)cx, (int)cy, centerX, centerY, radiusSq, destination, written);
+            }
+        }
+
+        return written;
     }
 
     /// <summary>查询落在轴对齐矩形 <c>[minX, maxX] × [minY, maxY]</c> 内的所有实体并写入 <paramref name="results" />。</summary>
@@ -250,6 +311,31 @@ public sealed class UniformSpatialHashGrid<TItem>
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct CellBounds(int MinX, int MaxX, int MinY, int MaxY);
 
+    private static void ValidateRadiusQuery(float centerX, float centerY, float radius)
+    {
+        if (!float.IsFinite(centerX) || !float.IsFinite(centerY) || !float.IsFinite(radius) || radius < 0f)
+        {
+            throw new ArgumentOutOfRangeException(nameof(radius), radius, "Query coordinates and radius must be finite and non-negative.");
+        }
+    }
+
+    private bool TryPrepareRadiusQuery(float centerX, float centerY, float radius, out CellBounds clamped, out double radiusSq)
+    {
+        radiusSq = (double)radius * radius;
+        if (_entryCount == 0)
+        {
+            clamped = default;
+            return false;
+        }
+
+        var query = new CellBounds(
+            ToCell((double)centerX - radius),
+            ToCell((double)centerX + radius),
+            ToCell((double)centerY - radius),
+            ToCell((double)centerY + radius));
+        return TryClampToOccupiedCells(query, out clamped);
+    }
+
     private static void ValidateFiniteBound(float value, string paramName)
     {
         if (!float.IsFinite(value))
@@ -299,6 +385,41 @@ public sealed class UniformSpatialHashGrid<TItem>
         return found;
     }
 
+    private int ScanEntriesRadiusVisitor(float centerX, float centerY, double radiusSq, Action<TItem> visitor)
+    {
+        var found = 0;
+        for (var i = 0; i < _entryCount; i++)
+        {
+            ref readonly var e = ref _entries[i];
+            var dx = (double)e.X - centerX;
+            var dy = (double)e.Y - centerY;
+            if ((dx * dx) + (dy * dy) <= radiusSq)
+            {
+                visitor(e.Item);
+                found++;
+            }
+        }
+
+        return found;
+    }
+
+    private int ScanEntriesRadiusSpan(float centerX, float centerY, double radiusSq, Span<TItem> destination)
+    {
+        var written = 0;
+        for (var i = 0; i < _entryCount && written < destination.Length; i++)
+        {
+            ref readonly var e = ref _entries[i];
+            var dx = (double)e.X - centerX;
+            var dy = (double)e.Y - centerY;
+            if ((dx * dx) + (dy * dy) <= radiusSq)
+            {
+                destination[written++] = e.Item;
+            }
+        }
+
+        return written;
+    }
+
     private int ScanEntriesRect(float minX, float minY, float maxX, float maxY, ICollection<TItem> results)
     {
         var found = 0;
@@ -342,6 +463,69 @@ public sealed class UniformSpatialHashGrid<TItem>
         }
 
         return found;
+    }
+
+    private int CollectCellRadiusVisitor(int cx, int cy, float centerX, float centerY, double radiusSq, Action<TItem> visitor)
+    {
+        var bucket = HashCell(cx, cy);
+        if (_bucketGen[bucket] != _generation)
+        {
+            return 0;
+        }
+
+        var found = 0;
+        for (var idx = _bucketHeads[bucket]; idx >= 0; idx = _entries[idx].Next)
+        {
+            ref readonly var e = ref _entries[idx];
+            if (e.CellX != cx || e.CellY != cy)
+            {
+                continue;
+            }
+
+            var dx = (double)e.X - centerX;
+            var dy = (double)e.Y - centerY;
+            if ((dx * dx) + (dy * dy) <= radiusSq)
+            {
+                visitor(e.Item);
+                found++;
+            }
+        }
+
+        return found;
+    }
+
+    private int CollectCellRadiusSpan(
+        int cx,
+        int cy,
+        float centerX,
+        float centerY,
+        double radiusSq,
+        Span<TItem> destination,
+        int written)
+    {
+        var bucket = HashCell(cx, cy);
+        if (_bucketGen[bucket] != _generation)
+        {
+            return written;
+        }
+
+        for (var idx = _bucketHeads[bucket]; idx >= 0 && written < destination.Length; idx = _entries[idx].Next)
+        {
+            ref readonly var e = ref _entries[idx];
+            if (e.CellX != cx || e.CellY != cy)
+            {
+                continue;
+            }
+
+            var dx = (double)e.X - centerX;
+            var dy = (double)e.Y - centerY;
+            if ((dx * dx) + (dy * dy) <= radiusSq)
+            {
+                destination[written++] = e.Item;
+            }
+        }
+
+        return written;
     }
 
     private int CollectCellRect(int cx, int cy, float minX, float minY, float maxX, float maxY, ICollection<TItem> results)

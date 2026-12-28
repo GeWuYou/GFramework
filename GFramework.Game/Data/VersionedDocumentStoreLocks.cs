@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.CompilerServices;
-using GFramework.Core.Abstractions.Storage;
 
 namespace GFramework.Game.Data;
 
 /// <summary>
-///     为共享同一 <see cref="IStorage" /> 实例与文档键的 <see cref="VersionedDocumentStore{T}" /> 提供进程内按键串行化闸门。
+///     为共享同一底层存储实例与文档键的 <see cref="VersionedDocumentStore{T}" /> 提供进程内按键串行化闸门。
 /// </summary>
 /// <remarks>
 ///     使用 <see cref="ConditionalWeakTable{TKey, TValue}" /> 将按键信号量表绑定到存储实例生命周期，
@@ -15,15 +14,15 @@ namespace GFramework.Game.Data;
 /// </remarks>
 internal static class VersionedDocumentStoreLocks
 {
-    private static readonly ConditionalWeakTable<IStorage, ConcurrentDictionary<string, SemaphoreSlim>> _locksByStorage = [];
+    private static readonly ConditionalWeakTable<object, ConcurrentDictionary<string, SemaphoreSlim>> _locksByStorage = [];
 
     /// <summary>
     ///     获取指定存储实例与规范化文档键对应的进程内串行化信号量。
     /// </summary>
-    /// <param name="storage">底层存储实例。</param>
+    /// <param name="storage">底层存储实例（支持 <c>IStorage</c> 或 <c>IStorageBackup</c>）。</param>
     /// <param name="key">文档存储键。</param>
     /// <returns>共享的 <see cref="SemaphoreSlim" /> 实例。</returns>
-    internal static SemaphoreSlim GetGate(IStorage storage, string key)
+    internal static SemaphoreSlim GetGate(object storage, string key)
     {
         var keyMap = _locksByStorage.GetValue(
             storage,
