@@ -7,17 +7,23 @@
 APPLY_FIXES: none
 FAIL_ON_ERROR: true
 
-# The pinned image includes an older SDK. Install the repository SDK into its existing
-# dotnet root only when resolution fails; formatter errors remain blocking.
+# The pinned image includes an older SDK. Install the repository SDK into a cached workspace
+# directory once and sync it into the container's dotnet root when resolution fails.
 PRE_COMMANDS:
-  - command: >-
-      dotnet --version ||
-      (sdk_installer="$(mktemp)" && trap 'rm -f "$sdk_installer"' EXIT &&
-      curl --fail --silent --show-error --location --retry 3
-      https://dot.net/v1/dotnet-install.sh -o "$sdk_installer" &&
-      bash "$sdk_installer" --jsonfile global.json
-      --install-dir "$(dirname "$(readlink -f "$(command -v dotnet)")")" --no-path &&
-      dotnet --version)
+  - command: |
+      dotnet --version || (
+        dotnet_root="$(dirname "$(readlink -f "$(command -v dotnet)")")" &&
+        cache_dir=".local/ci/megalinter-dotnet-sdk" &&
+        if [ ! -x "${cache_dir}/dotnet" ]; then
+          mkdir -p "${cache_dir}" &&
+          sdk_installer="$(mktemp)" &&
+          trap 'rm -f "$sdk_installer"' EXIT &&
+          curl --fail --silent --show-error --location --retry 3 https://dot.net/v1/dotnet-install.sh -o "$sdk_installer" &&
+          bash "$sdk_installer" --jsonfile global.json --install-dir "${cache_dir}" --no-path
+        fi &&
+        cp -af "${cache_dir}/." "${dotnet_root}/" &&
+        dotnet --version
+      )
     cwd: workspace
     run_before_linters: true
     continue_if_failed: false
@@ -32,6 +38,7 @@ EXCLUDED_DIRECTORIES:
   - packages
   - node_modules
   - TestResults
+  - .local
   - .git
   - .vs
   - .vscode

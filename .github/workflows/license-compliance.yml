@@ -33,23 +33,57 @@ jobs:
     needs: version
     if: needs.version.outputs.framework == 'true'
     runs-on: ubuntu-latest
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      # 使用Feluda许可证扫描器检查项目依赖的许可证合规性
-      # 配置参数：
-      # - project-license: 设置项目许可证为Apache-2.0
-      # - fail-on-restrictive: 发现限制性许可证时失败
-      # - fail-on-incompatible: 发现不兼容许可证时失败  
-      # - update-badge: 自动更新许可证徽章
-      - name: Feluda License Scanner
-        uses: anistark/feluda@v1.18.0
         with:
-          project-license: 'Apache-2.0'
-          fail-on-restrictive: false
-          fail-on-incompatible: false
-          update-badge: startsWith(github.ref, 'refs/tags/v')
+          persist-credentials: false
+
+      - name: Restore NuGet package cache for local license resolution
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/.local/share/NuGet
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/nuget.config', '**/*.props', '**/*.targets') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
+      - name: Cache Feluda remote license datasets
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/feluda
+          key: feluda-cache-${{ runner.os }}-${{ hashFiles('Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            feluda-cache-${{ runner.os }}-
+
+      - name: Cache prebuilt Feluda package
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/feluda-deb
+          key: feluda-deb-v1.19.0-linux-amd64
+
+      - name: Install prebuilt Feluda binary
+        run: |
+          set -euo pipefail
+          version="1.19.0"
+          sha256="10c4e93089b3bb0fa7560ac886b860bb4a7128e4f61b66305c5432bb4493cd76"
+          deb_dir="${HOME}/.cache/feluda-deb"
+          deb_path="${deb_dir}/feluda-v${version}-x86_64.deb"
+          mkdir -p "$deb_dir"
+          if [ ! -f "$deb_path" ]; then
+            curl -fsSL "https://github.com/anistark/feluda/releases/download/v${version}/feluda-v${version}-x86_64.deb" -o "$deb_path"
+          fi
+          echo "${sha256}  ${deb_path}" | sha256sum -c -
+          sudo dpkg -i "$deb_path"
+          feluda --version
+
+      # 扫描许可证合规性（默认报告模式，保留扫描器非零运行错误状态）
+      - name: Feluda License Scanner
+        run: feluda --ci-format github --project-license Apache-2.0
+
       - name: Feluda License Scanner Incompatible Licenses
         run: |
           feluda --incompatible
@@ -72,15 +106,6 @@ jobs:
           feluda sbom validate sbom.spdx.json --output sbom-spdx-validation.txt
           feluda sbom validate sbom.cyclonedx.json --output sbom-cyclonedx-validation.txt
 
-      # 上传合规产物到 GitHub Actions 工件存储
-      # 此步骤将指定的合规文件打包并上传为工件，供后续流程使用
-      # 参数说明：
-      #   name: 步骤名称，用于标识该操作
-      #   uses: 指定使用的 GitHub Action，此处为上传工件的官方动作
-      #   with: 配置上传的具体内容
-      #     name: 工件名称，用于标识上传的文件集合
-      #     path: 指定需要上传的文件路径列表（支持多行格式）
-      #       third-party-licenses/**: 手工维护的参考源码许可证原文
       - name: Upload compliance artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -93,17 +118,7 @@ jobs:
             sbom.cyclonedx.json
             sbom-spdx-validation.txt
             sbom-cyclonedx-validation.txt
-      
-      # 将合规文件打包为 ZIP 压缩包
-      # 此步骤通过 zip 命令将多个合规文件压缩为一个 ZIP 文件，便于分发或存档
-      # 压缩包中包含以下文件：
-      #   - NOTICE: 项目声明文件
-      #   - THIRD_PARTY_LICENSES.md: 第三方许可证列表
-      #   - third-party-licenses/: 手工维护的参考源码许可证原文
-      #   - sbom.spdx.json: SPDX 格式的软件物料清单
-      #   - sbom.cyclonedx.json: CycloneDX 格式的软件物料清单
-      #   - sbom-spdx-validation.txt: SPDX 格式验证结果
-      #   - sbom-cyclonedx-validation.txt: CycloneDX 格式验证结果
+
       - name: Package compliance bundle
         run: |
           zip -r license-compliance.zip \
@@ -115,18 +130,6 @@ jobs:
             sbom-spdx-validation.txt \
             sbom-cyclonedx-validation.txt
 
-    
-    
-      # 将合规产物上传至 GitHub Release
-      # 此步骤将指定的合规文件附加到当前标签对应的 GitHub Release 中
-      # 参数说明：
-      #   name: 步骤名称，用于标识该操作
-      #   uses: 指定使用的 GitHub Action，此处为发布 Release 的第三方动作
-      #   with: 配置发布的具体信息
-      #     tag_name: 指定 Release 对应的 Git 标签名
-      #     files: 指定需要附加到 Release 的文件路径列表（支持多行格式）
-      #   env: 设置环境变量
-      #     GITHUB_TOKEN: GitHub 访问令牌，用于授权发布操作
       - name: Upload compliance assets to GitHub Release
         uses: softprops/action-gh-release@v3
         with:

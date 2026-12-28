@@ -946,6 +946,45 @@ class ReleaseTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    def test_pipeline_optimizations_preserve_security_and_release_contracts(self):
+        codeql = (ROOT / ".github/workflows/codeql.yml").read_text(encoding="utf-8")
+        self.assertIn("build-mode: manual", codeql)
+        self.assertIn("python3 scripts/ci_run.py codeql-build", codeql)
+        self.assertIn("actions/cache@v6", codeql)
+
+        compliance = (ROOT / ".github/workflows/license-compliance.yml").read_text(encoding="utf-8")
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", compliance)
+        self.assertIn("feluda-v${version}-x86_64.deb", compliance)
+        self.assertIn("sha256sum -c -", compliance)
+        self.assertNotIn("anistark/feluda@", compliance)
+
+        megalinter = (ROOT / ".github/workflows/megalinter.yml").read_text(encoding="utf-8")
+        self.assertIn("oxsecurity/megalinter/flavors/dotnet@v10.2.0", megalinter)
+        self.assertIn("NUGET_PACKAGES:", megalinter)
+
+        publish = (ROOT / ".github/workflows/publish.yml").read_text(encoding="utf-8")
+        self.assertIn("ThreadPoolExecutor(max_workers=6)", publish)
+        self.assertIn("release-notes:", publish)
+        self.assertIn("restore-keys:", publish)
+        self.assertNotIn("retention-days: 1", publish)
+        self.assertIn("Regenerate release notes when artifact is unavailable", publish)
+        self.assertIn("Verify package artifacts exist", publish)
+        create_release_block = publish.split("\n  create-release:\n", 1)[1]
+        self.assertLess(
+            create_release_block.index("- name: Regenerate release notes when artifact is unavailable"),
+            create_release_block.index("- name: Download package artifacts"),
+        )
+
+        mega_config = (ROOT / ".mega-linter.yml").read_text(encoding="utf-8")
+        match = re.search(
+            r"(?ms)^PRE_COMMANDS:\n  - command: \|\n((?:      [^\n]*\n|\n)+)",
+            mega_config,
+        )
+        self.assertIsNotNone(match, ".mega-linter.yml PRE_COMMANDS block scalar not found")
+        pre_cmd = textwrap.dedent(match.group(1))
+        res = subprocess.run(["bash", "-n", "-c", pre_cmd], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

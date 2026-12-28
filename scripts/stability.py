@@ -221,6 +221,8 @@ def main():
     parser.add_argument("--duration", type=duration)
     parser.add_argument("--output", type=Path, default=ROOT / "artifacts/stability")
     parser.add_argument("--godot", default=os.environ.get("GODOT_BIN"))
+    parser.add_argument("--no-build", action="store_true",
+                        help="Reuse existing Release build when present instead of rebuilding")
     args = parser.parse_args()
     soak = args.profile == "soak"
     args.duration = args.duration or (7200 if soak else 180)
@@ -243,7 +245,12 @@ def main():
         commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         sdk=subprocess.check_output(["dotnet", "--version"], cwd=ROOT, text=True).strip()))
     try:
-        subprocess.run(["dotnet", "build", str(PROJECT), "-c", "Release"], cwd=ROOT, check=True)
+        if args.no_build and DLL.is_file():
+            print(f"Reusing pre-built stability runner: {DLL}", flush=True)
+        else:
+            if args.no_build:
+                print(f"Pre-built stability runner not found at {DLL}; building {PROJECT}.", flush=True)
+            subprocess.run(["dotnet", "build", str(PROJECT), "-c", "Release"], cwd=ROOT, check=True)
         asyncio.run(run(args, rows, totals))
         alerts.extend(assess(rows))
         required = set(SCENARIOS) if args.scenario == "all" else {args.scenario}

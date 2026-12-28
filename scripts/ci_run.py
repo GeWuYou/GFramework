@@ -6,12 +6,14 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import xml.etree.ElementTree as ET
 
 from ci_impact import ROOT, FLAGS, Snapshot, normalize, revision
@@ -84,23 +86,64 @@ def pack(plan: dict) -> None:
     command(["python3", "scripts/validate-runtime-generator-boundaries.py", "--package-dir", str(output)])
 
 
-def full_test_projects(root: Path) -> list[str]:
-    """Read explicit test declarations without rebuilding the graph which caused full fallback."""
+def _is_test_support_project(path: str) -> bool:
+    return any(part.endswith(".Tests") or ".Tests." in part for part in path.split("/"))
+
+
+def _is_test_project(snapshot: Snapshot, path: str) -> bool:
+    tree = ET.fromstring(snapshot.text(path))
+    return any(
+        element.tag.split("}")[-1] == "IsTestProject"
+        and (element.text or "").strip().lower() == "true"
+        for element in tree.iter()
+    )
+
+
+def _solution_projects(root: Path) -> tuple[Snapshot, list[str]]:
     snapshot = Snapshot(root, "HEAD")
-    members = re.findall(r'^Project\([^\n]+?= "[^"]+", "([^"]+\.csproj)"',
-                         snapshot.text("GFramework.sln"), re.M)
+    members = re.findall(
+        r'^Project\([^\n]+?= "[^"]+", "([^"]+\.csproj)"',
+        snapshot.text("GFramework.sln"),
+        re.M,
+    )
     if not members:
         raise ValueError("Solution has no projects")
-    selected = set()
-    for member in members:
-        path = normalize("", member)
-        tree = ET.fromstring(snapshot.text(path))
-        # Test projects explicitly declare IsTestProject in this repository. Imports and references
-        # may contain arbitrary MSBuild expressions; full execution must not expand those graph inputs.
-        if any(element.tag.split("}")[-1] == "IsTestProject"
-               and (element.text or "").strip().lower() == "true" for element in tree.iter()):
-            selected.add(path)
-    return sorted(selected)
+    return snapshot, sorted({normalize("", member) for member in members})
+
+
+def codeql_build() -> None:
+    """Build only production library projects for CodeQL extraction without analyzers or XML docs."""
+    # Read solution members and IsTestProject directly so MSBuild variable imports in excluded
+    # projects cannot break extraction before MSBuild runs.
+    snapshot, members = _solution_projects(ROOT)
+    selected = sorted(
+        path
+        for path in members
+        if not path.endswith(".Benchmarks.csproj")
+        and not path.startswith("Samples/")
+        and not _is_test_support_project(path)
+        and not _is_test_project(snapshot, path)
+    )
+    if not selected:
+        raise ValueError("No production projects discovered for CodeQL build")
+    folder = ROOT / ".local/ci"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = str(folder / "codeql.slnf")
+    Path(target).write_text(
+        json.dumps({"solution": {"path": "../../GFramework.sln", "projects": selected}}),
+        encoding="utf-8",
+    )
+    command(["dotnet", "restore", target])
+    command([
+        "dotnet", "build", target, "-c", "Release", "--no-restore",
+        "-p:RunAnalyzers=false", "-p:GenerateDocumentationFile=false",
+    ])
+
+
+def full_test_projects(root: Path) -> list[str]:
+    """Read explicit test declarations without rebuilding the graph which caused full fallback."""
+    snapshot, members = _solution_projects(root)
+    return [path for path in members if _is_test_project(snapshot, path)]
 
 
 def tests(plan: dict) -> int:
@@ -118,34 +161,51 @@ def tests(plan: dict) -> int:
             stale_coverage.unlink(missing_ok=True)
     (results / "coverage-summary.md").unlink(missing_ok=True)
     command(["dotnet", "tool", "restore"])
-    failed = []
-    for project in selected:
+    failed: list[str] = []
+    output_lock = threading.Lock()
+
+    def run_single_test(project: str) -> list[str]:
         name = Path(project).stem
-        trx = results / f"{name}.trx"
+        project_results = results / name
+        project_results.mkdir(parents=True, exist_ok=True)
+        trx = project_results / f"{name}.trx"
         trx.unlink(missing_ok=True)
-        before_coverage = set(coverage_report.discover_raw_report_files(results))
+        for pattern in ("coverage.cobertura.xml", "coverage.opencover.xml"):
+            for stale_cov in project_results.rglob(pattern):
+                stale_cov.unlink(missing_ok=True)
         argv = ["dotnet", "test", project, "-c", "Release", "--no-build", "--no-restore",
                 "--settings", "coverlet.runsettings", "--collect:XPlat Code Coverage",
-                "--logger", f"trx;LogFileName={name}.trx", "--results-directory", str(results)]
-        print("::group::" + " ".join(argv), flush=True)
+                "--logger", f"trx;LogFileName={name}.trx", "--results-directory", str(project_results)]
         log = results / f"{name}.console.log"
-        # Preserve streamed console output and each exit code; a green TRX alone cannot hide a failed host.
+        with output_lock:
+            print(f"[{name}] Starting: {' '.join(argv)}", flush=True)
+        # Stream prefixed lines live for progress visibility while keeping raw console logs per project.
         with log.open("w", encoding="utf-8") as output:
             with subprocess.Popen(argv, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
                 for line in process.stdout:
-                    print(line, end="", flush=True)
                     output.write(line)
+                    suffix = "" if line.endswith("\n") else "\n"
+                    with output_lock:
+                        print(f"[{name}] {line}{suffix}", end="", flush=True)
                 code = process.wait()
-        if code:
-            failed.append(project)
-            print(f"::error::Test project failed ({code}): {project}")
-        elif not has_test_results(trx):
-            failed.append(project)
-            print(f"::error::Selected test project produced no executed tests: {project}")
-        elif not (set(coverage_report.discover_raw_report_files(results)) - before_coverage):
-            failed.append("Missing coverage report: " + project)
-            print(f"::error::Selected test project produced no coverage report: {project}")
-        print("::endgroup::", flush=True)
+        local_failures: list[str] = []
+        with output_lock:
+            print(f"[{name}] Finished (exit={code})", flush=True)
+            if code:
+                local_failures.append(project)
+                print(f"::error::Test project failed ({code}): {project}", flush=True)
+            elif not has_test_results(trx):
+                local_failures.append(project)
+                print(f"::error::Selected test project produced no executed tests: {project}", flush=True)
+            elif not coverage_report.discover_raw_report_files(project_results):
+                local_failures.append("Missing coverage report: " + project)
+                print(f"::error::Selected test project produced no coverage report: {project}", flush=True)
+        return local_failures
+
+    workers = max(1, min(2, len(selected)))
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        for proj_failures in executor.map(run_single_test, selected):
+            failed.extend(proj_failures)
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write("ran_tests=true\n")
@@ -153,12 +213,21 @@ def tests(plan: dict) -> int:
     # Reports are attempted for real results even when another project has failed.
     ctrf = ROOT / "ctrf"
     ctrf.mkdir(exist_ok=True)
-    for trx in sorted(results.glob("*.trx")):
+    trx_files = sorted(results.rglob("*.trx"))
+
+    def convert_trx(trx_path: Path) -> str | None:
         try:
-            command(["dotnet", "tool", "run", "DotnetCtrfJsonReporter", "-p", str(trx),
-                     "-t", "nunit", "-d", str(ctrf), "-f", trx.stem + ".json"])
+            command(["dotnet", "tool", "run", "DotnetCtrfJsonReporter", "-p", str(trx_path),
+                     "-t", "nunit", "-d", str(ctrf), "-f", trx_path.stem + ".json"])
+            return None
         except subprocess.CalledProcessError:
-            failed.append("CTRF conversion: " + trx.name)
+            return "CTRF conversion: " + trx_path.name
+
+    if trx_files:
+        with ThreadPoolExecutor(max_workers=max(1, min(4, len(trx_files)))) as executor:
+            for err in executor.map(convert_trx, trx_files):
+                if err:
+                    failed.append(err)
     try:
         summary_file = Path(os.environ["GITHUB_STEP_SUMMARY"]) if os.environ.get("GITHUB_STEP_SUMMARY") else None
         cov_summary, cov_code = coverage_report.generate_report(
@@ -195,10 +264,13 @@ def summary(plan: dict, needs: dict) -> list[str]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=["build", "pack", "test", "summary"])
+    parser.add_argument("operation", choices=["build", "pack", "test", "summary", "codeql-build"])
     parser.add_argument("--plan", type=Path, default=Path(".local/ci/impact.json"))
     args = parser.parse_args()
     try:
+        if args.operation == "codeql-build":
+            codeql_build()
+            return 0
         plan = load_plan(args.plan)
         if args.operation == "summary":
             failures = summary(plan, json.loads(os.environ["CI_NEEDS"]))
