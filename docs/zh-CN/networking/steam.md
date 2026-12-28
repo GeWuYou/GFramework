@@ -3,7 +3,7 @@ title: "Steam 联机、大厅与平台能力"
 description: "通过引擎无关的 GeWuYou.GFramework.Networking.Steam 接入 Steamworks SDR 对等传输、大厅成员事件与聊天、Steam Cloud、统计成就、SDR 就绪检测与非破坏性 Rich Presence。"
 packages: ["GeWuYou.GFramework.Networking.Steam", "GeWuYou.GFramework.Networking", "GeWuYou.GFramework.Networking.Abstractions"]
 host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
-key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper"]
+key_apis: ["ISteamPlatform", "SteamworksPlatform", "NullSteamPlatform", "LoopbackSteamPlatform", "SteamworksNativeResolver", "SteamPeerTransport<TEnvelope>", "SteamPeerTransportOptions", "SteamworksSocketsBackend", "SteamLobbyVisibility", "ISteamRemoteStorage", "SteamCloudStorage", "SteamRelayNetworkStatus", "SteamRelayNetworkHelper", "SteamRichPresenceHelper", "ISteamLeaderboardClient", "SteamworksLeaderboardClient", "InMemorySteamLeaderboardClient", "PooledBinaryWriter", "BinarySpanReader"]
 difficulty: "advanced"
 ---
 
@@ -344,6 +344,42 @@ public sealed class SteamProfileService
     }
 }
 ```
+
+## Steam 排行榜客户端（`ISteamLeaderboardClient`） {#leaderboards}
+
+通过 `ISteamPlatform.Leaderboards` 访问统一排行榜接口：生产环境自动绑定 `SteamworksLeaderboardClient`，无 Steam 客户端测试环境使用 `LoopbackSteamPlatform` 内置的 `InMemorySteamLeaderboardClient`，非 Steam 降级环境使用 `NullSteamLeaderboardClient`：
+
+```csharp
+using GFramework.Networking.Steam.Leaderboards;
+
+var upload = await platform.Leaderboards.UploadScoreAsync(
+    new SteamLeaderboardUploadRequest("daily_challenge", Score: 12500, SteamLeaderboardUploadMethod.KeepBest));
+
+var entries = await platform.Leaderboards.QueryEntriesAsync(
+    new SteamLeaderboardQueryRequest("daily_challenge", SteamLeaderboardDataRequest.Global, RangeStart: 1, RangeEnd: 10));
+```
+
+- **兼容性说明**：`ISteamPlatform.Leaderboards` 提供默认接口实现（返回 `NullSteamLeaderboardClient.Instance`），确保既有 `v4.0.0` 自定义 `ISteamPlatform` 实现保持源码与二进制兼容。
+
+## 零 GC 池化二进制编解码器 {#binary-codec}
+
+在自定义高频状态同步报文或回放流中，可使用 `GeWuYou.GFramework.Networking` 提供的 `PooledBinaryWriter`（基于 `ArrayPool<byte>`）与 `BinarySpanReader`（`ref struct`）：
+
+```csharp
+using GFramework.Networking.Codec;
+
+using var writer = new PooledBinaryWriter(initialCapacity: 64, maxCapacity: 4096);
+writer.WriteVarUInt(42U);
+writer.WriteZigZag(-12);
+writer.WriteFixed16(0.75f, min: -1.0f, max: 1.0f);
+
+var reader = new BinarySpanReader(writer.WrittenSpan);
+var entityId = reader.ReadVarUInt();
+var delta = reader.ReadZigZag();
+var normalized = reader.ReadFixed16(min: -1.0f, max: 1.0f);
+```
+
+- `WriteVarUInt` / `WriteVarUInt64` 按实际 LEB128 编码长度精确预留容量，所有定点数与变长读取均附带严格上下界与截断校验。
 
 ## 常见踩坑 {#common-pitfalls}
 

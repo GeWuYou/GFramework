@@ -4,6 +4,7 @@
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 
 namespace GFramework.Networking.Codec;
@@ -199,7 +200,7 @@ public sealed class PooledBinaryWriter : IDisposable
     /// <param name="value">32 位无符号整数。</param>
     public void WriteVarUInt(uint value)
     {
-        EnsureCapacity(5);
+        EnsureCapacity(GetVarUIntByteCount(value));
         var buffer = _buffer!;
         while (value >= 0x80U)
         {
@@ -214,7 +215,7 @@ public sealed class PooledBinaryWriter : IDisposable
     /// <param name="value">64 位无符号整数。</param>
     public void WriteVarUInt64(ulong value)
     {
-        EnsureCapacity(10);
+        EnsureCapacity(GetVarUInt64ByteCount(value));
         var buffer = _buffer!;
         while (value >= 0x80UL)
         {
@@ -223,6 +224,30 @@ public sealed class PooledBinaryWriter : IDisposable
         }
 
         buffer[_written++] = (byte)value;
+    }
+
+    private static int GetVarUIntByteCount(uint value)
+    {
+        var count = 1;
+        while (value >= 0x80U)
+        {
+            value >>= 7;
+            count++;
+        }
+
+        return count;
+    }
+
+    private static int GetVarUInt64ByteCount(ulong value)
+    {
+        var count = 1;
+        while (value >= 0x80UL)
+        {
+            value >>= 7;
+            count++;
+        }
+
+        return count;
     }
 
     /// <summary>对 32 位有符号整数执行 ZigZag 映射后以 LEB128 变长编码写入，使小绝对值负数仅占 1 字节。</summary>
@@ -266,7 +291,7 @@ public sealed class PooledBinaryWriter : IDisposable
         {
             throw new ArgumentOutOfRangeException(
                 nameof(value),
-                $"Value {value} with scale {scale} overflows signed 16-bit fixed-point range.");
+                string.Create(CultureInfo.InvariantCulture, $"Value {value} with scale {scale} overflows signed 16-bit fixed-point range."));
         }
 
         WriteInt16((short)scaled);
@@ -290,7 +315,9 @@ public sealed class PooledBinaryWriter : IDisposable
 
         if (!float.IsFinite(value) || value < min || value > max)
         {
-            throw new ArgumentOutOfRangeException(nameof(value), $"Value {value} is outside Fixed16 bounds [{min}, {max}].");
+            throw new ArgumentOutOfRangeException(
+                nameof(value),
+                string.Create(CultureInfo.InvariantCulture, $"Value {value} is outside Fixed16 bounds [{min}, {max}]."));
         }
 
         var normalized = ((double)value - min) / ((double)max - min);
@@ -344,16 +371,13 @@ public sealed class PooledBinaryWriter : IDisposable
     private void EnsureCapacity(int additionalBytes)
     {
         ThrowIfDisposed();
-        if (additionalBytes < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(additionalBytes));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegative(additionalBytes);
 
         var requiredLong = (long)_written + additionalBytes;
         if (requiredLong > _maxCapacity)
         {
             throw new InvalidOperationException(
-                $"PooledBinaryWriter payload size {requiredLong} exceeds configured maxCapacity {_maxCapacity}.");
+                string.Create(CultureInfo.InvariantCulture, $"PooledBinaryWriter payload size {requiredLong} exceeds configured maxCapacity {_maxCapacity}."));
         }
 
         var required = (int)requiredLong;

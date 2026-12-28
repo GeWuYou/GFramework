@@ -46,9 +46,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(models, static (spc, model) => EmitSource(spc, model));
 
         var diagnostics = models
-            .SelectMany(static (model, _) => model.Diagnostic is { } diagnostic
-                ? ImmutableArray.Create(diagnostic)
-                : ImmutableArray<DiagnosticInfo>.Empty);
+            .SelectMany(static (model, _) => model.Diagnostics.AsImmutableArray());
 
         context.RegisterSourceOutput(
             diagnostics.Combine(context.CompilationProvider),
@@ -66,7 +64,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
 
         if (symbol.IsStatic || symbol.IsAbstract || !classSyntax.Modifiers.Any(SyntaxKind.PartialKeyword))
         {
-            return SettingsDataModel.FromDiagnostic(
+            return SettingsDataModel.FromDiagnostics(
                 DiagnosticInfo.Create(
                     SettingsDataDiagnostics.TypeMustBePartialClass,
                     classSyntax.Identifier.GetLocation(),
@@ -75,7 +73,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
 
         if (!ImplementsISettingsData(symbol))
         {
-            return SettingsDataModel.FromDiagnostic(
+            return SettingsDataModel.FromDiagnostics(
                 DiagnosticInfo.Create(
                     SettingsDataDiagnostics.MustImplementISettingsData,
                     classSyntax.Identifier.GetLocation(),
@@ -84,7 +82,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
 
         if (!HasAccessibleParameterlessConstructor(symbol))
         {
-            return SettingsDataModel.FromDiagnostic(
+            return SettingsDataModel.FromDiagnostics(
                 DiagnosticInfo.Create(
                     SettingsDataDiagnostics.ParameterlessConstructorRequired,
                     classSyntax.Identifier.GetLocation(),
@@ -93,26 +91,37 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
 
         if (!TryBuildContainingTypes(symbol, classSyntax, out var containingTypes, out var containingDiagnostic))
         {
-            return SettingsDataModel.FromDiagnostic(containingDiagnostic!.Value);
+            return SettingsDataModel.FromDiagnostics(containingDiagnostic!.Value);
         }
 
-        return BuildModel(symbol, context.Attributes[0], containingTypes);
+        return BuildModel(symbol, classSyntax, context.Attributes[0], context.SemanticModel.Compilation, containingTypes);
     }
 
     private static SettingsDataModel BuildModel(
         INamedTypeSymbol symbol,
+        ClassDeclarationSyntax classSyntax,
         AttributeData attribute,
+        Compilation compilation,
         EquatableArray<ContainingTypeModel> containingTypes)
     {
         var options = ParseAttributeOptions(attribute);
         var existingMembers = AnalyzeExistingMembers(symbol);
-        var properties = CollectSettingsProperties(symbol);
+        var validateCopyPlans = !existingMembers.HasCopyFrom || !existingMembers.HasReset;
+        var (properties, propertyDiagnostics) = CollectSettingsProperties(
+            symbol,
+            classSyntax.Identifier.GetLocation(),
+            compilation,
+            validateCopyPlans);
+
+        if (propertyDiagnostics.Length > 0)
+        {
+            return SettingsDataModel.FromDiagnostics([.. propertyDiagnostics]);
+        }
 
         return new SettingsDataModel(
-            HintName: symbol.GetStableHintName("SettingsData.g.cs"),
-            Namespace: symbol.GetNamespace() ?? string.Empty,
-            TypeName: symbol.Name,
-            TypeNameWithGenerics: BuildNameWithTypeParameters(symbol),
+            HintName: SanitizeHintName(symbol.GetStableHintName("SettingsData.g.cs")),
+            EscapedNamespace: EscapeNamespace(symbol.GetNamespace()),
+            EscapedTypeNameWithGenerics: BuildNameWithTypeParameters(symbol),
             AccessibilityKeyword: GetAccessibilityKeyword(symbol.DeclaredAccessibility),
             ContainingTypes: containingTypes,
             SchemaVersion: options.Version,
@@ -126,7 +135,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
             HasManualClone: existingMembers.HasClone,
             HasManualCopyFrom: existingMembers.HasCopyFrom,
             Properties: properties,
-            Diagnostic: null);
+            Diagnostics: default);
     }
 
     private static bool ImplementsISettingsData(INamedTypeSymbol symbol)
@@ -200,7 +209,7 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         }
 
         stack.Reverse();
-        containingTypes = new EquatableArray<ContainingTypeModel>(stack.ToImmutableArray());
+        containingTypes = new EquatableArray<ContainingTypeModel>([.. stack]);
         diagnostic = null;
         return true;
     }
@@ -297,57 +306,86 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
             hasCopyFrom);
     }
 
-    private static EquatableArray<SettingsPropertyModel> CollectSettingsProperties(INamedTypeSymbol symbol)
+    private static (EquatableArray<SettingsPropertyModel> Properties, ImmutableArray<DiagnosticInfo> Diagnostics)
+        CollectSettingsProperties(
+            INamedTypeSymbol symbol,
+            Location fallbackLocation,
+            Compilation compilation,
+            bool validateCopyPlans)
     {
-        var builder = ImmutableArray.CreateBuilder<SettingsPropertyModel>();
+        var collected = new List<SettingsPropertyModel>();
+        var diagnostics = ImmutableArray.CreateBuilder<DiagnosticInfo>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        // 沿继承链收集公开/内部可读写实例属性（基类在前、派生类在后），跳过元数据属性与 [SettingsIgnore]。
-        var hierarchy = new List<INamedTypeSymbol>();
+        // 从派生类向基类遍历，确保派生类 new/override 成员优先匹配，再反转保持基类优先的稳定输出顺序。
         for (var current = symbol; current is not null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
-            hierarchy.Add(current);
-        }
-
-        hierarchy.Reverse();
-        foreach (var type in hierarchy)
-        {
-            foreach (var member in type.GetMembers())
+            foreach (var member in current.GetMembers())
             {
-                if (member is not IPropertySymbol prop ||
-                    prop.IsStatic ||
-                    prop.IsIndexer ||
-                    prop.GetMethod is null ||
-                    prop.SetMethod is null ||
-                    prop.SetMethod.IsInitOnly ||
-                    prop.Name is "Version" or "LastModified" ||
-                    HasIgnoreAttribute(prop) ||
-                    !seen.Add(prop.Name))
+                if (!TrySelectCandidateProperty(member, symbol, compilation, seen, out var prop))
                 {
                     continue;
                 }
 
-                // 若在基类声明且 setter 不可访问则跳过，避免生成 CS0272。
-                if (!SymbolEqualityComparer.Default.Equals(type, symbol) &&
-                    prop.SetMethod.DeclaredAccessibility == Accessibility.Private)
+                var activeTypes = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+                if (!TryBuildCopyPlan(prop!.Type, symbol, compilation, activeTypes, out var plan, out var unsupportedType))
                 {
+                    if (validateCopyPlans)
+                    {
+                        var location = prop.Locations.FirstOrDefault(static loc => loc.IsInSource) ?? fallbackLocation;
+                        diagnostics.Add(DiagnosticInfo.Create(
+                            SettingsDataDiagnostics.UnsupportedPropertyType,
+                            location,
+                            prop.Name,
+                            symbol.Name,
+                            unsupportedType!.ToDisplayString()));
+                    }
+
                     continue;
                 }
 
-                var (copyKind, typeArgs) = ClassifyCopyKind(prop.Type);
-                var initializer = ExtractInitializerExpression(prop);
-
-                builder.Add(new SettingsPropertyModel(
-                    Name: prop.Name,
-                    FullyQualifiedTypeName: prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
-                    CopyKind: copyKind,
-                    CollectionTypeArguments: typeArgs,
-                    InitializerExpression: initializer,
-                    IsReferenceType: prop.Type.IsReferenceType));
+                collected.Add(new SettingsPropertyModel(
+                    EscapedName: EscapeIdentifier(prop.Name),
+                    CopyPlan: plan!));
             }
         }
 
-        return new EquatableArray<SettingsPropertyModel>(builder.ToImmutable());
+        collected.Reverse();
+        return (new EquatableArray<SettingsPropertyModel>([.. collected]), diagnostics.ToImmutable());
+    }
+
+    private static bool TrySelectCandidateProperty(
+        ISymbol member,
+        INamedTypeSymbol symbol,
+        Compilation compilation,
+        HashSet<string> seen,
+        out IPropertySymbol? property)
+    {
+        property = null;
+        if (member is not IPropertySymbol prop || prop.IsStatic || prop.IsIndexer || !seen.Add(prop.Name))
+        {
+            return false;
+        }
+
+        if (prop.Name is "Version" or "LastModified" ||
+            HasIgnoreAttribute(prop) ||
+            prop.GetMethod is null ||
+            prop.SetMethod is null ||
+            prop.SetMethod.IsInitOnly)
+        {
+            return false;
+        }
+
+        // 同时验证属性及其 getter/setter 在目标类型上下文内的可访问性（覆盖跨程序集 internal 与基类 private 访问器）。
+        if (!compilation.IsSymbolAccessibleWithin(prop, symbol) ||
+            !compilation.IsSymbolAccessibleWithin(prop.GetMethod, symbol) ||
+            !compilation.IsSymbolAccessibleWithin(prop.SetMethod, symbol))
+        {
+            return false;
+        }
+
+        property = prop;
+        return true;
     }
 
     private static bool HasIgnoreAttribute(IPropertySymbol prop)
@@ -363,52 +401,215 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static (SettingsPropertyCopyKind Kind, string TypeArgs) ClassifyCopyKind(ITypeSymbol type)
+    private static bool TryBuildCopyPlan(
+        ITypeSymbol type,
+        INamedTypeSymbol targetSymbol,
+        Compilation compilation,
+        HashSet<ITypeSymbol> activeTypes,
+        out CopyValuePlan? plan,
+        out ITypeSymbol? unsupportedType)
     {
-        if (type is IArrayTypeSymbol { Rank: 1 } arrayType)
+        var nonNullableType = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
+        var fullTypeName = nonNullableType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+        if (IsDirectCopySafeType(nonNullableType))
         {
-            return (
-                SettingsPropertyCopyKind.SingleDimensionalArray,
-                arrayType.ElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            plan = CreateSimplePlan(SettingsPropertyCopyKind.Direct, fullTypeName);
+            unsupportedType = null;
+            return true;
+        }
+
+        if (!activeTypes.Add(nonNullableType))
+        {
+            plan = null;
+            unsupportedType = nonNullableType;
+            return false;
+        }
+
+        try
+        {
+            if (nonNullableType is IArrayTypeSymbol { Rank: 1 } arrayType)
+            {
+                return TryBuildArrayCopyPlan(arrayType, fullTypeName, targetSymbol, compilation, activeTypes, out plan, out unsupportedType);
+            }
+
+            if (nonNullableType is INamedTypeSymbol named)
+            {
+                return TryBuildNamedCopyPlan(named, fullTypeName, targetSymbol, compilation, activeTypes, out plan, out unsupportedType);
+            }
+
+            plan = null;
+            unsupportedType = nonNullableType;
+            return false;
+        }
+        finally
+        {
+            activeTypes.Remove(nonNullableType);
+        }
+    }
+
+    private static bool TryBuildArrayCopyPlan(
+        IArrayTypeSymbol arrayType,
+        string fullTypeName,
+        INamedTypeSymbol targetSymbol,
+        Compilation compilation,
+        HashSet<ITypeSymbol> activeTypes,
+        out CopyValuePlan? plan,
+        out ITypeSymbol? unsupportedType)
+    {
+        if (!TryBuildCopyPlan(arrayType.ElementType, targetSymbol, compilation, activeTypes, out var elementPlan, out unsupportedType))
+        {
+            plan = null;
+            return false;
+        }
+
+        SplitJaggedArrayCreationType(arrayType.ElementType, out var baseType, out var rankSuffix);
+        plan = new CopyValuePlan(
+            SettingsPropertyCopyKind.SingleDimensionalArray,
+            fullTypeName,
+            arrayType.ElementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            string.Empty,
+            baseType,
+            rankSuffix,
+            ElementPlan: elementPlan,
+            KeyPlan: null);
+        return true;
+    }
+
+    private static bool TryBuildNamedCopyPlan(
+        INamedTypeSymbol named,
+        string fullTypeName,
+        INamedTypeSymbol targetSymbol,
+        Compilation compilation,
+        HashSet<ITypeSymbol> activeTypes,
+        out CopyValuePlan? plan,
+        out ITypeSymbol? unsupportedType)
+    {
+        var original = named.OriginalDefinition.ToDisplayString();
+        if (original is "System.Collections.Generic.List<T>" or "System.Collections.Generic.HashSet<T>" &&
+            named.TypeArguments.Length == 1)
+        {
+            var kind = string.Equals(original, "System.Collections.Generic.List<T>", StringComparison.Ordinal)
+                ? SettingsPropertyCopyKind.List
+                : SettingsPropertyCopyKind.HashSet;
+            return TryBuildSingleArgCollectionPlan(kind, named.TypeArguments[0], fullTypeName, targetSymbol, compilation, activeTypes, out plan, out unsupportedType);
+        }
+
+        if (string.Equals(original, "System.Collections.Generic.Dictionary<TKey, TValue>", StringComparison.Ordinal) &&
+            named.TypeArguments.Length == 2)
+        {
+            return TryBuildDictionaryCopyPlan(named, fullTypeName, targetSymbol, compilation, activeTypes, out plan, out unsupportedType);
+        }
+
+        if (HasTypedCloneMethod(named, targetSymbol, compilation))
+        {
+            plan = CreateSimplePlan(SettingsPropertyCopyKind.TypedClone, fullTypeName);
+            unsupportedType = null;
+            return true;
+        }
+
+        plan = null;
+        unsupportedType = named;
+        return false;
+    }
+
+    private static bool TryBuildSingleArgCollectionPlan(
+        SettingsPropertyCopyKind kind,
+        ITypeSymbol elementType,
+        string fullTypeName,
+        INamedTypeSymbol targetSymbol,
+        Compilation compilation,
+        HashSet<ITypeSymbol> activeTypes,
+        out CopyValuePlan? plan,
+        out ITypeSymbol? unsupportedType)
+    {
+        if (!TryBuildCopyPlan(elementType, targetSymbol, compilation, activeTypes, out var elemPlan, out unsupportedType))
+        {
+            plan = null;
+            return false;
+        }
+
+        plan = new CopyValuePlan(
+            kind,
+            fullTypeName,
+            elementType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            ElementPlan: elemPlan,
+            KeyPlan: null);
+        return true;
+    }
+
+    private static bool TryBuildDictionaryCopyPlan(
+        INamedTypeSymbol named,
+        string fullTypeName,
+        INamedTypeSymbol targetSymbol,
+        Compilation compilation,
+        HashSet<ITypeSymbol> activeTypes,
+        out CopyValuePlan? plan,
+        out ITypeSymbol? unsupportedType)
+    {
+        if (!TryBuildCopyPlan(named.TypeArguments[0], targetSymbol, compilation, activeTypes, out var keyPlan, out unsupportedType) ||
+            !TryBuildCopyPlan(named.TypeArguments[1], targetSymbol, compilation, activeTypes, out var valPlan, out unsupportedType))
+        {
+            plan = null;
+            return false;
+        }
+
+        plan = new CopyValuePlan(
+            SettingsPropertyCopyKind.Dictionary,
+            fullTypeName,
+            named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            named.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat),
+            string.Empty,
+            string.Empty,
+            ElementPlan: valPlan,
+            KeyPlan: keyPlan);
+        return true;
+    }
+
+    private static CopyValuePlan CreateSimplePlan(SettingsPropertyCopyKind kind, string fullTypeName)
+    {
+        return new CopyValuePlan(
+            kind,
+            fullTypeName,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            string.Empty,
+            ElementPlan: null,
+            KeyPlan: null);
+    }
+
+    private static bool IsDirectCopySafeType(ITypeSymbol type)
+    {
+        if (type.IsValueType || type.SpecialType == SpecialType.System_String)
+        {
+            return true;
+        }
+
+        if (type is ITypeParameterSymbol tp)
+        {
+            return tp.HasValueTypeConstraint;
         }
 
         if (type is INamedTypeSymbol named)
         {
-            var original = named.OriginalDefinition.ToDisplayString();
-            if (string.Equals(original, "System.Collections.Generic.List<T>", StringComparison.Ordinal) &&
-                named.TypeArguments.Length == 1)
-            {
-                return (
-                    SettingsPropertyCopyKind.List,
-                    named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-            }
-
-            if (string.Equals(original, "System.Collections.Generic.HashSet<T>", StringComparison.Ordinal) &&
-                named.TypeArguments.Length == 1)
-            {
-                return (
-                    SettingsPropertyCopyKind.HashSet,
-                    named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-            }
-
-            if (string.Equals(original, "System.Collections.Generic.Dictionary<TKey, TValue>", StringComparison.Ordinal) &&
-                named.TypeArguments.Length == 2)
-            {
-                var keyType = named.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                var valType = named.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                return (SettingsPropertyCopyKind.Dictionary, $"{keyType}, {valType}");
-            }
-
-            if (HasTypedCloneMethod(named))
-            {
-                return (SettingsPropertyCopyKind.TypedClone, string.Empty);
-            }
+            var display = named.OriginalDefinition.ToDisplayString();
+            return display is "System.Uri"
+                or "System.Version"
+                or "System.Type"
+                or "System.Globalization.CultureInfo";
         }
 
-        return (SettingsPropertyCopyKind.Direct, string.Empty);
+        return false;
     }
 
-    private static bool HasTypedCloneMethod(INamedTypeSymbol type)
+    private static bool HasTypedCloneMethod(
+        INamedTypeSymbol type,
+        INamedTypeSymbol targetSymbol,
+        Compilation compilation)
     {
         if (type.IsValueType || type.SpecialType == SpecialType.System_String)
         {
@@ -417,8 +618,9 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
 
         foreach (var member in type.GetMembers("Clone"))
         {
-            if (member is IMethodSymbol { IsStatic: false, Parameters.Length: 0, DeclaredAccessibility: Accessibility.Public } method &&
-                SymbolEqualityComparer.Default.Equals(method.ReturnType, type))
+            if (member is IMethodSymbol { IsStatic: false, Parameters.Length: 0 } method &&
+                compilation.IsSymbolAccessibleWithin(method, targetSymbol) &&
+                SymbolEqualityComparer.Default.Equals(method.ReturnType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), type))
             {
                 return true;
             }
@@ -436,31 +638,72 @@ public sealed partial class SettingsDataGenerator : IIncrementalGenerator
         return false;
     }
 
-    private static string? ExtractInitializerExpression(IPropertySymbol prop)
+    private static void SplitJaggedArrayCreationType(
+        ITypeSymbol elementType,
+        out string baseType,
+        out string rankSuffix)
     {
-        foreach (var syntaxRef in prop.DeclaringSyntaxReferences)
+        var suffixBuilder = new StringBuilder();
+        var current = elementType;
+        while (current is IArrayTypeSymbol nestedArray)
         {
-            if (syntaxRef.GetSyntax() is PropertyDeclarationSyntax { Initializer.Value: { } initializerExpr })
+            suffixBuilder.Append('[');
+            for (var i = 1; i < nestedArray.Rank; i++)
             {
-                var text = initializerExpr.ToString().Trim();
-                if (!string.IsNullOrEmpty(text))
-                {
-                    return text;
-                }
+                suffixBuilder.Append(',');
             }
+
+            suffixBuilder.Append(']');
+            current = nestedArray.ElementType;
         }
 
-        return null;
+        baseType = current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        rankSuffix = suffixBuilder.ToString();
+    }
+
+    private static string SanitizeHintName(string hintName)
+    {
+        return hintName.Replace("@", string.Empty);
+    }
+
+    private static string EscapeIdentifier(string identifier)
+    {
+        if (string.IsNullOrEmpty(identifier))
+        {
+            return identifier;
+        }
+
+        var unescaped = identifier[0] == '@' ? identifier.Substring(1) : identifier;
+        return SyntaxFacts.GetKeywordKind(unescaped) != SyntaxKind.None
+            ? "@" + unescaped
+            : unescaped;
+    }
+
+    private static string EscapeNamespace(string? ns)
+    {
+        if (string.IsNullOrEmpty(ns))
+        {
+            return string.Empty;
+        }
+
+        var segments = ns!.Split('.');
+        for (var i = 0; i < segments.Length; i++)
+        {
+            segments[i] = EscapeIdentifier(segments[i]);
+        }
+
+        return string.Join(".", segments);
     }
 
     private static string BuildNameWithTypeParameters(INamedTypeSymbol symbol)
     {
+        var escapedName = EscapeIdentifier(symbol.Name);
         if (symbol.TypeParameters.Length == 0)
         {
-            return symbol.Name;
+            return escapedName;
         }
 
-        return symbol.Name + "<" + string.Join(", ", symbol.TypeParameters.Select(static tp => tp.Name)) + ">";
+        return escapedName + "<" + string.Join(", ", symbol.TypeParameters.Select(static tp => EscapeIdentifier(tp.Name))) + ">";
     }
 
     private static string GetTypeKeyword(INamedTypeSymbol symbol)

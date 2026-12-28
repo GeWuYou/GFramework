@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using GFramework.Testing.Fuzzing;
@@ -21,7 +22,7 @@ public sealed class MonkeyFuzzRunnerTests
     [Test]
     public void Run_WithSameSeed_Should_ProduceIdenticalSequenceAndState()
     {
-        var oracle = DelegateInvariantOracle<CounterState>.FromPredicate(
+        var oracle = new DelegateInvariantOracle<CounterState>(
             "NonNegative",
             static state => state.Value >= 0,
             "Counter became negative.");
@@ -51,7 +52,7 @@ public sealed class MonkeyFuzzRunnerTests
     [Test]
     public void Run_WhenInvariantViolated_Should_StopAndEmitReproLog()
     {
-        var oracle = DelegateInvariantOracle<CounterState>.FromPredicate(
+        var oracle = new DelegateInvariantOracle<CounterState>(
             "CapAtTen",
             static state => state.Value <= 10,
             "Counter exceeded maximum of 10.");
@@ -61,7 +62,7 @@ public sealed class MonkeyFuzzRunnerTests
             actionSelector: static (_, _) => 4,
             applyAction: static (state, delta) => state.Value += delta,
             oracles: [oracle],
-            actionFormatter: static delta => $"+{delta}");
+            actionFormatter: static delta => string.Create(CultureInfo.InvariantCulture, $"+{delta}"));
 
         var result = runner.Run(new MonkeyFuzzOptions { Seed = 99UL, MaxSteps = 20, StopOnFirstViolation = true });
 

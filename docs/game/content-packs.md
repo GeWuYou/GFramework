@@ -3,7 +3,7 @@ title: "DLC and data mods"
 description: "Discover, dependency-sort, patch-merge, and validate game content packs with save-snapshot reconciliation."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.Abstractions"]
 host: ".NET 8/9/10"
-key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest"]
+key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest", "PeerContentPackLedger", "PeerContentPackEntry", "PeerContentCompatibilityReport"]
 difficulty: "intermediate"
 ---
 
@@ -114,6 +114,32 @@ If a player later disables a DLC or removes a mod before resuming that slot:
 4. Only after explicit player approval, call `CommitPreparedAsync(slot, prepared)` to preserve a lossless backup of the original file before committing the repaired save.
 
 See [Data and versioned saves](./data.md#load) for the full prepare-and-commit workflow, and the [Godot content extension walkthrough](../tutorials/godot-complete-project.md#content-extension) for a complete integration.
+
+## Entitlement Filtering and Multiplayer Peer Verification {#entitlements-and-peer-ledger}
+
+For games shipping paid DLC or multiplayer mod sessions, filter unauthorized packs during discovery and resolution and verify remote peers against the host's authoritative `ContentLoadPlan` using `PeerContentPackLedger`:
+
+```csharp
+using GFramework.Game.Content;
+
+// 1. Filter unauthorized expansions (skipped before hashing in discovery; rejected with MissingEntitlement in resolver)
+Func<string, bool> isEntitled = packId => packId == "base" || platform.IsSubscribedApp(MapPackToAppId(packId));
+var discovery = ContentPackDiscovery.WithEntitlementFilter(isEntitled);
+var discovered = await discovery.DiscoverAsync([baseRoot, dlcRoot]).ConfigureAwait(false);
+var plan = ContentPackResolver.Resolve(discovered, playerProfile, compatibility, isEntitled);
+
+// 2. Track advertised peer packs in load order and evaluate strict compatibility on the host
+var ledger = new PeerContentPackLedger();
+ledger.RecordPeer("peer-2", peerAdvertisedEntries);
+var report = ledger.EvaluatePeerCompatibility("peer-2", plan, requireExactFingerprint: true);
+if (!report.IsCompatible)
+{
+    // Inspect MissingPackIds, UnexpectedPackIds, VersionMismatches, FingerprintMismatches, and OrderMismatches
+}
+```
+
+- **Load-order and deferred-fingerprint safety**: `RecordPeer` preserves the peer's advertised load order so independent packs loaded in opposite order populate `OrderMismatches` and set `IsCompatible = false`. When `requireExactFingerprint: true`, host packs with uncomputed/deferred fingerprints are also rejected rather than treated as verified matches.
+- **Compatibility**: `new ContentPackDiscovery(null)` remains unambiguously bound to `ContentPackDiscovery(ContentPackDiscoveryOptions?)` (use `ContentPackDiscoveryOptions.EntitlementPredicate` or `ContentPackDiscovery.WithEntitlementFilter`), and the existing 3-argument `ContentPackResolver.Resolve` overload remains 100% source- and binary-compatible with `v4.0.0`.
 
 ## Key APIs and contracts
 

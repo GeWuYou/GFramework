@@ -38,12 +38,12 @@ public sealed class SettingsShellAndRebindTests
 
         Assert.That(
             new[] { controller.Sections[0].SectionId, controller.Sections[1].SectionId, controller.Sections[2].SectionId, controller.Sections[3].SectionId },
-            Is.EqualTo(new[] { "audio", "controls", "a_custom", "z_custom" }));
+            Is.EqualTo(["audio", "controls", "a_custom", "z_custom"]));
 
         var dirtyNotifications = new List<bool>();
         controller.DirtyStateChanged += (_, args) => dirtyNotifications.Add(args.HasUnsavedChanges);
 
-        audio.MarkDirty(true);
+        audio.MarkDirty(dirty: true);
         Assert.That(controller.HasUnsavedChanges, Is.True);
         Assert.That(dirtyNotifications[^1], Is.True);
 
@@ -53,7 +53,7 @@ public sealed class SettingsShellAndRebindTests
         Assert.That(controls.ApplyCalls, Is.EqualTo(0));
         Assert.That(controller.HasUnsavedChanges, Is.False);
 
-        controls.MarkDirty(true);
+        controls.MarkDirty(dirty: true);
         await controller.RevertAllAsync();
         Assert.That(controls.RevertCalls, Is.EqualTo(1));
         Assert.That(controller.HasUnsavedChanges, Is.False);
@@ -129,8 +129,106 @@ public sealed class SettingsShellAndRebindTests
         });
     }
 
+    /// <summary>验证异步事务保留调用方同步上下文并串行阻止重叠调用。</summary>
+    [Test]
+    public async Task SettingsShellController_Should_PreserveContextAndSerializeOperations()
+    {
+        var controller = new SettingsShellController();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new StubSettingsSection("first", "First", SettingsSectionOrders.Audio) { OnApplyAsync = _ => gate.Task };
+        var second = new StubSettingsSection("second", "Second", SettingsSectionOrders.Video);
+        SynchronizationContext? secondObservedContext = null;
+        SynchronizationContext? dirtyEventObservedContext = null;
+        second.OnApplyAsync = _ =>
+        {
+            secondObservedContext = SynchronizationContext.Current;
+            return Task.CompletedTask;
+        };
+
+        controller.RegisterSection(first);
+        controller.RegisterSection(second);
+        first.MarkDirty(dirty: true);
+        second.MarkDirty(dirty: true);
+
+        var customContext = new InlineTrackingSynchronizationContext();
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(customContext);
+        try
+        {
+            controller.DirtyStateChanged += (_, _) => dirtyEventObservedContext = SynchronizationContext.Current;
+
+            var applyTask = controller.ApplyAllAsync();
+            Assert.That(controller.IsBusy, Is.True);
+            Assert.That(controller.SelectSection(1), Is.False);
+            _ = Assert.ThrowsAsync<InvalidOperationException>(() => controller.RevertAllAsync());
+            Assert.That(await controller.TryApplyAllAsync(), Is.False);
+
+            gate.SetResult();
+            var applied = await applyTask;
+            Assert.Multiple(() =>
+            {
+                Assert.That(applied, Is.EqualTo(2));
+                Assert.That(controller.IsBusy, Is.False);
+                Assert.That(secondObservedContext, Is.SameAs(customContext));
+                Assert.That(dirtyEventObservedContext, Is.SameAs(customContext));
+            });
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previousContext);
+        }
+    }
+
+    /// <summary>验证保存异常被 TryApplyAllAsync 捕获上报，同时保留未保存草稿供重试。</summary>
+    [Test]
+    public async Task SettingsShellController_Should_SurfaceRecoverableErrorsAndPreserveDirtyDraft()
+    {
+        var controller = new SettingsShellController();
+        var section = new StubSettingsSection("audio", "Audio", SettingsSectionOrders.Audio)
+        {
+            OnApplyAsync = _ => Task.FromException(new InvalidOperationException("Disk full")),
+        };
+        controller.RegisterSection(section);
+        section.MarkDirty(dirty: true);
+
+        SettingsShellOperationFailedEventArgs? failure = null;
+        controller.OperationFailed += (_, args) => failure = args;
+
+        var ok = await controller.TryApplyAllAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(ok, Is.False);
+            Assert.That(controller.IsBusy, Is.False);
+            Assert.That(controller.HasUnsavedChanges, Is.True);
+            Assert.That(failure?.OperationName, Is.EqualTo("Apply"));
+            Assert.That(failure?.Exception.Message, Is.EqualTo("Disk full"));
+        });
+    }
+
+    private sealed class InlineTrackingSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            var prev = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                d(state);
+            }
+            finally
+            {
+                SetSynchronizationContext(prev);
+            }
+        }
+    }
+
     private sealed class StubSettingsSection(string id, string title, int order) : IGameSettingsSection
     {
+        public Func<CancellationToken, Task>? OnApplyAsync
+        {
+            get; set;
+        }
+
         public string SectionId { get; } = id;
 
         public string Title { get; } = title;
@@ -171,24 +269,28 @@ public sealed class SettingsShellAndRebindTests
         {
         }
 
-        public Task ApplyAsync(CancellationToken cancellationToken = default)
+        public async Task ApplyAsync(CancellationToken cancellationToken = default)
         {
             ApplyCalls++;
-            MarkDirty(false);
-            return Task.CompletedTask;
+            if (OnApplyAsync is not null)
+            {
+                await OnApplyAsync(cancellationToken).ConfigureAwait(true);
+            }
+
+            MarkDirty(dirty: false);
         }
 
         public Task RevertAsync(CancellationToken cancellationToken = default)
         {
             RevertCalls++;
-            MarkDirty(false);
+            MarkDirty(dirty: false);
             return Task.CompletedTask;
         }
 
         public Task ResetToDefaultsAsync(CancellationToken cancellationToken = default)
         {
             ResetCalls++;
-            MarkDirty(false);
+            MarkDirty(dirty: false);
             return Task.CompletedTask;
         }
     }

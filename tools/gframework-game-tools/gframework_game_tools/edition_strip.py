@@ -121,6 +121,26 @@ def strip_json_document(
     return data, {"kept": 1, "removed": 0}
 
 
+def _resolve_contained_path(base_dir: Path, rel_path: str, *, label: str) -> Path:
+    if not isinstance(rel_path, str) or not rel_path.strip():
+        raise ValueError(f"{label} must be a non-empty relative path.")
+    normalized = rel_path.replace("\\", "/")
+    raw_path = Path(normalized)
+    if raw_path.is_absolute() or (len(normalized) >= 2 and normalized[1] == ":"):
+        raise ValueError(f"{label} '{rel_path}' must be relative, not absolute.")
+    if any(part == ".." for part in raw_path.parts):
+        raise ValueError(f"{label} '{rel_path}' cannot contain parent directory traversal ('..').")
+    resolved_base = base_dir.resolve()
+    resolved_target = (resolved_base / raw_path).resolve()
+    try:
+        resolved_target.relative_to(resolved_base)
+    except ValueError as exc:
+        raise ValueError(f"{label} '{rel_path}' escapes base directory '{resolved_base}'.") from exc
+    if resolved_target == resolved_base:
+        raise ValueError(f"{label} '{rel_path}' must target a file inside '{resolved_base}'.")
+    return resolved_target
+
+
 def strip_po_file(
     src: Path,
     dst: Path,
@@ -131,7 +151,29 @@ def strip_po_file(
     locale: str = "",
 ) -> dict[str, int]:
     """Filter entries in a .po file using key/prefix allowlists and write canonical UTF-8 output."""
+    if src.resolve() == dst.resolve():
+        raise ValueError(f"Output path '{dst}' would overwrite source catalog '{src}'.")
     parsed = parse_po_file(src, src.name, locale)
+    if not locale and parsed.language:
+        parsed = parse_po_file(src, src.name, parsed.language)
+
+    blocking_diags = [
+        diag
+        for diag in parsed.diagnostics
+        if not (
+            not locale
+            and parsed.language is None
+            and diag.line == 1
+            and diag.message == "Catalog header must declare Language: ."
+        )
+    ]
+    if blocking_diags:
+        details = "; ".join(diag.format_line() for diag in blocking_diags)
+        raise ValueError(
+            f"Refusing to rewrite unsupported or invalid .po catalog '{src}' "
+            f"(only plain msgid/msgstr catalogs are supported): {details}"
+        )
+
     allowed_key_set = set(allowed_keys) if allowed_keys else set()
     has_allowlist = bool(allowed_key_set or allowed_prefixes)
 
@@ -193,6 +235,8 @@ def _read_pck(path: Path) -> tuple[_PckHeader, list[_PckEntry]]:
 
     pos = 20
     flags, file_base = struct.unpack_from("<IQ", blob, pos)
+    if flags & 1:
+        raise ValueError(f"Encrypted Godot PCK directories are not supported: '{path}'.")
     pos += 12
     if pack_version == 3:
         dir_offset = struct.unpack_from("<Q", blob, pos)[0]
@@ -308,6 +352,8 @@ def strip_pck_archive(
     denied_patterns: Sequence[str] = (),
 ) -> dict[str, int]:
     """Repack a Godot GDPC .pck archive keeping only entries matching the allowlist and excluding denylist matches."""
+    if src.resolve() == dst.resolve():
+        raise ValueError(f"Output path '{dst}' would overwrite source archive '{src}'.")
     header, entries = _read_pck(src)
     kept: list[_PckEntry] = []
     removed = 0
@@ -331,11 +377,15 @@ def apply_edition_strip(
     config: EditionStripConfig,
 ) -> dict[str, object]:
     """Apply configured JSON, .po, and .pck allowlist strip rules from ``root`` into ``output_dir``."""
+    resolved_root = root.resolve()
+    resolved_out = output_dir.resolve()
     results: dict[str, dict[str, int]] = {}
 
     for rule in config.json_rules:
-        src = root / rule.rel_path
-        dst = output_dir / rule.rel_path
+        src = _resolve_contained_path(resolved_root, rule.rel_path, label="JSON rule rel_path")
+        dst = _resolve_contained_path(resolved_out, rule.rel_path, label="JSON rule rel_path")
+        if dst == src:
+            raise ValueError(f"Output path '{dst}' would overwrite source file '{src}'.")
         raw = json.loads(src.read_text(encoding="utf-8"))
         filtered, stats = strip_json_document(
             raw,
@@ -351,8 +401,10 @@ def apply_edition_strip(
         results[rule.rel_path] = stats
 
     for rule in config.po_rules:
-        src = root / rule.rel_path
-        dst = output_dir / rule.rel_path
+        src = _resolve_contained_path(resolved_root, rule.rel_path, label="PO rule rel_path")
+        dst = _resolve_contained_path(resolved_out, rule.rel_path, label="PO rule rel_path")
+        if dst == src:
+            raise ValueError(f"Output path '{dst}' would overwrite source file '{src}'.")
         results[rule.rel_path] = strip_po_file(
             src,
             dst,
@@ -362,8 +414,10 @@ def apply_edition_strip(
         )
 
     for rule in config.pck_rules:
-        src = root / rule.rel_path
-        dst = output_dir / rule.rel_path
+        src = _resolve_contained_path(resolved_root, rule.rel_path, label="PCK rule rel_path")
+        dst = _resolve_contained_path(resolved_out, rule.rel_path, label="PCK rule rel_path")
+        if dst == src:
+            raise ValueError(f"Output path '{dst}' would overwrite source file '{src}'.")
         results[rule.rel_path] = strip_pck_archive(
             src,
             dst,

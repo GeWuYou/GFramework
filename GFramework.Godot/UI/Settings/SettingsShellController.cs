@@ -6,12 +6,13 @@ namespace GFramework.Godot.UI.Settings;
 /// <summary>
 ///     <see cref="GodotSettingsShell" /> 的纯 C# 事务与页签协调器：
 ///     负责按 <see cref="IGameSettingsSection.Order" /> 稳定排序、维护当前激活分组、汇总全局脏状态，
-///     以及协调多分组的原子应用、回滚与恢复默认操作。
+///     并串行协调多分组的异步应用、回滚与恢复默认操作（保留调用方同步上下文以保障 Godot 主线程安全）。
 /// </summary>
 public sealed class SettingsShellController
 {
     private readonly List<IGameSettingsSection> _sections = [];
     private int _activeIndex = -1;
+    private bool _isBusy;
 
     /// <summary>获取已按 <see cref="IGameSettingsSection.Order" /> 与 <see cref="IGameSettingsSection.SectionId" /> 排序的只读分组列表。</summary>
     public IReadOnlyList<IGameSettingsSection> Sections => _sections;
@@ -24,7 +25,10 @@ public sealed class SettingsShellController
         _activeIndex >= 0 && _activeIndex < _sections.Count ? _sections[_activeIndex] : null;
 
     /// <summary>获取是否存在任意分组包含未保存的草稿变更。</summary>
-    public bool HasUnsavedChanges => _sections.Any(static section => section.IsDirty);
+    public bool HasUnsavedChanges => _sections.Exists(static section => section.IsDirty);
+
+    /// <summary>获取当前是否存在正在执行的异步设置事务操作。</summary>
+    public bool IsBusy => _isBusy;
 
     /// <summary>当分组集合或排序发生变化时触发。</summary>
     public event EventHandler? SectionsChanged;
@@ -34,6 +38,12 @@ public sealed class SettingsShellController
 
     /// <summary>当任意分组脏状态变化时触发。</summary>
     public event EventHandler<SettingsDirtyStateChangedEventArgs>? DirtyStateChanged;
+
+    /// <summary>当异步事务忙碌状态变化时触发。</summary>
+    public event EventHandler<SettingsBusyStateChangedEventArgs>? BusyStateChanged;
+
+    /// <summary>当 UI 触发的异步设置事务发生可恢复异常时触发。</summary>
+    public event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed;
 
     /// <summary>当全部脏分组成功提交应用后触发。</summary>
     public event EventHandler? ChangesApplied;
@@ -52,7 +62,8 @@ public sealed class SettingsShellController
         {
             throw new ArgumentException("Settings section SectionId cannot be null or whitespace.", nameof(section));
         }
-        if (_sections.Any(existing => string.Equals(existing.SectionId, section.SectionId, StringComparison.Ordinal)))
+
+        if (_sections.Exists(existing => string.Equals(existing.SectionId, section.SectionId, StringComparison.Ordinal)))
         {
             throw new ArgumentException($"Settings section '{section.SectionId}' is already registered.", nameof(section));
         }
@@ -104,12 +115,12 @@ public sealed class SettingsShellController
         return true;
     }
 
-    /// <summary>按索引切换当前激活设置分组。</summary>
+    /// <summary>按索引切换当前激活设置分组（事务进行期间忽略切换以防止活动分组在恢复默认途中漂移）。</summary>
     /// <param name="index">目标分组索引。</param>
     /// <returns>索引有效且切换完成返回 <see langword="true" />。</returns>
     public bool SelectSection(int index)
     {
-        if (index < 0 || index >= _sections.Count)
+        if (_isBusy || index < 0 || index >= _sections.Count)
         {
             return false;
         }
@@ -144,51 +155,70 @@ public sealed class SettingsShellController
         DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
     }
 
-    /// <summary>依次提交全部处于脏状态的设置分组。</summary>
+    /// <summary>依次提交全部处于脏状态的设置分组（保留调用方同步上下文且拒绝并发重叠调用）。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>本次实际执行提交的分组数量。</returns>
+    /// <exception cref="InvalidOperationException">当已有异步设置操作正在执行时抛出。</exception>
     public async Task<int> ApplyAllAsync(CancellationToken cancellationToken = default)
     {
-        var appliedCount = 0;
-        foreach (var section in _sections)
+        BeginOperation();
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!section.IsDirty)
+            var appliedCount = 0;
+            foreach (var section in _sections)
             {
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!section.IsDirty)
+                {
+                    continue;
+                }
+
+                await section.ApplyAsync(cancellationToken).ConfigureAwait(true);
+                appliedCount++;
             }
 
-            await section.ApplyAsync(cancellationToken).ConfigureAwait(false);
-            appliedCount++;
-        }
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            if (appliedCount > 0)
+            {
+                ChangesApplied?.Invoke(this, EventArgs.Empty);
+            }
 
-        DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
-        if (appliedCount > 0)
+            return appliedCount;
+        }
+        finally
         {
-            ChangesApplied?.Invoke(this, EventArgs.Empty);
+            EndOperation();
         }
-
-        return appliedCount;
     }
 
-    /// <summary>回滚全部设置分组的未保存草稿与实时预览。</summary>
+    /// <summary>回滚全部设置分组的未保存草稿与实时预览（保留调用方同步上下文且拒绝并发重叠调用）。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>表示回滚完成的异步任务。</returns>
+    /// <exception cref="InvalidOperationException">当已有异步设置操作正在执行时抛出。</exception>
     public async Task RevertAllAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var section in _sections)
+        BeginOperation();
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await section.RevertAsync(cancellationToken).ConfigureAwait(false);
-        }
+            foreach (var section in _sections)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await section.RevertAsync(cancellationToken).ConfigureAwait(true);
+            }
 
-        DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
-        ChangesReverted?.Invoke(this, EventArgs.Empty);
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            ChangesReverted?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            EndOperation();
+        }
     }
 
-    /// <summary>将当前激活分组恢复为默认设置。</summary>
+    /// <summary>将当前激活分组恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>若存在激活分组并完成恢复返回 <see langword="true" />。</returns>
+    /// <exception cref="InvalidOperationException">当已有异步设置操作正在执行时抛出。</exception>
     public async Task<bool> ResetActiveSectionAsync(CancellationToken cancellationToken = default)
     {
         var active = ActiveSection;
@@ -197,23 +227,117 @@ public sealed class SettingsShellController
             return false;
         }
 
-        await active.ResetToDefaultsAsync(cancellationToken).ConfigureAwait(false);
-        DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
-        return true;
+        BeginOperation();
+        try
+        {
+            await active.ResetToDefaultsAsync(cancellationToken).ConfigureAwait(true);
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            return true;
+        }
+        finally
+        {
+            EndOperation();
+        }
     }
 
-    /// <summary>将所有已注册分组依次恢复为默认设置。</summary>
+    /// <summary>将所有已注册分组依次恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。</summary>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>表示恢复完成的异步任务。</returns>
+    /// <exception cref="InvalidOperationException">当已有异步设置操作正在执行时抛出。</exception>
     public async Task ResetAllSectionsAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var section in _sections)
+        BeginOperation();
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await section.ResetToDefaultsAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var section in _sections)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await section.ResetToDefaultsAsync(cancellationToken).ConfigureAwait(true);
+            }
+
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+        }
+        finally
+        {
+            EndOperation();
+        }
+    }
+
+    /// <summary>
+    ///     供 UI 按钮信号调用的安全提交入口：当已有操作在进行时忽略重叠触发，
+    ///     并捕获可恢复异常后通过 <see cref="OperationFailed" /> 上报且保留未保存草稿供玩家重试。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>提交成功返回 <see langword="true" />；忙碌忽略、取消或异常返回 <see langword="false" />。</returns>
+    public Task<bool> TryApplyAllAsync(CancellationToken cancellationToken = default) =>
+        TryExecuteUiOperationAsync("Apply", ct => ApplyAllAsync(ct), cancellationToken);
+
+    /// <summary>
+    ///     供 UI 按钮信号调用的安全回滚入口：当已有操作在进行时忽略重叠触发，
+    ///     并捕获可恢复异常后通过 <see cref="OperationFailed" /> 上报。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>回滚成功返回 <see langword="true" />；忙碌忽略、取消或异常返回 <see langword="false" />。</returns>
+    public Task<bool> TryRevertAllAsync(CancellationToken cancellationToken = default) =>
+        TryExecuteUiOperationAsync("Revert", RevertAllAsync, cancellationToken);
+
+    /// <summary>
+    ///     供 UI 按钮信号调用的安全恢复默认入口：当已有操作在进行时忽略重叠触发，
+    ///     并捕获可恢复异常后通过 <see cref="OperationFailed" /> 上报。
+    /// </summary>
+    /// <param name="cancellationToken">取消令牌。</param>
+    /// <returns>恢复成功返回 <see langword="true" />；忙碌忽略、无激活分组、取消或异常返回 <see langword="false" />。</returns>
+    public Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken = default) =>
+        TryExecuteUiOperationAsync("Reset", async ct => _ = await ResetActiveSectionAsync(ct).ConfigureAwait(true), cancellationToken);
+
+    private async Task<bool> TryExecuteUiOperationAsync(
+        string operationName,
+        Func<CancellationToken, Task> operation,
+        CancellationToken cancellationToken)
+    {
+        if (_isBusy)
+        {
+            return false;
         }
 
-        DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+        try
+        {
+            await operation(cancellationToken).ConfigureAwait(true);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            return false;
+        }
+        catch (Exception ex)
+        {
+            DirtyStateChanged?.Invoke(this, new SettingsDirtyStateChangedEventArgs(HasUnsavedChanges));
+            OperationFailed?.Invoke(this, new SettingsShellOperationFailedEventArgs(operationName, ex));
+            return false;
+        }
+    }
+
+    private void BeginOperation()
+    {
+        if (_isBusy)
+        {
+            throw new InvalidOperationException("A settings shell operation is already in progress.");
+        }
+
+        _isBusy = true;
+        BusyStateChanged?.Invoke(this, new SettingsBusyStateChangedEventArgs(isBusy: true));
+    }
+
+    private void EndOperation()
+    {
+        if (!_isBusy)
+        {
+            return;
+        }
+
+        _isBusy = false;
+        BusyStateChanged?.Invoke(this, new SettingsBusyStateChangedEventArgs(isBusy: false));
     }
 
     private void OnSectionDirtyStateChanged(object? sender, EventArgs e)

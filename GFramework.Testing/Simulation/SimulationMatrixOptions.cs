@@ -43,4 +43,24 @@ public sealed record SimulationMatrixOptions
     {
         get; init;
     }
+
+    /// <summary>
+    ///     根据基种子、场景索引与轮次索引派生无碰撞的确定性 64 位种子（SplitMix64 混合）。
+    /// </summary>
+    /// <param name="baseSeed">矩阵基种子。</param>
+    /// <param name="scenarioIndex">场景序号。</param>
+    /// <param name="runIndex">轮次序号。</param>
+    /// <returns>派生后的 64 位种子。</returns>
+    public static ulong DeriveSeed(ulong baseSeed, int scenarioIndex, int runIndex)
+    {
+        unchecked
+        {
+            var mixed = baseSeed
+                        ^ ((ulong)(uint)scenarioIndex * 0x9E3779B97F4A7C15UL)
+                        ^ (((ulong)(uint)runIndex + 1UL) * 0xBF58476D1CE4E5B9UL);
+            mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9UL;
+            mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBUL;
+            return mixed ^ (mixed >> 31);
+        }
+    }
 }

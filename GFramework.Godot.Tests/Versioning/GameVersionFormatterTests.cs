@@ -21,7 +21,7 @@ public sealed class GameVersionFormatterTests
         {
             Assert.That(GameVersionFormatter.FormatShort("1.4.2+abcdef12"), Is.EqualTo("v1.4.2"));
             Assert.That(GameVersionFormatter.FormatShort("v1.4.2"), Is.EqualTo("v1.4.2"));
-            Assert.That(GameVersionFormatter.FormatShort(null), Is.EqualTo("v0.0.0-dev"));
+            Assert.That(GameVersionFormatter.FormatShort(version: null), Is.EqualTo("v0.0.0-dev"));
             Assert.That(GameVersionFormatter.FormatDisplay("1.4.2", "ABCDEF123456"), Is.EqualTo("v1.4.2 (abcdef1)"));
             Assert.That(GameVersionFormatter.FormatDisplay("1.4.2", "unknown"), Is.EqualTo("v1.4.2"));
             Assert.That(GameVersionFormatter.FormatFull("1.4.2", "a1b2c3d"), Is.EqualTo("1.4.2+a1b2c3d"));

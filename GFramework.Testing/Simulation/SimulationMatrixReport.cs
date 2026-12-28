@@ -16,48 +16,41 @@ namespace GFramework.Testing.Simulation;
 /// </summary>
 /// <typeparam name="TScenario">场景定义类型。</typeparam>
 /// <typeparam name="TResult">单轮仿真结果类型。</typeparam>
-public sealed class SimulationMatrixReport<TScenario, TResult>
+/// <remarks>
+///     初始化仿真矩阵报告。
+/// </remarks>
+/// <param name="cohorts">按输入场景顺序排列的各队列报告。</param>
+/// <param name="baseSeed">本次矩阵运行的基种子。</param>
+/// <param name="elapsed">总耗时。</param>
+public sealed class SimulationMatrixReport<TScenario, TResult>(
+    IReadOnlyList<SimulationCohortReport<TScenario, TResult>> cohorts,
+    ulong baseSeed,
+    TimeSpan elapsed)
 {
-    /// <summary>
-    ///     初始化仿真矩阵报告。
-    /// </summary>
-    /// <param name="cohorts">按输入场景顺序排列的各队列报告。</param>
-    /// <param name="baseSeed">本次矩阵运行的基种子。</param>
-    /// <param name="elapsed">总耗时。</param>
-    public SimulationMatrixReport(
-        IReadOnlyList<SimulationCohortReport<TScenario, TResult>> cohorts,
-        ulong baseSeed,
-        TimeSpan elapsed)
-    {
-        Cohorts = cohorts ?? throw new ArgumentNullException(nameof(cohorts));
-        BaseSeed = baseSeed;
-        Elapsed = elapsed;
-        AllWithinWinBand = cohorts.All(static cohort => cohort.IsWithinWinBand);
-    }
 
     /// <summary>获取各场景队列的统计报告列表。</summary>
     public IReadOnlyList<SimulationCohortReport<TScenario, TResult>> Cohorts
     {
         get;
-    }
+    } = cohorts ?? throw new ArgumentNullException(nameof(cohorts));
 
     /// <summary>获取本次矩阵执行使用的 64 位基种子。</summary>
     public ulong BaseSeed
     {
         get;
-    }
+    } = baseSeed;
 
     /// <summary>获取整个仿真矩阵的总耗时。</summary>
     public TimeSpan Elapsed
     {
         get;
-    }
+    } = elapsed;
 
     /// <summary>获取所有场景队列是否均满足各自的胜率健康区间约束。</summary>
     public bool AllWithinWinBand
     {
         get;
-    }
+    } = cohorts.All(static cohort => cohort.IsWithinWinBand);
 
     /// <summary>将各队列胜率、区间状态及核心分位数格式化为 Markdown 表格摘要。</summary>
     /// <returns>Markdown 文本。</returns>
@@ -104,7 +97,7 @@ public sealed class SimulationMatrixReport<TScenario, TResult>
             writer.WriteNumber("schemaVersion", 1);
             writer.WriteNumber("baseSeed", BaseSeed);
             writer.WriteBoolean("allWithinWinBand", AllWithinWinBand);
-            writer.WriteNumber("elapsedMs", Math.Round(Elapsed.TotalMilliseconds, 3));
+            writer.WriteNumber("elapsedMs", Math.Round(Elapsed.TotalMilliseconds, 3, MidpointRounding.ToEven));
             writer.WritePropertyName("cohorts");
             writer.WriteStartArray();
             foreach (var cohort in Cohorts)
@@ -125,7 +118,7 @@ public sealed class SimulationMatrixReport<TScenario, TResult>
         writer.WriteString("scenario", cohort.ScenarioName);
         writer.WriteNumber("totalRuns", cohort.TotalRuns);
         writer.WriteNumber("winCount", cohort.WinCount);
-        writer.WriteNumber("winRate", Math.Round(cohort.WinRate, 6));
+        writer.WriteNumber("winRate", Math.Round(cohort.WinRate, 6, MidpointRounding.ToEven));
         writer.WriteBoolean("isWithinWinBand", cohort.IsWithinWinBand);
         if (cohort.WinBand?.MinWinRate is { } minBand)
         {

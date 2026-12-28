@@ -105,7 +105,7 @@ public sealed class RebindRowController
         {
             if (string.Equals(action.ActionName, _actionName, StringComparison.Ordinal))
             {
-                var first = action.Bindings.FirstOrDefault();
+                var first = action.Bindings.Count > 0 ? action.Bindings[0] : null;
                 return first is null || first.BindingKind == InputBindingKind.Unbound ? null : first;
             }
         }

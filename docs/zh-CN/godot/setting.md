@@ -3,7 +3,7 @@ title: "应用 Godot 设置"
 description: "在 Godot 主线程应用并持久化音频、三态窗口图形、多域 gettext 本地化与输入重绑设置。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap"]
+key_apis: ["GodotSettings", "GodotSettingsRuntime", "GodotAudioSettings", "GodotGraphicsSettings", "GodotGraphicsSettingsOptions", "GodotLocalizationSettings", "GodotLocalizationService", "GodotInputBindingsSettings", "GodotAccessibilitySettings", "GodotAudioService", "GodotUiAudioBinder", "ProceduralAudio", "AudioBusMap", "GenerateSettingsDataAttribute", "GodotSettingsShell", "IGameSettingsSection", "GodotRebindRow", "InputBindingStoreExportExtensions"]
 difficulty: "intermediate"
 ---
 
@@ -195,6 +195,48 @@ static GodotSettingsRuntime CreateRuntime(ISettingsModel model, ISettingsSystem 
 1. **先初始化再开放编辑**：在同一主线程上下文等待 `InitializeAsync()`，成功后再允许界面修改。旧版 JSON 可使用自定义读写委托，保留文件名、字段与版本检查；写入失败时委托应抛出异常，且切勿在委托内部等待同一个 `GodotSettingsRuntime`。
 2. **合并写入与可重试刷新**：修改前检查 `IsAcceptingChanges`，修改后调用并观察 `RequestSaveAsync()`。写入期间的后续修改会合并为补写并读取最新值。关闭可取消对话框前调用 `FlushAsync()`，失败后允许重试。
 3. **停止与存储所有权**：确认退出后先等待 `StopAsync()` 停止接收修改并刷新，再 `await DisposeAsync()` 释放独占的 `ownedResource`。写入失败会保留待保存状态以便重试。多个文档共享的存储切勿传给 `ownedResource`，应通过 `services.AddDocumentStorage(storage)` 注册（要求同时实现 `IStorage` 与 `IStorageBackup`，不提供跨进程互斥），并由宿主在全部使用者停止后释放。
+
+## 零反射设置数据生成（`[GenerateSettingsData]`） {#settings-sourcegen}
+
+在自定义 `ISettingsData` 类型上使用 `GeWuYou.GFramework.Game.SourceGenerators` 提供的 `[GenerateSettingsData]` 特性，可在编译期生成零反射、兼容 NativeAOT 的 `Clone()`、`CopyFrom(T)`、`LoadFrom(ISettingsData)`、`Reset()` 及可选 `Version` / `LastModified` 属性：
+
+```csharp
+using System.Collections.Generic;
+using GFramework.Game.Abstractions.Setting;
+using GFramework.Game.SourceGenerators.Abstractions;
+
+[GenerateSettingsData(Version = 2)]
+public sealed partial class GameplayProfileSettings : ISettingsData
+{
+    public float CameraShake { get; set; } = 1.0f;
+    public List<string> PinnedPanels { get; set; } = new() { "hud" };
+
+    [SettingsIgnore]
+    public string TransientNote { get; set; } = string.Empty;
+}
+```
+
+- **递归深拷贝与安全守卫**：生成器对 `List<T>`、`HashSet<T>`、`Dictionary<TKey, TValue>`、一维数组与带强类型 `Clone()` 的嵌套设置类执行递归深拷贝，并通过 `GF_SettingsData_005` 在编译期拒绝无法深拷贝的可变引用属性（要求标注 `[SettingsIgnore]` 或实现强类型 `Clone()`），防止快照与草稿共享可变引用。
+- **保留原始导入与兼容性**：生成的 `Reset()` 从新建默认实例恢复字段，保留声明文件内的 `using` 别名与基类初始值；该能力默认按需启用，与手写 `ISettingsData` 实现完全并存且兼容 `v4.0.0`。
+
+## 标签页式设置外壳、改键行与脱敏导出 {#settings-shell}
+
+使用 `GFramework.Godot.UI.Settings` 命名空间下的 `GodotSettingsShell` 组织音频、画面、键位与无障碍等可插拔设置分组（实现 `IGameSettingsSection` 并配合 `SettingsSectionOrders` 排序），并使用 `SettingsRowFactory` 与 `GodotRebindRow` 快速装配行控件与带冲突提示的交互式改键行：
+
+```csharp
+using GFramework.Godot.Input;
+using GFramework.Godot.UI.Settings;
+
+var shell = new GodotSettingsShell();
+shell.RegisterSection(audioSection);
+shell.RegisterSection(controlsSection);
+shell.OperationFailed += (_, e) => GD.PushError($"Settings {e.OperationName} failed: {e.Exception.Message}");
+
+// 导出不含本机路径与敏感状态的脱敏键位绑定 JSON（用于故障排查或反馈附件）
+var sanitizedJson = inputStore.ExportSanitizedJson();
+```
+
+- **主线程上下文与事务串行化**：`SettingsShellController` 在异步 `ApplyAllAsync` / `RevertAllAsync` / `ResetActiveSectionAsync` 期间保留调用方同步上下文（Godot 主线程），禁用底部操作按钮与页签防止重叠触发，并在底层写入异常时通过 `OperationFailed` 上报且保留脏草稿以便重试。
 
 ## 核心 API 与契约
 

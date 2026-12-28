@@ -16,29 +16,22 @@ namespace GFramework.Networking.Steam.Leaderboards;
 ///     生产环境 Steamworks 排行榜客户端实现（基于 <c>SteamUserStats</c> 与 <c>CallResult&lt;T&gt;</c>），
 ///     内部缓存已解析的排行榜句柄并在平台不可用或超时时返回结构化失败结果而不抛出未捕获异常。
 /// </summary>
+/// <remarks>
+///     创建生产环境 Steamworks 排行榜客户端。
+/// </remarks>
+/// <param name="availabilityProbe">检测底层 Steamworks 是否已初始化可用的回调。</param>
+/// <param name="operationTimeout">单次异步排行榜操作超时时间（默认 15 秒）。</param>
+/// <param name="log">可选诊断日志输出回调。</param>
 [ExcludeFromCodeCoverage(Justification = "Invokes native Steamworks SteamUserStats CallResult APIs.")]
-public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
+public sealed class SteamworksLeaderboardClient(
+    Func<bool> availabilityProbe,
+    TimeSpan? operationTimeout = null,
+    Action<string>? log = null) : ISteamLeaderboardClient
 {
-    private readonly Func<bool> _availabilityProbe;
-    private readonly TimeSpan _operationTimeout;
-    private readonly Action<string>? _log;
+    private readonly Func<bool> _availabilityProbe = availabilityProbe ?? throw new ArgumentNullException(nameof(availabilityProbe));
+    private readonly TimeSpan _operationTimeout = operationTimeout is { } t && t > TimeSpan.Zero ? t : TimeSpan.FromSeconds(15);
+    private readonly Action<string>? _log = log;
     private readonly ConcurrentDictionary<string, SteamLeaderboard_t> _handleCache = new(StringComparer.Ordinal);
-
-    /// <summary>
-    ///     创建生产环境 Steamworks 排行榜客户端。
-    /// </summary>
-    /// <param name="availabilityProbe">检测底层 Steamworks 是否已初始化可用的回调。</param>
-    /// <param name="operationTimeout">单次异步排行榜操作超时时间（默认 15 秒）。</param>
-    /// <param name="log">可选诊断日志输出回调。</param>
-    public SteamworksLeaderboardClient(
-        Func<bool> availabilityProbe,
-        TimeSpan? operationTimeout = null,
-        Action<string>? log = null)
-    {
-        _availabilityProbe = availabilityProbe ?? throw new ArgumentNullException(nameof(availabilityProbe));
-        _operationTimeout = operationTimeout is { } t && t > TimeSpan.Zero ? t : TimeSpan.FromSeconds(15);
-        _log = log;
-    }
 
     /// <inheritdoc />
     public bool IsAvailable => _availabilityProbe();
@@ -57,7 +50,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         if (!IsAvailable)
         {
             return new SteamLeaderboardUploadResult(
-                false, request.LeaderboardName, request.Score, false, 0, 0, "Steam leaderboard service is unavailable.");
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, "Steam leaderboard service is unavailable.");
         }
 
         try
@@ -72,7 +65,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
             if (!handle.HasValue)
             {
                 return new SteamLeaderboardUploadResult(
-                    false, request.LeaderboardName, request.Score, false, 0, 0,
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0,
                     $"Leaderboard '{request.LeaderboardName}' was not found.");
             }
 
@@ -81,13 +74,13 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         catch (OperationCanceledException)
         {
             return new SteamLeaderboardUploadResult(
-                false, request.LeaderboardName, request.Score, false, 0, 0, "Steam leaderboard upload timed out or was cancelled.");
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, "Steam leaderboard upload timed out or was cancelled.");
         }
         catch (Exception ex)
         {
             _log?.Invoke($"[Steam] UploadScoreAsync('{request.LeaderboardName}') failed: {ex.Message}");
             return new SteamLeaderboardUploadResult(
-                false, request.LeaderboardName, request.Score, false, 0, 0, ex.Message);
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, ex.Message);
         }
     }
 
@@ -102,7 +95,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         if (!IsAvailable)
         {
             return new SteamLeaderboardQueryResult(
-                false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable.");
+Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable.");
         }
 
         try
@@ -117,7 +110,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
             if (!handle.HasValue)
             {
                 return new SteamLeaderboardQueryResult(
-                    false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
+Success: false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
             }
 
             return await ExecuteQueryAsync(handle.Value, request, cancellationToken).ConfigureAwait(false);
@@ -125,12 +118,12 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
         catch (OperationCanceledException)
         {
             return new SteamLeaderboardQueryResult(
-                false, request.LeaderboardName, [], 0, "Steam leaderboard query timed out or was cancelled.");
+Success: false, request.LeaderboardName, [], 0, "Steam leaderboard query timed out or was cancelled.");
         }
         catch (Exception ex)
         {
             _log?.Invoke($"[Steam] QueryEntriesAsync('{request.LeaderboardName}') failed: {ex.Message}");
-            return new SteamLeaderboardQueryResult(false, request.LeaderboardName, [], 0, ex.Message);
+            return new SteamLeaderboardQueryResult(Success: false, request.LeaderboardName, [], 0, ex.Message);
         }
     }
 
@@ -186,7 +179,7 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
             if (ioFailure || payload.m_bSuccess == 0)
             {
                 tcs.TrySetResult(new SteamLeaderboardUploadResult(
-                    false, request.LeaderboardName, request.Score, false, 0, 0, "Steamworks rejected leaderboard score upload."));
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, "Steamworks rejected leaderboard score upload."));
                 return;
             }
 
@@ -224,13 +217,13 @@ public sealed class SteamworksLeaderboardClient : ISteamLeaderboardClient
             if (ioFailure)
             {
                 tcs.TrySetResult(new SteamLeaderboardQueryResult(
-                    false, request.LeaderboardName, [], 0, "Steamworks I/O failure while downloading leaderboard entries."));
+Success: false, request.LeaderboardName, [], 0, "Steamworks I/O failure while downloading leaderboard entries."));
                 return;
             }
 
             var entries = ReadDownloadedEntries(payload, request.MaxDetailCount);
             var totalCount = SteamUserStats.GetLeaderboardEntryCount(handle);
-            tcs.TrySetResult(new SteamLeaderboardQueryResult(true, request.LeaderboardName, entries, totalCount));
+            tcs.TrySetResult(new SteamLeaderboardQueryResult(Success: true, request.LeaderboardName, entries, totalCount));
         });
 
         var apiCall = SteamUserStats.DownloadLeaderboardEntries(

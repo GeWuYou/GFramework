@@ -66,7 +66,7 @@ public sealed class SettingsDataGeneratorTests
                 }
             }
             """);
-        Assert.That(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+        Assert.That(diagnostics, Is.Empty);
 
         var assembly = EmitAndLoad(compilation);
         var type = assembly.GetType("SampleApp.AudioProfileSettings")!;
@@ -192,6 +192,128 @@ public sealed class SettingsDataGeneratorTests
             }
             """);
         Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_004", StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>验证 Reset() 通过新建默认实例保留文件内 using 别名绑定，且嵌套集合元素递归深拷贝隔离引用。</summary>
+    [Test]
+    public void GeneratedSettingsData_Should_PreserveAliasesAndDeepCloneNestedCollections()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using System.Collections.Generic;
+            using IntList = System.Collections.Generic.List<int>;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed partial class ChannelSettings : ISettingsData
+                {
+                    public string Name { get; set; } = "sfx";
+                    public float Gain { get; set; } = 1.0f;
+                }
+
+                [GenerateSettingsData(Version = 2)]
+                public sealed partial class MixerSettings : ISettingsData
+                {
+                    public IntList PresetIds { get; set; } = new IntList { 1, 2 };
+                    public List<ChannelSettings> Channels { get; set; } = new List<ChannelSettings> { new() { Name = "master", Gain = 0.9f } };
+                    public Dictionary<string, ChannelSettings[]> Groups { get; set; } = new Dictionary<string, ChannelSettings[]>
+                    {
+                        ["bus"] = new[] { new ChannelSettings { Name = "ui", Gain = 0.8f } },
+                    };
+                }
+            }
+            """);
+        Assert.That(diagnostics, Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var mixerType = assembly.GetType("SampleApp.MixerSettings")!;
+        dynamic mixer = Activator.CreateInstance(mixerType)!;
+
+        dynamic clone = mixer.Clone();
+        clone.Channels[0].Gain = 0.1f;
+        clone.Groups["bus"][0].Name = "mutated";
+        clone.PresetIds.Add(99);
+
+        // 递归深拷贝应确保修改 clone 内部元素不会污染原始对象。
+        Assert.That((float)mixer.Channels[0].Gain, Is.EqualTo(0.9f));
+        Assert.That((string)mixer.Groups["bus"][0].Name, Is.EqualTo("ui"));
+        Assert.That((int)mixer.PresetIds.Count, Is.EqualTo(2));
+
+        // Reset 应从全新默认实例恢复使用文件内 using 别名初始化的属性。
+        mixer.PresetIds.Clear();
+        mixer.Channels[0].Gain = 0.0f;
+        mixer.Reset();
+        Assert.That((int)mixer.PresetIds.Count, Is.EqualTo(2));
+        Assert.That((float)mixer.Channels[0].Gain, Is.EqualTo(0.9f));
+    }
+
+    /// <summary>验证未提供强类型 Clone() 的可变引用属性（含集合嵌套）触发 GF_SettingsData_005 错误诊断。</summary>
+    [Test]
+    public void UnsupportedMutableReferenceProperty_Should_ReportDiagnostic005()
+    {
+        var (_, diagnostics) = RunGenerator(
+            """
+            using System.Collections.Generic;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                public sealed class UncloneablePayload { public int Value { get; set; } }
+
+                [GenerateSettingsData]
+                public sealed partial class UnsafeSettings : ISettingsData
+                {
+                    public List<UncloneablePayload> Payloads { get; set; } = new();
+                }
+            }
+            """);
+        Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_005", StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>验证基类不可访问 getter/setter 的属性被安全跳过，且 C# 关键字转义标识符可正常编译执行。</summary>
+    [Test]
+    public void InheritedInaccessibleAccessorsAndEscapedIdentifiers_Should_CompileAndExecute()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace @namespace
+            {
+                public class BaseSettings
+                {
+                    public int SharedValue { get; set; } = 7;
+                    public int PrivateGetterProp { private get; set; } = 11;
+                    public int PrivateSetterProp { get; private set; } = 13;
+                }
+
+                [GenerateSettingsData]
+                public sealed partial class @class : BaseSettings, ISettingsData
+                {
+                    public string @event { get; set; } = "default-event";
+                }
+            }
+            """);
+        Assert.That(diagnostics, Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var type = assembly.GetType("namespace.class")!;
+        dynamic instance = Activator.CreateInstance(type)!;
+        instance.SharedValue = 42;
+        instance.@event = "updated";
+
+        dynamic clone = instance.Clone();
+        Assert.That((int)clone.SharedValue, Is.EqualTo(42));
+        Assert.That((string)clone.@event, Is.EqualTo("updated"));
+
+        instance.Reset();
+        Assert.That((int)instance.SharedValue, Is.EqualTo(7));
+        Assert.That((string)instance.@event, Is.EqualTo("default-event"));
     }
 
     private static (Compilation OutputCompilation, IReadOnlyList<Diagnostic> Diagnostics) RunGenerator(string source)

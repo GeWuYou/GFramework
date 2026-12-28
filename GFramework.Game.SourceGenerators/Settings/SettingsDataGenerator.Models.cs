@@ -23,19 +23,29 @@ public sealed partial class SettingsDataGenerator
         string TypeKeyword,
         string NameWithTypeParameters);
 
-    private readonly record struct SettingsPropertyModel(
-        string Name,
+    private sealed record CopyValuePlan(
+        SettingsPropertyCopyKind Kind,
         string FullyQualifiedTypeName,
-        SettingsPropertyCopyKind CopyKind,
-        string CollectionTypeArguments,
-        string? InitializerExpression,
-        bool IsReferenceType);
+        string FirstTypeArgument,
+        string SecondTypeArgument,
+        string ArrayCreationBaseType,
+        string ArrayCreationRankSuffix,
+        CopyValuePlan? ElementPlan,
+        CopyValuePlan? KeyPlan)
+    {
+        public bool RequiresDeepElementClone =>
+            ElementPlan is { Kind: not SettingsPropertyCopyKind.Direct } ||
+            KeyPlan is { Kind: not SettingsPropertyCopyKind.Direct };
+    }
+
+    private readonly record struct SettingsPropertyModel(
+        string EscapedName,
+        CopyValuePlan CopyPlan);
 
     private readonly record struct SettingsDataModel(
         string HintName,
-        string Namespace,
-        string TypeName,
-        string TypeNameWithGenerics,
+        string EscapedNamespace,
+        string EscapedTypeNameWithGenerics,
         string AccessibilityKeyword,
         EquatableArray<ContainingTypeModel> ContainingTypes,
         int SchemaVersion,
@@ -49,15 +59,14 @@ public sealed partial class SettingsDataGenerator
         bool HasManualClone,
         bool HasManualCopyFrom,
         EquatableArray<SettingsPropertyModel> Properties,
-        DiagnosticInfo? Diagnostic)
+        EquatableArray<DiagnosticInfo> Diagnostics)
     {
-        public static SettingsDataModel FromDiagnostic(DiagnosticInfo diagnostic)
+        public static SettingsDataModel FromDiagnostics(params DiagnosticInfo[] diagnostics)
         {
             return new SettingsDataModel(
                 HintName: string.Empty,
-                Namespace: string.Empty,
-                TypeName: string.Empty,
-                TypeNameWithGenerics: string.Empty,
+                EscapedNamespace: string.Empty,
+                EscapedTypeNameWithGenerics: string.Empty,
                 AccessibilityKeyword: string.Empty,
                 ContainingTypes: default,
                 SchemaVersion: 1,
@@ -71,7 +80,7 @@ public sealed partial class SettingsDataGenerator
                 HasManualClone: false,
                 HasManualCopyFrom: false,
                 Properties: default,
-                Diagnostic: diagnostic);
+                Diagnostics: new EquatableArray<DiagnosticInfo>([.. diagnostics]));
         }
     }
 }

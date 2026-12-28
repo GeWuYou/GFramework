@@ -15,68 +15,59 @@ namespace GFramework.Testing.Fuzzing;
 ///     支持生成确定性的纯文本与零反射 JSON 复现日志以便在 CI 中精确回放缺陷。
 /// </summary>
 /// <typeparam name="TAction">模糊测试驱动的动作类型。</typeparam>
-public sealed class FuzzReproLog<TAction>
+/// <remarks>
+///     初始化一条模糊测试复现日志。
+/// </remarks>
+/// <param name="seed">本次运行的 64 位确定性种子。</param>
+/// <param name="steps">已执行的动作轨迹。</param>
+/// <param name="violations">检测到的不变量违例列表。</param>
+/// <param name="unhandledException">执行过程中抛出的未处理异常（如有）。</param>
+/// <param name="startedAtUtc">运行起始 UTC 时间。</param>
+/// <param name="elapsed">总耗时。</param>
+public sealed class FuzzReproLog<TAction>(
+    ulong seed,
+    IReadOnlyList<FuzzStepRecord<TAction>> steps,
+    IReadOnlyList<InvariantViolation> violations,
+    Exception? unhandledException,
+    DateTimeOffset startedAtUtc,
+    TimeSpan elapsed)
 {
-    /// <summary>
-    ///     初始化一条模糊测试复现日志。
-    /// </summary>
-    /// <param name="seed">本次运行的 64 位确定性种子。</param>
-    /// <param name="steps">已执行的动作轨迹。</param>
-    /// <param name="violations">检测到的不变量违例列表。</param>
-    /// <param name="unhandledException">执行过程中抛出的未处理异常（如有）。</param>
-    /// <param name="startedAtUtc">运行起始 UTC 时间。</param>
-    /// <param name="elapsed">总耗时。</param>
-    public FuzzReproLog(
-        ulong seed,
-        IReadOnlyList<FuzzStepRecord<TAction>> steps,
-        IReadOnlyList<InvariantViolation> violations,
-        Exception? unhandledException,
-        DateTimeOffset startedAtUtc,
-        TimeSpan elapsed)
-    {
-        Seed = seed;
-        Steps = steps ?? throw new ArgumentNullException(nameof(steps));
-        Violations = violations ?? throw new ArgumentNullException(nameof(violations));
-        UnhandledException = unhandledException;
-        StartedAtUtc = startedAtUtc;
-        Elapsed = elapsed;
-    }
 
     /// <summary>获取本次运行的 64 位种子。</summary>
     public ulong Seed
     {
         get;
-    }
+    } = seed;
 
     /// <summary>获取按执行顺序排列的动作轨迹列表。</summary>
     public IReadOnlyList<FuzzStepRecord<TAction>> Steps
     {
         get;
-    }
+    } = steps ?? throw new ArgumentNullException(nameof(steps));
 
     /// <summary>获取捕获到的全部不变量违例。</summary>
     public IReadOnlyList<InvariantViolation> Violations
     {
         get;
-    }
+    } = violations ?? throw new ArgumentNullException(nameof(violations));
 
     /// <summary>获取执行过程中捕获的未处理异常；无异常时为 <see langword="null" />。</summary>
     public Exception? UnhandledException
     {
         get;
-    }
+    } = unhandledException;
 
     /// <summary>获取运行起始 UTC 时间戳。</summary>
     public DateTimeOffset StartedAtUtc
     {
         get;
-    }
+    } = startedAtUtc;
 
     /// <summary>获取运行总耗时。</summary>
     public TimeSpan Elapsed
     {
         get;
-    }
+    } = elapsed;
 
     /// <summary>获取本次模糊测试是否通过（无不变量违例且无未处理异常）。</summary>
     public bool Passed => Violations.Count == 0 && UnhandledException is null;
@@ -147,7 +138,7 @@ public sealed class FuzzReproLog<TAction>
             writer.WriteBoolean("passed", Passed);
             writer.WriteNumber("stepCount", Steps.Count);
             writer.WriteString("startedAtUtc", StartedAtUtc.ToString("O", CultureInfo.InvariantCulture));
-            writer.WriteNumber("elapsedMs", Math.Round(Elapsed.TotalMilliseconds, 3));
+            writer.WriteNumber("elapsedMs", Math.Round(Elapsed.TotalMilliseconds, 3, MidpointRounding.ToEven));
 
             if (UnhandledException is not null)
             {

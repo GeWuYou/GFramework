@@ -66,7 +66,7 @@ public sealed class SteamLeaderboardTests
             Assert.That(global.TotalEntryCount, Is.EqualTo(4));
             Assert.That(global.Entries, Has.Count.EqualTo(2));
             Assert.That(global.Entries[0].PersonaName, Is.EqualTo("Alice"));
-            Assert.That(global.Entries[0].Details, Is.EqualTo(new[] { 10, 20 }));
+            Assert.That(global.Entries[0].Details, Is.EqualTo([10, 20]));
             Assert.That(global.Entries[1].PersonaName, Is.EqualTo("LocalHero"));
             Assert.That(global.Entries[1].GlobalRank, Is.EqualTo(2));
         });

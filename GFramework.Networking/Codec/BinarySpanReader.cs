@@ -3,6 +3,7 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO;
 using System.Text;
 
@@ -271,7 +272,7 @@ public ref struct BinarySpanReader
         var length = ReadVarUInt();
         if (length > (uint)maxLength)
         {
-            throw new InvalidDataException($"Length-prefixed payload length {length} exceeds maximum allowed {maxLength}.");
+            throw new InvalidDataException(string.Create(CultureInfo.InvariantCulture, $"Length-prefixed payload length {length} exceeds maximum allowed {maxLength}."));
         }
 
         return ReadBytes((int)length);
@@ -291,7 +292,7 @@ public ref struct BinarySpanReader
         if (requiredBytes > Remaining)
         {
             throw new EndOfStreamException(
-                $"Attempted to read {requiredBytes} byte(s) at position {_position}, but only {Remaining} byte(s) remain.");
+                string.Create(CultureInfo.InvariantCulture, $"Attempted to read {requiredBytes} byte(s) at position {_position}, but only {Remaining} byte(s) remain."));
         }
     }
 }

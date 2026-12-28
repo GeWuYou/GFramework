@@ -51,7 +51,7 @@ public sealed partial class SettingsDataGenerator
 
     private static void EmitSource(SourceProductionContext context, SettingsDataModel model)
     {
-        if (model.Diagnostic is not null || string.IsNullOrEmpty(model.HintName))
+        if (model.Diagnostics.Length > 0 || string.IsNullOrEmpty(model.HintName))
         {
             return;
         }
@@ -61,7 +61,7 @@ public sealed partial class SettingsDataGenerator
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
 
-        var hasNamespace = !string.IsNullOrEmpty(model.Namespace);
+        var hasNamespace = !string.IsNullOrEmpty(model.EscapedNamespace);
         var indent = EmitTypeOpenHeader(sb, model, hasNamespace);
 
         EmitVersionMembers(sb, model, indent);
@@ -79,7 +79,7 @@ public sealed partial class SettingsDataGenerator
         var indent = 0;
         if (hasNamespace)
         {
-            sb.Append("namespace ").AppendLine(model.Namespace);
+            sb.Append("namespace ").AppendLine(model.EscapedNamespace);
             sb.AppendLine("{");
             indent++;
         }
@@ -107,7 +107,7 @@ public sealed partial class SettingsDataGenerator
             sb.Append(model.AccessibilityKeyword).Append(' ');
         }
 
-        sb.Append("partial class ").Append(model.TypeNameWithGenerics);
+        sb.Append("partial class ").Append(model.EscapedTypeNameWithGenerics);
         if (model.ImplementICloneable)
         {
             sb.Append(" : global::System.ICloneable");
@@ -170,11 +170,11 @@ public sealed partial class SettingsDataGenerator
             AppendIndent(sb, indent);
             sb.AppendLine("/// <returns>与当前实例引用隔离的新副本。</returns>");
             AppendIndent(sb, indent);
-            sb.Append("public ").Append(model.TypeNameWithGenerics).AppendLine(" Clone()");
+            sb.Append("public ").Append(model.EscapedTypeNameWithGenerics).AppendLine(" Clone()");
             AppendIndent(sb, indent);
             sb.AppendLine("{");
             AppendIndent(sb, indent + 1);
-            sb.Append("var copy = new ").Append(model.TypeNameWithGenerics).AppendLine("();");
+            sb.Append("var copy = new ").Append(model.EscapedTypeNameWithGenerics).AppendLine("();");
             AppendIndent(sb, indent + 1);
             sb.AppendLine("copy.CopyFrom(this);");
             AppendIndent(sb, indent + 1);
@@ -206,7 +206,7 @@ public sealed partial class SettingsDataGenerator
         AppendIndent(sb, indent);
         sb.AppendLine("/// <param name=\"source\">源设置数据实例。</param>");
         AppendIndent(sb, indent);
-        sb.Append("public void CopyFrom(").Append(model.TypeNameWithGenerics).AppendLine(" source)");
+        sb.Append("public void CopyFrom(").Append(model.EscapedTypeNameWithGenerics).AppendLine(" source)");
         AppendIndent(sb, indent);
         sb.AppendLine("{");
         AppendIndent(sb, indent + 1);
@@ -219,9 +219,16 @@ public sealed partial class SettingsDataGenerator
         sb.AppendLine("}");
         sb.AppendLine();
 
+        var tempCounter = 0;
         foreach (var prop in model.Properties)
         {
-            EmitPropertyCopy(sb, prop, indent + 1);
+            EmitValueCopyAssignment(
+                sb,
+                $"this.{prop.EscapedName}",
+                $"source.{prop.EscapedName}",
+                prop.CopyPlan,
+                indent + 1,
+                ref tempCounter);
         }
 
         if (model.GenerateVersion || model.HasWritableVersion)
@@ -241,52 +248,221 @@ public sealed partial class SettingsDataGenerator
         sb.AppendLine();
     }
 
-    private static void EmitPropertyCopy(StringBuilder sb, SettingsPropertyModel prop, int indent)
+    private static void EmitValueCopyAssignment(
+        StringBuilder sb,
+        string targetExpr,
+        string sourceExpr,
+        CopyValuePlan plan,
+        int indent,
+        ref int tempCounter)
     {
+        if (!plan.RequiresDeepElementClone)
+        {
+            EmitShallowOrDirectAssignment(sb, targetExpr, sourceExpr, plan, indent);
+            return;
+        }
+
+        var id = (tempCounter++).ToString(CultureInfo.InvariantCulture);
+        var srcVar = "__src_" + id;
+        var dstVar = "__dst_" + id;
+        var itemVar = "__item_" + id;
+
         AppendIndent(sb, indent);
-        switch (prop.CopyKind)
+        sb.Append("if (").Append(sourceExpr).AppendLine(" is null)");
+        AppendIndent(sb, indent);
+        sb.AppendLine("{");
+        AppendIndent(sb, indent + 1);
+        sb.Append(targetExpr).AppendLine(" = null!;");
+        AppendIndent(sb, indent);
+        sb.AppendLine("}");
+        AppendIndent(sb, indent);
+        sb.AppendLine("else");
+        AppendIndent(sb, indent);
+        sb.AppendLine("{");
+        AppendIndent(sb, indent + 1);
+        sb.Append("var ").Append(srcVar).Append(" = ").Append(sourceExpr).AppendLine(";");
+
+        switch (plan.Kind)
         {
             case SettingsPropertyCopyKind.SingleDimensionalArray:
-                sb.Append("this.").Append(prop.Name)
-                    .Append(" = source.").Append(prop.Name)
-                    .Append(" is null ? null! : (").Append(prop.FullyQualifiedTypeName.TrimEnd('?'))
-                    .Append(")source.").Append(prop.Name).AppendLine(".Clone();");
+                EmitDeepArrayCopy(sb, dstVar, srcVar, id, plan, indent + 1, ref tempCounter);
                 break;
 
             case SettingsPropertyCopyKind.List:
-                sb.Append("this.").Append(prop.Name)
-                    .Append(" = source.").Append(prop.Name)
-                    .Append(" is null ? null! : new global::System.Collections.Generic.List<")
-                    .Append(prop.CollectionTypeArguments)
-                    .Append(">(source.").Append(prop.Name).AppendLine(");");
+                EmitDeepListCopy(sb, dstVar, srcVar, itemVar, id, plan, indent + 1, ref tempCounter);
                 break;
 
             case SettingsPropertyCopyKind.HashSet:
-                sb.Append("this.").Append(prop.Name)
-                    .Append(" = source.").Append(prop.Name)
-                    .Append(" is null ? null! : new global::System.Collections.Generic.HashSet<")
-                    .Append(prop.CollectionTypeArguments)
-                    .Append(">(source.").Append(prop.Name).Append(", source.").Append(prop.Name).AppendLine(".Comparer);");
+                EmitDeepHashSetCopy(sb, dstVar, srcVar, itemVar, id, plan, indent + 1, ref tempCounter);
                 break;
 
             case SettingsPropertyCopyKind.Dictionary:
-                sb.Append("this.").Append(prop.Name)
-                    .Append(" = source.").Append(prop.Name)
+                EmitDeepDictionaryCopy(sb, dstVar, srcVar, itemVar, id, plan, indent + 1, ref tempCounter);
+                break;
+        }
+
+        AppendIndent(sb, indent + 1);
+        sb.Append(targetExpr).Append(" = ").Append(dstVar).AppendLine(";");
+        AppendIndent(sb, indent);
+        sb.AppendLine("}");
+    }
+
+    private static void EmitShallowOrDirectAssignment(
+        StringBuilder sb,
+        string targetExpr,
+        string sourceExpr,
+        CopyValuePlan plan,
+        int indent)
+    {
+        AppendIndent(sb, indent);
+        switch (plan.Kind)
+        {
+            case SettingsPropertyCopyKind.SingleDimensionalArray:
+                sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
+                    .Append(" is null ? null! : (").Append(plan.FullyQualifiedTypeName)
+                    .Append(')').Append(sourceExpr).AppendLine(".Clone();");
+                break;
+
+            case SettingsPropertyCopyKind.List:
+                sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
+                    .Append(" is null ? null! : new global::System.Collections.Generic.List<")
+                    .Append(plan.FirstTypeArgument)
+                    .Append(">(").Append(sourceExpr).AppendLine(");");
+                break;
+
+            case SettingsPropertyCopyKind.HashSet:
+                sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
+                    .Append(" is null ? null! : new global::System.Collections.Generic.HashSet<")
+                    .Append(plan.FirstTypeArgument)
+                    .Append(">(").Append(sourceExpr).Append(", ").Append(sourceExpr).AppendLine(".Comparer);");
+                break;
+
+            case SettingsPropertyCopyKind.Dictionary:
+                sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
                     .Append(" is null ? null! : new global::System.Collections.Generic.Dictionary<")
-                    .Append(prop.CollectionTypeArguments)
-                    .Append(">(source.").Append(prop.Name).Append(", source.").Append(prop.Name).AppendLine(".Comparer);");
+                    .Append(plan.FirstTypeArgument).Append(", ").Append(plan.SecondTypeArgument)
+                    .Append(">(").Append(sourceExpr).Append(", ").Append(sourceExpr).AppendLine(".Comparer);");
                 break;
 
             case SettingsPropertyCopyKind.TypedClone:
-                sb.Append("this.").Append(prop.Name)
-                    .Append(" = source.").Append(prop.Name)
-                    .Append(" is null ? null! : source.").Append(prop.Name).AppendLine(".Clone();");
+                sb.Append(targetExpr).Append(" = ").Append(sourceExpr)
+                    .Append(" is null ? null! : ").Append(sourceExpr).AppendLine(".Clone();");
                 break;
 
             default:
-                sb.Append("this.").Append(prop.Name).Append(" = source.").Append(prop.Name).AppendLine(";");
+                sb.Append(targetExpr).Append(" = ").Append(sourceExpr).AppendLine(";");
                 break;
         }
+    }
+
+    private static void EmitDeepArrayCopy(
+        StringBuilder sb,
+        string dstVar,
+        string srcVar,
+        string id,
+        CopyValuePlan plan,
+        int indent,
+        ref int tempCounter)
+    {
+        var idxVar = "__i_" + id;
+        AppendIndent(sb, indent);
+        sb.Append("var ").Append(dstVar).Append(" = new ")
+            .Append(plan.ArrayCreationBaseType).Append('[').Append(srcVar).Append(".Length]")
+            .Append(plan.ArrayCreationRankSuffix).AppendLine(";");
+        AppendIndent(sb, indent);
+        sb.Append("for (var ").Append(idxVar).Append(" = 0; ").Append(idxVar)
+            .Append(" < ").Append(srcVar).Append(".Length; ").Append(idxVar).AppendLine("++)");
+        AppendIndent(sb, indent);
+        sb.AppendLine("{");
+        EmitValueCopyAssignment(sb, $"{dstVar}[{idxVar}]", $"{srcVar}[{idxVar}]", plan.ElementPlan!, indent + 1, ref tempCounter);
+        AppendIndent(sb, indent);
+        sb.AppendLine("}");
+    }
+
+    private static void EmitDeepListCopy(
+        StringBuilder sb,
+        string dstVar,
+        string srcVar,
+        string itemVar,
+        string id,
+        CopyValuePlan plan,
+        int indent,
+        ref int tempCounter)
+    {
+        var clonedVar = "__cloned_" + id;
+        AppendIndent(sb, indent);
+        sb.Append("var ").Append(dstVar).Append(" = new global::System.Collections.Generic.List<")
+            .Append(plan.FirstTypeArgument).Append(">(").Append(srcVar).AppendLine(".Count);");
+        AppendIndent(sb, indent);
+        sb.Append("foreach (var ").Append(itemVar).Append(" in ").Append(srcVar).AppendLine(")");
+        AppendIndent(sb, indent);
+        sb.AppendLine("{");
+        AppendIndent(sb, indent + 1);
+        sb.Append(plan.FirstTypeArgument).Append(' ').Append(clonedVar).AppendLine(";");
+        EmitValueCopyAssignment(sb, clonedVar, itemVar, plan.ElementPlan!, indent + 1, ref tempCounter);
+        AppendIndent(sb, indent + 1);
+        sb.Append(dstVar).Append(".Add(").Append(clonedVar).AppendLine(");");
+        AppendIndent(sb, indent);
+        sb.AppendLine("}");
+    }
+
+    private static void EmitDeepHashSetCopy(
+        StringBuilder sb,
+        string dstVar,
+        string srcVar,
+        string itemVar,
+        string id,
+        CopyValuePlan plan,
+        int indent,
+        ref int tempCounter)
+    {
+        var clonedVar = "__cloned_" + id;
+        AppendIndent(sb, indent);
+        sb.Append("var ").Append(dstVar).Append(" = new global::System.Collections.Generic.HashSet<")
+            .Append(plan.FirstTypeArgument).Append(">(").Append(srcVar).AppendLine(".Comparer);");
+        AppendIndent(sb, indent);
+        sb.Append("foreach (var ").Append(itemVar).Append(" in ").Append(srcVar).AppendLine(")");
+        AppendIndent(sb, indent);
+        sb.AppendLine("{");
+        AppendIndent(sb, indent + 1);
+        sb.Append(plan.FirstTypeArgument).Append(' ').Append(clonedVar).AppendLine(";");
+        EmitValueCopyAssignment(sb, clonedVar, itemVar, plan.ElementPlan!, indent + 1, ref tempCounter);
+        AppendIndent(sb, indent + 1);
+        sb.Append(dstVar).Append(".Add(").Append(clonedVar).AppendLine(");");
+        AppendIndent(sb, indent);
+        sb.AppendLine("}");
+    }
+
+    private static void EmitDeepDictionaryCopy(
+        StringBuilder sb,
+        string dstVar,
+        string srcVar,
+        string itemVar,
+        string id,
+        CopyValuePlan plan,
+        int indent,
+        ref int tempCounter)
+    {
+        var keyVar = "__k_" + id;
+        var valVar = "__v_" + id;
+        AppendIndent(sb, indent);
+        sb.Append("var ").Append(dstVar).Append(" = new global::System.Collections.Generic.Dictionary<")
+            .Append(plan.FirstTypeArgument).Append(", ").Append(plan.SecondTypeArgument)
+            .Append(">(").Append(srcVar).Append(".Count, ").Append(srcVar).AppendLine(".Comparer);");
+        AppendIndent(sb, indent);
+        sb.Append("foreach (var ").Append(itemVar).Append(" in ").Append(srcVar).AppendLine(")");
+        AppendIndent(sb, indent);
+        sb.AppendLine("{");
+        AppendIndent(sb, indent + 1);
+        sb.Append(plan.FirstTypeArgument).Append(' ').Append(keyVar).AppendLine(";");
+        EmitValueCopyAssignment(sb, keyVar, $"{itemVar}.Key", plan.KeyPlan!, indent + 1, ref tempCounter);
+        AppendIndent(sb, indent + 1);
+        sb.Append(plan.SecondTypeArgument).Append(' ').Append(valVar).AppendLine(";");
+        EmitValueCopyAssignment(sb, valVar, $"{itemVar}.Value", plan.ElementPlan!, indent + 1, ref tempCounter);
+        AppendIndent(sb, indent + 1);
+        sb.Append(dstVar).Append(".Add(").Append(keyVar).Append(", ").Append(valVar).AppendLine(");");
+        AppendIndent(sb, indent);
+        sb.AppendLine("}");
     }
 
     private static void EmitLoadFromMethod(StringBuilder sb, SettingsDataModel model, int indent)
@@ -303,7 +479,7 @@ public sealed partial class SettingsDataGenerator
         AppendIndent(sb, indent);
         sb.AppendLine("{");
         AppendIndent(sb, indent + 1);
-        sb.Append("if (source is ").Append(model.TypeNameWithGenerics).AppendLine(" typed)");
+        sb.Append("if (source is ").Append(model.EscapedTypeNameWithGenerics).AppendLine(" typed)");
         AppendIndent(sb, indent + 1);
         sb.AppendLine("{");
         AppendIndent(sb, indent + 2);
@@ -329,21 +505,20 @@ public sealed partial class SettingsDataGenerator
         AppendIndent(sb, indent);
         sb.AppendLine("{");
 
+        // 通过新建默认实例恢复所有属性初始值，保留原文件中的 using 别名与基类初始化语义且零反射。
+        AppendIndent(sb, indent + 1);
+        sb.Append("var __defaults = new ").Append(model.EscapedTypeNameWithGenerics).AppendLine("();");
+
+        var tempCounter = 0;
         foreach (var prop in model.Properties)
         {
-            AppendIndent(sb, indent + 1);
-            if (!string.IsNullOrWhiteSpace(prop.InitializerExpression))
-            {
-                sb.Append("this.").Append(prop.Name).Append(" = ").Append(prop.InitializerExpression).AppendLine(";");
-            }
-            else if (prop.IsReferenceType)
-            {
-                sb.Append("this.").Append(prop.Name).AppendLine(" = default!;");
-            }
-            else
-            {
-                sb.Append("this.").Append(prop.Name).AppendLine(" = default;");
-            }
+            EmitValueCopyAssignment(
+                sb,
+                $"this.{prop.EscapedName}",
+                $"__defaults.{prop.EscapedName}",
+                prop.CopyPlan,
+                indent + 1,
+                ref tempCounter);
         }
 
         if (model.GenerateVersion || model.HasWritableVersion)

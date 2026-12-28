@@ -20,6 +20,7 @@ public partial class GodotSettingsShell : PanelContainer
     private readonly ScrollContainer _scrollContainer;
     private readonly MarginContainer _contentHost;
     private readonly Button _resetButton;
+    private readonly Button _revertButton;
     private readonly Button _applyButton;
     private readonly Dictionary<string, Control> _sectionViews = new(StringComparer.Ordinal);
 
@@ -46,8 +47,9 @@ public partial class GodotSettingsShell : PanelContainer
         _tabBar.TabSelected += tabIndex => _controller.SelectSection((int)tabIndex);
 
         (_scrollContainer, _contentHost) = BuildScrollRegion();
-        var (footer, resetButton, applyButton) = BuildFooter();
+        var (footer, resetButton, revertButton, applyButton) = BuildFooter();
         _resetButton = resetButton;
+        _revertButton = revertButton;
         _applyButton = applyButton;
 
         rootBox.AddChild(_tabBar);
@@ -55,10 +57,23 @@ public partial class GodotSettingsShell : PanelContainer
         rootBox.AddChild(footer);
         AddChild(rootBox);
 
-        _controller.SectionsChanged += (_, _) => RebuildTabs();
-        _controller.ActiveSectionChanged += (_, args) => DisplaySection(args.ActiveSection);
-        _controller.DirtyStateChanged += (_, args) => _applyButton.Disabled = !args.HasUnsavedChanges;
+        _controller.SectionsChanged += (_, _) =>
+        {
+            RebuildTabs();
+            UpdateControlStates();
+        };
+        _controller.ActiveSectionChanged += (_, args) =>
+        {
+            DisplaySection(args.ActiveSection);
+            UpdateControlStates();
+        };
+        _controller.DirtyStateChanged += (_, _) => UpdateControlStates();
+        _controller.BusyStateChanged += (_, _) => UpdateControlStates();
+        _controller.OperationFailed += (_, args) => OperationFailed?.Invoke(this, args);
     }
+
+    /// <summary>当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。</summary>
+    public event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed;
 
     /// <summary>获取内部纯逻辑设置外壳协调器。</summary>
     public SettingsShellController Controller => _controller;
@@ -121,7 +136,7 @@ public partial class GodotSettingsShell : PanelContainer
         return (scroll, host);
     }
 
-    private (HBoxContainer Footer, Button ResetButton, Button ApplyButton) BuildFooter()
+    private (HBoxContainer Footer, Button ResetButton, Button RevertButton, Button ApplyButton) BuildFooter()
     {
         var footer = new HBoxContainer
         {
@@ -158,7 +173,7 @@ public partial class GodotSettingsShell : PanelContainer
         footer.AddChild(spacer);
         footer.AddChild(revertButton);
         footer.AddChild(applyButton);
-        return (footer, resetButton, applyButton);
+        return (footer, resetButton, revertButton, applyButton);
     }
 
     private void RebuildTabs()
@@ -173,8 +188,6 @@ public partial class GodotSettingsShell : PanelContainer
         {
             _tabBar.CurrentTab = _controller.ActiveIndex;
         }
-
-        _resetButton.Disabled = _controller.ActiveSection is null;
     }
 
     private void DisplaySection(IGameSettingsSection? activeSection)
@@ -187,7 +200,6 @@ public partial class GodotSettingsShell : PanelContainer
             }
         }
 
-        _resetButton.Disabled = activeSection is null;
         if (activeSection is null)
         {
             return;
@@ -206,18 +218,31 @@ public partial class GodotSettingsShell : PanelContainer
         _scrollContainer.ScrollVertical = 0;
     }
 
+    private void UpdateControlStates()
+    {
+        var busy = _controller.IsBusy;
+        _applyButton.Disabled = busy || !_controller.HasUnsavedChanges;
+        _revertButton.Disabled = busy;
+        _resetButton.Disabled = busy || _controller.ActiveSection is null;
+
+        for (var i = 0; i < _tabBar.TabCount; i++)
+        {
+            _tabBar.SetTabDisabled(i, busy);
+        }
+    }
+
     private async void OnApplyPressed()
     {
-        await _controller.ApplyAllAsync().ConfigureAwait(true);
+        await _controller.TryApplyAllAsync().ConfigureAwait(true);
     }
 
     private async void OnRevertPressed()
     {
-        await _controller.RevertAllAsync().ConfigureAwait(true);
+        await _controller.TryRevertAllAsync().ConfigureAwait(true);
     }
 
     private async void OnResetPressed()
     {
-        await _controller.ResetActiveSectionAsync().ConfigureAwait(true);
+        await _controller.TryResetActiveSectionAsync().ConfigureAwait(true);
     }
 }

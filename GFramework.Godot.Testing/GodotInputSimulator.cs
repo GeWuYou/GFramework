@@ -13,24 +13,18 @@ namespace GFramework.Godot.Testing;
 ///     确定性 Godot 输入模拟器：支持键盘、鼠标、手柄与逻辑动作的按下、释放与跨帧轻击，
 ///     并追踪所有处于按住状态的输入以便在 <see cref="ResetAll" /> 或释放时自动归零，杜绝用例间卡键污染。
 /// </summary>
-public sealed class GodotInputSimulator
+/// <remarks>
+///     使用场景步进驱动器与输入接收端初始化输入模拟器。
+/// </remarks>
+/// <param name="driver">用于跨帧轻击步进的场景驱动器。</param>
+/// <param name="sink">输入事件接收端（真实 Godot 或内存记录器）。</param>
+public sealed class GodotInputSimulator(IHeadlessSceneDriver driver, IInputEventSink sink)
 {
-    private readonly IHeadlessSceneDriver _driver;
-    private readonly IInputEventSink _sink;
+    private readonly IHeadlessSceneDriver _driver = driver ?? throw new ArgumentNullException(nameof(driver));
+    private readonly IInputEventSink _sink = sink ?? throw new ArgumentNullException(nameof(sink));
     private readonly HashSet<Key> _heldKeys = [];
     private readonly HashSet<string> _heldActions = new(StringComparer.Ordinal);
     private readonly HashSet<(int DeviceId, JoyButton Button)> _heldJoyButtons = [];
-
-    /// <summary>
-    ///     使用场景步进驱动器与输入接收端初始化输入模拟器。
-    /// </summary>
-    /// <param name="driver">用于跨帧轻击步进的场景驱动器。</param>
-    /// <param name="sink">输入事件接收端（真实 Godot 或内存记录器）。</param>
-    public GodotInputSimulator(IHeadlessSceneDriver driver, IInputEventSink sink)
-    {
-        _driver = driver ?? throw new ArgumentNullException(nameof(driver));
-        _sink = sink ?? throw new ArgumentNullException(nameof(sink));
-    }
 
     /// <summary>获取当前被按住且尚未释放的逻辑键集合。</summary>
     public IReadOnlyCollection<Key> HeldKeys => _heldKeys;

@@ -21,6 +21,7 @@ export const GENERATED_API_ITEMS: readonly DocItem[] = [
   ["GFramework.Gameplay.Timing", "GFramework.Gameplay.Timing", "api-reference/packages/gframework-gameplay-timing"],
   ["GFramework.Godot", "GFramework.Godot", "api-reference/packages/gframework-godot"],
   ["GFramework.Godot.Networking", "GFramework.Godot.Networking", "api-reference/packages/gframework-godot-networking"],
+  ["GFramework.Godot.Testing", "GFramework.Godot.Testing", "api-reference/packages/gframework-godot-testing"],
   ["GFramework.Godot.Vfx", "GFramework.Godot.Vfx", "api-reference/packages/gframework-godot-vfx"],
   ["GFramework.Godot.Yaml", "GFramework.Godot.Yaml", "api-reference/packages/gframework-godot-yaml"],
   ["GFramework.Networking", "GFramework.Networking", "api-reference/packages/gframework-networking"],

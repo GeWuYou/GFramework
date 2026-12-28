@@ -178,7 +178,8 @@ def _inspect_wav(rel: str, path: Path, cfg: AudioGateConfig, diags: list[AudioDi
 
 
 def _inspect_compressed_header(rel: str, path: Path, diags: list[AudioDiagnostic]) -> None:
-    head = path.read_bytes()[:4]
+    with path.open("rb") as fh:
+        head = fh.read(4)
     suffix = path.suffix.lower()
     if suffix == ".ogg" and head != b"OggS":
         diags.append(AudioDiagnostic(rel, "AUD001", "OGG file does not start with 'OggS' magic header."))
@@ -291,6 +292,7 @@ def check_audio_gate(
                     "AUD005",
                     f"Audio asset size {size} bytes exceeds budget {cfg.max_file_size_bytes} bytes.",
                 ))
+                continue
             if path.suffix.lower() == ".wav":
                 wav_checked += 1
                 _inspect_wav(rel, path, cfg, diags)

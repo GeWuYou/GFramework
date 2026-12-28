@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
 | Namespaces | 14 |
-| Documented Types | 80 |
+| Documented Types | 83 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -26,7 +26,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | Namespace | Types |
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
-| [`GFramework.Game.Content`](#ns-gframework-game-content) | 8 |
+| [`GFramework.Game.Content`](#ns-gframework-game-content) | 11 |
 | [`GFramework.Game.Data`](#ns-gframework-game-data) | 32 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
@@ -131,6 +131,7 @@ Discovers local directory packages and fingerprints enabled packages before reso
 | --- | --- | --- |
 | Constructor | `ContentPackDiscovery()` | — |
 | Constructor | `ContentPackDiscovery(ContentPackDiscoveryOptions? options)` | — |
+| Method | `ContentPackDiscovery WithEntitlementFilter(Func<string, bool>? entitlementPredicate)` | — |
 | Method | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | Inherited documentation. |
 
 ### `ContentPackDiscoveryOptions` {#type-gframework-game-content-contentpackdiscoveryoptions}
@@ -140,6 +141,7 @@ Discovers local directory packages and fingerprints enabled packages before reso
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `ContentPackDiscoveryOptions()` | — |
+| Property | `Func<string, bool>? EntitlementPredicate { get; init; }` | — |
 | Property | `IReadOnlyCollection<string>? EnabledPackIds { get; init; }` | — |
 | Property | `long MaxFullHashResourcePackBytes { get; init; }` | — |
 | Field | `const long DefaultMaxFullHashResourcePackBytes` | — |
@@ -153,6 +155,7 @@ Resolves one deterministic startup content set. Dependencies always precede thei
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `ContentLoadPlan Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile, ContentHostCompatibility host)` | Validates activation and compatibility before constructing an effective load plan. Returns: A complete ordered plan; no package is silently omitted to make it succeed. |
+| Method | `ContentLoadPlan Resolve(IEnumerable<ContentPack> packages, ContentPackProfile profile, ContentHostCompatibility host, Func<string, bool>? entitlementPredicate)` | Validates activation, optional entitlement grants, and compatibility before constructing an effective load plan. Returns: A complete ordered plan; no package is silently omitted to make it succeed. |
 
 ### `ContentVersionRules` {#type-gframework-game-content-contentversionrules}
 
@@ -175,6 +178,49 @@ Discovers package descriptors without enabling them or loading native resources.
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Method | `Task<IReadOnlyList<ContentPack>> DiscoverAsync(IEnumerable<string> roots, CancellationToken cancellationToken)` | Discovers packages from configured roots; malformed packages remain explicit failures. Returns: Discovered packages; newly discovered optional packages are not implicitly enabled. |
+
+### `PeerContentCompatibilityReport` {#type-gframework-game-content-peercontentcompatibilityreport}
+
+`public sealed class PeerContentCompatibilityReport`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerContentCompatibilityReport(string PeerId, bool IsCompatible, IReadOnlyList<string> MissingPackIds, IReadOnlyList<string> UnexpectedPackIds, IReadOnlyList<string> VersionMismatches, IReadOnlyList<string> FingerprintMismatches, IReadOnlyList<string> OrderMismatches)` | — |
+| Property | `bool IsCompatible { get; init; }` | — |
+| Property | `IReadOnlyList<string> FingerprintMismatches { get; init; }` | — |
+| Property | `IReadOnlyList<string> MissingPackIds { get; init; }` | — |
+| Property | `IReadOnlyList<string> OrderMismatches { get; init; }` | — |
+| Property | `IReadOnlyList<string> UnexpectedPackIds { get; init; }` | — |
+| Property | `IReadOnlyList<string> VersionMismatches { get; init; }` | — |
+| Property | `string PeerId { get; init; }` | — |
+
+### `PeerContentPackEntry` {#type-gframework-game-content-peercontentpackentry}
+
+`public sealed class PeerContentPackEntry`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerContentPackEntry(string PackId, string Version, string Fingerprint)` | — |
+| Property | `string Fingerprint { get; init; }` | — |
+| Property | `string PackId { get; init; }` | — |
+| Property | `string Version { get; init; }` | — |
+
+### `PeerContentPackLedger` {#type-gframework-game-content-peercontentpackledger}
+
+`public sealed class PeerContentPackLedger`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PeerContentPackLedger()` | — |
+| Property | `int PeerCount { get; }` | — |
+| Method | `bool RemovePeer(string peerId)` | — |
+| Method | `bool TryGetPeerPacks(string peerId, out IReadOnlyList<PeerContentPackEntry> entries)` | — |
+| Method | `IReadOnlyList<PeerContentCompatibilityReport> EvaluateAllPeers(ContentLoadPlan hostPlan, bool requireExactFingerprint)` | — |
+| Method | `IReadOnlyList<PeerContentPackEntry> FromLoadPlan(ContentLoadPlan plan)` | — |
+| Method | `IReadOnlyList<string> ComputeSharedPackIds()` | — |
+| Method | `PeerContentCompatibilityReport EvaluatePeerCompatibility(string peerId, ContentLoadPlan hostPlan, bool requireExactFingerprint)` | — |
+| Method | `void Clear()` | — |
+| Method | `void RecordPeer(string peerId, IEnumerable<PeerContentPackEntry> entries)` | — |
 
 ## `GFramework.Game.Data` {#ns-gframework-game-data}
 

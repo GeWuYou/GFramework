@@ -22,8 +22,8 @@ public sealed class PooledBinaryCodecTests
     {
         using var writer = new PooledBinaryWriter(initialCapacity: 8);
         writer.WriteByte(0xAB);
-        writer.WriteBool(true);
-        writer.WriteBool(false);
+        writer.WriteBool(value: true);
+        writer.WriteBool(value: false);
         writer.WriteInt16(-12345);
         writer.WriteUInt16(54321);
         writer.WriteInt32(-1_234_567_890);
@@ -147,5 +147,34 @@ public sealed class PooledBinaryCodecTests
             var reader = new BinarySpanReader(w.WrittenSpan);
             _ = reader.ReadLengthPrefixedBytes(maxLength: 100);
         });
+    }
+
+    /// <summary>验证 WriteVarUInt 与 WriteVarUInt64 按实际编码字节长度预留容量，不因最坏情况预留而提前触发超容。</summary>
+    [Test]
+    public void WriteVarUInt_Should_ReserveExactEncodedLengthNearCapacityLimit()
+    {
+        using var tightWriter = new PooledBinaryWriter(initialCapacity: 1, maxCapacity: 1);
+        tightWriter.WriteVarUInt(0U);
+        Assert.That(tightWriter.WrittenCount, Is.EqualTo(1));
+
+        tightWriter.Reset();
+        tightWriter.WriteVarUInt(127U);
+        Assert.That(tightWriter.WrittenCount, Is.EqualTo(1));
+
+        tightWriter.Reset();
+        Assert.Throws<InvalidOperationException>(() => tightWriter.WriteVarUInt(128U));
+
+        tightWriter.Reset();
+        tightWriter.WriteVarUInt64(127UL);
+        Assert.That(tightWriter.WrittenCount, Is.EqualTo(1));
+
+        tightWriter.Reset();
+        Assert.Throws<InvalidOperationException>(() => tightWriter.WriteVarUInt64(128UL));
+
+        using var twoByteWriter = new PooledBinaryWriter(initialCapacity: 2, maxCapacity: 2);
+        twoByteWriter.WriteVarUInt(16383U);
+        Assert.That(twoByteWriter.WrittenCount, Is.EqualTo(2));
+        var reader = new BinarySpanReader(twoByteWriter.WrittenSpan);
+        Assert.That(reader.ReadVarUInt(), Is.EqualTo(16383U));
     }
 }

@@ -11,7 +11,8 @@ namespace GFramework.Game.Content;
 ///     并可计算全员共同拥有的内容包交集，辅助联机大厅内容同步与入房校验。
 /// </summary>
 /// <remarks>
-///     本类型使用内部互斥锁保障并发读写安全，所有输出列表均按 <see cref="StringComparer.Ordinal" /> 稳定排序。
+///     本类型使用内部互斥锁保障并发读写安全；各对等端登记条目严格保留其声明加载顺序以检测加载次序漂移，
+///     差异诊断列表按 <see cref="StringComparer.Ordinal" /> 稳定排序。
 /// </remarks>
 public sealed class PeerContentPackLedger
 {
@@ -40,12 +41,11 @@ public sealed class PeerContentPackLedger
     public static IReadOnlyList<PeerContentPackEntry> FromLoadPlan(ContentLoadPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        return plan.Packages
+        return [.. plan.Packages
             .Select(static pack => new PeerContentPackEntry(
                 pack.Manifest.Id,
                 pack.Manifest.Version,
-                pack.IsFingerprintComputed ? pack.Fingerprint : string.Empty))
-            .ToArray();
+                pack.IsFingerprintComputed ? pack.Fingerprint : string.Empty))];
     }
 
     /// <summary>登记或覆盖指定对等端声明的内容包清单。</summary>
@@ -56,7 +56,8 @@ public sealed class PeerContentPackLedger
         ArgumentException.ThrowIfNullOrWhiteSpace(peerId);
         ArgumentNullException.ThrowIfNull(entries);
 
-        var deduplicated = new Dictionary<string, PeerContentPackEntry>(StringComparer.Ordinal);
+        var ordered = new List<PeerContentPackEntry>();
+        var indexByPackId = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
             if (entry is null || string.IsNullOrWhiteSpace(entry.PackId))
@@ -64,16 +65,22 @@ public sealed class PeerContentPackLedger
                 throw new ArgumentException("Peer content pack entries must have a non-empty PackId.", nameof(entries));
             }
 
-            deduplicated[entry.PackId] = entry;
+            if (indexByPackId.TryGetValue(entry.PackId, out var existingIndex))
+            {
+                ordered[existingIndex] = entry;
+            }
+            else
+            {
+                indexByPackId[entry.PackId] = ordered.Count;
+                ordered.Add(entry);
+            }
         }
 
-        var ordered = deduplicated.Values
-            .OrderBy(static entry => entry.PackId, StringComparer.Ordinal)
-            .ToArray();
+        var snapshot = ordered.ToArray();
 
         lock (_gate)
         {
-            _peers[peerId] = ordered;
+            _peers[peerId] = snapshot;
         }
     }
 
@@ -162,9 +169,7 @@ public sealed class PeerContentPackLedger
         KeyValuePair<string, IReadOnlyList<PeerContentPackEntry>>[] snapshot;
         lock (_gate)
         {
-            snapshot = _peers
-                .OrderBy(static pair => pair.Key, StringComparer.Ordinal)
-                .ToArray();
+            snapshot = [.. _peers.OrderBy(static pair => pair.Key, StringComparer.Ordinal)];
         }
 
         var reports = new PeerContentCompatibilityReport[snapshot.Length];
@@ -201,7 +206,7 @@ public sealed class PeerContentPackLedger
             shared.IntersectWith(all[i].Select(static entry => entry.PackId));
         }
 
-        return shared.Order(StringComparer.Ordinal).ToArray();
+        return [.. shared.Order(StringComparer.Ordinal)];
     }
 
     private static PeerContentCompatibilityReport EvaluateAgainstPlan(
@@ -214,7 +219,6 @@ public sealed class PeerContentPackLedger
         var hostMap = hostPlan.Packages.ToDictionary(static pack => pack.Manifest.Id, StringComparer.Ordinal);
 
         var missing = new List<string>();
-        var unexpected = new List<string>();
         var versionMismatches = new List<string>();
         var fingerprintMismatches = new List<string>();
 
@@ -231,26 +235,23 @@ public sealed class PeerContentPackLedger
                 versionMismatches.Add(packId);
             }
 
-            if (requireExactFingerprint &&
-                hostPack.IsFingerprintComputed &&
-                !string.Equals(peerEntry.Fingerprint, hostPack.Fingerprint, StringComparison.Ordinal))
+            if (requireExactFingerprint && !IsFingerprintVerified(hostPack, peerEntry))
             {
                 fingerprintMismatches.Add(packId);
             }
         }
 
-        foreach (var packId in peerMap.Keys.Order(StringComparer.Ordinal))
-        {
-            if (!hostMap.ContainsKey(packId))
-            {
-                unexpected.Add(packId);
-            }
-        }
+        var unexpected = peerMap.Keys
+            .Where(packId => !hostMap.ContainsKey(packId))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        var orderMismatches = ComputeOrderMismatches(hostPlan, peerEntries, hostMap, peerMap);
 
         var isCompatible = missing.Count == 0 &&
                            unexpected.Count == 0 &&
                            versionMismatches.Count == 0 &&
-                           fingerprintMismatches.Count == 0;
+                           fingerprintMismatches.Count == 0 &&
+                           orderMismatches.Count == 0;
 
         return new PeerContentCompatibilityReport(
             PeerId: peerId,
@@ -258,6 +259,44 @@ public sealed class PeerContentPackLedger
             MissingPackIds: missing,
             UnexpectedPackIds: unexpected,
             VersionMismatches: versionMismatches,
-            FingerprintMismatches: fingerprintMismatches);
+            FingerprintMismatches: fingerprintMismatches,
+            OrderMismatches: orderMismatches);
+    }
+
+    private static bool IsFingerprintVerified(ContentPack hostPack, PeerContentPackEntry peerEntry)
+    {
+        return hostPack.IsFingerprintComputed &&
+               !string.IsNullOrEmpty(hostPack.Fingerprint) &&
+               !string.Equals(hostPack.Fingerprint, ContentPack.DeferredFingerprint, StringComparison.Ordinal) &&
+               !string.IsNullOrEmpty(peerEntry.Fingerprint) &&
+               string.Equals(peerEntry.Fingerprint, hostPack.Fingerprint, StringComparison.Ordinal);
+    }
+
+    private static List<string> ComputeOrderMismatches(
+        ContentLoadPlan hostPlan,
+        IReadOnlyList<PeerContentPackEntry> peerEntries,
+        Dictionary<string, ContentPack> hostMap,
+        Dictionary<string, PeerContentPackEntry> peerMap)
+    {
+        var hostSharedOrder = hostPlan.Packages
+            .Select(static pack => pack.Manifest.Id)
+            .Where(peerMap.ContainsKey)
+            .ToArray();
+        var peerSharedOrder = peerEntries
+            .Select(static entry => entry.PackId)
+            .Where(hostMap.ContainsKey)
+            .ToArray();
+
+        var orderMismatches = new List<string>();
+        for (var i = 0; i < hostSharedOrder.Length && i < peerSharedOrder.Length; i++)
+        {
+            if (!string.Equals(hostSharedOrder[i], peerSharedOrder[i], StringComparison.Ordinal))
+            {
+                orderMismatches.Add(hostSharedOrder[i]);
+            }
+        }
+
+        orderMismatches.Sort(StringComparer.Ordinal);
+        return orderMismatches;
     }
 }

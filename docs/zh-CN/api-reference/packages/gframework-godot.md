@@ -14,8 +14,8 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Godot` |
 | 程序集 | `GFramework.Godot` |
 | 目标框架 | `net10.0` |
-| 命名空间数 | 25 |
-| 已记录类型数 | 326 |
+| 命名空间数 | 27 |
+| 已记录类型数 | 356 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-godot)或 IDE IntelliSense。
@@ -35,7 +35,7 @@ generated: true
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
 | [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 11 |
-| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 4 |
+| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 5 |
 | [`GFramework.Godot.Localization`](#ns-gframework-godot-localization) | 5 |
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
@@ -50,6 +50,8 @@ generated: true
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 2 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 63 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 28 |
+| [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Architectures` {#ns-gframework-godot-architectures}
 
@@ -1918,6 +1920,17 @@ Godot 键盘按键键帽标签格式化与常用保留/修饰键分类辅助工�
 | 方法 | `string FormatKey(Key key, string unboundText)` | 将 Godot 逻辑键码格式化为清晰紧凑的键帽展示文本。 返回：适合展示在设置列表或局内快捷键提示中的键帽标签。 |
 | 方法 | `string FormatKeyCombo(Key key, KeyModifierMask modifiers, string unboundText)` | 将键码与修饰键掩码组合格式化为快捷键展示文本（如 `"Ctrl+Shift+S"`）。 返回：格式化后的组合键标签。 |
 | 方法 | `string FormatMouseButton(MouseButton button, string unboundText)` | 将 Godot 鼠标按键枚举格式化为紧凑提示标签（如 `LMB`、`RMB`、`MMB`）。 返回：鼠标按键标签。 |
+
+### `InputBindingStoreExportExtensions` {#type-gframework-godot-input-inputbindingstoreexportextensions}
+
+`public static class InputBindingStoreExportExtensions`
+
+为 `IInputBindingStore`（包含 `GodotInputBindingStore`）与 `InputBindingSnapshot` 提供确定性、脱敏与零反射（NativeAOT 兼容）的 JSON 导出扩展。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `string ExportSanitizedJson(IInputBindingStore store, bool indented, IReadOnlySet<string>? allowedActions)` | 从输入绑定存储导出经过排序、长度截断与控制字符净化的确定性 JSON 文本，适合诊断包与支持工单附带。 返回：脱敏后的 UTF-8 JSON 字符串。 |
+| 方法 | `string ExportSanitizedJson(InputBindingSnapshot snapshot, bool indented, IReadOnlySet<string>? allowedActions)` | 将输入绑定快照序列化为经过排序、控制字符净化与上限裁剪的确定性 JSON 文本（零反射，兼容 NativeAOT）。 返回：脱敏后的 JSON 字符串。 |
 
 ## `GFramework.Godot.Localization` {#ns-gframework-godot-localization}
 
@@ -5148,3 +5161,471 @@ Godot 4 自动换行标签与容器的同步布局测量工具： 在调用 `Con
 | 字段 | `Info` | 普通信息提示。 |
 | 字段 | `Success` | 操作成功提示。 |
 | 字段 | `Warning` | 警示或降级提示。 |
+
+## `GFramework.Godot.UI.Settings` {#ns-gframework-godot-ui-settings}
+
+### `ActiveSettingsSectionChangedEventArgs` {#type-gframework-godot-ui-settings-activesettingssectionchangedeventargs}
+
+`public sealed class ActiveSettingsSectionChangedEventArgs`
+
+当 `SettingsShellController` 切换当前激活设置分组时传递的事件参数。
+
+> 初始化激活分组变更事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `ActiveSettingsSectionChangedEventArgs(IGameSettingsSection? activeSection)` | 当 `SettingsShellController` 切换当前激活设置分组时传递的事件参数。 |
+| 属性 | `IGameSettingsSection? ActiveSection { get; }` | 获取新的当前激活设置分组。 |
+
+### `GodotRebindRow` {#type-gframework-godot-ui-settings-godotrebindrow}
+
+`public class GodotRebindRow`
+
+交互式 Godot 键位/手柄按钮改键行控件： 支持点击进入监听态、按 `Esc` 取消、自动过滤纯修饰键、内联冲突确认与键位互换以及单项恢复默认。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotRebindRow(string actionName, string displayLabel, IInputBindingStore store, GodotRebindRowOptions? options)` | 使用 `IInputBindingStore` 初始化交互式改键行控件。 |
+| 构造函数 | `GodotRebindRow(string actionName, string displayLabel, InputBindingDraft draft, GodotRebindRowOptions? options)` | 使用 `InputBindingDraft` 初始化交互式改键行控件。 |
+| 属性 | `bool IsListening { get; }` | 获取当前是否处于监听输入状态。 |
+| 属性 | `RebindConflictInfo? PendingConflict { get; }` | 获取当前等待用户确认的键位冲突信息。 |
+| 属性 | `RebindRowController Controller { get; }` | 获取内部纯逻辑改键控制器。 |
+| 属性 | `string ActionName { get; }` | 获取目标动作名称。 |
+| 方法 | `void _Input(InputEvent event)` | 继承自基类或接口文档。 |
+| 方法 | `void BeginListening()` | 进入监听状态等待下一次输入。 |
+| 方法 | `void CancelConflict()` | 取消挂起的冲突提示。 |
+| 方法 | `void CancelListening()` | 取消当前监听状态。 |
+| 方法 | `void ConfirmConflictSwap()` | 确认冲突并互换两个动作的键位。 |
+| 方法 | `void RefreshDisplay()` | 刷新绑定按钮文案与冲突提示栏可见性。 |
+| 方法 | `void ResetToDefault()` | 将当前动作恢复为默认绑定。 |
+| 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功提交时触发。 |
+| 事件 | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | 当检测到需要确认的键位冲突时触发。 |
+
+### `GodotRebindRow.GodotInternal` {#type-gframework-godot-ui-settings-godotrebindrow-godotinternal}
+
+`protected static class GodotRebindRow.GodotInternal`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | — |
+| 方法 | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotRebindRow.MethodName` {#type-gframework-godot-ui-settings-godotrebindrow-methodname}
+
+`public class GodotRebindRow.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName _Input` | — |
+| 字段 | `static readonly StringName BeginListening` | — |
+| 字段 | `static readonly StringName BuildMainRow` | — |
+| 字段 | `static readonly StringName CancelConflict` | — |
+| 字段 | `static readonly StringName CancelListening` | — |
+| 字段 | `static readonly StringName ConfirmConflictSwap` | — |
+| 字段 | `static readonly StringName IsCaptureCandidate` | — |
+| 字段 | `static readonly StringName OnBindingButtonPressed` | — |
+| 字段 | `static readonly StringName RefreshDisplay` | — |
+| 字段 | `static readonly StringName ResetToDefault` | — |
+
+### `GodotRebindRow.PropertyName` {#type-gframework-godot-ui-settings-godotrebindrow-propertyname}
+
+`public class GodotRebindRow.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _bindingButton` | — |
+| 字段 | `static readonly StringName _conflictBar` | — |
+| 字段 | `static readonly StringName _conflictLabel` | — |
+| 字段 | `static readonly StringName ActionName` | — |
+| 字段 | `static readonly StringName IsListening` | — |
+
+### `GodotRebindRow.SignalName` {#type-gframework-godot-ui-settings-godotrebindrow-signalname}
+
+`public class GodotRebindRow.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `GodotRebindRowOptions` {#type-gframework-godot-ui-settings-godotrebindrowoptions}
+
+`public sealed class GodotRebindRowOptions`
+
+配置 `GodotRebindRow` 的展示文案与交互行为选项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotRebindRowOptions()` | — |
+| 属性 | `bool PromptOnConflict { get; init; }` | 获取或设置发生冲突时是否弹出内联确认条（默认 `true`）。 |
+| 属性 | `Func<InputBindingDescriptor, string>? BindingDisplayFormatter { get; init; }` | 获取或设置绑定展示标签自定义格式化委托。 |
+| 属性 | `Func<RebindConflictInfo, string>? ConflictPromptFormatter { get; init; }` | 获取或设置冲突提示文案格式化委托。 |
+| 属性 | `string CancelText { get; init; }` | 获取或设置冲突取消按钮文本。 |
+| 属性 | `string ListeningPromptText { get; init; }` | 获取或设置监听按键时按钮上的提示文本。 |
+| 属性 | `string ResetButtonText { get; init; }` | 获取或设置恢复默认按钮文本。 |
+| 属性 | `string SwapConfirmText { get; init; }` | 获取或设置冲突确认按钮文本。 |
+| 属性 | `string UnboundText { get; init; }` | 获取或设置动作未绑定时的展示文本。 |
+
+### `GodotSettingsShell` {#type-gframework-godot-ui-settings-godotsettingsshell}
+
+`public class GodotSettingsShell`
+
+可复用的标签页式 Godot 设置弹窗外壳容器： 通过 `IGameSettingsSection` 插件化承载音频、画面、键位、无障碍等分组， 并提供统一滚动内容区与底部 `Apply / Cancel / Reset Section` 事务操作栏。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSettingsShell(GodotSettingsShellOptions? options)` | 使用可选配置初始化标签页式 Godot 设置外壳。 |
+| 属性 | `SettingsRowFactory RowFactory { get; }` | 获取外壳用于构建行控件的共享工厂。 |
+| 属性 | `SettingsShellController Controller { get; }` | 获取内部纯逻辑设置外壳协调器。 |
+| 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除设置分组并销毁其缓存视图。 返回：成功移除返回 `true`。 |
+| 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 异步回滚所有未保存草稿。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 异步提交所有脏分组变更。 返回：实际提交的分组数量。 |
+| 方法 | `void RefreshAll()` | 刷新全部已注册设置分组的数据与页签显示。 |
+| 方法 | `void RegisterSection(IGameSettingsSection section)` | 向设置外壳注册新的设置分组并立即刷新页签。 |
+| 方法 | `void RestoreGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 方法 | `void SaveGodotObjectData(GodotSerializationInfo info)` | 继承自基类或接口文档。 |
+| 事件 | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | 当底部 Apply、Revert 或 Reset 操作因底层异常失败时触发（草稿保留可供重试）。 |
+
+### `GodotSettingsShell.GodotInternal` {#type-gframework-godot-ui-settings-godotsettingsshell-godotinternal}
+
+`protected static class GodotSettingsShell.GodotInternal`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | — |
+| 方法 | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| 方法 | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotSettingsShell.MethodName` {#type-gframework-godot-ui-settings-godotsettingsshell-methodname}
+
+`public class GodotSettingsShell.MethodName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `MethodName()` | — |
+| 字段 | `static readonly StringName OnApplyPressed` | — |
+| 字段 | `static readonly StringName OnResetPressed` | — |
+| 字段 | `static readonly StringName OnRevertPressed` | — |
+| 字段 | `static readonly StringName RebuildTabs` | — |
+| 字段 | `static readonly StringName RefreshAll` | — |
+| 字段 | `static readonly StringName UnregisterSection` | — |
+| 字段 | `static readonly StringName UpdateControlStates` | — |
+
+### `GodotSettingsShell.PropertyName` {#type-gframework-godot-ui-settings-godotsettingsshell-propertyname}
+
+`public class GodotSettingsShell.PropertyName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `PropertyName()` | — |
+| 字段 | `static readonly StringName _applyButton` | — |
+| 字段 | `static readonly StringName _contentHost` | — |
+| 字段 | `static readonly StringName _resetButton` | — |
+| 字段 | `static readonly StringName _revertButton` | — |
+| 字段 | `static readonly StringName _scrollContainer` | — |
+| 字段 | `static readonly StringName _tabBar` | — |
+
+### `GodotSettingsShell.SignalName` {#type-gframework-godot-ui-settings-godotsettingsshell-signalname}
+
+`public class GodotSettingsShell.SignalName`
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SignalName()` | — |
+
+### `GodotSettingsShellOptions` {#type-gframework-godot-ui-settings-godotsettingsshelloptions}
+
+`public sealed class GodotSettingsShellOptions`
+
+配置 `GodotSettingsShell` 底部操作栏与布局文案选项。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `GodotSettingsShellOptions()` | — |
+| 属性 | `int FooterSeparation { get; init; }` | 获取或设置底部操作栏按钮间距（像素）。 |
+| 属性 | `int ShellSeparation { get; init; }` | 获取或设置主垂直容器间距（像素）。 |
+| 属性 | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | 获取或设置传递给各设置分组的行控件工厂配置。 |
+| 属性 | `string ApplyButtonText { get; init; }` | 获取或设置应用按钮文案。 |
+| 属性 | `string ResetSectionButtonText { get; init; }` | 获取或设置恢复当前分组默认设置按钮文案。 |
+| 属性 | `string RevertButtonText { get; init; }` | 获取或设置放弃/取消按钮文案。 |
+
+### `IGameSettingsSection` {#type-gframework-godot-ui-settings-igamesettingssection}
+
+`public interface IGameSettingsSection`
+
+定义可注册到 `GodotSettingsShell` 的单个设置分组页签契约。
+
+> 每个设置分组自主管理其草稿编辑态、脏状态通知、视图构建及事务性应用/回滚/恢复默认逻辑， 从而使外壳容器（`GodotSettingsShell`）无需耦合任何具体设置模型。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsDirty { get; }` | 获取当前分组是否存在尚未提交的编辑草稿差异。 |
+| 属性 | `int Order { get; }` | 获取用于页签排序的数值（数值越小越靠前，可参考 `SettingsSectionOrders`）。 |
+| 属性 | `string SectionId { get; }` | 获取在当前设置外壳中唯一且稳定的分组标识。 |
+| 属性 | `string Title { get; }` | 获取展示在页签栏中的分组标题（建议已通过本地化服务解析）。 |
+| 方法 | `Control BuildContent(SettingsRowFactory rows)` | 使用外壳提供的统一行控件工厂构建当前分组的 Godot 控件树。 返回：挂载至外壳内容区域的根 `Control`。 |
+| 方法 | `Task ApplyAsync(CancellationToken cancellationToken)` | 将当前分组中已修改的草稿提交应用并持久化。 返回：表示提交完成的异步任务。 |
+| 方法 | `Task ResetToDefaultsAsync(CancellationToken cancellationToken)` | 将当前分组的设置恢复为默认值并刷新展示。 返回：表示恢复默认完成的异步任务。 |
+| 方法 | `Task RevertAsync(CancellationToken cancellationToken)` | 放弃当前分组未提交的草稿并回滚任何实时预览变更。 返回：表示回滚完成的异步任务。 |
+| 方法 | `void RefreshFromSource()` | 从当前生效的设置源刷新控件与草稿状态（通常在弹窗重新打开或回滚后调用）。 |
+| 事件 | `event EventHandler? DirtyStateChanged` | 当当前分组的 `IGameSettingsSection.IsDirty` 状态发生变化时触发。 |
+
+### `RebindAttemptOutcome` {#type-gframework-godot-ui-settings-rebindattemptoutcome}
+
+`public sealed class RebindAttemptOutcome`
+
+描述 `RebindRowController` 处理一次候选输入后的结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `RebindAttemptOutcome(bool Handled, bool Applied, RebindConflictInfo? Conflict, bool Rejected)` | 描述 `RebindRowController` 处理一次候选输入后的结果。 |
+| 属性 | `bool Applied { get; init; }` | 是否已直接写入目标存储或草稿。 |
+| 属性 | `bool Handled { get; init; }` | 是否已消费该输入。 |
+| 属性 | `bool Rejected { get; init; }` | 当输入被作用域或保留键规则拒绝时为 `true`。 |
+| 属性 | `RebindConflictInfo? Conflict { get; init; }` | 若进入冲突确认态，返回冲突详情；否则为 `null`。 |
+
+### `RebindCommittedEventArgs` {#type-gframework-godot-ui-settings-rebindcommittedeventargs}
+
+`public sealed class RebindCommittedEventArgs`
+
+当交互式改键行成功提交键位变更时传递的事件参数。
+
+> 初始化键位提交事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `RebindCommittedEventArgs(InputRebindResult result)` | 当交互式改键行成功提交键位变更时传递的事件参数。 |
+| 属性 | `InputRebindResult Result { get; }` | 获取本次提交的重绑结果。 |
+
+### `RebindConflictEventArgs` {#type-gframework-godot-ui-settings-rebindconflicteventargs}
+
+`public sealed class RebindConflictEventArgs`
+
+当交互式改键行检测到需要用户确认的键位冲突时传递的事件参数。
+
+> 初始化键位冲突事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `RebindConflictEventArgs(RebindConflictInfo conflict)` | 当交互式改键行检测到需要用户确认的键位冲突时传递的事件参数。 |
+| 属性 | `RebindConflictInfo Conflict { get; }` | 获取检测到的键位冲突详情。 |
+
+### `RebindConflictInfo` {#type-gframework-godot-ui-settings-rebindconflictinfo}
+
+`public sealed class RebindConflictInfo`
+
+描述一次待确认的键位冲突详情。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `RebindConflictInfo(string TargetAction, string ConflictingAction, InputBindingDescriptor ProposedBinding)` | 描述一次待确认的键位冲突详情。 |
+| 属性 | `InputBindingDescriptor ProposedBinding { get; init; }` | 用户新按下的输入绑定。 |
+| 属性 | `string ConflictingAction { get; init; }` | 当前占用该键位的另一动作名称。 |
+| 属性 | `string TargetAction { get; init; }` | 当前正在改键的动作名称。 |
+
+### `RebindRowController` {#type-gframework-godot-ui-settings-rebindrowcontroller}
+
+`public sealed class RebindRowController`
+
+`GodotRebindRow` 的纯 C# 交互状态机： 负责监听切换、冲突探测、二次确认互换、取消与恢复默认，不依赖原生 Godot 节点即可完整单元测试。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `RebindRowController(string actionName, IInputBindingStore store, bool promptOnConflict)` | 使用 `IInputBindingStore` 初始化改键行控制器。 |
+| 构造函数 | `RebindRowController(string actionName, InputBindingDraft draft, bool promptOnConflict)` | 使用 `InputBindingDraft` 初始化改键行控制器。 |
+| 属性 | `bool IsListening { get; }` | 获取是否正在监听用户输入。 |
+| 属性 | `bool WasLastAttemptRejected { get; }` | 获取最近一次输入尝试是否被规则拒绝（例如保留键或非作用域动作）。 |
+| 属性 | `RebindConflictInfo? PendingConflict { get; }` | 获取当前挂起等待确认的冲突信息；无冲突时为 `null`。 |
+| 属性 | `RebindRowStatus Status { get; }` | 获取当前交互状态。 |
+| 属性 | `string ActionName { get; }` | 获取绑定的目标动作名称。 |
+| 方法 | `InputBindingDescriptor? GetCurrentPrimaryBinding()` | 读取当前动作的主绑定描述（若未绑定或为 Unbound 则返回 `null`）。 返回：主绑定描述或 `null`。 |
+| 方法 | `InputRebindResult? ConfirmConflictSwap()` | 确认挂起的键位冲突并执行与冲突动作的键位互换。 返回：提交结果；若当前无挂起冲突则返回 `null`。 |
+| 方法 | `RebindAttemptOutcome HandleCapturedBinding(InputBindingDescriptor candidate)` | 处理监听状态下捕获到的候选输入绑定。 返回：处理结果。 |
+| 方法 | `void BeginListening()` | 进入监听下一次输入的状态，并清除此前挂起的冲突。 |
+| 方法 | `void Cancel()` | 取消当前监听或冲突确认态，回到空闲状态。 |
+| 方法 | `void ResetToDefault()` | 将当前动作重置为默认绑定。 |
+| 事件 | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | 当键位变更成功应用到草稿或存储时触发。 |
+| 事件 | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | 当检测到需要用户确认的键位冲突时触发。 |
+| 事件 | `event EventHandler? StateChanged` | 当状态或挂起冲突变化时触发。 |
+
+### `RebindRowStatus` {#type-gframework-godot-ui-settings-rebindrowstatus}
+
+`public enum RebindRowStatus`
+
+描述交互式改键行（`GodotRebindRow`）当前所处的交互状态。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `AwaitingConflictConfirmation` | 检测到与另一动作的键位冲突，等待用户确认互换或取消。 |
+| 字段 | `Idle` | 空闲展示当前绑定。 |
+| 字段 | `Listening` | 正在监听下一次按键/按钮输入。 |
+
+### `SettingsBusyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsbusystatechangedeventargs}
+
+`public sealed class SettingsBusyStateChangedEventArgs`
+
+设置外壳异步事务忙碌状态变化时的事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsBusyStateChangedEventArgs(bool isBusy)` | 设置外壳异步事务忙碌状态变化时的事件参数。 |
+| 属性 | `bool IsBusy { get; }` | 获取当前是否正忙于异步设置操作。 |
+
+### `SettingsDirtyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsdirtystatechangedeventargs}
+
+`public sealed class SettingsDirtyStateChangedEventArgs`
+
+当 `SettingsShellController` 聚合的未保存脏状态发生变化时传递的事件参数。
+
+> 初始化脏状态变更事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsDirtyStateChangedEventArgs(bool hasUnsavedChanges)` | 当 `SettingsShellController` 聚合的未保存脏状态发生变化时传递的事件参数。 |
+| 属性 | `bool HasUnsavedChanges { get; }` | 获取当前是否存在未保存更改。 |
+
+### `SettingsRowFactory` {#type-gframework-godot-ui-settings-settingsrowfactory}
+
+`public sealed class SettingsRowFactory`
+
+统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性。
+
+> 使用可选布局配置初始化设置行工厂。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | 统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂， 保持不同设置分组之间的对齐规范与主题一致性。 |
+| 属性 | `SettingsRowFactoryOptions Options { get; }` | 获取当前工厂生效的布局配置。 |
+| 方法 | `double ClampSliderValue(double value, double min, double max)` | 将滑条输入值夹取并对齐到合法范围 `[min, max]`。 返回：处于 `[min, max]` 内的有限数值。 |
+| 方法 | `HBoxContainer CreateCustomRow(string label, Control editorControl, string? tooltip)` | 创建左标签、右自定义编辑控件的标准两列设置行。 返回：装配完成的 `HBoxContainer`。 |
+| 方法 | `Label CreateSectionHeader(string title)` | 创建用于分隔设置子组的标题标签。 返回：配置好的 `Label` 控件。 |
+| 方法 | `string FormatDecimal(double value, int decimals)` | 将数值格式化为固定小数位文本。 返回：不变区域格式化的数值字符串。 |
+| 方法 | `string FormatPercentage(double ratio)` | 将浮点比例（例如 `0.0..1.0`）格式化为整数百分比文本（如 `"80%"`）。 返回：格式化后的百分比字符串。 |
+| 方法 | `ValueTuple<HBoxContainer, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | 创建带单个动作按钮（`Button`）的设置行。 返回：行容器与内部 `Button` 控件。 |
+| 方法 | `ValueTuple<HBoxContainer, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | 创建带布尔开关（`CheckButton`）的设置行。 返回：行容器与内部 `CheckButton` 控件。 |
+| 方法 | `ValueTuple<HBoxContainer, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | 创建带水平滑条（`HSlider`）与实时数值读数的设置行。 返回：行容器、滑条与数值读数标签。 |
+| 方法 | `ValueTuple<HBoxContainer, OptionButton> CreateOptionRow(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? tooltip)` | 创建带下拉选项列表（`OptionButton`）的设置行。 返回：行容器与内部 `OptionButton` 控件。 |
+
+### `SettingsRowFactoryOptions` {#type-gframework-godot-ui-settings-settingsrowfactoryoptions}
+
+`public sealed class SettingsRowFactoryOptions`
+
+配置 `SettingsRowFactory` 生成设置行时的布局尺寸与间距参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsRowFactoryOptions()` | — |
+| 属性 | `float ControlMinWidth { get; init; }` | 获取或设置右侧编辑控件最小宽度（像素）。 |
+| 属性 | `float LabelMinWidth { get; init; }` | 获取或设置标签列最小宽度（像素）。 |
+| 属性 | `float RowMinHeight { get; init; }` | 获取或设置单行最小高度（像素）。 |
+| 属性 | `float SliderValueMinWidth { get; init; }` | 获取或设置滑条数值读数标签的最小宽度（像素）。 |
+| 属性 | `int RowSeparation { get; init; }` | 获取或设置单行内左右元素之间的水平间距（像素）。 |
+| 属性 | `string? RowLabelVariation { get; init; }` | 获取或设置行标签使用的可选 `ThemeTypeVariation` 名称。 |
+| 属性 | `string? SectionHeaderVariation { get; init; }` | 获取或设置分组小标题使用的可选 `ThemeTypeVariation` 名称。 |
+
+### `SettingsSectionOrders` {#type-gframework-godot-ui-settings-settingssectionorders}
+
+`public static class SettingsSectionOrders`
+
+为 `GodotSettingsShell` 提供标准的设置分组页签排序常量， 使内置与扩展设置节在未手工协调顺序时仍保持一致的展示次序。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `const int Accessibility` | 无障碍设置分组默认排序值。 |
+| 字段 | `const int Advanced` | 高级与诊断设置分组默认排序值。 |
+| 字段 | `const int Audio` | 音频设置分组默认排序值。 |
+| 字段 | `const int Controls` | 键位与控制器设置分组默认排序值。 |
+| 字段 | `const int CustomBase` | 业务自定义设置分组的推荐起始排序基值。 |
+| 字段 | `const int Gameplay` | 玩法体验设置分组默认排序值。 |
+| 字段 | `const int General` | 常规设置分组默认排序值。 |
+| 字段 | `const int Graphics` | 画面与显示设置分组默认排序值。 |
+| 字段 | `const int Input` | 输入设置分组的语义别名（等同于 `SettingsSectionOrders.Controls`）。 |
+| 字段 | `const int Localization` | 语言与本地化设置分组默认排序值。 |
+| 字段 | `const int Network` | 网络与联机设置分组默认排序值。 |
+| 字段 | `const int Video` | 画面与显示设置分组的语义别名（等同于 `SettingsSectionOrders.Graphics`）。 |
+
+### `SettingsShellController` {#type-gframework-godot-ui-settings-settingsshellcontroller}
+
+`public sealed class SettingsShellController`
+
+`GodotSettingsShell` 的纯 C# 事务与页签协调器： 负责按 `IGameSettingsSection.Order` 稳定排序、维护当前激活分组、汇总全局脏状态， 并串行协调多分组的异步应用、回滚与恢复默认操作（保留调用方同步上下文以保障 Godot 主线程安全）。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsShellController()` | — |
+| 属性 | `bool HasUnsavedChanges { get; }` | 获取是否存在任意分组包含未保存的草稿变更。 |
+| 属性 | `bool IsBusy { get; }` | 获取当前是否存在正在执行的异步设置事务操作。 |
+| 属性 | `IGameSettingsSection? ActiveSection { get; }` | 获取当前选中的设置分组；无分组时为 `null`。 |
+| 属性 | `int ActiveIndex { get; }` | 获取当前选中的分组索引；无分组时为 `-1`。 |
+| 属性 | `IReadOnlyList<IGameSettingsSection> Sections { get; }` | 获取已按 `IGameSettingsSection.Order` 与 `IGameSettingsSection.SectionId` 排序的只读分组列表。 |
+| 方法 | `bool SelectSection(int index)` | 按索引切换当前激活设置分组（事务进行期间忽略切换以防止活动分组在恢复默认途中漂移）。 返回：索引有效且切换完成返回 `true`。 |
+| 方法 | `bool SelectSectionById(string sectionId)` | 按稳定分组标识切换当前激活设置分组。 返回：找到并选中返回 `true`。 |
+| 方法 | `bool UnregisterSection(string sectionId)` | 按分组标识移除已注册的设置分组。 返回：成功移除返回 `true`；未找到返回 `false`。 |
+| 方法 | `Task ResetAllSectionsAsync(CancellationToken cancellationToken)` | 将所有已注册分组依次恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示恢复完成的异步任务。 |
+| 方法 | `Task RevertAllAsync(CancellationToken cancellationToken)` | 回滚全部设置分组的未保存草稿与实时预览（保留调用方同步上下文且拒绝并发重叠调用）。 返回：表示回滚完成的异步任务。 |
+| 方法 | `Task<bool> ResetActiveSectionAsync(CancellationToken cancellationToken)` | 将当前激活分组恢复为默认设置（保留调用方同步上下文且拒绝并发重叠调用）。 返回：若存在激活分组并完成恢复返回 `true`。 |
+| 方法 | `Task<bool> TryApplyAllAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全提交入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报且保留未保存草稿供玩家重试。 返回：提交成功返回 `true`；忙碌忽略、取消或异常返回 `false`。 |
+| 方法 | `Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全恢复默认入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：恢复成功返回 `true`；忙碌忽略、无激活分组、取消或异常返回 `false`。 |
+| 方法 | `Task<bool> TryRevertAllAsync(CancellationToken cancellationToken)` | 供 UI 按钮信号调用的安全回滚入口：当已有操作在进行时忽略重叠触发， 并捕获可恢复异常后通过 `SettingsShellController.OperationFailed` 上报。 返回：回滚成功返回 `true`；忙碌忽略、取消或异常返回 `false`。 |
+| 方法 | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | 依次提交全部处于脏状态的设置分组（保留调用方同步上下文且拒绝并发重叠调用）。 返回：本次实际执行提交的分组数量。 |
+| 方法 | `void RefreshAll()` | 通知所有已注册分组从持久化或运行态源刷新展示数据。 |
+| 方法 | `void RegisterSection(IGameSettingsSection section)` | 注册一个设置分组并按 `(Order, SectionId)` 重新稳定排序。 |
+| 事件 | `event EventHandler<ActiveSettingsSectionChangedEventArgs>? ActiveSectionChanged` | 当当前激活分组变化时触发。 |
+| 事件 | `event EventHandler<SettingsBusyStateChangedEventArgs>? BusyStateChanged` | 当异步事务忙碌状态变化时触发。 |
+| 事件 | `event EventHandler<SettingsDirtyStateChangedEventArgs>? DirtyStateChanged` | 当任意分组脏状态变化时触发。 |
+| 事件 | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | 当 UI 触发的异步设置事务发生可恢复异常时触发。 |
+| 事件 | `event EventHandler? ChangesApplied` | 当全部脏分组成功提交应用后触发。 |
+| 事件 | `event EventHandler? ChangesReverted` | 当草稿回滚完成后触发。 |
+| 事件 | `event EventHandler? SectionsChanged` | 当分组集合或排序发生变化时触发。 |
+
+### `SettingsShellOperationFailedEventArgs` {#type-gframework-godot-ui-settings-settingsshelloperationfailedeventargs}
+
+`public sealed class SettingsShellOperationFailedEventArgs`
+
+设置外壳异步应用、回滚或恢复默认操作失败时的事件参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsShellOperationFailedEventArgs(string operationName, Exception exception)` | 设置外壳异步应用、回滚或恢复默认操作失败时的事件参数。 |
+| 属性 | `Exception Exception { get; }` | 获取触发失败的异常实例。 |
+| 属性 | `string OperationName { get; }` | 获取失败的操作名称。 |
+
+### `SettingsSliderRowSpec` {#type-gframework-godot-ui-settings-settingssliderrowspec}
+
+`public sealed class SettingsSliderRowSpec`
+
+构造滑条设置行所需的参数配置对象，避免过长参数列表并明确范围与步长契约。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SettingsSliderRowSpec(string Label, double Min, double Max, double Step, double InitialValue, Action<double> OnChanged, Func<double, string>? ValueFormatter, string? Tooltip)` | 构造滑条设置行所需的参数配置对象，避免过长参数列表并明确范围与步长契约。 |
+| 属性 | `Action<double> OnChanged { get; init; }` | 值变化时的回调。 |
+| 属性 | `double InitialValue { get; init; }` | 初始数值。 |
+| 属性 | `double Max { get; init; }` | 滑条最大值。 |
+| 属性 | `double Min { get; init; }` | 滑条最小值。 |
+| 属性 | `double Step { get; init; }` | 滑条步进值（必须大于 0）。 |
+| 属性 | `Func<double, string>? ValueFormatter { get; init; }` | 可选数值读数格式化器；为空时按小数格式化。 |
+| 属性 | `string Label { get; init; }` | 设置项展示标签。 |
+| 属性 | `string? Tooltip { get; init; }` | 可选悬停说明文本。 |
+
+## `GFramework.Godot.Versioning` {#ns-gframework-godot-versioning}
+
+### `GameVersionFormatter` {#type-gframework-godot-versioning-gameversionformatter}
+
+`public static class GameVersionFormatter`
+
+通用游戏版本号与提交哈希格式化工具： 与 MSBuild 可选生成的 `BuildVersionInfo` 配合使用，为标题画面、日志与诊断包提供一致的版本展示格式。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 方法 | `string FormatDisplay(string? version, string? gitCommitShort, string? prefix)` | 将版本号与可选短 Git 提交哈希格式化为紧凑展示串（例如 `"v1.2.3 (a1b2c3d)"`）。 若提交哈希为空或为 `"unknown"`，则仅返回短版本号。 返回：适合展示在标题画面角落或关于弹窗的版本文本。 |
+| 方法 | `string FormatFull(string? version, string? gitCommitShort, string? informationalVersion)` | 格式化完整的诊断信息版本串（优先采用合法的 `informationalVersion`， 否则由 `version` 与 `gitCommitShort` 拼接为 `version+commit`）。 返回：不含多余空白与控制字符的诊断版本串。 |
+| 方法 | `string FormatShort(string? version, string? prefix)` | 提取不含 `+metadata` 后缀的短版本号，并可选附加前缀（例如 `"v1.2.3"`）。 返回：规范化后的短版本文本。 |
+| 方法 | `string NormalizeCommitShort(string? commit, int maxLength)` | 规范化 Git 提交哈希：去除空白与前导 `g` 前缀、识别 `unknown` 占位值， 并在长度超过 `maxLength` 时截断为短哈希。 返回：规范化后的小写短哈希；无效或未知时返回空字符串。 |
+| 方法 | `string StripBuildMetadata(string? version)` | 去除 SemVer 文本中的 `+build-metadata` 后缀并裁剪空白。 返回：不含构建元数据的版本核心文本；输入为空白时返回空字符串。 |

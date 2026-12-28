@@ -14,8 +14,8 @@ generated: true
 | NuGet Package | `GeWuYou.GFramework.Godot` |
 | Assembly | `GFramework.Godot` |
 | Target Frameworks | `net10.0` |
-| Namespaces | 25 |
-| Documented Types | 326 |
+| Namespaces | 27 |
+| Documented Types | 356 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-godot) or IDE IntelliSense for those XML notes.
@@ -35,7 +35,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Extensions`](#ns-gframework-godot-extensions) | 3 |
 | [`GFramework.Godot.Extensions.Signal`](#ns-gframework-godot-extensions-signal) | 2 |
 | [`GFramework.Godot.Host`](#ns-gframework-godot-host) | 11 |
-| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 4 |
+| [`GFramework.Godot.Input`](#ns-gframework-godot-input) | 5 |
 | [`GFramework.Godot.Localization`](#ns-gframework-godot-localization) | 5 |
 | [`GFramework.Godot.Logging`](#ns-gframework-godot-logging) | 5 |
 | [`GFramework.Godot.Pause`](#ns-gframework-godot-pause) | 1 |
@@ -50,6 +50,8 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | [`GFramework.Godot.Text.Effects`](#ns-gframework-godot-text-effects) | 45 |
 | [`GFramework.Godot.Typography`](#ns-gframework-godot-typography) | 2 |
 | [`GFramework.Godot.UI`](#ns-gframework-godot-ui) | 63 |
+| [`GFramework.Godot.UI.Settings`](#ns-gframework-godot-ui-settings) | 28 |
+| [`GFramework.Godot.Versioning`](#ns-gframework-godot-versioning) | 1 |
 
 ## `GFramework.Godot.Architectures` {#ns-gframework-godot-architectures}
 
@@ -1803,6 +1805,15 @@ Cached StringNames for the signals contained in this class, for fast lookup.
 | Method | `string FormatKey(Key key, string unboundText)` | — |
 | Method | `string FormatKeyCombo(Key key, KeyModifierMask modifiers, string unboundText)` | — |
 | Method | `string FormatMouseButton(MouseButton button, string unboundText)` | — |
+
+### `InputBindingStoreExportExtensions` {#type-gframework-godot-input-inputbindingstoreexportextensions}
+
+`public static class InputBindingStoreExportExtensions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `string ExportSanitizedJson(IInputBindingStore store, bool indented, IReadOnlySet<string>? allowedActions)` | — |
+| Method | `string ExportSanitizedJson(InputBindingSnapshot snapshot, bool indented, IReadOnlySet<string>? allowedActions)` | — |
 
 ## `GFramework.Godot.Localization` {#ns-gframework-godot-localization}
 
@@ -4918,3 +4929,429 @@ Optional business lifecycle implemented by an ordinary Control scene.
 | Field | `Info` | — |
 | Field | `Success` | — |
 | Field | `Warning` | — |
+
+## `GFramework.Godot.UI.Settings` {#ns-gframework-godot-ui-settings}
+
+### `ActiveSettingsSectionChangedEventArgs` {#type-gframework-godot-ui-settings-activesettingssectionchangedeventargs}
+
+`public sealed class ActiveSettingsSectionChangedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `ActiveSettingsSectionChangedEventArgs(IGameSettingsSection? activeSection)` | — |
+| Property | `IGameSettingsSection? ActiveSection { get; }` | — |
+
+### `GodotRebindRow` {#type-gframework-godot-ui-settings-godotrebindrow}
+
+`public class GodotRebindRow`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotRebindRow(string actionName, string displayLabel, IInputBindingStore store, GodotRebindRowOptions? options)` | — |
+| Constructor | `GodotRebindRow(string actionName, string displayLabel, InputBindingDraft draft, GodotRebindRowOptions? options)` | — |
+| Property | `bool IsListening { get; }` | — |
+| Property | `RebindConflictInfo? PendingConflict { get; }` | — |
+| Property | `RebindRowController Controller { get; }` | — |
+| Property | `string ActionName { get; }` | — |
+| Method | `void _Input(InputEvent event)` | Inherited documentation. |
+| Method | `void BeginListening()` | — |
+| Method | `void CancelConflict()` | — |
+| Method | `void CancelListening()` | — |
+| Method | `void ConfirmConflictSwap()` | — |
+| Method | `void RefreshDisplay()` | — |
+| Method | `void ResetToDefault()` | — |
+| Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Event | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | — |
+| Event | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | — |
+
+### `GodotRebindRow.GodotInternal` {#type-gframework-godot-ui-settings-godotrebindrow-godotinternal}
+
+`protected static class GodotRebindRow.GodotInternal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | Collects the trampolines for all the members visible to Godot. This method is used by Godot to collect the trampolines to call this class's members from the native side. Do not call this method. |
+| Method | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| Method | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| Method | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotRebindRow.MethodName` {#type-gframework-godot-ui-settings-godotrebindrow-methodname}
+
+`public class GodotRebindRow.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName _Input` | Cached name for the '_Input' method. |
+| Field | `static readonly StringName BeginListening` | Cached name for the 'BeginListening' method. |
+| Field | `static readonly StringName BuildMainRow` | Cached name for the 'BuildMainRow' method. |
+| Field | `static readonly StringName CancelConflict` | Cached name for the 'CancelConflict' method. |
+| Field | `static readonly StringName CancelListening` | Cached name for the 'CancelListening' method. |
+| Field | `static readonly StringName ConfirmConflictSwap` | Cached name for the 'ConfirmConflictSwap' method. |
+| Field | `static readonly StringName IsCaptureCandidate` | Cached name for the 'IsCaptureCandidate' method. |
+| Field | `static readonly StringName OnBindingButtonPressed` | Cached name for the 'OnBindingButtonPressed' method. |
+| Field | `static readonly StringName RefreshDisplay` | Cached name for the 'RefreshDisplay' method. |
+| Field | `static readonly StringName ResetToDefault` | Cached name for the 'ResetToDefault' method. |
+
+### `GodotRebindRow.PropertyName` {#type-gframework-godot-ui-settings-godotrebindrow-propertyname}
+
+`public class GodotRebindRow.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _bindingButton` | Cached name for the '_bindingButton' field. |
+| Field | `static readonly StringName _conflictBar` | Cached name for the '_conflictBar' field. |
+| Field | `static readonly StringName _conflictLabel` | Cached name for the '_conflictLabel' field. |
+| Field | `static readonly StringName ActionName` | Cached name for the 'ActionName' property. |
+| Field | `static readonly StringName IsListening` | Cached name for the 'IsListening' property. |
+
+### `GodotRebindRow.SignalName` {#type-gframework-godot-ui-settings-godotrebindrow-signalname}
+
+`public class GodotRebindRow.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `GodotRebindRowOptions` {#type-gframework-godot-ui-settings-godotrebindrowoptions}
+
+`public sealed class GodotRebindRowOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotRebindRowOptions()` | — |
+| Property | `bool PromptOnConflict { get; init; }` | — |
+| Property | `Func<InputBindingDescriptor, string>? BindingDisplayFormatter { get; init; }` | — |
+| Property | `Func<RebindConflictInfo, string>? ConflictPromptFormatter { get; init; }` | — |
+| Property | `string CancelText { get; init; }` | — |
+| Property | `string ListeningPromptText { get; init; }` | — |
+| Property | `string ResetButtonText { get; init; }` | — |
+| Property | `string SwapConfirmText { get; init; }` | — |
+| Property | `string UnboundText { get; init; }` | — |
+
+### `GodotSettingsShell` {#type-gframework-godot-ui-settings-godotsettingsshell}
+
+`public class GodotSettingsShell`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSettingsShell(GodotSettingsShellOptions? options)` | — |
+| Property | `SettingsRowFactory RowFactory { get; }` | — |
+| Property | `SettingsShellController Controller { get; }` | — |
+| Method | `bool UnregisterSection(string sectionId)` | — |
+| Method | `Task RevertAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `void RefreshAll()` | — |
+| Method | `void RegisterSection(IGameSettingsSection section)` | — |
+| Method | `void RestoreGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Method | `void SaveGodotObjectData(GodotSerializationInfo info)` | Inherited documentation. |
+| Event | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | — |
+
+### `GodotSettingsShell.GodotInternal` {#type-gframework-godot-ui-settings-godotsettingsshell-godotinternal}
+
+`protected static class GodotSettingsShell.GodotInternal`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `void GetGodotClassTrampolines(TrampolineCollectors collectors, TrampolineCollectionOptions options)` | Collects the trampolines for all the members visible to Godot. This method is used by Godot to collect the trampolines to call this class's members from the native side. Do not call this method. |
+| Method | `void GetGodotMethodTrampolines(MethodTrampolineCollector collector)` | — |
+| Method | `void GetGodotPropertyTrampolines(PropertyTrampolineCollector collector)` | — |
+| Method | `void GetGodotRaiseSignalTrampolines(RaiseSignalTrampolineCollector collector)` | — |
+
+### `GodotSettingsShell.MethodName` {#type-gframework-godot-ui-settings-godotsettingsshell-methodname}
+
+`public class GodotSettingsShell.MethodName`
+
+Cached StringNames for the methods contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `MethodName()` | — |
+| Field | `static readonly StringName OnApplyPressed` | Cached name for the 'OnApplyPressed' method. |
+| Field | `static readonly StringName OnResetPressed` | Cached name for the 'OnResetPressed' method. |
+| Field | `static readonly StringName OnRevertPressed` | Cached name for the 'OnRevertPressed' method. |
+| Field | `static readonly StringName RebuildTabs` | Cached name for the 'RebuildTabs' method. |
+| Field | `static readonly StringName RefreshAll` | Cached name for the 'RefreshAll' method. |
+| Field | `static readonly StringName UnregisterSection` | Cached name for the 'UnregisterSection' method. |
+| Field | `static readonly StringName UpdateControlStates` | Cached name for the 'UpdateControlStates' method. |
+
+### `GodotSettingsShell.PropertyName` {#type-gframework-godot-ui-settings-godotsettingsshell-propertyname}
+
+`public class GodotSettingsShell.PropertyName`
+
+Cached StringNames for the properties and fields contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `PropertyName()` | — |
+| Field | `static readonly StringName _applyButton` | Cached name for the '_applyButton' field. |
+| Field | `static readonly StringName _contentHost` | Cached name for the '_contentHost' field. |
+| Field | `static readonly StringName _resetButton` | Cached name for the '_resetButton' field. |
+| Field | `static readonly StringName _revertButton` | Cached name for the '_revertButton' field. |
+| Field | `static readonly StringName _scrollContainer` | Cached name for the '_scrollContainer' field. |
+| Field | `static readonly StringName _tabBar` | Cached name for the '_tabBar' field. |
+
+### `GodotSettingsShell.SignalName` {#type-gframework-godot-ui-settings-godotsettingsshell-signalname}
+
+`public class GodotSettingsShell.SignalName`
+
+Cached StringNames for the signals contained in this class, for fast lookup.
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SignalName()` | — |
+
+### `GodotSettingsShellOptions` {#type-gframework-godot-ui-settings-godotsettingsshelloptions}
+
+`public sealed class GodotSettingsShellOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `GodotSettingsShellOptions()` | — |
+| Property | `int FooterSeparation { get; init; }` | — |
+| Property | `int ShellSeparation { get; init; }` | — |
+| Property | `SettingsRowFactoryOptions? RowFactoryOptions { get; init; }` | — |
+| Property | `string ApplyButtonText { get; init; }` | — |
+| Property | `string ResetSectionButtonText { get; init; }` | — |
+| Property | `string RevertButtonText { get; init; }` | — |
+
+### `IGameSettingsSection` {#type-gframework-godot-ui-settings-igamesettingssection}
+
+`public interface IGameSettingsSection`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Property | `bool IsDirty { get; }` | — |
+| Property | `int Order { get; }` | — |
+| Property | `string SectionId { get; }` | — |
+| Property | `string Title { get; }` | — |
+| Method | `Control BuildContent(SettingsRowFactory rows)` | — |
+| Method | `Task ApplyAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task ResetToDefaultsAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task RevertAsync(CancellationToken cancellationToken)` | — |
+| Method | `void RefreshFromSource()` | — |
+| Event | `event EventHandler? DirtyStateChanged` | — |
+
+### `RebindAttemptOutcome` {#type-gframework-godot-ui-settings-rebindattemptoutcome}
+
+`public sealed class RebindAttemptOutcome`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `RebindAttemptOutcome(bool Handled, bool Applied, RebindConflictInfo? Conflict, bool Rejected)` | — |
+| Property | `bool Applied { get; init; }` | — |
+| Property | `bool Handled { get; init; }` | — |
+| Property | `bool Rejected { get; init; }` | — |
+| Property | `RebindConflictInfo? Conflict { get; init; }` | — |
+
+### `RebindCommittedEventArgs` {#type-gframework-godot-ui-settings-rebindcommittedeventargs}
+
+`public sealed class RebindCommittedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `RebindCommittedEventArgs(InputRebindResult result)` | — |
+| Property | `InputRebindResult Result { get; }` | — |
+
+### `RebindConflictEventArgs` {#type-gframework-godot-ui-settings-rebindconflicteventargs}
+
+`public sealed class RebindConflictEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `RebindConflictEventArgs(RebindConflictInfo conflict)` | — |
+| Property | `RebindConflictInfo Conflict { get; }` | — |
+
+### `RebindConflictInfo` {#type-gframework-godot-ui-settings-rebindconflictinfo}
+
+`public sealed class RebindConflictInfo`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `RebindConflictInfo(string TargetAction, string ConflictingAction, InputBindingDescriptor ProposedBinding)` | — |
+| Property | `InputBindingDescriptor ProposedBinding { get; init; }` | — |
+| Property | `string ConflictingAction { get; init; }` | — |
+| Property | `string TargetAction { get; init; }` | — |
+
+### `RebindRowController` {#type-gframework-godot-ui-settings-rebindrowcontroller}
+
+`public sealed class RebindRowController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `RebindRowController(string actionName, IInputBindingStore store, bool promptOnConflict)` | — |
+| Constructor | `RebindRowController(string actionName, InputBindingDraft draft, bool promptOnConflict)` | — |
+| Property | `bool IsListening { get; }` | — |
+| Property | `bool WasLastAttemptRejected { get; }` | — |
+| Property | `RebindConflictInfo? PendingConflict { get; }` | — |
+| Property | `RebindRowStatus Status { get; }` | — |
+| Property | `string ActionName { get; }` | — |
+| Method | `InputBindingDescriptor? GetCurrentPrimaryBinding()` | — |
+| Method | `InputRebindResult? ConfirmConflictSwap()` | — |
+| Method | `RebindAttemptOutcome HandleCapturedBinding(InputBindingDescriptor candidate)` | — |
+| Method | `void BeginListening()` | — |
+| Method | `void Cancel()` | — |
+| Method | `void ResetToDefault()` | — |
+| Event | `event EventHandler<RebindCommittedEventArgs>? RebindCommitted` | — |
+| Event | `event EventHandler<RebindConflictEventArgs>? ConflictDetected` | — |
+| Event | `event EventHandler? StateChanged` | — |
+
+### `RebindRowStatus` {#type-gframework-godot-ui-settings-rebindrowstatus}
+
+`public enum RebindRowStatus`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `AwaitingConflictConfirmation` | — |
+| Field | `Idle` | — |
+| Field | `Listening` | — |
+
+### `SettingsBusyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsbusystatechangedeventargs}
+
+`public sealed class SettingsBusyStateChangedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsBusyStateChangedEventArgs(bool isBusy)` | — |
+| Property | `bool IsBusy { get; }` | — |
+
+### `SettingsDirtyStateChangedEventArgs` {#type-gframework-godot-ui-settings-settingsdirtystatechangedeventargs}
+
+`public sealed class SettingsDirtyStateChangedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsDirtyStateChangedEventArgs(bool hasUnsavedChanges)` | — |
+| Property | `bool HasUnsavedChanges { get; }` | — |
+
+### `SettingsRowFactory` {#type-gframework-godot-ui-settings-settingsrowfactory}
+
+`public sealed class SettingsRowFactory`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsRowFactory(SettingsRowFactoryOptions? options)` | — |
+| Property | `SettingsRowFactoryOptions Options { get; }` | — |
+| Method | `double ClampSliderValue(double value, double min, double max)` | — |
+| Method | `HBoxContainer CreateCustomRow(string label, Control editorControl, string? tooltip)` | — |
+| Method | `Label CreateSectionHeader(string title)` | — |
+| Method | `string FormatDecimal(double value, int decimals)` | — |
+| Method | `string FormatPercentage(double ratio)` | — |
+| Method | `ValueTuple<HBoxContainer, Button> CreateActionRow(string label, string buttonText, Action onPressed, string? tooltip)` | — |
+| Method | `ValueTuple<HBoxContainer, CheckButton> CreateToggleRow(string label, bool initialValue, Action<bool> onChanged, string? tooltip)` | — |
+| Method | `ValueTuple<HBoxContainer, HSlider, Label> CreateSliderRow(SettingsSliderRowSpec spec)` | — |
+| Method | `ValueTuple<HBoxContainer, OptionButton> CreateOptionRow(string label, IReadOnlyList<string> items, int selectedIndex, Action<int> onSelected, string? tooltip)` | — |
+
+### `SettingsRowFactoryOptions` {#type-gframework-godot-ui-settings-settingsrowfactoryoptions}
+
+`public sealed class SettingsRowFactoryOptions`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsRowFactoryOptions()` | — |
+| Property | `float ControlMinWidth { get; init; }` | — |
+| Property | `float LabelMinWidth { get; init; }` | — |
+| Property | `float RowMinHeight { get; init; }` | — |
+| Property | `float SliderValueMinWidth { get; init; }` | — |
+| Property | `int RowSeparation { get; init; }` | — |
+| Property | `string? RowLabelVariation { get; init; }` | — |
+| Property | `string? SectionHeaderVariation { get; init; }` | — |
+
+### `SettingsSectionOrders` {#type-gframework-godot-ui-settings-settingssectionorders}
+
+`public static class SettingsSectionOrders`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Field | `const int Accessibility` | — |
+| Field | `const int Advanced` | — |
+| Field | `const int Audio` | — |
+| Field | `const int Controls` | — |
+| Field | `const int CustomBase` | — |
+| Field | `const int Gameplay` | — |
+| Field | `const int General` | — |
+| Field | `const int Graphics` | — |
+| Field | `const int Input` | — |
+| Field | `const int Localization` | — |
+| Field | `const int Network` | — |
+| Field | `const int Video` | — |
+
+### `SettingsShellController` {#type-gframework-godot-ui-settings-settingsshellcontroller}
+
+`public sealed class SettingsShellController`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsShellController()` | — |
+| Property | `bool HasUnsavedChanges { get; }` | — |
+| Property | `bool IsBusy { get; }` | — |
+| Property | `IGameSettingsSection? ActiveSection { get; }` | — |
+| Property | `int ActiveIndex { get; }` | — |
+| Property | `IReadOnlyList<IGameSettingsSection> Sections { get; }` | — |
+| Method | `bool SelectSection(int index)` | — |
+| Method | `bool SelectSectionById(string sectionId)` | — |
+| Method | `bool UnregisterSection(string sectionId)` | — |
+| Method | `Task ResetAllSectionsAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task RevertAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> ResetActiveSectionAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> TryApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> TryResetActiveSectionAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<bool> TryRevertAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `Task<int> ApplyAllAsync(CancellationToken cancellationToken)` | — |
+| Method | `void RefreshAll()` | — |
+| Method | `void RegisterSection(IGameSettingsSection section)` | — |
+| Event | `event EventHandler<ActiveSettingsSectionChangedEventArgs>? ActiveSectionChanged` | — |
+| Event | `event EventHandler<SettingsBusyStateChangedEventArgs>? BusyStateChanged` | — |
+| Event | `event EventHandler<SettingsDirtyStateChangedEventArgs>? DirtyStateChanged` | — |
+| Event | `event EventHandler<SettingsShellOperationFailedEventArgs>? OperationFailed` | — |
+| Event | `event EventHandler? ChangesApplied` | — |
+| Event | `event EventHandler? ChangesReverted` | — |
+| Event | `event EventHandler? SectionsChanged` | — |
+
+### `SettingsShellOperationFailedEventArgs` {#type-gframework-godot-ui-settings-settingsshelloperationfailedeventargs}
+
+`public sealed class SettingsShellOperationFailedEventArgs`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsShellOperationFailedEventArgs(string operationName, Exception exception)` | — |
+| Property | `Exception Exception { get; }` | — |
+| Property | `string OperationName { get; }` | — |
+
+### `SettingsSliderRowSpec` {#type-gframework-godot-ui-settings-settingssliderrowspec}
+
+`public sealed class SettingsSliderRowSpec`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Constructor | `SettingsSliderRowSpec(string Label, double Min, double Max, double Step, double InitialValue, Action<double> OnChanged, Func<double, string>? ValueFormatter, string? Tooltip)` | — |
+| Property | `Action<double> OnChanged { get; init; }` | — |
+| Property | `double InitialValue { get; init; }` | — |
+| Property | `double Max { get; init; }` | — |
+| Property | `double Min { get; init; }` | — |
+| Property | `double Step { get; init; }` | — |
+| Property | `Func<double, string>? ValueFormatter { get; init; }` | — |
+| Property | `string Label { get; init; }` | — |
+| Property | `string? Tooltip { get; init; }` | — |
+
+## `GFramework.Godot.Versioning` {#ns-gframework-godot-versioning}
+
+### `GameVersionFormatter` {#type-gframework-godot-versioning-gameversionformatter}
+
+`public static class GameVersionFormatter`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `string FormatDisplay(string? version, string? gitCommitShort, string? prefix)` | — |
+| Method | `string FormatFull(string? version, string? gitCommitShort, string? informationalVersion)` | — |
+| Method | `string FormatShort(string? version, string? prefix)` | — |
+| Method | `string NormalizeCommitShort(string? commit, int maxLength)` | — |
+| Method | `string StripBuildMetadata(string? version)` | — |

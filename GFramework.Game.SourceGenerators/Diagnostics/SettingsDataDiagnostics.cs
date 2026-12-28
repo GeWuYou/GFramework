@@ -55,4 +55,16 @@ public static class SettingsDataDiagnostics
         Category,
         DiagnosticSeverity.Error,
         isEnabledByDefault: true);
+
+    /// <summary>
+    ///     设置属性使用了无法自动深拷贝的可变引用类型（既非受支持集合也未提供强类型 <c>Clone()</c>），
+    ///     拒绝隐式共享引用以保护快照隔离。
+    /// </summary>
+    public static readonly DiagnosticDescriptor UnsupportedPropertyType = new(
+        "GF_SettingsData_005",
+        "Unsupported mutable reference type in settings data",
+        "Property '{0}' on settings type '{1}' uses unsupported reference type '{2}' without a public typed Clone() method; mark it with [SettingsIgnore], implement a public typed Clone(), or use a supported value/collection type",
+        Category,
+        DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
 }

@@ -31,17 +31,16 @@ public sealed class DelegateInvariantOracle<TState> : IInvariantOracle<TState>
     /// <param name="name">预言机名称。</param>
     /// <param name="predicate">不变量断言（返回 <see langword="true" /> 表示通过）。</param>
     /// <param name="failureMessage">断言失败时的说明文本。</param>
-    /// <returns>构造完成的 <see cref="DelegateInvariantOracle{TState}" /> 实例。</returns>
-    public static DelegateInvariantOracle<TState> FromPredicate(
+    public DelegateInvariantOracle(
         string name,
         Func<TState, bool> predicate,
         string failureMessage)
-    {
-        ArgumentNullException.ThrowIfNull(predicate);
-        ArgumentException.ThrowIfNullOrWhiteSpace(failureMessage);
-        return new DelegateInvariantOracle<TState>(
+        : this(
             name,
-            (state, _) => predicate(state) ? null : failureMessage);
+            WrapPredicate(
+                predicate ?? throw new ArgumentNullException(nameof(predicate)),
+                ValidateMessage(failureMessage)))
+    {
     }
 
     /// <inheritdoc />
@@ -57,5 +56,16 @@ public sealed class DelegateInvariantOracle<TState> : IInvariantOracle<TState>
         return string.IsNullOrEmpty(message)
             ? null
             : new InvariantViolation(Name, stepIndex, message);
+    }
+
+    private static string ValidateMessage(string failureMessage)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(failureMessage);
+        return failureMessage;
+    }
+
+    private static Func<TState, int, string?> WrapPredicate(Func<TState, bool> predicate, string failureMessage)
+    {
+        return (state, _) => predicate(state) ? null : failureMessage;
     }
 }

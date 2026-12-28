@@ -37,15 +37,6 @@ public sealed class ContentPackDiscovery : IContentPackSource
     }
 
     /// <summary>
-    ///     使用权益判定谓词创建内容包发现器（未获授权的内容包将在发现阶段被过滤并跳过文件哈希）。
-    /// </summary>
-    /// <param name="entitlementPredicate">可选内容包权益谓词；为空时允许全部内容包。</param>
-    public ContentPackDiscovery(Func<string, bool>? entitlementPredicate)
-        : this(new ContentPackDiscoveryOptions { EntitlementPredicate = entitlementPredicate })
-    {
-    }
-
-    /// <summary>
     ///     使用指定发现策略创建内容包发现器。
     /// </summary>
     /// <param name="options">可选的发现阶段哈希与权益策略配置；为空时使用默认值。</param>
@@ -57,6 +48,19 @@ public sealed class ContentPackDiscovery : IContentPackSource
             : new HashSet<string>(resolvedOptions.EnabledPackIds, StringComparer.Ordinal);
         _maxFullHashResourcePackBytes = resolvedOptions.MaxFullHashResourcePackBytes;
         _entitlementPredicate = resolvedOptions.EntitlementPredicate;
+    }
+
+    /// <summary>
+    ///     使用权益判定谓词创建内容包发现器（未获授权的内容包将在发现阶段被过滤并跳过文件哈希）。
+    /// </summary>
+    /// <param name="entitlementPredicate">可选内容包权益谓词；为空时允许全部内容包。</param>
+    /// <returns>配置了权益过滤策略的内容包发现器实例。</returns>
+    public static ContentPackDiscovery WithEntitlementFilter(Func<string, bool>? entitlementPredicate)
+    {
+        return new ContentPackDiscovery(new ContentPackDiscoveryOptions
+        {
+            EntitlementPredicate = entitlementPredicate,
+        });
     }
 
     /// <inheritdoc />

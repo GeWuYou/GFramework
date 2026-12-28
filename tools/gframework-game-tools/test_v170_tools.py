@@ -269,6 +269,26 @@ class AudioGateTests(unittest.TestCase):
             codes = {d.code for d in diags}
             self.assertTrue({"AUD001", "AUD002", "AUD004", "AUD006"}.issubset(codes))
 
+    def test_oversized_audio_skips_decoding_and_compressed_header_reads_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 构造非合法 WAV 但超出预算大小的文件：跳过完整解码后仅报告 AUD005，不产生 AUD001/AUD004。
+            oversized_wav = root / "game/assets/audio/huge.wav"
+            oversized_wav.parent.mkdir(parents=True, exist_ok=True)
+            oversized_wav.write_bytes(b"NOT_A_WAV_" * 20)
+
+            valid_ogg = root / "game/assets/audio/ok.ogg"
+            valid_ogg.write_bytes(b"OggS" + b"\x00" * 32)
+
+            cfg = audio_gate.AudioGateConfig(
+                audio_dirs=("game/assets/audio",),
+                max_file_size_bytes=64,
+            )
+            diags, stats = audio_gate.check_audio_gate(root, cfg)
+            self.assertEqual(stats["audioFilesScanned"], 2)
+            self.assertEqual(stats["wavFilesAnalyzed"], 0)
+            self.assertEqual([(d.path, d.code) for d in diags], [("game/assets/audio/huge.wav", "AUD005")])
+
 
 class EditionStripTests(unittest.TestCase):
     def test_strip_json_po_and_pck_end_to_end(self) -> None:
@@ -344,6 +364,189 @@ class EditionStripTests(unittest.TestCase):
 
             pck_entries = edition_strip.list_pck_entries(out / "packs/content.pck")
             self.assertEqual(pck_entries, ["res://base/core.json"])
+
+    def test_strip_po_rejects_msgctxt_and_plurals_without_writing_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx_po = root / "ctx.po"
+            ctx_po.write_text(
+                'msgid ""\n'
+                'msgstr "Language: en\\n"\n\n'
+                'msgctxt "menu"\n'
+                'msgid "ui.play"\n'
+                'msgstr "Play"\n',
+                encoding="utf-8",
+            )
+            dst_ctx = root / "out/ctx.po"
+            with self.assertRaises(ValueError):
+                edition_strip.strip_po_file(ctx_po, dst_ctx, allowed_prefixes=("ui.",))
+            self.assertFalse(dst_ctx.exists())
+
+            plural_po = root / "plural.po"
+            plural_po.write_text(
+                'msgid ""\n'
+                'msgstr "Language: en\\n"\n\n'
+                'msgid "item.one"\n'
+                'msgid_plural "item.many"\n'
+                'msgstr[0] "1 item"\n'
+                'msgstr[1] "{0} items"\n',
+                encoding="utf-8",
+            )
+            dst_plural = root / "out/plural.po"
+            with self.assertRaises(ValueError):
+                edition_strip.strip_po_file(plural_po, dst_plural, allowed_prefixes=("item.",))
+            self.assertFalse(dst_plural.exists())
+
+    def test_apply_edition_strip_rejects_traversal_absolute_and_in_place_overwrite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "src"
+            out = Path(tmp) / "out"
+            src_json = root / "data/catalog.json"
+            src_json.parent.mkdir(parents=True, exist_ok=True)
+            original_content = '{"keep": 1, "secret": 2}\n'
+            src_json.write_text(original_content, encoding="utf-8")
+
+            # 拒绝绝对路径
+            with self.assertRaises(ValueError):
+                edition_strip.apply_edition_strip(
+                    root,
+                    out,
+                    edition_strip.EditionStripConfig(
+                        json_rules=(edition_strip.JsonStripRule(rel_path=str(src_json), denied_keys=("secret",)),),
+                    ),
+                )
+
+            # 拒绝 .. 越界路径
+            with self.assertRaises(ValueError):
+                edition_strip.apply_edition_strip(
+                    root,
+                    out,
+                    edition_strip.EditionStripConfig(
+                        json_rules=(edition_strip.JsonStripRule(rel_path="../src/data/catalog.json"),),
+                    ),
+                )
+
+            # 拒绝输出覆盖源文件（root == output_dir）
+            with self.assertRaises(ValueError):
+                edition_strip.apply_edition_strip(
+                    root,
+                    root,
+                    edition_strip.EditionStripConfig(
+                        json_rules=(edition_strip.JsonStripRule(rel_path="data/catalog.json", denied_keys=("secret",)),),
+                    ),
+                )
+            self.assertEqual(src_json.read_text(encoding="utf-8"), original_content)
+
+    def test_strip_pck_verifies_independent_godot_v2_and_v3_binary_layouts(self) -> None:
+        import hashlib
+
+        def align(value: int, step: int) -> int:
+            rem = value % step
+            return value if rem == 0 else value + (step - rem)
+
+        def build_independent_pck(version: int, files: list[tuple[str, bytes]]) -> bytes:
+            encoded = []
+            for vpath, data in files:
+                raw = vpath.encode("utf-8")
+                padded = raw + b"\x00" * (align(len(raw), 4) - len(raw))
+                encoded.append((padded, data))
+
+            # 构建文件载荷区（按 32 字节对齐）
+            payload = bytearray()
+            rel_offsets: list[int] = []
+            for _, data in encoded:
+                pad = align(len(payload), 32) - len(payload)
+                if pad:
+                    payload.extend(b"\x00" * pad)
+                rel_offsets.append(len(payload))
+                payload.extend(data)
+
+            # 构建目录区
+            directory = bytearray(struct.pack("<I", len(encoded)))
+            for (padded_name, data), rel_off in zip(encoded, rel_offsets):
+                directory.extend(struct.pack("<I", len(padded_name)))
+                directory.extend(padded_name)
+                directory.extend(struct.pack("<QQ", rel_off, len(data)))
+                directory.extend(hashlib.md5(data).digest())
+                directory.extend(struct.pack("<I", 0))
+
+            blob = bytearray()
+            blob.extend(b"GDPC")
+            blob.extend(struct.pack("<4I", version, 4, 8 if version == 3 else 4, 0))
+            if version == 2:
+                header_size = 4 + 16 + 12 + 64
+                file_base = align(header_size + len(directory), 32)
+                blob.extend(struct.pack("<IQ", 0, file_base))
+                blob.extend(b"\x00" * 64)
+                blob.extend(directory)
+                blob.extend(b"\x00" * (file_base - len(blob)))
+                blob.extend(payload)
+            else:
+                # Godot 4.5+ PCK v3: header (with dir_offset after payload) -> aligned payload -> directory
+                header_size = 4 + 16 + 12 + 8 + 64
+                file_base = align(header_size, 32)
+                dir_offset = align(file_base + len(payload), 32)
+                blob.extend(struct.pack("<IQQ", 0, file_base, dir_offset))
+                blob.extend(b"\x00" * 64)
+                blob.extend(b"\x00" * (file_base - len(blob)))
+                blob.extend(payload)
+                blob.extend(b"\x00" * (dir_offset - len(blob)))
+                blob.extend(directory)
+            return bytes(blob)
+
+        def parse_independent_pck_v2(raw: bytes) -> tuple[tuple[int, int, int, int], dict[str, bytes]]:
+            self.assertEqual(raw[:4], b"GDPC")
+            pack_ver, maj, minor, patch = struct.unpack_from("<4I", raw, 4)
+            self.assertEqual(pack_ver, 2)
+            flags, file_base = struct.unpack_from("<IQ", raw, 20)
+            self.assertEqual(flags, 0)
+            self.assertEqual(file_base % 32, 0)
+            pos = 20 + 12 + 64
+            count = struct.unpack_from("<I", raw, pos)[0]
+            pos += 4
+            extracted: dict[str, bytes] = {}
+            for _ in range(count):
+                plen = struct.unpack_from("<I", raw, pos)[0]
+                self.assertEqual(plen % 4, 0)
+                pos += 4
+                vpath = raw[pos:pos + plen].rstrip(b"\x00").decode("utf-8")
+                pos += plen
+                rel_off, size = struct.unpack_from("<QQ", raw, pos)
+                pos += 16
+                md5_digest = raw[pos:pos + 16]
+                pos += 16
+                entry_flags = struct.unpack_from("<I", raw, pos)[0]
+                pos += 4
+                self.assertEqual(entry_flags, 0)
+                abs_off = file_base + rel_off
+                self.assertEqual(abs_off % 32, 0)
+                content = raw[abs_off:abs_off + size]
+                self.assertEqual(hashlib.md5(content).digest(), md5_digest)
+                extracted[vpath] = content
+            self.assertLessEqual(pos, file_base)
+            return (pack_ver, maj, minor, patch), extracted
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sample_files = [
+                ("res://base/core.json", b'{"edition":"core","items":[1,2,3]}'),
+                ("res://dlc/boss.bin", b"\xDE\xAD\xBE\xEF" * 17),
+            ]
+            for version, expected_minor in ((2, 4), (3, 8)):
+                src_pck = root / f"in_v{version}.pck"
+                dst_pck = root / f"out_v{version}.pck"
+                src_pck.write_bytes(build_independent_pck(version, sample_files))
+
+                stats = edition_strip.strip_pck_archive(
+                    src_pck,
+                    dst_pck,
+                    allowed_patterns=("base/*",),
+                )
+                self.assertEqual(stats, {"kept": 1, "removed": 1})
+
+                header_ver, extracted = parse_independent_pck_v2(dst_pck.read_bytes())
+                self.assertEqual(header_ver, (2, 4, expected_minor, 0))
+                self.assertEqual(extracted, {"res://base/core.json": b'{"edition":"core","items":[1,2,3]}'})
 
 
 if __name__ == "__main__":

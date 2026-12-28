@@ -10,18 +10,13 @@ namespace GFramework.Godot.UI.Settings;
 ///     统一构建常见 Godot 设置项行控件（分组标题、开关、滑条、下拉选项、动作按钮与自定义控件行）的工厂，
 ///     保持不同设置分组之间的对齐规范与主题一致性。
 /// </summary>
-public sealed class SettingsRowFactory
+/// <remarks>
+///     使用可选布局配置初始化设置行工厂。
+/// </remarks>
+/// <param name="options">可选的尺寸与主题变体配置。</param>
+public sealed class SettingsRowFactory(SettingsRowFactoryOptions? options = null)
 {
-    private readonly SettingsRowFactoryOptions _options;
-
-    /// <summary>
-    ///     使用可选布局配置初始化设置行工厂。
-    /// </summary>
-    /// <param name="options">可选的尺寸与主题变体配置。</param>
-    public SettingsRowFactory(SettingsRowFactoryOptions? options = null)
-    {
-        _options = options ?? new SettingsRowFactoryOptions();
-    }
+    private readonly SettingsRowFactoryOptions _options = options ?? new SettingsRowFactoryOptions();
 
     /// <summary>获取当前工厂生效的布局配置。</summary>
     public SettingsRowFactoryOptions Options => _options;
@@ -44,7 +39,7 @@ public sealed class SettingsRowFactory
     {
         var safe = double.IsFinite(value) ? value : 0d;
         var clamped = Math.Clamp(decimals, 0, 4);
-        return safe.ToString($"F{clamped}", CultureInfo.InvariantCulture);
+        return safe.ToString(string.Create(CultureInfo.InvariantCulture, $"F{clamped}"), CultureInfo.InvariantCulture);
     }
 
     /// <summary>将滑条输入值夹取并对齐到合法范围 <c>[min, max]</c>。</summary>

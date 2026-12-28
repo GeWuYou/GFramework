@@ -13,35 +13,28 @@ namespace GFramework.Networking.Steam.Leaderboards;
 ///     线程安全的纯内存 Steam 排行榜模拟实现，由 <c>LoopbackSteamPlatform</c> 托管并可直接用于自动化测试，
 ///     完整支持升/降序排名、保留最佳/强制覆盖、全球/周围/好友查询及附加详情裁剪。
 /// </summary>
-public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
+/// <remarks>
+///     创建内存排行榜模拟客户端。
+/// </remarks>
+/// <param name="availabilityProbe">返回当前平台是否可用的委托；为空时默认始终可用。</param>
+/// <param name="localSteamIdProvider">返回本地玩家 64 位 SteamID 的委托。</param>
+/// <param name="localPersonaNameProvider">返回本地玩家昵称的委托。</param>
+public sealed class InMemorySteamLeaderboardClient(
+    Func<bool>? availabilityProbe = null,
+    Func<ulong>? localSteamIdProvider = null,
+    Func<string>? localPersonaNameProvider = null) : ISteamLeaderboardClient
 {
 #if NET9_0_OR_GREATER
     private readonly Lock _gate = new();
 #else
     private readonly object _gate = new();
 #endif
-    private readonly Func<bool> _availabilityProbe;
-    private readonly Func<ulong> _localSteamIdProvider;
-    private readonly Func<string> _localPersonaNameProvider;
+    private readonly Func<bool> _availabilityProbe = availabilityProbe ?? (static () => true);
+    private readonly Func<ulong> _localSteamIdProvider = localSteamIdProvider ?? (static () => 76561199000000001UL);
+    private readonly Func<string> _localPersonaNameProvider = localPersonaNameProvider ?? (static () => "MockPlayer");
     private readonly Dictionary<string, BoardState> _boards = new(StringComparer.Ordinal);
     private readonly HashSet<ulong> _friendSteamIds = [];
     private long _sequence;
-
-    /// <summary>
-    ///     创建内存排行榜模拟客户端。
-    /// </summary>
-    /// <param name="availabilityProbe">返回当前平台是否可用的委托；为空时默认始终可用。</param>
-    /// <param name="localSteamIdProvider">返回本地玩家 64 位 SteamID 的委托。</param>
-    /// <param name="localPersonaNameProvider">返回本地玩家昵称的委托。</param>
-    public InMemorySteamLeaderboardClient(
-        Func<bool>? availabilityProbe = null,
-        Func<ulong>? localSteamIdProvider = null,
-        Func<string>? localPersonaNameProvider = null)
-    {
-        _availabilityProbe = availabilityProbe ?? (static () => true);
-        _localSteamIdProvider = localSteamIdProvider ?? (static () => 76561199000000001UL);
-        _localPersonaNameProvider = localPersonaNameProvider ?? (static () => "MockPlayer");
-    }
 
     /// <inheritdoc />
     public bool IsAvailable => _availabilityProbe();
@@ -141,7 +134,7 @@ public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
         if (!IsAvailable)
         {
             return Task.FromResult(new SteamLeaderboardUploadResult(
-                false, request.LeaderboardName, request.Score, false, 0, 0, "Steam leaderboard service is unavailable."));
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0, "Steam leaderboard service is unavailable."));
         }
 
         lock (_gate)
@@ -165,7 +158,7 @@ public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
         if (!IsAvailable)
         {
             return Task.FromResult(new SteamLeaderboardQueryResult(
-                false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable."));
+Success: false, request.LeaderboardName, [], 0, "Steam leaderboard service is unavailable."));
         }
 
         lock (_gate)
@@ -181,7 +174,7 @@ public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
             if (!request.CreateIfMissing)
             {
                 return new SteamLeaderboardUploadResult(
-                    false, request.LeaderboardName, request.Score, false, 0, 0,
+Success: false, request.LeaderboardName, request.Score, ScoreChanged: false, 0, 0,
                     $"Leaderboard '{request.LeaderboardName}' was not found.");
             }
 
@@ -223,7 +216,7 @@ public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
         if (!_boards.TryGetValue(request.LeaderboardName, out var board))
         {
             return new SteamLeaderboardQueryResult(
-                false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
+Success: false, request.LeaderboardName, [], 0, $"Leaderboard '{request.LeaderboardName}' was not found.");
         }
 
         var ranked = BuildRankedEntries(board, request.MaxDetailCount);
@@ -250,9 +243,7 @@ public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
         {
             SteamLeaderboardQueryScope.Global => SliceGlobal(ranked, request.RangeStart, request.RangeEnd),
             SteamLeaderboardQueryScope.GlobalAroundUser => SliceAroundUser(ranked, localSteamId, request.RangeStart, request.RangeEnd),
-            SteamLeaderboardQueryScope.Friends => ranked
-                .Where(entry => entry.SteamId == localSteamId || friendIds.Contains(entry.SteamId))
-                .ToList(),
+            SteamLeaderboardQueryScope.Friends => [.. ranked.Where(entry => entry.SteamId == localSteamId || friendIds.Contains(entry.SteamId))],
             _ => [],
         };
     }
@@ -305,7 +296,7 @@ public sealed class InMemorySteamLeaderboardClient : ISteamLeaderboardClient
                 ? []
                 : record.Details.Count <= maxDetailCount
                     ? record.Details
-                    : record.Details.Take(maxDetailCount).ToArray();
+                    : [.. record.Details.Take(maxDetailCount)];
             result.Add(new SteamLeaderboardEntry(record.SteamId, record.PersonaName, rank++, record.Score, details));
         }
 

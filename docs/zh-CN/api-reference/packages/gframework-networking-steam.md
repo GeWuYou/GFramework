@@ -14,18 +14,209 @@ generated: true
 | NuGet 包 | `GeWuYou.GFramework.Networking.Steam` |
 | 程序集 | `GFramework.Networking.Steam` |
 | 目标框架 | `net8.0;net9.0;net10.0` |
-| 命名空间数 | 5 |
-| 已记录类型数 | 43 |
+| 命名空间数 | 6 |
+| 已记录类型数 | 56 |
 
 ## 命名空间索引 {#namespaces}
 
 | 命名空间 | 类型数 |
 | --- | --- |
+| [`GFramework.Networking.Steam.Leaderboards`](#ns-gframework-networking-steam-leaderboards) | 13 |
 | [`GFramework.Networking.Steam.Lobby`](#ns-gframework-networking-steam-lobby) | 20 |
 | [`GFramework.Networking.Steam.Loopback`](#ns-gframework-networking-steam-loopback) | 4 |
 | [`GFramework.Networking.Steam.Native`](#ns-gframework-networking-steam-native) | 1 |
 | [`GFramework.Networking.Steam.Storage`](#ns-gframework-networking-steam-storage) | 7 |
 | [`GFramework.Networking.Steam.Transport`](#ns-gframework-networking-steam-transport) | 11 |
+
+## `GFramework.Networking.Steam.Leaderboards` {#ns-gframework-networking-steam-leaderboards}
+
+### `InMemorySteamLeaderboardClient` {#type-gframework-networking-steam-leaderboards-inmemorysteamleaderboardclient}
+
+`public sealed class InMemorySteamLeaderboardClient`
+
+线程安全的纯内存 Steam 排行榜模拟实现，由 `LoopbackSteamPlatform` 托管并可直接用于自动化测试， 完整支持升/降序排名、保留最佳/强制覆盖、全球/周围/好友查询及附加详情裁剪。
+
+> 创建内存排行榜模拟客户端。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `InMemorySteamLeaderboardClient(Func<bool>? availabilityProbe, Func<ulong>? localSteamIdProvider, Func<string>? localPersonaNameProvider)` | 线程安全的纯内存 Steam 排行榜模拟实现，由 `LoopbackSteamPlatform` 托管并可直接用于自动化测试， 完整支持升/降序排名、保留最佳/强制覆盖、全球/周围/好友查询及附加详情裁剪。 |
+| 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `void Clear()` | 清空全部内存排行榜与好友配置。 |
+| 方法 | `void EnsureLeaderboard(string leaderboardName, SteamLeaderboardSortMethod sortMethod, SteamLeaderboardDisplayType displayType)` | 预先创建或声明一个具有指定排序与展示方式的排行榜（用于测试 `CreateIfMissing = false` 场景）。 |
+| 方法 | `void SeedEntry(string leaderboardName, ulong steamId, string personaName, int score, IReadOnlyList<int>? details, SteamLeaderboardSortMethod sortMethod)` | 向指定排行榜预置任意玩家的测试成绩条目（排行榜不存在时自动创建）。 |
+| 方法 | `void SetFriendSteamIds(IEnumerable<ulong> friendSteamIds)` | 配置用于 `SteamLeaderboardQueryScope.Friends` 查询的模拟好友 SteamID 集合。 |
+
+### `ISteamLeaderboardClient` {#type-gframework-networking-steam-leaderboards-isteamleaderboardclient}
+
+`public interface ISteamLeaderboardClient`
+
+引擎无关的 Steam 排行榜客户端契约：统一抽象分数上传与全球/周围/好友榜单查询， 便于在真实 Steamworks 运行时、本地回环模拟模式与纯内存单元测试之间无缝切换。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsAvailable { get; }` | 获取当前排行榜客户端后端是否可用。 |
+| 方法 | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | 异步从指定 Steam 排行榜查询榜单条目列表。 返回：包含匹配条目与总榜人数的结构化查询结果。 |
+| 方法 | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | 异步向指定 Steam 排行榜提交一条玩家成绩。 返回：包含是否变更及前后排名的结构化上传结果。 |
+
+### `NullSteamLeaderboardClient` {#type-gframework-networking-steam-leaderboards-nullsteamleaderboardclient}
+
+`public sealed class NullSteamLeaderboardClient`
+
+离线或禁用的 Steam 平台所使用的空操作排行榜客户端实现。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
+| 属性 | `NullSteamLeaderboardClient Instance { get; }` | 获取共享单例实例。 |
+| 方法 | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+
+### `SteamLeaderboardDisplayType` {#type-gframework-networking-steam-leaderboards-steamleaderboarddisplaytype}
+
+`public enum SteamLeaderboardDisplayType`
+
+定义 Steam 排行榜在社区与客户端中的分数展示格式。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Numeric` | 纯整数数值。 |
+| 字段 | `TimeMilliseconds` | 以毫秒为单位的时间值。 |
+| 字段 | `TimeSeconds` | 以秒为单位的时间值。 |
+
+### `SteamLeaderboardEntry` {#type-gframework-networking-steam-leaderboards-steamleaderboardentry}
+
+`public sealed class SteamLeaderboardEntry`
+
+表示 Steam 排行榜中的单条玩家成绩记录。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamLeaderboardEntry(ulong SteamId, string PersonaName, int GlobalRank, int Score, IReadOnlyList<int> Details)` | 表示 Steam 排行榜中的单条玩家成绩记录。 |
+| 属性 | `int GlobalRank { get; init; }` | 1-based 全球名次。 |
+| 属性 | `int Score { get; init; }` | 上榜分数。 |
+| 属性 | `IReadOnlyList<int> Details { get; init; }` | 随成绩附加的 32 位整数字段详情列表（最多 64 项）。 |
+| 属性 | `string PersonaName { get; init; }` | 玩家 Steam 昵称（解析失败或离线时可能为空字符串）。 |
+| 属性 | `ulong SteamId { get; init; }` | 玩家 64 位 SteamID。 |
+
+### `SteamLeaderboardQueryRequest` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryrequest}
+
+`public sealed class SteamLeaderboardQueryRequest`
+
+封装从指定 Steam 排行榜拉取榜单条目的查询参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamLeaderboardQueryRequest(string LeaderboardName, SteamLeaderboardQueryScope Scope, int RangeStart, int RangeEnd, int MaxDetailCount)` | 封装从指定 Steam 排行榜拉取榜单条目的查询参数。 |
+| 属性 | `int MaxDetailCount { get; init; }` | 每条记录最多拉取的整数详情数量（默认 0，上限 64）。 |
+| 属性 | `int RangeEnd { get; init; }` | 结束名次或相对偏移（默认 10，须大于等于 `RangeStart`）。 |
+| 属性 | `int RangeStart { get; init; }` | 起始名次或相对偏移（默认 1）。 |
+| 属性 | `SteamLeaderboardQueryScope Scope { get; init; }` | 查询范围（全球、当前玩家周围或好友榜）。 |
+| 属性 | `string LeaderboardName { get; init; }` | 目标排行榜名称。 |
+| 方法 | `void Validate()` | 校验查询参数合法性。 |
+
+### `SteamLeaderboardQueryResult` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryresult}
+
+`public sealed class SteamLeaderboardQueryResult`
+
+描述一次 Steam 排行榜条目查询的结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamLeaderboardQueryResult(bool Success, string LeaderboardName, IReadOnlyList<SteamLeaderboardEntry> Entries, int TotalEntryCount, string? ErrorMessage)` | 描述一次 Steam 排行榜条目查询的结果。 |
+| 属性 | `bool Success { get; init; }` | 查询是否成功完成。 |
+| 属性 | `int TotalEntryCount { get; init; }` | 该排行榜当前总上榜人数。 |
+| 属性 | `IReadOnlyList<SteamLeaderboardEntry> Entries { get; init; }` | 命中的排行榜条目只读列表。 |
+| 属性 | `string LeaderboardName { get; init; }` | 目标排行榜名称。 |
+| 属性 | `string? ErrorMessage { get; init; }` | 失败时的诊断错误说明；成功时为 `null`。 |
+
+### `SteamLeaderboardQueryScope` {#type-gframework-networking-steam-leaderboards-steamleaderboardqueryscope}
+
+`public enum SteamLeaderboardQueryScope`
+
+定义从 Steam 排行榜拉取榜单条目时的查询范围。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Friends` | 仅查询当前玩家及其 Steam 好友的榜单条目。 |
+| 字段 | `Global` | 按全球绝对名次区间（1-based）查询。 |
+| 字段 | `GlobalAroundUser` | 围绕当前登录玩家所在名次按相对偏移区间查询。 |
+
+### `SteamLeaderboardSortMethod` {#type-gframework-networking-steam-leaderboards-steamleaderboardsortmethod}
+
+`public enum SteamLeaderboardSortMethod`
+
+定义 Steam 排行榜按分数排序的方向。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `Ascending` | 升序排列（数值越小排名越前，适合竞速耗时榜）。 |
+| 字段 | `Descending` | 降序排列（数值越大排名越前，适合积分/波次榜）。 |
+
+### `SteamLeaderboardUploadMethod` {#type-gframework-networking-steam-leaderboards-steamleaderboarduploadmethod}
+
+`public enum SteamLeaderboardUploadMethod`
+
+定义向 Steam 排行榜提交分数时的覆盖策略。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 字段 | `ForceUpdate` | 无论历史分数如何均强制覆盖为新分数。 |
+| 字段 | `KeepBest` | 仅当新分数优于历史最佳记录时更新。 |
+
+### `SteamLeaderboardUploadRequest` {#type-gframework-networking-steam-leaderboards-steamleaderboarduploadrequest}
+
+`public sealed class SteamLeaderboardUploadRequest`
+
+封装向指定 Steam 排行榜提交成绩的请求参数。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamLeaderboardUploadRequest(string LeaderboardName, int Score, SteamLeaderboardUploadMethod UploadMethod, IReadOnlyList<int>? Details, SteamLeaderboardSortMethod SortMethod, SteamLeaderboardDisplayType DisplayType, bool CreateIfMissing)` | 封装向指定 Steam 排行榜提交成绩的请求参数。 |
+| 属性 | `bool CreateIfMissing { get; init; }` | 排行榜尚未存在时是否自动调用 `FindOrCreateLeaderboard` 创建（默认 `false`）。 |
+| 属性 | `int Score { get; init; }` | 待提交的 32 位整数分数。 |
+| 属性 | `IReadOnlyList<int>? Details { get; init; }` | 可选附加 32 位整数详情数组（Steamworks 上限为 64 个整数）。 |
+| 属性 | `SteamLeaderboardDisplayType DisplayType { get; init; }` | 当排行榜不存在且允许自动创建时使用的展示格式（默认数值）。 |
+| 属性 | `SteamLeaderboardSortMethod SortMethod { get; init; }` | 当排行榜不存在且允许自动创建时使用的排序方式（默认降序）。 |
+| 属性 | `SteamLeaderboardUploadMethod UploadMethod { get; init; }` | 覆盖策略（默认保留最佳成绩）。 |
+| 属性 | `string LeaderboardName { get; init; }` | Steamworks 后台配置的排行榜名称。 |
+| 方法 | `void Validate()` | 校验请求参数合法性。 |
+| 字段 | `const int MaxDetailCount` | Steamworks 单条成绩允许附加的最大 32 位整数详情数量。 |
+
+### `SteamLeaderboardUploadResult` {#type-gframework-networking-steam-leaderboards-steamleaderboarduploadresult}
+
+`public sealed class SteamLeaderboardUploadResult`
+
+描述一次 Steam 排行榜成绩上传的结果。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamLeaderboardUploadResult(bool Success, string LeaderboardName, int Score, bool ScoreChanged, int NewGlobalRank, int PreviousGlobalRank, string? ErrorMessage)` | 描述一次 Steam 排行榜成绩上传的结果。 |
+| 属性 | `bool ScoreChanged { get; init; }` | 排行榜上的记录是否因本次提交发生变更。 |
+| 属性 | `bool Success { get; init; }` | 操作是否成功完成。 |
+| 属性 | `int NewGlobalRank { get; init; }` | 提交后的最新 1-based 全球排名（失败时为 0）。 |
+| 属性 | `int PreviousGlobalRank { get; init; }` | 提交前的 1-based 全球排名（首次上榜或失败时为 0）。 |
+| 属性 | `int Score { get; init; }` | 实际提交的分数。 |
+| 属性 | `string LeaderboardName { get; init; }` | 目标排行榜名称。 |
+| 属性 | `string? ErrorMessage { get; init; }` | 失败时的诊断错误说明；成功时为 `null`。 |
+
+### `SteamworksLeaderboardClient` {#type-gframework-networking-steam-leaderboards-steamworksleaderboardclient}
+
+`public sealed class SteamworksLeaderboardClient`
+
+生产环境 Steamworks 排行榜客户端实现（基于 `SteamUserStats` 与 `CallResult<T>`）， 内部缓存已解析的排行榜句柄并在平台不可用或超时时返回结构化失败结果而不抛出未捕获异常。
+
+> 创建生产环境 Steamworks 排行榜客户端。
+
+| 类别 | 成员 | 说明 |
+| --- | --- | --- |
+| 构造函数 | `SteamworksLeaderboardClient(Func<bool> availabilityProbe, TimeSpan? operationTimeout, Action<string>? log)` | 生产环境 Steamworks 排行榜客户端实现（基于 `SteamUserStats` 与 `CallResult<T>`）， 内部缓存已解析的排行榜句柄并在平台不可用或超时时返回结构化失败结果而不抛出未捕获异常。 |
+| 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLeaderboardQueryResult> QueryEntriesAsync(SteamLeaderboardQueryRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `Task<SteamLeaderboardUploadResult> UploadScoreAsync(SteamLeaderboardUploadRequest request, CancellationToken cancellationToken)` | 继承自基类或接口文档。 |
+| 方法 | `void ClearCache()` | 清空已缓存的排行榜句柄（通常在平台关闭或重连时调用）。 |
 
 ## `GFramework.Networking.Steam.Lobby` {#ns-gframework-networking-steam-lobby}
 
@@ -39,6 +230,7 @@ generated: true
 | --- | --- | --- |
 | 属性 | `bool IsAvailable { get; }` | 获取 Steam 平台运行时是否已初始化并可用于大厅与对等通信。 |
 | 属性 | `bool IsMockMode { get; }` | 获取当前是否运行在显式激活的本地回环模拟模式。 |
+| 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 获取当前平台关联的 Steam 排行榜客户端入口（默认回退为空实现以保持 4.x 向后兼容）。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 获取当前平台关联的 Steam Cloud（Remote Storage）底层存储访问入口。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 获取描述当前可用性或离线降级原因的结构化本地化提示。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 获取最近一次初始化失败的结构化分类。 |
@@ -97,6 +289,7 @@ generated: true
 | 构造函数 | `NullSteamPlatform(SteamPlatformOptions? options)` | 创建空操作 Steam 平台实例。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
+| 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 继承自基类或接口文档。 |
@@ -412,6 +605,7 @@ Steam 联机大厅的可见性策略。
 | 构造函数 | `SteamworksPlatform(SteamPlatformOptions? options)` | 使用可选配置创建生产 Steamworks 平台实例。 |
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
+| 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 继承自基类或接口文档。 |
@@ -493,12 +687,14 @@ Steam 联机大厅的可见性策略。
 | 属性 | `bool IsAvailable { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool IsMockMode { get; }` | 继承自基类或接口文档。 |
 | 属性 | `bool RelayAccessRequested { get; }` | 获取是否已调用过 `LoopbackSteamPlatform.EnsureRelayNetworkAccess()`。 |
+| 属性 | `InMemorySteamLeaderboardClient MockLeaderboards { get; }` | 获取可预置条目与好友集合的内存排行榜模拟实例，供自动化测试断言。 |
 | 属性 | `IReadOnlyDictionary<string, float> FloatStats { get; }` | 获取回环模式下已写入的浮点型 Steam 统计字典，供自动化测试断言。 |
 | 属性 | `IReadOnlyDictionary<string, int> IntStats { get; }` | 获取回环模式下已写入的整数型 Steam 统计字典，供自动化测试断言。 |
 | 属性 | `IReadOnlyDictionary<string, SteamAchievementProgress> AchievementProgress { get; }` | 获取回环模式下通过 `IndicateAchievementProgress` 上报的成就进度记录。 |
 | 属性 | `IReadOnlyDictionary<string, string> RichPresence { get; }` | 获取当前本地模拟 Rich Presence 键值只读视图，供自动化测试断言。 |
 | 属性 | `IReadOnlyList<uint> OpenedStoreAppIds { get; }` | 获取回环模式下已模拟打开商店页的 AppID 记录列表，供自动化测试断言。 |
 | 属性 | `IReadOnlySet<string> SyncedAchievements { get; }` | 获取本地已记录同步的 Steam 成就 API 名称集合，供自动化测试断言。 |
+| 属性 | `ISteamLeaderboardClient Leaderboards { get; }` | 继承自基类或接口文档。 |
 | 属性 | `ISteamRemoteStorage RemoteStorage { get; }` | 继承自基类或接口文档。 |
 | 属性 | `LocalizedMessage StatusNotice { get; }` | 继承自基类或接口文档。 |
 | 属性 | `SteamInitFailureKind InitFailureKind { get; }` | 继承自基类或接口文档。 |

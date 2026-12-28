@@ -15,35 +15,26 @@ namespace GFramework.Testing.Fuzzing;
 /// </summary>
 /// <typeparam name="TState">被测领域或模拟状态类型。</typeparam>
 /// <typeparam name="TAction">单步可施加的动作类型。</typeparam>
-public sealed class MonkeyFuzzRunner<TState, TAction>
+/// <remarks>
+///     使用状态工厂、动作选择器、状态步进器与不变量预言机集合初始化模糊测试运行器。
+/// </remarks>
+/// <param name="stateFactory">根据 64 位种子构造初始被测状态的工厂。</param>
+/// <param name="actionSelector">根据当前状态与确定性随机数流选择下一步动作的委托；返回 <c>HasAction = false</c> 时提前正常结束。</param>
+/// <param name="applyAction">将选中动作应用到当前状态的委托。</param>
+/// <param name="oracles">可选的不变量预言机集合。</param>
+/// <param name="actionFormatter">可选动作文本格式化器，用于生成可读复现日志。</param>
+public sealed class MonkeyFuzzRunner<TState, TAction>(
+    Func<ulong, TState> stateFactory,
+    Func<TState, FuzzRandom, (bool HasAction, TAction Action)> actionSelector,
+    Action<TState, TAction> applyAction,
+    IEnumerable<IInvariantOracle<TState>>? oracles = null,
+    Func<TAction, string>? actionFormatter = null)
 {
-    private readonly Func<ulong, TState> _stateFactory;
-    private readonly Func<TState, FuzzRandom, (bool HasAction, TAction Action)> _actionSelector;
-    private readonly Action<TState, TAction> _applyAction;
-    private readonly IReadOnlyList<IInvariantOracle<TState>> _oracles;
-    private readonly Func<TAction, string> _actionFormatter;
-
-    /// <summary>
-    ///     使用状态工厂、动作选择器、状态步进器与不变量预言机集合初始化模糊测试运行器。
-    /// </summary>
-    /// <param name="stateFactory">根据 64 位种子构造初始被测状态的工厂。</param>
-    /// <param name="actionSelector">根据当前状态与确定性随机数流选择下一步动作的委托；返回 <c>HasAction = false</c> 时提前正常结束。</param>
-    /// <param name="applyAction">将选中动作应用到当前状态的委托。</param>
-    /// <param name="oracles">可选的不变量预言机集合。</param>
-    /// <param name="actionFormatter">可选动作文本格式化器，用于生成可读复现日志。</param>
-    public MonkeyFuzzRunner(
-        Func<ulong, TState> stateFactory,
-        Func<TState, FuzzRandom, (bool HasAction, TAction Action)> actionSelector,
-        Action<TState, TAction> applyAction,
-        IEnumerable<IInvariantOracle<TState>>? oracles = null,
-        Func<TAction, string>? actionFormatter = null)
-    {
-        _stateFactory = stateFactory ?? throw new ArgumentNullException(nameof(stateFactory));
-        _actionSelector = actionSelector ?? throw new ArgumentNullException(nameof(actionSelector));
-        _applyAction = applyAction ?? throw new ArgumentNullException(nameof(applyAction));
-        _oracles = oracles is null ? [] : [.. oracles];
-        _actionFormatter = actionFormatter ?? (static action => action?.ToString() ?? "<null>");
-    }
+    private readonly Func<ulong, TState> _stateFactory = stateFactory ?? throw new ArgumentNullException(nameof(stateFactory));
+    private readonly Func<TState, FuzzRandom, (bool HasAction, TAction Action)> _actionSelector = actionSelector ?? throw new ArgumentNullException(nameof(actionSelector));
+    private readonly Action<TState, TAction> _applyAction = applyAction ?? throw new ArgumentNullException(nameof(applyAction));
+    private readonly IReadOnlyList<IInvariantOracle<TState>> _oracles = oracles is null ? [] : [.. oracles];
+    private readonly Func<TAction, string> _actionFormatter = actionFormatter ?? (static action => action?.ToString() ?? "<null>");
 
     /// <summary>
     ///     使用总能产出有效动作的简化动作选择器初始化模糊测试运行器。
@@ -122,7 +113,10 @@ public sealed class MonkeyFuzzRunner<TState, TAction>
         foreach (var seed in seeds)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            results.Add(Run(template with { Seed = seed }, cancellationToken));
+            results.Add(Run(template with
+            {
+                Seed = seed,
+            }, cancellationToken));
         }
 
         return results;

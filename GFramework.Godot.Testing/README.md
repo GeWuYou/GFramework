@@ -16,8 +16,8 @@ dotnet add package GeWuYou.GFramework.Godot.Testing
 using GFramework.Godot.Testing;
 using Godot;
 
-using var driver = new DeterministicSceneDriver();
-using var inputSink = new RecordingInputEventSink();
+var driver = new DeterministicSceneDriver();
+var inputSink = new RecordingInputEventSink();
 using var harness = new HeadlessSceneHarness(driver, inputSink);
 
 await harness.Input.TapActionAsync("ui_accept", holdFrames: 2);
