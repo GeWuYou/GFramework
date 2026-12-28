@@ -206,6 +206,7 @@ public sealed class GodotUiHostPauseThemeTests
         using var handle = table.Bind(PauseGroup.Gameplay, gameplayNode, Node.ProcessModeEnum.Disabled);
         using var animHandle = table.Bind(PauseGroup.Animation, gameplayNode, Node.ProcessModeEnum.Disabled);
         _ = table.Bind(PauseGroup.Audio, audioNode, Node.ProcessModeEnum.Disabled);
+        _ = table.Bind(PauseGroup.Gameplay, audioNode, Node.ProcessModeEnum.Disabled, resumedMode: Node.ProcessModeEnum.Always);
 
         table.Apply(PauseGroup.Gameplay, isPaused: true);
         table.Apply(PauseGroup.Animation, isPaused: true);
@@ -227,7 +228,49 @@ public sealed class GodotUiHostPauseThemeTests
 
         audioNode.Valid = false;
         table.Apply(PauseGroup.Audio, isPaused: true);
-        Assert.That(table.GetBindingCount(PauseGroup.Audio), Is.EqualTo(0));
+        Assert.Multiple(() =>
+        {
+            Assert.That(table.GetBindingCount(PauseGroup.Audio), Is.EqualTo(0));
+            Assert.That(table.GetBindingCount(PauseGroup.Gameplay), Is.EqualTo(0));
+        });
+    }
+
+    /// <summary>验证大量节点绑定同一暂停组时，Apply 仅对受影响节点逐一更新一次且不受无关组拖慢。</summary>
+    [Test]
+    public void PauseGroupBindingTable_Should_UpdateManyNodesLinearlyWithoutRedundantCalls()
+    {
+        var setCalls = 0;
+        var bulkTable = new GodotPauseHandler.PauseGroupBindingTable<FakePauseNode>(
+            isValid: static n => n.Valid,
+            getMode: static n => n.Mode,
+            setMode: (n, m) =>
+            {
+                setCalls++;
+                n.Mode = m;
+            });
+        var bulkNodes = new List<FakePauseNode>(256);
+        for (var i = 0; i < 256; i++)
+        {
+            var node = new FakePauseNode { Mode = Node.ProcessModeEnum.Pausable };
+            bulkNodes.Add(node);
+            _ = bulkTable.Bind(PauseGroup.Gameplay, node, Node.ProcessModeEnum.Disabled);
+        }
+
+        setCalls = 0;
+        bulkTable.Apply(PauseGroup.Gameplay, isPaused: true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(setCalls, Is.EqualTo(256));
+            Assert.That(bulkNodes.TrueForAll(static n => n.Mode == Node.ProcessModeEnum.Disabled), Is.True);
+        });
+
+        setCalls = 0;
+        bulkTable.Apply(PauseGroup.Gameplay, isPaused: false);
+        Assert.Multiple(() =>
+        {
+            Assert.That(setCalls, Is.EqualTo(256));
+            Assert.That(bulkNodes.TrueForAll(static n => n.Mode == Node.ProcessModeEnum.Pausable), Is.True);
+        });
     }
 
     /// <summary>验证确认对话框防抖判定、默认选项以及三态注册重载。</summary>

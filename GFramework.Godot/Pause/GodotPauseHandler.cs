@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 GeWuYou
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.InteropServices;
 using GFramework.Core.Abstractions.Pause;
 using Godot;
 using Microsoft.Extensions.Logging;
@@ -104,18 +105,31 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
 
     /// <summary>
     ///     纯托管的暂停组到节点处理模式映射表，供 <see cref="GodotPauseHandler" /> 与无头单元测试复用。
+    ///     同时维护分组到目标集合以及目标到分组条目的双向引用索引，使 <see cref="Apply" /> 按受影响节点数呈线性复杂度。
     /// </summary>
     /// <typeparam name="TTarget">受控节点目标类型。</typeparam>
+    /// <param name="isValid">判断目标实例是否仍有效的回调。</param>
+    /// <param name="getMode">读取目标当前处理模式的回调。</param>
+    /// <param name="setMode">设置目标处理模式的回调。</param>
     internal sealed class PauseGroupBindingTable<TTarget>(
         Func<TTarget, bool> isValid,
         Func<TTarget, Node.ProcessModeEnum> getMode,
         Action<TTarget, Node.ProcessModeEnum> setMode)
         where TTarget : class
     {
-        private readonly Dictionary<PauseGroup, List<GroupBinding>> _bindings = [];
+        private readonly Dictionary<PauseGroup, HashSet<TTarget>> _groupTargets = [];
+        private readonly Dictionary<TTarget, TargetBindings> _targetBindings = new(ReferenceTargetComparer.Instance);
         private readonly Dictionary<PauseGroup, bool> _groupPausedStates = [];
 
-        /// <summary>绑定目标对象到指定暂停组并返回可释放的解绑句柄。</summary>
+        /// <summary>
+        ///     绑定目标对象到指定暂停组并返回可释放的解绑句柄。
+        /// </summary>
+        /// <param name="group">目标暂停组。</param>
+        /// <param name="target">受控目标对象。</param>
+        /// <param name="pausedMode">暂停时应用的处理模式。</param>
+        /// <param name="resumedMode">恢复时应用的处理模式；为 <see langword="null" /> 时沿用既有或初始模式。</param>
+        /// <param name="currentlyPaused">绑定时该组是否已处于暂停态。</param>
+        /// <returns>释放时解除该组绑定的句柄。</returns>
         public IDisposable Bind(
             PauseGroup group,
             TTarget target,
@@ -124,155 +138,182 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
             bool currentlyPaused = false)
         {
             ArgumentNullException.ThrowIfNull(target);
-            var effectiveResumed = resumedMode ?? FindExistingResumedMode(target) ?? getMode(target);
-            if (!_bindings.TryGetValue(group, out var list))
+            if (!_targetBindings.TryGetValue(target, out var state))
             {
-                list = [];
-                _bindings[group] = list;
+                var initialResumed = resumedMode ?? getMode(target);
+                state = new TargetBindings(initialResumed);
+                _targetBindings[target] = state;
             }
 
-            var existingIndex = list.FindIndex(entry => ReferenceEquals(entry.Target, target));
-            var binding = new GroupBinding(target, pausedMode, effectiveResumed);
-            if (existingIndex >= 0)
+            var effectiveResumed = resumedMode
+                ?? (state.Groups.TryGetValue(group, out var existingEntry)
+                    ? existingEntry.ResumedMode
+                    : state.DefaultResumedMode);
+            state.Groups[group] = new GroupEntry(pausedMode, effectiveResumed);
+
+            if (!_groupTargets.TryGetValue(group, out var targets))
             {
-                list[existingIndex] = binding;
+                targets = new HashSet<TTarget>(ReferenceTargetComparer.Instance);
+                _groupTargets[group] = targets;
             }
-            else
-            {
-                list.Add(binding);
-            }
+
+            targets.Add(target);
 
             if (currentlyPaused)
             {
                 _groupPausedStates[group] = true;
             }
 
-            RecomputeTargetMode(target);
+            RecomputeTargetMode(target, state);
             return new UnbindHandle(this, group, target);
         }
 
-        /// <summary>从指定暂停组移除目标对象并重新计算其聚合暂停模式。</summary>
+        /// <summary>
+        ///     从指定暂停组移除目标对象并重新计算其聚合暂停模式。
+        /// </summary>
+        /// <param name="group">目标暂停组。</param>
+        /// <param name="target">受控目标对象。</param>
+        /// <returns>成功找到并解除返回 <see langword="true" />。</returns>
         public bool Unbind(PauseGroup group, TTarget target)
         {
-            if (!_bindings.TryGetValue(group, out var list))
+            if (!_targetBindings.TryGetValue(target, out var state) || !state.Groups.Remove(group, out var removed))
             {
                 return false;
             }
 
-            GroupBinding? removedBinding = null;
-            for (var i = list.Count - 1; i >= 0; i--)
+            if (_groupTargets.TryGetValue(group, out var targets))
             {
-                if (ReferenceEquals(list[i].Target, target))
+                targets.Remove(target);
+                if (targets.Count == 0)
                 {
-                    removedBinding = list[i];
-                    list.RemoveAt(i);
+                    _groupTargets.Remove(group);
                 }
             }
 
-            if (list.Count == 0)
+            if (state.Groups.Count == 0)
             {
-                _bindings.Remove(group);
-            }
-
-            if (removedBinding is null)
-            {
-                return false;
+                _targetBindings.Remove(target);
             }
 
             if (isValid(target))
             {
-                var remainingMode = ResolveEffectiveModeForTarget(target, removedBinding.Value.ResumedMode);
+                var remainingMode = ResolveEffectiveModeForTarget(state, removed.ResumedMode);
                 setMode(target, remainingMode);
             }
 
             return true;
         }
 
-        /// <summary>将指定组的暂停/恢复状态应用到全部有效绑定目标（跨多组聚合计算），并自动清理已失效条目。</summary>
+        /// <summary>
+        ///     将指定组的暂停/恢复状态应用到全部有效绑定目标（按目标索引做跨组聚合计算），并自动清理已失效条目。
+        /// </summary>
+        /// <param name="group">发生状态变化的暂停组。</param>
+        /// <param name="isPaused">新的暂停状态。</param>
         public void Apply(PauseGroup group, bool isPaused)
         {
             _groupPausedStates[group] = isPaused;
-            if (!_bindings.TryGetValue(group, out var list) || list.Count == 0)
+            if (!_groupTargets.TryGetValue(group, out var targets) || targets.Count == 0)
             {
                 return;
             }
 
-            for (var i = list.Count - 1; i >= 0; i--)
+            List<TTarget>? invalidTargets = null;
+            foreach (var target in targets)
             {
-                var entry = list[i];
-                if (!isValid(entry.Target))
+                if (!isValid(target))
                 {
-                    list.RemoveAt(i);
+                    invalidTargets ??= [];
+                    invalidTargets.Add(target);
                     continue;
                 }
 
-                RecomputeTargetMode(entry.Target);
-            }
-
-            if (list.Count == 0)
-            {
-                _bindings.Remove(group);
-            }
-        }
-
-        /// <summary>获取指定暂停组当前持有的绑定数量。</summary>
-        public int GetBindingCount(PauseGroup group) =>
-            _bindings.TryGetValue(group, out var list) ? list.Count : 0;
-
-        /// <summary>清空全部绑定与分组暂停状态缓存。</summary>
-        public void Clear()
-        {
-            _bindings.Clear();
-            _groupPausedStates.Clear();
-        }
-
-        private Node.ProcessModeEnum? FindExistingResumedMode(TTarget target)
-        {
-            foreach (var list in _bindings.Values)
-            {
-                for (var i = 0; i < list.Count; i++)
+                if (_targetBindings.TryGetValue(target, out var state))
                 {
-                    if (ReferenceEquals(list[i].Target, target))
-                    {
-                        return list[i].ResumedMode;
-                    }
+                    RecomputeTargetMode(target, state);
                 }
             }
 
-            return null;
+            if (invalidTargets is not null)
+            {
+                PruneInvalidTargets(group, invalidTargets);
+            }
         }
 
-        private void RecomputeTargetMode(TTarget target)
+        /// <summary>
+        ///     获取指定暂停组当前持有的绑定数量。
+        /// </summary>
+        /// <param name="group">目标暂停组。</param>
+        /// <returns>该暂停组当前有效登记的绑定数量。</returns>
+        public int GetBindingCount(PauseGroup group) =>
+            _groupTargets.TryGetValue(group, out var targets) ? targets.Count : 0;
+
+        /// <summary>
+        ///     清空全部绑定与分组暂停状态缓存。
+        /// </summary>
+        public void Clear()
+        {
+            _groupTargets.Clear();
+            _targetBindings.Clear();
+            _groupPausedStates.Clear();
+        }
+
+        private void PruneInvalidTargets(PauseGroup triggerGroup, List<TTarget> invalidTargets)
+        {
+            for (var i = 0; i < invalidTargets.Count; i++)
+            {
+                var invalid = invalidTargets[i];
+                if (_targetBindings.Remove(invalid, out var deadState))
+                {
+                    foreach (var boundGroup in deadState.Groups.Keys)
+                    {
+                        RemoveTargetFromGroup(boundGroup, invalid);
+                    }
+                }
+                else
+                {
+                    RemoveTargetFromGroup(triggerGroup, invalid);
+                }
+            }
+        }
+
+        private void RemoveTargetFromGroup(PauseGroup group, TTarget target)
+        {
+            if (!_groupTargets.TryGetValue(group, out var targets))
+            {
+                return;
+            }
+
+            targets.Remove(target);
+            if (targets.Count == 0)
+            {
+                _groupTargets.Remove(group);
+            }
+        }
+
+        private void RecomputeTargetMode(TTarget target, TargetBindings state)
         {
             if (!isValid(target))
             {
                 return;
             }
 
-            var fallbackResumed = FindExistingResumedMode(target) ?? getMode(target);
-            setMode(target, ResolveEffectiveModeForTarget(target, fallbackResumed));
+            setMode(target, ResolveEffectiveModeForTarget(state, state.DefaultResumedMode));
         }
 
-        private Node.ProcessModeEnum ResolveEffectiveModeForTarget(TTarget target, Node.ProcessModeEnum fallbackResumedMode)
+        private Node.ProcessModeEnum ResolveEffectiveModeForTarget(
+            TargetBindings state,
+            Node.ProcessModeEnum fallbackResumedMode)
         {
             Node.ProcessModeEnum? activePausedMode = null;
             var resolvedResumedMode = fallbackResumedMode;
-            foreach (var (group, list) in _bindings)
+            foreach (var (group, entry) in state.Groups)
             {
-                for (var i = 0; i < list.Count; i++)
+                resolvedResumedMode = entry.ResumedMode;
+                if (_groupPausedStates.TryGetValue(group, out var groupPaused) && groupPaused)
                 {
-                    if (!ReferenceEquals(list[i].Target, target))
+                    if (activePausedMode is null || entry.PausedMode == Node.ProcessModeEnum.Disabled)
                     {
-                        continue;
-                    }
-
-                    resolvedResumedMode = list[i].ResumedMode;
-                    if (_groupPausedStates.TryGetValue(group, out var groupPaused) && groupPaused)
-                    {
-                        if (activePausedMode is null || list[i].PausedMode == Node.ProcessModeEnum.Disabled)
-                        {
-                            activePausedMode = list[i].PausedMode;
-                        }
+                        activePausedMode = entry.PausedMode;
                     }
                 }
             }
@@ -280,10 +321,26 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
             return activePausedMode ?? resolvedResumedMode;
         }
 
-        private readonly record struct GroupBinding(
-            TTarget Target,
+        private sealed class TargetBindings(Node.ProcessModeEnum defaultResumedMode)
+        {
+            public Dictionary<PauseGroup, GroupEntry> Groups { get; } = [];
+
+            public Node.ProcessModeEnum DefaultResumedMode { get; } = defaultResumedMode;
+        }
+
+        [StructLayout(LayoutKind.Auto)]
+        private readonly record struct GroupEntry(
             Node.ProcessModeEnum PausedMode,
             Node.ProcessModeEnum ResumedMode);
+
+        private sealed class ReferenceTargetComparer : IEqualityComparer<TTarget>
+        {
+            public static readonly ReferenceTargetComparer Instance = new();
+
+            public bool Equals(TTarget? x, TTarget? y) => ReferenceEquals(x, y);
+
+            public int GetHashCode(TTarget obj) => ReferenceEqualityComparer.Instance.GetHashCode(obj);
+        }
 
         private sealed class UnbindHandle(PauseGroupBindingTable<TTarget> owner, PauseGroup group, TTarget target) : IDisposable
         {
