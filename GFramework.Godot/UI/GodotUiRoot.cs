@@ -272,8 +272,8 @@ public partial class GodotUiRoot : Node, IUiHost
 
     private void HandleModalShieldInput(InputEvent @event, GodotUiView native)
     {
-        var policy = ResolveScrimPolicyForView(native);
-        if (!policy.DismissOnClick)
+        var (_, _, dismissOnClick) = ResolveScrimPolicyForView(native);
+        if (!dismissOnClick)
             return;
         if (@event is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left })
             return;

@@ -339,7 +339,8 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         if (TryMatchAction(inputEvent, ConfirmAction, ref _cachedConfirmAction, ref _cachedConfirmActionName) &&
             HasCapturingView(snapshot, UiInputAction.Confirm))
         {
-            if (GetViewport()?.GuiGetFocusOwner() is LineEdit or TextEdit or CodeEdit)
+            var focusOwner = GetViewport()?.GuiGetFocusOwner();
+            if (ShouldDeferConfirmToFocusedControl(focusOwner, isPriorityInputPhase: requireCapturingView))
             {
                 return false;
             }
@@ -355,6 +356,24 @@ public partial class GodotUiInputBridge : Node, IInputDeviceTracker
         }
 
         return false;
+    }
+
+    private static bool ShouldDeferConfirmToFocusedControl(Control? focusOwner, bool isPriorityInputPhase)
+    {
+        if (focusOwner is null || !IsInstanceValid(focusOwner))
+        {
+            return false;
+        }
+
+        if (focusOwner is LineEdit or TextEdit or CodeEdit)
+        {
+            return true;
+        }
+
+        // 在 _Input 优先阶段，允许已聚焦的原生按钮或可接受确认键的交互控件先执行原生激活；
+        // 若未被原生控件消费，将在 _UnhandledInput 阶段回退到语义 Confirm 分发。
+        return isPriorityInputPhase &&
+               focusOwner is BaseButton { Disabled: false } or SpinBox or Slider or Tree or ItemList;
     }
 
     private static bool TryMatchAction(

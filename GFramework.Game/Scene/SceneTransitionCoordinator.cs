@@ -210,7 +210,7 @@ public sealed class SceneTransitionCoordinator(
         {
             if (_pauseManager is not null)
             {
-                pauseToken = _pauseManager.Push("SceneTransition", _pauseGroup);
+                pauseToken = await AcquireTransitionPauseAsync(executionToken).ConfigureAwait(true);
             }
 
             NotifyTransitioningChanged(isTransitioning: true);
@@ -226,12 +226,19 @@ public sealed class SceneTransitionCoordinator(
         {
             _inTransition.Value = false;
             _isTransitioning = false;
-            ReleaseTransitionPause(pauseToken);
+            await ReleaseTransitionPauseAsync(pauseToken).ConfigureAwait(true);
             NotifyTransitioningChanged(isTransitioning: false);
         }
     }
 
-    private void ReleaseTransitionPause(PauseToken? pauseToken)
+    private Task<PauseToken> AcquireTransitionPauseAsync(CancellationToken cancellationToken)
+    {
+        return InvokeOnHostAsync(
+            () => Task.FromResult(_pauseManager!.Push("SceneTransition", _pauseGroup)),
+            cancellationToken);
+    }
+
+    private async Task ReleaseTransitionPauseAsync(PauseToken? pauseToken)
     {
         if (pauseToken is not { } token)
         {
@@ -240,7 +247,11 @@ public sealed class SceneTransitionCoordinator(
 
         try
         {
-            _pauseManager?.Pop(token);
+            await InvokeOnHostAsync(() =>
+            {
+                _pauseManager?.Pop(token);
+                return Task.CompletedTask;
+            }, CancellationToken.None).ConfigureAwait(true);
         }
         catch (ObjectDisposedException)
         {

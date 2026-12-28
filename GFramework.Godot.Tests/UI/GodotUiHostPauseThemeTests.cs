@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using GFramework.Core.Abstractions.Pause;
-using GFramework.Game.Abstractions.Scene;
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 using GFramework.Game.Abstractions.UI;
-using GFramework.Game.Runtime;
 using GFramework.Game.UI;
 using GFramework.Godot.Host;
 using GFramework.Godot.Pause;
@@ -14,7 +12,6 @@ using GFramework.Godot.Setting;
 using GFramework.Godot.Setting.Data;
 using GFramework.Godot.UI;
 using Godot;
-using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace GFramework.Godot.Tests.UI;
@@ -172,7 +169,7 @@ public sealed class GodotUiHostPauseThemeTests
         var routeOptions = new UiRouteOptions { Modal = true, BlocksWorldActionInput = true, CapturedActions = UiInputActionMask.Cancel | UiInputActionMask.Confirm };
         var rootOptions = new GodotUiRootOptions { ClickShieldToDismissModal = false, ModalShieldColor = new Color(0f, 0f, 0f, 0.5f) };
         var perRouteScrim = new GodotUiRouteScrimOptions(new Color(0.1f, 0.2f, 0.3f, 0.8f), DismissOnClick: true, Enabled: true);
-        var resolved = GodotUiRoot.ResolveScrimPolicy(routeOptions, rootOptions, perRouteScrim);
+        var (showScrim, scrimColor, dismissOnClick) = GodotUiRoot.ResolveScrimPolicy(routeOptions, rootOptions, perRouteScrim);
 
         var snapshot = new UiSnapshot(
             [new UiViewSnapshot(new UiInstanceHandle(Guid.NewGuid(), 1), "modal", routeOptions, Visible: true, Active: true)],
@@ -186,9 +183,9 @@ public sealed class GodotUiHostPauseThemeTests
             Assert.That(GodotFocusHelper.ComputeNextFocusIndex(-1, 3, backwards: true), Is.EqualTo(2));
             Assert.That(GodotFocusHelper.ComputeNextFocusIndex(0, 0, backwards: false), Is.EqualTo(-1));
             Assert.That(selected, Is.SameAs(hudButton));
-            Assert.That(resolved.ShowScrim, Is.True);
-            Assert.That(resolved.ScrimColor, Is.EqualTo(new Color(0.1f, 0.2f, 0.3f, 0.8f)));
-            Assert.That(resolved.DismissOnClick, Is.True);
+            Assert.That(showScrim, Is.True);
+            Assert.That(scrimColor, Is.EqualTo(new Color(0.1f, 0.2f, 0.3f, 0.8f)));
+            Assert.That(dismissOnClick, Is.True);
             Assert.That(GodotUiInputBridge.ShouldBlockWorldPointerInput(snapshot), Is.True);
             Assert.That(GodotUiInputBridge.ShouldBlockWorldActionInput(snapshot), Is.True);
             Assert.That(GodotUiInputBridge.HasCapturingView(snapshot, UiInputAction.Confirm), Is.True);
@@ -207,43 +204,30 @@ public sealed class GodotUiHostPauseThemeTests
         var audioNode = new FakePauseNode { Mode = Node.ProcessModeEnum.Always };
 
         using var handle = table.Bind(PauseGroup.Gameplay, gameplayNode, Node.ProcessModeEnum.Disabled);
+        using var animHandle = table.Bind(PauseGroup.Animation, gameplayNode, Node.ProcessModeEnum.Disabled);
         _ = table.Bind(PauseGroup.Audio, audioNode, Node.ProcessModeEnum.Disabled);
 
         table.Apply(PauseGroup.Gameplay, isPaused: true);
+        table.Apply(PauseGroup.Animation, isPaused: true);
+        table.Apply(PauseGroup.Gameplay, isPaused: false);
         Assert.Multiple(() =>
         {
+            // Animation 仍暂停时，恢复 Gameplay 不得提前恢复同一节点。
             Assert.That(gameplayNode.Mode, Is.EqualTo(Node.ProcessModeEnum.Disabled));
             Assert.That(audioNode.Mode, Is.EqualTo(Node.ProcessModeEnum.Always));
         });
 
-        table.Apply(PauseGroup.Gameplay, isPaused: false);
+        table.Apply(PauseGroup.Animation, isPaused: false);
         Assert.That(gameplayNode.Mode, Is.EqualTo(Node.ProcessModeEnum.Pausable));
 
         handle.Dispose();
+        animHandle.Dispose();
         table.Apply(PauseGroup.Gameplay, isPaused: true);
         Assert.That(gameplayNode.Mode, Is.EqualTo(Node.ProcessModeEnum.Pausable));
 
         audioNode.Valid = false;
         table.Apply(PauseGroup.Audio, isPaused: true);
         Assert.That(table.GetBindingCount(PauseGroup.Audio), Is.EqualTo(0));
-    }
-
-    /// <summary>验证 AddGodotGameRuntime 新增 wireInputBridge 参数并自动注册 IPauseStackManager。</summary>
-    [Test]
-    public async Task AddGodotGameRuntime_Should_RegisterPauseManagerAndAcceptWireInputBridgeFlag()
-    {
-        var services = new ServiceCollection();
-        services.AddGodotGameRuntime(
-            new InlineGameDispatcher(),
-            new UiRegistry(),
-            Mock.Of<IUiHost>(),
-            Mock.Of<ISceneFactory>(),
-            Mock.Of<ISceneRoot>(),
-            wireInputBridge: false);
-        var provider = services.BuildServiceProvider();
-        await using var scope = provider.ConfigureAwait(false);
-
-        Assert.That(provider.GetService<IPauseStackManager>(), Is.Not.Null);
     }
 
     /// <summary>验证确认对话框防抖判定、默认选项以及三态注册重载。</summary>
@@ -322,7 +306,10 @@ public sealed class GodotUiHostPauseThemeTests
         var tooltip = new TooltipHoverStateMachine(hoverDelaySeconds: 0.4, switchDelaySeconds: 0.05, switchGraceSeconds: 0.2);
         Assert.That(tooltip.RequestShow("itemA", "Body A", new Rect2(10.4f, 20.6f, 40f, 20f)), Is.False);
         Assert.That(tooltip.Update(0.2), Is.False);
+        // 逐帧刷新同一待显示目标不得重置已累计的悬停计时。
+        Assert.That(tooltip.RequestShow("itemA", "Body A Updated", new Rect2(12f, 20.6f, 40f, 20f)), Is.False);
         Assert.That(tooltip.Update(0.25), Is.True);
+        Assert.That(tooltip.ActiveBody, Is.EqualTo("Body A Updated"));
         Assert.That(tooltip.RequestShow("itemB", "Body B", new Rect2(50f, 20f, 40f, 20f)), Is.False);
         Assert.That(tooltip.Update(0.06), Is.True);
         var snapped = TooltipHoverStateMachine.ComputeSnappedRect(

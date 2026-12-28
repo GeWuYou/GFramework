@@ -54,10 +54,7 @@ public sealed class GodotInputActionLabelCache : IDisposable
         _localizedKeyFormatter = localizedKeyFormatter;
         _formatter = formatter ?? DefaultFormatBinding;
         _store.BindingsChanged += OnBindingsChanged;
-        if (_localization is not null)
-        {
-            _localization.LocaleChanged += OnLocaleChanged;
-        }
+        _localization?.LocaleChanged += OnLocaleChanged;
     }
 
     /// <summary>当底层绑定或语言变更导致缓存失效清空时触发。</summary>
@@ -151,10 +148,7 @@ public sealed class GodotInputActionLabelCache : IDisposable
 
         _disposed = true;
         _store.BindingsChanged -= OnBindingsChanged;
-        if (_localization is not null)
-        {
-            _localization.LocaleChanged -= OnLocaleChanged;
-        }
+        _localization?.LocaleChanged -= OnLocaleChanged;
 
         _cache.Clear();
         _allLabelsCache.Clear();

@@ -51,4 +51,37 @@ public sealed class InputBindingStoreMutualExclusionTests
             Assert.That(store.GetBindings("combat_attack").Bindings[0].Code, Is.EqualTo("key:81"));
         });
     }
+
+    /// <summary>验证目标按键被多个互斥动作同时占用时，拒绝存在歧义的 1 对 N 互换而不留下半冲突状态。</summary>
+    [Test]
+    public void TrySetPrimaryBinding_WithMultipleConflictingOwners_Should_RejectAmbiguousSwapWithoutMutating()
+    {
+        var keyE = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:69", "E");
+        var keyP = new InputBindingDescriptor(InputDeviceKind.KeyboardMouse, InputBindingKind.Key, "key:80", "P");
+
+        var snapshot = new InputBindingSnapshot(
+        [
+            new InputActionBinding("ctxA_interact", [keyE]),
+            new InputActionBinding("ctxB_interact", [keyE]),
+            new InputActionBinding("global_pause", [keyP]),
+        ]);
+
+        var options = new InputRebindOptions
+        {
+            AreActionsMutuallyExclusive = static (a, b) =>
+                a.StartsWith("global_", StringComparison.Ordinal) || b.StartsWith("global_", StringComparison.Ordinal),
+        };
+        var store = new InputBindingStore(snapshot, options);
+
+        var result = store.TrySetPrimaryBinding("global_pause", keyE, swapIfTaken: true);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Changed, Is.False);
+            Assert.That(result.SwappedActionName, Is.Not.Null);
+            Assert.That(store.GetBindings("global_pause").Bindings[0].Code, Is.EqualTo("key:80"));
+            Assert.That(store.GetBindings("ctxA_interact").Bindings[0].Code, Is.EqualTo("key:69"));
+            Assert.That(store.GetBindings("ctxB_interact").Bindings[0].Code, Is.EqualTo("key:69"));
+        });
+    }
 }

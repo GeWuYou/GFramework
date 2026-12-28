@@ -8,6 +8,4 @@ namespace GFramework.Godot.Input;
 /// <summary>
 ///     Godot 输入绑定存储的重绑作用域、保留键与动作互斥策略配置（继承 <see cref="InputRebindOptions" />）。
 /// </summary>
-public sealed class GodotInputRebindOptions : InputRebindOptions
-{
-}
+public sealed class GodotInputRebindOptions : InputRebindOptions;

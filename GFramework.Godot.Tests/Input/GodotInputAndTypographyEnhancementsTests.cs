@@ -114,13 +114,13 @@ public sealed class GodotInputAndTypographyEnhancementsTests
     {
         Assert.Multiple(() =>
         {
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.F10, Key.None, Key.None, 0, false, true), Is.True);
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.None, Key.Quoteleft, Key.None, 0, false, false), Is.True);
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.Asciitilde, Key.None, Key.None, '~', false, false), Is.True);
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.None, Key.None, Key.None, '\u00B7', false, false), Is.True);
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.Quoteleft, Key.Quoteleft, Key.None, '`', false, true), Is.False);
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.Quoteleft, Key.Quoteleft, Key.None, '`', true, true), Is.True);
-            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.A, Key.A, Key.None, 'a', false, false), Is.False);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.F10, Key.None, Key.None, 0, isConsoleOpen: false, isTextInputFocused: true), Is.True);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.None, Key.Quoteleft, Key.None, 0, isConsoleOpen: false, isTextInputFocused: false), Is.True);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.Asciitilde, Key.None, Key.None, '~', isConsoleOpen: false, isTextInputFocused: false), Is.True);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.None, Key.None, Key.None, '\u00B7', isConsoleOpen: false, isTextInputFocused: false), Is.True);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.Quoteleft, Key.Quoteleft, Key.None, '`', isConsoleOpen: false, isTextInputFocused: true), Is.False);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.Quoteleft, Key.Quoteleft, Key.None, '`', isConsoleOpen: true, isTextInputFocused: true), Is.True);
+            Assert.That(GodotDebugConsoleOverlay.IsDefaultToggleKey(Key.A, Key.A, Key.None, 'a', isConsoleOpen: false, isTextInputFocused: false), Is.False);
         });
     }
 

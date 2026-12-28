@@ -376,12 +376,14 @@ public static class GodotUiRegistrationExtensions
     ///     将现成 <see cref="Control" /> 实例注册到指定的无参保留路由上；关闭/弹出时仅隐藏而不销毁。
     /// </summary>
     /// <param name="registry">UI 路由注册表。</param>
-    /// <param name="route">路由定义（建议启用 <see cref="UiRouteOptions.RetainInstance" />）。</param>
+    /// <param name="route">路由定义（注册时强制启用 <see cref="UiRouteOptions.RetainInstance" /> 并禁用 <see cref="UiRouteOptions.AllowMultiple" />）。</param>
     /// <param name="instance">由调用方持有生命周期的 <see cref="Control" /> 实例。</param>
+    /// <param name="onBind">可选的每次打开及重开前绑定回调，接收当次打开的新 <see cref="UiViewContext" />。</param>
     public static void RegisterGodotRetained(
         this UiRegistry registry,
         UiRoute route,
-        Control instance)
+        Control instance,
+        Action<UiViewContext>? onBind = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(route);
@@ -392,11 +394,22 @@ public static class GodotUiRegistrationExtensions
             RetainInstance = true,
             AllowMultiple = false,
         };
-        registry.Register(route, (_, token) =>
-        {
-            token.ThrowIfCancellationRequested();
-            return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
-        });
+        registry.RegisterRetained(
+            route,
+            (context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                onBind?.Invoke(context);
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
+            },
+            onBind is null
+                ? null
+                : (_, context, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    onBind(context);
+                    return Task.CompletedTask;
+                });
     }
 
     /// <summary>
@@ -422,12 +435,22 @@ public static class GodotUiRegistrationExtensions
             RetainInstance = true,
             AllowMultiple = false,
         };
-        registry.Register(route, (args, context, token) =>
-        {
-            token.ThrowIfCancellationRequested();
-            onBind?.Invoke(args, context);
-            return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
-        });
+        registry.RegisterRetained(
+            route,
+            (args, context, token) =>
+            {
+                token.ThrowIfCancellationRequested();
+                onBind?.Invoke(args, context);
+                return Task.FromResult<IUiView>(new GodotUiView(instance, retainedOptions, ownsControl: false, route.Key));
+            },
+            onBind is null
+                ? null
+                : (_, args, context, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    onBind(args, context);
+                    return Task.CompletedTask;
+                });
     }
 
     /// <summary>

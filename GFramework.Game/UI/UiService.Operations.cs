@@ -99,6 +99,12 @@ public sealed partial class UiService
         var entry = new Entry(identity, route, effectiveOptions, view, identity.InstanceId, route.CreateDialog?.Invoke());
         try
         {
+            if (reusedRetained && route.Rebind is not null)
+            {
+                await route.Rebind(view, args, identity, this, cancellationToken).ConfigureAwait(true);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             view.SetVisible(visible: false);
             entry.FocusBookmark = _host.CaptureFocus();
             _host.Attach(view, effectiveOptions.Layer, entry.Order);
@@ -146,6 +152,12 @@ public sealed partial class UiService
                 $"UI route '{route.Key}' cannot enable both RetainInstance and AllowMultiple.");
         }
 
+        if (route.CreateDialog is not null)
+        {
+            throw new InvalidOperationException(
+                $"Dialog UI route '{route.Key}' cannot enable RetainInstance because dialog completions are scoped to a single open.");
+        }
+
         if (_entries.Exists(entry => string.Equals(entry.Route.Key, route.Key, StringComparison.Ordinal)))
         {
             throw new InvalidOperationException(
@@ -162,7 +174,7 @@ public sealed partial class UiService
         if (!await CanCloseAllAsync([entry], cancellationToken).ConfigureAwait(true))
             return new UiOperationResult(UiOperationStatus.Rejected, entry.Handle);
         cancellationToken.ThrowIfCancellationRequested();
-        await CloseEntryAsync(entry, accepted, value, cancellationToken).ConfigureAwait(true);
+        await CloseEntryAsync(entry, accepted, value, disposeRetained: false, cancellationToken).ConfigureAwait(true);
         return new UiOperationResult(UiOperationStatus.Applied, entry.Handle);
     }
 
@@ -200,7 +212,7 @@ public sealed partial class UiService
 
     /// <summary>Removes tracking before callbacks, then restores remaining native and pause state.</summary>
     private async Task CloseEntryAsync(Entry entry, bool accepted = false, object? value = null,
-        CancellationToken cancelled = default, bool disposeRetained = false)
+        bool disposeRetained = false, CancellationToken cancelled = default)
     {
         _entries.Remove(entry);
         var errors = new List<Exception>();

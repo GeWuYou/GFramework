@@ -174,8 +174,35 @@ public sealed partial class UiService : IUiService
             });
             return _stopTask ??= AppendAsync(async _ =>
             {
-                await CloseAllCoreAsync([.. _entries], disposeRetained: true).ConfigureAwait(true);
-                await DisposeRetainedViewsAsync().ConfigureAwait(true);
+                var errors = new List<Exception>();
+                try
+                {
+                    await CloseAllCoreAsync([.. _entries], disposeRetained: true).ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
+
+                try
+                {
+                    await DisposeRetainedViewsAsync().ConfigureAwait(true);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add(ex);
+                }
+
+                if (errors.Count == 1)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(errors[0]).Throw();
+                }
+
+                if (errors.Count > 1)
+                {
+                    throw new AggregateException("UI service shutdown encountered multiple cleanup failures.", errors);
+                }
+
                 return true;
             }, CancellationToken.None);
         }

@@ -148,7 +148,7 @@ public abstract partial class GodotGameHost : Control, ISceneRoot
     /// </summary>
     /// <param name="actions">需要释放的动作名称序列。</param>
     /// <exception cref="ArgumentNullException"><paramref name="actions" /> 为 <see langword="null" /> 时抛出。</exception>
-    public void ReleaseActions(IEnumerable<StringName> actions)
+    public virtual void ReleaseActions(IEnumerable<StringName> actions)
     {
         ArgumentNullException.ThrowIfNull(actions);
         ReleaseActionsCore(

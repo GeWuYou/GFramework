@@ -344,10 +344,13 @@ A reference-counted, stackable container of `GameplayTag` values supporting O(1)
 | Kind | Member | Summary |
 | --- | --- | --- |
 | Constructor | `SlashCommandRegistry()` | — |
+| Property | `Func<SlashCommandDefinition, bool>? DefaultVisibilityFilter { get; set; }` | — |
 | Property | `IReadOnlyList<SlashCommandDefinition> Definitions { get; }` | — |
 | Method | `bool TryTokenize(string? input, out IReadOnlyList<string> tokens, out string? error)` | — |
 | Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions()` | — |
+| Method | `IReadOnlyList<SlashCommandDefinition> GetVisibleDefinitions(Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> Complete(string? prefix)` | — |
+| Method | `IReadOnlyList<string> Complete(string? prefix, Func<SlashCommandDefinition, bool>? visibilityFilter)` | — |
 | Method | `IReadOnlyList<string> CompleteArguments(string? input)` | — |
 | Method | `SlashCommandRegistry Register(SlashCommandDefinition definition)` | — |
 | Method | `SlashCommandResult Execute(string? input)` | — |

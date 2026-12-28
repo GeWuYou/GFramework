@@ -97,6 +97,33 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
 
         var previousFocus = GodotFocusHelper.CaptureFocusOwner(parent);
         var completion = new TaskCompletionSource<ConfirmDialogChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (overlayLayer, dialog) = CreateStandaloneOverlay(args, options, completion);
+        void OnTreeExiting() => completion.TrySetResult(ConfirmDialogChoice.Cancelled);
+        overlayLayer.TreeExiting += OnTreeExiting;
+        dialog.TreeExiting += OnTreeExiting;
+        parent.AddChild(overlayLayer);
+
+        var cancelReg = cancellationToken.Register(() =>
+            completion.TrySetResult(ConfirmDialogChoice.Cancelled));
+        await using (cancelReg.ConfigureAwait(true))
+        {
+            try
+            {
+                return await completion.Task.ConfigureAwait(true);
+            }
+            finally
+            {
+                CleanupStandaloneOverlay(overlayLayer, dialog, OnTreeExiting);
+                _ = GodotFocusHelper.RestoreFocusOrFallback(previousFocus, viewportContext: parent);
+            }
+        }
+    }
+
+    private static (CanvasLayer OverlayLayer, GodotConfirmDialog Dialog) CreateStandaloneOverlay(
+        ConfirmDialogArgs args,
+        GodotConfirmDialogOptions? options,
+        TaskCompletionSource<ConfirmDialogChoice> completion)
+    {
         var overlayLayer = new CanvasLayer
         {
             Name = "StandaloneConfirmDialogLayer",
@@ -117,28 +144,26 @@ public partial class GodotConfirmDialog : CenterContainer, IUiActionTarget, IGod
             ProcessMode = ProcessModeEnum.Always,
         };
         overlayLayer.AddChild(dialog);
-        parent.AddChild(overlayLayer);
+        return (overlayLayer, dialog);
+    }
 
-        var cancelReg = cancellationToken.Register(() =>
-            completion.TrySetResult(ConfirmDialogChoice.Cancelled));
-        await using (cancelReg.ConfigureAwait(true))
+    private static void CleanupStandaloneOverlay(
+        CanvasLayer overlayLayer,
+        GodotConfirmDialog dialog,
+        Action onTreeExiting)
+    {
+        if (GodotObject.IsInstanceValid(dialog))
         {
-            try
-            {
-                return await completion.Task.ConfigureAwait(true);
-            }
-            finally
-            {
-                if (GodotObject.IsInstanceValid(overlayLayer))
-                {
-                    overlayLayer.GetParent()?.RemoveChild(overlayLayer);
-                    if (!overlayLayer.IsQueuedForDeletion())
-                    {
-                        overlayLayer.QueueFree();
-                    }
-                }
+            dialog.TreeExiting -= onTreeExiting;
+        }
 
-                _ = GodotFocusHelper.RestoreFocusOrFallback(previousFocus, viewportContext: parent);
+        if (GodotObject.IsInstanceValid(overlayLayer))
+        {
+            overlayLayer.TreeExiting -= onTreeExiting;
+            overlayLayer.GetParent()?.RemoveChild(overlayLayer);
+            if (!overlayLayer.IsQueuedForDeletion())
+            {
+                overlayLayer.QueueFree();
             }
         }
     }

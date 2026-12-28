@@ -113,6 +113,7 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
         where TTarget : class
     {
         private readonly Dictionary<PauseGroup, List<GroupBinding>> _bindings = [];
+        private readonly Dictionary<PauseGroup, bool> _groupPausedStates = [];
 
         /// <summary>绑定目标对象到指定暂停组并返回可释放的解绑句柄。</summary>
         public IDisposable Bind(
@@ -123,7 +124,7 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
             bool currentlyPaused = false)
         {
             ArgumentNullException.ThrowIfNull(target);
-            var effectiveResumed = resumedMode ?? getMode(target);
+            var effectiveResumed = resumedMode ?? FindExistingResumedMode(target) ?? getMode(target);
             if (!_bindings.TryGetValue(group, out var list))
             {
                 list = [];
@@ -141,15 +142,16 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
                 list.Add(binding);
             }
 
-            if (currentlyPaused && isValid(target))
+            if (currentlyPaused)
             {
-                setMode(target, pausedMode);
+                _groupPausedStates[group] = true;
             }
 
+            RecomputeTargetMode(target);
             return new UnbindHandle(this, group, target);
         }
 
-        /// <summary>从指定暂停组移除目标对象。</summary>
+        /// <summary>从指定暂停组移除目标对象并重新计算其聚合暂停模式。</summary>
         public bool Unbind(PauseGroup group, TTarget target)
         {
             if (!_bindings.TryGetValue(group, out var list))
@@ -157,18 +159,39 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
                 return false;
             }
 
-            var removed = list.RemoveAll(entry => ReferenceEquals(entry.Target, target)) > 0;
+            GroupBinding? removedBinding = null;
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(list[i].Target, target))
+                {
+                    removedBinding = list[i];
+                    list.RemoveAt(i);
+                }
+            }
+
             if (list.Count == 0)
             {
                 _bindings.Remove(group);
             }
 
-            return removed;
+            if (removedBinding is null)
+            {
+                return false;
+            }
+
+            if (isValid(target))
+            {
+                var remainingMode = ResolveEffectiveModeForTarget(target, removedBinding.Value.ResumedMode);
+                setMode(target, remainingMode);
+            }
+
+            return true;
         }
 
-        /// <summary>将指定组的暂停/恢复状态应用到全部有效绑定目标，并自动清理已失效条目。</summary>
+        /// <summary>将指定组的暂停/恢复状态应用到全部有效绑定目标（跨多组聚合计算），并自动清理已失效条目。</summary>
         public void Apply(PauseGroup group, bool isPaused)
         {
+            _groupPausedStates[group] = isPaused;
             if (!_bindings.TryGetValue(group, out var list) || list.Count == 0)
             {
                 return;
@@ -183,7 +206,7 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
                     continue;
                 }
 
-                setMode(entry.Target, isPaused ? entry.PausedMode : entry.ResumedMode);
+                RecomputeTargetMode(entry.Target);
             }
 
             if (list.Count == 0)
@@ -196,8 +219,66 @@ public class GodotPauseHandler(SceneTree tree, ILogger<GodotPauseHandler>? logge
         public int GetBindingCount(PauseGroup group) =>
             _bindings.TryGetValue(group, out var list) ? list.Count : 0;
 
-        /// <summary>清空全部绑定。</summary>
-        public void Clear() => _bindings.Clear();
+        /// <summary>清空全部绑定与分组暂停状态缓存。</summary>
+        public void Clear()
+        {
+            _bindings.Clear();
+            _groupPausedStates.Clear();
+        }
+
+        private Node.ProcessModeEnum? FindExistingResumedMode(TTarget target)
+        {
+            foreach (var list in _bindings.Values)
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (ReferenceEquals(list[i].Target, target))
+                    {
+                        return list[i].ResumedMode;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private void RecomputeTargetMode(TTarget target)
+        {
+            if (!isValid(target))
+            {
+                return;
+            }
+
+            var fallbackResumed = FindExistingResumedMode(target) ?? getMode(target);
+            setMode(target, ResolveEffectiveModeForTarget(target, fallbackResumed));
+        }
+
+        private Node.ProcessModeEnum ResolveEffectiveModeForTarget(TTarget target, Node.ProcessModeEnum fallbackResumedMode)
+        {
+            Node.ProcessModeEnum? activePausedMode = null;
+            var resolvedResumedMode = fallbackResumedMode;
+            foreach (var (group, list) in _bindings)
+            {
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (!ReferenceEquals(list[i].Target, target))
+                    {
+                        continue;
+                    }
+
+                    resolvedResumedMode = list[i].ResumedMode;
+                    if (_groupPausedStates.TryGetValue(group, out var groupPaused) && groupPaused)
+                    {
+                        if (activePausedMode is null || list[i].PausedMode == Node.ProcessModeEnum.Disabled)
+                        {
+                            activePausedMode = list[i].PausedMode;
+                        }
+                    }
+                }
+            }
+
+            return activePausedMode ?? resolvedResumedMode;
+        }
 
         private readonly record struct GroupBinding(
             TTarget Target,

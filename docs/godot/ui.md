@@ -80,7 +80,8 @@ Pick the overload that matches your route signature (all overloads also have `IS
 | Typed `UiRoute<TArgs>` | `RegisterGodotScene<TArgs>(route, scene, bind)` / `RegisterGodotScene<TControl, TArgs>(route, scene, bind)` | `RegisterGodot<TArgs>(route, create)` |
 | Parameterless `UiDialogRoute<TResult>` | `RegisterGodotDialogScene<TResult>(route, scene, bind)` / `RegisterGodotDialogScene<TControl, TResult>(route, scene, bind)` | `RegisterGodotDialog<TResult>(route, create)` |
 | Typed `UiDialogRoute<TArgs, TResult>` | `RegisterGodotDialogScene<TArgs, TResult>(route, scene, bind)` / `RegisterGodotDialogScene<TControl, TArgs, TResult>(route, scene, bind)` | `RegisterGodotDialog<TArgs, TResult>(route, create)` |
-| Built-in `UiDialogRoute<ConfirmDialogArgs, bool>` | — | `RegisterGodotConfirmDialog(route, options)` |
+| Built-in `UiDialogRoute<ConfirmDialogArgs, bool>` / `<ConfirmDialogArgs, ConfirmDialogChoice>` | — | `RegisterGodotConfirmDialog(route, options)` |
+| Retained `UiRoute` / `UiRoute<TArgs>` | — | `RegisterGodotRetained(routeKey, instance, options)` / `RegisterGodotRetained(route, instance, onBind)` |
 
 You can also let C# infer generic type parameters by explicitly typing your lambda parameters, such as `(QuickStartPage page, int args, UiViewContext context) => ...`.
 
@@ -90,13 +91,21 @@ The factory checks the instantiated root type on every open and runs your bindin
 - Leave the bound control detached so `GodotUiRoot` and `GodotUiView` own mounting and disposal.
 :::
 
+### Retained views & ownership boundaries {#retained-views}
+
+For heavy panels opened repeatedly where preserving scroll state or child widget state matters (such as inventory or settings overlays), enable `UiRouteOptions { RetainInstance = true }` or register a pre-existing control via `RegisterGodotRetained`:
+
+- **Close / pop semantics**: Calling `BackAsync()`, `CloseAsync()`, or `ClearAsync()` runs `SetActive(false)`, `SetVisible(false)`, and `CloseAsync()` and releases any pause lease **without** detaching or calling `QueueFree()`. Reopening reuses the same instance and runs the per-open `onBind` / `RegisterRetained` rebind callback with fresh arguments and a fresh `UiViewContext`.
+- **Ownership & shutdown cleanup**: A caller-supplied `Control` registered via `RegisterGodotRetained` stays caller-owned—during `UiService.StopAsync()`, the host detaches it from `GodotUiRoot`, restores its authored `MouseFilter` and `FocusMode`, and hides it without calling `QueueFree()`. Factory-created views with `RetainInstance = true` are detached and freed by `UiService` during shutdown.
+- **Constraints**: Retained routes force `AllowMultiple = false` and cannot be combined with single-shot `UiDialogRoute` definitions.
+
 ## Open pages, dialogs & input navigation {#navigation}
 
 Pages and dialogs are regular `Control` scenes. Pages close themselves through `UiViewContext`; dialogs receive `UiDialogContext<TResult>` to return a typed result (`CompleteAsync(result)`) or cancel (`CloseAsync()`).
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartConfirm.cs{csharp}
 
-To connect Godot's `ui_cancel` (Escape / gamepad B), automatic focus recovery, controller-family detection, and dynamic button prompts to `IUiService`, mount `GodotUiInputBridge` under your host. See [UI Input & Components: Input bridge, focus recovery & controller glyphs](./ui-components.md#input-bridge) for full setup and examples.
+When composing the runtime via `AddGodotGameRuntime(...)`, automatic wiring (`wireInputBridge: true`, the default) attaches a `GodotUiInputBridge` beneath `GodotUiRoot` (with `_Input`-phase priority, `ui_cancel` / `ui_accept` dispatch, and world input gating) and wires `GodotUiRoot.UiService` and `GodotPauseHandler` automatically. Pass `wireInputBridge: false` if your host mounts and configures its own `GodotUiInputBridge` manually to avoid attaching a duplicate bridge. See [UI Input & Components: Input bridge, focus recovery & controller glyphs](./ui-components.md#input-bridge) for full setup and examples.
 
 ## View lifecycle, activation & initial focus {#view-lifecycle}
 

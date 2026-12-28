@@ -36,6 +36,8 @@ public sealed class GodotUiRootOptions
     /// <summary>
     ///     获取按路由键配置的模态遮罩覆盖映射表。
     /// </summary>
-    public IDictionary<string, GodotUiRouteScrimOptions> RouteScrims { get; } =
-        new Dictionary<string, GodotUiRouteScrimOptions>(StringComparer.Ordinal);
+    public IDictionary<string, GodotUiRouteScrimOptions> RouteScrims
+    {
+        get;
+    } = new Dictionary<string, GodotUiRouteScrimOptions>(StringComparer.Ordinal);
 }

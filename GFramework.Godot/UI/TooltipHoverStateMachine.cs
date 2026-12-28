@@ -113,6 +113,15 @@ public sealed class TooltipHoverStateMachine
             return changed;
         }
 
+        if (_hasPending && Equals(_pendingTarget, targetKey))
+        {
+            // 对同一待显示目标的逐帧刷新仅更新文案与锚点，保留已累计的悬停计时，避免提示框永远无法触发。
+            _pendingTitle = safeTitle;
+            _pendingBody = safeBody;
+            _pendingAnchor = anchorRect;
+            return false;
+        }
+
         var delay = (IsVisible || _graceRemaining > 0d) ? _switchDelaySeconds : _hoverDelaySeconds;
         _pendingTarget = targetKey;
         _pendingTitle = safeTitle;
@@ -223,8 +232,8 @@ public sealed class TooltipHoverStateMachine
         var minY = MathF.Ceiling(viewportRect.Position.Y + safeMargin);
         var maxY = MathF.Floor(viewportRect.End.Y - safeMargin - snappedHeight);
 
-        var snappedX = Math.Clamp(MathF.Round(clamped.Position.X), minX, MathF.Max(minX, maxX));
-        var snappedY = Math.Clamp(MathF.Round(clamped.Position.Y), minY, MathF.Max(minY, maxY));
+        var snappedX = Math.Clamp(MathF.Round(clamped.Position.X, MidpointRounding.AwayFromZero), minX, MathF.Max(minX, maxX));
+        var snappedY = Math.Clamp(MathF.Round(clamped.Position.Y, MidpointRounding.AwayFromZero), minY, MathF.Max(minY, maxY));
         return new Rect2(snappedX, snappedY, snappedWidth, snappedHeight);
     }
 
