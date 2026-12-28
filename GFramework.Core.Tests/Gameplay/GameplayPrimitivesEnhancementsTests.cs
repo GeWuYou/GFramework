@@ -246,11 +246,11 @@ public sealed class GameplayPrimitivesEnhancementsTests
         Assert.Multiple(() =>
         {
             Assert.That(visitorCount, Is.EqualTo(4));
-            Assert.That(visited, Is.EqualTo(new[] { 1, 2, 3, 4 }));
+            Assert.That(visited, Is.EqualTo([1, 2, 3, 4]));
             Assert.That(spanCount, Is.EqualTo(2));
-            Assert.That(smallCaptured, Is.EqualTo(new[] { 1, 2 }));
+            Assert.That(smallCaptured, Is.EqualTo([1, 2]));
             Assert.That(fullCount, Is.EqualTo(4));
-            Assert.That(fullCaptured, Is.EqualTo(new[] { 1, 2, 3, 4 }));
+            Assert.That(fullCaptured, Is.EqualTo([1, 2, 3, 4]));
         });
     }
 
@@ -286,7 +286,7 @@ public sealed class GameplayPrimitivesEnhancementsTests
         Assert.Multiple(() =>
         {
             Assert.That(expiredStep1, Is.Zero);
-            Assert.That(ticks, Is.EqualTo(new[] { 3 }));
+            Assert.That(ticks, Is.EqualTo([3]));
             Assert.That(tracker.GetStacks("bleed"), Is.EqualTo(2));
         });
 
@@ -300,8 +300,8 @@ public sealed class GameplayPrimitivesEnhancementsTests
         Assert.Multiple(() =>
         {
             Assert.That(expiredStep2, Is.EqualTo(1));
-            Assert.That(ticks, Is.EqualTo(new[] { 3, 2, 1 }));
-            Assert.That(expired, Is.EqualTo(new[] { "bleed" }));
+            Assert.That(ticks, Is.EqualTo([3, 2, 1]));
+            Assert.That(expired, Is.EqualTo(["bleed"]));
             Assert.That(restored.HasEffect("bleed"), Is.False);
         });
     }

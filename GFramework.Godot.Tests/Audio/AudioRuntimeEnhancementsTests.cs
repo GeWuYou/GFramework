@@ -32,22 +32,22 @@ public sealed class AudioRuntimeEnhancementsTests
                 Is.True);
 
             Assert.That(
-                GodotAudioService.ShouldReviveStream(true, true, isPlaying: true, false, false, false, -6f, -72f),
+                GodotAudioService.ShouldReviveStream(hasRequestedTrack: true, hasStream: true, isPlaying: true, isStreamPaused: false, isSuppressed: false, isSuspended: false, -6f, -72f),
                 Is.False);
             Assert.That(
-                GodotAudioService.ShouldReviveStream(true, true, false, isStreamPaused: true, false, false, -6f, -72f),
+                GodotAudioService.ShouldReviveStream(hasRequestedTrack: true, hasStream: true, isPlaying: false, isStreamPaused: true, isSuppressed: false, isSuspended: false, -6f, -72f),
                 Is.False);
             Assert.That(
-                GodotAudioService.ShouldReviveStream(true, true, false, false, isSuppressed: true, false, -6f, -72f),
+                GodotAudioService.ShouldReviveStream(hasRequestedTrack: true, hasStream: true, isPlaying: false, isStreamPaused: false, isSuppressed: true, isSuspended: false, -6f, -72f),
                 Is.False);
             Assert.That(
-                GodotAudioService.ShouldReviveStream(true, true, false, false, false, isSuspended: true, -6f, -72f),
+                GodotAudioService.ShouldReviveStream(hasRequestedTrack: true, hasStream: true, isPlaying: false, isStreamPaused: false, isSuppressed: false, isSuspended: true, -6f, -72f),
                 Is.False);
             Assert.That(
-                GodotAudioService.ShouldReviveStream(true, true, false, false, false, false, volumeDb: -72f, silentDb: -72f),
+                GodotAudioService.ShouldReviveStream(hasRequestedTrack: true, hasStream: true, isPlaying: false, isStreamPaused: false, isSuppressed: false, isSuspended: false, volumeDb: -72f, silentDb: -72f),
                 Is.False);
             Assert.That(
-                GodotAudioService.ShouldReviveStream(hasRequestedTrack: false, true, false, false, false, false, 0f, -72f),
+                GodotAudioService.ShouldReviveStream(hasRequestedTrack: false, hasStream: true, isPlaying: false, isStreamPaused: false, isSuppressed: false, isSuspended: false, 0f, -72f),
                 Is.False);
         });
     }
@@ -59,7 +59,7 @@ public sealed class AudioRuntimeEnhancementsTests
         var state = new AudioBusDuckingState(smoothingRate: 10f);
         Assert.That(state.ShouldEnableEffect, Is.False);
 
-        state.SetDucked(true, duckGainDb: -12f);
+        state.SetDucked(ducked: true, duckGainDb: -12f);
         var moved = state.Update(0.1f);
         Assert.Multiple(() =>
         {
@@ -71,7 +71,7 @@ public sealed class AudioRuntimeEnhancementsTests
         state.SnapToTarget();
         Assert.That(state.CurrentGainDb, Is.EqualTo(-12f));
 
-        state.SetDucked(false);
+        state.SetDucked(ducked: false);
         state.SnapToTarget();
         Assert.Multiple(() =>
         {

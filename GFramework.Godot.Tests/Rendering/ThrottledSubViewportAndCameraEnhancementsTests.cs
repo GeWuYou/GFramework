@@ -28,8 +28,8 @@ public sealed class ThrottledSubViewportAndCameraEnhancementsTests
         };
         using var second = new ThrottledSubViewportController(targetFps: 30.0);
 
-        first.SetViewportActive(true);
-        second.SetViewportActive(true);
+        first.SetViewportActive(active: true);
+        second.SetViewportActive(active: true);
         var activeBoth = ThrottledSubViewportController.ActiveViewportCount;
 
         first.IsPaused = true;

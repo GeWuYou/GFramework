@@ -20,6 +20,8 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
     private long _dirtyRevision;
     private long _lastFlushedRevision;
     private long _inFlightRevision;
+    private long _autoSaveDispatchSequence;
+    private long _lastFlushedDispatchId;
     private long _autoRevisionCounter;
     private double _idleElapsedSeconds;
     private double _dirtyAgeSeconds;
@@ -310,6 +312,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             return false;
         }
 
+        long dispatchId;
         lock (_autoSaveSync)
         {
             if (_disposed || Volatile.Read(ref _checkpointGeneration) != capturedGeneration)
@@ -340,12 +343,13 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
                 _dirtyAgeSeconds = 0.0;
             }
 
+            dispatchId = ++_autoSaveDispatchSequence;
             _inFlightRevision = targetRevision;
             _hasInFlightRevision = true;
             _sinceLastFlushSeconds = 0.0;
         }
 
-        var trackedCallback = CreateTrackedAutoSaveCallback(capturedGeneration, targetRevision, onCompleted);
+        var trackedCallback = CreateTrackedAutoSaveCallback(capturedGeneration, targetRevision, dispatchId, onCompleted);
         autoSaveTask = EnqueueAutoSaveForGeneration(capturedGeneration, checkpoint, trackedCallback, out var enqueued);
         if (!enqueued)
         {
@@ -366,6 +370,7 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
     private Action<DocumentSaveResult> CreateTrackedAutoSaveCallback(
         long capturedGeneration,
         long targetRevision,
+        long dispatchId,
         Action<DocumentSaveResult>? userCallback)
     {
         return result =>
@@ -374,19 +379,25 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
             {
                 if (!_disposed && Volatile.Read(ref _checkpointGeneration) == capturedGeneration)
                 {
-                    if (_hasInFlightRevision && _inFlightRevision == targetRevision)
+                    if (_hasInFlightRevision && _inFlightRevision == targetRevision && dispatchId == _autoSaveDispatchSequence)
                     {
                         _hasInFlightRevision = false;
                     }
 
                     if (result.Status == DocumentSaveStatus.Saved)
                     {
-                        _lastFlushedRevision = targetRevision;
-                        _hasFlushedRevision = true;
+                        if (dispatchId >= _lastFlushedDispatchId)
+                        {
+                            _lastFlushedDispatchId = dispatchId;
+                            _lastFlushedRevision = targetRevision;
+                            _hasFlushedRevision = true;
+                        }
                     }
-                    else if (!_isAutoSaveDirty)
+                    else if (!_isAutoSaveDirty &&
+                             dispatchId == _autoSaveDispatchSequence &&
+                             dispatchId > _lastFlushedDispatchId)
                     {
-                        // 写盘失败或冲突时恢复脏标记，确保后续步进或相同修订号的再次标脏可正常重试。
+                        // 仅当没有更新的自动存档派发覆盖本次请求时恢复脏标记，防止旧修订失败回退或污染已入队的新修订。
                         _isAutoSaveDirty = true;
                         _dirtyRevision = targetRevision;
                         _idleElapsedSeconds = 0.0;
@@ -466,6 +477,8 @@ public sealed partial class GuardedSaveWorkflow<TProfile, TCheckpoint>
         _dirtyRevision = 0;
         _lastFlushedRevision = 0;
         _inFlightRevision = 0;
+        _autoSaveDispatchSequence = 0;
+        _lastFlushedDispatchId = 0;
         _idleElapsedSeconds = 0.0;
         _dirtyAgeSeconds = 0.0;
         _sinceLastFlushSeconds = double.PositiveInfinity;

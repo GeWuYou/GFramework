@@ -12,7 +12,7 @@ namespace GFramework.Gameplay.Common;
 ///     适用于局内状态校验、回放脱同步检测与确定性缓存键生成。
 /// </summary>
 /// <remarks>
-///     支持直接通过 <c>default</c> 或无参构造初始化；对 <c>-0.0</c> 与 <c>NaN</c> 浮点值执行规范化，
+///     支持直接通过 <see langword="default"/> 或无参构造初始化；对 <c>-0.0</c> 与 <c>NaN</c> 浮点值执行规范化，
 ///     并对字符切片采用“长度前缀 + UTF-8 字节”编码以消除拼接边界碰撞。
 /// </remarks>
 public struct DeterministicStateHasher

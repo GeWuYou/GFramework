@@ -43,7 +43,7 @@ public sealed class ThrottledSubViewportController : IDisposable
             _isPaused = value;
             if (value)
             {
-                SetViewportActive(false);
+                SetViewportActive(active: false);
             }
         }
     }
@@ -169,7 +169,7 @@ public sealed class ThrottledSubViewportController : IDisposable
         ArgumentNullException.ThrowIfNull(viewport);
         if (!GodotObject.IsInstanceValid(viewport))
         {
-            SetViewportActive(false);
+            SetViewportActive(active: false);
             return false;
         }
 
@@ -201,7 +201,7 @@ public sealed class ThrottledSubViewportController : IDisposable
     /// <summary>释放控制器占用的活跃子视口计数。</summary>
     public void Dispose()
     {
-        SetViewportActive(false);
+        SetViewportActive(active: false);
     }
 
     [ExcludeFromCodeCoverage(Justification = "Iterates live Godot SubViewport children.")]

@@ -570,7 +570,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         return (alertSequence, hitchSequence, eventSequence);
     }
 
-    private static void AppendLogDeltaEntryIfMissing(ICollection<DiagnosticBundleEntry> entries, string logDeltaSlice)
+    private static void AppendLogDeltaEntryIfMissing(List<DiagnosticBundleEntry> entries, string logDeltaSlice)
     {
         if (string.IsNullOrEmpty(logDeltaSlice) || HasEntryPath(entries, "godot_engine_delta.log"))
         {
@@ -581,7 +581,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     }
 
     private static void AppendDeltaEventsEntryIfMissing(
-        ICollection<DiagnosticBundleEntry> entries,
+        List<DiagnosticBundleEntry> entries,
         DiagnosticEventEntry[] deltaEvents)
     {
         if (deltaEvents.Length == 0 || HasEntryPath(entries, "diagnostic_events.log"))
@@ -600,7 +600,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
     }
 
     private static void AppendPerfWarningsEntryIfMissing(
-        ICollection<DiagnosticBundleEntry> entries,
+        List<DiagnosticBundleEntry> entries,
         GodotPerformanceMonitorNode? monitorNode)
     {
         if (monitorNode is null || HasEntryPath(entries, "perf_warnings.log"))
@@ -617,7 +617,7 @@ public sealed class GodotDiagnosticsCoordinator : IDisposable
         entries.Add(new DiagnosticBundleEntry("perf_warnings.log", string.Join('\n', lines)));
     }
 
-    private static bool HasEntryPath(ICollection<DiagnosticBundleEntry> entries, string targetPath)
+    private static bool HasEntryPath(List<DiagnosticBundleEntry> entries, string targetPath)
     {
         foreach (var entry in entries)
         {

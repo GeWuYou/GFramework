@@ -27,8 +27,8 @@ public sealed class VfxAndCameraEnhancementsTests
         var stride = GodotMultiMesh2DBuffer.ComputeFloatsPerInstance(useColors: true, useCustomData: true);
         Assert.Multiple(() =>
         {
-            Assert.That(GodotMultiMesh2DBuffer.ComputeFloatsPerInstance(false, false), Is.EqualTo(8));
-            Assert.That(GodotMultiMesh2DBuffer.ComputeFloatsPerInstance(true, false), Is.EqualTo(12));
+            Assert.That(GodotMultiMesh2DBuffer.ComputeFloatsPerInstance(useColors: false, useCustomData: false), Is.EqualTo(8));
+            Assert.That(GodotMultiMesh2DBuffer.ComputeFloatsPerInstance(useColors: true, useCustomData: false), Is.EqualTo(12));
             Assert.That(stride, Is.EqualTo(16));
         });
 

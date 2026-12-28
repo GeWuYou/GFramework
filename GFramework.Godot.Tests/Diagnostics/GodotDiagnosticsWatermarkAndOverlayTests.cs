@@ -55,7 +55,7 @@ public sealed class GodotDiagnosticsWatermarkAndOverlayTests
                 prev =>
                 {
                     observedPrevious = prev;
-                    return [new DiagnosticBundleEntry("summary.txt", $"prev={prev.ExportIndex}")];
+                    return [new DiagnosticBundleEntry("summary.txt", string.Create(CultureInfo.InvariantCulture, $"prev={prev.ExportIndex}"))];
                 },
                 logsDirectoryOverride: logsDir).ConfigureAwait(false);
             var afterSecond = coordinator.Watermark.Capture();
@@ -104,11 +104,18 @@ public sealed class GodotDiagnosticsWatermarkAndOverlayTests
 
     private static async Task<string> ReadArchiveEntryAsync(string zipPath, string entryPath)
     {
-        using var archive = ZipFile.OpenRead(zipPath);
-        var entry = archive.GetEntry(entryPath);
-        Assert.That(entry, Is.Not.Null);
-        using var reader = new StreamReader(entry!.Open(), Encoding.UTF8);
-        return await reader.ReadToEndAsync().ConfigureAwait(false);
+        var archive = await ZipFile.OpenReadAsync(zipPath).ConfigureAwait(false);
+        await using (archive.ConfigureAwait(false))
+        {
+            var entry = archive.GetEntry(entryPath);
+            Assert.That(entry, Is.Not.Null);
+            var entryStream = await entry!.OpenAsync().ConfigureAwait(false);
+            await using (entryStream.ConfigureAwait(false))
+            {
+                using var reader = new StreamReader(entryStream, Encoding.UTF8);
+                return await reader.ReadToEndAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     /// <summary>验证 GodotFpsOverlay.FormatOverlayText 正确附加 ExtraLinesProvider 多行文本并忽略空白行。</summary>
@@ -121,7 +128,7 @@ public sealed class GodotDiagnosticsWatermarkAndOverlayTests
             59.6,
             snapshot: null,
             showDetails: false,
-            customFormatter: static (fps, _, _) => $"Frame {fps:0}",
+            customFormatter: static (fps, _, _) => string.Create(CultureInfo.InvariantCulture, $"Frame {fps:0}"),
             extraLines: "Extra: OK");
 
         Assert.Multiple(() =>

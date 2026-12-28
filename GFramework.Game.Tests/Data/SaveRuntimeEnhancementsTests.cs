@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -84,22 +85,37 @@ public sealed class SaveRuntimeEnhancementsTests
             return Task.FromResult(_observed);
         }
 
+        public Queue<DocumentSaveStatus> PlannedStatuses { get; } = new();
+
+        public TaskCompletionSource? PauseCurrentSave
+        {
+            get;
+            set;
+        }
+
         public DocumentSaveStatus NextSaveStatus { get; set; } = DocumentSaveStatus.Saved;
 
-        public Task<DocumentSaveResult> SaveAsync(
+        public async Task<DocumentSaveResult> SaveAsync(
             T data,
             bool confirmRecovery = false,
             CancellationToken cancellationToken = default)
         {
-            SaveCallCount++;
-            if (NextSaveStatus != DocumentSaveStatus.Saved)
+            if (PauseCurrentSave is { } gate)
             {
-                return Task.FromResult(new DocumentSaveResult(NextSaveStatus));
+                PauseCurrentSave = null;
+                await gate.Task.ConfigureAwait(false);
             }
 
-            var fp = $"fp-{SaveCallCount}";
+            SaveCallCount++;
+            var status = PlannedStatuses.Count > 0 ? PlannedStatuses.Dequeue() : NextSaveStatus;
+            if (status != DocumentSaveStatus.Saved)
+            {
+                return new DocumentSaveResult(status);
+            }
+
+            var fp = string.Create(CultureInfo.InvariantCulture, $"fp-{SaveCallCount}");
             _observed = new DocumentLoadResult<T>(DocumentLoadStatus.Valid, data, fp);
-            return Task.FromResult(new DocumentSaveResult(DocumentSaveStatus.Saved, fp));
+            return new DocumentSaveResult(DocumentSaveStatus.Saved, fp);
         }
 
         public Task<DocumentDeleteResult> DeleteObservedAsync(
@@ -164,32 +180,7 @@ public sealed class SaveRuntimeEnhancementsTests
     public async Task VersionedDocumentStore_WithSaveMigrationGraph_Should_MigrateMultiHopUtf8RoundTripAsync()
     {
         var storage = new InMemoryStorage();
-        var graph = new SaveMigrationGraph(
-        [
-            new SaveMigrationStep(
-                1,
-                2,
-                "Rename title to name",
-                static (block, _) =>
-                {
-                    var migrated = block.Clone();
-                    migrated.Version = 2;
-                    migrated.Data["name"] = migrated.Data["title"]?.GetValue<string>() ?? "Unknown";
-                    migrated.Data.Remove("title");
-                    return Task.FromResult(migrated);
-                }),
-            new SaveMigrationStep(
-                2,
-                3,
-                "Add default score",
-                static (block, _) =>
-                {
-                    var migrated = block.Clone();
-                    migrated.Version = 3;
-                    migrated.Data["score"] = 500;
-                    return Task.FromResult(migrated);
-                }),
-        ]);
+        var graph = CreateV1ToV3MigrationGraph();
 
         var v1Bytes = Encoding.UTF8.GetBytes("""{"version":1,"title":"LegacyRun"}""");
         var originalSnapshot = new StorageSnapshot(v1Bytes);
@@ -225,6 +216,36 @@ public sealed class SaveRuntimeEnhancementsTests
         });
     }
 
+    private static SaveMigrationGraph CreateV1ToV3MigrationGraph()
+    {
+        return new SaveMigrationGraph(
+        [
+            new SaveMigrationStep(
+                1,
+                2,
+                "Rename title to name",
+                static (block, _) =>
+                {
+                    var migrated = block.Clone();
+                    migrated.Version = 2;
+                    migrated.Data["name"] = migrated.Data["title"]?.GetValue<string>() ?? "Unknown";
+                    migrated.Data.Remove("title");
+                    return Task.FromResult(migrated);
+                }),
+            new SaveMigrationStep(
+                2,
+                3,
+                "Add default score",
+                static (block, _) =>
+                {
+                    var migrated = block.Clone();
+                    migrated.Version = 3;
+                    migrated.Data["score"] = 500;
+                    return Task.FromResult(migrated);
+                }),
+        ]);
+    }
+
     /// <summary>验证迁移图缺少可达路径时返回 IncompatibleVersion 并保留原指纹。</summary>
     [Test]
     public async Task VersionedDocumentStore_WithMissingMigrationPath_Should_ReturnIncompatibleVersionAsync()
@@ -247,7 +268,7 @@ public sealed class SaveRuntimeEnhancementsTests
         var v1Snapshot = new StorageSnapshot(Encoding.UTF8.GetBytes("""{"version":1,"name":"Old","score":1}"""));
         await storage.WriteSnapshotAsync("orphan.json", v1Snapshot).ConfigureAwait(false);
 
-        using var store = VersionedDocumentStore<VersionedDoc>.CreateUtf8(
+        using var store = VersionedDocumentStore.CreateUtf8<VersionedDoc>(
             storage,
             "orphan.json",
             SerializeUtf8,
@@ -380,6 +401,36 @@ public sealed class SaveRuntimeEnhancementsTests
         });
     }
 
+    /// <summary>验证旧修订写盘失败时若更新修订已排队并在随后落盘成功，不会将工作流重新标脏或回退已落盘修订号。</summary>
+    [Test]
+    public async Task GuardedSaveWorkflow_OlderFailureSupersededByNewerSave_Should_NotReDirtyWorkflowAsync()
+    {
+        var profileSlot = new FakeGuardedSlot<VersionedDoc>();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var checkpointSlot = new FakeGuardedSlot<VersionedDoc>
+        {
+            PauseCurrentSave = gate,
+        };
+        checkpointSlot.PlannedStatuses.Enqueue(DocumentSaveStatus.WriteFailed);
+        checkpointSlot.PlannedStatuses.Enqueue(DocumentSaveStatus.Saved);
+
+        using var workflow = new GuardedSaveWorkflow<VersionedDoc, VersionedDoc>(profileSlot, checkpointSlot);
+        _ = await workflow.LoadAllAsync().ConfigureAwait(false);
+
+        Assert.That(workflow.TryEnqueueAutoSave(new VersionedDoc(3, "Rev1", 1), revision: 1, out var batchTask, highPriority: true), Is.True);
+        Assert.That(workflow.TryEnqueueAutoSave(new VersionedDoc(3, "Rev2", 2), revision: 2, out _, highPriority: true), Is.True);
+
+        gate.TrySetResult();
+        await batchTask.ConfigureAwait(false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(workflow.IsAutoSaveDirty, Is.False);
+            Assert.That(workflow.LastFlushedAutoSaveRevision, Is.EqualTo(2));
+            Assert.That(checkpointSlot.Value?.Name, Is.EqualTo("Rev2"));
+        });
+    }
+
     /// <summary>验证 SaveCatalogStore.OffloadSerialization 将后台序列化配置透传至目录与槽位载荷写入。</summary>
     [Test]
     public async Task SaveCatalogStore_OffloadSerialization_Should_PassThroughToCatalogAndPayloadAsync()
@@ -426,7 +477,7 @@ public sealed class SaveRuntimeEnhancementsTests
 
     private static ReadOnlyMemory<byte> SerializeUtf8(VersionedDoc doc)
     {
-        var json = $$"""{"version":{{doc.Version}},"name":"{{doc.Name}}","score":{{doc.Score}}}""";
+        var json = string.Create(CultureInfo.InvariantCulture, $$"""{"version":{{doc.Version}},"name":"{{doc.Name}}","score":{{doc.Score}}}""");
         return Encoding.UTF8.GetBytes(json);
     }
 

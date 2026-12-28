@@ -15,7 +15,7 @@ generated: true
 | Assembly | `GFramework.Game` |
 | Target Frameworks | `net8.0;net9.0;net10.0` |
 | Namespaces | 14 |
-| Documented Types | 82 |
+| Documented Types | 83 |
 
 ::: info Source XML documentation language
 Some source XML comments in this assembly are authored in Simplified Chinese. Exact public C# signatures are shown below; see the [Simplified Chinese API reference](/zh-CN/api-reference/packages/gframework-game) or IDE IntelliSense for those XML notes.
@@ -27,7 +27,7 @@ Some source XML comments in this assembly are authored in Simplified Chinese. Ex
 | --- | --- |
 | [`GFramework.Game.Config`](#ns-gframework-game-config) | 2 |
 | [`GFramework.Game.Content`](#ns-gframework-game-content) | 8 |
-| [`GFramework.Game.Data`](#ns-gframework-game-data) | 34 |
+| [`GFramework.Game.Data`](#ns-gframework-game-data) | 35 |
 | [`GFramework.Game.Extensions`](#ns-gframework-game-extensions) | 1 |
 | [`GFramework.Game.Input`](#ns-gframework-game-input) | 5 |
 | [`GFramework.Game.Modding`](#ns-gframework-game-modding) | 4 |
@@ -670,6 +670,15 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Method | `void Dispose(bool disposing)` | — |
 | Method | `void RegisterDataType(IDataLocation location, Type type)` | — |
 
+### `VersionedDocumentStore` {#type-gframework-game-data-versioneddocumentstore}
+
+`public static class VersionedDocumentStore`
+
+| Kind | Member | Summary |
+| --- | --- | --- |
+| Method | `VersionedDocumentStore<T> CreateFromBackup<T>(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+| Method | `VersionedDocumentStore<T> CreateUtf8<T>(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
+
 ### `VersionedDocumentStore<T>` {#type-gframework-game-data-versioneddocumentstore-1}
 
 `public sealed class VersionedDocumentStore<T>`
@@ -687,8 +696,6 @@ Explicit immutable-at-composition save policy. No version is inferred by constru
 | Method | `Task<DocumentLoadResult<T>> LoadAsync(CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveAsync(T value, string? expectedFingerprint, CancellationToken cancellationToken)` | — |
 | Method | `Task<DocumentSaveResult> SaveGuardedAsync(T value, DocumentLoadResult<T> original, bool confirmRecovery, CancellationToken cancellationToken)` | — |
-| Method | `VersionedDocumentStore<T> CreateFromBackup(IStorageBackup backup, string key, Func<T, string> serialize, Func<string, DocumentParseResult<T>> parse, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
-| Method | `VersionedDocumentStore<T> CreateUtf8(IStorage storage, string key, Func<T, ReadOnlyMemory<byte>> serializeUtf8, Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8, ILogger? logger, Func<string, CancellationToken, Task>? deleteOverride, SaveMigrationGraph? migrationGraph)` | — |
 | Method | `void Dispose()` | Inherited documentation. |
 
 ## `GFramework.Game.Extensions` {#ns-gframework-game-extensions}

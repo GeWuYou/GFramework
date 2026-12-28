@@ -18,10 +18,15 @@ namespace GFramework.Game.Data;
 ///     拒绝覆写未成功加载、未确认恢复或已被外部并发修改的文档。
 ///     调用方保留底层存储的所有权，本类 <see cref="Dispose" /> 仅释放内部 <see cref="VersionedDocumentStore{T}" />。
 /// </remarks>
-public sealed class GuardedDocumentSlot<T> : IGuardedDocumentSlot<T>
+/// <remarks>
+///     包装已配置的 <see cref="VersionedDocumentStore{T}" /> 实例初始化单文件守卫槽（接管其释放生命周期）。
+/// </remarks>
+/// <param name="store">底层版本化文档存储协调器。</param>
+/// <exception cref="ArgumentNullException"><paramref name="store" /> 为 <see langword="null" /> 时抛出。</exception>
+public sealed class GuardedDocumentSlot<T>(VersionedDocumentStore<T> store) : IGuardedDocumentSlot<T>
     where T : class
 {
-    private readonly VersionedDocumentStore<T> _store;
+    private readonly VersionedDocumentStore<T> _store = store ?? throw new ArgumentNullException(nameof(store));
     private DocumentLoadResult<T>? _observed;
 
     /// <summary>
@@ -64,16 +69,6 @@ public sealed class GuardedDocumentSlot<T> : IGuardedDocumentSlot<T>
         SaveMigrationGraph? migrationGraph = null)
         : this(new VersionedDocumentStore<T>(backup, key, serializeUtf8, parseUtf8, logger, deleteOverride, migrationGraph))
     {
-    }
-
-    /// <summary>
-    ///     包装已配置的 <see cref="VersionedDocumentStore{T}" /> 实例初始化单文件守卫槽（接管其释放生命周期）。
-    /// </summary>
-    /// <param name="store">底层版本化文档存储协调器。</param>
-    /// <exception cref="ArgumentNullException"><paramref name="store" /> 为 <see langword="null" /> 时抛出。</exception>
-    public GuardedDocumentSlot(VersionedDocumentStore<T> store)
-    {
-        _store = store ?? throw new ArgumentNullException(nameof(store));
     }
 
     /// <summary>

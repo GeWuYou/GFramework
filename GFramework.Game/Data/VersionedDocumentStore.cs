@@ -66,7 +66,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         ILogger? logger = null,
         Func<string, CancellationToken, Task>? deleteOverride = null)
         : this(
-            RequireBackup(storage),
+            VersionedDocumentStore.RequireBackup(storage),
             storage,
             key,
             serializeText: serialize ?? throw new ArgumentNullException(nameof(serialize)),
@@ -113,7 +113,7 @@ public sealed class VersionedDocumentStore<T> : IDisposable
     {
     }
 
-    private VersionedDocumentStore(
+    internal VersionedDocumentStore(
         IStorageBackup backup,
         IStorage? storage,
         string key,
@@ -137,72 +137,6 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         _deleteOverride = deleteOverride;
         MigrationGraph = migrationGraph;
         _gate = VersionedDocumentStoreLocks.GetGate(backup, key);
-    }
-
-    /// <summary>
-    ///     基于 <see cref="IStorage" /> 创建使用 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托的文档存储实例。
-    /// </summary>
-    /// <param name="storage">底层存储实现，必须同时实现 <see cref="IStorageBackup" />。</param>
-    /// <param name="key">文档对应的存储键或路径。</param>
-    /// <param name="serializeUtf8">将业务模型直接序列化为 UTF-8 字节序列的显式委托。</param>
-    /// <param name="parseUtf8">直接解析 UTF-8 字节序列的显式委托。</param>
-    /// <param name="logger">可选日志记录器。</param>
-    /// <param name="deleteOverride">可选删除覆盖委托。</param>
-    /// <param name="migrationGraph">可选版本迁移有向图。</param>
-    /// <returns>新的 <see cref="VersionedDocumentStore{T}" /> 实例。</returns>
-    public static VersionedDocumentStore<T> CreateUtf8(
-        IStorage storage,
-        string key,
-        Func<T, ReadOnlyMemory<byte>> serializeUtf8,
-        Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
-        ILogger? logger = null,
-        Func<string, CancellationToken, Task>? deleteOverride = null,
-        SaveMigrationGraph? migrationGraph = null)
-    {
-        return new VersionedDocumentStore<T>(
-            RequireBackup(storage),
-            key,
-            serializeUtf8,
-            parseUtf8,
-            logger,
-            deleteOverride,
-            migrationGraph);
-    }
-
-    /// <summary>
-    ///     基于 <see cref="IStorageBackup" /> 创建使用文本编解码委托的文档存储实例。
-    /// </summary>
-    /// <param name="backup">底层无损快照存储实现。</param>
-    /// <param name="key">文档对应的存储键或路径。</param>
-    /// <param name="serialize">文本序列化委托。</param>
-    /// <param name="parse">文本解析委托。</param>
-    /// <param name="logger">可选日志记录器。</param>
-    /// <param name="deleteOverride">可选删除覆盖委托。</param>
-    /// <param name="migrationGraph">可选版本迁移有向图。</param>
-    /// <returns>新的 <see cref="VersionedDocumentStore{T}" /> 实例。</returns>
-    public static VersionedDocumentStore<T> CreateFromBackup(
-        IStorageBackup backup,
-        string key,
-        Func<T, string> serialize,
-        Func<string, DocumentParseResult<T>> parse,
-        ILogger? logger = null,
-        Func<string, CancellationToken, Task>? deleteOverride = null,
-        SaveMigrationGraph? migrationGraph = null)
-    {
-        ArgumentNullException.ThrowIfNull(backup);
-        ArgumentNullException.ThrowIfNull(serialize);
-        ArgumentNullException.ThrowIfNull(parse);
-        return new VersionedDocumentStore<T>(
-            backup,
-            backup as IStorage,
-            key,
-            serializeText: serialize,
-            parseText: parse,
-            serializeUtf8: null,
-            parseUtf8: null,
-            logger,
-            deleteOverride,
-            migrationGraph);
     }
 
     /// <summary>
@@ -990,8 +924,82 @@ public sealed class VersionedDocumentStore<T> : IDisposable
         matchedPropertyName = fallbackName;
         return true;
     }
+}
 
-    private static IStorageBackup RequireBackup(IStorage storage)
+/// <summary>
+///     提供创建 <see cref="VersionedDocumentStore{T}" /> 实例的静态工厂方法，避免在泛型类型上声明公共静态成员。
+/// </summary>
+public static class VersionedDocumentStore
+{
+    /// <summary>
+    ///     基于 <see cref="IStorage" /> 创建使用 UTF-8 <see cref="ReadOnlyMemory{T}" /> 编解码委托的文档存储实例。
+    /// </summary>
+    /// <typeparam name="T">文档业务模型类型。</typeparam>
+    /// <param name="storage">底层存储实现，必须同时实现 <see cref="IStorageBackup" />。</param>
+    /// <param name="key">文档对应的存储键或路径。</param>
+    /// <param name="serializeUtf8">将业务模型直接序列化为 UTF-8 字节序列的显式委托。</param>
+    /// <param name="parseUtf8">直接解析 UTF-8 字节序列的显式委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    /// <param name="migrationGraph">可选版本迁移有向图。</param>
+    /// <returns>新的 <see cref="VersionedDocumentStore{T}" /> 实例。</returns>
+    public static VersionedDocumentStore<T> CreateUtf8<T>(
+        IStorage storage,
+        string key,
+        Func<T, ReadOnlyMemory<byte>> serializeUtf8,
+        Func<ReadOnlyMemory<byte>, DocumentParseResult<T>> parseUtf8,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null,
+        SaveMigrationGraph? migrationGraph = null)
+    {
+        return new VersionedDocumentStore<T>(
+            RequireBackup(storage),
+            key,
+            serializeUtf8,
+            parseUtf8,
+            logger,
+            deleteOverride,
+            migrationGraph);
+    }
+
+    /// <summary>
+    ///     基于 <see cref="IStorageBackup" /> 创建使用文本编解码委托的文档存储实例。
+    /// </summary>
+    /// <typeparam name="T">文档业务模型类型。</typeparam>
+    /// <param name="backup">底层无损快照存储实现。</param>
+    /// <param name="key">文档对应的存储键或路径。</param>
+    /// <param name="serialize">文本序列化委托。</param>
+    /// <param name="parse">文本解析委托。</param>
+    /// <param name="logger">可选日志记录器。</param>
+    /// <param name="deleteOverride">可选删除覆盖委托。</param>
+    /// <param name="migrationGraph">可选版本迁移有向图。</param>
+    /// <returns>新的 <see cref="VersionedDocumentStore{T}" /> 实例。</returns>
+    public static VersionedDocumentStore<T> CreateFromBackup<T>(
+        IStorageBackup backup,
+        string key,
+        Func<T, string> serialize,
+        Func<string, DocumentParseResult<T>> parse,
+        ILogger? logger = null,
+        Func<string, CancellationToken, Task>? deleteOverride = null,
+        SaveMigrationGraph? migrationGraph = null)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        ArgumentNullException.ThrowIfNull(serialize);
+        ArgumentNullException.ThrowIfNull(parse);
+        return new VersionedDocumentStore<T>(
+            backup,
+            backup as IStorage,
+            key,
+            serializeText: serialize,
+            parseText: parse,
+            serializeUtf8: null,
+            parseUtf8: null,
+            logger,
+            deleteOverride,
+            migrationGraph);
+    }
+
+    internal static IStorageBackup RequireBackup(IStorage storage)
     {
         ArgumentNullException.ThrowIfNull(storage);
         return storage as IStorageBackup
