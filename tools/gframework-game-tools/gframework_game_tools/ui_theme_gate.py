@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -41,6 +42,44 @@ class UiThemeGateConfig:
     skip_dir_segments: tuple[str, ...] = ("/.godot/", "/addons/", "/bin/", "/obj/")
 
 
+UiThemeRuleFn = Callable[[Path, UiThemeGateConfig], Iterable[UiThemeDiagnostic]]
+_REGISTERED_RULES: dict[str, UiThemeRuleFn] = {}
+
+
+def register_rule(rule_id: str, fn: UiThemeRuleFn) -> UiThemeRuleFn:
+    """Register a custom UI theme rule callback under ``rule_id``."""
+    if not isinstance(rule_id, str) or not rule_id.strip():
+        raise ValueError("rule_id must be a non-empty string.")
+    if not callable(fn):
+        raise TypeError("Rule callback must be callable.")
+    _REGISTERED_RULES[rule_id.strip()] = fn
+    return fn
+
+
+def unregister_rule(rule_id: str) -> bool:
+    """Remove a previously registered UI theme rule callback."""
+    return _REGISTERED_RULES.pop(rule_id.strip(), None) is not None
+
+
+def get_registered_rules() -> dict[str, UiThemeRuleFn]:
+    """Return a shallow copy of globally registered UI theme rule callbacks."""
+    return dict(_REGISTERED_RULES)
+
+
+def _iter_custom_rules(
+    extra_rules: Mapping[str, UiThemeRuleFn] | Sequence[UiThemeRuleFn] | None,
+) -> list[UiThemeRuleFn]:
+    rules: list[UiThemeRuleFn] = [fn for _, fn in sorted(_REGISTERED_RULES.items())]
+    if extra_rules is None:
+        return rules
+    if isinstance(extra_rules, Mapping):
+        for _, fn in sorted(extra_rules.items()):
+            rules.append(fn)
+    else:
+        rules.extend(extra_rules)
+    return rules
+
+
 def _parse_theme_files(
     root: Path,
     cfg: UiThemeGateConfig,
@@ -74,8 +113,10 @@ def _parse_theme_files(
 def check_ui_theme_gate(
     root: Path,
     config: UiThemeGateConfig | None = None,
+    *,
+    extra_rules: Mapping[str, UiThemeRuleFn] | Sequence[UiThemeRuleFn] | None = None,
 ) -> tuple[list[UiThemeDiagnostic], dict[str, int]]:
-    """Validate .tscn inline theme overrides (THEME001), theme_type_variation references (THEME002), and min font sizes (THEME003)."""
+    """Validate THEME001..THEME003 plus any registered or per-call custom rules."""
     cfg = config or UiThemeGateConfig()
     declared_variations, diags, theme_count = _parse_theme_files(root, cfg)
     has_theme_registry = theme_count > 0
@@ -127,11 +168,16 @@ def check_ui_theme_gate(
                     f"Scene has {len(overrides)} inline theme_override_* entries (limit {cfg.max_inline_overrides_per_scene}, first: {first_key}); prefer shared theme tokens/variations.",
                 ))
 
-    diags.sort(key=lambda d: (d.path, d.line, d.code, d.message))
+    custom_rules = _iter_custom_rules(extra_rules)
+    for rule_fn in custom_rules:
+        diags.extend(rule_fn(root, cfg))
+
+    diags = sorted(set(diags), key=lambda d: (d.path, d.line, d.code, d.message))
     stats = {
         "scenesScanned": scenes_scanned,
         "themeFilesScanned": theme_count,
         "declaredVariations": len(declared_variations),
+        "customRulesExecuted": len(custom_rules),
     }
     return diags, stats
 

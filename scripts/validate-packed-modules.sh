@@ -45,6 +45,7 @@ expected_packages=(
   "GeWuYou.GFramework.Godot.Yaml"
   "GeWuYou.GFramework.Godot.Networking"
   "GeWuYou.GFramework.Godot.SourceGenerators"
+  "GeWuYou.GFramework.Godot.Testing"
   "GeWuYou.GFramework.Godot.Vfx"
   "GeWuYou.GFramework.Networking"
   "GeWuYou.GFramework.Networking.Abstractions"

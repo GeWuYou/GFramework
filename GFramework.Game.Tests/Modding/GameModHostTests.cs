@@ -201,8 +201,11 @@ public sealed class GameModHostTests
         var compatibility = Activator.CreateInstance(contracts.GetType(typeof(ContentHostCompatibility).FullName!, throwOnError: true)!)!;
         compatibility.GetType().GetProperty("GameId")!.SetValue(compatibility, "test");
         compatibility.GetType().GetProperty("CodeApiVersion")!.SetValue(compatibility, "1.0.0");
-        var plan = game.GetType(typeof(ContentPackResolver).FullName!, throwOnError: true)!.GetMethod("Resolve")!.Invoke(null,
-            [packages, profile, compatibility])!;
+        var resolveMethod = game.GetType(typeof(ContentPackResolver).FullName!, throwOnError: true)!
+            .GetMethods()
+            .Single(static method => string.Equals(method.Name, "Resolve", StringComparison.Ordinal) &&
+                                     method.GetParameters().Length == 3);
+        var plan = resolveMethod.Invoke(null, [packages, profile, compatibility])!;
         var options = Activator.CreateInstance(game.GetType(typeof(GameModHostOptions).FullName!, throwOnError: true)!)!;
         options.GetType().GetProperty("GameId")!.SetValue(options, "test");
         options.GetType().GetProperty("CodeApiVersion")!.SetValue(options, "1.0.0");

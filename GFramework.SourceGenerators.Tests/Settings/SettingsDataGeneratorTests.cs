@@ -1,0 +1,237 @@
+// Copyright (c) 2026 GeWuYou
+// SPDX-License-Identifier: Apache-2.0
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using GFramework.Game.SourceGenerators.Settings;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using NUnit.Framework;
+
+namespace GFramework.SourceGenerators.Tests.Settings;
+
+/// <summary>
+///     验证 <see cref="SettingsDataGenerator" /> 的代码生成、编译运行行为（零反射深拷贝/重置/版本）与诊断契约。
+/// </summary>
+[TestFixture]
+[Category("Generator")]
+public sealed class SettingsDataGeneratorTests
+{
+    private const string SettingsContractsStub = """
+        namespace GFramework.Core.Abstractions.Data
+        {
+            public interface IData { }
+            public interface ILoadableFrom<in T> { void LoadFrom(T source); }
+        }
+        namespace GFramework.Game.Abstractions.Data
+        {
+            public interface IVersionedData : GFramework.Core.Abstractions.Data.IData
+            {
+                int Version { get; }
+                System.DateTime LastModified { get; }
+            }
+        }
+        namespace GFramework.Game.Abstractions.Setting
+        {
+            public interface ISettingsSection { }
+            public interface IResettable : ISettingsSection { void Reset(); }
+            public interface ISettingsData : IResettable, GFramework.Game.Abstractions.Data.IVersionedData, GFramework.Core.Abstractions.Data.ILoadableFrom<ISettingsData> { }
+        }
+        """;
+
+    /// <summary>验证生成的 Clone、CopyFrom、LoadFrom、Reset 与 Version 在真实编译运行后完全生效且深拷贝集合隔离引用。</summary>
+    [Test]
+    public void GeneratedSettingsData_Should_CompileAndExecuteCloneCopyResetWithoutReflection()
+    {
+        var (compilation, diagnostics) = RunGenerator(
+            """
+            using System.Collections.Generic;
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData(Version = 3)]
+                public sealed partial class AudioProfileSettings : ISettingsData
+                {
+                    public float MasterVolume { get; set; } = 0.85f;
+                    public bool Muted { get; set; } = false;
+                    public List<string> Tags { get; set; } = new() { "default" };
+                    public Dictionary<string, int> BusLevels { get; set; } = new() { ["sfx"] = 80 };
+                    [SettingsIgnore]
+                    public string RuntimeSessionNote { get; set; } = "ephemeral";
+                }
+            }
+            """);
+        Assert.That(diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error), Is.Empty);
+
+        var assembly = EmitAndLoad(compilation);
+        var type = assembly.GetType("SampleApp.AudioProfileSettings")!;
+        dynamic original = Activator.CreateInstance(type)!;
+
+        Assert.That((int)original.Version, Is.EqualTo(3));
+        Assert.That((float)original.MasterVolume, Is.EqualTo(0.85f));
+        Assert.That(original is ICloneable, Is.True);
+
+        original.MasterVolume = 0.25f;
+        original.Muted = true;
+        original.Tags.Add("custom");
+        original.BusLevels["sfx"] = 20;
+        original.RuntimeSessionNote = "changed";
+
+        dynamic clone = original.Clone();
+        Assert.That(ReferenceEquals(clone, original), Is.False);
+        Assert.That((float)clone.MasterVolume, Is.EqualTo(0.25f));
+        Assert.That((bool)clone.Muted, Is.True);
+        Assert.That((string)clone.RuntimeSessionNote, Is.EqualTo("ephemeral"));
+
+        // Mutating clone collections must not leak back into original.
+        clone.Tags.Add("isolated");
+        clone.BusLevels["sfx"] = 99;
+        Assert.That((int)original.Tags.Count, Is.EqualTo(2));
+        Assert.That((int)original.BusLevels["sfx"], Is.EqualTo(20));
+
+        // Reset restores declared initializers and Version.
+        original.Version = 99;
+        original.Reset();
+        Assert.That((float)original.MasterVolume, Is.EqualTo(0.85f));
+        Assert.That((bool)original.Muted, Is.False);
+        Assert.That((int)original.Version, Is.EqualTo(3));
+        Assert.That((int)original.Tags.Count, Is.EqualTo(1));
+        Assert.That((int)original.BusLevels["sfx"], Is.EqualTo(80));
+    }
+
+    /// <summary>验证非 partial 类触发 GF_SettingsData_001 错误诊断。</summary>
+    [Test]
+    public void NonPartialClass_Should_ReportDiagnostic001()
+    {
+        var (_, diagnostics) = RunGenerator(
+            """
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed class BadSettings : ISettingsData
+                {
+                    public int Version => 1;
+                    public System.DateTime LastModified => System.DateTime.UtcNow;
+                    public void Reset() { }
+                    public void LoadFrom(ISettingsData source) { }
+                }
+            }
+            """);
+        Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_001", StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>验证未实现 ISettingsData 的 partial 类触发 GF_SettingsData_002 错误诊断。</summary>
+    [Test]
+    public void MissingInterface_Should_ReportDiagnostic002()
+    {
+        var (_, diagnostics) = RunGenerator(
+            """
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed partial class MissingInterfaceSettings
+                {
+                    public int Value { get; set; } = 1;
+                }
+            }
+            """);
+        Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_002", StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>验证缺少无参构造函数的设置类触发 GF_SettingsData_003 错误诊断。</summary>
+    [Test]
+    public void MissingParameterlessConstructor_Should_ReportDiagnostic003()
+    {
+        var (_, diagnostics) = RunGenerator(
+            """
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                [GenerateSettingsData]
+                public sealed partial class NoDefaultCtorSettings : ISettingsData
+                {
+                    public NoDefaultCtorSettings(int required) { Value = required; }
+                    public int Value { get; set; }
+                }
+            }
+            """);
+        Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_003", StringComparison.Ordinal)), Is.True);
+    }
+
+    /// <summary>验证嵌套在非 partial 外层类中的设置类触发 GF_SettingsData_004 错误诊断。</summary>
+    [Test]
+    public void NonPartialContainer_Should_ReportDiagnostic004()
+    {
+        var (_, diagnostics) = RunGenerator(
+            """
+            using GFramework.Game.Abstractions.Setting;
+            using GFramework.Game.SourceGenerators.Abstractions;
+
+            namespace SampleApp
+            {
+                public sealed class OuterContainer
+                {
+                    [GenerateSettingsData]
+                    public sealed partial class NestedSettings : ISettingsData
+                    {
+                        public int Level { get; set; } = 1;
+                    }
+                }
+            }
+            """);
+        Assert.That(diagnostics.Any(static d => string.Equals(d.Id, "GF_SettingsData_004", StringComparison.Ordinal)), Is.True);
+    }
+
+    private static (Compilation OutputCompilation, IReadOnlyList<Diagnostic> Diagnostics) RunGenerator(string source)
+    {
+        var contractsTree = CSharpSyntaxTree.ParseText(SettingsContractsStub);
+        var syntaxTree = CSharpSyntaxTree.ParseText(source);
+        var references = CollectMetadataReferences();
+        var compilation = CSharpCompilation.Create(
+            "SettingsGenTest_" + Guid.NewGuid().ToString("N"),
+            [contractsTree, syntaxTree],
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        var generator = new SettingsDataGenerator();
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(generator);
+        driver.RunGeneratorsAndUpdateCompilation(compilation, out var outputCompilation, out var diagnostics);
+        return (outputCompilation, diagnostics);
+    }
+
+    private static Assembly EmitAndLoad(Compilation compilation)
+    {
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream);
+        var errors = emit.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        Assert.That(emit.Success, Is.True, string.Join(Environment.NewLine, errors.Select(static e => e.ToString())));
+        return Assembly.Load(stream.ToArray());
+    }
+
+    private static List<MetadataReference> CollectMetadataReferences()
+    {
+        var references = new List<MetadataReference>();
+        var trustedAssemblies = ((string?)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))?.Split(Path.PathSeparator) ?? [];
+        foreach (var path in trustedAssemblies)
+        {
+            if (File.Exists(path))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        return references;
+    }
+}

@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Native;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
@@ -30,6 +31,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
     private readonly LobbyOwnershipCoordinator _lobbyOwnership = new();
     private readonly SteamMainThreadDispatcher _mainThreadDispatcher = new();
     private readonly SteamworksRemoteStorage _remoteStorage;
+    private readonly SteamworksLeaderboardClient _leaderboards;
     private Callback<GameLobbyJoinRequested_t>? _lobbyJoinRequestedCallback;
     private Callback<GameRichPresenceJoinRequested_t>? _richPresenceJoinRequestedCallback;
     private Callback<SteamNetConnectionStatusChangedCallback_t>? _connectionStatusChangedCallback;
@@ -61,6 +63,7 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
         SteamPlatformOptions.Validate(_options);
         _shutdownSteamApi = shutdownSteamApi ?? throw new ArgumentNullException(nameof(shutdownSteamApi));
         _remoteStorage = new SteamworksRemoteStorage(() => IsAvailable, Log);
+        _leaderboards = new SteamworksLeaderboardClient(() => IsAvailable, _options.LobbyOperationTimeout, Log);
         StatusNotice = LocalizedMessage.Of(_options.UnavailableNoticeKey);
     }
 
@@ -99,6 +102,9 @@ public sealed partial class SteamworksPlatform : ISteamPlatform
 
     /// <inheritdoc />
     public ISteamRemoteStorage RemoteStorage => _remoteStorage;
+
+    /// <inheritdoc />
+    public ISteamLeaderboardClient Leaderboards => _leaderboards;
 
     /// <inheritdoc />
     public event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;

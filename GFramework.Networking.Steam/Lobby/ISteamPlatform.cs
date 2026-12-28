@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
 using GFramework.Networking.Abstractions.Transport;
+using GFramework.Networking.Steam.Leaderboards;
 using GFramework.Networking.Steam.Storage;
 using GFramework.Networking.Steam.Transport;
 
@@ -77,6 +78,9 @@ public interface ISteamPlatform : IDisposable
     {
         get;
     }
+
+    /// <summary>获取当前平台关联的 Steam 排行榜客户端入口（默认回退为空实现以保持 4.x 向后兼容）。</summary>
+    ISteamLeaderboardClient Leaderboards => NullSteamLeaderboardClient.Instance;
 
     /// <summary>当玩家接受好友邀请或从好友列表发起加入大厅请求时在轮询线程触发。</summary>
     event EventHandler<SteamLobbyJoinRequestedEventArgs>? LobbyJoinRequested;
