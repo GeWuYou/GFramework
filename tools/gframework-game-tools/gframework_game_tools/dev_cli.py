@@ -99,6 +99,33 @@ def _signal_posix_group(pid: int, sig: int) -> bool:
         return False
 
 
+def _posix_group_alive(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _run_taskkill(pid: int, *, force: bool) -> bool:
+    cmd = ["taskkill", *(["/F"] if force else []), "/T", "/PID", str(pid)]
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=5,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def _force_kill_owned(proc: subprocess.Popen[str]) -> None:
     if os.name != "nt":
         if not _signal_posix_group(proc.pid, signal.SIGKILL) and proc.poll() is None:
@@ -107,27 +134,22 @@ def _force_kill_owned(proc: subprocess.Popen[str]) -> None:
             except OSError:
                 pass
     else:
-        if proc.poll() is None:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-                timeout=5,
-            )
+        _run_taskkill(proc.pid, force=True)
         if proc.poll() is None:
             try:
                 proc.kill()
             except OSError:
                 pass
     try:
-        proc.wait(timeout=5)
-    except (subprocess.TimeoutExpired, OSError):
+        if proc.poll() is None:
+            proc.wait(timeout=5)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt, OSError):
         pass
 
 
-def _stop_owned_process(proc: subprocess.Popen[str]) -> None:
-    """Terminate and reap an owned child process tree safely, even under repeated interrupts."""
+def _stop_owned_process(proc: subprocess.Popen[str], *, grace_timeout: float = 5.0) -> None:
+    """Terminate and reap the full owned process tree safely, even under repeated interrupts."""
+    end = time.monotonic() + max(0.0, grace_timeout)
     if os.name != "nt":
         signaled = _signal_posix_group(proc.pid, signal.SIGTERM)
         if not signaled and proc.poll() is None:
@@ -135,18 +157,31 @@ def _stop_owned_process(proc: subprocess.Popen[str]) -> None:
                 proc.terminate()
             except OSError:
                 pass
-    elif proc.poll() is None:
+        try:
+            if proc.poll() is None:
+                proc.wait(timeout=max(0.0, end - time.monotonic()))
+            while _posix_group_alive(proc.pid) and time.monotonic() < end:
+                time.sleep(0.05)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            _force_kill_owned(proc)
+            return
+        if proc.poll() is None or _posix_group_alive(proc.pid):
+            _force_kill_owned(proc)
+        return
+
+    graceful_tree = _run_taskkill(proc.pid, force=False)
+    if not graceful_tree and proc.poll() is None:
         try:
             proc.terminate()
         except OSError:
             pass
     try:
         if proc.poll() is None:
-            proc.wait(timeout=5)
+            proc.wait(timeout=max(0.0, end - time.monotonic()))
     except (subprocess.TimeoutExpired, KeyboardInterrupt):
         _force_kill_owned(proc)
         return
-    if proc.poll() is None:
+    if proc.poll() is None or not graceful_tree:
         _force_kill_owned(proc)
 
 
@@ -184,6 +219,7 @@ def execute_owned(
         reader: threading.Thread | None = None
         deadline = (time.monotonic() + timeout) if timeout > 0 else None
         timed_out = False
+        needs_tree_stop = True
         try:
             receipt = runtime.started(cfg.root, proc, kind=kind, label=label, session_id=session_id)
 
@@ -199,20 +235,32 @@ def execute_owned(
                 receipt = runtime.refresh(cfg.root, receipt)
                 if deadline is not None and time.monotonic() >= deadline:
                     timed_out = True
-                    _stop_owned_process(proc)
                     break
                 time.sleep(0.2)
-            proc.wait(timeout=10)
+            if not timed_out:
+                proc.wait(timeout=10)
+                if proc.poll() is not None:
+                    needs_tree_stop = False
         finally:
             try:
-                _stop_owned_process(proc)
+                if needs_tree_stop or proc.poll() is None:
+                    _stop_owned_process(proc)
                 if reader is not None:
-                    reader.join(timeout=5)
+                    try:
+                        reader.join(timeout=5)
+                    except KeyboardInterrupt:
+                        _force_kill_owned(proc)
+                        raise
             finally:
-                if proc.stdout is not None:
-                    proc.stdout.close()
-                if receipt is not None:
-                    runtime.finished(cfg.root, receipt)
+                try:
+                    if proc.stdout is not None:
+                        try:
+                            proc.stdout.close()
+                        except (OSError, ValueError):
+                            pass
+                finally:
+                    if receipt is not None:
+                        runtime.finished(cfg.root, receipt)
 
     output = "".join(chunks)
     log_path.write_text(output, encoding="utf-8")

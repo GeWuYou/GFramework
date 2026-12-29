@@ -7,10 +7,12 @@ from __future__ import annotations
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from urllib.error import HTTPError
@@ -161,6 +163,139 @@ class LockAndProcessLifecycleTests(unittest.TestCase):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=5)
+
+    @unittest.skipIf(os.name == "nt", "POSIX process-group test")
+    def test_posix_stop_escalates_sigkill_for_sigterm_ignoring_grandchild(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pid_file = Path(tmp) / "grandchild.pid"
+            # Leader spawns a grandchild in the same session/pgid that ignores SIGTERM; leader exits on SIGTERM.
+            script = (
+                "import pathlib, signal, subprocess, sys, time\n"
+                f"pid_file = pathlib.Path({str(pid_file)!r})\n"
+                "gc = subprocess.Popen([sys.executable, '-c', "
+                "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'])\n"
+                "pid_file.write_text(str(gc.pid), encoding='utf-8')\n"
+                "time.sleep(30)\n"
+            )
+            proc = subprocess.Popen(
+                [sys.executable, "-c", script],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                start_new_session=True,
+            )
+            try:
+                deadline = time.monotonic() + 5.0
+                while not pid_file.is_file() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertTrue(pid_file.is_file(), "Grandchild PID file was not written")
+                gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+
+                dev_cli._stop_owned_process(proc, grace_timeout=0.3)
+                self.assertIsNotNone(proc.poll(), "Leader process was not reaped")
+                # Give kernel a brief moment to finish reaping SIGKILLed grandchild.
+                end = time.monotonic() + 2.0
+                while dev_cli._posix_group_alive(proc.pid) and time.monotonic() < end:
+                    time.sleep(0.05)
+                self.assertFalse(dev_cli._posix_group_alive(proc.pid), f"Grandchild {gc_pid} survived SIGKILL")
+            finally:
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if dev_cli._posix_group_alive(proc.pid):
+                    dev_cli._force_kill_owned(proc)
+
+    def test_clean_exit_skips_killpg_and_finished_runs_despite_stdout_close_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            quick = [sys.executable, "-c", "print('hello')"]
+
+            # Clean normal exit must NOT invoke os.killpg after proc.wait reaps the PID.
+            with (
+                mock.patch.object(runtime, "started", return_value={"instance": "clean-1"}),
+                mock.patch.object(runtime, "refresh", side_effect=lambda _r, rec: rec),
+                mock.patch.object(runtime, "finished") as finished_mock,
+                mock.patch.object(dev_cli, "_stop_owned_process") as stop_mock,
+            ):
+                out = dev_cli.execute_owned(cfg, quick, {}, "clean-exit", 0, kind="run")
+            self.assertIn("hello", out)
+            stop_mock.assert_not_called()
+            finished_mock.assert_called_once()
+
+            # ValueError from proc.stdout.close() must NOT prevent runtime.finished from executing.
+            real_popen = subprocess.Popen
+
+            class _BadCloseStdout:
+                def __init__(self, inner) -> None:
+                    self._inner = inner
+
+                def __iter__(self):
+                    return iter(self._inner)
+
+                def close(self) -> None:
+                    self._inner.close()
+                    raise ValueError("I/O operation on closed file")
+
+            def popen_with_bad_close(*args, **kwargs):
+                p = real_popen(*args, **kwargs)
+                p.stdout = _BadCloseStdout(p.stdout)  # type: ignore[assignment]
+                return p
+
+            with (
+                mock.patch.object(subprocess, "Popen", side_effect=popen_with_bad_close),
+                mock.patch.object(runtime, "started", return_value={"instance": "bad-close-1"}),
+                mock.patch.object(runtime, "refresh", side_effect=lambda _r, rec: rec),
+                mock.patch.object(runtime, "finished") as finished_mock2,
+            ):
+                dev_cli.execute_owned(cfg, quick, {}, "bad-close", 0, kind="run")
+            finished_mock2.assert_called_once()
+
+    def test_windows_stop_runs_taskkill_tree_and_handles_taskkill_errors(self) -> None:
+        # 1. Graceful taskkill /T fails with TimeoutExpired -> escalates to taskkill /F /T + proc.kill fallback.
+        proc = mock.MagicMock()
+        proc.pid = 4242
+        proc.poll.side_effect = [None, None, None, None, 1]
+        proc.wait.side_effect = [subprocess.TimeoutExpired("cmd", 0.1), 1]
+
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **_kw):
+            calls.append(list(cmd))
+            if "/F" not in cmd:
+                raise subprocess.TimeoutExpired(cmd, 5)
+            raise OSError("taskkill unavailable")
+
+        with (
+            mock.patch.object(dev_cli.os, "name", "nt"),
+            mock.patch.object(dev_cli.subprocess, "run", side_effect=fake_run),
+        ):
+            dev_cli._stop_owned_process(proc, grace_timeout=0.1)
+
+        self.assertEqual(calls[0], ["taskkill", "/T", "/PID", "4242"])
+        self.assertEqual(calls[1], ["taskkill", "/F", "/T", "/PID", "4242"])
+        proc.terminate.assert_called_once()
+        proc.kill.assert_called_once()
+
+        # 2. Graceful taskkill /T succeeds and process exits -> no forced kill needed.
+        proc2 = mock.MagicMock()
+        proc2.pid = 5151
+        proc2.poll.side_effect = [None, 0]
+        proc2.wait.return_value = 0
+        ok_res = mock.MagicMock(returncode=0)
+        calls2: list[list[str]] = []
+
+        def fake_run_ok(cmd, **_kw):
+            calls2.append(list(cmd))
+            return ok_res
+
+        with (
+            mock.patch.object(dev_cli.os, "name", "nt"),
+            mock.patch.object(dev_cli.subprocess, "run", side_effect=fake_run_ok),
+        ):
+            dev_cli._stop_owned_process(proc2, grace_timeout=0.1)
+
+        self.assertEqual(calls2, [["taskkill", "/T", "/PID", "5151"]])
+        proc2.kill.assert_not_called()
 
 
 class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
