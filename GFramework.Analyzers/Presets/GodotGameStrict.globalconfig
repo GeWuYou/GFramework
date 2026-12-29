@@ -33,3 +33,5 @@ dotnet_diagnostic.GF_Godot_001.severity = error
 dotnet_diagnostic.GF_Godot_002.severity = error
 dotnet_diagnostic.GF_Godot_003.severity = error
 dotnet_diagnostic.GF_Godot_004.severity = error
+dotnet_diagnostic.GF_Godot_005.severity = error
+dotnet_diagnostic.GF_Godot_006.severity = error

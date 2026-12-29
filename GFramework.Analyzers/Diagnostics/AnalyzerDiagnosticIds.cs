@@ -117,6 +117,17 @@ public static class AnalyzerDiagnosticIds
     public const string ProcessHotPathAllocation = "GF_Godot_004";
 
     /// <summary>
+    ///     Code passes a hardcoded localization key string literal instead of generated <c>LocalizationKeys</c>.
+    /// </summary>
+    public const string HardcodedLocalizationKey = "GF_Godot_005";
+
+    /// <summary>
+    ///     Code calls <c>System.IO.File</c> write or mutation APIs directly instead of <c>IStorage</c>,
+    ///     <c>GodotFileStorage</c>, or <c>VersionedDocumentStore&lt;T&gt;</c> (opt-in).
+    /// </summary>
+    public const string RawFileWriteInGameCode = "GF_Godot_006";
+
+    /// <summary>
     ///     Code calls non-deterministic wall-clock, random, or GUID runtime APIs in a determinism-guarded layer (opt-in).
     /// </summary>
     public const string NonDeterministicApiUsage = "GF_Det_001";

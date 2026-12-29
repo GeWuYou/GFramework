@@ -211,8 +211,34 @@ public static class AnalyzerDiagnostics
         category: AnalyzerDiagnosticIds.GodotCategory,
         defaultSeverity: DiagnosticSeverity.Warning,
         isEnabledByDefault: false,
-        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, arrays, or LINQ enumerators inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_Draw causes avoidable GC pauses.",
+        description: "Opt-in rule: allocating collections, Godot.Collections.*, StringBuilder, arrays, LINQ enumerators, or calling GD.Load/ResourceLoader.Load inside _Process/_PhysicsProcess/_Input/_UnhandledInput/_Draw causes avoidable GC pauses and frame hitches.",
         helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.ProcessHotPathAllocation));
+
+    /// <summary>
+    ///     Diagnostic reported when a hardcoded string literal matches a generated <c>LocalizationKeys</c> constant.
+    /// </summary>
+    public static readonly DiagnosticDescriptor HardcodedLocalizationKey = new(
+        id: AnalyzerDiagnosticIds.HardcodedLocalizationKey,
+        title: "Use generated LocalizationKeys constant instead of hardcoded string",
+        messageFormat: "Replace hardcoded localization key literal \"{0}\" with LocalizationKeys.{1}; run 'gft api ILocalizationService' for typed localization APIs",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "When generated LocalizationKeys constants are available, reference them instead of raw string literals to prevent key typo drift.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.HardcodedLocalizationKey));
+
+    /// <summary>
+    ///     Opt-in diagnostic reported when game code calls <c>System.IO.File</c> write or mutation APIs directly.
+    /// </summary>
+    public static readonly DiagnosticDescriptor RawFileWriteInGameCode = new(
+        id: AnalyzerDiagnosticIds.RawFileWriteInGameCode,
+        title: "Avoid raw System.IO.File writes in game code",
+        messageFormat: "Avoid direct 'System.IO.File.{0}' in game code; use IStorage, GodotFileStorage, or VersionedDocumentStore<T> instead (run 'gft api IStorage')",
+        category: AnalyzerDiagnosticIds.GodotCategory,
+        defaultSeverity: DiagnosticSeverity.Warning,
+        isEnabledByDefault: false,
+        description: "Opt-in rule: direct System.IO.File write and mutation calls bypass atomic saves, schema migration, backup/recovery, and Godot user:// path handling provided by IStorage, GodotFileStorage, and VersionedDocumentStore<T>.",
+        helpLinkUri: BuildHelpLinkUri(AnalyzerDiagnosticIds.RawFileWriteInGameCode));
 
     /// <summary>
     ///     Opt-in diagnostic reported when code calls non-deterministic wall-clock, random, or GUID APIs.
