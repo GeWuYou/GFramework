@@ -2,7 +2,7 @@
 title: "第一个 C# 应用（7 步教程）"
 description: "循序渐进拆解 Samples/MinimalApp，依次掌握环境检查、标准 DI、状态服务、领域规则、业务用例、Architecture 组合根与生命周期组件。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["Architecture", "ConfigureServices", "AddComponent", "InitializeAsync", "DestroyAsync", "IInitializable", "IDestroyable"]
 difficulty: "beginner"
 ---

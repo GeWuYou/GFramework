@@ -26,7 +26,7 @@ difficulty: "beginner"
 
 ## 安装 {#install}
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0`、`net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
@@ -181,7 +181,7 @@ Console.WriteLine(Translate(logEntry)); // "Alice 使用了 生命药水（x3）
 
 ## 可插拔数据源、BCP-47 回退链、CLDR 复数与无锁快照 {#v4-capabilities}
 
-v4.0 将本地化管线升级为完全可插拔、原生支持多语种复数且并发读取零锁的架构：
+本地化管线提供完全可插拔、原生支持多语种复数且并发读取零锁的架构：
 
 ```mermaid
 flowchart LR
@@ -193,7 +193,7 @@ flowchart LR
 
 ### 1. 可插拔表数据源（`ILocalizationTableSource`）
 
-除默认的文件目录数据源 `FileLocalizationTableSource` 外，v4.0 还内置了两种零磁盘数据源，并支持通过 `LocalizationManager.FromSource(...)` 或构造函数注入任意自定义数据源（如加密包、远端热更新配置或 Godot 虚拟资源）：
+除默认的文件目录数据源 `FileLocalizationTableSource` 外，框架内置了两种零磁盘数据源，并支持通过 `LocalizationManager.FromSource(...)` 或构造函数注入任意自定义数据源（如加密包、远端热更新配置或 Godot 虚拟资源）：
 
 - **`InMemoryLocalizationTableSource`**：线程安全的内存字典源，支持链式 `AddTable(...)` 与 `SetEntry(...)`，最适合单元测试和运行期覆写。
 - **`JsonLocalizationTableSource`**：直接从原始 JSON 字符串注册表（`AddTableJson(locale, tableName, json)`），内部通过源生成 `LocalizationJsonContext` 解析，**100% 兼容 NativeAOT 与 IL 裁剪**。

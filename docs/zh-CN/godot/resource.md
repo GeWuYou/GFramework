@@ -1,6 +1,6 @@
 ---
 title: "加载 Godot 资源"
-description: "按生命周期与性能边界选用 GodotResourceRepository、GodotAssetCache 与 v4.0 GodotThreadedResourceLoader，优雅实现后台加载进度条、取消控制与叠加场景挂载。"
+description: "按生命周期与性能边界选用 GodotResourceRepository、GodotAssetCache 与 GodotThreadedResourceLoader，优雅实现后台加载进度条、取消控制与叠加场景挂载。"
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
 key_apis: ["GodotResourceRepository<TKey, TResource>", "IResourceRepository<TKey, TResource>", "GodotAssetCache", "IGodotResourceLoaderBackend", "GodotThreadedResourceLoader", "GodotThreadedLoadProgress", "GodotThreadedLoadStatus", "IGodotThreadedResourceLoaderBackend"]
@@ -81,7 +81,7 @@ public sealed class IconPresentationCache : IDisposable
 
 ## 后台多线程加载与叠加场景（`GodotThreadedResourceLoader`） {#threaded-loader}
 
-从 v4.0 开始，你可以用 `GFramework.Godot.Data.GodotThreadedResourceLoader` 直接封装 `ResourceLoader.LoadThreadedRequest` / `LoadThreadedGetStatus` / `LoadThreadedGet`，在不卡死渲染主线程的前提下完成重型资源加载、单调递增进度上报、取消控制以及**叠加场景（Additive Scene）**挂载。
+`GFramework.Godot.Data.GodotThreadedResourceLoader` 封装了 `ResourceLoader.LoadThreadedRequest` / `LoadThreadedGetStatus` / `LoadThreadedGet`，在不卡死渲染主线程的前提下完成重型资源加载、单调递增进度上报、取消控制以及**叠加场景（Additive Scene）**挂载。
 
 ```mermaid
 sequenceDiagram

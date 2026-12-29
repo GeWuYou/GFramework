@@ -2,7 +2,7 @@
 title: "4. 定义领域规则"
 description: "将基础状态服务演进为受保护的领域模型：在变更方法内强制执行不变量，并向 UI 与存档系统暴露不可变快照。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["BindableProperty", "Store", "Result", "Option"]
 difficulty: "beginner"
 ---

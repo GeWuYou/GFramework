@@ -2,7 +2,7 @@
 title: "扩展已有游戏"
 description: "在演进现有 GFramework 游戏时，按场景选择 CQRS 管道、集中不可变状态存储、内容包或代码模组扩展能力。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game"]
-host: ".NET 8 / 9 / 10（宿主无关）与 Godot 4.8 .NET"
+host: ".NET 10（宿主无关）与 Godot 4.8 .NET"
 key_apis: ["ICqrsRuntime", "AddScopedCqrsRuntime", "AddCqrsPipelineBehavior", "StoreBuilder", "IStore", "SaveMigrationGraph"]
 difficulty: "advanced"
 ---

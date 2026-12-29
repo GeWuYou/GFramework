@@ -4,7 +4,7 @@ description: "Reference map for GeWuYou.GFramework.Networking.Abstractions peer 
 packages:
   - "GeWuYou.GFramework.Networking.Abstractions"
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IPeerTransport<TEnvelope>"
   - "IPacketCodec<TEnvelope>"
@@ -16,7 +16,7 @@ difficulty: "intermediate"
 
 # Networking contracts {#overview}
 
-`GeWuYou.GFramework.Networking.Abstractions` (`netstandard2.1`) defines transport-agnostic multiplayer contracts shared across pure-C# simulation libraries, custom network protocols, and concrete transports (`GeWuYou.GFramework.Godot.Networking` for Godot ENet, `GeWuYou.GFramework.Networking.Steam` for Steam Networking Sockets/Lobbies).
+`GeWuYou.GFramework.Networking.Abstractions` (`net10.0`) defines transport-agnostic multiplayer contracts shared across pure-C# simulation libraries, custom network protocols, and concrete transports (`GeWuYou.GFramework.Godot.Networking` for Godot ENet, `GeWuYou.GFramework.Networking.Steam` for Steam Networking Sockets/Lobbies).
 
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Abstractions

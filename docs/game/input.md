@@ -2,7 +2,7 @@
 title: "Input bindings and UI actions"
 description: "Store rebindable player actions with conflict swapping, persist delta overrides cleanly, and dispatch semantic UI actions."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["InputBindingStore", "IInputBindingStore", "InputBindingDescriptor", "InputBindingSnapshot", "InputRebindOptions", "InputRebindResult", "InputBindingsSettings", "UiInputAction", "IUiInputActionMap", "IUiInputDispatcher"]
 difficulty: "intermediate"
 ---

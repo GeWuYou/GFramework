@@ -2,7 +2,7 @@
 title: "Option 与 Result"
 description: "通过不可变值类型 Option<T>、Result<T> 与 Result 显式表达缺席与预期失败，并保持清晰的异常与取消传播语义。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["Option<T>", "Result<T>", "Result", "ResultExtensions", "AsyncFunctionalExtensions"]
 difficulty: "intermediate"
 ---
@@ -22,7 +22,7 @@ difficulty: "intermediate"
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

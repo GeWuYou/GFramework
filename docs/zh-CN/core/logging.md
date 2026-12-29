@@ -2,7 +2,7 @@
 title: "应用日志"
 description: "在服务中使用标准 Microsoft.Extensions.Logging（ILogger<T> 与 ILoggerFactory），并按需接入 GFramework 的文件、滚动、异步与 JSON 输出管线。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ILogger<T>", "ILoggerFactory", "AppenderLoggerProvider", "LoggingConfiguration", "LoggingConfigurationLoader", "ILogAppender"]
 difficulty: "beginner"
 ---
@@ -19,7 +19,7 @@ GFramework 统一采用标准 `Microsoft.Extensions.Logging` 作为应用日志�
 
 ## 安装
 
-`GeWuYou.GFramework.Core` 引用 `Microsoft.Extensions.Logging`（支持 `net8.0`、`net9.0` 与 `net10.0`），但**不再传递依赖** `Microsoft.Extensions.Logging.Console`。需要使用 `AddConsole()` 或 `AddSimpleConsole()` 的独立宿主应用应显式安装该包：
+`GeWuYou.GFramework.Core` 引用 `Microsoft.Extensions.Logging`（`net10.0`），但**不再传递依赖** `Microsoft.Extensions.Logging.Console`。需要使用 `AddConsole()` 或 `AddSimpleConsole()` 的独立宿主应用应显式安装该包：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

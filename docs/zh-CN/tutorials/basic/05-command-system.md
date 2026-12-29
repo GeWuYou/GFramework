@@ -2,7 +2,7 @@
 title: "5. 执行业务用例"
 description: "通过 OrderProcessor.cs 观察应用用例服务如何通过构造函数注入协调领域状态与标准结构化日志。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["OrderProcessor", "OrderService", "ILogger", "ICqrsRuntime"]
 difficulty: "beginner"
 ---

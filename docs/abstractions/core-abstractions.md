@@ -3,7 +3,7 @@ title: "Core contracts"
 description: "Reference map for GeWuYou.GFramework.Core.Abstractions namespaces and engine-independent runtime contracts."
 packages:
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IArchitecture"
   - "IArchitectureModule"
@@ -18,7 +18,7 @@ difficulty: "intermediate"
 
 # Core contracts {#overview}
 
-`GeWuYou.GFramework.Core.Abstractions` (`netstandard2.1`) defines the engine-independent contracts implemented by `GeWuYou.GFramework.Core`. Reference it directly in shared domain libraries, custom host adapters, or unit test doubles when you do not need concrete runtime implementations.
+`GeWuYou.GFramework.Core.Abstractions` (`net10.0`) defines the engine-independent contracts implemented by `GeWuYou.GFramework.Core`. Reference it directly in shared domain libraries, custom host adapters, or unit test doubles when you do not need concrete runtime implementations.
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core.Abstractions

@@ -80,7 +80,7 @@ curl -s https://gewuyou.github.io/GFramework/llms-manifest.json \
 
 - DI 容器访问必须限制在组合根（`Architecture`、`IArchitectureModule`、`IAsyncArchitectureHost` 或 `IServiceCollection` 扩展方法）内，禁止向领域服务注入 `IServiceProvider`。
 - 普通业务服务使用标准 `Microsoft.Extensions.DependencyInjection` 注册；仅对需要有序 `Initialize`/`Destroy` 生命周期的组件使用 `AddComponent<T>()`。
-- 严格区分目标框架边界：非 Godot 运行时支持 `net8.0;net9.0;net10.0`；`GeWuYou.GFramework.Godot` 与 `GeWuYou.GFramework.Godot.Networking` 面向 Godot 4.8 `.NET` 的 `net10.0`。
+- 遵循统一目标框架边界：全部运行时与 `*.Abstractions` 包统一面向 `net10.0`（Godot 集成包匹配 Godot 4.8 `.NET`），源码生成器与静态分析器面向 `netstandard2.0`。
 - `*.SourceGenerators` 仅安装在消费项目中，不从运行时库或契约库传递引用。
 - Godot 宿主上的场景树与 `Control` 操作必须通过 `IGameDispatcher` 在拥有主线程执行，且确定性释放 `IResourceHandle<T>`、`IEventBus` 订阅与暂停作用域。
 - 使用 `VersionedDocumentStore<T>`、`SaveCatalogStore<TEntry, TPayload>` 或 `GuardedSaveWorkflow` 搭配 `IStorage` 一等快照方法实现原子写入、指纹校验与迁移确认。

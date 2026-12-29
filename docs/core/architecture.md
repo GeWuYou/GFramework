@@ -35,14 +35,14 @@ cd CoreLifecycle
 dotnet add package GeWuYou.GFramework.Core
 ```
 
-If your standalone console app prints logs to the terminal, starting in **v4.0** you should also add the console logging provider explicitly:
+If your standalone console app prints logs to the terminal, add the console logging provider explicitly:
 
 ```bash
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
-::: info v4.0 Breaking Change: Standalone Apps Opt Into Console Logging Explicitly
-Starting in v4.0, `GeWuYou.GFramework.Core` no longer bundles `Microsoft.Extensions.Logging.Console` or calls `AddConsole()` behind the scenes. `Architecture` registers only the standard `AddLogging()` abstractions:
+::: info Standalone Apps Opt Into Console Logging Explicitly
+`GeWuYou.GFramework.Core` does not bundle `Microsoft.Extensions.Logging.Console` or call `AddConsole()` behind the scenes. `Architecture` registers only the standard `AddLogging()` abstractions:
 - **Standalone console / worker hosts**: Install `Microsoft.Extensions.Logging.Console` and register `services.AddLogging(builder => builder.AddSimpleConsole())` (or `AddConsole()`) inside `ConfigureServices`.
 - **Godot hosts**: Register `GodotLoggerProvider` at the engine boundary without pulling in an unused console logging dependency.
 - **Externally owned logger factory**: Pass an existing `ILoggerFactory` via `ArchitectureConfiguration.LoggerProperties.LoggerFactory`.
@@ -139,8 +139,8 @@ Stick to explicit registrations inside `ConfigureServices` alongside source-gene
 
 ## Common Pitfalls {#pitfalls}
 
-::: warning Missing console logs or `AddSimpleConsole` compile errors after upgrading to v4.0
-v4.0 removed the transitive `Microsoft.Extensions.Logging.Console` dependency from `GeWuYou.GFramework.Core`. Standalone console hosts should install `Microsoft.Extensions.Logging.Console` explicitly and add `services.AddLogging(builder => builder.AddSimpleConsole());` inside `ConfigureServices`.
+::: warning Missing console logs or `AddSimpleConsole` compile errors
+`GeWuYou.GFramework.Core` does not pull `Microsoft.Extensions.Logging.Console` transitively. Standalone console hosts should install `Microsoft.Extensions.Logging.Console` explicitly and add `services.AddLogging(builder => builder.AddSimpleConsole());` inside `ConfigureServices`.
 :::
 
 ::: warning `Architecture` is single-use—never initialize the same instance twice

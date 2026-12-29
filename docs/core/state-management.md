@@ -2,7 +2,7 @@
 title: "Shared State"
 description: "Manage immutable state trees with unidirectional actions, pure reducers, middleware, batching, selectors, and optional undo/redo history."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["Store<TState>", "IStore<TState>", "IReadonlyStore<TState>", "StoreBuilder<TState>", "IReducer<TState, TAction>", "IStoreMiddleware<TState>", "StoreSelection<TState, TSelected>"]
 difficulty: "intermediate"
 ---
@@ -41,7 +41,7 @@ flowchart LR
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

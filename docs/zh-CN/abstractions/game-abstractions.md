@@ -4,7 +4,7 @@ description: "GeWuYou.GFramework.Game.Abstractions 命名空间速查，覆盖�
 packages:
   - "GeWuYou.GFramework.Game.Abstractions"
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "ISettingsDataRepository"
   - "IFileStorage"
@@ -19,7 +19,7 @@ difficulty: "intermediate"
 
 # Game 接口 {#overview}
 
-`GeWuYou.GFramework.Game.Abstractions`（`netstandard2.1`）定义了由 `GeWuYou.GFramework.Game` 实现、并由 `GeWuYou.GFramework.Godot` 等引擎包桥接的游戏业务与宿主适配契约。
+`GeWuYou.GFramework.Game.Abstractions`（`net10.0`）定义了由 `GeWuYou.GFramework.Game` 实现、并由 `GeWuYou.GFramework.Godot` 等引擎包桥接的游戏业务与宿主适配契约。
 
 在共享玩法库、自定义引擎适配器或对外公开的模组 API 程序集（例如 `Samples/DodgeTheCreeps.ModApi`）中直接引用此包，即可与 `GodotSharp` 及具体存储/配置实现保持解耦。
 

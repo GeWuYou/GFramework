@@ -1,13 +1,13 @@
 ---
 title: "Abstractions"
-description: "Choose netstandard2.1 interface packages for engine-independent domain layers, mod APIs, adapters, and test doubles."
+description: "Choose net10.0 interface packages for engine-independent domain layers, mod APIs, adapters, and test doubles."
 packages:
   - "GeWuYou.GFramework.Core.Abstractions"
   - "GeWuYou.GFramework.Cqrs.Abstractions"
   - "GeWuYou.GFramework.Game.Abstractions"
   - "GeWuYou.GFramework.Ecs.Arch.Abstractions"
   - "GeWuYou.GFramework.Networking.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IArchitecture"
   - "IEventBus"
@@ -20,30 +20,30 @@ difficulty: "intermediate"
 
 # Abstractions {#overview}
 
-GFramework separates public contracts (`GeWuYou.GFramework.*.Abstractions`) from concrete runtime implementations (`GeWuYou.GFramework.*`). Every abstractions package targets `netstandard2.1` and carries minimal dependencies, allowing shared domain libraries, mod SDKs, host adapters, and test doubles to depend on interfaces without pulling in engine SDKs or concrete runtime internals.
+GFramework separates public contracts (`GeWuYou.GFramework.*.Abstractions`) from concrete runtime implementations (`GeWuYou.GFramework.*`). Every abstractions package targets `net10.0` and carries minimal dependencies, allowing shared domain libraries, mod SDKs, host adapters, and test doubles to depend on interfaces without pulling in engine SDKs or concrete runtime internals.
 
 ## Dependency boundary {#dependency-boundary}
 
 ```mermaid
 flowchart TD
-    CORE_ABS["Core.Abstractions (netstandard2.1)"]
-    CQRS_ABS["Cqrs.Abstractions (netstandard2.1, zero deps)"]
-    GAME_ABS["Game.Abstractions (netstandard2.1)"] --> CORE_ABS
-    ECS_ABS["Ecs.Arch.Abstractions (netstandard2.1)"] --> CORE_ABS
-    NET_ABS["Networking.Abstractions (netstandard2.1)"] --> CORE_ABS
+    CORE_ABS["Core.Abstractions (net10.0)"]
+    CQRS_ABS["Cqrs.Abstractions (net10.0, zero deps)"]
+    GAME_ABS["Game.Abstractions (net10.0)"] --> CORE_ABS
+    ECS_ABS["Ecs.Arch.Abstractions (net10.0)"] --> CORE_ABS
+    NET_ABS["Networking.Abstractions (net10.0)"] --> CORE_ABS
 
     DOMAIN["Shared Domain / Mod API / Contracts"] --> CORE_ABS
     DOMAIN --> CQRS_ABS
     DOMAIN --> GAME_ABS
-    HOST["Host Composition Root (Godot / Console / Server)"] --> RUNTIME["Concrete Runtime Packages (net8.0–net10.0)"]
+    HOST["Host Composition Root (Godot / Console / Server)"] --> RUNTIME["Concrete Runtime Packages (net10.0)"]
     RUNTIME --> CORE_ABS
     RUNTIME --> GAME_ABS
     RUNTIME --> NET_ABS
 ```
 
-## Why `netstandard2.1`? {#netstandard-rationale}
+## Why unified `net10.0` contracts? {#netstandard-rationale}
 
-- **Broad library compatibility**: Shared contract libraries, mod APIs (such as `Samples/DodgeTheCreeps.ModApi`), and server/client shared assemblies can target `netstandard2.1` or any modern `.NET` TFM (`net8.0`, `net9.0`, `net10.0`).
+- **Modern `.NET 10` performance & zero shims**: Shared contract libraries, mod APIs (such as `Samples/DodgeTheCreeps.ModApi`), and server/client shared assemblies target `net10.0` directly with full `TimeProvider`, `Span<T>`, and NativeAOT annotations and zero legacy polyfills.
 - **Engine isolation**: Domain logic compiles cleanly without referencing `GodotSharp`, `Arch`, `Steamworks`, or `YamlDotNet`.
 - **Testability**: Unit tests can construct lightweight fakes or test doubles against focused interfaces (`ITimeProvider`, `IStorage`, `IPeerTransport<TEnvelope>`) without booting a full host.
 

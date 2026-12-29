@@ -150,17 +150,17 @@ Godot 在同语种多个 `.po` 文件存在重复 `msgid` 时会按注册顺序�
 }
 ```
 
-引入 `gframework-game-tools` `1.6.0` 后，可直接通过 `gframework_game_tools.localization.cli_main` 执行校验、格式化与首次扁平词库迁移：
+安装 `gframework-game-tools 2.0.0`（见[开发工具集](../tools/index.md)）后，可直接使用 `gft` CLI 执行校验、格式化与首次扁平词库迁移：
 
 ```bash
 # 校验多域结构、跨文件去重、双语同域与占位符对等、UTF-16 Ordinal 排序及 project.godot 注册同步
-PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' check
-
-# 首次将旧的扁平 game/localization/<locale>.po 无损拆分至多域目录并同步 project.godot
-PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --migrate-flat
+gft check-localization --json
 
 # 日常格式化排序与检查（不写盘时附加 --check）
-PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localization import cli_main; raise SystemExit(cli_main(sys.argv[1:]))' format --check
+gft format-localization --check
+
+# 首次将旧的扁平 game/localization/<locale>.po 无损拆分至多域目录并同步 project.godot
+gft format-localization --migrate-flat
 ```
 
 ### `GodotAudioService`、`GodotUiAudioBinder` 与 `ProceduralAudio`
@@ -172,9 +172,9 @@ PYTHONPATH=scripts python3 -c 'import sys; from gframework_game_tools.localizati
 
 ## 音频与设置装配及保存生命周期（`GodotSettings` 与 `SettingsModel`） {#settings-runtime}
 
-使用 `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` 传入存储、序列化器、路径与调度器，按需选择 `audio`、`localization`、`input` 与 `graphics`，再追加自定义领域应用器并创建 `SettingsSystem`。已持有 `AudioSettings` 时也可直接调用 `GodotAudioSettings.Apply(data, map)`；当 `AudioBusMap.BgmTargets` 非空时会替代单一 `Bgm` 目标，可为音乐与环境声设置独立基准增益。
+使用 `GodotSettings.CreateModel(storage, serializer, path, dispatcher, ...)` 传入存储、序列化器、路径与调度器，按需选择 `audio`、`localization`、`input` 与 `graphics`，再追加自定义领域应用器并创建 `SettingsSystem`。当 `AudioBusMap.BgmTargets` 非空时会替代单一 `Bgm` 目标，通过已注册的 `GodotAudioSettings` 应用器为音乐与环境声设置独立基准增益。
 
-自 **v5.0** 起，原先 `GodotSettingsRuntime` 中的合并保存、停止排空、放弃挂起变更与异步释放生命周期已直接并入 `SettingsModel<TRepository>`（实现 `IAsyncDisposable`，提供 `IsAcceptingChanges`、`RequestSaveAsync`、`FlushAsync`、`StopAsync` 与 `DiscardPending`），且 `GodotSettings.CreateModel(...)` 自动将其内部创建的 `UnifiedSettingsDataRepository` 交给模型托管，退出时 `await model.DisposeAsync()` 即可统一排空落盘并释放仓库：
+`SettingsModel<TRepository>` 直接承载合并保存、停止排空、放弃挂起变更与 `IAsyncDisposable` 异步释放生命周期（`IsAcceptingChanges`、`RequestSaveAsync`、`FlushAsync`、`StopAsync` 与 `DiscardPending`），且 `GodotSettings.CreateModel(...)` 自动将其内部创建的 `UnifiedSettingsDataRepository` 交给模型托管，退出时 `await model.DisposeAsync()` 即可统一排空落盘并释放仓库：
 
 ```csharp
 using GFramework.Game.Setting;
@@ -222,7 +222,7 @@ public sealed partial class GameplayProfileSettings : ISettingsData
 ```
 
 - **递归深拷贝与安全守卫**：生成器对 `List<T>`、`HashSet<T>`、`Dictionary<TKey, TValue>`、一维数组与带强类型 `Clone()` 的嵌套设置类执行递归深拷贝，并通过 `GF_SettingsData_005` 在编译期拒绝无法深拷贝的可变引用属性（要求标注 `[SettingsIgnore]` 或实现强类型 `Clone()`），防止快照与草稿共享可变引用。
-- **保留原始导入与兼容性**：生成的 `Reset()` 从新建默认实例恢复字段，保留声明文件内的 `using` 别名与基类初始值；该能力默认按需启用，与手写 `ISettingsData` 实现完全并存且兼容 `v4.0.0`。
+- **保留原始导入与兼容性**：生成的 `Reset()` 从新建默认实例恢复字段，保留声明文件内的 `using` 别名与基类初始值；该能力默认按需启用，与手写 `ISettingsData` 实现完全并存。
 
 ## 标签页式设置外壳、跨分组草稿、改键行与脱敏导出 {#settings-shell}
 

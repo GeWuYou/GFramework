@@ -2,7 +2,7 @@
 title: "宿主环境"
 description: "在组合根解析运行路径、环境名称、平台信息与系统时钟，并以显式契约注入业务服务。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["IHostEnvironment", "ITimeProvider", "SystemTimeProvider", "Environment", "OperatingSystem"]
 difficulty: "beginner"
 ---

@@ -1,6 +1,6 @@
 ---
 title: "对象池"
-description: "用 v4.0 泛型 ObjectPool<T> 与零分配 PooledObject<T> 作用域复用高频对象，掌握线程安全与单线程模式、重复归还防护、StringBuilderPool.RentScoped 与按键对象池，同时避开过度池化陷阱。"
+description: "用泛型 ObjectPool<T> 与零分配 PooledObject<T> 作用域复用高频对象，掌握线程安全与单线程模式、重复归还防护、StringBuilderPool.RentScoped 与按键对象池，同时避开过度池化陷阱。"
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: "any-dotnet"
@@ -35,7 +35,7 @@ GFramework 在 `GFramework.Core.Pool` 里提供了三层刚好够用的复用工
 
 ## 安装 {#install}
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0`、`net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
@@ -43,7 +43,7 @@ dotnet add package GeWuYou.GFramework.Core
 
 ## 通用泛型对象池：`ObjectPool<T>` 与 `PooledObject<T>` {#generic-pool}
 
-v4.0 新增的 `ObjectPool<T>` 让你可以直接池化任意引用类型（例如 `List<int>`、`HashSet<Entity>` 或自定义暂存缓冲区），无需继承任何基类，也无需改动目标类去实现接口。
+`ObjectPool<T>` 让你可以直接池化任意引用类型（例如 `List<int>`、`HashSet<Entity>` 或自定义暂存缓冲区），无需继承任何基类，也无需改动目标类去实现接口。
 
 搭配只读值类型作用域 `PooledObject<T>`（通过 `GetScoped()` 或 `Get(out var value)` 获取），整个租借—归还过程**零额外托管堆分配**，并在离开 `using` 块时自动触发 `onRelease` 清理并归还：
 

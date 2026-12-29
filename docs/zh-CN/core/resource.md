@@ -2,7 +2,7 @@
 title: "资源租约"
 description: "合并并发类型化资源加载，使用引用计数的 IResourceHandle<T> 租约追踪所有权，隔离调用方取消并确定性关停。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ResourceManager", "IResourceManager", "IResourceHandle<T>", "IResourceLoader<T>", "IResourceReleaseStrategy", "AutoReleaseStrategy", "ManualReleaseStrategy"]
 difficulty: "intermediate"
 ---
@@ -41,7 +41,7 @@ sequenceDiagram
 
 ## 安装
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0` 与 `net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

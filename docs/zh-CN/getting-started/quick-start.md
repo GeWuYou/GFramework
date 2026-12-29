@@ -2,7 +2,7 @@
 title: "5 分钟快速开始"
 description: "在 5 分钟内运行 Samples/MinimalGameLoop，逐步拆解玩家血量与波次响应式状态、战斗事件 IDisposable 订阅、InputBuffer 闪避窗口、StateMachine 阶段流转与确定性关闭。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["Architecture", "AddComponent", "BindableProperty<T>", "IEventBus", "IStateMachine", "StateMachine", "InputBuffer", "InitializeAsync", "DestroyAsync"]
 difficulty: "beginner"
 ---
@@ -100,7 +100,7 @@ Run finished in VictoryState with 45/100 HP.
 看懂这里面的三个细节，你就吃透了一大半 GFramework：
 
 1. **普通游戏类零继承负担**：`PlayerState`、`InputBuffer` 和 `CombatService` 都是普通 C# 类，靠标准构造函数注入拿依赖，直接用 `AddSingleton` 注册即可。
-2. **显式控制台日志（v4.0 新习惯）**：v4.0 起 `GeWuYou.GFramework.Core` 不再偷偷携带控制台日志包，所以独立控制台宿主显式调用 `services.AddLogging(builder => builder.AddSimpleConsole())`；将来换到 Godot 时，这里换上 `GodotLoggerProvider` 就行，业务代码一行不用改。
+2. **显式控制台日志**：`GeWuYou.GFramework.Core` 不隐式携带控制台日志包，独立控制台宿主按需显式调用 `services.AddLogging(builder => builder.AddSimpleConsole())`；将来换到 Godot 时，这里换上 `GodotLoggerProvider` 就行，业务代码一行不用改。
 3. **何时用 `AddComponent<T>`？**：只有像 `IStateMachine` 这样实现了生命周期接口、需要在启动时按序初始化并在关闭时逆序停止的组件，才用 `AddComponent<T>`；普通被动服务坚持用 `AddSingleton`。详见 [仅使用 Core 的生命周期示例](../core/architecture.md#core-only)。
 
 ## 第 3 步：响应式状态、战斗事件与安全退订 {#events}
@@ -158,12 +158,13 @@ sequenceDiagram
 
 ## 第 6 步：在全新项目中复刻 {#new-project}
 
-想在仓库外的新项目里立刻搭出同样的游戏循环骨架？执行这三条命令即可开始：
+想在仓库外的新 `.NET 10` 项目里立刻搭出同样的游戏循环骨架？执行以下命令即可开始：
 
 ```bash
 dotnet new console -n MyDungeonLoop
 cd MyDungeonLoop
 dotnet add package GeWuYou.GFramework.Core
+dotnet add package GeWuYou.GFramework.Gameplay.Timing
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
@@ -171,7 +172,7 @@ dotnet add package Microsoft.Extensions.Logging.Console
 
 ## 常见踩坑 {#pitfalls}
 
-- **忘记给独立控制台项目加 `Microsoft.Extensions.Logging.Console`**：在 v4.0 中 `GFramework.Core` 不再传递拉取控制台日志包。如果你没装它，编译 `AddSimpleConsole()` 会直接找不到扩展方法；补上包引用并在 `ConfigureServices` 里显式注册即可。
+- **忘记给独立控制台项目加 `Microsoft.Extensions.Logging.Console`**：`GFramework.Core` 不传递拉取控制台日志包。如果你没装它，编译 `AddSimpleConsole()` 会直接找不到扩展方法；补上包引用并在 `ConfigureServices` 里显式注册即可。
 - **调用 `eventBus.Subscribe(...)` 或 `Hp.RegisterWithInitValue(...)` 后丢弃了返回的 `IDisposable`**：旧 HUD 销毁后回调还会继续执行，造成内存泄漏或访问已释放对象。如果装了 `GeWuYou.GFramework.Analyzers`，`GF_Life_002` 会在编译期立刻提醒你，并提供一键捕获句柄的 CodeFix。
 - **在状态类里直接把 `StateMachine.ChangeToAsync` 乱跳到非法状态**：`StateBase.CanTransitionTo(IState target)` 是你的状态机守门员（例如 `VictoryState` 与 `GameOverState` 返回 `false`），务必把合法流转规则写在状态自身，而不是靠到处散落的 `if` 祈祷没人写错。
 - **把 `Program.cs` 里的 `ConfigureAwait(false)` 直接抄进 Godot 节点**：纯控制台程序没有主线程同步上下文，用 `ConfigureAwait(false)` 没问题；但一旦代码进了 Godot 场景树节点或 UI 页面，请去掉它或改为 `ConfigureAwait(true)`，否则 `await` 后触碰节点会直接踩主线程雷。

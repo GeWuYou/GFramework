@@ -2,7 +2,7 @@
 title: "Gameplay Stat Evaluation"
 description: "Compose ordered numeric modifiers cleanly with zero-allocation StatEvaluator.Evaluate and optional tooltip traces via EvaluateWithTrace."
 packages: ["GeWuYou.GFramework.Gameplay.Stats"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["StatEvaluator", "StatOperation", "StatOperationKind", "StatOperationSource", "StatEvaluationTrace", "StatTraceEntry"]
 difficulty: "beginner"
 ---
@@ -13,7 +13,7 @@ difficulty: "beginner"
 
 ## Quick start
 
-Install `GeWuYou.GFramework.Gameplay.Stats` (targeting `net8.0;net9.0;net10.0`, zero transitive dependencies):
+Install `GeWuYou.GFramework.Gameplay.Stats` (targeting `net10.0`, zero transitive dependencies):
 
 ```csharp
 using GFramework.Gameplay.Stats;

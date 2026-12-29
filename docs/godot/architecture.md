@@ -11,7 +11,7 @@ difficulty: "intermediate"
 
 A Godot host bridges the engine's `SceneTree` lifecycle with GFramework's dependency injection container and asynchronous services. Create the main-thread `IGameDispatcher` once the scene tree is ready, keep `ConfigureServices` / `InstallModules` strictly declarative (no native tree mutations during configuration), mount the required host roots before services start, and await every registered service's shutdown before freeing native nodes or exiting the tree.
 
-When your architecture needs an engine-attached lifecycle anchor and `IGodotModule` nodes, derive from `GFramework.Godot.Architectures.AbstractArchitecture` and register modules in `InstallModules` via `InstallGodotModule` (or standard modules via `services.AddModule`). For direct `Architecture` + `IAsyncArchitectureHost` composition, see the minimal quick start below:
+Derive your composition root from `Architecture` (implementing `IAsyncArchitectureHost` when async host startup is needed) and compose it inside `GodotGameHost`, registering modules via `services.AddModule(...)` and runtime services via `services.AddGodotGameRuntime(...)`. For direct `Architecture` + `IAsyncArchitectureHost` composition, see the minimal quick start below:
 
 <<< ../../Samples/GodotIntegration/GettingStarted/QuickStartArchitecture.cs{csharp}
 
@@ -135,7 +135,7 @@ using GFramework.Godot.Acceptance;
 using Godot;
 
 var acceptance = new GodotAcceptance(OS.GetCmdlineUserArgs(), "--my-custom-smoke");
-var serializer = new JsonSerializer();
+var serializer = new JsonSerializer(MyAppJsonContext.Default);
 using var storage = acceptance.CreateStorage(serializer);
 acceptance.ConfigureAudio(audioService); // Suppresses playback when acceptance.IsIsolated is true
 

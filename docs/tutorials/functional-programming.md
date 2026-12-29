@@ -2,7 +2,7 @@
 title: "Compose Fallible Computations"
 description: "Model absent values with Option<T> and expected failures with Result / Result<T> to build readable, explicit application pipelines."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8 / 9 / 10 (Host-agnostic)"
+host: ".NET 10 (Host-agnostic)"
 key_apis: ["Option<T>", "Result", "Result<T>", "Result.Try", "Result.TryAsync"]
 difficulty: "beginner"
 ---
@@ -21,7 +21,7 @@ Returning `null` for "not found" or throwing exceptions for routine validation a
 
 ## Prerequisites & Goal
 
-- **Prerequisites**: .NET 8 / 9 / 10 SDK and `GeWuYou.GFramework.Core`.
+- **Prerequisites**: .NET 10 SDK and `GeWuYou.GFramework.Core`.
 - **Goal**: Display an optional nickname safely with `Option<string>`, chain a fallible validation + persistence flow with `Result<T>.Bind`, and handle outcomes explicitly at the service boundary.
 
 ## Step 1: Represent Optional Values with `Option<T>`

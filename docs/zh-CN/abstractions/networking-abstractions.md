@@ -4,7 +4,7 @@ description: "GeWuYou.GFramework.Networking.Abstractions 传输层、零反射�
 packages:
   - "GeWuYou.GFramework.Networking.Abstractions"
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IPeerTransport<TEnvelope>"
   - "IPacketCodec<TEnvelope>"
@@ -16,7 +16,7 @@ difficulty: "intermediate"
 
 # 网络接口 {#overview}
 
-`GeWuYou.GFramework.Networking.Abstractions`（`netstandard2.1`）定义了与传输实现解耦的多人联机契约，供纯 C# 模拟库、自定义网络协议以及具体传输适配包（基于 Godot ENet 的 `GeWuYou.GFramework.Godot.Networking`、基于 Steam Networking Sockets/Lobbies 的 `GeWuYou.GFramework.Networking.Steam`）共同实现。
+`GeWuYou.GFramework.Networking.Abstractions`（`net10.0`）定义了与传输实现解耦的多人联机契约，供纯 C# 模拟库、自定义网络协议以及具体传输适配包（基于 Godot ENet 的 `GeWuYou.GFramework.Godot.Networking`、基于 Steam Networking Sockets/Lobbies 的 `GeWuYou.GFramework.Networking.Steam`）共同实现。
 
 ```bash
 dotnet add package GeWuYou.GFramework.Networking.Abstractions

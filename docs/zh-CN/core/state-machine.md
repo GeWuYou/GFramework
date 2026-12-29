@@ -1,6 +1,6 @@
 ---
 title: "异步状态机（HFSM）"
-description: "用 StateMachine 串行编排同步与异步模式切换，掌握 v4.0 分层状态（HFSM）、零反射强类型载荷、安全可重入 QueueTransition、显式自切换与可取消的 StopAsync。"
+description: "用 StateMachine 串行编排同步与异步模式切换，掌握分层状态（HFSM）、零反射强类型载荷、安全可重入 QueueTransition、显式自切换与可取消的 StopAsync。"
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
 host: "any-dotnet"
@@ -12,7 +12,7 @@ difficulty: "intermediate"
 
 几乎所有中型以上的游戏都会在“模式切换”上栽跟头：玩家在关卡加载到一半时连续点了两次“返回主菜单”，导致两个异步切换协程交错执行，把场景和音频彻底搅乱；或者你在 `OnEnter` 里刚检查完条件就顺手调了一次 `ChangeToAsync`，当场把自己锁死在信号量上；又或者战斗里拆出了“准备—出招—结算”三个子状态，每次切换却不得不把共享的战斗 HUD 和 BGM 拆掉重建一遍。
 
-`StateMachine`（`GFramework.Core.State.StateMachine`）用串行门闩把所有状态切换排成一条确定性的单行道，并在 v4.0 补齐了真实游戏最常用的四件套：**最小公共祖先（LCA）分层状态机（HFSM）**、**零反射强类型切换载荷**、**回调内安全可重入的 `QueueTransition` 队列**，以及**显式自切换与可取消的停机清理**。
+`StateMachine`（`GFramework.Core.State.StateMachine`）用串行门闩把所有状态切换排成一条确定性的单行道，提供真实游戏最常用的四件套：**最小公共祖先（LCA）分层状态机（HFSM）**、**零反射强类型切换载荷**、**回调内安全可重入的 `QueueTransition` 队列**，以及**显式自切换与可取消的停机清理**。
 
 ## 何时使用与何时不用 {#when-to-use}
 
@@ -37,7 +37,7 @@ difficulty: "intermediate"
 
 ## 安装 {#install}
 
-安装 `GeWuYou.GFramework.Core`（支持 `net8.0`、`net9.0`、`net10.0`）：
+安装 `GeWuYou.GFramework.Core`（`net10.0`）：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

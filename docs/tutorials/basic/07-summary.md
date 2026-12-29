@@ -2,7 +2,7 @@
 title: "7. Summary & Next Steps"
 description: "Review the architectural takeaways from Samples/MinimalApp and pick your next track across Godot 4.8, CQRS, Game systems, Arch ECS, or Analyzers."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Analyzers"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "VersionedDocumentStore"]
 difficulty: "beginner"
 ---

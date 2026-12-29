@@ -2,7 +2,7 @@
 title: "文件存储与快照"
 description: "用全异步 IStorage、防路径逃逸的 FileStorage、前缀隔离 ScopedStorage、一等无损 StorageSnapshot 与零磁盘 InMemoryStorage 安全管理磁盘与内存存储。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["FileStorage", "ScopedStorage", "InMemoryStorage", "IStorage", "StorageSnapshot", "DocumentStorageExtensions"]
 difficulty: "beginner"
 ---
@@ -33,7 +33,7 @@ GFramework 的存储层把逻辑业务键（如 `"profile/score"`）映射到底
 
 ## 全异步 `IStorage` 与 `ScopedStorage` {#scoped-storage}
 
-从 **v5.0** 起，`IStorage` 全面收口为纯异步契约（所有方法均接受 `CancellationToken`），并将逐字节无损快照读写与原子独占新建（`ReadSnapshotAsync`、`WriteSnapshotAsync`、`TryCreateSnapshotAsync`）及 `StorageSnapshot` 提升为 `GFramework.Core.Abstractions.Storage` 中的一等能力。原先的同步包装方法以及独立的 `IStorageBackup` / `IExclusiveSnapshotStorage` / `BackupScopedStorage` / `ExclusiveBackupScopedStorage` 层级一并移除，彻底消除 `.GetAwaiter().GetResult()` 死锁隐患与运行期能力不匹配。
+从 **v5.0** 起，`IStorage` 全面收口为纯异步契约（所有方法均接受 `CancellationToken`），并将逐字节无损快照读写与原子独占新建（`ReadSnapshotAsync`、`WriteSnapshotAsync`、`TryCreateSnapshotAsync`）及 `StorageSnapshot` 提升为 `GFramework.Core.Abstractions.Storage` 中的一等能力，彻底消除 `.GetAwaiter().GetResult()` 死锁隐患与跨存储后端的能力差异（从旧版本升级见 [v5.0.0 迁移指南](../guides/migration-v5.md)）。
 
 ```csharp
 using GFramework.Core.Abstractions.Storage;

@@ -2,7 +2,7 @@
 title: "Manage Resources Between Scenes"
 description: "Acquire typed resource leases per scene consumer, transfer ownership across transitions with Retain(), and verify deterministic unloading."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot"]
-host: ".NET 8 / 9 / 10 (Host-agnostic) & Godot 4.8 .NET"
+host: ".NET 10 (Host-agnostic) & Godot 4.8 .NET"
 key_apis: ["ResourceManager", "IResourceManager", "IResourceHandle<T>", "IResourceLoader<T>", "AutoReleaseStrategy", "ManualReleaseStrategy"]
 difficulty: "intermediate"
 ---
@@ -29,7 +29,7 @@ sequenceDiagram
 
 ## Prerequisites & Goal
 
-- **Prerequisites**: .NET 8 / 9 / 10 SDK and `GeWuYou.GFramework.Core` (add `GeWuYou.GFramework.Godot` when wrapping Godot `ResourceLoader` on the main thread).
+- **Prerequisites**: .NET 10 SDK and `GeWuYou.GFramework.Core` (add `GeWuYou.GFramework.Godot` when wrapping Godot `ResourceLoader` on the main thread).
 - **Goal**: Acquire a lease in Scene A, transfer ownership to Scene B via `Retain()`, dispose Scene A's lease without triggering an unload, and verify the loader unloads the asset once Scene B exits.
 
 ## Step-by-Step Lease Handoff

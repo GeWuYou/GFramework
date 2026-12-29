@@ -4,7 +4,7 @@ description: "Reference map for GeWuYou.GFramework.Game.Abstractions namespaces 
 packages:
   - "GeWuYou.GFramework.Game.Abstractions"
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "ISettingsDataRepository"
   - "IFileStorage"
@@ -19,7 +19,7 @@ difficulty: "intermediate"
 
 # Game contracts {#overview}
 
-`GeWuYou.GFramework.Game.Abstractions` (`netstandard2.1`) declares the game-domain and host-adapter contracts implemented by `GeWuYou.GFramework.Game` and bridged by engine packages such as `GeWuYou.GFramework.Godot`.
+`GeWuYou.GFramework.Game.Abstractions` (`net10.0`) declares the game-domain and host-adapter contracts implemented by `GeWuYou.GFramework.Game` and bridged by engine packages such as `GeWuYou.GFramework.Godot`.
 
 Reference it directly in shared gameplay libraries, engine-specific adapters, or public mod API assemblies (such as `Samples/DodgeTheCreeps.ModApi`) that must stay decoupled from `GodotSharp` and concrete storage/config implementations.
 

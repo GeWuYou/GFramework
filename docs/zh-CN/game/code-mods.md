@@ -2,7 +2,7 @@
 title: "代码模组与 Harmony"
 description: "在桌面 .NET 游戏中以显式玩家授权、隔离加载上下文与可选 Harmony 补丁机制接入可信代码模组。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Harmony"]
-host: ".NET 8/9/10（桌面端）"
+host: ".NET 10（桌面端）"
 key_apis: ["IGameMod", "IGameModContext", "GameModHost", "GameModHostOptions", "CodeModAdmission", "HarmonyModExtension", "IModPatchService"]
 difficulty: "advanced"
 ---

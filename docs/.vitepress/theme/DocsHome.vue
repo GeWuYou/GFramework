@@ -14,21 +14,21 @@ const activeTab = ref<TabId>('minimal')
 const copy = computed(() =>
   zh.value
     ? {
-        version: 'v4.0.0',
-        versionNote: 'Godot.All 一站式包 · NativeAOT 核心 · Testing 替身 · 5 项 Roslyn 自动修复 →',
+        version: 'v5.0.0',
+        versionNote: '.NET 10 单基线 · 零反射 AOT · Godot.Acceptance · 7 项 Roslyn 自动修复 →',
         heading: '为你的 C# 与 Godot 4 游戏，搭一套顺手的模块骨架',
         description:
-          '把场景、物理和渲染留给 Godot，把状态流转、事件通信、类型化 YAML 配置、版本化存档和可测试玩法规则交给 GFramework。从零引擎依赖的 NativeAOT 核心起步，项目长到哪一步，就按需装配哪一层。',
+          '把场景、物理和渲染留给 Godot，把状态流转、事件通信、类型化 YAML 配置、版本化存档和可测试玩法规则交给 GFramework。从零反射的 .NET 10 NativeAOT 核心起步，项目长到哪一步，就按需装配哪一层。',
         caps: [
-          'v4.0.0 · .NET 8 / 9 / 10',
+          'v5.0.0 · .NET 10 LTS',
           'Godot.All 一行接入',
-          'NativeAOT 核心',
-          'Testing 测试替身',
-          '5 项 Roslyn 自动修复'
+          '零反射 NativeAOT 核心',
+          '全异步快照存储',
+          '7 项 Roslyn 自动修复'
         ],
         start: '5 分钟快速开始',
         install: '安装与选包（Godot.All）',
-        release: '查看 v4.0.0 新特性',
+        release: '查看 v5.0.0 新特性',
         tabs: [
           {
             id: 'minimal' as TabId,
@@ -66,7 +66,8 @@ const copy = computed(() =>
             kicker: 'Layer 4 · Host & Platform',
             title: '引擎宿主与平台适配',
             nodes: [
-              ['Godot 4.8 · Godot.All', '场景 · UI 桥接 · 异步加载 · 安全区 · 音频/VFX', '/godot/'],
+              ['Godot 4.8 · Godot.All', '场景 · GodotRuntimeOptions · UI 桥接 · 验收 · 音频/VFX', '/godot/'],
+              ['Godot.Acceptance', '验收隔离 · 开发脚本 · UI 可读性探针 · 调试控制台', '/godot/'],
               ['Godot.Networking', 'ENet · LAN 发现', '/networking/'],
               ['Networking.Steam', 'Steam Cloud · SDR · 私有大厅 · 成就', '/networking/steam'],
               ['Arch ECS', '多阶段调度 · CommandBuffer', '/ecs/']
@@ -76,7 +77,7 @@ const copy = computed(() =>
             kicker: 'Layer 3 · Game & Gameplay',
             title: '游戏系统与独立玩法包',
             nodes: [
-              ['Game', 'YAML 配置 · 严格 LSP 存储 · 版本化存档 · Mod', '/game/'],
+              ['Game & Game.Modding', '全异步快照存储 · 版本化存档 · SettingsModel · 独立代码 Mod', '/game/'],
               ['Gameplay.Stats', 'StatContainer · 零分配属性求值', '/game/gameplay-stats.html'],
               ['Gameplay.Common / Timing / Grid', 'GameplayTag · InputBuffer · CoyoteTime', '/game/gameplay-packages.html'],
               ['Networking', '席位权威与重连协调', '/networking/']
@@ -87,18 +88,18 @@ const copy = computed(() =>
             title: '引擎无关核心与测试基座',
             nodes: [
               ['Core', '组合根 · 事件 · HFSM 状态机 · 本地化 · 对象池', '/core/'],
-              ['CQRS', '请求 · 通知 · 流与可观测性管道', '/core/cqrs.html'],
+              ['CQRS', '零反射注册表 · 请求 · 通知 · 流与可观测性管道', '/core/cqrs.html'],
               ['Testing', 'TestArchitectureHarness · ManualTimeSource', '/tutorials/unit-testing.html'],
-              ['Abstractions', 'netstandard2.1 轻量契约', '/abstractions/']
+              ['Abstractions', 'net10.0 轻量契约', '/abstractions/']
             ]
           },
           {
             kicker: 'Layer 1 · Compile-Time & Tools',
             title: '编译期增强与开发工具',
             nodes: [
-              ['Source Generators', '配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
-              ['Analyzers & CodeFixes', '5 项自动修复 · GodotStrict / CoreAot 预设', '/analyzers/'],
-              ['Developer Tools', 'VS Code 插件 · gframework-game-tools', '/tools/']
+              ['Source Generators', '零运行时 DLL · 配置 · CQRS · Godot 节点与信号生成', '/source-generators/'],
+              ['Analyzers & CodeFixes', '7 项自动修复 · GodotGameStrict / GodotStrict / CoreAot 预设', '/analyzers/'],
+              ['Developer Tools', 'VS Code 插件 · gframework-game-tools 2.0.0 (gft)', '/tools/']
             ]
           }
         ],
@@ -124,11 +125,11 @@ const copy = computed(() =>
             ]
           },
           {
-            tag: '路线 C · 升级 v4.0 与工程治理',
-            title: '对照清单平滑迁移，开启编译期自动修复',
-            desc: '查看 v4.0.0 五项破坏性清理的 Before/After 对照，并按需开启 GodotStrict / CoreAot 分析器预设与 5 项 Roslyn 一键修复。',
+            tag: '路线 C · 升级 v5.0 与工程治理',
+            title: '对照清单平滑迁移，开启 GodotGameStrict 护栏',
+            desc: '查看 v5.0.0 全量破坏性清理、97 条统一诊断 ID 映射与零反射 AOT 清单，并一键启用 GodotGameStrict 预设与 7 项 Roslyn 自动修复。',
             links: [
-              ['v4.0.0 迁移指南', '/guides/migration-v4.html'],
+              ['v5.0.0 迁移指南', '/guides/migration-v5.html'],
               ['分析器与自动修复', '/analyzers/']
             ]
           }
@@ -136,33 +137,33 @@ const copy = computed(() =>
         tasksTitle: '按游戏开发任务直达手册',
         tasksDesc: '每个专题都附带真实的适用边界、常见踩坑与可编译代码。',
         tasks: [
-          ['Godot.All', '选包与一站式安装', '用一行 Godot.All 启动 Godot 4.8 项目，或按需拆分纯 C# 规则包。', '/getting-started/installation.html'],
+          ['Godot.All', '选包与一站式安装', '用一行 Godot.All 启动 Godot 4.8 项目，或按需拆分纯 C# 规则包与 Game.Modding。', '/getting-started/installation.html'],
           ['Core', '组合根与确定性启停', '用标准 DI 与 AddComponent 统一编排启动顺序与逆序停机清理。', '/core/architecture.html'],
           ['Gameplay', '标签、属性与动作手感', '直接复用零引擎依赖的 GameplayTag、StatContainer、InputBuffer 与 CoyoteTime。', '/game/gameplay-packages.html'],
           ['Game', '类型化 YAML 数值配置', '用 JSON Schema 校验并生成强类型配置表，支持 DLC 与资料模组覆盖。', '/game/config-system.html'],
-          ['Saves', '版本化存档与安全存储', '通过 ScopedStorage.Create、备份快照、校验指纹与迁移链保护玩家存档。', '/game/data.html'],
+          ['Saves', '版本化存档与全异步快照', '通过 VersionedDocumentStore、SaveCatalogStore、SettingsModel<UnifiedSettingsDataRepository> 与迁移链保护玩家数据。', '/game/data.html'],
           ['Godot UI', '强类型 UI、手柄图标与安全区', '在主线程路由页面与对话框，自动处理焦点恢复、手柄字形与屏幕安全区。', '/godot/ui.html'],
           ['Testing', '不启动引擎测试游戏逻辑', '使用 TestArchitectureHarness、ManualTimeSource 与可注错内存存储编写确定性测试。', '/tutorials/unit-testing.html'],
           ['Networking', 'ENet 与 Steam 联机集成', '组合席位权威、局域网发现、Steam Cloud 云存档、私有大厅与 SDR 中继。', '/networking/'],
-          ['Analyzers', '编译期护栏与 5 项自动修复', '一键启用 GodotStrict / CoreAot 预设，用 Roslyn CodeFix 自动修正高频踩坑。', '/analyzers/']
+          ['Analyzers', '编译期护栏与 7 项自动修复', '一键启用 GodotGameStrict / GodotStrict / CoreAot 预设，用 Roslyn CodeFix 自动修正高频踩坑。', '/analyzers/']
         ]
       }
     : {
-        version: 'v4.0.0',
-        versionNote: 'Godot.All single package · NativeAOT core · Testing doubles · 5 Roslyn CodeFixes →',
+        version: 'v5.0.0',
+        versionNote: '.NET 10 baseline · Zero-reflection AOT · Godot.Acceptance · 7 Roslyn CodeFixes →',
         heading: 'Modular C# architecture for Godot 4 and .NET games',
         description:
-          'Let Godot handle scenes, physics, and rendering while GFramework structures state, events, typed YAML config, versioned saves, and testable gameplay rules. Start with a NativeAOT-ready core and compose only the layers your game needs.',
+          'Let Godot handle scenes, physics, and rendering while GFramework structures state, events, typed YAML config, versioned saves, and testable gameplay rules. Start with a zero-reflection .NET 10 NativeAOT core and compose only the layers your game needs.',
         caps: [
-          'v4.0.0 · .NET 8 / 9 / 10',
+          'v5.0.0 · .NET 10 LTS',
           'Single-Package Godot.All',
-          'NativeAOT Core',
-          'Testing Doubles',
-          '5 Roslyn CodeFixes'
+          'Zero-Reflection NativeAOT',
+          'Async-Only Snapshot Storage',
+          '7 Roslyn CodeFixes'
         ],
         start: '5-Min Quickstart',
         install: 'Install (Godot.All)',
-        release: "What's New in v4.0",
+        release: "What's New in v5.0",
         tabs: [
           {
             id: 'minimal' as TabId,
@@ -200,7 +201,8 @@ const copy = computed(() =>
             kicker: 'Layer 4 · Host & Platform',
             title: 'Engine & Platform Adapters',
             nodes: [
-              ['Godot 4.8 · Godot.All', 'Scenes · UI Bridge · Threaded Load · Safe Area · Audio/VFX', '/godot/'],
+              ['Godot 4.8 · Godot.All', 'Scenes · GodotRuntimeOptions · UI Bridge · Acceptance · Audio/VFX', '/godot/'],
+              ['Godot.Acceptance', 'Acceptance Isolation · Dev Scripts · UI Probe · Debug Console', '/godot/'],
               ['Godot.Networking', 'ENet · LAN Discovery', '/networking/'],
               ['Networking.Steam', 'Steam Cloud · SDR · Private Lobbies · Stats', '/networking/steam'],
               ['Arch ECS', 'Phased Scheduling · CommandBuffer', '/ecs/']
@@ -210,7 +212,7 @@ const copy = computed(() =>
             kicker: 'Layer 3 · Game & Gameplay',
             title: 'Game Systems & Rule Packages',
             nodes: [
-              ['Game', 'YAML Config · Strict-LSP Storage · Saves · Mods', '/game/'],
+              ['Game & Game.Modding', 'Async Snapshot Storage · Versioned Saves · SettingsModel · Isolated Mods', '/game/'],
               ['Gameplay.Stats', 'StatContainer · Zero-Alloc Evaluation', '/game/gameplay-stats.html'],
               ['Gameplay.Common / Timing / Grid', 'GameplayTag · InputBuffer · CoyoteTime', '/game/gameplay-packages.html'],
               ['Networking', 'Seat Authority & Reconnect', '/networking/']
@@ -221,18 +223,18 @@ const copy = computed(() =>
             title: 'Engine-Free Core & Testing',
             nodes: [
               ['Core', 'Composition · Events · HFSM · Localization · Pools', '/core/'],
-              ['CQRS', 'Requests · Notifications · Streams & Observability', '/core/cqrs.html'],
+              ['CQRS', 'Zero-Reflection Registry · Requests · Notifications · Streams', '/core/cqrs.html'],
               ['Testing', 'TestArchitectureHarness · ManualTimeSource', '/tutorials/unit-testing.html'],
-              ['Abstractions', 'netstandard2.1 Contracts', '/abstractions/']
+              ['Abstractions', 'net10.0 Contracts', '/abstractions/']
             ]
           },
           {
             kicker: 'Layer 1 · Compile-Time & Tools',
             title: 'Generators, Analyzers & CLI',
             nodes: [
-              ['Source Generators', 'Config · CQRS · Godot Node/Signal Bindings', '/source-generators/'],
-              ['Analyzers & CodeFixes', '5 CodeFixes · GodotStrict / CoreAot Presets', '/analyzers/'],
-              ['Developer Tools', 'VS Code Extension · gframework-game-tools', '/tools/']
+              ['Source Generators', 'Zero Runtime DLLs · Config · CQRS · Godot Bindings', '/source-generators/'],
+              ['Analyzers & CodeFixes', '7 CodeFixes · GodotGameStrict / GodotStrict / CoreAot Presets', '/analyzers/'],
+              ['Developer Tools', 'VS Code Extension · gframework-game-tools 2.0.0 (gft)', '/tools/']
             ]
           }
         ],
@@ -258,11 +260,11 @@ const copy = computed(() =>
             ]
           },
           {
-            tag: 'Track C · v4.0 Upgrade & Guardrails',
-            title: 'Migrate Smoothly to v4.0 & Enable CodeFixes',
-            desc: 'Walk through the v4.0.0 Before/After checklist and opt into GodotStrict / CoreAot analyzer presets with 5 built-in Roslyn CodeFixes.',
+            tag: 'Track C · v5.0 Upgrade & Guardrails',
+            title: 'Migrate Smoothly to v5.0 & Enable GodotGameStrict',
+            desc: 'Walk through the v5.0.0 breaking-change checklist, 97 normalized GF_* diagnostics, and zero-reflection AOT boundaries with 7 built-in Roslyn CodeFixes.',
             links: [
-              ['v4.0.0 Migration Guide', '/guides/migration-v4.html'],
+              ['v5.0.0 Migration Guide', '/guides/migration-v5.html'],
               ['Analyzers & CodeFixes', '/analyzers/']
             ]
           }
@@ -270,15 +272,15 @@ const copy = computed(() =>
         tasksTitle: 'Jump Straight to a Game-Dev Task',
         tasksDesc: 'Focused manuals with practical boundaries, common pitfalls, and compiled code.',
         tasks: [
-          ['Godot.All', 'Pick Your NuGet Packages', 'Start Godot 4.8 games with one Godot.All reference or keep domain libraries modular.', '/getting-started/installation.html'],
+          ['Godot.All', 'Pick Your NuGet Packages', 'Start Godot 4.8 games with one Godot.All reference or split pure C# rules & Game.Modding.', '/getting-started/installation.html'],
           ['Core', 'Compose Lifecycle & Ownership', 'Order startup and reverse teardown cleanly with standard DI and AddComponent.', '/core/architecture.html'],
           ['Gameplay', 'Tags, Stats & Action Feel', 'Reuse engine-free GameplayTag, StatContainer, InputBuffer, and CoyoteTime.', '/game/gameplay-packages.html'],
           ['Game', 'Drive Balance with YAML', 'Validate data tables via JSON Schema, generate typed accessors, and layer DLC/mods.', '/game/config-system.html'],
-          ['Saves', 'Build Versioned Saves', 'Protect player progress with ScopedStorage.Create, backup snapshots, and migrations.', '/game/data.html'],
+          ['Saves', 'Build Versioned Saves', 'Protect progress with VersionedDocumentStore, SaveCatalogStore, SettingsModel<UnifiedSettingsDataRepository>, and migrations.', '/game/data.html'],
           ['Godot UI', 'Typed UI, Glyphs & Safe Area', 'Route Control scenes on the main thread with focus recovery, controller glyphs, and insets.', '/godot/ui.html'],
           ['Testing', 'Unit-Test Without Godot', 'Drive deterministic tests with TestArchitectureHarness, ManualTimeSource, and InMemoryStorage.', '/tutorials/unit-testing.html'],
           ['Networking', 'Ship ENet & Steam Multiplayer', 'Combine host seat authority, LAN discovery, Steam Cloud, private lobbies, and SDR.', '/networking/'],
-          ['Analyzers', 'Guard Architecture at Compile Time', 'Opt into GodotStrict / CoreAot presets and apply 5 built-in Roslyn CodeFixes.', '/analyzers/']
+          ['Analyzers', 'Guard Architecture at Compile Time', 'Opt into GodotGameStrict / GodotStrict / CoreAot presets and apply 7 built-in Roslyn CodeFixes.', '/analyzers/']
         ]
       }
 )
@@ -297,7 +299,7 @@ function href(path: string): string {
   <main class="docs-home" aria-labelledby="home-heading">
     <section class="docs-hero">
       <div class="docs-hero-intro">
-        <a class="docs-hero-badge" :href="href('/guides/migration-v4.html')">
+        <a class="docs-hero-badge" :href="href('/guides/migration-v5.html')">
           <span class="docs-hero-badge-ver">{{ copy.version }}</span>
           <span>{{ copy.versionNote }}</span>
         </a>
@@ -309,7 +311,7 @@ function href(path: string): string {
         <div class="docs-actions">
           <a class="docs-primary" :href="href('/getting-started/quick-start.html')">{{ copy.start }}</a>
           <a class="docs-secondary" :href="href('/getting-started/installation.html')">{{ copy.install }}</a>
-          <a class="docs-ghost" :href="href('/guides/migration-v4.html')">{{ copy.release }}</a>
+          <a class="docs-ghost" :href="href('/guides/migration-v5.html')">{{ copy.release }}</a>
         </div>
       </div>
 

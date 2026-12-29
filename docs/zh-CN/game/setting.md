@@ -1,8 +1,8 @@
 ---
 title: "玩家设置管理"
-description: "分离设置数据与引擎应用器，使用合并落盘、脱离快照克隆与 v4.0 泛型重置，优雅管理音频、画面、语言与无障碍偏好。"
+description: "分离设置数据与引擎应用器，使用合并落盘、脱离快照克隆与泛型 ResetAsync<T> 重置，优雅管理音频、画面、语言与无障碍偏好。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["SettingsModel<TRepository>", "SettingsSystem", "ISettingsSystem", "IResetApplyAbleSettings", "ISettingsData", "SettingsDraftController<TDraft>", "DefaultSettingsLocationProvider", "UnifiedSettingsDataRepository", "DataRepositoryOptions", "AudioSettings", "GraphicsSettings", "LocalizationSettings", "InputBindingsSettings", "AccessibilitySettings"]
 difficulty: "beginner"
 ---
@@ -36,7 +36,7 @@ flowchart LR
 这种分离带来两个直接好处：
 
 1. **同一份数据可以挂多个独立应用器，也可以零引擎单测**：`SettingsModel<TRepository>.GetData<T>()` 返回模型持有的唯一数据实例。把这同一个实例交给你的 `IResetApplyAbleSettings` 应用器后，加载、迁移、重置和保存始终围绕同一份源数据运转。
-2. **v4.0 按数据类型精准重置（`ResetAsync<T>`）**：从 v4.0 开始，`ISettingsSystem.ResetAsync<T>` 的约束简化为 `where T : class, ISettingsData, new()`。调用 `await settingsSystem.ResetAsync<AudioSettings>()` 时，系统会先调用 `ISettingsModel.Reset<AudioSettings>()` 重置数据，再自动遍历所有 `DataType == typeof(AudioSettings)` 的已注册应用器重新应用。无论你采用“数据与应用器分离”还是“二合一实现”，一套调用全兼容。
+2. **按数据类型精准重置（`ResetAsync<T>`）**：`ISettingsSystem.ResetAsync<T>` 的约束为 `where T : class, ISettingsData, new()`。调用 `await settingsSystem.ResetAsync<AudioSettings>()` 时，系统会先调用 `ISettingsModel.Reset<AudioSettings>()` 重置数据，再自动遍历所有 `DataType == typeof(AudioSettings)` 的已注册应用器重新应用。无论你采用“数据与应用器分离”还是“二合一实现”，一套调用全兼容。
 
 ### 内置设置数据类型 {#built-in-data}
 

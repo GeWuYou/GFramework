@@ -25,7 +25,7 @@ flowchart TD
     ROOT["组合根 (Godot 启动节点 / Program.cs)"] --> APP["应用层 (CQRS 处理器、System、用例编排)"]
     ROOT --> HOST["宿主适配层 (Godot UI、场景、存储、传输层)"]
     APP --> DOMAIN["领域层 (Model、Rule、Gameplay.* — 纯 C#)"]
-    HOST --> ABS["抽象契约 (*.Abstractions, netstandard2.1)"]
+    HOST --> ABS["抽象契约 (*.Abstractions, net10.0)"]
     APP --> ABS
     DOMAIN --> ABS
 ```
@@ -95,7 +95,7 @@ public sealed class EconomyModule : IArchitectureModule
 ```
 
 对于中大型 Godot 游戏，推荐至少拆分为三个项目（可参考 `Samples/DodgeTheCreeps.Advanced.Core` + `Samples/DodgeTheCreeps.Advanced`）：
-1. `MyGame.Core`（`net8.0`/`net10.0`，零 Godot 引用）——领域模型、规则、CQRS 处理器与 `IArchitectureModule`。
+1. `MyGame.Core`（`net10.0`，零 Godot 引用）——领域模型、规则、CQRS 处理器与 `IArchitectureModule`。
 2. `MyGame.Godot`（`net10.0`，`Godot.NET.Sdk`）——场景、UI 视图、输入/存储适配器与组合根。
 3. `MyGame.Tests`——直接面向 `MyGame.Core` 运行的快速 NUnit 测试。
 

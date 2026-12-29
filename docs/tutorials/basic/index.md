@@ -2,7 +2,7 @@
 title: "First C# Application (7 Steps)"
 description: "Step-by-step walkthrough of Samples/MinimalApp covering environment setup, standard DI, state services, domain rules, use cases, Architecture, and lifecycle components."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["Architecture", "ConfigureServices", "AddComponent", "InitializeAsync", "DestroyAsync", "IInitializable", "IDestroyable"]
 difficulty: "beginner"
 ---

@@ -2,7 +2,7 @@
 title: "类型化游戏配置"
 description: "通过 YAML 与 JSON Schema 定义、源码生成、校验、加载并热重载静态游戏配置表。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Yaml"]
-host: ".NET 8/9/10; Godot 4.8 (.NET 10)"
+host: ".NET 10; Godot 4.8 (.NET 10)"
 key_apis: ["ConfigRegistry", "IConfigRegistry", "YamlConfigLoader", "GameConfigBootstrap", "GameConfigBootstrapOptions", "ConfigLoadException", "GodotYamlConfigLoader"]
 difficulty: "beginner"
 ---

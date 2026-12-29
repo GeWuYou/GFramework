@@ -2,7 +2,7 @@
 title: "JSON 序列化"
 description: "配置默认的 System.Text.Json 序列化器，并了解何时使用 ISerializer、IRuntimeTypeSerializer 或源生成委托。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ISerializer", "IRuntimeTypeSerializer", "JsonSerializer"]
 difficulty: "beginner"
 ---

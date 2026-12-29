@@ -2,7 +2,7 @@
 title: "6. Compose Dependencies"
 description: "Examine OrderArchitecture.cs and CoreOnlyLifecycle.cs to master composition roots, ConfigureServices, and ordered AddComponent<T> lifecycle management."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["Architecture", "ConfigureServices", "OnStarted", "Services", "AddComponent", "IInitializable", "IDestroyable", "DestroyAsync"]
 difficulty: "beginner"
 ---

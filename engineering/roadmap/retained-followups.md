@@ -37,7 +37,7 @@
 
 验收：结构改变导致无法直接转换为当前 DTO 的历史文档仍能先迁移；升降级、歧义、缺链、错误输出、过期确认及备份／提交失败保留原档；缺失模组数据可以保留并在重新启用后恢复；真实 DLL、多个补丁共存和独立撤销通过宿主验证。Godot 源工程与桌面导出分别验证跨进程结果。
 
-依据：[存档仓库](../../GFramework.Game/Data/SaveRepository.cs)、[文档准备](../../GFramework.Game/Data/SaveRepository.Preparation.cs)、[模组宿主](../../GFramework.Game/Modding/GameModHost.cs)、[补丁扩展](../../GFramework.Game.Harmony/HarmonyModExtension.cs)、[当前架构](../architecture/current-architecture.md)。
+依据：[版本化文档存储](../../GFramework.Game/Data/VersionedDocumentStore.cs)、[多槽位守护工作流](../../GFramework.Game/Data/GuardedSaveWorkflow.cs)、[模组宿主](../../GFramework.Game.Modding/GameModHost.cs)、[补丁扩展](../../GFramework.Game.Harmony/HarmonyModExtension.cs)、[当前架构](../architecture/current-architecture.md)。
 
 设置模型的迁移与应用保持独立；压缩、加密与其他 codec 扩展仍在出现具体需要时评估，不因已有文档边界而默认增加处理层。
 

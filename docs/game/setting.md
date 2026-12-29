@@ -1,8 +1,8 @@
 ---
 title: "Player Settings"
-description: "Separate pure settings data from engine applicators, coalesce high-frequency slider writes with detached snapshot cloning, and reset sections cleanly with v4.0 ResetAsync<T>."
+description: "Separate pure settings data from engine applicators, coalesce high-frequency slider writes with detached snapshot cloning, and reset sections cleanly with ResetAsync<T>."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["SettingsModel<TRepository>", "SettingsSystem", "ISettingsSystem", "IResetApplyAbleSettings", "ISettingsData", "SettingsDraftController<TDraft>", "DefaultSettingsLocationProvider", "UnifiedSettingsDataRepository", "DataRepositoryOptions", "AudioSettings", "GraphicsSettings", "LocalizationSettings", "InputBindingsSettings", "AccessibilitySettings"]
 difficulty: "beginner"
 ---
@@ -36,7 +36,7 @@ flowchart LR
 This separation gives you two immediate wins:
 
 1. **One canonical data instance, any number of applicators**: `SettingsModel<TRepository>.GetData<T>()` returns the single data instance owned by the model. Hand that same instance to your `IResetApplyAbleSettings` applicator so loads, migrations, resets, and saves always target the same object.
-2. **v4.0 data-type-driven resets (`ResetAsync<T>`)**: starting in v4.0, `ISettingsSystem.ResetAsync<T>` requires only `where T : class, ISettingsData, new()`. Calling `await settingsSystem.ResetAsync<AudioSettings>()` resets the data via `ISettingsModel.Reset<AudioSettings>()` and automatically re-applies every registered applicator whose `DataType == typeof(AudioSettings)`. Both separated (data + applicator) and combined implementations work seamlessly.
+2. **Data-type-driven resets (`ResetAsync<T>`)**: `ISettingsSystem.ResetAsync<T>` requires only `where T : class, ISettingsData, new()`. Calling `await settingsSystem.ResetAsync<AudioSettings>()` resets the data via `ISettingsModel.Reset<AudioSettings>()` and automatically re-applies every registered applicator whose `DataType == typeof(AudioSettings)`. Both separated (data + applicator) and combined implementations work seamlessly.
 
 ### Built-in settings data types {#built-in-data}
 
@@ -52,7 +52,7 @@ This separation gives you two immediate wins:
 
 ## Wiring, coalesced saves, and resets {#setup-and-coalesced-save}
 
-The snippet below wires a unified repository, model, applicator, and `SettingsSystem` in plain .NET, demonstrating coalesced slider saves (`RequestSaveAsync` + `FlushAsync`) and v4.0 section reset (`ResetAsync<T>`). In a Godot project, use the built-in Godot applicators and main-thread dispatcher documented in [Apply Godot Settings & Localization](../godot/setting.md).
+The snippet below wires a unified repository, model, applicator, and `SettingsSystem` in plain .NET, demonstrating coalesced slider saves (`RequestSaveAsync` + `FlushAsync`) and section reset (`ResetAsync<T>`). In a Godot project, use the built-in Godot applicators and main-thread dispatcher documented in [Apply Godot Settings & Localization](../godot/setting.md).
 
 ```csharp
 using GFramework.Game.Abstractions.Data;

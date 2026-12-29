@@ -1,8 +1,8 @@
 ---
 title: "Game"
 description: "Integrate static game configuration, content packs, code mods, versioned saves, settings, scenes, UI, input, and standalone gameplay rule packages."
-packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Game.Harmony", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
-host: ".NET 8/9/10"
+packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions", "GeWuYou.GFramework.Game.Modding", "GeWuYou.GFramework.Game.SourceGenerators", "GeWuYou.GFramework.Game.Harmony", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid", "GeWuYou.GFramework.Gameplay.Common"]
+host: ".NET 10"
 key_apis: ["ConfigRegistry", "VersionedDocumentStore<T>", "GuardedSaveWorkflow", "SaveCatalogStore<TEntry, TPayload>", "SettingsModel<TRepository>", "SceneRouter", "UiService", "InputBindingStore", "GameModHost"]
 difficulty: "beginner"
 ---
@@ -11,7 +11,7 @@ difficulty: "beginner"
 
 The Game layer provides engine-independent runtime systems for data-driven games: typed YAML configuration, DLC and mod loading, versioned persistence, player settings, scene routing, layered UI navigation, rebindable input, and standalone gameplay rule utilities.
 
-Install `GeWuYou.GFramework.Game` (targeting `net8.0;net9.0;net10.0`) and wire host-specific adapters—such as filesystem paths, scene roots, UI mounting, or main-thread dispatchers—in your composition root. For Godot 4.8 .NET projects, pair it with [Godot integration](../godot/index.md).
+Install `GeWuYou.GFramework.Game` (targeting `net10.0`) and wire host-specific adapters—such as filesystem paths, scene roots, UI mounting, or main-thread dispatchers—in your composition root. For Godot 4.8 .NET projects, pair it with [Godot integration](../godot/index.md).
 
 ## Package architecture
 
@@ -19,12 +19,13 @@ GFramework separates the Game layer into a core runtime package, optional extens
 
 ```mermaid
 flowchart TD
-    CoreAbs["GeWuYou.GFramework.Core.Abstractions (netstandard2.1)"]
-    GameAbs["GeWuYou.GFramework.Game.Abstractions (netstandard2.1)"]
-    Core["GeWuYou.GFramework.Core (net8.0/9.0/10.0)"]
-    Game["GeWuYou.GFramework.Game (net8.0/9.0/10.0)"]
+    CoreAbs["GeWuYou.GFramework.Core.Abstractions (net10.0)"]
+    GameAbs["GeWuYou.GFramework.Game.Abstractions (net10.0)"]
+    Core["GeWuYou.GFramework.Core (net10.0)"]
+    Game["GeWuYou.GFramework.Game (net10.0)"]
+    Modding["GeWuYou.GFramework.Game.Modding (net10.0)"]
     Gen["GeWuYou.GFramework.Game.SourceGenerators (Analyzer)"]
-    Harmony["GeWuYou.GFramework.Game.Harmony (net8.0/9.0/10.0)"]
+    Harmony["GeWuYou.GFramework.Game.Harmony (net10.0)"]
     Godot["GeWuYou.GFramework.Godot (net10.0)"]
     GP["GeWuYou.GFramework.Gameplay.* (Stats / Timing / Grid / Common)"]
 
@@ -32,22 +33,24 @@ flowchart TD
     CoreAbs --> Core
     GameAbs --> Game
     Core --> Game
-    Game --> Harmony
+    Game --> Modding
+    Modding --> Harmony
     Game --> Godot
     Gen -. "Build-time codegen" .-> Game
 ```
 
 | Package | Target | Dependencies | Purpose |
 | --- | --- | --- | --- |
-| `GeWuYou.GFramework.Game.Abstractions` | `netstandard2.1` | `Core.Abstractions` | Shared interfaces, DTOs, route types, and event contracts for domain libraries and mod APIs |
-| `GeWuYou.GFramework.Game` | `net8.0;net9.0;net10.0` | `Core`, `Game.Abstractions` (`System.Text.Json`, zero third-party JSON/YAML deps) | Code mod host, storage, saves, settings, scenes, UI, and input |
-| `GeWuYou.GFramework.Game.Yaml` | `net8.0;net9.0;net10.0` | `Game`, `YamlDotNet` | Optional schema-validated YAML config loader and content-pack catalog loader |
-| `GeWuYou.GFramework.Game.SourceGenerators` | Roslyn analyzer | Build-time only | Generates strongly typed config records, tables, and loader registration from `schemas/*.schema.json` |
-| `GeWuYou.GFramework.Game.Harmony` | `net8.0;net9.0;net10.0` | `Game`, `Lib.Harmony` | Opt-in Harmony patch extension (`HarmonyModExtension`) for desktop code mods |
-| `GeWuYou.GFramework.Gameplay.Stats` | `net8.0;net9.0;net10.0` | None | Zero-allocation ordered stat modifier evaluation and optional traces |
-| `GeWuYou.GFramework.Gameplay.Timing` | `net8.0;net9.0;net10.0` | None | Deterministic `FixedTimestepClock` simulation accumulator |
-| `GeWuYou.GFramework.Gameplay.Grid` | `net8.0;net9.0;net10.0` | None | Integer `GridPoint` coordinates, distance metrics, and orthogonal neighbors |
-| `GeWuYou.GFramework.Gameplay.Common` | `net8.0;net9.0;net10.0` | None | `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom`, and `ShuffleBag<T>` |
+| `GeWuYou.GFramework.Game.Abstractions` | `net10.0` | `Core.Abstractions` | Shared interfaces, DTOs, route types, and event contracts for domain libraries and mod APIs |
+| `GeWuYou.GFramework.Game` | `net10.0` | `Core`, `Game.Abstractions` (`System.Text.Json`, zero third-party JSON/YAML deps) | Content packs, async storage, saves, settings, scenes, UI, and input |
+| `GeWuYou.GFramework.Game.Modding` | `net10.0` | `Game`, `Game.Abstractions` | Isolated desktop code-mod host (`GameModHost`, `CodeModAdmission`, `GameModLoadContext`) |
+| `GeWuYou.GFramework.Game.Yaml` | `net10.0` | `Game`, `YamlDotNet` | Optional schema-validated YAML config loader and content-pack catalog loader |
+| `GeWuYou.GFramework.Game.SourceGenerators` | Roslyn analyzer (`netstandard2.0`) | Build-time only | Generates strongly typed config records, tables, loader registration, and `[GenerateSettingsData]` |
+| `GeWuYou.GFramework.Game.Harmony` | `net10.0` | `Game.Modding`, `Lib.Harmony` | Opt-in Harmony patch extension (`HarmonyModExtension`) for desktop code mods |
+| `GeWuYou.GFramework.Gameplay.Stats` | `net10.0` | None | Zero-allocation ordered stat modifier evaluation and `StatContainer` |
+| `GeWuYou.GFramework.Gameplay.Timing` | `net10.0` | None | Deterministic `FixedTimestepClock`, `InputBuffer<T>`, and `CoyoteTime` |
+| `GeWuYou.GFramework.Gameplay.Grid` | `net10.0` | None | Integer `GridPoint` coordinates, distance metrics, and orthogonal neighbors |
+| `GeWuYou.GFramework.Gameplay.Common` | `net10.0` | None | `GameplayTag`, `EmbeddedRules`, `EventBuffer`, `DeterministicSeed`, `DeterministicRandom`, and `ShuffleBag<T>` |
 
 ::: tip Incremental adoption
 You do not need to adopt every subsystem at once. All Game runtime services (`ConfigRegistry`, `VersionedDocumentStore<T>`, `GuardedSaveWorkflow`, `SaveCatalogStore<TEntry, TPayload>`, `SettingsSystem`, `SceneRouter`, `UiService`, `InputBindingStore`) accept explicit constructor dependencies and work with or without an `Architecture` container.

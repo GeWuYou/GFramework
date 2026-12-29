@@ -3,7 +3,7 @@ title: "Core 接口契约"
 description: "GeWuYou.GFramework.Core.Abstractions 命名空间与引擎无关运行时契约速查。"
 packages:
   - "GeWuYou.GFramework.Core.Abstractions"
-host: "any-dotnet-netstandard21"
+host: "any-dotnet-net10"
 key_apis:
   - "IArchitecture"
   - "IArchitectureModule"
@@ -18,7 +18,7 @@ difficulty: "intermediate"
 
 # Core 接口 {#overview}
 
-`GeWuYou.GFramework.Core.Abstractions`（`netstandard2.1`）定义了由 `GeWuYou.GFramework.Core` 实现的引擎无关契约。当共享领域库、自定义宿主适配器或单元测试替身只需面向接口编程而不需要具体运行时实现时，可直接引用此包。
+`GeWuYou.GFramework.Core.Abstractions`（`net10.0`）定义了由 `GeWuYou.GFramework.Core` 实现的引擎无关契约。当共享领域库、自定义宿主适配器或单元测试替身只需面向接口编程而不需要具体运行时实现时，可直接引用此包。
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core.Abstractions

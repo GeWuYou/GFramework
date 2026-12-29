@@ -1,6 +1,6 @@
 ---
 title: "Load Godot Resources"
-description: "Choose the right resource strategy across GodotResourceRepository, GodotAssetCache, and v4.0 GodotThreadedResourceLoader for smooth progress bars, cancellation, and additive scene loading."
+description: "Choose the right resource strategy across GodotResourceRepository, GodotAssetCache, and GodotThreadedResourceLoader for smooth progress bars, cancellation, and additive scene loading."
 packages: ["GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
 key_apis: ["GodotResourceRepository<TKey, TResource>", "IResourceRepository<TKey, TResource>", "GodotAssetCache", "IGodotResourceLoaderBackend", "GodotThreadedResourceLoader", "GodotThreadedLoadProgress", "GodotThreadedLoadStatus", "IGodotThreadedResourceLoaderBackend"]
@@ -81,7 +81,7 @@ Call `cache.Clear()` or `cache.Dispose()` on the Godot main thread during shutdo
 
 ## Threaded background loading & additive scenes (`GodotThreadedResourceLoader`) {#threaded-loader}
 
-Added in v4.0, `GFramework.Godot.Data.GodotThreadedResourceLoader` wraps `ResourceLoader.LoadThreadedRequest`, `LoadThreadedGetStatus`, and `LoadThreadedGet` to stream heavy scenes and resources off the main thread with monotonic progress reporting, cancellation support, and **additive scene** mounting.
+`GFramework.Godot.Data.GodotThreadedResourceLoader` wraps `ResourceLoader.LoadThreadedRequest`, `LoadThreadedGetStatus`, and `LoadThreadedGet` to stream heavy scenes and resources off the main thread with monotonic progress reporting, cancellation support, and **additive scene** mounting.
 
 ```mermaid
 sequenceDiagram

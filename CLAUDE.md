@@ -19,23 +19,26 @@ Follow them strictly. Multi-step tasks do not require plan or recovery files; th
 ## Module Dependency Graph
 
 ```text
-GFramework (meta package) ─→ Core + Game
+GFramework (meta package) ─→ Core, Cqrs, Cqrs.Abstractions, Game
+GFramework.Godot.All (meta package) ─→ Godot, Godot.Acceptance, Godot.Vfx, Godot.Networking, Game.SourceGenerators, Godot.SourceGenerators, Analyzers
 GFramework.Cqrs ─→ Cqrs.Abstractions, Core.Abstractions
 GFramework.Core ─→ Core.Abstractions
 GFramework.Game ─→ Game.Abstractions, Core, Core.Abstractions
+GFramework.Game.Modding ─→ Game, Game.Abstractions
 GFramework.Godot ─→ Core, Game, Core.Abstractions, Game.Abstractions
+GFramework.Godot.Acceptance ─→ Godot, Core, Game
 GFramework.Ecs.Arch ─→ Ecs.Arch.Abstractions, Core, Core.Abstractions
-GFramework.Core.SourceGenerators ─→ Core.SourceGenerators.Abstractions, SourceGenerators.Common
+GFramework.Core.SourceGenerators ─→ SourceGenerators.Common
 GFramework.Game.SourceGenerators ─→ SourceGenerators.Common
-GFramework.Godot.SourceGenerators ─→ Godot.SourceGenerators.Abstractions, SourceGenerators.Common
+GFramework.Godot.SourceGenerators ─→ SourceGenerators.Common
 GFramework.Cqrs.SourceGenerators ─→ SourceGenerators.Common
+GFramework.Analyzers ─→ Roslyn standalone analyzers & 7 CodeFixes
 ```
 
-- **Abstractions projects** (`netstandard2.1`): 只包含接口和契约定义，不承载运行时实现逻辑。
-- **Core / Game / Ecs.Arch** (`net8.0;net9.0;net10.0`): 平台无关的核心实现层。
-- **Godot**: Godot 引擎集成层，负责与节点、场景和引擎生命周期对接。
-- **SourceGenerators family** (`netstandard2.0`/`netstandard2.1`): 按 Core / Game / Godot / Cqrs 拆分的 Roslyn
-  增量源码生成器，以及共享的 abstractions/common 基础设施。
+- **Abstractions projects** (`net10.0`): 只包含接口和契约定义，不承载运行时实现逻辑。
+- **Core / Cqrs / Game / Game.Modding / Gameplay.* / Networking / Ecs.Arch / Testing** (`net10.0`): 平台无关的 NativeAOT 兼容核心与玩法实现层。
+- **Godot / Godot.Acceptance / Godot.Vfx / Godot.Networking / Godot.All** (`net10.0`): Godot 4.8 `.NET` 引擎集成层，负责与节点、场景、验收工具和引擎生命周期对接。
+- **SourceGenerators & Analyzers family** (`netstandard2.0`): 按 Core / Game / Godot / Cqrs 拆分的 Roslyn 增量源码生成器与静态分析器（统一通过 `RegisterPostInitializationOutput` 注入 `internal` 编译期特性，零运行时 DLL）。
 
 ## Architecture Pattern
 
@@ -80,8 +83,7 @@ Architecture 负责统一生命周期编排，核心阶段包括：
 
 ### CQRS
 
-命令与查询分离，支持同步与异步执行。当前版本内建自有 CQRS runtime、行为管道和 handler 自动注册；历史 `Mediator`
-兼容别名已从公开 API 移除，统一使用 `Cqrs` 命名入口。
+命令与查询分离，支持同步与异步执行。v5.0.0 起内建完全零反射、NativeAOT 兼容的自有 CQRS runtime、行为管道与编译期 handler 注册表（`GeWuYou.GFramework.Cqrs.SourceGenerators` 生成的 `AddCqrsHandlers(CqrsRegistration.CreateRegistry())` 或显式强类型注册 `AddCqrsRequestHandler<...>()` / `AddCqrsNotificationHandler<...>()` / `AddCqrsStreamRequestHandler<...>()`），不再提供运行时反射程序集扫描回退；历史 `Mediator` 兼容别名已从公开 API 移除，统一使用 `Cqrs` 命名入口。
 
 ### EventBus
 
@@ -111,8 +113,7 @@ Architecture 负责统一生命周期编排，核心阶段包括：
 - `PriorityGenerator` (`[Priority]`): 生成优先级比较相关实现。
 - `EnumExtensionsGenerator` (`[GenerateEnumExtensions]`): 生成枚举扩展能力。
 - `ContextAwareGenerator` (`[ContextAware]`): 自动实现 `IContextAware` 相关样板逻辑。
-- `CqrsHandlerRegistryGenerator`: 为消费端程序集生成 CQRS handler 注册器，运行时优先使用生成产物，无法覆盖时回退到反射扫描；非默认程序集可通过
-  `RegisterCqrsHandlersFromAssembly(...)` / `RegisterCqrsHandlersFromAssemblies(...)` 显式接入同一路径。
+- `CqrsHandlerRegistryGenerator`: 为消费端程序集生成零反射 CQRS handler 注册表与强类型调用描述符，运行时通过 `AddCqrsHandlers(CqrsRegistration.CreateRegistry())` 或显式 `AddCqrsRequestHandler<...>()` 接入，彻底移除运行时反射扫描回退（不可访问处理器在编译期报 `GF_Cqrs_001`）。
 
 这些生成器的目标是减少重复代码，同时保持框架层 API 的一致性与可维护性。
 
@@ -120,13 +121,13 @@ Architecture 负责统一生命周期编排，核心阶段包括：
 
 仓库以“抽象层 + 实现层 + 集成层 + 生成器层”的方式组织：
 
-- `GFramework.Core.Abstractions` / `GFramework.Game.Abstractions`: 约束接口和公共契约。
-- `GFramework.Cqrs.Abstractions` / `GFramework.Cqrs`: 提供 CQRS 契约、runtime 与 handler 注册基础设施。
-- `GFramework.Core` / `GFramework.Game`: 提供平台无关实现。
-- `GFramework.Godot`: 提供与 Godot 运行时集成的适配实现。
+- `GFramework.Core.Abstractions` / `GFramework.Game.Abstractions` / `GFramework.Cqrs.Abstractions` / `GFramework.Ecs.Arch.Abstractions` / `GFramework.Networking.Abstractions`: 面向 `net10.0` 的接口与公共契约。
+- `GFramework.Cqrs`: 提供零反射 CQRS runtime 与强类型 handler 注册基础设施。
+- `GFramework.Core` / `GFramework.Game` / `GFramework.Game.Modding`: 提供平台无关实现与独立代码模组宿主。
+- `GFramework.Godot` / `GFramework.Godot.Acceptance` / `GFramework.Godot.All`: 提供与 Godot 4.8 运行时集成的适配实现、验收工具与一站式元包。
 - `GFramework.Ecs.Arch`: 提供 ECS Architecture 相关扩展。
 - `GFramework.Core.SourceGenerators` / `GFramework.Game.SourceGenerators` / `GFramework.Godot.SourceGenerators` /
-  `GFramework.Cqrs.SourceGenerators` 与相关 Abstractions/Common: 提供代码生成能力。
+  `GFramework.Cqrs.SourceGenerators` / `GFramework.SourceGenerators.Common` 与 `GFramework.Analyzers`: 提供零运行时 DLL 的编译期代码生成、97 条统一 `GF_*` 诊断与 7 项 Roslyn CodeFix。
 
 这种结构的核心设计目标是让抽象稳定、实现可替换、引擎集成隔离、生成器能力可独立演进。
 

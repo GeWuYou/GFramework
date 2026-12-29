@@ -9,7 +9,7 @@ difficulty: "beginner"
 
 # Core {#overview}
 
-`GeWuYou.GFramework.Core` provides engine-independent foundational building blocks for .NET 8, .NET 9, and .NET 10 applications and games (`net8.0;net9.0;net10.0`). It is built directly on standard `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Logging`, allowing you to adopt only the capabilities your project needs without mandatory base classes or process-wide singletons.
+`GeWuYou.GFramework.Core` provides engine-independent foundational building blocks for `.NET 10` applications and games (`net10.0`). It is built directly on standard `Microsoft.Extensions.DependencyInjection` and `Microsoft.Extensions.Logging`, allowing you to adopt only the capabilities your project needs without mandatory base classes or process-wide singletons.
 
 ## When to use Core {#when-to-use}
 

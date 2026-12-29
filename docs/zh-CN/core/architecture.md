@@ -35,14 +35,14 @@ cd CoreLifecycle
 dotnet add package GeWuYou.GFramework.Core
 ```
 
-如果你的独立控制台应用需要把日志输出到终端，从 **v4.0** 起请同时显式安装控制台日志包：
+如果你的独立控制台应用需要把日志输出到终端，请同时显式安装控制台日志包：
 
 ```bash
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
-::: info v4.0 变更：独立应用需显式注册控制台日志
-v4.0 起，`GeWuYou.GFramework.Core` 不再默认携带 `Microsoft.Extensions.Logging.Console`，也不再在后台静默调用 `AddConsole()`。`Architecture` 只注册标准的 `AddLogging()` 抽象基础设施：
+::: info 独立应用需显式注册控制台日志
+`GeWuYou.GFramework.Core` 不默认携带 `Microsoft.Extensions.Logging.Console`，也不在后台静默调用 `AddConsole()`。`Architecture` 只注册标准的 `AddLogging()` 抽象基础设施：
 - **独立控制台 / Worker 宿主**：自行安装 `Microsoft.Extensions.Logging.Console`，并在 `ConfigureServices` 中调用 `services.AddLogging(builder => builder.AddSimpleConsole())`（或 `AddConsole()`）。
 - **Godot 宿主**：按引擎接入方式注册 `GodotLoggerProvider`，不再多拉一份用不上的控制台日志依赖。
 - **外部共享日志工厂**：也可通过 `ArchitectureConfiguration.LoggerProperties.LoggerFactory` 直接传入你已建好的 `ILoggerFactory`。
@@ -139,8 +139,8 @@ flowchart TD
 
 ## 常见踩坑 {#pitfalls}
 
-::: warning 独立控制台应用升级 v4.0 后看不到日志或编译报 `AddSimpleConsole` 缺失
-v4.0 从 `GeWuYou.GFramework.Core` 移除了 `Microsoft.Extensions.Logging.Console` 传递依赖。独立控制台宿主请显式安装 `Microsoft.Extensions.Logging.Console`，并在 `ConfigureServices` 中添加 `services.AddLogging(builder => builder.AddSimpleConsole());`。
+::: warning 独立控制台应用看不到日志或编译报 `AddSimpleConsole` 缺失
+`GeWuYou.GFramework.Core` 不包含 `Microsoft.Extensions.Logging.Console` 传递依赖。独立控制台宿主请显式安装 `Microsoft.Extensions.Logging.Console`，并在 `ConfigureServices` 中添加 `services.AddLogging(builder => builder.AddSimpleConsole());`。
 :::
 
 ::: warning `Architecture` 是一次性实例，不能重复启动

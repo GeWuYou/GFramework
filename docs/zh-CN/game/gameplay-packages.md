@@ -2,7 +2,7 @@
 title: "独立玩法规则包总览"
 description: "在纯 C# 领域工程、权威服务端或无头战斗模拟中独立引入 Common、Stats、Timing 与 Grid 玩法规则包，零引擎与容器依赖。"
 packages: ["GeWuYou.GFramework.Gameplay.Common", "GeWuYou.GFramework.Gameplay.Stats", "GeWuYou.GFramework.Gameplay.Timing", "GeWuYou.GFramework.Gameplay.Grid"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["GameplayTag", "GameplayTagSet", "GameplayTagQuery", "GameplayTagQueryBuilder", "DeterministicSeed", "DeterministicRandom", "ShuffleBag<T>", "EventBuffer", "EmbeddedRules", "FrameBudgetOptions", "BoundedExpressionEvaluator", "SlashCommandRegistry", "StatContainer", "StatEvaluator", "StatModifierHandle", "StatContainerSnapshot", "FixedTimestepClock", "FixedTimestepOptions", "InputBuffer", "InputBuffer<TAction>", "CoyoteTime", "CooldownSet<TKey>", "TimedEffectTracker<TKey>", "ActionClock<TActorId>", "GridPoint", "GridFootprint", "CircleSpanCache", "UniformSpatialHashGrid<TItem>", "SparseRowGrid<T>", "GridLineOfSight", "GridVisibilityMask", "FlatAStarWorkspace", "FlowFieldWorkspace"]
 difficulty: "beginner"
 ---
@@ -11,7 +11,7 @@ difficulty: "beginner"
 
 做玩法原型或核心战斗逻辑时，最让人头疼的往往不是算法有多难，而是这些基础构件总被死死绑在引擎节点里：动作游戏的输入缓冲与土狼时间写死在 `CharacterBody2D` 里，导致没法写纯 C# 单测；RPG 的属性叠乘和状态标签散落在十几个脚本里，加一个“免疫灼烧”就要改五个 `if`；战棋或弹幕游戏的空间哈希、视野迷雾和随机种子一换平台结果就漂移，回放完全对不上。
 
-`GFramework.Gameplay.*` 四个独立规则包把这些高频玩法基建抽成了**零引擎、零 DI 容器、零序列化框架依赖**的纯 .NET 8/9/10 类库，且全面兼容 NativeAOT。你可以把它们直接放进核心领域库、权威联机服务端、单元测试工程，甚至在完全不用 `Architecture` 容器的项目里单独安装使用。
+`GFramework.Gameplay.*` 四个独立规则包把这些高频玩法基建抽成了**零引擎、零 DI 容器、零序列化框架依赖**的纯 `.NET 10` 类库，且全面兼容 NativeAOT。你可以把它们直接放进核心领域库、权威联机服务端、单元测试工程，甚至在完全不用 `Architecture` 容器的项目里单独安装使用。
 
 ## 何时使用与何时不要用 {#when-to-use}
 
@@ -28,18 +28,18 @@ difficulty: "beginner"
 | --- | --- | --- |
 | `GeWuYou.GFramework.Gameplay.Common` | `GFramework.Gameplay.Common` | 层级玩法标签（`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery`）、跨平台稳定随机种子与可快照 PRNG（`DeterministicSeed` / `DeterministicRandom` / `ShuffleBag<T>`）、事件排空、内嵌规则、帧预算、有界公式与斜杠命令 |
 | `GeWuYou.GFramework.Gameplay.Stats` | `GFramework.Gameplay.Stats` | 有状态分桶属性容器（`StatContainer`）与零堆分配数值求值（`StatEvaluator`），支持按来源批量清理与明细追踪（深入用法见[游戏属性求值](./gameplay-stats.md)） |
-| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Core.Time` | 确定性固定步长时钟（`FixedTimestepClock`）、动作手感窗口（`InputBuffer` / `CoyoteTime`）、技能冷却（`CooldownSet<TKey>`）、定时状态效果（`TimedEffectTracker<TKey>`）与回合/ATB 行动条（`ActionClock<TActorId>`） |
+| `GeWuYou.GFramework.Gameplay.Timing` | `GFramework.Gameplay.Timing` | 确定性固定步长时钟（`FixedTimestepClock`）、动作手感窗口（`InputBuffer` / `CoyoteTime`）、技能冷却（`CooldownSet<TKey>`）、定时状态效果（`TimedEffectTracker<TKey>`）与回合/ATB 行动条（`ActionClock<TActorId>`） |
 | `GeWuYou.GFramework.Gameplay.Grid` | `GFramework.Gameplay.Grid` | 正交坐标与连续几何、零稳态分配空间哈希（`UniformSpatialHashGrid<TItem>`）、三态视野迷雾（`GridVisibilityMask`）、视线/FOV、多目标 A* 与增量流场 |
 
-::: tip 注意 `Gameplay.Timing` 的命名空间
-`GeWuYou.GFramework.Gameplay.Timing` 有意保留 `GFramework.Core.Time` 作为公开命名空间，以便与核心层以及独立消费方无缝共享时钟与计时类型。
+::: tip 命名空间与包名严格对齐
+四个 `GeWuYou.GFramework.Gameplay.*` 独立包的公开命名空间均与包名一致（`GFramework.Gameplay.Common`、`GFramework.Gameplay.Stats`、`GFramework.Gameplay.Timing`、`GFramework.Gameplay.Grid`），且 `GFramework.Core` 不对任何玩法包存在反向依赖。
 :::
 
 ## 通用玩法工具与层级标签（`GFramework.Gameplay.Common`） {#common}
 
 ### 层级玩法标签：`GameplayTag` / `GameplayTagSet` / `GameplayTagQuery` {#gameplay-tags}
 
-当你的角色状态从“眩晕、中毒”膨胀到“控制类减益、元素类持续伤害、免疫所有减益”时，用一堆 `bool` 字段或扁平枚举很快就会失控。v4.0 新增的层级标签系统用点分路径（如 `Status.Debuff.Burn`）表达从属关系：
+当你的角色状态从“眩晕、中毒”膨胀到“控制类减益、元素类持续伤害、免疫所有减益”时，用一堆 `bool` 字段或扁平枚举很快就会失控。层级标签系统用点分路径（如 `Status.Debuff.Burn`）清晰表达从属关系：
 
 - **`GameplayTag`**：不可变值类型，严格区分大小写（ASCII 字母、数字、`_`、`-`），提供零分配的 `IsValid(ReadOnlySpan<char>)` 与 `TryParse`。
 - **`GameplayTagSet`**：带**引用计数**的标签容器，精确查找（`HasExactTag`）与层级祖先查找（`HasTag`）均为 `O(1)`。添加 `Status.Debuff.Burn` 后，`HasTag("Status.Debuff")` 自动为 `true`；两个来源分别施加灼烧再移除其一时，只要引用计数未归零，标签依然存在。
@@ -115,7 +115,7 @@ string[] drained = EventBuffer.Drain(pendingEvents);
 
 当角色同时穿着装备、挂着百分比增益光环、又吃到减速上限和锁定覆写时，手写公式极易把顺序算错，而且卸下装备时很难把多条关联修饰一次性清干净。
 
-v4.0 的 **`StatContainer`** 建立在零堆分配的 `StatEvaluator` 之上，把实体级属性管理收敛成一套干净 API：
+**`StatContainer`** 建立在零堆分配的 `StatEvaluator` 之上，把实体级属性管理收敛成一套干净 API：
 
 - **默认分桶求值阶段**：无需手动编号，默认按 `Add (100)` → `PercentAdd (200)` → `Multiply (300)` → `Maximum (400)` → `Minimum (500)` → `Override (600)` 确定性排序，同桶按插入顺序稳定排列。
 - **按属性脏标记缓存**：只有改了基础值或增删修饰的属性才会重新求值。
@@ -153,13 +153,13 @@ stats.ClearSource("buff.shout");
 
 ### 输入缓冲与土狼时间：`InputBuffer` & `CoyoteTime` {#input-buffer-coyote}
 
-动作与平台游戏“手感好不好”，十有八九取决于那 100 毫秒：玩家在落地前早按了 3 帧跳跃键（需要**输入缓冲**记住这次意图），或者刚走出平台边缘晚按了 2 帧（需要**土狼时间**宽容一小段离地窗口）。v4.0 把这两项手感基建做成了纯 C# 计时器：
+动作与平台游戏“手感好不好”，十有八九取决于那 100 毫秒：玩家在落地前早按了 3 帧跳跃键（需要**输入缓冲**记住这次意图），或者刚走出平台边缘晚按了 2 帧（需要**土狼时间**宽容一小段离地窗口）。两项手感基建均提供纯 C# 计时器实现：
 
 - **`InputBuffer` / `InputBuffer<TAction>`**：在可配置窗口期内记住动作请求，支持 `Buffer`、`TryConsume`、`HasBuffered`、`GetRemaining`、`Advance` 与 `Clear`。
 - **`CoyoteTime`**：精确管理离地宽容窗口（`MarkGrounded`、`LeaveGround`、`Advance`、`TryConsume`、`Reset`）。在空中重复调用 `LeaveGround()` 不会重置倒计时；消费成功后会立刻锁死窗口直到下次重新 `MarkGrounded()`，彻底杜绝空中二段白嫖跳。
 
 ```csharp
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 
 var inputBuffer = new InputBuffer(defaultDurationSeconds: 0.12);
 var coyote = new CoyoteTime(duration: 0.10, initiallyGrounded: true);
@@ -184,7 +184,7 @@ if (coyote.CanTrigger && inputBuffer.TryConsume("jump") && coyote.TryConsume())
 - **`ActionClock<TActorId>`**：回合制 / ATB 能量条调度器，按单位速度累积能量至 `ActionThreshold`，内置确定性平局决胜与 `PeekTurnOrder` 行动顺序前瞻。
 
 ```csharp
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 
 var clock = new FixedTimestepClock(new FixedTimestepOptions
 {

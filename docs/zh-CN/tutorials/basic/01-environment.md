@@ -2,7 +2,7 @@
 title: "1. 准备示例环境"
 description: "核对 global.json 指定的 .NET SDK 版本，并在运行前阅读 MinimalApp.csproj 的最小依赖配置。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["GFramework.Core"]
 difficulty: "beginner"
 ---
@@ -17,7 +17,7 @@ difficulty: "beginner"
 
 GFramework 将**构建本仓库源码**与**在外部项目消费 NuGet 包**清晰区分：
 
-- **外部项目安装 NuGet 包**：非 Godot 运行时包（`GeWuYou.GFramework.Core`、`Cqrs`、`Game`、`Gameplay.*`、`Ecs.Arch`、`Networking`、`Networking.Steam`）均支持 `net8.0`、`net9.0` 与 `net10.0`。
+- **外部项目安装 NuGet 包**：全部运行时与 `.Abstractions` 包（`GeWuYou.GFramework.Core`、`Cqrs`、`Game`、`Game.Modding`、`Gameplay.*`、`Ecs.Arch`、`Networking`、`Networking.Steam`、`Godot.*`、`Testing`）均统一面向 `net10.0`（源码生成器与分析器面向 `netstandard2.0`）。
 - **构建仓库内样例（`Samples/MinimalApp`）**：仓库根目录 `global.json` 指定 `.NET` SDK `10.0.403`（`rollForward: "latestPatch"`），保证本地和 CI 的编译与分析器行为一致。
 
 完整版本与宿主兼容矩阵见[环境要求](../../getting-started/installation.md#requirements)。
@@ -31,7 +31,7 @@ GFramework 将**构建本仓库源码**与**在外部项目消费 NuGet 包**清
 关键观察点：
 
 1. **单一框架依赖**：工程仅引用 `GFramework.Core`，不会被动引入 CQRS、Game、Godot 或任何源码生成器。
-2. **显式 `.NET` 控制台日志**：自 `v4.0` 起，`GeWuYou.GFramework.Core` 不再传递依赖 `Microsoft.Extensions.Logging.Console`。控制台应用需显式安装该包，并在 `Program.cs` 的纯标准 DI 路径与 `OrderArchitecture.ConfigureServices` 中注册 `AddSimpleConsole()`（或 `AddConsole()`）。
+2. **显式 `.NET` 控制台日志**：`GeWuYou.GFramework.Core` 不传递依赖 `Microsoft.Extensions.Logging.Console`。控制台应用需显式安装该包，并在 `Program.cs` 的纯标准 DI 路径与 `OrderArchitecture.ConfigureServices` 中注册 `AddSimpleConsole()`（或 `AddConsole()`）。
 3. **显式编译卫生**：启用 `<Nullable>enable</Nullable>` 与 `<ImplicitUsings>disable</ImplicitUsings>`，确保每个命名空间与可空性都清晰可见。
 
 ::: info 独立新建项目配置

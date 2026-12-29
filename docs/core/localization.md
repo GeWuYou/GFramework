@@ -26,7 +26,7 @@ Hardcoding `"Low HP"` or `"Press E to Open"` inside UI scripts feels fast at the
 
 ## Installation {#install}
 
-Install `GeWuYou.GFramework.Core` (`net8.0`, `net9.0`, `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
@@ -181,7 +181,7 @@ Console.WriteLine(Translate(logEntry)); // "Alice used Health Potion (x3)"
 
 ## Custom Table Sources, BCP-47 Fallbacks, CLDR Pluralization & Lock-Free Snapshots {#v4-capabilities}
 
-v4.0 upgrades localization into a pluggable, CLDR-compliant pipeline with lock-free concurrent reads:
+GFramework ships a pluggable, CLDR-compliant localization pipeline with lock-free concurrent reads:
 
 ```mermaid
 flowchart LR
@@ -193,7 +193,7 @@ flowchart LR
 
 ### 1. Pluggable Table Sources (`ILocalizationTableSource`)
 
-Beyond the default `FileLocalizationTableSource`, v4.0 ships two disk-free sources and accepts any custom `ILocalizationTableSource` (encrypted archives, remote patches, or Godot packed resources) via `LocalizationManager.FromSource(...)` or the constructor:
+Beyond the default `FileLocalizationTableSource`, GFramework ships two disk-free sources and accepts any custom `ILocalizationTableSource` (encrypted archives, remote patches, or Godot packed resources) via `LocalizationManager.FromSource(...)` or the constructor:
 
 - **`InMemoryLocalizationTableSource`**: Thread-safe in-memory dictionary source with fluent `AddTable(...)` and `SetEntry(...)`—ideal for unit tests and runtime overrides.
 - **`JsonLocalizationTableSource`**: Registers raw JSON strings via `AddTableJson(locale, tableName, json)` using the source-generated `LocalizationJsonContext`—**100% NativeAOT and trimming compatible**.

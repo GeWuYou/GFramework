@@ -500,6 +500,24 @@ python3 scripts/validate-test-categories.py
 - When examples are rewritten, preserve only the parts that remain true. Delete or replace speculative examples instead
   of lightly editing them into another inaccurate form.
 
+### Version-Synchronized Documentation & Release Freshness Gate
+
+- Documentation MUST evolve synchronously with every version, target framework (TFM), public API, analyzer preset,
+  CodeFix, package boundary, or developer tooling change—never defer release-wide doc updates until after tagging.
+- Before tagging any `minor` or `major` release, contributors MUST audit and update all current-version entrypoints and
+  references in the same release preparation cycle:
+  - Repository entrypoints: root `README.md`, `README.zh-CN.md`, and `CLAUDE.md`
+  - VitePress landing & navigation: `docs/index.md`, `docs/zh-CN/index.md`, `docs/.vitepress/theme/DocsHome.vue`, and
+    `docs/.vitepress/navigation.mts`
+  - Active onboarding, module & tooling guides: `docs/{,zh-CN/}getting-started/**`, `docs/{,zh-CN/}tools/**`, affected
+    `docs/{,zh-CN/}**` manuals/tutorials, affected `GFramework.*/README.md` package cards, generated API package pages
+    (`python3 scripts/generate-api-docs.py`), and `engineering/**`
+- Historical migration records (`docs/{,zh-CN/}guides/migration-v*.md`) and `CHANGELOG.md` are preserved as historical
+  upgrade references; all other public documentation MUST reflect only the active major version, active `.csproj` TFMs,
+  and non-retired packages, APIs, and diagnostic IDs.
+- Before merging or tagging, contributors MUST pass the automated version, TFM, and retired-symbol freshness gate
+  enforced by `docs/scripts/validate-docs.mjs` (`cd docs && bun run test && bun run build && bun run check`).
+
 ### Project Development Documentation
 
 - `engineering/README.md` is the contributor documentation index; `docs/` remains the user-facing documentation site.

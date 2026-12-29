@@ -2,7 +2,7 @@
 title: "General Extensions"
 description: "Reference for GFramework.Core.Extensions: collection, 2D array, ArrayPool, Span, numeric formatting, async timeout/fallback, Store selector, and guard helpers."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["CollectionExtensions", "ArrayExtensions", "ArrayPoolExtensions", "SpanExtensions", "NumericDisplayExtensions", "NumericExtensions", "AsyncExtensions", "StoreExtensions", "StoreEventBusExtensions", "GuardExtensions", "StringExtensions", "ObjectExtensions"]
 difficulty: "reference"
 ---
@@ -13,7 +13,7 @@ difficulty: "reference"
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`) and import `GFramework.Core.Extensions`:
+Install `GeWuYou.GFramework.Core` (`net10.0`) and import `GFramework.Core.Extensions`:
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

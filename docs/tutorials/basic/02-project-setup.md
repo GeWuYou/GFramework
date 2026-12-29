@@ -2,7 +2,7 @@
 title: "2. Understand the Entry Point"
 description: "Compare plain Microsoft.Extensions.DependencyInjection against GFramework Architecture orchestration in Program.cs and Greeter.cs."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["ServiceCollection", "ILogger", "Architecture", "InitializeAsync", "DestroyAsync"]
 difficulty: "beginner"
 ---

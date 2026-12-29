@@ -20,7 +20,7 @@ This page lists the exact toolchain versions and local commands used to build GF
 
 | Tool | Required version | Purpose |
 | --- | --- | --- |
-| **.NET SDK** | `10.0.403` (`rollForward: latestPatch` in `global.json`) | Builds all multi-targeted (`net8.0;net9.0;net10.0`), `netstandard2.1`, `netstandard2.0`, and `net10.0` projects |
+| **.NET SDK** | `10.0.403` (`rollForward: latestPatch` in `global.json`) | Builds all `net10.0` runtime/abstractions/sample/test projects and `netstandard2.0` analyzer/generator projects |
 | **Godot .NET** | Godot `4.8` (.NET / C# build) | Opens and runs Godot samples under `Samples/` and native-host acceptance checks |
 | **Bun** | Latest stable (`bun`) | Installs dependencies, runs local preview, builds VitePress docs, and validates AI bundles |
 | **Python** | `3.11+` (stdlib only) | Runs repository validation scripts (`license-header.py`, `validate-test-categories.py`) and `tools/gframework-game-tools` tests |
@@ -101,6 +101,7 @@ bun run build && bun run check
 - Required frontmatter (`title`, `description`) and stable anchors
 - Valid relative links and `<<<` source-file region includes
 - Expanded `.md` mirrors and locale-isolated `llms-*.txt` / `llms-manifest.json` outputs
+- Automated version, `.csproj` TFM SSOT, and retired-symbol freshness gates
 
 ## Related pages {#related}
 

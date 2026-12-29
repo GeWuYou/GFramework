@@ -2,7 +2,7 @@
 title: "教程与可运行示例"
 description: "面向纯 C# Core 应用、CQRS、Arch ECS、Godot 4.8 实战项目、版本化存档与协程的动手教程与仓库示例索引。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Ecs.Arch"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["Architecture", "AddComponent", "ICqrsRuntime", "GodotGameHost", "ArchRuntime", "VersionedDocumentStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---

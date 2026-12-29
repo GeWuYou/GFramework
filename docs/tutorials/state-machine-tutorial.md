@@ -2,7 +2,7 @@
 title: "Coordinate Game State Transitions"
 description: "Model Menu, Playing, and guarded back navigation with GFramework's serialized async StateMachine and AsyncStateBase."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8 / 9 / 10 (Host-agnostic)"
+host: ".NET 10 (Host-agnostic)"
 key_apis: ["StateMachine", "IStateMachine", "AsyncStateBase", "IAsyncState", "StateChangedEvent"]
 difficulty: "beginner"
 ---
@@ -23,7 +23,7 @@ stateDiagram-v2
 
 ## Prerequisites & Goal
 
-- **Prerequisites**: .NET 8 / 9 / 10 SDK and `GeWuYou.GFramework.Core`.
+- **Prerequisites**: .NET 10 SDK and `GeWuYou.GFramework.Core`.
 - **Goal**: Define constructor-injected `MenuState` and `PlayingState` classes inheriting `AsyncStateBase`, register them, observe `StateChanged`, test a rejected exit guard, navigate back via `GoBackAsync()`, and stop cleanly with `StopAsync()`.
 
 ## Step-by-Step Implementation

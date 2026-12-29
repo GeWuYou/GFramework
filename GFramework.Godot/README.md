@@ -6,9 +6,9 @@
 
 将 GFramework 的架构、存档、设置、音频、本地化与协程原生接入 Godot 4.8 `.NET`（`net10.0`）场景树，省去在每个 Godot 项目里重复手写宿主启动、UI 焦点恢复、异步加载、音频池与安全区适配的样板代码。
 
-- **宿主、场景与 UI 路由**：`GodotGameHost`、`GodotSceneFactory` / `GodotSceneRegistry`、`UiRegistry.RegisterGodotScene` / `RegisterGodotDialogScene`、`GodotSceneTransitionCurtain`、`GodotSplashOverlay`，以及支持减少动态偏好的 `GodotUiMotion`、`GodotThemeTokens`、`GodotToastStack` 与 `GodotAnchoredPopover`。
-- **UI 输入、安全区与本地化（v4.0）**：`GodotUiInputBridge`（焦点丢失自动恢复、`GodotControllerFamily` 手柄家族识别、`GodotInputGlyphResolver` 动态图标、`GodotStickDeadzoneShaper` 死区整形与输入缓冲/土狼时间钩子）、`GodotSafeAreaContainer` / `GodotSafeAreaCalculator`、`GodotLocalizedControlBinder` 与 `GodotLocalizationService`。
-- **异步资源加载与渲染辅助（v4.0）**：`GodotThreadedResourceLoader`（后台线程加载 `LoadAsync<TResource>` 与叠加场景挂载 `LoadSceneAdditiveAsync`）、`GodotAssetCache`、`SubViewportBakeGate`、`GodotSubViewportResolution.Sync`、`GodotTopDownCamera2D` 与 `GodotShaderPrewarmer`。
+- **宿主、场景与 UI 路由**：`GodotGameHost`、`AddGodotGameRuntime(..., GodotRuntimeOptions)`、`GodotSceneFactory` / `GodotSceneRegistry`、`UiRegistry.RegisterGodotScene` / `RegisterGodotDialogScene` / `RegisterGodotRetained`、`GodotSceneTransitionCurtain`、`GodotSplashOverlay`，以及支持减少动态偏好的 `GodotUiMotion`、`GodotThemeTokens`、`GodotToastStack` 与 `GodotAnchoredPopover`。
+- **UI 输入、安全区与本地化**：`GodotUiInputBridge`（焦点丢失自动恢复、`GodotControllerFamily` 手柄家族识别、`GodotInputGlyphResolver` 动态图标、`GodotStickDeadzoneShaper` 死区整形与输入缓冲/土狼时间钩子）、`GodotSafeAreaContainer` / `GodotSafeAreaCalculator`、`GodotLocalizedControlBinder` 与 `GodotLocalizationService`。
+- **异步资源加载与渲染辅助**：`GodotThreadedResourceLoader`（后台线程加载 `LoadAsync<TResource>` 与叠加场景挂载 `LoadSceneAdditiveAsync`）、`GodotAssetCache`、`SubViewportBakeGate`、`GodotSubViewportResolution.Sync`、`GodotTopDownCamera2D` 与 `GodotShaderPrewarmer`。
 - **音频、设置、存储与协程**：`GodotAudioService`（分组声道池、清单多变体、纯托管 DSP、2D 空间衰减、等功率 BGM 交叉淡入）、`GodotUiAudioBinder`（悬停、`FocusEntered` 与点击音效）、`GodotAudioSettings` / `GodotGraphicsSettings` / `GodotInputBindingStore`、`GodotFileStorage`，以及 `Timing` 池化 `ValueTask` 等待与 `Node.WaitForSignalAsync`。
 - **运行期诊断**：`GodotPerformanceMonitorNode`、`GodotDiagnosticsCoordinator` 与 `GodotFpsOverlay`（运行时验收隔离、开发脚本、UI 可读性探针与调试控制台位于独立包 `GeWuYou.GFramework.Godot.Acceptance`）。
 
@@ -20,9 +20,9 @@
 
 Native Godot 4.8 `.NET` (`net10.0`) integration connecting GFramework architecture, saves, settings, audio, localization, and coroutines to the scene tree without rewriting host bootstrap, UI focus recovery, threaded loading, or audio pooling in every project.
 
-- **Host, scenes & UI routing**: `GodotGameHost`, `GodotSceneFactory` / `GodotSceneRegistry`, `UiRegistry.RegisterGodotScene` / `RegisterGodotDialogScene`, `GodotSceneTransitionCurtain`, `GodotSplashOverlay`, and reduced-motion-aware `GodotUiMotion`, `GodotThemeTokens`, `GodotToastStack`, and `GodotAnchoredPopover`.
-- **UI input, safe area & localization (v4.0)**: `GodotUiInputBridge` (focus recovery, `GodotControllerFamily` detection, `GodotInputGlyphResolver`, `GodotStickDeadzoneShaper`, buffer/coyote hooks), `GodotSafeAreaContainer` / `GodotSafeAreaCalculator`, `GodotLocalizedControlBinder`, and `GodotLocalizationService`.
-- **Threaded resource loading & rendering (v4.0)**: `GodotThreadedResourceLoader` (`LoadAsync<TResource>`, `LoadSceneAdditiveAsync`), `GodotAssetCache`, `SubViewportBakeGate`, `GodotSubViewportResolution.Sync`, `GodotTopDownCamera2D`, and `GodotShaderPrewarmer`.
+- **Host, scenes & UI routing**: `GodotGameHost`, `AddGodotGameRuntime(..., GodotRuntimeOptions)`, `GodotSceneFactory` / `GodotSceneRegistry`, `UiRegistry.RegisterGodotScene` / `RegisterGodotDialogScene` / `RegisterGodotRetained`, `GodotSceneTransitionCurtain`, `GodotSplashOverlay`, and reduced-motion-aware `GodotUiMotion`, `GodotThemeTokens`, `GodotToastStack`, and `GodotAnchoredPopover`.
+- **UI input, safe area & localization**: `GodotUiInputBridge` (focus recovery, `GodotControllerFamily` detection, `GodotInputGlyphResolver`, `GodotStickDeadzoneShaper`, buffer/coyote hooks), `GodotSafeAreaContainer` / `GodotSafeAreaCalculator`, `GodotLocalizedControlBinder`, and `GodotLocalizationService`.
+- **Threaded resource loading & rendering**: `GodotThreadedResourceLoader` (`LoadAsync<TResource>`, `LoadSceneAdditiveAsync`), `GodotAssetCache`, `SubViewportBakeGate`, `GodotSubViewportResolution.Sync`, `GodotTopDownCamera2D`, and `GodotShaderPrewarmer`.
 - **Audio, settings, storage & coroutines**: `GodotAudioService` (grouped SFX pools, manifest catalogs, procedural DSP, 2D spatial attenuation, equal-power BGM crossfade), `GodotUiAudioBinder` (hover, `FocusEntered`, click SFX), `GodotAudioSettings` / `GodotGraphicsSettings` / `GodotInputBindingStore`, `GodotFileStorage`, and `Timing` pooled `ValueTask` waits + `Node.WaitForSignalAsync`.
 - **Runtime diagnostics**: `GodotPerformanceMonitorNode`, `GodotDiagnosticsCoordinator`, and `GodotFpsOverlay` (acceptance isolation, dev scripts, UI readability probing, and debug console overlay live in `GeWuYou.GFramework.Godot.Acceptance`).
 

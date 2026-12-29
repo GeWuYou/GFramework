@@ -2,7 +2,7 @@
 title: "Data & Versioned Saves"
 description: "Protect player progress with SHA-256 fingerprint-guarded UTF-8 documents, SaveMigrationGraph, transactional SaveCatalogStore, multi-slot GuardedSaveWorkflow, and zero-reflection JsonSaveDocumentCodec."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "SaveCatalogStore<TEntry, TPayload>", "GuardedSaveWorkflow", "GuardedSaveWorkflow<TProfile, TCheckpoint>", "SaveMigrationGraph", "SaveMigrationStep", "JsonSaveDocumentCodec", "UnifiedSettingsDataRepository", "DataRepositoryOptions"]
 difficulty: "intermediate"
 ---
@@ -28,7 +28,7 @@ Pick the repository that fits your real persistence needs rather than over-engin
 
 ## Document-first schema migrations: `JsonSaveDocumentCodec` & `SaveMigrationGraph` {#repository}
 
-When your game ships and evolves over multiple patches, **your current-version DTO should never carry legacy fields from old versions**. GFramework v5.0 consolidates persistence around zero-reflection `JsonSaveDocumentCodec` (explicit `IJsonTypeInfoResolver` / `JsonTypeInfo<T>`), `SaveMigrationGraph`, and UTF-8 `VersionedDocumentStore<T>`—removing legacy reflection-based `DataRepository` and `SaveRepository<T>`.
+When your game ships and evolves over multiple patches, **your current-version DTO should never carry legacy fields from old versions**. GFramework v5.0 consolidates persistence around zero-reflection `JsonSaveDocumentCodec` (explicit `IJsonTypeInfoResolver` / `JsonTypeInfo<T>`), `SaveMigrationGraph`, `VersionedDocumentStore<T>`, `SaveCatalogStore<TEntry, TPayload>`, and `GuardedSaveWorkflow` (see the [v5.0.0 Migration Guide](../guides/migration-v5.md) when migrating older repositories).
 
 ```csharp
 using System.Text.Json.Nodes;

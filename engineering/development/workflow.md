@@ -12,7 +12,7 @@
 
 从仓库根目录运行；先读取 .ai/environment/tools.ai.yaml，实际工具与库存不一致时报告差异。用户级 SDK 只通过当前进程环境选择，不把机器路径写入文档或项目。
 
-源码构建由根目录 `global.json` 选择 .NET SDK 10.0.403，允许同一 10.0.4xx 功能带内的更新补丁，不使用预览 SDK。SDK 要求来自源码语言特性，与非 Godot 包的 `net8.0`、`net9.0`、`net10.0` 目标运行时及 Godot 集成包的 `net10.0`（Godot .NET 4.8）目标不同；安装较早的 .NET 10 SDK 不一定能编译当前源码。独立包消费仍按实际包目标框架及 Godot 宿主版本选择运行时，使用生成器时还需满足对应编译器要求。
+源码构建由根目录 `global.json` 选择 .NET SDK 10.0.403，允许同一 10.0.4xx 功能带内的更新补丁，不使用预览 SDK。SDK 要求来自源码语言特性；v5.0 起全部运行时包、抽象契约包与 Godot 集成包（Godot .NET 4.8）统一面向 `net10.0`（源码生成器与静态分析器保持 `netstandard2.0`）。安装较早的 .NET 10 SDK 不一定能编译当前源码；独立包消费仍按实际包目标框架及 Godot 宿主版本选择运行时，使用生成器时还需满足对应编译器要求。
 
 CI、CodeQL、Benchmark 和发布打包从 `global.json` 安装 SDK。MegaLinter 在容器内检查 SDK 解析，缺失时通过官方安装脚本补齐到既有 dotnet 目录；安装失败会阻断检查，不回退到镜像自带的旧编译器。
 
@@ -70,7 +70,7 @@ GitHub 自动管理的 NuGet 依赖提交独立于主 CI。默认分支规则集
 
 基准测试与主单元测试解耦，由 3 个独立的 `BenchmarkDotNet` 可执行项目承载，并在每次运行中统一开启 `MemoryDiagnoser` 与 Full JSON 导出：
 
-- `GFramework.Benchmarks`：覆盖 `Core`（`EventBus`、`EasyEvent`、`BindableProperty`、`CoroutineScheduler`、`StringBuilderPool`、`NumericDisplayFormatter`、`StateMachine`、`Architecture`）、`Gameplay.Stats`（`StatEvaluator`）、`Ecs.Arch`（`ArchRuntime`）与 `Game`（`YamlConfigLoader`、`SaveRepository`）。
+- `GFramework.Benchmarks`：覆盖 `Core`（`EventBus`、`EasyEvent`、`BindableProperty`、`CoroutineScheduler`、`StringBuilderPool`、`NumericDisplayFormatter`、`StateMachine`、`Architecture`）、`Gameplay.Stats`（`StatEvaluator`）、`Ecs.Arch`（`ArchRuntime`）与 `Game`（`YamlConfigLoader`、`VersionedDocumentStore`）。
 - `GFramework.Cqrs.Benchmarks`：保留与 `MediatR` 及 NuGet `Mediator` 的同条件对照与隔离宿主运行模式。
 - `GFramework.SourceGenerators.Benchmarks`：基于 Roslyn `CSharpGeneratorDriver` 测量全部 4 个增量源生成器的冷运行、热缓存命中与无关文件增量编辑开销。
 

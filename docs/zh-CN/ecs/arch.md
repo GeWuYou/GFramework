@@ -1,6 +1,6 @@
 ---
 title: "运行 Arch ECS 系统"
-description: "在纯净 Arch ECS 集成中装配 World，使用 v4.0 EcsUpdatePhase 五阶段调度、ArchCommandBuffer 延迟结构变更、暂停门控、IArchWorldRegistry 多世界管理与可取消的 ContextRuntimeLifetime。"
+description: "在纯净 Arch ECS 集成中装配 World，使用 EcsUpdatePhase 五阶段调度、ArchCommandBuffer 延迟结构变更、暂停门控、IArchWorldRegistry 多世界管理与可取消的 ContextRuntimeLifetime。"
 doc_type: "manual"
 packages: ["GeWuYou.GFramework.Ecs.Arch", "GeWuYou.GFramework.Ecs.Arch.Abstractions"]
 host: "any-dotnet"
@@ -12,10 +12,10 @@ difficulty: "intermediate"
 
 当你的游戏同屏只有几十个角色时，每个角色挂一个面向对象实体或 Godot 场景树节点完全游刃有余；但一旦玩法进入“同屏 5,000 发弹幕 + 2,000 只追击集群怪物 + 粒子伤害结算”，传统对象图很快就会撞上 CPU 缓存未命中和节点树遍历天花板。哪怕你引入了原生 Arch ECS，真正落到项目里依然会立刻碰到四个工程痛点：遍历查询时创建/销毁实体会破坏 Chunk 迭代、输入/模拟/表现系统需要确定性分阶段执行、打开暂停菜单时要冻住模拟却保留相机和表现系统运行，以及异步宿主启动时必须把 ECS 生命周期安全封送回拥有线程。
 
-`GeWuYou.GFramework.Ecs.Arch` 是面向原生 **Arch ECS** 的薄型、高性能运行宿主集成层。它不重新发明一套 ECS 抽象，而是直接驱动原生 `Arch.Core.World` 与 `Arch.System.ISystem<float>`，在 v4.0 完整提供 **五阶段调度（`EcsUpdatePhase`）**、**零反射延迟命令缓冲（`ArchCommandBuffer`）**、**细粒度暂停门控**、**多世界注册表（`IArchWorldRegistry`）** 以及**可取消的宿主上下文生命周期（`ContextRuntimeLifetime`）**。
+`GeWuYou.GFramework.Ecs.Arch` 是面向原生 **Arch ECS** 的薄型、高性能运行宿主集成层。它不重新发明一套 ECS 抽象，而是直接驱动原生 `Arch.Core.World` 与 `Arch.System.ISystem<float>`，提供 **五阶段调度（`EcsUpdatePhase`）**、**零反射延迟命令缓冲（`ArchCommandBuffer`）**、**细粒度暂停门控**、**多世界注册表（`IArchWorldRegistry`）** 以及**可取消的宿主上下文生命周期（`ContextRuntimeLifetime`）**。
 
-::: info v4.0 破坏性清理：移除了内置示例组件与系统
-v4.0 已移除旧版内置的演示类型 `Position`、`Velocity` 与 `MovementSystem`，保持 `GeWuYou.GFramework.Ecs.Arch` 成为纯粹的 Arch 运行时集成包。请在你的业务或玩法程序集中按实际领域需求定义自己的组件结构体（例如 `Transform2D`、`Velocity2D`、`Health`）与系统类。
+::: info 纯净运行时集成包
+`GeWuYou.GFramework.Ecs.Arch` 不内置演示组件或示例系统——请在你的业务或玩法程序集中按实际领域需求定义自己的组件结构体（例如 `Transform2D`、`Velocity2D`、`Health`）与系统类。
 :::
 
 ## 何时使用与何时不用 {#when-to-use}

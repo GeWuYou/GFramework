@@ -2,7 +2,7 @@
 title: "3. 管理订单状态"
 description: "通过 OrderService.cs 理解如何用零框架继承、零容器耦合的普通 C# 类持有应用状态。"
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 控制台"
+host: ".NET 10 控制台"
 key_apis: ["OrderService"]
 difficulty: "beginner"
 ---

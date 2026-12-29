@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import {
+  discoverActiveRuntimeTfms,
+  discoverCurrentMajorVersion,
   discoverPackablePackageIds,
   extractExplicitAnchors,
   findLongProseParagraphs,
@@ -405,6 +407,252 @@ test('7. --source-only vs full mode and cross-locale root-relative links', () =>
     assert.ok(
       brokenLink.errors.some(e => e.includes('Broken relative link') && e.includes('does-not-exist')),
       `Expected broken link error, got: ${brokenLink.errors.join('; ')}`
+    )
+  })
+})
+
+test('8. Freshness gate: TFM SSOT catches retired TFMs in non-historical docs and allows migration-v*.md', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(
+      join(repoRoot, 'GFramework.Core/GFramework.Core.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><PackageId>GeWuYou.GFramework.Core</PackageId></PropertyGroup></Project>'
+    )
+    writeText(
+      join(repoRoot, 'GFramework.Core.Abstractions/GFramework.Core.Abstractions.csproj'),
+      '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><PackageId>GeWuYou.GFramework.Core.Abstractions</PackageId></PropertyGroup></Project>'
+    )
+    assert.deepEqual(discoverActiveRuntimeTfms(repoRoot), ['net10.0'])
+
+    writeText(join(repoRoot, 'README.md'), 'GFramework targets `net10.0`.\n')
+    writeText(join(repoRoot, 'GFramework.Core/README.md'), 'Core targets `net10.0`.\n')
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n\nTargets `net10.0`.\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n\n面向 `net10.0`。\n' }))
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n- `GeWuYou.GFramework.Core.Abstractions`\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/api-reference/index.md'),
+      makePage({ body: '# API {#api}\n\n- `GeWuYou.GFramework.Core`\n- `GeWuYou.GFramework.Core.Abstractions`\n' })
+    )
+    // Historical migration page may reference retired TFMs freely
+    writeText(
+      join(docsRoot, 'guides/migration-v4.md'),
+      makePage({ body: '# Migration v4 {#m4}\n\nPreviously supported `net8.0` and `netstandard2.1`.\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/guides/migration-v4.md'),
+      makePage({ body: '# 迁移 v4 {#m4}\n\n此前支持 `net8.0` 与 `netstandard2.1`。\n' })
+    )
+
+    // Ensure headline passes for major 4 discovered from migration-v4.md
+    writeText(join(repoRoot, 'README.md'), 'GFramework v4.0.0 ([migration](guides/migration-v4.html)) targets `net10.0`.\n')
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home v4.0.0 {#home}\n\n[migration](guides/migration-v4.html) `net10.0`.\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 v4.0.0 {#home}\n\n[迁移](guides/migration-v4.html) `net10.0`。\n' }))
+
+    const navRoutes = ['api-reference/index', 'guides/migration-v4']
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    // Introducing net8.0 inside a code fence in a module README must fail
+    writeText(join(repoRoot, 'GFramework.Core/README.md'), '```xml\n<TargetFramework>net8.0</TargetFramework>\n```\n')
+    // Introducing netstandard2.1 in CLAUDE.md must also fail
+    writeText(join(repoRoot, 'CLAUDE.md'), 'Abstractions target `netstandard2.1`.\n')
+    // Introducing prose/frontmatter forms (.NET 8/9/10 and any-dotnet-netstandard21) must also fail
+    writeText(
+      join(docsRoot, 'api-reference/index.md'),
+      makePage({
+        body: 'host: any-dotnet-netstandard21\n\n# API {#api}\n\nSupports .NET 8/9/10.\n\n- `GeWuYou.GFramework.Core`\n- `GeWuYou.GFramework.Core.Abstractions`\n'
+      })
+    )
+
+    const failed = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      failed.errors.some(e => e.includes('GFramework.Core/README.md') && e.includes('net8.0')),
+      `Expected net8.0 TFM freshness failure in module README, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('CLAUDE.md') && e.includes('netstandard2.1')),
+      `Expected netstandard2.1 TFM freshness failure in CLAUDE.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/api-reference/index.md') && e.includes('net8.0')),
+      `Expected .NET 8/9/10 prose TFM freshness failure, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/api-reference/index.md') && e.includes('net9.0')),
+      `Expected .NET 8/9/10 net9.0 TFM freshness failure, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/api-reference/index.md') && e.includes('netstandard2.1')),
+      `Expected any-dotnet-netstandard21 TFM freshness failure, got: ${failed.errors.join('; ')}`
+    )
+  })
+})
+
+test('9. Freshness gate: major-version headline alignment checks current vM and rejects superseded v(M-1).0', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'guides/migration-v4.md'), makePage({ body: '# v4 {#m4}\n' }))
+    writeText(join(docsRoot, 'zh-CN/guides/migration-v4.md'), makePage({ body: '# v4 {#m4}\n' }))
+    writeText(join(docsRoot, 'guides/migration-v5.md'), makePage({ body: '# v5 {#m5}\n' }))
+    writeText(join(docsRoot, 'zh-CN/guides/migration-v5.md'), makePage({ body: '# v5 {#m5}\n' }))
+
+    assert.equal(discoverCurrentMajorVersion(docsRoot), 5)
+
+    writeText(join(repoRoot, 'README.md'), 'GFramework v5.0.0 — [v5 Migration](https://example.invalid/guides/migration-v5.html)\n')
+    writeText(join(repoRoot, 'README.zh-CN.md'), 'GFramework v5.0.0 — [v5 迁移](https://example.invalid/zh-CN/guides/migration-v5.html)\n')
+    writeText(
+      join(docsRoot, 'index.md'),
+      makePage({ description: 'GFramework v5.0.0', body: '<DocsHome />\n' })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/index.md'),
+      makePage({ description: 'GFramework v5.0.0', body: '<DocsHome />\n' })
+    )
+    writeText(
+      join(docsRoot, '.vitepress/theme/DocsHome.vue'),
+      `<template><a href="/guides/migration-v5.html">v5.0.0</a></template>\n`
+    )
+
+    const navRoutes = ['guides/migration-v4', 'guides/migration-v5']
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    // Stale v4.0.0 and migration-v4.html in DocsHome.vue and README.md must fail
+    writeText(
+      join(repoRoot, 'README.md'),
+      'GFramework v4.0.0 — [v4 Migration](https://example.invalid/guides/migration-v4.html)\n'
+    )
+    writeText(
+      join(docsRoot, '.vitepress/theme/DocsHome.vue'),
+      `<template><a href="/guides/migration-v4.html">v4.0.0</a></template>\n`
+    )
+
+    const stale = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      stale.errors.some(e => e.includes('README.md') && e.includes('v5.')),
+      `Expected missing v5. error in README.md, got: ${stale.errors.join('; ')}`
+    )
+    assert.ok(
+      stale.errors.some(e => e.includes('README.md') && e.includes('v4.0')),
+      `Expected superseded v4.0 error in README.md, got: ${stale.errors.join('; ')}`
+    )
+    assert.ok(
+      stale.errors.some(e => e.includes('DocsHome.vue') && e.includes('migration-v5.html')),
+      `Expected missing migration-v5.html error in DocsHome.vue, got: ${stale.errors.join('; ')}`
+    )
+    assert.ok(
+      stale.errors.some(e => e.includes('DocsHome.vue') && e.includes('migration-v4.html')),
+      `Expected superseded migration-v4.html error in DocsHome.vue, got: ${stale.errors.join('; ')}`
+    )
+  })
+})
+
+test('10. Freshness gate: retired packages, removed APIs, and renamed v4 diagnostic IDs (including code fences)', () => {
+  withFixture(({ repoRoot, docsRoot }) => {
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home {#home}\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 {#home}\n' }))
+
+    // Valid v5 symbols & post-init attribute namespaces must pass
+    writeText(
+      join(docsRoot, 'guide.md'),
+      makePage({
+        body: [
+          '# Guide {#guide}',
+          '',
+          'Uses `UnifiedSettingsDataRepository`, `ISettingsDataRepository`, and `DataRepositoryOptions`.',
+          '',
+          'Namespace: `GFramework.Godot.SourceGenerators.Abstractions`',
+          '',
+          '```csharp',
+          'using GFramework.Core.SourceGenerators.Abstractions.Enums;',
+          'using GFramework.Godot.SourceGenerators.Abstractions;',
+          '```'
+        ].join('\n')
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/guide.md'),
+      makePage({
+        body: [
+          '# 指南 {#guide}',
+          '',
+          '使用 `UnifiedSettingsDataRepository`、`ISettingsDataRepository` 与 `DataRepositoryOptions`。',
+          '',
+          '命名空间：`GFramework.Godot.SourceGenerators.Abstractions`',
+          '',
+          '```csharp',
+          'using GFramework.Core.SourceGenerators.Abstractions.Enums;',
+          'using GFramework.Godot.SourceGenerators.Abstractions;',
+          '```'
+        ].join('\n')
+      })
+    )
+
+    // Historical migration-v5.md may freely list all retired symbols & old diagnostic IDs
+    writeText(
+      join(docsRoot, 'guides/migration-v5.md'),
+      makePage({
+        body: '# v5 {#m5}\n\nRemoved `AbstractArchitecture`, `DataRepository`, `SaveRepository`, `IStorageBackup`, `GodotSettingsRuntime`, `QueueFreeX`, `GF_Common_Class_001`, `GF_Godot_GetNode_001`, and `GeWuYou.GFramework.Core.SourceGenerators.Abstractions`.\n'
+      })
+    )
+    writeText(
+      join(docsRoot, 'zh-CN/guides/migration-v5.md'),
+      makePage({
+        body: '# v5 {#m5}\n\n移除了 `AbstractArchitecture`、`DataRepository`、`SaveRepository`、`IStorageBackup`、`GodotSettingsRuntime`、`QueueFreeX`、`GF_Common_Class_001`、`GF_Godot_GetNode_001` 与 `GeWuYou.GFramework.Core.SourceGenerators.Abstractions`。\n'
+      })
+    )
+    writeText(join(docsRoot, 'index.md'), makePage({ body: '# Home v5.0.0 {#home}\n\n[m5](guides/migration-v5.html)\n' }))
+    writeText(join(docsRoot, 'zh-CN/index.md'), makePage({ body: '# 首页 v5.0.0 {#home}\n\n[m5](guides/migration-v5.html)\n' }))
+
+    const navRoutes = ['guide', 'guides/migration-v5']
+    const ok = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.deepEqual(ok.errors, [])
+
+    // Now inject retired package, removed APIs inside code fence, and renamed diagnostic ID
+    writeText(
+      join(docsRoot, 'guide.md'),
+      makePage({
+        body: [
+          '# Guide {#guide}',
+          '',
+          'Install `GeWuYou.GFramework.Core.SourceGenerators.Abstractions`.',
+          '',
+          '```csharp',
+          'public sealed class LegacyHost : AbstractArchitecture { }',
+          'var repo = new SaveRepository<int>();',
+          'node.QueueFreeX();',
+          '// #pragma warning disable GF_Godot_GetNode_006',
+          '```'
+        ].join('\n')
+      })
+    )
+    writeText(join(repoRoot, 'CLAUDE.md'), 'GFramework.Core.SourceGenerators -> Core.SourceGenerators.Abstractions\n')
+
+    const failed = validateDocs({ docsRoot, repoRoot, navRoutes, llmsBundles: [], sourceOnly: true })
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('GeWuYou.GFramework.Core.SourceGenerators.Abstractions')),
+      `Expected retired package error in docs/guide.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('CLAUDE.md') && e.includes('Core.SourceGenerators.Abstractions')),
+      `Expected retired dependency error in CLAUDE.md, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('AbstractArchitecture')),
+      `Expected AbstractArchitecture error, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('SaveRepository')),
+      `Expected SaveRepository error, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('QueueFreeX')),
+      `Expected QueueFreeX error, got: ${failed.errors.join('; ')}`
+    )
+    assert.ok(
+      failed.errors.some(e => e.includes('docs/guide.md') && e.includes('GF_Godot_GetNode_006')),
+      `Expected GF_Godot_GetNode_006 diagnostic ID error, got: ${failed.errors.join('; ')}`
     )
   })
 })

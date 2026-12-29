@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-面向 .NET 8/9/10 的零引擎、纯 C# 网格坐标、空间索引、视野遮罩与稳态零分配寻路包，适合策略战棋、塔防、Roguelike 与 RTS 地图模拟。
+面向 .NET 10（`net10.0`）的零引擎、纯 C# 网格坐标、空间索引、视野遮罩与稳态零分配寻路包，适合策略战棋、塔防、Roguelike 与 RTS 地图模拟。
 
 - **坐标与空间索引**：`GridPoint`、`GridRect`、`GridFootprint`、`CircleSpanCache`，以及单格确定性 FIFO 且支持零分配 `Action`/`Span` 半径查询的 `UniformSpatialHashGrid<TItem>`、`SparseGridIndex<TEntity>`、`SparseRowGrid<T>` 与 `CopyOnWriteColumnGrid<T>`。
 - **视线与战争迷雾**：`GridLineOfSight`（Bresenham / Supercover / 整数与浮点半径对称阴影投射）与支持浮点半径揭示和快照存档的 `GridVisibilityMask`（`Unexplored` / `Explored` / `Visible`）。
@@ -16,7 +16,7 @@
 
 ## English
 
-Standalone, engine-free grid coordinates, spatial indexing, line-of-sight/FOV masks, and steady-state zero-allocation pathfinding for .NET 8, 9, and 10—built for tactics, tower defense, roguelike, and RTS simulations.
+Standalone, engine-free grid coordinates, spatial indexing, line-of-sight/FOV masks, and steady-state zero-allocation pathfinding for .NET 10 (`net10.0`)—built for tactics, tower defense, roguelike, and RTS simulations.
 
 - **Coordinates & spatial indexes**: `GridPoint`, `GridRect`, `GridFootprint`, `CircleSpanCache`, deterministic per-cell FIFO `UniformSpatialHashGrid<TItem>` (with zero-allocation `Action`/`Span` radius queries), `SparseGridIndex<TEntity>`, `SparseRowGrid<T>`, and `CopyOnWriteColumnGrid<T>`.
 - **LOS & fog of war**: `GridLineOfSight` (Bresenham, Supercover, integer & float-radius symmetric shadowcasting) and saveable `GridVisibilityMask` (integer & float-radius FOV/circle reveal, `Unexplored`, `Explored`, `Visible`).

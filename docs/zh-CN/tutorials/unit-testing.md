@@ -1,8 +1,8 @@
 ---
 title: "测试游戏规则与用例"
 description: "结合纯 C# NUnit 单元测试、显式小型测试替身与 Godot 无头冒烟自检，分层验证业务规则与原生接线。"
-packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
-host: ".NET 8 / 9 / 10（单元测试）与 Godot 4.8 .NET（自检）"
+packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Testing", "GeWuYou.GFramework.Godot.Testing"]
+host: ".NET 10（单元测试）与 Godot 4.8 .NET（自检）"
 key_apis: ["GodotAcceptance", "GodotHostLifecycle", "RunUseCases", "MonkeyFuzzRunner", "SimulationMatrixRunner", "HeadlessSceneHarness", "GodotInputSimulator"]
 difficulty: "intermediate"
 ---
@@ -82,7 +82,7 @@ dotnet add package GeWuYou.GFramework.Godot.Testing
 
 - **种子化模糊测试（`MonkeyFuzzRunner<TState, TAction>`）**：通过确定性 `FuzzRandom` 驱动动作序列，配合 `IInvariantOracle<TState>` 在每步校验不变量，并在触发违例时输出含种子与重放序列的 `FuzzReproLog<TAction>`。
 - **蒙特卡洛仿真矩阵（`SimulationMatrixRunner<TScenario, TResult>`）**：按场景并发运行确定性多样本仿真，输出各队列胜率区间（`SimulationWinBand`）与分位数统计（`PercentileSummary`：Min/Mean/P50/P90/P95/P99/Max）。
-- **无头场景与输入仿真（`HeadlessSceneHarness` + `GodotInputSimulator`）**：在纯 C# 单测中使用 `DeterministicSceneDriver` + `RecordingInputEventSink`，在真实 `godot --headless` 宿主持有 `SceneTree` 时替换为 `GodotSceneTreeDriver` + `GodotNativeInputEventSink`；原有 `GFramework.Godot` 中的 `GodotAcceptance` 与调试控制台符号保持与 `v4.0.0` 完全兼容。
+- **无头场景与输入仿真（`HeadlessSceneHarness` + `GodotInputSimulator`）**：在纯 C# 单测中使用 `DeterministicSceneDriver` + `RecordingInputEventSink`，在真实 `godot --headless` 宿主持有 `SceneTree` 时替换为 `GodotSceneTreeDriver` + `GodotNativeInputEventSink`。职责分工清晰：`GeWuYou.GFramework.Godot.Testing` 专注单元测试场景与输入驱动，而运行时验收隔离（`GodotAcceptance`）、开发探测脚本、调试控制台与 UI 可读性探针独立位于 `GeWuYou.GFramework.Godot.Acceptance`（已包含在 `GeWuYou.GFramework.Godot.All` 中）。
 
 ```csharp
 using GFramework.Godot.Testing;

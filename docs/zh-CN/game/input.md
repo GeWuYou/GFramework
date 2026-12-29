@@ -2,7 +2,7 @@
 title: "输入绑定与 UI 动作"
 description: "以作用域保护与冲突互换管理可重绑动作，通过差量覆盖安全持久化玩家改键，并将输入转换为语义 UI 动作。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["InputBindingStore", "IInputBindingStore", "InputBindingDescriptor", "InputBindingSnapshot", "InputRebindOptions", "InputRebindResult", "InputBindingsSettings", "UiInputAction", "IUiInputActionMap", "IUiInputDispatcher"]
 difficulty: "intermediate"
 ---

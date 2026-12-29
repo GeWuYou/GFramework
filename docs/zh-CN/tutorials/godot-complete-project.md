@@ -1,6 +1,6 @@
 ---
 title: "制作 Godot 小游戏"
-description: "以 Godot 官方教程的实战方式，结合 Samples/DodgeTheCreeps 与 GFramework v4.0 完整能力，搭建场景路由、后台异步加载、手柄输入桥接、安全区、设置、版本化存档与零 Godot 单元测试。"
+description: "以 Godot 官方教程的实战方式，结合 Samples/DodgeTheCreeps 与 GFramework v5.0 完整能力，搭建场景路由、GodotGameStrict 护栏、后台异步加载、手柄输入桥接、安全区、设置、版本化存档与零 Godot 单元测试。"
 packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core", "GeWuYou.GFramework.Testing"]
 host: "Godot 4.8 .NET (net10.0)"
 key_apis: ["SceneRouter", "UiService", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotSafeAreaContainer", "PauseStackManager", "ISettingsSystem", "ScopedStorage", "VersionedDocumentStore<T>", "GuardedDocumentSlot<T>", "TestArchitectureHarness", "ManualTimeSource", "InMemoryStorage"]
@@ -9,7 +9,7 @@ difficulty: "intermediate"
 
 # 制作 Godot 小游戏 {#overview}
 
-在这篇教程里，我们会像 Godot 官方的“你的第一个 2D 游戏”一样，带你从头理顺一个**真实可发布**的 Godot 4.8 `.NET` 游戏骨架。我们会以仓库中完整可玩的街机小游戏 `Samples/DodgeTheCreeps` 为主线，同时把 **GFramework v4.0** 补齐的生产级能力——`GeWuYou.GFramework.Godot.All` 一键装包与 `GodotStrict` 护栏、后台多线程场景加载、手柄焦点恢复与动态字形、异形屏安全区、设置按类型精细重置、里氏替换安全的备份存档，以及零 Godot 毫秒级单元测试——一步步串成你下一个项目可以直接套用的蓝图。
+在这篇教程里，我们会像 Godot 官方的“你的第一个 2D 游戏”一样，带你从头理顺一个**真实可发布**的 Godot 4.8 `.NET` 游戏骨架。我们会以仓库中完整可玩的街机小游戏 `Samples/DodgeTheCreeps` 为主线，同时把 **GFramework v5.0** 补齐的生产级能力——`GeWuYou.GFramework.Godot.All` 一键装包与 `GodotGameStrict` / `GodotStrict` 护栏、后台多线程场景加载、手柄焦点恢复与动态字形、异形屏安全区、设置按类型精细重置、全异步快照存档，以及零 Godot 毫秒级单元测试——一步步串成你下一个项目可以直接套用的蓝图。
 
 ## 第一条铁律：Godot 与 GFramework 各自管什么？ {#boundary}
 
@@ -49,7 +49,7 @@ flowchart TD
     Tests -.->|"零引擎毫秒级验证"| DataAndTest
 ```
 
-## 第 1 步：准备工程与 v4.0 护栏 {#prepare}
+## 第 1 步：准备工程与编译期护栏 {#prepare}
 
 如果你是从零建一个自己的 Godot 4.8 `.NET` 游戏工程，装包只需要一行命令（环境前置要求见 [安装与选包](../getting-started/installation.md#requirements)）：
 
@@ -57,22 +57,22 @@ flowchart TD
 dotnet add package GeWuYou.GFramework.Godot.All
 ```
 
-然后在你的游戏 `.csproj` 里开启 **`GodotStrict`** 静态分析器预设：
+然后在你的游戏 `.csproj` 里开启 **`GodotGameStrict`**（或 `GodotStrict`）静态分析器预设：
 
 ```xml
 <Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+    <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
   </ItemGroup>
 </Project>
 ```
 
-**为什么从第 1 天就开 `GodotStrict`？** 因为它会在你敲代码时就把最容易线上暴雷的 4 类问题直接标红：忘记保存事件/暂停 `IDisposable` 句柄（`GF_Life_002`）、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)`（`GF_Life_003`）、把 `IServiceProvider` 当全局服务定位器乱传（`GF_Arch_002`），以及在 `_Process` 热路径里无意间用 LINQ 或 `new List` 造成 GC 卡顿（`GF_Godot_004`）。其中 5 类高频问题还支持 IDE 一键 CodeFix 自动修复。
+**为什么从第 1 天就开 `GodotGameStrict` / `GodotStrict`？** 因为它会在你敲代码时就把最容易线上暴雷的问题直接标红：忘记保存事件/暂停 `IDisposable` 句柄（`GF_Life_002`）、裸调资源租约（`GF_Life_001`）、在 Godot 节点异步方法里误写 `.ConfigureAwait(false)`（`GF_Life_003`）、把 `IServiceProvider` 当全局服务定位器乱传（`GF_Arch_002`）、运行时反射（`GF_Reflect_001`）、非确定性时钟/随机（`GF_Det_001`），以及在 `_Process` 热路径里无意间用 LINQ 或 `new List` 造成 GC 卡顿（`GF_Godot_004`）。其中 7 类高频问题还支持 IDE 一键 CodeFix 自动修复。
 
 ## 第 2 步：先运行完整可玩示例 {#project}
 
@@ -132,7 +132,7 @@ godot --path Samples/DodgeTheCreeps
 
 当你的关卡从简单小游戏长成带大量贴图、TileMap 和音效的大地图时，同步 `ResourceLoader.Load` 会让画面冻住一两秒。
 
-在 GFramework v4.0 中，直接使用 **`GodotThreadedResourceLoader`** 封装 Godot 原生 `ResourceLoader.LoadThreaded*`。它会自动提供**单调不回退**的 `GodotThreadedLoadProgress` 进度回调、支持 `CancellationToken` 取消，并且**始终在等待期间保留 Godot 主线程同步上下文**（绝不会把 `AddChild` 切到线程池去）：
+在 GFramework 中，直接使用 **`GodotThreadedResourceLoader`** 封装 Godot 原生 `ResourceLoader.LoadThreaded*`。它会自动提供**单调不回退**的 `GodotThreadedLoadProgress` 进度回调、支持 `CancellationToken` 取消，并且**始终在等待期间保留 Godot 主线程同步上下文**（绝不会把 `AddChild` 切到线程池去）：
 
 ```csharp
 using GFramework.Godot.Data;
@@ -167,7 +167,7 @@ Node hudOverlay = await loader.LoadSceneAdditiveAsync(
 
 ### `GodotUiInputBridge`：一次配齐返回键、焦点恢复、字形与摇杆死区 {#input-bridge}
 
-在 v4.0 中，`GodotUiInputBridge` 不再只是监听一个 `ui_cancel` 返回键。你把它挂进场景树后，顺手就能获得：
+`GodotUiInputBridge` 不再只是监听一个 `ui_cancel` 返回键。把它挂进场景树（或交给 `AddGodotGameRuntime(..., GodotRuntimeOptions)` 自动装配）后，顺手就能获得：
 
 - **自动焦点恢复**：当玩家用鼠标点空白处丢掉焦点、随后又拿起手柄按方向键时，自动把焦点拉回上一个有效控件或 `FocusRecoveryFallback`，再也不会“手柄在菜单里按不动”。
 - **实时控制器家族检测与动态按键字形**：自动区分 `KeyboardMouse`、`Xbox`、`PlayStation`、`Nintendo`、`SteamDeck` 与 `GenericGamepad`，随时刷新界面上的按键图标提示。
@@ -237,13 +237,13 @@ hudRoot.AddChild(safeArea);
 
 <<< ../../../Samples/DodgeTheCreeps/DodgeApp.Settings.cs#tutorial-save-settings{csharp}
 
-当你接入标准 `ISettingsSystem`（将纯设置数据 `ISettingsData` 与 Godot 应用器如 `GodotAudioSettings` 解耦）时，**v4.0** 把 `ResetAsync<T>` 的泛型约束简化为了 `where T : class, ISettingsData, new()`。这意味着玩家在设置界面点“恢复音频默认”时，你可以**只重置某一项纯数据设置**，系统会自动找出所有关联的应用器并立刻重新生效，不再牵连画质或按键绑定：
+当你接入标准 `ISettingsSystem`（将纯设置数据 `ISettingsData` 与 Godot 应用器如 `GodotAudioSettings` 解耦）时，`ResetAsync<T>` 的泛型约束仅为 `where T : class, ISettingsData, new()`。这意味着玩家在设置界面点“恢复音频默认”时，你可以**只重置某一项纯数据设置**，系统会自动找出所有关联的应用器并立刻重新生效，不再牵连画质或按键绑定：
 
 ```csharp
 using GFramework.Game.Abstractions.Setting;
 using GFramework.Game.Abstractions.Setting.Data;
 
-// v4.0：直接按纯数据类精细重置，已注册的 GodotAudioSettings 等应用器会自动重新应用
+// 直接按纯数据类精细重置，已注册的 GodotAudioSettings 等应用器会自动重新应用
 await settingsSystem.ResetAsync<AudioSettings>(ct).ConfigureAwait(true);
 await settingsSystem.SaveAllAsync(ct).ConfigureAwait(true);
 ```
@@ -301,7 +301,7 @@ godot --headless --path Samples/DodgeTheCreeps -- --persistence-smoke
 
 ## 第 10 步：不启动 Godot，毫秒级测试核心逻辑 {#unit-testing}
 
-前面一直说“把规则留在纯 C# 里，不启动 Godot 就能测”。在 GFramework v4.0 中，新建一个普通测试工程并装上 **`GeWuYou.GFramework.Testing`**，你甚至不需要自己手写假时钟、假存储或事件监听样板：
+前面一直说“把规则留在纯 C# 里，不启动 Godot 就能测”。新建一个普通测试工程并装上 **`GeWuYou.GFramework.Testing`**，你甚至不需要自己手写假时钟、假存储或事件监听样板：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Testing
@@ -314,8 +314,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Storage;
-using GFramework.Core.Time;
-using GFramework.Game.Serializer;
+using GFramework.Gameplay.Timing;
 using GFramework.Testing.Architectures;
 using GFramework.Testing.Storage;
 using GFramework.Testing.Time;
@@ -333,7 +332,7 @@ public sealed class GameplayRuleTests
     {
         // 1. 准备可控的假时钟与可注入磁盘故障的内存存储
         var clock = new ManualTimeSource();
-        var storage = new InMemoryStorage(new JsonSerializer());
+        var storage = new InMemoryStorage();
 
         // 2. 一行启动静默日志的隔离 Architecture，结束时自动释放
         await using var harness = await TestArchitectureHarness.CreateStartedAsync(services =>
@@ -368,7 +367,7 @@ public sealed class GameplayRuleTests
         });
 
         Assert.That(hasUnsavedProgress, Is.True);
-        Assert.That(storage.Exists("slot_1.json"), Is.False);
+        Assert.That(await storage.ExistsAsync("slot_1.json"), Is.False);
     }
 }
 ```

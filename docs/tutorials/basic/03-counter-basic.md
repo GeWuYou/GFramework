@@ -2,7 +2,7 @@
 title: "3. Manage Order State"
 description: "See how OrderService holds application state as a plain C# class with zero GFramework inheritance or container coupling."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["OrderService"]
 difficulty: "beginner"
 ---

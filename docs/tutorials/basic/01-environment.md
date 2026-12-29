@@ -2,7 +2,7 @@
 title: "1. Prepare the Environment"
 description: "Verify the .NET SDK required by global.json and inspect MinimalApp.csproj before running the sample."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 Console"
+host: ".NET 10 Console"
 key_apis: ["GFramework.Core"]
 difficulty: "beginner"
 ---
@@ -17,7 +17,7 @@ Confirm that your local `.NET` SDK matches the repository toolchain and understa
 
 GFramework separates **building this repository** from **consuming NuGet packages in your own project**:
 
-- **Consuming NuGet packages**: Non-Godot runtime packages (`GeWuYou.GFramework.Core`, `Cqrs`, `Game`, `Gameplay.*`, `Ecs.Arch`, `Networking`, `Networking.Steam`) target `net8.0`, `net9.0`, and `net10.0`.
+- **Consuming NuGet packages**: All runtime and `.Abstractions` packages (`GeWuYou.GFramework.Core`, `Cqrs`, `Game`, `Game.Modding`, `Gameplay.*`, `Ecs.Arch`, `Networking`, `Networking.Steam`, `Godot.*`, `Testing`) target `net10.0` (source generators and analyzers target `netstandard2.0`).
 - **Building repository samples (`Samples/MinimalApp`)**: The repository root `global.json` pins `.NET` SDK `10.0.403` with `rollForward: "latestPatch"` so builds and analyzer checks stay deterministic across machines and CI.
 
 See [Requirements](../../getting-started/installation.md#requirements) for the full compatibility matrix.
@@ -31,7 +31,7 @@ Inspect `Samples/MinimalApp/MinimalApp.csproj`:
 Key observations:
 
 1. **Single framework dependency**: Only `GFramework.Core` is referenced—no CQRS, Game, Godot, or source generator packages are pulled in.
-2. **Explicit `.NET` console logging**: Starting in `v4.0`, `GeWuYou.GFramework.Core` no longer pulls `Microsoft.Extensions.Logging.Console` transitively. Console apps install `Microsoft.Extensions.Logging.Console` explicitly and register `AddSimpleConsole()` (or `AddConsole()`) in both the standalone DI path (`Program.cs`) and `OrderArchitecture.ConfigureServices`.
+2. **Explicit `.NET` console logging**: `GeWuYou.GFramework.Core` does not pull `Microsoft.Extensions.Logging.Console` transitively. Console apps install `Microsoft.Extensions.Logging.Console` explicitly and register `AddSimpleConsole()` (or `AddConsole()`) in both the standalone DI path (`Program.cs`) and `OrderArchitecture.ConfigureServices`.
 3. **Explicit compiler hygiene**: `<Nullable>enable</Nullable>` and `<ImplicitUsings>disable</ImplicitUsings>` keep every type import explicit and easy to trace.
 
 ::: info Standalone project setup

@@ -2,7 +2,7 @@
 title: "Resource Leases"
 description: "Coalesce concurrent typed resource loads, track ownership with reference-counted IResourceHandle<T> leases, isolate caller cancellation, and shut down deterministically."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ResourceManager", "IResourceManager", "IResourceHandle<T>", "IResourceLoader<T>", "IResourceReleaseStrategy", "AutoReleaseStrategy", "ManualReleaseStrategy"]
 difficulty: "intermediate"
 ---
@@ -41,7 +41,7 @@ sequenceDiagram
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

@@ -2,7 +2,7 @@
 title: "架构与核心概念"
 description: "理解 GFramework 的设计原则、四层包依赖、不同角色的学习路线以及消息、存档与宿主的核心选型矩阵。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Cqrs", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Networking.Steam"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["Architecture", "AddComponent", "IAsyncArchitectureHost", "GodotGameHost", "IEventBus", "ICqrsRuntime", "BindableProperty", "Store", "VersionedDocumentStore", "SaveCatalogStore", "GuardedSaveWorkflow"]
 difficulty: "beginner"
 ---
@@ -32,26 +32,26 @@ flowchart TB
         AZ["GeWuYou.GFramework.Analyzers (GF_* 静态规则)"]
     end
 
-    subgraph L4["第 4 层：宿主、ECS 与传输适配层"]
-        Godot["GFramework.Godot (net10.0)"]
-        GodotNet["GFramework.Godot.Networking (net10.0)"]
-        Steam["GFramework.Networking.Steam (net8/9/10)"]
-        Arch["GFramework.Ecs.Arch (net8/9/10)"]
+    subgraph L4["第 4 层：宿主、ECS 与传输适配层 (net10.0)"]
+        Godot["GFramework.Godot & Godot.Acceptance"]
+        GodotNet["GFramework.Godot.Networking"]
+        Steam["GFramework.Networking.Steam"]
+        Arch["GFramework.Ecs.Arch"]
     end
 
-    subgraph L3["第 3 层：游戏业务系统与独立规则层"]
-        Game["GFramework.Game (net8/9/10)"]
-        Harmony["GFramework.Game.Harmony (net8/9/10)"]
-        Net["GFramework.Networking (net8/9/10)"]
-        Gameplay["Gameplay.Stats / Timing / Grid / Common (net8/9/10)"]
+    subgraph L3["第 3 层：游戏业务系统与独立规则层 (net10.0)"]
+        Game["GFramework.Game & Game.Modding"]
+        Harmony["GFramework.Game.Harmony"]
+        Net["GFramework.Networking"]
+        Gameplay["Gameplay.Stats / Timing / Grid / Common"]
     end
 
-    subgraph L2["第 2 层：核心基座与消息管道层"]
-        Core["GFramework.Core (net8/9/10)"]
-        Cqrs["GFramework.Cqrs (net8/9/10)"]
+    subgraph L2["第 2 层：核心基座与消息管道层 (net10.0)"]
+        Core["GFramework.Core"]
+        Cqrs["GFramework.Cqrs"]
     end
 
-    subgraph L1["第 1 层：稳定契约层 (netstandard2.1)"]
+    subgraph L1["第 1 层：稳定契约层 (net10.0)"]
         CoreAbs["Core.Abstractions"]
         CqrsAbs["Cqrs.Abstractions"]
         GameAbs["Game.Abstractions"]
@@ -69,7 +69,6 @@ flowchart TB
     Game --> GameAbs
     Harmony --> Game
     Net --> NetAbs
-    Core --> Gameplay
     Core --> CoreAbs
     Cqrs --> CqrsAbs
     Cqrs --> CoreAbs
@@ -78,8 +77,8 @@ flowchart TB
     NetAbs --> CoreAbs
 ```
 
-::: info `GFramework.Core` 对 `Gameplay.Timing` 的依赖原因
-`GFramework.Core` 通过类型转发保持对既有时钟类型的兼容性；而 `Gameplay.Timing`、`Gameplay.Stats`、`Gameplay.Grid` 与 `Gameplay.Common` 本身均无 Core、DI 容器或引擎依赖，均可单独引用。
+::: info 独立的 `Gameplay.*` 规则包
+`Gameplay.Timing`、`Gameplay.Stats`、`Gameplay.Grid` 与 `Gameplay.Common` 均为完全独立的 `net10.0` 类库，零 Core、DI 容器或引擎依赖；`GFramework.Core` 亦不反向依赖任何 `Gameplay.*` 包。
 :::
 
 ## 生命周期与所有权时序 {#lifecycle}

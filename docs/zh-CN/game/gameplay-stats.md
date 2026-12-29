@@ -2,7 +2,7 @@
 title: "游戏属性求值"
 description: "通过零堆分配的 StatEvaluator.Evaluate 组合有序数值修饰，并按需使用 EvaluateWithTrace 输出检视器与提示面板明细。"
 packages: ["GeWuYou.GFramework.Gameplay.Stats"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["StatEvaluator", "StatOperation", "StatOperationKind", "StatOperationSource", "StatEvaluationTrace", "StatTraceEntry"]
 difficulty: "beginner"
 ---
@@ -13,7 +13,7 @@ difficulty: "beginner"
 
 ## 快速开始
 
-安装可选包 `GeWuYou.GFramework.Gameplay.Stats`（面向 `net8.0;net9.0;net10.0`，零传递依赖）：
+安装可选包 `GeWuYou.GFramework.Gameplay.Stats`（面向 `net10.0`，零传递依赖）：
 
 ```csharp
 using GFramework.Gameplay.Stats;

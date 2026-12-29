@@ -2,7 +2,7 @@
 title: "DLC 与资料型模组"
 description: "发现、依赖排序、补丁合并并校验游戏内容包，配合存档快照实现安全降级与恢复。"
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Yaml", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["ContentPackDiscovery", "ContentPackResolver", "ContentCatalogLoader", "ContentCatalog", "ContentPackProfile", "ContentHostCompatibility", "ContentLoadPlan", "ContentPackManifest", "PeerContentPackLedger", "PeerContentPackEntry", "PeerContentCompatibilityReport"]
 difficulty: "intermediate"
 ---
@@ -139,7 +139,7 @@ if (!report.IsCompatible)
 ```
 
 - **加载顺序与延迟指纹保护**：`PeerContentPackLedger.RecordPeer` 保留对等端声明的原始加载顺序，相同包但次序不同会记入 `OrderMismatches` 并返回 `IsCompatible == false`；当 `requireExactFingerprint: true` 且房主内容包尚未计算指纹（`ContentPack.DeferredFingerprint`）时，同样判定为未通过校验而非静默放行。
-- **兼容性说明**：`ContentPackDiscovery(ContentPackDiscoveryOptions?)` 保留原单参重载（`new ContentPackDiscovery(null)` 无二义性），原有 3 参数 `ContentPackResolver.Resolve` 签名保持与 `v4.0.0` 二进制与源码完全兼容。
+- **重载清晰性**：`ContentPackDiscovery(ContentPackDiscoveryOptions?)` 保留单参重载（`new ContentPackDiscovery(null)` 无二义性，推荐使用 `ContentPackDiscoveryOptions.EntitlementPredicate` 或 `ContentPackDiscovery.WithEntitlementFilter`），无需权益过滤时可继续直接调用 3 参数 `ContentPackResolver.Resolve`。
 
 ## 核心 API 与契约
 

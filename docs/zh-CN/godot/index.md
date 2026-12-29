@@ -1,9 +1,9 @@
 ---
 title: "Godot 集成"
-description: "通过 GeWuYou.GFramework.Godot.All 与 GodotStrict 预设，将场景、UI、输入、音频、资源、渲染、相机与存档稳妥接入 Godot 4.8 .NET（net10.0）。"
+description: "通过 GeWuYou.GFramework.Godot.All 与 GodotGameStrict 预设，将场景、UI、输入、音频、资源、渲染、相机与存档稳妥接入 Godot 4.8 .NET（net10.0）。"
 packages: ["GeWuYou.GFramework.Godot.All", "GeWuYou.GFramework.Godot", "GeWuYou.GFramework.Godot.Acceptance", "GeWuYou.GFramework.Godot.Vfx", "GeWuYou.GFramework.Game", "GeWuYou.GFramework.Core"]
 host: "Godot 4.8 .NET (net10.0)"
-key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
+key_apis: ["GodotGameHost", "GodotRuntimeExtensions.AddGodotGameRuntime", "GodotRuntimeOptions", "GodotUiRoot", "GodotSceneFactory", "GodotThreadedResourceLoader", "GodotUiInputBridge", "GodotAudioService", "GodotTopDownCamera2D"]
 difficulty: "beginner"
 ---
 
@@ -15,7 +15,7 @@ difficulty: "beginner"
 
 ## 一行装包与编译器护栏 {#quick-install}
 
-如果你正在开发一个完整的 **Godot 4.8 `.NET`（`net10.0`）** 游戏工程，最省心的起点是安装一站式聚合元包 **`GeWuYou.GFramework.Godot.All`**，并从第 1 天起开启 **`GodotStrict`** 静态分析器预设：
+如果你正在开发一个完整的 **Godot 4.8 `.NET`（`net10.0`）** 游戏工程，最省心的起点是安装一站式聚合元包 **`GeWuYou.GFramework.Godot.All`**，并从第 1 天起开启 **`GodotGameStrict`**（或 `GodotStrict`）静态分析器预设：
 
 ```bash
 dotnet add package GeWuYou.GFramework.Godot.All
@@ -25,12 +25,12 @@ dotnet add package GeWuYou.GFramework.Godot.All
 <Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <!-- 开启 GodotStrict：在编译期拦住句柄泄漏、主线程 ConfigureAwait(false) 与 _Process 热路径分配 -->
-    <GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>
+    <!-- 开启 GodotGameStrict：在编译期统一守卫反射、确定性、句柄生命周期与 Godot 规范 -->
+    <GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="4.0.0" />
+    <PackageReference Include="GeWuYou.GFramework.Godot.All" Version="5.0.0" />
   </ItemGroup>
 </Project>
 ```
@@ -61,7 +61,7 @@ dotnet add package GeWuYou.GFramework.Godot.All
 | 约定 | 为什么重要 | 正确做法 |
 | --- | --- | --- |
 | **Godot 主线程亲和性** | `Node`、`Control`、`SceneTree`、`InputMap`、`AudioServer` 与 `DisplayServer` 都不是线程安全的。 | 在 `_Ready()` 中捕获主线程 `SynchronizationContext`（或直接继承 `GodotGameHost`），把同一个 `IGameDispatcher` 交给 UI、场景与设置服务；节点异步代码严禁写 `.ConfigureAwait(false)`。 |
-| **先停服务，再拆场景树** | 打开中的页面、场景行为、暂停栈与异步保存都依赖存活的根节点与主线程调度器。 | 在 `QueueFree()` 或 `GetTree().Quit()` 前，先 `await` 完成 `UiService.StopAsync()`、`SceneRouter.StopAsync()`、`GodotSettingsRuntime.StopAsync()` 或 `Architecture.DestroyAsync()`。 |
+| **先停服务，再拆场景树** | 打开中的页面、场景行为、暂停栈与异步保存都依赖存活的根节点与主线程调度器。 | 在 `QueueFree()` 或 `GetTree().Quit()` 前，先 `await` 完成 `UiService.StopAsync()`、`SceneRouter.StopAsync()`、`SettingsSystem.StopAsync()` / `SettingsModel.StopAsync()` 或 `Architecture.DestroyAsync()`。 |
 | **宿主借用根节点，工厂移交游离节点** | 场景树里的容器节点归 Godot 所有，而路由实例化的子场景由框架负责挂载与释放。 | 先把 `GodotUiRoot` 与场景容器挂入宿主，再启动服务；工厂回调返回尚未 `AddChild` 的游离 `Control` / `Node`，交由服务统一托管与 `QueueFree()`。 |
 
 ```mermaid
@@ -106,6 +106,6 @@ flowchart LR
 <NextStepCards :columns="2" :items='[
   { "title": "Godot 宿主装配", "description": "掌握主线程调度、GodotGameHost 生命周期与优雅停机顺序。", "href": "/godot/architecture", "badge": "推荐入口" },
   { "title": "挂载 Godot UI", "description": "用普通 Control PackedScene 注册类型化页面、弹窗与生命周期订阅。", "href": "/godot/ui", "badge": "UI 架构" },
-  { "title": "UI 输入与组件", "description": "接入焦点恢复、控制器家族识别、安全区容器、多语言绑定与确认/提示组件。", "href": "/godot/ui-components", "badge": "v4.0 新页" },
+  { "title": "UI 输入与组件", "description": "接入焦点恢复、控制器家族识别、安全区容器、多语言绑定与确认/提示组件。", "href": "/godot/ui-components", "badge": "UI 与输入" },
   { "title": "加载 Godot 资源", "description": "按需选择资源目录、渲染热路径资产缓存与后台多线程异步加载。", "href": "/godot/resource", "badge": "资源" }
 ]' />

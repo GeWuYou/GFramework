@@ -4,7 +4,7 @@
 
 ## 简体中文
 
-为纯领域与协议共享库提供引擎无关的对等传输、报文编解码与主机席位权威契约，面向 `netstandard2.1` 且不引入任何具体传输实现或引擎依赖。
+为纯领域与协议共享库提供引擎无关的对等传输、报文编解码与主机席位权威契约，面向 `net10.0` 且不引入任何具体传输实现或引擎依赖。
 
 - **传输与编解码（`Transport/`）**：`IPeerTransport<TEnvelope>`、可选逐目标广播报告 `IPeerBroadcastReport<TEnvelope>`、`IPacketCodec<TEnvelope>` 与断连事件契约。
 - **主机权威（`Authority/`）**：`IHostSeatAuthority`、席位名册条目、断线重连拒因与战后确认屏障状态。
@@ -15,7 +15,7 @@
 
 ## English
 
-Engine-independent `netstandard2.1` contracts for peer transport, packet codecs, and host seat authority with no runtime transport or engine dependency.
+Engine-independent `net10.0` contracts for peer transport, packet codecs, and host seat authority with no runtime transport or engine dependency.
 
 - **Transport & codecs (`Transport/`)**: `IPeerTransport<TEnvelope>`, optional per-peer `IPeerBroadcastReport<TEnvelope>`, `IPacketCodec<TEnvelope>`, and disconnect event contracts.
 - **Host authority (`Authority/`)**: `IHostSeatAuthority`, seat roster entries, reconnect rejection reasons, and post-match confirmation barriers.

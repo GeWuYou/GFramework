@@ -11,9 +11,9 @@
   </picture>
 </a>
 
-**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v4.0.0`).**
+**Modular C# architecture for Godot 4.8 .NET and engine-independent games (`v5.0.0`).**
 
-Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a NativeAOT-ready core, dedicated test doubles, and 5 Roslyn CodeFixes.
+Let Godot handle scenes, physics, and rendering while GFramework structures lifecycle, state machines, gameplay rules, typed YAML config, versioned saves, UI routing, Arch ECS, and ENet / Steam networking — all backed by a `.NET 10` NativeAOT-ready core, zero-reflection CQRS & storage, dedicated test doubles, and 7 Roslyn CodeFixes.
 
 [![NuGet](https://img.shields.io/nuget/v/GeWuYou.GFramework?style=flat-square&label=NuGet&logo=nuget)](https://www.nuget.org/packages/GeWuYou.GFramework)
 [![Downloads](https://img.shields.io/nuget/dt/GeWuYou.GFramework.Core?style=flat-square&label=downloads)](https://www.nuget.org/packages/GeWuYou.GFramework.Core)
@@ -21,7 +21,7 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 [![CodeQL](https://img.shields.io/github/actions/workflow/status/GeWuYou/GFramework/codeql.yml?branch=main&style=flat-square&label=CodeQL)](https://github.com/GeWuYou/GFramework/actions/workflows/codeql.yml)
 [![Docs](https://img.shields.io/github/actions/workflow/status/GeWuYou/GFramework/publish-docs.yml?branch=main&style=flat-square&label=docs)](https://gewuyou.github.io/GFramework/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=flat-square)](https://github.com/GeWuYou/GFramework/blob/main/LICENSE)
-[![.NET](https://img.shields.io/badge/.NET-8%20%7C%209%20%7C%2010%20%7C%20NativeAOT-512BD4?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/)
+[![.NET](https://img.shields.io/badge/.NET-10%20%7C%20NativeAOT-512BD4?style=flat-square&logo=dotnet)](https://dotnet.microsoft.com/)
 [![Godot](https://img.shields.io/badge/Godot-4.8%20.NET-478CBF?style=flat-square&logo=godotengine&logoColor=white)](https://godotengine.org/)
 
 **English** · [简体中文](https://github.com/GeWuYou/GFramework/blob/main/README.zh-CN.md)
@@ -30,21 +30,21 @@ Let Godot handle scenes, physics, and rendering while GFramework structures life
 [Tutorials](https://gewuyou.github.io/GFramework/tutorials/) ·
 [Manual](https://gewuyou.github.io/GFramework/guides/) ·
 [Reference](https://gewuyou.github.io/GFramework/api-reference/) ·
-[v4.0.0 Migration](https://gewuyou.github.io/GFramework/guides/migration-v4.html)
+[v5.0.0 Migration](https://gewuyou.github.io/GFramework/guides/migration-v5.html)
 
 </div>
 
 ---
 
-## What's New in v4.0.0
+## What's New in v5.0.0
 
-- **One-line Godot 4.8 onboarding (`GeWuYou.GFramework.Godot.All`)**: Bundle `Godot`, `Godot.Vfx`, `Godot.Yaml`, `Godot.Networking`, `Godot.SourceGenerators`, and `Analyzers` with a single `dotnet add package`, while keeping pure C# domain libraries modular.
-- **NativeAOT & trimming ready**: `Core`, `Cqrs`, `Game`, and `Ecs.Arch` are annotated `IsAotCompatible` / `IsTrimmable` with zero-reflection dispatch across HFSM payloads, CQRS registries, and Arch ECS phased scheduling.
-- **Test games without launching an engine (`GeWuYou.GFramework.Testing`)**: Runner-agnostic, NativeAOT-compatible `TestArchitectureHarness`, `ManualTimeSource`, fault-injectable `InMemoryStorage`, `EventRecorder<TEvent>`, and `InMemorySettingsRepository`.
-- **5 Roslyn CodeFixes & opt-in presets**: Enable `<GFrameworkAnalyzerPreset>GodotStrict</GFrameworkAnalyzerPreset>` or `CoreAot` and auto-fix anchor presets, hardcoded input actions, discarded handles, `ConfigureAwait(false)` on the Godot main thread, and missing `partial` modifiers.
-- **Production gameplay, Godot 4 & Steam upgrades**: `GameplayTag`, `StatContainer`, `InputBuffer` & `CoyoteTime`; `GodotThreadedResourceLoader`, `GodotUiInputBridge` focus recovery & controller glyphs, `GodotSafeAreaContainer`, `GodotLocalizedControlBinder`, UI focus audio; `SteamCloudStorage`, SDR readiness, private lobbies & live chat/member events.
+- **Single `.NET 10` baseline & zero-reflection NativeAOT**: All runtime and `*.Abstractions` packages converge on `net10.0` (generators & analyzers stay `netstandard2.0`), with zero-reflection CQRS registration, source-generated `JsonTypeInfo` / `JsonSerializerContext` boundaries, and `RegisterPostInitializationOutput` zero-runtime-DLL source generators.
+- **Async-only `IStorage` & unified settings lifecycle**: First-class `StorageSnapshot` methods on async-only `IStorage`, single-layer UTF-8 `UnifiedSettingsDataRepository`, and coalescing `IAsyncDisposable` persistence consolidated into `SettingsModel<UnifiedSettingsDataRepository>` alongside `GodotRuntimeOptions`.
+- **Clean modular splits (`Godot.Acceptance` & `Game.Modding`)**: Runtime acceptance harnesses and UI readability probes live in `GeWuYou.GFramework.Godot.Acceptance` (included in `GeWuYou.GFramework.Godot.All`), while isolated code-mod hosting lives in `GeWuYou.GFramework.Game.Modding` to keep pure AOT cores lean.
+- **7 Roslyn CodeFixes, 97 normalized `GF_*` diagnostics & `GodotGameStrict`**: Opt into `<GFrameworkAnalyzerPreset>GodotGameStrict</GFrameworkAnalyzerPreset>` (alongside `GodotStrict` and `CoreAot`) and auto-fix resource leases (`GF_Life_001`), non-deterministic clocks/RNG (`GF_Det_001`), anchor presets, hardcoded input actions, discarded handles, `ConfigureAwait(false)`, and missing `partial` modifiers.
+- **Installable `gframework-game-tools 2.0.0` (`gft` CLI)**: Declarative `game_tools.toml` configuration for pinned `.NET`/Godot toolchains, headless Xvfb acceptance & screenshot audits, export stamping, and `.po` localization hygiene.
 
-Upgrading from `v3.x`? Walk through the [v4.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v4.html).
+Upgrading from `v4.x`? Walk through the [v5.0.0 Migration Guide](https://gewuyou.github.io/GFramework/guides/migration-v5.html).
 
 ## Why GFramework
 
@@ -59,11 +59,11 @@ Upgrading from `v3.x`? Walk through the [v4.0.0 Migration Guide](https://gewuyou
 | Layer | Packages |
 | --- | --- |
 | **Core & Testing (NativeAOT)** | `GeWuYou.GFramework.Core` (composition root, events, HFSM state machines, coroutines, localization, object pools, resource leases) · `GeWuYou.GFramework.Cqrs` (requests, notifications, streams, observability) · `GeWuYou.GFramework.Testing` (test harness & deterministic doubles) · `.Abstractions` contract packages |
-| **Game systems & standalone rules** | `GeWuYou.GFramework.Game` (YAML/Schema config, content packs, code mods, versioned saves, scoped storage, scene & UI routing) · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
-| **Godot 4.8, ECS & networking** | **`GeWuYou.GFramework.Godot.All`** (all-in-one Godot 4.8 / `net10.0` meta-package) · `Godot` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
-| **Compile-time & developer tools** | Per-module `.SourceGenerators` · `GeWuYou.GFramework.Analyzers` (with 5 CodeFixes & `GodotStrict` / `CoreAot` presets) · VS Code configuration extension · `gframework-game-tools` |
+| **Game systems & standalone rules** | `GeWuYou.GFramework.Game` (versioned saves, `SaveCatalogStore`, `GuardedSaveWorkflow`, `SettingsModel<UnifiedSettingsDataRepository>`, content packs, scoped storage, scene & UI routing) · `Game.Modding` · `Game.Yaml` · `Gameplay.Common` · `Gameplay.Stats` · `Gameplay.Timing` · `Gameplay.Grid` |
+| **Godot 4.8, ECS & networking** | **`GeWuYou.GFramework.Godot.All`** (all-in-one Godot 4.8 / `net10.0` meta-package) · `Godot` · `Godot.Acceptance` · `Godot.Vfx` · `Godot.Yaml` · `Godot.Networking` · `Godot.Testing` · `Networking` · `Networking.Steam` · `Ecs.Arch` |
+| **Compile-time & developer tools** | Per-module `.SourceGenerators` (zero runtime DLLs via `RegisterPostInitializationOutput`) · `GeWuYou.GFramework.Analyzers` (with 7 CodeFixes & `GodotGameStrict` / `GodotStrict` / `CoreAot` presets) · VS Code configuration extension · `gframework-game-tools 2.0.0` (`gft` CLI) |
 
-Runtime packages (`Core`, `Cqrs`, `Game`, `Testing`, `Gameplay.*`, `Ecs.Arch`) target `net8.0`, `net9.0`, and `net10.0`; Godot 4.8 packages target `net10.0`. See [Installation & Packages](https://gewuyou.github.io/GFramework/getting-started/installation.html) for the full selection matrix.
+All runtime and `.Abstractions` packages target `net10.0` (Godot packages target Godot 4.8 `.NET` / `net10.0`); Roslyn source generators and analyzers target `netstandard2.0`. See [Installation & Packages](https://gewuyou.github.io/GFramework/getting-started/installation.html) for the full selection matrix.
 
 ## Quick start
 
@@ -73,10 +73,11 @@ For a Godot 4.8 C# project, start with one package:
 dotnet add package GeWuYou.GFramework.Godot.All
 ```
 
-For a pure C# game core, simulation, or console prototype (note that v4.0 console hosts install `Microsoft.Extensions.Logging.Console` explicitly):
+For a pure C# game core, simulation, or console prototype (install `Microsoft.Extensions.Logging.Console` explicitly for console hosts and `GeWuYou.GFramework.Gameplay.Timing` for `InputBuffer`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core
+dotnet add package GeWuYou.GFramework.Gameplay.Timing
 dotnet add package Microsoft.Extensions.Logging.Console
 ```
 
@@ -88,7 +89,7 @@ using GFramework.Core.Abstractions.State;
 using GFramework.Core.Architectures;
 using GFramework.Core.Events;
 using GFramework.Core.State;
-using GFramework.Core.Time;
+using GFramework.Gameplay.Timing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -148,7 +149,7 @@ Runnable projects live in [`Samples/`](https://github.com/GeWuYou/GFramework/tre
 
 The documentation site is organized into four pillars inspired by the Godot official docs:
 
-- **[Getting Started](https://gewuyou.github.io/GFramework/getting-started/)**: introduction, architecture & concepts, installation (`Godot.All`), 5-minute quickstart, and [v4.0.0 migration](https://gewuyou.github.io/GFramework/guides/migration-v4.html)
+- **[Getting Started](https://gewuyou.github.io/GFramework/getting-started/)**: introduction, architecture & concepts, installation (`Godot.All`), 5-minute quickstart, and [v5.0.0 migration](https://gewuyou.github.io/GFramework/guides/migration-v5.html)
 - **[Tutorials](https://gewuyou.github.io/GFramework/tutorials/)**: step-by-step Godot projects, gameplay & system tutorials, and the 7-step pure C# series
 - **[Manual](https://gewuyou.github.io/GFramework/guides/)**: in-depth manuals for [Core](https://gewuyou.github.io/GFramework/core/) · [Game & Gameplay](https://gewuyou.github.io/GFramework/game/) · [Godot 4.8](https://gewuyou.github.io/GFramework/godot/) · [Arch ECS](https://gewuyou.github.io/GFramework/ecs/) · [Networking (ENet / Steam)](https://gewuyou.github.io/GFramework/networking/) · [Project Practices](https://gewuyou.github.io/GFramework/best-practices/)
 - **[Reference](https://gewuyou.github.io/GFramework/api-reference/)**: [API map](https://gewuyou.github.io/GFramework/api-reference/) · [Abstractions](https://gewuyou.github.io/GFramework/abstractions/) · [Source Generators](https://gewuyou.github.io/GFramework/source-generators/) · [Analyzers & CodeFixes](https://gewuyou.github.io/GFramework/analyzers/) · [Developer Tools](https://gewuyou.github.io/GFramework/tools/) · [FAQ](https://gewuyou.github.io/GFramework/faq.html) · [Troubleshooting](https://gewuyou.github.io/GFramework/troubleshooting.html)

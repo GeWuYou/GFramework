@@ -2,7 +2,7 @@
 title: "编排跨帧游戏流程"
 description: "跨 Update、FixedUpdate 与 Deferred 阶段驱动 CoroutineScheduler，编排带所有权的子协程，并可靠观察完成或取消结果。"
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Godot"]
-host: ".NET 8 / 9 / 10（宿主无关）与 Godot 4.8 .NET"
+host: ".NET 10（宿主无关）与 Godot 4.8 .NET"
 key_apis: ["CoroutineScheduler", "CoroutineExecutionStage", "CoroutineContext", "CoroutineHandle", "SwitchTo", "Delay", "WaitOneFrame", "WaitForResultAsync"]
 difficulty: "intermediate"
 ---
@@ -13,7 +13,7 @@ difficulty: "intermediate"
 
 ## 前置条件与目标
 
-- **前置条件**：.NET 8 / 9 / 10 SDK（用于编译 `Samples/CoroutinePerformance`）；接入 Godot 时搭配 Godot 4.8 .NET。
+- **前置条件**：.NET 10 SDK（用于编译 `Samples/CoroutinePerformance`）；接入 Godot 时搭配 Godot 4.8 .NET。
 - **学习目标**：在多阶段下驱动 `CoroutineScheduler`，通过 `CoroutineContext` 启动两个跨阶段切换（`SwitchTo`）的子任务，并确定性地取消和观测结果。
 
 ```mermaid

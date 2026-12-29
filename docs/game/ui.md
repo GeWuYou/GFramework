@@ -2,7 +2,7 @@
 title: "UI routes and dialogs"
 description: "Navigate layered pages, modal windows, and strongly typed dialogs with pause stack coordination and semantic UI input dispatch."
 packages: ["GeWuYou.GFramework.Game", "GeWuYou.GFramework.Game.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["UiService", "IUiService", "UiRegistry", "UiRoute", "UiRoute<TArgs>", "UiDialogRoute<TResult>", "UiDialogRoute<TArgs, TResult>", "UiRouteOptions", "UiViewContext", "UiSnapshot"]
 difficulty: "intermediate"
 ---

@@ -2,7 +2,7 @@
 title: "Pause Requests"
 description: "Compose overlapping menu, cutscene, and subsystem pauses safely using independent tokens, pause groups, and RAII scopes."
 packages: ["GeWuYou.GFramework.Core", "GeWuYou.GFramework.Core.Abstractions"]
-host: ".NET 8/9/10"
+host: ".NET 10"
 key_apis: ["PauseStackManager", "IPauseStackManager", "PauseToken", "PauseScope", "PauseGroup", "IPauseHandler", "PauseStateChangedEventArgs"]
 difficulty: "beginner"
 ---
@@ -29,7 +29,7 @@ flowchart TD
 
 ## Setup
 
-Install `GeWuYou.GFramework.Core` (targets `net8.0`, `net9.0`, and `net10.0`):
+Install `GeWuYou.GFramework.Core` (`net10.0`):
 
 ```bash
 dotnet add package GeWuYou.GFramework.Core

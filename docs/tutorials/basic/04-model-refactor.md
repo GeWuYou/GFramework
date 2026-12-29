@@ -2,7 +2,7 @@
 title: "4. Define Domain Rules"
 description: "Evolve a plain state service by enforcing invariants inside domain methods and exposing immutable snapshots to views and persistence."
 packages: ["GeWuYou.GFramework.Core"]
-host: ".NET 8/9/10 & Godot 4.8 .NET"
+host: ".NET 10 & Godot 4.8 .NET"
 key_apis: ["BindableProperty", "Store", "Result", "Option"]
 difficulty: "beginner"
 ---

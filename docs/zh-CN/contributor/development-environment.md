@@ -20,7 +20,7 @@ difficulty: "beginner"
 
 | 工具 | 要求版本 | 用途 |
 | --- | --- | --- |
-| **.NET SDK** | `10.0.403`（`global.json` 配置 `rollForward: latestPatch`） | 构建全部多目标（`net8.0;net9.0;net10.0`）、`netstandard2.1`、`netstandard2.0` 与 `net10.0` 项目 |
+| **.NET SDK** | `10.0.403`（`global.json` 配置 `rollForward: latestPatch`） | 构建全部 `net10.0` 运行时/抽象/示例/测试项目与 `netstandard2.0` 分析器/源码生成器项目 |
 | **Godot .NET** | Godot `4.8`（.NET / C# 版本） | 打开并运行 `Samples/` 下的 Godot 示例以及本地宿主验收检查 |
 | **Bun** | 最新稳定版（`bun`） | 安装文档依赖、启动本地预览、构建 VitePress 站点并校验 AI 汇总产物 |
 | **Python** | `3.11+`（仅需标准库） | 运行仓库校验脚本（`license-header.py`、`validate-test-categories.py`）与 `tools/gframework-game-tools` 测试 |
@@ -101,6 +101,7 @@ bun run build && bun run check
 - 必填 YAML frontmatter（`title`、`description`）与稳定锚点存在
 - 相对链接与 `<<<` 源码区域引用全部有效
 - 展开后的 `.md` 镜像、严格语言隔离的 `llms-*.txt` 与 `llms-manifest.json` 合法性
+- 自动化版本号、`.csproj` TFM 单一事实源与退役符号新鲜度门禁
 
 ## 相关文档 {#related}
 
