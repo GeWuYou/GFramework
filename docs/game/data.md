@@ -173,6 +173,27 @@ internal sealed partial class ProfileJsonContext : JsonSerializerContext;
 - **Zero-UTF-16 byte pipelines & single-file migrations**: `VersionedDocumentStore<T>` and `GuardedDocumentSlot<T>` provide `IStorage` + `ReadOnlyMemory<byte>` constructors that bypass UTF-16 `string` intermediate allocations, and accept an optional `SaveMigrationGraph` (with `TargetVersion` and `VersionPropertyName`) to migrate older JSON payloads in memory while preserving the on-disk fingerprint for guarded write-back.
 - **`GuardedSaveWorkflow` & `GuardedSaveWorkflow<TProfile, TCheckpoint>`**: use non-generic `GuardedSaveWorkflow` for arbitrary heterogeneous named slots, or `GuardedSaveWorkflow<TProfile, TCheckpoint>` (which also supports auxiliary named slots via `RegisterSlot<T>`) for roguelike/campaign loops combining a permanent profile with mid-run checkpoints. Pairing `AutoSaveDebounceOptions(IdleSeconds, MinIntervalSeconds, MaxDirtyAgeSeconds)` with `CanSavePredicate` and `TryStepAutoSave` provides idle coalescing, minimum-interval throttling, max-dirty-age anti-starvation, revision short-circuiting, and automatic dirty-state restoration when a write fails or conflicts; critical milestones can bypass debounce timers via `TryFlushAutoSaveImmediate`.
 
+### Pure-core debounce policy (`DirtyFlushDebouncePolicy`) {#dirty-flush-debounce-policy}
+
+When your pure C# simulation or domain layer (`GF_Arch_001`) cannot reference `GFramework.Game`, use `DirtyFlushDebouncePolicy` and `DirtyFlushDebounceOptions` from `GeWuYou.GFramework.Gameplay.Common` (`GFramework.Gameplay.Common.Persistence`) to track dirty revisions, idle coalescing, minimum flush intervals, and max-dirty-age anti-starvation with zero engine or DI dependencies:
+
+```csharp
+using GFramework.Gameplay.Common.Persistence;
+
+var policy = new DirtyFlushDebouncePolicy(
+    new DirtyFlushDebounceOptions(IdleSeconds: 2.0, MinIntervalSeconds: 5.0, MaxDirtyAgeSeconds: 30.0));
+
+policy.MarkDirty(revision: 42);
+if (policy.ShouldFlush(deltaSeconds: 2.1) && policy.TryReserveFlush(out var rev))
+{
+    var saved = TryPersistSnapshot(rev);
+    if (saved)
+        policy.NotifyFlushSucceeded(rev);
+    else
+        policy.NotifyFlushFailed(rev); // Restores dirty state for retry unless superseded
+}
+```
+
 ```csharp
 using GFramework.Game.Abstractions.Data;
 using GFramework.Game.Data;
