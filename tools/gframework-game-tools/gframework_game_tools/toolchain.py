@@ -20,6 +20,7 @@ import zipfile
 CACHE_NAMESPACE = "gframework"
 SDK_VERSION = "10.0.403"
 GODOT_VERSION = "4.8"
+SUPPORTED_GODOT_VERSIONS: tuple[str, ...] = (GODOT_VERSION,)
 EXPORT_TEMPLATES_VERSION = f"{GODOT_VERSION}.stable.mono"
 RELEASE_ROOT = "https://github.com/godotengine/godot-builds/releases/download/4.8-stable"
 # Values are from SHA512-SUMS.txt in this exact official release.

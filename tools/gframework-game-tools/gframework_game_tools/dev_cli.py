@@ -4,10 +4,12 @@
 """Config-driven development, build, smoke, export, and runtime orchestration engine."""
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -89,6 +91,34 @@ def execute(
     return proc.stdout
 
 
+def _stop_owned_process(proc: subprocess.Popen[str]) -> None:
+    """Terminate and reap an owned child process (and its POSIX session group) safely."""
+    if proc.poll() is not None:
+        return
+    if os.name != "nt":
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            return
+        except OSError:
+            proc.terminate()
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                return
+            except OSError:
+                proc.kill()
+        else:
+            proc.kill()
+        proc.wait(timeout=5)
+
+
 def execute_owned(
     cfg: GameToolsConfig,
     argv: list[str],
@@ -98,13 +128,15 @@ def execute_owned(
     *,
     kind: str,
     native: bool = False,
+    acquire_lock: bool = True,
 ) -> str:
     """Run an interactive native Godot process with task-owned runtime receipt supervision."""
     logs = cfg.resolve_path(cfg.paths.logs_dir)
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs / f"{label}.log"
     chunks: list[str] = []
-    with runtime.session_lock(cfg.root):
+    lock_ctx = runtime.session_lock(cfg.root) if acquire_lock else nullcontext()
+    with lock_ctx:
         proc = subprocess.Popen(
             argv,
             cwd=cfg.root,
@@ -117,32 +149,40 @@ def execute_owned(
             start_new_session=(os.name != "nt"),
         )
         session_id = proc.pid if sys.platform.startswith("linux") else None
-        receipt = runtime.started(cfg.root, proc, kind=kind, label=label, session_id=session_id)
-
-        def pump() -> None:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                chunks.append(line)
-                print(line, end="", flush=True)
-
-        reader = threading.Thread(target=pump, daemon=True)
-        reader.start()
+        receipt: dict[str, Any] | None = None
+        reader: threading.Thread | None = None
         deadline = (time.monotonic() + timeout) if timeout > 0 else None
         timed_out = False
         try:
+            receipt = runtime.started(cfg.root, proc, kind=kind, label=label, session_id=session_id)
+
+            def pump() -> None:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    chunks.append(line)
+                    print(line, end="", flush=True)
+
+            reader = threading.Thread(target=pump, daemon=True)
+            reader.start()
             while proc.poll() is None:
                 receipt = runtime.refresh(cfg.root, receipt)
                 if deadline is not None and time.monotonic() >= deadline:
                     timed_out = True
-                    proc.terminate()
+                    _stop_owned_process(proc)
                     break
                 time.sleep(0.2)
             proc.wait(timeout=10)
+        except BaseException:
+            _stop_owned_process(proc)
+            raise
         finally:
-            reader.join(timeout=5)
+            _stop_owned_process(proc)
+            if reader is not None:
+                reader.join(timeout=5)
             if proc.stdout is not None:
                 proc.stdout.close()
-            runtime.finished(cfg.root, receipt)
+            if receipt is not None:
+                runtime.finished(cfg.root, receipt)
 
     output = "".join(chunks)
     log_path.write_text(output, encoding="utf-8")
@@ -176,45 +216,25 @@ def _make_execute_callback(cfg: GameToolsConfig):
     return _cb
 
 
-def find_forbidden_export_artifacts(
-    cfg: GameToolsConfig,
-    root_dir: Path,
-    *,
-    recursive: bool = True,
-) -> list[str]:
+def find_forbidden_export_artifacts(cfg: GameToolsConfig, root_dir: Path, *, recursive: bool = True) -> list[str]:
     """Return sorted relative POSIX paths of files forbidden in exported release outputs."""
-    if not root_dir.is_dir():
-        return []
-    candidates = root_dir.rglob("*") if recursive else root_dir.iterdir()
-    found: list[str] = []
-    suffixes = tuple(s.lower() for s in cfg.export.forbidden_suffixes)
-    filenames = {name.lower() for name in cfg.export.forbidden_filenames}
-    rel_suffixes = tuple(s.lower() for s in cfg.export.forbidden_rel_suffixes)
-    for item in candidates:
-        if not item.is_file():
-            continue
-        rel = item.relative_to(root_dir).as_posix()
-        lowered = rel.lower()
-        name = Path(lowered).name
-        if (
-            any(name.endswith(suffix) for suffix in suffixes)
-            or name in filenames
-            or any(lowered == suffix or lowered.endswith("/" + suffix) for suffix in rel_suffixes)
-        ):
-            found.append(rel)
-    return sorted(found)
+    return export_mod.find_forbidden_export_artifacts(
+        root_dir,
+        forbidden_suffixes=cfg.export.forbidden_suffixes,
+        forbidden_filenames=cfg.export.forbidden_filenames,
+        forbidden_rel_suffixes=cfg.export.forbidden_rel_suffixes,
+        recursive=recursive,
+    )
 
 
 def verify_clean_export_output(cfg: GameToolsConfig, destination: Path) -> None:
     """Reject exported outputs that leak debug symbols, XML docs, or internal manifests."""
-    output_dir = destination.expanduser().resolve().parent
-    leaks = find_forbidden_export_artifacts(cfg, output_dir, recursive=False)
-    for child in sorted(output_dir.iterdir()):
-        if child.is_dir() and child.name.startswith("data_"):
-            for rel in find_forbidden_export_artifacts(cfg, child, recursive=True):
-                leaks.append(f"{child.name}/{rel}")
-    if leaks:
-        raise ToolError(f"Exported output contains forbidden release artifacts: {', '.join(sorted(leaks))}")
+    export_mod.verify_clean_export_output(
+        destination,
+        forbidden_suffixes=cfg.export.forbidden_suffixes,
+        forbidden_filenames=cfg.export.forbidden_filenames,
+        forbidden_rel_suffixes=cfg.export.forbidden_rel_suffixes,
+    )
 
 
 def _dotnet_env(cfg: GameToolsConfig) -> tuple[str, dict[str, str]]:
@@ -431,12 +451,11 @@ def run_export(cfg: GameToolsConfig, args: Any) -> int:
     """Export a configured Godot desktop preset and verify the release output is leak-free."""
     dotnet, env = _dotnet_env(cfg)
     game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
-    preset_name = cfg.export.resolve_preset_name(args.preset)
+    preset_name, rid = cfg.export.resolve_preset(args.preset)
     if args.output is not None:
         output_path = args.output
     else:
-        rid = export_mod.EXPORT_PROFILES.get(preset_name, ("export", "linuxbsd"))[0]
-        ext = ".exe" if preset_name == "Windows Desktop" else ".x86_64"
+        ext = ".exe" if rid.startswith("win-") else ".x86_64"
         output_path = cfg.resolve_path(cfg.export.default_output_dir) / rid / f"{cfg.project.name}{ext}"
 
     class _ExportArgs:
@@ -455,6 +474,7 @@ def run_export(cfg: GameToolsConfig, args: Any) -> int:
             native_args_fn=lambda b, h: development.native_args(b, game_dir, headless=h),
             restore_profile_fn=lambda d, e, c, r, u, t: run_restore(cfg, c, r, u, t, dotnet_env=(d, e)),
             execute_fn=_make_execute_callback(cfg),
+            runtime_id=rid,
         )
         if cfg.export.verify_clean_output:
             verify_clean_export_output(cfg, output_path)
@@ -475,28 +495,34 @@ def run_export_smoke(cfg: GameToolsConfig, artifact: Path, timeout: int) -> int:
 
 
 def run_game(cfg: GameToolsConfig, *, headless: bool, resolution: str, timeout: int) -> int:
-    """Launch an owned foreground game preview."""
+    """Launch an owned foreground game preview under a single checkout session lock."""
     dotnet, env = _dotnet_env(cfg)
     game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
-    binary = _native_preflight(cfg, dotnet, env, 300)
-    cmd = development.native_args(binary, game_dir, headless, resolution)
-    execute_owned(cfg, cmd, development.native_environment(env, cfg.root), "godot-run", timeout, kind="run", native=True)
+    with runtime.session_lock(cfg.root):
+        binary = _native_preflight(cfg, dotnet, env, 300)
+        cmd = development.native_args(binary, game_dir, headless, resolution)
+        execute_owned(
+            cfg, cmd, development.native_environment(env, cfg.root), "godot-run", timeout,
+            kind="run", native=True, acquire_lock=False,
+        )
     return 0
 
 
 def run_editor(cfg: GameToolsConfig, *, timeout: int) -> int:
-    """Open the configured project in the pinned Godot editor."""
+    """Open the configured project in the pinned Godot editor under a single checkout session lock."""
     dotnet, env = _dotnet_env(cfg)
     game_dir = cfg.resolve_path(cfg.project.godot_project_dir)
-    binary = _native_preflight(cfg, dotnet, env, 300)
-    execute_owned(
-        cfg,
-        [str(binary), "--path", str(game_dir), "--editor"],
-        development.native_environment(env, cfg.root),
-        "godot-editor",
-        timeout,
-        kind="editor",
-    )
+    with runtime.session_lock(cfg.root):
+        binary = _native_preflight(cfg, dotnet, env, 300)
+        execute_owned(
+            cfg,
+            [str(binary), "--path", str(game_dir), "--editor"],
+            development.native_environment(env, cfg.root),
+            "godot-editor",
+            timeout,
+            kind="editor",
+            acquire_lock=False,
+        )
     return 0
 
 

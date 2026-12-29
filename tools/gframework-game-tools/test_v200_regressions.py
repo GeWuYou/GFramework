@@ -1,0 +1,389 @@
+# Copyright (c) 2025-2026 GeWuYou
+# SPDX-License-Identifier: Apache-2.0
+
+"""Regression tests for v2.0.0 lock boundaries, child reaping, custom presets, config flags, and remote auto-tagging."""
+from __future__ import annotations
+
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+from urllib.error import HTTPError
+
+from gframework_game_tools import auto_tag_cli, cli, config, dev_cli, export as export_mod, runtime
+
+
+def _run_cli(argv: list[str]) -> tuple[int, str, str]:
+    out = io.StringIO()
+    err = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        rc = cli.main(argv)
+    return rc, out.getvalue(), err.getvalue()
+
+
+def _init_git_repo(root: Path) -> None:
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.name", "Test User"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+
+
+def _git_commit(root: Path, rel_path: str, content: str, message: str) -> str:
+    target = root / rel_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    subprocess.run(["git", "add", rel_path], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", message], cwd=root, check=True)
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+class LockAndProcessLifecycleTests(unittest.TestCase):
+    def test_run_game_and_run_editor_hold_single_session_lock_across_preflight(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+
+            for fn_name, invoke in (
+                ("run_game", lambda: dev_cli.run_game(cfg, headless=True, resolution="1280x720", timeout=5)),
+                ("run_editor", lambda: dev_cli.run_editor(cfg, timeout=5)),
+            ):
+                events: list[str] = []
+
+                @contextmanager
+                def fake_lock(_root: Path):
+                    events.append("lock_enter")
+                    try:
+                        yield
+                    finally:
+                        events.append("lock_exit")
+
+                def fake_preflight(*_a, **_kw) -> Path:
+                    events.append("preflight")
+                    return Path("/fake/godot")
+
+                def fake_owned(*_a, **kw) -> str:
+                    events.append(f"owned:acquire_lock={kw.get('acquire_lock')}")
+                    return ""
+
+                with (
+                    mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {})),
+                    mock.patch.object(runtime, "session_lock", side_effect=fake_lock),
+                    mock.patch.object(dev_cli, "_native_preflight", side_effect=fake_preflight),
+                    mock.patch.object(dev_cli, "execute_owned", side_effect=fake_owned),
+                ):
+                    rc = invoke()
+                self.assertEqual(rc, 0, fn_name)
+                self.assertEqual(
+                    events,
+                    ["lock_enter", "preflight", "owned:acquire_lock=False", "lock_exit"],
+                    fn_name,
+                )
+
+    def test_execute_owned_stops_and_reaps_child_on_interrupt_refresh_and_started_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = config.parse_config_dict({"project": {"name": "Sample"}}, root=root)
+            sleeper = [sys.executable, "-c", "import time; time.sleep(30)"]
+
+            # Case 1: KeyboardInterrupt during runtime.refresh must terminate/reap child and call runtime.finished.
+            spawned: list[subprocess.Popen[str]] = []
+            real_popen = subprocess.Popen
+
+            def track_popen(*args, **kwargs):
+                proc = real_popen(*args, **kwargs)
+                spawned.append(proc)
+                return proc
+
+            finished_calls: list[dict] = []
+            with (
+                mock.patch.object(subprocess, "Popen", side_effect=track_popen),
+                mock.patch.object(runtime, "started", return_value={"instance": "test-1"}),
+                mock.patch.object(runtime, "refresh", side_effect=KeyboardInterrupt("ctrl-c")),
+                mock.patch.object(runtime, "finished", side_effect=lambda _r, rec: finished_calls.append(rec)),
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    dev_cli.execute_owned(cfg, sleeper, {}, "run-ctrlc", 0, kind="run")
+            self.assertEqual(len(spawned), 1)
+            self.assertIsNotNone(spawned[0].poll(), "Child process survived KeyboardInterrupt")
+            self.assertEqual(len(finished_calls), 1)
+
+            # Case 2: Exception in runtime.started must still stop/reap child and skip runtime.finished.
+            spawned.clear()
+            finished_calls.clear()
+            with (
+                mock.patch.object(subprocess, "Popen", side_effect=track_popen),
+                mock.patch.object(runtime, "started", side_effect=runtime.OwnershipError("receipt write failed")),
+                mock.patch.object(runtime, "finished", side_effect=lambda _r, rec: finished_calls.append(rec)),
+            ):
+                with self.assertRaises(runtime.OwnershipError):
+                    dev_cli.execute_owned(cfg, sleeper, {}, "run-start-fail", 0, kind="run")
+            self.assertEqual(len(spawned), 1)
+            self.assertIsNotNone(spawned[0].poll(), "Child process survived runtime.started failure")
+            self.assertEqual(len(finished_calls), 0)
+
+
+class CustomExportPresetAndConfigGuardTests(unittest.TestCase):
+    def test_custom_configured_export_preset_name_exports_with_pe_version_and_rid(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            game_dir = root / "game"
+            game_dir.mkdir()
+            presets_cfg = game_dir / "export_presets.cfg"
+            original_presets = (
+                '[preset.0]\nname="Windows Demo"\nplatform="Windows Desktop"\n\n'
+                '[preset.0.options]\napplication/file_version="0.0.0.0"\n'
+            )
+            presets_cfg.write_text(original_presets, encoding="utf-8")
+
+            cfg = config.parse_config_dict(
+                {
+                    "project": {"name": "Sample"},
+                    "export": {"presets": {"win-x64": "Windows Demo", "linux-x64": "Linux Demo"}},
+                },
+                root=root,
+            )
+            self.assertEqual(cfg.export.resolve_preset("win-x64"), ("Windows Demo", "win-x64"))
+            self.assertEqual(cfg.export.resolve_preset("Windows Demo"), ("Windows Demo", "win-x64"))
+
+            observed: dict[str, object] = {}
+
+            def fake_execute(_cfg, argv, _env, label, _timeout, **_kw) -> str:
+                if label == "godot-export":
+                    observed["export_argv"] = list(argv)
+                    observed["stamped_presets"] = presets_cfg.read_text(encoding="utf-8")
+                    out_file = Path(argv[-1])
+                    out_file.parent.mkdir(parents=True, exist_ok=True)
+                    out_file.write_bytes(b"exe")
+                return ""
+
+            class _Args:
+                preset = "win-x64"
+                output = root / "out" / "SampleDemo.exe"
+                version_prefix = "1.2.3"
+                version_suffix = None
+                pe_version = "1.2.3.4"
+                informational_version = None
+                release_build = True
+                timeout = 60
+
+            with (
+                mock.patch.object(dev_cli, "_dotnet_env", return_value=("dotnet", {})),
+                mock.patch.object(dev_cli, "_native_preflight", return_value=Path("/fake/godot")),
+                mock.patch.object(export_mod, "require_export_templates") as req_tpl,
+                mock.patch.object(dev_cli, "run_restore") as restore_mock,
+                mock.patch.object(dev_cli, "execute", side_effect=fake_execute),
+            ):
+                rc = dev_cli.run_export(cfg, _Args())
+
+            self.assertEqual(rc, 0)
+            req_tpl.assert_called_once_with("Windows Desktop", binary=Path("/fake/godot"))
+            restore_mock.assert_called_once()
+            self.assertEqual(restore_mock.call_args.args[1:3], ("ExportRelease", "win-x64"))
+            self.assertIn("Windows Demo", observed["export_argv"])
+            self.assertIn('application/file_version="1.2.3.4"', str(observed["stamped_presets"]))
+            self.assertEqual(presets_cfg.read_text(encoding="utf-8"), original_presets)
+
+    def test_unsupported_godot_version_is_rejected_during_config_load(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with self.assertRaises(config.ConfigError) as ctx:
+                config.parse_config_dict({"project": {"name": "Sample", "godot_version": "4.7"}}, root=root)
+            self.assertIn("4.8", str(ctx.exception))
+
+            valid = config.parse_config_dict({"project": {"name": "Sample", "godot_version": "4.8"}}, root=root)
+            self.assertEqual(valid.project.godot_version, "4.8")
+
+    def test_file_size_no_baseline_true_disables_configured_baseline(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "scripts" / "large.py").write_text("x = 1\n" * 20, encoding="utf-8")
+            (root / "scripts" / "file-size-baseline.json").write_text(
+                json.dumps({
+                    "schema_version": 1,
+                    "limits": {"script_py": 10, "test_py": 800, "art_py": 800, "shader": 300},
+                    "files": {"scripts/large.py": 20},
+                }),
+                encoding="utf-8",
+            )
+            cfg_path = root / "game_tools.toml"
+            cfg_path.write_text(
+                '[project]\nname = "Sample"\n\n'
+                '[gates.file_size]\n'
+                'enabled = true\n'
+                'baseline = "scripts/file-size-baseline.json"\n'
+                'no_baseline = true\n'
+                'limits = { script_py = 10 }\n',
+                encoding="utf-8",
+            )
+
+            # Config no_baseline = true must enforce ceilings strictly despite configured baseline path.
+            rc_strict, out_strict, _ = _run_cli(["--config", str(cfg_path), "check-file-size", "--json"])
+            self.assertEqual(rc_strict, 1)
+            self.assertEqual(json.loads(out_strict)["diagnostics"][0]["code"], "SIZE001")
+
+            # Without no_baseline = true, baseline applies; CLI --no-baseline still overrides to strict.
+            cfg_path.write_text(
+                '[project]\nname = "Sample"\n\n'
+                '[gates.file_size]\n'
+                'enabled = true\n'
+                'baseline = "scripts/file-size-baseline.json"\n'
+                'limits = { script_py = 10 }\n',
+                encoding="utf-8",
+            )
+            rc_base, out_base, err_base = _run_cli(["--config", str(cfg_path), "check-file-size", "--json"])
+            self.assertEqual(rc_base, 0, err_base)
+            self.assertEqual(json.loads(out_base)["verdict"], "pass")
+
+            rc_cli_strict, out_cli_strict, _ = _run_cli([
+                "--config", str(cfg_path), "check-file-size", "--no-baseline", "--json"
+            ])
+            self.assertEqual(rc_cli_strict, 1)
+            self.assertEqual(json.loads(out_cli_strict)["diagnostics"][0]["code"], "SIZE001")
+
+
+class ReleaseConfigAndRemoteAutoTagTests(unittest.TestCase):
+    def test_release_settings_prefix_pre_1_0_false_and_local_provider(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            _git_commit(root, "README.md", "init\n", "chore: initial commit")
+            subprocess.run(["git", "tag", "rel-0.2.0"], cwd=root, check=True)
+            head_sha = _git_commit(root, "api.txt", "v1\n", "feat!: finalize public API")
+
+            cfg_path = root / "game_tools.toml"
+            cfg_path.write_text(
+                '[project]\nname = "Sample"\n\n'
+                '[release]\n'
+                'pre_1_0 = false\n'
+                'tag_prefix = "rel-"\n'
+                'provider = "local"\n',
+                encoding="utf-8",
+            )
+            rc, out, err = _run_cli(["--config", str(cfg_path), "auto-tag"])
+            self.assertEqual(rc, 0, err)
+            receipt = json.loads(out)
+            self.assertTrue(receipt["created"])
+            self.assertEqual(receipt["status"], "created_local")
+            self.assertEqual(receipt["tag"], "rel-1.0.0")
+            self.assertEqual(receipt["version"], "1.0.0")
+            self.assertEqual(receipt["provider"], "local")
+            self.assertFalse(receipt["prerelease"])
+
+            tagged_sha = subprocess.check_output(
+                ["git", "rev-parse", "rel-1.0.0^{commit}"], cwd=root, text=True
+            ).strip()
+            self.assertEqual(tagged_sha, head_sha)
+
+            # Re-running on same commit is idempotent.
+            rc2, out2, err2 = _run_cli(["--config", str(cfg_path), "auto-tag"])
+            self.assertEqual(rc2, 0, err2)
+            self.assertEqual(json.loads(out2)["status"], "already_tagged")
+
+            # Unsupported provider is rejected during config parsing.
+            with self.assertRaises(config.ConfigError):
+                config.parse_config_dict({"project": {"name": "Sample"}, "release": {"provider": "gitea"}}, root=root)
+
+    def test_remote_auto_tag_creation_idempotency_conflict_race_and_readback_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            c1 = _git_commit(root, "a.txt", "1\n", "chore: init")
+            subprocess.run(["git", "tag", "v0.1.0"], cwd=root, check=True)
+            c2 = _git_commit(root, "b.txt", "2\n", "feat: add combat system")
+
+            # 1. Clean remote creation + read-back verification.
+            api_create = mock.Mock(spec=auto_tag_cli.GitHubTagAPI)
+            api_create.tag_commit_sha.side_effect = [None, c2]
+            api_create.create_annotated_tag.return_value = True
+            r1 = auto_tag_cli.auto_tag(root, api=api_create, repository="org/repo", provider="github")
+            self.assertTrue(r1["created"])
+            self.assertEqual(r1["status"], "created")
+            self.assertEqual(r1["tag"], "v0.2.0")
+            api_create.create_annotated_tag.assert_called_once()
+
+            # 2. Existing remote tag on the same commit is idempotent and does not recreate.
+            api_same = mock.Mock(spec=auto_tag_cli.GitHubTagAPI)
+            api_same.tag_commit_sha.return_value = c2
+            r2 = auto_tag_cli.auto_tag(root, api=api_same, repository="org/repo", provider="github")
+            self.assertFalse(r2["created"])
+            self.assertEqual(r2["status"], "already_tagged_remote")
+            api_same.create_annotated_tag.assert_not_called()
+
+            # 3. Existing remote tag on a different commit raises conflict error and never moves tag.
+            api_conflict = mock.Mock(spec=auto_tag_cli.GitHubTagAPI)
+            api_conflict.tag_commit_sha.return_value = c1
+            with self.assertRaises(auto_tag_cli.AutoTagError) as ctx_conflict:
+                auto_tag_cli.auto_tag(root, api=api_conflict, repository="org/repo", provider="github")
+            self.assertIn("refusing to move", str(ctx_conflict.exception))
+            api_conflict.create_annotated_tag.assert_not_called()
+
+            # 4. Creation race (HTTP 422 -> create_annotated_tag returns False) with matching read-back.
+            api_race = mock.Mock(spec=auto_tag_cli.GitHubTagAPI)
+            api_race.tag_commit_sha.side_effect = [None, c2]
+            api_race.create_annotated_tag.return_value = False
+            r4 = auto_tag_cli.auto_tag(root, api=api_race, repository="org/repo", provider="github")
+            self.assertFalse(r4["created"])
+            self.assertEqual(r4["status"], "already_tagged_remote")
+
+            # 5. Failed read-back after creation (points to different commit or missing) raises AutoTagError.
+            api_bad_readback = mock.Mock(spec=auto_tag_cli.GitHubTagAPI)
+            api_bad_readback.tag_commit_sha.side_effect = [None, c1]
+            api_bad_readback.create_annotated_tag.return_value = True
+            with self.assertRaises(auto_tag_cli.AutoTagError) as ctx_rb:
+                auto_tag_cli.auto_tag(root, api=api_bad_readback, repository="org/repo", provider="github")
+            self.assertIn("expected", str(ctx_rb.exception))
+
+    def test_github_tag_api_http_handling_and_annotated_dereference(self) -> None:
+        with self.assertRaises(auto_tag_cli.AutoTagError):
+            auto_tag_cli.GitHubTagAPI("http://api.github.com", "tok")
+        with self.assertRaises(auto_tag_cli.AutoTagError):
+            auto_tag_cli.GitHubTagAPI("https://api.github.com", "   ")
+
+        api = auto_tag_cli.GitHubTagAPI("https://api.github.com", "test-token")
+        commit_sha = "a" * 40
+        tag_sha = "b" * 40
+
+        def _fake_resp(status: int, body: dict):
+            resp = mock.MagicMock()
+            resp.status = status
+            resp.read.return_value = json.dumps(body).encode("utf-8")
+            resp.__enter__.return_value = resp
+            resp.__exit__.return_value = False
+            return resp
+
+        # Dereference annotated tag ref -> tag object -> commit SHA.
+        with mock.patch.object(
+            auto_tag_cli,
+            "urlopen",
+            side_effect=[
+                _fake_resp(200, {"object": {"type": "tag", "sha": tag_sha}}),
+                _fake_resp(200, {"object": {"type": "commit", "sha": commit_sha}}),
+            ],
+        ):
+            self.assertEqual(api.tag_commit_sha("org/repo", "v1.0.0"), commit_sha)
+
+        # HTTP 404 returns None cleanly.
+        not_found = HTTPError("https://api.github.com", 404, "Not Found", hdrs=None, fp=io.BytesIO(b'{"message":"Not Found"}'))
+        with mock.patch.object(auto_tag_cli, "urlopen", side_effect=not_found):
+            self.assertIsNone(api.tag_commit_sha("org/repo", "v1.0.0"))
+
+        # create_annotated_tag returns False on HTTP 422 ref conflict.
+        conflict = HTTPError("https://api.github.com", 422, "Unprocessable", hdrs=None, fp=io.BytesIO(b'{"message":"Reference already exists"}'))
+        with mock.patch.object(
+            auto_tag_cli,
+            "urlopen",
+            side_effect=[
+                _fake_resp(201, {"sha": tag_sha}),
+                conflict,
+            ],
+        ):
+            self.assertFalse(api.create_annotated_tag("org/repo", "v1.0.0", commit_sha, "v1.0.0"))
+
+
+if __name__ == "__main__":
+    unittest.main()

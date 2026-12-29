@@ -1,13 +1,17 @@
 ---
 title: "开发工具集"
-description: "使用 gframework-game-tools 1.7.0（Python 3.11+ 标准库工具箱）、MSBuild 构建版本注入与 VS Code 游戏配置扩展。"
+description: "使用 gframework-game-tools 2.0.0（零强制外部依赖的 Python 3.11+ 标准安装 wheel 与声明式 gft CLI）、MSBuild 构建版本注入与 VS Code 游戏配置扩展。"
 packages:
   - "gframework-game-tools"
   - "gframework-config-tool"
   - "GeWuYou.GFramework.Godot"
 host: "VS Code 与 Python 3.11+"
 key_apis:
-  - "vendor.py"
+  - "gft"
+  - "game_tools.toml"
+  - "gframework_game_tools.config"
+  - "gframework_game_tools.cli"
+  - "gframework_game_tools.auto_tag_cli"
   - "gframework_game_tools.toolchain"
   - "gframework_game_tools.audit"
   - "gframework_game_tools.localization"
@@ -23,53 +27,172 @@ difficulty: "intermediate"
 
 GFramework 提供两套与 C# 运行时完全解耦的配套开发工具：
 
-1. **`tools/gframework-game-tools`（`1.7.0`）** — 仅依赖 Python 3.11+ 标准库的开发与发布工具箱，通过版本化 vendor 方式（附带 Apache-2.0 `LICENSE` 与 `SHA256SUMS`）引入游戏仓库，覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、导出版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁与发行版裁剪工具。
+1. **`tools/gframework-game-tools`（`2.0.0`）** — 零强制外部依赖的 Python 3.11+ 标准安装包，提供声明式 `game_tools.toml` 配置与统一 `gft` 命令行入口（同时保留全部可导入 Python 模块），覆盖工具链锁定、并行检查编排、Linux Xvfb 隔离 UI 审计与开发探测、自定义导出预设版本注入与布局校验、多域 gettext `.po` / 字体字形 / 静态引用与文案卫生、纯标准库 PNG 读写、4× 超采样九宫格烘焙、UI 主题/边框/布局门禁、音频质量门禁、发行版裁剪与 Conventional Commits 自动打标。
 2. **`tools/gframework-config-tool`** — 面向 YAML + JSON Schema 游戏配置的 VS Code 扩展，提供树形浏览、表单编辑、实时校验与批量修改。
 
-## GFramework 游戏开发工具箱（`1.7.0`） {#game-tools}
+## GFramework 游戏开发工具箱（`2.0.0`） {#game-tools}
 
-`tools/gframework-game-tools` 仅依赖 **Python 3.11+ 标准库**——无需 `pip`、虚拟环境或运行时网络访问。游戏仓库保留对自身 `dev.py` 入口、导出预设、冒烟场景、成功标记与锁文件的完全控制权，同时通过可校验的 vendor 快照复用公共工程基础设施。
+`tools/gframework-game-tools` 在运行期**仅依赖 Python 3.11+ 标准库**（零强制第三方包）。从 `2.0.0` 起，工具箱以标准 wheel（`gframework_game_tools-2.0.0-py3-none-any.whl`）随 GFramework GitHub Release 一并发布，并通过项目根目录的 `game_tools.toml` 与 `gft` 命令驱动所有常规工作流；游戏仓库只需维护项目配置与少量领域自定义脚本，不再需要在每个项目中复制一整份 `dev.py` 与 `auto_tag.py`。
 
-### Vendor 引入与完整性校验 {#vendoring}
+### 安装与快速开始 {#installation}
 
 ```mermaid
 flowchart LR
-    UP["tools/gframework-game-tools (v1.7.0)"] -->|"vendor.py /path/to/game/scripts --version 1.7.0"| GAME["游戏仓库 scripts/gframework_game_tools"]
-    GAME -->|"SHA-256 清单 + LICENSE"| CHK["vendor.py ... --check (漂移校验)"]
-    GAME --> DEV["游戏自有 dev.py 入口"]
+    REL["GitHub Release (gframework_game_tools-2.0.0-py3-none-any.whl)"] -->|"pip install --no-deps"| CLI["gft CLI + gframework_game_tools 包"]
+    TOML["游戏仓库 game_tools.toml"] --> CLI
+    CLI --> WORKFLOW["check / build / test / import / smoke / export / auto-tag"]
 ```
 
-在干净的游戏任务分支中，从 `tools/gframework-game-tools` 目录执行：
+从对应版本的 GFramework GitHub Release 下载 wheel 与校验文件后安装，或在本地源码目录直接安装：
 
 ```bash
-# 安装或升级到指定版本的 vendor 快照
-python3 vendor.py /path/to/game/scripts --version 1.7.0
+# 校验下载的 wheel 摘要并离线安装
+sha256sum -c gframework_game_tools.sha256
+python3 -m pip install --no-deps gframework_game_tools-2.0.0-py3-none-any.whl
 
-# 对比已引入文件、LICENSE 与上游源码及 SHA-256 清单
-python3 vendor.py /path/to/game/scripts --version 1.7.0 --check
+# 或在 GFramework 源码仓库中以可编辑模式安装
+python3 -m pip install --no-build-isolation --no-deps -e tools/gframework-game-tools
+
+# 验证命令行入口
+gft --version
+gft version --json
 ```
 
-在提交到游戏仓库前请先审阅变更 diff。若修改了 `tools/gframework-game-tools` 中的共享模块，请在升级版本号前运行其单元测试：
+如需可选图像处理扩展（Pillow），可在有网络或本地镜像环境下安装 `gframework-game-tools[imaging]`。
+
+### 声明式配置（`game_tools.toml`） {#configuration}
+
+在游戏仓库根目录创建 `game_tools.toml`。`gft` 会从当前工作目录向上自动查找至 Git 仓库根目录，也可以通过 `--config <path>` 显式指定路径：
+
+```toml
+[project]
+name = "MyGame"
+solution = "MyGame.sln"
+game_csproj = "game/MyGame.csproj"
+core_csproj = "src/MyGame.Core/MyGame.Core.csproj"
+tests_csproj = ["tests/*/*.csproj"]
+godot_project_dir = "game"
+smoke_marker = "MY_GAME_SMOKE_PASS"
+godot_version = "4.8"
+
+[paths]
+artifacts_dir = "artifacts"
+logs_dir = "artifacts/logs"
+locale_dir = "game/localization"
+localization_manifest = "scripts/localization/domains.json"
+ui_theme_path = "game/presentation/theme.tres"
+ui_scenes = ["game"]
+audio_dir = "game/assets/audio"
+python_tests_dir = "scripts/tests"
+
+[gates]
+python_tests = true
+
+[gates.file_size]
+enabled = true
+no_baseline = true
+excluded_prefixes = ["game/addons/"]
+
+[gates.localization]
+enabled = true
+check_unused_keys = true
+
+[gates.ui_theme]
+enabled = true
+min_font_size = 12
+max_inline_overrides = 0
+
+[[gates.extra]]
+name = "custom-audit"
+command = ["{python}", "scripts/custom_audit.py", "--check"]
+release_only = false
+timeout = 120
+
+[export]
+default_output_dir = "artifacts/exports"
+presets = { win-x64 = "Windows Desktop", linux-x64 = "Linux" }
+
+[release]
+pre_1_0 = true
+tag_prefix = "v"
+provider = "github"
+```
+
+### 统一 `gft` CLI 用法 {#cli-usage}
+
+```bash
+# 环境诊断与固定版本工具安装
+gft doctor
+gft bootstrap-tools
+gft bootstrap-templates --platform windows
+
+# 构建、测试、资源导入、无头冒烟与一键门禁
+gft restore --configuration Release
+gft build
+gft test
+gft import
+gft smoke
+gft check --parallel
+gft check --release
+
+# 桌面导出、导出冒烟、版本裁剪与 Conventional Commits 自动打标
+gft export --preset linux-x64
+gft export-smoke --artifact artifacts/exports/linux-x64/MyGame.x86_64
+gft edition-strip --out-dir artifacts/demo-stripped
+gft auto-tag --dry-run
+
+# 单项质量门禁与资产烘焙
+gft check-file-size --report
+gft check-localization --json
+gft format-localization --check
+gft check-l10n-hygiene --json
+gft check-ui-theme --json
+gft check-ui-chrome --json
+gft check-ui-layout --json
+gft check-audio --json
+gft bake-ui-chrome --spec scripts/ui_chrome_spec.json --out-dir game/assets/ui/chrome
+```
+
+### 从 `vendor.py` 迁移与遗留兼容 {#vendoring}
+
+从 `1.7.0` 及更早版本的源码 vendor 布局迁移到 `2.0.0`：
+
+1. 在本地或 CI 环境安装 `gframework_game_tools-2.0.0-py3-none-any.whl`。
+2. 在游戏仓库根目录新增 `game_tools.toml`，将原有 `dev.py` 中的项目路径、门禁配置、导出预设与自定义检查迁移至 `[project]`、`[gates]`、`[[gates.extra]]` 和 `[export]`。
+3. 删除仓库内复用的 `scripts/gframework_game_tools/` 目录与重复样板脚本，将 CI 与本地入口切换为 `gft check` / `gft export` / `gft auto-tag`。
+
+对于尚未切换到 wheel 的离线仓库，遗留的 `vendor.py` 仍保持兼容（需显式匹配版本号 `2.0.0`）：
+
+```bash
+# 遗留兼容：同步或校验本地 vendor 快照
+python3 vendor.py /path/to/game/scripts --version 2.0.0
+python3 vendor.py /path/to/game/scripts --version 2.0.0 --check
+```
+
+若修改了 `tools/gframework-game-tools` 中的共享模块，请先运行其完整单元测试：
 
 ```bash
 cd tools/gframework-game-tools
-python3 -m unittest discover
+python3 -m unittest discover -p "test_*.py" -v
 ```
 
 ::: warning 共享修改应在上游完成
-不要直接在游戏仓库中魔改已 vendor 的文件；`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
+不要直接在游戏仓库中魔改工具箱源码；若仍在使用 `vendor.py`，`--check` 会校验全部模块的 SHA-256 摘要，任何本地漂移都会直接报错。
 :::
 
-### 包含的 23 组模块（`1.7.0`） {#modules}
+### 包含的模块（`2.0.0`） {#modules}
 
 | 模块 | 职责 | 使用要点 |
 | --- | --- | --- |
-| `toolchain` | 固定版本的 .NET / Godot 二进制与导出模板解析，并执行 SHA-512 校验 | 在游戏入口脚本解析工具前先设置 `toolchain.CACHE_NAMESPACE`，按项目隔离本地缓存。 |
+| `config`、`config_models` | 声明式 `game_tools.toml` 自动发现、类型化数据模型与严格 Schema 校验 | 向上查找至 Git 根目录，拒绝未知配置键、非法类型或未固定下载元数据的 Godot 版本。 |
+| `cli`、`dev_cli`、`gate_cli` | 统一 `gft` 命令行入口、构建/测试/导入/冒烟/导出编排与内置门禁执行器 | 统一管理工作树会话锁与子进程生命周期，并通过 `[[gates.extra]]` 挂载项目自有领域门禁。 |
+| `auto_tag_cli` | 可复用的 Conventional Commits SemVer 自动打标引擎与 GitHub REST 客户端 | 支持 `--dry-run`、自定义 `tag_prefix`、`pre_1_0` 开关以及 `github` / `local` 两种不可变标签提供者。 |
+| `toolchain` | 固定版本的 .NET / Godot 二进制与导出模板解析，并执行 SHA-512 校验 | 自动应用 `game_tools.toml` 中的 `cache_namespace`，按项目隔离本地缓存。 |
 | `development` | `run_godot_import`, `isolated_xvfb_env`, `verify_invalid_launch`, `run_parallel_tasks`, `execute_check_steps` · 锁文件 NuGet 还原配置、构建/测试命令、并发静态检查与 Linux 隔离 Xvfb 采集 | 使用 `run_isolated_capture` 执行无头截图，使用 `execute_check_steps(..., parallel=True)` 并行运行独立校验步骤。 |
 | `runtime` | 绑定到工作树的本地进程回执、显式任务绑定（`bind`）、subreaper 托管、状态检查与安全停止/销毁 | 防止多工作树并行运行残留孤儿进程，并在任务工作树漏传或错传 `PREVIEW_TASK_ID` 时立即报错拦截。 |
-| `export` | 为 `export_presets.cfg` 临时注入 PE 版本号、扩展参数导出（`extra_env`/`extra_export_args`/`skip_import`）、布局校验（`verify_export_layout`）与导出启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号并核验 `.pck` 与同级运行库。 |
-| `quality` | 文件规模治理扫描（支持 `--no-baseline` 零债模式）、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，新项目或模板可直接传 `--no-baseline` 严格按默认上限检查。 |
-| `release` | 1.0 前 / SemVer 稳定发布标签与确定性开发快照版本号计算 | 为 CI 标签与导出版本号注入生成一致的版本字符串。 |
+| `export` | 为 `export_presets.cfg` 临时注入 PE 版本号、支持自定义预设名与独立 `runtime_id` 映射、布局校验（`verify_export_layout`）与导出启动冒烟 | 在不污染受版本控制的 `export_presets.cfg` 的前提下注入发布/快照版本号并核验 `.pck` 与同级运行库。 |
+| `quality` | 文件规模治理扫描（支持 `--no-baseline` 零债模式、排除前缀与白名单）、基线单调性检查与豁免清单解析 | 与 `GeWuYou.GFramework.Analyzers` 互补，新项目或模板可直接启用 `no_baseline = true` 严格按上限检查。 |
+| `release` | 1.0 前 / SemVer 稳定发布标签与确定性开发快照版本号计算 | 支持自定义 `tag_prefix` 与 `pre_1_0` 策略，为 CI 标签与导出版本号注入生成一致字符串。 |
 | `snapshot`、`snapshot_gitea`、`snapshot_release` | Windows x64 构建包校验、zip 打包、Gitea V4 Actions Artifact 上传/保留策略清理与不可变标签/Release 发布 | 在游戏发布脚本中直接接入共享的 `snapshot_cli_main` 入口。 |
 | `ai_editor` | 可选的固定版本 Godot AI 插件安装、工作树局部编辑器配置与 MCP 桥接校验 | 将 AI 编辑器配置隔离在当前工作树，不污染全局用户设置。 |
 | `audit` | 隔离 Xvfb 的 UI 可读性审计运行器、`UiAuditManifest` v1 校验与 Markdown 报告生成 | 在无头环境下自动验证界面可读性、裁切与布局截图。 |

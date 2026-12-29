@@ -16,10 +16,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from .release import STABLE_TAG_RE, calculate_release, stable_tags
+from .release import STABLE_TAG_RE, calculate_release, stable_tag_regex, stable_tags
 
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+SUPPORTED_PROVIDERS = frozenset({"github", "local"})
 BOT_NAME = "github-actions[bot]"
 BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
 
@@ -174,6 +175,21 @@ class GitHubTagAPI:
         )
 
 
+def _local_tag_commit_sha(root: Path, tag: str) -> str | None:
+    """Resolve an existing local tag to its commit SHA, or None when absent."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}"],
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return None
+    sha = result.stdout.strip()
+    return sha if SHA40_RE.fullmatch(sha) else None
+
+
 def auto_tag(
     root: Path,
     *,
@@ -183,17 +199,28 @@ def auto_tag(
     release_mode: str = "auto",
     dry_run: bool = False,
     baseline: str | None = None,
+    tag_prefix: str = "v",
+    pre_1_0: bool = True,
+    provider: str = "github",
 ) -> dict[str, object]:
-    """Calculate the next SemVer tag for ``revision`` and create an immutable remote tag when releasable."""
+    """Calculate the next SemVer tag for ``revision`` and create an immutable local or GitHub tag."""
+    if not tag_prefix or any(ch.isspace() for ch in tag_prefix):
+        raise AutoTagError(f"Invalid tag_prefix: {tag_prefix!r}")
+    if provider not in SUPPORTED_PROVIDERS:
+        raise AutoTagError(
+            f"Unsupported auto-tag provider {provider!r}; expected one of: {', '.join(sorted(SUPPORTED_PROVIDERS))}."
+        )
+
     full_sha = _git(root, "rev-parse", f"{revision}^{{commit}}")
     if not SHA40_RE.fullmatch(full_sha):
         raise AutoTagError(f"Invalid target revision SHA: {full_sha!r}")
     short_sha = _git(root, "rev-parse", "--short=7", full_sha)
 
+    tag_re = STABLE_TAG_RE if tag_prefix == "v" else stable_tag_regex(tag_prefix)
     pointing = [
         line.strip()
         for line in _git(root, "tag", "--points-at", full_sha).splitlines()
-        if STABLE_TAG_RE.fullmatch(line.strip())
+        if tag_re.fullmatch(line.strip())
     ]
     if len(pointing) > 1:
         raise AutoTagError(f"Revision {short_sha} has ambiguous stable tags: {', '.join(pointing)}")
@@ -203,26 +230,33 @@ def auto_tag(
             "created": False,
             "status": "already_tagged",
             "tag": existing_local,
-            "version": existing_local[1:],
+            "version": existing_local[len(tag_prefix):],
             "revision": full_sha,
             "short_sha": short_sha,
             "latest_tag": existing_local,
         }
 
-    containing = stable_tags(_git(root, "tag", "--contains", full_sha).splitlines())
+    containing = stable_tags(_git(root, "tag", "--contains", full_sha).splitlines(), tag_prefix=tag_prefix)
     if containing:
         desc_tag = containing[-1][1]
         return {
             "created": False,
             "status": "superseded_by_newer_tag",
             "tag": desc_tag,
-            "version": desc_tag[1:],
+            "version": desc_tag[len(tag_prefix):],
             "revision": full_sha,
             "short_sha": short_sha,
             "latest_tag": desc_tag,
         }
 
-    result = calculate_release(root, revision=full_sha, release_mode=release_mode, baseline=baseline)
+    result = calculate_release(
+        root,
+        revision=full_sha,
+        release_mode=release_mode,
+        baseline=baseline,
+        tag_prefix=tag_prefix,
+        pre_1_0=pre_1_0,
+    )
     latest_tag = result.get("latest_tag")
     if not result.get("releasable", False) or not result.get("tag"):
         return {
@@ -252,28 +286,8 @@ def auto_tag(
             "prerelease": prerelease,
             "release_level": level,
             "latest_tag": latest_tag,
+            "provider": provider,
         }
-
-    if not REPO_RE.fullmatch(repository):
-        raise AutoTagError(f"Invalid GitHub repository slug: {repository!r}")
-    if api is None:
-        raise AutoTagError("GitHubTagAPI client is required when dry_run is False.")
-
-    remote_sha = api.tag_commit_sha(repository, tag)
-    if remote_sha is not None:
-        if remote_sha == full_sha:
-            return {
-                "created": False,
-                "status": "already_tagged_remote",
-                "tag": tag,
-                "version": version,
-                "revision": full_sha,
-                "short_sha": short_sha,
-                "latest_tag": tag,
-            }
-        raise AutoTagError(
-            f"Remote tag {tag} already points to {remote_sha}; refusing to move to {full_sha}."
-        )
 
     audit = json.dumps(
         {
@@ -287,6 +301,63 @@ def auto_tag(
         sort_keys=True,
         separators=(",", ":"),
     )
+
+    if provider == "local":
+        existing_sha = _local_tag_commit_sha(root, tag)
+        if existing_sha is not None:
+            if existing_sha == full_sha:
+                return {
+                    "created": False,
+                    "status": "already_tagged",
+                    "tag": tag,
+                    "version": version,
+                    "revision": full_sha,
+                    "short_sha": short_sha,
+                    "latest_tag": tag,
+                    "provider": provider,
+                }
+            raise AutoTagError(
+                f"Local tag {tag} already points to {existing_sha}; refusing to move to {full_sha}."
+            )
+        _git(root, "tag", "-a", tag, "-m", f"{tag}\n\n{audit}", full_sha)
+        verified_local = _local_tag_commit_sha(root, tag)
+        if verified_local != full_sha:
+            raise AutoTagError(f"Local tag {tag} points to {verified_local}, expected {full_sha}.")
+        return {
+            "created": True,
+            "status": "created_local",
+            "tag": tag,
+            "version": version,
+            "revision": full_sha,
+            "short_sha": short_sha,
+            "prerelease": prerelease,
+            "release_level": level,
+            "latest_tag": latest_tag,
+            "provider": provider,
+        }
+
+    if not REPO_RE.fullmatch(repository):
+        raise AutoTagError(f"Invalid GitHub repository slug: {repository!r}")
+    if api is None:
+        raise AutoTagError("GitHubTagAPI client is required when provider='github' and dry_run is False.")
+
+    remote_sha = api.tag_commit_sha(repository, tag)
+    if remote_sha is not None:
+        if remote_sha == full_sha:
+            return {
+                "created": False,
+                "status": "already_tagged_remote",
+                "tag": tag,
+                "version": version,
+                "revision": full_sha,
+                "short_sha": short_sha,
+                "latest_tag": tag,
+                "provider": provider,
+            }
+        raise AutoTagError(
+            f"Remote tag {tag} already points to {remote_sha}; refusing to move to {full_sha}."
+        )
+
     created_ref = api.create_annotated_tag(repository, tag, full_sha, f"{tag}\n\n{audit}")
     verified_sha = api.tag_commit_sha(repository, tag)
     if verified_sha != full_sha:
@@ -301,6 +372,7 @@ def auto_tag(
             "revision": full_sha,
             "short_sha": short_sha,
             "latest_tag": tag,
+            "provider": provider,
         }
 
     return {
@@ -313,6 +385,7 @@ def auto_tag(
         "prerelease": prerelease,
         "release_level": level,
         "latest_tag": latest_tag,
+        "provider": provider,
     }
 
 
@@ -329,13 +402,23 @@ def _format_summary(receipt: dict[str, object]) -> list[str]:
     ]
 
 
-def build_parser(*, default_root: Path | None = None, default_mode: str = "auto") -> argparse.ArgumentParser:
+def build_parser(
+    *,
+    default_root: Path | None = None,
+    default_mode: str = "auto",
+    default_tag_prefix: str = "v",
+    default_pre_1_0: bool = True,
+    default_provider: str = "github",
+) -> argparse.ArgumentParser:
     """Build argument parser for Conventional Commits SemVer auto-tagging."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=default_root or Path.cwd())
     parser.add_argument("--revision", default="HEAD")
     parser.add_argument("--mode", choices=("auto", "promote_1_0_0"), default=default_mode)
     parser.add_argument("--baseline", default=None)
+    parser.add_argument("--tag-prefix", default=default_tag_prefix)
+    parser.add_argument("--pre-1-0", dest="pre_1_0", action=argparse.BooleanOptionalAction, default=default_pre_1_0)
+    parser.add_argument("--provider", choices=tuple(sorted(SUPPORTED_PROVIDERS)), default=default_provider)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--github-output", type=Path, default=None)
     parser.add_argument("--summary-file", type=Path, default=None)
@@ -349,13 +432,22 @@ def cli_main(
     default_root: Path | None = None,
     default_mode: str = "auto",
     default_baseline: str | None = None,
+    default_tag_prefix: str = "v",
+    default_pre_1_0: bool = True,
+    default_provider: str = "github",
 ) -> int:
     """CLI entrypoint for Conventional Commits auto-tagging."""
-    args = build_parser(default_root=default_root, default_mode=default_mode).parse_args(argv)
+    args = build_parser(
+        default_root=default_root,
+        default_mode=default_mode,
+        default_tag_prefix=default_tag_prefix,
+        default_pre_1_0=default_pre_1_0,
+        default_provider=default_provider,
+    ).parse_args(argv)
     try:
         api = None
         repository = ""
-        if not args.dry_run:
+        if not args.dry_run and args.provider == "github":
             repository = os.environ.get("GITHUB_REPOSITORY", "")
             api = GitHubTagAPI(
                 os.environ.get("GITHUB_API_URL", "https://api.github.com"),
@@ -369,6 +461,9 @@ def cli_main(
             release_mode=args.mode,
             dry_run=args.dry_run,
             baseline=args.baseline if args.baseline is not None else default_baseline,
+            tag_prefix=args.tag_prefix,
+            pre_1_0=bool(args.pre_1_0),
+            provider=args.provider,
         )
         if args.github_output:
             _write_github_output(

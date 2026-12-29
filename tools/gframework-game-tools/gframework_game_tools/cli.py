@@ -140,10 +140,13 @@ def build_parser() -> argparse.ArgumentParser:
     es.add_argument("--config", "--policy", dest="policy", type=Path, default=None)
     es.add_argument("--json", action="store_true")
 
-    at = sub.add_parser("auto-tag", help="calculate SemVer tag from Conventional Commits and optionally tag via GitHub API")
+    at = sub.add_parser("auto-tag", help="calculate SemVer tag from Conventional Commits and optionally tag via GitHub or local Git")
     at.add_argument("--revision", default="HEAD")
     at.add_argument("--mode", choices=("auto", "promote_1_0_0"), default=None)
     at.add_argument("--baseline", default=None)
+    at.add_argument("--tag-prefix", default=None)
+    at.add_argument("--pre-1-0", dest="pre_1_0", action=argparse.BooleanOptionalAction, default=None)
+    at.add_argument("--provider", choices=("github", "local"), default=None)
     at.add_argument("--dry-run", action="store_true")
     at.add_argument("--github-output", type=Path, default=None)
     at.add_argument("--summary-file", type=Path, default=None)
@@ -215,6 +218,12 @@ def _dispatch(args: argparse.Namespace, cfg: GameToolsConfig | None) -> int:
             at_argv.extend(["--mode", args.mode])
         if args.baseline is not None:
             at_argv.extend(["--baseline", args.baseline])
+        if args.tag_prefix is not None:
+            at_argv.extend(["--tag-prefix", args.tag_prefix])
+        if args.pre_1_0 is not None:
+            at_argv.append("--pre-1-0" if args.pre_1_0 else "--no-pre-1-0")
+        if args.provider is not None:
+            at_argv.extend(["--provider", args.provider])
         if args.dry_run:
             at_argv.append("--dry-run")
         if args.github_output is not None:

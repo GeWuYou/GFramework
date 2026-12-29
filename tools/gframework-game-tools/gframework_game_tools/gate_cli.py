@@ -46,16 +46,19 @@ def run_check_file_size(
     excluded = fs_cfg.excluded_prefixes if fs_cfg is not None else quality.EXCLUDED_PREFIXES
     allowlist = fs_cfg.allowlist if fs_cfg is not None else ()
     limits = dict(fs_cfg.limits) if fs_cfg is not None else dict(quality.DEFAULT_LIMITS)
-    effective_baseline = baseline if baseline is not None else (fs_cfg.baseline if fs_cfg is not None else None)
-    use_no_baseline = no_baseline or (
-        effective_baseline is None and (fs_cfg.no_baseline if fs_cfg is not None else True)
-        and not (write_baseline or tighten or check_monotonicity)
-    )
-
+    if no_baseline and baseline is not None:
+        raise ToolError("--no-baseline cannot be combined with --baseline")
     if write_baseline and (check_monotonicity or tighten):
         raise ToolError("--write-baseline cannot be combined with --check-monotonicity or --tighten")
-    if use_no_baseline and (write_baseline or tighten or check_monotonicity):
+    if no_baseline and (write_baseline or tighten or check_monotonicity):
         raise ToolError("--no-baseline cannot be combined with --write-baseline, --tighten, or --check-monotonicity")
+
+    effective_baseline = baseline if baseline is not None else (fs_cfg.baseline if fs_cfg is not None else None)
+    config_no_baseline = fs_cfg.no_baseline if fs_cfg is not None else True
+    use_no_baseline = (
+        no_baseline
+        or (baseline is None and config_no_baseline and not (write_baseline or tighten or check_monotonicity))
+    )
 
     baseline_path = Path(effective_baseline or quality.DEFAULT_BASELINE_REL)
     if not baseline_path.is_absolute():
@@ -411,4 +414,7 @@ def run_auto_tag(cfg: GameToolsConfig | None, argv: list[str]) -> int:
         default_root=cfg.root if cfg is not None else Path.cwd(),
         default_mode=cfg.release.release_mode if cfg is not None else "auto",
         default_baseline=cfg.release.baseline if cfg is not None else None,
+        default_tag_prefix=cfg.release.tag_prefix if cfg is not None else "v",
+        default_pre_1_0=cfg.release.pre_1_0 if cfg is not None else True,
+        default_provider=cfg.release.provider if cfg is not None else "github",
     )

@@ -175,16 +175,23 @@ class ExportConfig:
     verify_clean_output: bool = True
     release_restore_runtimes: tuple[str, ...] = ("win-x64", "linux-x64")
 
-    def resolve_preset_name(self, preset_or_rid: str) -> str:
-        """Map an export RID key (e.g. ``linux-x64``) or Godot preset name to the Godot preset name."""
+    def resolve_preset(self, preset_or_rid: str) -> tuple[str, str]:
+        """Resolve a configured export RID or Godot preset name to ``(preset_name, runtime_id)``."""
         if preset_or_rid in self.presets:
-            return self.presets[preset_or_rid]
-        if preset_or_rid in self.presets.values() or preset_or_rid in EXPORT_PROFILES:
-            return preset_or_rid
+            return self.presets[preset_or_rid], preset_or_rid
+        for rid, name in self.presets.items():
+            if name == preset_or_rid:
+                return name, rid
+        if preset_or_rid in EXPORT_PROFILES:
+            return preset_or_rid, EXPORT_PROFILES[preset_or_rid][0]
         raise ConfigError(
             f"Unknown export preset {preset_or_rid!r}. Configured presets: "
             + ", ".join(f"{k}={v!r}" for k, v in sorted(self.presets.items()))
         )
+
+    def resolve_preset_name(self, preset_or_rid: str) -> str:
+        """Map an export RID key (e.g. ``linux-x64``) or Godot preset name to the Godot preset name."""
+        return self.resolve_preset(preset_or_rid)[0]
 
 
 @dataclass(frozen=True)
@@ -240,10 +247,13 @@ class GameToolsConfig:
         return self._expand_csprojs(self.project.extra_csprojs)
 
     def apply_toolchain_overrides(self) -> None:
-        """Apply project cache namespace and optional toolchain version overrides."""
+        """Apply project cache namespace and validated toolchain overrides."""
         toolchain.CACHE_NAMESPACE = self.project.cache_namespace
-        if self.project.godot_version:
-            toolchain.GODOT_VERSION = self.project.godot_version
-            toolchain.EXPORT_TEMPLATES_VERSION = f"{self.project.godot_version}.stable.mono"
+        if self.project.godot_version and self.project.godot_version not in toolchain.SUPPORTED_GODOT_VERSIONS:
+            supported = ", ".join(toolchain.SUPPORTED_GODOT_VERSIONS)
+            raise ConfigError(
+                f"Unsupported 'project.godot_version' {self.project.godot_version!r}. "
+                f"Pinned download metadata is available only for: {supported}."
+            )
         if self.project.dotnet_sdk:
             toolchain.SDK_VERSION = self.project.dotnet_sdk

@@ -54,7 +54,7 @@ __all__ = [
 
 CONFIG_FILENAME = "game_tools.toml"
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
-_RELEASE_PROVIDERS = frozenset({"github", "gitea", "local"})
+_RELEASE_PROVIDERS = frozenset({"github", "local"})
 _RELEASE_MODES = frozenset({"auto", "promote_1_0_0"})
 
 
@@ -170,6 +170,13 @@ def _parse_project(raw: Mapping[str, Any]) -> ProjectConfig:
     name = _expect_str(raw["name"], "project.name")
     godot_dir = _expect_str(raw.get("godot_project_dir", "game"), "project.godot_project_dir")
     marker_prefix = _upper_marker_prefix(name)
+    godot_version = _expect_str(raw.get("godot_version", toolchain.GODOT_VERSION), "project.godot_version")
+    if godot_version not in toolchain.SUPPORTED_GODOT_VERSIONS:
+        supported = ", ".join(toolchain.SUPPORTED_GODOT_VERSIONS)
+        raise ConfigError(
+            f"Unsupported 'project.godot_version' {godot_version!r}. "
+            f"Pinned download metadata is available only for: {supported}."
+        )
     return ProjectConfig(
         name=name,
         cache_namespace=_expect_str(raw.get("cache_namespace", _slugify(name)), "project.cache_namespace"),
@@ -187,7 +194,7 @@ def _parse_project(raw: Mapping[str, Any]) -> ProjectConfig:
         godot_project_dir=godot_dir,
         smoke_marker=_expect_str(raw.get("smoke_marker", f"{marker_prefix}_SMOKE_PASS"), "project.smoke_marker", allow_empty=True),
         export_smoke_marker=_expect_str(raw.get("export_smoke_marker", f"{marker_prefix}_EXPORT_OPENING_PASS"), "project.export_smoke_marker", allow_empty=True),
-        godot_version=_expect_str(raw.get("godot_version", toolchain.GODOT_VERSION), "project.godot_version"),
+        godot_version=godot_version,
         dotnet_sdk=_expect_str(raw.get("dotnet_sdk", ""), "project.dotnet_sdk", allow_empty=True),
     )
 
