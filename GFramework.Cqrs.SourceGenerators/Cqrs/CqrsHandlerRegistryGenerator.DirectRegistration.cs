@@ -6,20 +6,17 @@ namespace GFramework.Cqrs.SourceGenerators.Cqrs;
 /// <summary>Emits the explicit, consumer-owned registration entrypoint.</summary>
 public sealed partial class CqrsHandlerRegistryGenerator
 {
-    /// <summary>Emits a consumer-owned factory so normal startup never discovers or activates a registry.</summary>
+    /// <summary>Emits a consumer-owned factory so normal startup never discovers or activates a registry reflectively.</summary>
     /// <param name="builder">The generated source.</param>
-    /// <param name="requiresFallback">Whether complete registration requires explicit assembly scanning.</param>
-    private static void AppendDirectRegistryFactory(StringBuilder builder, bool requiresFallback)
+    private static void AppendDirectRegistryFactory(StringBuilder builder)
     {
         builder.AppendLine();
         builder.AppendLine("/// <summary>Creates this consumer assembly's generated registration without assembly scanning.</summary>");
         builder.AppendLine("internal static class CqrsRegistration");
         builder.AppendLine("{");
-        builder.AppendLine("    /// <summary>Returns the complete generated registry; use explicit assembly registration when fallback is required.</summary>");
+        builder.AppendLine("    /// <summary>Returns the complete AOT-safe generated handler registry.</summary>");
         builder.AppendLine("    public static global::GFramework.Cqrs.ICqrsHandlerRegistry CreateRegistry() =>");
-        builder.AppendLine(requiresFallback
-            ? "        throw new global::System.InvalidOperationException(\"This assembly requires explicit AddCqrsHandlersFromAssembly registration for fallback handlers.\");"
-            : "        new __GFrameworkGeneratedCqrsHandlerRegistry();");
+        builder.AppendLine("        new __GFrameworkGeneratedCqrsHandlerRegistry();");
         builder.AppendLine("}");
     }
 }

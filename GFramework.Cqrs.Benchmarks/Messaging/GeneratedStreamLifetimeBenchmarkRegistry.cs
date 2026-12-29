@@ -24,14 +24,13 @@ public sealed class GeneratedStreamLifetimeBenchmarkRegistry :
     GFramework.Cqrs.IEnumeratesCqrsStreamInvokerDescriptors
 {
     private static readonly GFramework.Cqrs.CqrsStreamInvokerDescriptor Descriptor =
-        new(
+        GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<
+            StreamLifetimeBenchmarks.GeneratedBenchmarkStreamRequest,
+            StreamLifetimeBenchmarks.GeneratedBenchmarkResponse>(
             typeof(IStreamRequestHandler<
                 StreamLifetimeBenchmarks.GeneratedBenchmarkStreamRequest,
                 StreamLifetimeBenchmarks.GeneratedBenchmarkResponse>),
-            typeof(GeneratedStreamLifetimeBenchmarkRegistry).GetMethod(
-                nameof(InvokeBenchmarkStreamHandler),
-                BindingFlags.Public | BindingFlags.Static)
-            ?? throw new InvalidOperationException("Missing generated stream lifetime benchmark method."));
+            InvokeBenchmarkStreamHandler);
 
     private static readonly IReadOnlyList<GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry> Descriptors =
     [
@@ -96,7 +95,7 @@ public sealed class GeneratedStreamLifetimeBenchmarkRegistry :
     /// <param name="request">待分发的流式请求。</param>
     /// <param name="cancellationToken">调用方传入的取消令牌。</param>
     /// <returns>交给目标 stream handler 处理后的异步枚举。</returns>
-    public static object InvokeBenchmarkStreamHandler(
+    public static IAsyncEnumerable<StreamLifetimeBenchmarks.GeneratedBenchmarkResponse> InvokeBenchmarkStreamHandler(
         object handler,
         object request,
         CancellationToken cancellationToken)

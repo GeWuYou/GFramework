@@ -25,14 +25,13 @@ public sealed class GeneratedRequestLifetimeBenchmarkRegistry :
     GFramework.Cqrs.IEnumeratesCqrsRequestInvokerDescriptors
 {
     private static readonly GFramework.Cqrs.CqrsRequestInvokerDescriptor Descriptor =
-        new(
+        GFramework.Cqrs.CqrsRequestInvokerDescriptor.Create<
+            RequestLifetimeBenchmarks.BenchmarkRequest,
+            RequestLifetimeBenchmarks.BenchmarkResponse>(
             typeof(IRequestHandler<
                 RequestLifetimeBenchmarks.BenchmarkRequest,
                 RequestLifetimeBenchmarks.BenchmarkResponse>),
-            typeof(GeneratedRequestLifetimeBenchmarkRegistry).GetMethod(
-                nameof(InvokeBenchmarkRequestHandler),
-                BindingFlags.Public | BindingFlags.Static)
-            ?? throw new InvalidOperationException("Missing generated request lifetime benchmark method."));
+            InvokeBenchmarkRequestHandler);
 
     private static readonly IReadOnlyList<GFramework.Cqrs.CqrsRequestInvokerDescriptorEntry> Descriptors =
     [

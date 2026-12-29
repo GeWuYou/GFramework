@@ -47,10 +47,9 @@ A shared contracts library that declares only message records (requests/notifica
 
 ## Before and after {#before-after}
 
-**Before** (runtime assembly scanning relies on reflection, adds startup scanning overhead, and is incompatible with NativeAOT trimming due to `RequiresUnreferencedCode`):
+**Before** (hand-registering every handler type and DI lifetime manually in the composition root becomes verbose and error-prone as the handler count grows):
 
 ```csharp
-using System.Reflection;
 using GFramework.Cqrs;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -58,11 +57,12 @@ namespace MyGame.Composition;
 
 public static class ManualCqrsSetup
 {
-    public static void Configure(IServiceCollection services, Assembly handlerAssembly)
+    public static void Configure(IServiceCollection services)
     {
         services.AddCqrsRuntime();
-        // Scans handler types via reflection at startup
-        services.AddCqrsHandlersFromAssembly(handlerAssembly);
+        // Manually wiring every handler one by one
+        services.AddCqrsRequestHandler<AddCommand, int, AddCommandHandler>();
+        services.AddCqrsNotificationHandler<ItemCraftedNotification, ItemCraftedHandler>();
     }
 }
 ```
@@ -125,31 +125,30 @@ public static class HostComposition
 
 When an assembly contains at least one concrete closed handler implementing `IRequestHandler<,>`, `INotificationHandler<>`, or `IStreamRequestHandler<,>`, the generator emits `CqrsHandlerRegistry.g.cs`:
 
-- Assembly-level `[assembly: CqrsHandlerRegistryAttribute(typeof(GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]` so `AddCqrsHandlersFromAssembly(...)` can also discover the generated registry without full reflection scanning.
+- Assembly-level `[assembly: CqrsHandlerRegistryAttribute(typeof(GFramework.Generated.Cqrs.__GFrameworkGeneratedCqrsHandlerRegistry))]` identifying the generated registry type for the assembly.
 - `internal sealed class __GFrameworkGeneratedCqrsHandlerRegistry` implementing `ICqrsHandlerRegistry`, `ICqrsRequestInvokerProvider`, `IEnumeratesCqrsRequestInvokerDescriptors`, `ICqrsStreamInvokerProvider`, and `IEnumeratesCqrsStreamInvokerDescriptors` (plus `ICqrsNotificationInvokerProvider` and `IEnumeratesCqrsNotificationInvokerDescriptors` when supported by the referenced runtime).
 - Static bridge methods (`InvokeRequestHandler0`, `InvokeStreamHandler0`, `InvokeNotificationHandler0`, ...) that cast and invoke each handler directly without runtime delegate compilation.
 - `[CqrsHandlerLifetime]` support at handler class or assembly scope (`Transient`, `Scoped`, or `Singleton`; class-level overrides assembly-level, defaulting to `AddTransient`).
 - Optional monomorphized mediator: adding `[assembly: GenerateCqrsMediator]` (with optional `TypeName` and `Namespace`) emits `CqrsMediator.g.cs`, exposing a public `CqrsMediator` implementing `ICqrsTypedRuntime` with concrete message overloads (skipping non-`public` message types).
 - `internal static class CqrsRegistration` with `CreateRegistry()`.
-- Optional `[assembly: CqrsReflectionFallbackAttribute(...)]` metadata when an inaccessible or exotic handler shape requires targeted runtime recovery.
 
 ::: info Empty handler projects
 If a project has no concrete CQRS handler classes (or does not reference `GeWuYou.GFramework.Cqrs`), the generator skips emitting `CqrsHandlerRegistry.g.cs` so no unused types are added.
 :::
 
-## Reflection fallback & dynamic assemblies {#fallback}
+## Explicit typed registration & unsupported handler shapes {#fallback}
 
-Use `services.AddCqrsHandlersFromAssembly(assembly)` when loading plugin/mod assemblies dynamically at runtime or when a handler shape triggers assembly-level fallback metadata. When the target assembly was compiled with `GeWuYou.GFramework.Cqrs.SourceGenerators`, `AddCqrsHandlersFromAssembly` automatically prefers its `[assembly: CqrsHandlerRegistryAttribute]` before falling back to reflection.
+`GFramework.Cqrs` does not perform reflective assembly scanning. When registering handlers manually (such as test doubles, factory-created instances, or dynamically composed modules), call the AOT-safe typed extensions `services.AddCqrsRequestHandler<TRequest, TResponse, THandler>()`, `services.AddCqrsNotificationHandler<TNotification, THandler>()`, or `services.AddCqrsStreamRequestHandler<TRequest, TResponse, THandler>()` (or their factory overloads).
 
 ::: warning Open-generic and abstract handlers
-The generator intentionally ignores `abstract` types and open-generic handler declarations (such as `class GenericHandler<T> : IRequestHandler<...>`). Register open-generic handlers explicitly in DI if your application uses them.
+The generator intentionally ignores `abstract` types and open-generic handler declarations (such as `class GenericHandler<T> : IRequestHandler<...>`). Handlers that cannot be statically represented by the generator (for example `private`/`protected` nested handler classes or handlers referencing inaccessible message types) trigger `GF_Cqrs_001` at compile time—make them `internal` or `public`, or register them explicitly via the typed registration APIs.
 :::
 
 ## Diagnostics {#diagnostics}
 
 | Diagnostic ID | Severity | Cause | Fix |
 | --- | --- | --- | --- |
-| `GF_Cqrs_001` | Error | One or more handlers require reflection fallback metadata, but `CqrsReflectionFallbackAttribute` is missing or incompatible in the referenced `GFramework.Cqrs` runtime | Upgrade `GeWuYou.GFramework.Cqrs` to match `GeWuYou.GFramework.Cqrs.SourceGenerators` |
+| `GF_Cqrs_001` | Error | One or more concrete CQRS handlers cannot be statically represented in the generated registry (e.g. inaccessible nested handler or message types, or handlers without an accessible constructor) | Make the handler and message types `internal`/`public` with an accessible constructor, or register the handler explicitly with `AddCqrsRequestHandler` / `AddCqrsNotificationHandler` / `AddCqrsStreamRequestHandler` |
 | `GF_Cqrs_002` | Error | Referenced `GFramework.Cqrs` runtime does not expose the typed invoker descriptor factory signatures required by the generator | Upgrade `GeWuYou.GFramework.Cqrs` and `GeWuYou.GFramework.Cqrs.SourceGenerators` together to matching versions |
 
 ## Related pages {#related}

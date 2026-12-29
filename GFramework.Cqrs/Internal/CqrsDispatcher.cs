@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Cqrs.Notification;
 
@@ -12,7 +10,7 @@ namespace GFramework.Cqrs.Internal;
 /// <summary>
 ///     GFramework 自有 CQRS 运行时分发器。
 ///     该类型基于标准 <see cref="IServiceProvider" /> 解析请求/通知/流式处理器与 pipeline 行为，
-///     处理器和行为始终通过构造函数接收依赖，不执行可变上下文注入。
+///     处理器和行为始终通过构造函数接收依赖，不执行可变上下文注入，且全程保持 NativeAOT 无反射分发。
 /// </summary>
 /// <param name="provider">
 ///     承载 handler、behavior 与 notification publisher 注册的标准服务提供者。
@@ -35,14 +33,6 @@ internal sealed partial class CqrsDispatcher(
     private object?[] _notificationSlots = [];
     private object?[] _streamSlots = [];
     private volatile bool _disposed;
-
-    // 多态 SendAsync / CreateStream 的实例级单次查表缓存：合并绑定、行为存在性与预接线委托。
-    // 以 (RequestType, ResponseType) 为键，避免同时实现多个 IRequest<T> / IStreamRequest<T> 的类型相互覆盖或反复未命中。
-    private readonly ConcurrentDictionary<MessageTypePair, object> _polymorphicRequestSlots = new();
-    private readonly ConcurrentDictionary<MessageTypePair, object> _polymorphicStreamSlots = new();
-
-    /// <summary>Composite dictionary key separating polymorphic slots by request and response type.</summary>
-    private readonly record struct MessageTypePair(Type RequestType, Type ResponseType);
 
     // 实例级热路径缓存：默认 runtime 在 provider 构建后才解析，行为注册此后保持稳定。
     // 因此这里按 behavior service type 记住“当前 dispatcher 对应 provider 里是否存在该行为”，避免 0-pipeline steady-state
@@ -68,6 +58,17 @@ internal sealed partial class CqrsDispatcher(
     private static readonly WeakKeyCache<Type, GeneratedNotificationInvokerMetadata>
         GeneratedNotificationInvokers = new();
 
+    // 卸载安全的进程级缓存：显式强类型注册（AddCqrsRequestHandler / AddCqrsStreamRequestHandler / AddCqrsNotificationHandler）
+    // 登记编译期闭合绑定工厂，供多态分发首次命中时零反射物化 dispatch binding。
+    private static readonly WeakTypePairCache<Func<RequestDispatchBindingBox>>
+        TypedRequestBindingFactories = new();
+
+    private static readonly WeakTypePairCache<Func<StreamDispatchBindingBox>>
+        TypedStreamBindingFactories = new();
+
+    private static readonly WeakKeyCache<Type, Func<NotificationDispatchBinding>>
+        TypedNotificationBindingFactories = new();
+
     // 卸载安全的进程级缓存：通知类型只以弱键语义保留。
     // 若插件/热重载程序集中的通知类型被卸载，对应分发绑定会自然失效，下次命中时再重新计算。
     private static readonly WeakKeyCache<Type, NotificationDispatchBinding>
@@ -85,22 +86,6 @@ internal sealed partial class CqrsDispatcher(
 
     // 静态类型缓存：避免解析通知发布器时每次反射构造 IEnumerable<INotificationPublisher>。
     private static readonly Type EnumerableNotificationPublisherType = typeof(IEnumerable<INotificationPublisher>);
-
-    // 静态方法定义缓存：这些反射查找与消息类型无关，只需解析一次即可复用。
-    private static readonly MethodInfo RequestHandlerInvokerMethodDefinition = typeof(CqrsDispatcher)
-        .GetMethod(nameof(InvokeRequestHandlerAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private static readonly MethodInfo RequestPipelineInvokerMethodDefinition = typeof(CqrsDispatcher)
-        .GetMethod(nameof(InvokeRequestPipelineExecutorAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private static readonly MethodInfo NotificationHandlerInvokerMethodDefinition = typeof(CqrsDispatcher)
-        .GetMethod(nameof(InvokeNotificationHandlerAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private static readonly MethodInfo StreamHandlerInvokerMethodDefinition = typeof(CqrsDispatcher)
-        .GetMethod(nameof(InvokeStreamHandler), BindingFlags.NonPublic | BindingFlags.Static)!;
-
-    private static readonly MethodInfo StreamPipelineInvokerMethodDefinition = typeof(CqrsDispatcher)
-        .GetMethod(nameof(InvokeStreamPipelineExecutor), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     // runtime 单例在 provider 构建后才解析；此时通过实现类型注册的 notification publisher
     // 也已经物化，但显式传入实例的路径仍优先于容器解析，保持组合根可覆盖的语义。
@@ -169,9 +154,16 @@ internal sealed partial class CqrsDispatcher(
         CancellationToken cancellationToken)
         where TNotification : INotification
     {
-        var dispatchBinding = NotificationDispatchBindings.GetOrAdd(
-            notificationType,
-            CreateNotificationDispatchBinding);
+        if (!TryGetNotificationDispatchBinding(notificationType, out var dispatchBinding))
+        {
+            if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Debug))
+            {
+                logger.LogDebug("No CQRS notification handler registered for {NotificationType}.", notificationType.FullName);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+
         var handlers = ResolveServices(dispatchBinding.EnumerableHandlerType);
 
         if (handlers.Count == 0)
@@ -287,12 +279,6 @@ internal sealed partial class CqrsDispatcher(
             ArgumentNullException.ThrowIfNull(request);
 
             var requestType = request.GetType();
-            var slot = ResolvePolymorphicRequestSlot<TResponse>(requestType);
-            if (slot is not null)
-            {
-                return SendWithPolymorphicSlot(slot, request, requestType, cancellationToken);
-            }
-
             return SendDynamic(request, requestType, cancellationToken);
         }
         catch (OperationCanceledException exception)
@@ -307,36 +293,13 @@ internal sealed partial class CqrsDispatcher(
         }
     }
 
-    private ValueTask<TResponse> SendWithPolymorphicSlot<TResponse>(
-        ResolvedRequestSlot<TResponse> slot,
-        IRequest<TResponse> request,
-        Type requestType,
-        CancellationToken cancellationToken)
-    {
-        if (slot.CachedInvoker is { } cachedInvoker)
-            return cachedInvoker(request, cancellationToken);
-
-        var slotHandler = provider.GetService(slot.Binding.HandlerType)
-                          ?? throw new InvalidOperationException(
-                              $"No CQRS request handler registered for {requestType.FullName}.");
-        if (!slot.HasBehaviorRegistration)
-            return slot.Binding.RequestInvoker(slotHandler, request, cancellationToken);
-
-        var slotBehaviors = ResolveServices(slot.Binding.EnumerableBehaviorType);
-        if (slotBehaviors.Count == 0)
-            return slot.Binding.RequestInvoker(slotHandler, request, cancellationToken);
-
-        return slot.Binding.GetPipelineExecutor(slotBehaviors.Count)
-            .Invoke(slotHandler, slotBehaviors, slot.Binding.RequestInvoker, request, cancellationToken);
-    }
-
     private ValueTask<TResponse> SendDynamic<TResponse>(
         IRequest<TResponse> request,
         Type requestType,
         CancellationToken cancellationToken)
     {
         var dispatchBinding = GetRequestDispatchBinding<TResponse>(requestType);
-        var handler = provider.GetService(dispatchBinding.HandlerType)
+        var handler = ResolveRequestHandler(dispatchBinding)
                       ?? throw new InvalidOperationException(
                           $"No CQRS request handler registered for {requestType.FullName}.");
         if (!HasRequestBehaviorRegistration(dispatchBinding.BehaviorType))
@@ -348,6 +311,28 @@ internal sealed partial class CqrsDispatcher(
 
         return dispatchBinding.GetPipelineExecutor(behaviors.Count)
             .Invoke(handler, behaviors, dispatchBinding.RequestInvoker, request, cancellationToken);
+    }
+
+    private object? ResolveRequestHandler<TResponse>(RequestDispatchBinding<TResponse> dispatchBinding)
+    {
+        var handler = provider.GetService(dispatchBinding.HandlerType);
+        if (handler is null && dispatchBinding.HandlerType != dispatchBinding.InterfaceHandlerType)
+        {
+            handler = provider.GetService(dispatchBinding.InterfaceHandlerType);
+        }
+
+        return handler;
+    }
+
+    private object? ResolveStreamHandler<TResponse>(StreamDispatchBinding<TResponse> dispatchBinding)
+    {
+        var handler = provider.GetService(dispatchBinding.HandlerType);
+        if (handler is null && dispatchBinding.HandlerType != dispatchBinding.InterfaceHandlerType)
+        {
+            handler = provider.GetService(dispatchBinding.InterfaceHandlerType);
+        }
+
+        return handler;
     }
 
     /// <summary>
@@ -386,34 +371,8 @@ internal sealed partial class CqrsDispatcher(
         ArgumentNullException.ThrowIfNull(request);
 
         var requestType = request.GetType();
-        var slot = ResolvePolymorphicStreamSlot<TResponse>(requestType);
-        if (slot is not null)
-        {
-            if (slot.CachedInvoker is { } cachedInvoker)
-            {
-                return cachedInvoker(request, cancellationToken);
-            }
-
-            var slotHandler = provider.GetService(slot.Binding.HandlerType)
-                              ?? throw new InvalidOperationException(
-                                  $"No CQRS stream handler registered for {requestType.FullName}.");
-            if (!slot.HasBehaviorRegistration)
-            {
-                return slot.Binding.StreamInvoker(slotHandler, request, cancellationToken);
-            }
-
-            var slotBehaviors = ResolveServices(slot.Binding.EnumerableBehaviorType);
-            if (slotBehaviors.Count == 0)
-            {
-                return slot.Binding.StreamInvoker(slotHandler, request, cancellationToken);
-            }
-
-            return slot.Binding.GetPipelineExecutor(slotBehaviors.Count)
-                .Invoke(slotHandler, slotBehaviors, slot.Binding.StreamInvoker, request, cancellationToken);
-        }
-
         var dispatchBinding = GetStreamDispatchBinding<TResponse>(requestType);
-        var handler = provider.GetService(dispatchBinding.HandlerType)
+        var handler = ResolveStreamHandler(dispatchBinding)
                       ?? throw new InvalidOperationException(
                           $"No CQRS stream handler registered for {requestType.FullName}.");
         if (!HasStreamBehaviorRegistration(dispatchBinding.BehaviorType))
@@ -566,33 +525,18 @@ internal sealed partial class CqrsDispatcher(
     /// <summary>
     ///     判断标准 provider 中是否存在指定服务类型的注册。
     ///     优先使用 <see cref="IServiceProviderIsService" /> 做非物化探测，
-    ///     避免为只判断“是否有行为”的热路径实例化 Transient 行为。
+    ///     避免为只判断“是否有行为”的热路径实例化 Transient 行为；
+    ///     对于未实现 <see cref="IServiceProviderIsService" /> 的自定义 provider 保守返回 <see langword="true" />，
+    ///     交由后续闭合 <see cref="IEnumerable{T}" /> 解析安全探测，避免触发动态泛型反射。
     /// </summary>
     /// <param name="currentProvider">当前 dispatcher 持有的 provider。</param>
     /// <param name="serviceType">目标服务类型。</param>
-    /// <returns>存在注册时返回 <see langword="true" />；否则返回 <see langword="false" />。</returns>
+    /// <returns>存在注册或无法静态探测时返回 <see langword="true" />；明确不存在时返回 <see langword="false" />。</returns>
     private static bool HasRegistration(IServiceProvider currentProvider, Type serviceType)
     {
         var isService = currentProvider as IServiceProviderIsService
                         ?? currentProvider.GetService<IServiceProviderIsService>();
-        if (isService is not null)
-            return isService.IsService(serviceType);
-
-        // 兜底路径仅面向未实现 IServiceProviderIsService 的自定义 provider；
-        // 在不支持动态代码的 AOT 环境下直接保守返回 true，交由强类型路径解析避免触发 MakeGenericType。
-        if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
-            return true;
-
-        return HasRegistrationViaDynamicGetServices(currentProvider, serviceType);
-    }
-
-    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage(
-        "AOT",
-        "IL3050",
-        Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported and only used for custom providers without IServiceProviderIsService.")]
-    private static bool HasRegistrationViaDynamicGetServices(IServiceProvider currentProvider, Type serviceType)
-    {
-        return currentProvider.GetServices(serviceType).Any();
+        return isService is null || isService.IsService(serviceType);
     }
 
     /// <summary>

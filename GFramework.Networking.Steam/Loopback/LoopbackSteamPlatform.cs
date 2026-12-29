@@ -8,6 +8,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using GFramework.Core.Abstractions.Localization;
@@ -278,7 +279,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             return null;
         }
 
-        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        var record = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
         if (record is null)
         {
             return null;
@@ -358,7 +359,8 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         var nonce = $"{lobbyId}-{Guid.NewGuid():N}";
         WriteJsonAtomic(
             Path.Combine(_mockDir, $"invite_{targetSteamId.ToString(CultureInfo.InvariantCulture)}.json"),
-            new MockInviteRecord(lobbyId, LocalSteamId, nonce));
+            new MockInviteRecord(lobbyId, LocalSteamId, nonce),
+            LoopbackSteamJsonContext.Default.MockInviteRecord);
     }
 
     /// <inheritdoc />
@@ -406,7 +408,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
                         visibility,
                         [LocalSteamId],
                         copiedMetadata);
-                    WriteJsonAtomic(LobbyFilePath(allocatedId), record);
+                    WriteJsonAtomic(LobbyFilePath(allocatedId), record, LoopbackSteamJsonContext.Default.MockLobbyRecord);
                     return allocatedId;
                 },
                 _platformOptions.LobbyOperationTimeout,
@@ -526,7 +528,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            var existing = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
             if (existing is null || existing.HostSteamId != LocalSteamId)
             {
                 return;
@@ -544,7 +546,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
             {
                 Metadata = merged,
-            });
+            }, LoopbackSteamJsonContext.Default.MockLobbyRecord);
         });
     }
 
@@ -558,7 +560,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            var existing = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
             if (existing is null || existing.HostSteamId != LocalSteamId)
             {
                 return;
@@ -568,7 +570,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
             {
                 MaxMembers = clamped,
-            });
+            }, LoopbackSteamJsonContext.Default.MockLobbyRecord);
         });
     }
 
@@ -582,7 +584,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            var existing = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
             if (existing is null || existing.HostSteamId != LocalSteamId)
             {
                 return;
@@ -591,7 +593,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
             {
                 Visibility = visibility,
-            });
+            }, LoopbackSteamJsonContext.Default.MockLobbyRecord);
         });
     }
 
@@ -605,7 +607,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            var existing = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+            var existing = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
             if (existing is null || existing.HostSteamId != LocalSteamId)
             {
                 return;
@@ -614,7 +616,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             WriteJsonAtomic(LobbyFilePath(lobbyId), existing with
             {
                 Joinable = joinable,
-            });
+            }, LoopbackSteamJsonContext.Default.MockLobbyRecord);
         });
     }
 
@@ -640,7 +642,8 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         var nonce = $"{lobbyId}-{Guid.NewGuid():N}";
         WriteJsonAtomic(
             Path.Combine(_mockDir, "invite_broadcast.json"),
-            new MockInviteRecord(lobbyId, LocalSteamId, nonce));
+            new MockInviteRecord(lobbyId, LocalSteamId, nonce),
+            LoopbackSteamJsonContext.Default.MockInviteRecord);
         return true;
     }
 
@@ -770,7 +773,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
     private SteamLobbyOperationResult JoinLobbyUnderLock(ulong lobbyId)
     {
-        var record = ReadJson<MockLobbyRecord>(LobbyFilePath(lobbyId));
+        var record = ReadJson(LobbyFilePath(lobbyId), LoopbackSteamJsonContext.Default.MockLobbyRecord);
         if (record is null || !record.Joinable)
         {
             return new SteamLobbyOperationResult(Success: false, Error: LocalizedMessage.Of(_platformOptions.LobbyJoinFailedKey));
@@ -788,7 +791,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
             WriteJsonAtomic(LobbyFilePath(lobbyId), record with
             {
                 Members = members,
-            });
+            }, LoopbackSteamJsonContext.Default.MockLobbyRecord);
         }
 
         var snapshot = new SteamLobbySnapshot(
@@ -806,7 +809,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         var deleteLockFile = false;
         WithFileLock(LobbyLockPath(lobbyId), () =>
         {
-            var existing = ReadJson<MockLobbyRecord>(path);
+            var existing = ReadJson(path, LoopbackSteamJsonContext.Default.MockLobbyRecord);
             if (existing is not null)
             {
                 if (existing.HostSteamId == LocalSteamId)
@@ -817,7 +820,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
                 }
                 else if (existing.Members is { Count: > 0 } && existing.Members.Remove(LocalSteamId))
                 {
-                    WriteJsonAtomic(path, existing);
+                    WriteJsonAtomic(path, existing, LoopbackSteamJsonContext.Default.MockLobbyRecord);
                 }
             }
         });
@@ -929,7 +932,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
     private void TryCollectPublicLobby(string file, SteamLobbyQueryOptions query, List<SteamLobbySnapshot> snapshots)
     {
-        var record = ReadJson<MockLobbyRecord>(file);
+        var record = ReadJson(file, LoopbackSteamJsonContext.Default.MockLobbyRecord);
         if (record is null || !record.Joinable || record.Visibility != SteamLobbyVisibility.Public)
         {
             return;
@@ -985,7 +988,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
     private void PollInviteFile(string path, bool deleteAfterRead)
     {
-        var invite = ReadJson<MockInviteRecord>(path);
+        var invite = ReadJson(path, LoopbackSteamJsonContext.Default.MockInviteRecord);
         if (invite is null || invite.LobbyId == 0 || invite.FromSteamId == LocalSteamId)
         {
             return;
@@ -1041,7 +1044,8 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
     /// <typeparam name="T">序列化对象类型。</typeparam>
     /// <param name="path">目标文件路径。</param>
     /// <param name="value">待写入对象。</param>
-    internal static void WriteJsonAtomic<T>(string path, T value)
+    /// <param name="jsonTypeInfo">源码生成的 JSON 类型元数据。</param>
+    internal static void WriteJsonAtomic<T>(string path, T value, JsonTypeInfo<T> jsonTypeInfo)
     {
         var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(directory))
@@ -1050,15 +1054,16 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         }
 
         var tempPath = string.Create(CultureInfo.InvariantCulture, $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp");
-        File.WriteAllText(tempPath, JsonSerializer.Serialize(value));
+        File.WriteAllText(tempPath, JsonSerializer.Serialize(value, jsonTypeInfo));
         File.Move(tempPath, path, overwrite: true);
     }
 
     /// <summary>安全读取并反序列化 JSON 协调记录；文件不存在或损坏时返回 <see langword="null" />。</summary>
     /// <typeparam name="T">目标记录类型。</typeparam>
     /// <param name="path">文件路径。</param>
+    /// <param name="jsonTypeInfo">源码生成的 JSON 类型元数据。</param>
     /// <returns>反序列化结果，失败时返回 <see langword="null" />。</returns>
-    internal static T? ReadJson<T>(string path) where T : class
+    internal static T? ReadJson<T>(string path, JsonTypeInfo<T> jsonTypeInfo) where T : class
     {
         if (!File.Exists(path))
         {
@@ -1067,7 +1072,7 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
 
         try
         {
-            return JsonSerializer.Deserialize<T>(File.ReadAllText(path));
+            return JsonSerializer.Deserialize(File.ReadAllText(path), jsonTypeInfo);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -1091,7 +1096,17 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         }
     }
 
-    private sealed record MockLobbyRecord(
+    /// <summary>
+    ///     本机回环模拟大厅持久化记录。
+    /// </summary>
+    /// <param name="LobbyId">大厅 64 位标识。</param>
+    /// <param name="HostSteamId">房主 64 位模拟 SteamID。</param>
+    /// <param name="Joinable">当前是否允许加入。</param>
+    /// <param name="MaxMembers">成员上限。</param>
+    /// <param name="Visibility">大厅可见性。</param>
+    /// <param name="Members">当前大厅成员列表。</param>
+    /// <param name="Metadata">大厅元数据键值表。</param>
+    internal sealed record MockLobbyRecord(
         ulong LobbyId,
         ulong HostSteamId,
         bool Joinable,
@@ -1100,5 +1115,11 @@ public sealed partial class LoopbackSteamPlatform : ISteamPlatform
         List<ulong> Members,
         Dictionary<string, string> Metadata);
 
-    private sealed record MockInviteRecord(ulong LobbyId, ulong FromSteamId, string Nonce);
+    /// <summary>
+    ///     本机回环模拟大厅邀请记录。
+    /// </summary>
+    /// <param name="LobbyId">被邀请加入的大厅 ID。</param>
+    /// <param name="FromSteamId">发起邀请的玩家 64 位模拟 SteamID。</param>
+    /// <param name="Nonce">用于去重的邀请随机串。</param>
+    internal sealed record MockInviteRecord(ulong LobbyId, ulong FromSteamId, string Nonce);
 }

@@ -87,7 +87,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
             }
             public sealed class CqrsNotificationInvokerDescriptor
             {
-                public static CqrsNotificationInvokerDescriptor Create(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker) => new();
+                public static CqrsNotificationInvokerDescriptor Create<TNotification>(Type handlerType, Func<object, object, CancellationToken, ValueTask> invoker) where TNotification : GFramework.Cqrs.Abstractions.Cqrs.INotification => new();
             }
             public sealed record CqrsNotificationInvokerDescriptorEntry(Type NotificationType, CqrsNotificationInvokerDescriptor Descriptor);
             public interface ICqrsNotificationInvokerProvider
@@ -139,7 +139,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
             var generated = execution.GeneratedSources[0].content;
             Assert.That(generated, Does.Contain("ICqrsNotificationInvokerProvider"));
             Assert.That(generated, Does.Contain("IEnumeratesCqrsNotificationInvokerDescriptors"));
-            Assert.That(generated, Does.Contain("CqrsNotificationInvokerDescriptor.Create("));
+            Assert.That(generated, Does.Contain("CqrsNotificationInvokerDescriptor.Create<global::TestApp.PingNotification>("));
             Assert.That(generated, Does.Contain("InvokeNotificationHandler0"));
             Assert.That(generated, Does.Not.Contain("InvokeNotificationHandler1"));
         });

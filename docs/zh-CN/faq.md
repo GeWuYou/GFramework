@@ -99,7 +99,7 @@ difficulty: "beginner"
 
 ### GFramework 是否适合低反射或裁剪/AOT 导出？
 
-核心架构优先采用编译期代码生成（`CqrsHandlerRegistryGenerator`、`SchemaConfigGenerator`、`GetNodeGenerator`、`BindNodeSignalGenerator`、`GodotProjectMetadataGenerator`）与零反射 `IPacketCodec<TEnvelope>`，避免启动期程序集扫描和热路径反射分发。动态模组加载等场景仍可按需显式调用 `AddCqrsHandlersFromAssembly`。
+核心架构优先采用编译期代码生成（`CqrsHandlerRegistryGenerator`、`SchemaConfigGenerator`、`GetNodeGenerator`、`BindNodeSignalGenerator`、`GodotProjectMetadataGenerator`）、显式强类型处理器注册（`AddCqrsHandlers`、`AddCqrsRequestHandler`、`AddCqrsNotificationHandler`、`AddCqrsStreamRequestHandler`）与零反射 `IPacketCodec<TEnvelope>`，彻底避免启动期程序集扫描和热路径反射分发。
 
 ## AI 文档与 Agent 接入 {#ai-docs}
 

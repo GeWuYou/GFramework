@@ -649,10 +649,16 @@ expected: false);
             container.Services.AddCqrsStreamPipelineBehavior<DispatcherStreamPipelineOrderInnerBehavior>();
         }
 
-        CqrsTestRuntime.RegisterHandlers(
-            container,
-            typeof(CqrsDispatcherCacheTests).Assembly,
-            typeof(CqrsTestHost).Assembly);
+        CqrsTestRuntime.RegisterInfrastructure(container);
+        container.Services
+            .AddCqrsRequestHandler<DispatcherCacheRequest, int, DispatcherCacheRequestHandler>()
+            .AddCqrsRequestHandler<DispatcherStringCacheRequest, string, DispatcherStringCacheRequestHandler>()
+            .AddCqrsRequestHandler<DispatcherPipelineCacheRequest, int, DispatcherPipelineCacheRequestHandler>()
+            .AddCqrsRequestHandler<DispatcherPipelineOrderCacheRequest, int, DispatcherPipelineOrderCacheRequestHandler>()
+            .AddCqrsNotificationHandler<DispatcherCacheNotification, DispatcherCacheNotificationHandler>()
+            .AddCqrsStreamRequestHandler<DispatcherCacheStreamRequest, int, DispatcherCacheStreamHandler>()
+            .AddCqrsStreamRequestHandler<DispatcherZeroPipelineStreamRequest, int, DispatcherZeroPipelineStreamHandler>()
+            .AddCqrsStreamRequestHandler<DispatcherStreamPipelineOrderRequest, int, DispatcherStreamPipelineOrderHandler>();
     }
 
     /// <summary>
@@ -934,7 +940,7 @@ expected: false);
     /// </summary>
     private static Type GetDispatcherType()
     {
-        return typeof(CqrsReflectionFallbackAttribute).Assembly
+        return typeof(CqrsRuntimeFactory).Assembly
             .GetType("GFramework.Cqrs.Internal.CqrsDispatcher", throwOnError: true)!;
     }
 

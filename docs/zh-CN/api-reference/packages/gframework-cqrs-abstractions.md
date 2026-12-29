@@ -15,7 +15,7 @@ generated: true
 | 程序集 | `GFramework.Cqrs.Abstractions` |
 | 目标框架 | `net10.0` |
 | 命名空间数 | 3 |
-| 已记录类型数 | 25 |
+| 已记录类型数 | 24 |
 
 ::: info 源码 XML 注释语言说明
 该程序集的部分源码 XML 注释目前以英文撰写。下方已列出精确的公开 C# 签名；完整源码注释请查看[英文 API 参考](/api-reference/packages/gframework-cqrs-abstractions)或 IDE IntelliSense。
@@ -25,7 +25,7 @@ generated: true
 
 | 命名空间 | 类型数 |
 | --- | --- |
-| [`GFramework.Cqrs.Abstractions.Cqrs`](#ns-gframework-cqrs-abstractions-cqrs) | 23 |
+| [`GFramework.Cqrs.Abstractions.Cqrs`](#ns-gframework-cqrs-abstractions-cqrs) | 22 |
 | [`GFramework.Cqrs.Abstractions.Cqrs.Notification`](#ns-gframework-cqrs-abstractions-cqrs-notification) | 1 |
 | [`GFramework.Cqrs.Abstractions.Cqrs.Request`](#ns-gframework-cqrs-abstractions-cqrs-request) | 1 |
 
@@ -104,16 +104,6 @@ generated: true
 | 方法 | `bool TryGetDirectNotificationHandlers<TNotification>(out INotificationHandler<TNotification>[]? handlers, out CqrsDirectNotificationMode mode)` | — |
 | 方法 | `bool TryGetDirectRequestDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, ValueTask<TResponse>>? invoker)` | — |
 | 方法 | `bool TryGetDirectStreamDelegate<TRequest, TResponse>(out Func<TRequest, CancellationToken, IAsyncEnumerable<TResponse>>? invoker)` | — |
-
-### `ICqrsHandlerRegistrar` {#type-gframework-cqrs-abstractions-cqrs-icqrshandlerregistrar}
-
-`public interface ICqrsHandlerRegistrar`
-
-定义 CQRS 处理器程序集接入的 runtime seam。 该抽象负责承接“生成注册器优先、反射扫描回退”的处理器注册流程， 让容器与架构启动链不再直接依赖固定的注册实现类型。
-
-| 类别 | 成员 | 说明 |
-| --- | --- | --- |
-| 方法 | `void RegisterHandlers(IEnumerable<Assembly> assemblies)` | 扫描并注册指定程序集集合中的 CQRS 处理器。 |
 
 ### `ICqrsObserver` {#type-gframework-cqrs-abstractions-cqrs-icqrsobserver}
 

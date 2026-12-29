@@ -4,12 +4,12 @@
 namespace GFramework.Cqrs;
 
 /// <summary>
-///     声明程序集内可供运行时直接调用的 CQRS 处理器注册器类型。
+///     声明程序集内由源码生成器产出的 CQRS 处理器注册器类型元数据。
 /// </summary>
 /// <remarks>
-///     该特性通常由源码生成器自动添加到消费端程序集。
-///     运行时读取到该特性后，会优先实例化对应的 <see cref="ICqrsHandlerRegistry" />，
-///     以常量时间获取处理器注册映射，而不是遍历程序集中的全部类型。
+///     该特性由源码生成器自动添加到消费端程序集，供编译期工具链与诊断检查识别当前程序集生成的
+///     <see cref="ICqrsHandlerRegistry" /> 类型；运行时组合根应直接通过
+///     <c>services.AddCqrsHandlers(CqrsRegistration.CreateRegistry())</c> 注册处理器。
 /// </remarks>
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
 public sealed class CqrsHandlerRegistryAttribute(Type registryType) : Attribute

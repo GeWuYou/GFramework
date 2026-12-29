@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using GFramework.Cqrs.Abstractions.Cqrs;
 using GFramework.Cqrs.Cqrs.Behaviors;
 using GFramework.Cqrs.Internal;
@@ -20,27 +19,208 @@ namespace GFramework.Cqrs;
 /// <remarks>
 ///     <para>推荐接入顺序：先 <c>AddCqrsRuntime</c>，再按需
 ///     <c>AddCqrsPipelineBehavior</c> / <c>AddCqrsStreamPipelineBehavior</c> /
-///     <c>AddCqrsHandlersFromAssembly</c>。所有注册都发生在 provider 构建之前；
-///     生命周期快照会在已构建的 <see cref="IServiceProvider" /> 首次解析运行时生成不可变副本且不再持有
-///     <see cref="IServiceCollection" />，请勿在解析已构建 provider 的同时并发修改原服务集合。</para>
+///     <c>AddCqrsHandlers(ICqrsHandlerRegistry)</c> 或显式强类型 handler 注册入口。
+///     所有注册都发生在 provider 构建之前；生命周期快照会在已构建的 <see cref="IServiceProvider" /> 首次解析运行时
+///     生成不可变副本且不再持有 <see cref="IServiceCollection" />，请勿在解析已构建 provider 的同时并发修改原服务集合。</para>
 ///     <para>Architecture 用户可直接在 <c>ConfigureServices</c> 中使用这些扩展，
 ///     或通过显式配置模块安装 <see cref="CqrsRuntimeModule" />。</para>
 /// </remarks>
 public static class CqrsServiceCollectionExtensions
 {
-    /// <summary>Registers a generated instance without scanning assemblies or activating types reflectively.</summary>
+    /// <summary>Registers a generated handler registry instance without assembly scanning or reflective activation.</summary>
     /// <param name="services">The composition root.</param>
     /// <param name="registry">The result of the consumer-generated CqrsRegistration.CreateRegistry entrypoint.</param>
     /// <param name="logger">Optional registration diagnostics.</param>
     /// <returns>The same service collection; repeating the same registry type is idempotent.</returns>
-    /// <remarks>Identity is shared with assembly registration in the same collection. Assembly entrypoints still
-    /// register required fallback handlers; dynamic assemblies and generation fallback use them explicitly.</remarks>
     public static IServiceCollection AddCqrsHandlers(this IServiceCollection services, ICqrsHandlerRegistry registry,
         ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(registry);
         CqrsHandlerRegistrar.RegisterGeneratedRegistry(services, registry, logger ?? NullLogger.Instance);
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers a request handler and pre-registers its AOT-safe dispatch binding without reflection.
+    /// </summary>
+    /// <typeparam name="TRequest">The concrete request type.</typeparam>
+    /// <typeparam name="TResponse">The response type.</typeparam>
+    /// <typeparam name="THandler">The concrete request handler implementation type.</typeparam>
+    /// <param name="services">The composition root.</param>
+    /// <param name="lifetime">The handler DI lifetime; defaults to <see cref="ServiceLifetime.Transient" />.</param>
+    /// <returns>The same <paramref name="services" /> for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> is not a defined enum value.</exception>
+    public static IServiceCollection AddCqrsRequestHandler<
+        TRequest,
+        TResponse,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+        this IServiceCollection services,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+        where TRequest : IRequest<TResponse>
+        where THandler : class, IRequestHandler<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(IRequestHandler<TRequest, TResponse>), typeof(THandler), lifetime));
+        CqrsDispatcher.RegisterTypedRequestDispatchBinding<TRequest, TResponse>();
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers a request handler factory and pre-registers its AOT-safe dispatch binding without reflection.
+    /// </summary>
+    /// <typeparam name="TRequest">The concrete request type.</typeparam>
+    /// <typeparam name="TResponse">The response type.</typeparam>
+    /// <param name="services">The composition root.</param>
+    /// <param name="implementationFactory">The DI factory creating the handler instance.</param>
+    /// <param name="lifetime">The handler DI lifetime; defaults to <see cref="ServiceLifetime.Transient" />.</param>
+    /// <returns>The same <paramref name="services" /> for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="services" /> or <paramref name="implementationFactory" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> is not a defined enum value.</exception>
+    public static IServiceCollection AddCqrsRequestHandler<TRequest, TResponse>(
+        this IServiceCollection services,
+        Func<IServiceProvider, IRequestHandler<TRequest, TResponse>> implementationFactory,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+        where TRequest : IRequest<TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(implementationFactory);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(IRequestHandler<TRequest, TResponse>), implementationFactory, lifetime));
+        CqrsDispatcher.RegisterTypedRequestDispatchBinding<TRequest, TResponse>();
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers a notification handler and pre-registers its AOT-safe dispatch binding without reflection.
+    /// </summary>
+    /// <typeparam name="TNotification">The concrete notification type.</typeparam>
+    /// <typeparam name="THandler">The concrete notification handler implementation type.</typeparam>
+    /// <param name="services">The composition root.</param>
+    /// <param name="lifetime">The handler DI lifetime; defaults to <see cref="ServiceLifetime.Transient" />.</param>
+    /// <returns>The same <paramref name="services" /> for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> is not a defined enum value.</exception>
+    public static IServiceCollection AddCqrsNotificationHandler<
+        TNotification,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+        this IServiceCollection services,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+        where TNotification : INotification
+        where THandler : class, INotificationHandler<TNotification>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(INotificationHandler<TNotification>), typeof(THandler), lifetime));
+        CqrsDispatcher.RegisterTypedNotificationDispatchBinding<TNotification>();
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers a notification handler factory and pre-registers its AOT-safe dispatch binding without reflection.
+    /// </summary>
+    /// <typeparam name="TNotification">The concrete notification type.</typeparam>
+    /// <param name="services">The composition root.</param>
+    /// <param name="implementationFactory">The DI factory creating the handler instance.</param>
+    /// <param name="lifetime">The handler DI lifetime; defaults to <see cref="ServiceLifetime.Transient" />.</param>
+    /// <returns>The same <paramref name="services" /> for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="services" /> or <paramref name="implementationFactory" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> is not a defined enum value.</exception>
+    public static IServiceCollection AddCqrsNotificationHandler<TNotification>(
+        this IServiceCollection services,
+        Func<IServiceProvider, INotificationHandler<TNotification>> implementationFactory,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+        where TNotification : INotification
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(implementationFactory);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(INotificationHandler<TNotification>), implementationFactory, lifetime));
+        CqrsDispatcher.RegisterTypedNotificationDispatchBinding<TNotification>();
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers a stream request handler and pre-registers its AOT-safe dispatch binding without reflection.
+    /// </summary>
+    /// <typeparam name="TRequest">The concrete stream request type.</typeparam>
+    /// <typeparam name="TResponse">The streamed response element type.</typeparam>
+    /// <typeparam name="THandler">The concrete stream request handler implementation type.</typeparam>
+    /// <param name="services">The composition root.</param>
+    /// <param name="lifetime">The handler DI lifetime; defaults to <see cref="ServiceLifetime.Transient" />.</param>
+    /// <returns>The same <paramref name="services" /> for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="services" /> is <see langword="null" />.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> is not a defined enum value.</exception>
+    public static IServiceCollection AddCqrsStreamRequestHandler<
+        TRequest,
+        TResponse,
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>(
+        this IServiceCollection services,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+        where TRequest : IStreamRequest<TResponse>
+        where THandler : class, IStreamRequestHandler<TRequest, TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(IStreamRequestHandler<TRequest, TResponse>), typeof(THandler), lifetime));
+        CqrsDispatcher.RegisterTypedStreamDispatchBinding<TRequest, TResponse>();
+        return services;
+    }
+
+    /// <summary>
+    ///     Registers a stream request handler factory and pre-registers its AOT-safe dispatch binding without reflection.
+    /// </summary>
+    /// <typeparam name="TRequest">The concrete stream request type.</typeparam>
+    /// <typeparam name="TResponse">The streamed response element type.</typeparam>
+    /// <param name="services">The composition root.</param>
+    /// <param name="implementationFactory">The DI factory creating the handler instance.</param>
+    /// <param name="lifetime">The handler DI lifetime; defaults to <see cref="ServiceLifetime.Transient" />.</param>
+    /// <returns>The same <paramref name="services" /> for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException">
+    ///     <paramref name="services" /> or <paramref name="implementationFactory" /> is <see langword="null" />.
+    /// </exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="lifetime" /> is not a defined enum value.</exception>
+    public static IServiceCollection AddCqrsStreamRequestHandler<TRequest, TResponse>(
+        this IServiceCollection services,
+        Func<IServiceProvider, IStreamRequestHandler<TRequest, TResponse>> implementationFactory,
+        ServiceLifetime lifetime = ServiceLifetime.Transient)
+        where TRequest : IStreamRequest<TResponse>
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(implementationFactory);
+        if (!Enum.IsDefined(lifetime))
+        {
+            throw new ArgumentOutOfRangeException(nameof(lifetime));
+        }
+
+        services.Add(ServiceDescriptor.Describe(typeof(IStreamRequestHandler<TRequest, TResponse>), implementationFactory, lifetime));
+        CqrsDispatcher.RegisterTypedStreamDispatchBinding<TRequest, TResponse>();
         return services;
     }
 
@@ -321,54 +501,6 @@ public static class CqrsServiceCollectionExtensions
         return services;
     }
 
-    /// <summary>
-    ///     从指定程序集显式注册 CQRS 处理器。
-    ///     运行时会优先使用程序集级源码生成注册器；若不存在可用注册器，则自动回退到反射扫描。
-    /// </summary>
-    /// <param name="services">目标服务集合。</param>
-    /// <param name="assembly">包含 CQRS 处理器或生成注册器的程序集。</param>
-    /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="assembly" /> 为 <see langword="null" />。</exception>
-    [RequiresUnreferencedCode(
-        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
-    public static IServiceCollection AddCqrsHandlersFromAssembly(this IServiceCollection services, Assembly assembly)
-    {
-        ArgumentNullException.ThrowIfNull(assembly);
-
-        return services.AddCqrsHandlersFromAssemblies([assembly]);
-    }
-
-    /// <summary>
-    ///     从多个程序集显式注册 CQRS 处理器。
-    ///     同一程序集只会被接入一次，避免重复配置产生重复 handler 映射。
-    /// </summary>
-    /// <param name="services">目标服务集合。</param>
-    /// <param name="assemblies">要接入的程序集集合。</param>
-    /// <returns>同一个 <paramref name="services" />，便于链式配置。</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="assemblies" /> 为 <see langword="null" />。</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="assemblies" /> 中存在 <see langword="null" /> 元素。</exception>
-    [RequiresUnreferencedCode(
-        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
-    public static IServiceCollection AddCqrsHandlersFromAssemblies(
-        this IServiceCollection services,
-        IEnumerable<Assembly> assemblies)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        ArgumentNullException.ThrowIfNull(assemblies);
-
-        var assemblyArray = assemblies.ToArray();
-        foreach (var assembly in assemblyArray)
-        {
-            if (assembly is null)
-            {
-                throw new ArgumentNullException(nameof(assemblies), "Assemblies collection cannot contain null items.");
-            }
-        }
-
-        ResolveRegistrationService(services).RegisterHandlers(assemblyArray);
-        return services;
-    }
-
     /// <summary>Validates the complete mapping before adding any descriptors to the collection.</summary>
     private static IServiceCollection RegisterPipelineBehavior(
         IServiceCollection services,
@@ -407,36 +539,5 @@ public static class CqrsServiceCollectionExtensions
                 services.Add(ServiceDescriptor.Describe(mapping, behaviorType, lifetime));
         }
         return services;
-    }
-
-    /// <summary>
-    ///     获取当前服务集合中的程序集注册协调器；尚未安装时按需创建并登记实例绑定。
-    ///     实例绑定让后续多次 handler 注册共享同一份程序集去重状态。
-    ///     注册阶段日志优先复用服务集合中已登记的标准 <see cref="Microsoft.Extensions.Logging.ILoggerFactory" />
-    ///     实例；不存在时回退到空实现，注册期诊断默认静默。
-    /// </summary>
-    [RequiresUnreferencedCode(
-        "Assembly-based CQRS handler discovery scans types reflectively. Prefer AddCqrsHandlers(ICqrsHandlerRegistry) for trimmed and NativeAOT applications.")]
-    private static ICqrsRegistrationService ResolveRegistrationService(IServiceCollection services)
-    {
-        var existingRegistrationService = services
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<ICqrsRegistrationService>()
-            .LastOrDefault();
-        if (existingRegistrationService is not null)
-            return existingRegistrationService;
-
-        var loggerFactory = services
-            .Select(static descriptor => descriptor.ImplementationInstance)
-            .OfType<ILoggerFactory>()
-            .LastOrDefault();
-        var registrarLogger = loggerFactory?.CreateLogger(nameof(DefaultCqrsHandlerRegistrar))
-                              ?? NullLogger<DefaultCqrsHandlerRegistrar>.Instance;
-        var registrationLogger = loggerFactory?.CreateLogger(nameof(DefaultCqrsRegistrationService))
-                                 ?? NullLogger<DefaultCqrsRegistrationService>.Instance;
-        var registrar = new DefaultCqrsHandlerRegistrar(services, registrarLogger);
-        var registrationService = new DefaultCqrsRegistrationService(registrar, registrationLogger);
-        services.AddSingleton(registrationService);
-        return registrationService;
     }
 }

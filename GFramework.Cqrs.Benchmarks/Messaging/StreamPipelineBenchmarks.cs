@@ -429,14 +429,11 @@ public class StreamPipelineBenchmarks
         GFramework.Cqrs.IEnumeratesCqrsStreamInvokerDescriptors
     {
         private static readonly GFramework.Cqrs.CqrsStreamInvokerDescriptor Descriptor =
-            new(
+            GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<BenchmarkStreamRequest, BenchmarkResponse>(
                 typeof(GFramework.Cqrs.Abstractions.Cqrs.IStreamRequestHandler<
                     BenchmarkStreamRequest,
                     BenchmarkResponse>),
-                typeof(GeneratedStreamPipelineBenchmarkRegistry).GetMethod(
-                    nameof(InvokeBenchmarkStreamHandler),
-                    BindingFlags.Public | BindingFlags.Static)
-                ?? throw new InvalidOperationException("Missing generated stream pipeline benchmark method."));
+                InvokeBenchmarkStreamHandler);
 
         private static readonly IReadOnlyList<GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry> Descriptors =
         [
@@ -499,7 +496,7 @@ public class StreamPipelineBenchmarks
         /// <param name="request">当前要分发的 stream 请求实例。</param>
         /// <param name="cancellationToken">用于向 handler 传播的取消令牌。</param>
         /// <returns>handler 产出的异步响应序列。</returns>
-        public static object InvokeBenchmarkStreamHandler(
+        public static IAsyncEnumerable<BenchmarkResponse> InvokeBenchmarkStreamHandler(
             object handler,
             object request,
             CancellationToken cancellationToken)

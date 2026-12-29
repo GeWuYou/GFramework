@@ -20,14 +20,13 @@ public sealed class GeneratedStreamInvokerBenchmarkRegistry :
     GFramework.Cqrs.IEnumeratesCqrsStreamInvokerDescriptors
 {
     private static readonly GFramework.Cqrs.CqrsStreamInvokerDescriptor Descriptor =
-        new(
+        GFramework.Cqrs.CqrsStreamInvokerDescriptor.Create<
+            StreamInvokerBenchmarks.GeneratedBenchmarkStreamRequest,
+            StreamInvokerBenchmarks.GeneratedBenchmarkResponse>(
             typeof(IStreamRequestHandler<
                 StreamInvokerBenchmarks.GeneratedBenchmarkStreamRequest,
                 StreamInvokerBenchmarks.GeneratedBenchmarkResponse>),
-            typeof(GeneratedStreamInvokerBenchmarkRegistry).GetMethod(
-                nameof(InvokeGeneratedStreamHandler),
-                BindingFlags.Public | BindingFlags.Static)
-            ?? throw new InvalidOperationException("Missing generated stream invoker benchmark method."));
+            InvokeGeneratedStreamHandler);
 
     private static readonly IReadOnlyList<GFramework.Cqrs.CqrsStreamInvokerDescriptorEntry> Descriptors =
     [
@@ -79,7 +78,10 @@ public sealed class GeneratedStreamInvokerBenchmarkRegistry :
     /// <summary>
     ///     模拟 generated stream invoker provider 产出的开放静态调用入口。
     /// </summary>
-    public static object InvokeGeneratedStreamHandler(object handler, object request, CancellationToken cancellationToken)
+    public static IAsyncEnumerable<StreamInvokerBenchmarks.GeneratedBenchmarkResponse> InvokeGeneratedStreamHandler(
+        object handler,
+        object request,
+        CancellationToken cancellationToken)
     {
         var typedHandler = (IStreamRequestHandler<
             StreamInvokerBenchmarks.GeneratedBenchmarkStreamRequest,

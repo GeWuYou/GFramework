@@ -199,7 +199,7 @@ internal sealed class CqrsHotPathOptimizationTests
             });
 
         var runtime = CqrsRuntimeFactory.CreateRuntime(provider, new TestLogger());
-        var retriedResult = await runtime.SendAsync(new HotPathRequest(1)).ConfigureAwait(false);
+        var retriedResult = await runtime.SendAsync<HotPathRequest, int>(new HotPathRequest(1)).ConfigureAwait(false);
         Assert.That(handlerCalls, Is.EqualTo(2));
         Assert.That(retriedResult, Is.EqualTo(12));
 
@@ -213,7 +213,7 @@ internal sealed class CqrsHotPathOptimizationTests
             new IPipelineBehavior<HotPathRequest, int>[] { new ShortCircuitRequestBehavior(99) });
 
         var shortCircuitRuntime = CqrsRuntimeFactory.CreateRuntime(shortCircuitProvider, new TestLogger());
-        var shortCircuited = await shortCircuitRuntime.SendAsync(new HotPathRequest(1)).ConfigureAwait(false);
+        var shortCircuited = await shortCircuitRuntime.SendAsync<HotPathRequest, int>(new HotPathRequest(1)).ConfigureAwait(false);
         Assert.That(shortCircuitCalls, Is.EqualTo(0));
         Assert.That(shortCircuited, Is.EqualTo(99));
 
@@ -225,7 +225,7 @@ internal sealed class CqrsHotPathOptimizationTests
 
         var streamRuntime = CqrsRuntimeFactory.CreateRuntime(streamProvider, new TestLogger());
         var items = new List<int>();
-        await foreach (var value in streamRuntime.CreateStream(new HotPathStreamRequest(2)).ConfigureAwait(false))
+        await foreach (var value in streamRuntime.CreateStream<HotPathStreamRequest, int>(new HotPathStreamRequest(2)).ConfigureAwait(false))
         {
             items.Add(value);
         }
@@ -273,7 +273,7 @@ internal sealed class CqrsHotPathOptimizationTests
             reportIsService: true);
 
         var allNullRuntime = CqrsRuntimeFactory.CreateRuntime(allNullBehaviorProvider, new TestLogger());
-        var directResult = await allNullRuntime.SendAsync(new HotPathRequest(0)).ConfigureAwait(false);
+        var directResult = await allNullRuntime.SendAsync<HotPathRequest, int>(new HotPathRequest(0)).ConfigureAwait(false);
         Assert.That(directResult, Is.EqualTo(7));
     }
 

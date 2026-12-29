@@ -26,7 +26,7 @@ public class StreamCancellationBenchmarks
     {
         var services = new ServiceCollection();
         services.AddCqrsRuntime();
-        services.AddSingleton<IStreamRequestHandler<Read, int>, Reader>();
+        services.AddCqrsStreamRequestHandler<Read, int, Reader>(ServiceLifetime.Singleton);
         _provider = services.BuildServiceProvider();
         _runtime = _provider.GetRequiredService<ICqrsRuntime>();
     }

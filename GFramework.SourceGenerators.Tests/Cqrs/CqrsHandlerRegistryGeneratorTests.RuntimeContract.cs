@@ -23,7 +23,7 @@ public partial class CqrsHandlerRegistryGeneratorTests
         var descriptor = stream ? "CqrsStreamInvokerDescriptor" : "CqrsRequestInvokerDescriptor";
         source = contract switch
         {
-            "missing" => source.Replace(" Create<TResponse>(", " LegacyCreate<TResponse>(", StringComparison.Ordinal),
+            "missing" => source.Replace(" Create<TRequest, TResponse>(", " LegacyCreate<TRequest, TResponse>(", StringComparison.Ordinal),
             "private" => source.Replace("public static " + descriptor + " Create", "private static " + descriptor + " Create", StringComparison.Ordinal),
             "instance" => source.Replace("public static " + descriptor + " Create", "public " + descriptor + " Create", StringComparison.Ordinal),
             "delegate" => source.Replace("System.Func<object, object,", "System.Func<string, object,", StringComparison.Ordinal),

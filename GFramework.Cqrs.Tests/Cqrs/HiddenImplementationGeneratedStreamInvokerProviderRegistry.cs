@@ -19,11 +19,10 @@ internal sealed class HiddenImplementationGeneratedStreamInvokerProviderRegistry
     private static readonly Type HandlerContractType =
         typeof(IStreamRequestHandler<HiddenImplementationStreamInvokerContainer.VisibleStreamRequest, int>);
 
-    private static readonly CqrsStreamInvokerDescriptor Descriptor = new(
-        HandlerContractType,
-        typeof(HiddenImplementationGeneratedStreamInvokerProviderRegistry).GetMethod(
-            nameof(InvokeGenerated),
-            BindingFlags.NonPublic | BindingFlags.Static)!);
+    private static readonly CqrsStreamInvokerDescriptor Descriptor =
+        CqrsStreamInvokerDescriptor.Create<HiddenImplementationStreamInvokerContainer.VisibleStreamRequest, int>(
+            HandlerContractType,
+            InvokeGenerated);
 
     private static readonly CqrsStreamInvokerDescriptorEntry DescriptorEntry = new(
         typeof(HiddenImplementationStreamInvokerContainer.VisibleStreamRequest),
@@ -96,7 +95,7 @@ internal sealed class HiddenImplementationGeneratedStreamInvokerProviderRegistry
     /// <param name="request">当前测试流式请求。</param>
     /// <param name="cancellationToken">取消令牌。</param>
     /// <returns>带有 hidden generated 语义的异步流，便于断言 dispatcher 命中了 generated provider 路径。</returns>
-    private static object InvokeGenerated(object handler, object request, CancellationToken cancellationToken)
+    private static IAsyncEnumerable<int> InvokeGenerated(object handler, object request, CancellationToken cancellationToken)
     {
         _ = handler as IStreamRequestHandler<HiddenImplementationStreamInvokerContainer.VisibleStreamRequest, int>
             ?? throw new InvalidOperationException("Generated stream invoker received an incompatible hidden handler instance.");

@@ -105,27 +105,6 @@ internal sealed partial class CqrsDispatcher
     }
 
     /// <summary>
-    ///     将 generated stream provider 的弱类型开放静态入口适配为 dispatcher 内部的强类型流式委托。
-    ///     适配对象与 binding 同生命周期缓存，避免在每次建流时重复创建桥接闭包。
-    /// </summary>
-    /// <typeparam name="TResponse">流式响应元素类型。</typeparam>
-    private sealed class GeneratedStreamInvokerAdapter<TResponse>(WeakStreamInvoker invoker)
-    {
-        private readonly WeakStreamInvoker _invoker = invoker;
-
-        /// <summary>
-        ///     调用 generated provider 暴露的弱类型入口，并把返回结果物化为当前响应类型的异步流。
-        /// </summary>
-        public IAsyncEnumerable<TResponse> Invoke(
-            object handler,
-            object request,
-            CancellationToken cancellationToken)
-        {
-            return (IAsyncEnumerable<TResponse>)_invoker(handler, request, cancellationToken);
-        }
-    }
-
-    /// <summary>
     ///     保存通知分发路径所需的服务类型与强类型调用委托。
     ///     该绑定把“容器解析哪个服务类型”与“如何调用处理器”聚合到同一缓存项中。
     /// </summary>
@@ -163,23 +142,27 @@ internal sealed partial class CqrsDispatcher
     /// </summary>
     private sealed class StreamDispatchBinding<TResponse>(
         Type handlerType,
+        Type interfaceHandlerType,
         Type behaviorType,
         Type enumerableBehaviorType,
         StreamInvoker<TResponse> streamInvoker,
-        StreamPipelineInvoker<TResponse>? pipelineInvoker,
-        Type? requestType = null,
+        StreamPipelineInvoker<TResponse> pipelineInvoker,
         bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 stream pipeline executor 形状，缓存项只保存委托与数量信息，
         // 不会跨建流缓存 handler 或 behavior 实例。若不同请求持续出现新的行为数量组合，字典会随之增长。
         private readonly ConcurrentDictionary<int, StreamPipelineExecutor<TResponse>> _pipelineExecutors = new();
-        private readonly Type? _requestType = requestType;
-        private StreamPipelineInvoker<TResponse>? _pipelineInvoker = pipelineInvoker;
+        private readonly StreamPipelineInvoker<TResponse> _pipelineInvoker = pipelineInvoker;
 
         /// <summary>
         ///     获取流式请求处理器在容器中的服务类型。
         /// </summary>
         public Type HandlerType { get; } = handlerType;
+
+        /// <summary>
+        ///     获取标准 <see cref="IStreamRequestHandler{TRequest, TResponse}" /> 服务接口类型。
+        /// </summary>
+        public Type InterfaceHandlerType { get; } = interfaceHandlerType;
 
         /// <summary>
         ///     获取 stream pipeline 行为在容器中的服务类型。
@@ -208,21 +191,10 @@ internal sealed partial class CqrsDispatcher
         public StreamPipelineExecutor<TResponse> GetPipelineExecutor(int behaviorCount)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(behaviorCount);
-            var resolvedInvoker = ResolvePipelineInvoker();
             return _pipelineExecutors.GetOrAdd<StreamPipelineExecutorFactoryState<TResponse>>(
                 behaviorCount,
                 static (count, state) => CreateStreamPipelineExecutor(count, state.PipelineInvoker),
-                new StreamPipelineExecutorFactoryState<TResponse>(resolvedInvoker));
-        }
-
-        private StreamPipelineInvoker<TResponse> ResolvePipelineInvoker()
-        {
-            var existing = Volatile.Read(ref _pipelineInvoker);
-            if (existing is not null)
-                return existing;
-
-            var created = CreateStreamPipelineInvoker<TResponse>(_requestType!);
-            return Interlocked.CompareExchange(ref _pipelineInvoker, created, comparand: null) ?? created;
+                new StreamPipelineExecutorFactoryState<TResponse>(_pipelineInvoker));
         }
 
         /// <summary>
@@ -242,24 +214,28 @@ internal sealed partial class CqrsDispatcher
     /// <typeparam name="TResponse">请求响应类型。</typeparam>
     private sealed class RequestDispatchBinding<TResponse>(
         Type handlerType,
+        Type interfaceHandlerType,
         Type behaviorType,
         Type enumerableBehaviorType,
         RequestInvoker<TResponse> requestInvoker,
-        RequestPipelineInvoker<TResponse>? pipelineInvoker,
-        Type? requestType = null,
+        RequestPipelineInvoker<TResponse> pipelineInvoker,
         bool hasGeneratedInvoker = false)
     {
         // 线程安全：该缓存按 behaviorCount 复用 pipeline executor 形状，GetPipelineExecutor 通过 ConcurrentDictionary
         // 的 GetOrAdd 支持并发读写。缓存项只保存委托形状，不保留 handler/behavior 实例；若行为数量组合持续增长，
         // 字典会随之增长且当前实现不提供回收。
         private readonly ConcurrentDictionary<int, RequestPipelineExecutor<TResponse>> _pipelineExecutors = new();
-        private readonly Type? _requestType = requestType;
-        private RequestPipelineInvoker<TResponse>? _pipelineInvoker = pipelineInvoker;
+        private readonly RequestPipelineInvoker<TResponse> _pipelineInvoker = pipelineInvoker;
 
         /// <summary>
         ///     获取请求处理器在容器中的服务类型。
         /// </summary>
         public Type HandlerType { get; } = handlerType;
+
+        /// <summary>
+        ///     获取标准 <see cref="IRequestHandler{TRequest, TResponse}" /> 服务接口类型。
+        /// </summary>
+        public Type InterfaceHandlerType { get; } = interfaceHandlerType;
 
         /// <summary>
         ///     获取 pipeline 行为在容器中的服务类型。
@@ -288,21 +264,10 @@ internal sealed partial class CqrsDispatcher
         public RequestPipelineExecutor<TResponse> GetPipelineExecutor(int behaviorCount)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(behaviorCount);
-            var resolvedInvoker = ResolvePipelineInvoker();
             return _pipelineExecutors.GetOrAdd<RequestPipelineExecutorFactoryState<TResponse>>(
                 behaviorCount,
                 static (count, state) => CreateRequestPipelineExecutor(count, state.PipelineInvoker),
-                new RequestPipelineExecutorFactoryState<TResponse>(resolvedInvoker));
-        }
-
-        private RequestPipelineInvoker<TResponse> ResolvePipelineInvoker()
-        {
-            var existing = Volatile.Read(ref _pipelineInvoker);
-            if (existing is not null)
-                return existing;
-
-            var created = CreateRequestPipelineInvoker<TResponse>(_requestType!);
-            return Interlocked.CompareExchange(ref _pipelineInvoker, created, comparand: null) ?? created;
+                new RequestPipelineExecutorFactoryState<TResponse>(_pipelineInvoker));
         }
 
         /// <summary>
@@ -360,35 +325,45 @@ internal sealed partial class CqrsDispatcher
     ///     记录 registrar 写入的 generated request invoker 元数据。
     /// </summary>
     /// <param name="HandlerType">请求处理器在容器中的服务类型。</param>
+    /// <param name="InterfaceHandlerType">标准请求处理器服务接口类型。</param>
     /// <param name="InvokerMethod">执行请求处理器的开放静态方法。</param>
-    /// <param name="Invoker">Compiled generated delegate; null only for explicit runtime reflection metadata.</param>
+    /// <param name="Invoker">编译期绑定的静态调用委托。</param>
+    /// <param name="BindingBoxFactory">零反射物化请求分发绑定的编译期闭合工厂。</param>
     private sealed record GeneratedRequestInvokerMetadata(
         Type HandlerType,
+        Type InterfaceHandlerType,
         MethodInfo InvokerMethod,
-        Delegate? Invoker);
+        Delegate Invoker,
+        Func<Type, Delegate, object> BindingBoxFactory);
 
     /// <summary>
     ///     记录 registrar 写入的 generated stream invoker 元数据。
     /// </summary>
     /// <param name="HandlerType">流式请求处理器在容器中的服务类型。</param>
+    /// <param name="InterfaceHandlerType">标准流式请求处理器服务接口类型。</param>
     /// <param name="InvokerMethod">执行流式请求处理器的开放静态方法。</param>
-    /// <param name="Invoker">Compiled generated delegate; null only for explicit runtime reflection metadata.</param>
+    /// <param name="Invoker">编译期绑定的静态调用委托。</param>
+    /// <param name="BindingBoxFactory">零反射物化流式分发绑定的编译期闭合工厂。</param>
     private sealed record GeneratedStreamInvokerMetadata(
         Type HandlerType,
+        Type InterfaceHandlerType,
         MethodInfo InvokerMethod,
-        Delegate? Invoker);
+        Delegate Invoker,
+        Func<Type, Delegate, object> BindingBoxFactory);
 
     /// <summary>
     ///     记录 registrar 写入的 generated notification invoker 元数据。
     /// </summary>
     /// <param name="HandlerType">通知处理器在容器中的服务类型。</param>
+    /// <param name="EnumerableHandlerType">编译期闭合的通知处理器集合服务类型。</param>
     /// <param name="InvokerMethod">执行通知处理器的开放静态方法。</param>
-    /// <param name="Invoker">Compiled generated delegate; null only for explicit runtime reflection metadata.</param>
+    /// <param name="Invoker">编译期绑定的静态调用委托。</param>
     /// <param name="IsDirectHandlerInvocation">Whether the delegate is a pure generated forwarding stub.</param>
     private sealed record GeneratedNotificationInvokerMetadata(
         Type HandlerType,
+        Type EnumerableHandlerType,
         MethodInfo InvokerMethod,
-        Delegate? Invoker,
+        Delegate Invoker,
         bool IsDirectHandlerInvocation = false);
 
     /// <summary>
@@ -396,6 +371,7 @@ internal sealed partial class CqrsDispatcher
     /// </summary>
     private readonly record struct NotificationInvokerDescriptor(
         Type HandlerType,
+        Type EnumerableHandlerType,
         NotificationInvoker Invoker,
         bool IsDirectHandlerInvocation = false);
 

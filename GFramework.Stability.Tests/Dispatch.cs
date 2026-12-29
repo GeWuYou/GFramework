@@ -34,7 +34,7 @@ internal sealed class Dispatch : IDisposable
         var services = new ServiceCollection();
         services.AddScopedCqrsRuntime();
         services.AddScoped<State>();
-        services.AddScoped<IStreamRequestHandler<Read, int>, Reader>();
+        services.AddCqrsStreamRequestHandler<Read, int, Reader>(ServiceLifetime.Scoped);
         _provider = services.BuildServiceProvider(validateScopes: true);
     }
 
